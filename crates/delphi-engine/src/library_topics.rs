@@ -781,6 +781,8 @@ impl Library {
     /// host. Reads only.
     pub fn source_view(&self, id: &str, max: usize) -> Option<Value> {
         let meta = self.read_meta(id)?;
+        // the operator opened it: a use (`specs/142` §2.4 item 2)
+        self.note_use(&[id], delphi_core::time::parse_rfc3339(&delphi_core::time::now_rfc3339()).unwrap_or(0));
         let text = self.stored_text(id).unwrap_or_default();
         let truncated = text.chars().count() > max;
         let assets: Vec<String> = self.image_assets(id).into_iter().map(|a| a.uri).collect();
