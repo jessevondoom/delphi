@@ -139,12 +139,18 @@
       "line": 361,
       "number": "9",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 422,
+      "number": "10",
+      "title": "Amendment 144-A1: the marker rule repaired before it fails a page (2026-11-28)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/144-pages-built-from-evidence-citable-text-evidence-packs-and-a-trial.md",
-    "sha256": "ca9a02c5c5e4786c7830f44256223c5da01285158acc48ad7803d6b037c1183c"
+    "sha256": "4554cc8e3299a948b33ff9c85cc3bb3519c3813d3b218f1b4d5397875793f344"
   },
   "source_status_at_hash": {
     "line": {
@@ -157,7 +163,7 @@
       },
       "text": "status: approved   # revision 7, by the operator on 2026-11-27: \"approved 144 rev 7\"; reviewed by Council t_0012 (Claude and OpenAI heard) and the OpenAI rechecks t_0015, approved by the operator in place of a committed record"
     },
-    "sha256": "ca9a02c5c5e4786c7830f44256223c5da01285158acc48ad7803d6b037c1183c",
+    "sha256": "4554cc8e3299a948b33ff9c85cc3bb3519c3813d3b218f1b4d5397875793f344",
     "word": "approved"
   },
   "spec": {
