@@ -587,12 +587,13 @@ pub fn topic_rules() -> String {
 - Headings carry no marker, but each is judged against its section's records: a heading that states a fact its section does not support fails like a sentence.\n\
 - The daemon writes the hatnote, `## Contents` and `## {}`: do not write them.\n\
 - A lead-in ending in \":\" before a list or table carries no marker only when it is one of these: {}. Any other lead-in is a sentence and needs a marker.\n\
-- Leave out a sentence you would add with no record behind it, such as a gloss or a transition.\n\
+- Leave out a sentence you would add with no record behind it, such as a gloss or a transition. Before the check, the daemon deletes every sentence, list item and `{}` line that still has no marker; a table row or a caption without one fails the page.\n\
 - No raw HTML, no footnotes and no code blocks. An image's text is a short label of at most {} words; what it shows goes in its cited caption.\n\
 - {}\n",
         KEY_TERMS,
         SEE_ALSO,
         leads.join(", "),
+        KEY_TERMS,
         super::page_units::IMAGE_LABEL_WORDS,
         super::page_units::RULE_TEXT
     )
@@ -1008,7 +1009,7 @@ impl Library {
             .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".md")).filter(|n| valid_stamp(n)).map(String::from))
             .map(|v| {
                 let side: Value = std::fs::read(self.topic_versions_dir(slug).join(format!("{}.json", v))).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
-                json!({"version": v, "built": side["built"], "number": side["version"], "change": side["change"], "outcome": side["outcome"]})
+                json!({"version": v, "built": side["built"], "number": side["version"], "change": side["change"], "outcome": side["outcome"], "dropped_uncited": side["validator"]["dropped_uncited"]})
             })
             .collect();
         out.sort_by(|a, b| b["version"].as_str().cmp(&a["version"].as_str()));
@@ -1371,7 +1372,7 @@ impl Library {
         let markdown = format!("{}\n\n{}\n{}", crate::topic_seed::SEED_BANNER, page.body, lib.bibliography_table(&cited, r.style, SCOPE));
         let at = delphi_core::time::now_rfc3339().chars().take(10).collect::<String>();
         let reason = reason.to_string();
-        let verdict = PageVerdict { outcome: Outcome::Seed, reason: Some(reason), model: String::new(), family: String::new(), tokens: 0, rewrites: 0, assertions: Vec::new(), figure_failures: Vec::new(), at };
+        let verdict = PageVerdict { outcome: Outcome::Seed, reason: Some(reason), model: String::new(), family: String::new(), tokens: 0, rewrites: 0, dropped_uncited: 0, assertions: Vec::new(), figure_failures: Vec::new(), at };
         let hash = crate::topic_gather::text_hash(&markdown);
         let checked = CheckedPage { page: super::pages::Page { topic: title, validated: Vec::new(), noted: Vec::new(), sources: r.seed.named_sources.clone(), withheld: 0, hash, markdown, cached: false, flags: Vec::new(), figure_failures: Vec::new() }, verdict };
         // The material a due check compares by the index: the search rows' records and the claims, as for a written page.
@@ -1560,7 +1561,7 @@ impl Library {
         std::fs::write(self.topic_file(slug), crate::label::show_on_page(&front, &md, &label)).map_err(|e| e.to_string())?;
         self.write_topic_side(slug, &side)?;
         self.update_links(slug, &side);
-        self.log("topic_built", json!({"slug": slug, "version": side["version"], "outcome": side["outcome"], "change": change}));
+        self.log("topic_built", json!({"slug": slug, "version": side["version"], "outcome": side["outcome"], "dropped_uncited": side["validator"]["dropped_uncited"], "change": change}));
         Ok(self.topic_entry(slug, &side, None))
     }
 

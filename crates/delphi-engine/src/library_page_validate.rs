@@ -395,6 +395,8 @@ pub struct PageVerdict {
     pub family: String,
     pub tokens: u64,
     pub rewrites: u32,
+    /// How many units with no marker code deleted from the attempt this verdict is of (`specs/144` §10 item 2).
+    pub dropped_uncited: usize,
     pub assertions: Vec<AssertionRecord>,
     pub figure_failures: Vec<FigureFailure>,
     pub at: String,
@@ -404,7 +406,7 @@ impl PageVerdict {
     pub fn to_json(&self) -> Value {
         json!({
             "result": self.outcome.as_str(),
-            "reason": self.reason, "model": self.model, "family": self.family, "tokens": self.tokens, "rewrites": self.rewrites, "at": self.at,
+            "reason": self.reason, "model": self.model, "family": self.family, "tokens": self.tokens, "rewrites": self.rewrites, "dropped_uncited": self.dropped_uncited, "at": self.at,
             "assertions": self.assertions.iter().map(|a| json!({"text": a.text, "judgement": a.judgement.as_str(), "record": a.record, "result": a.result})).collect::<Vec<_>>(),
             "figure_failures": self.figure_failures,
         })
@@ -830,16 +832,25 @@ impl Library {
         (out, omitted)
     }
 
-    /// One attempt at a topic page (`specs/144` §2.2, §2.3).
+    /// One attempt at a topic page (`specs/144` §2.2, §2.3), and how many units with no marker code deleted from it (§10 item 2).
     #[allow(clippy::too_many_arguments)]
-    async fn attempt_topic(&self, topic: &str, draft: &str, scope: Scope, made_by: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> Attempt {
+    async fn attempt_topic(&self, topic: &str, draft: &str, scope: Scope, made_by: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> (Attempt, usize) {
         let resolved = self.resolve_figures(draft, scope, made_by);
-        // Code writes the hatnote, `Contents` and `See also`: the draft's own are taken out, and the rest is parsed once.
-        let body = super::page_units::strip_code_written(&resolved.body);
+        // Code writes the hatnote, `Contents` and `See also`: the draft's own are taken out.
+        let written = super::page_units::strip_code_written(&resolved.body);
+        // §10 item 2: code deletes every sentence, list item and `Key terms` line with no marker, on every draft, before the check and
+        // the validator; everything after runs on what remains, parsed once.
+        let cut = super::page_units::drop_uncited(&written);
+        let body = cut.body.clone();
         let checked = self.check_body(&body, scope);
         let parsed = super::page_units::parse(&body);
-        // What the parse cannot read or finds uncited comes first, then the mechanical check.
-        let mut findings: Vec<String> = parsed.findings.clone();
+        // What the cut fails, then what still fails the marker rule or cannot be read, each by its number and whole text in the draft
+        // as written (§10 item 1), then the mechanical check.
+        let mut findings: Vec<String> = cut.findings.clone();
+        if !parsed.findings.is_empty() {
+            let listed = super::page_units::marker_findings(&super::page_units::parse(&written), &cut.deleted);
+            findings.extend(if listed.is_empty() { parsed.findings.clone() } else { listed });
+        }
         findings.extend(checked.findings.iter().map(|f| f.to_string()));
         // `specs/144` §2.7 item 3: the page is judged against exactly the writer's evidence; a marker naming a record the writer was
         // not given (a library source the brief did not hold) fails it.
@@ -848,18 +859,18 @@ impl Library {
             findings.push(format!("{} `{}`", NOT_GIVEN, c.label()));
         }
         if !findings.is_empty() {
-            return Attempt::Fail { findings, reply: None, records: Vec::new(), figure_failures: resolved.failures };
+            return (Attempt::Fail { findings, reply: None, records: Vec::new(), figure_failures: resolved.failures }, cut.dropped);
         }
         let (material, omitted) = self.topic_material(topic, &checked, scope, t.gathered);
         let q = PageQuery { body: body.clone(), material, omitted, units: parsed.units };
         let reply = match validate_budgeted(validator, ledger, &q).await {
             Ok(r) => r,
-            Err(JudgeError::BudgetReached) => return Attempt::Unavailable { why: "the validator's token budget was reached".into(), figure_failures: resolved.failures },
-            Err(JudgeError::Failed(e)) => return Attempt::Unavailable { why: format!("the validator could not run: {}", e), figure_failures: resolved.failures },
+            Err(JudgeError::BudgetReached) => return (Attempt::Unavailable { why: "the validator's token budget was reached".into(), figure_failures: resolved.failures }, cut.dropped),
+            Err(JudgeError::Failed(e)) => return (Attempt::Unavailable { why: format!("the validator could not run: {}", e), figure_failures: resolved.failures }, cut.dropped),
         };
         let classified = classify_units(&q.units, &reply.assertions, &q.material, &q.omitted);
         if !classified.hard.is_empty() {
-            return Attempt::Fail { findings: classified.hard.clone(), records: classified.records, reply: Some(reply), figure_failures: resolved.failures };
+            return (Attempt::Fail { findings: classified.hard.clone(), records: classified.records, reply: Some(reply), figure_failures: resolved.failures }, cut.dropped);
         }
         let mut body = super::page_units::code_written(&body, t.hatnote.as_deref(), &t.see_also).trim_end().to_string();
         if !classified.contested.is_empty() {
@@ -869,9 +880,9 @@ impl Library {
         let final_check = self.check_body(&body, scope);
         if !final_check.findings.is_empty() {
             let findings = final_check.findings.iter().map(|f| f.to_string()).collect();
-            return Attempt::Fail { findings, records: classified.records, reply: Some(reply), figure_failures: resolved.failures };
+            return (Attempt::Fail { findings, records: classified.records, reply: Some(reply), figure_failures: resolved.failures }, cut.dropped);
         }
-        Attempt::Pass { body, checked: final_check, classified, reply, figure_failures: resolved.failures }
+        (Attempt::Pass { body, checked: final_check, classified, reply, figure_failures: resolved.failures }, cut.dropped)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -883,10 +894,15 @@ impl Library {
         // The figures of the latest attempt only: a rewrite asks for its figures again from its own figure blocks.
         let mut figure_failures_now: Vec<FigureFailure>;
         let mut rewrites = 0;
+        let mut dropped_uncited = 0;
         let reason;
         loop {
             let attempt = match topic_page {
-                Some(t) => self.attempt_topic(&topic, &draft, scope, writer.role(), validator, ledger, t).await,
+                Some(t) => {
+                    let (a, dropped) = self.attempt_topic(&topic, &draft, scope, writer.role(), validator, ledger, t).await;
+                    dropped_uncited = dropped;
+                    a
+                }
                 None => self.attempt(&topic, &draft, scope, writer.role(), validator, ledger).await,
             };
             match attempt {
@@ -903,7 +919,7 @@ impl Library {
                         result.push_str(&format!("; {} host-reported", classified.host.len()));
                     }
                     let host_line = classified.host_line();
-                    let verdict = PageVerdict { outcome, reason: None, model: reply.model, family: reply.family, tokens: reply.tokens, rewrites, assertions: classified.records, figure_failures: figure_failures_now.clone(), at };
+                    let verdict = PageVerdict { outcome, reason: None, model: reply.model, family: reply.family, tokens: reply.tokens, rewrites, dropped_uncited, assertions: classified.records, figure_failures: figure_failures_now.clone(), at };
                     let withheld = self.topic_claims(&topic).1;
                     let mut extra = json!({"validator": verdict.to_json()});
                     if let Some(l) = host_line {
@@ -922,7 +938,7 @@ impl Library {
                     // Every verdict, not only the failing ones, and the model that gave them: a failed draft can be read in full and each
                     // rejection classified (the architect's review of the live proof, 2026-11-27). The log is local and never leaves.
                     let verdicts: Vec<Value> = r.iter().map(|a| json!({"text": a.text, "judgement": a.judgement.as_str(), "record": a.record, "result": a.result})).collect();
-                    self.log("page_draft_failed", json!({"topic": topic, "attempt": rewrites + 1, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone())}));
+                    self.log("page_draft_failed", json!({"topic": topic, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone())}));
                     if reply.is_some() {
                         last_reply = reply;
                     }
@@ -946,17 +962,17 @@ impl Library {
                 }
             }
         }
-        self.claims_only_page_with_figures(&topic, &reason, last_reply.as_ref(), records, rewrites, style, scope, figure_failures_now)
+        self.claims_only_page_with_figures(&topic, &reason, last_reply.as_ref(), records, (rewrites, dropped_uncited), style, scope, figure_failures_now)
     }
 
     /// The claims-only page (`specs/057` §3.4): one line per claim, the banner saying why nothing richer was built.
     #[allow(clippy::too_many_arguments)]
     pub fn claims_only_page(&self, topic: &str, reason: &str, last_reply: Option<&ValidatorReply>, records: Vec<AssertionRecord>, rewrites: u32, style: bib::Format, scope: Scope) -> Result<CheckedPage, String> {
-        self.claims_only_page_with_figures(topic, reason, last_reply, records, rewrites, style, scope, Vec::new())
+        self.claims_only_page_with_figures(topic, reason, last_reply, records, (rewrites, 0), style, scope, Vec::new())
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn claims_only_page_with_figures(&self, topic: &str, reason: &str, last_reply: Option<&ValidatorReply>, records: Vec<AssertionRecord>, rewrites: u32, style: bib::Format, scope: Scope, figure_failures: Vec<FigureFailure>) -> Result<CheckedPage, String> {
+    fn claims_only_page_with_figures(&self, topic: &str, reason: &str, last_reply: Option<&ValidatorReply>, records: Vec<AssertionRecord>, (rewrites, dropped_uncited): (u32, usize), style: bib::Format, scope: Scope, figure_failures: Vec<FigureFailure>) -> Result<CheckedPage, String> {
         let topic = norm_ws(topic);
         let (claims, withheld) = self.topic_claims(&topic);
         let (mut validated, mut noted) = claim_lines(&claims);
@@ -988,7 +1004,7 @@ impl Library {
         let note = format!("claims-only page: {}", reason);
         let ran = last_reply.is_some();
         let at = delphi_core::time::now_rfc3339().chars().take(10).collect::<String>();
-        let verdict = PageVerdict { outcome: Outcome::ClaimsOnly, reason: Some(reason), model: last_reply.map(|r| r.model.clone()).unwrap_or_default(), family: last_reply.map(|r| r.family.clone()).unwrap_or_default(), tokens: last_reply.map(|r| r.tokens).unwrap_or(0), rewrites, assertions: records, figure_failures: figure_failures.clone(), at };
+        let verdict = PageVerdict { outcome: Outcome::ClaimsOnly, reason: Some(reason), model: last_reply.map(|r| r.model.clone()).unwrap_or_default(), family: last_reply.map(|r| r.family.clone()).unwrap_or_default(), tokens: last_reply.map(|r| r.tokens).unwrap_or(0), rewrites, dropped_uncited, assertions: records, figure_failures: figure_failures.clone(), at };
         let stamp = if ran { Stamp::Validator { result: note } } else { Stamp::NotRun { note } };
         let extra = json!({"validator": verdict.to_json()});
         let page = self.finish_page(PageParts { topic: topic.clone(), body, lines: Some((validated, noted)), checked, hash_claims: Some(&claims), hash_draft: Some(format!("claims-only fallback {}", slug(&topic))), style, scope, withheld, stamp, extra, use_cache: false, figure_failures });
@@ -1105,9 +1121,42 @@ mod topic_unit_tests {
     }
 
     fn build(fx: &Fx, draft: &str, v: &dyn PageValidator) -> CheckedPage {
+        build_with(fx, draft, v, &Same)
+    }
+
+    fn build_with(fx: &Fx, draft: &str, v: &dyn PageValidator, w: &dyn PageWriter) -> CheckedPage {
         let t = TopicPage { gathered: &fx.g, hatnote: None, see_also: Vec::new() };
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        rt.block_on(fx.lib.build_topic_page_checked("Harbour tides", draft, bib::Format::Plain, Scope::External, v, &Same, &TokenLedger::new(1_000_000), &t)).unwrap()
+        rt.block_on(fx.lib.build_topic_page_checked("Harbour tides", draft, bib::Format::Plain, Scope::External, v, w, &TokenLedger::new(1_000_000), &t)).unwrap()
+    }
+
+    /// A writer whose rewrite is the draft again, keeping the findings it was given.
+    #[derive(Default)]
+    struct Told(Mutex<Vec<Vec<String>>>);
+    impl PageWriter for Told {
+        fn rewrite<'a>(&'a self, d: &'a str, f: &'a [String]) -> WriterFuture<'a> {
+            self.0.lock().unwrap().push(f.to_vec());
+            let d = d.to_string();
+            Box::pin(async move { Ok(d) })
+        }
+    }
+
+    /// The support script of a page whose units are [`ONE`] or the `Engineers` sentence of [`SOURCE`].
+    fn support(q: &PageQuery) -> Vec<Assertion> {
+        support_all(q)
+            .into_iter()
+            .map(|mut a| {
+                if a.passage.is_some() && q.units.iter().any(|u| Some(u.n) == a.unit && u.text.contains("Engineers")) {
+                    a.passage = Some("Engineers may dredge the channel to cut the lag.".into());
+                }
+                a
+            })
+            .collect()
+    }
+
+    /// Four cited units under three sections, after a cited lead: what the A1 drafts add their faults to.
+    fn sections(s: &str, dredging: &str) -> String {
+        format!("## Dredging\n\n{dredging}\n\n## Gauges\n\n{ONE} [{s}].\n\n## Wall\n\n{ONE} [{s}].\n\n{ONE} [{s}].\n")
     }
 
     fn reason(c: &CheckedPage) -> String {
@@ -1259,7 +1308,7 @@ mod topic_unit_tests {
         for (draft, why) in [
             (format!("# Harbour tides\n\n<b>{BOTH}</b> [{s}]\n"), UNREADABLE),
             (format!("# Harbour tides\n\n![The chart shows the tide turning twice a day at the wall.](lib:{}/c.png)\n", fx.sid), UNREADABLE),
-            (format!("# Harbour tides\n\n{ONE} [{s}]. The lag grows in spring.\n"), super::super::page_units::NO_CITATION),
+            (format!("# Harbour tides\n\n{ONE} [{s}].\n\n| Place | Turns |\n| :-- | :-- |\n| Wall | twice |\n"), super::super::page_units::NO_CITATION),
         ] {
             let c = build(&fx, &draft, &none);
             assert_eq!(c.verdict.outcome, Outcome::ClaimsOnly);
@@ -1303,6 +1352,74 @@ mod topic_unit_tests {
         let q = v.1.lock().unwrap()[0].clone();
         assert_eq!(q.omitted, vec![format!("s-{}", ids[1])], "{:?}", q.material.iter().map(|m| &m.id).collect::<Vec<_>>());
         assert!(contract(&q).contains(&format!("NOT SHOWN (cited on the page, left out for length; a unit citing only these is `uncited`): s-{}", ids[1])));
+    }
+
+    /// AC-A1 (`specs/144` §10): a first draft whose only fault is an unmarked transition loses it to code, reaches the validator and
+    /// passes without a rewrite, with `dropped_uncited: 1` on the verdict and in the page's history.
+    #[test]
+    fn an_unmarked_transition_is_deleted_and_the_first_draft_reaches_the_validator() {
+        let fx = fixture();
+        let s = format!("s-{}", fx.sid);
+        let body = format!("# Harbour tides\n\n{ONE} [{s}].\n\n{}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}]. Other studies are less optimistic.")));
+        let v = script(support);
+        let w = Told::default();
+        let c = build_with(&fx, &body, &v, &w);
+        assert_eq!((c.verdict.outcome.clone(), c.verdict.rewrites, c.verdict.dropped_uncited), (Outcome::Pass, 0, 1), "{:?}", c.verdict);
+        assert_eq!(v.1.lock().unwrap().len(), 1, "the first draft reaches the validator");
+        assert!(w.0.lock().unwrap().is_empty(), "no rewrite is spent on the marker rule");
+        assert!(!c.page.markdown.contains("less optimistic"), "{}", c.page.markdown);
+        assert!(v.1.lock().unwrap()[0].units.iter().all(|u| !u.text.contains("less optimistic")));
+        assert_eq!(c.verdict.to_json()["dropped_uncited"], 1);
+    }
+
+    /// AC-A1: a table row with no marker is never deleted and still fails; the rewrite brief lists it by its number and whole text, with
+    /// the repair rule; the validator is not asked.
+    #[test]
+    fn an_unmarked_table_row_still_fails_and_the_rewrite_names_it() {
+        let fx = fixture();
+        let s = format!("s-{}", fx.sid);
+        let row = "| Harbour wall, measured by the gauge at the end of the long quay in every season of the year | twice a day |";
+        let body = format!("# Harbour tides\n\n{ONE} [{s}].\n\n| Place | Turns |\n| :-- | :-- |\n{row}\n\n{}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}].")));
+        let v = script(support);
+        let w = Told::default();
+        let c = build_with(&fx, &body, &v, &w);
+        assert_eq!((c.verdict.outcome.clone(), c.verdict.rewrites), (Outcome::ClaimsOnly, 1), "{:?}", c.verdict);
+        assert!(reason(&c).contains(super::super::page_units::NO_CITATION), "{}", reason(&c));
+        assert!(v.1.lock().unwrap().is_empty());
+        let told = w.0.lock().unwrap()[0].clone();
+        let want = format!("{}: unit 3 (table row): {row}", super::super::page_units::NO_CITATION);
+        let at = told.iter().position(|f| *f == want).unwrap_or_else(|| panic!("{told:#?}"));
+        assert_eq!(told.get(at + 1).map(String::as_str), Some(super::super::page_units::MARKER_REPAIR), "{told:#?}");
+        assert!(super::super::page_units::MARKER_REPAIR.contains("delete each, unless a record you were given states that unit itself; do not attach a nearby marker"));
+    }
+
+    /// AC-A1: a lead with no marker anywhere is deleted whole, and the attempt fails with `no cited lead`.
+    #[test]
+    fn a_wholly_unmarked_lead_fails_with_no_cited_lead() {
+        let fx = fixture();
+        let s = format!("s-{}", fx.sid);
+        let more = format!("## Spring\n\n{ONE} [{s}].\n\n{ONE} [{s}].\n\n{ONE} [{s}].\n");
+        let body = format!("# Harbour tides\n\nHarbour tides are a well-known subject. Many have studied them.\n\n{}\n{more}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}].")));
+        let v = script(support);
+        let w = Told::default();
+        let c = build_with(&fx, &body, &v, &w);
+        assert_eq!(c.verdict.outcome, Outcome::ClaimsOnly, "{:?}", c.verdict);
+        assert!(reason(&c).contains(super::super::page_units::NO_CITED_LEAD), "{}", reason(&c));
+        assert_eq!(c.verdict.dropped_uncited, 2);
+        assert!(v.1.lock().unwrap().is_empty());
+    }
+
+    /// `specs/144` §10 item 4: a unit opening with a pronoun right after a deleted unit of its paragraph fails, and so does a cut of more
+    /// than a quarter of the draft's units.
+    #[test]
+    fn a_stranded_pronoun_and_too_much_deleted_fail() {
+        let fx = fixture();
+        let s = format!("s-{}", fx.sid);
+        let body = format!("# Harbour tides\n\n{ONE} [{s}].\n\n{}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}]. Dredging is a large job. It cuts the lag [{s}].")));
+        let c = build(&fx, &body, &script(support));
+        assert!(reason(&c).contains(super::super::page_units::PRONOUN_STRANDED), "{}", reason(&c));
+        let c = build(&fx, &format!("# Harbour tides\n\n{ONE} [{s}]. The lag grows in spring.\n"), &script(support));
+        assert!(reason(&c).contains(super::super::page_units::TOO_MUCH_DELETED), "{}", reason(&c));
     }
 
     /// AC-7: the rule text is in the topic page's brief, word for word.
