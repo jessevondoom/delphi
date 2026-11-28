@@ -569,6 +569,28 @@ impl Library {
     }
 }
 
+/// `draft` without its ` ```figure ` blocks and any `lib:_figures/` reference written in its text, and how many it left out: what a
+/// replay judges (`specs/144` §11 item 2), which renders and stores no figure.
+pub(super) fn without_figure_blocks(draft: &str) -> (String, usize) {
+    let mut out = String::with_capacity(draft.len());
+    let mut left = 0usize;
+    for seg in split_blocks(draft) {
+        match seg {
+            Segment::Text(t) => {
+                for line in t.split_inclusive('\n') {
+                    if line.contains(TYPED_FIGURE_REF) {
+                        left += 1;
+                    } else {
+                        out.push_str(line);
+                    }
+                }
+            }
+            Segment::Figure(_) | Segment::Unclosed => left += 1,
+        }
+    }
+    (collapse_blank_runs(&out), left)
+}
+
 pub(super) fn has_figure_blocks(body: &str) -> bool {
     split_blocks(body).iter().any(|s| matches!(s, Segment::Figure(_) | Segment::Unclosed))
 }

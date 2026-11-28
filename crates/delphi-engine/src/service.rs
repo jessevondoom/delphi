@@ -4063,6 +4063,20 @@ impl EngineService {
         Ok(json!({"topics": slugs.len(), "built": built, "failed": failed, "stopped": stopped}))
     }
 
+    /// `pages.replay_failed {since, confirmed}` (`specs/144` §11 item 2): the logged failed topic-page drafts judged again, one
+    /// validator call each and no writer call, as the job `pages` started by the operator, so its calls count against the page budget.
+    /// Console only; it writes no page and nothing of the library.
+    async fn pages_replay_failed(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let confirmed = p["confirmed"].as_bool().unwrap_or(false);
+        let job = crate::daemon_notice::Job::Pages;
+        if let Some(why) = command_stop(self.engine.bridge_preflight(job, self.engine.writer_key().as_ref()), confirmed, PAGES_OFF) {
+            return Err(err(code::INVALID_PARAMS, why));
+        }
+        let since = p["since"].as_str().map(String::from);
+        crate::daemon_notice::in_command(job, confirmed, self.engine.clone().pages_replay_failed(since.as_deref())).await.map_err(|e| err(code::INVALID_PARAMS, e))
+    }
+
     /// `memory.consolidate {confirmed}` (`specs/143` §2.8 item 1, `specs/116` §6): one consolidation pass now, as the job
     /// `consolidation` started by the operator. Refused when `[memory] consolidate` is off, when the job is `off` through the bridge,
     /// past a limit unless `confirmed`, and past the ceiling. It runs whether or not a pass ran today.
@@ -6106,6 +6120,7 @@ impl Extension for ServiceExt {
                 "pages.open" => svc.pages_open(params, ctx).await,
                 "pages.pin" => svc.pages_pin(params, ctx).await,
                 "pages.rebuild" => svc.pages_rebuild(params, ctx).await,
+                "pages.replay_failed" => svc.pages_replay_failed(params, ctx).await,
                 "bridge.preflight" => svc.bridge_preflight(params, ctx),
                 "memory.consolidate" => svc.memory_consolidate(params, ctx).await,
                 "validation.pending" => svc.validation_pending(params, ctx).await,

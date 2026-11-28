@@ -26,7 +26,8 @@ const USAGE: &str = "usage:
   delphi pages topic <slug> [--version <stamp>] [--json] [--home <dir>]
   delphi pages versions <slug> [--json] [--home <dir>]
   delphi pages rebuild <slug> [--home <dir>]
-  delphi pages seeds --count [--json] [--home <dir>] [--workspace <name>]";
+  delphi pages seeds --count [--json] [--home <dir>] [--workspace <name>]
+  delphi pages replay-failed [--since <date>] [--json] [--home <dir>]";
 
 fn value_of(args: &[String], name: &str) -> Result<Option<String>, String> {
     match args.iter().position(|a| a == name) {
@@ -36,7 +37,7 @@ fn value_of(args: &[String], name: &str) -> Result<Option<String>, String> {
 }
 
 fn positional(args: &[String]) -> Vec<&String> {
-    args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !["--draft", "--style", "--note", "--home", "--workspace", "--version"].contains(&args[*i - 1].as_str()))).map(|(_, a)| a).collect()
+    args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !["--draft", "--style", "--note", "--home", "--workspace", "--version", "--since"].contains(&args[*i - 1].as_str()))).map(|(_, a)| a).collect()
 }
 
 fn report(findings: &[Finding]) {
@@ -204,6 +205,67 @@ fn rebuild_on(client: &mut delphi_core::client::Client, target: Target<'_>) -> i
             if e.to_string().contains("[bridge.jobs] pages") { 2 } else { 1 }
         }
     }
+}
+
+/// `delphi pages replay-failed [--since <date>] [--json]` (`specs/144` §11 item 2): the daemon judges each logged failed topic-page
+/// draft again, one validator call each and no writer call, counted against the page budget as the operator's `pages` command, and this
+/// prints what each would be now. It writes no page and nothing of the library. Exit codes: 0 replayed · 1 the daemon refused · 2 usage
+/// or off · 3 a limit stopped it · 4 the daemon could not start.
+fn replay_failed(home: &Path, ws_dir: &Path, since: Option<&str>, as_json: bool) -> i32 {
+    crate::bridge_cmd::with_daemon(home, ws_dir, "pages replay-failed", |client| {
+        let confirmed = match crate::bridge_cmd::preflight(client, "pages", "pages replay-failed") {
+            Ok(c) => c,
+            Err(code) => return code,
+        };
+        match client.call("pages.replay_failed", json!({"since": since, "confirmed": confirmed})) {
+            Ok(v) => {
+                if as_json {
+                    println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+                } else {
+                    for l in replay_lines(&v) {
+                        println!("{l}");
+                    }
+                }
+                crate::bridge_cmd::say_passed(client, "pages", confirmed);
+                if v["stopped"].is_string() { 3 } else { 0 }
+            }
+            Err(e) => {
+                eprintln!("delphi pages replay-failed: {}", e);
+                if e.to_string().contains("[bridge.jobs] pages") || e.to_string().contains("enabled = false") { 2 } else { 1 }
+            }
+        }
+    })
+}
+
+/// The lines `replay-failed` prints from the daemon's answer: one per draft (its time, topic and attempt, then what it would be now and
+/// why), the skipped, the stop, and the count.
+pub(crate) fn replay_lines(v: &serde_json::Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let head = |r: &serde_json::Value| format!("{} {} (attempt {})", r["at"].as_str().unwrap_or("").chars().take(19).collect::<String>(), r["topic"].as_str().unwrap_or(""), r["attempt"]);
+    let mut passing = 0;
+    let replayed = v["replayed"].as_array().cloned().unwrap_or_default();
+    for r in &replayed {
+        let outcome = r["outcome"].as_str().unwrap_or("");
+        if outcome == "would pass" {
+            passing += 1;
+        }
+        let mut line = format!("{}: {} · dropped_uncited {}", head(r), outcome, r["dropped_uncited"]);
+        if r["figures_left_out"].as_u64().unwrap_or(0) > 0 {
+            line.push_str(&format!(" · {} figure block(s) left out", r["figures_left_out"]));
+        }
+        out.push(line);
+        for why in r["reasons"].as_array().into_iter().flatten().filter_map(|x| x.as_str()) {
+            out.push(format!("  {}", why.split_whitespace().collect::<Vec<_>>().join(" ")));
+        }
+    }
+    for r in v["skipped"].as_array().into_iter().flatten() {
+        out.push(format!("{}: skipped: {}", head(r), r["skipped"].as_str().unwrap_or("")));
+    }
+    if let Some(why) = v["stopped"].as_str() {
+        out.push(format!("stopped: {why}"));
+    }
+    out.push(format!("{} of {} replayed drafts would pass ({} logged); {}", passing, replayed.len(), v["drafts"], v["material"].as_str().unwrap_or("")));
+    out
 }
 
 fn target_is_one(params: &serde_json::Value) -> bool {
@@ -493,6 +555,28 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
             let Some(ws) = ws_dir else { return 4 };
             seeds_count(&lib, home, ws, rest.iter().any(|a| a == "--json"))
         }
+        Some("replay-failed") if pos.is_empty() => {
+            if crate::xenia_terminal::inside_an_agent_seat() {
+                eprintln!("delphi pages replay-failed: refused; a replay spends the page budget and is the operator's to start, and this process was started by an agent seat");
+                return 2;
+            }
+            let since = match value_of(rest, "--since") {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("delphi pages replay-failed: {e}");
+                    return 2;
+                }
+            };
+            if let Some(s) = &since {
+                let b = s.as_bytes();
+                if !(b.len() >= 10 && b[4] == b'-' && b[7] == b'-' && b[..4].iter().chain(&b[5..7]).chain(&b[8..10]).all(|c| c.is_ascii_digit())) {
+                    eprintln!("delphi pages replay-failed: --since is a date, YYYY-MM-DD");
+                    return 2;
+                }
+            }
+            let Some(ws) = ws_dir else { return 4 };
+            replay_failed(home, ws, since.as_deref(), rest.iter().any(|a| a == "--json"))
+        }
         Some("rebuild") => {
             let Some(ws) = ws_dir else { return 4 };
             let (due, all) = (rest.iter().any(|a| a == "--due"), rest.iter().any(|a| a == "--all"));
@@ -662,6 +746,23 @@ mod tests {
         assert_eq!(cli(&["topic".into(), "tidal-turning".into()], home.path(), None), 0);
         assert_eq!(cli(&["topic".into(), "how-do-tides-turn".into()], home.path(), None), 0, "the old slug is an alias");
         assert_eq!(cli(&["topic".into(), "no-such-topic".into()], home.path(), None), 1);
+    }
+
+    /// AC-A2: `replay-failed` prints each replayed draft's new outcome, its reasons, the skipped and the count.
+    #[test]
+    fn pages_replay_failed_prints_each_new_outcome() {
+        let v = json!({"drafts": 3, "material": "judged now", "stopped": null,
+            "replayed": [
+                {"at": "2026-11-27T10:00:00Z", "topic": "Harbour tides", "attempt": 1, "outcome": "would pass", "reasons": [], "dropped_uncited": 1, "figures_left_out": 0},
+                {"at": "2026-11-27T11:00:00Z", "topic": "Harbour tides", "attempt": 2, "outcome": "would fail", "reasons": ["a statement with no citation: unit 3 (table row): | Wall | twice |"], "dropped_uncited": 0, "figures_left_out": 1}
+            ],
+            "skipped": [{"at": "2026-11-27T12:00:00Z", "topic": "What is a tide", "attempt": 1, "skipped": "a search page's draft"}]});
+        let l = super::replay_lines(&v);
+        assert_eq!(l[0], "2026-11-27T10:00:00 Harbour tides (attempt 1): would pass · dropped_uncited 1");
+        assert_eq!(l[1], "2026-11-27T11:00:00 Harbour tides (attempt 2): would fail · dropped_uncited 0 · 1 figure block(s) left out");
+        assert_eq!(l[2], "  a statement with no citation: unit 3 (table row): | Wall | twice |");
+        assert!(l[3].contains("skipped: a search page's draft"));
+        assert_eq!(l.last().unwrap(), "1 of 2 replayed drafts would pass (3 logged); judged now");
     }
 
     #[test]

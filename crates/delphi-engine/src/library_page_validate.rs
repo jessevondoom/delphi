@@ -413,6 +413,31 @@ impl PageVerdict {
     }
 }
 
+/// What a replayed draft would be now ([`Library::replay_topic_draft`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Replayed {
+    /// [`REPLAY_PASS`], [`REPLAY_FAIL`] or [`REPLAY_NOT_JUDGED`].
+    pub outcome: &'static str,
+    /// Why it fails, or what it passes with.
+    pub reasons: Vec<String>,
+    pub dropped_uncited: usize,
+    /// The figure blocks left out of the replay.
+    pub figures_left_out: usize,
+}
+
+impl Replayed {
+    pub fn to_json(&self) -> Value {
+        json!({"outcome": self.outcome, "reasons": self.reasons, "dropped_uncited": self.dropped_uncited, "figures_left_out": self.figures_left_out})
+    }
+}
+
+/// A replayed draft that would now pass.
+pub const REPLAY_PASS: &str = "would pass";
+/// A replayed draft that would still fail.
+pub const REPLAY_FAIL: &str = "would fail";
+/// A replayed draft the validator could not judge (its budget, or no model).
+pub const REPLAY_NOT_JUDGED: &str = "not judged";
+
 #[derive(Debug, Clone)]
 pub struct CheckedPage {
     pub page: Page,
@@ -836,6 +861,12 @@ impl Library {
     #[allow(clippy::too_many_arguments)]
     async fn attempt_topic(&self, topic: &str, draft: &str, scope: Scope, made_by: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> (Attempt, usize) {
         let resolved = self.resolve_figures(draft, scope, made_by);
+        self.attempt_topic_on(topic, resolved, scope, validator, ledger, t).await
+    }
+
+    /// [`Library::attempt_topic`] on a draft whose figures are resolved.
+    #[allow(clippy::too_many_arguments)]
+    async fn attempt_topic_on(&self, topic: &str, resolved: super::figures::ResolvedFigures, scope: Scope, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> (Attempt, usize) {
         // Code writes the hatnote, `Contents` and `See also`: the draft's own are taken out.
         let written = super::page_units::strip_code_written(&resolved.body);
         // §10 item 2: code deletes every sentence, list item and `Key terms` line with no marker, on every draft, before the check and
@@ -938,7 +969,7 @@ impl Library {
                     // Every verdict, not only the failing ones, and the model that gave them: a failed draft can be read in full and each
                     // rejection classified (the architect's review of the live proof, 2026-11-27). The log is local and never leaves.
                     let verdicts: Vec<Value> = r.iter().map(|a| json!({"text": a.text, "judgement": a.judgement.as_str(), "record": a.record, "result": a.result})).collect();
-                    self.log("page_draft_failed", json!({"topic": topic, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone())}));
+                    self.log("page_draft_failed", json!({"topic": topic, "page": if topic_page.is_some() { "topic" } else { "search" }, "attempt": rewrites + 1, "dropped_uncited": dropped_uncited, "draft": draft, "findings": findings, "verdicts": verdicts, "validator": reply.as_ref().map(|x| x.model.clone())}));
                     if reply.is_some() {
                         last_reply = reply;
                     }
@@ -963,6 +994,33 @@ impl Library {
             }
         }
         self.claims_only_page_with_figures(&topic, &reason, last_reply.as_ref(), records, (rewrites, dropped_uncited), style, scope, figure_failures_now)
+    }
+
+    /// The drafts the log holds as failed (`page_draft_failed`), oldest first, at or after `since` (a date or an RFC 3339 time): each the
+    /// log's line, `{"ts", "event", "data": {"topic", "page", "attempt", "draft", "findings", "verdicts", ...}}`. Reads only.
+    pub fn failed_drafts(&self, since: Option<&str>) -> Vec<Value> {
+        let Ok(text) = std::fs::read_to_string(self.root.join("log.jsonl")) else { return Vec::new() };
+        text.lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|v| v["event"] == "page_draft_failed" && v["data"]["draft"].is_string())
+            .filter(|v| since.is_none_or(|s| v["ts"].as_str().unwrap_or("") >= s))
+            .collect()
+    }
+
+    /// A failed topic-page draft judged again (`specs/144` §11 item 2): A1's deletion pass, the page check and the validator, once, on
+    /// the draft as logged; no writer is asked and no rewrite is made. Its figure blocks are left out (a replay renders and stores no
+    /// figure). Nothing is written: no page, no record, and nothing in the log when this library is [`Library::quiet`].
+    pub async fn replay_topic_draft(&self, topic: &str, draft: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> Replayed {
+        let (body, figures_left_out) = super::figures::without_figure_blocks(&super::page_meta::extract(draft.trim()).0);
+        let resolved = super::figures::ResolvedFigures { body, failures: Vec::new(), assets: Vec::new() };
+        let (attempt, dropped_uncited) = self.attempt_topic_on(&norm_ws(topic), resolved, super::topics::SCOPE, validator, ledger, t).await;
+        let (outcome, reasons) = match attempt {
+            Attempt::Pass { classified, .. } if classified.contested.is_empty() && classified.host.is_empty() => (REPLAY_PASS, Vec::new()),
+            Attempt::Pass { classified, .. } => (REPLAY_PASS, vec![format!("passed with {} contested, {} host-reported", classified.contested.len(), classified.host.len())]),
+            Attempt::Fail { findings, .. } => (REPLAY_FAIL, findings),
+            Attempt::Unavailable { why, .. } => (REPLAY_NOT_JUDGED, vec![why]),
+        };
+        Replayed { outcome, reasons, dropped_uncited, figures_left_out }
     }
 
     /// The claims-only page (`specs/057` §3.4): one line per claim, the banner saying why nothing richer was built.
@@ -1420,6 +1478,78 @@ mod topic_unit_tests {
         assert!(reason(&c).contains(super::super::page_units::PRONOUN_STRANDED), "{}", reason(&c));
         let c = build(&fx, &format!("# Harbour tides\n\n{ONE} [{s}]. The lag grows in spring.\n"), &script(support));
         assert!(reason(&c).contains(super::super::page_units::TOO_MUCH_DELETED), "{}", reason(&c));
+    }
+
+    /// The files under `dir` and their bytes, by path.
+    fn tree(dir: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut todo = vec![dir.to_path_buf()];
+        while let Some(d) = todo.pop() {
+            for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    todo.push(p);
+                } else {
+                    out.push((p.strip_prefix(dir).unwrap().display().to_string(), std::fs::read(&p).unwrap()));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// AC-A2 (`specs/144` §11 item 2): a logged failed draft is judged again by the deletion pass, the page check and the validator, with
+    /// no writer; its new outcome is given, the validator is asked once for the draft that reaches it, and nothing of the library is
+    /// written.
+    #[test]
+    fn a_logged_failed_draft_is_replayed_and_nothing_is_written() {
+        use std::io::Write;
+        let fx = fixture();
+        let s = format!("s-{}", fx.sid);
+        let transition = format!("# Harbour tides\n\n{ONE} [{s}].\n\n{}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}]. Other studies are less optimistic.")));
+        let row = format!("# Harbour tides\n\n{ONE} [{s}].\n\n| Place | Turns |\n| :-- | :-- |\n| Wall | twice |\n\n{}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}].")));
+        // Two drafts as the log held them before A1 (no `page` key), and one line of another event.
+        let log = fx._home.path().join("library/log.jsonl");
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&log).unwrap();
+        for (ts, draft) in [("2026-11-27T10:00:00Z", &transition), ("2026-11-27T11:00:00Z", &row)] {
+            let data = json!({"topic": "Harbour tides", "attempt": 2, "draft": draft, "findings": ["a statement with no citation: Other studies are less optimistic."]});
+            writeln!(f, "{}", json!({"ts": ts, "event": "page_draft_failed", "data": data})).unwrap();
+        }
+        writeln!(f, "{}", json!({"ts": "2026-11-27T12:00:00Z", "event": "source_not_citable", "data": {}})).unwrap();
+        drop(f);
+        let drafts = fx.lib.failed_drafts(Some("2026-11-27"));
+        assert_eq!(drafts.len(), 2);
+        assert!(fx.lib.failed_drafts(Some("2026-11-28")).is_empty());
+        let before = tree(&fx._home.path().join("library"));
+        let lib = Library::in_home(fx._home.path()).quiet();
+        let t = TopicPage { gathered: &fx.g, hatnote: None, see_also: Vec::new() };
+        let v = script(support);
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let ledger = TokenLedger::new(1_000_000);
+        let now: Vec<Replayed> = drafts.iter().map(|d| rt.block_on(lib.replay_topic_draft("Harbour tides", d["data"]["draft"].as_str().unwrap(), &v, &ledger, &t))).collect();
+        assert_eq!((now[0].outcome, now[0].dropped_uncited), (REPLAY_PASS, 1), "{:?}", now[0]);
+        assert_eq!(now[1].outcome, REPLAY_FAIL, "{:?}", now[1]);
+        assert!(now[1].reasons.iter().any(|r| r.contains("unit 3 (table row): | Wall | twice |")), "{:?}", now[1].reasons);
+        assert_eq!(v.1.lock().unwrap().len(), 1, "one validator call, for the draft that reached it");
+        assert_eq!(tree(&fx._home.path().join("library")), before, "no page, no record, no log line");
+    }
+
+    /// AC-A2 (`specs/144` §11 item 1): a topic page's brief places markers after each sentence, item or row, invites no table, and sets
+    /// no floor on its length; a search page's brief is as it was.
+    #[test]
+    fn the_topic_brief_agrees_with_the_marker_rule() {
+        use super::super::page_meta::Depth;
+        use super::super::page_search::{brief_for, LONG_SIZE};
+        let g = Gathered::default();
+        let long = brief_for("Tides", &g, 8000, Depth::Long);
+        let topic = super::super::topics::topic_brief("Tides", &g, 8000, &[], "# Tides\n");
+        for b in [&long, &topic] {
+            assert!(!b.contains("or paragraph") && !b.contains("Optionally a two-column table") && !b.contains("1,200"), "{b}");
+            assert!(b.contains("placed after each sentence, item or row they support"), "{b}");
+        }
+        assert!(LONG_SIZE.contains("up to 2,500 words in all, as far as the records support") && !LONG_SIZE.contains("two to four"), "{LONG_SIZE}");
+        let search = brief_for("Tides", &g, 8000, Depth::Summary);
+        assert!(search.contains("placed after the sentence or paragraph they support") && search.contains("Optionally a two-column table `| Attribute | Summary |`"), "{search}");
     }
 
     /// AC-7: the rule text is in the topic page's brief, word for word.
