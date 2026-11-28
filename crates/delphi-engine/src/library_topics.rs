@@ -1153,17 +1153,12 @@ impl Library {
         };
         // The writer's records: the seed's spans first, then what the search found that the seed does not hold, the seed's claims and
         // the topic's evidence packs, merged (`specs/144` §2.7 item 1). Nothing of the page it replaces is among them.
-        let mut g = self.expansion_material(&r.seed, r.gathered);
-        self.merge_packs(&mut g, &side);
+        let g = self.topic_writer_material(&r.seed, r.gathered, &side, &title);
         // The seed reaches the writer as an outline only, its markers re-pointed to the records it rests on (§2.7 item 2).
         let outline = {
             let given = writer_evidence(&g);
             crate::topic_seed::outline(&draft, &r.seed, &|label| given.contains(label))
         };
-        g.outline = r.seed.spans.iter().map(|s| s.to_json()).collect();
-        // The validator is shown these records and the topic's claims, the records a statement may contradict (§2.7 item 3): the
-        // page's label joins those too (§2.7 item 4).
-        g.contradicting = self.topic_claims(&norm_ws(&title)).0.iter().filter_map(|c| c["id"].as_str()).filter(|id| !g.claims.iter().any(|x| x["id"] == *id)).map(String::from).collect();
         let lib = self.with_more_records(&g.records);
         if self.pages_today(r.now) >= r.settings.per_day {
             return self.topic_keep_seed(&seed_req, &side, &format!("{NOT_ADMITTED}: today's page budget ({} pages) is spent; the topic stays due", r.settings.per_day));
@@ -1299,15 +1294,37 @@ impl Library {
         }
     }
 
+    /// The writer's records for a topic page, as a rebuild gives them (§2.7 items 1 and 3): the seed's spans first, then what the search
+    /// found that the seed does not hold, the seed's claims and the topic's evidence packs, merged; the seed's spans as the outline; and
+    /// beside them the topic's claims, the records a statement may contradict (the page's label joins those too, §2.7 item 4). Reads only.
+    pub fn topic_writer_material(&self, seed: &crate::topic_seed::Seed, gathered: Gathered, side: &Value, title: &str) -> Gathered {
+        let mut g = self.expansion_material(seed, gathered);
+        self.merge_packs(&mut g, side);
+        g.outline = seed.spans.iter().map(|s| s.to_json()).collect();
+        g.contradicting = self.topic_claims(&norm_ws(title)).0.iter().filter_map(|c| c["id"].as_str()).filter(|id| !g.claims.iter().any(|x| x["id"] == *id)).map(String::from).collect();
+        g
+    }
+
+    /// The topic whose title is `title` (spaces collapsed), with its record: (slug, record). Reads only.
+    pub fn topic_by_title(&self, title: &str) -> Option<(String, Value)> {
+        let want = norm_ws(title);
+        self.topic_sides().into_iter().find(|(_, v)| norm_ws(v["title"].as_str().unwrap_or("")) == want)
+    }
+
+    /// Every topic's slug and title, by slug. Reads only.
+    pub fn topic_titles(&self) -> Vec<(String, String)> {
+        self.topic_sides().into_iter().map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect()
+    }
+
     /// This library, resolving `records` besides its own (the page check of a topic page resolves the seed's spans as records).
-    fn with_more_records(&self, records: &[super::pages::KbRecord]) -> Library {
+    pub(crate) fn with_more_records(&self, records: &[super::pages::KbRecord]) -> Library {
         let mut all = self.records.clone();
         for r in records {
             if !all.iter().any(|x| x.label == r.label) {
                 all.push(r.clone());
             }
         }
-        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone(), workspace: self.workspace.clone() }
+        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone(), workspace: self.workspace.clone(), quiet: self.quiet }
     }
 
     /// A failure keeps the seed (`specs/139` §2.3 item 5): the writer errored, its page failed the check, or `per_day`, the share or a gate
@@ -1362,7 +1379,7 @@ impl Library {
             return Err(CANCELLED.into());
         }
         // The bibliography resolves the seed's spans as records, and names the sources read that gave no span.
-        let lib = Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: r.seed.records(), topic_slugs: None, text_cache: self.text_cache, preview: None, fixed_now: None, workspace: self.workspace.clone() };
+        let lib = Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: r.seed.records(), topic_slugs: None, text_cache: self.text_cache, preview: None, fixed_now: None, workspace: self.workspace.clone(), quiet: self.quiet };
         let mut cited: Vec<Cite> = Vec::new();
         for c in markers(&page.body).into_iter().chain(r.seed.named_sources.iter().map(|id| Cite { id: id.clone(), source: true, shown: None })) {
             if !cited.iter().any(|x| x.label() == c.label()) {
@@ -2461,7 +2478,7 @@ mod expand_tests {
         let built = rebuild_with(&l, &ws, &slug, 100, &cfg, &w, &|| Ok(())).unwrap();
         assert_eq!(built.outcome.as_deref(), Some("pass"), "{built:?}");
         let brief = w.seen().remove(0);
-        assert!(brief.contains(crate::library::page_search::LONG_SIZE) && brief.contains("1,200 to 2,500 words") && brief.contains("two to four paragraphs"), "{brief}");
+        assert!(brief.contains(crate::library::page_search::LONG_SIZE) && brief.contains("up to 2,500 words in all, as far as the records support") && brief.contains("a lead of up to four paragraphs"), "{brief}");
         assert!(brief.contains("At most about 300 tokens."), "the cap the brief names is long_max_tokens");
         assert!(!brief.contains("about 150 to 400 words"), "not the summary size");
         // The seed page, as code renders it, is the draft: its blocks and their markers, after the records.

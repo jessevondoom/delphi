@@ -106,6 +106,9 @@ pub fn share_allows(state: &std::path::Path, install_week: u64, now: i64) -> Res
     if spent + PAGE_RESERVE <= cap { Ok(()) } else { Err(format!("{} ({} of {}); cached pages still open", SHARE_SPENT, spent, cap)) }
 }
 
+/// What a replay of failed drafts says of the records it judges against (`specs/144` §11 item 2).
+pub const REPLAY_MATERIAL: &str = "each draft is judged against its topic's material as the library holds it now: the log keeps the draft and its verdicts, not the records its writer was given";
+
 /// What a page build says when routing has no model for the writer.
 pub const NO_WRITER: &str = "no model is available for the writer right now";
 /// How the refusal of the validator's weekly share begins ([`share_allows`]).
@@ -519,6 +522,64 @@ impl Engine {
         let held = lib.held();
         let req = crate::library::topics::TopicRequest { slug, now: now.max(0) as u64, settings: &settings, style: crate::library::bib::Format::Apa, gathered, gaps, seed, held: &held, cancel };
         lib.topic_rebuild(req, &writer, &validator, &ledger, &gate).await
+    }
+
+    /// `delphi pages replay-failed` (`specs/144` §11 item 2): every topic-page draft the library's log holds as failed
+    /// (`page_draft_failed`), at or after `since`, judged again by A1's deletion pass, the page check and the validator: one validator
+    /// call each, no writer call. The log keeps each draft and its verdicts but not the records its writer was given, so each is judged
+    /// against its topic's material as the library holds it now ([`REPLAY_MATERIAL`]). It writes no page and nothing of the library. Its
+    /// validator calls are the `pages` job's, counted against the page budget, and each draft is admitted as a page is; the first
+    /// refusal stops the replay. A search page's draft, or one whose topic no longer has its title, is listed as skipped.
+    pub async fn pages_replay_failed(self: &Arc<Self>, since: Option<&str>) -> Result<serde_json::Value, String> {
+        use crate::library::page_meta::Depth;
+        let settings = self.cfg.get().library.pages.clone();
+        if !settings.enabled {
+            return Err("generated pages are off ([library.pages] enabled = false)".into());
+        }
+        let Some(key) = self.writer_key() else { return Err(NO_WRITER.into()) };
+        let lib = Library::in_home(&self.ws.home).quiet();
+        let entries = lib.failed_drafts(since);
+        let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
+        let ledger = crate::fact_judge::TokenLedger::new(settings.week_tokens.max(page_reserve(Depth::Long)));
+        let topics = lib.topic_titles();
+        let (mut replayed, mut skipped, mut stopped) = (Vec::new(), Vec::new(), None);
+        for e in &entries {
+            let d = &e["data"];
+            let title = d["topic"].as_str().unwrap_or("");
+            let mut row = json!({"at": e["ts"], "topic": title, "attempt": d["attempt"], "before": d["findings"]});
+            if d["page"] == "search" {
+                row["skipped"] = json!("a search page's draft: the marker rule of specs/144 does not apply to it");
+                skipped.push(row);
+                continue;
+            }
+            let Some((slug, side)) = lib.topic_by_title(title) else {
+                row["skipped"] = json!("no topic has this title now: a search page's draft logged before the log named the kind, or a topic renamed since");
+                skipped.push(row);
+                continue;
+            };
+            if let Err(why) = self.page_admission(&key, Depth::Long) {
+                stopped = Some(why);
+                break;
+            }
+            // The material a rebuild gives the writer, assembled the same way, from the library as it is now.
+            let gathered = self.topic_material(&side).await;
+            let seed = self.topic_seed(&side).await;
+            let base = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir).quiet();
+            let gathered = base.expansion_material(&seed, gathered);
+            let base = base.with_records(gathered.records.clone()).with_topic_slugs(lib.topic_link_names());
+            let g = base.topic_writer_material(&seed, gathered, &side, title);
+            let page_lib = base.with_more_records(&g.records);
+            let others: Vec<(String, String)> = topics.iter().filter(|(s, _)| *s != slug).cloned().collect();
+            let (hatnote, see_also) = crate::library::topics::navigation(&slug, title, &others);
+            let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote, see_also };
+            let r = page_lib.replay_topic_draft(title, d["draft"].as_str().unwrap_or(""), &validator, &ledger, &t).await;
+            row["slug"] = json!(slug);
+            for (k, v) in r.to_json().as_object().into_iter().flatten() {
+                row[k] = v.clone();
+            }
+            replayed.push(row);
+        }
+        Ok(json!({"drafts": entries.len(), "replayed": replayed, "skipped": skipped, "stopped": stopped, "material": REPLAY_MATERIAL}))
     }
 
     /// May a page of `depth`, written through `key`, start now (`specs/139` §2.3 item 8)? The one admission function decides
