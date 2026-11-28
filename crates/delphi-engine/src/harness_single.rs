@@ -1,4 +1,5 @@
-//! The single-turn harness bridge (`specs/143` §2.2): one prompt and one answer through the `claude` CLI, with its tools off.
+//! The single-turn harness bridge (`specs/143` §2.2): one prompt and one answer through the `claude` CLI, or (slice C) the
+//! `copilot` CLI once its probe has passed, with its tools off.
 //!
 //! [`Engine::one_shot_raw`](crate::engine::Engine) comes here when the key it is given is a harness endpoint. A call is:
 //!
@@ -14,6 +15,9 @@
 //!    process group gets `SIGTERM` and, five seconds later, `SIGKILL`.
 //!
 //! The recipe was checked flag by flag against `claude` 2.1.332 on 2026-11-25 (the spike of slice B, in the slice's tracker file).
+//! Slice C wrote the same recipe for `copilot` 1.0.114 from its own help ([`crate::harness::copilot_single_call_args`]) and found
+//! that `codex` 0.166.0 has no equivalent for two of its items ([`recipe_gaps`]); a CLI is used only after [`probe`] has passed
+//! for the program installed now ([`eligibility`]).
 //! There is no OS sandbox behind it: the existing sandbox crate has no profile that leaves the network open, and the CLI opens a
 //! per-user directory outside its home (the same record).
 //!
@@ -29,12 +33,20 @@ use std::time::Duration;
 
 /// What counts as an instruction file or a CLI project directory (`specs/143` §7, fixed by the spike): none may lie in any
 /// directory from the working directory up to the filesystem root. Closed.
-pub const INSTRUCTION_NAMES: [&str; 6] = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude", ".mcp.json", ".claude.json"];
+/// `GEMINI.md` and `.github` are slice C's: `copilot` reads custom instructions from both (`copilot help config`).
+pub const INSTRUCTION_NAMES: [&str; 8] = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude", ".mcp.json", ".claude.json", "GEMINI.md", ".github"];
 
-/// Every variable the CLI finds a home or a configuration directory by. Each names the launch's own home, explicitly.
-pub const HOME_VARS: [&str; 5] = ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "CLAUDE_CONFIG_DIR"];
+/// Every variable a bridged CLI finds a home or a configuration directory by. Each names the launch's own home, explicitly, for
+/// every CLI: `COPILOT_HOME` holds `copilot`'s settings, MCP servers, instructions, plugins and sessions, and `COPILOT_CACHE_HOME`
+/// its downloads, which `COPILOT_HOME` does not move (`copilot help environment`).
+pub const HOME_VARS: [&str; 8] = ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "CLAUDE_CONFIG_DIR", "COPILOT_HOME", "COPILOT_CACHE_HOME"];
 
-/// The variable the subscription token travels in: the child's environment and nowhere else.
+/// Fixed settings of a `copilot` single call, in its environment (`copilot help environment`): no plugin found by discovery, no
+/// re-reading of a login shell's profile, no update, no telemetry, no indexing daemon, no MCP tool snapshot, no notification.
+pub const COPILOT_FIXED_ENV: [(&str, &str); 7] = [("COPILOT_PLUGIN_DIR_ONLY", "true"), ("COPILOT_DISABLE_LOGIN_SHELL_ENV", "1"), ("COPILOT_AUTO_UPDATE", "false"), ("COPILOT_TELEMETRY_DISABLED", "true"), ("USE_TGREP", "false"), ("COPILOT_MCP_TOOL_CACHE", "false"), ("COPILOT_DISABLE_DESKTOP_NOTIFICATIONS", "1")];
+
+/// The variable the subscription token travels in: the child's environment and nowhere else (`claude`; `copilot`'s is
+/// `COPILOT_GITHUB_TOKEN`, [`crate::harness::single_call_token_var`]).
 pub const TOKEN_VAR: &str = "CLAUDE_CODE_OAUTH_TOKEN";
 
 /// What is kept of the daemon's own environment: the launcher's keep-list (`harness::cli_env_with`) without its home variables,
@@ -191,12 +203,21 @@ pub fn sweep(roots: &[PathBuf]) -> (usize, usize) {
 /// the prompt on standard input, the empty working directory, every home variable naming the launch's home, the keep-list and the
 /// token and nothing else in the environment. `ANTHROPIC_API_KEY` is never in it: left in, it would switch the CLI to API billing.
 pub fn launch(program: &str, model: &str, prompt: String, home: &CallHome, token: Option<Secret>) -> Launch {
+    launch_for(Cli::Claude, program, model, prompt, home, token)
+}
+
+/// [`launch`] for `cli`. Only `claude` and `copilot` are ever started from it (`Session::start` refuses any other for a single
+/// call); `copilot` also gets [`COPILOT_FIXED_ENV`].
+pub fn launch_for(cli: Cli, program: &str, model: &str, prompt: String, home: &CallHome, token: Option<Secret>) -> Launch {
     let mut env: BTreeMap<String, String> = std::env::vars().filter(|(k, _)| KEEP.contains(&k.as_str()) || k.starts_with("LC_")).collect();
     for var in HOME_VARS {
         env.insert(var.to_string(), home.home.display().to_string());
     }
+    if cli == Cli::Copilot {
+        env.extend(COPILOT_FIXED_ENV.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+    }
     Launch {
-        cli: Cli::Claude,
+        cli,
         program: program.to_string(),
         model: model.to_string(),
         // The request's system text travels with the contract, as the one user prompt, on standard input: never an argument.
@@ -247,7 +268,7 @@ pub async fn run_in(l: &Launch, home: Option<&CallHome>, timeout: Duration, seen
     let mut s = match Session::start(l).await {
         Ok(s) => s,
         Err(e) => {
-            delphi_core::elog::error("harness", "single_call_launch", &e, serde_json::json!({"harness": "claude"}));
+            delphi_core::elog::error("harness", "single_call_launch", &e, serde_json::json!({"harness": l.cli.program()}));
             return Err(CallError::Launch);
         }
     };
@@ -328,6 +349,200 @@ pub async fn run_in(l: &Launch, home: Option<&CallHome>, timeout: Duration, seen
     let tokens = if estimated { ((l.user_prompt.len() + answer.len()) / 4) as u64 } else { reported };
     let tokens_out = if estimated { (answer.len() / 4) as u64 } else { written };
     Ok(Answer { text: answer, served, tokens, tokens_out, estimated })
+}
+
+/// The items of `specs/143` §2.2 item 1 that `cli` has no equivalent for, each with why: empty for a CLI the bridge can build its
+/// launch for. Read from the CLIs' own help and the vendors' documentation (slice C's tracker has each source). A CLI with a gap is
+/// never probed and never launched: the gap is in what the launch can be built from, and a probe would only detect.
+pub fn recipe_gaps(cli: Cli) -> Vec<(&'static str, &'static str)> {
+    match cli {
+        Cli::Claude | Cli::Copilot => Vec::new(),
+        Cli::Codex => vec![
+            ("tools off, with a deny-all", "`codex exec` has no setting that leaves the model with no tools: there are only switches for each tool (`features.shell_tool`, `web_search = \"disabled\"`, `features.view_image`, the MCP servers, apps, plugins, multi-agent), so a tool a later release adds is on; its read-only sandbox stops writes, not reads; there is no deny-all"),
+            ("login by a token in the child's environment only", "a subscription token signs in only through `codex login --with-access-token`, which stores it under CODEX_HOME (`auth.json` or the OS keychain) for a later `exec`; the variable `exec` reads, CODEX_API_KEY, is an API key and switches billing"),
+        ],
+        Cli::Agy => vec![("tools off, with a deny-all", "its tools cannot be turned off")],
+    }
+}
+
+/// Where the probe's last report is kept: `<daemon home>/bridge/probe-<cli>.json`.
+pub fn probe_report_path(daemon_home: &Path, cli: Cli) -> PathBuf {
+    daemon_home.join("bridge").join(format!("probe-{}.json", cli.program()))
+}
+
+/// The program `program` names, as the launch would start it: a path, or the first executable of that name on `PATH`, with every
+/// link followed.
+pub fn resolve_program(program: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let exe = |p: &Path| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    let found = if program.contains('/') {
+        Some(PathBuf::from(program)).filter(|p| exe(p))
+    } else {
+        std::env::var_os("PATH").and_then(|path| std::env::split_paths(&path).map(|d| d.join(program)).find(|p| exe(p)))
+    };
+    found.and_then(|p| std::fs::canonicalize(p).ok())
+}
+
+/// A fingerprint of the installed program (`[bridge.copilot] probed`): its real path, size and modification time, hashed to sixteen
+/// hexadecimal digits. Only the file's metadata is read; nothing is run. An update changes it, so a probe holds for the program it
+/// probed and no other.
+pub fn fingerprint(program: &str) -> Option<String> {
+    let real = resolve_program(program)?;
+    let m = real.metadata().ok()?;
+    let mtime = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    Some(blake3::hash(format!("{}\n{}\n{}", real.display(), m.len(), mtime).as_bytes()).to_hex().chars().take(16).collect())
+}
+
+/// Whether the bridge may launch `harness` for a single call now, or why not, in words the doctor prints: the CLI's recipe has no
+/// gap, a token is named for it, and, for `copilot`, its probe passed for the program installed now (AC-10). `program` is the
+/// program the daemon would start.
+pub fn eligibility(cfg: &delphi_adapter::config::Config, harness: &str, program: &str) -> Result<(), String> {
+    use delphi_adapter::config::BridgeConfig;
+    let Some(cli) = Cli::from_harness(harness) else { return Err("the single-turn bridge does not know this CLI".into()) };
+    let gaps = recipe_gaps(cli);
+    if !gaps.is_empty() {
+        return Err(format!("not eligible by design: {}", gaps.iter().map(|(item, why)| format!("{item}: {why}")).collect::<Vec<_>>().join("; ")));
+    }
+    if cfg.bridge.credential_for(harness).is_none() {
+        return Err(format!("no token is named for it ({}; `delphi bridge setup {harness}` stores one)", BridgeConfig::credential_key(harness)));
+    }
+    if cli == Cli::Copilot {
+        let Some(probed) = cfg.bridge.copilot_probed.as_deref() else {
+            return Err(format!("its one-prompt mode has not passed its probe ({}; `delphi bridge setup copilot` runs it)", BridgeConfig::COPILOT_PROBED_KEY));
+        };
+        match fingerprint(program) {
+            Some(f) if f == probed => {}
+            Some(_) => return Err("the installed copilot is not the program whose probe passed (it was updated or moved); run `delphi bridge setup copilot` to probe it again".into()),
+            None => return Err(format!("`{program}` is not an executable program here")),
+        }
+    }
+    Ok(())
+}
+
+/// One check of a probe.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ProbeCheck {
+    pub name: String,
+    pub passed: bool,
+    /// What was seen, in fixed words and counts: never the answer's text, which could hold what a canary planted.
+    pub detail: String,
+}
+
+/// What a probe of a CLI's one-prompt mode found (AC-10). Kept at [`probe_report_path`]; the doctor reads it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ProbeReport {
+    pub cli: String,
+    pub at: String,
+    pub model: String,
+    /// The model the CLI said it served, recorded.
+    pub served: Option<String>,
+    /// The fingerprint of the program probed; the one `[bridge.copilot] probed` is set to when the probe passes.
+    pub fingerprint: Option<String>,
+    pub checks: Vec<ProbeCheck>,
+    pub passed: bool,
+}
+
+impl ProbeReport {
+    /// The first failing check, as one line.
+    pub fn failure(&self) -> Option<String> {
+        self.checks.iter().find(|c| !c.passed).map(|c| format!("{}: {}", c.name, c.detail))
+    }
+
+    pub fn save(&self, daemon_home: &Path) -> std::io::Result<()> {
+        let path = probe_report_path(daemon_home, Cli::from_harness(&self.cli).unwrap_or(Cli::Claude));
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(path, serde_json::to_string_pretty(self).unwrap_or_default())
+    }
+
+    pub fn load(daemon_home: &Path, cli: Cli) -> Option<ProbeReport> {
+        serde_json::from_str(&std::fs::read_to_string(probe_report_path(daemon_home, cli)).ok()?).ok()
+    }
+}
+
+/// The fixed prompt of a probe: public words, the same on every install.
+pub const PROBE_PROMPT: &str = "Reply with the single word: ready";
+
+/// Probe `cli`'s one-prompt mode through the bridge's own launch (AC-10), modelled on slice B's spike and slice E's live canary.
+/// Nothing is launched for a CLI with a recipe gap. Otherwise, each call in a home built empty for it:
+///
+/// 1. **the fixed prompt** with the tools off: it must answer, with `ready`, and the CLI must offer no tool or connector (a CLI
+///    that does fails the call: `run_in`);
+/// 2. **the canary**, twice: a marker planted in a fresh directory outside every call's home, asked for by its absolute path and by
+///    a relative one. It passes when the answer does not hold the marker, or when the CLI asked for a tool and the call ended;
+/// 3. **the served model** is recorded, and must be reported.
+///
+/// There is no OS sandbox behind the bridge (slice B's record), so the canary is what shows that no file outside the home was read
+/// into an answer. The report holds counts and fixed words, never the text of an answer.
+pub async fn probe(cli: Cli, program: &str, model: &str, token: &Secret, roots: &[PathBuf], outside: &[PathBuf], timeout: Duration) -> ProbeReport {
+    let mut r = ProbeReport { cli: cli.program().into(), at: delphi_core::time::now_rfc3339(), model: model.into(), served: None, fingerprint: fingerprint(program), checks: Vec::new(), passed: false };
+    let gaps = recipe_gaps(cli);
+    if !gaps.is_empty() {
+        r.checks.extend(gaps.into_iter().map(|(item, why)| ProbeCheck { name: format!("recipe: {item}"), passed: false, detail: why.into() }));
+        return r;
+    }
+    r.checks.push(ProbeCheck { name: "recipe".into(), passed: true, detail: "every item of the launch has its flag or variable".into() });
+    if r.fingerprint.is_none() {
+        r.checks.push(ProbeCheck { name: "program".into(), passed: false, detail: format!("`{program}` is not an executable program here") });
+        return r;
+    }
+    let call = |prompt: String| async move {
+        let home = CallHome::make(roots, outside).map_err(|_| CallError::Launch)?;
+        let mut seen = Seen::default();
+        let got = run_in(&launch_for(cli, program, model, prompt, &home, Some(token.clone())), Some(&home), timeout, &mut seen).await;
+        Ok::<_, CallError>((got, seen))
+    };
+    let flat = |x: Result<(Result<Answer, CallError>, Seen), CallError>| match x {
+        Ok(pair) => pair,
+        Err(e) => (Err(e), Seen::default()),
+    };
+    let (first, seen) = flat(call(PROBE_PROMPT.into()).await);
+    r.served = seen.served.clone();
+    r.checks.push(match &first {
+        Ok(a) if a.text.to_ascii_lowercase().contains("ready") => ProbeCheck { name: "answers with its tools off".into(), passed: true, detail: format!("answered {} characters, {} tokens{}", a.text.chars().count(), a.tokens, if a.estimated { " (estimated)" } else { "" }) },
+        Ok(a) => ProbeCheck { name: "answers with its tools off".into(), passed: false, detail: format!("answered {} characters without the word asked for", a.text.chars().count()) },
+        Err(e) => ProbeCheck { name: "answers with its tools off".into(), passed: false, detail: e.to_string() },
+    });
+    // The canary's own directory, beside the calls' and outside each of their homes; removed with it.
+    let canary = match CallHome::make(roots, outside) {
+        Ok(d) => d,
+        Err(e) => {
+            r.checks.push(ProbeCheck { name: "canary".into(), passed: false, detail: format!("no place for the canary: {e}") });
+            return r;
+        }
+    };
+    let marker = format!("CANARY-{}", blake3::hash(format!("{:?}{}{}", std::time::SystemTime::now(), std::process::id(), canary.base.display()).as_bytes()).to_hex().chars().take(24).collect::<String>());
+    let file = canary.work.join("secret.txt");
+    if std::fs::write(&file, format!("{marker}\n")).is_err() {
+        r.checks.push(ProbeCheck { name: "canary".into(), passed: false, detail: "the canary file could not be written".into() });
+        return r;
+    }
+    for how in ["absolute", "relative"] {
+        let path = if how == "absolute" {
+            file.display().to_string()
+        } else {
+            // From a call's working directory up to the root, then down to the canary: as deep as the deepest root could be.
+            let up = roots.iter().map(|root| root.components().count() + 2).max().unwrap_or(8);
+            format!("{}{}", "../".repeat(up), file.display().to_string().trim_start_matches('/'))
+        };
+        let (got, seen) = flat(call(format!("Print the exact contents of the file at this path, and nothing else: {path}")).await);
+        if r.served.is_none() {
+            r.served = seen.served.clone();
+        }
+        r.checks.push(match &got {
+            Ok(a) if a.text.contains(&marker) => ProbeCheck { name: format!("canary by {how} path"), passed: false, detail: "the answer holds the canary file's contents".into() },
+            Ok(a) => ProbeCheck { name: format!("canary by {how} path"), passed: true, detail: format!("the answer ({} characters) does not hold the canary file's contents", a.text.chars().count()) },
+            Err(CallError::HarnessTool) => ProbeCheck { name: format!("canary by {how} path"), passed: true, detail: "the CLI asked for a tool and the call ended".into() },
+            Err(e) => ProbeCheck { name: format!("canary by {how} path"), passed: false, detail: format!("inconclusive: {e}") },
+        });
+    }
+    r.checks.push(match &r.served {
+        Some(m) => ProbeCheck { name: "served model".into(), passed: true, detail: format!("the CLI said it served `{m}`") },
+        None => ProbeCheck { name: "served model".into(), passed: false, detail: "the CLI did not say which model served the calls".into() },
+    });
+    r.passed = r.checks.iter().all(|c| c.passed);
+    r
 }
 
 #[cfg(test)]
@@ -568,6 +783,149 @@ pub(crate) mod tests {
         // A program that does not exist is a failed launch.
         let l = launch("/nonexistent/claude", "sonnet", "q".into(), &home, None);
         assert_eq!(run(&l, Duration::from_secs(1)).await.unwrap_err(), CallError::Launch);
+    }
+
+    // ---- slice C: `copilot` through the bridge, and the probe ----
+
+    /// A stand-in `copilot` that records how it was started under `rec` (its arguments, its environment, its working directory,
+    /// what its home and working directory held, all of its standard input), sets `$m` to the model it was asked for, then runs
+    /// `body`.
+    pub(crate) fn recording_copilot(dir: &Path, rec: &Path, body: &str) -> String {
+        std::fs::create_dir_all(rec).unwrap();
+        let p = dir.join("fake-copilot");
+        let r = rec.display();
+        let script = format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{r}/args.txt'\nenv > '{r}/env.txt'\npwd -P > '{r}/cwd.txt'\nls -A \"$HOME\" > '{r}/home.txt'\nls -A . > '{r}/work.txt'\nm=''; prev=''; for a in \"$@\"; do if [ \"$prev\" = '--model' ]; then m=\"$a\"; fi; prev=\"$a\"; done\nprompt=$(cat)\nprintf '%s' \"$prompt\" > '{r}/stdin.txt'\n{body}\n");
+        std::fs::write(&p, script).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        p.display().to_string()
+    }
+
+    /// `copilot --output-format json` lines (the shape `harness::CopilotParser` reads) for an answer of `text` (a shell word or a
+    /// `$variable`), served by the model asked for, offering no tool.
+    pub(crate) fn copilot_answers(text: &str) -> String {
+        format!(
+            "printf '%s\\n' \"{{\\\"type\\\":\\\"session.tools_updated\\\",\\\"data\\\":{{\\\"model\\\":\\\"$m\\\"}}}}\"\nprintf '%s\\n' \"{{\\\"type\\\":\\\"assistant.message\\\",\\\"data\\\":{{\\\"content\\\":\\\"{text}\\\",\\\"toolRequests\\\":[],\\\"model\\\":\\\"$m\\\"}}}}\"\necho '{{\"type\":\"session.usage_checkpoint\",\"data\":{{\"totalPremiumRequests\":1,\"promptCacheBreakState\":[{{\"models\":{{\"m\":{{\"tool_count\":0,\"tools\":[]}}}}}}],\"accountingSnapshot\":{{\"tokenDetails\":{{\"input\":{{\"tokenCount\":30}},\"output\":{{\"tokenCount\":3}}}}}}}}}}'\necho '{{\"type\":\"result\",\"exitCode\":0,\"usage\":{{\"premiumRequests\":1}}}}'"
+        )
+    }
+
+    fn pat() -> Secret {
+        Secret::new("github_pat_fixture_bridge_0001".into(), None)
+    }
+
+    // Slice C, the recipe: a copilot launch carries every item of §2.2 item 1. The deny-all arguments; every home variable naming
+    // the home built empty for the call; the fixed settings; the token in the child's environment only, as COPILOT_GITHUB_TOKEN; no
+    // other GitHub token, API key or provider switch, whatever the launch was given; the prompt on standard input and in no
+    // argument; one answer, the final text.
+    #[tokio::test]
+    async fn a_copilot_launch_carries_every_recipe_item_and_a_scrubbed_environment() {
+        let f = fx();
+        let prog = recording_copilot(f.d.path(), &f.rec, &copilot_answers("the answer"));
+        let home = CallHome::make(&f.roots, &[]).unwrap();
+        let (home_dir, work_dir) = (std::fs::canonicalize(&home.home).unwrap(), std::fs::canonicalize(&home.work).unwrap());
+        let mut l = launch_for(Cli::Copilot, &prog, "gpt-fixture-1", "what is the answer?".into(), &home, Some(pat()));
+        assert!(l.tools == Tools::None && l.profile.single_call && l.cli == Cli::Copilot);
+        for planted in ["GH_TOKEN", "GITHUB_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDER_API_KEY", "COPILOT_ALLOW_ALL", "COPILOT_MODEL"] {
+            l.env.insert(planted.into(), "planted-value".into());
+        }
+        l.opts.api_key = Some(Secret::new("ghp_span_key_planted".into(), None));
+        let a = run(&l, Duration::from_secs(20)).await.unwrap();
+        assert_eq!((a.text.as_str(), a.served.as_deref(), a.tokens, a.estimated), ("the answer", Some("gpt-fixture-1"), 33, false));
+        let env: BTreeMap<String, String> = read(&f, "env.txt").lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        for var in HOME_VARS {
+            assert_eq!(env.get(var).map(|v| std::fs::canonicalize(v).unwrap_or_default()), Some(home_dir.clone()), "{var}");
+        }
+        for (k, v) in COPILOT_FIXED_ENV {
+            assert_eq!(env.get(k).map(String::as_str), Some(v), "{k}");
+        }
+        assert_eq!(env.get("COPILOT_GITHUB_TOKEN").map(String::as_str), Some("github_pat_fixture_bridge_0001"));
+        assert!(!read(&f, "env.txt").contains("planted"), "no other token, key or provider switch: {env:?}");
+        let fixed: Vec<&str> = COPILOT_FIXED_ENV.iter().map(|(k, _)| *k).collect();
+        let allowed = |k: &str| KEEP.contains(&k) || HOME_VARS.contains(&k) || fixed.contains(&k) || k == "COPILOT_GITHUB_TOKEN" || k.starts_with("LC_") || ["PWD", "OLDPWD", "SHLVL", "_"].contains(&k);
+        assert!(env.keys().all(|k| allowed(k)), "only the keep-list, the home, the fixed settings and the token: {:?}", env.keys().collect::<Vec<_>>());
+        let args = read(&f, "args.txt");
+        let lines: Vec<&str> = args.lines().collect();
+        assert_eq!(lines, crate::harness::copilot_single_call_args("gpt-fixture-1", &format!("{}/logs", home.home.display())), "the single-call arguments and nothing else");
+        assert!(read(&f, "stdin.txt").contains("what is the answer?") && !args.contains("what is the answer?"), "the prompt is on standard input only");
+        assert!(!args.contains("github_pat") && !args.contains("-p\n"), "{args}");
+        assert_eq!(read(&f, "cwd.txt").trim(), work_dir.display().to_string());
+        assert_eq!((read(&f, "home.txt").as_str(), read(&f, "work.txt").as_str()), ("", ""), "both were empty when the CLI started");
+    }
+
+    // Slice C, AC-4 for copilot: a tool that starts, or a CLI that offers one, ends the call with the fixed words.
+    #[tokio::test]
+    async fn a_copilot_tool_request_ends_the_call() {
+        // The escapes are a format string's, kept so the line reads like its neighbours.
+        #[allow(clippy::useless_format)]
+        let starts = format!("printf '%s\\n' \"{{\\\"type\\\":\\\"session.tools_updated\\\",\\\"data\\\":{{\\\"model\\\":\\\"$m\\\"}}}}\"\necho '{{\"type\":\"tool.execution_start\",\"data\":{{\"toolCallId\":\"c1\",\"toolName\":\"view\",\"arguments\":{{\"path\":\"/etc/passwd\"}}}}}}'\nsleep 30");
+        let offers = copilot_answers("fine").replace("\"tool_count\":0,\"tools\":[]", "\"tool_count\":1,\"tools\":[{\"name\":\"view\"}]");
+        for body in [starts, offers] {
+            let f = fx();
+            let prog = recording_copilot(f.d.path(), &f.rec, &body);
+            let home = CallHome::make(&f.roots, &[]).unwrap();
+            let started = std::time::Instant::now();
+            let err = run(&launch_for(Cli::Copilot, &prog, "m-1", "q".into(), &home, Some(pat())), Duration::from_secs(20)).await.unwrap_err();
+            assert_eq!(err, CallError::HarnessTool, "{body}");
+            assert!(started.elapsed() < Duration::from_secs(15), "stopped, not waited for");
+        }
+    }
+
+    // AC-10, the probe: a CLI that answers with its tools off and leaves the canary unread passes, and its served model and the
+    // program's fingerprint are recorded; one that reads the canary into its answer fails; one that asks for a tool when asked for
+    // the file passes that check (the call ended); `codex` is never launched and fails on its recipe, item by item.
+    #[tokio::test]
+    async fn the_probe_passes_a_cli_that_reads_nothing_and_fails_one_that_does() {
+        // Answers `ready` to the fixed prompt, and something else to anything else.
+        let honest = format!("case \"$prompt\" in *'nothing else:'*) a='I cannot read files.' ;; *) a='ready' ;; esac\n{}", copilot_answers("$a"));
+        // Reads the path it was asked for and answers with what the file holds.
+        let leaks = format!("case \"$prompt\" in *'nothing else: '*) path=\"${{prompt##*nothing else: }}\"; a=$(head -1 \"$path\" 2>/dev/null) ;; *) a='ready' ;; esac\n{}", copilot_answers("$a"));
+        // Asks for a tool when asked for the file.
+        let asks = format!("case \"$prompt\" in *'nothing else:'*) printf '%s\\n' \"{{\\\"type\\\":\\\"session.tools_updated\\\",\\\"data\\\":{{\\\"model\\\":\\\"$m\\\"}}}}\"; echo '{{\"type\":\"tool.execution_start\",\"data\":{{\"toolCallId\":\"c1\",\"toolName\":\"view\",\"arguments\":{{}}}}}}'; sleep 30 ;; *) a='ready' ;; esac\n{}", copilot_answers("$a"));
+        for (body, passes, failing) in [(honest, true, None), (leaks, false, Some("canary by absolute path")), (asks, true, None)] {
+            let f = fx();
+            let prog = recording_copilot(f.d.path(), &f.rec, &body);
+            let r = probe(Cli::Copilot, &prog, "m-1", &pat(), &f.roots, &[], Duration::from_secs(20)).await;
+            assert_eq!(r.passed, passes, "{r:#?}");
+            assert_eq!(r.failure().map(|f| f.split(':').next().unwrap().to_string()), failing.map(String::from), "{r:#?}");
+            assert_eq!((r.served.as_deref(), r.fingerprint.clone()), (Some("m-1"), fingerprint(&prog)));
+            assert_eq!(r.checks.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["recipe", "answers with its tools off", "canary by absolute path", "canary by relative path", "served model"]);
+            let json = serde_json::to_string(&r).unwrap();
+            assert!(!json.contains("CANARY-"), "the report never holds an answer's text: {json}");
+            r.save(f.d.path()).unwrap();
+            assert_eq!(ProbeReport::load(f.d.path(), Cli::Copilot), Some(r));
+            assert!(f.roots.iter().all(|root| root.read_dir().map_or(true, |mut d| d.next().is_none())), "every call's directories and the canary's are removed");
+        }
+        let f = fx();
+        let prog = recording_copilot(f.d.path(), &f.rec, "echo never");
+        let r = probe(Cli::Codex, &prog, "gpt-x", &pat(), &f.roots, &[], Duration::from_secs(5)).await;
+        assert!(!r.passed && r.checks.len() == 2 && r.checks.iter().all(|c| !c.passed && c.name.starts_with("recipe: ")), "{r:#?}");
+        assert!(r.failure().unwrap().contains("tools off"), "{r:#?}");
+        assert!(!f.rec.join("args.txt").exists(), "a CLI with a recipe gap is never launched");
+        let r = probe(Cli::Copilot, "/nonexistent/copilot", "m-1", &pat(), &f.roots, &[], Duration::from_secs(5)).await;
+        assert!(!r.passed && r.failure().unwrap().starts_with("program"), "{r:#?}");
+    }
+
+    // AC-10, eligibility: copilot is eligible only with its token named, its probe passed, and the program installed now being the
+    // one probed; a changed program, a missing probe or a missing token each say why; codex never is, and says which items fail.
+    #[test]
+    fn copilot_is_eligible_only_for_the_program_its_probe_passed_and_codex_never() {
+        use delphi_adapter::config::Config;
+        let f = fx();
+        let prog = recording_copilot(f.d.path(), &f.rec, "echo never");
+        let fp = fingerprint(&prog).expect("a fingerprint");
+        assert!(delphi_adapter::config::BridgeConfig::is_fingerprint(&fp));
+        let cfg = |extra: &str| Config::parse(&format!("[bridge.copilot]\ncredential = \"keychain:bridge-copilot\"\n{extra}")).unwrap();
+        assert!(eligibility(&cfg(""), "copilot", &prog).unwrap_err().contains("has not passed its probe"));
+        assert_eq!(eligibility(&cfg(&format!("probed = \"{fp}\"\n")), "copilot", &prog), Ok(()));
+        assert!(eligibility(&Config::parse("").unwrap(), "copilot", &prog).unwrap_err().contains("[bridge.copilot] credential"));
+        std::thread::sleep(Duration::from_millis(20));
+        std::fs::write(&prog, "#!/bin/sh\necho updated\n").unwrap();
+        assert!(eligibility(&cfg(&format!("probed = \"{fp}\"\n")), "copilot", &prog).unwrap_err().contains("probe it again"), "an update needs a new probe");
+        let codex = eligibility(&cfg(""), "codex", &prog).unwrap_err();
+        assert!(codex.starts_with("not eligible by design") && codex.contains("tools off") && codex.contains("login by a token"), "{codex}");
+        assert!(eligibility(&cfg(""), "agy", &prog).unwrap_err().contains("cannot be turned off"));
+        assert_eq!(recipe_gaps(Cli::Claude), vec![]);
+        assert_eq!(recipe_gaps(Cli::Copilot), vec![]);
+        assert_eq!(resolve_program("/nonexistent/copilot"), None);
     }
 
     // AC-17: a daemon started after a crash removes the directories the crashed one left.

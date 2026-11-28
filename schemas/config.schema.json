@@ -375,6 +375,15 @@
           "properties": {
             "credential": { "type": "string", "description": "A credential reference (never the token itself) for the subscription token that `claude setup-token` makes, for example `keychain:bridge-claude`. The daemon reads it at each launch and gives it to the CLI in its environment only. Absent: the claude CLI serves no single call." }
           }
+        },
+        "copilot": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The copilot CLI through the bridge (specs/143 slice C). It serves single calls only with both keys: its token named and its probe passed for the program installed now.",
+          "properties": {
+            "credential": { "type": "string", "description": "A credential reference (never the token itself) for a fine-grained personal access token with the Copilot Requests permission, for example `keychain:bridge-copilot`. The daemon reads it at each launch and gives it to the CLI as COPILOT_GITHUB_TOKEN in its environment only." },
+            "probed": { "type": "string", "pattern": "^[0-9a-f]{16}$", "description": "The fingerprint of the copilot program whose one-prompt probe passed, written by `delphi bridge setup copilot`. A program with another fingerprint (an update) is not launched until it is probed again." }
+          }
         }
       }
     },

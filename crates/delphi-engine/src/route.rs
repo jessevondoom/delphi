@@ -95,24 +95,35 @@ pub struct RouteRequest {
 /// through the bridge (`route::tests::the_marked_callers_are_the_tested_callers`).
 pub const SINGLE_CALLERS: [&str; 7] = ["decision_run.rs", "fact_judge.rs", "library_acquire_run.rs", "library_page_validate.rs", "page_run.rs", "research.rs", "summary.rs"];
 
-/// Whether a harness CLI can be run for one prompt with its tools off (`specs/143` §2.1 item 3), or why not.
+/// Whether a harness CLI can be run for one prompt with its tools off **by construction** (`specs/143` §2.1 item 3, slice C), or
+/// why not. `copilot` can, and is eligible once its probe has passed (`single_call_unable`); `codex` and `agy` cannot, whatever a
+/// probe would show, because their tools cannot be turned off by the launch (`harness_single::recipe_gaps` names each item).
 pub fn single_call_cli(harness: &str) -> Result<(), &'static str> {
     match harness {
-        "claude" => Ok(()),
+        "claude" | "copilot" => Ok(()),
         "agy" => Err("its tools cannot be turned off, so it never serves a single call"),
-        "codex" | "copilot" => Err("its one-prompt mode has not been probed, so it does not serve a single call yet"),
+        "codex" => Err(CODEX_NOT_ELIGIBLE),
         _ => Err("the single-turn bridge does not know this CLI"),
     }
 }
 
+/// Why `codex` never serves a single call (`specs/143` slice C): the two recipe items it has no equivalent for.
+pub const CODEX_NOT_ELIGIBLE: &str = "not eligible by design: `codex exec` has no setting that leaves the model with no tools (only per-tool switches, so a tool a new release adds is on), and no way to sign in by a token in the child's environment alone";
+
 /// Why this harness endpoint cannot serve a single call whatever `[routing] single_call_harness` says, or `None` when it can:
-/// its CLI cannot run one prompt with its tools off (§2.1 item 3), or no subscription token is named for it (§2.9 item 4: the
-/// bridge signs the CLI in by a token of its own and never by the operator's own login, so without one there is nothing to run).
+/// its CLI cannot run one prompt with its tools off (§2.1 item 3), no subscription token is named for it (§2.9 item 4: the
+/// bridge signs the CLI in by a token of its own and never by the operator's own login, so without one there is nothing to run),
+/// or, for a CLI slice C added, its probe has not passed (AC-10). Whether the installed program is still the one probed is the
+/// engine's to check at launch, which can read the file; routing reads only the configuration.
 pub fn single_call_unable(cfg: &Config, ep: &delphi_adapter::config::Endpoint) -> Option<String> {
-    if let Err(why) = single_call_cli(ep.harness.as_deref().unwrap_or("claude")) {
+    let harness = ep.harness.as_deref().unwrap_or("claude");
+    if let Err(why) = single_call_cli(harness) {
         return Some(why.to_string());
     }
-    cfg.bridge.claude_credential.is_none().then(|| format!("no subscription token is named for it ({})", delphi_adapter::config::BridgeConfig::CLAUDE_CREDENTIAL_KEY))
+    if cfg.bridge.credential_for(harness).is_none() {
+        return Some(format!("no subscription token is named for it ({})", delphi_adapter::config::BridgeConfig::credential_key(harness)));
+    }
+    (harness == "copilot" && cfg.bridge.copilot_probed.is_none()).then(|| format!("its one-prompt mode has not passed its probe ({}; `delphi bridge setup copilot` runs it)", delphi_adapter::config::BridgeConfig::COPILOT_PROBED_KEY))
 }
 
 /// True when `[routing] single_call_harness = "off"` is what keeps an allowed harness from serving single calls: a `no_route`
@@ -1148,7 +1159,28 @@ order = { claude = ["direct", "bedrock"] }
                 assert_eq!(r.key().map(|k| k.endpoint_id.as_str()), (mode != "off").then_some("claude-sub"), "{mode} {tier}");
             }
         }
-        assert_eq!((single_call_cli("claude"), single_call_cli("agy").is_err(), single_call_cli("codex").is_err(), single_call_cli("copilot").is_err(), single_call_cli("other").is_err()), (Ok(()), true, true, true, true));
+        assert_eq!((single_call_cli("claude"), single_call_cli("agy").is_err(), single_call_cli("codex").is_err(), single_call_cli("copilot"), single_call_cli("other").is_err()), (Ok(()), true, true, Ok(()), true));
+    }
+
+    // AC-10 in routing: a `copilot` harness serves a single call only with its token named **and** its probe passed; a `codex`
+    // harness never does, whatever is named for it. Either way the reason is said.
+    #[test]
+    fn copilot_serves_a_single_call_only_after_its_probe_and_codex_never() {
+        let copilot = "\n[[endpoints]]\nid = \"copilot-claude\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"copilot\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n[[endpoints]]\nid = \"codex-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"codex\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n";
+        let (head, _) = CONFIG.split_once("[access]").unwrap();
+        let with = |bridge: &str| Config::parse(&format!("{head}{copilot}\n[access]\nallowed_endpoints = [\"copilot-claude\", \"codex-sub\"]\n{bridge}")).unwrap();
+        let none = with("");
+        let r = resolve_route(&none, &[], NOW, &single("writer", "workhorse"));
+        assert!(why_not(&r, "copilot-claude").contains("[bridge.copilot] credential"), "{r:?}");
+        assert!(why_not(&r, "codex-sub").contains("not eligible by design"), "{r:?}");
+        let unprobed = with("[bridge.copilot]\ncredential = \"keychain:bridge-copilot\"\n");
+        let r = resolve_route(&unprobed, &[], NOW, &single("writer", "workhorse"));
+        assert!(why_not(&r, "copilot-claude").contains("has not passed its probe"), "{r:?}");
+        let probed = with("[bridge.copilot]\ncredential = \"keychain:bridge-copilot\"\nprobed = \"0123456789abcdef\"\n");
+        let r = resolve_route(&probed, &[], NOW, &single("writer", "workhorse"));
+        assert_eq!(r.key().map(|k| k.endpoint_id.as_str()), Some("copilot-claude"), "{r:?}");
+        // A tool loop is still never a harness's, probed or not.
+        assert!(resolve_route(&probed, &[], NOW, &RouteRequest { turn_by_turn: true, ..req("builder", "workhorse") }).key().is_none());
     }
 
     // AC-2: with a harness and an API endpoint both allowed and `auto`, a single call goes to the API endpoint, also when that

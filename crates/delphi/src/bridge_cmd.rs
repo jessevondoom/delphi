@@ -1,19 +1,24 @@
-//! `delphi bridge setup claude` (`specs/143` §2.9, slice G): give the single-turn bridge its subscription token.
+//! `delphi bridge setup claude|copilot|codex` (`specs/143` §2.9, slices G and C): give the single-turn bridge its token for a CLI.
 //!
 //! At a terminal it says first what the bridge spends (the operator's own subscription quota, shared with their own use) and that
-//! heavy or unattended use belongs on an API key (§3, §2.5). It then asks the operator to run `claude setup-token` themselves, takes
-//! the token with hidden input, and runs **one test call** through the bridge's own launch (`harness_single::launch`: a home built
-//! empty for the call, tools off, the token in the child's environment only). Only a token that answered is stored: in the keychain,
-//! under service `delphi` and account [`ENTRY`], so that the reference [`REFERENCE`] names it. The reference, never the token, is
-//! written to `[bridge.claude] credential` in `config.toml`, and the change is shown for the operator to ratify like any
-//! configuration.
+//! heavy or unattended use belongs on an API key (§3, §2.5). It then asks the operator to make the CLI's script token themselves
+//! (`claude setup-token`; for `copilot` a fine-grained personal access token with the Copilot Requests permission), takes it with
+//! hidden input, and tests it through the bridge's own launch (`harness_single`: a home built empty for the call, tools off, the
+//! token in the child's environment only). For `claude` the test is one call; for `copilot` it is **the probe** of its one-prompt
+//! mode (`harness_single::probe`, AC-10: the fixed prompt, the canary by two paths, the served model), and only a probe that passed
+//! makes it eligible: its fingerprint is written to `[bridge.copilot] probed`. Only a token that passed is stored: in the keychain,
+//! under service `delphi` and the CLI's account (`bridge-claude`, `bridge-copilot`), so that its `keychain:` reference names it.
+//! The reference, never the token, is written to `[bridge.<cli>] credential`, and the change is shown for the operator to ratify.
+//!
+//! `setup codex` asks for nothing and stores nothing: `codex` has no equivalent for two items of the recipe, so it is not eligible
+//! by design. It writes the probe's report (which names the items) for the doctor, and exits 1.
 //!
 //! Without a terminal it asks nothing and stores nothing: it takes `--credential` with a reference (`keychain:name`, `env:NAME`,
 //! `command:[…]`), runs the test with the token that reference names, writes the reference, and does not ratify. Inside an agent seat
 //! it is refused whatever the flags.
 //!
 //! Delphi never reads the operator's own CLI login, never copies a credential file and never runs the test in the operator's own
-//! configuration home (§2.9 item 2): the test call is the bridge's launch, nothing else.
+//! configuration home (§2.9 item 2): the test is the bridge's launch, nothing else.
 //!
 //! Everything that touches the world goes through [`Ui`], [`Env`] and a [`Tester`], so the flow is tested with scripted answers, a
 //! fake keychain and a fake call.
@@ -24,7 +29,7 @@ use delphi_adapter::credential::{CredentialRef, Secret};
 use std::path::{Path, PathBuf};
 use toml_edit::{value, DocumentMut, Item, Table};
 
-/// The keychain account the token is kept under (service `delphi`).
+/// The keychain account the `claude` token is kept under (service `delphi`).
 pub const ENTRY: &str = "bridge-claude";
 /// The reference written to `[bridge.claude] credential`.
 pub const REFERENCE: &str = "keychain:bridge-claude";
@@ -33,13 +38,56 @@ pub const TEST_MODEL: &str = "haiku";
 /// The test call's prompt: public words, the same on every install.
 pub const TEST_PROMPT: &str = "Reply with the single word: ready";
 
-const USAGE: &str = "usage: delphi bridge setup claude [--credential <keychain:name|env:NAME|command:[...]>] [--no-test] [--home <dir>] [--workspace <name>]";
+const USAGE: &str = "usage: delphi bridge setup claude|copilot [--credential <keychain:name|env:NAME|command:[...]>] [--model <id>] [--no-test] [--home <dir>] [--workspace <name>]\n       delphi bridge setup codex [--home <dir>] [--workspace <name>]";
 
 /// §3: said before a token is asked for, and in the documentation wherever the bridge is described.
 pub const QUOTA_NOTICE: &str = "The bridge lets Delphi's background jobs (topic pages, their validator, summaries, the scout's own calls) use your Claude subscription through your own `claude` CLI, one prompt and one answer with its tools off. Every bridged call spends your own subscription quota, the same quota your own use of Claude draws on. It is for you alone, on this machine. For heavy or unattended use, add an API-key endpoint instead (an [[endpoints]] entry with path = \"api\"): the vendor asks that products use API keys, and an API key does not share your plan's limits. You can keep every bridged job manual with [bridge.jobs].";
 
-/// One test call with `token`: the first words of the answer, or why it failed.
-pub type Tester<'a> = &'a dyn Fn(&Secret) -> Result<String, String>;
+/// The same notice for `copilot` (§3).
+pub const COPILOT_QUOTA_NOTICE: &str = "The bridge lets Delphi's background jobs (topic pages, their validator, summaries, the scout's own calls) use your GitHub Copilot plan through your own `copilot` CLI, one prompt and one answer with every tool off. Every bridged call spends your own plan's requests, the same requests your own use of Copilot draws on. It is for you alone, on this machine. For heavy or unattended use, add an API-key endpoint instead (an [[endpoints]] entry with path = \"api\"), which does not share your plan's limits. You can keep every bridged job manual with [bridge.jobs].";
+
+/// One CLI the command can set up.
+pub struct Target {
+    pub cli: &'static str,
+    /// The keychain account (service `delphi`).
+    pub entry: &'static str,
+    pub reference: &'static str,
+    pub notice: &'static str,
+    /// How the operator makes the token themselves.
+    pub make_token: &'static str,
+    /// Why a pasted value is not this CLI's token, or `None` when it may be.
+    pub not_a_token: fn(&str) -> Option<&'static str>,
+}
+
+fn not_a_claude_token(t: &str) -> Option<&'static str> {
+    (t.len() < 20 || t.chars().any(char::is_whitespace)).then_some("That does not look like a token")
+}
+
+/// `copilot` takes a fine-grained personal access token (`github_pat_`), an OAuth token (`gho_`) or a user-to-server token (`ghu_`);
+/// a classic personal access token (`ghp_`) is not supported (GitHub's documentation for the CLI).
+fn not_a_copilot_token(t: &str) -> Option<&'static str> {
+    if t.starts_with("ghp_") {
+        return Some("A classic personal access token (ghp_) is not supported by copilot; make a fine-grained one");
+    }
+    let shaped = ["github_pat_", "gho_", "ghu_"].iter().any(|p| t.starts_with(p)) && t.len() >= 20 && !t.chars().any(char::is_whitespace);
+    (!shaped).then_some("That does not look like a GitHub token (github_pat_…)")
+}
+
+pub const CLAUDE: Target = Target { cli: "claude", entry: ENTRY, reference: REFERENCE, notice: QUOTA_NOTICE, make_token: "In another terminal, run `claude setup-token` yourself and sign in. It prints a long-lived token for your subscription. Delphi does not run it for you and never reads your own `claude` login.", not_a_token: not_a_claude_token };
+
+pub const COPILOT: Target = Target { cli: "copilot", entry: "bridge-copilot", reference: "keychain:bridge-copilot", notice: COPILOT_QUOTA_NOTICE, make_token: "In your browser, make a fine-grained personal access token yourself (github.com, Settings, Developer settings, Personal access tokens, Fine-grained tokens), owned by your own account, with the account permission \"Copilot Requests\" and nothing else. Delphi does not make it for you and never reads your own `copilot` or `gh` login.", not_a_token: not_a_copilot_token };
+
+/// What a test that passed found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Passed {
+    /// One line for the screen, in counts and fixed words.
+    pub summary: String,
+    /// The fingerprint to write to `[bridge.copilot] probed`: a probe passed for that program.
+    pub probed: Option<String>,
+}
+
+/// The test with `token`: what passed, or why it failed.
+pub type Tester<'a> = &'a dyn Fn(&Secret) -> Result<Passed, String>;
 
 pub struct Opts {
     pub home: PathBuf,
@@ -52,25 +100,36 @@ pub struct Opts {
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Outcome {
-    /// The reference written to `[bridge.claude] credential`; `None` when nothing was written.
+    /// The reference written to `[bridge.<cli>] credential`; `None` when nothing was written.
     pub reference: Option<String>,
     /// `None`: not run (`--no-test`).
     pub test_ok: Option<bool>,
     pub stored: bool,
     pub ratified: bool,
+    /// The fingerprint written to `[bridge.copilot] probed`.
+    pub probed: Option<String>,
 }
 
-/// Write `credential = <reference>` under `[bridge.claude]`, keeping the rest of the file as it is.
-fn write_reference(doc: &mut DocumentMut, reference: &str) {
+/// Write `credential = <reference>` under `[bridge.<cli>]`, keeping the rest of the file as it is. For `copilot`, `probed` is the
+/// fingerprint a passing probe gave, or removed when no probe passed in this run.
+fn write_reference(doc: &mut DocumentMut, cli: &str, reference: &str, probed: Option<&str>) {
     let bridge = doc.entry("bridge").or_insert_with(|| {
         let mut t = Table::new();
         t.set_implicit(true);
         Item::Table(t)
     });
     let Some(bridge) = bridge.as_table_mut() else { return };
-    let claude = bridge.entry("claude").or_insert_with(|| Item::Table(Table::new()));
-    if let Some(t) = claude.as_table_mut() {
+    let block = bridge.entry(cli).or_insert_with(|| Item::Table(Table::new()));
+    if let Some(t) = block.as_table_mut() {
         t["credential"] = value(reference);
+        if cli == "copilot" {
+            match probed {
+                Some(f) => t["probed"] = value(f),
+                None => {
+                    t.remove("probed");
+                }
+            }
+        }
     }
 }
 
@@ -100,10 +159,16 @@ fn ratify(ui: &mut dyn Ui, home: &Path, ws_dir: &Path, ask: bool) -> bool {
     all
 }
 
-/// The flow. `resolve` reads the token a reference names (for `--credential`); `test` is `None` with `--no-test`.
+#[cfg(test)]
+/// The flow for `claude`. `resolve` reads the token a reference names (for `--credential`); `test` is `None` with `--no-test`.
 pub fn run(ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str) -> Option<Secret>, test: Option<Tester>, o: &Opts) -> Result<Outcome> {
-    ui.say("Delphi bridge setup: claude\n");
-    ui.say(QUOTA_NOTICE);
+    run_for(&CLAUDE, ui, env, resolve, test, o)
+}
+
+/// The flow for `t`'s CLI.
+pub fn run_for(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str) -> Option<Secret>, test: Option<Tester>, o: &Opts) -> Result<Outcome> {
+    ui.say(&format!("Delphi bridge setup: {}\n", t.cli));
+    ui.say(t.notice);
     let cfg_path = o.ws_dir.join("config.toml");
     let text = std::fs::read_to_string(&cfg_path).map_err(|e| anyhow!("{}: {}", cfg_path.display(), e))?;
     let mut doc: DocumentMut = text.parse().map_err(|e| anyhow!("config.toml is not valid TOML: {}", e))?;
@@ -115,58 +180,64 @@ pub fn run(ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str) -> Option<Secr
             Ok(CredentialRef::Env(_)) | Ok(CredentialRef::Keychain(_)) | Ok(CredentialRef::Command(_)) => {}
             Ok(_) => bail!("--credential takes a reference to where the token is kept: keychain:name, env:NAME or command:[...]"),
             // The value is not repeated: what was passed may be the token itself.
-            Err(_) => bail!("--credential takes a reference such as {REFERENCE}, never the token itself"),
+            Err(_) => bail!("--credential takes a reference such as {}, never the token itself", t.reference),
         }
         (c.clone(), resolve(c), false)
     } else if o.from_flags {
         bail!("without a terminal, pass --credential with a reference to where the token is kept (never the token itself)\n{USAGE}");
     } else {
-        ui.say("\nIn another terminal, run `claude setup-token` yourself and sign in. It prints a long-lived token for your subscription. Delphi does not run it for you and never reads your own `claude` login.");
-        let t = ui.secret("Paste the token here (it is not shown)");
-        let t = t.trim();
-        if t.len() < 20 || t.chars().any(char::is_whitespace) {
-            ui.say("  That does not look like a token; nothing was saved.");
+        ui.say(&format!("\n{}", t.make_token));
+        let typed = ui.secret("Paste the token here (it is not shown)");
+        let typed = typed.trim();
+        if let Some(why) = (t.not_a_token)(typed) {
+            ui.say(&format!("  {why}; nothing was saved."));
             return Ok(out);
         }
-        (REFERENCE.to_string(), Some(Secret::new(t.to_string(), None)), true)
+        (t.reference.to_string(), Some(Secret::new(typed.to_string(), None)), true)
     };
 
-    // 2. One test call through the bridge's own launch. A token typed here is tested before it is stored.
+    // 2. The test through the bridge's own launch (for copilot, the probe). A token typed here is tested before it is stored.
     if let Some(test) = test {
         let Some(token) = token.as_ref() else {
-            ui.say(&format!("  ✗ test call: `{reference}` names no token that can be read; nothing was written."));
+            ui.say(&format!("  ✗ test: `{reference}` names no token that can be read; nothing was written."));
             out.test_ok = Some(false);
             return Ok(out);
         };
-        ui.say("\nOne test call (a few thousand tokens of your quota)…");
+        ui.say(if t.cli == "copilot" { "\nThe probe: three calls through the bridge (a few of your plan's requests)…" } else { "\nOne test call (a few thousand tokens of your quota)…" });
         match test(token) {
-            Ok(words) => {
-                ui.say(&format!("  ✓ test call: claude answered ({} characters)", words.chars().count()));
+            Ok(passed) => {
+                ui.say(&format!("  ✓ {}", passed.summary));
                 out.test_ok = Some(true);
+                out.probed = passed.probed;
             }
             Err(why) => {
-                ui.say(&format!("  ✗ test call: {why}"));
+                ui.say(&format!("  ✗ {why}"));
                 ui.say("  The token was not stored and config.toml was not changed.");
                 out.test_ok = Some(false);
                 return Ok(out);
             }
         }
+    } else if t.cli == "copilot" {
+        ui.say("\nNo probe (--no-test): copilot stays ineligible for single calls until its probe passes; run this command again without --no-test.");
     }
 
     // 3. The token in the keychain, never in a file.
     if typed {
-        let t = token.as_ref().expect("typed");
-        env.secret_set(ENTRY, t.expose()).map_err(|e| anyhow!("could not store the token in your keychain: {}", e))?;
+        let secret = token.as_ref().expect("typed");
+        env.secret_set(t.entry, secret.expose()).map_err(|e| anyhow!("could not store the token in your keychain: {}", e))?;
         out.stored = true;
-        ui.say("  The token is stored in your keychain (service delphi, account bridge-claude), not in config.toml.");
+        ui.say(&format!("  The token is stored in your keychain (service delphi, account {}), not in config.toml.", t.entry));
     }
 
     // 4. The reference in config.toml, checked by the daemon's own parser before it is saved.
-    write_reference(&mut doc, &reference);
+    write_reference(&mut doc, t.cli, &reference, out.probed.as_deref());
     let written = doc.to_string();
     delphi_adapter::config::Config::parse(&written).map_err(|e| anyhow!("the change would not parse: {}", e.join("; ")))?;
     std::fs::write(&cfg_path, written)?;
-    ui.say(&format!("  [bridge.claude] credential = \"{reference}\""));
+    ui.say(&format!("  [bridge.{}] credential = \"{reference}\"", t.cli));
+    if let Some(f) = &out.probed {
+        ui.say(&format!("  [bridge.copilot] probed = \"{f}\" (the program whose probe passed)"));
+    }
     out.reference = Some(reference);
 
     // 5. The change, for the operator to ratify.
@@ -177,32 +248,75 @@ pub fn run(ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str) -> Option<Secr
         Some(false) => "failed",
         None => "not run",
     };
-    ui.say(&format!("\nDone. Test call: {test}. {}", if out.ratified { "Ratified." } else { "Not ratified yet." }));
+    ui.say(&format!("\nDone. {}: {test}. {}", if t.cli == "copilot" { "Probe" } else { "Test call" }, if out.ratified { "Ratified." } else { "Not ratified yet." }));
     Ok(out)
 }
 
-/// The test call the command makes: the bridge's own launch (`harness_single`), one prompt, tools off, the token in the child's
-/// environment only, the call's home and working directory removed afterwards. Only the length of the answer is printed.
-fn bridge_test(home: &Path, ws_dir: &Path, token: &Secret) -> Result<String, String> {
+/// The test call the command makes for `claude`: the bridge's own launch (`harness_single`), one prompt, tools off, the token in the
+/// child's environment only, the call's home and working directory removed afterwards. Only the length of the answer is printed.
+fn bridge_test(home: &Path, ws_dir: &Path, token: &Secret) -> Result<Passed, String> {
     use delphi_engine::harness_single as bridge;
     let call = bridge::CallHome::make(&bridge::roots(home), &[ws_dir.to_path_buf()])?;
     let launch = bridge::launch("claude", TEST_MODEL, TEST_PROMPT.into(), &call, Some(token.clone()));
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-    rt.block_on(bridge::run(&launch, std::time::Duration::from_secs(90))).map(|a| a.text).map_err(|e| e.to_string())
+    let a = rt.block_on(bridge::run(&launch, std::time::Duration::from_secs(90))).map_err(|e| format!("test call: {e}"))?;
+    Ok(Passed { summary: format!("test call: claude answered ({} characters)", a.text.chars().count()), probed: None })
 }
 
-/// `delphi bridge …` from the command line. Exit codes: 0 set up · 1 the test failed or nothing was saved · 2 usage or refusal.
+/// The probe the command runs for `cli` (`harness_single::probe`, AC-10), its report kept for the doctor. `Ok` only when every check
+/// passed, with the fingerprint of the program probed.
+fn bridge_probe(cli: delphi_engine::harness::Cli, program: &str, model: &str, home: &Path, ws_dir: &Path, token: &Secret) -> Result<Passed, String> {
+    use delphi_engine::harness_single as bridge;
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
+    let r = rt.block_on(bridge::probe(cli, program, model, token, &bridge::roots(home), &[ws_dir.to_path_buf()], std::time::Duration::from_secs(120)));
+    let _ = r.save(home);
+    let lines: Vec<String> = r.checks.iter().map(|c| format!("{} {}: {}", if c.passed { "✓" } else { "✗" }, c.name, c.detail)).collect();
+    match (r.passed, r.fingerprint.clone()) {
+        (true, Some(f)) => Ok(Passed { summary: format!("probe passed for model `{model}` (served: {})\n    {}", r.served.as_deref().unwrap_or("?"), lines.join("\n    ")), probed: Some(f) }),
+        _ => Err(format!("probe failed; {} stays ineligible for single calls\n    {}", cli.program(), lines.join("\n    "))),
+    }
+}
+
+/// The model the copilot probe asks for: `--model`, else the first model of an allowed `copilot` harness endpoint.
+fn copilot_probe_model(ws_dir: &Path, flag: Option<String>) -> Option<String> {
+    use delphi_adapter::config::{AccessPath, Config};
+    flag.or_else(|| {
+        let cfg = Config::parse(&std::fs::read_to_string(ws_dir.join("config.toml")).ok()?).ok()?;
+        cfg.pool_entries().into_iter().find(|k| cfg.endpoint(&k.endpoint_id).is_some_and(|e| e.path == AccessPath::Harness && e.harness.as_deref() == Some("copilot") && cfg.is_allowed(&e.id))).map(|k| k.model_id)
+    })
+}
+
+/// `delphi bridge setup codex`: nothing is asked, stored or written to config.toml. The probe's report, which names each item of the
+/// recipe `codex` has no equivalent for, is kept for the doctor. Exit 1.
+fn setup_codex(home: &Path) -> i32 {
+    use delphi_engine::harness::Cli;
+    use delphi_engine::harness_single as bridge;
+    println!("Delphi bridge setup: codex\n");
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return 1 };
+    let r = rt.block_on(bridge::probe(Cli::Codex, "codex", "", &Secret::new(String::new(), None), &bridge::roots(home), &[], std::time::Duration::from_secs(1)));
+    let _ = r.save(home);
+    println!("codex is not eligible for single calls through the bridge, by design: the launch cannot be built with its tools off by construction.");
+    for c in &r.checks {
+        println!("  ✗ {}: {}", c.name, c.detail);
+    }
+    println!("\nNothing was asked for, stored or written. Single calls can go to an API-key endpoint (path = \"api\"), or through claude or copilot (`delphi bridge setup claude|copilot`).");
+    1
+}
+
+/// `delphi bridge …` from the command line. Exit codes: 0 set up · 1 the test or probe failed, nothing was saved, or the CLI is not
+/// eligible (codex) · 2 usage or refusal.
 pub fn cli(home: &Path, ws_dir: &Path, args: &[String]) -> i32 {
     use std::io::IsTerminal;
-    if args.first().map(String::as_str) != Some("setup") || args.get(1).map(String::as_str) != Some("claude") {
-        eprintln!("delphi bridge: only `setup claude` exists so far\n{USAGE}");
+    let which = args.get(1).map(String::as_str);
+    if args.first().map(String::as_str) != Some("setup") || !matches!(which, Some("claude" | "copilot" | "codex")) {
+        eprintln!("delphi bridge: `setup claude`, `setup copilot` and `setup codex` exist\n{USAGE}");
         return 2;
     }
     if crate::xenia_terminal::inside_an_agent_seat() {
         eprintln!("delphi bridge setup: refused inside an agent seat; giving the bridge a subscription token is the operator's act, at a terminal");
         return 2;
     }
-    let known = ["--credential", "--home", "--workspace"];
+    let known = ["--credential", "--home", "--workspace", "--model"];
     let mut skip = false;
     for a in args.iter().skip(2) {
         if skip {
@@ -214,10 +328,20 @@ pub fn cli(home: &Path, ws_dir: &Path, args: &[String]) -> i32 {
             return 2;
         }
     }
+    if which == Some("codex") {
+        return setup_codex(home);
+    }
+    let target = if which == Some("copilot") { &COPILOT } else { &CLAUDE };
     let tty = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
     let o = Opts { home: home.to_path_buf(), ws_dir: ws_dir.to_path_buf(), credential: crate::flag(args, "--credential"), from_flags: !tty };
     if !tty && o.credential.is_none() {
         eprintln!("delphi bridge setup: needs a terminal (it takes the token with hidden input). Without one, pass --credential with a reference to where the token is kept.\n{USAGE}");
+        return 2;
+    }
+    let no_test = args.iter().any(|a| a == "--no-test");
+    let model = if target.cli == "copilot" { copilot_probe_model(ws_dir, crate::flag(args, "--model")) } else { None };
+    if target.cli == "copilot" && model.is_none() && !no_test {
+        eprintln!("delphi bridge setup copilot: the probe needs a model: pass --model <id> (copilot never uses `auto`), or allow a copilot harness endpoint first\n{USAGE}");
         return 2;
     }
     let resolve = |c: &str| -> Option<Secret> {
@@ -227,9 +351,15 @@ pub fn cli(home: &Path, ws_dir: &Path, args: &[String]) -> i32 {
             _ => None,
         }
     };
-    let tester = |t: &Secret| bridge_test(home, ws_dir, t);
-    let test: Option<Tester> = if args.iter().any(|a| a == "--no-test") { None } else { Some(&tester) };
-    match run(&mut crate::setup::TerminalUi { auto: !tty }, &crate::setup::RealEnv, &resolve, test, &o) {
+    let claude_test = |t: &Secret| bridge_test(home, ws_dir, t);
+    let model = model.unwrap_or_default();
+    let copilot_probe = |t: &Secret| bridge_probe(delphi_engine::harness::Cli::Copilot, "copilot", &model, home, ws_dir, t);
+    let test: Option<Tester> = match (no_test, target.cli) {
+        (true, _) => None,
+        (false, "copilot") => Some(&copilot_probe),
+        _ => Some(&claude_test),
+    };
+    match run_for(target, &mut crate::setup::TerminalUi { auto: !tty }, &crate::setup::RealEnv, &resolve, test, &o) {
         Ok(out) if out.reference.is_some() && out.test_ok != Some(false) => 0,
         Ok(_) => 1,
         Err(e) => {
@@ -478,6 +608,63 @@ mod tests {
         None
     }
 
+    fn passed() -> Passed {
+        Passed { summary: "test call: claude answered (5 characters)".into(), probed: None }
+    }
+
+    const PAT: &str = "github_pat_11FIXTURE0000_bridgecopilot0001";
+
+    // Slice C, AC-10: copilot is written eligible only by a probe that passed: the token typed is the one probed, it is kept under
+    // `bridge-copilot`, and the reference and the probed program's fingerprint are written; a probe that fails stores nothing and
+    // writes nothing; a classic token is refused before anything is run; `--no-test` writes the reference and no probe, so the CLI
+    // stays ineligible.
+    #[test]
+    fn copilot_is_written_eligible_only_by_a_probe_that_passed() {
+        let (_d, o) = workspace();
+        let kc = Keychain::default();
+        let seen = RefCell::new(Vec::new());
+        let probe = |t: &Secret| {
+            seen.borrow_mut().push(t.expose().to_string());
+            Ok(Passed { summary: "probe passed".into(), probed: Some("0123456789abcdef".into()) })
+        };
+        let mut ui = Script { secret: PAT.into(), ..Default::default() };
+        let out = run_for(&COPILOT, &mut ui, &kc, &no_resolve, Some(&probe), &o).unwrap();
+        assert_eq!((out.reference.as_deref(), out.test_ok, out.stored, out.probed.as_deref()), (Some("keychain:bridge-copilot"), Some(true), true, Some("0123456789abcdef")));
+        assert_eq!(seen.borrow().as_slice(), [PAT.to_string()]);
+        assert_eq!(kc.stored.borrow().as_slice(), [("bridge-copilot".to_string(), PAT.to_string())]);
+        assert_eq!(ui.said[1], COPILOT_QUOTA_NOTICE);
+        assert!(ui.said.iter().any(|s| s.contains("Copilot Requests")));
+        let cfg = std::fs::read_to_string(o.ws_dir.join("config.toml")).unwrap();
+        let parsed = delphi_adapter::config::Config::parse(&cfg).unwrap();
+        assert_eq!((parsed.bridge.copilot_credential.as_deref(), parsed.bridge.copilot_probed.as_deref(), parsed.bridge.claude_credential.as_deref()), (Some("keychain:bridge-copilot"), Some("0123456789abcdef"), None));
+        assert!(!cfg.contains(PAT) && !ui.said.join("
+").contains(PAT));
+
+        // A probe that fails: nothing stored, nothing written.
+        let (_d, o) = workspace();
+        let before = std::fs::read_to_string(o.ws_dir.join("config.toml")).unwrap();
+        let kc = Keychain::default();
+        let fails = |_: &Secret| Err("probe failed; copilot stays ineligible for single calls".to_string());
+        let mut ui = Script { secret: PAT.into(), ..Default::default() };
+        let out = run_for(&COPILOT, &mut ui, &kc, &no_resolve, Some(&fails), &o).unwrap();
+        assert_eq!((out.reference, out.test_ok, out.stored, out.probed), (None, Some(false), false, None));
+        assert_eq!(std::fs::read_to_string(o.ws_dir.join("config.toml")).unwrap(), before);
+        // A classic token is refused before any probe.
+        let never = |_: &Secret| -> Result<Passed, String> { panic!("not probed") };
+        let mut ui = Script { secret: "ghp_classicclassicclassic0001".into(), ..Default::default() };
+        let out = run_for(&COPILOT, &mut ui, &kc, &no_resolve, Some(&never), &o).unwrap();
+        assert!(out.reference.is_none() && ui.said.iter().any(|s| s.contains("classic")));
+        assert!(kc.stored.borrow().is_empty());
+        // `--no-test`: the reference, no probe, so not eligible.
+        let mut o = o;
+        o.from_flags = true;
+        o.credential = Some("env:BRIDGE_COPILOT".into());
+        let out = run_for(&COPILOT, &mut Script::default(), &kc, &no_resolve, None, &o).unwrap();
+        assert_eq!((out.reference.as_deref(), out.probed), (Some("env:BRIDGE_COPILOT"), None));
+        let parsed = delphi_adapter::config::Config::parse(&std::fs::read_to_string(o.ws_dir.join("config.toml")).unwrap()).unwrap();
+        assert_eq!((parsed.bridge.copilot_credential.as_deref(), parsed.bridge.copilot_probed), (Some("env:BRIDGE_COPILOT"), None));
+    }
+
     // AC-19: the confirmation passes only at a terminal, outside a seat, with the exact word; a wrong word, no answer, no terminal or
     // a seat each refuse, and nothing is asked when it cannot pass.
     #[test]
@@ -511,7 +698,7 @@ mod tests {
         let seen = RefCell::new(Vec::new());
         let test = |t: &Secret| {
             seen.borrow_mut().push(t.expose().to_string());
-            Ok("ready".to_string())
+            Ok(passed())
         };
         let out = run(&mut ui, &kc, &no_resolve, Some(&test), &o).unwrap();
         assert_eq!((out.reference.as_deref(), out.test_ok, out.stored), (Some(REFERENCE), Some(true), true));
@@ -539,7 +726,7 @@ mod tests {
         let called = RefCell::new(0);
         let counts = |_: &Secret| {
             *called.borrow_mut() += 1;
-            Ok("ready".to_string())
+            Ok(passed())
         };
         let mut ui = Script { secret: "yes please".into(), ..Default::default() };
         let out = run(&mut ui, &kc, &no_resolve, Some(&counts), &o).unwrap();
@@ -555,7 +742,7 @@ mod tests {
         let (_d, mut o) = workspace();
         o.from_flags = true;
         let kc = Keychain::default();
-        let ok = |_: &Secret| Ok("ready".to_string());
+        let ok = |_: &Secret| Ok(passed());
         let mut ui = Script::default();
         assert!(run(&mut ui, &kc, &no_resolve, Some(&ok), &o).is_err(), "no reference");
         o.credential = Some(TOKEN.into());
