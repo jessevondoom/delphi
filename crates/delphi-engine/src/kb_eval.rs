@@ -854,13 +854,14 @@ impl RunPath {
     }
 }
 
-/// A view of amendment A1 (§10): what a search admits. Nothing but held text differs between the two, and private material is
-/// withheld in both (`specs/144` §2.6 item 3, the index's trace).
+/// A view of amendment A1 (§10): what a search admits. Both admit the operator's corpus as §2.2 measures it (untrusted text
+/// included: a registered project's research files are indexed untrusted); nothing but held text differs between the two, and private
+/// material is withheld in both (`specs/144` §2.6 item 3, the index's trace).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum View {
-    /// No held text admitted, as an acting role's default search (142 B's rule while 145's switch is off).
+    /// No held text admitted (`exclude_held`), as an acting role's default search treated it under the old table (142 B's rule).
     Default,
-    /// Held text admitted (`include_held`), as a reading role's default search, and every role's once 145's switch is on.
+    /// Held text admitted (`include_held`), as every role's default search does since 145's switch is on (slice B).
     Reading,
 }
 
@@ -891,14 +892,16 @@ impl View {
     }
 }
 
-/// The search options every path of a run starts from: every registered project's research included (as `kb search
-/// --all-projects` reads it), twenty results, the reranker off (the service never reranks), and the workspace's own ranking terms.
-/// Untrusted text is not admitted wholesale: held text is the one untrusted text a view admits ([`view_opts`], §10 item 1).
+/// The search options every path of a run starts from: the operator's view (§3: untrusted passages and every registered project's
+/// research included, as `kb search --all-projects` reads them), twenty results, the reranker off (the service never reranks), and
+/// the workspace's own ranking terms. A registered project's research files, most of a real set's relevant passages, are indexed
+/// untrusted, so without `include_untrusted` neither view could find them. Which held text is admitted is the view's ([`view_opts`]).
 pub fn run_opts(ws: &Path) -> crate::kb::SearchOpts {
     let projects: Vec<(String, String)> = crate::scope::project_entries(ws).into_iter().map(|p| (p.id.as_str().to_string(), p.name)).collect();
     crate::kb::SearchOpts {
         limit: RUN_CAP,
         cap: RUN_CAP,
+        include_untrusted: true,
         rerank_weight: 0.0,
         shared: (!projects.is_empty()).then(|| crate::kb::SharedResearch { projects, ..Default::default() }),
         ranking: crate::use_signals::ranking(ws),
@@ -906,14 +909,15 @@ pub fn run_opts(ws: &Path) -> crate::kb::SearchOpts {
     }
 }
 
-/// [`run_opts`] in one view: the same options, with held text admitted in `reading` only.
+/// [`run_opts`] in one view: the same options, with held text left out in `default` (`exclude_held`, which holds although every other
+/// untrusted text is admitted) and admitted in `reading`.
 pub fn view_opts(ws: &Path, view: View) -> crate::kb::SearchOpts {
-    crate::kb::SearchOpts { include_held: view == View::Reading, ..run_opts(ws) }
+    crate::kb::SearchOpts { include_held: view == View::Reading, exclude_held: view == View::Default, ..run_opts(ws) }
 }
 
 /// The options as a run file records them.
 fn opts_json(o: &crate::kb::SearchOpts) -> Value {
-    json!({"limit": o.limit, "cap": o.cap, "include_untrusted": o.include_untrusted, "include_held": o.include_held, "vec_weight": o.vec_weight, "natural_lex_weight": o.natural_lex_weight, "loose_weight": o.loose_weight, "rerank_weight": o.rerank_weight, "shared_projects": o.shared.as_ref().map_or(0, |s| s.projects.len()), "ranking": {"use_boost": o.ranking.use_boost, "dispute_penalty": o.ranking.dispute_penalty, "confidence_weight": o.ranking.confidence_weight}})
+    json!({"limit": o.limit, "cap": o.cap, "include_untrusted": o.include_untrusted, "include_held": o.include_held, "exclude_held": o.exclude_held, "vec_weight": o.vec_weight, "natural_lex_weight": o.natural_lex_weight, "loose_weight": o.loose_weight, "rerank_weight": o.rerank_weight, "shared_projects": o.shared.as_ref().map_or(0, |s| s.projects.len()), "ranking": {"use_boost": o.ranking.use_boost, "dispute_penalty": o.ranking.dispute_penalty, "confidence_weight": o.ranking.confidence_weight}})
 }
 
 fn percentile(sorted: &[f64], p: f64) -> Option<f64> {
@@ -2133,6 +2137,77 @@ mod tests {
         let lines = ledger_lines(root.path(), &ws, &v, Trigger::Manual, "2026-11-28T00:00:00Z");
         assert_eq!(lines.iter().map(|l| l["view"].as_str().unwrap()).collect::<Vec<_>>(), ["default", "reading", "default", "reading", "default", "reading"]);
         assert_ne!(lines[0]["config_sha256"], lines[1]["config_sha256"], "the views' options differ in held text");
+    }
+
+    /// The fault of 2026-11-28 after A1: a registered project's research files are indexed untrusted (`kb::project_sources`), and on a
+    /// real set they are most of the relevant passages. A run that read no held text answers a case with its project answer: that
+    /// answer is found in both views, on every path, at the same rank, although it is untrusted text. A1's own fixture (a run that
+    /// read held text) still differs between the views, so held text is the one difference.
+    #[test]
+    fn an_untrusted_project_research_answer_is_found_in_both_views_on_every_path() {
+        use crate::research_record::{Asker, Begin, Topic};
+        const ID: &str = "cccccccccccccccccccccccccccccccc";
+        let root = tempfile::tempdir().unwrap();
+        let ws = root.path().join("workspaces/w");
+        let project = root.path().join("harbour");
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        let projects = json!({"schema": 1, "projects": {ID: {"project_id": ID, "root": project, "display_name": "harbour", "created_unix": 1}}});
+        std::fs::write(ws.join("local/projects.json"), projects.to_string()).unwrap();
+        let t = Topic::begin(&project, &Begin { question: "Where do quolls make dens?", asked_by: Asker::host("host:claude-code/m"), project: Some("harbour"), depth: delphi_core::research::Depth::Quick, run_id: "r-p-1" }).unwrap();
+        let result = json!({"answer": "Quolls make dens by creek banks beneath fallen logs (not validated).", "claims": [], "budget_used": {"steps": 1, "check_steps": 0}, "search_log": {"version": 1, "private": false, "lines": [], "flow": {}}});
+        t.finish("r-p-1", "done", Some(&result), &[], None, 1).unwrap();
+        let mut kb = Kb::open(&ws.join("local/state.db")).unwrap();
+        kb.refresh(&ws, "").unwrap();
+        kb.attach_embedder(concepts()).unwrap();
+        kb.embed_pending(&mut |_, _| {}).unwrap();
+        drop(kb);
+        let answer = format!("projects/{ID}/files/research/topics/{}/answer.md", t.id);
+        let kb = Kb::open_readonly(&ws.join("local/state.db")).unwrap();
+        // A registered project's research is searched with that project shared, as `run_opts` lists every one.
+        let find = |o: crate::kb::SearchOpts| kb.search("Where do quolls make dens?", &crate::kb::SearchOpts { legs: crate::kb::Legs::LexicalOnly, ..o }).unwrap().into_iter().find(|h| h.rel_path == answer);
+        let hit = find(crate::kb::SearchOpts { include_untrusted: true, ..run_opts(&ws) }).expect("the project answer is indexed and found");
+        assert_eq!(hit.source_type, "external_untrusted", "a project's research file is untrusted text");
+        assert!(find(crate::kb::SearchOpts { include_untrusted: false, include_held: true, ..run_opts(&ws) }).is_none(), "A1's options, without `include_untrusted`, never find it");
+        drop(kb);
+        let h = build(&ws, &open(&ws)).unwrap();
+        let n = sample(&parse_jsonl(&std::fs::read_to_string(set_path(&ws, h.version)).unwrap()).unwrap()).len();
+        accept(&ws, &mut answers(&"keep\n".repeat(n)), &mut Vec::new()).unwrap();
+        let case = load_accepted(&ws, None).unwrap().1.into_iter().find(|c| c.from == format!("research:{ID}/{}", t.id)).expect("the project run's case");
+        assert!(case.relevant.iter().any(|r| r.path == answer), "{:?}", case.relevant);
+        TEST_EMBEDDER.with(|e| *e.borrow_mut() = Some(concepts()));
+        let got = run(root.path(), &ws, &[RunPath::Service, RunPath::Hybrid, RunPath::Lexical], &BOTH_VIEWS, None);
+        TEST_EMBEDDER.with(|e| *e.borrow_mut() = None);
+        let (_, v) = got.unwrap();
+        for path in ["service", "hybrid", "lexical"] {
+            let (d, r) = (entry(&v, &json!(path), "default").unwrap(), entry(&v, &json!(path), "reading").unwrap());
+            assert_eq!(d["ranks"][&case.id], json!(1), "{path}: found in default: {}", d["ranks"]);
+            assert_eq!(r["ranks"][&case.id], json!(1), "{path}: found in reading: {}", r["ranks"]);
+            assert_eq!(d["metrics"], r["metrics"], "{path}: no held text, so the views are equal");
+        }
+        assert_eq!(v["opts"]["include_untrusted"], json!(true), "the run admits untrusted text, as §2.2 measured it");
+        assert!(view_differences(&v).iter().all(|(_, ids)| ids.is_empty()));
+    }
+
+    /// `exclude_held` leaves out what `include_held` admits, even where every other untrusted text is admitted, and nothing else; a
+    /// search that does not set it is unchanged.
+    #[test]
+    fn exclude_held_leaves_out_held_text_alone_when_untrusted_text_is_admitted() {
+        let (root, ws, _) = held_fixture();
+        std::fs::create_dir_all(ws.join("base/context")).unwrap();
+        std::fs::write(ws.join("base/context/quolls.md"), "# Quoll notes\n\nQuolls make dens in hollow logs by the creek.\n").unwrap();
+        Kb::open(&ws.join("local/state.db")).unwrap().refresh(&ws, "").unwrap();
+        let kb = Kb::open_readonly(&ws.join("local/state.db")).unwrap();
+        let ask = |o: crate::kb::SearchOpts| -> Vec<String> { kb.search("quolls make dens creek logs", &crate::kb::SearchOpts { legs: crate::kb::Legs::LexicalOnly, limit: 20, ..o }).unwrap().into_iter().map(|h| h.rel_path).collect() };
+        let all = ask(crate::kb::SearchOpts { include_untrusted: true, ..Default::default() });
+        let held: Vec<&String> = all.iter().filter(|p| p.starts_with("library/sources/") || p.starts_with("research/")).collect();
+        assert!(!held.is_empty(), "the held source or the run's answer is among {all:?}");
+        let without = ask(crate::kb::SearchOpts { include_untrusted: true, exclude_held: true, ..Default::default() });
+        assert!(held.iter().all(|p| !without.contains(p)), "held text and the held run's answer are out: {without:?}");
+        assert!(all.iter().any(|p| p == "context/quolls.md"), "{all:?}");
+        assert!(all.iter().filter(|p| !held.contains(p)).all(|p| without.contains(p)), "nothing else is: {all:?} vs {without:?}");
+        assert_eq!(ask(crate::kb::SearchOpts { include_held: true, exclude_held: true, ..Default::default() }), ask(Default::default()), "it wins over include_held");
+        drop(root);
     }
 
     /// AC-A1: with no held material the two views are equal, metric for metric and rank for rank.
