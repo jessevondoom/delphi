@@ -295,7 +295,7 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 
 > **Approved by the operator on 2026-11-28:** "yes i think we should make kb eval report the reading-role. please do that work as an approved action. i'll approve the spec ammendment".
 
-**Why.** Spec 144 B makes an answer or a pack from a run that read held text untrusted. A search that does not admit held text leaves it out: today that is the acting roles' default search, under 142 B's rule while spec 145's switch is off. On the operator's test copy on 2026-11-28, `kb eval run` measured only that search. Researching five topics then dropped hybrid recall@10 from 0.96 to 0.78, although every passage was still in the index and reading roles still got it. A single number hid a policy change as if it were a ranking loss.
+**Why.** Spec 144 B makes an answer or a pack from a run that read held text untrusted. A search that does not admit held text leaves it out: today that is the acting roles' default search, under 142 B's rule while spec 145's switch is off. On the operator's test copy on 2026-11-28, `kb eval run` measured only that search. That measure could not tell admission from ranking. (Correction, 2026-11-28, after the fix: the 0.96 to 0.78 drop seen that day was not held-text policy. It came from about 420 chunks that never got vectors, because the copy's daemon had started before its models existed; see `tracker/140/A1.md`. With vectors restored, the reading view scored 0.9636 and the default view 0.2364. That gap is the policy this amendment makes visible.)
 
 **The change.**
 1. `kb eval run` scores each path of §2.2 in two **views**, and reports both:

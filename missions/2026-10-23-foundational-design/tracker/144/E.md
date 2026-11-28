@@ -99,8 +99,11 @@ A topic counts when the operator, reading its page against its seed, judges both
    - `sources recheck --pointers` captured almost nothing itself: most sources "need a host capture".
    - **Host capture** (`capture_source`, 91 sources listed): link-only sources fell from 111 to 32; full captures rose from 48 to 127, with 119 held blocks.
    - `research pack --all` was run again.
-6. **Golden set after the backfill:** to be run with 140-A1's two views before A0.
+6. **Golden set after the backfill: run `20261128T213153Z`, index generation 65.**
+   - **The two views:** reading recall@10 0.9636, nDCG@10 0.9435 (service and hybrid), equal to the baseline; default 0.2364, nDCG 0.2391.
+   - **The gap is held-text policy:** 16 of the 22 cases are topics whose runs read held sources.
+   - **The earlier 0.78 was not policy:** about 420 chunks written after the copy's daemon had started (at 09:45, before the models existed at 09:52) never got vectors. `daemon restart` and `kb index` repaired that; see 140 A1.md.
 
 ## Runs
 
-(none yet)
+- **A0, binary:** `delphi-kv2` built from `knowledge-v2` at `b1d6b845` (2026-11-28; it includes 143 C and the 140 A1 fix, and no page, validator or retrieval change since). Copy daemon restarted on it the same day.
