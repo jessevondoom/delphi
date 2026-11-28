@@ -107,3 +107,11 @@ A topic counts when the operator, reading its page against its seed, judges both
 ## Runs
 
 - **A0, binary:** `delphi-kv2` built from `knowledge-v2` at `b1d6b845` (2026-11-28; it includes 143 C and the 140 A1 fix, and no page, validator or retrieval change since). Copy daemon restarted on it the same day.
+- **A0, pass 1 (2026-11-28):** one attempt in all; the run log is `~/.local/share/delphi-kv2/a0-run.log` on the operator's machine.
+  - **Topic 1** (`what-do-published-evaluations-2024-2026`): one attempt, **failed**. The draft failed the page check twice with `a statement with no citation`: the writer opened with a bold summary sentence that carried no marker. The seed stands. This is the arm's result for this topic.
+  - **11 topics were never attempted.** They were refused before any model call by 139 F's weekly page budget: 554,739 of 600,000 tokens had already been spent in seven days by the week's earlier test builds. No trial tokens were spent on them.
+    - **Deviation:** the operator raised `[library.pages] week_tokens` on the copy to 2,600,000, which is A0's cap plus that prior spend, ratified on the copy. These 11 topics are then attempted once each, in the protocol's order.
+  - **3 topics are "waiting for material"** (`what-are-the-dataset-licence-gating-and`, `how-are-ai-writing-and-editing-agents-de`, `how-are-ai-debugging-and-root-cause-inve`).
+    - Their seed has no answer, finding or note to draw on, so no page is written, although each has 4 to 10 sources with text.
+    - Under the protocol each counts as delivering nothing.
+    - **Finding for the report:** 144 §2.7 item 1 lets a page be written from passages alone, but 139's seed gate refuses a topic whose seed is empty.
