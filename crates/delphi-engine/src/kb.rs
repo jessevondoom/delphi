@@ -1340,6 +1340,10 @@ fn allowed_sql(opts: &SearchOpts) -> String {
             allowed.push_str(&format!(" AND d.status = 'active' AND (d.source_type NOT IN ('external_untrusted', 'federated_peer'){held})"));
         }
     }
+    // `exclude_held` (`specs/140` §10): held text stays out even where everything else untrusted is admitted.
+    if opts.exclude_held {
+        allowed.push_str(&format!(" AND NOT {}", held_sql("d.")));
+    }
     // An attribution ("SOURCE states X") is not a fact: it is invisible to search, listing and reading, whatever else
     // is asked for, unless `include_attributed` is (`specs/040` §24.3).
     if !opts.include_attributed {
@@ -1747,6 +1751,9 @@ impl Kb {
             // A held source's vectors are candidates only when held text is asked for (`vec_trust`).
             sql.push_str(if opts.include_held { " AND trusted >= 1" } else { " AND trusted = 1" });
         }
+        if opts.exclude_held {
+            sql.push_str(&format!(" AND trusted != {VEC_HELD}"));
+        }
         // `specs/115` §3 item 7: the project filter is applied BEFORE the nearest candidates are taken, wherever the scopes a visible
         // row can have are known, so a large project (or a large home layer) cannot crowd a small project's research out of them.
         if let Some(scopes) = vec_scopes(opts) {
@@ -1790,6 +1797,11 @@ pub struct SearchOpts {
     /// rulings of 2026-11-27): on by default for a role that does not act (`retrieval::held_by_default`), and an explicit opt-in for
     /// one that does, since the span that reads it is tainted and loses its mutating and outbound tools (GOVERNANCE §4.3).
     pub include_held: bool,
+    /// Leave held text out even where `include_untrusted` admits every other untrusted text: a held source's text and a research run's
+    /// material that `include_held` alone would admit (an evidence pack, or an answer or record of a run that read held text, 144 B).
+    /// It wins over `include_held`. Only the golden-set eval's `default` view sets it (`specs/140` §10), so that view can measure the
+    /// operator's corpus without held text; every other caller leaves it off and its results are unchanged.
+    pub exclude_held: bool,
     /// Include `kind: attributed` records, which are otherwise never returned (`specs/040` §24.3).
     pub include_attributed: bool,
     /// Which rankings take part. Everything by default; the recall eval compares them.
@@ -2009,7 +2021,7 @@ pub enum Legs {
 
 impl Default for SearchOpts {
     fn default() -> Self {
-        SearchOpts { role: None, limit: 10, cap: SEARCH_CAP, include_untrusted: false, include_held: false, include_attributed: false, legs: Legs::Hybrid, vec_weight: VEC_WEIGHT, natural_lex_weight: NATURAL_LEX_WEIGHT, loose_weight: LOOSE_WEIGHT, rerank_weight: RERANK_WEIGHT, rerank_top: RERANK_TOP, rerank_windows: RERANK_WINDOWS, rerank_chars: RERANK_CHARS, rerank_floor: None, bundle: None, no_bundles: false, include_staged: false, include_episodes: false, about: false, kinds: None, max_episodes: None, today: None, xenia: XeniaView::Off, zones: None, summary_target: SummaryTarget::Bibliography, paths: None, project: None, source_types: None, exclude_paths: None, findings: FindingsView::All, shared: None, provisional: ProvisionalView::Off, automatic: false, ranking: Ranking::default() }
+        SearchOpts { role: None, limit: 10, cap: SEARCH_CAP, include_untrusted: false, include_held: false, exclude_held: false, include_attributed: false, legs: Legs::Hybrid, vec_weight: VEC_WEIGHT, natural_lex_weight: NATURAL_LEX_WEIGHT, loose_weight: LOOSE_WEIGHT, rerank_weight: RERANK_WEIGHT, rerank_top: RERANK_TOP, rerank_windows: RERANK_WINDOWS, rerank_chars: RERANK_CHARS, rerank_floor: None, bundle: None, no_bundles: false, include_staged: false, include_episodes: false, about: false, kinds: None, max_episodes: None, today: None, xenia: XeniaView::Off, zones: None, summary_target: SummaryTarget::Bibliography, paths: None, project: None, source_types: None, exclude_paths: None, findings: FindingsView::All, shared: None, provisional: ProvisionalView::Off, automatic: false, ranking: Ranking::default() }
     }
 }
 
@@ -2365,6 +2377,10 @@ impl Kb {
                 },
                 None => None,
             };
+            // `exclude_held`: run material that is untrusted for its held text (or is a pack) stays out, whatever its tier.
+            if opts.exclude_held && run_shown.as_ref().is_some_and(|(_, s)| s.untrusted) {
+                continue;
+            }
             let tier_name = match &run_shown {
                 Some((_, s)) if s.untrusted && tier_name != UNTRUSTED => {
                     let admitted = (opts.include_untrusted || opts.include_held) && opts.source_types.as_ref().is_none_or(|t| t.contains(&UNTRUSTED));
