@@ -275,6 +275,8 @@ pub struct Library {
     /// The workspace whose handling records and research records a page's label reads (`specs/141` §2.2). `None`: an item of a
     /// workspace reads as every mark ([`Library::with_workspace`]).
     workspace: Option<PathBuf>,
+    /// A replay (`specs/144` §11 item 2): set, this library appends nothing to its log ([`Library::quiet`]).
+    quiet: bool,
 }
 
 /// The id of a private pointer (`Library::add_private_pointer`): a hash of the kind and the locator, each as one cleaned line, so the
@@ -414,7 +416,14 @@ struct Prepared {
 
 impl Library {
     pub fn in_home(home: &Path) -> Library {
-        Library { root: home.join("library"), support: crate::corroboration::Params::default(), retractions: crate::retractions::Policy::off(), records: Vec::new(), topic_slugs: None, text_cache: None, preview: None, fixed_now: None, workspace: None }
+        Library { root: home.join("library"), support: crate::corroboration::Params::default(), retractions: crate::retractions::Policy::off(), records: Vec::new(), topic_slugs: None, text_cache: None, preview: None, fixed_now: None, workspace: None, quiet: false }
+    }
+
+    /// The same library, appending nothing to its log: what a replay of failed drafts reads with (`specs/144` §11 item 2), so it
+    /// writes nothing of the library.
+    pub fn quiet(mut self) -> Library {
+        self.quiet = true;
+        self
     }
 
     /// The same library holding its text cache to `max_bytes` after every capture it stores (`specs/142` §2.4 item 3).
@@ -546,6 +555,9 @@ impl Library {
 
     fn log(&self, event: &str, data: Value) {
         use std::io::Write;
+        if self.quiet {
+            return;
+        }
         let line = json!({"ts": delphi_core::time::now_rfc3339(), "event": event, "data": data});
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(self.root.join("log.jsonl")) {
             let _ = writeln!(f, "{}", line);
