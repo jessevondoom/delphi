@@ -1,0 +1,106 @@
+---
+state: approved
+date: 2026-11-28
+title: "144 E: the trial (protocol dated before the first build)"
+eval_waived: "the trial builds pages; it changes no retrieval code. The golden set runs per §2.8 item 1 on the test copy, recorded below"
+---
+
+# 144 E: the trial
+
+## Protocol, dated 2026-11-28, before the first page build (§2.8)
+
+**Fixed before any page is written.**
+
+### Where
+- **Copy:** the operator's test copy, `delphi-kv2` on `~/.delphi-kv2`, workspace `delphi`.
+- **Binary:** the one built from the `knowledge-v2` commit recorded under "Runs" when A0 starts.
+- **Voiding rule:** a rebuild that changes page, validator or retrieval code voids an arm that has started.
+
+### Topics (§2.8 item 2)
+- **Selection:** every topic that had at least three sources holding stored text, counted on 2026-11-28 after the research of step 4 and the host backfill. Private topics were excluded.
+- **Count:** 15 of the 22 topics qualified, so the minimum of 10 is met.
+- **The topics:**
+
+| # | Page slug | Research topic | Sources with text | Claims |
+| --: | :-- | :-- | :-- | --: |
+| 1 | `what-do-published-evaluations-2024-2026` | `what-do-published-evaluations-2024-2026-show-a58d8a12` | 18 of 18 | 14 |
+| 2 | `how-reliable-are-llm-as-judge-setups-for` | `how-reliable-are-llm-as-judge-setups-for-grading-f6fd247d` | 16 of 16 | 15 |
+| 3 | `which-publicly-available-benchmarks-for` | `which-publicly-available-benchmarks-for-general-cad691fe` | 10 of 11 | 15 |
+| 4 | `what-are-the-dataset-licence-gating-and` | `what-are-the-dataset-licence-gating-and-9f9e2e3a` | 10 of 10 | 0 |
+| 5 | `community-knowledge-sourcing-and-verific` | `how-do-wikipedia-and-other-community-knowledge-4177e82f` | 7 of 7 | 17 |
+| 6 | `precedent-for-operator-directed-teaching` | `precedent-for-operator-directed-teaching-of-ai-ac0ddd59` | 6 of 6 | 0 |
+| 7 | `how-are-well-known-ai-coding-agents-buil` | `how-are-well-known-ai-coding-agents-built-claude-7dc1c14e` | 6 of 6 | 0 |
+| 8 | `how-are-user-advocate-ux-review-and-pers` | `how-are-user-advocate-ux-review-and-persona-92d94e4c` | 6 of 6 | 0 |
+| 9 | `how-are-software-architect-or-planner-ai` | `how-are-software-architect-or-planner-ai-agents-acb9e374` | 6 of 6 | 0 |
+| 10 | `how-are-ai-writing-and-editing-agents-de` | `how-are-ai-writing-and-editing-agents-designed-b1fd2284` | 6 of 6 | 0 |
+| 11 | `how-are-ai-agents-that-send-external-mes` | `how-are-ai-agents-that-send-external-messages-491e9177` | 6 of 6 | 0 |
+| 12 | `how-are-ai-administration-or-operations` | `how-are-ai-administration-or-operations-agents-d0cb46c5` | 6 of 6 | 0 |
+| 13 | `how-are-adversarial-review-and-security` | `how-are-adversarial-review-and-security-red-team-2bb46943` | 6 of 6 | 0 |
+| 14 | `how-are-general-personal-assistant-ai-ag` | `how-are-general-personal-assistant-ai-agents-2f776958` | 5 of 8 | 15 |
+| 15 | `how-are-ai-debugging-and-root-cause-inve` | `how-are-ai-debugging-and-root-cause-f735a5e5` | 4 of 6 | 0 |
+
+- **How "text" was counted:** a held-text block, or a stored `source.md` of more than 1,500 characters with at least 10 sentences of four or more words. That is a proxy for `citable_text`. The report gives each page's real count of citable records from its brief.
+
+### Fixed (§2.8 item 3)
+- **Configuration:** the bridge (`[bridge.claude]`, models chosen by role and tier, each call's served model recorded in its receipt) and `[bridge.jobs] pages = "manual"`.
+- **What builds a page:** each page is built by `delphi-kv2 pages rebuild <slug>`, one topic at a time, in the order of the table.
+- **Role packs and brief:** the writer's and validator's role packs and the brief, as they are in the recorded binary.
+
+### Arms (§2.8 item 4)
+- **A0:** §2.1 to §2.3, pages from evidence packs, findings and passages (slices S0, A, B, C1 and D).
+- **A1:** only if §2.4 item 2 calls for it; not planned.
+
+### Token caps (§2.8 item 5)
+- **The allocation:** the operator chose 2026-11-28 to reallocate the 3,000,000-token budget, keeping its total: **A0 2,000,000; A1 600,000 (only if it runs); checks and reruns 400,000.**
+- **The operator's words:** "follow your recommendation", on: "A0 2.0M, A1 0.6M (only if it runs), checks 0.4M".
+- **An arm cut off by its cap** is `inconclusive` and cannot pass.
+
+### The checker (§2.8 item 5)
+- **Who checks:** a validator-role reader run in Delphi through `ask_family` on the OpenAI family, carried by Copilot (`gpt-6.2-sol` on 2026-11-28).
+- **What it is blind to:** the arm and the validator's verdict.
+- **The operator's audit:** the operator audits a fifth of the checks.
+- **Deviation in where it runs:** the spec says "run in the host", but the host (Claude Code) is the writer's family, Claude. Spec 098 §3 allows a run in Delphi for a different model family. The operator agreed on 2026-11-28: "yes OpenAI is good though you may want to run it via copilot where there are more tokens".
+
+### Floors (§2.8 item 5)
+Each is counted over all 15 topics; a page that failed to build counts as delivering nothing.
+
+| Measure | Floor |
+| :-- | :-- |
+| Delivered | at least 5 pages pass, and at least 50 kept statements are checked |
+| Planted errors | at least 30, of each kind in §2.3 item 3; at most 10% pass |
+| Kept statements | 10 per topic, those that turn on a negation or a number first; **at most 5% wrong**, each attributed to writer overreach, citation, or research distortion |
+| Each page's lead | each delivered page's title, lead and headings are checked; a material error fails that page |
+| False rejections | 10 failed statements are checked; at most 30% may be found supported |
+| Value | at least 60% of the 15 topics count by the rubric below |
+| Validator consistency | each page is validated twice; a unit whose two verdicts differ between `supported` and anything else is a disagreement; more than 10% of units means the arm does not pass |
+| Leaks | any private or rejected material, any statement from outside the evidence, any unstated conflict fails the arm |
+| Cost | tokens per delivered page, in full and cost-weighted |
+
+### Value rubric (fixed)
+A topic counts when the operator, reading its page against its seed, judges both of these:
+1. it holds at least one cited statement the seed lacks, which is correct and relevant to the topic's question;
+2. it reads as a page: a lead, ordered sections, links, a bibliography.
+
+### Decisions (§2.8 item 7)
+- **If A0 meets every floor:** the operator may approve an amendment returning the defaults. Nothing changes a default without that approval.
+- **If not, or inconclusive:** unrequested builds stay off.
+- **Trimming** is studied offline only if, in at least half of A0's failed attempts, three or fewer units fail (§2.8 item 6).
+
+## Steps before A0 (§2.8 item 1)
+
+1. **Golden set accepted** (operator, 2026-11-27; 140 D.md) and baselined on the copy: run `20261128T145329Z`, hybrid recall@10 0.9636, nDCG@10 0.9664.
+2. **Slices S0, A, B, C1 and D** built and merged on `knowledge-v2` (merge `bdfc28c0`), and 145 A (switched off).
+3. **Golden set after slice B and the research:**
+   - **Runs:** `20261128T150413Z` and `20261128T151409Z`, hybrid recall@10 0.7818, nDCG@10 0.7846.
+   - **Cause:** the four cases lost are four of the five topics researched in step 4. 144 B makes an answer from a run that read held text untrusted, so a search that admits no held text leaves it out. Lexical recall was unchanged.
+   - **Response:** amendment 140-A1 (both views) was approved 2026-11-28 and is being built.
+4. **Research:** 5 topics through a host (`record_research`) on 2026-11-28, giving 14 to 17 claims each. `research pack --all` wrote 4 packs; the personal-assistant topic has none (its 5 anchored quotes are not verbatim in its stored text).
+5. **Backfill:**
+   - `sources recheck --pointers` captured almost nothing itself: most sources "need a host capture".
+   - **Host capture** (`capture_source`, 91 sources listed): link-only sources fell from 111 to 32; full captures rose from 48 to 127, with 119 held blocks.
+   - `research pack --all` was run again.
+6. **Golden set after the backfill:** to be run with 140-A1's two views before A0.
+
+## Runs
+
+(none yet)
