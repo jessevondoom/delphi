@@ -115,3 +115,15 @@ A topic counts when the operator, reading its page against its seed, judges both
     - Their seed has no answer, finding or note to draw on, so no page is written, although each has 4 to 10 sources with text.
     - Under the protocol each counts as delivering nothing.
     - **Finding for the report:** 144 §2.7 item 1 lets a page be written from passages alone, but 139's seed gate refuses a topic whose seed is empty.
+- **A0, pass 2 (2026-11-28), after the operator ratified `week_tokens = 2600000` and restarted the copy's daemon.** The run log is `~/.local/share/delphi-kv2/a0-run-2.log`.
+  - **Three topics were attempted and failed the page check twice** with `a statement with no citation`:
+    - `how-reliable-are-llm-as-judge-setups-for`: a transition sentence, "Other studies are less optimistic.";
+    - `which-publicly-available-benchmarks-for`: a table row;
+    - `community-knowledge-sourcing-and-verific`: a bold opening definition.
+  - **One was cut off:** `precedent-for-operator-directed-teaching`'s rewrite call hit the bridge's daily limit.
+  - **Seven were not attempted:** the daily limit asks for a typed confirmation, and the run was piped through `tee`, so there was no terminal.
+- **A0 stopped by the operator, 2026-11-28: failed.**
+  - **Result:** 5 attempts, 0 pages delivered. Every finished attempt failed on the closed marker rule (§2.2) before validation: the writer adds an unmarked lead, transition or table row and does not repair it on the second try.
+  - **What it did not test:** the evidence and validator design. No draft reached the validator.
+  - **The operator's words:** "make the fixes and we'll try again".
+  - **Next:** amendment 144-A1, then a fresh arm A0b on all 15 topics with the fixed binary.
