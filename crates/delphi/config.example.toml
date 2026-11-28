@@ -74,7 +74,9 @@ max_parallel_agents = 4
 # Single model calls through a subscription CLI (specs/143). Topic and search pages, their validator, summaries and the scout's
 # calls each send one prompt and read one answer. "auto" (default): a harness endpoint serves them only when no other allowed
 # endpoint can, one prompt at a time with its tools off. "on": a harness competes like any endpoint. "off": never.
-# A `claude` harness serves them only once its subscription token is named in [bridge.claude] credential (below).
+# A `claude` harness serves them only once its subscription token is named in [bridge.claude] credential (below); a `copilot`
+# harness only once [bridge.copilot] names its token and its probe has passed. `codex` and `agy` never do: their tools cannot be
+# turned off by construction.
 # A bridged call spends that subscription's own quota; for heavy or unattended use add an endpoint with path = "api".
 # single_call_harness = "auto"
 # single_call_harness_parallel = 2         # bridged calls at once on one endpoint; each yields to a seat or a span there
@@ -567,6 +569,13 @@ default_peer_trust_ceiling = "federated_peer"
 # keychain (service `delphi`, account `bridge-claude`) and names it here. Without it a `claude` harness serves no single call. The bridge spends your own subscription quota.
 # [bridge.claude]
 # credential = "keychain:bridge-claude"
+# The same for `copilot` (specs/143 slice C): `delphi bridge setup copilot --model <id>` asks you to make a fine-grained personal
+# access token with the Copilot Requests permission, runs the probe of copilot's one-prompt mode with it (a fixed prompt with
+# every tool off, a canary file by two paths, the model served), and only when it passes keeps the token (account
+# `bridge-copilot`) and writes both keys. `probed` is the fingerprint of the copilot program probed; after an update, run it again.
+# [bridge.copilot]
+# credential = "keychain:bridge-copilot"
+# probed = "0123456789abcdef"
 # What one credential may spend through the bridge. Jobs nobody started get idle_share of the window and of the day, and pause
 # while you are working; nothing passes ceiling_factor times the daily cap. First guesses: change them as you learn your plan.
 # [bridge.limits]

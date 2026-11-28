@@ -510,7 +510,8 @@ pub fn budget_free_at(home: &std::path::Path, cfg: &delphi_adapter::config::Conf
     let budget = cfg.library.summary_week_tokens;
     let bridged = !cfg.endpoints.is_empty() && !cfg.endpoints.iter().any(|e| e.path != delphi_adapter::config::AccessPath::Harness && cfg.is_allowed(&e.id));
     if bridged {
-        let reference = cfg.bridge.claude_credential.as_deref()?;
+        // The summaries' credential: the first CLI's that has one (`claude`, then `copilot`, slice C).
+        let reference = cfg.bridge.claude_credential.as_deref().or(cfg.bridge.copilot_credential.as_deref())?;
         let calls = crate::job_admission::Ledger::in_home(home).calls();
         return crate::job_admission::weekly_free_at(&calls, crate::daemon_notice::Job::Summaries, &crate::job_admission::credential_id(reference), budget, now);
     }

@@ -707,6 +707,14 @@ pub struct BridgeConfig {
     /// `[bridge.claude] credential`: a credential reference (never the token) for the subscription token the bridge signs the
     /// `claude` CLI in with (`specs/143` §2.2 item 1, §2.9). Absent: that CLI is not eligible for a single call (§2.9 item 4).
     pub claude_credential: Option<String>,
+    /// `[bridge.copilot] credential`: a credential reference for the token the bridge signs the `copilot` CLI in with (`specs/143`
+    /// slice C: a fine-grained personal access token with the Copilot Requests permission, set as `COPILOT_GITHUB_TOKEN` in the
+    /// child's environment only). Absent: that CLI is not eligible for a single call.
+    pub copilot_credential: Option<String>,
+    /// `[bridge.copilot] probed`: the fingerprint of the `copilot` program whose one-prompt probe passed (AC-10), written by
+    /// `delphi bridge setup copilot` and ratified like any configuration. Absent: the CLI is not eligible. A program that no longer
+    /// has this fingerprint (an update) is not launched until it is probed again.
+    pub copilot_probed: Option<String>,
     /// `[bridge.limits]` (`specs/143` §2.3 item 6): what one credential may spend through the bridge.
     pub limits: BridgeLimits,
     /// `[bridge.jobs]` (`specs/143` §2.8 item 4): for each job, whether its bridged calls run by themselves, only by hand, or not.
@@ -806,6 +814,30 @@ impl Default for BridgeLimits {
 impl BridgeConfig {
     /// The key, as a notice and the doctor name it.
     pub const CLAUDE_CREDENTIAL_KEY: &'static str = "[bridge.claude] credential";
+    pub const COPILOT_CREDENTIAL_KEY: &'static str = "[bridge.copilot] credential";
+    pub const COPILOT_PROBED_KEY: &'static str = "[bridge.copilot] probed";
+
+    /// The credential reference the bridge signs `harness` in with, or `None` (no token named, or a CLI the bridge never runs).
+    pub fn credential_for(&self, harness: &str) -> Option<&str> {
+        match harness {
+            "claude" => self.claude_credential.as_deref(),
+            "copilot" => self.copilot_credential.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The key that names `harness`'s credential, as a notice and the doctor name it.
+    pub fn credential_key(harness: &str) -> &'static str {
+        match harness {
+            "copilot" => Self::COPILOT_CREDENTIAL_KEY,
+            _ => Self::CLAUDE_CREDENTIAL_KEY,
+        }
+    }
+
+    /// Whether `s` has the shape of a program fingerprint (`[bridge.copilot] probed`): sixteen lower-case hexadecimal digits.
+    pub fn is_fingerprint(s: &str) -> bool {
+        s.len() == 16 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
 }
 
 impl Default for Routing {
@@ -1794,6 +1826,19 @@ impl Config {
                 None => errs.push("[bridge.claude] credential must be a credential reference, such as \"keychain:bridge-claude\"".into()),
             }
         }
+        if let Some(c) = root.get("bridge").and_then(|b| b.get("copilot")).and_then(|c| c.get("credential")) {
+            match c.as_str().map(crate::credential::CredentialRef::parse) {
+                Some(Ok(_)) => cfg.bridge.copilot_credential = c.as_str().map(String::from),
+                Some(Err(e)) => errs.push(format!("[bridge.copilot] credential: {e}")),
+                None => errs.push("[bridge.copilot] credential must be a credential reference, such as \"keychain:bridge-copilot\"".into()),
+            }
+        }
+        if let Some(p) = root.get("bridge").and_then(|b| b.get("copilot")).and_then(|c| c.get("probed")) {
+            match p.as_str() {
+                Some(f) if BridgeConfig::is_fingerprint(f) => cfg.bridge.copilot_probed = Some(f.to_string()),
+                _ => errs.push("[bridge.copilot] probed must be the fingerprint `delphi bridge setup copilot` writes (16 hexadecimal digits)".into()),
+            }
+        }
         if let Some(l) = root.get("bridge").and_then(|b| b.get("limits")).and_then(|l| l.as_table()) {
             let lim = &mut cfg.bridge.limits;
             for (key, slot) in [("window_hours", &mut lim.window_hours), ("window_calls", &mut lim.window_calls), ("window_tokens", &mut lim.window_tokens), ("daily_calls", &mut lim.daily_calls), ("daily_tokens", &mut lim.daily_tokens), ("ceiling_factor", &mut lim.ceiling_factor)] {
@@ -2737,6 +2782,10 @@ allowed_endpoints = ["corp-gateway", "bedrock-us"]
             assert!(with_routing(&format!("[bridge.limits]\n{bad}")).is_err(), "{bad}");
         }
         assert_eq!(with_routing("[bridge.claude]\ncredential = \"keychain:bridge-claude\"").unwrap().bridge.claude_credential.as_deref(), Some("keychain:bridge-claude"));
+        let copilot = with_routing("[bridge.copilot]\ncredential = \"keychain:bridge-copilot\"\nprobed = \"0123456789abcdef\"").unwrap().bridge;
+        assert_eq!((copilot.credential_for("copilot"), copilot.copilot_probed.as_deref(), copilot.credential_for("codex")), (Some("keychain:bridge-copilot"), Some("0123456789abcdef"), None));
+        assert!(with_routing("[bridge.copilot]\nprobed = \"yes\"").is_err(), "a probe is a fingerprint, not a word");
+        assert!(with_routing("[bridge.copilot]\ncredential = \"github_pat_pasted\"").unwrap_err().join("; ").contains("[bridge.copilot] credential"));
         let pasted = with_routing("[bridge.claude]\ncredential = \"sk-ant-oat01-pasted-secret\"").unwrap_err().join("; ");
         assert!(pasted.contains("[bridge.claude] credential") && !pasted.contains("pasted-secret"), "a pasted token is refused and not shown: {pasted}");
         assert!(with_routing("[routing]\nsingle_call_harness = \"maybe\"").is_err_and(|e| e.join("; ").contains("must be \"auto\", \"on\" or \"off\"")));
