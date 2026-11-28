@@ -90,7 +90,8 @@ pub struct LaunchProfile {
     /// (a refused option), so a flag the guard relies on is never silently dropped.
     pub lock_down: bool,
     /// A single call through the bridge (`specs/143` §2.2): one prompt and one answer, with the deny-all and no-connector
-    /// arguments of [`single_call_args`] in place of every other argument, and no API key in the environment. Claude only.
+    /// arguments of [`single_call_args`] (`claude`) or [`copilot_single_call_args`] (`copilot`, slice C) in place of every other
+    /// argument, and no API key or other billing switch in the environment. No other CLI is ever started for one.
     pub single_call: bool,
 }
 
@@ -1160,9 +1161,59 @@ pub fn single_call_args(model: &str) -> Vec<String> {
     ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--safe-mode", "--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--max-turns", "1", "--permission-prompts", "none", "--model", model].iter().map(|s| s.to_string()).collect()
 }
 
+/// A tool name that is no tool: `--available-tools` with it alone offers the model nothing (`copilot help permissions`:
+/// "--available-tools and --excluded-tools instead decide which tools the model can see at all"). An allowlist, so a tool a
+/// later release adds is not offered either.
+pub const COPILOT_SINGLE_NO_TOOLS: &str = "delphi-single-call-no-tools";
+
+/// The permission kinds a `--deny-tool` rule without an argument denies whole (`copilot help permissions`: "If the path is
+/// omitted, matches all such ..."; "Deny rules win over every allow"). Behind the empty allowlist, the CLI's own deny-all.
+pub const COPILOT_DENY_KINDS: [&str; 5] = ["shell", "write", "read", "url", "memory"];
+
+/// The arguments of a single call through `copilot` (`specs/143` slice C), from `copilot --help` and `copilot help permissions`,
+/// `help environment` and `help config` of 1.0.114: JSON lines out, the model named (never `auto`), no tool offered
+/// ([`COPILOT_SINGLE_NO_TOOLS`]), every permission kind denied ([`COPILOT_DENY_KINDS`]), the built-in MCP servers off, no custom
+/// instructions, no access to the system temporary directory, no question form, no experimental features, no `BASH_ENV`, no
+/// session sync, no update, no telemetry, the token's name stripped from anything the CLI would start, and its logs in the
+/// launch's home (`log_dir`). Never `-p` (the prompt would be an argument), `--allow-*`, `--yolo`, `--autopilot`, `--add-dir`,
+/// `--additional-mcp-config`, `--plugin-dir`, `--trust-folder`, `--enable-memory`, `--share*` or `--acp`.
+pub fn copilot_single_call_args(model: &str, log_dir: &str) -> Vec<String> {
+    let mut a: Vec<String> = ["--output-format", "json", "--model", model, "--available-tools", COPILOT_SINGLE_NO_TOOLS].iter().map(|s| s.to_string()).collect();
+    for kind in COPILOT_DENY_KINDS {
+        a.extend(["--deny-tool".to_string(), kind.to_string()]);
+    }
+    a.extend(["--disable-builtin-mcps", "--no-custom-instructions", "--disallow-temp-dir", "--no-ask-user", "--no-experimental", "--no-bash-env", "--sync-session=off", "--no-auto-update", "--disable-client-telemetry", "--secret-env-vars=COPILOT_GITHUB_TOKEN", "--log-dir", log_dir].iter().map(|s| s.to_string()));
+    a
+}
+
+/// What a single call's environment never holds, for each CLI, whatever put it there: a key or token that would switch the CLI's
+/// billing or its provider, or a setting that would widen what it may do. The launch's environment is a keep-list already
+/// (`harness_single::launch_for`); this is the second line, applied last.
+pub fn single_call_never(cli: Cli) -> &'static [&'static str] {
+    match cli {
+        Cli::Claude => &["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"],
+        Cli::Copilot => &["GH_TOKEN", "GITHUB_TOKEN", "COPILOT_ALLOW_ALL", "COPILOT_ASSISTED_APPROVAL", "COPILOT_OFFLINE", "COPILOT_MODEL", "COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDER_TYPE", "COPILOT_PROVIDER_API_KEY", "COPILOT_PROVIDER_API_KEY_COMMAND", "COPILOT_PROVIDER_BEARER_TOKEN", "COPILOT_PROVIDER_HEADERS", "COPILOT_PROVIDERS_CONFIG", "COPILOT_CUSTOM_INSTRUCTIONS_DIRS", "COPILOT_SKILLS_DIRS", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OTEL_EXPORTER_OTLP_ENDPOINT", "COPILOT_OTEL_FILE_EXPORTER_PATH"],
+        Cli::Codex | Cli::Agy => &[],
+    }
+}
+
+/// The variable a single call's token travels in, for each CLI that serves one.
+pub fn single_call_token_var(cli: Cli) -> Option<&'static str> {
+    match cli {
+        Cli::Claude => Some("CLAUDE_CODE_OAUTH_TOKEN"),
+        Cli::Copilot => Some("COPILOT_GITHUB_TOKEN"),
+        Cli::Codex | Cli::Agy => None,
+    }
+}
+
 fn args(l: &Launch) -> Vec<String> {
     if l.profile.single_call {
-        return single_call_args(&l.model);
+        return match l.cli {
+            Cli::Claude => single_call_args(&l.model),
+            Cli::Copilot => copilot_single_call_args(&l.model, &l.env.get("COPILOT_HOME").map(|h| format!("{h}/logs")).unwrap_or_else(|| l.cwd.join(".copilot-logs").display().to_string())),
+            // Refused by `Session::start` before anything is run.
+            Cli::Codex | Cli::Agy => Vec::new(),
+        };
     }
     let o = &l.opts;
     let strings = |v: &[&str]| -> Vec<String> { v.iter().map(|s| s.to_string()).collect() };
@@ -1356,17 +1407,30 @@ impl Session {
             _ => {}
         }
         if l.profile.single_call {
-            // `specs/143` §2.2 item 1: only `claude` serves a single call; an API key left in the environment would silently switch
-            // `-p` to API billing, so it is removed whatever put it there; the token is this child's alone.
-            if l.cli != Cli::Claude {
-                return Err("only the claude CLI serves a single call (specs/143 §2.1)".into());
+            // `specs/143` §2.2 item 1 and slice C: only `claude` and `copilot` serve a single call. A key or token left in the
+            // environment would silently switch the CLI's billing or provider, so each is removed whatever put it there; the token
+            // is this child's alone.
+            let Some(var) = single_call_token_var(l.cli) else {
+                return Err("only the claude and copilot CLIs serve a single call (specs/143 §2.1)".into());
+            };
+            for k in single_call_never(l.cli) {
+                env.remove(*k);
             }
-            env.remove("ANTHROPIC_API_KEY");
-            if let Some(t) = &l.opts.oauth_token {
-                env.insert("CLAUDE_CODE_OAUTH_TOKEN".into(), t.expose().to_string());
+            env.remove(var);
+            match &l.opts.oauth_token {
+                Some(t) => {
+                    env.insert(var.into(), t.expose().to_string());
+                }
+                // `copilot` would otherwise sign in by the operator's own login (the OS keychain, or `gh auth token`): never.
+                None if l.cli == Cli::Copilot => return Err("a single call through copilot needs the bridge's own token; it never uses your own login".into()),
+                None => {}
             }
         }
-        if l.cli == Cli::Copilot {
+        if l.cli == Cli::Copilot && l.profile.single_call && (l.model.trim().is_empty() || l.model == "auto") {
+            return Err("a copilot seat needs an explicit model id, not `auto` (specs/051 §1.1)".into());
+        }
+        // A single call's configuration home is the launch's own, named in its environment (`harness_single::launch_for`).
+        if l.cli == Cli::Copilot && !l.profile.single_call {
             // `auto` lets the service pick the model, so the family that answered would be unknown (`specs/051` §1.1).
             if l.model.trim().is_empty() || l.model == "auto" {
                 return Err("a copilot seat needs an explicit model id, not `auto` (specs/051 §1.1)".into());
@@ -2006,6 +2070,69 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         let a = single_call_args("sonnet");
         assert!(a.windows(2).any(|w| w[0] == "--tools" && w[1].is_empty()) && a.windows(2).any(|w| w[0] == "--max-turns" && w[1] == "1"), "{a:?}");
         assert!(!a.iter().any(|x| x == "--bare" || x == "--mcp-config" || x == "--append-system-prompt" || x == "--permission-prompt-tool"), "{a:?}");
+    }
+
+    // `specs/143` slice C: a copilot single call gets its own deny-all arguments and nothing of the launch's profile or options; no
+    // tool is offered (an allowlist that names no tool), every permission kind is denied, the prompt is never an argument, and nothing
+    // that widens what the CLI may do is ever passed.
+    #[test]
+    fn a_copilot_single_call_gets_its_deny_all_arguments_and_nothing_else() {
+        let d = tempfile::tempdir().unwrap();
+        let mut l = copilot_launch(Tools::Standard, Opts { effort: Some("high".into()), add_dirs: vec![d.path().to_path_buf()], app_server: true, ..Default::default() }, "copilot", d.path());
+        l.profile = LaunchProfile { single_call: true, auto_approve: true, ..Default::default() };
+        l.env.insert("COPILOT_HOME".into(), "/call/home".into());
+        let a = args(&l);
+        assert_eq!(a, copilot_single_call_args("m-1", "/call/home/logs"));
+        let pair = |f: &str, v: &str| a.windows(2).any(|w| w[0] == f && w[1] == v);
+        assert!(pair("--available-tools", COPILOT_SINGLE_NO_TOOLS) && pair("--output-format", "json") && pair("--model", "m-1") && pair("--log-dir", "/call/home/logs"), "{a:?}");
+        for kind in COPILOT_DENY_KINDS {
+            assert!(pair("--deny-tool", kind), "{kind}: {a:?}");
+        }
+        for flag in ["--disable-builtin-mcps", "--no-custom-instructions", "--disallow-temp-dir", "--no-ask-user", "--no-experimental", "--no-bash-env", "--sync-session=off", "--no-auto-update"] {
+            assert!(a.iter().any(|x| x == flag), "{flag}: {a:?}");
+        }
+        for never in ["-p", "--prompt", "-i", "--allow", "--yolo", "--autopilot", "--add-dir", "--additional-mcp-config", "--plugin-dir", "--trust-folder", "--enable-memory", "--share", "--acp", "--agent", "--fleet", "--reasoning-effort", "--enable-mcp-server", "--add-github-mcp", "--enable-all-github-mcp-tools", "--attachment", "--experimental"] {
+            assert!(!a.iter().any(|x| x == never || (never.len() > 2 && x.starts_with(never))), "{never} must never be passed: {a:?}");
+        }
+        assert!(!a.iter().any(|x| x.contains("question") || x.contains("SYS")), "the prompt is never an argument");
+        assert!(!COPILOT_SINGLE_NO_TOOLS.is_empty(), "an empty allowlist would mean no narrowing");
+        // `codex` and `agy` get no single-call arguments: they are never started for one.
+        let mut c = l.clone();
+        c.cli = Cli::Codex;
+        assert!(args(&c).is_empty());
+    }
+
+    // `specs/143` slice C: a copilot single call starts only with the bridge's own token, which is the child's only GitHub credential
+    // (every billing or provider switch is removed whatever put it there); without a token, or for a CLI the bridge never runs,
+    // nothing starts.
+    #[tokio::test]
+    async fn a_copilot_single_call_holds_only_its_token_and_never_starts_without_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let prog = d.path().join("fake-copilot");
+        std::fs::write(&prog, "#!/bin/sh\nenv > env.txt\ncat > prompt.txt\necho '{\"type\":\"result\",\"exitCode\":0}'\n").unwrap();
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut l = copilot_launch(Tools::None, Opts { api_key: Some(delphi_adapter::credential::Secret::new("ghp-span-key".into(), None)), ..Default::default() }, &prog.display().to_string(), d.path());
+        l.profile = LaunchProfile { single_call: true, ..Default::default() };
+        for k in single_call_never(Cli::Copilot) {
+            l.env.insert(k.to_string(), "planted".into());
+        }
+        l.env.insert("PATH".into(), "/usr/bin:/bin".into());
+        assert!(Session::start(&l).await.err().unwrap().contains("own token"), "no token: nothing starts");
+        assert!(!d.path().join("env.txt").exists());
+        l.opts.oauth_token = Some(delphi_adapter::credential::Secret::new("github_pat_fixture_0001".into(), None));
+        let mut s = Session::start(&l).await.unwrap();
+        while s.next(Duration::from_secs(10)).await.is_some() {}
+        let env = std::fs::read_to_string(d.path().join("env.txt")).unwrap();
+        assert!(env.contains("COPILOT_GITHUB_TOKEN=github_pat_fixture_0001") && !env.contains("ghp-span-key"), "{env}");
+        assert!(!env.contains("planted"), "every billing or provider switch is removed: {env}");
+        assert!(std::fs::read_to_string(d.path().join("prompt.txt")).unwrap().contains("question"), "the prompt is on stdin");
+        let mut c = l.clone();
+        c.cli = Cli::Codex;
+        assert!(Session::start(&c).await.err().unwrap().contains("only the claude and copilot"));
+        let mut auto = l.clone();
+        auto.model = "auto".into();
+        assert!(Session::start(&auto).await.err().unwrap().contains("explicit model"));
     }
 
     #[tokio::test]

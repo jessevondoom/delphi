@@ -307,13 +307,19 @@ fn bridge_setup_needs_a_terminal_or_a_reference_and_is_refused_in_a_seat() {
         (vec!["bridge", "setup", "claude", "--workspace", "w"], false, "needs a terminal"),
         (vec!["bridge", "setup", "claude", "--workspace", "w", "--credential", token, "--no-test"], false, "never the token itself"),
         (vec!["bridge", "setup", "claude", "--workspace", "w", "--credential", "env:BRIDGE_TOKEN", "--no-test"], true, "refused inside an agent seat"),
-        (vec!["bridge", "setup", "codex", "--workspace", "w"], false, "only `setup claude`"),
+        (vec!["bridge", "setup", "agy", "--workspace", "w"], false, "`setup claude`, `setup copilot` and `setup codex` exist"),
+        (vec!["bridge", "setup", "copilot", "--workspace", "w", "--credential", "keychain:bridge-copilot"], false, "the probe needs a model"),
     ] {
         let o = delphi(&args, seat);
         assert_eq!(o.status.code(), Some(2), "{args:?}: {}", text(&o.stderr));
         assert!(text(&o.stderr).contains(says), "{args:?}: {}", text(&o.stderr));
         assert!(!text(&o.stderr).contains(token) && !text(&o.stdout).contains(token), "the token is never repeated");
     }
+    // `codex` is not eligible by design: nothing is asked, stored or written; the items that fail are named, and exit 1.
+    let o = delphi(&["bridge", "setup", "codex", "--workspace", "w"], false);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains("not eligible") && text(&o.stdout).contains("tools off") && text(&o.stdout).contains("login by a token"), "{}", text(&o.stdout));
+    assert!(home.join("bridge/probe-codex.json").exists(), "the report is kept for the doctor");
     assert_eq!(std::fs::read_to_string(&cfg).unwrap(), before, "no refusal wrote anything");
     let o = delphi(&["bridge", "setup", "claude", "--workspace", "w", "--credential", "keychain:bridge-claude", "--no-test"], false);
     assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));

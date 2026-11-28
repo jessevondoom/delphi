@@ -374,10 +374,17 @@ impl Engine {
 
     /// Whether a bridged call of `job`, started by `origin`, may start now: the one place the answer is made
     /// ([`crate::job_admission::job_may_run`]), over the ledger in the daemon's home.
+    #[cfg(test)]
     pub(crate) fn bridge_admission(&self, job: Option<crate::daemon_notice::Job>, origin: crate::job_admission::Origin) -> crate::job_admission::Admission {
+        self.bridge_admission_for("claude", job, origin)
+    }
+
+    /// [`Engine::bridge_admission`] for a call through `harness`: the limits are those of the credential that CLI signs in with
+    /// (`specs/143` §2.3 item 6: keyed by credential, so `claude` and `copilot` each have their own).
+    pub(crate) fn bridge_admission_for(&self, harness: &str, job: Option<crate::daemon_notice::Job>, origin: crate::job_admission::Origin) -> crate::job_admission::Admission {
         use crate::job_admission as adm;
         let cfg = self.cfg.get();
-        let Some(reference) = cfg.bridge.claude_credential.as_deref() else { return adm::Admission::Refuse(crate::daemon_notice::Cause::NoRoute) };
+        let Some(reference) = cfg.bridge.credential_for(harness) else { return adm::Admission::Refuse(crate::daemon_notice::Cause::NoRoute) };
         let calls = adm::Ledger::in_home(&self.ws.home).calls();
         let inputs = adm::Inputs { now: (self.clock_unix)(), calls: &calls, limits: &cfg.bridge.limits, switched_on: self.job_switched_on(job, origin, &cfg, true), consolidate_tokens: cfg.memory.consolidate_tokens, summary_week_tokens: cfg.library.summary_week_tokens, pages_week_tokens: cfg.library.pages.week_tokens, reserve: 0, bridged: true, last_active: self.bridge.last_active.load(std::sync::atomic::Ordering::SeqCst) };
         adm::job_may_run(job, origin, &adm::credential_id(reference), &inputs)
@@ -390,22 +397,23 @@ impl Engine {
         use crate::job_admission::{self as adm, Admission, Origin};
         let cfg = self.cfg.get();
         let Some(key) = key else { return Preflight::NoRoute };
-        if !cfg.endpoint(&key.endpoint_id).is_some_and(|e| e.path == delphi_adapter::config::AccessPath::Harness) {
+        let Some(ep) = cfg.endpoint(&key.endpoint_id).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness) else {
             return Preflight::NotBridged;
-        }
+        };
+        let harness = ep.harness.clone().unwrap_or_else(|| "claude".into());
         if bridge_job_mode(&cfg.bridge.jobs, job) == delphi_adapter::config::JobMode::Off {
             return Preflight::Off;
         }
-        let Some(reference) = cfg.bridge.claude_credential.as_deref() else { return Preflight::NoRoute };
+        let Some(reference) = cfg.bridge.credential_for(&harness) else { return Preflight::NoRoute };
         let calls = adm::Ledger::in_home(&self.ws.home).calls();
         let now = (self.clock_unix)();
         let credential = adm::credential_id(reference);
         let day_start = now - now.rem_euclid(86_400);
         let today: Vec<&adm::Call> = calls.iter().filter(|c| c.credential == credential && c.at >= day_start).collect();
         let usage = Usage { calls_today: today.len() as u64, tokens_today: today.iter().map(|c| c.tokens).sum(), daily_calls: cfg.bridge.limits.daily_calls, daily_tokens: cfg.bridge.limits.daily_tokens };
-        match self.bridge_admission(Some(job), Origin::Command) {
+        match self.bridge_admission_for(&harness, Some(job), Origin::Command) {
             Admission::Admit | Admission::Wait(_) => Preflight::Admit,
-            Admission::Refuse(crate::daemon_notice::Cause::Budget) => match self.bridge_admission(Some(job), Origin::Confirmed) {
+            Admission::Refuse(crate::daemon_notice::Cause::Budget) => match self.bridge_admission_for(&harness, Some(job), Origin::Confirmed) {
                 Admission::Admit => Preflight::Confirmable(usage),
                 _ => Preflight::Ceiling(usage),
             },
@@ -444,9 +452,10 @@ impl Engine {
         use crate::job_admission::{Admission, Origin};
         use delphi_adapter::config::JobMode;
         let cfg = self.cfg.get();
-        if !cfg.endpoint(&key.endpoint_id).is_some_and(|e| e.path == delphi_adapter::config::AccessPath::Harness) {
+        let Some(ep) = cfg.endpoint(&key.endpoint_id).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness) else {
             return true;
-        }
+        };
+        let harness = ep.harness.clone().unwrap_or_else(|| "claude".into());
         let by_hand = crate::daemon_notice::current_command().filter(|(j, _)| *j == job);
         let mode = bridge_job_mode(&cfg.bridge.jobs, job);
         let origin = match by_hand {
@@ -457,7 +466,7 @@ impl Engine {
         if mode == JobMode::Off || (origin == Origin::Idle && mode != JobMode::Auto) {
             return false;
         }
-        match self.bridge_admission(Some(job), origin) {
+        match self.bridge_admission_for(&harness, Some(job), origin) {
             Admission::Admit => true,
             Admission::Wait(_) => false,
             Admission::Refuse(cause) => {
@@ -477,12 +486,12 @@ impl Engine {
         e
     }
 
-    /// The subscription token of the bridge, read now from the reference `[bridge.claude] credential` names (`specs/143` §2.9).
-    /// The resolver registers it with the redactor, so it is masked wherever text is written. `None` when there is no reference
-    /// or it does not resolve. Delphi never reads the operator's own CLI login for this.
-    fn bridge_token(&self, cfg: &delphi_adapter::config::Config) -> Option<delphi_adapter::credential::Secret> {
+    /// The token the bridge signs `harness` in with, read now from the reference `[bridge.<harness>] credential` names (`specs/143`
+    /// §2.9). The resolver registers it with the redactor, so it is masked wherever text is written. `None` when there is no
+    /// reference or it does not resolve. Delphi never reads the operator's own CLI login for this.
+    fn bridge_token(&self, cfg: &delphi_adapter::config::Config, harness: &str) -> Option<delphi_adapter::credential::Secret> {
         use delphi_adapter::credential::{CredentialRef, Resolved, Resolver};
-        let reference = CredentialRef::parse(cfg.bridge.claude_credential.as_deref()?).ok()?;
+        let reference = CredentialRef::parse(cfg.bridge.credential_for(harness)?).ok()?;
         let registry = self.secrets.clone();
         match Resolver::system(std::sync::Arc::new(move |s| registry.register(s))).resolve(&reference) {
             Ok(Resolved::Token(t)) => Some(t),
@@ -505,10 +514,19 @@ impl Engine {
         use crate::job_admission::{self as adm, Admission, Origin};
         let cfg = self.cfg.get();
         // Routing decides who serves; a key that routing would not have given is not launched.
-        if cfg.routing.single_call_harness == delphi_adapter::config::SingleCallHarness::Off || crate::route::single_call_cli(ep.harness.as_deref().unwrap_or("claude")).is_err() {
+        let harness = ep.harness.clone().unwrap_or_else(|| "claude".into());
+        if cfg.routing.single_call_harness == delphi_adapter::config::SingleCallHarness::Off || crate::route::single_call_cli(&harness).is_err() {
             return Err(CallError::NoRoute.into());
         }
-        let reference = cfg.bridge.claude_credential.clone().ok_or(CallError::Launch)?;
+        let cli = crate::harness::Cli::from_harness(&harness).ok_or(CallError::NoRoute)?;
+        let program = if cli == crate::harness::Cli::Copilot { self.settings.copilot_program.clone() } else { self.settings.harness_program.clone() };
+        // AC-10: a CLI is launched only while it is eligible: its token named and, for `copilot`, its probe passed for the program
+        // installed now. A CLI updated since its probe is not launched; the error log says why, the notice carries `launch`.
+        if let Err(why) = bridge::eligibility(&cfg, &harness, &program) {
+            delphi_core::elog::error("harness", "single_call_launch", &why, serde_json::json!({"harness": harness}));
+            return Err(CallError::Launch.into());
+        }
+        let reference = cfg.bridge.credential_for(&harness).map(String::from).ok_or(CallError::Launch)?;
         // A call made inside a background job is that job's, and nobody asked for it; any other call was asked for.
         // A job the operator started (`specs/143` §2.8 item 3) is that job's too, with the origin `command`, or `confirmed` when
         // the operator typed the confirmation; it is held to the job's mode and weekly budget.
@@ -517,7 +535,7 @@ impl Engine {
             (None, Some((j, confirmed))) => (Some(j), if confirmed { Origin::Confirmed } else { Origin::Command }),
             (None, None) => (None, Origin::Command),
         };
-        match self.bridge_admission(job, origin) {
+        match self.bridge_admission_for(&harness, job, origin) {
             Admission::Admit => {}
             Admission::Wait(_) => return Err(Stop::Wait),
             Admission::Refuse(Cause::Quota) => return Err(CallError::Quota.into()),
@@ -532,19 +550,19 @@ impl Engine {
         let Ok(_slot) = tokio::time::timeout(patience, self.bridge.gate.enter(&ep.id, origin == Origin::Idle, cfg.routing.single_call_harness_parallel as usize)).await else {
             return Err(CallError::Timeout.into());
         };
-        let token = self.bridge_token(&cfg).ok_or(CallError::Launch)?;
+        let token = self.bridge_token(&cfg, &harness).ok_or(CallError::Launch)?;
         let outside: Vec<std::path::PathBuf> = self.projects.iter().map(|(_, dir)| dir.clone()).chain([self.ws.dir.clone()]).collect();
         let home = match bridge::CallHome::make(&bridge::roots(&self.ws.home), &outside) {
             Ok(h) => h,
             Err(why) => {
                 // The error names the file; the notice carries the cause only.
-                delphi_core::elog::error("harness", "single_call_launch", &why, serde_json::json!({"harness": "claude"}));
+                delphi_core::elog::error("harness", "single_call_launch", &why, serde_json::json!({"harness": harness}));
                 return Err(CallError::Launch.into());
             }
         };
         let prompt = format!("{}\n\n{}\n\nAnswer in at most about {} tokens.", ipr.system_sections().join("\n\n"), ipr.first_user_text(), max_tokens);
         let (prompt_hash, prompt_bytes, estimate) = (crate::seat::prompt_hash("", &prompt), prompt.len() as u64, (prompt.len() / 4) as u64);
-        let launch = bridge::launch(&self.settings.harness_program, &key.model_id, prompt, &home, Some(token));
+        let launch = bridge::launch_for(cli, &program, &key.model_id, prompt, &home, Some(token));
         // The ledger: one line now, one when the call ends. A call that is dropped (its job was cancelled, the daemon stops) is
         // ended as `stopped` and counts with the estimate.
         static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -760,6 +778,56 @@ credential = 'command:["/bin/echo","{\"token\":\"sk-fixture-bridge-token-0001\"}
 "# } else { "[bridge.claude]\ncredential = 'command:[\"/usr/bin/false\"]'\n" };
         f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}{token}{}", crate::testkit::harness_only_config(), crate::testkit::UNREQUESTED_PAGES_ON)).unwrap());
         f
+    }
+
+    /// An engine whose only endpoint is a `copilot` harness (`copilot-sub`), whose CLI is the stand-in at `program`, with the bridge's
+    /// token behind a `command:` reference and `probed` as `[bridge.copilot] probed` when given.
+    pub(crate) fn bridged_copilot(program: &str, probed: Option<&str>) -> crate::testkit::Fx {
+        let program = program.to_string();
+        let f = crate::testkit::setup(vec![], 5.0, move |s| s.copilot_program = program);
+        let cfg = crate::testkit::harness_only_config().replace("claude-sub", "copilot-sub").replace("harness = \"claude\"", "harness = \"copilot\"");
+        let probed = probed.map(|p| format!("probed = \"{p}\"\n")).unwrap_or_default();
+        let token = format!("[bridge.copilot]\ncredential = 'command:[\"/bin/echo\",\"{{\\\"token\\\":\\\"github_pat_fixture_bridge_0001\\\"}}\"]'\n{probed}");
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{cfg}{token}{}", crate::testkit::UNREQUESTED_PAGES_ON)).unwrap());
+        f
+    }
+
+    // Slice C through the entry point: an eligible copilot harness serves a single call the way claude does (one launch, the token
+    // in its environment, the prompt on standard input, a ledger entry under copilot's own credential); a copilot whose probe never
+    // passed is not routed to; one updated since its probe is never launched (the call fails with `launch` and the CLI never ran).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_eligible_copilot_serves_a_single_call_and_an_ineligible_one_is_never_launched() {
+        use crate::harness_single::tests::{copilot_answers, recording_copilot};
+        let d = tempfile::tempdir().unwrap();
+        let rec = d.path().join("rec");
+        let prog = recording_copilot(d.path(), &rec, &copilot_answers("a copilot answer"));
+        let fp = crate::harness_single::fingerprint(&prog).unwrap();
+
+        let unprobed = bridged_copilot(&prog, None);
+        assert!(unprobed.engine.scout_key().is_none(), "not probed: no route");
+
+        let f = bridged_copilot(&prog, Some(&fp));
+        let key = f.engine.scout_key().expect("routing gives the probed copilot harness for a single call");
+        assert_eq!(key.endpoint_id, "copilot-sub");
+        let w = f.engine.one_shot_raw(&key, &ipr("the contract of this call"), 200, None).await.unwrap();
+        assert_eq!((w.text.as_str(), w.endpoint_id.as_str(), w.tokens), ("a copilot answer", "copilot-sub", 33));
+        let read = |n: &str| std::fs::read_to_string(rec.join(n)).unwrap();
+        assert!(read("stdin.txt").contains("the contract of this call") && !read("args.txt").contains("contract"));
+        assert!(read("env.txt").contains("COPILOT_GITHUB_TOKEN=github_pat_fixture_bridge_0001") && !read("args.txt").contains("github_pat"));
+        assert!(read("args.txt").contains(crate::harness::COPILOT_SINGLE_NO_TOOLS));
+        let ledger = std::fs::read_to_string(f.engine.ws.home.join("bridge/ledger.jsonl")).unwrap();
+        let cred = crate::job_admission::credential_id(f.engine.cfg.get().bridge.copilot_credential.as_deref().unwrap());
+        assert!(ledger.contains(&cred) && ledger.contains("copilot-sub"), "counted under copilot's own credential: {ledger}");
+        assert_eq!(f.model.requests().len(), 0, "no API request was made");
+
+        // The program changes (an update): it is not the one probed, so it is never started.
+        std::fs::remove_file(rec.join("args.txt")).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let body = std::fs::read_to_string(&prog).unwrap();
+        std::fs::write(&prog, format!("{body}\n# updated\n")).unwrap();
+        let err = f.engine.one_shot_raw(&key, &ipr("again"), 200, None).await.unwrap_err();
+        assert_eq!(err, CallError::Launch);
+        assert!(!rec.join("args.txt").exists(), "an ineligible CLI is never launched");
     }
 
     // AC-3: through a scripted CLI, `one_shot_raw` on a harness key returns the CLI's final text, cut at `max_tokens`; the prompt
