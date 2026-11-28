@@ -425,20 +425,48 @@ Proposed here, from the reviews of revisions 3 and 5:
 
 **Why.** Arm A0 (`tracker/144/E.md`) made 5 attempts and delivered 0 pages. Every finished attempt failed the closed marker rule (§2.2) twice, before the validator ran. In each, the writer added an unmarked unit: a bold opening definition, a transition sentence, or a table row. The second attempt did not repair it.
 
-**The change** (narrows nothing that a page may claim):
-1. **The rewrite is told exactly what failed.** When the page check finds units with no marker, the second attempt's brief lists each by its unit number and its text. It says: *cite each from the records given, or delete it; add no new statement without a marker*. The same applies to `a lead-in that states a fact` and to `a construct the page check cannot read`.
-2. **Code drops what is left.** After the rewrite, a body sentence or list item that still carries no marker is deleted by code before the check. Code never adds anything.
-   - **The count:** the number deleted is logged on the attempt (`dropped_uncited`) and shown in the page's history.
-   - **The lead:** if the deletion leaves the lead empty, the page fails (`no cited lead`) rather than starting mid-thought.
-   - **Not deleted:** a table row, a figure caption and a `Key terms` line are never deleted. Each still fails the page without a marker, because deleting a row or a caption changes what the rest means.
-3. **What is unchanged:** every check of §2.2 and §2.3 runs after item 2 on the text that remains. The validator still judges every unit.
+**The change** (narrows nothing that a page may claim; refined the same day by the architect's review in the host):
+1. **Code drops unmarked units first, on every draft.**
+   - **When:** before the page check and the validator, on the first draft as well as the rewrite, so the one rewrite goes to the validator's findings, not to markers.
+   - **What it deletes:** each body sentence, list item and `Key terms` line that carries no marker.
+   - **What it never deletes:** a table row, a figure caption, a heading, a code-written part, or a lead-in that states a fact. Each of these still fails without a marker; deleting a row, a caption or a list's lead-in changes what the rest means.
+   - **The count:** the number deleted is logged on the attempt (`dropped_uncited`).
+2. **Deletion has limits, and each fails the attempt:**
+   - `no cited lead`: the lead is left with no sentence;
+   - `a pronoun left without its subject`: a unit that begins with *It*, *This*, *They*, *These*, *Such*, *He* or *She* directly after a deleted unit in the same paragraph;
+   - `too much deleted`: more than a quarter of the draft's units were deleted.
+3. **The rewrite is told exactly what failed.** Its brief lists each failing unit by number and full text, and says: *delete each, unless a record you were given states that unit itself; do not attach a nearby marker*. This guards against citation reach.
+4. **Unchanged:** every check of §2.2 and §2.3 runs on the text that remains, and the validator judges every unit.
 
-**Slice A1** (2–3 h): the rewrite brief, the deletion pass, `dropped_uncited`, and `no cited lead`.
+**Slice A1** (2–3 h): the deletion pass on every draft and its limits, `dropped_uncited`, and the rewrite brief.
 
 **AC-A1:**
-- a draft whose only fault is an unmarked transition passes after the deletion, with `dropped_uncited: 1`;
+- a first draft whose only fault is an unmarked transition reaches the validator and passes without a rewrite, with `dropped_uncited: 1`;
 - an unmarked table row still fails;
-- a draft whose lead is wholly unmarked fails with `no cited lead`;
-- the rewrite brief lists the failing units by number and text.
+- a wholly unmarked lead fails with `no cited lead`;
+- an orphaned pronoun fails;
+- deleting more than a quarter fails;
+- the rewrite brief lists the failing units by number and full text.
 
 **The trial:** A0 is recorded failed. A fresh arm **A0b** runs on all 15 topics with the binary that carries this amendment, under the same protocol.
+
+## 11. Amendment 144-A2: the brief agrees with the rule, and failed drafts can be replayed (2026-11-28)
+
+> **Approved by the operator on 2026-11-28:** "follow your recommendations", on the architect's review of A0, held in the host.
+
+1. **The topic brief agrees with §2.2.**
+   - **Markers:** the brief's line "markers placed after the sentence or paragraph" becomes "after each sentence, item or row".
+   - **No table:** topic pages are no longer invited to add a table. A table may still appear, and then every row needs a marker.
+   - **Length** (amends 139 §2.3 item 2): `long`'s "1,200 to 2,500 words" becomes "up to 2,500 words, as far as the records support". A thin topic is not padded with glosses to reach a floor.
+
+   Search pages are unchanged.
+2. **Replaying failed drafts:** `delphi pages replay-failed [--since <date>] [--json]`, refused inside an agent seat.
+   - **What it takes:** the drafts that failed under §2.2 and §2.3. They are logged with their verdicts (`page_draft_failed`).
+   - **What it does:** it runs each through A1's deletion pass, the page check and the validator (one validator call each, no writer call), and prints what would now pass.
+   - **What it writes:** no page, nothing of the library. It is an estimate before an arm, counted against the page budget.
+
+**Slice A2** (2–3 h).
+
+**AC-A2:**
+- the brief holds no "or paragraph" and no table invitation for topic pages, and its size line has no floor;
+- `replay-failed` on a logged failed draft prints its new outcome and writes no page.
