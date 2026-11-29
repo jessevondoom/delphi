@@ -221,3 +221,41 @@ fn a_page_that_paraphrases_private_seed_material_while_citing_only_a_public_sour
     contra[CONTRADICTING] = json!([f.claim]);
     assert!(!l.page(&contra).0.has(Mark::LibraryPrivate), "a contradicting claim on an open source adds nothing");
 }
+
+/// AC-A4 (`specs/144` §13 item 4): units the validator did not judge at build start `unchecked`; a later idle pass judges them, and
+/// updates their marks, the page's spot-check line and the tokens on its record, in place. A second pass finds nothing waiting.
+#[test]
+fn a_later_idle_pass_updates_the_marks_of_a_published_page() {
+    use crate::library::page_units::SAMPLED;
+    use crate::library::page_validate::{stored_marks, StatementMark, IDLE_UNITS};
+    let f = fx();
+    let q = format!("s-{}", f.quay);
+    let plain = format!("Gauges at the quay show it every day [{q}].\n\n").repeat(SAMPLED + 3);
+    let w = writer(format!("# Harbour tide\n\nWater at the quay arrives sixty minutes after the coast [{q}].\n\n## Gauges\n\n{plain}"));
+    let v = Shown::default();
+    let built = rebuild(&f, &w, &v, 100).unwrap();
+    assert_eq!(built.outcome.as_deref(), Some("pass"), "{built:?}");
+    let side = f.lib.topic_side(&f.slug).unwrap();
+    let marks = stored_marks(&side);
+    let waiting: Vec<usize> = marks.iter().filter(|u| !u.judged).map(|u| u.n).collect();
+    assert_eq!(waiting.len(), 3, "{marks:?}");
+    let md = std::fs::read_to_string(f.lib.topic_file(&f.slug)).unwrap();
+    assert!(md.contains(&format!("spot-checked: {} of {} supported, 0 repaired, 3 unchecked", marks.len() - 5, marks.len() - 2)), "{md}");
+    // The idle pass, on the material a rebuild would give.
+    let seed = assemble_linked(&f.lib, &f.ws, &side);
+    let g = f.lib.topic_writer_material(&seed, f.lib.topic_gather_library(&side, Some(&f.ws)), &side, side["title"].as_str().unwrap());
+    let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
+    let lib = f.lib.with_more_records(&g.records);
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let idle = Shown::default();
+    let done = rt.block_on(lib.mark_unchecked_units(&f.slug, &idle, &TokenLedger::new(1_000_000), &t, IDLE_UNITS)).unwrap();
+    assert_eq!(done.judged, waiting);
+    let side = f.lib.topic_side(&f.slug).unwrap();
+    let marks = stored_marks(&side);
+    assert!(marks.iter().filter(|u| waiting.contains(&u.n)).all(|u| u.judged && u.mark == StatementMark::Supported), "{marks:?}");
+    let md = std::fs::read_to_string(f.lib.topic_file(&f.slug)).unwrap();
+    assert!(md.contains(&format!("spot-checked: {} of {} supported, 0 repaired, 0 unchecked", marks.len() - 2, marks.len() - 2)), "{md}");
+    assert_eq!(side["validator"]["page_tokens"]["idle_validator"].as_u64(), Some(10));
+    assert_eq!(side["validator"]["page_tokens"]["total"].as_u64(), Some(20));
+    assert!(rt.block_on(lib.mark_unchecked_units(&f.slug, &idle, &TokenLedger::new(1_000_000), &t, IDLE_UNITS)).is_err(), "nothing waits now");
+}

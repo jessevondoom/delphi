@@ -715,7 +715,7 @@ fn clip_title(s: &str) -> String {
 }
 
 impl Library {
-    fn topic_file(&self, slug: &str) -> PathBuf {
+    pub(crate) fn topic_file(&self, slug: &str) -> PathBuf {
         self.pages_dir().join(format!("{}.md", slug))
     }
 
@@ -747,7 +747,7 @@ impl Library {
         }
     }
 
-    fn write_topic_side(&self, slug: &str, v: &Value) -> Result<(), String> {
+    pub(crate) fn write_topic_side(&self, slug: &str, v: &Value) -> Result<(), String> {
         self.ensure().map_err(|e| e.to_string())?;
         self.write_json(&self.topic_side_path(slug), v)
     }
@@ -979,7 +979,7 @@ impl Library {
         })
     }
 
-    fn topic_sides(&self) -> Vec<(String, Value)> {
+    pub(crate) fn topic_sides(&self) -> Vec<(String, Value)> {
         let Ok(rd) = std::fs::read_dir(self.pages_dir()) else { return Vec::new() };
         let mut out: Vec<(String, Value)> = rd.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).map(String::from)).filter_map(|s| self.topic_side(&s).map(|v| (s, v))).collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
@@ -1314,9 +1314,10 @@ impl Library {
                     continue;
                 }
                 let Ok(text) = self.stored_text(&e.source_id) else { continue };
-                let q = norm_ws(&e.quote);
-                let passage: String = match text.split("\n\n").find(|p| norm_ws(p).contains(&q)) {
-                    Some(p) => p.trim().chars().take(PACK_PASSAGE_MAX).collect(),
+                // The paragraph that holds the quote, cut around it (A4-S2: a host capture is often one long paragraph, whose first part
+                // does not hold the quote).
+                let passage: String = match text.split("\n\n").find_map(|p| super::page_units::passage_around(p, &e.quote, PACK_PASSAGE_MAX)) {
+                    Some(p) => p,
                     None => format!("{}{}{}", e.before, e.quote, e.after),
                 };
                 match g.sources.iter_mut().find(|(id, _, _)| *id == e.source_id) {
@@ -1435,7 +1436,7 @@ impl Library {
         let markdown = format!("{}\n\n{}\n{}", banner, page.body, lib.bibliography_table(&cited, r.style, SCOPE));
         let at = delphi_core::time::now_rfc3339().chars().take(10).collect::<String>();
         let reason = reason.to_string();
-        let verdict = PageVerdict { outcome: Outcome::Seed, reason: Some(reason), model: String::new(), family: String::new(), tokens: 0, rewrites: 0, dropped_uncited: 0, assertions: Vec::new(), figure_failures: Vec::new(), at };
+        let verdict = PageVerdict { outcome: Outcome::Seed, reason: Some(reason), model: String::new(), family: String::new(), tokens: 0, rewrites: 0, dropped_uncited: 0, assertions: Vec::new(), figure_failures: Vec::new(), at, marks: None, repointed: 0, writer_tokens: 0 };
         let hash = crate::topic_gather::text_hash(&markdown);
         let checked = CheckedPage { page: super::pages::Page { topic: title, validated: Vec::new(), noted: Vec::new(), sources: r.seed.bibliography_sources(), withheld: 0, hash, markdown, cached: false, flags: Vec::new(), figure_failures: Vec::new() }, verdict };
         // The material a due check compares by the index: the search rows' records and the claims, as for a written page.
@@ -1612,6 +1613,11 @@ impl Library {
         }
         side["reason"] = json!(c.verdict.reason);
         side["validator"] = c.verdict.to_json();
+        // A topic page's marks are bound to the version they are of (`specs/144` §13; the red-team review of A4): a reader of a later
+        // version that finds them stale reads every unit `unchecked`.
+        if side["validator"]["marks"].is_object() {
+            side["validator"]["marks"]["page_version"] = side["version"].clone();
+        }
         side["figure_failures"] = json!(c.verdict.figure_failures);
         side["valid_until"] = json!(valid_until);
         side["volatility"] = json!(meta.volatility.as_str());
@@ -2601,10 +2607,11 @@ mod expand_tests {
         // The writer errors on a topic with no page yet: the seed is stored, with the reason.
         let w = Scripted::new(&seed, Err("the model is away"), "");
         check(rebuild_with(&l, &ws, &slug, 100, &cfg, &w, &|| Ok(())).unwrap_err(), "the writer could not expand it", 1);
-        // Its page fails the check, and so does the rewrite: the seed stays (same spans: no new version), with the new reason.
-        let w = Scripted::new(&seed, Ok(BAD), BAD);
+        // Its page fails a hard line: the seed stays (same spans: no new version), with the new reason. No rewrite is asked for
+        // (`specs/057` A2, `specs/144` §13 item 4: the writer writes once).
+        let w = Scripted::new(&seed, Ok(BAD), GOOD);
         check(rebuild_with(&l, &ws, &slug, 200, &cfg, &w, &|| Ok(())).unwrap_err(), "did not pass its check", 1);
-        assert_eq!(w.calls.load(Ordering::SeqCst), 2, "one draft and one rewrite");
+        assert_eq!(w.calls.load(Ordering::SeqCst), 1, "one draft and no rewrite");
         // The share refuses: no model is asked.
         let w = Scripted::new(&seed, Ok(GOOD), GOOD);
         check(rebuild_with(&l, &ws, &slug, 300, &cfg, &w, &|| Err("the validator's share of this week's tokens is spent".into())).unwrap_err(), "share of this week's tokens is spent", 1);
@@ -2645,7 +2652,7 @@ mod expand_tests {
     }
 
     /// AC-7, the canary of §2.3 item 6: a sentence planted in the stored page and in each of its versions appears in no text given to the
-    /// writer at the next rebuild, the first brief or the rewrite's.
+    /// writer at the next rebuild. Since A4 there is no rewrite: the brief is the only text the writer is given.
     #[test]
     fn no_brief_holds_text_of_the_previous_page() {
         const CANARY: &str = "The canary sings at the seventh bell of the harbour.";
@@ -2666,25 +2673,25 @@ mod expand_tests {
             std::fs::write(p, format!("{}{CANARY}\n\n{}", &md[..at], &md[at..])).unwrap();
             assert!(std::fs::read_to_string(p).unwrap().contains(CANARY));
         }
-        // The next rebuild: a first draft that fails, so the rewrite's text is seen too.
-        let w = Scripted::new(&seed_of(&l, &ws, &slug), Ok(BAD), GOOD);
+        // The next rebuild.
+        let w = Scripted::new(&seed_of(&l, &ws, &slug), Ok(GOOD), GOOD);
         rebuild_with(&l, &ws, &slug, 300, &cfg, &w, &|| Ok(())).unwrap();
         let seen = w.seen();
-        assert_eq!(seen.len(), 2, "a brief and a rewrite");
+        assert_eq!(seen.len(), 1, "the brief, and no rewrite");
         for s in &seen {
             assert!(!s.contains("canary") && !s.contains("seventh bell"), "{s}");
         }
         assert!(seen[0].contains("two hours"), "the brief is built from the seed as it is now");
     }
 
-    /// §2.3 item 7: the closing comment is read from the writer's first draft only. A rewrite's `title=` and lifetime are ignored.
+    /// §2.3 item 7: the closing comment is read from the writer's first draft, which since A4 is its only draft (no rewrite is asked for).
     #[test]
-    fn a_rewrites_closing_comment_is_ignored_and_the_first_drafts_stands() {
+    fn the_first_drafts_closing_comment_stands() {
         let home = tempfile::tempdir().unwrap();
         let (l, ws, slug, _t) = fixture(home.path());
         let cfg = PagesConfig::default();
         let seed = seed_of(&l, &ws, &slug);
-        let first = format!("{BAD}\n<!-- page: kind=article; volatility=low; days=90; reason=settled; title=Estuary tide lag -->");
+        let first = format!("{GOOD}\n<!-- page: kind=article; volatility=low; days=90; reason=settled; title=Estuary tide lag -->");
         let rewrite = format!("{GOOD}\n<!-- page: kind=article; volatility=high; days=2; reason=moving; title=Harbour wall tides -->");
         let built = rebuild_with(&l, &ws, &slug, 100, &cfg, &Scripted::new(&seed, Ok(&first), &rewrite), &|| Ok(())).unwrap();
         assert_eq!(built.outcome.as_deref(), Some("pass"));

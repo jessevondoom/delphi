@@ -685,6 +685,125 @@ pub struct SourcePart {
     pub capture: String,
 }
 
+/// The part of `para` (a paragraph of a stored capture) that holds `quote`, in at most `max` characters: the whole paragraph when it
+/// fits; else a window centred on the quote, its spaces collapsed, cut at sentence ends where it can. `None` when the quote is not in
+/// the paragraph.
+///
+/// A host capture is often one paragraph of tens of thousands of characters: its first `max` characters rarely hold the quote, and a
+/// claim shown with them is a claim shown without its source text (`specs/144` A4-S2, the "fabricated citation" defect).
+pub fn passage_around(para: &str, quote: &str, max: usize) -> Option<String> {
+    let q = norm(quote);
+    let flat = norm(para);
+    if q.is_empty() {
+        return None;
+    }
+    let at = flat.find(&q)?;
+    if para.trim().chars().count() <= max {
+        return Some(para.trim().to_string());
+    }
+    if q.chars().count() >= max {
+        return Some(q);
+    }
+    let end_q = at + q.len();
+    let room = max - q.chars().count();
+    let before = room / 2;
+    // Byte offsets, `before` characters back from the quote and the rest forward from its end, on character boundaries.
+    let start = if before == 0 { at } else { flat[..at].char_indices().rev().nth(before - 1).map_or(0, |(i, _)| i) };
+    let after = room - flat[start..at].chars().count();
+    let end = flat[end_q..].char_indices().nth(after).map_or(flat.len(), |(i, _)| end_q + i);
+    // Whole sentences where the window allows: start after a sentence end, stop at one.
+    let start = if start == 0 { 0 } else { flat[start..at].find(". ").map_or(start, |i| start + i + 2) };
+    let end = if end == flat.len() { end } else { flat[end_q..end].rfind(". ").map_or(end, |i| end_q + i + 1) };
+    Some(flat[start..end].trim().to_string())
+}
+
+
+/// A change code makes to one unit of a topic page as it publishes it (`specs/144` §13 items 2 and 3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnitEdit {
+    /// Its markers become one marker naming this record (a repaired citation).
+    Cites(String),
+    /// A mark shown after the statement (`[citation needed]`, `[failed verification]`).
+    Mark(&'static str),
+}
+
+/// Where `needle`'s words lie in `hay` at or after `from`, whatever whitespace (and a quotation's `>`) lies between them: the byte range.
+pub fn find_loose(hay: &str, needle: &str, from: usize) -> Option<(usize, usize)> {
+    let words: Vec<&str> = needle.split_whitespace().collect();
+    let first = *words.first()?;
+    let mut at = from;
+    while at <= hay.len() {
+        let s = at + hay.get(at..)?.find(first)?;
+        let mut i = s + first.len();
+        let mut ok = true;
+        for w in &words[1..] {
+            let rest = &hay[i..];
+            let skipped = rest.len() - rest.trim_start_matches(|c: char| c.is_whitespace() || c == '>').len();
+            if skipped == 0 || !rest[skipped..].starts_with(w) {
+                ok = false;
+                break;
+            }
+            i += skipped + w.len();
+        }
+        if ok {
+            return Some((s, i));
+        }
+        at = s + first.len();
+    }
+    None
+}
+
+/// `body` (the draft a topic page's units were parsed from) with `edits` made, each to its unit by number. Units are found in page order;
+/// one that cannot be found keeps its text (its mark is still in the page's record).
+pub fn edit_units(body: &str, units: &[Unit], edits: &[(usize, UnitEdit)]) -> String {
+    let mut out = body.to_string();
+    let mut cursor = 0usize;
+    for u in units {
+        let Some((s, mut e)) = find_loose(&out, &u.text, cursor) else { continue };
+        for (_, edit) in edits.iter().filter(|(n, _)| *n == u.n) {
+            match edit {
+                UnitEdit::Cites(to) => {
+                    let seg = out[s..e].to_string();
+                    let spans = super::page_check::marker_spans(&seg);
+                    let Some(&(ls, le)) = spans.last() else { continue };
+                    let mut new = String::new();
+                    let mut at = 0usize;
+                    for &(ms, me) in &spans[..spans.len() - 1] {
+                        new.push_str(seg[at..ms].trim_end_matches(' '));
+                        at = me;
+                    }
+                    new.push_str(&seg[at..ls]);
+                    new.push_str(&format!("[{to}]"));
+                    new.push_str(&seg[le..]);
+                    out.replace_range(s..e, &new);
+                    e = s + new.len();
+                }
+                UnitEdit::Mark(m) => {
+                    let seg = &out[s..e];
+                    let (at, text) = if u.kind == UnitKind::Row {
+                        match seg.trim_end().rfind('|') {
+                            Some(p) if p > 0 => (s + p, format!("{m} ")),
+                            _ => (e, format!(" {m}")),
+                        }
+                    } else if u.kind == UnitKind::Heading {
+                        (e, format!("\n\n{m}"))
+                    } else {
+                        let trimmed = seg.trim_end_matches(['*', '_', '"', '”', '’', ')']);
+                        match trimmed.chars().last() {
+                            Some(c) if matches!(c, '.' | '!' | '?' | ':') => (s + trimmed.len() - c.len_utf8(), format!(" {m}")),
+                            _ => (e, format!(" {m}")),
+                        }
+                    };
+                    out.insert_str(at, &text);
+                    e += text.len();
+                }
+            }
+        }
+        cursor = e;
+    }
+    out
+}
+
 /// Text for comparing a passage with a capture: emphasis and code marks gone, a line's heading or list mark gone, spaces collapsed.
 fn plain_text(s: &str) -> String {
     let t: String = s.chars().filter(|c| !matches!(c, '*' | '`' | '_')).collect();
@@ -713,11 +832,36 @@ fn capture_sentences(capture: &str) -> Vec<Vec<String>> {
 }
 
 /// The qualifiers of a sentence: the [`QUALIFIERS`] words in it, words ending `n't`, and its numbers.
-fn qualifiers(s: &str) -> Vec<String> {
+pub fn qualifiers(s: &str) -> Vec<String> {
     s.split(|c: char| !(c.is_alphanumeric() || c == '\'' || c == '’' || c == '.' || c == ','))
         .map(|w| w.trim_matches(['.', ',', '\'', '’']).to_lowercase())
         .filter(|w| !w.is_empty() && (QUALIFIERS.contains(&w.as_str()) || w.ends_with("n't") || w.ends_with("n’t") || w.chars().any(|c| c.is_ascii_digit())))
         .collect()
+}
+
+/// How many units the validator judges at build beyond the lead, the headings and the units with a number or a negation (`specs/144`
+/// §13 item 4).
+pub const SAMPLED: usize = 5;
+
+/// The units of a topic page the validator judges at build (`specs/144` §13 item 4): the lead (the units before the first `## `
+/// heading), every heading, every unit whose words hold a number or a negation ([`qualifiers`]), and [`SAMPLED`] of the rest drawn at
+/// random, the draw seeded by `seed` (the page's content hash) so the same page draws the same units. A unit with no marker is `citation
+/// needed` and never drawn. By number, in page order.
+pub fn sampled_units(units: &[Unit], seed: &str) -> Vec<usize> {
+    use sha2::{Digest, Sha256};
+    let first_section = units.iter().find(|u| u.kind == UnitKind::Heading && u.text.starts_with("## ")).map_or(usize::MAX, |u| u.n);
+    let eligible = |u: &&Unit| u.kind == UnitKind::Heading || !u.cites.is_empty();
+    let mut out: Vec<usize> = units.iter().filter(eligible).filter(|u| u.kind == UnitKind::Heading || u.n < first_section || !qualifiers(&u.plain()).is_empty()).map(|u| u.n).collect();
+    let mut rest: Vec<usize> = units.iter().filter(eligible).map(|u| u.n).filter(|n| !out.contains(n)).collect();
+    let mut k = 0u64;
+    while !rest.is_empty() && k < SAMPLED as u64 {
+        let h = Sha256::digest(format!("{seed}\0{k}").as_bytes());
+        let r = u64::from_be_bytes([h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]]);
+        out.push(rest.remove((r % rest.len() as u64) as usize));
+        k += 1;
+    }
+    out.sort_unstable();
+    out
 }
 
 /// The words that, opening a sentence next to a pinpoint passage, limit it, so code adds that sentence to the passage (`specs/144` §12

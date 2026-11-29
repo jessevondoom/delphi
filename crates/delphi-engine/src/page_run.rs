@@ -45,6 +45,8 @@ pub struct EnginePageWriter {
     pub engine: Arc<Engine>,
     pub key: PoolKey,
     pub max_tokens: u64,
+    /// What its calls have taken (`specs/144` §13 item 4).
+    pub spent: std::sync::atomic::AtomicU64,
 }
 
 /// The writer's call. The governance line is the call's own and stays first; `role` adds the writer's charter excerpt, the page
@@ -72,12 +74,17 @@ impl EnginePageWriter {
     async fn call(&self, contract: String) -> Result<String, String> {
         let role = crate::role_call::load(&self.engine, crate::role_call::Step::WritePage).await?;
         let raw = self.engine.one_shot_raw(&self.key, &ipr(&role, contract), self.max_tokens + 400, Some(delphi_core::provenance::Tier::L0)).await.map_err(|e| format!("the writer's call failed: {e}"))?;
+        self.spent.fetch_add(raw.tokens, std::sync::atomic::Ordering::SeqCst);
         let text = self.engine.secrets.redact(&raw.text);
         if text.trim().is_empty() { Err("the writer returned nothing".into()) } else { Ok(text) }
     }
 }
 
 impl PageWriter for EnginePageWriter {
+    fn tokens(&self) -> u64 {
+        self.spent.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     fn write<'a>(&'a self, brief: &'a str) -> WriterFuture<'a> {
         Box::pin(self.call(brief.to_string()))
     }
@@ -281,7 +288,7 @@ impl Engine {
         let now = (self.clock_unix)();
         let extra = if external { self.capture_external(&lib, query, &mut notes).await? } else { Vec::new() };
         let key = self.writer_key().ok_or_else(|| NO_WRITER.to_string())?;
-        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.max_tokens };
+        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.max_tokens, spent: Default::default() };
         let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
         let ledger = self.validator.ledger();
         let state = state_dir(&self.ws.dir);
@@ -314,7 +321,7 @@ impl Engine {
         let now = (self.clock_unix)();
         let extra = self.capture_external_reputable(&lib, query, &mut notes).await?;
         let key = self.writer_key().ok_or_else(|| NO_WRITER.to_string())?;
-        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.max_tokens };
+        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.max_tokens, spent: Default::default() };
         let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
         let ledger = self.validator.ledger();
         let state = state_dir(&self.ws.dir);
@@ -347,7 +354,7 @@ impl Engine {
         let now = (self.clock_unix)();
         let extra = if external { self.capture_external(&lib, query, &mut notes).await? } else { Vec::new() };
         let key = self.writer_key().ok_or_else(|| NO_WRITER.to_string())?;
-        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.max_tokens };
+        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.max_tokens, spent: Default::default() };
         let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
         let ledger = self.validator.ledger();
         let state = state_dir(&self.ws.dir);
@@ -512,7 +519,7 @@ impl Engine {
             return lib.topic_seed_build(req);
         };
         // A topic page is written at the `long` depth, under its own cap (`specs/139` §2.3 item 4).
-        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.long_max_tokens };
+        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.long_max_tokens, spent: Default::default() };
         let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
         // A topic page draws on no validator share (`specs/139` §2.3 item 8): its validator reserves from an allowance of its own build,
         // and nothing is journalled against the background share. What it spends is in the one ledger, as the `pages` job's.
@@ -580,6 +587,38 @@ impl Engine {
             replayed.push(row);
         }
         Ok(json!({"drafts": entries.len(), "replayed": replayed, "skipped": skipped, "stopped": stopped, "material": REPLAY_MATERIAL}))
+    }
+
+    /// One idle pass of page marks (`specs/144` §13 item 4), run by the daemon in the `validation` job (`[bridge.jobs] validation`, the
+    /// bridge's idle share): the first published topic page with units the validator did not judge at build has up to
+    /// [`IDLE_UNITS`](crate::library::page_validate::IDLE_UNITS) of them judged, and their marks and its spot-check line updated. The page
+    /// is judged against its topic's material as the library holds it now, assembled as a rebuild assembles it. `None` when pages are
+    /// off, no page waits, no model may judge now, or the pass failed (the page keeps its marks).
+    pub async fn page_marks_idle_tick(self: &Arc<Self>) -> Option<crate::library::page_validate::IdleMarked> {
+        let settings = self.cfg.get().library.pages.clone();
+        if !settings.enabled {
+            return None;
+        }
+        let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir);
+        let slug = lib.page_with_unchecked_units()?;
+        let judge = self.judge_key(None)?;
+        if !self.idle_job_may_start(crate::daemon_notice::Job::Validation, &judge) {
+            return None;
+        }
+        let side = lib.topic_side(&slug)?;
+        let title = side["title"].as_str().unwrap_or(&slug).to_string();
+        let gathered = self.topic_material(&side).await;
+        let seed = self.topic_seed(&side).await;
+        let base = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir);
+        let gathered = base.expansion_material(&seed, gathered);
+        let base = base.with_records(gathered.records.clone()).with_topic_slugs(lib.topic_link_names());
+        let g = base.topic_writer_material(&seed, gathered, &side, &title);
+        let page_lib = base.with_more_records(&g.records);
+        let t = crate::library::page_validate::TopicPage { gathered: &g, hatnote: None, see_also: Vec::new() };
+        let writer = self.writer_key();
+        let validator = EnginePageValidator { engine: self.clone(), writer_family: writer.as_ref().map(|k| k.family.clone()), writer_model: writer.as_ref().map(|k| k.model_id.clone()) };
+        let ledger = crate::fact_judge::TokenLedger::new(settings.week_tokens.max(page_reserve(crate::library::page_meta::Depth::Long)));
+        page_lib.mark_unchecked_units(&slug, &validator, &ledger, &t, crate::library::page_validate::IDLE_UNITS).await.ok()
     }
 
     /// May a page of `depth`, written through `key`, start now (`specs/139` §2.3 item 8)? The one admission function decides

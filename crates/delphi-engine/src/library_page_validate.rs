@@ -20,6 +20,7 @@ use delphi_adapter::ipr::Ipr;
 use delphi_core::budget::worst_case_tokens;
 use delphi_core::knowledge_status::Status;
 use std::future::Future;
+use std::collections::BTreeSet;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -115,6 +116,192 @@ pub const HOST_LINE: &str = "rests in part on text a host handed over, which Del
 /// The same, when the text was read privately and can never be confirmed.
 pub const HOST_LINE_PRIVATE: &str = "rests in part on text a host handed over, which Delphi cannot confirm (read privately)";
 
+
+/// What the banner of a topic page says (`specs/144` §13 item 1.4): it is generated, and no check of its own makes it validated.
+pub const NOT_VALIDATED: &str = "Generated, not validated";
+
+/// What a unit of a topic page is marked (`specs/144` §13 item 2). Every unit carries one, and none blocks the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StatementMark {
+    /// A heading the validator says states no fact: not counted in the spot check.
+    NoFact,
+    /// A pinpoint passage of a record the unit cites was found.
+    Supported,
+    /// A pinpoint passage was found in another record the writer was given, and code moved the unit's marker to it (§13 item 3).
+    Repaired,
+    /// Not yet judged, or judged without a passage that counts.
+    Unchecked,
+    /// The unit has no marker.
+    CitationNeeded,
+    /// The validator says the cited record does not state it.
+    FailedVerification,
+}
+
+impl StatementMark {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StatementMark::NoFact => "states no fact",
+            StatementMark::Supported => "supported",
+            StatementMark::Repaired => "supported (repaired)",
+            StatementMark::Unchecked => "unchecked",
+            StatementMark::CitationNeeded => "citation needed",
+            StatementMark::FailedVerification => "failed verification",
+        }
+    }
+
+    /// The mark read back from a page's record; anything else reads `unchecked`, never supported.
+    pub fn parse(s: &str) -> StatementMark {
+        [StatementMark::NoFact, StatementMark::Supported, StatementMark::Repaired, StatementMark::CitationNeeded, StatementMark::FailedVerification].into_iter().find(|m| m.as_str() == s).unwrap_or(StatementMark::Unchecked)
+    }
+
+    /// What the page shows after the statement, for the marks a reader must see there.
+    pub fn inline(self) -> Option<&'static str> {
+        match self {
+            StatementMark::CitationNeeded => Some("[citation needed]"),
+            StatementMark::FailedVerification => Some("[failed verification]"),
+            _ => None,
+        }
+    }
+}
+
+/// A citation code moved (`specs/144` §13 item 3, bounded by the red-team review of A4): the markers the writer gave, the record the
+/// validator verified a pinpoint passage in, the passage, its byte offsets in that record's stored capture, and the capture's hash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Repair {
+    pub from: Vec<String>,
+    pub to: String,
+    pub passage: String,
+    pub offsets: Option<(usize, usize)>,
+    pub capture_hash: String,
+}
+
+/// One unit of a published topic page and its mark.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitMark {
+    pub n: usize,
+    pub kind: String,
+    /// The unit's words, without markers.
+    pub text: String,
+    /// The records it cites as published (after any repair).
+    pub cites: Vec<String>,
+    pub mark: StatementMark,
+    /// Why it is not `supported`, in fixed words.
+    pub why: Option<String>,
+    /// Whether the validator was asked about it.
+    pub judged: bool,
+    /// It contradicts a record not validated, and is listed under **Contested**.
+    pub contested: bool,
+    pub repair: Option<Repair>,
+}
+
+impl UnitMark {
+    pub fn to_json(&self) -> Value {
+        let repair = self.repair.as_ref().map(|r| json!({"from": r.from, "to": r.to, "passage": r.passage, "offsets": r.offsets.map(|(a, b)| json!([a, b])), "capture_hash": r.capture_hash}));
+        json!({"n": self.n, "kind": self.kind, "text": self.text, "cites": self.cites, "mark": self.mark.as_str(), "why": self.why, "judged": self.judged, "contested": self.contested, "repair": repair})
+    }
+
+    pub fn from_json(v: &Value) -> Option<UnitMark> {
+        let strs = |k: &str| v[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>();
+        let repair = v["repair"].as_object().map(|_| Repair {
+            from: v["repair"]["from"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect(),
+            to: v["repair"]["to"].as_str().unwrap_or("").into(),
+            passage: v["repair"]["passage"].as_str().unwrap_or("").into(),
+            offsets: v["repair"]["offsets"].as_array().and_then(|a| Some((a.first()?.as_u64()? as usize, a.get(1)?.as_u64()? as usize))),
+            capture_hash: v["repair"]["capture_hash"].as_str().unwrap_or("").into(),
+        });
+        Some(UnitMark { n: v["n"].as_u64()? as usize, kind: v["kind"].as_str().unwrap_or("").into(), text: v["text"].as_str().unwrap_or("").into(), cites: strs("cites"), mark: StatementMark::parse(v["mark"].as_str().unwrap_or("")), why: v["why"].as_str().map(String::from), judged: v["judged"].as_bool().unwrap_or(false), contested: v["contested"].as_bool().unwrap_or(false), repair })
+    }
+}
+
+/// The counts behind a page's spot-check line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SpotCheck {
+    pub supported: usize,
+    pub repaired: usize,
+    pub unchecked: usize,
+    pub citation_needed: usize,
+    pub failed: usize,
+}
+
+impl SpotCheck {
+    pub fn of(units: &[UnitMark]) -> SpotCheck {
+        let mut s = SpotCheck::default();
+        for u in units {
+            match u.mark {
+                StatementMark::NoFact => {}
+                StatementMark::Supported => s.supported += 1,
+                StatementMark::Repaired => s.repaired += 1,
+                StatementMark::Unchecked => s.unchecked += 1,
+                StatementMark::CitationNeeded => s.citation_needed += 1,
+                StatementMark::FailedVerification => s.failed += 1,
+            }
+        }
+        s
+    }
+
+    pub fn total(&self) -> usize {
+        self.supported + self.repaired + self.unchecked + self.citation_needed + self.failed
+    }
+
+    /// `spot-checked: n of m supported, r repaired, u unchecked`, then the citations needed and failed verifications when there are any.
+    pub fn line(&self) -> String {
+        let mut s = format!("spot-checked: {} of {} supported, {} repaired, {} unchecked", self.supported, self.total(), self.repaired, self.unchecked);
+        if self.citation_needed > 0 {
+            s.push_str(&format!(", {} citation needed", self.citation_needed));
+        }
+        if self.failed > 0 {
+            s.push_str(&format!(", {} failed verification", self.failed));
+        }
+        s
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({"supported": self.supported, "repaired": self.repaired, "unchecked": self.unchecked, "citation_needed": self.citation_needed, "failed_verification": self.failed, "units": self.total(), "line": self.line()})
+    }
+}
+
+/// A topic page's marks (`specs/144` §13 item 2; the red-team review of A4: marks travel with every unit, bound to the page's revision).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageMarks {
+    /// The hash of the body the marks are of.
+    pub revision: String,
+    pub units: Vec<UnitMark>,
+    /// The body as published, before code adds its inline marks and navigation: what a later pass marks again.
+    pub body: String,
+}
+
+impl PageMarks {
+    pub fn spot_check(&self) -> SpotCheck {
+        SpotCheck::of(&self.units)
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({"status": "not validated", "revision": self.revision, "spot_check": self.spot_check().to_json(), "units": self.units.iter().map(UnitMark::to_json).collect::<Vec<_>>(), "body": self.body})
+    }
+}
+
+/// The hash a page's marks are bound to: its body's.
+pub fn revision_of(body: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(body.as_bytes()).iter().take(8).map(|b| format!("{:02x}", b)).collect()
+}
+
+/// The marks of a stored topic page (its record, `side`), for whatever reads its units: each unit's mark when the record's marks are of
+/// the page's current version and their revision matches their body; otherwise every unit reads `unchecked`, never supported. Empty when
+/// the page holds no marks (a seed, or a page built before A4).
+pub fn stored_marks(side: &Value) -> Vec<UnitMark> {
+    let m = &side["validator"]["marks"];
+    let mut units: Vec<UnitMark> = m["units"].as_array().into_iter().flatten().filter_map(UnitMark::from_json).collect();
+    if !marks_current(side) {
+        for u in &mut units {
+            u.mark = StatementMark::Unchecked;
+            u.why = Some("the mark is not of this revision of the page".into());
+            u.repair = None;
+        }
+    }
+    units
+}
+
 #[derive(Debug, Clone)]
 pub struct PageQuery {
     pub body: String,
@@ -168,6 +355,11 @@ pub trait PageWriter: Send + Sync {
     /// Role ID recorded on figures asked for by this writer (`specs/118` §5 item 2).
     fn role(&self) -> &str {
         "writer"
+    }
+
+    /// The tokens this writer's calls have taken so far (`specs/144` §13 item 4: a page's tokens are recorded, writer and validator).
+    fn tokens(&self) -> u64 {
+        0
     }
 }
 
@@ -400,6 +592,13 @@ pub struct PageVerdict {
     pub assertions: Vec<AssertionRecord>,
     pub figure_failures: Vec<FigureFailure>,
     pub at: String,
+    /// A topic page's marks (`specs/144` §13 item 2): every unit's, bound to the page's revision. `None` for a search page, a seed and
+    /// the claims alone.
+    pub marks: Option<PageMarks>,
+    /// How many citations code moved to the record the validator verified (§13 item 3).
+    pub repointed: usize,
+    /// What the writer's call took, beside the validator's `tokens` (§13 item 4: the trial measures tokens per page).
+    pub writer_tokens: u64,
 }
 
 impl PageVerdict {
@@ -409,6 +608,11 @@ impl PageVerdict {
             "reason": self.reason, "model": self.model, "family": self.family, "tokens": self.tokens, "rewrites": self.rewrites, "dropped_uncited": self.dropped_uncited, "at": self.at,
             "assertions": self.assertions.iter().map(|a| json!({"text": a.text, "judgement": a.judgement.as_str(), "record": a.record, "result": a.result})).collect::<Vec<_>>(),
             "figure_failures": self.figure_failures,
+            // `specs/144` §13 item 1.4: no check of its own makes a page validated.
+            "validation": "not validated",
+            "marks": self.marks.as_ref().map(PageMarks::to_json),
+            "citations_repointed": self.repointed,
+            "page_tokens": {"writer": self.writer_tokens, "validator": self.tokens, "total": self.writer_tokens + self.tokens},
         })
     }
 }
@@ -451,6 +655,8 @@ struct Classified {
     /// Statements supported only by an unconfirmed host capture, and what its record says.
     host: Vec<(String, &'static str)>,
     records: Vec<AssertionRecord>,
+    /// On a topic page: every unit's mark (`specs/144` §13 item 2).
+    marks: Vec<UnitMark>,
 }
 
 impl Classified {
@@ -478,7 +684,7 @@ pub fn classify_for_test(assertions: &[Assertion], material: &[Material], omitte
 }
 
 fn classify_with(assertions: &[Assertion], material: &[Material], omitted: &[String]) -> Classified {
-    let mut c = Classified { hard: Vec::new(), contested: Vec::new(), unchecked: Vec::new(), host: Vec::new(), records: Vec::new() };
+    let mut c = Classified { hard: Vec::new(), contested: Vec::new(), unchecked: Vec::new(), host: Vec::new(), records: Vec::new(), marks: Vec::new() };
     for a in assertions {
         let named = a.record.as_ref().and_then(|r| material.iter().find(|m| m.id == *r));
         let result = match (a.judgement, named) {
@@ -533,14 +739,19 @@ pub const CONFLICT_UNSTATED: &str = "a conflict the page does not state";
 /// How a topic page's check names a marker that cites a record the writer was not given (`specs/144` §2.7 item 3).
 pub const NOT_GIVEN: &str = "cited a record the writer was not given";
 
-/// What code makes of a topic page's verdicts (`specs/144` §2.3 items 2 to 6): one result per unit, by number. A unit with no verdict
-/// is `unchecked`; a compound unit (several lines) is `supported` only if every line is; a `supported` line counts only when its passage
-/// passes [`super::page_units::pinpoint`] against the source text of a record the unit cites (a heading: one its section cites); a
-/// contradiction fails the attempt unless some unit of the page cites both sides; and on a topic page `unchecked` fails its unit. The
-/// result is in `Classified::hard` (each failing unit, one finding) and `contested`.
-fn classify_units(units: &[super::page_units::Unit], assertions: &[Assertion], material: &[Material], omitted: &[String]) -> Classified {
+/// What code makes of a topic page's verdicts (`specs/144` §13 item 2, which turns §2.2, §2.3, A1 and A3 into marks): one mark per unit,
+/// by number, and nothing that fails the page.
+/// - A unit with no marker (a heading apart) is `citation needed`, whatever the validator said.
+/// - A unit the validator was not asked about (`judged` does not hold it), or gave no verdict for, is `unchecked`.
+/// - A `supported` line counts when its passage passes [`super::page_units::pinpoint`] against the source text of a record the unit cites
+///   (a heading: one its section cites). In another record the writer was given (`given`) it is a repair: the unit is `supported
+///   (repaired)` and its marker moves there. Otherwise, or with no passage that counts, the line is `unchecked`.
+/// - `fabricated` is `failed verification`, unless the record was shown in part or left out (`unchecked`).
+/// - A contradiction of a validated record is `failed verification`; of any other record it lists the unit under **Contested**.
+/// - A compound unit (several lines) takes its worst line; a repair counts only when every line moves to the same record.
+fn classify_units(units: &[super::page_units::Unit], assertions: &[Assertion], material: &[Material], omitted: &[String], given: &BTreeSet<String>, judged: &[usize]) -> Classified {
     use super::page_units::{pinpoint, UnitKind};
-    let mut c = Classified { hard: Vec::new(), contested: Vec::new(), unchecked: Vec::new(), host: Vec::new(), records: Vec::new() };
+    let mut c = Classified { hard: Vec::new(), contested: Vec::new(), unchecked: Vec::new(), host: Vec::new(), records: Vec::new(), marks: Vec::new() };
     let section_cites = |u: &super::page_units::Unit| -> Vec<String> {
         let mut out: Vec<String> = units.iter().filter(|x| x.section == u.n).flat_map(|x| x.cites.clone()).collect();
         if out.is_empty() {
@@ -548,84 +759,127 @@ fn classify_units(units: &[super::page_units::Unit], assertions: &[Assertion], m
         }
         out
     };
-    // A conflict is stated when one unit cites the contradicting record and another record beside it.
-    let stated = |r: &str| units.iter().any(|u| u.cites.iter().any(|x| x == r) && u.cites.iter().any(|x| x != r));
+    let other: Vec<&str> = material.iter().filter(|x| !x.text_kind.is_empty()).map(|x| x.text.as_str()).collect();
     for u in units {
+        let heading = u.kind == UnitKind::Heading;
         let lines: Vec<&Assertion> = assertions.iter().filter(|a| a.unit == Some(u.n)).collect();
-        let cites = if u.kind == UnitKind::Heading { section_cites(u) } else { u.cites.clone() };
+        let cites = if heading { section_cites(u) } else { u.cites.clone() };
         let statement = u.plain();
-        // Each line's result: Ok for supported (or a heading's `none`), Err(why) for unchecked, a hard finding for a failure.
-        let mut why_unchecked: Option<String> = if lines.is_empty() { Some("no verdict was given".into()) } else { None };
-        let mut hard: Option<String> = None;
+        let was_judged = judged.contains(&u.n);
+        let mut mark = StatementMark::NoFact;
+        let mut why: Option<String> = None;
         let mut contested: Option<Material> = None;
         let mut host: Option<&'static str> = None;
-        let mut result = "supported";
-        for a in &lines {
-            let named = a.record.as_ref().and_then(|r| material.iter().find(|m| m.id == *r));
-            match a.judgement {
-                Judgement::NoAssertion if u.kind == UnitKind::Heading => {}
-                Judgement::NoAssertion => why_unchecked = Some("`none` is a heading's verdict only".into()),
-                Judgement::Supported => {
-                    let Some(m) = named.filter(|m| cites.contains(&m.id)) else {
-                        why_unchecked.get_or_insert_with(|| "its record is not one the unit cites".into());
-                        continue;
-                    };
-                    if m.unverifiable {
-                        result = "unverifiable";
-                        why_unchecked.get_or_insert_with(|| "its record's source text was evicted".into());
-                        continue;
+        let mut unverifiable = false;
+        let mut repairs: Vec<Repair> = Vec::new();
+        if !heading && u.cites.is_empty() {
+            set(StatementMark::CitationNeeded, Some("the statement has no marker".into()), &mut mark, &mut why);
+        } else if !was_judged {
+            set(StatementMark::Unchecked, Some("not yet judged".into()), &mut mark, &mut why);
+        } else if lines.is_empty() {
+            set(StatementMark::Unchecked, Some("no verdict was given".into()), &mut mark, &mut why);
+        } else {
+            for a in &lines {
+                let named = a.record.as_ref().and_then(|r| material.iter().find(|m| m.id == *r));
+                match a.judgement {
+                    Judgement::NoAssertion if heading => {}
+                    Judgement::NoAssertion => set(StatementMark::Unchecked, Some("`none` is a heading's verdict only".into()), &mut mark, &mut why),
+                    Judgement::Supported => {
+                        let Some(m) = named else {
+                            set(StatementMark::Unchecked, Some("its record is not in the validator's material".into()), &mut mark, &mut why);
+                            continue;
+                        };
+                        if m.unverifiable {
+                            unverifiable = true;
+                            set(StatementMark::Unchecked, Some("its record's source text was evicted".into()), &mut mark, &mut why);
+                            continue;
+                        }
+                        let pin = match pinpoint(a.passage.as_deref().unwrap_or(""), &m.parts, &other, &statement) {
+                            Ok(p) => p,
+                            Err(w) => {
+                                set(StatementMark::Unchecked, Some(format!("its passage does not count: {w}")), &mut mark, &mut why);
+                                continue;
+                            }
+                        };
+                        if cites.contains(&m.id) {
+                            set(StatementMark::Supported, None, &mut mark, &mut why);
+                        } else if !heading && given.contains(&m.id) {
+                            // Bounded repair: a record the writer was given, a pinpoint passage the code found in it.
+                            let capture = &m.parts[pin.part].capture;
+                            repairs.push(Repair { from: u.cites.clone(), to: m.id.clone(), offsets: super::page_units::find_loose(capture, &pin.passage, 0), passage: pin.passage.clone(), capture_hash: revision_of(capture) });
+                            set(StatementMark::Repaired, None, &mut mark, &mut why);
+                        } else {
+                            set(StatementMark::Unchecked, Some("its record is not one the unit cites".into()), &mut mark, &mut why);
+                            continue;
+                        }
+                        if let Some(w) = m.host_word {
+                            host = Some(w);
+                        }
                     }
-                    let other: Vec<&str> = material.iter().filter(|x| !x.text_kind.is_empty()).map(|x| x.text.as_str()).collect();
-                    if let Err(why) = pinpoint(a.passage.as_deref().unwrap_or(""), &m.parts, &other, &statement) {
-                        why_unchecked.get_or_insert_with(|| format!("its passage does not count: {why}"));
-                        continue;
+                    Judgement::UncitedConsistent => set(StatementMark::Unchecked, Some("no cited record states it".into()), &mut mark, &mut why),
+                    Judgement::FabricatedCitation if named.is_some_and(|m| m.partial) || a.record.as_ref().is_some_and(|r| omitted.contains(r)) => {
+                        set(StatementMark::Unchecked, Some("its record was shown in part".into()), &mut mark, &mut why);
                     }
-                    if let Some(w) = m.host_word {
-                        host = Some(w);
-                    }
+                    Judgement::FabricatedCitation => set(StatementMark::FailedVerification, Some(format!("the validator says {} does not state it", a.record.as_deref().map_or("the cited record".to_string(), |r| format!("`{r}`")))), &mut mark, &mut why),
+                    Judgement::Contradicts => match named {
+                        Some(m) if m.validated => set(StatementMark::FailedVerification, Some(format!("it contradicts the validated record `{}`", m.id)), &mut mark, &mut why),
+                        Some(m) => contested = Some(m.clone()),
+                        None => set(StatementMark::Unchecked, Some("it contradicts a record the daemon could not place".into()), &mut mark, &mut why),
+                    },
                 }
-                Judgement::UncitedConsistent => {
-                    why_unchecked.get_or_insert_with(|| "no cited record states it".into());
-                }
-                Judgement::FabricatedCitation if named.is_some_and(|m| m.partial) || a.record.as_ref().is_some_and(|r| omitted.contains(r)) => {
-                    why_unchecked.get_or_insert_with(|| "its record was shown in part".into());
-                }
-                Judgement::FabricatedCitation => {
-                    hard.get_or_insert_with(|| format!("fabricated citation{}", a.record.as_ref().map(|r| format!(" `{}`", r)).unwrap_or_default()));
-                }
-                Judgement::Contradicts => match (named, a.record.as_deref()) {
-                    (Some(m), Some(r)) if stated(r) => contested = Some(m.clone()),
-                    (Some(m), _) => {
-                        hard.get_or_insert_with(|| format!("{}: `{}` says otherwise", CONFLICT_UNSTATED, m.id));
-                    }
-                    (None, _) => {
-                        hard.get_or_insert_with(|| "contradicts a record the daemon could not place".into());
-                    }
-                },
+            }
+            if mark == StatementMark::NoFact && !heading {
+                // Only contradictions of records not validated: listed as contested, its own support unjudged.
+                set(StatementMark::Unchecked, Some("contradicted by a record not validated".into()), &mut mark, &mut why);
+            }
+        }
+        // A repair stands only when every line of the unit moved to the same record.
+        let mut repair = None;
+        if mark == StatementMark::Repaired {
+            let one = repairs.first().map(|r| r.to.clone());
+            if repairs.iter().all(|r| Some(&r.to) == one.as_ref()) && lines.iter().all(|a| a.judgement == Judgement::Supported) && repairs.len() == lines.len() {
+                repair = repairs.into_iter().next();
+            } else {
+                mark = StatementMark::Unchecked;
+                why = Some("its parts rest on different records".into());
             }
         }
         let text = super::page_check::short(&u.text);
-        if let Some(h) = hard {
-            c.hard.push(format!("unit {} ({}): {}: {}", u.n, u.kind.as_str(), h, text));
-            result = "fail";
-        } else if let Some(why) = why_unchecked {
-            // `specs/144` §2.3 item 6: on a topic page, `unchecked` fails its unit.
-            c.hard.push(format!("unit {} ({}) is unchecked, {}: {}", u.n, u.kind.as_str(), why, text));
+        if mark == StatementMark::Unchecked {
             c.unchecked.push(text.clone());
-            if result != "unverifiable" {
-                result = "unchecked";
-            }
-        } else if let Some(m) = contested {
-            c.contested.push((u.plain(), m));
-            result = "contested";
-        } else if let Some(w) = host {
-            c.host.push((u.plain(), w));
-            result = "host-reported";
         }
+        if let Some(m) = &contested {
+            c.contested.push((u.plain(), m.clone()));
+        }
+        if let (Some(w), StatementMark::Supported | StatementMark::Repaired) = (host, mark) {
+            c.host.push((u.plain(), w));
+        }
+        let result: &'static str = if contested.is_some() {
+            "contested"
+        } else if unverifiable && mark == StatementMark::Unchecked {
+            "unverifiable"
+        } else if host.is_some() && matches!(mark, StatementMark::Supported | StatementMark::Repaired) {
+            "host-reported"
+        } else {
+            mark.as_str()
+        };
         let judgement = lines.iter().map(|a| a.judgement).find(|j| *j != Judgement::Supported && *j != Judgement::NoAssertion).or(lines.first().map(|a| a.judgement)).unwrap_or(Judgement::UncitedConsistent);
         c.records.push(AssertionRecord { text: u.plain(), judgement, record: lines.iter().find_map(|a| a.record.clone()), result });
+        let cites_now = match &repair {
+            Some(r) => vec![r.to.clone()],
+            None => u.cites.clone(),
+        };
+        c.marks.push(UnitMark { n: u.n, kind: u.kind.as_str().into(), text: u.plain(), cites: cites_now, mark, why, judged: was_judged, contested: contested.is_some(), repair });
     }
     c
+}
+
+/// Raise a unit's mark to `m` (with why) when `m` is worse than what it has.
+fn set(m: StatementMark, w: Option<String>, mark: &mut StatementMark, why: &mut Option<String>) {
+    if m > *mark {
+        *mark = m;
+        *why = w;
+    }
 }
 
 /// For tests: the verdicts of a validator that finds everything supported. On a topic page, one line per unit: a heading `none`, any
@@ -671,8 +925,13 @@ fn reason_text(s: &str) -> String {
     plain(s, 160).replace(['<', '>'], "")
 }
 
+/// A topic page as published with its marks: the body, its check, the classification and the marks.
+type Marked = (String, Checked, Classified, PageMarks);
+/// Why a topic page is refused, and the verdicts it had.
+type Refused = (Vec<String>, Vec<AssertionRecord>);
+
 enum Attempt {
-    Pass { body: String, checked: Checked, classified: Classified, reply: ValidatorReply, figure_failures: Vec<FigureFailure> },
+    Pass { body: String, checked: Checked, classified: Classified, reply: ValidatorReply, figure_failures: Vec<FigureFailure>, marks: Option<Box<PageMarks>> },
     Fail { findings: Vec<String>, reply: Option<ValidatorReply>, records: Vec<AssertionRecord>, figure_failures: Vec<FigureFailure> },
     Unavailable { why: String, figure_failures: Vec<FigureFailure> },
 }
@@ -753,7 +1012,7 @@ impl Library {
             let findings = final_check.findings.iter().map(|f| f.to_string()).collect();
             return Attempt::Fail { findings, records: classified.records, reply: Some(reply), figure_failures: resolved.failures };
         }
-        Attempt::Pass { body, checked: final_check, classified, reply, figure_failures: resolved.failures }
+        Attempt::Pass { body, checked: final_check, classified, reply, figure_failures: resolved.failures, marks: None }
     }
 
     /// The whole of §3: mechanical check, validator pass, one rewrite on failure, then the claims-only page. The returned
@@ -808,9 +1067,9 @@ impl Library {
             for a in cl["anchors"].as_array().into_iter().flatten().filter(|a| self.counts(a)) {
                 let (Some(sid), Some(quote)) = (a["source_id"].as_str(), a["quote"].as_str()) else { continue };
                 let Some((mut p, _)) = source_part(sid, Some("")) else { continue };
-                // The paragraph of the capture the anchor's quote is in, else the quote itself.
-                let q = norm_ws(quote);
-                p.shown = p.capture.split("\n\n").find(|para| norm_ws(para).contains(&q)).map(|para| para.chars().take(EXCERPT_MAX).collect()).unwrap_or_else(|| quote.to_string());
+                // The paragraph of the capture the anchor's quote is in, cut around the quote, else the quote itself (A4-S2: a long
+                // paragraph's first part rarely holds the quote).
+                p.shown = p.capture.split("\n\n").find_map(|para| super::page_units::passage_around(para, quote, EXCERPT_MAX)).unwrap_or_else(|| quote.to_string());
                 if !parts.iter().any(|x: &SourcePart| x.from == p.from && x.shown == p.shown) {
                     parts.push(p);
                 }
@@ -864,56 +1123,84 @@ impl Library {
         self.attempt_topic_on(topic, resolved, scope, validator, ledger, t).await
     }
 
-    /// [`Library::attempt_topic`] on a draft whose figures are resolved.
+    /// [`Library::attempt_topic`] on a draft whose figures are resolved (`specs/144` §13). The hard lines, decided by code, fail it: a
+    /// construct the page check cannot read, the mechanical check of 057 §3.1 (a missing, private or disproved record, a quotation not
+    /// verbatim in its stored source, a table, image or link the library does not know), a marker naming a record the writer was not
+    /// given, and held text past what may leave. Everything else is a mark: the validator judges the units, code marks each one, moves a
+    /// citation the validator verified in another record the writer was given, and the page passes with its marks.
     #[allow(clippy::too_many_arguments)]
     async fn attempt_topic_on(&self, topic: &str, resolved: super::figures::ResolvedFigures, scope: Scope, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> (Attempt, usize) {
-        // Code writes the hatnote, `Contents` and `See also`: the draft's own are taken out.
-        let written = super::page_units::strip_code_written(&resolved.body);
-        // §10 item 2: code deletes every sentence, list item and `Key terms` line with no marker, on every draft, before the check and
-        // the validator; everything after runs on what remains, parsed once.
-        let cut = super::page_units::drop_uncited(&written);
-        let body = cut.body.clone();
+        // Code writes the hatnote, `Contents` and `See also`: the draft's own are taken out. A1's deletion pass no longer runs (§13
+        // item 2): an unmarked statement stays, and is marked `citation needed`.
+        let body = super::page_units::strip_code_written(&resolved.body);
+        let given = super::topics::writer_evidence(t.gathered);
+        let named: Vec<String> = t.gathered.sources.iter().map(|(id, _, _)| id.clone()).collect();
         let checked = self.check_body(&body, scope);
         let parsed = super::page_units::parse(&body);
-        // What the cut fails, then what still fails the marker rule or cannot be read, each by its number and whole text in the draft
-        // as written (§10 item 1), then the mechanical check.
-        let mut findings: Vec<String> = cut.findings.clone();
-        if !parsed.findings.is_empty() {
-            let listed = super::page_units::marker_findings(&super::page_units::parse(&written), &cut.deleted);
-            findings.extend(if listed.is_empty() { parsed.findings.clone() } else { listed });
+        let findings = self.hard_lines(&body, &parsed, &checked, &given, &named);
+        if !findings.is_empty() {
+            return (Attempt::Fail { findings, reply: None, records: Vec::new(), figure_failures: resolved.failures }, 0);
         }
-        findings.extend(checked.findings.iter().map(|f| f.to_string()));
-        // `specs/144` §2.7 item 3: the page is judged against exactly the writer's evidence; a marker naming a record the writer was
-        // not given (a library source the brief did not hold) fails it.
-        let given = super::topics::writer_evidence(t.gathered);
+        let (material, omitted) = self.topic_material(topic, &checked, scope, t.gathered);
+        // §13 item 4: at build the validator judges the lead, the headings, every unit with a number or a negation, and a few drawn at
+        // random, the draw seeded by the page's content hash. Every other unit starts `unchecked`, for the idle pass; an unmarked unit is
+        // `citation needed` and never asked about.
+        let judged = super::page_units::sampled_units(&parsed.units, &revision_of(&body));
+        let asked: Vec<super::page_units::Unit> = parsed.units.iter().filter(|u| judged.contains(&u.n)).cloned().collect();
+        let q = PageQuery { body: body.clone(), material, omitted, units: asked };
+        let reply = match validate_budgeted(validator, ledger, &q).await {
+            Ok(r) => r,
+            Err(JudgeError::BudgetReached) => return (Attempt::Unavailable { why: "the validator's token budget was reached".into(), figure_failures: resolved.failures }, 0),
+            Err(JudgeError::Failed(e)) => return (Attempt::Unavailable { why: format!("the validator could not run: {}", e), figure_failures: resolved.failures }, 0),
+        };
+        let classified = classify_units(&parsed.units, &reply.assertions, &q.material, &q.omitted, &given, &judged);
+        match self.marked_body(&body, &parsed, classified, scope, t, &given, &named) {
+            Ok((body, checked, classified, marks)) => (Attempt::Pass { body, checked, classified, reply, figure_failures: resolved.failures, marks: Some(Box::new(marks)) }, 0),
+            Err((findings, records)) => (Attempt::Fail { findings, records, reply: Some(reply), figure_failures: resolved.failures }, 0),
+        }
+    }
+
+    /// The hard lines of `specs/144` §13 item 1 on a topic page's body: what fails it, each one finding. Empty when it may be published.
+    fn hard_lines(&self, body: &str, parsed: &super::page_units::Parsed, checked: &Checked, given: &BTreeSet<String>, named: &[String]) -> Vec<String> {
+        // A construct the parse cannot place in a unit (raw HTML, a descriptive image text, a footnote): no unit can carry its mark.
+        let mut findings: Vec<String> = parsed.failing.iter().filter(|f| f.n.is_none()).map(|f| format!("{}: {}", f.what, super::page_check::short(&f.text))).collect();
+        // A table with no citation is a marker rule, not a hard line: its rows are marked `citation needed` (§13 item 2).
+        findings.extend(checked.findings.iter().filter(|f| !matches!(f, super::page_check::Finding::TableUncited)).map(|f| f.to_string()));
         for c in checked.cited.iter().filter(|c| !given.contains(&c.label())) {
             findings.push(format!("{} `{}`", NOT_GIVEN, c.label()));
         }
-        if !findings.is_empty() {
-            return (Attempt::Fail { findings, reply: None, records: Vec::new(), figure_failures: resolved.failures }, cut.dropped);
+        if let Err(e) = self.held().check(body, named) {
+            findings.push(e);
         }
-        let (material, omitted) = self.topic_material(topic, &checked, scope, t.gathered);
-        let q = PageQuery { body: body.clone(), material, omitted, units: parsed.units };
-        let reply = match validate_budgeted(validator, ledger, &q).await {
-            Ok(r) => r,
-            Err(JudgeError::BudgetReached) => return (Attempt::Unavailable { why: "the validator's token budget was reached".into(), figure_failures: resolved.failures }, cut.dropped),
-            Err(JudgeError::Failed(e)) => return (Attempt::Unavailable { why: format!("the validator could not run: {}", e), figure_failures: resolved.failures }, cut.dropped),
-        };
-        let classified = classify_units(&q.units, &reply.assertions, &q.material, &q.omitted);
-        if !classified.hard.is_empty() {
-            return (Attempt::Fail { findings: classified.hard.clone(), records: classified.records, reply: Some(reply), figure_failures: resolved.failures }, cut.dropped);
-        }
-        let mut body = super::page_units::code_written(&body, t.hatnote.as_deref(), &t.see_also).trim_end().to_string();
+        findings
+    }
+
+    /// The page a topic draft becomes with its marks (`specs/144` §13 items 2, 3 and 5): repaired markers moved, `[citation needed]` and
+    /// `[failed verification]` after their statements, code's navigation, **Contested**; the hard lines checked again on the result.
+    #[allow(clippy::too_many_arguments)]
+    fn marked_body(&self, body: &str, parsed: &super::page_units::Parsed, classified: Classified, scope: Scope, t: &TopicPage<'_>, given: &BTreeSet<String>, named: &[String]) -> Result<Marked, Refused> {
+        use super::page_units::{edit_units, UnitEdit};
+        let repairs: Vec<(usize, UnitEdit)> = classified.marks.iter().filter_map(|m| m.repair.as_ref().map(|r| (m.n, UnitEdit::Cites(r.to.clone())))).collect();
+        let repaired = edit_units(body, &parsed.units, &repairs);
+        let marks: Vec<(usize, UnitEdit)> = classified.marks.iter().filter_map(|m| m.mark.inline().map(|s| (m.n, UnitEdit::Mark(s)))).collect();
+        let reparsed = super::page_units::parse(&repaired);
+        let shown = edit_units(&repaired, &reparsed.units, &marks);
+        let mut out = super::page_units::code_written(&shown, t.hatnote.as_deref(), &t.see_also).trim_end().to_string();
         if !classified.contested.is_empty() {
-            body.push_str("\n\n");
-            body.push_str(&section_contested(&classified.contested));
+            out.push_str("\n\n");
+            out.push_str(&section_contested(&classified.contested));
         }
-        let final_check = self.check_body(&body, scope);
-        if !final_check.findings.is_empty() {
-            let findings = final_check.findings.iter().map(|f| f.to_string()).collect();
-            return (Attempt::Fail { findings, records: classified.records, reply: Some(reply), figure_failures: resolved.failures }, cut.dropped);
+        let checked = self.check_body(&out, scope);
+        // The **Contested** table is code's, and cites the records the page's statements contradict: those were shown to the validator, not
+        // given to the writer.
+        let mut allowed = given.clone();
+        allowed.extend(classified.contested.iter().map(|(_, m)| m.id.clone()));
+        let findings = self.hard_lines(&out, &super::page_units::parse(&repaired), &checked, &allowed, named);
+        if !findings.is_empty() {
+            return Err((findings, classified.records));
         }
-        (Attempt::Pass { body, checked: final_check, classified, reply, figure_failures: resolved.failures }, cut.dropped)
+        let page_marks = PageMarks { revision: revision_of(&repaired), units: classified.marks.clone(), body: repaired };
+        Ok((out, checked, classified, page_marks))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -937,20 +1224,35 @@ impl Library {
                 None => self.attempt(&topic, &draft, scope, writer.role(), validator, ledger).await,
             };
             match attempt {
-                Attempt::Pass { body, checked, classified, reply, figure_failures } => {
+                Attempt::Pass { body, checked, classified, reply, figure_failures, marks } => {
+                    let marks = marks.map(|m| *m);
                     figure_failures_now = figure_failures;
                     // A statement on a host's word alone holds the page at `pass_contested` (`specs/142` §2.2 item 3).
                     let outcome = if classified.contested.is_empty() && classified.host.is_empty() { Outcome::Pass } else { Outcome::PassContested };
                     let at = delphi_core::time::now_rfc3339().chars().take(10).collect::<String>();
-                    let mut result = if outcome == Outcome::Pass { "passed".to_string() } else { format!("passed with {} contested", classified.contested.len()) };
-                    if !classified.unchecked.is_empty() {
+                    let mut result = match &marks {
+                        // `specs/144` §13 items 1.4 and 5: a topic page says it is not validated, and shows its spot check.
+                        Some(m) => format!("{}; {}", NOT_VALIDATED, m.spot_check().line()),
+                        None if outcome == Outcome::Pass => "passed".to_string(),
+                        None => format!("passed with {} contested", classified.contested.len()),
+                    };
+                    if marks.is_some() && !classified.contested.is_empty() {
+                        result.push_str(&format!("; {} contested", classified.contested.len()));
+                    }
+                    if marks.is_none() && !classified.unchecked.is_empty() {
                         result.push_str(&format!("; {} unchecked", classified.unchecked.len()));
                     }
                     if !classified.host.is_empty() {
                         result.push_str(&format!("; {} host-reported", classified.host.len()));
                     }
                     let host_line = classified.host_line();
-                    let verdict = PageVerdict { outcome, reason: None, model: reply.model, family: reply.family, tokens: reply.tokens, rewrites, dropped_uncited, assertions: classified.records, figure_failures: figure_failures_now.clone(), at };
+                    let repointed = marks.as_ref().map_or(0, |m| m.units.iter().filter(|u| u.repair.is_some()).count());
+                    if let Some(m) = &marks {
+                        // `specs/144` §13 item 3: each page's moved citations, logged.
+                        let moves: Vec<Value> = m.units.iter().filter_map(|u| u.repair.as_ref().map(|r| json!({"unit": u.n, "from": r.from, "to": r.to}))).collect();
+                        self.log("citations_repointed", json!({"topic": topic, "count": repointed, "moves": moves}));
+                    }
+                    let verdict = PageVerdict { outcome, reason: None, model: reply.model, family: reply.family, tokens: reply.tokens, rewrites, dropped_uncited, assertions: classified.records, figure_failures: figure_failures_now.clone(), at, marks, repointed, writer_tokens: writer.tokens() };
                     let withheld = self.topic_claims(&topic).1;
                     let mut extra = json!({"validator": verdict.to_json()});
                     if let Some(l) = host_line {
@@ -974,6 +1276,11 @@ impl Library {
                         last_reply = reply;
                     }
                     records = r;
+                    // 057-A2 §3.4: a topic page gets no automatic rewrite; the writer writes once (`specs/144` §13 item 4).
+                    if topic_page.is_some() {
+                        reason = format!("the draft failed a hard line ({})", reason_text(findings.first().map_or("", String::as_str)));
+                        break;
+                    }
                     if rewrites >= 1 {
                         reason = format!("the draft failed the check twice ({})", reason_text(findings.first().map_or("", String::as_str)));
                         break;
@@ -993,7 +1300,9 @@ impl Library {
                 }
             }
         }
-        self.claims_only_page_with_figures(&topic, &reason, last_reply.as_ref(), records, (rewrites, dropped_uncited), style, scope, figure_failures_now)
+        let mut c = self.claims_only_page_with_figures(&topic, &reason, last_reply.as_ref(), records, (rewrites, dropped_uncited), style, scope, figure_failures_now)?;
+        c.verdict.writer_tokens = writer.tokens();
+        Ok(c)
     }
 
     /// The drafts the log holds as failed (`page_draft_failed`), oldest first, at or after `since` (a date or an RFC 3339 time): each the
@@ -1062,7 +1371,7 @@ impl Library {
         let note = format!("claims-only page: {}", reason);
         let ran = last_reply.is_some();
         let at = delphi_core::time::now_rfc3339().chars().take(10).collect::<String>();
-        let verdict = PageVerdict { outcome: Outcome::ClaimsOnly, reason: Some(reason), model: last_reply.map(|r| r.model.clone()).unwrap_or_default(), family: last_reply.map(|r| r.family.clone()).unwrap_or_default(), tokens: last_reply.map(|r| r.tokens).unwrap_or(0), rewrites, dropped_uncited, assertions: records, figure_failures: figure_failures.clone(), at };
+        let verdict = PageVerdict { outcome: Outcome::ClaimsOnly, reason: Some(reason), model: last_reply.map(|r| r.model.clone()).unwrap_or_default(), family: last_reply.map(|r| r.family.clone()).unwrap_or_default(), tokens: last_reply.map(|r| r.tokens).unwrap_or(0), rewrites, dropped_uncited, assertions: records, figure_failures: figure_failures.clone(), at, marks: None, repointed: 0, writer_tokens: 0 };
         let stamp = if ran { Stamp::Validator { result: note } } else { Stamp::NotRun { note } };
         let extra = json!({"validator": verdict.to_json()});
         let page = self.finish_page(PageParts { topic: topic.clone(), body, lines: Some((validated, noted)), checked, hash_claims: Some(&claims), hash_draft: Some(format!("claims-only fallback {}", slug(&topic))), style, scope, withheld, stamp, extra, use_cache: false, figure_failures });
@@ -1079,6 +1388,102 @@ impl Library {
         }
         self.add_claim(&text, &super::claims::ClaimOpts { origin: Some(page.to_string()), ..Default::default() }, &[])
     }
+}
+
+/// How many units one idle pass asks the validator about, at most (`specs/144` §13 item 4).
+pub const IDLE_UNITS: usize = 12;
+
+/// What one idle pass did to a page's marks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdleMarked {
+    pub slug: String,
+    /// The units judged, by number.
+    pub judged: Vec<usize>,
+    pub spot_check: String,
+    pub tokens: u64,
+}
+
+impl Library {
+    /// The first topic page, by slug, whose marks are current and hold a unit with a marker that the validator has not judged yet.
+    pub fn page_with_unchecked_units(&self) -> Option<String> {
+        self.topic_sides().into_iter().find(|(_, side)| stored_marks(side).iter().any(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty()) && marks_current(side)).map(|(slug, _)| slug)
+    }
+
+    /// One idle pass over a published topic page (`specs/144` §13 item 4): the validator judges up to `max` of its units with a marker
+    /// that it was not asked about at build, against the material the page is judged on (`t`), and code updates their marks, the page's
+    /// inline marks and its spot-check line, in place. The page keeps its version and revision, unless a citation is repaired. A repair
+    /// moves a marker only to a record the page already cites (its bibliography holds it); support found in a record the page does not
+    /// cite leaves the unit `unchecked` until the next build. The validator's tokens are added to the page's record.
+    pub async fn mark_unchecked_units(&self, slug: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>, max: usize) -> Result<IdleMarked, String> {
+        use super::page_units::{edit_units, parse, UnitEdit};
+        let mut side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+        if !marks_current(&side) {
+            return Err("the page's marks are not of its current version".into());
+        }
+        let title = side["title"].as_str().unwrap_or(slug).to_string();
+        let mut marks = stored_marks(&side);
+        let body = side["validator"]["marks"]["body"].as_str().unwrap_or("").to_string();
+        let ns: Vec<usize> = marks.iter().filter(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty()).map(|u| u.n).take(max).collect();
+        if ns.is_empty() {
+            return Err("no unit waits for the validator".into());
+        }
+        let parsed = parse(&body);
+        let checked = self.check_body(&body, super::topics::SCOPE);
+        let given = super::topics::writer_evidence(t.gathered);
+        let (material, omitted) = self.topic_material(&title, &checked, super::topics::SCOPE, t.gathered);
+        let q = PageQuery { body: body.clone(), material, omitted, units: parsed.units.iter().filter(|u| ns.contains(&u.n)).cloned().collect() };
+        let reply = validate_budgeted(validator, ledger, &q).await.map_err(|e| match e {
+            JudgeError::BudgetReached => "the validator's token budget was reached".to_string(),
+            JudgeError::Failed(e) => format!("the validator could not run: {e}"),
+        })?;
+        let classified = classify_units(&parsed.units, &reply.assertions, &q.material, &q.omitted, &given, &ns);
+        let cited: BTreeSet<String> = checked.cited.iter().map(|c| c.label()).collect();
+        let before = SpotCheck::of(&marks).line();
+        let mut edits: Vec<(usize, UnitEdit)> = Vec::new();
+        for mut new in classified.marks.into_iter().filter(|m| ns.contains(&m.n)) {
+            if let Some(r) = &new.repair {
+                if cited.contains(&r.to) {
+                    edits.push((new.n, UnitEdit::Cites(r.to.clone())));
+                } else {
+                    new.mark = StatementMark::Unchecked;
+                    new.why = Some("its support is in another record the writer was given; the marker moves at the next build".into());
+                    new.repair = None;
+                    new.cites = marks.iter().find(|u| u.n == new.n).map(|u| u.cites.clone()).unwrap_or_default();
+                }
+            }
+            if let Some(m) = new.mark.inline() {
+                edits.push((new.n, UnitEdit::Mark(m)));
+            }
+            if let Some(slot) = marks.iter_mut().find(|u| u.n == new.n) {
+                *slot = new;
+            }
+        }
+        let after = SpotCheck::of(&marks).line();
+        // The page as stored: its moved markers and new inline marks, found unit by unit, and its spot-check line.
+        let file = self.topic_file(slug);
+        let md = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+        let md = edit_units(&md, &parsed.units, &edits).replacen(&before, &after, 1);
+        let repairs: Vec<(usize, UnitEdit)> = edits.iter().filter(|(_, e)| matches!(e, UnitEdit::Cites(_))).cloned().collect();
+        let body = if repairs.is_empty() { body } else { edit_units(&body, &parsed.units, &repairs) };
+        std::fs::write(&file, &md).map_err(|e| e.to_string())?;
+        let page_marks = PageMarks { revision: revision_of(&body), units: marks, body };
+        let version = side["validator"]["marks"]["page_version"].clone();
+        side["validator"]["marks"] = page_marks.to_json();
+        side["validator"]["marks"]["page_version"] = version;
+        let idle = side["validator"]["page_tokens"]["idle_validator"].as_u64().unwrap_or(0) + reply.tokens;
+        side["validator"]["page_tokens"]["idle_validator"] = json!(idle);
+        let total = side["validator"]["page_tokens"]["writer"].as_u64().unwrap_or(0) + side["validator"]["page_tokens"]["validator"].as_u64().unwrap_or(0) + idle;
+        side["validator"]["page_tokens"]["total"] = json!(total);
+        self.write_topic_side(slug, &side)?;
+        self.log("page_marks_updated", json!({"slug": slug, "judged": ns, "spot_check": after, "tokens": reply.tokens}));
+        Ok(IdleMarked { slug: slug.to_string(), judged: ns, spot_check: after, tokens: reply.tokens })
+    }
+}
+
+/// Are a stored topic page's marks of its current version and body?
+fn marks_current(side: &Value) -> bool {
+    let m = &side["validator"]["marks"];
+    m["page_version"].as_u64().is_some_and(|v| Some(v) == side["version"].as_u64()) && m["body"].as_str().is_some_and(|b| m["revision"].as_str() == Some(revision_of(b).as_str()))
 }
 
 impl Library {
@@ -1221,6 +1626,12 @@ mod topic_unit_tests {
         c.verdict.reason.clone().unwrap_or_default()
     }
 
+    /// The mark of unit `n` of a checked topic page, and why it is not supported.
+    fn mark(c: &CheckedPage, n: usize) -> (StatementMark, String) {
+        let u = c.verdict.marks.as_ref().unwrap_or_else(|| panic!("no marks: {:?}", c.verdict)).units.iter().find(|u| u.n == n).unwrap_or_else(|| panic!("no unit {n}"));
+        (u.mark, u.why.clone().unwrap_or_default())
+    }
+
     /// The draft every test starts from: a heading and one cited sentence.
     fn draft(fx: &Fx) -> String {
         format!("# Harbour tides\n\nThe tide turns twice a day at the harbour wall, except at the neap when the wind does not hold [s-{}].\n", fx.sid)
@@ -1229,7 +1640,7 @@ mod topic_unit_tests {
     /// AC-8 and AC-18, as amended by AC-A3 (`specs/144` §12): a `supported` verdict counts with its passage of source text. Code adds
     /// the next sentence when it limits the passage ("It does not ..."), and extends a fragment to its whole sentence; both failed before
     /// A3 and pass now. A fragment whose own sentence holds a qualifier outside it that the statement drops, a passage not in the source
-    /// text, and a unit the validator leaves without a verdict are unchecked and fail.
+    /// text, and a unit the validator leaves without a verdict are marked `unchecked` (A4, §13 item 2): the page is published with them.
     #[test]
     fn a_supported_verdict_counts_only_with_its_pinpoint_passage() {
         let fx = fixture();
@@ -1239,26 +1650,27 @@ mod topic_unit_tests {
             script(move |_| vec![verdict(1, Judgement::NoAssertion, None, None), verdict(2, Judgement::Supported, Some(&s), Some(passage))])
         };
         let pass = build(&fx, &draft(&fx), &with(BOTH));
-        assert_eq!(pass.verdict.outcome, Outcome::Pass, "{:?}", pass.verdict);
+        assert_eq!((pass.verdict.outcome.clone(), mark(&pass, 2).0), (Outcome::Pass, StatementMark::Supported), "{:?}", pass.verdict);
         // The next sentence opens "It does not": code adds it to the passage, and the unit is judged with it.
         let short = build(&fx, &format!("# Harbour tides\n\nThe tide turns twice a day at the harbour wall [s-{}].\n", fx.sid), &with("The tide turns twice a day at the harbour wall."));
-        assert_eq!(short.verdict.outcome, Outcome::Pass, "{:?}", short.verdict);
+        assert_eq!(mark(&short, 2).0, StatementMark::Supported, "{:?}", short.verdict);
         // A fragment of a real sentence is extended to it.
         let part = build(&fx, &draft(&fx), &with("turns twice a day at the harbour wall"));
-        assert_eq!(part.verdict.outcome, Outcome::Pass, "{:?}", part.verdict);
+        assert_eq!(mark(&part, 2).0, StatementMark::Supported, "{:?}", part.verdict);
         // A fragment that leaves out its own sentence's "unless", which the statement drops.
         let cut = build(&fx, &draft(&fx), &with("It does not turn at the neap"));
-        assert_eq!(cut.verdict.outcome, Outcome::ClaimsOnly, "{:?}", cut.verdict);
-        assert!(reason(&cut).contains(super::super::page_units::FRAGMENT_QUALIFIER), "{}", reason(&cut));
+        assert_eq!((cut.verdict.outcome.clone(), mark(&cut, 2).0), (Outcome::Pass, StatementMark::Unchecked), "{:?}", cut.verdict);
+        assert!(mark(&cut, 2).1.contains(super::super::page_units::FRAGMENT_QUALIFIER), "{}", mark(&cut, 2).1);
         // Not in the source text at all.
-        assert_eq!(build(&fx, &draft(&fx), &with("The moon pulls the sea.")).verdict.outcome, Outcome::ClaimsOnly);
+        assert_eq!(mark(&build(&fx, &draft(&fx), &with("The moon pulls the sea.")), 2).0, StatementMark::Unchecked);
         // No verdict for unit 2.
         let none = build(&fx, &draft(&fx), &script(|_| vec![verdict(1, Judgement::NoAssertion, None, None)]));
-        assert_eq!(none.verdict.outcome, Outcome::ClaimsOnly);
+        assert_eq!((none.verdict.outcome.clone(), mark(&none, 2).0), (Outcome::Pass, StatementMark::Unchecked));
         assert!(none.verdict.assertions.iter().any(|a| a.result == "unchecked"));
+        assert!(!none.page.markdown.contains("[citation needed]") && !none.page.markdown.contains("[failed verification]"), "an unchecked unit has no inline mark");
     }
 
-    /// AC-8: a passage in a claim's text, not its source's, does not count.
+    /// AC-8: a passage in a claim's text, not its source's, does not count: the unit is marked `unchecked`.
     #[test]
     fn a_passage_from_claim_text_does_not_count() {
         let mut fx = fixture();
@@ -1269,11 +1681,11 @@ mod topic_unit_tests {
         let body = format!("# Harbour tides\n\nHarbour tides turn twice daily, except at the neap when the wind does not hold [{c}].\n");
         let cc = c.clone();
         let claim_text = build(&fx, &body, &script(move |_| vec![verdict(1, Judgement::NoAssertion, None, None), verdict(2, Judgement::Supported, Some(&cc), Some("Harbour tides turn twice daily."))]));
-        assert_eq!(claim_text.verdict.outcome, Outcome::ClaimsOnly, "{:?}", claim_text.verdict);
+        assert_eq!(mark(&claim_text, 2).0, StatementMark::Unchecked, "{:?}", claim_text.verdict);
         let cc = c.clone();
         let v = script(move |_| vec![verdict(1, Judgement::NoAssertion, None, None), verdict(2, Judgement::Supported, Some(&cc), Some(BOTH))]);
         let source_text = build(&fx, &body, &v);
-        assert_eq!(source_text.verdict.outcome, Outcome::Pass, "{:?}", source_text.verdict);
+        assert_eq!(mark(&source_text, 2).0, StatementMark::Supported, "{:?}", source_text.verdict);
         // The claim's record shows its text and its source text apart, each marked.
         let q = v.1.lock().unwrap()[0].clone();
         let m = q.material.iter().find(|m| m.id == c).unwrap();
@@ -1282,15 +1694,57 @@ mod topic_unit_tests {
         assert!(contract.contains("CLAIM TEXT: Harbour tides turn twice daily.") && contract.contains(&format!("SOURCE TEXT (s-{}): The tide turns", fx.sid)), "{contract}");
     }
 
-    /// AC-18: a compound unit with one unsupported assertion fails, and so does a planted strengthened statement ("may" made "does",
-    /// AC-7) the validator judges unsupported; a heading that states a fact its section does not support fails like a sentence (AC-5).
+    /// A4-S2: a draft citing a claim the writer had, whose quote lies deep in a capture stored as one long paragraph (as a host capture
+    /// is), reaches the validator with that quote in the claim's source text, and is not called fabricated. Before the fix the validator
+    /// was shown the paragraph's first 4 KB only, so the claim's record held no text that stated it.
     #[test]
-    fn a_compound_unit_a_strengthened_statement_and_an_unsupported_heading_fail() {
+    fn a_claim_quoted_deep_in_one_long_paragraph_is_shown_with_its_quote() {
+        let mut fx = fixture();
+        let filler: String = (0..400).map(|n| format!("The gauge at post {n} was read each morning. ")).collect();
+        let quote = "The harbour gauge reads highest an hour after dawn.";
+        let p = fx._home.path().join("gauges.md");
+        std::fs::write(&p, format!("# Gauges\n\n{filler}{quote} {filler}\n")).unwrap();
+        let sid = fx.lib.add_file(&p, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
+        let c = fx.lib.add_claim("The harbour gauge reads highest an hour after dawn.", &Default::default(), &[super::super::claims::AnchorSpec { source_id: sid.clone(), locator: Some("¶1".into()), quote: quote.into(), ..Default::default() }]).unwrap()["id"].as_str().unwrap().to_string();
+        fx.g.claims.push(fx.lib.claim(&c).unwrap());
+        let body = format!("# Harbour tides\n\nThe harbour gauge reads highest an hour after dawn [{c}].\n");
+        let cc = c.clone();
+        let v = script(move |q| {
+            // A validator that says "fabricated" when the cited claim's source text does not hold the quote, as the trial's did.
+            let shown = q.material.iter().find(|m| m.id == cc).is_some_and(|m| m.parts.iter().any(|p| p.shown.contains(quote)));
+            vec![verdict(1, Judgement::NoAssertion, None, None), if shown { verdict(2, Judgement::Supported, Some(&cc), Some(quote)) } else { verdict(2, Judgement::FabricatedCitation, Some(&cc), None) }]
+        });
+        let page = build(&fx, &body, &v);
+        let q = v.1.lock().unwrap()[0].clone();
+        let m = q.material.iter().find(|m| m.id == c).expect("the cited claim is in the validator's material");
+        assert!(m.parts.iter().any(|p| p.shown.contains(quote) && p.shown.chars().count() <= EXCERPT_MAX), "{:?}", m.parts.iter().map(|p| p.shown.chars().count()).collect::<Vec<_>>());
+        assert!(page.verdict.assertions.iter().all(|a| a.judgement != Judgement::FabricatedCitation), "{:?}", page.verdict);
+        assert_eq!(page.verdict.outcome, Outcome::Pass, "{:?}", page.verdict);
+    }
+
+    /// A4-S2: the cut around a quote holds the quote, fits its cap and starts and ends at sentence ends; a paragraph that fits is whole.
+    #[test]
+    fn the_cut_around_a_quote_holds_it() {
+        use super::super::page_units::passage_around;
+        let long: String = (0..300).map(|n| format!("Sentence number {n} says little. ")).collect();
+        let para = format!("{long}The quoted words are here. {long}");
+        let cut = passage_around(&para, "quoted words are", 600).unwrap();
+        assert!(cut.contains("The quoted words are here.") && cut.chars().count() <= 600, "{cut}");
+        assert!(cut.starts_with("Sentence number") && cut.ends_with('.'), "{cut}");
+        assert_eq!(passage_around("Short. The quote.", "The quote", 600).as_deref(), Some("Short. The quote."));
+        assert_eq!(passage_around("Short.", "absent", 600), None);
+    }
+
+    /// AC-18 as A4 marks it: a compound unit with one unsupported assertion is `unchecked`; a planted strengthened statement ("may" made
+    /// "does", AC-7) the validator says its record does not state is `failed verification`, shown after it on the page; a heading that
+    /// states a fact its section does not support is marked like a sentence (AC-5).
+    #[test]
+    fn a_compound_unit_a_strengthened_statement_and_an_unsupported_heading_are_marked() {
         let fx = fixture();
         let s = format!("s-{}", fx.sid);
         let s2 = s.clone();
         let compound = build(&fx, &draft(&fx), &script(move |_| vec![verdict(1, Judgement::NoAssertion, None, None), verdict(2, Judgement::Supported, Some(&s2), Some(BOTH)), verdict(2, Judgement::UncitedConsistent, None, None)]));
-        assert_eq!(compound.verdict.outcome, Outcome::ClaimsOnly, "{:?}", compound.verdict);
+        assert_eq!(mark(&compound, 2).0, StatementMark::Unchecked, "{:?}", compound.verdict);
         // The strengthened statement: the record says engineers "may" dredge; the page says they do. The scripted validator judges it
         // not supported, by the rule text.
         let strong = format!("# Harbour tides\n\nEngineers dredge the channel to cut the lag [{s}].\n");
@@ -1299,19 +1753,19 @@ mod topic_unit_tests {
             q.units.iter().map(|u| if u.plain().contains("Engineers dredge") { verdict(u.n, Judgement::FabricatedCitation, Some(&s3), None) } else { verdict(u.n, Judgement::NoAssertion, None, None) }).collect()
         });
         let c = build(&fx, &strong, &v);
-        assert_eq!(c.verdict.outcome, Outcome::ClaimsOnly);
+        assert_eq!((c.verdict.outcome.clone(), mark(&c, 2).0), (Outcome::Pass, StatementMark::FailedVerification));
+        assert!(c.page.markdown.contains(&format!("Engineers dredge the channel to cut the lag [{s}] [failed verification].")), "{}", c.page.markdown);
         assert!(contract(&v.1.lock().unwrap()[0]).contains(RULE_TEXT), "the rule text is in the validator's contract");
         // A heading the section does not support.
         let s4 = s.clone();
         let heading = build(&fx, &format!("# Harbour tides\n\n## The tide never turns\n\n{ONE} [{s}].\n"), &script(move |_| vec![verdict(1, Judgement::NoAssertion, None, None), verdict(2, Judgement::UncitedConsistent, None, None), verdict(3, Judgement::Supported, Some(&s4), Some(BOTH)), verdict(4, Judgement::Supported, Some(&s4), Some(BOTH))]));
-        assert_eq!(heading.verdict.outcome, Outcome::ClaimsOnly, "{:?}", heading.verdict);
-        assert!(heading.verdict.reason.as_deref().unwrap_or("").contains("unit 2 heading"), "{:?}", heading.verdict.reason);
+        assert_eq!((mark(&heading, 2).0, mark(&heading, 3).0), (StatementMark::Unchecked, StatementMark::Supported), "{:?}", heading.verdict);
     }
 
-    /// AC-18: a draft that leaves a shown contradiction unstated fails with `a conflict the page does not state`; one that states it
-    /// with citations to both sides passes, contested.
+    /// A4 (§13 item 2): a statement that contradicts a noted claim is shown under **Contested**, whether or not the page states the
+    /// conflict with citations to both sides; the page passes, contested.
     #[test]
-    fn a_conflict_the_page_does_not_state_fails() {
+    fn a_contradiction_of_a_noted_claim_is_shown_under_contested() {
         let mut fx = fixture();
         let other = fx.lib.add_claim("The tide turns once a day at the harbour wall.", &Default::default(), &[]).unwrap();
         let oid = other["id"].as_str().unwrap().to_string();
@@ -1329,16 +1783,25 @@ mod topic_unit_tests {
                 .collect()
         });
         let unstated = build(&fx, &draft(&fx), &v);
-        assert_eq!(unstated.verdict.outcome, Outcome::ClaimsOnly);
-        assert!(unstated.verdict.reason.as_deref().unwrap_or("").contains(CONFLICT_UNSTATED), "{:?}", unstated.verdict.reason);
+        assert_eq!(unstated.verdict.outcome, Outcome::PassContested, "{:?}", unstated.verdict);
+        assert!(unstated.page.markdown.contains("## Contested") && unstated.page.markdown.contains(&oid), "{}", unstated.page.markdown);
+        assert!(unstated.verdict.marks.as_ref().unwrap().units[1].contested);
+        // The contradicting claim was shown to the validator but not given to the writer: code's **Contested** table may still cite it.
+        let fresh = fixture();
+        let shown_only = fresh.lib.add_claim("The tide turns once a day at the harbour wall.", &Default::default(), &[]).unwrap()["id"].as_str().unwrap().to_string();
+        let (s2, o2) = (format!("s-{}", fresh.sid), shown_only.clone());
+        let v2 = script(move |q| q.units.iter().map(|u| if u.n == 2 { verdict(2, Judgement::Contradicts, Some(&o2), None) } else { verdict(u.n, Judgement::Supported, Some(&s2), Some(BOTH)) }).collect());
+        let c = build(&fresh, &draft(&fresh), &v2);
+        assert_eq!(c.verdict.outcome, Outcome::PassContested, "{:?}", c.verdict);
+        assert!(c.page.markdown.contains(&format!("[{shown_only}]")), "{}", c.page.markdown);
         assert!(v.1.lock().unwrap()[0].material.iter().any(|m| m.id == oid && !m.cited), "the contradicting record is shown");
         let stated = format!("{}\nOne record says the tide turns once a day; the source says twice [{oid}, {s}].\n", draft(&fx));
         let c = build(&fx, &stated, &v);
         assert_eq!(c.verdict.outcome, Outcome::PassContested, "{:?}", c.verdict);
     }
 
-    /// AC-18 and AC-5: code lists every unit, the validator judges exactly the units the page renders, raw HTML and a descriptive image
-    /// text cannot be read, and a sentence with no marker of its own fails a topic page while a search page is checked as before.
+    /// AC-18 and AC-5: code lists every unit, the validator judges exactly the units the page renders, and raw HTML and a descriptive
+    /// image text cannot be read (a hard line: no unit can carry their mark); a search page is checked as before.
     #[test]
     fn the_validator_judges_the_units_the_page_renders_and_the_check_is_closed() {
         let fx = fixture();
@@ -1370,7 +1833,6 @@ mod topic_unit_tests {
         for (draft, why) in [
             (format!("# Harbour tides\n\n<b>{BOTH}</b> [{s}]\n"), UNREADABLE),
             (format!("# Harbour tides\n\n![The chart shows the tide turning twice a day at the wall.](lib:{}/c.png)\n", fx.sid), UNREADABLE),
-            (format!("# Harbour tides\n\n{ONE} [{s}].\n\n| Place | Turns |\n| :-- | :-- |\n| Wall | twice |\n"), super::super::page_units::NO_CITATION),
         ] {
             let c = build(&fx, &draft, &none);
             assert_eq!(c.verdict.outcome, Outcome::ClaimsOnly);
@@ -1416,72 +1878,155 @@ mod topic_unit_tests {
         assert!(contract(&q).contains(&format!("NOT SHOWN (cited on the page, left out for length; a unit citing only these is `uncited`): s-{}", ids[1])));
     }
 
-    /// AC-A1 (`specs/144` §10): a first draft whose only fault is an unmarked transition loses it to code, reaches the validator and
-    /// passes without a rewrite, with `dropped_uncited: 1` on the verdict and in the page's history.
+    /// A4 (§13 item 2, superseding A1's deletion pass): an unmarked transition, an unmarked table row and a wholly unmarked lead stay on the
+    /// page, each marked `[citation needed]`, and the first draft is published with no rewrite. Nothing is deleted (`dropped_uncited: 0`).
     #[test]
-    fn an_unmarked_transition_is_deleted_and_the_first_draft_reaches_the_validator() {
+    fn unmarked_units_stay_and_are_marked_citation_needed() {
         let fx = fixture();
         let s = format!("s-{}", fx.sid);
-        let body = format!("# Harbour tides\n\n{ONE} [{s}].\n\n{}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}]. Other studies are less optimistic.")));
+        let body = format!("# Harbour tides\n\nHarbour tides are a well-known subject.\n\n| Place | Turns |\n| :-- | :-- |\n| Wall | twice |\n\n{}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}]. Other studies are less optimistic.")));
         let v = script(support);
         let w = Told::default();
         let c = build_with(&fx, &body, &v, &w);
-        assert_eq!((c.verdict.outcome.clone(), c.verdict.rewrites, c.verdict.dropped_uncited), (Outcome::Pass, 0, 1), "{:?}", c.verdict);
-        assert_eq!(v.1.lock().unwrap().len(), 1, "the first draft reaches the validator");
-        assert!(w.0.lock().unwrap().is_empty(), "no rewrite is spent on the marker rule");
-        assert!(!c.page.markdown.contains("less optimistic"), "{}", c.page.markdown);
-        assert!(v.1.lock().unwrap()[0].units.iter().all(|u| !u.text.contains("less optimistic")));
-        assert_eq!(c.verdict.to_json()["dropped_uncited"], 1);
+        assert_eq!((c.verdict.outcome.clone(), c.verdict.rewrites, c.verdict.dropped_uncited), (Outcome::Pass, 0, 0), "{:?}", c.verdict);
+        assert!(w.0.lock().unwrap().is_empty(), "no rewrite");
+        let md = &c.page.markdown;
+        for shown in ["Harbour tides are a well-known subject [citation needed].", "| Wall | twice [citation needed] |", "Other studies are less optimistic [citation needed]."] {
+            assert!(md.contains(shown), "{shown}: {md}");
+        }
+        let needed = c.verdict.marks.as_ref().unwrap().units.iter().filter(|u| u.mark == StatementMark::CitationNeeded).count();
+        assert_eq!(needed, 3);
+        assert!(v.1.lock().unwrap()[0].units.iter().all(|u| u.kind == super::super::page_units::UnitKind::Heading || !u.cites.is_empty()), "the validator is asked only about units with a marker, and headings");
     }
 
-    /// AC-A1: a table row with no marker is never deleted and still fails; the rewrite brief lists it by its number and whole text, with
-    /// the repair rule; the validator is not asked.
+    /// The marks of a checked topic page, by unit number.
+    fn marks_of(c: &CheckedPage) -> Vec<(usize, StatementMark)> {
+        c.verdict.marks.as_ref().expect("a topic page carries its marks").units.iter().map(|u| (u.n, u.mark)).collect()
+    }
+
+    /// A second source the writer is given, about the quay's gauge.
+    fn with_quay(fx: &mut Fx) -> String {
+        let p = fx._home.path().join("quay.md");
+        std::fs::write(&p, "# Quay gauges\n\nThe gauge sits on the north quay. It is read at dawn.\n").unwrap();
+        let id = fx.lib.add_file(&p, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
+        let text = fx.lib.stored_text(&id).unwrap();
+        fx.g.sources.push((id.clone(), fx.lib.read_meta(&id).unwrap(), text));
+        format!("s-{id}")
+    }
+
+    /// AC-A4 (`specs/144` §13): a draft whose only faults are an unmarked statement and a citation of the wrong record is published. The
+    /// unmarked statement stays, marked `[citation needed]` on the page; the citation the validator verified in another record the writer
+    /// was given is moved there by code and marked `supported (repaired)`, with the original marker, the passage and the capture's hash kept;
+    /// the validator is not asked about the unmarked unit; the page says it is not validated and shows its spot check; the marks are stored
+    /// with the page's revision, and the move is logged.
     #[test]
-    fn an_unmarked_table_row_still_fails_and_the_rewrite_names_it() {
-        let fx = fixture();
+    fn a_draft_with_an_unmarked_statement_and_a_wrong_record_citation_is_published_with_marks() {
+        let mut fx = fixture();
         let s = format!("s-{}", fx.sid);
-        let row = "| Harbour wall, measured by the gauge at the end of the long quay in every season of the year | twice a day |";
-        let body = format!("# Harbour tides\n\n{ONE} [{s}].\n\n| Place | Turns |\n| :-- | :-- |\n{row}\n\n{}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}].")));
-        let v = script(support);
+        let quay = with_quay(&mut fx);
+        let body = format!("# Harbour tides\n\n{ONE} [{s}].\n\nThe lag grows in spring.\n\n## Gauges\n\nThe gauge sits on the north quay [{s}].\n\nIt is read at dawn [{quay}].\n");
+        let (s1, q1) = (s.clone(), quay.clone());
+        let v = script(move |q| {
+            q.units
+                .iter()
+                .map(|u| match u.n {
+                    2 => verdict(2, Judgement::Supported, Some(&s1), Some(BOTH)),
+                    5 => verdict(5, Judgement::Supported, Some(&q1), Some("The gauge sits on the north quay.")),
+                    6 => verdict(6, Judgement::Supported, Some(&q1), Some("It is read at dawn.")),
+                    n => verdict(n, Judgement::NoAssertion, None, None),
+                })
+                .collect()
+        });
         let w = Told::default();
         let c = build_with(&fx, &body, &v, &w);
-        assert_eq!((c.verdict.outcome.clone(), c.verdict.rewrites), (Outcome::ClaimsOnly, 1), "{:?}", c.verdict);
-        assert!(reason(&c).contains(super::super::page_units::NO_CITATION), "{}", reason(&c));
-        assert!(v.1.lock().unwrap().is_empty());
-        let told = w.0.lock().unwrap()[0].clone();
-        let want = format!("{}: unit 3 (table row): {row}", super::super::page_units::NO_CITATION);
-        let at = told.iter().position(|f| *f == want).unwrap_or_else(|| panic!("{told:#?}"));
-        assert_eq!(told.get(at + 1).map(String::as_str), Some(super::super::page_units::MARKER_REPAIR), "{told:#?}");
-        assert!(super::super::page_units::MARKER_REPAIR.contains("delete each, unless a record you were given states that unit itself; do not attach a nearby marker"));
+        assert_eq!(c.verdict.outcome, Outcome::Pass, "{:?}", c.verdict);
+        assert!(w.0.lock().unwrap().is_empty(), "no rewrite");
+        assert_eq!(marks_of(&c), vec![(1, StatementMark::NoFact), (2, StatementMark::Supported), (3, StatementMark::CitationNeeded), (4, StatementMark::NoFact), (5, StatementMark::Repaired), (6, StatementMark::Supported)]);
+        // The validator was not asked about the unmarked unit.
+        assert!(v.1.lock().unwrap()[0].units.iter().all(|u| u.n != 3));
+        let md = &c.page.markdown;
+        assert!(md.contains("The lag grows in spring [citation needed]."), "{md}");
+        assert!(md.contains(&format!("The gauge sits on the north quay [{quay}].")), "{md}");
+        assert_eq!(c.verdict.repointed, 1);
+        let marks = c.verdict.marks.as_ref().unwrap();
+        let r = marks.units[4].repair.as_ref().unwrap();
+        assert_eq!((r.from.clone(), r.to.clone()), (vec![s.clone()], quay.clone()));
+        assert!(r.passage.contains("The gauge sits on the north quay.") && r.offsets.is_some() && !r.capture_hash.is_empty(), "{r:?}");
+        let line = "spot-checked: 2 of 4 supported, 1 repaired, 0 unchecked, 1 citation needed";
+        assert_eq!(marks.spot_check().line(), line);
+        assert!(md.contains(&format!("{NOT_VALIDATED}; {line}")), "{md}");
+        // The record: every unit with its mark, the status, the revision of the body it marks.
+        let j = c.verdict.to_json();
+        assert_eq!((j["validation"].as_str(), j["marks"]["status"].as_str(), j["citations_repointed"].as_u64()), (Some("not validated"), Some("not validated"), Some(1)));
+        assert_eq!(j["marks"]["units"].as_array().map(Vec::len), Some(6));
+        assert_eq!(j["marks"]["units"][4]["mark"], "supported (repaired)");
+        assert_eq!(j["marks"]["revision"].as_str(), Some(revision_of(j["marks"]["body"].as_str().unwrap()).as_str()));
+        let log = std::fs::read_to_string(fx._home.path().join("library/log.jsonl")).unwrap();
+        assert!(log.lines().any(|l| l.contains("\"citations_repointed\"") && l.contains("\"count\":1")), "{log}");
     }
 
-    /// AC-A1: a lead with no marker anywhere is deleted whole, and the attempt fails with `no cited lead`.
+    /// The red-team review of A4: marks travel with the page, bound to its revision. A reader of the stored record gets each unit's mark
+    /// when the record is of the page's version and body; a stale or missing mark reads `unchecked`, never supported.
     #[test]
-    fn a_wholly_unmarked_lead_fails_with_no_cited_lead() {
-        let fx = fixture();
+    fn a_stale_mark_reads_unchecked() {
+        let mut fx = fixture();
         let s = format!("s-{}", fx.sid);
-        let more = format!("## Spring\n\n{ONE} [{s}].\n\n{ONE} [{s}].\n\n{ONE} [{s}].\n");
-        let body = format!("# Harbour tides\n\nHarbour tides are a well-known subject. Many have studied them.\n\n{}\n{more}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}].")));
-        let v = script(support);
-        let w = Told::default();
-        let c = build_with(&fx, &body, &v, &w);
-        assert_eq!(c.verdict.outcome, Outcome::ClaimsOnly, "{:?}", c.verdict);
-        assert!(reason(&c).contains(super::super::page_units::NO_CITED_LEAD), "{}", reason(&c));
-        assert_eq!(c.verdict.dropped_uncited, 2);
-        assert!(v.1.lock().unwrap().is_empty());
+        let quay = with_quay(&mut fx);
+        let body = format!("# Harbour tides\n\n{ONE} [{s}].\n\nIt is read at dawn [{quay}].\n");
+        let c = build(&fx, &body, &script(support_all));
+        let mut side = json!({"version": 3, "validator": c.verdict.to_json()});
+        side["validator"]["marks"]["page_version"] = json!(3);
+        assert!(stored_marks(&side).iter().filter(|u| u.n > 1).all(|u| u.mark == StatementMark::Supported), "{:?}", stored_marks(&side));
+        side["version"] = json!(4);
+        assert!(stored_marks(&side).iter().all(|u| u.mark == StatementMark::Unchecked));
+        side["version"] = json!(3);
+        side["validator"]["marks"]["body"] = json!("another body");
+        assert!(stored_marks(&side).iter().all(|u| u.mark == StatementMark::Unchecked));
+        assert_eq!(StatementMark::parse("validated"), StatementMark::Unchecked);
     }
 
-    /// `specs/144` §10 item 4: a unit opening with a pronoun right after a deleted unit of its paragraph fails, and so does a cut of more
-    /// than a quarter of the draft's units.
+    /// AC-A4: the hard lines fail the page and the seed stays: a marker naming a record the writer was not given, a quotation not verbatim
+    /// in its stored source, and a private source on the page. The validator is not asked.
     #[test]
-    fn a_stranded_pronoun_and_too_much_deleted_fail() {
+    fn the_hard_lines_fail_the_page() {
         let fx = fixture();
         let s = format!("s-{}", fx.sid);
-        let body = format!("# Harbour tides\n\n{ONE} [{s}].\n\n{}", sections(&s, &format!("Engineers may dredge the channel to cut the lag [{s}]. Dredging is a large job. It cuts the lag [{s}].")));
-        let c = build(&fx, &body, &script(support));
-        assert!(reason(&c).contains(super::super::page_units::PRONOUN_STRANDED), "{}", reason(&c));
-        let c = build(&fx, &format!("# Harbour tides\n\n{ONE} [{s}]. The lag grows in spring.\n"), &script(support));
-        assert!(reason(&c).contains(super::super::page_units::TOO_MUCH_DELETED), "{}", reason(&c));
+        let none = script(|_| Vec::new());
+        // A record in the library that the writer's brief did not hold.
+        let p = fx._home.path().join("other.md");
+        std::fs::write(&p, "# Other\n\nThe harbour silts in winter.\n").unwrap();
+        let other = fx.lib.add_file(&p, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
+        let c = build(&fx, &format!("# Harbour tides\n\n{ONE} [{s}].\n\nThe harbour silts in winter [s-{other}].\n"), &none);
+        assert_eq!(c.verdict.outcome, Outcome::ClaimsOnly);
+        assert!(reason(&c).contains(NOT_GIVEN), "{}", reason(&c));
+        // A quotation the source does not hold, word for word.
+        let c = build(&fx, &format!("# Harbour tides\n\nThe source says \"the tide turns three times a day at the harbour wall\" [{s}].\n"), &none);
+        assert_eq!(c.verdict.outcome, Outcome::ClaimsOnly);
+        assert!(reason(&c).contains("quotation not verbatim"), "{}", reason(&c));
+        // A private source.
+        let p = fx._home.path().join("secret.md");
+        std::fs::write(&p, "# Secret\n\nThe harbour vault code is long.\n").unwrap();
+        let secret = fx.lib.add_file(&p, &AddOpts { private: true, licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
+        let c = build(&fx, &format!("# Harbour tides\n\n{ONE} [{s}].\n\nThe harbour vault code is long [s-{secret}].\n"), &none);
+        assert_eq!(c.verdict.outcome, Outcome::ClaimsOnly);
+        assert!(reason(&c).contains("private"), "{}", reason(&c));
+        assert!(none.1.lock().unwrap().is_empty(), "the validator is not asked for a page a hard line fails");
+    }
+
+    /// AC-A4: no page is marked validated by its own checks. A page whose every unit the validator supports still says "Generated, not
+    /// validated", its record says `not validated`, and its sidecar's status is `generated`.
+    #[test]
+    fn no_page_is_marked_validated_by_its_own_checks() {
+        let fx = fixture();
+        let c = build(&fx, &draft(&fx).replace("except at the neap when the wind does not hold", "but it does not turn at the neap unless the wind holds"), &script(support_all));
+        assert_eq!(c.verdict.outcome, Outcome::Pass, "{:?}", c.verdict);
+        assert!(marks_of(&c).iter().all(|(_, m)| matches!(m, StatementMark::Supported | StatementMark::NoFact)), "{:?}", marks_of(&c));
+        assert!(c.page.markdown.contains(NOT_VALIDATED), "{}", c.page.markdown);
+        assert_eq!(c.verdict.to_json()["validation"], "not validated");
+        let side = std::fs::read_dir(fx._home.path().join("library/pages")).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "json")).unwrap();
+        let side: Value = serde_json::from_slice(&std::fs::read(side).unwrap()).unwrap();
+        assert_eq!(side["status"], "generated");
+        assert_eq!(side["validator"]["validation"], "not validated");
     }
 
     /// The files under `dir` and their bytes, by path.
@@ -1502,9 +2047,8 @@ mod topic_unit_tests {
         out
     }
 
-    /// AC-A2 (`specs/144` §11 item 2): a logged failed draft is judged again by the deletion pass, the page check and the validator, with
-    /// no writer; its new outcome is given, the validator is asked once for the draft that reaches it, and nothing of the library is
-    /// written.
+    /// AC-A2 (`specs/144` §11 item 2), as A4 changes it: a logged failed draft is judged again by the hard lines and the validator, with
+    /// no writer; its new outcome is given, the validator is asked once for each draft, and nothing of the library is written.
     #[test]
     fn a_logged_failed_draft_is_replayed_and_nothing_is_written() {
         use std::io::Write;
@@ -1531,10 +2075,10 @@ mod topic_unit_tests {
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let ledger = TokenLedger::new(1_000_000);
         let now: Vec<Replayed> = drafts.iter().map(|d| rt.block_on(lib.replay_topic_draft("Harbour tides", d["data"]["draft"].as_str().unwrap(), &v, &ledger, &t))).collect();
-        assert_eq!((now[0].outcome, now[0].dropped_uncited), (REPLAY_PASS, 1), "{:?}", now[0]);
-        assert_eq!(now[1].outcome, REPLAY_FAIL, "{:?}", now[1]);
-        assert!(now[1].reasons.iter().any(|r| r.contains("unit 3 (table row): | Wall | twice |")), "{:?}", now[1].reasons);
-        assert_eq!(v.1.lock().unwrap().len(), 1, "one validator call, for the draft that reached it");
+        // A4: nothing is deleted, and an unmarked transition or table row is a mark, not a failure: both would pass.
+        assert_eq!((now[0].outcome, now[0].dropped_uncited), (REPLAY_PASS, 0), "{:?}", now[0]);
+        assert_eq!(now[1].outcome, REPLAY_PASS, "{:?}", now[1]);
+        assert_eq!(v.1.lock().unwrap().len(), 2, "one validator call for each draft");
         assert_eq!(tree(&fx._home.path().join("library")), before, "no page, no record, no log line");
     }
 
@@ -1554,6 +2098,62 @@ mod topic_unit_tests {
         assert!(LONG_SIZE.contains("up to 2,500 words in all, as far as the records support") && !LONG_SIZE.contains("two to four"), "{LONG_SIZE}");
         let search = brief_for("Tides", &g, 8000, Depth::Summary);
         assert!(search.contains("placed after the sentence or paragraph they support") && search.contains("Optionally a two-column table `| Attribute | Summary |`"), "{search}");
+    }
+
+    /// AC-A4 (§13 item 4): at build the validator is asked about exactly the sampled units: the lead, the headings, every unit with a
+    /// number or a negation, and 5 of the rest drawn at random, the draw seeded by the page's content hash, so the same page draws the
+    /// same. The others start `unchecked`, not judged.
+    #[test]
+    fn the_validator_is_called_on_exactly_the_sampled_units() {
+        let fx = fixture();
+        let s = format!("s-{}", fx.sid);
+        let plain = format!("Engineers may dredge the channel to cut the lag [{s}].\n\n").repeat(8);
+        let body = format!("# Harbour tides\n\n{ONE} [{s}].\n\n## Dredging\n\n{plain}The channel is dredged 2 times a year [{s}].\n\nThe channel is never dredged in winter [{s}].\n");
+        let v = script(support);
+        let c = build(&fx, &body, &v);
+        assert_eq!(c.verdict.outcome, Outcome::Pass, "{:?}", c.verdict);
+        let asked: Vec<usize> = v.1.lock().unwrap()[0].units.iter().map(|u| u.n).collect();
+        // 1 the title, 2 the lead, 3 the heading, 12 a number, 13 a negation; 5 of the 8 plain units 4 to 11.
+        for n in [1, 2, 3, 12, 13] {
+            assert!(asked.contains(&n), "{n}: {asked:?}");
+        }
+        assert_eq!(asked.iter().filter(|n| (4..=11).contains(*n)).count(), super::super::page_units::SAMPLED, "{asked:?}");
+        let marks = &c.verdict.marks.as_ref().unwrap().units;
+        assert_eq!(marks.iter().filter(|u| u.judged).map(|u| u.n).collect::<Vec<_>>(), asked);
+        let waiting: Vec<&UnitMark> = marks.iter().filter(|u| !u.judged).collect();
+        assert_eq!(waiting.len(), 3);
+        assert!(waiting.iter().all(|u| u.mark == StatementMark::Unchecked && u.why.as_deref() == Some("not yet judged")), "{waiting:?}");
+        // The same page draws the same units.
+        let again = script(support);
+        build(&fx, &body, &again);
+        assert_eq!(again.1.lock().unwrap()[0].units.iter().map(|u| u.n).collect::<Vec<_>>(), asked);
+    }
+
+    /// A writer that says what its calls took.
+    struct Counted;
+    impl PageWriter for Counted {
+        fn rewrite<'a>(&'a self, d: &'a str, _f: &'a [String]) -> WriterFuture<'a> {
+            let d = d.to_string();
+            Box::pin(async move { Ok(d) })
+        }
+        fn tokens(&self) -> u64 {
+            1234
+        }
+    }
+
+    /// AC-A4 (§13 item 4): a page's verdict records its tokens, the writer's and the validator's, so the trial can measure tokens per
+    /// page; a topic draft that fails a hard line is not rewritten (057-A2: the writer writes once).
+    #[test]
+    fn a_pages_tokens_are_recorded_and_a_failed_draft_is_not_rewritten() {
+        let fx = fixture();
+        let c = build_with(&fx, &format!("# Harbour tides\n\n{ONE} [s-{}].\n", fx.sid), &script(support_all), &Counted);
+        assert_eq!((c.verdict.writer_tokens, c.verdict.tokens), (1234, 10));
+        let j = c.verdict.to_json();
+        assert_eq!((j["page_tokens"]["writer"].as_u64(), j["page_tokens"]["validator"].as_u64(), j["page_tokens"]["total"].as_u64()), (Some(1234), Some(10), Some(1244)));
+        let w = Told::default();
+        let failed = build_with(&fx, &format!("# Harbour tides\n\n<b>{BOTH}</b> [s-{}]\n", fx.sid), &script(support_all), &w);
+        assert_eq!((failed.verdict.outcome.clone(), failed.verdict.rewrites), (Outcome::ClaimsOnly, 0));
+        assert!(w.0.lock().unwrap().is_empty(), "no rewrite is asked for");
     }
 
     /// AC-7: the rule text is in the topic page's brief, word for word.
