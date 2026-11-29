@@ -382,3 +382,28 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 - **Stopping a running bridged call for a seat (preemption).** The architect's and the red-team's leaning; the strategist advised against it. Left out: a bridged call lasts at most the timeout, at most two run on an endpoint and unasked ones run one at a time, and a seat already never waits to start. Killing a half-written answer would spend quota for nothing. If a provider turns out to refuse a seat while a bridged call runs, this is the first thing to add.
 - **Counting seats and spans against the bridge's cap** (the red-team's point about account-level concurrency). Not adopted as a cap on seats, which would make a Council wait for a background job. Its substance is met by the yield rule and by one idle job at a time; the residual risk is in §7.
 - **A network-restricted sandbox.** Not adopted: the CLI must reach its provider, and a network policy for it is new work this spec does not need.
+
+## 10. Amendment 143-C1: copilot's package cache persists; the probe says why it failed (2026-11-29)
+
+> **Operator, 2026-11-29:** "i definitely want the codex and copilot bridge CLI work done". The live probe that followed was run by the operator on the test copy.
+
+**Why.** Copilot's live probe on the operator's test copy failed twice:
+1. **The cause was hidden.** Its first failure was a token problem, which the operator fixed, but the report said only "the provider refused or failed the call".
+2. **Two of three calls then timed out at 120 s,** though Copilot's own report put the model at about 1 s and the session at about 3 s. In the operator's measurement, a call in a fresh empty home took 51 to 89 s, because Copilot unpacks its package there each time ("Package extraction took 5454ms" plus first-run setup). With the package cache shared across calls, a second call took 7 s.
+
+**The change** (amends §2.2 item 1 for copilot):
+1. **A persistent package cache for copilot.**
+   - `COPILOT_CACHE_HOME` points to one daemon-owned directory (`<home>/bridge-cache/copilot/`), outside every workspace and project, kept across calls.
+   - The home itself stays built empty for every call, as before.
+   - **What the cache may hold:** only copilot's own package files. Before each launch the daemon checks it against a manifest of those files, written when the cache is first filled and refreshed when the copilot program's fingerprint changes. A settings, login, MCP, plugin, instruction or skill file in it fails the launch with a notice, and the cache is emptied.
+   - The sandbox file profile, where one applies, may read and write it as it does the CLI's own program files.
+2. **The probe reports why a call failed:** the CLI's own error line, with the token redacted, kept in `probe-copilot.json` and printed. Its first call may take up to 240 s while the cache fills; later calls keep the bridge's limits.
+3. **Unchanged:** every other recipe item (tools off, the deny-all, no MCP, the token in the environment only, the scrubbed environment, the prompt on stdin), and the eligibility rules of AC-10.
+
+**Slice C1** (2 h).
+
+**AC-C1:**
+- a second copilot call reuses the cache, and its home is still empty;
+- a file outside the manifest in the cache fails the launch and the cache is emptied;
+- a failed probe call's report holds the CLI's error line with the token redacted;
+- the first probe call is allowed 240 s.
