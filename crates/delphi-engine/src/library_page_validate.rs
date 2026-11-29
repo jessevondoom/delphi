@@ -1226,9 +1226,10 @@ mod topic_unit_tests {
         format!("# Harbour tides\n\nThe tide turns twice a day at the harbour wall, except at the neap when the wind does not hold [s-{}].\n", fx.sid)
     }
 
-    /// AC-8 and AC-18: a `supported` verdict counts with its passage of source text, in whole sentences, with the adjacent sentence whose
-    /// qualifier the statement drops (the cross-sentence fixture); without that sentence, or with a part of a sentence, the unit is
-    /// unchecked and fails. A unit the validator leaves without a verdict fails.
+    /// AC-8 and AC-18, as amended by AC-A3 (`specs/144` §12): a `supported` verdict counts with its passage of source text. Code adds
+    /// the next sentence when it limits the passage ("It does not ..."), and extends a fragment to its whole sentence; both failed before
+    /// A3 and pass now. A fragment whose own sentence holds a qualifier outside it that the statement drops, a passage not in the source
+    /// text, and a unit the validator leaves without a verdict are unchecked and fail.
     #[test]
     fn a_supported_verdict_counts_only_with_its_pinpoint_passage() {
         let fx = fixture();
@@ -1239,13 +1240,16 @@ mod topic_unit_tests {
         };
         let pass = build(&fx, &draft(&fx), &with(BOTH));
         assert_eq!(pass.verdict.outcome, Outcome::Pass, "{:?}", pass.verdict);
-        // The qualifier of the next sentence ("not", "unless") is one the statement drops; the passage leaves it out.
+        // The next sentence opens "It does not": code adds it to the passage, and the unit is judged with it.
         let short = build(&fx, &format!("# Harbour tides\n\nThe tide turns twice a day at the harbour wall [s-{}].\n", fx.sid), &with("The tide turns twice a day at the harbour wall."));
-        assert_eq!(short.verdict.outcome, Outcome::ClaimsOnly);
-        assert!(reason(&short).contains("unchecked") && short.verdict.assertions.iter().any(|a| a.result == "unchecked"), "{:?}", short.verdict);
-        // Not whole sentences.
+        assert_eq!(short.verdict.outcome, Outcome::Pass, "{:?}", short.verdict);
+        // A fragment of a real sentence is extended to it.
         let part = build(&fx, &draft(&fx), &with("turns twice a day at the harbour wall"));
-        assert_eq!(part.verdict.outcome, Outcome::ClaimsOnly, "{:?}", part.verdict);
+        assert_eq!(part.verdict.outcome, Outcome::Pass, "{:?}", part.verdict);
+        // A fragment that leaves out its own sentence's "unless", which the statement drops.
+        let cut = build(&fx, &draft(&fx), &with("It does not turn at the neap"));
+        assert_eq!(cut.verdict.outcome, Outcome::ClaimsOnly, "{:?}", cut.verdict);
+        assert!(reason(&cut).contains(super::super::page_units::FRAGMENT_QUALIFIER), "{}", reason(&cut));
         // Not in the source text at all.
         assert_eq!(build(&fx, &draft(&fx), &with("The moon pulls the sea.")).verdict.outcome, Outcome::ClaimsOnly);
         // No verdict for unit 2.
