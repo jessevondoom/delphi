@@ -455,7 +455,7 @@ pub(crate) mod tests {
         assert_eq!(scout.plan("what is tokio", &crate::research_method::Known::default()).await.unwrap().len(), 3);
         let claims = [crate::research_method::AnswerClaim { id: "c-0123456789ab".into(), text: "tokio is an asynchronous runtime for Rust".into(), sub: 0, contested: false, counter: false, held: false, quote: None }];
         assert!(scout.write_answer(&crate::research_method::AnswerAsk { question: "what is tokio", subs: &[], claims: &claims, groups: &[], fix: None }).await.unwrap().contains("[c-0123456789ab]"));
-        let writer = crate::page_run::EnginePageWriter { engine: f.engine.clone(), key: f.engine.scout_key().unwrap(), max_tokens: 500 };
+        let writer = crate::page_run::EnginePageWriter { engine: f.engine.clone(), key: f.engine.scout_key().unwrap(), max_tokens: 500, spent: Default::default() };
         writer.write("Write a page about tokio from the records.").await.unwrap();
     }
 
