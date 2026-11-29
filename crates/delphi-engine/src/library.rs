@@ -43,6 +43,8 @@ pub use export::Exported;
 pub(crate) mod page_check;
 #[path = "library_pages.rs"]
 pub mod pages;
+#[path = "library_page_learn.rs"]
+pub mod page_learn;
 #[path = "library_page_meta.rs"]
 pub mod page_meta;
 #[path = "library_page_search.rs"]

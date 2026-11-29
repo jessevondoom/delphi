@@ -593,24 +593,50 @@ pub const DAEMON_TRIGGER: &str = "retrieval_eval";
 /// `Ok(None)` when the tier is off (`[memory] provisional`), the same note is already held, or its fingerprint was marked wrong
 /// within 180 days.
 pub fn keep_daemon_fact(ws_dir: &Path, key: &str, text: &str, now: &str) -> Result<Option<String>, String> {
+    keep_daemon_note(ws_dir, &DaemonNote { role: SHARED, kind: "fact", mission: "retrieval-eval", trigger: DAEMON_TRIGGER }, key, text, now)
+}
+
+/// Who a note the daemon writes itself is for, and why (`specs/139` §2.7 item 2: the entry point by which the daemon keeps a provisional
+/// note with no agent's event behind it; `specs/140` §2.6 item 7 uses it too).
+pub struct DaemonNote {
+    /// The role it is for, or [`SHARED`].
+    pub role: &'static str,
+    /// One of [`KINDS`].
+    pub kind: &'static str,
+    /// The mission it is filed under: plain, no agent's mission.
+    pub mission: &'static str,
+    pub trigger: &'static str,
+}
+
+/// The trigger of a note the daemon writes from the marks of topic pages (`specs/139` §11 item 5).
+pub const PAGE_MARKS_TRIGGER: &str = "page_marks";
+
+/// A note no agent's event raised, in the daemon's own words made by code from numbers: of the home layer, at the daemon's own tier
+/// (`L3`, never above), for `who`; `key` makes its id. It is a provisional note like any other: unreviewed, data, never instruction, and
+/// promoted only by the operator. `Ok(None)` when the tier is off (`[memory] provisional`), the same note is already held, or its
+/// fingerprint was marked wrong within 180 days.
+pub fn keep_daemon_note(ws_dir: &Path, who: &DaemonNote, key: &str, text: &str, now: &str) -> Result<Option<String>, String> {
     if !enabled(ws_dir) {
         return Ok(None);
+    }
+    if !KINDS.contains(&who.kind) || !role_ok(who.role) || !plain(who.mission) {
+        return Err("the daemon's note names no plain role, kind or mission".into());
     }
     let text = one_line(text);
     let (root, _) = root_of(ws_dir, "").ok_or("the workspace has no home layer")?;
     let hash = blake3::hash(format!("{key}\n{text}").as_bytes()).to_hex().to_string();
     let n = Note {
-        id: format!("{}-retrieval-eval-e{}", day(now), &hash[..8]),
-        role: SHARED.into(),
-        mission: "retrieval-eval".into(),
+        id: format!("{}-{}-e{}", day(now), who.mission, &hash[..8]),
+        role: who.role.into(),
+        mission: who.mission.into(),
         note: format!("e{}", &hash[..8]),
         project: String::new(),
         tier: Tier::L3,
-        kind: "fact".into(),
+        kind: who.kind.into(),
         created: now.to_string(),
         valid_until: date_plus(now, LIFE_DAYS),
         uses: 0,
-        trigger: DAEMON_TRIGGER.into(),
+        trigger: who.trigger.into(),
         source: None,
         left_uses: None,
         text,
