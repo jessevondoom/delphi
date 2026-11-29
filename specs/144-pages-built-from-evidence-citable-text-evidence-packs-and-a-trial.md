@@ -512,7 +512,7 @@ Proposed here, from the reviews of revisions 3 and 5:
 1. **Hard lines,** decided by code. Each fails the page, and the seed stays:
    1. every marker names a record that was in the writer's material;
    2. every quotation is found verbatim in its stored source (057 §3.1);
-   3. no private record, held text past `body_may_leave`, or rejected material is on the page or crosses an exit (141, 144 §2.6 item 3);
+   3. no private record or rejected material is on the page; held text past `body_may_leave` may sit on a local page but never crosses an exit, where every sink refuses it (141; 144 §2.6 item 3; corrected 2026-11-29 after the first live run, which kept a seed because the exit limit had been applied to the local page);
    4. the banner is "Generated, not validated", and no check of its own makes a page validated (057 §3.5).
 2. **Marks, which block nothing.** Every unit carries one:
    - `supported`: a pinpoint passage was found;
