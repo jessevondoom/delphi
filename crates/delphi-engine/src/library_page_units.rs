@@ -7,7 +7,8 @@
 //!
 //! **What carries no marker, by a code test:** headings; the `Contents` and `See also` sections and the hatnote, which code writes
 //! ([`strip_code_written`] takes a draft's own copies out, [`code_written`] writes them); and a lead-in ending in `:` that is on the
-//! fixed list [`LEAD_INS`]. Any other lead-in is a sentence and needs a marker (`a lead-in that states a fact`).
+//! fixed list [`LEAD_INS`]. Any other lead-in is a sentence and needs a marker (`a lead-in that states a fact`); without one, the
+//! deletion pass cuts it when every item of its list carries a marker (`specs/144` §12 item 3), and otherwise it fails.
 //!
 //! **What the parse cannot place** fails (`a construct the page check cannot read`): raw HTML, an image with a descriptive text, a
 //! footnote, a fenced block. Search pages are not parsed: they keep `specs/057` as it is.
@@ -329,6 +330,36 @@ pub fn fixed_lead_in(sentence: &str) -> bool {
 
 /// Parse a topic page's body (a draft without the parts code writes) into its units, with what the check refuses.
 pub fn parse(body: &str) -> Parsed {
+    parse_with(body, true)
+}
+
+/// Does every item of the list that starts at `lines[from..]` (after any blank lines) carry a marker? `false` when no list follows.
+fn list_all_cited(lines: &[&str], from: usize) -> bool {
+    let mut i = from;
+    let mut items = 0usize;
+    loop {
+        while i < lines.len() && lines[i].trim().is_empty() {
+            i += 1;
+        }
+        let Some(item) = lines.get(i).and_then(|l| list_item(l)) else { break };
+        let mut text = item.to_string();
+        i += 1;
+        while i < lines.len() && !lines[i].trim().is_empty() && lines[i].starts_with([' ', '\t']) && list_item(lines[i]).is_none() {
+            text.push(' ');
+            text.push_str(lines[i].trim());
+            i += 1;
+        }
+        if markers(&text).is_empty() {
+            return false;
+        }
+        items += 1;
+    }
+    items > 0
+}
+
+/// [`parse`], with whether an unmarked lead-in not on the fixed list over a fully cited list may be deleted (`specs/144` §12 item 3).
+/// The deletion pass's later rounds pass `false`: a lead-in whose list had an uncited item fails, even once that item is cut.
+fn parse_with(body: &str, lead_ins_deletable: bool) -> Parsed {
     let mut p = Parsed::default();
     let mut section = 0usize;
     let mut in_key_terms = false;
@@ -488,8 +519,10 @@ pub fn parse(body: &str) -> Parsed {
                 let n = p.units.len() + 1;
                 p.failing.push(Failing { n: Some(n), after: n - 1, what: LEAD_IN_FACT.into(), text: s.clone() });
                 p.units.push(Unit { n, kind: UnitKind::Sentence, text: s.clone(), cites: Vec::new(), section });
-                // Never deleted: its list would be left without what introduces it.
-                kept.push((s.clone(), Some(n), false));
+                // Deleted only when every item of its list carries a marker (§12 item 3): the list then stands on its own markers.
+                // Otherwise it stays, and fails: its list would be left without what introduces it.
+                let deletable = lead_ins_deletable && list_item(next).is_some() && list_all_cited(&lines, i);
+                kept.push((s.clone(), Some(n), deletable));
                 continue;
             }
             let n = push(&mut p, UnitKind::Sentence, s, section);
@@ -585,8 +618,9 @@ fn drop_round(body: &str, p: &Parsed) -> (String, usize, Vec<usize>, Vec<String>
 }
 
 /// The deletion pass (`specs/144` §10 item 2), run by code on every draft before the page check and the validator: every body sentence,
-/// list item and `Key terms` line with no marker is deleted. A table row, a figure caption, a heading, a lead-in that states a fact and
-/// what code writes are never deleted (each that fails still fails). Code adds nothing. The cut fails the attempt when it leaves the
+/// list item and `Key terms` line with no marker is deleted, and so is an unmarked lead-in over a list whose every item carries a marker
+/// (§12 item 3). A table row, a figure caption, a heading, any other lead-in that states a fact and what code writes are never deleted
+/// (each that fails still fails). Code adds nothing. The cut fails the attempt when it leaves the
 /// lead with no sentence, leaves a pronoun without the unit before it, or cuts more than [`MAX_DELETED_PERCENT`] of the draft's units.
 pub fn drop_uncited(body: &str) -> Dropped {
     let first = parse(body);
@@ -594,7 +628,7 @@ pub fn drop_uncited(body: &str) -> Dropped {
     let (mut cur, mut dropped, deleted, mut stranded) = drop_round(body, &first);
     // A lead-in on the fixed list whose items were all cut is left introducing nothing: it is a sentence with no marker now, and goes too.
     for _ in 0..3 {
-        let p = parse(&cur);
+        let p = parse_with(&cur, false);
         if !p.blocks.iter().any(|b| matches!(b, Block::Item { uncited: true, .. }) || matches!(b, Block::Prose { sentences, .. } if sentences.iter().any(|x| x.2))) {
             break;
         }
@@ -686,10 +720,58 @@ fn qualifiers(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// Why a pinpoint passage does not count (`specs/144` §2.3 item 4), or `Ok` with the passage's place in its capture as (part, paragraph,
-/// first sentence, sentences). `parts` are the source text of the records the unit cites, `other` the claim, finding and summary text
-/// shown with them, `statement` the unit's words.
-pub fn pinpoint(passage: &str, parts: &[SourcePart], other: &[&str], statement: &str) -> Result<(usize, usize, usize, usize), &'static str> {
+/// The words that, opening a sentence next to a pinpoint passage, limit it, so code adds that sentence to the passage (`specs/144` §12
+/// item 1).
+pub const LIMITING_OPENERS: [&str; 12] = ["however", "but", "yet", "although", "though", "unless", "except", "only", "not", "instead", "nevertheless", "still"];
+/// The words that open a negation referring back, when one of [`NEGATIONS_BACK`] follows within the next two words (§12 item 1).
+pub const REFERRING_BACK: [&str; 4] = ["this", "that", "it", "they"];
+/// The negations of a sentence that refers back (§12 item 1).
+pub const NEGATIONS_BACK: [&str; 7] = ["is not", "does not", "do not", "cannot", "isn't", "doesn't", "don't"];
+/// How a pinpoint fails when code extends a fragment to its whole sentence and that sentence holds a qualifier outside the fragment that
+/// the statement drops (§12 item 2).
+pub const FRAGMENT_QUALIFIER: &str = "the fragment leaves out a qualifier of its own sentence";
+
+/// Does a sentence next to a pinpoint passage limit it (§12 item 1): does it open with a limiting connective, or with a negation that
+/// refers back? Compared lowercase, leading punctuation ignored.
+pub fn limits_neighbour(sentence: &str) -> bool {
+    let words: Vec<String> = sentence
+        .replace('’', "'")
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !(c.is_alphanumeric() || c == '\'')).trim_matches('\'').to_lowercase())
+        .filter(|w| !w.is_empty())
+        .collect();
+    let Some(first) = words.first() else { return false };
+    if LIMITING_OPENERS.contains(&first.as_str()) {
+        return true;
+    }
+    if !REFERRING_BACK.contains(&first.as_str()) {
+        return false;
+    }
+    // Within the next two words: the negation begins at the second word or the third.
+    (1..=2).any(|k| {
+        NEGATIONS_BACK.iter().any(|neg| {
+            let parts: Vec<&str> = neg.split(' ').collect();
+            words.len() >= k + parts.len() && words[k..k + parts.len()].iter().zip(&parts).all(|(w, p)| w == p)
+        })
+    })
+}
+
+/// A pinpoint passage that counts: its place in its capture as (part, paragraph, first sentence, sentences), and the passage as code
+/// extended it to whole sentences and the neighbours that limit it (`specs/144` §12). What records or shows the passage uses this one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pinpoint {
+    pub part: usize,
+    pub paragraph: usize,
+    pub first: usize,
+    pub sentences: usize,
+    pub passage: String,
+}
+
+/// Why a pinpoint passage does not count (`specs/144` §2.3 item 4, as amended by §12), or the passage as code extended it. `parts` are
+/// the source text of the records the unit cites, `other` the claim, finding and summary text shown with them, `statement` the unit's
+/// words. A passage within a sentence or run of sentences of the capture is extended to them, and fails only when they hold a qualifier
+/// outside it that the statement drops ([`FRAGMENT_QUALIFIER`]); a sentence next to it that limits it ([`limits_neighbour`]) is added.
+pub fn pinpoint(passage: &str, parts: &[SourcePart], other: &[&str], statement: &str) -> Result<Pinpoint, &'static str> {
     let want = plain_text(passage);
     if want.is_empty() || want == "-" {
         return Err("no passage was given");
@@ -698,34 +780,37 @@ pub fn pinpoint(passage: &str, parts: &[SourcePart], other: &[&str], statement: 
         return Err(if other.iter().any(|o| plain_text(&o.replace('\n', " ")).contains(&want)) { "the passage is claim, finding or summary text, not source text" } else { "the passage is not in the cited record's source text" });
     };
     // Resolved in the stored capture, not only in what was shown.
+    let said: Vec<String> = qualifiers(statement);
     let paras = capture_sentences(&parts[pi].capture);
-    let mut contained = false;
     for (k, para) in paras.iter().enumerate() {
-        for i in 0..para.len() {
-            let mut joined = String::new();
-            for j in i..para.len() {
-                if !joined.is_empty() {
-                    joined.push(' ');
-                }
-                joined.push_str(&para[j]);
-                if joined == want {
-                    let said: Vec<String> = qualifiers(statement);
-                    let dropped = |s: &String| qualifiers(s).iter().any(|q| !said.contains(q));
-                    if (i > 0 && dropped(&para[i - 1])) || para.get(j + 1).is_some_and(dropped) {
-                        return Err("it leaves out an adjacent sentence whose qualifier the statement drops");
-                    }
-                    return Ok((pi, k, i, j + 1 - i));
-                }
-                if joined.len() > want.len() {
-                    break;
-                }
-            }
+        let joined = para.join(" ");
+        let Some(at) = joined.find(&want) else { continue };
+        let end = at + want.len();
+        // The sentences the passage lies in, by their offsets in the joined paragraph.
+        let mut offsets = Vec::with_capacity(para.len());
+        let mut o = 0usize;
+        for s in para {
+            offsets.push((o, o + s.len()));
+            o += s.len() + 1;
         }
-        if para.join(" ").contains(&want) {
-            contained = true;
+        let Some(mut i) = offsets.iter().position(|(_, e)| *e > at) else { continue };
+        let Some(mut j) = offsets.iter().position(|(_, e)| *e >= end) else { continue };
+        // A fragment: the words of its own sentences outside it must not hold a qualifier the statement drops.
+        let (from, to) = (offsets[i].0, offsets[j].1);
+        let outside = format!("{} {}", &joined[from..at], &joined[end..to]);
+        if qualifiers(&outside).iter().any(|q| !said.contains(q)) {
+            return Err(FRAGMENT_QUALIFIER);
         }
+        // The neighbours that limit it are added, as many as follow one another.
+        while i > 0 && limits_neighbour(&para[i - 1]) {
+            i -= 1;
+        }
+        while j + 1 < para.len() && limits_neighbour(&para[j + 1]) {
+            j += 1;
+        }
+        return Ok(Pinpoint { part: pi, paragraph: k, first: i, sentences: j + 1 - i, passage: para[i..=j].join(" ") });
     }
-    Err(if contained { "the passage is not whole sentences" } else { "the passage is not in the stored capture" })
+    Err("the passage is not in the stored capture")
 }
 
 #[cfg(test)]
@@ -736,21 +821,32 @@ mod tests {
         SourcePart { from: "s-1".into(), shown: text.into(), capture: text.into() }
     }
 
-    /// AC-8: a pinpoint counts when it is whole sentences of the shown source text, found in the stored capture, with any adjacent
-    /// sentence whose qualifier the statement drops.
+    fn at(r: Result<Pinpoint, &'static str>) -> Result<(usize, usize, usize, usize), &'static str> {
+        r.map(|p| (p.part, p.paragraph, p.first, p.sentences))
+    }
+
+    /// AC-8, as amended by AC-A3 (`specs/144` §12): a pinpoint counts when it is source text found in the stored capture; code extends
+    /// it to whole sentences and adds a neighbour that limits it. Cases that failed before A3 pass now: a passage whose next sentence
+    /// ("It does not turn ... if the wind holds") holds a qualifier the statement drops is extended by that sentence, which opens with a
+    /// negation that refers back; a fragment is extended to its sentence.
     #[test]
     fn a_pinpoint_is_whole_sentences_of_source_text_with_the_qualifiers_it_needs() {
         let src = "# Tides\n\nThe tide turns twice a day. It does not turn at the neap if the wind holds. Spring tides are higher.\n\nA second paragraph says the lag is one hour.";
         let p = [part(src)];
-        assert_eq!(pinpoint("A second paragraph says the lag is one hour.", &p, &[], "The lag is one hour"), Ok((0, 2, 0, 1)));
-        // The sentence before carries a "not" and an "if" the statement drops.
-        assert!(pinpoint("Spring tides are higher.", &p, &[], "Spring tides are higher").is_err());
+        assert_eq!(at(pinpoint("A second paragraph says the lag is one hour.", &p, &[], "The lag is one hour")), Ok((0, 2, 0, 1)));
+        // The sentence before opens "It does not": it is added to the passage.
+        let spring = pinpoint("Spring tides are higher.", &p, &[], "Spring tides are higher").unwrap();
+        assert_eq!((spring.first, spring.sentences), (1, 2));
+        assert_eq!(spring.passage, "It does not turn at the neap if the wind holds. Spring tides are higher.");
         assert!(pinpoint("It does not turn at the neap if the wind holds. Spring tides are higher.", &p, &[], "Spring tides are higher; the tide does not turn at the neap if the wind holds").is_ok());
-        assert_eq!(pinpoint("tides are higher", &p, &[], "x"), Err("the passage is not whole sentences"));
+        // A fragment is extended to its sentence, then its limiting neighbour.
+        assert_eq!(at(pinpoint("tides are higher", &p, &[], "x")), Ok((0, 1, 1, 2)));
         assert_eq!(pinpoint("The moon is made of cheese.", &p, &[], "x"), Err("the passage is not in the cited record's source text"));
-        assert_eq!(pinpoint("The tide turns twice a day.", &p, &["The tide turns twice a day."], "x"), Err("it leaves out an adjacent sentence whose qualifier the statement drops"));
-        // The cross-sentence fixture: the next sentence says "not ... if"; a statement that drops it fails, the passage that keeps it passes.
-        assert_eq!(pinpoint("The tide turns twice a day.", &p, &[], "The tide turns twice a day, always"), Err("it leaves out an adjacent sentence whose qualifier the statement drops"));
+        // Before A3 these two failed (`it leaves out an adjacent sentence whose qualifier the statement drops`); the next sentence is now
+        // added to the passage instead.
+        assert_eq!(at(pinpoint("The tide turns twice a day.", &p, &["The tide turns twice a day."], "x")), Ok((0, 1, 0, 2)));
+        let twice = pinpoint("The tide turns twice a day.", &p, &[], "The tide turns twice a day, always").unwrap();
+        assert_eq!(twice.passage, "The tide turns twice a day. It does not turn at the neap if the wind holds.");
         assert!(pinpoint("The tide turns twice a day. It does not turn at the neap if the wind holds.", &p, &[], "The tide turns twice a day, but not at the neap if the wind holds").is_ok());
         // Claim text is not source text.
         assert_eq!(pinpoint("Tides are made by the moon.", &p, &["Tides are made by the moon."], "x"), Err("the passage is claim, finding or summary text, not source text"));
@@ -758,6 +854,50 @@ mod tests {
         let changed = [SourcePart { from: "s-1".into(), shown: "Spring tides are higher.".into(), capture: "Neap tides are lower.".into() }];
         assert_eq!(pinpoint("Spring tides are higher.", &changed, &[], "x"), Err("the passage is not in the stored capture"));
         assert_eq!(pinpoint("-", &p, &[], "x"), Err("no passage was given"));
+    }
+
+    /// AC-A3 item 1: a neighbour that opens with a limiting connective is added to the passage; one that merely holds "when" or a year
+    /// is not, and does not fail the unit.
+    #[test]
+    fn a_limiting_neighbour_is_added_and_any_other_is_left() {
+        let p = [part("Gauges read the lag hourly. However, the gauge at the quay was moved in 1998.\n\nThe lag is longest when the bar is high. It was 2 h in 2004.")];
+        let lag = pinpoint("Gauges read the lag hourly.", &p, &[], "Gauges read the lag hourly").unwrap();
+        assert_eq!((lag.first, lag.sentences), (0, 2), "the \"However,\" sentence is added");
+        assert_eq!(lag.passage, "Gauges read the lag hourly. However, the gauge at the quay was moved in 1998.");
+        // "when" and the years of the sentences beside it are not dropped qualifiers any more: the passage stands alone.
+        let longest = pinpoint("The lag is longest when the bar is high.", &p, &[], "The lag is longest at a high bar").unwrap();
+        assert_eq!((longest.paragraph, longest.first, longest.sentences), (1, 0, 1), "{longest:?}");
+        let year = pinpoint("It was 2 h in 2004.", &p, &[], "It was two hours").unwrap();
+        assert_eq!((year.paragraph, year.first, year.sentences), (1, 1, 1));
+        for (s, want) in [
+            ("However, it lags.", true),
+            ("\"But it lags.", true),
+            ("NEVERTHELESS it lags.", true),
+            ("This does not hold at the neap.", true),
+            ("They plainly cannot reach it.", true),
+            ("That rule isn't kept.", true),
+            ("It is not dredged.", true),
+            ("This rule is plainly not kept.", false),
+            ("Engineers do not dredge it.", false),
+            ("The lag grows when it rains.", false),
+            ("Butter floats.", false),
+        ] {
+            assert_eq!(limits_neighbour(s), want, "{s}");
+        }
+    }
+
+    /// AC-A3 item 2: a fragment of a real sentence is extended to it and passes; one whose sentence holds "only" outside it, which the
+    /// statement drops, stays unchecked.
+    #[test]
+    fn a_fragment_is_extended_unless_it_leaves_out_a_qualifier_of_its_sentence() {
+        let p = [part("The bar shifts in winter storms. Dredging cuts the lag only at the quay.")];
+        let bar = pinpoint("shifts in winter storms", &p, &[], "The bar shifts in winter storms").unwrap();
+        assert_eq!((bar.first, bar.sentences), (0, 1));
+        assert_eq!(bar.passage, "The bar shifts in winter storms.");
+        assert_eq!(pinpoint("Dredging cuts the lag", &p, &[], "Dredging cuts the lag"), Err(FRAGMENT_QUALIFIER));
+        // The statement that keeps the qualifier passes, and so does a fragment that holds it.
+        assert!(pinpoint("Dredging cuts the lag", &p, &[], "Dredging cuts the lag only at the quay").is_ok());
+        assert!(pinpoint("cuts the lag only at the quay", &p, &[], "Dredging cuts the lag only at the quay").is_ok());
     }
 
     #[test]
@@ -804,10 +944,10 @@ mod tests {
     /// too. The units still failing are listed by their number in the draft as written, with their whole text.
     #[test]
     fn the_deletion_pass_cuts_only_sentences_items_and_key_terms() {
-        let body = "# Tides\n\nTides lag in a shallow estuary [c-1]. The lag grows in spring. Spring tides are higher [c-1].\n\n## Parts\n\nThe main parts are:\n\n- The bar\n- The spit\n\nGauges show the lag doubled:\n\n- The quay [c-2]\n\n| Place | Lag |\n| :-- | :-- |\n| Quay | 2 h |\n\n![Chart](lib:s-1/chart.png)\n*Figure 1: The lag by month.*\n\n## Key terms\n\n- **Bar**: a ridge of sand [c-2]\n- **Lag**: the delay\n";
+        let body = "# Tides\n\nTides lag in a shallow estuary [c-1]. The lag grows in spring. Spring tides are higher [c-1].\n\n## Parts\n\nThe main parts are:\n\n- The bar\n- The spit\n\nGauges show the lag doubled:\n\n- The quay [c-2]\n- The pier\n\n| Place | Lag |\n| :-- | :-- |\n| Quay | 2 h |\n\n![Chart](lib:s-1/chart.png)\n*Figure 1: The lag by month.*\n\n## Key terms\n\n- **Bar**: a ridge of sand [c-2]\n- **Lag**: the delay\n";
         let d = drop_uncited(body);
-        assert_eq!(d.dropped, 5, "{}", d.body);
-        for gone in ["The lag grows", "The bar", "The spit", "The main parts are:", "the delay"] {
+        assert_eq!(d.dropped, 6, "{}", d.body);
+        for gone in ["The lag grows", "The bar", "The spit", "The main parts are:", "the delay", "The pier"] {
             assert!(!d.body.contains(gone), "{gone}: {}", d.body);
         }
         for kept in ["Tides lag in a shallow estuary [c-1]. Spring tides are higher [c-1].", "Gauges show the lag doubled:", "| Quay | 2 h |", "*Figure 1: The lag by month.*", "## Key terms", "- **Bar**: a ridge of sand [c-2]"] {
@@ -819,11 +959,31 @@ mod tests {
         let listed = marker_findings(&parse(body), &d.deleted);
         assert_eq!(listed.len(), 4, "{listed:#?}");
         assert!(listed[0].starts_with(LEAD_IN_FACT) && listed[0].contains("Gauges show the lag doubled:"), "{listed:#?}");
-        assert!(listed.iter().any(|l| l == &format!("{}: unit 10 (table row): | Quay | 2 h |", NO_CITATION)), "{listed:#?}");
+        assert!(listed.iter().any(|l| l == &format!("{}: unit 11 (table row): | Quay | 2 h |", NO_CITATION)), "{listed:#?}");
         assert_eq!(listed[3], MARKER_REPAIR);
         // Nothing to cut: the draft is left as it is.
         let clean = "# Tides\n\nTides lag [c-1].\n";
         assert_eq!(drop_uncited(clean), Dropped { body: clean.into(), ..Default::default() });
+    }
+
+    /// AC-A3 item 3: an unmarked lead-in not on the fixed list is deleted when every item of its list carries a marker; over a list with
+    /// an uncited item it stays and fails, even after that item is cut.
+    #[test]
+    fn a_lead_in_over_a_fully_cited_list_is_deleted() {
+        let cited = "# Tides\n\nTides lag in a shallow estuary [c-1].\n\nThe gauges along the harbour record:\n\n- The lag at the quay [c-1]\n- The lag at the pier\n  in spring [c-2]\n";
+        let d = drop_uncited(cited);
+        assert_eq!(d.dropped, 1, "{}", d.body);
+        assert!(!d.body.contains("The gauges along the harbour record:") && d.body.contains("- The lag at the quay [c-1]"), "{}", d.body);
+        assert!(parse(&d.body).findings.is_empty(), "{:?}", parse(&d.body).findings);
+        assert!(marker_findings(&parse(cited), &d.deleted).is_empty());
+        let uncited = "# Tides\n\nTides lag in a shallow estuary [c-1].\n\nThe gauges along the harbour record:\n\n- The lag at the quay [c-1]\n- The lag at the pier\n";
+        let d = drop_uncited(uncited);
+        assert!(d.body.contains("The gauges along the harbour record:") && !d.body.contains("the pier"), "{}", d.body);
+        let left = parse(&d.body);
+        assert!(left.findings.len() == 1 && left.findings[0].starts_with(LEAD_IN_FACT), "{:?}", left.findings);
+        // A lead-in over a table is not a list's: it still fails.
+        let table = "# Tides\n\nTides lag [c-1].\n\nThe gauges record:\n\n| Place | Lag |\n| :-- | :-- |\n| Quay | 2 h [c-1] |\n";
+        assert!(parse(&drop_uncited(table).body).findings.iter().any(|f| f.starts_with(LEAD_IN_FACT)));
     }
 
     /// Code writes the hatnote, `Contents` and `See also`; a draft's own copies are taken out first.
