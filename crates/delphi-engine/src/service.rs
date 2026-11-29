@@ -3257,7 +3257,18 @@ impl EngineService {
         };
         let (svc, tasks) = (self.clone(), self.running.lock().unwrap().len());
         tokio::spawn(async move {
-            let _ = crate::daemon_notice::in_job(crate::daemon_notice::Job::Validation, svc.engine.background_validate_tick(&m, svc.last_operator.load(SeqCst), tasks)).await;
+            let last_operator = svc.last_operator.load(SeqCst);
+            let engine = svc.engine.clone();
+            let _ = crate::daemon_notice::in_job(crate::daemon_notice::Job::Validation, async move {
+                let checked = engine.background_validate_tick(&m, last_operator, tasks).await;
+                // `specs/144` §13 item 4: with no claim to check, the idle share judges a published topic page's unchecked units, while
+                // the operator is away and no task runs.
+                if checked.is_none() && tasks == 0 && (engine.clock_unix)() - last_operator >= crate::fact_background::IDLE_SECS {
+                    let _ = engine.page_marks_idle_tick().await;
+                }
+                checked
+            })
+            .await;
             svc.background_running.store(false, SeqCst);
         });
     }

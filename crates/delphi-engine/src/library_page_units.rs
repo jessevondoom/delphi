@@ -839,6 +839,31 @@ pub fn qualifiers(s: &str) -> Vec<String> {
         .collect()
 }
 
+/// How many units the validator judges at build beyond the lead, the headings and the units with a number or a negation (`specs/144`
+/// §13 item 4).
+pub const SAMPLED: usize = 5;
+
+/// The units of a topic page the validator judges at build (`specs/144` §13 item 4): the lead (the units before the first `## `
+/// heading), every heading, every unit whose words hold a number or a negation ([`qualifiers`]), and [`SAMPLED`] of the rest drawn at
+/// random, the draw seeded by `seed` (the page's content hash) so the same page draws the same units. A unit with no marker is `citation
+/// needed` and never drawn. By number, in page order.
+pub fn sampled_units(units: &[Unit], seed: &str) -> Vec<usize> {
+    use sha2::{Digest, Sha256};
+    let first_section = units.iter().find(|u| u.kind == UnitKind::Heading && u.text.starts_with("## ")).map_or(usize::MAX, |u| u.n);
+    let eligible = |u: &&Unit| u.kind == UnitKind::Heading || !u.cites.is_empty();
+    let mut out: Vec<usize> = units.iter().filter(eligible).filter(|u| u.kind == UnitKind::Heading || u.n < first_section || !qualifiers(&u.plain()).is_empty()).map(|u| u.n).collect();
+    let mut rest: Vec<usize> = units.iter().filter(eligible).map(|u| u.n).filter(|n| !out.contains(n)).collect();
+    let mut k = 0u64;
+    while !rest.is_empty() && k < SAMPLED as u64 {
+        let h = Sha256::digest(format!("{seed}\0{k}").as_bytes());
+        let r = u64::from_be_bytes([h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]]);
+        out.push(rest.remove((r % rest.len() as u64) as usize));
+        k += 1;
+    }
+    out.sort_unstable();
+    out
+}
+
 /// The words that, opening a sentence next to a pinpoint passage, limit it, so code adds that sentence to the passage (`specs/144` §12
 /// item 1).
 pub const LIMITING_OPENERS: [&str; 12] = ["however", "but", "yet", "although", "though", "unless", "except", "only", "not", "instead", "nevertheless", "still"];

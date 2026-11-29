@@ -292,8 +292,7 @@ pub fn revision_of(body: &str) -> String {
 pub fn stored_marks(side: &Value) -> Vec<UnitMark> {
     let m = &side["validator"]["marks"];
     let mut units: Vec<UnitMark> = m["units"].as_array().into_iter().flatten().filter_map(UnitMark::from_json).collect();
-    let current = m["page_version"].as_u64().is_some_and(|v| Some(v) == side["version"].as_u64()) && m["body"].as_str().is_some_and(|b| m["revision"].as_str() == Some(revision_of(b).as_str()));
-    if !current {
+    if !marks_current(side) {
         for u in &mut units {
             u.mark = StatementMark::Unchecked;
             u.why = Some("the mark is not of this revision of the page".into());
@@ -356,6 +355,11 @@ pub trait PageWriter: Send + Sync {
     /// Role ID recorded on figures asked for by this writer (`specs/118` §5 item 2).
     fn role(&self) -> &str {
         "writer"
+    }
+
+    /// The tokens this writer's calls have taken so far (`specs/144` §13 item 4: a page's tokens are recorded, writer and validator).
+    fn tokens(&self) -> u64 {
+        0
     }
 }
 
@@ -1138,9 +1142,11 @@ impl Library {
             return (Attempt::Fail { findings, reply: None, records: Vec::new(), figure_failures: resolved.failures }, 0);
         }
         let (material, omitted) = self.topic_material(topic, &checked, scope, t.gathered);
-        // The validator judges the units that carry a marker, and the headings; an unmarked unit is `citation needed` whatever it says.
-        let asked: Vec<super::page_units::Unit> = parsed.units.iter().filter(|u| u.kind == super::page_units::UnitKind::Heading || !u.cites.is_empty()).cloned().collect();
-        let judged: Vec<usize> = asked.iter().map(|u| u.n).collect();
+        // §13 item 4: at build the validator judges the lead, the headings, every unit with a number or a negation, and a few drawn at
+        // random, the draw seeded by the page's content hash. Every other unit starts `unchecked`, for the idle pass; an unmarked unit is
+        // `citation needed` and never asked about.
+        let judged = super::page_units::sampled_units(&parsed.units, &revision_of(&body));
+        let asked: Vec<super::page_units::Unit> = parsed.units.iter().filter(|u| judged.contains(&u.n)).cloned().collect();
         let q = PageQuery { body: body.clone(), material, omitted, units: asked };
         let reply = match validate_budgeted(validator, ledger, &q).await {
             Ok(r) => r,
@@ -1246,7 +1252,7 @@ impl Library {
                         let moves: Vec<Value> = m.units.iter().filter_map(|u| u.repair.as_ref().map(|r| json!({"unit": u.n, "from": r.from, "to": r.to}))).collect();
                         self.log("citations_repointed", json!({"topic": topic, "count": repointed, "moves": moves}));
                     }
-                    let verdict = PageVerdict { outcome, reason: None, model: reply.model, family: reply.family, tokens: reply.tokens, rewrites, dropped_uncited, assertions: classified.records, figure_failures: figure_failures_now.clone(), at, marks, repointed, writer_tokens: 0 };
+                    let verdict = PageVerdict { outcome, reason: None, model: reply.model, family: reply.family, tokens: reply.tokens, rewrites, dropped_uncited, assertions: classified.records, figure_failures: figure_failures_now.clone(), at, marks, repointed, writer_tokens: writer.tokens() };
                     let withheld = self.topic_claims(&topic).1;
                     let mut extra = json!({"validator": verdict.to_json()});
                     if let Some(l) = host_line {
@@ -1270,6 +1276,11 @@ impl Library {
                         last_reply = reply;
                     }
                     records = r;
+                    // 057-A2 §3.4: a topic page gets no automatic rewrite; the writer writes once (`specs/144` §13 item 4).
+                    if topic_page.is_some() {
+                        reason = format!("the draft failed a hard line ({})", reason_text(findings.first().map_or("", String::as_str)));
+                        break;
+                    }
                     if rewrites >= 1 {
                         reason = format!("the draft failed the check twice ({})", reason_text(findings.first().map_or("", String::as_str)));
                         break;
@@ -1289,7 +1300,9 @@ impl Library {
                 }
             }
         }
-        self.claims_only_page_with_figures(&topic, &reason, last_reply.as_ref(), records, (rewrites, dropped_uncited), style, scope, figure_failures_now)
+        let mut c = self.claims_only_page_with_figures(&topic, &reason, last_reply.as_ref(), records, (rewrites, dropped_uncited), style, scope, figure_failures_now)?;
+        c.verdict.writer_tokens = writer.tokens();
+        Ok(c)
     }
 
     /// The drafts the log holds as failed (`page_draft_failed`), oldest first, at or after `since` (a date or an RFC 3339 time): each the
@@ -1375,6 +1388,102 @@ impl Library {
         }
         self.add_claim(&text, &super::claims::ClaimOpts { origin: Some(page.to_string()), ..Default::default() }, &[])
     }
+}
+
+/// How many units one idle pass asks the validator about, at most (`specs/144` §13 item 4).
+pub const IDLE_UNITS: usize = 12;
+
+/// What one idle pass did to a page's marks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdleMarked {
+    pub slug: String,
+    /// The units judged, by number.
+    pub judged: Vec<usize>,
+    pub spot_check: String,
+    pub tokens: u64,
+}
+
+impl Library {
+    /// The first topic page, by slug, whose marks are current and hold a unit with a marker that the validator has not judged yet.
+    pub fn page_with_unchecked_units(&self) -> Option<String> {
+        self.topic_sides().into_iter().find(|(_, side)| stored_marks(side).iter().any(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty()) && marks_current(side)).map(|(slug, _)| slug)
+    }
+
+    /// One idle pass over a published topic page (`specs/144` §13 item 4): the validator judges up to `max` of its units with a marker
+    /// that it was not asked about at build, against the material the page is judged on (`t`), and code updates their marks, the page's
+    /// inline marks and its spot-check line, in place. The page keeps its version and revision, unless a citation is repaired. A repair
+    /// moves a marker only to a record the page already cites (its bibliography holds it); support found in a record the page does not
+    /// cite leaves the unit `unchecked` until the next build. The validator's tokens are added to the page's record.
+    pub async fn mark_unchecked_units(&self, slug: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>, max: usize) -> Result<IdleMarked, String> {
+        use super::page_units::{edit_units, parse, UnitEdit};
+        let mut side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+        if !marks_current(&side) {
+            return Err("the page's marks are not of its current version".into());
+        }
+        let title = side["title"].as_str().unwrap_or(slug).to_string();
+        let mut marks = stored_marks(&side);
+        let body = side["validator"]["marks"]["body"].as_str().unwrap_or("").to_string();
+        let ns: Vec<usize> = marks.iter().filter(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty()).map(|u| u.n).take(max).collect();
+        if ns.is_empty() {
+            return Err("no unit waits for the validator".into());
+        }
+        let parsed = parse(&body);
+        let checked = self.check_body(&body, super::topics::SCOPE);
+        let given = super::topics::writer_evidence(t.gathered);
+        let (material, omitted) = self.topic_material(&title, &checked, super::topics::SCOPE, t.gathered);
+        let q = PageQuery { body: body.clone(), material, omitted, units: parsed.units.iter().filter(|u| ns.contains(&u.n)).cloned().collect() };
+        let reply = validate_budgeted(validator, ledger, &q).await.map_err(|e| match e {
+            JudgeError::BudgetReached => "the validator's token budget was reached".to_string(),
+            JudgeError::Failed(e) => format!("the validator could not run: {e}"),
+        })?;
+        let classified = classify_units(&parsed.units, &reply.assertions, &q.material, &q.omitted, &given, &ns);
+        let cited: BTreeSet<String> = checked.cited.iter().map(|c| c.label()).collect();
+        let before = SpotCheck::of(&marks).line();
+        let mut edits: Vec<(usize, UnitEdit)> = Vec::new();
+        for mut new in classified.marks.into_iter().filter(|m| ns.contains(&m.n)) {
+            if let Some(r) = &new.repair {
+                if cited.contains(&r.to) {
+                    edits.push((new.n, UnitEdit::Cites(r.to.clone())));
+                } else {
+                    new.mark = StatementMark::Unchecked;
+                    new.why = Some("its support is in another record the writer was given; the marker moves at the next build".into());
+                    new.repair = None;
+                    new.cites = marks.iter().find(|u| u.n == new.n).map(|u| u.cites.clone()).unwrap_or_default();
+                }
+            }
+            if let Some(m) = new.mark.inline() {
+                edits.push((new.n, UnitEdit::Mark(m)));
+            }
+            if let Some(slot) = marks.iter_mut().find(|u| u.n == new.n) {
+                *slot = new;
+            }
+        }
+        let after = SpotCheck::of(&marks).line();
+        // The page as stored: its moved markers and new inline marks, found unit by unit, and its spot-check line.
+        let file = self.topic_file(slug);
+        let md = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+        let md = edit_units(&md, &parsed.units, &edits).replacen(&before, &after, 1);
+        let repairs: Vec<(usize, UnitEdit)> = edits.iter().filter(|(_, e)| matches!(e, UnitEdit::Cites(_))).cloned().collect();
+        let body = if repairs.is_empty() { body } else { edit_units(&body, &parsed.units, &repairs) };
+        std::fs::write(&file, &md).map_err(|e| e.to_string())?;
+        let page_marks = PageMarks { revision: revision_of(&body), units: marks, body };
+        let version = side["validator"]["marks"]["page_version"].clone();
+        side["validator"]["marks"] = page_marks.to_json();
+        side["validator"]["marks"]["page_version"] = version;
+        let idle = side["validator"]["page_tokens"]["idle_validator"].as_u64().unwrap_or(0) + reply.tokens;
+        side["validator"]["page_tokens"]["idle_validator"] = json!(idle);
+        let total = side["validator"]["page_tokens"]["writer"].as_u64().unwrap_or(0) + side["validator"]["page_tokens"]["validator"].as_u64().unwrap_or(0) + idle;
+        side["validator"]["page_tokens"]["total"] = json!(total);
+        self.write_topic_side(slug, &side)?;
+        self.log("page_marks_updated", json!({"slug": slug, "judged": ns, "spot_check": after, "tokens": reply.tokens}));
+        Ok(IdleMarked { slug: slug.to_string(), judged: ns, spot_check: after, tokens: reply.tokens })
+    }
+}
+
+/// Are a stored topic page's marks of its current version and body?
+fn marks_current(side: &Value) -> bool {
+    let m = &side["validator"]["marks"];
+    m["page_version"].as_u64().is_some_and(|v| Some(v) == side["version"].as_u64()) && m["body"].as_str().is_some_and(|b| m["revision"].as_str() == Some(revision_of(b).as_str()))
 }
 
 impl Library {
@@ -1989,6 +2098,62 @@ mod topic_unit_tests {
         assert!(LONG_SIZE.contains("up to 2,500 words in all, as far as the records support") && !LONG_SIZE.contains("two to four"), "{LONG_SIZE}");
         let search = brief_for("Tides", &g, 8000, Depth::Summary);
         assert!(search.contains("placed after the sentence or paragraph they support") && search.contains("Optionally a two-column table `| Attribute | Summary |`"), "{search}");
+    }
+
+    /// AC-A4 (§13 item 4): at build the validator is asked about exactly the sampled units: the lead, the headings, every unit with a
+    /// number or a negation, and 5 of the rest drawn at random, the draw seeded by the page's content hash, so the same page draws the
+    /// same. The others start `unchecked`, not judged.
+    #[test]
+    fn the_validator_is_called_on_exactly_the_sampled_units() {
+        let fx = fixture();
+        let s = format!("s-{}", fx.sid);
+        let plain = format!("Engineers may dredge the channel to cut the lag [{s}].\n\n").repeat(8);
+        let body = format!("# Harbour tides\n\n{ONE} [{s}].\n\n## Dredging\n\n{plain}The channel is dredged 2 times a year [{s}].\n\nThe channel is never dredged in winter [{s}].\n");
+        let v = script(support);
+        let c = build(&fx, &body, &v);
+        assert_eq!(c.verdict.outcome, Outcome::Pass, "{:?}", c.verdict);
+        let asked: Vec<usize> = v.1.lock().unwrap()[0].units.iter().map(|u| u.n).collect();
+        // 1 the title, 2 the lead, 3 the heading, 12 a number, 13 a negation; 5 of the 8 plain units 4 to 11.
+        for n in [1, 2, 3, 12, 13] {
+            assert!(asked.contains(&n), "{n}: {asked:?}");
+        }
+        assert_eq!(asked.iter().filter(|n| (4..=11).contains(*n)).count(), super::super::page_units::SAMPLED, "{asked:?}");
+        let marks = &c.verdict.marks.as_ref().unwrap().units;
+        assert_eq!(marks.iter().filter(|u| u.judged).map(|u| u.n).collect::<Vec<_>>(), asked);
+        let waiting: Vec<&UnitMark> = marks.iter().filter(|u| !u.judged).collect();
+        assert_eq!(waiting.len(), 3);
+        assert!(waiting.iter().all(|u| u.mark == StatementMark::Unchecked && u.why.as_deref() == Some("not yet judged")), "{waiting:?}");
+        // The same page draws the same units.
+        let again = script(support);
+        build(&fx, &body, &again);
+        assert_eq!(again.1.lock().unwrap()[0].units.iter().map(|u| u.n).collect::<Vec<_>>(), asked);
+    }
+
+    /// A writer that says what its calls took.
+    struct Counted;
+    impl PageWriter for Counted {
+        fn rewrite<'a>(&'a self, d: &'a str, _f: &'a [String]) -> WriterFuture<'a> {
+            let d = d.to_string();
+            Box::pin(async move { Ok(d) })
+        }
+        fn tokens(&self) -> u64 {
+            1234
+        }
+    }
+
+    /// AC-A4 (§13 item 4): a page's verdict records its tokens, the writer's and the validator's, so the trial can measure tokens per
+    /// page; a topic draft that fails a hard line is not rewritten (057-A2: the writer writes once).
+    #[test]
+    fn a_pages_tokens_are_recorded_and_a_failed_draft_is_not_rewritten() {
+        let fx = fixture();
+        let c = build_with(&fx, &format!("# Harbour tides\n\n{ONE} [s-{}].\n", fx.sid), &script(support_all), &Counted);
+        assert_eq!((c.verdict.writer_tokens, c.verdict.tokens), (1234, 10));
+        let j = c.verdict.to_json();
+        assert_eq!((j["page_tokens"]["writer"].as_u64(), j["page_tokens"]["validator"].as_u64(), j["page_tokens"]["total"].as_u64()), (Some(1234), Some(10), Some(1244)));
+        let w = Told::default();
+        let failed = build_with(&fx, &format!("# Harbour tides\n\n<b>{BOTH}</b> [s-{}]\n", fx.sid), &script(support_all), &w);
+        assert_eq!((failed.verdict.outcome.clone(), failed.verdict.rewrites), (Outcome::ClaimsOnly, 0));
+        assert!(w.0.lock().unwrap().is_empty(), "no rewrite is asked for");
     }
 
     /// AC-7: the rule text is in the topic page's brief, word for word.
