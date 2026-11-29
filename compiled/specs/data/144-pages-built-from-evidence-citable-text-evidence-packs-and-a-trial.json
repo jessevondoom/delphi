@@ -151,12 +151,18 @@
       "line": 453,
       "number": "11",
       "title": "Amendment 144-A2: the brief agrees with the rule, and failed drafts can be replayed (2026-11-28)"
+    },
+    {
+      "level": 2,
+      "line": 474,
+      "number": "12",
+      "title": "Amendment 144-A3: pinpoint checks that guard without failing at random (2026-11-28)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/144-pages-built-from-evidence-citable-text-evidence-packs-and-a-trial.md",
-    "sha256": "db0b86a3844c46330f94f943bb2e295331e7af7bed8236dce1167aa53f8e5eff"
+    "sha256": "c9e21079d4bd8092c9453d432a1230af79439466b321ac2c8eed9fc0c263b87a"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +175,7 @@
       },
       "text": "status: approved   # revision 7, by the operator on 2026-11-27: \"approved 144 rev 7\"; reviewed by Council t_0012 (Claude and OpenAI heard) and the OpenAI rechecks t_0015, approved by the operator in place of a committed record"
     },
-    "sha256": "db0b86a3844c46330f94f943bb2e295331e7af7bed8236dce1167aa53f8e5eff",
+    "sha256": "c9e21079d4bd8092c9453d432a1230af79439466b321ac2c8eed9fc0c263b87a",
     "word": "approved"
   },
   "spec": {

@@ -470,3 +470,32 @@ Proposed here, from the reviews of revisions 3 and 5:
 **AC-A2:**
 - the brief holds no "or paragraph" and no table invitation for topic pages, and its size line has no floor;
 - `replay-failed` on a logged failed draft prints its new outcome and writes no page.
+
+## 12. Amendment 144-A3: pinpoint checks that guard without failing at random (2026-11-28)
+
+> **Approved by the operator on 2026-11-28:** "go", on the three changes below with the safeguard in item 2.
+
+**Why.** `pages replay-failed` judged 18 of A0's logged drafts on the test copy, and none would pass. Most of its "unchecked" units failed one of the mechanical pinpoint checks of §2.3 item 4, not the validator's judgement:
+- **The neighbouring-qualifier test was too broad.** A pinpoint failed when an adjacent sentence held any qualifier word the statement lacked ("if", "when", any number among them), so nearly every passage failed.
+- **A validator's fragment of a real sentence** failed as `the passage is not whole sentences`.
+- **A natural lead-in** failed when it was not on the fixed phrase list, even when every item under it was cited.
+
+**The change** (amends §2.3 item 4 and A1 item 1):
+1. **Neighbouring qualifiers.**
+   - **When a neighbour counts:** an adjacent sentence counts only when it **opens** with a limiting connective (*however, but, yet, although, though, unless, except, only, not, instead, nevertheless, still*) or with a negation that refers back (*this/that/it/they is not, does not, do not, cannot*).
+   - **What happens then:** that sentence is added to the pinpoint passage by code, and the unit is judged with it. It no longer fails for the neighbour alone.
+   - **Other adjacent sentences** do not count.
+2. **Fragments.**
+   - **Extension:** a passage that is part of a sentence or sentences of the stored capture is extended by code to those whole sentences, then item 1 applies.
+   - **Safeguard:** if an extended sentence holds a qualifier word (the §2.3 list: the negations, *only, unless, except, without, if, when, provided*, or a number) outside the validator's fragment and absent from the statement, the unit stays `unchecked` (`the fragment leaves out a qualifier of its own sentence`).
+   - **Unchanged:** a passage not found in the capture still fails as before.
+3. **Lead-ins.** An unmarked lead-in that is not on the fixed list is deleted by the deletion pass when every item of the list it introduces carries a marker. Otherwise it still fails.
+
+**Slice A3** (about 3 h).
+
+**AC-A3:**
+- an adjacent sentence opening "However," is added to the passage and the unit is judged;
+- an adjacent sentence holding only "when" or a year does not fail the unit;
+- a fragment of a real sentence is extended and passes;
+- a fragment whose own sentence holds "only" outside it, which the statement drops, stays unchecked;
+- a lead-in over a fully cited list is deleted, and over a list with an uncited item it fails.
