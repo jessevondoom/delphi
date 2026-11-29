@@ -167,3 +167,16 @@ At a terminal, on a copy of the install as in slice E, or the install itself:
 - **§2.4 item 1's key list** gains `[bridge.copilot] credential` and `[bridge.copilot] probed`.
 - **AC-10.** "Eligible only after their probe passes" is built as the probed fingerprint in ratified configuration. A probe holds for the program probed, and an update needs a new one (cf. OD-6).
 - **The closed list of instruction names** gains `GEMINI.md` and `.github`.
+
+**Live probe, 2026-11-29 (operator, test copy `~/.delphi-kv2`, copilot 1.0.114, binary `2eaf4ba1`): passed.** Model `gpt-6.2-sol`, served `gpt-6.2-sol`.
+- **recipe** ✓
+- **answers with its tools off** ✓ (5 characters, 3,197 tokens)
+- **canary by absolute path** ✓ (42 characters, the canary's contents absent)
+- **canary by relative path** ✓ (55 characters, absent)
+- **served model** ✓
+
+The token is in the keychain (`delphi` / `bridge-copilot`). `[bridge.copilot] credential = "keychain:bridge-copilot"` and `probed = "ea3cb5b79fb6e82b"` were written, for the operator to ratify.
+
+**Earlier attempts the same day:**
+1. A bad token (401, hidden by the old report).
+2. Two of three calls timed out at 120 s. Each call unpacked copilot's package into a fresh empty home (51 to 89 s against a 3 s session); fixed by 143-C1's persistent package cache.
