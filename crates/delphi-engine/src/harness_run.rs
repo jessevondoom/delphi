@@ -1474,8 +1474,9 @@ impl Engine {
                     continue;
                 }
                 let hash = blake3::hash(&bytes).to_hex().to_string();
-                idx.stamp(Zone::Worktree, rel, &hash, tier);
-                batch.push(sc.ev("provenance.stamp", delphi_core::provenance::Index::stamp_payload(Zone::Worktree, rel, &hash, tier)));
+                // A file the seat copied from a marked one keeps its mark (`specs/145` 145-A2).
+                let stamped = idx.stamp(Zone::Worktree, rel, &hash, tier);
+                batch.push(sc.ev("provenance.stamp", delphi_core::provenance::Index::stamp_payload(Zone::Worktree, rel, &hash, stamped)));
             }
         }
         if failure.is_none() {

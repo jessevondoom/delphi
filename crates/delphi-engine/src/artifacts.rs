@@ -474,7 +474,8 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
     let tier = ctx.span.output_tier(OutputCheck::Unverified);
     let hash = blake3::hash(bytes).to_hex().to_string();
     let (zone, rel) = zone_of(resolved);
-    ctx.index.stamp(zone, &rel, &hash, tier);
+    // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
+    let tier = ctx.index.stamp(zone, &rel, &hash, tier);
     ctx.stamps.push(Stamp { zone, path: rel, blake3: hash.clone(), tier });
     // `specs/145` §2.2 item 1: one notice for the write (its provenance record is part of it), when the span is marked.
     if let Some(notice) = crate::tools::taint_notice(ctx.span, resolved) {
@@ -514,8 +515,8 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
     }
     let shash = blake3::hash(sidecar.as_bytes()).to_hex().to_string();
     let (szone, srel) = zone_of(side);
-    ctx.index.stamp(szone, &srel, &shash, tier);
-    ctx.stamps.push(Stamp { zone: szone, path: srel, blake3: shash, tier });
+    let stier = ctx.index.stamp(szone, &srel, &shash, tier);
+    ctx.stamps.push(Stamp { zone: szone, path: srel, blake3: shash, tier: stier });
     ToolResult::ok(format!("{}; provenance record: {}", head, side))
 }
 

@@ -8,7 +8,9 @@
 
 use crate::event::EventEnvelope;
 use crate::pathguard::glob_match;
+pub use crate::provenance_record::Record;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Tier {
@@ -94,6 +96,19 @@ pub enum Zone {
 }
 
 impl Zone {
+    pub fn parse(s: &str) -> Option<Zone> {
+        Some(match s {
+            "release" => Zone::Release,
+            "team" => Zone::Team,
+            "local" => Zone::Local,
+            "project" => Zone::Project,
+            "worktree" => Zone::Worktree,
+            "bundle" => Zone::Bundle,
+            "xenia" => Zone::Xenia,
+            _ => return None,
+        })
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             Zone::Release => "release",
@@ -153,9 +168,13 @@ pub fn origin_default(zone: Zone, path: &str, rules: &OriginRules, clean_at_base
 }
 
 /// `(zone, path, blake3) → tier`, rebuilt from `provenance.stamp` events.
+///
+/// With the workspace's [`Record`] attached (`specs/145` amendment 145-A2, by the daemon once the mission's log is replayed),
+/// every stamp made or appended from then on is also kept there, and every read consults it, so a mark outlives its mission.
 #[derive(Debug, Default)]
 pub struct Index {
     map: HashMap<(String, String, String), Tier>,
+    record: Option<Arc<Record>>,
 }
 
 impl Index {
@@ -163,18 +182,51 @@ impl Index {
         Index::default()
     }
 
-    pub fn stamp(&mut self, zone: Zone, path: &str, blake3: &str, tier: Tier) {
+    /// Keep the workspace-wide record from now on (`specs/145` 145-A2). Only the daemon's mission state calls it, after replay.
+    pub fn attach(&mut self, record: Arc<Record>) {
+        self.record = Some(record);
+    }
+
+    /// Stamp what was just written and return the tier it was stamped at, which callers log and report. A write whose content
+    /// equals a marked file's keeps that mark (a copy, 145-A2): the tier is the lower of `tier` and the mark.
+    pub fn stamp(&mut self, zone: Zone, path: &str, blake3: &str, tier: Tier) -> Tier {
+        let tier = match self.content_mark(zone, blake3) {
+            Some(m) => tier.min(m),
+            None => tier,
+        };
         self.map.insert((zone.as_str().into(), path.into(), blake3.into()), tier);
+        if let Some(r) = &self.record {
+            r.note(zone, path, blake3, tier);
+        }
+        tier
+    }
+
+    /// The lowest mark (`L1` or below) on content hashing to `blake3` in a zone spans write, in this mission or in the record.
+    fn content_mark(&self, zone: Zone, blake3: &str) -> Option<Tier> {
+        if !crate::provenance_record::covers(zone) {
+            return None;
+        }
+        let here = self.map.iter().filter(|((z, _, h), t)| h == blake3 && is_tainted(**t) && Zone::parse(z).is_some_and(crate::provenance_record::covers)).map(|(_, t)| *t).min();
+        let there = self.record.as_ref().and_then(|r| r.content_mark(blake3).cap());
+        match (here, there) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
     }
 
     pub fn lookup(&self, zone: Zone, path: &str, blake3: &str) -> Option<Tier> {
         self.map.get(&(zone.as_str().into(), path.into(), blake3.into())).copied()
     }
 
-    /// The tier on read: the index entry for this exact content hash, else the origin default.
+    /// The tier on read: the index entry for this exact content hash, else the origin default, held at or below the
+    /// workspace record's mark on this content (145-A2; an unverifiable record entry reads as `L0`). The record only lowers.
     /// Frontmatter is never consulted.
     pub fn tier_of(&self, zone: Zone, path: &str, blake3: &str, rules: &OriginRules, clean_at_base: bool) -> Tier {
-        self.lookup(zone, path, blake3).unwrap_or_else(|| origin_default(zone, path, rules, clean_at_base))
+        let tier = self.lookup(zone, path, blake3).unwrap_or_else(|| origin_default(zone, path, rules, clean_at_base));
+        match self.record.as_ref().and_then(|r| r.mark(zone, path, blake3).cap()) {
+            Some(cap) => tier.min(cap),
+            None => tier,
+        }
     }
 
     /// Payload for the `provenance.stamp` event that records a stamp.
@@ -197,6 +249,11 @@ impl Index {
         let p = &e.payload;
         if let (Some(z), Some(path), Some(h), Some(t)) = (p["zone"].as_str(), p["path"].as_str(), p["blake3"].as_str(), p["tier"].as_str().and_then(Tier::parse)) {
             self.map.insert((z.into(), path.into(), h.into()), t);
+            // A stamp appended live (a ratification, or one a tool already made) reaches the record too; the replay at open
+            // does not, since the record is attached after it.
+            if let (Some(r), Some(zone)) = (&self.record, Zone::parse(z)) {
+                r.note(zone, path, h, t);
+            }
         }
     }
 }
