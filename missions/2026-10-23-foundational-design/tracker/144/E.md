@@ -175,3 +175,7 @@ A topic counts when the operator, reading its page against its seed, judges both
   - **Response:**
     - the A4-fix builder: the validator is shown only the records of the units it judges, and the held-text limit applies at exits only;
     - `per_day` raised to 40 on the copy, which the operator ratifies.
+- **S6 run 2, binary:** `delphi-kv2` from `knowledge-v2` at `2eaf4ba1` (2026-11-29). It adds:
+  - the A4 fix: the validator is shown only the judged units' records, and held text is checked at exits only;
+  - 139 H′: history, disputes, refresh by unit and staged notes;
+  - A4-S5: research and page units in agents' search, with their marks.
