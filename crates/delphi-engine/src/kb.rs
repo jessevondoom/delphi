@@ -365,6 +365,24 @@ fn held_sql(t: &str) -> String {
     format!("(({t}zone = 'library' AND {t}source_type = 'external_untrusted' AND {t}rel_path LIKE 'library/sources/%/source.md') OR ({t}zone = 'research' AND {t}source_type = 'external_untrusted' AND {t}rel_path LIKE 'research/topics/%/{}'))", crate::evidence_pack::FILE)
 }
 
+/// The SQL condition (over a `kb_documents` row) for research material that is untrusted text (`specs/144` §13 slice S5): a topic's
+/// evidence pack, a published topic page (`research/pages/<slug>.json`, at `external_untrusted`), and the files under a registered
+/// project's `research/` folder (its topics' answers, records and packs and its other research notes, all indexed at
+/// `external_untrusted`). A search that asks for nothing else untrusted returns these when it asks for research
+/// ([`SearchOpts::include_research`]). It admits nothing else: no library source's text, no web page, no federated or other external
+/// text. Which project's research is the caller's to read is still decided by [`allowed_sql`]'s project rows, and a run's file is
+/// labelled again (and withheld when private or untraceable) at the search, as every result of a research run is.
+fn research_sql(t: &str) -> String {
+    format!("({t}source_type = 'external_untrusted' AND (({t}zone = 'research' AND ({t}rel_path LIKE 'research/topics/%/{}' OR {t}rel_path LIKE 'research/pages/%.json')) OR ({t}zone = 'project' AND {t}rel_path LIKE 'projects/%/files/research/%')))", crate::evidence_pack::FILE)
+}
+
+/// [`research_sql`] for one row.
+fn research_row(zone: &str, source_type: &str, rel_path: &str) -> bool {
+    source_type == UNTRUSTED
+        && ((zone == crate::research_index::ZONE && (crate::evidence_pack::topic_of_path(rel_path).is_some() || crate::research_index::page_of_path(rel_path).is_some()))
+            || (zone == "project" && rel_path.strip_prefix("projects/").and_then(|r| r.split_once('/')).is_some_and(|(_, r)| r.starts_with("files/research/"))))
+}
+
 /// [`held_sql`] for one row.
 fn held_row(zone: &str, source_type: &str, rel_path: &str) -> bool {
     (zone == "library" && source_type == UNTRUSTED && rel_path.strip_prefix("library/sources/").and_then(|r| r.strip_suffix("/source.md")).is_some_and(|id| !id.is_empty()))
@@ -1182,8 +1200,9 @@ fn drop_vectors(conn: &Connection, doc_id: Option<i64>) -> Result<(), KbError> {
 /// The version of the vector scopes ([`vec_scope`]) and flags. 2: a project's research has a scope of its own (`specs/115` §3 item 7).
 /// 3: a held source's vectors carry their own `trusted` value, so a search that asks for held text and nothing else untrusted can
 /// take them as candidates ([`vec_trust`], the operator's rulings of 2026-11-27); an index at 2 drops only those, so they are stored
-/// again with the new value.
-const VEC_SCOPE_VERSION: &str = "3";
+/// again with the new value. 4: research material's vectors (an evidence pack, a project's research files, a topic page) carry their
+/// own `trusted` value (`specs/144` §13 slice S5); an index at 3 drops only those, so they are stored again with it.
+const VEC_SCOPE_VERSION: &str = "4";
 
 /// Once per index: the vectors of project research that were stored under the project's one scope are dropped, so the next
 /// embedding pass stores them again under the research scope (their chunks become pending; nothing else is touched and no text
@@ -1197,10 +1216,12 @@ fn rescope_project_research(conn: &Connection) -> Result<(), KbError> {
     let tx = conn.unchecked_transaction()?;
     if has_vec(&tx) {
         let docs: Vec<i64> = {
-            let sql = if at.as_deref() == Some("2") {
-                format!("SELECT doc_id FROM kb_documents WHERE {}", held_sql(""))
+            let sql = if at.as_deref() == Some("3") {
+                format!("SELECT doc_id FROM kb_documents WHERE {}", research_sql(""))
+            } else if at.as_deref() == Some("2") {
+                format!("SELECT doc_id FROM kb_documents WHERE {} OR {}", held_sql(""), research_sql(""))
             } else {
-                format!("SELECT doc_id FROM kb_documents WHERE (zone = 'project' AND rel_path LIKE 'projects/%/files/research/%') OR (zone = 'research' AND rel_path LIKE 'research/projects/%') OR {}", held_sql(""))
+                format!("SELECT doc_id FROM kb_documents WHERE (zone = 'project' AND rel_path LIKE 'projects/%/files/research/%') OR (zone = 'research' AND rel_path LIKE 'research/projects/%') OR {} OR {}", held_sql(""), research_sql(""))
             };
             let mut st = tx.prepare(&sql)?;
             let rows = st.query_map([], |r| r.get::<_, i64>(0))?;
@@ -1296,6 +1317,8 @@ fn vec_trust(source_type: &str, status: &str, zone: &str, rel_path: &str) -> i64
         1
     } else if status == "active" && held_row(zone, source_type, rel_path) {
         VEC_HELD
+    } else if status == "active" && research_row(zone, source_type, rel_path) {
+        VEC_RESEARCH
     } else {
         0
     }
@@ -1303,6 +1326,9 @@ fn vec_trust(source_type: &str, status: &str, zone: &str, rel_path: &str) -> i64
 
 /// [`vec_trust`] of a held source's vector.
 const VEC_HELD: i64 = 2;
+/// [`vec_trust`] of research material's vector ([`research_sql`]) that is not [`VEC_HELD`] (an evidence pack keeps that value): a
+/// candidate for a search with `include_research` or `include_held`.
+const VEC_RESEARCH: i64 = 3;
 
 /// What the model reads for a window of a chunk: where it is, then the text.
 fn embed_text(rel_path: &str, heading_path: &str, piece: &str) -> String {
@@ -1333,7 +1359,11 @@ fn allowed_sql(opts: &SearchOpts) -> String {
     if !opts.include_untrusted {
         // A held source's text is the one untrusted text this view admits, and only when it is asked for (`include_held`); it is
         // labelled as what it is.
-        let held = if opts.include_held { format!(" OR {}", held_sql("d.")) } else { String::new() };
+        let mut held = if opts.include_held { format!(" OR {}", held_sql("d.")) } else { String::new() };
+        // Research material (`specs/144` §13 slice S5), and only that, when it is asked for.
+        if opts.include_research {
+            held.push_str(&format!(" OR {}", research_sql("d.")));
+        }
         if opts.include_episodes {
             allowed.push_str(&format!(" AND d.status = 'active' AND (d.zone = 'episodes' OR d.source_type NOT IN ('external_untrusted', 'federated_peer'){held})"));
         } else {
@@ -1745,7 +1775,9 @@ impl Kb {
         let mut sql = format!("SELECT rowid, distance FROM kb_vec WHERE embedding MATCH ?1 AND k = {}", VEC_CANDIDATES);
         if !opts.include_untrusted {
             // A held source's vectors are candidates only when held text is asked for (`vec_trust`).
-            sql.push_str(if opts.include_held { " AND trusted >= 1" } else { " AND trusted = 1" });
+            // Research material (an evidence pack among it) with held text or on its own (`specs/144` §13 slice S5).
+            // A pack's vectors are `VEC_HELD`'s, so research alone takes those too; `allowed` then drops a held source's.
+            sql.push_str(if opts.include_held || opts.include_research { " AND trusted >= 1" } else { " AND trusted = 1" });
         }
         // `specs/115` §3 item 7: the project filter is applied BEFORE the nearest candidates are taken, wherever the scopes a visible
         // row can have are known, so a large project (or a large home layer) cannot crowd a small project's research out of them.
@@ -1790,6 +1822,11 @@ pub struct SearchOpts {
     /// rulings of 2026-11-27): on by default for a role that does not act (`retrieval::held_by_default`), and an explicit opt-in for
     /// one that does, since the span that reads it is tainted and loses its mutating and outbound tools (GOVERNANCE §4.3).
     pub include_held: bool,
+    /// Include research material that is untrusted text (`research_sql`: evidence packs, published topic pages, a registered project's
+    /// research files, and a run's answer or record that is untrusted for the held text it read) where nothing else untrusted is asked
+    /// for (`specs/144` §13 slice S5). The engine sets it with held text (`retrieval::held_for`): under the ratified table by default
+    /// only for a role that does not act, since a span that reads it is tainted (GOVERNANCE §4.3); under `specs/145`'s table for all.
+    pub include_research: bool,
     /// Include `kind: attributed` records, which are otherwise never returned (`specs/040` §24.3).
     pub include_attributed: bool,
     /// Which rankings take part. Everything by default; the recall eval compares them.
@@ -2009,7 +2046,7 @@ pub enum Legs {
 
 impl Default for SearchOpts {
     fn default() -> Self {
-        SearchOpts { role: None, limit: 10, cap: SEARCH_CAP, include_untrusted: false, include_held: false, include_attributed: false, legs: Legs::Hybrid, vec_weight: VEC_WEIGHT, natural_lex_weight: NATURAL_LEX_WEIGHT, loose_weight: LOOSE_WEIGHT, rerank_weight: RERANK_WEIGHT, rerank_top: RERANK_TOP, rerank_windows: RERANK_WINDOWS, rerank_chars: RERANK_CHARS, rerank_floor: None, bundle: None, no_bundles: false, include_staged: false, include_episodes: false, about: false, kinds: None, max_episodes: None, today: None, xenia: XeniaView::Off, zones: None, summary_target: SummaryTarget::Bibliography, paths: None, project: None, source_types: None, exclude_paths: None, findings: FindingsView::All, shared: None, provisional: ProvisionalView::Off, automatic: false, ranking: Ranking::default() }
+        SearchOpts { role: None, limit: 10, cap: SEARCH_CAP, include_untrusted: false, include_held: false, include_research: false, include_attributed: false, legs: Legs::Hybrid, vec_weight: VEC_WEIGHT, natural_lex_weight: NATURAL_LEX_WEIGHT, loose_weight: LOOSE_WEIGHT, rerank_weight: RERANK_WEIGHT, rerank_top: RERANK_TOP, rerank_windows: RERANK_WINDOWS, rerank_chars: RERANK_CHARS, rerank_floor: None, bundle: None, no_bundles: false, include_staged: false, include_episodes: false, about: false, kinds: None, max_episodes: None, today: None, xenia: XeniaView::Off, zones: None, summary_target: SummaryTarget::Bibliography, paths: None, project: None, source_types: None, exclude_paths: None, findings: FindingsView::All, shared: None, provisional: ProvisionalView::Off, automatic: false, ranking: Ranking::default() }
     }
 }
 
@@ -2367,7 +2404,7 @@ impl Kb {
             };
             let tier_name = match &run_shown {
                 Some((_, s)) if s.untrusted && tier_name != UNTRUSTED => {
-                    let admitted = (opts.include_untrusted || opts.include_held) && opts.source_types.as_ref().is_none_or(|t| t.contains(&UNTRUSTED));
+                    let admitted = (opts.include_untrusted || opts.include_held || opts.include_research) && opts.source_types.as_ref().is_none_or(|t| t.contains(&UNTRUSTED));
                     if !admitted {
                         continue;
                     }
@@ -2375,7 +2412,19 @@ impl Kb {
                 }
                 _ => tier_name,
             };
-            let pack_marks = run_shown.as_ref().map(|(_, s)| s.label.clone());
+            // `specs/144` §13 slice S5: a published topic page is labelled again from everything in its material, as a sink reads it,
+            // before anything of it is returned; withheld when that label is private or cannot be traced (a stale or missing label).
+            let page = zone == crate::research_index::ZONE && crate::research_index::page_of_path(&rel_path).is_some();
+            let page_marks = if page {
+                let shown = labeller.get_or_insert_with(|| trace.labeller()).path(&zone, &rel_path).label;
+                if crate::evidence_pack::withheld(&shown) {
+                    continue;
+                }
+                Some(shown)
+            } else {
+                None
+            };
+            let pack_marks = run_shown.as_ref().map(|(_, s)| s.label.clone()).or(page_marks);
             let run_kind = run_shown.as_ref().map(|(k, _)| *k);
             // A finding of another project is not this search's to return (`specs/116` §5.3); a home finding is everyone's.
             // `specs/115` §3 item 1: unless the operator shares research and that project is in the caller's list.
@@ -2500,6 +2549,8 @@ impl Kb {
                 crate::evidence_pack::SEARCH_LABEL
             } else if run_kind == Some(crate::research_index::RunFile::Answer) {
                 crate::research_index::ANSWER_LABEL
+            } else if page {
+                crate::research_index::PAGE_LABEL
             } else if zone == "about" {
                 "release reference, not build authority"
             } else if zone == "summaries" {
@@ -4125,6 +4176,43 @@ mod tests {
         assert_eq!(kb.embed_pending(&mut |_, _| {}).unwrap(), 1, "the next pass embeds it again");
         rescope_project_research(&kb.conn).unwrap();
         assert_eq!(kb.vector_counts().unwrap(), (3, 3));
+    }
+
+    /// `specs/144` §13 slice S5: `include_research` widens a search that asks for nothing else untrusted to research material only:
+    /// the session's own project's research files, by their words and their vectors; never that project's other files, another
+    /// project's research, a held source's text or other web text. Without it the results are as before. An index at version 3 drops
+    /// only research material's vectors once, so they are stored again with their own `trusted` value.
+    #[test]
+    fn include_research_admits_research_material_and_nothing_else_untrusted() {
+        const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        let mut kb = Kb::open_in_memory().unwrap();
+        kb.attach_embedder(concepts()).unwrap();
+        let research = format!("projects/{A}/files/research/topics/q-1/notes.md");
+        kb.upsert_from(&research, "project", UNTRUSTED, "# R\n\nzebra stripes\n", "t").unwrap();
+        kb.upsert_from(&format!("projects/{A}/files/specs/s.md"), "project", UNTRUSTED, "# S\n\nzebra stripes\n", "t").unwrap();
+        kb.upsert_from(&format!("projects/{B}/files/research/r.md"), "project", UNTRUSTED, "# B\n\nzebra stripes\n", "t").unwrap();
+        kb.upsert_from("library/sources/h1/source.md", "library", UNTRUSTED, "# H\n\nzebra stripes\n", "t").unwrap();
+        kb.upsert_from("context/web.md", "context", UNTRUSTED, "# W\n\nzebra stripes\n", "t").unwrap();
+        kb.upsert("context/c.md", "context", &ok_doc("zebra stripes"), "t").unwrap();
+        kb.embed_pending(&mut |_, _| {}).unwrap();
+        let vec_of = |kb: &Kb, p: &str| kb.conn.query_row("SELECT v.trusted FROM kb_vec v JOIN kb_chunks c ON v.rowid / ?2 = c.chunk_id WHERE c.rel_path = ?1", params![p, VEC_STRIDE], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!((vec_of(&kb, &research), vec_of(&kb, "library/sources/h1/source.md"), vec_of(&kb, "context/web.md")), (VEC_RESEARCH, VEC_HELD, 0));
+        for legs in [Legs::LexicalOnly, Legs::VectorOnly, Legs::Hybrid] {
+            let ask = |include_research: bool| -> Vec<String> { kb.search("zebra stripes", &SearchOpts { legs, include_research, project: Some(A.into()), limit: 10, ..Default::default() }).unwrap().into_iter().map(|h| h.rel_path).collect() };
+            assert_eq!(ask(false), vec!["context/c.md".to_string()], "{legs:?}: without the ask, as before");
+            let mut with = ask(true);
+            with.sort();
+            assert_eq!(with, vec!["context/c.md".to_string(), research.clone()], "{legs:?}: research material only");
+        }
+        let hit = kb.search("zebra stripes", &SearchOpts { include_research: true, project: Some(A.into()), ..Default::default() }).unwrap().into_iter().find(|h| h.rel_path == research).unwrap();
+        assert_eq!((hit.source_type.as_str(), hit.label), (UNTRUSTED, "not validated"), "still untrusted, and not validated");
+        // An index whose vectors were stored at version 3.
+        kb.conn.execute("UPDATE kb_meta SET value = '3' WHERE key = 'vec_scope_version'", []).unwrap();
+        rescope_project_research(&kb.conn).unwrap();
+        assert_eq!(kb.vector_counts().unwrap(), (4, 6), "only the two research files' vectors were dropped");
+        assert_eq!(kb.embed_pending(&mut |_, _| {}).unwrap(), 2);
+        assert_eq!(vec_of(&kb, &research), VEC_RESEARCH);
     }
 
     /// `specs/142` §2.5 item 3, the operator's rulings of 2026-11-27: a held source's text (a library `source.md` at

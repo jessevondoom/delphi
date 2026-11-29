@@ -81,6 +81,8 @@ pub fn files(ws: &Path, out: &mut Vec<SourceFile>) {
             }
         }
     }
+    // Published topic pages, unit by unit (`specs/144` §13 slice S5): research material at `external_untrusted`, never a withheld one.
+    page_files(&pack_labeller, out);
     let Some(home) = ws.parent().and_then(Path::parent) else { return };
     let lib = crate::library::Library::in_home(home);
     let projects = crate::scope::project_entries(ws);
@@ -139,6 +141,9 @@ pub fn text_of(path: &Path) -> Option<String> {
     let v: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     if path.file_name().is_some_and(|n| n == "record.json") {
         record_text(&v)
+    } else if v["kind"] == crate::library::topics::KIND {
+        // A published topic page's record (`research/pages/<slug>.json`, slice S5): its units, by number, without their marks.
+        page_text(&v)
     } else {
         // `specs/115` §11 item 5: whether an internal source states the claim is asked of the library the claim file lives in
         // (`<home>/library/claims/<id>.json`), from its own source records; a claim file anywhere else is never confirmed.
@@ -350,6 +355,201 @@ pub fn visible_project_files(ws: &Path, root: &Path, files: Vec<(String, std::pa
         .collect()
 }
 
+// ---- published topic pages, unit by unit, with their marks (`specs/144` §13, slice S5) --------------------------------------------
+
+/// What a search shows for a published topic page's passage: generated text, never validated by its own checks (§13 item 1.4).
+pub const PAGE_LABEL: &str = "topic page · not validated";
+/// The tier a topic page is indexed at: a model's text written from research material, held text and evidence packs among it, so it
+/// is research material like a pack (§2.6 item 2), whatever its own words say.
+pub const PAGE_TAINT: &str = "external_untrusted";
+/// A unit's words as the index holds them are cut to this.
+const UNIT_CHARS: usize = 600;
+
+/// The topic page a logical path of the index names (`research/pages/<slug>.json`, the page's record, from which [`page_text`] derives
+/// the text the index holds), or `None`.
+pub fn page_of_path(rel_path: &str) -> Option<&str> {
+    let p = rel_path.trim_start_matches("./").split('#').next().unwrap_or(rel_path);
+    let slug = p.strip_prefix("research/pages/")?.strip_suffix(".json")?;
+    crate::library::topics::valid_slug(slug).then_some(slug)
+}
+
+/// Is a topic page's record (`side`) a published page whose units carry marks (§13 item 2)? A seed, a claims-only page and a page
+/// built before A4 hold none, and are not indexed.
+fn page_published(side: &Value) -> bool {
+    side["kind"] == crate::library::topics::KIND && side["outcome"].as_str() != Some("seed") && side["validator"]["marks"]["units"].as_array().is_some_and(|u| !u.is_empty()) && side["validator"]["marks"]["body"].is_string()
+}
+
+/// The Markdown the index holds for a published topic page: its title, the revision its marks are bound to, then one paragraph a
+/// unit, `u<n>: <words> (cites <records>)`, a heading unit as `## u<n>: <words>`. Built by code from the record's own fields. It
+/// holds no mark: a search reads each unit's mark from the record as it is then ([`page_view`]), so a mark stored after the index
+/// was written is never shown as more than the record says.
+pub fn page_text(side: &Value) -> Option<String> {
+    if !page_published(side) {
+        return None;
+    }
+    let slug = side["slug"].as_str()?;
+    let m = &side["validator"]["marks"];
+    let revision = clip(m["revision"].as_str()?, 40);
+    let title = clip(side["title"].as_str().unwrap_or(slug), LINE);
+    let mut out = format!("---\ntitle: {}\npage: {}\npage_revision: {revision}\nvalidation: not validated\nauthor: writer\nconfidence: low\n---\n\n# Topic page: {title}\n\n", yaml(&title), clip(slug, 80));
+    for u in m["units"].as_array().into_iter().flatten().filter_map(crate::library::page_validate::UnitMark::from_json) {
+        let text = clip(&u.text.split_whitespace().collect::<Vec<_>>().join(" "), UNIT_CHARS);
+        if u.kind == "heading" {
+            out.push_str(&format!("## u{}: {text}\n\n", u.n));
+        } else {
+            let cites: Vec<String> = u.cites.iter().map(|c| clip(c, 60)).take(LIST).collect();
+            let cites = if cites.is_empty() { String::new() } else { format!(" (cites {})", cites.join(", ")) };
+            out.push_str(&format!("u{}: {text}{cites}\n\n", u.n));
+        }
+    }
+    Some(out)
+}
+
+/// The published topic pages the workspace indexes: each page whose units carry marks and whose label, computed now from its material,
+/// is not withheld (§2.6 item 3). A search computes the label again before it returns any of it.
+fn page_files(l: &crate::label::Labeller<'_>, out: &mut Vec<SourceFile>) {
+    let Some(lib) = l.library() else { return };
+    for (slug, side) in lib.topic_sides() {
+        let path = lib.pages_dir().join(format!("{slug}.json"));
+        if !page_published(&side) || !lib.topic_file(&slug).is_file() || !std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_BYTES) {
+            continue;
+        }
+        if crate::evidence_pack::withheld(&l.page_shown(&side)) {
+            continue;
+        }
+        out.push(SourceFile { rel_path: format!("research/pages/{slug}.json"), zone: ZONE, path, default_source: PAGE_TAINT, bundle: None, vouched_by: None });
+    }
+}
+
+/// The order of trust among statement marks, least first: what a passage that spans several units shows as its one mark.
+fn mark_rank(m: crate::library::page_validate::StatementMark) -> u8 {
+    use crate::library::page_validate::StatementMark as M;
+    match m {
+        M::FailedVerification => 0,
+        M::CitationNeeded => 1,
+        M::Unchecked => 2,
+        M::Repaired => 3,
+        M::Supported => 4,
+        M::NoFact => 5,
+    }
+}
+
+/// What a search shows of a topic page's passage (§13; the red-team review of A4): every unit in the passage with its mark, read from
+/// the page's record now through `stored_marks` and bound to the revision the index holds, and the least trusted of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageView {
+    pub slug: String,
+    /// The revision of the page the index holds, and so of the units shown.
+    pub revision: String,
+    /// The units of the passage, by number, each with its mark.
+    pub units: Vec<(usize, crate::library::page_validate::StatementMark)>,
+    /// The least trusted mark among them (`unchecked` for a passage in which no unit can be told).
+    pub least: crate::library::page_validate::StatementMark,
+    /// The record no longer matches what the index holds (a rebuild since the last sync, or no record): every unit reads `unchecked`.
+    pub stale: bool,
+}
+
+impl PageView {
+    /// The machine-readable line a result carries: `page: <slug> · not validated; page_revision: <rev>; mark: <least>; units: u<n> <mark>, …`.
+    pub fn line(&self) -> String {
+        let units: Vec<String> = self.units.iter().map(|(n, m)| format!("u{n} {}", m.as_str())).collect();
+        format!("page: {} · not validated; page_revision: {}; mark: {}; units: {}", self.slug, self.revision, self.least.as_str(), if units.is_empty() { "none".to_string() } else { units.join(", ") })
+    }
+
+    /// The passage with each unit's mark after its number: `u<n> [<mark>]: …`.
+    pub fn mark_text(&self, text: &str) -> String {
+        text.lines()
+            .map(|l| match unit_of_line(l) {
+                Some((n, at)) => match self.units.iter().find(|(u, _)| *u == n) {
+                    Some((_, m)) => format!("{} [{}]{}", &l[..at], m.as_str(), &l[at..]),
+                    None => l.to_string(),
+                },
+                None => l.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// The unit number a line of [`page_text`] opens with, and the byte offset of its colon: `u12: …` or `## u12: …`.
+fn unit_of_line(line: &str) -> Option<(usize, usize)> {
+    let lead = line.len() - line.trim_start_matches(['#', ' ']).len();
+    let rest = &line[lead..];
+    let digits = rest.strip_prefix('u')?;
+    let n_len = digits.bytes().take_while(u8::is_ascii_digit).count();
+    if n_len == 0 || digits.as_bytes().get(n_len) != Some(&b':') {
+        return None;
+    }
+    Some((digits[..n_len].parse().ok()?, lead + 1 + n_len))
+}
+
+/// The page view of a result: `None` unless the hit is a topic page's passage. `text` is the passage as the index holds it; `trace` is
+/// the index's own (`Trace::of_db`). A page whose record cannot be read, or whose record now derives other text than the index holds
+/// (`blake3`, the hash of the text indexed), reads every unit `unchecked`; so does a unit the record has no mark for.
+pub fn page_view(trace: &Trace, rel_path: &str, blake3: &str, text: &str) -> Option<PageView> {
+    use crate::library::page_validate::{stored_marks, StatementMark};
+    let slug = page_of_path(rel_path)?;
+    let side = trace.lib.as_ref().and_then(|l| l.topic_side(slug));
+    let current = side.as_ref().and_then(page_text).is_some_and(|t| blake3::hash(t.as_bytes()).to_hex().as_str() == blake3);
+    let marks = side.as_ref().filter(|_| current).map(stored_marks).unwrap_or_default();
+    let revision = match (&side, current) {
+        (Some(s), true) => s["validator"]["marks"]["revision"].as_str().unwrap_or("unknown").to_string(),
+        _ => text_field(text, "page_revision").unwrap_or_else(|| "stale".into()),
+    };
+    let mut units: Vec<(usize, StatementMark)> = Vec::new();
+    let mut partial = false;
+    for (i, l) in text.lines().filter(|l| !l.trim().is_empty()).enumerate() {
+        match unit_of_line(l) {
+            Some((n, _)) if !units.iter().any(|(u, _)| *u == n) => units.push((n, marks.iter().find(|u| u.n == n).map_or(StatementMark::Unchecked, |u| u.mark))),
+            Some(_) => {}
+            // A passage that opens inside a unit, past its number, holds words no mark can be told for.
+            None if i == 0 && !l.starts_with("# Topic page:") && !l.starts_with("---") => partial = true,
+            None => {}
+        }
+    }
+    let least = units.iter().map(|(_, m)| *m).chain(partial.then_some(StatementMark::Unchecked)).min_by_key(|m| mark_rank(*m)).unwrap_or(StatementMark::Unchecked);
+    Some(PageView { slug: slug.to_string(), revision, units, least, stale: !current })
+}
+
+/// A `key: value` line of the page's frontmatter, when the passage holds it.
+fn text_field(text: &str, key: &str) -> Option<String> {
+    text.lines().find_map(|l| l.strip_prefix(key).and_then(|r| r.strip_prefix(": ")).map(|v| v.trim().to_string()))
+}
+
+/// The machine-readable line every research result carries in an agent's search (`specs/144` §13 slice S5): its trust (the tier the
+/// search computed), `validation: …` from its derived status, and for a topic page's passage its [`PageView::line`]. `None` for a
+/// result that is not research material.
+pub fn result_line(h: &crate::kb::Hit, page: Option<&PageView>) -> Option<String> {
+    let research = h.zone == ZONE || (h.zone == "project" && h.rel_path.split('/').nth(3) == Some("research"));
+    if !research {
+        return None;
+    }
+    let validation = delphi_core::knowledge_status::Status::from_word(h.status).map_or("not validated", |s| s.label());
+    let mut line = format!("trust: {}; validation: {validation}", h.source_type);
+    if let Some(p) = page {
+        line.push_str("; ");
+        line.push_str(&p.line());
+    }
+    Some(line)
+}
+
+/// A published topic page's record for a test: `units` as `(kind, text, cites, mark)`, its marks of version 1 and their revision, its
+/// material the source `source_id`, and its label computed and stored as `topic_store` stores it. Also writes the page file.
+#[cfg(test)]
+pub(crate) fn test_page(lib: &crate::library::Library, slug: &str, title: &str, source_id: &str, units: &[(&str, &str, &[&str], &str)]) -> Value {
+    use serde_json::json;
+    let body = units.iter().map(|(_, t, _, _)| *t).collect::<Vec<_>>().join("\n\n");
+    let marks: Vec<Value> = units.iter().enumerate().map(|(i, (kind, text, cites, mark))| json!({"n": i + 1, "kind": kind, "text": text, "cites": cites, "mark": mark, "why": null, "judged": true, "contested": false, "repair": null})).collect();
+    let mut side = json!({"kind": crate::library::topics::KIND, "slug": slug, "title": title, "version": 1, "outcome": "pass", "written": true, "material": [{"id": format!("s-{source_id}")}],
+        "validator": {"validation": "not validated", "marks": {"status": "not validated", "revision": crate::library::page_validate::revision_of(&body), "body": body, "units": marks, "page_version": 1}}});
+    let (label, fp) = crate::label::Labeller::new(Some(lib), lib.workspace()).page(&side);
+    side["label"] = label.to_stored(&fp);
+    std::fs::create_dir_all(lib.pages_dir()).unwrap();
+    std::fs::write(lib.pages_dir().join(format!("{slug}.md")), format!("# {title}\n\n{body}\n")).unwrap();
+    std::fs::write(lib.pages_dir().join(format!("{slug}.json")), side.to_string()).unwrap();
+    side
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -514,6 +714,126 @@ mod tests {
         // Every role is given it under the same label; a root span asks once per mission.
         let again = span_start(&f.home, &db, "m-numbat-2", objective, "architect", StartBudget::default(), true).expect("a root span");
         assert!(again.text.contains(&format!("research/topics/{}/answer.md#L", open.id)) && again.text.contains(&format!("[{ANSWER_LABEL}]")) && !again.text.contains("4417"), "{}", again.text);
+    }
+
+    fn page_hit(f: &Fx, query: &str, opts: SearchOpts) -> Option<(crate::kb::Hit, String)> {
+        let hits = search(f, query, opts);
+        let h = hits.into_iter().find(|h| page_of_path(&h.rel_path).is_some())?;
+        let text = crate::retrieval::passages(&f.ws.join("local/state.db"), std::slice::from_ref(&h)).remove(0);
+        Some((h, text))
+    }
+
+    fn view(f: &Fx, h: &crate::kb::Hit, text: &str) -> PageView {
+        page_view(&Trace::of_db(Some(&f.ws.join("local/state.db"))), &h.rel_path, &h.blake3, text).expect("a page's passage")
+    }
+
+    /// `specs/144` §13 slice S5 (the red-team review of A4): a published topic page is indexed unit by unit, as untrusted research
+    /// material, found only by a search that asks for research; its passage shows every unit's mark, the page's revision and
+    /// `not validated`, and a passage that spans several units shows the least trusted of their marks.
+    #[test]
+    fn a_published_page_is_found_unit_by_unit_and_a_passage_of_several_units_shows_each_mark_and_the_least() {
+        use crate::library::page_validate::StatementMark;
+        let f = fx();
+        let lib = Library::in_home(&f.home).with_workspace(&f.ws);
+        let s = source(&lib, &f.home, "quay", "Gauges at the quay log the tide every hour.", false);
+        let cite = format!("s-{s}");
+        let side = test_page(&lib, "quay-gauges", "Quay gauges", &s, &[("sentence", "Gauges at the quay log the tide every hour.", &[&cite], "supported"), ("sentence", "Quay gauges were installed by the navy.", &[&cite], "failed verification"), ("sentence", "Quay gauges are read by the keeper.", &[], "citation needed")]);
+        assert!(page_hit(&f, "quay gauges tide", SearchOpts { limit: 20, ..Default::default() }).is_none(), "untrusted research material: not without the ask");
+        let (h, text) = page_hit(&f, "quay gauges tide", SearchOpts { limit: 20, include_research: true, ..Default::default() }).expect("found with include_research");
+        assert_eq!((h.rel_path.as_str(), h.zone.as_str(), h.source_type.as_str(), h.label, h.status), ("research/pages/quay-gauges.json", ZONE, PAGE_TAINT, PAGE_LABEL, "noted"));
+        let v = view(&f, &h, &text);
+        assert_eq!(v.units, vec![(1, StatementMark::Supported), (2, StatementMark::FailedVerification), (3, StatementMark::CitationNeeded)]);
+        assert_eq!((v.least, v.stale, v.revision.as_str()), (StatementMark::FailedVerification, false, side["validator"]["marks"]["revision"].as_str().unwrap()));
+        let marked = v.mark_text(&text);
+        assert!(marked.contains("u1 [supported]: Gauges at the quay log the tide every hour.") && marked.contains("u2 [failed verification]: ") && marked.contains("u3 [citation needed]: "), "{marked}");
+        let line = result_line(&h, Some(&v)).unwrap();
+        assert_eq!(line, format!("trust: external_untrusted; validation: not validated; page: quay-gauges · not validated; page_revision: {}; mark: failed verification; units: u1 supported, u2 failed verification, u3 citation needed", v.revision));
+        // Span start passages: where held text starts a span (`held_for`), the page does, with its marks on their own line; elsewhere not.
+        use crate::retrieval::{span_start, StartBudget};
+        let db = f.ws.join("local/state.db");
+        let objective = "Quay gauges log the tide every hour";
+        let start = span_start(&f.home, &db, "m-quay", objective, "scout", StartBudget { held: true, ..Default::default() }, false).expect("passages");
+        assert!(start.text.contains("research/pages/quay-gauges.json#L") && start.text.contains(&format!("[{PAGE_LABEL}]: ")) && start.text.contains("u1 [supported]: Gauges") && start.text.contains("mark: failed verification; units: u1 supported"), "{}", start.text);
+        assert_eq!(start.tier, delphi_core::provenance::Tier::L0, "the span starts tainted by it");
+        let plain = span_start(&f.home, &db, "m-quay-2", objective, "builder", StartBudget::default(), false);
+        assert!(plain.is_none_or(|s| !s.text.contains("research/pages/")), "not without held text's admission");
+        // The operator's wide view finds it too, under the same label.
+        assert!(page_hit(&f, "quay gauges tide", SearchOpts { limit: 20, include_untrusted: true, ..Default::default() }).is_some_and(|(h, _)| h.label == PAGE_LABEL));
+        // A seed page holds no marks and is not indexed.
+        let mut seed = side.clone();
+        seed["outcome"] = serde_json::json!("seed");
+        assert!(page_text(&seed).is_none());
+    }
+
+    /// `specs/144` §13 slice S5 (the red-team review of A4): a missing or stale mark never reads as supported. A mark of an earlier version
+    /// of the page, a mark the record no longer holds or cannot be parsed, and a page rebuilt since the index was written all read
+    /// `unchecked`.
+    #[test]
+    fn a_stale_or_missing_mark_reads_unchecked() {
+        use crate::library::page_validate::StatementMark;
+        let f = fx();
+        let lib = Library::in_home(&f.home).with_workspace(&f.ws);
+        let s = source(&lib, &f.home, "basin", "Boats moor in the basin at night.", false);
+        let cite = format!("s-{s}");
+        let side = test_page(&lib, "basin-moorings", "Basin moorings", &s, &[("sentence", "Boats moor in the basin at night.", &[&cite], "supported"), ("sentence", "Basin moorings are free in winter.", &[&cite], "supported (repaired)")]);
+        let path = lib.pages_dir().join("basin-moorings.json");
+        let opts = || SearchOpts { limit: 20, include_research: true, ..Default::default() };
+        let (h, text) = page_hit(&f, "basin moorings boats", opts()).unwrap();
+        assert_eq!(view(&f, &h, &text).least, StatementMark::Repaired);
+        // The page's version moved on and its marks did not: every unit reads unchecked.
+        let mut later = side.clone();
+        later["version"] = serde_json::json!(2);
+        std::fs::write(&path, later.to_string()).unwrap();
+        let v = view(&f, &h, &text);
+        assert!(v.units.iter().all(|(_, m)| *m == StatementMark::Unchecked) && v.least == StatementMark::Unchecked, "{v:?}");
+        // A mark word the record does not know.
+        let mut odd = side.clone();
+        odd["validator"]["marks"]["units"][0]["mark"] = serde_json::json!("validated");
+        odd["validator"]["marks"]["units"][1]["mark"] = serde_json::json!("validated");
+        std::fs::write(&path, odd.to_string()).unwrap();
+        assert!(view(&f, &h, &text).units.iter().all(|(_, m)| *m == StatementMark::Unchecked));
+        // Rebuilt since the index was written (another body and revision), with every mark `supported`: the passage the index holds is not
+        // of this revision, so it reads unchecked until the next sync.
+        let mut rebuilt = side.clone();
+        rebuilt["validator"]["marks"]["body"] = serde_json::json!("Boats moor in the basin all year.");
+        rebuilt["validator"]["marks"]["revision"] = serde_json::json!(crate::library::page_validate::revision_of("Boats moor in the basin all year."));
+        rebuilt["validator"]["marks"]["units"][1]["mark"] = serde_json::json!("supported");
+        std::fs::write(&path, rebuilt.to_string()).unwrap();
+        let v = view(&f, &h, &text);
+        assert!(v.stale && v.units.iter().all(|(_, m)| *m == StatementMark::Unchecked), "{v:?}");
+        // The record gone: the same.
+        std::fs::remove_file(&path).unwrap();
+        let v = view(&f, &h, &text);
+        assert!(v.stale && v.least == StatementMark::Unchecked, "{v:?}");
+        // A passage that opens inside a unit holds words no mark is told for.
+        let partial = "the basin at night.\n\nu2: Basin moorings are free in winter.";
+        std::fs::write(&path, side.to_string()).unwrap();
+        assert_eq!(view(&f, &h, partial).least, StatementMark::Unchecked);
+    }
+
+    /// `specs/144` §2.6 item 3: a topic page whose material is private, or whose label cannot be traced, is not returned to any search,
+    /// the widest included, and is not listed for the index.
+    #[test]
+    fn a_page_of_a_private_source_or_with_a_stale_label_is_returned_to_no_search() {
+        let f = fx();
+        let lib = Library::in_home(&f.home).with_workspace(&f.ws);
+        let s = source(&lib, &f.home, "lock", "The lock keeper opens the gates at dawn.", false);
+        let cite = format!("s-{s}");
+        test_page(&lib, "lock-gates", "Lock gates", &s, &[("sentence", "The lock keeper opens the gates at dawn.", &[&cite], "supported")]);
+        let wide = || SearchOpts { limit: 50, include_untrusted: true, include_research: true, include_held: true, ..Default::default() };
+        assert!(page_hit(&f, "lock keeper gates dawn", wide()).is_some());
+        let meta = lib.sources_dir().join(&s).join("meta.json");
+        let mut m: Value = serde_json::from_str(&std::fs::read_to_string(&meta).unwrap()).unwrap();
+        m["private"] = serde_json::json!(true);
+        std::fs::write(&meta, m.to_string()).unwrap();
+        // Before any refresh: the search labels the page again and withholds it.
+        let kb = Kb::open(&f.ws.join("local/state.db")).unwrap();
+        assert!(!kb.search("lock keeper gates dawn", &wide()).unwrap().iter().any(|h| h.rel_path.starts_with("research/pages/")));
+        drop(kb);
+        let mut listed = Vec::new();
+        files(&f.ws, &mut listed);
+        assert!(!listed.iter().any(|s| s.rel_path.starts_with("research/pages/")));
+        assert!(page_hit(&f, "lock keeper gates dawn", wide()).is_none());
     }
 
     #[test]

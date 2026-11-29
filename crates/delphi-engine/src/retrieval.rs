@@ -423,6 +423,25 @@ pub fn passages(db: &Path, hits: &[Hit]) -> Vec<String> {
     hits.iter().map(|h| reader.as_ref().and_then(|k| k.chunk_content(&h.rel_path, h.start_line)).map(|(_, t)| t).unwrap_or_else(|| h.preview.clone())).collect()
 }
 
+/// `specs/144` §13 slice S5: each topic page's passage among `hits` (whose text, as the index holds it, is `texts`) with every unit's
+/// statement mark after its number, read from the page's record now (`research_index::page_view`: a stale or missing mark reads
+/// `unchecked`), and the page view each result carries. Every other passage is returned as it is, with `None`.
+pub fn page_views(db: &Path, hits: &[Hit], texts: Vec<String>) -> (Vec<String>, Vec<Option<crate::research_index::PageView>>) {
+    if !hits.iter().any(|h| crate::research_index::page_of_path(&h.rel_path).is_some()) {
+        let none = vec![None; texts.len()];
+        return (texts, none);
+    }
+    let trace = crate::research_index::Trace::of_db(Some(db));
+    texts
+        .into_iter()
+        .zip(hits)
+        .map(|(t, h)| match crate::research_index::page_view(&trace, &h.rel_path, &h.blake3, &t) {
+            Some(v) => (v.mark_text(&t), Some(v)),
+            None => (t, None),
+        })
+        .unzip()
+}
+
 /// The `@runtime/retrieved` text a span starts with (`specs/064` §4.2, `specs/116` §4), and the measurements for `retrieval.done`.
 /// One deterministic query from the objective, over [`START_ZONES`] as `role` may see them (nothing untrusted but a held source's
 /// text when `budget.held`, no other role's memory), at most `budget.passages` passages and `budget.chars` characters in all, at most [`START_PER_DOC`] from one document.
@@ -453,9 +472,10 @@ pub fn span_start(home: &Path, db: &Path, mission: &str, objective: &str, role: 
         None => (None, None),
     };
     // `automatic`: an item that disputes took out of automatic retrieval is not handed over here (`specs/116` §7 item 2).
-    let opts = SearchOpts { role: Some(role.to_string()), limit: 10, zones: Some(START_ZONES.to_vec()), findings: crate::kb::FindingsView::Scope(scope), project, shared, automatic: true, include_held: budget.held, ..Default::default() };
+    // Research material that is untrusted text (`specs/144` §13 slice S5) starts a span exactly where held text does (`held_for`).
+    let opts = SearchOpts { role: Some(role.to_string()), limit: 10, zones: Some(START_ZONES.to_vec()), findings: crate::kb::FindingsView::Scope(scope), project, shared, automatic: true, include_held: budget.held, include_research: budget.held, ..Default::default() };
     let r = search(home, db, &query, opts).ok()?;
-    let texts = passages(db, &r.hits);
+    let (texts, pages) = page_views(db, &r.hits, passages(db, &r.hits));
     // The role's notes are a search of their own: at most two, and at most a third of the passages (`specs/116` §4 item 3: two of
     // six), given after the knowledge base's own. A failure here gives none.
     let reserve = crate::provisional_notes::START_CAP.min(most / 3);
@@ -468,8 +488,8 @@ pub fn span_start(home: &Path, db: &Path, mission: &str, objective: &str, role: 
     // One passage's share of the budget, so the first hit cannot crowd out the rest.
     let share = chars / most;
     let mut per_doc: HashMap<&str, usize> = HashMap::new();
-    let mut chosen: Vec<(&Hit, &String)> = Vec::new();
-    for (h, full) in r.hits.iter().zip(&texts) {
+    let mut chosen: Vec<(&Hit, &String, Option<&crate::research_index::PageView>)> = Vec::new();
+    for ((h, full), page) in r.hits.iter().zip(&texts).zip(&pages) {
         if chosen.len() >= most - note_hits.len().min(reserve) {
             break;
         }
@@ -478,16 +498,18 @@ pub fn span_start(home: &Path, db: &Path, mission: &str, objective: &str, role: 
             continue;
         }
         *from_doc += 1;
-        chosen.push((h, full));
+        chosen.push((h, full, page.as_ref()));
     }
-    chosen.extend(note_hits.iter().zip(&note_texts).take(reserve));
+    chosen.extend(note_hits.iter().zip(&note_texts).take(reserve).map(|(h, t)| (h, t, None)));
     let (mut text, mut n, mut tier) = (String::new(), 0, Tier::L5);
     let mut provisional: Vec<String> = Vec::new();
     let mut given: Vec<&Hit> = Vec::new();
-    for (h, full) in chosen {
+    for (h, full, page) in chosen {
         let is_note = h.zone == crate::provisional_notes::ZONE;
         let head = format!("- {} [{}{}]: ", h.pointer, h.shown_label(), h.project.as_deref().map(|p| format!(", project {p}")).unwrap_or_default());
-        let room = chars.saturating_sub(text.chars().count()).min(share).saturating_sub(head.chars().count() + 1);
+        // `specs/144` §13 slice S5: research material says, on its own line, its trust, its validation and a page's units' marks.
+        let fields = crate::research_index::result_line(h, page).map(|f| format!("  {f}\n")).unwrap_or_default();
+        let room = chars.saturating_sub(text.chars().count()).min(share).saturating_sub(head.chars().count() + 1 + fields.chars().count());
         if room < 40 {
             break;
         }
@@ -495,6 +517,7 @@ pub fn span_start(home: &Path, db: &Path, mission: &str, objective: &str, role: 
         text.push_str(&head);
         text.push_str(&body);
         text.push('\n');
+        text.push_str(&fields);
         n += 1;
         tier = tier.min(tier_of(&h.source_type));
         if is_note {
