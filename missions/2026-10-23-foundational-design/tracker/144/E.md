@@ -179,3 +179,12 @@ A topic counts when the operator, reading its page against its seed, judges both
   - the A4 fix: the validator is shown only the judged units' records, and held text is checked at exits only;
   - 139 H′: history, disputes, refresh by unit and staged notes;
   - A4-S5: research and page units in agents' search, with their marks.
+- **S6 run 2 (2026-11-29, daemon on `2eaf4ba1`, started 17:20 local): 13 of 15 topics published** (8 plain, 5 with a Contested section).
+  - **Seed kept (2):**
+    - `how-are-ai-writing-and-editing-agents-de`: a correct hard line ("quotation not verbatim in any cited source: truth before harmony");
+    - `how-are-general-personal-assistant-ai-ag`: the validator's call reached the bridge's budget.
+  - **Marks:** of the units the validator judged, about 80 to 100% were supported on most pages. Unchecked units number 16 to 46 per page, because idle validation is `manual` on the copy. Citation-needed units number 2 to 24 per page.
+  - **Defect:** `how-are-well-known-ai-coding-agents-buil` had 17 of 31 judged units "its record is not in the validator's material", after the A4 fix that should prevent it.
+  - **Tokens per page:** 59,680 to 104,858, about 77,000 on average (writer 25,224 to 64,294; validator 26,612 to 53,550), against the target of under 40,000.
+  - **The operator's verdict on value, 2026-11-29:** "these pages are good. fix the bug and keep going". The operator judged the pages worth having over their seeds: the value measure passes.
+  - **Next:** the material defect fix and a cost cut (narrower claim windows for the validator, a cap on the writer's evidence).
