@@ -606,3 +606,14 @@ fn sources_show_lists_the_orphans_with_their_quote_version_date_and_reason() {
     let ledger: serde_json::Value = serde_json::from_slice(&std::fs::read(home.join("library/cache-use.json")).unwrap()).unwrap();
     assert!(ledger["uses"][&id].is_i64(), "{ledger}");
 }
+
+/// `specs/144` A2: `pages replay-failed` resolves its workspace the way `pages rebuild` does. It used to skip the
+/// resolution and exit 4 with nothing printed. Without a workspace it now gives the same answer as `rebuild`: a refusal
+/// that names the workspace, never a silent exit.
+#[test]
+fn pages_replay_failed_resolves_its_workspace_like_rebuild_and_is_never_silent() {
+    let (rebuild, _) = run(&["pages", "rebuild", "some-slug", "--workspace", "missing"]);
+    let (replay, _) = run(&["pages", "replay-failed", "--workspace", "missing"]);
+    assert_eq!(replay.status.code(), rebuild.status.code(), "replay: {}", text(&replay.stderr));
+    assert!(!text(&replay.stderr).trim().is_empty(), "replay-failed said nothing");
+}
