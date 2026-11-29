@@ -144,7 +144,12 @@ fn a_topic_page_is_written_from_merged_evidence_with_the_seed_as_an_outline() {
     let (_, cited, parts) = shown.iter().find(|(id, _, _)| *id == format!("s-{}", f.quay)).expect("the cited source is shown");
     let cut = g.sources.iter().find(|(id, _, _)| *id == f.quay).unwrap().2.clone();
     assert!(*cited && parts == &vec![cut], "{parts:?}");
-    assert!(shown.iter().any(|(id, cited, _)| *id == f.claim && !cited), "the topic's claim is shown as a record a statement may contradict");
+    // The A4 fix (2026-11-29): a record the writer was given that no judged unit cites and that is not a contradicting record (a claim
+    // of the topic) is not shown. The page cites only the quay notes, so the evidence pack's claim stays out.
+    assert!(!shown.iter().any(|(id, _, _)| *id == f.claim), "a given record no judged unit cites is not shown: {shown:?}");
+    for (id, cited, _) in &shown {
+        assert!(*cited || contradicting.contains(&id.as_str()) || f.lib.topic_claims(&norm_ws(side["title"].as_str().unwrap())).0.iter().any(|c| c["id"] == id.as_str()), "`{id}` is neither cited by a judged unit nor a contradicting record");
+    }
     // The sidecar names what the writer was given besides its material.
     assert_eq!(stored[EVIDENCE_PACKS], json!([format!("research/topics/{}/{}", f.topic.id, crate::evidence_pack::FILE)]), "{stored}");
     assert!(stored[OUTLINE].as_array().is_some_and(|o| o.iter().any(|s| s["label"] == answer.as_str())), "{stored}");
@@ -258,4 +263,61 @@ fn a_later_idle_pass_updates_the_marks_of_a_published_page() {
     assert_eq!(side["validator"]["page_tokens"]["idle_validator"].as_u64(), Some(10));
     assert_eq!(side["validator"]["page_tokens"]["total"].as_u64(), Some(20));
     assert!(rt.block_on(lib.mark_unchecked_units(&f.slug, &idle, &TokenLedger::new(1_000_000), &t, IDLE_UNITS)).is_err(), "nothing waits now");
+}
+
+/// Rebuild with the writer also given `extra` sources (as the brief would hold them), whatever the library's own gather finds.
+fn rebuild_given(f: &Fx, w: &Writer, v: &Shown, extra: &[String]) -> Result<TopicEntry, String> {
+    let side = f.lib.topic_side(&f.slug).unwrap();
+    let seed = assemble_linked(&f.lib, &f.ws, &side);
+    let mut g = f.lib.topic_gather_library(&side, Some(&f.ws));
+    for id in extra {
+        g.sources.push((id.clone(), f.lib.read_meta(id).unwrap(), f.lib.stored_text(id).unwrap()));
+    }
+    let cfg = PagesConfig::default();
+    let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    rt.block_on(f.lib.topic_rebuild(TopicRequest { slug: &f.slug, now: 100, settings: &cfg, style: bib::Format::Plain, gathered: g, gaps: vec![], seed, held: &NoHeldText, cancel: None }, w, v, &TokenLedger::new(1_000_000), &|| Ok(())))
+}
+
+/// The A4 fix (`specs/144` §13 item 1.3, 2026-11-29), live on the operator's test copy: the dataset-licences topic kept its seed because
+/// its page "carries more of `s-…` than may leave this machine". Held text is not a hard line of the local page: a page quoting 600
+/// characters of a held source is published, and every exit refuses it (`specs/141` §2.4): a bundle, an export, a Xenia publish, a push
+/// and `delphi pages show`. A private source on the page still fails the build, and the seed stands.
+#[test]
+fn a_page_quoting_a_held_source_past_the_bound_is_published_and_refused_at_every_exit() {
+    let f = fx();
+    // One long sentence, so the page quotes it as one unit and no mark breaks the run.
+    let text: String = format!("Held clauses{}.", (0..400).map(|i| format!(" {i:03} of the tides runs on,")).collect::<String>());
+    let snap = crate::fact_fetch::test_snapshot("https://held.example/tides", "Tides held", &[&text]);
+    let held = f.lib.add_fetched("https://held.example/tides", &snap, &crate::library::AddOpts { keep_closed_held: true, ..Default::default() }, &crate::library::Budgets::default()).unwrap().id;
+    let stored = f.lib.stored_text(&held).unwrap();
+    let at = stored.find(" 010 of the tides").unwrap() + 1;
+    let quoted: String = stored[at..].chars().take(600).collect();
+    assert!(!crate::held_text::body_may_leave(&stored, &quoted), "600 characters in one run are more than may leave");
+    let w = writer(format!("# Harbour tide\n\nWater at the quay arrives sixty minutes after the coast [s-{}].\n\n{} [s-{held}].\n", f.quay, quoted.trim_end().trim_end_matches(',')));
+    let built = rebuild_given(&f, &w, &Shown::default(), std::slice::from_ref(&held)).unwrap();
+    assert_eq!(built.outcome.as_deref(), Some("pass"), "{built:?}");
+    let page = f.lib.topic_file(&f.slug);
+    let md = std::fs::read_to_string(&page).unwrap();
+    let opening = quoted.split_whitespace().take(40).collect::<Vec<_>>().join(" ");
+    assert!(md.contains(&opening), "the local page keeps the quotation whole: {md}");
+    // Every exit refuses it.
+    let printed = crate::held_text::check_in_home(&f.home, &md, &[]).unwrap_err();
+    assert!(printed.contains(&format!("s-{held}")), "{printed}");
+    for s in [Sink::Bundle, Sink::PageExport, Sink::Xenia, Sink::Repository { internal_remote: false }] {
+        let err = crate::egress::check_path(&f.home, Some(&f.ws), &page, s, Confirm::Nobody).unwrap_err();
+        assert!(err.contains("refused"), "{}: {err}", s.name());
+    }
+    let bundled = crate::held_text::check_files(&f.home, &[(format!("pages/{}.md", f.slug), md.into_bytes())]).unwrap_err();
+    assert!(bundled.contains(&format!("s-{held}")), "{bundled}");
+    // A private source on the page still fails the build.
+    let secret = add(&f.lib, &f.home, "vault.md", "# Vault\n\nThe harbour vault code is kept in the office.\n");
+    let meta = f.lib.source_dir(&secret).join("meta.json");
+    let mut m: Value = serde_json::from_str(&std::fs::read_to_string(&meta).unwrap()).unwrap();
+    m["private"] = json!(true);
+    std::fs::write(&meta, m.to_string()).unwrap();
+    let w = writer(format!("# Harbour tide\n\nWater at the quay arrives sixty minutes after the coast [s-{}].\n\nThe harbour vault code is kept in the office [s-{secret}].\n", f.quay));
+    let err = rebuild_given(&f, &w, &Shown::default(), std::slice::from_ref(&secret)).unwrap_err();
+    // The page written above stands (a first build would keep the seed), and the draft that cites the private source is not written.
+    assert!(err.contains("failed a hard line") && err.contains("a private source"), "{err}");
+    assert!(!std::fs::read_to_string(&page).unwrap().contains("vault"), "the draft with the private source is not written");
 }
