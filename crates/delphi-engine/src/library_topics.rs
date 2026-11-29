@@ -1314,9 +1314,10 @@ impl Library {
                     continue;
                 }
                 let Ok(text) = self.stored_text(&e.source_id) else { continue };
-                let q = norm_ws(&e.quote);
-                let passage: String = match text.split("\n\n").find(|p| norm_ws(p).contains(&q)) {
-                    Some(p) => p.trim().chars().take(PACK_PASSAGE_MAX).collect(),
+                // The paragraph that holds the quote, cut around it (A4-S2: a host capture is often one long paragraph, whose first part
+                // does not hold the quote).
+                let passage: String = match text.split("\n\n").find_map(|p| super::page_units::passage_around(p, &e.quote, PACK_PASSAGE_MAX)) {
+                    Some(p) => p,
                     None => format!("{}{}{}", e.before, e.quote, e.after),
                 };
                 match g.sources.iter_mut().find(|(id, _, _)| *id == e.source_id) {

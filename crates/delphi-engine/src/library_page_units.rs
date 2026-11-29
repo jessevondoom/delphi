@@ -685,6 +685,38 @@ pub struct SourcePart {
     pub capture: String,
 }
 
+/// The part of `para` (a paragraph of a stored capture) that holds `quote`, in at most `max` characters: the whole paragraph when it
+/// fits; else a window centred on the quote, its spaces collapsed, cut at sentence ends where it can. `None` when the quote is not in
+/// the paragraph.
+///
+/// A host capture is often one paragraph of tens of thousands of characters: its first `max` characters rarely hold the quote, and a
+/// claim shown with them is a claim shown without its source text (`specs/144` A4-S2, the "fabricated citation" defect).
+pub fn passage_around(para: &str, quote: &str, max: usize) -> Option<String> {
+    let q = norm(quote);
+    let flat = norm(para);
+    if q.is_empty() {
+        return None;
+    }
+    let at = flat.find(&q)?;
+    if para.trim().chars().count() <= max {
+        return Some(para.trim().to_string());
+    }
+    if q.chars().count() >= max {
+        return Some(q);
+    }
+    let end_q = at + q.len();
+    let room = max - q.chars().count();
+    let before = room / 2;
+    // Byte offsets, `before` characters back from the quote and the rest forward from its end, on character boundaries.
+    let start = if before == 0 { at } else { flat[..at].char_indices().rev().nth(before - 1).map_or(0, |(i, _)| i) };
+    let after = room - flat[start..at].chars().count();
+    let end = flat[end_q..].char_indices().nth(after).map_or(flat.len(), |(i, _)| end_q + i);
+    // Whole sentences where the window allows: start after a sentence end, stop at one.
+    let start = if start == 0 { 0 } else { flat[start..at].find(". ").map_or(start, |i| start + i + 2) };
+    let end = if end == flat.len() { end } else { flat[end_q..end].rfind(". ").map_or(end, |i| end_q + i + 1) };
+    Some(flat[start..end].trim().to_string())
+}
+
 /// Text for comparing a passage with a capture: emphasis and code marks gone, a line's heading or list mark gone, spaces collapsed.
 fn plain_text(s: &str) -> String {
     let t: String = s.chars().filter(|c| !matches!(c, '*' | '`' | '_')).collect();
