@@ -2894,8 +2894,9 @@ impl Engine {
                     continue;
                 }
                 let hash = blake3::hash(&bytes).to_hex().to_string();
-                idx.stamp(delphi_core::provenance::Zone::Worktree, rel, &hash, tier);
-                events.push(sc.ev("provenance.stamp", delphi_core::provenance::Index::stamp_payload(delphi_core::provenance::Zone::Worktree, rel, &hash, tier)));
+                // A file the command copied from a marked one keeps its mark (`specs/145` 145-A2).
+                let stamped = idx.stamp(delphi_core::provenance::Zone::Worktree, rel, &hash, tier);
+                events.push(sc.ev("provenance.stamp", delphi_core::provenance::Index::stamp_payload(delphi_core::provenance::Zone::Worktree, rel, &hash, stamped)));
                 // `specs/145` §2.2 item 1: a file a tainted command made or changed is noticed like one a file tool wrote.
                 if let Some(notice) = tools::taint_notice(&sc.span, &format!("@worktree/{rel}")) {
                     events.push(sc.ev(tools::TAINT_NOTICE, notice));

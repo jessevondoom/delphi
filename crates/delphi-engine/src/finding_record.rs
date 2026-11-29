@@ -652,8 +652,8 @@ fn record_finding(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
         stored.text = shown;
     }
     let hash = blake3::hash(stored.text.as_bytes()).to_hex().to_string();
-    ctx.index.stamp(delphi_core::provenance::Zone::Local, &stored.rel_path, &hash, tier);
-    ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: stored.rel_path.clone(), blake3: hash, tier });
+    let stamped = ctx.index.stamp(delphi_core::provenance::Zone::Local, &stored.rel_path, &hash, tier);
+    ctx.stamps.push(crate::tools::Stamp { zone: delphi_core::provenance::Zone::Local, path: stored.rel_path.clone(), blake3: hash, tier: stamped });
     ctx.events.push(("finding.recorded".into(), json!({"finding": stored.id, "path": stored.rel_path, "status": f.status, "by": ctx.role, "tier": tier.as_str(), "superseded": stored.superseded})));
     ToolResult::ok(receipt(&stored, tier).to_string())
 }

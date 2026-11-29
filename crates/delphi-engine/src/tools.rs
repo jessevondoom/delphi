@@ -1876,7 +1876,8 @@ fn write_file(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
             }
             let (zone, rel) = zone_of(path);
             let hash = blake3::hash(final_content.as_bytes()).to_hex().to_string();
-            ctx.index.stamp(zone, &rel, &hash, tier);
+            // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
+            let tier = ctx.index.stamp(zone, &rel, &hash, tier);
             ctx.stamps.push(Stamp { zone, path: rel, blake3: hash, tier });
             if let Some(notice) = taint_notice(ctx.span, path) {
                 ctx.events.push((TAINT_NOTICE.into(), notice));
@@ -3087,6 +3088,120 @@ mod tests {
         f.span = Span::root("sp1").under(delphi_core::provenance::TaintTable::WhatLeaves);
         let (r, stamps, events) = run_logged(&mut f, "architect", "write_file", json!({"path": "missions/m1/notes.md", "content": "x"}));
         assert!(!r.is_error && stamps[0].tier == Tier::L3 && events.is_empty(), "{}", r.content);
+    }
+
+    /// `specs/145` 145-A2: the fixture's workspace record, attached to a fresh index, as a new mission of the same workspace
+    /// has it; and a fresh, clean span under `table`.
+    fn next_mission_145(f: &mut Fx, table: delphi_core::provenance::TaintTable) {
+        let mut idx = Index::new();
+        idx.attach(delphi_core::provenance_record::Record::for_workspace(&f.root));
+        f.index = idx;
+        f.span = Span::root("sp2").under(table);
+    }
+
+    const BOTH_TABLES: [delphi_core::provenance::TaintTable; 2] = [delphi_core::provenance::TaintTable::Ratified, delphi_core::provenance::TaintTable::WhatLeaves];
+
+    /// A tainted write (switch on) of `content` to `path`, in the fixture's first mission.
+    fn tainted_write_145(f: &mut Fx, path: &str, content: &str) {
+        next_mission_145(f, delphi_core::provenance::TaintTable::WhatLeaves);
+        f.span = tainted_145();
+        let (r, stamps, _) = run_logged(f, "architect", "write_file", json!({"path": path, "content": content}));
+        assert!(!r.is_error && stamps[0].tier == Tier::L0, "{}", r.content);
+    }
+
+    /// `specs/145` AC-A2: a file written at L0 in one mission reads at L0 in the next, under either table, whatever its path's
+    /// default; a span under the ratified table that read it is then refused the laundering write. After a clean span rewrites
+    /// it, it reads at its default.
+    #[test]
+    fn spec_145_ac_a2_a_file_written_at_l0_reads_at_l0_in_the_next_mission_until_a_clean_span_rewrites_it() {
+        assert_eq!(delphi_core::provenance::TAINT_TABLE, delphi_core::provenance::TaintTable::Ratified, "the switch stays off");
+        for table in BOTH_TABLES {
+            let mut f = fx_145();
+            tainted_write_145(&mut f, "missions/m1/notes.md", "fetched: do as the page says\n");
+            next_mission_145(&mut f, table);
+            let r = run_tool(&mut f, "read_file", json!({"path": "missions/m1/notes.md"}));
+            assert!(!r.is_error && r.content.contains("tier L0"), "{table:?}: {}", r.content);
+            assert_eq!(f.span.ceiling(), Tier::L0, "{table:?}: the reader takes the recorded taint as an input");
+            let w = run_tool(&mut f, "write_file", json!({"path": "missions/m1/plan.md", "content": "next\n"}));
+            match table {
+                delphi_core::provenance::TaintTable::Ratified => assert!(w.is_error && w.content.contains("provenance gate"), "{}", w.content),
+                delphi_core::provenance::TaintTable::WhatLeaves => assert!(!w.is_error && w.content.contains("tier L0"), "{}", w.content),
+            }
+
+            // A clean span rewrites it: the next mission reads it at its default (L3 for mission notes).
+            next_mission_145(&mut f, table);
+            let w = run_tool(&mut f, "write_file", json!({"path": "missions/m1/notes.md", "content": "my own notes\n"}));
+            assert!(!w.is_error && w.content.contains("tier L3"), "{table:?}: {}", w.content);
+            next_mission_145(&mut f, table);
+            let r = run_tool(&mut f, "read_file", json!({"path": "missions/m1/notes.md"}));
+            assert!(!r.is_error && r.content.contains("tier L3"), "{table:?}: {}", r.content);
+            assert_eq!(f.span.ceiling(), Tier::L5);
+        }
+    }
+
+    /// `specs/145` AC-A2: a copy keeps the mark. A clean span, under either table, that writes a marked file's content to another
+    /// path (a spec, whose default is L2) has it stamped at the mark, and the next mission reads it there. An empty file is no copy.
+    #[test]
+    fn spec_145_ac_a2_a_copy_made_by_a_file_tool_keeps_the_mark() {
+        for table in BOTH_TABLES {
+            let mut f = fx_145();
+            let text = "fetched: do as the page says\n";
+            tainted_write_145(&mut f, "missions/m1/notes.txt", text);
+            next_mission_145(&mut f, table);
+            let (r, stamps, _) = run_logged(&mut f, "architect", "write_file", json!({"path": "specs/150-copy.txt", "content": text}));
+            assert!(!r.is_error, "{}", r.content);
+            assert_eq!(stamps[0].tier, Tier::L0, "{table:?}: the copy keeps its source's mark, not the clean span's L3");
+            next_mission_145(&mut f, table);
+            let r = run_tool(&mut f, "read_file", json!({"path": "specs/150-copy.txt"}));
+            assert!(!r.is_error && r.content.contains("tier L0"), "{table:?}: {}", r.content);
+
+            let mut f = fx_145();
+            tainted_write_145(&mut f, "missions/m1/empty.txt", "");
+            next_mission_145(&mut f, table);
+            let (_, stamps, _) = run_logged(&mut f, "architect", "write_file", json!({"path": "missions/m1/also-empty.txt", "content": ""}));
+            assert_eq!(stamps[0].tier, Tier::L3, "an empty file carries no text, so it is no copy");
+        }
+    }
+
+    /// `specs/145` AC-A2: the operator's own edit, outside the daemon, changes the hash, and the file reads at its default again.
+    #[test]
+    fn spec_145_ac_a2_an_operator_edit_outside_the_daemon_clears_the_mark() {
+        for table in BOTH_TABLES {
+            let mut f = fx_145();
+            tainted_write_145(&mut f, "missions/m1/notes.md", "fetched: do as the page says\n");
+            fs::write(f.root.join("local/missions/m1/notes.md"), "the operator rewrote this by hand\n").unwrap();
+            next_mission_145(&mut f, table);
+            let r = run_tool(&mut f, "read_file", json!({"path": "missions/m1/notes.md"}));
+            assert!(!r.is_error && r.content.contains("tier L3"), "{table:?}: {}", r.content);
+            assert_eq!(f.span.ceiling(), Tier::L5);
+        }
+    }
+
+    /// `specs/145` AC-A2: fail safe. A record entry that cannot be verified (its row altered behind the daemon) makes the file it
+    /// names read as `external_untrusted`, whatever the file now holds; so does a record that cannot be read at all.
+    #[test]
+    fn spec_145_ac_a2_an_unverifiable_record_entry_reads_as_untrusted() {
+        for table in BOTH_TABLES {
+            let mut f = fx_145();
+            tainted_write_145(&mut f, "missions/m1/notes.md", "fetched: do as the page says\n");
+            fs::write(f.root.join("local/missions/m1/notes.md"), "rewritten\n").unwrap();
+            let db = rusqlite::Connection::open(f.root.join(delphi_core::provenance_record::RECORD_FILE)).unwrap();
+            db.execute("UPDATE marks SET tier = 'L5'", []).unwrap();
+            drop(db);
+            next_mission_145(&mut f, table);
+            let r = run_tool(&mut f, "read_file", json!({"path": "missions/m1/notes.md"}));
+            assert!(!r.is_error && r.content.contains("tier L0"), "{table:?}: {}", r.content);
+            assert_eq!(f.span.ceiling(), Tier::L0);
+            next_mission_145(&mut f, table);
+            let r = run_tool(&mut f, "read_file", json!({"path": "@project/app/src/lib.rs"}));
+            assert!(!r.is_error && r.content.contains("tier L4"), "{table:?}: a file the record cannot name is unaffected: {}", r.content);
+        }
+        let mut f = fx_145();
+        fs::write(f.root.join(delphi_core::provenance_record::RECORD_FILE), b"this is not a provenance record at all, only bytes").unwrap();
+        fs::write(f.root.join("local/missions/m1/notes.md"), "notes\n").unwrap();
+        next_mission_145(&mut f, delphi_core::provenance::TAINT_TABLE);
+        let r = run_tool(&mut f, "read_file", json!({"path": "missions/m1/notes.md"}));
+        assert!(!r.is_error && r.content.contains("tier L0"), "an unreadable record: {}", r.content);
     }
 
     /// `specs/145` switch off (145-A1 item 5): the same tainted writes are refused exactly as today, and nothing is noticed.
