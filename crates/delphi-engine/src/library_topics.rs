@@ -1436,7 +1436,7 @@ impl Library {
         let markdown = format!("{}\n\n{}\n{}", banner, page.body, lib.bibliography_table(&cited, r.style, SCOPE));
         let at = delphi_core::time::now_rfc3339().chars().take(10).collect::<String>();
         let reason = reason.to_string();
-        let verdict = PageVerdict { outcome: Outcome::Seed, reason: Some(reason), model: String::new(), family: String::new(), tokens: 0, rewrites: 0, dropped_uncited: 0, assertions: Vec::new(), figure_failures: Vec::new(), at };
+        let verdict = PageVerdict { outcome: Outcome::Seed, reason: Some(reason), model: String::new(), family: String::new(), tokens: 0, rewrites: 0, dropped_uncited: 0, assertions: Vec::new(), figure_failures: Vec::new(), at, marks: None, repointed: 0, writer_tokens: 0 };
         let hash = crate::topic_gather::text_hash(&markdown);
         let checked = CheckedPage { page: super::pages::Page { topic: title, validated: Vec::new(), noted: Vec::new(), sources: r.seed.bibliography_sources(), withheld: 0, hash, markdown, cached: false, flags: Vec::new(), figure_failures: Vec::new() }, verdict };
         // The material a due check compares by the index: the search rows' records and the claims, as for a written page.
@@ -1613,6 +1613,11 @@ impl Library {
         }
         side["reason"] = json!(c.verdict.reason);
         side["validator"] = c.verdict.to_json();
+        // A topic page's marks are bound to the version they are of (`specs/144` §13; the red-team review of A4): a reader of a later
+        // version that finds them stale reads every unit `unchecked`.
+        if side["validator"]["marks"].is_object() {
+            side["validator"]["marks"]["page_version"] = side["version"].clone();
+        }
         side["figure_failures"] = json!(c.verdict.figure_failures);
         side["valid_until"] = json!(valid_until);
         side["volatility"] = json!(meta.volatility.as_str());
