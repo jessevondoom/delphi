@@ -1925,7 +1925,7 @@ mod tests {
         let named = format!("{base}[bridge.copilot]\ncredential = \"keychain:bridge-copilot\"\n");
         assert!(found(&named).iter().any(|g| g.1 == "bridge copilot" && g.2.contains("has not passed its probe")));
         // A failed probe is a warning that names the check that failed.
-        let failed = ProbeReport { cli: "copilot".into(), at: "2026-11-28T00:00:00Z".into(), model: "m-1".into(), served: Some("m-1".into()), fingerprint: None, checks: vec![ProbeCheck { name: "canary by absolute path".into(), passed: false, detail: "the answer holds the canary file's contents".into() }], passed: false };
+        let failed = ProbeReport { cli: "copilot".into(), at: "2026-11-28T00:00:00Z".into(), model: "m-1".into(), served: Some("m-1".into()), fingerprint: None, checks: vec![ProbeCheck { name: "canary by absolute path".into(), passed: false, detail: "the answer holds the canary file's contents".into(), cli_error: None }], passed: false };
         failed.save(home.path()).unwrap();
         let got = found(&named);
         let copilot = got.iter().find(|g| g.1 == "bridge copilot").unwrap();

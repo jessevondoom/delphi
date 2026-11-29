@@ -268,9 +268,19 @@ fn bridge_test(home: &Path, ws_dir: &Path, token: &Secret) -> Result<Passed, Str
 fn bridge_probe(cli: delphi_engine::harness::Cli, program: &str, model: &str, home: &Path, ws_dir: &Path, token: &Secret) -> Result<Passed, String> {
     use delphi_engine::harness_single as bridge;
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(|e| e.to_string())?;
-    let r = rt.block_on(bridge::probe(cli, program, model, token, &bridge::roots(home), &[ws_dir.to_path_buf()], std::time::Duration::from_secs(120)));
+    // Amendment C1: the probe uses copilot's package cache, as the bridge's calls do; its first call may take up to 240 s to fill it.
+    let cache = bridge::copilot_cache_dir(home);
+    let r = rt.block_on(bridge::probe(cli, program, model, token, &bridge::roots(home), &[ws_dir.to_path_buf()], Some(&cache), std::time::Duration::from_secs(120)));
     let _ = r.save(home);
-    let lines: Vec<String> = r.checks.iter().map(|c| format!("{} {}: {}", if c.passed { "✓" } else { "✗" }, c.name, c.detail)).collect();
+    let lines: Vec<String> = r
+        .checks
+        .iter()
+        .map(|c| match &c.cli_error {
+            // The CLI's own error line, redacted, under the check it failed.
+            Some(said) => format!("✗ {}: {}\n        the CLI said: {said}", c.name, c.detail),
+            None => format!("{} {}: {}", if c.passed { "✓" } else { "✗" }, c.name, c.detail),
+        })
+        .collect();
     match (r.passed, r.fingerprint.clone()) {
         (true, Some(f)) => Ok(Passed { summary: format!("probe passed for model `{model}` (served: {})\n    {}", r.served.as_deref().unwrap_or("?"), lines.join("\n    ")), probed: Some(f) }),
         _ => Err(format!("probe failed; {} stays ineligible for single calls\n    {}", cli.program(), lines.join("\n    "))),
@@ -293,7 +303,7 @@ fn setup_codex(home: &Path) -> i32 {
     use delphi_engine::harness_single as bridge;
     println!("Delphi bridge setup: codex\n");
     let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return 1 };
-    let r = rt.block_on(bridge::probe(Cli::Codex, "codex", "", &Secret::new(String::new(), None), &bridge::roots(home), &[], std::time::Duration::from_secs(1)));
+    let r = rt.block_on(bridge::probe(Cli::Codex, "codex", "", &Secret::new(String::new(), None), &bridge::roots(home), &[], None, std::time::Duration::from_secs(1)));
     let _ = r.save(home);
     println!("codex is not eligible for single calls through the bridge, by design: the launch cannot be built with its tools off by construction.");
     for c in &r.checks {
