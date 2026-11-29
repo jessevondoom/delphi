@@ -50,7 +50,7 @@ A reader should know what the subject is after the first sentence, and be able t
    where `slug` is the lowercase hyphenated query for the other topic.
 2. **Title**: `# Title`.
 3. **Lead**: one to three paragraphs before the first `##`. It stands alone as a summary.
-4. **Infobox**: a two-column table, `| Attribute | Summary |`, three to six rows of key facts. A table needs a caption line with a citation next to it.
+4. **Infobox** (search pages only; a topic page has none, `specs/144` A2): a two-column table, `| Attribute | Summary |`, three to six rows of key facts. A table needs a caption line with a citation next to it, and on any page each row carries its own citation.
 5. **Contents**: `## Contents` as a numbered list of anchor links, only when there are two or more `##` sections. The slug is the heading in lowercase with spaces as hyphens:
    ```markdown
    1. [Section](#section-slug)
@@ -63,7 +63,7 @@ A reader should know what the subject is after the first sentence, and be able t
      ```
      Use only assets listed in the records, and cite the source the asset belongs to.
    - Or ask Delphi to render a chart or diagram from cited records with a fenced ` ```figure ` block holding one JSON object with `"type"` (`bar`, `line`, `pie`, `flow`, `tree`, `sequence`, `timeline`, `matrix`, etc.), `"title"`, inline `"data"` (charts) or `"nodes"`/`"edges"` (diagrams), and `"from": ["c-...", "s-..."]`. Every number in a chart's data must appear in a record named in `"from"`, and every diagram node label must appear in your page text. Never write `Figure made by ...` or picture credits; the daemon writes those lines.
-7. **Citations**: `[c-id]` for a claim and `[s-id]` for a source, after the sentence or paragraph they support, using only ids you were given.
+7. **Citations**: `[c-id]` for a claim and `[s-id]` for a source, using only ids you were given. On a topic page every sentence, list item and table row carries its own, after it (`specs/144` §2.2), and a sentence no record states is left out. On a search page a citation may follow the sentence or paragraph it supports.
 8. Do not write the banner or a bibliography table. The daemon adds them; its table is the page's References.
 
 ## Disambiguation page
