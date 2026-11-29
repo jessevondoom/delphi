@@ -151,3 +151,7 @@ A topic counts when the operator, reading its page against its seed, judges both
 
   - **Reading:** misattribution (support found in another given record) is the largest class; A3 covers about a quarter of the failing units.
   - **Next (proposed):** investigate the writer/validator material mismatch, then amendment 144-A4 (citation repair), then arm A0c with A3 and A4.
+- **S6 under 144-A4 (published and marked), binary:** `delphi-kv2` from `knowledge-v2` at `2dc82192` (2026-11-29). It carries A4 S2, S1 and S3, 143 C1 and 145 A2.
+  - The standard is now the proportionate one of A4: pages publish when the hard lines hold, every statement carries a mark, and the validator samples.
+  - **What the operator judges:** value against the seeds (at least 60% of the 15), material errors in leads (at most 2 pages), and tokens per page (under 40,000).
+  - **Before the build:** the integrity-only replay of S6 is not built, so the 15 topics are built directly.
