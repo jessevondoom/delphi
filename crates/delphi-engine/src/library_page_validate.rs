@@ -808,9 +808,9 @@ impl Library {
             for a in cl["anchors"].as_array().into_iter().flatten().filter(|a| self.counts(a)) {
                 let (Some(sid), Some(quote)) = (a["source_id"].as_str(), a["quote"].as_str()) else { continue };
                 let Some((mut p, _)) = source_part(sid, Some("")) else { continue };
-                // The paragraph of the capture the anchor's quote is in, else the quote itself.
-                let q = norm_ws(quote);
-                p.shown = p.capture.split("\n\n").find(|para| norm_ws(para).contains(&q)).map(|para| para.chars().take(EXCERPT_MAX).collect()).unwrap_or_else(|| quote.to_string());
+                // The paragraph of the capture the anchor's quote is in, cut around the quote, else the quote itself (A4-S2: a long
+                // paragraph's first part rarely holds the quote).
+                p.shown = p.capture.split("\n\n").find_map(|para| super::page_units::passage_around(para, quote, EXCERPT_MAX)).unwrap_or_else(|| quote.to_string());
                 if !parts.iter().any(|x: &SourcePart| x.from == p.from && x.shown == p.shown) {
                     parts.push(p);
                 }
@@ -1280,6 +1280,47 @@ mod topic_unit_tests {
         assert_eq!((m.text_kind, m.parts.len()), ("claim", 1));
         let contract = contract(&q);
         assert!(contract.contains("CLAIM TEXT: Harbour tides turn twice daily.") && contract.contains(&format!("SOURCE TEXT (s-{}): The tide turns", fx.sid)), "{contract}");
+    }
+
+    /// A4-S2: a draft citing a claim the writer had, whose quote lies deep in a capture stored as one long paragraph (as a host capture
+    /// is), reaches the validator with that quote in the claim's source text, and is not called fabricated. Before the fix the validator
+    /// was shown the paragraph's first 4 KB only, so the claim's record held no text that stated it.
+    #[test]
+    fn a_claim_quoted_deep_in_one_long_paragraph_is_shown_with_its_quote() {
+        let mut fx = fixture();
+        let filler: String = (0..400).map(|n| format!("The gauge at post {n} was read each morning. ")).collect();
+        let quote = "The harbour gauge reads highest an hour after dawn.";
+        let p = fx._home.path().join("gauges.md");
+        std::fs::write(&p, format!("# Gauges\n\n{filler}{quote} {filler}\n")).unwrap();
+        let sid = fx.lib.add_file(&p, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
+        let c = fx.lib.add_claim("The harbour gauge reads highest an hour after dawn.", &Default::default(), &[super::super::claims::AnchorSpec { source_id: sid.clone(), locator: Some("¶1".into()), quote: quote.into(), ..Default::default() }]).unwrap()["id"].as_str().unwrap().to_string();
+        fx.g.claims.push(fx.lib.claim(&c).unwrap());
+        let body = format!("# Harbour tides\n\nThe harbour gauge reads highest an hour after dawn [{c}].\n");
+        let cc = c.clone();
+        let v = script(move |q| {
+            // A validator that says "fabricated" when the cited claim's source text does not hold the quote, as the trial's did.
+            let shown = q.material.iter().find(|m| m.id == cc).is_some_and(|m| m.parts.iter().any(|p| p.shown.contains(quote)));
+            vec![verdict(1, Judgement::NoAssertion, None, None), if shown { verdict(2, Judgement::Supported, Some(&cc), Some(quote)) } else { verdict(2, Judgement::FabricatedCitation, Some(&cc), None) }]
+        });
+        let page = build(&fx, &body, &v);
+        let q = v.1.lock().unwrap()[0].clone();
+        let m = q.material.iter().find(|m| m.id == c).expect("the cited claim is in the validator's material");
+        assert!(m.parts.iter().any(|p| p.shown.contains(quote) && p.shown.chars().count() <= EXCERPT_MAX), "{:?}", m.parts.iter().map(|p| p.shown.chars().count()).collect::<Vec<_>>());
+        assert!(page.verdict.assertions.iter().all(|a| a.judgement != Judgement::FabricatedCitation), "{:?}", page.verdict);
+        assert_eq!(page.verdict.outcome, Outcome::Pass, "{:?}", page.verdict);
+    }
+
+    /// A4-S2: the cut around a quote holds the quote, fits its cap and starts and ends at sentence ends; a paragraph that fits is whole.
+    #[test]
+    fn the_cut_around_a_quote_holds_it() {
+        use super::super::page_units::passage_around;
+        let long: String = (0..300).map(|n| format!("Sentence number {n} says little. ")).collect();
+        let para = format!("{long}The quoted words are here. {long}");
+        let cut = passage_around(&para, "quoted words are", 600).unwrap();
+        assert!(cut.contains("The quoted words are here.") && cut.chars().count() <= 600, "{cut}");
+        assert!(cut.starts_with("Sentence number") && cut.ends_with('.'), "{cut}");
+        assert_eq!(passage_around("Short. The quote.", "The quote", 600).as_deref(), Some("Short. The quote."));
+        assert_eq!(passage_around("Short.", "absent", 600), None);
     }
 
     /// AC-18: a compound unit with one unsupported assertion fails, and so does a planted strengthened statement ("may" made "does",
