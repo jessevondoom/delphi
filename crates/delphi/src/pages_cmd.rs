@@ -574,7 +574,10 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
                     return 2;
                 }
             }
-            let Some(ws) = ws_dir else { return 4 };
+            let Some(ws) = ws_dir else {
+                eprintln!("delphi pages replay-failed: no workspace; pass --workspace <name>");
+                return 4;
+            };
             replay_failed(home, ws, since.as_deref(), rest.iter().any(|a| a == "--json"))
         }
         Some("rebuild") => {

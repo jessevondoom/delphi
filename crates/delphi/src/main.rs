@@ -1255,7 +1255,7 @@ fn cmd_pages(args: &[String]) -> i32 {
         let ws = resolve_ws_quiet(args).filter(|d| d.is_dir());
         return pages_cmd::cli(args, &home::delphi_home(flag(args, "--home").as_deref()), ws.as_deref());
     }
-    if !matches!(args.first().map(String::as_str), Some("search" | "expand" | "rebuild" | "seeds" | "retitle")) {
+    if !matches!(args.first().map(String::as_str), Some("search" | "expand" | "rebuild" | "seeds" | "retitle" | "replay-failed")) {
         return pages_cmd::cli(args, &home::delphi_home(flag(args, "--home").as_deref()), None);
     }
     let (home, ws) = match resolve_ws("pages", args) {
