@@ -130,3 +130,24 @@ A topic counts when the operator, reading its page against its seed, judges both
 - **A0b binary:** `delphi-kv2` built from `knowledge-v2` at `ac71cf63` (2026-11-28). It carries 144-A1 (unmarked units dropped before validation), 144-A2 (the brief and the writer's skill agree with the marker rule; `pages replay-failed`) and 139-A1 (a seed from passages alone). Before A0b, `pages replay-failed` gives an estimate on A0's logged drafts.
 - **`pages replay-failed` (2026-11-28) on A0's logged drafts:** 0 of 18 would pass (20 logged; 2 skipped as untraceable search-page drafts). The replay judged drafts written under the old brief against the topics' material as it is now, so the number is not an estimate of A0b. What it did show: most `unchecked` units failed mechanical pinpoint checks (the neighbouring-qualifier test, fragments, lead-ins), not the validator's judgement. Amendment 144-A3 fixes these.
 - **A0b binary (final):** `delphi-kv2` built from `knowledge-v2` at `65a0f856` (2026-11-28). It carries 144-A1, A2 and A3, and 139-A1, and supersedes `ac71cf63`.
+- **A0b (2026-11-29, 03:01 to 05:20 UTC): failed, 0 of 14 attempted topics delivered.**
+  - **Binary:** the daemon ran `05a61614` (started 2026-11-28 21:36 local), so the arm carried 144-A1, A2 and 139-A1 but **not A3**. A3's build (`65a0f856`) came after the arm began.
+  - **The 28 failed drafts' failing units:**
+
+    | Units | Reason |
+    | --: | :-- |
+    | 158 | the passage is from a record the unit does not cite |
+    | 84 | no cited record states it |
+    | 79 | not whole sentences (A3) |
+    | 58 | adjacent qualifier (A3) |
+    | 52 | fabricated citation (the validator's material lacked an id the writer had: suspected defect) |
+    | 34 | not in the cited record's source text |
+    | 28 | a pronoun left without its subject |
+    | 9 | lead-in |
+    | 3 | overstated |
+    | 2 | too much deleted |
+    | 2 | conflict |
+    | 1 | no cited lead |
+
+  - **Reading:** misattribution (support found in another given record) is the largest class; A3 covers about a quarter of the failing units.
+  - **Next (proposed):** investigate the writer/validator material mismatch, then amendment 144-A4 (citation repair), then arm A0c with A3 and A4.
