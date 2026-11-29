@@ -1376,7 +1376,8 @@ pub struct Session {
     rx: mpsc::Receiver<Event>,
     pgid: i32,
     exited: bool,
-    /// The last few KB of the CLI's stderr, kept only while the error log is on (`specs/039`); the CLI's stderr is otherwise discarded.
+    /// The last few KB of the CLI's stderr, kept only while the error log is on (`specs/039`) or for a single call (`specs/143` C1: its
+    /// error line is reported, redacted); the CLI's stderr is otherwise discarded.
     stderr_tail: std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
     stderr_task: Option<tokio::task::JoinHandle<()>>,
     /// The app-server transport's writer: replies and the handshake go through it (it owns the child's stdin).
@@ -1453,7 +1454,7 @@ impl Session {
         }
         let std_cmd = plain_command(Limits { cpu_secs: None, max_file_bytes: None, max_open_files: Some(4096), proc_headroom: None }, &env, &l.program, args(l));
         let mut cmd = tokio::process::Command::from(std_cmd);
-        cmd.current_dir(&l.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if delphi_core::elog::enabled(delphi_core::elog::Level::Error) { Stdio::piped() } else { Stdio::null() }).kill_on_drop(true);
+        cmd.current_dir(&l.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if l.profile.single_call || delphi_core::elog::enabled(delphi_core::elog::Level::Error) { Stdio::piped() } else { Stdio::null() }).kill_on_drop(true);
         let mut child = cmd.spawn().map_err(|e| format!("cannot start `{}`: {}", l.program, e))?;
         let pgid = child.id().unwrap_or(0) as i32;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
@@ -1596,7 +1597,8 @@ impl Session {
         Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false })
     }
 
-    /// The tail of the CLI's stderr (empty unless the error log was on when it started). Raw: the caller redacts it.
+    /// The tail of the CLI's stderr (empty unless the error log was on when it started, or it is a single call). Raw: the caller
+    /// redacts it.
     pub async fn stderr_tail(&mut self) -> String {
         // The pipe closes when the process (group) is gone; give the reader a moment to take the last bytes.
         if let Some(h) = self.stderr_task.take() {
