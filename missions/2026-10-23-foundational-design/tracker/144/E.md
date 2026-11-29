@@ -127,3 +127,4 @@ A topic counts when the operator, reading its page against its seed, judges both
   - **What it did not test:** the evidence and validator design. No draft reached the validator.
   - **The operator's words:** "make the fixes and we'll try again".
   - **Next:** amendment 144-A1, then a fresh arm A0b on all 15 topics with the fixed binary.
+- **A0b binary:** `delphi-kv2` built from `knowledge-v2` at `ac71cf63` (2026-11-28). It carries 144-A1 (unmarked units dropped before validation), 144-A2 (the brief and the writer's skill agree with the marker rule; `pages replay-failed`) and 139-A1 (a seed from passages alone). Before A0b, `pages replay-failed` gives an estimate on A0's logged drafts.
