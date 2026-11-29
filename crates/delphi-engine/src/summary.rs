@@ -562,7 +562,23 @@ impl Engine {
         };
         let prompt = format!("{}\n\n{}\n\nAnswer in at most about {} tokens.", ipr.system_sections().join("\n\n"), ipr.first_user_text(), max_tokens);
         let (prompt_hash, prompt_bytes, estimate) = (crate::seat::prompt_hash("", &prompt), prompt.len() as u64, (prompt.len() / 4) as u64);
-        let launch = bridge::launch_for(cli, &program, &key.model_id, prompt, &home, Some(token));
+        // Amendment C1: copilot's package cache, kept across calls and checked against its manifest before every launch. A cache
+        // holding anything else fails the launch (and is emptied); the error log says why, the notice carries `launch`.
+        let cache = if cli == crate::harness::Cli::Copilot {
+            match bridge::CacheUse::open(&bridge::copilot_cache_dir(&self.ws.home), &program, &outside) {
+                Ok(c) => Some(c),
+                Err(why) => {
+                    delphi_core::elog::error("harness", "single_call_launch", &why, serde_json::json!({"harness": harness}));
+                    return Err(CallError::Launch.into());
+                }
+            }
+        } else {
+            None
+        };
+        let launch = bridge::launch_for(cli, &program, &key.model_id, prompt, &home, cache.as_ref().map(bridge::CacheUse::dir), Some(token));
+        // A call into an empty cache unpacks copilot's package first: it is allowed `FILL_TIMEOUT`; every other call the bridge's limit.
+        let limit = std::time::Duration::from_secs(cfg.routing.single_call_harness_timeout_secs);
+        let limit = if cache.as_ref().is_some_and(|c| c.first_fill) { limit.max(bridge::FILL_TIMEOUT) } else { limit };
         // The ledger: one line now, one when the call ends. A call that is dropped (its job was cancelled, the daemon stops) is
         // ended as `stopped` and counts with the estimate.
         static CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -573,7 +589,12 @@ impl Engine {
         // `home` is removed when it goes out of scope: after an answer, an error, a timeout, a tool request, and when this call
         // is dropped because its job was cancelled.
         let mut seen = bridge::Seen::default();
-        let answer = bridge::run_in(&launch, Some(&home), std::time::Duration::from_secs(cfg.routing.single_call_harness_timeout_secs), &mut seen).await;
+        let answer = bridge::run_in(&launch, Some(&home), limit, &mut seen).await;
+        drop(cache);
+        if let (Err(e), Some(line)) = (&answer, &seen.error) {
+            // The CLI's own words, redacted (the bridge's token is registered with the redactor when it is read).
+            delphi_core::elog::error("harness", "single_call_failed", &self.secrets.redact(line), serde_json::json!({"harness": harness, "cause": e.cause().code()}));
+        }
         let (tokens, tokens_out, estimated, outcome) = match &answer {
             Ok(a) => (a.tokens, a.tokens_out, a.estimated, "ok".to_string()),
             Err(e) if seen.tokens > 0 => (seen.tokens, 0, false, e.cause().code().to_string()),

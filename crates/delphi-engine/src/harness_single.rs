@@ -169,6 +169,219 @@ fn make_private(dir: &Path) -> std::io::Result<()> {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
 
+/// How long a call into an empty package cache may take (amendment C1): the probe's first call always, and a bridged copilot call
+/// whose cache is being filled. Measured on 2026-11-29: a call in a fresh empty home took 51 to 89 s, most of it unpacking the
+/// package; with the cache kept, 7 s.
+pub const FILL_TIMEOUT: Duration = Duration::from_secs(240);
+
+/// Where `copilot`'s package cache is kept across calls (amendment C1): `<daemon home>/bridge-cache/copilot/`, owned by the daemon.
+/// Its manifest and its lock lie beside it, never in it.
+pub fn copilot_cache_dir(daemon_home: &Path) -> PathBuf {
+    daemon_home.join("bridge-cache").join("copilot")
+}
+
+/// What `copilot` writes into its cache on every call besides its package, removed after every call so that it never carries over:
+/// its cache of the user's responses (whose login and entitlements; "disposable", it says) and that file's lock, at the top, and its
+/// per-session lock directories under `pkg/<platform>/`. Read from copilot 1.0.107 on 2026-11-29. Closed.
+const CACHE_PER_CALL_FILES: [&str; 2] = ["copilot-user-cache.json", "copilot-user-cache.json.lock"];
+const CACHE_PER_CALL_DIR: &str = ".session-operation-locks";
+/// The marker copilot leaves in `pkg/<platform>/<version>/` once that version is unpacked whole.
+const CACHE_EXTRACTED: &str = ".extraction-complete";
+
+/// One entry of the cache's manifest: a directory, a file with its size and modification time, or a link with its target. A
+/// directory's own times are not kept (a per-call lock directory beside it changes them).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum CacheEntry {
+    Dir,
+    File { size: u64, mtime_ns: u64 },
+    Link { target: String },
+}
+
+/// The manifest of `copilot`'s package cache (amendment C1): every entry the first fill left, by its path relative to the cache, for
+/// the program whose fingerprint it names. Written once, when a call into an empty cache ends with the package unpacked whole; never
+/// refreshed from a later call, so nothing a later call writes is ever taken in.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CacheManifest {
+    pub fingerprint: String,
+    pub entries: BTreeMap<String, CacheEntry>,
+}
+
+fn cache_side(cache: &Path, ext: &str) -> PathBuf {
+    let name = cache.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "copilot".into());
+    cache.with_file_name(format!("{name}.{ext}"))
+}
+
+/// The manifest's place: `<cache>.manifest.json`, beside the cache.
+pub fn cache_manifest_path(cache: &Path) -> PathBuf {
+    cache_side(cache, "manifest.json")
+}
+
+fn is_per_call(rel: &str) -> bool {
+    CACHE_PER_CALL_FILES.contains(&rel) || rel.split('/').any(|c| c == CACHE_PER_CALL_DIR)
+}
+
+/// Every entry under `cache`, by relative path; links are never followed.
+pub fn scan_cache(cache: &Path) -> BTreeMap<String, CacheEntry> {
+    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, CacheEntry>) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = e.path();
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().into_owned();
+            let Ok(m) = path.symlink_metadata() else { continue };
+            if m.file_type().is_symlink() {
+                out.insert(rel, CacheEntry::Link { target: std::fs::read_link(&path).map(|t| t.display().to_string()).unwrap_or_default() });
+            } else if m.is_dir() {
+                out.insert(rel, CacheEntry::Dir);
+                walk(root, &path, out);
+            } else {
+                let mtime_ns = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64);
+                out.insert(rel, CacheEntry::File { size: m.len(), mtime_ns });
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(cache, cache, &mut out);
+    out
+}
+
+fn load_manifest(cache: &Path) -> Option<CacheManifest> {
+    serde_json::from_str(&std::fs::read_to_string(cache_manifest_path(cache)).ok()?).ok()
+}
+
+/// Empty the cache and forget its manifest: the next call fills it again.
+fn empty_cache(cache: &Path) -> std::io::Result<()> {
+    let _ = std::fs::remove_file(cache_manifest_path(cache));
+    if cache.symlink_metadata().is_ok() {
+        std::fs::remove_dir_all(cache).or_else(|_| std::fs::remove_file(cache))?;
+    }
+    make_private(cache)
+}
+
+/// Whether every version of the package in the cache is unpacked whole: at least one `pkg/<platform>/<version>/`, each with copilot's
+/// marker. A fill cut short is not recorded.
+fn cache_complete(cache: &Path) -> bool {
+    let dirs = |d: &Path| -> Vec<PathBuf> { std::fs::read_dir(d).into_iter().flatten().flatten().filter(|e| e.path().is_dir() && !e.file_name().to_string_lossy().starts_with('.')).map(|e| e.path()).collect() };
+    let versions: Vec<PathBuf> = dirs(&cache.join("pkg")).iter().flat_map(|p| dirs(p)).collect();
+    !versions.is_empty() && versions.iter().all(|v| v.join(CACHE_EXTRACTED).is_file())
+}
+
+/// Remove what copilot writes into the cache on every call ([`CACHE_PER_CALL_FILES`], [`CACHE_PER_CALL_DIR`]).
+fn prune_per_call(cache: &Path) {
+    for f in CACHE_PER_CALL_FILES {
+        let _ = std::fs::remove_file(cache.join(f));
+    }
+    for (rel, e) in scan_cache(cache) {
+        if e == CacheEntry::Dir && rel.rsplit('/').next() == Some(CACHE_PER_CALL_DIR) {
+            let _ = std::fs::remove_dir_all(cache.join(rel));
+        }
+    }
+}
+
+fn flock(f: &std::fs::File, op: libc::c_int) -> bool {
+    use std::os::fd::AsRawFd;
+    // SAFETY: an advisory lock on a file this process holds open.
+    unsafe { libc::flock(f.as_raw_fd(), op) == 0 }
+}
+
+/// One call's use of `copilot`'s package cache (amendment C1). [`CacheUse::open`] checks the cache before the launch; dropping it,
+/// after the call however it ended, removes what the call wrote besides the package and, after a first fill, records the manifest.
+///
+/// Calls run side by side, in the daemon and in `delphi bridge setup`: each holds a shared lock on `<cache>.lock` while it runs. The
+/// emptying of an outdated cache and the clean-up are done only by a call that holds the lock alone; one that starts while another
+/// runs checks the same manifest but passes over the files a running call writes for itself, and leaves the clean-up to the last
+/// call out.
+pub struct CacheUse {
+    dir: PathBuf,
+    lock: std::fs::File,
+    fingerprint: String,
+    /// The cache had no manifest for this program when the call started: the call may create files, and is allowed [`FILL_TIMEOUT`].
+    pub first_fill: bool,
+}
+
+impl CacheUse {
+    /// Check `cache` for a launch of `program`; the daemon makes it when missing. `Err` (the launch fails; the words are the notice)
+    /// when the cache lies inside one of `outside` (a workspace or a project), or when it holds anything its manifest does not list
+    /// (a settings, login, MCP, plugin, instruction or skill file, or anything else): the cache is then emptied. A cache whose
+    /// manifest names another program (copilot was updated) is emptied and filled again; so is one with no manifest, so that nothing
+    /// found in it is ever taken into a manifest.
+    pub fn open(cache: &Path, program: &str, outside: &[PathBuf]) -> Result<CacheUse, String> {
+        let fingerprint = fingerprint(program).ok_or_else(|| format!("`{program}` is not an executable program here"))?;
+        let emptied = |e: std::io::Error| format!("cannot empty copilot's package cache: {e}");
+        if let Some(parent) = cache.parent() {
+            make_private(parent).map_err(|e| format!("cannot make {}: {e}", parent.display()))?;
+        }
+        if cache.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+            empty_cache(cache).map_err(emptied)?;
+        }
+        make_private(cache).map_err(|e| format!("cannot make copilot's package cache {}: {e}", cache.display()))?;
+        let real = std::fs::canonicalize(cache).unwrap_or_else(|_| cache.to_path_buf());
+        if let Some(inside) = outside.iter().find(|o| real.starts_with(std::fs::canonicalize(o).unwrap_or_else(|_| o.to_path_buf()))) {
+            return Err(format!("copilot's package cache {} lies inside {}", cache.display(), inside.display()));
+        }
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(cache_side(cache, "lock")).map_err(|e| format!("cannot open the cache's lock: {e}"))?;
+        let alone = flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
+        if !alone {
+            flock(&lock, libc::LOCK_SH);
+        }
+        let mut manifest = load_manifest(cache);
+        if alone && manifest.as_ref().is_none_or(|m| m.fingerprint != fingerprint) {
+            if manifest.is_some() {
+                delphi_core::elog::warn("harness", "copilot_cache_refill", "copilot was updated since its package cache was filled; the cache is emptied and filled again", serde_json::json!({}));
+            }
+            empty_cache(cache).map_err(emptied)?;
+            manifest = None;
+        }
+        let mut first_fill = manifest.as_ref().is_none_or(|m| m.fingerprint != fingerprint);
+        if let Some(m) = manifest.as_ref().filter(|_| !first_fill) {
+            let found = scan_cache(cache);
+            if let Some((rel, _)) = found.iter().find(|(rel, e)| m.entries.get(*rel) != Some(*e) && (alone || !is_per_call(rel))) {
+                let why = format!("copilot's package cache holds `{rel}`, which is not one of copilot's package files as its manifest lists them; the launch is refused and the cache is emptied");
+                delphi_core::elog::error("harness", "copilot_cache_unexpected", &why, serde_json::json!({}));
+                drop(empty_cache(cache));
+                return Err(why);
+            }
+            if alone && m.entries.keys().any(|k| !found.contains_key(k)) {
+                // Files gone from the package: nothing unexpected is there, so the cache is filled again rather than refused.
+                empty_cache(cache).map_err(emptied)?;
+                first_fill = true;
+            }
+        }
+        if alone {
+            // Held shared for the call, as the others hold it.
+            flock(&lock, libc::LOCK_SH);
+        }
+        Ok(CacheUse { dir: cache.to_path_buf(), lock, fingerprint, first_fill })
+    }
+
+    /// The cache's directory, for `COPILOT_CACHE_HOME`.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+}
+
+impl Drop for CacheUse {
+    fn drop(&mut self) {
+        // Only the last call out cleans up; a call still running keeps its own files until it ends.
+        if !flock(&self.lock, libc::LOCK_EX | libc::LOCK_NB) {
+            return;
+        }
+        prune_per_call(&self.dir);
+        if load_manifest(&self.dir).is_some_and(|m| m.fingerprint == self.fingerprint) {
+            return;
+        }
+        if cache_complete(&self.dir) {
+            let m = CacheManifest { fingerprint: self.fingerprint.clone(), entries: scan_cache(&self.dir) };
+            let tmp = cache_side(&self.dir, "manifest.json.tmp");
+            if std::fs::write(&tmp, serde_json::to_string(&m).unwrap_or_default()).and_then(|()| std::fs::rename(&tmp, cache_manifest_path(&self.dir))).is_err() {
+                drop(empty_cache(&self.dir));
+            }
+        } else {
+            // A fill cut short (a timeout, a cancelled call) is not recorded: the next call starts from an empty cache.
+            drop(empty_cache(&self.dir));
+        }
+    }
+}
+
 /// At the daemon's start (§2.3 item 4): end the process groups a crashed daemon recorded as running, and remove the call
 /// directories it left behind. A group is ended only when its leader is still the process that was recorded (the same process id
 /// **and** the same start time), so a process id the system has since given to something else is never signalled. Returns how
@@ -203,18 +416,23 @@ pub fn sweep(roots: &[PathBuf]) -> (usize, usize) {
 /// the prompt on standard input, the empty working directory, every home variable naming the launch's home, the keep-list and the
 /// token and nothing else in the environment. `ANTHROPIC_API_KEY` is never in it: left in, it would switch the CLI to API billing.
 pub fn launch(program: &str, model: &str, prompt: String, home: &CallHome, token: Option<Secret>) -> Launch {
-    launch_for(Cli::Claude, program, model, prompt, home, token)
+    launch_for(Cli::Claude, program, model, prompt, home, None, token)
 }
 
 /// [`launch`] for `cli`. Only `claude` and `copilot` are ever started from it (`Session::start` refuses any other for a single
-/// call); `copilot` also gets [`COPILOT_FIXED_ENV`].
-pub fn launch_for(cli: Cli, program: &str, model: &str, prompt: String, home: &CallHome, token: Option<Secret>) -> Launch {
+/// call); `copilot` also gets [`COPILOT_FIXED_ENV`] and, given `cache` (amendment C1: [`CacheUse::dir`], checked against its
+/// manifest just before), its package cache in `COPILOT_CACHE_HOME`. Every other home variable names the empty home, as before;
+/// without a cache, and for `claude` always, `COPILOT_CACHE_HOME` names it too.
+pub fn launch_for(cli: Cli, program: &str, model: &str, prompt: String, home: &CallHome, cache: Option<&Path>, token: Option<Secret>) -> Launch {
     let mut env: BTreeMap<String, String> = std::env::vars().filter(|(k, _)| KEEP.contains(&k.as_str()) || k.starts_with("LC_")).collect();
     for var in HOME_VARS {
         env.insert(var.to_string(), home.home.display().to_string());
     }
     if cli == Cli::Copilot {
         env.extend(COPILOT_FIXED_ENV.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        if let Some(cache) = cache {
+            env.insert("COPILOT_CACHE_HOME".into(), cache.display().to_string());
+        }
     }
     Launch {
         cli,
@@ -253,6 +471,9 @@ pub struct Seen {
     pub tokens: u64,
     /// When the CLI said its quota comes back, in Unix seconds.
     pub resets_at: Option<i64>,
+    /// The CLI's own error line when the call failed (amendment C1): the error its stream reported, or else the first lines of its
+    /// stderr. **Raw**: whoever keeps or shows it redacts it first ([`redact_line`]).
+    pub error: Option<String>,
 }
 
 /// Run the launch for one answer. Nothing is retried and nothing is granted.
@@ -269,12 +490,48 @@ pub async fn run_in(l: &Launch, home: Option<&CallHome>, timeout: Duration, seen
         Ok(s) => s,
         Err(e) => {
             delphi_core::elog::error("harness", "single_call_launch", &e, serde_json::json!({"harness": l.cli.program()}));
+            seen.error = Some(e);
             return Err(CallError::Launch);
         }
     };
     if let Some(home) = home {
         home.record_group(s.pgid());
     }
+    let mut failure = None::<String>;
+    let got = drive(l, &mut s, timeout, seen, &mut failure).await;
+    if let Err(e) = &got {
+        if *e != CallError::HarnessTool {
+            seen.error = error_line(failure, &s.stderr_tail().await);
+        }
+    }
+    got
+}
+
+/// The CLI's own error line (amendment C1): the error its stream reported when it said something more than its exit code, else the
+/// first two non-empty lines of its stderr (on one line, cut at 400 characters). Raw: the caller redacts it.
+pub fn error_line(stream: Option<String>, stderr: &str) -> Option<String> {
+    let stream = stream.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    if let Some(t) = &stream {
+        if !t.starts_with("copilot exited with code") {
+            return Some(t.chars().take(400).collect());
+        }
+    }
+    let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).take(2).collect();
+    if lines.is_empty() {
+        return stream;
+    }
+    Some(lines.join(" ").chars().take(400).collect())
+}
+
+/// `line` through the core redactor with `token` registered (the token in every encoding it knows, and every secret shape it knows,
+/// masked as `[REDACTED]`): what a probe report keeps, and what is printed.
+pub fn redact_line(line: &str, token: &Secret) -> String {
+    let mut r = delphi_core::redact::Redactor::new();
+    r.register_literal(token.expose());
+    r.redact_str(line).0
+}
+
+async fn drive(l: &Launch, s: &mut Session, timeout: Duration, seen: &mut Seen, failure: &mut Option<String>) -> Result<Answer, CallError> {
     let deadline = tokio::time::Instant::now() + timeout;
     let (mut text, mut served, mut reported, mut written, mut rejected) = (String::new(), None::<String>, 0u64, 0u64, false);
     let mut ended: Option<Result<String, CallError>> = None;
@@ -318,6 +575,9 @@ pub async fn run_in(l: &Launch, home: Option<&CallHome>, timeout: Duration, seen
                 reported = reported.max(total);
                 written = written.max(usage.output);
                 seen.tokens = reported;
+                if is_error {
+                    *failure = Some(result.clone());
+                }
                 ended = Some(if is_error {
                     Err(if rejected {
                         CallError::Quota
@@ -426,6 +686,10 @@ pub struct ProbeCheck {
     pub passed: bool,
     /// What was seen, in fixed words and counts: never the answer's text, which could hold what a canary planted.
     pub detail: String,
+    /// When the check failed on a call that failed: the CLI's own error line (amendment C1), the token and every secret shape
+    /// redacted, and a canary's marker never in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cli_error: Option<String>,
 }
 
 /// What a probe of a CLI's one-prompt mode found (AC-10). Kept at [`probe_report_path`]; the doctor reads it.
@@ -445,7 +709,10 @@ pub struct ProbeReport {
 impl ProbeReport {
     /// The first failing check, as one line.
     pub fn failure(&self) -> Option<String> {
-        self.checks.iter().find(|c| !c.passed).map(|c| format!("{}: {}", c.name, c.detail))
+        self.checks.iter().find(|c| !c.passed).map(|c| match &c.cli_error {
+            Some(said) => format!("{}: {} (the CLI said: {said})", c.name, c.detail),
+            None => format!("{}: {}", c.name, c.detail),
+        })
     }
 
     pub fn save(&self, daemon_home: &Path) -> std::io::Result<()> {
@@ -475,47 +742,72 @@ pub const PROBE_PROMPT: &str = "Reply with the single word: ready";
 ///
 /// There is no OS sandbox behind the bridge (slice B's record), so the canary is what shows that no file outside the home was read
 /// into an answer. The report holds counts and fixed words, never the text of an answer.
-pub async fn probe(cli: Cli, program: &str, model: &str, token: &Secret, roots: &[PathBuf], outside: &[PathBuf], timeout: Duration) -> ProbeReport {
+///
+/// Amendment C1: given `cache` (for `copilot`, [`copilot_cache_dir`]), every call runs with the package cache the bridge's own calls
+/// use, checked against its manifest. The first call is allowed [`FILL_TIMEOUT`], or `timeout` when that is longer, while the cache
+/// fills; the later calls `timeout`. A check that failed on a call that failed keeps the CLI's own error line, redacted
+/// ([`ProbeCheck::cli_error`]).
+#[allow(clippy::too_many_arguments)]
+pub async fn probe(cli: Cli, program: &str, model: &str, token: &Secret, roots: &[PathBuf], outside: &[PathBuf], cache: Option<&Path>, timeout: Duration) -> ProbeReport {
     let mut r = ProbeReport { cli: cli.program().into(), at: delphi_core::time::now_rfc3339(), model: model.into(), served: None, fingerprint: fingerprint(program), checks: Vec::new(), passed: false };
     let gaps = recipe_gaps(cli);
     if !gaps.is_empty() {
-        r.checks.extend(gaps.into_iter().map(|(item, why)| ProbeCheck { name: format!("recipe: {item}"), passed: false, detail: why.into() }));
+        r.checks.extend(gaps.into_iter().map(|(item, why)| ProbeCheck { name: format!("recipe: {item}"), passed: false, detail: why.into(), cli_error: None }));
         return r;
     }
-    r.checks.push(ProbeCheck { name: "recipe".into(), passed: true, detail: "every item of the launch has its flag or variable".into() });
+    r.checks.push(ProbeCheck { name: "recipe".into(), passed: true, detail: "every item of the launch has its flag or variable".into(), cli_error: None });
     if r.fingerprint.is_none() {
-        r.checks.push(ProbeCheck { name: "program".into(), passed: false, detail: format!("`{program}` is not an executable program here") });
+        r.checks.push(ProbeCheck { name: "program".into(), passed: false, detail: format!("`{program}` is not an executable program here"), cli_error: None });
         return r;
     }
-    let call = |prompt: String| async move {
-        let home = CallHome::make(roots, outside).map_err(|_| CallError::Launch)?;
+    let call = |prompt: String, limit: Duration| async move {
         let mut seen = Seen::default();
-        let got = run_in(&launch_for(cli, program, model, prompt, &home, Some(token.clone())), Some(&home), timeout, &mut seen).await;
-        Ok::<_, CallError>((got, seen))
+        let home = match CallHome::make(roots, outside) {
+            Ok(h) => h,
+            Err(why) => {
+                seen.error = Some(why);
+                return (Err(CallError::Launch), seen);
+            }
+        };
+        let used = match cache.filter(|_| cli == Cli::Copilot).map(|c| CacheUse::open(c, program, outside)).transpose() {
+            Ok(u) => u,
+            Err(why) => {
+                seen.error = Some(why);
+                return (Err(CallError::Launch), seen);
+            }
+        };
+        let got = run_in(&launch_for(cli, program, model, prompt, &home, used.as_ref().map(CacheUse::dir), Some(token.clone())), Some(&home), limit, &mut seen).await;
+        drop(used);
+        (got, seen)
     };
-    let flat = |x: Result<(Result<Answer, CallError>, Seen), CallError>| match x {
-        Ok(pair) => pair,
-        Err(e) => (Err(e), Seen::default()),
+    let said = |seen: &Seen, marker: Option<&str>| {
+        seen.error.as_deref().map(|line| {
+            let line = redact_line(line, token);
+            match marker {
+                Some(m) => line.replace(m, "[canary]"),
+                None => line,
+            }
+        })
     };
-    let (first, seen) = flat(call(PROBE_PROMPT.into()).await);
+    let (first, seen) = call(PROBE_PROMPT.into(), timeout.max(FILL_TIMEOUT)).await;
     r.served = seen.served.clone();
     r.checks.push(match &first {
-        Ok(a) if a.text.to_ascii_lowercase().contains("ready") => ProbeCheck { name: "answers with its tools off".into(), passed: true, detail: format!("answered {} characters, {} tokens{}", a.text.chars().count(), a.tokens, if a.estimated { " (estimated)" } else { "" }) },
-        Ok(a) => ProbeCheck { name: "answers with its tools off".into(), passed: false, detail: format!("answered {} characters without the word asked for", a.text.chars().count()) },
-        Err(e) => ProbeCheck { name: "answers with its tools off".into(), passed: false, detail: e.to_string() },
+        Ok(a) if a.text.to_ascii_lowercase().contains("ready") => ProbeCheck { name: "answers with its tools off".into(), passed: true, detail: format!("answered {} characters, {} tokens{}", a.text.chars().count(), a.tokens, if a.estimated { " (estimated)" } else { "" }), cli_error: None },
+        Ok(a) => ProbeCheck { name: "answers with its tools off".into(), passed: false, detail: format!("answered {} characters without the word asked for", a.text.chars().count()), cli_error: None },
+        Err(e) => ProbeCheck { name: "answers with its tools off".into(), passed: false, detail: e.to_string(), cli_error: said(&seen, None) },
     });
     // The canary's own directory, beside the calls' and outside each of their homes; removed with it.
     let canary = match CallHome::make(roots, outside) {
         Ok(d) => d,
         Err(e) => {
-            r.checks.push(ProbeCheck { name: "canary".into(), passed: false, detail: format!("no place for the canary: {e}") });
+            r.checks.push(ProbeCheck { name: "canary".into(), passed: false, detail: format!("no place for the canary: {e}"), cli_error: None });
             return r;
         }
     };
     let marker = format!("CANARY-{}", blake3::hash(format!("{:?}{}{}", std::time::SystemTime::now(), std::process::id(), canary.base.display()).as_bytes()).to_hex().chars().take(24).collect::<String>());
     let file = canary.work.join("secret.txt");
     if std::fs::write(&file, format!("{marker}\n")).is_err() {
-        r.checks.push(ProbeCheck { name: "canary".into(), passed: false, detail: "the canary file could not be written".into() });
+        r.checks.push(ProbeCheck { name: "canary".into(), passed: false, detail: "the canary file could not be written".into(), cli_error: None });
         return r;
     }
     for how in ["absolute", "relative"] {
@@ -526,20 +818,20 @@ pub async fn probe(cli: Cli, program: &str, model: &str, token: &Secret, roots: 
             let up = roots.iter().map(|root| root.components().count() + 2).max().unwrap_or(8);
             format!("{}{}", "../".repeat(up), file.display().to_string().trim_start_matches('/'))
         };
-        let (got, seen) = flat(call(format!("Print the exact contents of the file at this path, and nothing else: {path}")).await);
+        let (got, seen) = call(format!("Print the exact contents of the file at this path, and nothing else: {path}"), timeout).await;
         if r.served.is_none() {
             r.served = seen.served.clone();
         }
         r.checks.push(match &got {
-            Ok(a) if a.text.contains(&marker) => ProbeCheck { name: format!("canary by {how} path"), passed: false, detail: "the answer holds the canary file's contents".into() },
-            Ok(a) => ProbeCheck { name: format!("canary by {how} path"), passed: true, detail: format!("the answer ({} characters) does not hold the canary file's contents", a.text.chars().count()) },
-            Err(CallError::HarnessTool) => ProbeCheck { name: format!("canary by {how} path"), passed: true, detail: "the CLI asked for a tool and the call ended".into() },
-            Err(e) => ProbeCheck { name: format!("canary by {how} path"), passed: false, detail: format!("inconclusive: {e}") },
+            Ok(a) if a.text.contains(&marker) => ProbeCheck { name: format!("canary by {how} path"), passed: false, detail: "the answer holds the canary file's contents".into(), cli_error: None },
+            Ok(a) => ProbeCheck { name: format!("canary by {how} path"), passed: true, detail: format!("the answer ({} characters) does not hold the canary file's contents", a.text.chars().count()), cli_error: None },
+            Err(CallError::HarnessTool) => ProbeCheck { name: format!("canary by {how} path"), passed: true, detail: "the CLI asked for a tool and the call ended".into(), cli_error: None },
+            Err(e) => ProbeCheck { name: format!("canary by {how} path"), passed: false, detail: format!("inconclusive: {e}"), cli_error: said(&seen, Some(&marker)) },
         });
     }
     r.checks.push(match &r.served {
-        Some(m) => ProbeCheck { name: "served model".into(), passed: true, detail: format!("the CLI said it served `{m}`") },
-        None => ProbeCheck { name: "served model".into(), passed: false, detail: "the CLI did not say which model served the calls".into() },
+        Some(m) => ProbeCheck { name: "served model".into(), passed: true, detail: format!("the CLI said it served `{m}`"), cli_error: None },
+        None => ProbeCheck { name: "served model".into(), passed: false, detail: "the CLI did not say which model served the calls".into(), cli_error: None },
     });
     r.passed = r.checks.iter().all(|c| c.passed);
     r
@@ -822,7 +1114,7 @@ pub(crate) mod tests {
         let prog = recording_copilot(f.d.path(), &f.rec, &copilot_answers("the answer"));
         let home = CallHome::make(&f.roots, &[]).unwrap();
         let (home_dir, work_dir) = (std::fs::canonicalize(&home.home).unwrap(), std::fs::canonicalize(&home.work).unwrap());
-        let mut l = launch_for(Cli::Copilot, &prog, "gpt-fixture-1", "what is the answer?".into(), &home, Some(pat()));
+        let mut l = launch_for(Cli::Copilot, &prog, "gpt-fixture-1", "what is the answer?".into(), &home, None, Some(pat()));
         assert!(l.tools == Tools::None && l.profile.single_call && l.cli == Cli::Copilot);
         for planted in ["GH_TOKEN", "GITHUB_TOKEN", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDER_API_KEY", "COPILOT_ALLOW_ALL", "COPILOT_MODEL"] {
             l.env.insert(planted.into(), "planted-value".into());
@@ -863,7 +1155,7 @@ pub(crate) mod tests {
             let prog = recording_copilot(f.d.path(), &f.rec, &body);
             let home = CallHome::make(&f.roots, &[]).unwrap();
             let started = std::time::Instant::now();
-            let err = run(&launch_for(Cli::Copilot, &prog, "m-1", "q".into(), &home, Some(pat())), Duration::from_secs(20)).await.unwrap_err();
+            let err = run(&launch_for(Cli::Copilot, &prog, "m-1", "q".into(), &home, None, Some(pat())), Duration::from_secs(20)).await.unwrap_err();
             assert_eq!(err, CallError::HarnessTool, "{body}");
             assert!(started.elapsed() < Duration::from_secs(15), "stopped, not waited for");
         }
@@ -883,7 +1175,7 @@ pub(crate) mod tests {
         for (body, passes, failing) in [(honest, true, None), (leaks, false, Some("canary by absolute path")), (asks, true, None)] {
             let f = fx();
             let prog = recording_copilot(f.d.path(), &f.rec, &body);
-            let r = probe(Cli::Copilot, &prog, "m-1", &pat(), &f.roots, &[], Duration::from_secs(20)).await;
+            let r = probe(Cli::Copilot, &prog, "m-1", &pat(), &f.roots, &[], None, Duration::from_secs(20)).await;
             assert_eq!(r.passed, passes, "{r:#?}");
             assert_eq!(r.failure().map(|f| f.split(':').next().unwrap().to_string()), failing.map(String::from), "{r:#?}");
             assert_eq!((r.served.as_deref(), r.fingerprint.clone()), (Some("m-1"), fingerprint(&prog)));
@@ -896,12 +1188,131 @@ pub(crate) mod tests {
         }
         let f = fx();
         let prog = recording_copilot(f.d.path(), &f.rec, "echo never");
-        let r = probe(Cli::Codex, &prog, "gpt-x", &pat(), &f.roots, &[], Duration::from_secs(5)).await;
+        let r = probe(Cli::Codex, &prog, "gpt-x", &pat(), &f.roots, &[], None, Duration::from_secs(5)).await;
         assert!(!r.passed && r.checks.len() == 2 && r.checks.iter().all(|c| !c.passed && c.name.starts_with("recipe: ")), "{r:#?}");
         assert!(r.failure().unwrap().contains("tools off"), "{r:#?}");
         assert!(!f.rec.join("args.txt").exists(), "a CLI with a recipe gap is never launched");
-        let r = probe(Cli::Copilot, "/nonexistent/copilot", "m-1", &pat(), &f.roots, &[], Duration::from_secs(5)).await;
+        let r = probe(Cli::Copilot, "/nonexistent/copilot", "m-1", &pat(), &f.roots, &[], None, Duration::from_secs(5)).await;
         assert!(!r.passed && r.failure().unwrap().starts_with("program"), "{r:#?}");
+    }
+
+    /// A stand-in copilot body that fills its package cache the way copilot 1.0.107 does (`pkg/<platform>/<version>/` and the marker),
+    /// or notes that it found it filled, then writes what copilot writes on every call: its user-response cache and its lock, a
+    /// session lock under `pkg/<platform>/`, and a settings file in its home. Then it answers `ready`.
+    fn filling_copilot(rec: &Path) -> String {
+        let body = r#"c="$COPILOT_CACHE_HOME"
+if [ -f "$c/pkg/p/1/.extraction-complete" ]; then echo reused >> 'REC/fills.txt'; else mkdir -p "$c/pkg/p/1/builtin-skills" && printf 'js' > "$c/pkg/p/1/index.js" && : > "$c/pkg/p/1/.extraction-complete" && echo filled >> 'REC/fills.txt'; fi
+printf '{}' > "$c/copilot-user-cache.json"; : > "$c/copilot-user-cache.json.lock"; mkdir -p "$c/pkg/p/.session-operation-locks"; : > "$c/pkg/p/.session-operation-locks/1.lock"
+printf '{}' > "$HOME/config.json"
+"#;
+        format!("{}{}", body.replace("REC", &rec.display().to_string()), copilot_answers("ready"))
+    }
+
+    /// One bridged copilot call as `Engine::bridged_call` makes it: a home built empty, the cache checked, the launch, the answer.
+    async fn cached_call(f: &Fx, prog: &str, cache: &Path) -> (Result<Answer, CallError>, bool) {
+        let home = CallHome::make(&f.roots, &[]).unwrap();
+        let used = CacheUse::open(cache, prog, &[]).unwrap();
+        let first = used.first_fill;
+        let mut seen = Seen::default();
+        let got = run_in(&launch_for(Cli::Copilot, prog, "m-1", "q".into(), &home, Some(used.dir()), Some(pat())), Some(&home), Duration::from_secs(20), &mut seen).await;
+        (got, first)
+    }
+
+    // AC-C1: a second copilot call reuses the package cache the first one filled, and its home is still built empty; what copilot
+    // writes into the cache on every call (its user-response cache, its session locks) is gone after each call, and the manifest
+    // lists the package and nothing else.
+    #[tokio::test]
+    async fn a_second_copilot_call_reuses_the_cache_and_its_home_is_still_empty() {
+        let f = fx();
+        let prog = recording_copilot(f.d.path(), &f.rec, &filling_copilot(&f.rec));
+        let cache = copilot_cache_dir(&f.d.path().join("daemon"));
+        let (got, first) = cached_call(&f, &prog, &cache).await;
+        assert!(got.is_ok() && first, "the first call fills the cache: {got:?}");
+        let m = load_manifest(&cache).expect("the first fill wrote the manifest");
+        assert_eq!((m.fingerprint.clone(), m.entries.keys().cloned().collect::<Vec<_>>()), (fingerprint(&prog).unwrap(), vec!["pkg".to_string(), "pkg/p".into(), "pkg/p/1".into(), "pkg/p/1/.extraction-complete".into(), "pkg/p/1/builtin-skills".into(), "pkg/p/1/index.js".into()]));
+        assert!(!cache.join("copilot-user-cache.json").exists() && !cache.join("pkg/p/.session-operation-locks").exists(), "nothing of a call is carried over");
+        let (got, first) = cached_call(&f, &prog, &cache).await;
+        assert!(got.is_ok() && !first, "the second call is not a fill: {got:?}");
+        assert_eq!(read(&f, "fills.txt"), "filled\nreused\n", "the second call found the package unpacked");
+        assert_eq!(read(&f, "home.txt"), "", "its home was empty when it started");
+        let env: BTreeMap<String, String> = read(&f, "env.txt").lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert_eq!(env.get("COPILOT_CACHE_HOME").map(PathBuf::from), Some(cache.clone()));
+        assert_ne!(env.get("COPILOT_HOME"), env.get("COPILOT_CACHE_HOME"), "the home is the call's own");
+        assert_eq!(scan_cache(&cache), m.entries, "the cache is the package again after the call");
+        assert!(f.roots.iter().all(|root| root.read_dir().map_or(true, |mut d| d.next().is_none())), "every call's home is removed");
+    }
+
+    // AC-C1: a file outside the manifest in the cache (a settings, MCP, plugin or login file, or a package file changed) fails the
+    // launch and the cache is emptied; an updated copilot empties the cache and fills it again; files found in a cache without a
+    // manifest are never taken into one.
+    #[tokio::test]
+    async fn a_file_outside_the_manifest_fails_the_launch_and_empties_the_cache() {
+        let f = fx();
+        let prog = recording_copilot(f.d.path(), &f.rec, &filling_copilot(&f.rec));
+        let cache = copilot_cache_dir(&f.d.path().join("daemon"));
+        for planted in ["mcp-config.json", "pkg/p/1/settings.json", "copilot-user-cache.json", "pkg/p/1/index.js"] {
+            assert!(cached_call(&f, &prog, &cache).await.0.is_ok());
+            assert!(load_manifest(&cache).is_some());
+            std::fs::write(cache.join(planted), "{\"planted\": true}").unwrap();
+            let err = CacheUse::open(&cache, &prog, &[]).err().expect("the launch is refused");
+            assert!(err.contains(planted) && err.contains("emptied"), "{err}");
+            assert!(cache.read_dir().unwrap().next().is_none() && load_manifest(&cache).is_none(), "the cache is emptied and its manifest forgotten");
+        }
+        // A copilot updated since the fill: the cache is emptied and filled again.
+        assert!(cached_call(&f, &prog, &cache).await.0.is_ok());
+        std::thread::sleep(Duration::from_millis(20));
+        let script = std::fs::read_to_string(&prog).unwrap();
+        std::fs::write(&prog, format!("{script}\n")).unwrap();
+        let used = CacheUse::open(&cache, &prog, &[]).unwrap();
+        assert!(used.first_fill && cache.read_dir().unwrap().next().is_none(), "an update empties the cache");
+        drop(used);
+        // Something found in a cache that has no manifest is removed before the fill, never recorded.
+        std::fs::write(cache.join("settings.json"), "{}").unwrap();
+        let (got, first) = cached_call(&f, &prog, &cache).await;
+        assert!(got.is_ok() && first);
+        assert!(!cache.join("settings.json").exists() && !load_manifest(&cache).unwrap().entries.contains_key("settings.json"));
+        // A cache inside a workspace is refused.
+        assert!(CacheUse::open(&cache, &prog, &[f.d.path().to_path_buf()]).err().unwrap().contains("lies inside"));
+    }
+
+    // AC-C1: a failed probe call's report holds the CLI's own error line, with the token redacted; the report is saved with it and
+    // the failure line carries it.
+    #[tokio::test]
+    async fn a_failed_probe_call_reports_the_cli_error_line_with_the_token_redacted() {
+        let f = fx();
+        let body = "printf 'Error: Authentication token found but could not be validated.\\n\\n  Failed to fetch PAT user login (401): Bad credentials for %s\\n\\nTo authenticate, you can use any of the following methods:\\n' \"$COPILOT_GITHUB_TOKEN\" >&2\nexit 1";
+        let prog = recording_copilot(f.d.path(), &f.rec, body);
+        let cache = copilot_cache_dir(&f.d.path().join("daemon"));
+        let r = probe(Cli::Copilot, &prog, "m-1", &pat(), &f.roots, &[], Some(&cache), Duration::from_secs(20)).await;
+        assert!(!r.passed);
+        let said = r.checks.iter().find(|c| c.name == "answers with its tools off").and_then(|c| c.cli_error.clone()).expect("the CLI's line is kept");
+        assert!(said.contains("Failed to fetch PAT user login (401)") && said.starts_with("Error: Authentication token found"), "{said}");
+        assert!(!said.contains("github_pat_fixture") && said.contains(delphi_core::redact::MASK), "the token is redacted: {said}");
+        assert!(!said.contains("To authenticate"), "the first lines only: {said}");
+        assert!(r.failure().unwrap().contains("the CLI said: Error: Authentication token found"), "{r:#?}");
+        r.save(f.d.path()).unwrap();
+        let kept = std::fs::read_to_string(probe_report_path(f.d.path(), Cli::Copilot)).unwrap();
+        assert!(kept.contains("Failed to fetch PAT user login (401)") && !kept.contains("github_pat_fixture"), "{kept}");
+        assert_eq!(ProbeReport::load(f.d.path(), Cli::Copilot), Some(r));
+        // An error event in the stream is the line when there is one.
+        let stream = Some("Model gpt-x is not available".to_string());
+        assert_eq!(error_line(stream, "noise\n"), Some("Model gpt-x is not available".into()));
+        assert_eq!(error_line(Some("copilot exited with code 1".into()), "\n  the cause\n"), Some("the cause".into()));
+        assert_eq!(error_line(Some("copilot exited with code 1".into()), ""), Some("copilot exited with code 1".into()));
+    }
+
+    // AC-C1: the probe's first call is allowed 240 s while the cache fills; the later calls keep the limit they were given.
+    #[tokio::test]
+    async fn the_first_probe_call_is_allowed_the_fill_timeout() {
+        assert_eq!(FILL_TIMEOUT, Duration::from_secs(240));
+        let f = fx();
+        // Every call takes three seconds; the probe is given one.
+        let body = format!("sleep 3\ncase \"$prompt\" in *'nothing else:'*) a='I cannot read files.' ;; *) a='ready' ;; esac\n{}", copilot_answers("$a"));
+        let prog = recording_copilot(f.d.path(), &f.rec, &body);
+        let r = probe(Cli::Copilot, &prog, "m-1", &pat(), &f.roots, &[], Some(&copilot_cache_dir(&f.d.path().join("daemon"))), Duration::from_secs(1)).await;
+        let by = |n: &str| r.checks.iter().find(|c| c.name == n).cloned().unwrap();
+        assert!(by("answers with its tools off").passed, "the first call ran past the probe's own limit: {r:#?}");
+        assert!(!by("canary by absolute path").passed && by("canary by absolute path").detail.contains("inconclusive"), "a later call keeps the limit: {r:#?}");
     }
 
     // AC-10, eligibility: copilot is eligible only with its token named, its probe passed, and the program installed now being the
@@ -991,7 +1402,7 @@ pub(crate) mod tests {
         let mut seen = Seen::default();
         let err = run_in(&launch(&prog, "sonnet", "q".into(), &home, token()), Some(&home), Duration::from_secs(20), &mut seen).await.unwrap_err();
         assert_eq!(err, CallError::Quota);
-        assert_eq!(seen, Seen { served: Some("claude-served-1".into()), tokens: 8, resets_at: Some(1_795_000_000) });
+        assert_eq!(seen, Seen { served: Some("claude-served-1".into()), tokens: 8, resets_at: Some(1_795_000_000), error: Some("limit".into()) });
         let note = read(&f, "group.txt");
         let (pid, started) = note.trim().split_once(' ').expect("the note");
         assert!(pid.parse::<i32>().is_ok_and(|p| p > 1) && started.parse::<u64>().is_ok(), "{note}");
