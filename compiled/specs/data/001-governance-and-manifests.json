@@ -162,7 +162,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "f6688515c6022d02dd6e0e1de663afc7d8966de24880002f765cdefe26b32702"
+    "sha256": "97afb381f59f489028e50c8875de3976a3e52f1f3c2754ed5c162c1cea27d1f5"
   },
   "source_status_at_hash": {
     "line": {
@@ -175,7 +175,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "f6688515c6022d02dd6e0e1de663afc7d8966de24880002f765cdefe26b32702",
+    "sha256": "97afb381f59f489028e50c8875de3976a3e52f1f3c2754ed5c162c1cea27d1f5",
     "word": "approved"
   },
   "spec": {

@@ -70,7 +70,7 @@ The provider-dialect **adapter** and the federation **gateway** are deterministi
    - Every knowledge base and memory entry carries YAML frontmatter: `author` (a canonical role or `operator`), `timestamp`, `source_type`, `confidence`, `source_mission`. `source_type` uses the single **6-tier taint lattice** in [`specs/001`](specs/001-governance-and-manifests.md) §5 (`external_untrusted` < `federated_peer` < `federated_verified` < `internal_generated` < `internal_empirical` < `user_ratified`).
    - **Taint is computed, never declared:** `delphi-core` computes `source_type` from the lowest-trust input that entered the writing span's context window. Agents can never set or raise it; only the operator can raise it, by ratification.
    - **Hard security invariant:** findings below `internal_empirical` can **never** be promoted into `context/heuristics.md`, [REVIEW.md](REVIEW.md), `memory/agents/*/lessons.md`, or `skills/` without deterministic verification by Builder or explicit operator ratification.
-   - **Taint gates actions, not only memory:** a span whose computed taint is `federated_peer` or lower loses all mutating and outbound tools, and any dispatch it requests requires a Red-tier approval.
+   - **Taint gates what leaves:** at `federated_peer` or lower a span keeps local writes, each marked with its taint, but no host-run file or network; outbound actions need Red-tier approval (`specs/145`).
 
 ---
 

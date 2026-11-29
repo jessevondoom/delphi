@@ -6,7 +6,7 @@ The files under `specs/` are the authority; this page is a view of their compile
 
 | Spec | Title | Status | Group | Supersedes / superseded by | Summary |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| [001-governance-and-manifests](../../specs/001-governance-and-manifests.md) | 001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas | approved (per source at `f6688515c602`) | `governance-and-safety` |  | yes |
+| [001-governance-and-manifests](../../specs/001-governance-and-manifests.md) | 001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas | approved (per source at `97afb381f59f`) | `governance-and-safety` |  | yes |
 | [008-ambient-watch-and-rewind](../../specs/008-ambient-watch-and-rewind.md) | 008: Zero-Token Ambient Watch, Time-Travel Rewind & HITL Permission Tiers | approved (per source at `d3941b88273f`) | `governance-and-safety` |  | yes |
 | [014-relay-and-away-mode](../../specs/014-relay-and-away-mode.md) | 014: The Relay and Away Mode (approval cards by email) | approved (per source at `518fbac5c0d9`) | `governance-and-safety` |  | yes |
 | [015-provisional-decisions](../../specs/015-provisional-decisions.md) | 015: Provisional Decisions (the optimistic workflow) | approved (per source at `f8bbb4c0e8ab`) | `governance-and-safety` |  | yes |
