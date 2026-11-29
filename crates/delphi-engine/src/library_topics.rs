@@ -1526,11 +1526,13 @@ impl Library {
                 None => md.push_str(&format!("\n{}", q)),
             }
         }
-        // The last check before a page of any outcome is written (`specs/142` §2.5 item 4 (d)). A page code made (a seed, the claims
-        // alone) is cut to fit, its last blocks that carry a held source going first; a written page has passed its check already and is
-        // refused here if it still carries one, and nothing is written.
+        // A page code made (a seed, the claims alone) is cut to fit as it is written (`specs/142` §2.5 item 4 (d)), its last blocks that
+        // carry a held source going first. A page a writer wrote is kept whole on this machine: held text on a local page is not a hard
+        // line (`specs/144` §13 item 1.3 is about what crosses an exit; the A4 fix of 2026-11-29), and every exit refuses a page that
+        // carries more of a held source than may leave (`held_text::check_files`, `egress::check_output`, `pages_cmd`, the app's
+        // `page_gate`).
         let named: Vec<String> = g.sources.iter().map(|(id, _, _)| id.clone()).chain(seed.map(|(s, _)| s.bibliography_sources()).unwrap_or_default()).collect();
-        let md = if matches!(c.verdict.outcome, Outcome::ClaimsOnly | Outcome::Seed) { self.held().fit(&md, &named)? } else { self.held().check(&md, &named).map(|_| md)? };
+        let md = if matches!(c.verdict.outcome, Outcome::ClaimsOnly | Outcome::Seed) { self.held().fit(&md, &named)? } else { md };
         // A visible handling line the writer wrote is not the label: it goes, and the daemon's own is put at the top when the page is written.
         let md = crate::label::without_line(&md);
         let old_md = std::fs::read_to_string(self.topic_file(slug)).ok();

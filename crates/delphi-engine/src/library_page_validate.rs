@@ -874,6 +874,40 @@ fn classify_units(units: &[super::page_units::Unit], assertions: &[Assertion], m
     c
 }
 
+/// What a record adds to the validator's material, in bytes: its own text and the source text shown of it.
+fn material_size(m: &Material) -> usize {
+    m.text.len() + m.parts.iter().map(|p| p.shown.len()).sum::<usize>()
+}
+
+/// The records the judged units of a topic page rest on, each once, in page order: a unit's own markers; for a heading, nothing when a
+/// judged unit of its section carries a marker (the heading is judged against those), else the markers of the first cited unit of its
+/// section. With the contradicting records, all the validator's material holds (`specs/144` §13 item 4, the A4 fix of 2026-11-29).
+pub fn judged_records(units: &[super::page_units::Unit], judged: &[usize]) -> Vec<String> {
+    use super::page_units::UnitKind;
+    let mut out: Vec<String> = Vec::new();
+    let take = |cites: &[String], out: &mut Vec<String>| {
+        for l in cites {
+            if !out.contains(l) {
+                out.push(l.clone());
+            }
+        }
+    };
+    for u in units.iter().filter(|u| judged.contains(&u.n)) {
+        if u.kind != UnitKind::Heading {
+            take(&u.cites, &mut out);
+            continue;
+        }
+        let section: Vec<&super::page_units::Unit> = units.iter().filter(|x| x.section == u.n && x.n != u.n && !x.cites.is_empty()).collect();
+        if section.iter().any(|x| judged.contains(&x.n)) {
+            continue;
+        }
+        if let Some(x) = section.first() {
+            take(&x.cites, &mut out);
+        }
+    }
+    out
+}
+
 /// Raise a unit's mark to `m` (with why) when `m` is worse than what it has.
 fn set(m: StatementMark, w: Option<String>, mark: &mut StatementMark, why: &mut Option<String>) {
     if m > *mark {
@@ -1032,26 +1066,66 @@ impl Library {
         self.build_checked(topic, draft, style, scope, validator, writer, ledger, Some(t)).await
     }
 
-    /// The records the validator judges a topic page against (`specs/144` §2.3 item 1): for each cited record, the passages the writer's
-    /// brief held from it, cut the same way, with its source text apart from its claim, finding or summary text; then the topic's claims.
-    /// The cap counts cited records first, and a cited record left out for length is named.
-    fn topic_material(&self, topic: &str, checked: &Checked, scope: Scope, g: &super::page_search::Gathered) -> (Vec<Material>, Vec<String>) {
-        use super::page_units::SourcePart;
-        let mut out: Vec<Material> = Vec::new();
-        let mut omitted: Vec<String> = Vec::new();
-        let mut total = 0;
-        let size = |m: &Material| m.text.len() + m.parts.iter().map(|p| p.shown.len()).sum::<usize>();
-        let mut add = |m: Material, out: &mut Vec<Material>| {
-            if out.iter().any(|x| x.id == m.id) {
-                return;
-            }
-            if total + size(&m) <= MATERIAL_MAX {
-                total += size(&m);
-                out.push(m);
-            } else if m.cited {
-                omitted.push(m.id);
-            }
+    /// The validator's material for one judging of a topic page (`specs/144` §2.3 item 1, §13 item 4, the A4 fix of 2026-11-29), and
+    /// the units it judges. The material is exactly the records the judged units cite ([`judged_records`]), each as the writer's brief
+    /// held it (a claim with the window of its source's capture around each quote, a source with the cut the writer saw), then the
+    /// records a statement may contradict (the topic's claims, as their claim text), as far as the cap allows. No other record goes in.
+    ///
+    /// A cited record of a judged unit is never cut. When the records of `fixed` and `drawn` together pass [`MATERIAL_MAX`], fewer units
+    /// are judged: the last drawn first, then the last of `fixed` that brings a record; a unit not judged stays `unchecked`, for the idle
+    /// pass. One unit is always judged, with all its records, whatever their length. The second value is the judged units, by number.
+    #[allow(clippy::too_many_arguments)]
+    fn topic_material(&self, topic: &str, checked: &Checked, scope: Scope, g: &super::page_search::Gathered, units: &[super::page_units::Unit], fixed: Vec<usize>, drawn: Vec<usize>) -> (Vec<Material>, Vec<usize>) {
+        let (mut fixed, mut drawn) = (fixed, drawn);
+        let all: Vec<usize> = fixed.iter().chain(drawn.iter()).copied().collect();
+        let wanted = judged_records(units, &all);
+        let cited: Vec<Material> = checked.cited.iter().filter(|c| wanted.contains(&c.label())).filter_map(|c| self.cited_material(c, scope, g)).collect();
+        let bulk = |judged: &[usize]| -> usize {
+            let need = judged_records(units, judged);
+            cited.iter().filter(|m| need.contains(&m.id)).map(material_size).sum()
         };
+        loop {
+            let judged: Vec<usize> = fixed.iter().chain(drawn.iter()).copied().collect();
+            let carrying: Vec<usize> = judged.iter().copied().filter(|n| !judged_records(units, &[*n]).is_empty()).collect();
+            if bulk(&judged) <= MATERIAL_MAX || carrying.len() <= 1 {
+                break;
+            }
+            if let Some(n) = drawn.iter().rev().copied().find(|n| carrying.contains(n)) {
+                drawn.retain(|x| *x != n);
+            } else if let Some(n) = fixed.iter().rev().copied().find(|n| carrying.contains(n)) {
+                fixed.retain(|x| *x != n);
+            } else {
+                break;
+            }
+        }
+        let mut judged: Vec<usize> = fixed.into_iter().chain(drawn).collect();
+        judged.sort_unstable();
+        judged.dedup();
+        let need = judged_records(units, &judged);
+        let mut out: Vec<Material> = cited.into_iter().filter(|m| need.contains(&m.id)).collect();
+        let mut total: usize = out.iter().map(material_size).sum();
+        // The records a statement may contradict: the topic's claims, as claim text alone (their source windows stay out).
+        for cl in self.topic_claims(topic).0 {
+            let id = cl["id"].as_str().unwrap_or("").to_string();
+            if id.is_empty() || out.iter().any(|x| x.id == id) {
+                continue;
+            }
+            let st = super::claims::status(&cl);
+            let m = Material { id, standing: shown_status(st), validated: st == Status::Validated, cited: false, text: cl["text"].as_str().unwrap_or("").into(), unverifiable: self.unverifiable(&cl), host_word: self.host_word_of(&cl), partial: false, parts: Vec::new(), text_kind: "claim" };
+            if total + material_size(&m) <= MATERIAL_MAX {
+                total += material_size(&m);
+                out.push(m);
+            }
+        }
+        (out, judged)
+    }
+
+    /// One cited record of a topic page as the validator is shown it (`specs/144` §2.3 item 1): a claim with, for each anchor that counts,
+    /// the paragraph of its source's capture cut around the quote (A4-S2's `passage_around`); a passage of a stored document or a kept
+    /// excerpt as source text; a finding or a summary as its own text; a source with the cut the writer's brief held of it. `None` for a
+    /// record that cannot be placed, or a source with no citable text.
+    fn cited_material(&self, c: &Cite, scope: Scope, g: &super::page_search::Gathered) -> Option<Material> {
+        use super::page_units::SourcePart;
         // The source text of a source with citable text: the shown cut and the capture.
         let source_part = |id: &str, shown: Option<&str>| -> Option<(SourcePart, bool)> {
             if self.citable(id).is_err() {
@@ -1076,44 +1150,36 @@ impl Library {
             }
             parts
         };
-        for c in &checked.cited {
-            match self.resolve(c, scope) {
-                Ok(Rec::Claim(cl)) => {
-                    let unverifiable = self.unverifiable(&cl);
-                    let st = super::claims::status(&cl);
-                    let standing = if unverifiable { format!("{} · {}", shown_status(st), super::claims::UNVERIFIABLE) } else { shown_status(st) };
-                    add(Material { id: c.label(), standing, validated: st == Status::Validated, cited: true, text: cl["text"].as_str().unwrap_or("").into(), unverifiable, host_word: self.host_word_of(&cl), partial: false, parts: claim_parts(&cl), text_kind: "claim" }, &mut out)
-                }
-                Ok(Rec::Record(r)) => {
-                    let (text_kind, parts) = match r.kind.as_str() {
-                        "finding" => ("finding", Vec::new()),
-                        "summary page" | "source summary" | "research answer" => ("summary", Vec::new()),
-                        _ => {
-                            // A passage of a stored document, or a source's kept excerpt: its text is source text, resolved in the source's
-                            // stored text when it is a library source's.
-                            let sid = r.rel_path.strip_prefix("library/sources/").and_then(|x| x.split_once('/')).map(|(s, _)| s.to_string());
-                            let capture = sid.and_then(|s| self.stored_text(&s).ok()).filter(|t| norm_ws(t).contains(&norm_ws(&r.text))).unwrap_or_else(|| r.text.clone());
-                            ("", vec![SourcePart { from: r.label.clone(), shown: r.text.clone(), capture }])
-                        }
-                    };
-                    let text = if text_kind.is_empty() { String::new() } else { r.text.clone() };
-                    add(Material { id: c.label(), standing: r.status.clone(), validated: r.status == "● validated", cited: true, text, unverifiable: false, host_word: None, partial: false, parts, text_kind }, &mut out)
-                }
-                Ok(Rec::Source(id, m)) => {
-                    // The same cut the writer's brief held of it, when it held one.
-                    let shown = g.sources.iter().find(|(s, _, _)| *s == id).map(|(_, _, t)| t.as_str());
-                    let Some((part, partial)) = source_part(&id, shown) else { continue };
-                    add(Material { id: c.label(), standing: format!("○ {}", m["status"].as_str().unwrap_or("not validated")), validated: m["status"] == "validated", cited: true, text: String::new(), unverifiable: false, host_word: super::capture::host_word(&m), partial, parts: vec![part], text_kind: "" }, &mut out)
-                }
-                Err(_) => {}
+        match self.resolve(c, scope) {
+            Ok(Rec::Claim(cl)) => {
+                let unverifiable = self.unverifiable(&cl);
+                let st = super::claims::status(&cl);
+                let standing = if unverifiable { format!("{} · {}", shown_status(st), super::claims::UNVERIFIABLE) } else { shown_status(st) };
+                Some(Material { id: c.label(), standing, validated: st == Status::Validated, cited: true, text: cl["text"].as_str().unwrap_or("").into(), unverifiable, host_word: self.host_word_of(&cl), partial: false, parts: claim_parts(&cl), text_kind: "claim" })
             }
+            Ok(Rec::Record(r)) => {
+                let (text_kind, parts) = match r.kind.as_str() {
+                    "finding" => ("finding", Vec::new()),
+                    "summary page" | "source summary" | "research answer" => ("summary", Vec::new()),
+                    _ => {
+                        // A passage of a stored document, or a source's kept excerpt: its text is source text, resolved in the source's
+                        // stored text when it is a library source's.
+                        let sid = r.rel_path.strip_prefix("library/sources/").and_then(|x| x.split_once('/')).map(|(s, _)| s.to_string());
+                        let capture = sid.and_then(|s| self.stored_text(&s).ok()).filter(|t| norm_ws(t).contains(&norm_ws(&r.text))).unwrap_or_else(|| r.text.clone());
+                        ("", vec![SourcePart { from: r.label.clone(), shown: r.text.clone(), capture }])
+                    }
+                };
+                let text = if text_kind.is_empty() { String::new() } else { r.text.clone() };
+                Some(Material { id: c.label(), standing: r.status.clone(), validated: r.status == "● validated", cited: true, text, unverifiable: false, host_word: None, partial: false, parts, text_kind })
+            }
+            Ok(Rec::Source(id, m)) => {
+                // The same cut the writer's brief held of it, when it held one.
+                let shown = g.sources.iter().find(|(s, _, _)| *s == id).map(|(_, _, t)| t.as_str());
+                let (part, partial) = source_part(&id, shown)?;
+                Some(Material { id: c.label(), standing: format!("○ {}", m["status"].as_str().unwrap_or("not validated")), validated: m["status"] == "validated", cited: true, text: String::new(), unverifiable: false, host_word: super::capture::host_word(&m), partial, parts: vec![part], text_kind: "" })
+            }
+            Err(_) => None,
         }
-        for cl in self.topic_claims(topic).0.into_iter().chain(g.claims.iter().cloned()) {
-            let id = cl["id"].as_str().unwrap_or("").to_string();
-            let st = super::claims::status(&cl);
-            add(Material { id, standing: shown_status(st), validated: st == Status::Validated, cited: false, text: cl["text"].as_str().unwrap_or("").into(), unverifiable: self.unverifiable(&cl), host_word: self.host_word_of(&cl), partial: false, parts: claim_parts(&cl), text_kind: "claim" }, &mut out);
-        }
-        (out, omitted)
     }
 
     /// One attempt at a topic page (`specs/144` §2.2, §2.3), and how many units with no marker code deleted from it (§10 item 2).
@@ -1126,7 +1192,7 @@ impl Library {
     /// [`Library::attempt_topic`] on a draft whose figures are resolved (`specs/144` §13). The hard lines, decided by code, fail it: a
     /// construct the page check cannot read, the mechanical check of 057 §3.1 (a missing, private or disproved record, a quotation not
     /// verbatim in its stored source, a table, image or link the library does not know), a marker naming a record the writer was not
-    /// given, and held text past what may leave. Everything else is a mark: the validator judges the units, code marks each one, moves a
+    /// given. Held text past what may leave is not one: it is refused at every exit, not on the local page. Everything else is a mark: the validator judges the units, code marks each one, moves a
     /// citation the validator verified in another record the writer was given, and the page passes with its marks.
     #[allow(clippy::too_many_arguments)]
     async fn attempt_topic_on(&self, topic: &str, resolved: super::figures::ResolvedFigures, scope: Scope, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> (Attempt, usize) {
@@ -1134,43 +1200,43 @@ impl Library {
         // item 2): an unmarked statement stays, and is marked `citation needed`.
         let body = super::page_units::strip_code_written(&resolved.body);
         let given = super::topics::writer_evidence(t.gathered);
-        let named: Vec<String> = t.gathered.sources.iter().map(|(id, _, _)| id.clone()).collect();
         let checked = self.check_body(&body, scope);
         let parsed = super::page_units::parse(&body);
-        let findings = self.hard_lines(&body, &parsed, &checked, &given, &named);
+        let findings = self.hard_lines(&parsed, &checked, &given);
         if !findings.is_empty() {
             return (Attempt::Fail { findings, reply: None, records: Vec::new(), figure_failures: resolved.failures }, 0);
         }
-        let (material, omitted) = self.topic_material(topic, &checked, scope, t.gathered);
         // §13 item 4: at build the validator judges the lead, the headings, every unit with a number or a negation, and a few drawn at
         // random, the draw seeded by the page's content hash. Every other unit starts `unchecked`, for the idle pass; an unmarked unit is
-        // `citation needed` and never asked about.
-        let judged = super::page_units::sampled_units(&parsed.units, &revision_of(&body));
+        // `citation needed` and never asked about. It is shown the records the judged units cite and the contradicting records, nothing
+        // else; when those would pass the cap, fewer units are judged (the A4 fix).
+        let (fixed, drawn) = super::page_units::sample_draw(&parsed.units, &revision_of(&body));
+        let (material, judged) = self.topic_material(topic, &checked, scope, t.gathered, &parsed.units, fixed, drawn);
         let asked: Vec<super::page_units::Unit> = parsed.units.iter().filter(|u| judged.contains(&u.n)).cloned().collect();
-        let q = PageQuery { body: body.clone(), material, omitted, units: asked };
+        let q = PageQuery { body: body.clone(), material, omitted: Vec::new(), units: asked };
         let reply = match validate_budgeted(validator, ledger, &q).await {
             Ok(r) => r,
             Err(JudgeError::BudgetReached) => return (Attempt::Unavailable { why: "the validator's token budget was reached".into(), figure_failures: resolved.failures }, 0),
             Err(JudgeError::Failed(e)) => return (Attempt::Unavailable { why: format!("the validator could not run: {}", e), figure_failures: resolved.failures }, 0),
         };
         let classified = classify_units(&parsed.units, &reply.assertions, &q.material, &q.omitted, &given, &judged);
-        match self.marked_body(&body, &parsed, classified, scope, t, &given, &named) {
+        match self.marked_body(&body, &parsed, classified, scope, t, &given) {
             Ok((body, checked, classified, marks)) => (Attempt::Pass { body, checked, classified, reply, figure_failures: resolved.failures, marks: Some(Box::new(marks)) }, 0),
             Err((findings, records)) => (Attempt::Fail { findings, records, reply: Some(reply), figure_failures: resolved.failures }, 0),
         }
     }
 
     /// The hard lines of `specs/144` §13 item 1 on a topic page's body: what fails it, each one finding. Empty when it may be published.
-    fn hard_lines(&self, body: &str, parsed: &super::page_units::Parsed, checked: &Checked, given: &BTreeSet<String>, named: &[String]) -> Vec<String> {
+    fn hard_lines(&self, parsed: &super::page_units::Parsed, checked: &Checked, given: &BTreeSet<String>) -> Vec<String> {
         // A construct the parse cannot place in a unit (raw HTML, a descriptive image text, a footnote): no unit can carry its mark.
         let mut findings: Vec<String> = parsed.failing.iter().filter(|f| f.n.is_none()).map(|f| format!("{}: {}", f.what, super::page_check::short(&f.text))).collect();
-        // A table with no citation is a marker rule, not a hard line: its rows are marked `citation needed` (§13 item 2).
-        findings.extend(checked.findings.iter().filter(|f| !matches!(f, super::page_check::Finding::TableUncited)).map(|f| f.to_string()));
+        // A table with no citation is a marker rule, not a hard line: its rows are marked `citation needed` (§13 item 2). Held text is
+        // not a hard line of the local page (§13 item 1.3 is about what crosses an exit; `specs/141` §2.4, §2.6 item 4, the operator's
+        // ruling of 2026-11-27): a page may hold more of a held source than may leave, for local reading, and every exit refuses it
+        // (`held_text::check_files`, `egress::check_output`). A private record stays a hard line.
+        findings.extend(checked.findings.iter().filter(|f| !matches!(f, super::page_check::Finding::TableUncited | super::page_check::Finding::HeldText(_))).map(|f| f.to_string()));
         for c in checked.cited.iter().filter(|c| !given.contains(&c.label())) {
             findings.push(format!("{} `{}`", NOT_GIVEN, c.label()));
-        }
-        if let Err(e) = self.held().check(body, named) {
-            findings.push(e);
         }
         findings
     }
@@ -1178,7 +1244,7 @@ impl Library {
     /// The page a topic draft becomes with its marks (`specs/144` §13 items 2, 3 and 5): repaired markers moved, `[citation needed]` and
     /// `[failed verification]` after their statements, code's navigation, **Contested**; the hard lines checked again on the result.
     #[allow(clippy::too_many_arguments)]
-    fn marked_body(&self, body: &str, parsed: &super::page_units::Parsed, classified: Classified, scope: Scope, t: &TopicPage<'_>, given: &BTreeSet<String>, named: &[String]) -> Result<Marked, Refused> {
+    fn marked_body(&self, body: &str, parsed: &super::page_units::Parsed, classified: Classified, scope: Scope, t: &TopicPage<'_>, given: &BTreeSet<String>) -> Result<Marked, Refused> {
         use super::page_units::{edit_units, UnitEdit};
         let repairs: Vec<(usize, UnitEdit)> = classified.marks.iter().filter_map(|m| m.repair.as_ref().map(|r| (m.n, UnitEdit::Cites(r.to.clone())))).collect();
         let repaired = edit_units(body, &parsed.units, &repairs);
@@ -1195,7 +1261,7 @@ impl Library {
         // given to the writer.
         let mut allowed = given.clone();
         allowed.extend(classified.contested.iter().map(|(_, m)| m.id.clone()));
-        let findings = self.hard_lines(&out, &super::page_units::parse(&repaired), &checked, &allowed, named);
+        let findings = self.hard_lines(&super::page_units::parse(&repaired), &checked, &allowed);
         if !findings.is_empty() {
             return Err((findings, classified.records));
         }
@@ -1429,15 +1495,17 @@ impl Library {
         let title = side["title"].as_str().unwrap_or(slug).to_string();
         let mut marks = stored_marks(&side);
         let body = side["validator"]["marks"]["body"].as_str().unwrap_or("").to_string();
-        let ns: Vec<usize> = marks.iter().filter(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty() && only.is_none_or(|o| o.contains(&u.n))).map(|u| u.n).take(max).collect();
-        if ns.is_empty() {
+        let waiting: Vec<usize> = marks.iter().filter(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty() && only.is_none_or(|o| o.contains(&u.n))).map(|u| u.n).take(max).collect();
+        if waiting.is_empty() {
             return Err("no unit waits for the validator".into());
         }
         let parsed = parse(&body);
         let checked = self.check_body(&body, super::topics::SCOPE);
         let given = super::topics::writer_evidence(t.gathered);
-        let (material, omitted) = self.topic_material(&title, &checked, super::topics::SCOPE, t.gathered);
-        let q = PageQuery { body: body.clone(), material, omitted, units: parsed.units.iter().filter(|u| ns.contains(&u.n)).cloned().collect() };
+        // The same material rule as at build: the records the units judged now cite, and the contradicting records; fewer units, the last
+        // first, when those would pass the cap.
+        let (material, ns) = self.topic_material(&title, &checked, super::topics::SCOPE, t.gathered, &parsed.units, Vec::new(), waiting);
+        let q = PageQuery { body: body.clone(), material, omitted: Vec::new(), units: parsed.units.iter().filter(|u| ns.contains(&u.n)).cloned().collect() };
         let reply = validate_budgeted(validator, ledger, &q).await.map_err(|e| match e {
             JudgeError::BudgetReached => "the validator's token budget was reached".to_string(),
             JudgeError::Failed(e) => format!("the validator could not run: {e}"),
@@ -1851,10 +1919,11 @@ mod topic_unit_tests {
         assert_eq!(search.verdict.outcome, Outcome::Pass, "{:?}", search.verdict);
     }
 
-    /// AC-6: for every cited record the validator's material holds the passage the writer's brief held from it, cut the same way; a cited
-    /// record left out for length is named.
+    /// AC-6: for every cited record the validator's material holds the passage the writer's brief held from it, cut the same way. As the
+    /// A4 fix (2026-11-29) has it, a cited record of a judged unit is never cut for length: when two long records pass the cap together,
+    /// the validator judges one unit fewer, and that unit waits, `unchecked`, for the idle pass.
     #[test]
-    fn the_validator_sees_what_the_writer_saw_and_a_record_left_out_is_named() {
+    fn the_validator_sees_what_the_writer_saw_and_a_long_record_means_fewer_units_judged() {
         let fx = fixture();
         let s = format!("s-{}", fx.sid);
         let brief = super::super::page_search::brief_for("Harbour tides", &fx.g, 3000, super::super::page_meta::Depth::Long);
@@ -1865,7 +1934,7 @@ mod topic_unit_tests {
         let q = v.1.lock().unwrap()[0].clone();
         let m = q.material.iter().find(|m| m.id == s).unwrap();
         assert_eq!(m.parts[0].shown, *held, "the same cut");
-        // Two long sources: the second cited one does not fit, and is named.
+        // Two long sources: both do not fit, so the unit citing the second is not judged now; the first is shown whole, nothing is cut.
         let mut fx = fixture();
         let long = |n: usize| format!("# Long {n}\n\n{}\n", format!("The tide at gauge {n} turns later each spring. ").repeat(600));
         let mut ids = Vec::new();
@@ -1878,10 +1947,65 @@ mod topic_unit_tests {
             ids.push(id);
         }
         let v = script(support_all);
-        build(&fx, &format!("# Harbour tides\n\nThe tide at gauge 0 turns later each spring [s-{}].\n\nThe tide at gauge 1 turns later each spring [s-{}].\n", ids[0], ids[1]), &v);
+        let c = build(&fx, &format!("# Harbour tides\n\nThe tide at gauge 0 turns later each spring [s-{}].\n\nThe tide at gauge 1 turns later each spring [s-{}].\n", ids[0], ids[1]), &v);
         let q = v.1.lock().unwrap()[0].clone();
-        assert_eq!(q.omitted, vec![format!("s-{}", ids[1])], "{:?}", q.material.iter().map(|m| &m.id).collect::<Vec<_>>());
-        assert!(contract(&q).contains(&format!("NOT SHOWN (cited on the page, left out for length; a unit citing only these is `uncited`): s-{}", ids[1])));
+        let cited: Vec<&str> = q.material.iter().filter(|m| m.cited).map(|m| m.id.as_str()).collect();
+        assert_eq!(cited, vec![format!("s-{}", ids[0])], "{:?}", q.material.iter().map(|m| &m.id).collect::<Vec<_>>());
+        assert!(q.omitted.is_empty() && !contract(&q).contains("NOT SHOWN"));
+        assert_eq!(q.units.iter().map(|u| u.n).collect::<Vec<_>>(), vec![1, 2], "the unit citing the second record waits");
+        let whole = &q.material[0].parts[0];
+        assert!(!q.material[0].partial && whole.shown == fx.lib.stored_text(&ids[0]).unwrap(), "the record is shown whole");
+        assert_eq!(mark(&c, 3), (StatementMark::Unchecked, "not yet judged".to_string()));
+    }
+
+    /// The A4 fix (`specs/144` §13 item 4, 2026-11-29), live on the operator's test copy: the validator was shown all of a topic's material,
+    /// 46,000 to 51,000 tokens a page, and the cap cut records the judged units cite (8 of 26 came back "its record is not in the
+    /// validator's material"). Now its material is exactly the records the judged units cite, each with its windows, and the contradicting
+    /// records: every judged unit's records are in it, no record that only an unjudged unit cites is, it is smaller than all of the page's
+    /// records, and no judged unit is marked for a record left out.
+    #[test]
+    fn the_validator_is_shown_the_records_of_the_units_it_judges_and_no_other() {
+        let mut fx = fixture();
+        // Twelve sources, each cited by one plain unit of one section: the lead and the heading are always judged, and five of the twelve are drawn.
+        // Berths named in words: a number would make every unit one the validator always judges.
+        const BERTHS: [&str; 12] = ["alder", "birch", "cedar", "elm", "fir", "hazel", "larch", "maple", "oak", "pine", "rowan", "yew"];
+        let mut ids = Vec::new();
+        for n in BERTHS {
+            let p = fx._home.path().join(format!("gauge-{n}.md"));
+            std::fs::write(&p, format!("# Gauge {n}\n\n{}\n", format!("The gauge at berth {n} is read each morning by the keeper. ").repeat(40))).unwrap();
+            let id = fx.lib.add_file(&p, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
+            let text = fx.lib.stored_text(&id).unwrap();
+            fx.g.sources.push((id.clone(), fx.lib.read_meta(&id).unwrap(), text));
+            ids.push(format!("s-{id}"));
+        }
+        let plain: String = ids.iter().zip(BERTHS).map(|(id, n)| format!("The gauge at berth {n} is read each morning by the keeper [{id}].\n\n")).collect();
+        let body = format!("# Harbour tides\n\n{ONE} [s-{}].\n\n## Gauges\n\n{plain}", fx.sid);
+        let v = script(support_all);
+        let c = build(&fx, &body, &v);
+        assert_eq!(c.verdict.outcome, Outcome::Pass, "{:?}", c.verdict);
+        let q = v.1.lock().unwrap()[0].clone();
+        let units = super::super::page_units::parse(&strip_code_written(&body)).units;
+        let judged: Vec<usize> = q.units.iter().map(|u| u.n).collect();
+        let need = judged_records(&units, &judged);
+        let cited: BTreeSet<String> = q.material.iter().filter(|m| m.cited).map(|m| m.id.clone()).collect();
+        for u in &q.units {
+            for r in &u.cites {
+                assert!(cited.contains(r), "unit {} cites `{r}`, which is not in the material", u.n);
+            }
+        }
+        assert_eq!(cited, need.iter().cloned().collect::<BTreeSet<String>>(), "the material is the judged units' records");
+        let unjudged: BTreeSet<String> = units.iter().filter(|u| !judged.contains(&u.n)).flat_map(|u| u.cites.clone()).filter(|r| !need.contains(r)).collect();
+        assert!(!unjudged.is_empty());
+        assert!(q.material.iter().all(|m| !unjudged.contains(&m.id)), "no record only an unjudged unit cites is shown");
+        assert_eq!(q.units.iter().filter(|u| u.text.contains("berth")).count(), super::super::page_units::SAMPLED);
+        // Smaller than the material of every record the page cites.
+        let shown: usize = q.material.iter().map(material_size).sum();
+        let every: usize = ids.iter().chain(std::iter::once(&format!("s-{}", fx.sid))).map(|id| fx.lib.stored_text(id.trim_start_matches("s-")).unwrap().len()).sum();
+        assert!(shown < every * 6 / 10, "{shown} of {every}");
+        // No judged unit is marked for a record left out.
+        let marks = &c.verdict.marks.as_ref().unwrap().units;
+        assert!(marks.iter().filter(|u| u.judged).all(|u| u.why.as_deref() != Some("its record is not in the validator's material")), "{marks:?}");
+        assert_eq!(marks.iter().filter(|u| !u.judged).count(), BERTHS.len() - super::super::page_units::SAMPLED);
     }
 
     /// A4 (§13 item 2, superseding A1's deletion pass): an unmarked transition, an unmarked table row and a wholly unmarked lead stay on the
