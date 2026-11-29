@@ -70,55 +70,55 @@
     },
     {
       "level": 3,
-      "line": 110,
+      "line": 112,
       "number": "2.4",
       "title": "Amendment 145-A1: what the reviews closed, prioritized"
     },
     {
       "level": 2,
-      "line": 130,
+      "line": 132,
       "number": "3",
       "title": "Authority"
     },
     {
       "level": 2,
-      "line": 143,
+      "line": 145,
       "number": "4",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 154,
+      "line": 156,
       "number": "5",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 180,
+      "line": 182,
       "number": "6",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 188,
+      "line": 190,
       "number": "7",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 198,
+      "line": 200,
       "number": "8",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 204,
+      "line": 206,
       "number": "9",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 215,
+      "line": 217,
       "number": "10",
       "title": "Amendment 145-A2: a provenance record that outlives the mission (2026-11-29)"
     }
@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/145-taint-gates-what-leaves-local-writes-after-untrusted-text-proceed-marked.md",
-    "sha256": "ceb646c4391be654652081b0ba0ab09153e1487de42816f62bdc6ca642787bbd"
+    "sha256": "13bd9232fe35358c9e677743fe9e70ce75beba9290b0a2806d8ea08e4f52c86f"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: approved   # by the operator on 2026-11-27: \"145 is approved. keep going\", approved before the red-team review of §6, which still runs before slice G is ratified"
     },
-    "sha256": "ceb646c4391be654652081b0ba0ab09153e1487de42816f62bdc6ca642787bbd",
+    "sha256": "13bd9232fe35358c9e677743fe9e70ce75beba9290b0a2806d8ea08e4f52c86f",
     "word": "approved"
   },
   "spec": {
