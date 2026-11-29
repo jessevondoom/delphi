@@ -105,7 +105,9 @@ Connector writes stay a Red gate at every taint level.
 
 GOVERNANCE §4.3, fourth bullet, becomes:
 
-> - **Taint gates what leaves, and marks what stays:** a span whose computed taint is `federated_peer` or lower keeps its local writes and sandboxed execution, under the ordinary approval tier; every file it writes carries its computed taint, and each such write is noticed in the log; it may not write a file the host runs outside the sandbox, and code it runs has no network. Every outbound action it requests (network, `gh`, agent-to-agent, connector) requires a Red-tier approval of the exact payload, shown in full on the approving channel, which no permission mode waives; a dispatch it requests starts the child at its taint. Writes to the promotion paths remain barred as above.
+> - **Taint gates what leaves:** at `federated_peer` or lower a span keeps local writes, each marked with its taint, but no host-run file or network; outbound actions need Red-tier approval (`specs/145`).
+
+The bullet is kept to the old one's length because the scout's charter excerpt is held under 600 tokens (`specs/114` §2 item 3); the detail is in `specs/001` §5.2's table (§2.1), which the charter calls the actual control (2026-11-29, PR #915).
 
 ### 2.4 Amendment 145-A1: what the reviews closed, prioritized
 
