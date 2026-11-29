@@ -499,3 +499,53 @@ Proposed here, from the reviews of revisions 3 and 5:
 - a fragment of a real sentence is extended and passes;
 - a fragment whose own sentence holds "only" outside it, which the statement drops, stays unchecked;
 - a lead-in over a fully cited list is deleted, and over a list with an uncited item it fails.
+
+## 13. Amendment 144-A4: a proportionate standard, published and marked (2026-11-29)
+
+> **Approved by the operator on 2026-11-29:** "the plan is approved and yes to 145 provenance. go", on the architect's plan held in the host after the operator's ruling: "consider loosening our validation efforts. Perfect data that is unusable is no good to anyone."
+
+**Why.**
+- **The result:** arms A0 and A0b delivered no page in 19 attempts. Of A0b's failing units, about 210 were citation errors, 158 of them support found in another record the writer was given. 137 were mechanical pinpoint checks. About 120 said the content was unsupported.
+- **The bar was set too high.** Delphi's own specs rest on this research as noted, cited and read. The whole-page gate of §2.2 and §2.3 held pages to a stricter bar than the project holds itself. Spec 057 §3.3 already had the proportionate rule: "uncited but consistent" passes and is shown as unchecked.
+
+**The change** (supersedes the gating parts of §2.2, §2.3, A1 item 2 and A3; keeps their checks as marks):
+1. **Hard lines,** decided by code. Each fails the page, and the seed stays:
+   1. every marker names a record that was in the writer's material;
+   2. every quotation is found verbatim in its stored source (057 §3.1);
+   3. no private record, held text past `body_may_leave`, or rejected material is on the page or crosses an exit (141, 144 §2.6 item 3);
+   4. the banner is "Generated, not validated", and no check of its own makes a page validated (057 §3.5).
+2. **Marks, which block nothing.** Every unit carries one:
+   - `supported`: a pinpoint passage was found;
+   - `unchecked`: not yet judged, or judged without a passage that counts;
+   - `citation needed`: no marker;
+   - `failed verification`: the validator says the cited record does not state it.
+
+   §2.2's marker rule, §2.3's pinpoint, fragment and qualifier checks, A1's deletion limits and A3's rules all become marks. A1's deletion pass no longer runs; an unmarked statement stays and is marked `citation needed`. A statement that contradicts a noted claim is shown under **Contested** (057).
+3. **Citation repair.** When the validator verifies a passage in a different record that the writer was given, code moves the unit's marker to that record and marks the unit `supported`. Each move is logged (`citations_repointed`).
+4. **One writer pass, a sampled validator.**
+   - **No rewrite loop:** the writer writes once.
+   - **At build:** the validator judges the lead, the headings, every unit with a number or a negation, and 5 units drawn at random.
+   - **Later:** the other units start `unchecked`, and are judged later in the bridge's idle share.
+5. **Trust shown, not assumed.** The page shows "spot-checked: n of m supported". It becomes "reviewed" only by the operator's ratification.
+6. **Unchanged:** §2.1 (citable text), §2.5 (packs), §2.6 (what agents see), §2.7 items 1 to 4 (evidence, outline seed, validator material, labels), and the seed as the fallback.
+
+**Slices:**
+
+| Slice | What | Hours |
+| :-- | :-- | --: |
+| S1 | the integrity gate, marks in the page model and renderer, citation repair | 10 |
+| S2 | the writer and validator material mismatch behind "fabricated citation" | 3 |
+| S3 | one pass, the sampled validator, idle-share validation | 6 |
+| S5 | claims and packs in every role's search, with their marks | 5 |
+| S6 | `replay-failed` as an integrity-only check (no model call), then all 15 topics built | 3 |
+
+**AC-A4:**
+- a draft whose only faults are unmarked statements and a wrong-record citation is published, with `citation needed` marks and one repointed citation;
+- a draft citing a record not given fails;
+- a quotation not verbatim fails;
+- private material fails;
+- the validator is called on the lead, headings, numbers, negations and 5 random units only;
+- the page shows its spot-check line;
+- no page is marked validated by its own checks.
+
+**Measured by:** the operator reading the 15 pages against their seeds (value at least 60%), material errors in leads on at most 2 pages, and tokens per page under 40,000.

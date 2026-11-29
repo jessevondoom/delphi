@@ -211,3 +211,26 @@ Scripted tests in `delphi-core` (`provenance`) and `delphi-engine` (`tools`, the
   - It found lasting taint closed and five items open.
 - **Prioritized** at the operator's request: the five items of §2.4 are kept; the rest are accepted risks (§7). The operator accepted this on 2026-11-27.
 - **Still needed:** the operator's ratification of slice G's charter diff.
+
+## 10. Amendment 145-A2: a provenance record that outlives the mission (2026-11-29)
+
+> **Approved by the operator on 2026-11-29:** "the plan is approved and yes to 145 provenance. go", on the architect's plan held in the host after the operator's ruling: "consider loosening our validation efforts. Perfect data that is unusable is no good to anyone."
+
+**Why.** Slice A's builder found that taint marks live in each mission's log (001-A4). A file written at a taint therefore reads back at its path's default in a later mission, which reopens the laundering that the refused write used to close.
+
+**The change.** One workspace-wide record, kept by the daemon (`local/provenance.db` or its equivalent):
+- it holds each written file's path, content hash and taint;
+- it is written on every marked write;
+- it is checked on every read by any span in any later mission.
+
+**How marks last and clear:**
+- a file whose content hash still matches carries its mark;
+- a write by a clean span, or the operator's own edit, replaces the hash and clears the mark;
+- a missing or unreadable record reads as the path's default only for files never written by a tainted span, and the daemon knows which, because every marked write is in the record.
+
+**Slice A2** (2 to 3 h), a precondition of switching the gate on.
+
+**AC-A2:**
+- a file written at L0 in one mission reads at L0 in the next;
+- after a clean span rewrites it, it reads at its default;
+- a copy made by a file tool keeps the mark.
