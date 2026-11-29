@@ -614,6 +614,14 @@ impl<'a> Labeller<'a> {
             let id = rest.rsplit('/').next().unwrap_or("").trim_end_matches(".json").trim_end_matches(".md");
             return self.claim(id);
         }
+        // A published topic page as the index holds it (`specs/144` §13 slice S5): the label a sink reads for the page, computed now.
+        if let Some(slug) = crate::research_index::page_of_path(p) {
+            let label = match self.library().and_then(|l| l.topic_side(slug)) {
+                Some(side) => self.page_shown(&side),
+                None => Label::every(p),
+            };
+            return Facts { line: format!("{p}={}", label.column()), label };
+        }
         // A topic's evidence pack (`specs/144` §2.5 item 3): the label of every source its runs read, computed now.
         if let Some(topic) = crate::evidence_pack::topic_of_path(p) {
             return crate::evidence_pack::label_of(self, topic);
@@ -724,15 +732,22 @@ impl<'a> Labeller<'a> {
 /// the sidecar lists against the records as they are now, joined with the stored one. A sidecar with no `label`, and a stored label
 /// whose fingerprint no longer matches the facts, are every mark until the page is rebuilt or relabelled.
 pub fn at_sink(lib: &Library, ws: Option<&Path>, side: &Value) -> Label {
-    let (now, fp) = Labeller::new(Some(lib), ws).page(side);
-    if side["label"].is_null() {
-        return Label::every(UNREADABLE).join(&now);
+    Labeller::new(Some(lib), ws).page_shown(side)
+}
+
+impl Labeller<'_> {
+    /// [`at_sink`] over this labeller's records: the label a sink, or a search (`specs/144` §2.6 item 3), reads for a page.
+    pub fn page_shown(&self, side: &Value) -> Label {
+        let (now, fp) = self.page(side);
+        if side["label"].is_null() {
+            return Label::every(UNREADABLE).join(&now);
+        }
+        let (stored, stored_fp) = Label::from_stored(&side["label"]);
+        if stored_fp.as_deref() != Some(fp.as_str()) {
+            return Label::every(STALE).join(&now).join(&stored);
+        }
+        stored.join(&now)
     }
-    let (stored, stored_fp) = Label::from_stored(&side["label"]);
-    if stored_fp.as_deref() != Some(fp.as_str()) {
-        return Label::every(STALE).join(&now).join(&stored);
-    }
-    stored.join(&now)
 }
 
 /// Is a page's stored label stale: computed from facts that have changed since? A page with no stored label is not stale (it is
