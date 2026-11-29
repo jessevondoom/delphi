@@ -155,3 +155,23 @@ A topic counts when the operator, reading its page against its seed, judges both
   - The standard is now the proportionate one of A4: pages publish when the hard lines hold, every statement carries a mark, and the validator samples.
   - **What the operator judges:** value against the seeds (at least 60% of the 15), material errors in leads (at most 2 pages), and tokens per page (under 40,000).
   - **Before the build:** the integrity-only replay of S6 is not built, so the 15 topics are built directly.
+- **S6 run 1 (2026-11-29, daemon on `2dc82192`, started 14:46 local): the first written pages.**
+  - **Published (3):** `how-reliable-are-llm-as-judge-setups-for`, `community-knowledge-sourcing-and-verific` and `precedent-for-operator-directed-teaching` (the last with a Contested section).
+  - **Seed kept (2):**
+    - `what-are-the-dataset-licence-gating-and`: the held-text exit limit was wrongly applied to the local page;
+    - `how-are-ai-writing-and-editing-agents-de`: seed rebuilt.
+  - **Not attempted (8):** the daily page cap (`per_day` 20) was spent.
+  - **No event:** `what-do-published-evaluations-2024-2026` and `which-publicly-available-benchmarks-for`.
+  - **Marks:**
+
+    | Page | Supported | Unchecked | Citation needed | Failed verification |
+    | :-- | --: | --: | --: | --: |
+    | Wikipedia sourcing | 11 | 24 | 1 | 0 |
+    | Teaching | 6 | 27 | 13 | 0 |
+    | LLM-as-judge | 0 | 37 | 9 | 1 |
+
+  - **Why LLM-as-judge has none supported:** of 26 units judged, 8 were "record not in the validator's material" and 5 were "no cited record states it".
+  - **Tokens per page:** 73,171 to 93,474 (validator 46,172 to 51,194; writer 26,393 to 47,302), against the target of under 40,000.
+  - **Response:**
+    - the A4-fix builder: the validator is shown only the records of the units it judges, and the held-text limit applies at exits only;
+    - `per_day` raised to 40 on the copy, which the operator ratifies.
