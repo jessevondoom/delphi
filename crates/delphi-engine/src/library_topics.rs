@@ -1076,37 +1076,32 @@ impl Library {
             }
         }
         let mut held: BTreeSet<String> = BTreeSet::new();
+        // A page whose units carry current marks is refreshed by unit (`specs/139` §11 item 4): a record a unit cites that changed, or
+        // a source a unit cites that gained a claim, sends those units back to `unchecked`, and the page is not rebuilt for it.
+        let by_unit = super::page_learn::unit_cites(side);
         for m in side["material"].as_array().into_iter().flatten() {
             let (id, was) = (m["id"].as_str().unwrap_or(""), m["hash"].as_str().unwrap_or(""));
             held.insert(id.to_string());
-            // A knowledge-base passage or a finding: its text as the index holds it now (`specs/117` §2 item 4). Checked when the
-            // workspace is known.
-            if super::page_check::is_record_label(id) {
-                let (Some(ws), true) = (ctx.ws, ctx.index) else { continue };
-                let Some(r) = side["records"].as_array().into_iter().flatten().filter_map(super::page_check::KbRecord::from_json).find(|r| r.label == id) else { continue };
-                match crate::topic_gather::record_hash_now(ws, &r.rel_path, r.start_line) {
-                    None => return Some(format!("`{}` is gone from the knowledge base", id)),
-                    Some(h) if h != was => return Some(format!("`{}` changed", id)),
-                    _ => continue,
-                }
-            }
-            let now_print = match id.strip_prefix("s-") {
-                Some(sid) => self.read_meta(sid).map(|meta| source_print(sid, &meta)),
-                None => self.claim(id).map(|c| claim_print(&c)),
-            };
-            match now_print {
-                None => return Some(format!("`{}` is gone from the library", id)),
-                Some(p) if p != was => return Some(format!("`{}` changed", id)),
-                _ => {}
+            match self.material_print_now(side, id, ctx) {
+                Printed::Unknown => {}
+                Printed::Gone if super::page_check::is_record_label(id) => return Some(format!("`{}` is gone from the knowledge base", id)),
+                Printed::Gone => return Some(format!("`{}` is gone from the library", id)),
+                Printed::Now(p) if p != was && !by_unit.contains(id) => return Some(format!("`{}` changed", id)),
+                Printed::Now(_) => {}
             }
         }
+        held.extend(side[super::page_learn::REFRESHED_CLAIMS].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from));
         if let Some(ws) = ctx.ws {
             for tid in side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                 let Some(rec) = crate::research_record::find(ws, tid).and_then(|t| t.read().ok()) else { continue };
-                if let Some(c) = rec["claims"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|c| !held.contains(*c) && self.claim(c).is_some_and(|cl| live(&cl))) {
+                if let Some(c) = rec["claims"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|c| !held.contains(*c) && self.claim(c).is_some_and(|cl| live(&cl) && !super::page_learn::anchors_on(&cl, &by_unit))) {
                     return Some(format!("`{}` is a new claim of research topic `{}`", c, tid));
                 }
             }
+        }
+        // The operator dropped a statement of this version in the disputes queue (`specs/139` §11 item 3).
+        if let Some(n) = super::page_learn::dropped_unit(side) {
+            return Some(format!("the operator dropped statement {n} in the disputes queue"));
         }
         // A label-bearing fact of its material changed (`specs/141` §2.1 item 4, AC-3): the label is recomputed at the next build.
         if let Some(ws) = ctx.ws {
@@ -1121,6 +1116,21 @@ impl Library {
             return Some(SEED_EXPANSION.into());
         }
         None
+    }
+
+    /// A record of a topic's material as the library or the index holds it now, printed as `material` keeps it (`specs/117` §2 item 4).
+    /// A knowledge-base passage or a finding is read only when the workspace is known and the index may be opened.
+    pub(crate) fn material_print_now(&self, side: &Value, id: &str, ctx: &DueCtx<'_>) -> Printed {
+        if super::page_check::is_record_label(id) {
+            let (Some(ws), true) = (ctx.ws, ctx.index) else { return Printed::Unknown };
+            let Some(r) = side["records"].as_array().into_iter().flatten().filter_map(super::page_check::KbRecord::from_json).find(|r| r.label == id) else { return Printed::Unknown };
+            return crate::topic_gather::record_hash_now(ws, &r.rel_path, r.start_line).map_or(Printed::Gone, Printed::Now);
+        }
+        let now_print = match id.strip_prefix("s-") {
+            Some(sid) => self.read_meta(sid).map(|meta| source_print(sid, &meta)),
+            None => self.claim(id).map(|c| claim_print(&c)),
+        };
+        now_print.map_or(Printed::Gone, Printed::Now)
     }
 
     /// The claims of the research topics `side` follows that are still live: a rebuild's material always holds them, so a claim a
@@ -1750,8 +1760,17 @@ fn retitle_seed_text(md: &str, slug: &str, title: &str) -> String {
     out
 }
 
+/// What a record of a page's material is now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Printed {
+    /// It cannot be read here (a knowledge-base record with no workspace or index).
+    Unknown,
+    Gone,
+    Now(String),
+}
+
 /// Live: not disproved, retired or superseded.
-fn live(c: &Value) -> bool {
+pub(crate) fn live(c: &Value) -> bool {
     !matches!(super::claims::status(c), delphi_core::knowledge_status::Status::Disproved | delphi_core::knowledge_status::Status::Retired) && c["superseded_by"].is_null()
 }
 
@@ -1975,9 +1994,12 @@ mod rebuild_tests {
         let (_, old) = l.topic_get(slug, Some(&stamp), &DueCtx { ws: Some(&ws), now: 3_001, index: false }).unwrap();
         assert!(old.contains("Ocean tides come twice a day") && !old.contains("Spring tides"), "the earlier text is readable as a version");
         assert!(l.topic_get(slug, Some("../../x"), &DueCtx { ws: None, now: 0, index: false }).is_none());
-        // A cited claim that changes makes the page due again.
+        // A cited claim that changes sends the units that cite it back to `unchecked`, and the page is not rebuilt for it
+        // (`specs/139` §11 item 4).
         l.dispute_claim(&c2, "the moon is not the only cause").unwrap();
-        assert!(l.topic_pages(&DueCtx { ws: Some(&ws), now: 3_002, index: false })[0].due.as_deref().unwrap().contains("changed"));
+        assert!(l.topic_pages(&DueCtx { ws: Some(&ws), now: 3_002, index: false })[0].due.as_deref().is_none_or(|d| !d.contains("changed")));
+        let refreshed = Library::in_home(l.root().parent().unwrap()).with_workspace(&ws).refresh_unit_marks(3_002);
+        assert!(refreshed.iter().any(|(s, units)| s == slug && !units.is_empty()), "{refreshed:?}");
         // Its lifetime passing does too.
         let late = second.valid_until.unwrap() + 1;
         let mut fresh = l.topic_side(slug).unwrap();

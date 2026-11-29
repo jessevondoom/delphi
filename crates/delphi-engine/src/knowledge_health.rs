@@ -46,6 +46,9 @@ pub struct Health {
     /// The page budget is spent (`specs/139` §2.3 item 8): what pages spent in the last seven days, from the one ledger, and
     /// `[library.pages] week_tokens`. Set when a long page's reserve no longer fits.
     pub pages_week: Option<(u64, u64)>,
+    /// The marks of the topic pages (`specs/139` §11 item 2): units by class, the units awaiting idle validation and the disputes that
+    /// wait, when any topic page carries marks.
+    pub page_marks: Option<crate::library::page_learn::MarksHealth>,
     pub summaries: usize,
     pub summaries_without_source: usize,
     /// Source summaries (`specs/142` §2.6 item 9): sources that hold text or excerpts, those with a summary, and those whose summary is
@@ -204,6 +207,7 @@ pub fn gather(home: &Path, ws_dir: &Path, now: i64) -> Health {
     h.pages_failed = crate::daemon_notice::last_failure(ws_dir, crate::daemon_notice::Job::Pages).map(|(c, since)| (c.code().to_string(), since));
     h.pages_mode = bridged_mode(ws_dir, |j| j.pages);
     h.pages_week = page_budget_spent(home, ws_dir, now);
+    h.page_marks = Some(lib.marks_health()).filter(|m| m.pages > 0);
 
     // Source summaries (`specs/142` §2.6 item 9).
     h.source_summaries = crate::source_summary::counts(&lib);
@@ -295,6 +299,9 @@ impl Health {
         }
         if let Some((spent, budget)) = self.pages_week {
             o.insert("pages_week".into(), json!({"due": self.pages_due, "spent": spent, "week_tokens": budget}));
+        }
+        if let Some(m) = &self.page_marks {
+            o.insert("page_marks".into(), m.to_json());
         }
         o.insert("summaries".into(), json!({"total": self.summaries, "no_source": self.summaries_without_source}));
         let c = &self.source_summaries;
@@ -391,6 +398,11 @@ impl Health {
         // `specs/143` §2.7 item 3: the newest idle rebuild failed. The cause is a fixed code; no page or claim text is in the line.
         if let Some((cause, since)) = self.pages_failed.as_ref().and_then(|(c, s)| crate::daemon_notice::Cause::parse(c).map(|c| (c, s))) {
             out.push(stalled(format!("{}. See delphi doctor.", crate::daemon_notice::pages_health_line(self.pages_due, cause, since))));
+        }
+
+        // `specs/139` §11 item 2: the topic pages by mark class, and what waits for idle validation and for the operator.
+        if let Some(m) = &self.page_marks {
+            out.push(fact(m.line()));
         }
 
         if self.summaries_without_source > 0 {

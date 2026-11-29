@@ -1415,6 +1415,12 @@ impl Library {
     /// moves a marker only to a record the page already cites (its bibliography holds it); support found in a record the page does not
     /// cite leaves the unit `unchecked` until the next build. The validator's tokens are added to the page's record.
     pub async fn mark_unchecked_units(&self, slug: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>, max: usize) -> Result<IdleMarked, String> {
+        self.mark_units(slug, validator, ledger, t, max, None).await
+    }
+
+    /// [`Library::mark_unchecked_units`], held to the units numbered in `only` when it is given (`specs/139` §11 item 3: resolving a
+    /// dispute re-validates that unit only).
+    pub async fn mark_units(&self, slug: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>, max: usize, only: Option<&[usize]>) -> Result<IdleMarked, String> {
         use super::page_units::{edit_units, parse, UnitEdit};
         let mut side = self.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
         if !marks_current(&side) {
@@ -1423,7 +1429,7 @@ impl Library {
         let title = side["title"].as_str().unwrap_or(slug).to_string();
         let mut marks = stored_marks(&side);
         let body = side["validator"]["marks"]["body"].as_str().unwrap_or("").to_string();
-        let ns: Vec<usize> = marks.iter().filter(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty()).map(|u| u.n).take(max).collect();
+        let ns: Vec<usize> = marks.iter().filter(|u| !u.judged && u.mark == StatementMark::Unchecked && !u.cites.is_empty() && only.is_none_or(|o| o.contains(&u.n))).map(|u| u.n).take(max).collect();
         if ns.is_empty() {
             return Err("no unit waits for the validator".into());
         }
@@ -1481,7 +1487,7 @@ impl Library {
 }
 
 /// Are a stored topic page's marks of its current version and body?
-fn marks_current(side: &Value) -> bool {
+pub(crate) fn marks_current(side: &Value) -> bool {
     let m = &side["validator"]["marks"];
     m["page_version"].as_u64().is_some_and(|v| Some(v) == side["version"].as_u64()) && m["body"].as_str().is_some_and(|b| m["revision"].as_str() == Some(revision_of(b).as_str()))
 }
