@@ -600,13 +600,47 @@ impl Engine {
             return None;
         }
         let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir);
+        // `specs/139` §11 items 4 and 5, which call no model: a changed record sends only the units that cite it back to `unchecked`,
+        // and a class of mark that repeats across pages becomes one staged note for the writer, never applied by itself.
+        lib.refresh_unit_marks((self.clock_unix)().max(0) as u64);
+        lib.stage_repeated_classes(&self.ws.dir, &delphi_core::time::now_rfc3339());
         let slug = lib.page_with_unchecked_units()?;
         let judge = self.judge_key(None)?;
         if !self.idle_job_may_start(crate::daemon_notice::Job::Validation, &judge) {
             return None;
         }
-        let side = lib.topic_side(&slug)?;
-        let title = side["title"].as_str().unwrap_or(&slug).to_string();
+        self.page_marks_judge(&slug, None).await.ok()
+    }
+
+    /// The operator's answer to a disputed unit (`specs/139` §11 item 3): recorded, and that unit alone judged again now, as the job
+    /// `validation` started by a command (the caller holds it to the bridge's limits). The answer stands when the validator cannot run;
+    /// the unit then waits for the idle pass.
+    pub async fn page_dispute_answer(self: &Arc<Self>, slug: &str, unit: usize, answer: &crate::library::page_learn::Answer) -> Result<serde_json::Value, String> {
+        let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir);
+        let slug = lib.topic_resolve(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+        lib.answer_dispute(&slug, unit, answer, (self.clock_unix)().max(0) as u64)?;
+        let judged = if !self.cfg.get().library.pages.enabled {
+            Err("generated pages are off ([library.pages] enabled = false); it waits for the idle pass".to_string())
+        } else if self.judge_key(None).is_none() {
+            Err("no model may judge now; it waits for the idle pass".to_string())
+        } else {
+            self.page_marks_judge(&slug, Some(&[unit])).await
+        };
+        let side = lib.topic_side(&slug).unwrap_or_default();
+        let mark = crate::library::page_validate::stored_marks(&side).into_iter().find(|u| u.n == unit).map(|u| json!({"mark": u.mark.as_str(), "judged": u.judged, "contested": u.contested, "why": u.why}));
+        Ok(match judged {
+            Ok(m) => json!({"slug": slug, "unit": unit, "answer": answer.as_str(), "judged": true, "now": mark, "spot_check": m.spot_check, "tokens": m.tokens}),
+            Err(why) => json!({"slug": slug, "unit": unit, "answer": answer.as_str(), "judged": false, "now": mark, "stopped": why}),
+        })
+    }
+
+    /// The validator judges `slug`'s units that wait (those in `only` when given), against its topic's material as the library holds it
+    /// now, assembled as a rebuild assembles it.
+    async fn page_marks_judge(self: &Arc<Self>, slug: &str, only: Option<&[usize]>) -> Result<crate::library::page_validate::IdleMarked, String> {
+        let settings = self.cfg.get().library.pages.clone();
+        let lib = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir);
+        let side = lib.topic_side(slug).ok_or_else(|| format!("no topic `{slug}`"))?;
+        let title = side["title"].as_str().unwrap_or(slug).to_string();
         let gathered = self.topic_material(&side).await;
         let seed = self.topic_seed(&side).await;
         let base = Library::in_home(&self.ws.home).with_workspace(&self.ws.dir);
@@ -618,7 +652,7 @@ impl Engine {
         let writer = self.writer_key();
         let validator = EnginePageValidator { engine: self.clone(), writer_family: writer.as_ref().map(|k| k.family.clone()), writer_model: writer.as_ref().map(|k| k.model_id.clone()) };
         let ledger = crate::fact_judge::TokenLedger::new(settings.week_tokens.max(page_reserve(crate::library::page_meta::Depth::Long)));
-        page_lib.mark_unchecked_units(&slug, &validator, &ledger, &t, crate::library::page_validate::IDLE_UNITS).await.ok()
+        page_lib.mark_units(slug, &validator, &ledger, &t, crate::library::page_validate::IDLE_UNITS, only).await
     }
 
     /// May a page of `depth`, written through `key`, start now (`specs/139` §2.3 item 8)? The one admission function decides

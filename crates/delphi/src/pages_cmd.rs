@@ -27,7 +27,10 @@ const USAGE: &str = "usage:
   delphi pages versions <slug> [--json] [--home <dir>]
   delphi pages rebuild <slug> [--home <dir>]
   delphi pages seeds --count [--json] [--home <dir>] [--workspace <name>]
-  delphi pages replay-failed [--since <date>] [--json] [--home <dir>]";
+  delphi pages replay-failed [--since <date>] [--json] [--home <dir>]
+  delphi pages history <slug> [--json] [--home <dir>]
+  delphi pages disputes [--json] [--home <dir>]
+  delphi pages disputes resolve <slug> <unit> --keep | --drop | --note <text> [--home <dir>]";
 
 fn value_of(args: &[String], name: &str) -> Result<Option<String>, String> {
     match args.iter().position(|a| a == name) {
@@ -332,6 +335,129 @@ fn retitle(lib: &Library, ws: &Path, apply: bool, as_json: bool) -> i32 {
     }
 }
 
+/// `delphi pages history <slug> [--json]` (`specs/139` §11 item 1): each version of a topic's page, the current one first, with its
+/// marks by class, `citations_repointed`, the spot-check line and its tokens. Reads only.
+fn history(lib: &Library, slug: &str, as_json: bool) -> i32 {
+    let Some(rows) = lib.page_history(slug) else {
+        eprintln!("delphi pages history: no topic `{slug}`");
+        return 1;
+    };
+    if as_json {
+        println!("{}", json!(rows));
+        return 0;
+    }
+    if rows.is_empty() {
+        println!("{slug} is not built yet");
+    }
+    for l in history_lines(&rows) {
+        println!("{l}");
+    }
+    0
+}
+
+/// Two lines a version: its stamp, number, date, outcome and tokens; then its marks by class, repointed citations and spot-check line.
+pub(crate) fn history_lines(rows: &[serde_json::Value]) -> Vec<String> {
+    let mut out = Vec::new();
+    for r in rows {
+        let tokens = r["tokens"].as_u64().map(|t| format!(", {t} tokens")).unwrap_or_default();
+        out.push(format!("{}  version {}, {}, {}{}", r["version"].as_str().unwrap_or(""), r["number"], r["date"].as_str().unwrap_or("not built"), r["outcome"].as_str().unwrap_or("-"), tokens));
+        let m = &r["marks"];
+        if m.is_null() {
+            out.push("  no marks (a seed, or a page built before marks)".into());
+            continue;
+        }
+        let n = |k: &str| m[k].as_u64().unwrap_or(0);
+        out.push(format!(
+            "  supported {}, supported (repaired) {}, unchecked {}, citation needed {}, failed verification {}{}; {} citations repointed; {}",
+            n("supported"),
+            n("supported_repaired"),
+            n("unchecked"),
+            n("citation_needed"),
+            n("failed_verification"),
+            if n("contested") > 0 { format!(", contested {}", n("contested")) } else { String::new() },
+            r["citations_repointed"].as_u64().unwrap_or(0),
+            r["spot_check"].as_str().unwrap_or("")
+        ));
+    }
+    out
+}
+
+/// `delphi pages disputes [--json]` and `delphi pages disputes resolve <slug> <unit> --keep | --drop | --note <text>` (`specs/139` §11
+/// item 3). The queue reads only, and an agent may read it. An answer is the operator's (refused inside an agent seat): the daemon records
+/// it and judges that unit alone again, as the job `validation` held to the bridge's limits. Exit codes: 0 ok · 1 refused or not
+/// disputed · 2 usage or off · 3 a limit · 4 the daemon could not start.
+fn disputes(lib: &Library, home: &Path, ws_dir: Option<&Path>, rest: &[String], pos: &[&String], note: Option<&str>) -> i32 {
+    match pos {
+        [] => {
+            let q = lib.page_disputes();
+            if rest.iter().any(|a| a == "--json") {
+                println!("{}", json!(q));
+                return 0;
+            }
+            if q.is_empty() {
+                println!("no disputed statement waits: no failed verification or contested statement is unanswered");
+            }
+            for d in &q {
+                let what = if d["contested"] == true && d["mark"] != "failed verification" { "contested".to_string() } else { d["mark"].as_str().unwrap_or("").to_string() };
+                let cites = d["cites"].as_array().into_iter().flatten().filter_map(|c| c.as_str()).collect::<Vec<_>>().join(", ");
+                println!("{} {}  {}  [{}]  {}", d["slug"].as_str().unwrap_or(""), d["unit"], what, cites, d["text"].as_str().unwrap_or(""));
+            }
+            0
+        }
+        [verb, slug, unit] if verb.as_str() == "resolve" => {
+            if crate::xenia_terminal::inside_an_agent_seat() {
+                eprintln!("delphi pages disputes resolve: refused; a dispute's answer is the operator's to give and this process was started by an agent seat");
+                return 2;
+            }
+            let Ok(unit) = unit.parse::<usize>() else {
+                eprintln!("delphi pages disputes resolve: <unit> is the statement's number, as `delphi pages disputes` prints it");
+                return 2;
+            };
+            let (keep, drop) = (rest.iter().any(|a| a == "--keep"), rest.iter().any(|a| a == "--drop"));
+            let answer = match (keep, drop, note) {
+                (true, false, None) => json!({"answer": "keep"}),
+                (false, true, None) => json!({"answer": "drop"}),
+                (false, false, Some(t)) => json!({"answer": "note", "note": t}),
+                _ => {
+                    eprintln!("delphi pages disputes resolve: give one of --keep, --drop or --note <text>");
+                    return 2;
+                }
+            };
+            let Some(ws) = ws_dir else { return 4 };
+            let slug = slug.to_string();
+            crate::bridge_cmd::with_daemon(home, ws, "pages disputes resolve", |client| {
+                let confirmed = match crate::bridge_cmd::preflight(client, "validation", "pages disputes resolve") {
+                    Ok(c) => c,
+                    Err(code) => return code,
+                };
+                let mut params = answer;
+                params["slug"] = json!(slug);
+                params["unit"] = json!(unit);
+                params["confirmed"] = json!(confirmed);
+                match client.call("pages.dispute_answer", params) {
+                    Ok(v) => {
+                        let now = v["now"]["mark"].as_str().unwrap_or("unchecked");
+                        match v["stopped"].as_str() {
+                            Some(why) => println!("{} statement {}: answered {}; not judged again now ({why}), so it is unchecked until the idle pass", v["slug"].as_str().unwrap_or(""), unit, v["answer"].as_str().unwrap_or("")),
+                            None => println!("{} statement {}: answered {}; judged again: {now}. {}", v["slug"].as_str().unwrap_or(""), unit, v["answer"].as_str().unwrap_or(""), v["spot_check"].as_str().unwrap_or("")),
+                        }
+                        crate::bridge_cmd::say_passed(client, "validation", confirmed);
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("delphi pages disputes resolve: {e}");
+                        if e.to_string().contains("[bridge.jobs] validation") { 2 } else { 1 }
+                    }
+                }
+            })
+        }
+        _ => {
+            eprintln!("usage: delphi pages disputes [--json] | delphi pages disputes resolve <slug> <unit> --keep | --drop | --note <text>");
+            2
+        }
+    }
+}
+
 fn now_unix() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -593,6 +719,8 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
                 }
             }
         }
+        Some("history") if pos.len() == 1 => history(&lib, pos[0], rest.iter().any(|a| a == "--json")),
+        Some("disputes") => disputes(&lib, home, ws_dir, rest, &pos, note.as_deref()),
         Some("dispute") if pos.len() == 1 => {
             if crate::xenia_terminal::inside_an_agent_seat() {
                 eprintln!("delphi pages dispute: refused; a dispute is the operator's to file and this process was started by an agent seat");
@@ -766,6 +894,26 @@ mod tests {
         assert_eq!(l[2], "  a statement with no citation: unit 3 (table row): | Wall | twice |");
         assert!(l[3].contains("skipped: a search page's draft"));
         assert_eq!(l.last().unwrap(), "1 of 2 replayed drafts would pass (3 logged); judged now");
+    }
+
+    /// `specs/139` §11 item 1: `pages history` prints each version with its marks by class, repointed citations, spot-check line and
+    /// tokens; a version without marks says so. A topic not there is exit 1; the disputes queue of an empty library is empty.
+    #[test]
+    fn pages_history_prints_the_versions_with_their_marks() {
+        let rows = vec![
+            json!({"version": "current", "number": 2, "date": "2026-11-29", "outcome": "pass", "tokens": 1244, "citations_repointed": 1, "spot_check": "spot-checked: 3 of 6 supported, 1 repaired, 1 unchecked, 1 failed verification",
+                "marks": {"supported": 3, "supported_repaired": 1, "unchecked": 1, "citation_needed": 0, "failed_verification": 1, "contested": 0}}),
+            json!({"version": "20261128T120000Z", "number": 1, "date": "2026-11-28", "outcome": "seed", "tokens": null, "marks": null}),
+        ];
+        let l = super::history_lines(&rows);
+        assert_eq!(l[0], "current  version 2, 2026-11-29, pass, 1244 tokens");
+        assert_eq!(l[1], "  supported 3, supported (repaired) 1, unchecked 1, citation needed 0, failed verification 1; 1 citations repointed; spot-checked: 3 of 6 supported, 1 repaired, 1 unchecked, 1 failed verification");
+        assert_eq!(l[2], "20261128T120000Z  version 1, 2026-11-28, seed");
+        assert!(l[3].contains("no marks"));
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(cli(&["history".into(), "no-such-topic".into()], home.path(), None), 1);
+        assert_eq!(cli(&["disputes".into(), "--json".into()], home.path(), None), 0);
+        assert_eq!(cli(&["disputes".into(), "resolve".into(), "t".into(), "1".into()], home.path(), None), 2, "an answer is needed");
     }
 
     #[test]

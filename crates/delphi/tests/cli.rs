@@ -607,6 +607,26 @@ fn sources_show_lists_the_orphans_with_their_quote_version_date_and_reason() {
     assert!(ledger["uses"][&id].is_i64(), "{ledger}");
 }
 
+/// `specs/139` §11 item 3: an agent reads the disputes queue, and never answers it: inside an agent seat `resolve` is refused before
+/// anything is opened or written, whatever the answer.
+#[test]
+fn an_agent_seat_reads_the_disputes_queue_and_cannot_resolve() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    let seat = |args: &[&str]| Command::new(DELPHI).args(args).arg("--home").arg(&home).env_remove("DELPHI_WORKSPACE").env_remove("DELPHI_BRIDGE_TOKEN").env("DELPHI_BRIDGE_SOCKET", "/tmp/none.sock").stdin(Stdio::null()).current_dir(t.path()).output().unwrap();
+    let o = seat(&["pages", "disputes", "--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert_eq!(text(&o.stdout).trim(), "[]");
+    for answer in [&["--keep"][..], &["--drop"], &["--note", "the gauge was moved"]] {
+        let mut args = vec!["pages", "disputes", "resolve", "harbour-tide", "1", "--workspace", "w"];
+        args.extend_from_slice(answer);
+        let o = seat(&args);
+        assert_eq!(o.status.code(), Some(2), "{answer:?}: {}", text(&o.stderr));
+        assert!(text(&o.stderr).contains("agent seat"), "{}", text(&o.stderr));
+    }
+    assert!(!home.join("library").exists() && !home.join("workspaces").exists(), "a refusal writes nothing");
+}
+
 /// `specs/144` A2: `pages replay-failed` resolves its workspace the way `pages rebuild` does. It used to skip the
 /// resolution and exit 4 with nothing printed. Without a workspace it now gives the same answer as `rebuild`: a refusal
 /// that names the workspace, never a silent exit.
