@@ -179,7 +179,30 @@ Planned before the build (kept for the record):
   - The `eval_waived:` lines of `tracker/139/{C,D,E,F}.md` are left out (spec 140 F's key): **PR 5 restores them**.
 - Gates: test (6172 passed), clippy and lint pass on the head; `cargo check` and lint pass on every commit. Pty and app tests skipped locally (`ui/node_modules`, `app/node_modules` absent).
 
-## PR 5: spec 140, a golden set for retrieval (A to G)
+## PR 5: spec 140, a golden set for retrieval (built: `main-stack/140`, PR #922, on `main-stack/139b`)
+
+- Built 2026-11-30. Commits (in order): tracker stubs from `2fc6f41f` (140 only); A `df88973d`; B `41f55070`; D `6c9becf1`;
+  the `retrieval.rs` half of `1ae56cd0` (the test hook's lock; its `harness_single.rs` half came with #916, its `handoff.md`
+  hunk is left out); E `c286c38c`; F `7dc92949`; the `eval_waived` restore (new commit, `Implements-Spec: 140`); G
+  `e0a80eea`; C `9579cd84`; tracker `016edb46` (OD-2 accepted; it had no trailer and takes 140's).
+- Changed on the way:
+  - B, D, G: the CLI table kept the base's `kb` synopsis (142 G's `import … | summarize`) and re-applied only each commit's
+    `serve … eval` line; references regenerated.
+  - D: `SearchOpts::default` keeps 142 B's `include_held: false` and adds `cap: SEARCH_CAP`.
+  - E, G: the `EngineService` literal keeps 142 G's `summaries_checked`/`summaries_running` and adds `retrieval_checked`
+    (E) and `eval_checked` (G).
+  - C: `READS` is 36 (35 on the base, plus C's `kb_eval.rs` row; 37 on knowledge-v2, which also counts 141 B's row).
+  - The restore commit puts back, word for word from knowledge-v2, the `eval_waived` line of `tracker/143/{C,C1,E}.md`
+    (#916), `tracker/139/{C,D,E,F}.md` (#921) and `tracker/142/{B,G}.md` (#920), and also `tracker/142/C.md` (left out of
+    #920 the same way; this plan's list had missed it). The lint accepts them after F.
+  - `kb_eval.rs`, `finisher.rs`, `tracker.rs`, `knowledge_health.rs`, `provisional_notes.rs`, `dev/kb-eval-baseline.json`,
+    the tracker schema and `tracker/140/*` equal knowledge-v2's at `016edb46`.
+- Left out: 140 A1 (`2cec06bd`, `88df6f7f`, tracker `140/A1.md`), which needs 144 B: follow-up after PR 8, as planned.
+  Nothing of 141, 144 or 145 was pulled in.
+- Gates: test (6202 passed, `--no-fail-fast` rerun; the first run's one failure, `app_update`'s descriptor test, passes alone and in
+  the rerun), clippy and lint pass on the head; `cargo check` and lint pass on every commit. Pty and app tests skipped locally.
+
+Planned before the build (kept for the record):
 
 - Commits: tracker stubs (140); A `df88973d`; B `41f55070`; D `6c9becf1`; the `retrieval.rs` half of `1ae56cd0` (the test
   hook's lock); E `c286c38c`; F `7dc92949`; G `e0a80eea`; C `9579cd84`; tracker `016edb46` (OD-2 accepted).
@@ -201,6 +224,7 @@ Planned before the build (kept for the record):
   (`library_topics.rs`; 141 A's new field makes the literal fail to compile without it), `.with_workspace(&ws)` in
   `expand_tests::fixture`, and the `label_tests.rs` hunk (`build` passes `seed: crate::topic_seed::of_material(&g)`). Put
   them right after 141 A with a `main-stack note:`.
+- From PR 5: `READS` was 36 after 140 C; 141 B's row makes it 37, as on knowledge-v2.
 - Tracker: `tracker/141/{S0,A,B,C,D,E,F}.md`.
 - Expected conflicts: `label.rs` and `private_read.rs` with 142 G; bundle/Xenia/bibliography sinks; `main.rs` and docs.
 - Depends on: PR 3 (142 B and G).
