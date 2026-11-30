@@ -304,7 +304,44 @@ Planned before the build (kept for the record):
   (regenerate the catalog and worker files); docs.
 - Depends on: PRs 2 to 7.
 
+## PR 9: spec 145 B, the taint gate switched on (built: `main-stack/145b`, PR #927, on `main-stack/144`)
+
+- Built 2026-11-30. Commit: 145 B `615aced7`. The PR says the operator ratified the charter text (GOVERNANCE 4.3 and the
+  `specs/001` 5.2 table) on 2026-11-29; that text is on main (#917).
+- Changed on the way: `kb_eval.rs` conflicted (the commit rewords the doc comments of 140 A1's `View`, not yet in the stack):
+  the base side taken, so 145 B changes no `kb_eval.rs` here; **PR 10 carries the reworded comments**. `tracker/145/B.md` is
+  kept whole (its line naming `kb_eval.rs` holds after PR 10).
+- Gates: clippy and lint pass; test 6337 passed, 1 failed (flaky, below), 30 ignored.
+
+## PR 10: spec 140 A1, two views of every eval run (built: `main-stack/140a1`, PR #929, on `main-stack/145b`)
+
+- Built 2026-11-30. Commits: A1 `2cec06bd` (clean; references regenerated, no diff); A1 fix `88df6f7f`. Tracker `140/A1.md`.
+- Changed on the way: `kb.rs` beside A4-S5's `include_research` (field after it, `include_research: false, exclude_held: false`
+  in the default literal, both vector-filter lines, S5's `admitted` line beside the run-material skip): equals knowledge-v2.
+  `kb_eval.rs`'s two `View` comments take 145 B's wording: equals knowledge-v2.
+- Gates: clippy and lint pass; test 6343 passed, 1 failed (flaky, below), 30 ignored; `cargo check` and lint on every commit.
+
+## PR 11: spec 139 A1 and H′ (built: `main-stack/139a1`, PR #931, on `main-stack/140a1`)
+
+- Built 2026-11-30. Commits: A1 `7d314aba`; 139-A2 text (139 part of `88c0f60e`, `compiled/` regenerated); H′ `1081cde4`.
+  Trackers `139/A1.md`, `139/H.md`.
+- Changed on the way: `library_topics.rs` (A1): the A4 fix kept, `s.bibliography_sources()` on the `named` line.
+  `library_page_validate.rs` (H′): the `only` filter on A4-cost's `waiting`. `library_topics_evidence_tests.rs` (H′): both sides'
+  tests, H′'s first, then the A4 fix's (knowledge-v2's order). Each equals knowledge-v2. References regenerated, no diff.
+- Gates: clippy and lint pass; test 6356 passed, 1 failed (flaky, below), 30 ignored; `cargo check` and lint on every commit.
+- **Tree check after PR 11** (`git diff origin/knowledge-v2 main-stack/139a1`): only the other-spec follow-ups (062 S6:
+  `engine.rs`, `harness_run.rs`, `service.rs`; 098: `host_install.rs`, `mcp_host.rs`, `mcp_hosts.rs`, `service.rs`, the ecosystem
+  skill; 114 M3: `research_empty.rs`, `research_run.rs`, `docs/troubleshooting.md`, `schemas/research-result.schema.json`; 128 S3:
+  `harness_run.rs`; the 142 wording: `specs/142`, its compiled file, `compiled/specs/index.md`), their trackers, and the stack's
+  own notes in `tracker/139/C.md` and `tracker/142/G.md`. Nothing else differs.
+- Flaky in PRs 9 to 11 (code none of them touches; each passes alone): `train_run::tests::routing_arms_set_the_assignment_and_a_run_over_its_token_cap_counts_as_not_passed`
+  (failed in 3 of 4 full runs under load) and `harness_single::tests::a_file_outside_the_manifest_fails_the_launch_and_empties_the_cache`
+  (once). Pty and app tests skipped locally (`node_modules` absent).
+
 ## Follow-ups (small, after PR 8), in this order
+
+Items 1 to 3 are built (PRs 9 to 11 above); item 4 is left.
+
 
 1. **145 B** (one PR, spec 145, on `main-stack/144`): `615aced7`, switching the gate on (`TAINT_TABLE = WhatLeaves`). It
    depends on 144 B's `retrieval::held_for`; it rewrites `held_by_default` as `held_for(TAINT_TABLE, ..)`, renames 142 B's
