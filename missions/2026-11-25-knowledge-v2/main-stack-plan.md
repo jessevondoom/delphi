@@ -46,7 +46,7 @@ No commit on knowledge-v2 touches a gate-changing path (`merge-gates.toml`: `.gi
 - 144 needs 139 to 143 and 145 A.
 - 139 A1 (`7d314aba`) and 139 H′/A2 (`1081cde4`) were built on 144 (the outline, the validator's units); they wait for 144.
 
-So the order is (as first planned; PR 3 was split on 2026-11-29, see PR 3a/3b): **2 = 143, 3 = 142, 4 = 139 (A-F), 5 = 140 (A-G), 6 = 141, 7 = 145, 8 = 144**, then three small follow-ups
+So the order is (as first planned; PR 3 was split on 2026-11-29, see PR 3a/3b): **2 = 143, 3 = 142, 4 = 139 (A-F; split into 4a/4b on 2026-11-29), 5 = 140 (A-G), 6 = 141, 7 = 145, 8 = 144**, then three small follow-ups
 (140 A1, 139 A1 + H′, and the other specs' fixes). One spec per PR gives eight PRs after #913, not seven: 144 and 145 cannot
 share one (cross-spec bundles are not allowed), and 145 must precede 144. If the operator wants seven, the choice is theirs:
 fold the follow-ups into a later amendment PR of their own spec, or approve a 144+145 bundle by exception.
@@ -101,7 +101,7 @@ fold the follow-ups into a later amendment PR of their own spec, or approve a 14
 
 - Commits: B `7a564eb9`; C `75f815f1` (its tracker's `eval_waived` line from `130a534c` waits for 140 F, as in PR 2);
   G `5fd92d2f`; B second part `fe19609d`; the 142 G rows of `5594536a`; `ac7f5315`'s `source_summary.rs` credential fallback
-  to copilot (fix-up, `Implements-Spec: 142`); the egress whole-word hunk of `75c66841` if PR 4 has not brought it.
+  to copilot (fix-up, `Implements-Spec: 142`); the egress whole-word hunk of `75c66841` is already in (PR 4a, #919).
 - Order problem: 141 builds on 142 B and G, and G's `label.rs` hunk needs 141 A. Either (i) 3b goes after PR 4, with G's
   `label.rs` hunk and the `Labeller` lines of its test moved to 141's PR (a `main-stack note:`), or (ii) 3b goes after 141 A.
   (i) keeps one spec per PR and the order 3a, 4a, 3b, 4b, 5, 6. `fe19609d` may also need 140; if it does, it moves to a
@@ -110,21 +110,45 @@ fold the follow-ups into a later amendment PR of their own spec, or approve a 14
   PR 4 should check whether they need it and, if so, split into 4a (139 A, B and the integration fixes) before 3b and 4b
   (C to F) after it.
 
-## PR 4: spec 139, pages seeded from research (A to F)
+## PR 4a: spec 139 A, B and the integration fixes (built: `main-stack/139a`, PR #919, on `main-stack/142`)
 
-- Commits: tracker stubs (139); A `e2a01b55`; B `841b6ba9`; integration `75c66841` (the two service tests' linked research
-  record), `4dd6a05b` (`topic_with_material`, the retractions list), `5a342020` (a seed page is due for the writer's
-  expansion; un-ignores the idle no-route test); D `18157137`; E `02fc6d99`; D/E rulings `6d7ad9c2`; C `fcb93333`; F
-  `892f85bd`; the live-page fixes `d606776e`.
-- Integration hunks to carry: from `ac7f5315` the page budget block's `credential_for(&harness)` (143 C's API); 142 D1's
-  `text_cache: self.text_cache` field in `topic_seed_build` (left out of PR 3a); the egress whole-word hunk of `75c66841`
-  (`body_may_leave(` in `topic_seed.rs`).
-- `4dd6a05b` will conflict on `topic_with_material`, which PR 2 already added: keep one copy and apply the rest
-  (the `#[ignore]`, the other tests' setup, the retractions list).
-- Tracker: `tracker/139/{S0,A,B,C,D,E,F,G,H}.md`.
-- Expected conflicts: `page_run.rs` with 143 B (resolution as in `363b6673`), `pages_cmd.rs`/`main.rs` (`seeds --count`,
-  rebuild targets already from 143 F), `library_topics.rs`, `service.rs` tests, `job_admission.rs` (page budget row).
-- Depends on: PRs 2 and 3.
+- Base: `main-stack/142` (#918 was still open). The PR says at the top to retarget it to main once #918 merges.
+- Commits (in order): tracker stubs from `2fc6f41f` (139 only); A `e2a01b55`; B `841b6ba9`; `75c66841` in part (the egress
+  whole-word match and the two service tests' linked research record; its `cache-use.json` exemption came with 142 D1);
+  `4dd6a05b` in part (callers of `topic_with_material`, which #916 already added; the `#[ignore]`; the retractions list);
+  `5a342020` in part (`SEED_EXPANSION`; lifts the ignore). The `handoff.md` hunks of the last two are left out. The three
+  integration commits had no trailer and take `Implements-Spec: 139`.
+- Changed on the way: `READS` is 33 (32 after 142 D1, plus 139 A's row). The CLI table keeps main's `pages` line (143 F)
+  and adds `seeds --count`. The `rebuild` arm keeps main's form and `target_is_one` stays. `page_run.rs` settled as in
+  `363b6673`: a seed page built for want of a writer still reports `no_route`. `topic_seed_build` carries 142 D1's
+  `text_cache`. References regenerated.
+- Tracker: `tracker/139/{A,B}.md` built; S0 approved; C to H not-built.
+- Gates: test, clippy and lint pass on the head; `cargo check` and lint pass on every commit; pty tests skipped locally
+  (`ui/node_modules` absent).
+
+### Do 139 C to F need 142 B? (checked 2026-11-29 by trial picks onto `main-stack/139a`)
+
+- **139 D `18157137`, E `02fc6d99` and the D/E rulings `6d7ad9c2` do not.** They use the `NoHeldText` stand-in and
+  compile on 4a. The only failure is the lint on the `eval_waived` key in `tracker/139/{D,E}.md`, which is spec 140 F's:
+  leave those lines out until PR 5, as in PR 2. `6d7ad9c2` conflicts in the CLI table: take the base side, re-apply its
+  `pages` change and regenerate.
+- **139 C `fcb93333` does, and needs more than 142 B.** `cargo check` fails on `Library::held()` (142 B, in
+  `seed_after_research`), on the `Library` fields `preview` and `fixed_now` (142 C `75f815f1`), and on the field
+  `workspace` and `Library::with_workspace` (141 A `63a109d5`). Its hunk in `label_tests.rs` (141's file) is a
+  modify/delete conflict.
+- **139 F `892f85bd`** comes after C, and its `page_run.rs` context passes `lib.held()`. `d606776e` follows F and has not
+  been tried.
+
+## PR 4b: spec 139 C to F (after 3b, and after 141 A unless C's 141 lines are moved)
+
+- Commits: D `18157137`; E `02fc6d99`; D/E rulings `6d7ad9c2`; C `fcb93333`; F `892f85bd`; the live-page fixes `d606776e`;
+  from `ac7f5315`, the page budget block's `credential_for(&harness)` (143 C's API).
+- Order: D, E and the rulings could also go as their own PR straight after 4a, since they need nothing new. C needs 142 B
+  and C (PR 3b) and 141 A. Either 4b follows PR 6, or C's `with_workspace`/`workspace` lines and its `label_tests.rs` hunk
+  move to 141's PR with a `main-stack note:`. The second keeps the order 3a, 4a, 3b, 4b, 5, 6.
+- Tracker: `tracker/139/{C,D,E,F}.md`; their `eval_waived` lines wait for 140 F.
+- Expected conflicts: `library_topics.rs`, `page_run.rs`, `service.rs` tests, `job_admission.rs` (page budget row),
+  `pages_cmd.rs`/`main.rs` and the references.
 
 ## PR 5: spec 140, a golden set for retrieval (A to G)
 
