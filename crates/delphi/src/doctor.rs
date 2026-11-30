@@ -155,6 +155,8 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     }
     // 18. Settings that were removed because their features are always on (specs/098 §13.2): one line per key an old config still carries.
     check_removed_settings(&cfg, &mut r);
+    check_single_calls(&cfg, &mut r);
+    check_bridge_clis(home, &cfg, &mut r);
     let endpoints = toml::from_str::<toml::Value>(&cfg).ok().and_then(|v| v.get("endpoints").and_then(|e| e.as_array()).map(|a| a.len())).unwrap_or(0);
     if endpoints == 0 && opts.require_providers {
         r.fail("7 model-access", "", "no endpoints configured and --require-providers was given (specs/009)");
@@ -365,6 +367,63 @@ fn check_app(p: &AppProbes, r: &mut Report) {
 /// The five settings `specs/098` §13.2 removed when it pulled their flags. An old config that still has one is read without error and the
 /// key does nothing; this names each, once, so the operator can delete it. Nothing is changed.
 const REMOVED_SETTINGS: [(&str, &str); 5] = [("hosts", "route_adopt"), ("hosts", "source_ladder"), ("seats", "red_team_kind"), ("research", "ladder"), ("research", "search_log")];
+
+/// The harness that serves a single model call on this config, as routing answers for the page writer (`specs/143` §2.1), or `None`
+/// when no endpoint does. The doctor asks the router, so it says what the daemon will do and not what a rule here guesses.
+fn single_call_server(cfg: &delphi_adapter::config::Config) -> Option<String> {
+    use delphi_engine::route::{resolve_route, Route, RouteRequest};
+    let req = RouteRequest { role: "writer".into(), tier: "workhorse".into(), prefer_family: Some(cfg.primary_family().to_string()), turn_by_turn: true, single_call: true, ..Default::default() };
+    match resolve_route(cfg, &[], 0, &req) {
+        Route::Target { key, .. } | Route::Similar { key, .. } => Some(key.endpoint_id),
+        _ => None,
+    }
+}
+
+/// `7 model-access`, single calls (`specs/143` §2.7 item 5). Topic and search pages, their validator, summaries and the scout's calls
+/// each send one prompt and read one answer. When every allowed endpoint is a harness, either a harness serves them through the
+/// single-turn bridge (an ordinary line that names it), or nothing does (a warning that names both remedies: an API-key endpoint,
+/// §2.5, and the bridge's key). With any other allowed endpoint there is nothing to say.
+fn check_single_calls(cfg_text: &str, r: &mut Report) {
+    use delphi_adapter::config::{AccessPath, Config};
+    let Ok(cfg) = Config::parse(cfg_text) else { return };
+    if cfg.endpoints.is_empty() || cfg.endpoints.iter().any(|e| e.path != AccessPath::Harness && cfg.is_allowed(&e.id)) {
+        return;
+    }
+    match single_call_server(&cfg) {
+        Some(endpoint) => r.push(Level::Ok, "7 model-access", "config.toml", format!("single model calls (topic and search pages, their validator, summaries, the scout's calls) are served by the harness `{endpoint}`, one prompt and one answer with its tools off; they spend that subscription's own quota")),
+        None => r.warn("7 model-access", "config.toml", "every allowed endpoint is a harness and none serves a single model call, so topic and search pages, their validator, summaries and the scout's calls cannot run. Either add an endpoint with path = \"api\" (or a cloud or gateway one) to [[endpoints]] and allowed_endpoints, or let a harness serve single calls: [routing] single_call_harness = \"auto\" (the default) or \"on\", with a CLI that can run one prompt with its tools off and its token named: claude, in [bridge.claude] credential (`delphi bridge setup claude` stores it), or copilot once its probe has passed (`delphi bridge setup copilot`); never agy or codex"),
+    }
+}
+
+/// `7 model-access`, the bridge's CLIs (`specs/143` AC-10, slice C): for each CLI a harness endpoint names, whether the single-turn
+/// bridge may launch it and, when not, exactly why: `codex` by design (the items of the recipe it has no equivalent for), `copilot`
+/// until its probe passes for the program installed now (the failing check of its last probe, when one failed), any CLI without its
+/// token. A failed probe is a warning; the rest are facts. Only the configuration, the probe's report and the program's file
+/// metadata are read; nothing is run.
+fn check_bridge_clis(home: &Path, cfg_text: &str, r: &mut Report) {
+    use delphi_adapter::config::{AccessPath, Config};
+    use delphi_engine::harness::Cli;
+    use delphi_engine::harness_single::{eligibility, ProbeReport};
+    let Ok(cfg) = Config::parse(cfg_text) else { return };
+    for harness in ["claude", "copilot", "codex"] {
+        if !cfg.endpoints.iter().any(|e| e.path == AccessPath::Harness && e.harness.as_deref().unwrap_or("claude") == harness) {
+            continue;
+        }
+        let cli = Cli::from_harness(harness).expect("a known CLI");
+        let report = ProbeReport::load(home, cli);
+        let subject = format!("bridge {harness}");
+        match eligibility(&cfg, harness, cli.program()) {
+            Ok(()) => {
+                let probed = report.filter(|p| p.passed).map(|p| format!("; probe passed {} for model `{}`, served `{}`", p.at, p.model, p.served.as_deref().unwrap_or("?"))).unwrap_or_default();
+                r.push(Level::Ok, "7 model-access", subject, format!("{harness}: eligible to serve single calls through the bridge, tools off by construction{probed}"));
+            }
+            Err(why) => match report.filter(|p| !p.passed && cli != Cli::Codex) {
+                Some(p) => r.warn("7 model-access", subject, format!("{harness}: not eligible for single calls; its last probe ({}) failed at {}. {why}", p.at, p.failure().unwrap_or_default())),
+                None => r.push(Level::Ok, "7 model-access", subject, format!("{harness}: not eligible for single calls: {why}")),
+            },
+        }
+    }
+}
 
 fn check_removed_settings(cfg_text: &str, r: &mut Report) {
     let Ok(root) = toml::from_str::<toml::Value>(cfg_text) else { return };
@@ -1799,6 +1858,82 @@ mod tests {
         // The `[exec]` gates stand in when `[forge]` names none; nothing configured, nothing said.
         assert_eq!(warned("[exec]\ntest_command = [\"mytool\"]\n").len(), 1);
         assert!(warned("").is_empty() && warned("[forge]\nreview_commands = []\n[exec]\ntest_command = [\"mytool\"]\n").is_empty());
+    }
+
+    // `specs/143` §2.7 item 5: a config whose every allowed endpoint is a harness, where none serves a single call, gets one warning
+    // that names both remedies. An allowed loopback gateway clears it; a non-harness endpoint left out of allowed_endpoints does
+    // not; no endpoints at all is reported elsewhere.
+    #[test]
+    fn doctor_warns_when_only_harness_endpoints_are_allowed_and_none_serves_a_single_call() {
+        let found = |cfg: &str| {
+            let mut r = Report::default();
+            check_single_calls(cfg, &mut r);
+            r.findings.into_iter().filter(|f| f.check == "7 model-access").map(|f| (f.level, f.message)).collect::<Vec<_>>()
+        };
+        let agy = format!("{HARNESS_MODELS}[[endpoints]]\nid = \"agy-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"agy\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n");
+        let gateway = "[[endpoints]]\nid = \"local\"\nfamily = \"claude\"\npath = \"gateway-compat\"\nbase_url = \"http://127.0.0.1:8080\"\ncredential = \"none\"\ncost_model = \"local\"\n";
+        let got = found(&format!("{agy}[access]\nallowed_endpoints = [\"agy-sub\"]\n"));
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].0, Level::Warn);
+        assert!(got[0].1.contains("topic and search pages") && got[0].1.contains("path = \"api\"") && got[0].1.contains("[routing] single_call_harness"), "both remedies: {got:?}");
+        assert!(found(&format!("{agy}{gateway}[access]\nallowed_endpoints = [\"agy-sub\", \"local\"]\n")).is_empty());
+        assert_eq!(found(&format!("{agy}{gateway}[access]\nallowed_endpoints = [\"agy-sub\"]\n")).len(), 1);
+        assert!(found("").is_empty());
+
+        // AC-8: with the bridge serving, an ordinary line that names the harness; with the bridge off, the warning again.
+        let claude = agy.replace("agy-sub", "claude-sub").replace("harness = \"agy\"", "harness = \"claude\"");
+        let bare = found(&format!("{claude}[access]\nallowed_endpoints = [\"claude-sub\"]\n"));
+        assert_eq!((bare.len(), bare[0].0), (1, Level::Warn), "no token named: {bare:?}");
+        assert!(bare[0].1.contains("[bridge.claude] credential"), "{bare:?}");
+        let claude = format!("{claude}[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n");
+        let got = found(&format!("{claude}[access]\nallowed_endpoints = [\"claude-sub\"]\n"));
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(got[0].0, Level::Ok);
+        assert!(got[0].1.contains("served by the harness `claude-sub`") && got[0].1.contains("quota"), "{got:?}");
+        let got = found(&format!("{claude}[routing]\nsingle_call_harness = \"off\"\n[access]\nallowed_endpoints = [\"claude-sub\"]\n"));
+        assert_eq!((got.len(), got[0].0), (1, Level::Warn), "{got:?}");
+        assert!(got[0].1.contains("path = \"api\"") && got[0].1.contains("[routing] single_call_harness"), "{got:?}");
+    }
+
+    const HARNESS_MODELS: &str = "[models.claude]\nfast = \"haiku\"\nworkhorse = \"sonnet\"\nfrontier = \"opus\"\n";
+
+    // `specs/143` AC-10: the doctor says, for each bridge CLI a harness endpoint names, whether it is eligible and why not: codex by
+    // design, naming each item; copilot without its probe, and with a failed probe a warning that names the failing check; copilot
+    // eligible once its probe passed for the installed program.
+    #[test]
+    fn doctor_says_which_bridge_clis_are_eligible_and_why_not() {
+        use delphi_engine::harness_single::{fingerprint, ProbeCheck, ProbeReport};
+        let home = tempfile::tempdir().unwrap();
+        let found = |cfg: &str| {
+            let mut r = Report::default();
+            check_bridge_clis(home.path(), cfg, &mut r);
+            r.findings.into_iter().map(|f| (f.level, f.location, f.message)).collect::<Vec<_>>()
+        };
+        let ep = |id: &str, h: &str| format!("[[endpoints]]\nid = \"{id}\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"{h}\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n");
+        let base = format!("{HARNESS_MODELS}{}{}", ep("codex-sub", "codex"), ep("copilot-claude", "copilot"));
+        let got = found(&base);
+        assert_eq!(got.len(), 2, "{got:?}");
+        let codex = got.iter().find(|g| g.1 == "bridge codex").unwrap();
+        assert!(codex.0 == Level::Ok && codex.2.contains("not eligible by design") && codex.2.contains("tools off") && codex.2.contains("login by a token"), "{codex:?}");
+        let copilot = got.iter().find(|g| g.1 == "bridge copilot").unwrap();
+        assert!(copilot.2.contains("[bridge.copilot] credential"), "{copilot:?}");
+        let named = format!("{base}[bridge.copilot]\ncredential = \"keychain:bridge-copilot\"\n");
+        assert!(found(&named).iter().any(|g| g.1 == "bridge copilot" && g.2.contains("has not passed its probe")));
+        // A failed probe is a warning that names the check that failed.
+        let failed = ProbeReport { cli: "copilot".into(), at: "2026-11-28T00:00:00Z".into(), model: "m-1".into(), served: Some("m-1".into()), fingerprint: None, checks: vec![ProbeCheck { name: "canary by absolute path".into(), passed: false, detail: "the answer holds the canary file's contents".into(), cli_error: None }], passed: false };
+        failed.save(home.path()).unwrap();
+        let got = found(&named);
+        let copilot = got.iter().find(|g| g.1 == "bridge copilot").unwrap();
+        assert!(copilot.0 == Level::Warn && copilot.2.contains("canary by absolute path") && copilot.2.contains("not eligible"), "{copilot:?}");
+        // Probed for the program installed now: eligible. (The doctor resolves `copilot` on PATH; a stand-in absolute path is not
+        // what it resolves, so eligibility is checked here through the same function with a real file.)
+        let prog = home.path().join("copilot");
+        std::fs::write(&prog, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&prog, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let fp = fingerprint(&prog.display().to_string()).unwrap();
+        let cfg = delphi_adapter::config::Config::parse(&format!("{named}probed = \"{fp}\"\n")).unwrap();
+        assert_eq!(delphi_engine::harness_single::eligibility(&cfg, "copilot", &prog.display().to_string()), Ok(()));
+        assert!(found(HARNESS_MODELS).is_empty(), "no bridge CLI named, nothing to say");
     }
 
     // `specs/098` §13.2: one line per removed key an old config still carries, none for a clean config, and nothing else changes.

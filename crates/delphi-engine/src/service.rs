@@ -407,6 +407,29 @@ async fn blocking_read(f: impl FnOnce() -> Result<Value, String> + Send + 'stati
     tokio::task::spawn_blocking(f).await.map_err(|e| err(-32000, e.to_string()))?.map_err(|e| err(code::NOT_FOUND, e))
 }
 
+/// What a page rebuild the operator asked for says when `[bridge.jobs] pages = "off"` (`specs/143` §2.8 item 4).
+pub const PAGES_OFF: &str = "[bridge.jobs] pages = \"off\": no page is written through the bridge. Set it to \"manual\" or \"auto\" in config.toml to allow it";
+/// The start of what a job the operator asked for says past a limit that the typed confirmation passes (`specs/143` §2.8 item 3).
+pub const LIMIT: &str = "the bridge's limit is reached (the rolling window, the daily cap or the job's weekly budget)";
+/// The start of what it says past the ceiling, which nothing passes.
+pub const CEILING: &str = "the bridge's ceiling for today is reached";
+/// What a consolidation the operator asked for says when `[bridge.jobs] consolidation = "off"`.
+pub const CONSOLIDATION_OFF: &str = "[bridge.jobs] consolidation = \"off\": no consolidation call goes through the bridge. Set it to \"manual\" or \"auto\" in config.toml to allow it";
+/// What a validation the operator asked for says when `[bridge.jobs] validation = "off"`.
+pub const VALIDATION_OFF: &str = "[bridge.jobs] validation = \"off\": no claim is checked through the bridge. Set it to \"manual\" or \"auto\" in config.toml to allow it";
+
+/// Why a job the operator started must not run, from its preflight (`specs/143` §2.8 item 3), or `None` to go on: `off` says
+/// `off_words`; past a limit it needs `confirmed`; past the ceiling nothing runs.
+pub fn command_stop(pf: crate::summary::Preflight, confirmed: bool, off_words: &str) -> Option<String> {
+    use crate::summary::Preflight;
+    match pf {
+        Preflight::Off => Some(off_words.to_string()),
+        Preflight::Ceiling(_) => Some(format!("{CEILING}: nothing more goes through it until tomorrow (UTC)")),
+        Preflight::Confirmable(_) if !confirmed => Some(format!("{LIMIT}: run the command at a terminal to confirm passing it")),
+        _ => None,
+    }
+}
+
 fn need_console(ctx: &CallContext) -> Result<(), RpcError> {
     if ctx.scope == Scope::Console {
         Ok(())
@@ -2906,6 +2929,8 @@ impl EngineService {
 
     /// Start the once-a-second timer loop on the current runtime.
     pub fn start_timers(self: &Arc<Self>) {
+        // `specs/143` §2.3 item 4: the directories of bridged calls that a crash left behind are removed before any new call.
+        crate::harness_single::sweep(&crate::harness_single::roots(&self.engine.ws.home));
         let svc = self.clone();
         tokio::spawn(async move {
             let mut every = tokio::time::interval(Duration::from_secs(1));
@@ -2920,6 +2945,7 @@ impl EngineService {
                 svc.merge_ledger_tick().await;
                 svc.health_tick().await;
                 svc.consolidate_tick().await;
+                svc.notices_tick().await;
             }
         });
     }
@@ -2994,7 +3020,7 @@ impl EngineService {
         }
         let e = self.engine.clone();
         tokio::spawn(async move {
-            e.consolidate_pass(mem.consolidate, mem.consolidate_tokens).await;
+            crate::daemon_notice::in_job(crate::daemon_notice::Job::Consolidation, e.consolidate_pass(mem.consolidate, mem.consolidate_tokens)).await;
             RUNNING.store(false, SeqCst);
         });
     }
@@ -3035,7 +3061,7 @@ impl EngineService {
         };
         let (svc, tasks) = (self.clone(), self.running.lock().unwrap().len());
         tokio::spawn(async move {
-            let _ = svc.engine.background_validate_tick(&m, svc.last_operator.load(SeqCst), tasks).await;
+            let _ = crate::daemon_notice::in_job(crate::daemon_notice::Job::Validation, svc.engine.background_validate_tick(&m, svc.last_operator.load(SeqCst), tasks)).await;
             svc.background_running.store(false, SeqCst);
         });
     }
@@ -3111,12 +3137,119 @@ impl EngineService {
         }
         let svc = self.clone();
         tokio::spawn(async move {
-            // Fixed words only: a reason can carry a page's or a claim's text, which the error log never holds.
-            if let Some(Err(_)) = svc.engine.topic_idle_rebuild().await {
-                delphi_core::elog::warn("daemon", "topic_rebuild_failed", "an idle rebuild of a topic page did not finish", json!({}));
-            }
+            svc.topic_idle_rebuild_noticed().await;
             svc.topics_running.store(false, SeqCst);
         });
+    }
+
+    /// One idle rebuild, and what the operator is told when it could not run (`specs/143` §2.7): a failure with a cause becomes a
+    /// notice; a page that was built clears the failure `delphi kb health` shows; a failure with no cause in the closed list is one
+    /// line in the error log at its default level. Fixed words only: a reason can carry a page's or a claim's text, which neither the
+    /// notice nor the error log ever holds.
+    async fn topic_idle_rebuild_noticed(&self) {
+        use crate::daemon_notice::Job;
+        // A writer's or a validator's call that failed inside the rebuild has left its own cause (`one_shot_raw`); the page is then
+        // the claims alone for that reason, and it is not counted a second time as a failed check.
+        let (report, call_failed) = crate::daemon_notice::in_job(Job::Pages, self.engine.topic_idle_rebuild_report()).await;
+        let Some(r) = report else { return };
+        if call_failed {
+            self.notices_tick().await;
+            return;
+        }
+        match (&r.built, r.cause) {
+            (_, Some(cause)) => self.engine.job_failed(Job::Pages, cause),
+            (Ok(_), None) => crate::daemon_notice::cleared(&self.engine.ws.dir, Job::Pages),
+            (Err(_), None) => delphi_core::elog::error("daemon", "topic_rebuild_failed", "an idle rebuild of a topic page did not finish", json!({})),
+        }
+        self.notices_tick().await;
+    }
+
+    /// Raise what the engine left in its sink (`specs/143` §2.7): each failure is counted in the workspace's record, and the first
+    /// of a cause in a day is one `daemon.notice` event and one line in the error log, with the cause code and nothing of the work.
+    /// The console's line for it is read from the record (`status`), so it carries the day's count.
+    pub(crate) async fn notices_tick(&self) {
+        self.bridge_records().await;
+        let failures = self.engine.job_failures.drain();
+        if failures.is_empty() {
+            return;
+        }
+        let now = (self.engine.clock_unix)();
+        for f in failures {
+            if !crate::daemon_notice::record(&self.engine.ws.dir, f, now).first {
+                continue;
+            }
+            delphi_core::elog::error("daemon", crate::daemon_notice::LOG_SLUG, crate::daemon_notice::LOG_WORDS, json!({"reason": f.cause.code()}));
+            if let Ok(m) = self.mission(None).await {
+                let _ = m.append(EventEnvelope::new(&m.id, "daemon.notice", json!({"cause": f.cause.code(), "job": f.job.code(), "key": f.key}))).await;
+            }
+        }
+    }
+
+    /// What each ended bridged call leaves in the log (`specs/143` §2.2 item 3, §2.3 item 1): a seat receipt that says it was
+    /// tool-less and which model the CLI reported it served, and one `agent.usage` with `cost_model = subscription` and the
+    /// tokens the CLI reported, or an estimate marked as one. No dollar price is invented.
+    async fn bridge_records(&self) {
+        let records = self.engine.bridge.drain();
+        if records.is_empty() {
+            return;
+        }
+        let Ok(m) = self.mission(None).await else { return };
+        for r in records {
+            let ok = r.outcome == "ok";
+            // A single call runs outside any task and any span: its own id stands for both.
+            let stamp = |mut e: EventEnvelope| {
+                e.task_id = Some(format!("single-call-{}", r.id));
+                e.span_id = Some(format!("single-call-{}", r.id));
+                e.model_tier = Some(r.model_tier.clone());
+                e.attempt = Some(1);
+                e.endpoint_id = Some(r.endpoint_id.clone());
+                e.model_id = Some(r.model_id.clone());
+                e.access_path = Some("harness".into());
+                e.agent = Some(r.job.map(|j| j.code()).unwrap_or("single-call").to_string());
+                e
+            };
+            let usage = delphi_core::usage::UsagePayload {
+                provider: "anthropic".into(),
+                input_tokens: r.tokens.saturating_sub(r.tokens_out),
+                cache_read_tokens: 0,
+                cache_write_tokens: 0,
+                output_tokens: r.tokens_out,
+                thinking_tokens: 0,
+                cost_usd: 0.0,
+                reserved_usd: 0.0,
+                usage_source: if r.estimated { "estimated" } else { "reported" }.into(),
+                cost_model: "subscription".into(),
+                outcome: if ok { "ok" } else { "error" }.into(),
+                reservation_id: None,
+            };
+            let mut usage = usage.to_value();
+            usage["single_call"] = json!(true);
+            usage["failure"] = if ok { Value::Null } else { json!(r.outcome) };
+            let receipt = crate::seat::Receipt {
+                seat_id: format!("single-call-{}", r.prompt_hash.chars().take(12).collect::<String>()),
+                requested_endpoint: r.endpoint_id.clone(),
+                requested_model: r.model_id.clone(),
+                served: crate::seat::resolve(&self.engine.family_table(), r.served.as_deref()),
+                carrier: crate::seat::Carrier { kind: "claude".into(), cli_version: None, tools_offered: vec![], native_tools: Some(0), dispatch_allowed: false },
+                tool_grant: json!({"builtin": "none", "native": [], "bridge": [], "gated": false, "single_call": true}),
+                prompt_hash: r.prompt_hash.clone(),
+                prompt_bytes: Some(r.prompt_bytes),
+                context_cut: None,
+                cut_suspected: false,
+                tokens_in: r.tokens.saturating_sub(r.tokens_out),
+                tokens_out: r.tokens_out,
+                outcome: if ok { "ok" } else { "error" }.into(),
+            };
+            let _ = m.append(stamp(EventEnvelope::new(&m.id, "agent.usage", usage))).await;
+            let _ = m.append(stamp(EventEnvelope::new(&m.id, crate::seat::RECEIPT_KIND, receipt.to_value()))).await;
+        }
+    }
+
+    /// The console's notices: the daemon's own, then today's background failures, one line a cause with its count.
+    fn notices_json(&self) -> Vec<String> {
+        let mut out = self.notices.lock().unwrap().clone();
+        out.extend(crate::daemon_notice::lines(&self.engine.ws.dir, (self.engine.clock_unix)()));
+        out
     }
 
     fn timers_json(&self) -> Value {
@@ -3634,11 +3767,109 @@ impl EngineService {
     }
 
     /// `pages.rebuild`: the operator rebuilds one topic's page now (`specs/117` §2 item 2). Console only; it calls the writer and the validator.
-    async fn pages_rebuild(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+    /// `bridge.preflight {job}` (`specs/143` §2.8 item 3): what a job the operator starts would meet at the bridge now. Reads only.
+    fn bridge_preflight(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
-        let slug = p["slug"].as_str().unwrap_or("").to_string();
-        let e = self.engine.clone().topic_rebuild(&slug).await.map_err(|e| err(code::INVALID_PARAMS, e))?;
-        Ok(e.to_json())
+        let job = p["job"].as_str().and_then(crate::daemon_notice::Job::parse).ok_or_else(|| err(code::INVALID_PARAMS, "job must be one of pages, summaries, validation, session_summaries, consolidation"))?;
+        let key = match job {
+            crate::daemon_notice::Job::Pages => self.engine.writer_key(),
+            crate::daemon_notice::Job::Validation => self.engine.judge_key(None),
+            _ => self.engine.scout_key(),
+        };
+        Ok(self.engine.bridge_preflight(job, key.as_ref()).to_json())
+    }
+
+    /// `pages.rebuild {slug | due | all, confirmed}` (`specs/117` §2 item 2, `specs/143` §2.8): the operator's rebuild, as the job
+    /// `pages` with the origin `command`, or `confirmed`. A job that is `off` through the bridge is refused and says why; past a limit
+    /// it is refused unless `confirmed`; past the ceiling always. `due` and `all` rebuild one topic after another and stop at the
+    /// first limit.
+    async fn pages_rebuild(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        use crate::summary::Preflight;
+        need_console(&ctx)?;
+        let confirmed = p["confirmed"].as_bool().unwrap_or(false);
+        let job = crate::daemon_notice::Job::Pages;
+        let stop = |pf: Preflight| command_stop(pf, confirmed, PAGES_OFF);
+        if let Some(why) = stop(self.engine.bridge_preflight(job, self.engine.writer_key().as_ref())) {
+            return Err(err(code::INVALID_PARAMS, why));
+        }
+        let many = p["due"].as_bool().unwrap_or(false) || p["all"].as_bool().unwrap_or(false);
+        if !many {
+            let slug = p["slug"].as_str().unwrap_or("").to_string();
+            let e = crate::daemon_notice::in_command(job, confirmed, self.engine.clone().topic_rebuild(&slug)).await.map_err(|e| err(code::INVALID_PARAMS, e))?;
+            return Ok(e.to_json());
+        }
+        let lib = crate::library::Library::in_home(&self.engine.ws.home);
+        let now = (self.engine.clock_unix)().max(0) as u64;
+        let slugs: Vec<String> = lib
+            .topic_pages(&crate::library::topics::DueCtx { ws: Some(&self.engine.ws.dir), now, index: true })
+            .into_iter()
+            .filter(|t| p["all"].as_bool().unwrap_or(false) || t.due.is_some())
+            .map(|t| t.slug)
+            .collect();
+        let (mut built, mut failed, mut stopped) = (Vec::new(), Vec::new(), None);
+        for slug in &slugs {
+            if let Some(why) = stop(self.engine.bridge_preflight(job, self.engine.writer_key().as_ref())) {
+                stopped = Some(why);
+                break;
+            }
+            match crate::daemon_notice::in_command(job, confirmed, self.engine.clone().topic_rebuild(slug)).await {
+                Ok(e) => built.push(e.to_json()),
+                Err(e) => failed.push(json!({"slug": slug, "error": e})),
+            }
+        }
+        Ok(json!({"topics": slugs.len(), "built": built, "failed": failed, "stopped": stopped}))
+    }
+
+    /// `memory.consolidate {confirmed}` (`specs/143` §2.8 item 1, `specs/116` §6): one consolidation pass now, as the job
+    /// `consolidation` started by the operator. Refused when `[memory] consolidate` is off, when the job is `off` through the bridge,
+    /// past a limit unless `confirmed`, and past the ceiling. It runs whether or not a pass ran today.
+    async fn memory_consolidate(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let confirmed = p["confirmed"].as_bool().unwrap_or(false);
+        let job = crate::daemon_notice::Job::Consolidation;
+        let mem = self.engine.cfg.get().memory.clone();
+        if mem.consolidate == delphi_adapter::config::Consolidate::Off {
+            return Err(err(code::INVALID_PARAMS, "consolidation is off ([memory] consolidate = false); turn it on in config.toml to run it"));
+        }
+        // The mechanical merge needs no model; the bridge's rules apply only to a pass that would call one through it.
+        if mem.consolidate == delphi_adapter::config::Consolidate::Model {
+            if let Some(why) = command_stop(self.engine.bridge_preflight(job, self.engine.scout_key().as_ref()), confirmed, CONSOLIDATION_OFF) {
+                return Err(err(code::INVALID_PARAMS, why));
+            }
+        }
+        let (merged, proposed, tokens) = crate::daemon_notice::in_command(job, confirmed, self.engine.consolidate_pass(mem.consolidate, mem.consolidate_tokens)).await;
+        Ok(json!({"merged": merged, "proposed": proposed, "tokens": tokens}))
+    }
+
+    /// `validation.pending {confirmed, limit}` (`specs/143` §2.8 item 1, `specs/040`): check waiting library claims now, one after
+    /// another, as the job `validation` started by the operator, at most `limit` (default 20). It is not held to `[validator]
+    /// background` or to the operator being away; the validator's mode, latch, backlog, daily cap and weekly share hold. It stops at
+    /// the first of those, and at the bridge's first limit.
+    async fn validation_pending(self: &Arc<Self>, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let confirmed = p["confirmed"].as_bool().unwrap_or(false);
+        let limit = p["limit"].as_u64().unwrap_or(20).clamp(1, 200);
+        let job = crate::daemon_notice::Job::Validation;
+        let m = self.mission(None).await?;
+        let (mut checked, mut stopped): (Vec<String>, Option<String>) = (Vec::new(), None);
+        while (checked.len() as u64) < limit {
+            if let Some(why) = command_stop(self.engine.bridge_preflight(job, self.engine.judge_key(None).as_ref()), confirmed, VALIDATION_OFF) {
+                if checked.is_empty() {
+                    return Err(err(code::INVALID_PARAMS, why));
+                }
+                stopped = Some(why);
+                break;
+            }
+            let running = self.running.lock().unwrap().len();
+            match crate::daemon_notice::in_command(job, confirmed, self.engine.validate_next(&m, 0, running, true)).await {
+                Ok(fact) => checked.push(fact),
+                Err(why) => {
+                    stopped = Some(why);
+                    break;
+                }
+            }
+        }
+        Ok(json!({"checked": checked.len(), "facts": checked, "stopped": stopped}))
     }
 
     async fn pages_pin(&self, p: Value, ctx: CallContext) -> RpcOutcome {
@@ -4999,11 +5230,12 @@ impl EngineService {
                 if mode != crate::summary::SummaryMode::Off && !d.tainted && d.turns >= 2 {
                     let (engine, mission, record, sid) = (self.engine.clone(), m.clone(), crate::summary::record_of(session), id.clone());
                     tokio::spawn(async move {
-                        let Some(w) = engine.summarize_session(mode, &record).await else { return };
+                        let (written, _) = crate::daemon_notice::in_job(crate::daemon_notice::Job::SessionSummaries, engine.summarize_session(mode, &record, Some(delphi_core::provenance::Tier::L3))).await;
+                        let Some(w) = written else { return };
                         let model = format!("{}/{}", w.endpoint_id, w.model_id);
                         let secrets = engine.secrets.clone();
-                        if crate::session::append_summary(&engine.ws.home, &mission.id, &sid, &w.text, &model, &|s| secrets.redact(s)).is_ok() {
-                            let _ = mission.append(EventEnvelope::new(&mission.id, "session.summarized", json!({"session_id": sid, "model": model, "tokens": w.tokens}))).await;
+                        if crate::session::append_summary(&engine.ws.home, &mission.id, &sid, &w.text, &model, w.tier, &|s| secrets.redact(s)).is_ok() {
+                            let _ = mission.append(EventEnvelope::new(&mission.id, "session.summarized", json!({"session_id": sid, "model": model, "tokens": w.tokens, "tier": w.tier.name()}))).await;
                         }
                     });
                 }
@@ -5199,7 +5431,7 @@ impl EngineService {
             "pending_approvals": self.pending_json(),
             "recovery": self.recovery_json(&m.id),
             "pending_proposals": crate::ratify::list(&self.engine.ws.home, &self.engine.ws.dir).len(),
-            "notices": self.notices.lock().unwrap().clone(),
+            "notices": self.notices_json(),
             "running_tasks": running,
             "timers": self.timers_json()["timers"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["state"] == "pending").collect::<Vec<_>>(),
             "enabled_agents": self.engine.settings.enabled_agents,
@@ -5373,6 +5605,12 @@ impl Extension for ServiceExt {
             // A console that only polls (a snapshot, a list, a status) is not the operator at work; any other console call is.
             if ctx.scope == Scope::Console && !(method == "snapshot" || method.ends_with(".snapshot") || [".list", ".status", ".get", ".read"].iter().any(|s| method.ends_with(s))) {
                 svc.last_operator.store((svc.engine.clock_unix)(), std::sync::atomic::Ordering::SeqCst);
+                svc.engine.bridge.active((svc.engine.clock_unix)());
+            }
+            // `specs/143` §2.3 item 7: a host session's hook, and any host tool call over MCP, is the operator at work too. On a
+            // host with no hooks installed its tool calls are the only sign of a session the daemon gets.
+            if method.starts_with("host.") {
+                svc.engine.bridge.active((svc.engine.clock_unix)());
             }
             Some(match method.as_str() {
                 "mission.open" => match need_console(&ctx) {
@@ -5463,6 +5701,9 @@ impl Extension for ServiceExt {
                 "pages.open" => svc.pages_open(params, ctx).await,
                 "pages.pin" => svc.pages_pin(params, ctx).await,
                 "pages.rebuild" => svc.pages_rebuild(params, ctx).await,
+                "bridge.preflight" => svc.bridge_preflight(params, ctx),
+                "memory.consolidate" => svc.memory_consolidate(params, ctx).await,
+                "validation.pending" => svc.validation_pending(params, ctx).await,
                 "pages.get" => svc.pages_get(params, ctx).await,
                 "pages.versions" => svc.pages_versions(params, ctx).await,
                 "pages.links" => svc.pages_links(params, ctx).await,
@@ -5542,6 +5783,396 @@ mod tests {
     use super::*;
     use crate::model::Step;
     use crate::testkit::{events_of, setup, Fx};
+
+    /// An install whose only endpoint is a harness that cannot serve a single call (`agy`: its tools cannot be turned off).
+    fn harness_only(f: &Fx) -> Arc<EngineService> {
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&crate::testkit::harness_only_config().replace("harness = \"claude\"", "harness = \"agy\"")).unwrap());
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        svc
+    }
+
+    /// A topic with a linked row (`specs/139` §2.1): a research record that cites one claim. A topic with none waits for material
+    /// and is never rebuilt, so the idle jobs of `specs/143` would have nothing to do.
+    fn topic_with_material(f: &Fx, title: &str) {
+        let lib = crate::library::Library::in_home(&f.engine.ws.home);
+        let doc = f.engine.ws.home.join("tides-source.md");
+        fs::write(&doc, "# Tides\n\nThe tide comes in twice a day.\n").unwrap();
+        let s = lib.add_file(&doc, &crate::library::AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &crate::library::Budgets::default()).unwrap().id;
+        let anchor = crate::library::claims::AnchorSpec { source_id: s, locator: Some("§1".into()), quote: "twice a day".into(), ..Default::default() };
+        let c = lib.add_claim("Tides come twice a day.", &Default::default(), &[anchor]).unwrap()["id"].as_str().unwrap().to_string();
+        let b = crate::research_record::Begin { question: "When do tides come?", asked_by: crate::research_record::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r1" };
+        let rt = crate::research_record::Topic::begin(&f.engine.ws.dir, &b).unwrap();
+        rt.finish("r1", "done", Some(&json!({"claims": [&c]})), std::slice::from_ref(&c), None, 0).unwrap();
+        lib.topic_create(title, crate::library::topics::Origin::Operator, 1).unwrap();
+        lib.topic_create(title, crate::library::topics::Origin::Research(rt.id.clone()), 1).unwrap();
+    }
+
+    // `specs/143` AC-7 and §2.7 item 6: an idle rebuild that fails for want of a route writes one `daemon.notice` with cause
+    // `no_route`, one line in the log at the default level and one line in `delphi kb health`; the same failure an hour later
+    // writes no second notice that day; the topic stays due and no stub is written; none of it holds text of a page or a claim.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_idle_rebuild_with_no_route_is_one_notice_a_day_and_holds_no_entry_text() {
+        use crate::daemon_notice as dn;
+        let f = setup(vec![], 5.0, |_| {});
+        // Noon, so that an hour later is the same day whenever the test runs.
+        f.now.store(1_795_608_000, std::sync::atomic::Ordering::SeqCst);
+        let svc = harness_only(&f);
+        let lib = crate::library::Library::in_home(&f.engine.ws.home);
+        lib.topic_create("Zanzibar lighthouse lamps", crate::library::topics::Origin::Operator, 1).unwrap();
+        svc.topic_idle_rebuild_noticed().await;
+        let notices = events_of(&f, "daemon.notice");
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].payload, json!({"cause": "no_route", "job": "pages", "key": null}));
+        assert!(fs::read(lib.root().join("pages/zanzibar-lighthouse-lamps.md")).is_err(), "no stub takes the page's place");
+        let now = (f.engine.clock_unix)();
+        let due = |now: i64| lib.topic_pages(&crate::library::topics::DueCtx { ws: Some(&f.engine.ws.dir), now: now as u64, index: false }).iter().filter(|t| t.due.is_some()).count();
+        assert_eq!(due(now), 1, "the topic stays due");
+
+        // An hour later: counted, not said again.
+        f.now.fetch_add(3600, std::sync::atomic::Ordering::SeqCst);
+        svc.topic_idle_rebuild_noticed().await;
+        assert_eq!(events_of(&f, "daemon.notice").len(), 1, "one notice for a cause in a day");
+        let console = svc.notices_json();
+        assert_eq!(console, vec![dn::line(dn::Cause::NoRoute, 2, None)]);
+
+        // One line of `delphi kb health`, with the day the cause was first seen.
+        let health = crate::knowledge_health::gather(&f.engine.ws.home, &f.engine.ws.dir, now + 3600);
+        let day: String = delphi_core::time::format_unix_millis(now, 0).chars().take(10).collect();
+        let lines: Vec<String> = health.lines(now + 3600).into_iter().filter(|l| l.text.starts_with("pages:")).map(|l| l.text).collect();
+        assert_eq!(lines, vec![format!("pages: 1 due, last idle rebuild failed: no model route, since {day}. See delphi doctor.")]);
+
+        // The log line is written at `error`, the level a fresh install logs at, with the fixed words and the cause code only.
+        let logger = delphi_core::elog::Logger::new(&f.engine.ws.home, "daemon", "test", delphi_core::elog::settings_for(&f.engine.ws.home));
+        assert!(logger.enabled(delphi_core::elog::Level::Error) && !logger.enabled(delphi_core::elog::Level::Warn));
+        let logged = logger.render(delphi_core::elog::Level::Error, "daemon", dn::LOG_SLUG, dn::LOG_WORDS, &json!({"reason": "no_route"}), &[], None);
+        assert!(logged.contains("a background job could not run") && logged.contains("no_route"), "{logged}");
+
+        // No text of the topic anywhere the operator is told.
+        let record = fs::read_to_string(f.engine.ws.dir.join(dn::FILE)).unwrap();
+        let brief = dn::take_brief_line(&f.engine.ws.dir).expect("the brief's line");
+        for told in [notices[0].payload.to_string(), console.join("\n"), lines.join("\n"), logged, record, brief] {
+            let low = told.to_lowercase();
+            assert!(!low.contains("zanzibar") && !low.contains("lighthouse") && !low.contains("lamps"), "{told}");
+        }
+    }
+
+    // `specs/143` AC-18: with the bridge `off` on a harness-only config the cause is `no_route` and the notice names the key.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn with_the_bridge_off_the_no_route_notice_names_the_key() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = harness_only(&f);
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}[routing]\nsingle_call_harness = \"off\"\n[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n", crate::testkit::harness_only_config())).unwrap());
+        crate::library::Library::in_home(&f.engine.ws.home).topic_create("Tide tables", crate::library::topics::Origin::Operator, 1).unwrap();
+        svc.topic_idle_rebuild_noticed().await;
+        let notices = events_of(&f, "daemon.notice");
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].payload, json!({"cause": "no_route", "job": "pages", "key": "[routing] single_call_harness"}));
+        assert!(svc.notices_json()[0].contains("`[routing] single_call_harness` decides it"));
+    }
+
+    // `specs/143` AC-5 and the token scan of AC-21: an ended bridged call leaves a tool-less seat receipt that names the model the
+    // CLI reported, and one `agent.usage` with `cost_model = subscription` and the reported tokens; a call that reported none is
+    // marked `estimated`; a failed one is recorded too. The fixture token is in no event, no notice and no ledger line.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_bridged_call_leaves_a_tool_less_receipt_and_its_usage() {
+        use crate::harness_single::tests::{answers, recording_cli, INIT};
+        let d = tempfile::tempdir().unwrap();
+        let rec = d.path().join("rec");
+        let f = crate::summary::tests::bridged(&recording_cli(d.path(), &rec, &answers("the token is sk-fixture-bridge-token-0001")), true);
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let key = f.engine.scout_key().unwrap();
+        let contract = crate::summary::session_contract("Operator: hello");
+        let w = f.engine.one_shot(&key, &contract, 100, None).await.unwrap();
+        assert!(!w.text.contains("sk-fixture"));
+        svc.notices_tick().await;
+        let usage = events_of(&f, "agent.usage");
+        assert_eq!(usage.len(), 1);
+        let u = &usage[0].payload;
+        assert_eq!((u["cost_model"].as_str(), u["usage_source"].as_str(), u["outcome"].as_str(), u["cost_usd"].as_f64()), (Some("subscription"), Some("reported"), Some("ok"), Some(0.0)));
+        assert_eq!((u["input_tokens"].as_u64(), u["output_tokens"].as_u64()), (Some(40), Some(2)));
+        assert_eq!((usage[0].endpoint_id.as_deref(), usage[0].access_path.as_deref()), (Some("claude-sub"), Some("harness")));
+        let receipts = events_of(&f, crate::seat::RECEIPT_KIND);
+        assert_eq!(receipts.len(), 1);
+        let r = &receipts[0].payload;
+        assert!(crate::seat::receipt_toolless(r), "{r}");
+        assert_eq!((r["served"]["model"].as_str(), r["tool_grant"]["single_call"].as_bool(), r["outcome"].as_str()), (Some("claude-served-1"), Some(true), Some("ok")));
+        svc.notices_tick().await;
+        assert_eq!(events_of(&f, "agent.usage").len(), 1, "written once");
+
+        // A CLI that reports no tokens, and one that fails.
+        let silent = format!("{INIT}\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"an answer\"}}'");
+        for (body, source, outcome) in [(silent, "estimated", "ok"), (format!("{INIT}\nexit 3"), "estimated", "error")] {
+            let f = crate::summary::tests::bridged(&recording_cli(d.path(), &rec, &body), true);
+            let svc = EngineService::new(f.engine.clone(), "m1");
+            svc.adopt(f.m.clone());
+            let _ = f.engine.one_shot(&f.engine.scout_key().unwrap(), &contract, 100, None).await;
+            svc.notices_tick().await;
+            let u = &events_of(&f, "agent.usage")[0].payload;
+            assert_eq!((u["usage_source"].as_str(), u["outcome"].as_str(), u["cost_model"].as_str()), (Some(source), Some(outcome), Some("subscription")), "{u}");
+            assert!(u["input_tokens"].as_u64().unwrap() > 0);
+            assert_eq!(events_of(&f, crate::seat::RECEIPT_KIND)[0].payload["outcome"].as_str(), Some(outcome));
+        }
+
+        // The scan: every event of the mission, the console's notices and the ledger.
+        let everything = format!("{}\n{}\n{}", f.m.replay().unwrap().iter().map(|e| format!("{e:?}")).collect::<Vec<_>>().join("\n"), svc.notices_json().join("\n"), fs::read_to_string(f.engine.ws.home.join("bridge/ledger.jsonl")).unwrap());
+        assert!(!everything.contains("sk-fixture"), "the token is written nowhere");
+    }
+
+    // `specs/143` §2.3 items 6 and 7, for the idle rebuild: while the operator is working a rebuild a harness would write does
+    // not start, writes nothing and raises nothing, and the topic stays due; with the idle share spent it raises `budget` once
+    // and still writes nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_idle_rebuild_through_the_bridge_waits_for_the_pause_and_stops_at_the_idle_share() {
+        use crate::harness_single::tests::{answers, recording_cli};
+        use crate::job_admission::{credential_id, Call, Ledger, Origin};
+        let d = tempfile::tempdir().unwrap();
+        let rec = d.path().join("rec");
+        let f = crate::summary::tests::bridged(&recording_cli(d.path(), &rec, &answers("a page")), true);
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let lib = crate::library::Library::in_home(&f.engine.ws.home);
+        lib.topic_create("Tide tables", crate::library::topics::Origin::Operator, 1).unwrap();
+        let now = (f.engine.clock_unix)();
+        let due = || lib.topic_pages(&crate::library::topics::DueCtx { ws: Some(&f.engine.ws.dir), now: now as u64, index: false }).iter().filter(|t| t.due.is_some()).count();
+
+        f.engine.bridge.active(now);
+        svc.topic_idle_rebuild_noticed().await;
+        svc.notices_tick().await;
+        assert!(events_of(&f, "daemon.notice").is_empty() && !rec.join("args.txt").exists() && due() == 1, "paused: nothing started, nothing said, still due");
+        assert!(fs::read(lib.root().join("pages/tide-tables.md")).is_err());
+
+        // The idle share of the window (15 of 30 calls) is spent.
+        f.advance(crate::job_admission::PAUSE_SECS);
+        let now = (f.engine.clock_unix)();
+        let cred = credential_id(f.engine.cfg.get().bridge.claude_credential.as_deref().unwrap());
+        let ledger = Ledger::in_home(&f.engine.ws.home);
+        for k in 0..15 {
+            ledger.start(&Call { id: format!("x{k}"), at: now - 60, job: Some(crate::daemon_notice::Job::Validation), origin: Origin::Idle, credential: cred.clone(), endpoint: "claude-sub".into(), tokens: 10, outcome: None });
+        }
+        svc.topic_idle_rebuild_noticed().await;
+        svc.notices_tick().await;
+        let notices = events_of(&f, "daemon.notice");
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].payload, json!({"cause": "budget", "job": "pages", "key": null}));
+        assert!(!rec.join("args.txt").exists() && due() == 1 && fs::read(lib.root().join("pages/tide-tables.md")).is_err(), "nothing started, nothing written, still due");
+    }
+
+    // `specs/143` AC-20 and §2.8 items 4 and 5: with `[bridge.jobs] pages = "manual"` a due topic is not rebuilt at idle, raises no
+    // notice and shows as waiting for the operator; `pages.rebuild {due}` rebuilds it as a command. With `off` the command refuses and
+    // says why, and nothing is launched.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_manual_job_waits_for_the_operator_and_an_off_job_is_refused_with_its_reason() {
+        use crate::harness_single::tests::{answers, recording_cli};
+        let d = tempfile::tempdir().unwrap();
+        let rec = d.path().join("rec");
+        let f = crate::summary::tests::bridged(&recording_cli(d.path(), &rec, &answers("a page")), true);
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let set_mode = |m: delphi_adapter::config::JobMode| {
+            let mut c = (*f.engine.cfg.get()).clone();
+            c.bridge.jobs.pages = m;
+            f.engine.cfg.set(c);
+        };
+        set_mode(delphi_adapter::config::JobMode::Manual);
+        let lib = crate::library::Library::in_home(&f.engine.ws.home);
+        topic_with_material(&f, "Tide tables");
+        f.advance(crate::job_admission::PAUSE_SECS);
+        let now = (f.engine.clock_unix)();
+        let due = || lib.topic_pages(&crate::library::topics::DueCtx { ws: Some(&f.engine.ws.dir), now: now as u64, index: false }).iter().filter(|t| t.due.is_some()).count();
+
+        svc.topic_idle_rebuild_noticed().await;
+        svc.notices_tick().await;
+        assert!(events_of(&f, "daemon.notice").is_empty() && !rec.join("args.txt").exists() && due() == 1, "manual: nothing at idle, nothing said, still due");
+        let console = || CallContext { scope: Scope::Console, client_id: 0 };
+        assert_eq!(svc.bridge_preflight(json!({"job": "pages"}), console()).unwrap()["admission"], "admit");
+
+        // Off: refused, with the reason, before anything runs.
+        set_mode(delphi_adapter::config::JobMode::Off);
+        assert_eq!(svc.bridge_preflight(json!({"job": "pages"}), console()).unwrap()["admission"], "off");
+        let e = svc.pages_rebuild(json!({"due": true}), console()).await.unwrap_err();
+        assert!(format!("{e:?}").contains("[bridge.jobs] pages"), "{e:?}");
+        assert!(!rec.join("args.txt").exists(), "nothing was launched");
+
+        // Manual again: the operator's command rebuilds the due topic through the bridge.
+        set_mode(delphi_adapter::config::JobMode::Manual);
+        let v = svc.pages_rebuild(json!({"due": true}), console()).await.unwrap();
+        assert_eq!((v["topics"].as_u64(), v["built"].as_array().map(Vec::len), v["stopped"].is_null()), (Some(1), Some(1), true), "{v}");
+        assert!(rec.join("args.txt").exists(), "the writer ran through the bridge");
+        let calls = crate::job_admission::Ledger::in_home(&f.engine.ws.home).calls();
+        assert!(calls.iter().all(|c| c.job == Some(crate::daemon_notice::Job::Pages) && c.origin == crate::job_admission::Origin::Command), "{calls:?}");
+        assert!(events_of(&f, "daemon.notice").is_empty());
+    }
+
+    // `specs/143` AC-16 and AC-19, the daemon's half: past the daily cap a command's preflight is `confirm` with the day's usage, and
+    // `pages.rebuild` without `confirmed` is refused before anything runs; past the ceiling it is `ceiling`, confirmed or not.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn past_the_daily_cap_a_command_needs_the_confirmation_and_past_the_ceiling_nothing_runs() {
+        use crate::harness_single::tests::{answers, recording_cli};
+        use crate::job_admission::{credential_id, Call, Ledger, Origin};
+        let d = tempfile::tempdir().unwrap();
+        let rec = d.path().join("rec");
+        let f = crate::summary::tests::bridged(&recording_cli(d.path(), &rec, &answers("a page")), true);
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        topic_with_material(&f, "Tide tables");
+        let console = || CallContext { scope: Scope::Console, client_id: 0 };
+        let cred = credential_id(f.engine.cfg.get().bridge.claude_credential.as_deref().unwrap());
+        let ledger = Ledger::in_home(&f.engine.ws.home);
+        let now = (f.engine.clock_unix)();
+        let daily = f.engine.cfg.get().bridge.limits.daily_calls;
+        let fill = |from: u64, to: u64| {
+            for k in from..to {
+                // Spread over the day so the rolling window is not what refuses.
+                ledger.start(&Call { id: format!("x{k}"), at: now - now.rem_euclid(86_400) + 1, job: None, origin: Origin::Command, credential: cred.clone(), endpoint: "claude-sub".into(), tokens: 1, outcome: Some("ok".into()) });
+            }
+        };
+        fill(0, daily);
+        let pre = svc.bridge_preflight(json!({"job": "pages"}), console()).unwrap();
+        assert_eq!(pre["admission"], "confirm", "{pre}");
+        assert_eq!(pre["usage"]["calls_today"].as_u64(), Some(daily));
+        let e = svc.pages_rebuild(json!({"slug": "tide-tables"}), console()).await.unwrap_err();
+        assert!(format!("{e:?}").contains(super::LIMIT), "{e:?}");
+        assert!(!rec.join("args.txt").exists());
+
+        fill(daily, daily * f.engine.cfg.get().bridge.limits.ceiling_factor);
+        assert_eq!(svc.bridge_preflight(json!({"job": "pages"}), console()).unwrap()["admission"], "ceiling");
+        let e = svc.pages_rebuild(json!({"slug": "tide-tables", "confirmed": true}), console()).await.unwrap_err();
+        assert!(format!("{e:?}").contains(super::CEILING), "{e:?}");
+        assert!(!rec.join("args.txt").exists(), "nothing passes the ceiling");
+    }
+
+    // `specs/143` §2.8 items 1 and 3, part 2: `memory.consolidate` is refused when `[memory] consolidate` is off; the mechanical pass
+    // runs by hand with no model; a model pass that would go through the bridge is refused when the job is `off`, with its reason,
+    // and launches nothing. `validation.pending` with the job `off` is refused the same way; with nothing waiting it says so.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn consolidation_and_validation_run_by_hand_and_are_refused_when_off() {
+        use crate::harness_single::tests::{answers, recording_cli};
+        use delphi_adapter::config::{Consolidate, JobMode};
+        let d = tempfile::tempdir().unwrap();
+        let rec = d.path().join("rec");
+        let f = crate::summary::tests::bridged(&recording_cli(d.path(), &rec, &answers("nothing to propose")), true);
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let console = || CallContext { scope: Scope::Console, client_id: 0 };
+        let set = |consolidate: Consolidate, jobs: JobMode| {
+            let mut c = (*f.engine.cfg.get()).clone();
+            c.memory.consolidate = consolidate;
+            c.bridge.jobs.consolidation = jobs;
+            c.bridge.jobs.validation = jobs;
+            f.engine.cfg.set(c);
+        };
+        set(Consolidate::Off, JobMode::Auto);
+        let e = svc.memory_consolidate(json!({}), console()).await.unwrap_err();
+        assert!(format!("{e:?}").contains("[memory] consolidate = false"), "{e:?}");
+
+        set(Consolidate::Mechanical, JobMode::Off);
+        let v = svc.memory_consolidate(json!({}), console()).await.unwrap();
+        assert_eq!((v["proposed"].as_u64(), v["tokens"].as_u64()), (Some(0), Some(0)), "the mechanical pass needs no model: {v}");
+
+        set(Consolidate::Model, JobMode::Off);
+        let e = svc.memory_consolidate(json!({}), console()).await.unwrap_err();
+        assert!(format!("{e:?}").contains("[bridge.jobs] consolidation"), "{e:?}");
+        let e = svc.validation_pending(json!({}), console()).await.unwrap_err();
+        assert!(format!("{e:?}").contains("[bridge.jobs] validation"), "{e:?}");
+        assert!(!rec.join("args.txt").exists(), "nothing was launched");
+
+        set(Consolidate::Model, JobMode::Manual);
+        let v = svc.validation_pending(json!({}), console()).await.unwrap();
+        assert_eq!(v["checked"].as_u64(), Some(0));
+        assert!(v["stopped"].as_str().is_some_and(|w| w.starts_with("idle")), "{v}");
+        svc.notices_tick().await;
+        assert!(events_of(&f, "daemon.notice").is_empty(), "a job the operator started raises no notice");
+    }
+
+    // `specs/143` §2.8 items 3 and 5: inside a job the operator started, `manual` admits and `off` refuses, with no notice either way;
+    // outside one (the daemon's own), `manual` waits silently.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_command_scope_is_admitted_in_manual_and_refused_in_off_without_a_notice() {
+        use crate::daemon_notice::{in_command, Job};
+        use delphi_adapter::config::JobMode;
+        let d = tempfile::tempdir().unwrap();
+        let f = crate::summary::tests::bridged(&crate::harness_single::tests::recording_cli(d.path(), &d.path().join("rec"), &crate::harness_single::tests::answers("ok")), true);
+        let key = f.engine.scout_key().unwrap();
+        let set = |m: JobMode| {
+            let mut c = (*f.engine.cfg.get()).clone();
+            c.bridge.jobs.consolidation = m;
+            // The job's own switch must say yes: the bridge's mode never turns its "no" into a yes.
+            c.memory.consolidate = delphi_adapter::config::Consolidate::Model;
+            f.engine.cfg.set(c);
+        };
+        f.advance(crate::job_admission::PAUSE_SECS);
+        set(JobMode::Manual);
+        assert!(!f.engine.idle_job_may_start(Job::Consolidation, &key), "the daemon's own run waits");
+        assert!(in_command(Job::Consolidation, false, async { f.engine.idle_job_may_start(Job::Consolidation, &key) }).await, "the operator's runs");
+        set(JobMode::Off);
+        assert!(!in_command(Job::Consolidation, true, async { f.engine.idle_job_may_start(Job::Consolidation, &key) }).await, "off refuses even confirmed");
+        assert!(f.engine.job_failures.drain().is_empty(), "no notice either way");
+    }
+
+    // `specs/143` §2.3 item 7: a host tool call over MCP is a sign of the operator at work, on a host with no hook installed too.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_host_tool_call_counts_as_the_operator_at_work() {
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let seen = || f.engine.bridge.last_active.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(seen(), 0);
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+            c.hello(&htok).unwrap();
+            // Whatever the call answers, it was a host's.
+            let _ = c.call("host.cancel_job", json!({"session": "abcdef0123456789", "tool": "claude-code", "research_id": "none"}));
+        })
+        .await;
+        assert_eq!(seen(), (f.engine.clock_unix)(), "the call was seen");
+    }
+
+    // `specs/143` §6, the fitness function "a background failure is never silent": every idle job, enumerated from the closed list,
+    // raises a notice when no model can serve it. `match` is exhaustive, so a job added to the list fails to compile until it has a
+    // row here. AC-18: failures of different jobs with one cause in a day are one notice with their count.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn every_idle_job_failure_writes_a_notice() {
+        use crate::daemon_notice::{Cause, Job};
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = harness_only(&f);
+        let mut built = 0;
+        for job in Job::ALL {
+            let exists = match job {
+                Job::Pages => {
+                    crate::library::Library::in_home(&f.engine.ws.home).topic_create("Tide tables", crate::library::topics::Origin::Operator, 1).unwrap();
+                    svc.topic_idle_rebuild_noticed().await;
+                    true
+                }
+                Job::Validation => {
+                    assert!(!f.engine.background_judge_or_notice(), "no judge, so the check is not started");
+                    true
+                }
+                Job::SessionSummaries => {
+                    assert!(f.engine.summarize_session(crate::summary::SummaryMode::Fast, "Operator: pick a queue", None).await.is_none());
+                    true
+                }
+                Job::Consolidation => {
+                    f.engine.consolidate_pass(delphi_adapter::config::Consolidate::Model, 1000).await;
+                    true
+                }
+                // Source summaries are `specs/142` §2.6 and are not built: the job joins this test when it is.
+                Job::Summaries => false,
+            };
+            svc.notices_tick().await;
+            let record: Value = serde_json::from_slice(&fs::read(f.engine.ws.dir.join(crate::daemon_notice::FILE)).unwrap()).unwrap();
+            let named = record["causes"]["no_route"]["jobs"].as_array().unwrap().iter().any(|j| j == job.code());
+            assert_eq!(named, exists, "{job:?}");
+            built += exists as u64;
+            assert_eq!(record["causes"]["no_route"]["count"], json!(built), "{job:?}");
+        }
+        assert_eq!(built, 4);
+        assert_eq!(events_of(&f, "daemon.notice").len(), 1, "one notice for the cause, whatever the job");
+        assert_eq!(svc.notices_json(), vec![crate::daemon_notice::line(Cause::NoRoute, 4, None)]);
+        assert_eq!(f.model.requests().len(), 0, "no model was called");
+    }
     use delphi_core::client::{Client, ClientError};
     use delphi_core::server::{Daemon, DaemonConfig, TtyPolicy};
     use std::fs;
