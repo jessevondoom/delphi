@@ -97,7 +97,22 @@ fold the follow-ups into a later amendment PR of their own spec, or approve a 14
   commit this plan did not list: it goes with PR 7.
 - **The 142 wording of `2eaf4ba1`** describes the behaviour after 144's A4 fix (`573fe7fb`): a small 142 follow-up after PR 8.
 
-## PR 3b: spec 142 B, C, G (after PR 4's 139 A and B; G's label hunk after 141 A)
+## PR 3b: spec 142 B, C, G (built: `main-stack/142b`, PR #920, on `main-stack/139a`)
+
+- Built 2026-11-30 as option (i). Commits (in order): B `7a564eb9`; C `75f815f1`; G `5fd92d2f`; B second part `fe19609d`;
+  `ac7f5315`'s `source_summary.rs` hunk (fix-up, `Implements-Spec: 142`). `5594536a` gives 3b nothing: its only change is
+  `READS` 35 to 36, which counts 141 B's row, so it goes with PR 6.
+- Changed on the way: G's `label.rs` hunk (`Labeller::summary`, and `Labeller::path` sending `summary.md` to it) and the
+  `Labeller` lines of AC-25's test (the `use`, the labeller, two labels, three assertions) are left out: **PR 6 adds them
+  with 141 A**, and `tracker/142/G.md` says so. `READS` is 34 after B and C and 35 after G. The CLI table kept the base's
+  `pages` line and took only G's `sources recheck --pointers` and `kb … | summarize`. `EngineService` gains
+  `summaries_checked`/`summaries_running` beside `merge_checked`. `fe19609d` needs no 140 code: its one conflict was
+  `SearchOpts::default`, where knowledge-v2 carried 140's `cap: SEARCH_CAP`; only `include_held: false` was added. The
+  `eval_waived` lines of `tracker/142/{B,G}.md` are left out: **PR 5 restores them**. References regenerated, no diff.
+- Gates: test (6144 passed), clippy and lint pass on the head; `cargo check` passes on every commit and lint on commits
+  1 to 3. Pty and app tests were skipped locally (`ui/node_modules`, `app/node_modules` absent).
+
+Planned before the build (kept for the record):
 
 - Commits: B `7a564eb9`; C `75f815f1` (its tracker's `eval_waived` line from `130a534c` waits for 140 F, as in PR 2);
   G `5fd92d2f`; B second part `fe19609d`; the 142 G rows of `5594536a`; `ac7f5315`'s `source_summary.rs` credential fallback
@@ -154,7 +169,8 @@ fold the follow-ups into a later amendment PR of their own spec, or approve a 14
 
 - Commits: tracker stubs (140); A `df88973d`; B `41f55070`; D `6c9becf1`; the `retrieval.rs` half of `1ae56cd0` (the test
   hook's lock); E `c286c38c`; F `7dc92949`; G `e0a80eea`; C `9579cd84`; tracker `016edb46` (OD-2 accepted).
-- Tracker: `tracker/140/{S0,A,B,C,D,E,F,G,H}.md`.
+- Tracker: `tracker/140/{S0,A,B,C,D,E,F,G,H}.md`. With F, restore the `eval_waived` lines left out before: `tracker/143/{C,C1,E}.md`
+  (PR 2), `tracker/139/{D,E}.md` (PR 4b) and `tracker/142/{B,G}.md` (PR 3b; from `fe19609d` and `5fd92d2f`).
 - Expected conflicts: `retrieval.rs`, `kb.rs`, `service.rs` with 142 B; `forge` finisher files; `doctor.rs`; generated docs.
   If PR 3 has to move 142 B after 140, this PR goes before 142 B instead (split PR 3 into 3a: A, E, D1, C, G and 3b: B).
 - Depends on: PR 2 (and PR 3 for the order of `retrieval.rs`).
@@ -163,6 +179,10 @@ fold the follow-ups into a later amendment PR of their own spec, or approve a 14
 
 - Commits: tracker stubs (141); A `63a109d5`; B `0af2a78e`; the 141 B rows of `5594536a` (count 36); C `87d862c3`; D
   `006f7e7d`; E `e8d786fd`.
+- From PR 3b (#920): 142 G's `label.rs` hunk (`Labeller::summary` and the `summary.md` branch of `Labeller::path`, from
+  `5fd92d2f`) and AC-25's `Labeller` assertions in
+  `source_summary_tests.rs::a_held_sources_summary_is_unlabelled_and_sent_and_a_private_ones_is_refused_everywhere`
+  (restore them from `5fd92d2f`, replacing the placeholder comment). Put them right after 141 A with a `main-stack note:`.
 - Tracker: `tracker/141/{S0,A,B,C,D,E,F}.md`.
 - Expected conflicts: `label.rs` and `private_read.rs` with 142 G; bundle/Xenia/bibliography sinks; `main.rs` and docs.
 - Depends on: PR 3 (142 B and G).
