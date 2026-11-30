@@ -1156,7 +1156,7 @@ impl Library {
                 let Some((mut p, _)) = source_part(sid, Some("")) else { continue };
                 // The paragraph of the capture the anchor's quote is in, cut around the quote, else the quote itself (A4-S2: a long
                 // paragraph's first part rarely holds the quote).
-                p.shown = p.capture.split("\n\n").find_map(|para| super::page_units::passage_around(para, quote, EXCERPT_MAX)).unwrap_or_else(|| quote.to_string());
+                p.shown = p.capture.split("\n\n").find_map(|para| super::page_units::passage_around(para, quote, super::page_units::CLAIM_WINDOW)).unwrap_or_else(|| quote.to_string());
                 if !parts.iter().any(|x: &SourcePart| x.from == p.from && x.shown == p.shown) {
                     parts.push(p);
                 }
@@ -2086,6 +2086,105 @@ mod topic_unit_tests {
         ] {
             assert_eq!(record_id(written).as_deref(), want, "{written}");
         }
+    }
+
+    /// A4-cost (2026-11-29): on the operator's copy a page cost 60,000 to 105,000 tokens (writer 25,000 to 64,000, validator 27,000 to
+    /// 54,000), against a target under 40,000. A topic with many long records (twelve host captures of one paragraph of about 25,000
+    /// characters, each with a claim quoted deep inside, and ten knowledge-base passages of about 1,800 characters) gives a writer's
+    /// evidence of at most [`WRITER_EVIDENCE_MAX`], keeping the records the outline points to, a claim window of about
+    /// [`CLAIM_WINDOW`] holding its quote's whole sentence, and a validator's material that judges every cited unit within the caps.
+    #[test]
+    fn a_topic_with_many_long_records_gives_a_brief_and_validator_material_under_their_caps() {
+        use super::super::page_units::CLAIM_WINDOW;
+        use super::super::topics::{cap_writer_evidence, topic_brief, writer_evidence, writer_evidence_size, WRITER_EVIDENCE_MAX};
+        let mut fx = fixture();
+        fx.g.sources.clear();
+        let words = ["alder", "birch", "cedar", "elm", "fir", "hazel", "larch", "maple", "oak", "pine", "rowan", "yew"];
+        let mut claims = Vec::new();
+        let mut sources = Vec::new();
+        for (n, w) in words.iter().enumerate() {
+            let filler = |k: &str| (0..140).map(|i| format!("The {k} gauge at post {i} of the {w} berth was read each morning by the keeper on duty. ")).collect::<String>();
+            let quote = format!("The harbour gauge at berth {n} of the {w} quay reads highest an hour after dawn.");
+            let p = fx._home.path().join(format!("capture-{n}.md"));
+            std::fs::write(&p, format!("# Capture {w}\n\n{}{quote} {}\n", filler("east"), filler("west"))).unwrap();
+            let sid = fx.lib.add_file(&p, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
+            let text = fx.lib.stored_text(&sid).unwrap();
+            assert!(text.len() > 20_000);
+            // The gather's 3 KiB cut of the source, as a search page's gather gives it.
+            fx.g.sources.push((sid.clone(), fx.lib.read_meta(&sid).unwrap(), text.chars().take(3 * 1024).collect()));
+            let c = fx.lib.add_claim(&quote, &Default::default(), &[super::super::claims::AnchorSpec { source_id: sid.clone(), locator: Some("¶1".into()), quote: quote.clone(), ..Default::default() }]).unwrap()["id"].as_str().unwrap().to_string();
+            fx.g.claims.push(fx.lib.claim(&c).unwrap());
+            claims.push((c, quote));
+            sources.push(format!("s-{sid}"));
+        }
+        let kb: Vec<super::super::page_check::KbRecord> = (0..10)
+            .map(|n| super::super::page_check::KbRecord { label: format!("s-kb-{:016x}", 0xb0 + n), kind: "passage".into(), title: format!("Keeper's notes {n}"), locator: format!("notes-{n}.md#L1-L20"), origin: "core (external_untrusted)".into(), status: "○ not validated".into(), text: format!("The keeper of record {n} logs the gauge at every turn of the tide. ").repeat(27), hash: "h".into(), rel_path: format!("notes-{n}.md"), start_line: 1 })
+            .collect();
+        fx.g.records = kb.clone();
+        let before = writer_evidence_size(&fx.g);
+        assert!(before > 2 * WRITER_EVIDENCE_MAX, "{before}");
+        // The outline points to the lowest-ranked of each kind: they stay.
+        let keep: BTreeSet<String> = [claims[11].0.clone(), sources[11].clone(), kb[9].label.clone()].into_iter().collect();
+        let dropped = cap_writer_evidence(&mut fx.g, &keep, WRITER_EVIDENCE_MAX);
+        let after = writer_evidence_size(&fx.g);
+        assert!(after <= WRITER_EVIDENCE_MAX, "{after}");
+        let given = writer_evidence(&fx.g);
+        assert!(keep.iter().all(|k| given.contains(k)), "the outline's records stay: {dropped:?}");
+        assert!(given.contains(&claims[0].0) && given.contains(&sources[0]) && given.contains(&kb[0].label), "the best-ranked stay");
+        // The brief, with sixty other topics and a seed outline, as a rebuild gives it.
+        let topics: Vec<(String, String)> = (0..60).map(|n| (format!("topic-{n}"), format!("How are agents of kind {n} designed and evaluated across their tools, memory and the way they hand work back"))).collect();
+        let outline = format!("# Harbour tides\n\n{}", claims.iter().map(|(c, q)| format!("{q} [{c}]\n\n")).collect::<String>());
+        let brief = topic_brief("Harbour tides", &fx.g, 8000, &topics, &outline);
+        // The page: one sentence on each record the writer kept. Every unit names a berth or a record number, so every one is judged (a unit with a number always is).
+        let lib = fx.lib.with_more_records(&fx.g.records);
+        let mut body = String::from("# Harbour tides\n\n");
+        for (c, q) in claims.iter().filter(|(c, _)| given.contains(c)) {
+            body.push_str(&format!("{} [{c}].\n\n", q.trim_end_matches('.')));
+        }
+        body.push_str("## Notes\n\n");
+        for r in fx.g.records.iter() {
+            let n = r.label.trim_start_matches("s-kb-").trim_start_matches('0');
+            body.push_str(&format!("The keeper of record {} logs the gauge at every turn of the tide [{}].\n\n", u64::from_str_radix(n, 16).unwrap() - 0xb0, r.label));
+        }
+        let v = script(support_all);
+        let t = TopicPage { gathered: &fx.g, hatnote: None, see_also: Vec::new() };
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let c = rt.block_on(lib.build_topic_page_checked("Harbour tides", &body, bib::Format::Plain, Scope::External, &v, &Same, &TokenLedger::new(1_000_000), &t)).unwrap();
+        let q = v.1.lock().unwrap()[0].clone();
+        let units = parse(&strip_code_written(&body)).units;
+        let cited: Vec<usize> = units.iter().filter(|u| !u.cites.is_empty()).map(|u| u.n).collect();
+        assert!(cited.iter().all(|n| q.units.iter().any(|u| u.n == *n)), "every cited unit is judged at build");
+        for (id, quote) in claims.iter().filter(|(c, _)| given.contains(c)) {
+            let m = q.material.iter().find(|m| m.id == *id).expect("the claim is shown");
+            let w = &m.parts[0].shown;
+            assert!(w.contains(quote.as_str()) && w.chars().count() <= CLAIM_WINDOW, "{} characters", w.chars().count());
+            assert!(w.chars().count() > CLAIM_WINDOW * 3 / 4, "the window uses its room: {}", w.chars().count());
+        }
+        let contract = contract(&q);
+        let material: usize = q.material.iter().map(material_size).sum();
+        eprintln!("A4-cost sizes: evidence {before} -> {after} bytes ({} dropped); brief {} bytes; validator material {material} bytes, contract {} bytes, {} units judged", dropped.len(), brief.len(), contract.len(), q.units.len());
+        assert!(brief.len() <= 40 * 1024, "brief {} bytes", brief.len());
+        assert!(material <= 32 * 1024, "material {material} bytes");
+        assert!(contract.len() <= 40 * 1024, "contract {} bytes", contract.len());
+        assert!(c.verdict.marks.as_ref().unwrap().units.iter().all(|u| u.why.as_deref() != Some("its record is not in the validator's material")));
+    }
+
+    /// A4-cost: the claim window is whole sentences centred on the quote, and always the whole sentence that holds it, even past the cap.
+    #[test]
+    fn the_claim_window_keeps_the_quotes_whole_sentence() {
+        use super::super::page_units::{passage_around, CLAIM_WINDOW};
+        let filler = |k: &str| (0..200).map(|i| format!("The {k} post {i} was read at dawn. ")).collect::<String>();
+        let sentence = format!("By the old wall, {} the quoted words are here, {} and so it ends.", "and then some more words ".repeat(30), "with a tail of words ".repeat(30));
+        let para = format!("{}{sentence} {}", filler("east"), filler("west"));
+        let w = passage_around(&para, "the quoted words are here", CLAIM_WINDOW).unwrap();
+        assert!(w.contains(&norm_ws(&sentence)), "the whole sentence");
+        assert!(w.chars().count() <= CLAIM_WINDOW && w.starts_with("The east post") && w.ends_with("dawn."), "{w}");
+        assert!(w.contains("east") && w.contains("west"), "centred: {w}");
+        // A sentence longer than the cap is kept whole.
+        let long = format!("Here {} the quoted words are here {} and so it ends.", "word ".repeat(250), "word ".repeat(250));
+        let para = format!("{}{long} {}", filler("east"), filler("west"));
+        let w = passage_around(&para, "the quoted words are here", CLAIM_WINDOW).unwrap();
+        assert_eq!(w, norm_ws(&long));
     }
 
     /// A4 (§13 item 2, superseding A1's deletion pass): an unmarked transition, an unmarked table row and a wholly unmarked lead stay on the

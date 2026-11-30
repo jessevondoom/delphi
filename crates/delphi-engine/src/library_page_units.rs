@@ -685,9 +685,16 @@ pub struct SourcePart {
     pub capture: String,
 }
 
-/// The part of `para` (a paragraph of a stored capture) that holds `quote`, in at most `max` characters: the whole paragraph when it
-/// fits; else a window centred on the quote, its spaces collapsed, cut at sentence ends where it can. `None` when the quote is not in
-/// the paragraph.
+/// The window a claim's quote is shown in, to the validator and, for an evidence pack's entry, to the writer: about 1,500 characters
+/// (`specs/144` A4-cost, 2026-11-29). At A4-S2's 4 KiB a host capture, one long paragraph, gave every claim a 4,000-character window,
+/// most of a page's validator material. The pinpoint check resolves a passage against the stored capture, not the window, so a narrower
+/// window loses no check.
+pub const CLAIM_WINDOW: usize = 1536;
+
+/// The part of `para` (a paragraph of a stored capture) that holds `quote`, in about `max` characters: the whole paragraph when it
+/// fits; else whole sentences centred on the quote, its spaces collapsed. The whole sentence that holds the quote is always kept, even
+/// past `max`, up to twice `max`; a sentence longer than that (a capture with no sentence ends) gives a window of `max` centred on the
+/// quote, cut at sentence ends where it can. `None` when the quote is not in the paragraph.
 ///
 /// A host capture is often one paragraph of tens of thousands of characters: its first `max` characters rarely hold the quote, and a
 /// claim shown with them is a claim shown without its source text (`specs/144` A4-S2, the "fabricated citation" defect).
@@ -700,6 +707,9 @@ pub fn passage_around(para: &str, quote: &str, max: usize) -> Option<String> {
     let at = flat.find(&q)?;
     if para.trim().chars().count() <= max {
         return Some(para.trim().to_string());
+    }
+    if let Some(s) = sentences_around(&flat, at, at + q.len(), max) {
+        return Some(s);
     }
     if q.chars().count() >= max {
         return Some(q);
@@ -714,6 +724,51 @@ pub fn passage_around(para: &str, quote: &str, max: usize) -> Option<String> {
     // Whole sentences where the window allows: start after a sentence end, stop at one.
     let start = if start == 0 { 0 } else { flat[start..at].find(". ").map_or(start, |i| start + i + 2) };
     let end = if end == flat.len() { end } else { flat[end_q..end].rfind(". ").map_or(end, |i| end_q + i + 1) };
+    Some(flat[start..end].trim().to_string())
+}
+
+/// [`passage_around`]'s sentence window over `flat` (spaces collapsed) for the quote at `at..end_q`: the sentence or sentences holding
+/// the quote, then whole sentences before and after it while the window stays within `max` characters, half the room before it and the
+/// rest after. `None` when the quote's own sentences pass twice `max`.
+fn sentences_around(flat: &str, at: usize, end_q: usize, max: usize) -> Option<String> {
+    // Sentence ends: the byte just past a `.`, `?` or `!` that a space follows. Each is ASCII, so every offset is a character boundary.
+    let b = flat.as_bytes();
+    let ends: Vec<usize> = (0..b.len().saturating_sub(1)).filter(|&i| matches!(b[i], b'.' | b'?' | b'!') && b[i + 1] == b' ').map(|i| i + 1).collect();
+    // The quote's own sentences: from the start after the last end before it to the first end at or after its end.
+    let s0 = ends.iter().rev().find(|&&e| e < at).map_or(0, |e| e + 1);
+    let e0 = ends.iter().copied().find(|&e| e >= end_q).unwrap_or(flat.len());
+    let chars = |a: usize, z: usize| flat[a..z].chars().count();
+    let core = chars(s0, e0);
+    if core > 2 * max {
+        return None;
+    }
+    let room = max.saturating_sub(core);
+    // Back from the quote's sentence, whole sentences, within `budget` characters: the earliest start that fits.
+    let back = |budget: usize| -> usize {
+        let mut start = s0;
+        for &e in ends.iter().rev().filter(|&&e| e + 1 < s0) {
+            if chars(e + 1, s0) > budget {
+                return start;
+            }
+            start = e + 1;
+        }
+        if chars(0, s0) <= budget { 0 } else { start }
+    };
+    // Forward from it, whole sentences, within `budget` characters: the latest end that fits.
+    let forward = |budget: usize| -> usize {
+        let mut end = e0;
+        for &e in ends.iter().filter(|&&e| e > e0) {
+            if chars(e0, e) > budget {
+                return end;
+            }
+            end = e;
+        }
+        if chars(e0, flat.len()) <= budget { flat.len() } else { end }
+    };
+    let start = back(room / 2);
+    let end = forward(room - chars(start, s0));
+    // What the end left unused goes to the start.
+    let start = back(room - chars(e0, end));
     Some(flat[start..end].trim().to_string())
 }
 

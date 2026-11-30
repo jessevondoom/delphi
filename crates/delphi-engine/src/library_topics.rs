@@ -626,7 +626,7 @@ pub fn topic_rules() -> String {
 }
 
 /// The longest passage an evidence pack's entry gives the writer: the paragraph of its source's stored text that holds the quote.
-pub const PACK_PASSAGE_MAX: usize = 1536;
+pub const PACK_PASSAGE_MAX: usize = super::page_units::CLAIM_WINDOW;
 /// The longest a source's cut grows to as pack passages are merged into it.
 pub const PACK_CUT_MAX: usize = 6 * 1024;
 
@@ -663,6 +663,74 @@ pub fn writer_evidence(g: &Gathered) -> BTreeSet<String> {
     let claims = g.claims.iter().filter_map(|c| c["id"].as_str().map(String::from));
     let sources = g.sources.iter().map(|(id, _, _)| format!("s-{id}"));
     claims.chain(sources).chain(g.records.iter().map(|r| r.label.clone())).collect()
+}
+
+/// The most evidence a topic page's writer is given, in bytes of its records as the brief prints them (`specs/144` A4-cost,
+/// 2026-11-29): 24 KiB, about 6,000 tokens. On the operator's copy the writer took 25,000 to 64,000 tokens a page, its brief holding
+/// every gathered source's 3 KiB cut (6 KiB with pack passages), every claim and every knowledge-base passage. At 24 KiB the brief
+/// still holds eight source cuts, or six sources, ten claims and four passages: about what a long page of 8 to 12 sections cites (the
+/// trial's pages cited 10 to 15 records).
+pub const WRITER_EVIDENCE_MAX: usize = 24 * 1024;
+
+/// What one record of the writer's brief costs, in bytes: its text and the `RECORD` line around it.
+fn claim_size(c: &Value) -> usize {
+    c["id"].as_str().map_or(0, str::len) + c["text"].as_str().map_or(0, str::len) + 40
+}
+
+fn source_size(id: &str, m: &Value, text: &str) -> usize {
+    id.len() + m["title"].as_str().map_or(0, str::len) + text.len() + 60
+}
+
+fn record_size(r: &super::page_check::KbRecord) -> usize {
+    r.label.len() + r.title.len() + r.locator.len() + r.kind.len() + r.text.len() + 60
+}
+
+/// The bytes of evidence `g` gives a writer: its claims, sources and passages, as [`WRITER_EVIDENCE_MAX`] counts them.
+pub fn writer_evidence_size(g: &Gathered) -> usize {
+    g.claims.iter().map(claim_size).sum::<usize>() + g.sources.iter().map(|(id, m, t)| source_size(id, m, t)).sum::<usize>() + g.records.iter().map(record_size).sum::<usize>()
+}
+
+/// Cap a topic page's writer evidence at `max` bytes ([`writer_evidence_size`]): the lowest-ranked record goes first, never one whose
+/// label is in `keep` (the records the outline's markers point to). Each kind's list is in rank order (the seed's spans, then the
+/// gather's best match first, then pack and outline additions), so a record's rank is its place in its list as a share of the list's
+/// length: the last of each list goes before the first of any, and a longer record before a shorter one of the same rank. A source
+/// that goes takes its pictures with it. The labels dropped, in the order they went; when `keep` alone passes `max`, all else goes.
+pub fn cap_writer_evidence(g: &mut Gathered, keep: &BTreeSet<String>, max: usize) -> Vec<String> {
+    let mut total = writer_evidence_size(g);
+    if total <= max {
+        return Vec::new();
+    }
+    // (rank as a share of the list, size, label): every record that may go.
+    let mut items: Vec<(f64, usize, String)> = Vec::new();
+    let share = |i: usize, n: usize| (i + 1) as f64 / n as f64;
+    let n = g.claims.len();
+    for (i, c) in g.claims.iter().enumerate() {
+        items.push((share(i, n), claim_size(c), c["id"].as_str().unwrap_or("").to_string()));
+    }
+    let n = g.sources.len();
+    for (i, (id, m, t)) in g.sources.iter().enumerate() {
+        items.push((share(i, n), source_size(id, m, t), format!("s-{id}")));
+    }
+    let n = g.records.len();
+    for (i, r) in g.records.iter().enumerate() {
+        items.push((share(i, n), record_size(r), r.label.clone()));
+    }
+    items.retain(|(_, _, l)| !l.is_empty() && !keep.contains(l));
+    items.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    let mut dropped: Vec<String> = Vec::new();
+    for (_, size, label) in items {
+        if total <= max {
+            break;
+        }
+        total -= size;
+        dropped.push(label);
+    }
+    let gone: BTreeSet<&str> = dropped.iter().map(String::as_str).collect();
+    g.claims.retain(|c| !gone.contains(c["id"].as_str().unwrap_or("")));
+    g.sources.retain(|(id, _, _)| !gone.contains(format!("s-{id}").as_str()));
+    g.records.retain(|r| !gone.contains(r.label.as_str()));
+    g.assets.retain(|a| !gone.contains(format!("s-{}", a.source_id).as_str()));
+    dropped
 }
 
 /// The change line of `specs/117` §2 item 2, from the page's previous body and its new one: statements (paragraphs or items that
@@ -1195,6 +1263,14 @@ impl Library {
             let given = writer_evidence(&g);
             crate::topic_seed::outline(&draft, &r.seed, &|label| given.contains(label))
         };
+        // A4-cost: the writer's evidence is capped; what goes is the lowest-ranked, never a record the outline's markers point to. A record
+        // dropped here is not given, so the writer cannot cite it and the validator is never asked about it.
+        let mut g = g;
+        let keep: BTreeSet<String> = markers(&outline).iter().map(|c| c.label()).collect();
+        let dropped = cap_writer_evidence(&mut g, &keep, WRITER_EVIDENCE_MAX);
+        if !dropped.is_empty() {
+            self.log("topic_evidence_capped", json!({"slug": r.slug, "dropped": dropped, "bytes": writer_evidence_size(&g), "cap": WRITER_EVIDENCE_MAX}));
+        }
         let lib = self.with_more_records(&g.records);
         if self.pages_today(r.now) >= r.settings.per_day {
             return self.topic_keep_seed(&seed_req, &side, &format!("{NOT_ADMITTED}: today's page budget ({} pages) is spent; the topic stays due", r.settings.per_day));
