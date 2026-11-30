@@ -571,6 +571,54 @@ fn sources_verify_reports_a_capture_edited_by_hand_and_changes_nothing() {
     assert_eq!(o.status.code(), Some(1));
 }
 
+// specs/142 AC-30 (slice D2): `sources cache list` shows size, last use and whether `raw` is held; `pin` keeps a source from
+// `cache purge`; `purge` removes the text and leaves the record; `sources private list|purge` still work.
+#[test]
+fn sources_cache_list_pin_and_purge_and_the_old_spelling_still_works() {
+    let (t, home) = library_home();
+    let words: String = (0..400).map(|i| format!("tide{i} ")).collect();
+    let call = serde_json::json!({"sources": [
+        {"locator": "https://example.org/tides", "text": format!("The tide turns twice a day. {words}"), "title": "Tides"},
+        {"locator": "https://example.org/harbour", "text": format!("The harbour opens at dawn. {words}"), "title": "Harbour"}
+    ]});
+    std::fs::write(t.path().join("call.json"), serde_json::to_vec(&call).unwrap()).unwrap();
+    let o = delphi_at(&home, &["sources", "capture", t.path().join("call.json").to_str().unwrap()]);
+    assert_eq!(o.status.code(), Some(0), "{}{}", text(&o.stdout), text(&o.stderr));
+    let o = delphi_at(&home, &["sources", "cache", "list", "--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let rows = v["sources"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{v}");
+    assert!(rows.iter().all(|r| r["bytes"].as_u64() > Some(0) && r["raw_held"].is_boolean() && r["last_use"].is_null() && r["pinned"] == false), "{v}");
+    let ids: Vec<String> = rows.iter().map(|r| r["id"].as_str().unwrap().to_string()).collect();
+    let o = delphi_at(&home, &["sources", "cache", "list"]);
+    assert!(text(&o.stdout).contains("never used") && text(&o.stdout).contains("2 source(s)"), "{}", text(&o.stdout));
+
+    let o = delphi_at(&home, &["sources", "pin", &ids[0]]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains("pinned"), "{}", text(&o.stdout));
+    let o = delphi_at(&home, &["sources", "cache", "purge", &ids[0], &ids[1]]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    assert!(out.contains(&format!("{}: kept (pinned", ids[0])) && out.contains(&format!("{}: text and raw removed", ids[1])) && out.contains("1 source(s)"), "{out}");
+    let dir = home.join("library/sources").join(&ids[1]);
+    assert!(!dir.join("source.md").exists() && !dir.join("raw").exists() && dir.join("meta.json").is_file() && dir.join("capture.json").is_file(), "the record stays");
+    assert!(home.join("library/sources").join(&ids[0]).join("source.md").is_file(), "the pinned source keeps its text");
+    let o = delphi_at(&home, &["sources", "cache", "unpin", &ids[0]]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let o = delphi_at(&home, &["sources", "cache", "list", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["sources"].as_array().map(Vec::len), Some(1), "{v}");
+    assert_eq!(v["sources"][0]["pinned"], false, "{v}");
+
+    // the old spelling
+    let o = delphi_at(&home, &["sources", "private", "list"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let o = delphi_at(&home, &["sources", "private", "purge"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains("0 source(s)"), "{}", text(&o.stdout));
+}
+
 // specs/142 AC-14: `delphi sources show` lists a source's orphans below its record, each with its own quote, the version and date it
 // last resolved in, and why; `kb health` counts them.
 #[test]

@@ -26,6 +26,8 @@ const USAGE: &str = "usage:
   delphi sources excerpt list <id> [--json] [--home <dir>]
   delphi sources bib [<id>...] [--format apa|mla|chicago|plain|csl-json|bibtex] [--home <dir>]
   delphi sources purge <id> [--home <dir>]
+  delphi sources cache list [--json] | purge [<id>...] [--older-than <days>] [--home <dir>]
+  delphi sources pin|unpin <id> [--home <dir>]   (also `sources cache pin|unpin <id>`)
   delphi sources private list [--json] [--home <dir>]
   delphi sources private purge [--older-than <days>] [--home <dir>]";
 
@@ -107,6 +109,8 @@ pub fn cli(args: &[String], home: &Path) -> i32 {
         Some("archive") => archive(&lib, rest, home),
         Some("purge") => purge(&lib, rest),
         Some("private") => private(&lib, rest),
+        Some("cache") => cache(&lib, rest),
+        Some(w @ ("pin" | "unpin")) => pin(&lib, w, rest),
         Some("history") => history(&lib, rest),
         Some("verify") => verify(&lib, rest),
         Some("capture") => capture(rest, home),
@@ -555,6 +559,97 @@ fn private(lib: &Library, args: &[String]) -> i32 {
                 }
             }
         }
+        _ => {
+            eprintln!("{}", USAGE);
+            2
+        }
+    }
+}
+
+/// `delphi sources pin|unpin <id>` (`specs/142` §2.4 item 4): a pinned source is never evicted from the text cache, whatever its last
+/// use, and never purged by `cache purge`. The operator's alone: refused inside an agent seat.
+fn pin(lib: &Library, word: &str, args: &[String]) -> i32 {
+    if !operator_only(word) {
+        return 2;
+    }
+    let pos = positional(args);
+    let [id] = pos[..] else {
+        eprintln!("delphi sources {}: name one source\n{}", word, USAGE);
+        return 2;
+    };
+    match lib.set_pinned(id, word == "pin") {
+        Ok(changed) => {
+            let state = if word == "pin" { "pinned: never evicted from the text cache, never purged by `cache purge`" } else { "not pinned: it may be evicted when the text cache is full" };
+            println!("{} {}{}", clean(id, 80), state, if changed { "" } else { " (it already was)" });
+            0
+        }
+        Err(e) => {
+            eprintln!("delphi sources {}: {}", word, clean(&e, 200));
+            1
+        }
+    }
+}
+
+/// `delphi sources cache list|purge|pin|unpin` (`specs/142` §2.4 item 5): the text kept with no open licence (held text, a host's
+/// captures, text research kept privately). `list` shows each capture's size, its last use and whether its `raw` is held; `purge`
+/// removes the text and the `raw` and keeps the records, the excerpts and the claims (their anchors become orphans, `text purged`).
+/// `delphi sources private list|purge` keeps its own narrower meaning (text kept under `private_text` only).
+fn cache(lib: &Library, args: &[String]) -> i32 {
+    let rest = &args[args.len().min(1)..];
+    match args.first().map(String::as_str) {
+        Some("list") => {
+            let all = lib.cached();
+            let day = |t: i64| delphi_core::time::format_unix_millis(t, 0).get(..10).unwrap_or("").to_string();
+            if rest.iter().any(|a| a == "--json") {
+                let rows: Vec<Value> = all.iter().map(|c| serde_json::json!({"id": c.id, "title": c.title, "bytes": c.bytes(), "raw_bytes": c.raw_bytes, "text_bytes": c.text_bytes, "raw_held": c.raw_bytes > 0, "last_use": c.last_use.map(day), "pinned": c.pinned, "kept_for_good": c.kept_for_good, "host_unconfirmed": c.host_unconfirmed})).collect();
+                println!("{}", serde_json::to_string_pretty(&serde_json::json!({"sources": rows, "bytes": all.iter().map(|c| c.bytes()).sum::<u64>()})).unwrap_or_default());
+                return 0;
+            }
+            if all.is_empty() {
+                println!("The text cache is empty: no held text, host capture or text kept privately.");
+                return 0;
+            }
+            for c in &all {
+                let last = c.last_use.map_or_else(|| "never used".to_string(), |t| format!("used {}", day(t)));
+                let raw = if c.raw_bytes > 0 { "raw held" } else { "no raw" };
+                let pin = if c.pinned { "  pinned" } else if c.kept_for_good { "  added by you" } else { "" };
+                println!("{}  {} bytes  {}  {}{}  {}", c.id, c.bytes(), last, raw, pin, clean(&c.title, 60));
+            }
+            println!("{} source(s), {} bytes in the text cache, least recently used first", all.len(), all.iter().map(|c| c.bytes()).sum::<u64>());
+            0
+        }
+        Some("purge") => {
+            if !operator_only("cache purge") {
+                return 2;
+            }
+            let older = match value_of(rest, "--older-than").map(|v| v.map(|d| d.parse::<u64>())) {
+                Ok(None) => None,
+                Ok(Some(Ok(d))) => Some(d),
+                Ok(Some(Err(_))) | Err(_) => {
+                    eprintln!("delphi sources cache purge: --older-than takes a whole number of days\n{}", USAGE);
+                    return 2;
+                }
+            };
+            let ids: Vec<String> = positional(rest).into_iter().cloned().collect();
+            let now = delphi_core::time::parse_rfc3339(&delphi_core::time::now_rfc3339()).unwrap_or(0);
+            match lib.purge_cache(&ids, older, now) {
+                Ok(done) => {
+                    for (id, n) in &done.removed {
+                        println!("{}: text and raw removed ({} bytes); its record, excerpts and claims are kept, their anchors marked text purged", id, n);
+                    }
+                    for (id, why) in &done.kept {
+                        println!("{}: kept ({})", clean(id, 80), why);
+                    }
+                    println!("{} source(s), {} bytes removed", done.removed.len(), done.removed.iter().map(|(_, n)| n).sum::<u64>());
+                    0
+                }
+                Err(e) => {
+                    eprintln!("delphi sources cache purge: {}", clean(&e, 200));
+                    1
+                }
+            }
+        }
+        Some(w @ ("pin" | "unpin")) => pin(lib, w, rest),
         _ => {
             eprintln!("{}", USAGE);
             2

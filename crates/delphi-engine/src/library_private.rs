@@ -248,6 +248,8 @@ pub struct Cached {
     pub host_unconfirmed: bool,
     /// Never evicted: the operator added it by hand, or pinned it (`specs/142` §2.4 item 4).
     pub kept_for_good: bool,
+    /// The operator pinned it (`delphi sources pin`).
+    pub pinned: bool,
 }
 
 impl Cached {
@@ -423,6 +425,7 @@ impl Library {
                 captured: delphi_core::time::parse_rfc3339(&touched(&m)).unwrap_or(0),
                 host_unconfirmed: host && rec["confirmed_by_daemon"].is_null(),
                 kept_for_good: by == "operator" || m["pinned"] == true,
+                pinned: m["pinned"] == true,
                 id,
             });
         }
@@ -493,6 +496,89 @@ impl Library {
             }
         }
         done
+    }
+}
+
+// ---- the pin and the cache commands (`specs/142` §2.4 items 4 and 5; slice D2) ----
+
+/// What [`Library::purge_cache`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Purged {
+    /// Each source whose bodies went, with the bytes removed.
+    pub removed: Vec<(String, u64)>,
+    /// Each source that was named or matched and was left alone, with why.
+    pub kept: Vec<(String, &'static str)>,
+}
+
+/// Why a purge leaves a pinned source alone.
+pub const PINNED_KEPT: &str = "pinned: `delphi sources unpin` it first";
+/// Why a purge of the whole cache leaves a source the operator added by hand alone (naming it purges it).
+pub const OPERATORS_KEPT: &str = "added by you: name it to purge it";
+/// Why a named source is not purged: it holds no text in the cache.
+pub const NOT_CACHED: &str = "not in the text cache (no held, host or privately kept text)";
+
+impl Library {
+    /// `delphi sources pin|unpin <id>` (`specs/142` §2.4 item 4): a pinned source is never evicted, whatever its last use. The pin is
+    /// the field `pinned` of the source's record (`meta.json`), which the eviction already reads; a version's own files are not touched.
+    /// Returns whether the record changed. A source that does not exist, or was taken down, is refused.
+    pub fn set_pinned(&self, id: &str, on: bool) -> Result<bool, String> {
+        if !valid_id(id) {
+            return Err(format!("`{}` is not a valid source id", id));
+        }
+        let mut meta = self.read_meta(id).ok_or_else(|| format!("no source `{}`", id))?;
+        if !meta["purged"].is_null() {
+            return Err(format!("`{}` was purged; there is nothing to pin", id));
+        }
+        if (meta["pinned"] == true) == on {
+            return Ok(false);
+        }
+        match meta.as_object_mut() {
+            Some(m) if on => {
+                m.insert("pinned".into(), json!(true));
+            }
+            Some(m) => {
+                m.remove("pinned");
+            }
+            None => return Err(format!("the record of `{}` cannot be read", id)),
+        }
+        self.write_json(&self.source_dir(id).join("meta.json"), &meta)?;
+        self.log(if on { "source_pinned" } else { "source_unpinned" }, json!({"id": id}));
+        Ok(true)
+    }
+
+    /// `delphi sources cache purge [<id>...] [--older-than <days>]` (`specs/142` §2.4 item 5): remove the text and `raw` of captures in
+    /// the text cache and keep their records, as eviction does but marked `purged` (`Library::remove_bodies`). The excerpts, the pinned
+    /// excerpts, the claims and their anchors stay; the anchors become orphans of kind `text purged`. With `ids`, only those; else every
+    /// capture in the cache. `older_than_days` keeps what was used (or, never used, captured) within that many days of `now`. A pinned
+    /// source is never purged; a source the operator added by hand only when it is named.
+    pub fn purge_cache(&self, ids: &[String], older_than_days: Option<u64>, now: i64) -> Result<Purged, String> {
+        let cached = self.cached();
+        let mut out = Purged::default();
+        for id in ids {
+            if !cached.iter().any(|c| &c.id == id) {
+                if self.read_meta(id).is_none() {
+                    return Err(format!("no source `{}`", id));
+                }
+                out.kept.push((id.clone(), NOT_CACHED));
+            }
+        }
+        for c in cached.iter().filter(|c| ids.is_empty() || ids.contains(&c.id)) {
+            if older_than_days.is_some_and(|d| now - c.last_use.unwrap_or(c.captured) < d as i64 * 86_400) {
+                continue;
+            }
+            if c.pinned {
+                out.kept.push((c.id.clone(), PINNED_KEPT));
+                continue;
+            }
+            if c.kept_for_good && ids.is_empty() {
+                out.kept.push((c.id.clone(), OPERATORS_KEPT));
+                continue;
+            }
+            let n = self.remove_bodies(&c.id, Gone::Purged, true)?;
+            self.log("cache_purged", json!({"id": c.id, "bytes": n}));
+            out.removed.push((c.id.clone(), n));
+        }
+        Ok(out)
     }
 }
 
@@ -726,5 +812,62 @@ mod tests {
         assert_eq!(on_disk, json!({"uses": {"a": NOW + 59, "b": NOW + 60}}), "the later use of each, and nothing for a source that is not there");
         assert!(l.ledger_writes() >= 1);
         assert_eq!(source_ids(["library/sources/a/source.md", "library/sources/a/excerpts.md", "context/x.md", "library/sources/b/source.md", "library/pages/p.md", "library/sources/../x"]), vec!["a".to_string(), "b".to_string()]);
+    }
+
+    /// AC-30 (`specs/142` slice D2): a source pinned by the command is never evicted, whatever its last use; unpinning makes it the
+    /// least recently used again. Pinning writes only the record, never a version's files.
+    #[test]
+    fn a_pinned_source_is_never_evicted_and_unpinned_it_goes_first() {
+        let (_d, l) = lib();
+        kept(&l, "old", 64, &"o".repeat(300 * KIB), "daemon", 90);
+        kept(&l, "new", 0, &"n".repeat(300 * KIB), "daemon", 0);
+        let files = |id: &str| (std::fs::read(l.source_dir(id).join("source.md")).unwrap(), std::fs::read(l.source_dir(id).join("capture.json")).unwrap(), std::fs::read(l.source_dir(id).join("raw")).unwrap());
+        let before = files("old");
+        assert_eq!(l.set_pinned("old", true), Ok(true));
+        assert_eq!(l.set_pinned("old", true), Ok(false), "pinning twice changes nothing");
+        assert_eq!(before, files("old"), "a version's files are untouched");
+        assert!(l.cached().iter().any(|c| c.id == "old" && c.pinned && c.kept_for_good));
+        assert_eq!(l.cap_text_cache(350 * KIB as u64, "new", NOW), vec![("new".to_string(), Body::Text)], "the least recently used is pinned: the kept capture gives up its own text");
+        assert!(has(&l, "old").1);
+        assert_eq!(l.set_pinned("old", false), Ok(true));
+        assert!(l.read_meta("old").unwrap().get("pinned").is_none());
+        kept(&l, "newer", 0, &"w".repeat(300 * KIB), "daemon", 0);
+        assert_eq!(l.cap_text_cache(350 * KIB as u64, "newer", NOW), vec![("old".to_string(), Body::Raw), ("old".to_string(), Body::Text)]);
+        assert!(l.set_pinned("nothing", true).is_err() && l.set_pinned("../x", true).is_err());
+    }
+
+    /// AC-30: `cache list` reads size, last use and whether `raw` is held from [`Library::cached`]; `cache purge` removes the text and
+    /// the `raw` and leaves the record, the excerpts and the claims; it never purges a pinned source, a source added by hand only when
+    /// named, and `--older-than` keeps what was used within the days.
+    #[test]
+    fn cache_purge_removes_text_and_leaves_records_and_never_a_pinned_source() {
+        let (_d, l) = lib();
+        let quote = "The tide turns twice a day in this bay";
+        kept(&l, "a", 128, &format!("{quote}. {}", "a".repeat(2000)), "daemon", 40);
+        kept(&l, "b", 0, &"b".repeat(2000), "daemon", 40);
+        kept(&l, "p", 0, &"p".repeat(2000), "daemon", 40);
+        kept(&l, "mine", 0, &"m".repeat(2000), "operator", 40);
+        l.set_pinned("p", true).unwrap();
+        l.note_use(&["b"], NOW - DAY);
+        let claim = l.add_claim("The tide turns twice a day", &claims::ClaimOpts::default(), &[claims::AnchorSpec { source_id: "a".into(), locator: Some("p1".into()), quote: quote.into(), ..Default::default() }]).unwrap();
+        let a = l.cached().into_iter().find(|c| c.id == "a").unwrap();
+        assert_eq!((a.raw_bytes, a.last_use), (128, None), "list reads raw held and last use from here");
+
+        let done = l.purge_cache(&[], Some(7), NOW).unwrap();
+        assert_eq!(done.removed.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), vec!["a"], "b was used yesterday");
+        assert_eq!(done.kept, vec![("mine".to_string(), OPERATORS_KEPT), ("p".to_string(), PINNED_KEPT)]);
+        assert_eq!(has(&l, "a"), (false, false));
+        let rec = l.capture_record("a").unwrap();
+        assert!(rec["purged"].is_string() && rec["raw_sha256"].is_string(), "the record stays with its digests");
+        let meta = l.read_meta("a").unwrap();
+        assert!(meta["text_purged"].is_string() && meta["purged"].is_null(), "not a takedown");
+        assert_eq!(l.pinned("a").len(), 1, "the verified excerpt stays");
+        assert!(l.claim(claim["id"].as_str().unwrap()).is_some());
+
+        let named = l.purge_cache(&["mine".to_string(), "p".to_string(), "a".to_string()], None, NOW).unwrap();
+        assert_eq!(named.removed.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), vec!["mine"]);
+        assert_eq!(named.kept, vec![("a".to_string(), NOT_CACHED), ("p".to_string(), PINNED_KEPT)]);
+        assert!(has(&l, "p").1 && has(&l, "b").1);
+        assert!(l.purge_cache(&["none".to_string()], None, NOW).is_err());
     }
 }
