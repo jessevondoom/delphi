@@ -442,15 +442,16 @@ pub enum TaintTable {
     Ratified,
     /// `specs/145` §2.1, taint gates what leaves: a span at `L1` or below keeps its local writes and its execution in the OS
     /// sandbox under the ordinary tier, each such write marked at its taint and noticed; every outbound action is a Red card that
-    /// no mode waives; a dispatch is allowed and the child starts at the parent's taint. **Not in force** until the operator
-    /// ratifies the charter change (`specs/145` slice G, 145-A1 item 5).
+    /// no mode waives; a dispatch is allowed and the child starts at the parent's taint. **In force** ([`TAINT_TABLE`]) since the
+    /// operator ratified the charter change (`specs/145` slice G, PR #915, 2026-11-29).
     WhatLeaves,
 }
 
-/// The table in force. `specs/145` 145-A1 item 5: slice A ships the new table built but switched off, so the ratified, stricter
-/// table stays in force until the operator ratifies GOVERNANCE §4.3's new text (slice G); then this one line changes, in its own
-/// reviewed pull request. It is a constant on purpose: no configuration key, flag, environment variable or agent can change it.
-pub const TAINT_TABLE: TaintTable = TaintTable::Ratified;
+/// The table in force. `specs/145` 145-A1 item 5: slice A shipped the new table built but switched off; the operator ratified
+/// GOVERNANCE §4.3's new text ("Taint gates what leaves", slice G, PR #915, 2026-11-29), and slice B switched it on with this one
+/// line. It is a constant on purpose: no configuration key, flag, environment variable or agent can change it.
+/// [`TaintTable::Ratified`] stays for the daemon's own tests of the old table only.
+pub const TAINT_TABLE: TaintTable = TaintTable::WhatLeaves;
 
 /// `L1` or below: the span has read external untrusted or unverified federated text (GOVERNANCE §4.3).
 pub fn is_tainted(ceiling: Tier) -> bool {
@@ -508,7 +509,9 @@ mod tests {
         for t in [Tier::L0, Tier::L1, Tier::L2, Tier::L3, Tier::L4, Tier::L5] {
             assert_eq!(gate(t, Action::ConnectorWrite), Gate::Red, "{}", t);
         }
-        assert_eq!(gate(Tier::L0, Action::Outbound), Gate::Deny, "ordinary outbound stays denied when tainted");
+        // `specs/145` slice B: ordinary outbound, once denied when tainted, is a Red gate too; the old table still denies it.
+        assert_eq!(gate(Tier::L0, Action::Outbound), Gate::Red, "ordinary outbound asks when tainted");
+        assert_eq!(gate_in(TaintTable::Ratified, Tier::L0, Action::Outbound), Gate::Deny, "the old table, unchanged");
     }
 
     use super::*;
@@ -637,22 +640,31 @@ mod tests {
             assert_eq!(gate(ceiling, Action::Outbound), Gate::Red);
             assert_eq!(gate(ceiling, Action::DispatchAgent), Gate::Allow);
         }
+        // `specs/145` §2.1, in force since slice B: a tainted span keeps its local writes (marked), outbound asks, dispatch is allowed.
         for ceiling in [Tier::L1, Tier::L0] {
             assert_eq!(gate(ceiling, Action::Read), Gate::Allow);
-            assert_eq!(gate(ceiling, Action::WorktreeWrite), Gate::Deny);
-            assert_eq!(gate(ceiling, Action::Outbound), Gate::Deny);
-            assert_eq!(gate(ceiling, Action::DispatchAgent), Gate::Red);
+            assert_eq!(gate(ceiling, Action::WorktreeWrite), Gate::Allow, "per HITL tier, marked and noticed");
+            assert_eq!(gate(ceiling, Action::Outbound), Gate::Red, "never waived");
+            assert_eq!(gate(ceiling, Action::DispatchAgent), Gate::Allow, "the child inherits the taint");
         }
     }
 
-    /// `specs/145` 145-A1 item 5: slice A ships switched off. The table in force is the ratified one, and `gate` is exactly the
-    /// table of GOVERNANCE §4.3 as it stands, for every tier and action (written out, not computed from `gate_in`).
+    /// `specs/145` slice B: the switch is on. The operator ratified slice G (GOVERNANCE §4.3, "Taint gates what leaves", PR #915) on
+    /// 2026-11-29. The table in force is 145's, and `gate` is exactly `specs/001` §5.2's table as ratified, for every tier and action
+    /// (written out, not computed from `gate_in`). The old table is still exactly §4.3's former text under
+    /// `gate_in(TaintTable::Ratified, ..)`, which only the daemon's own tests of the old table use.
     #[test]
-    fn spec_145_the_switch_is_off_and_gate_is_the_ratified_table() {
-        assert_eq!(TAINT_TABLE, TaintTable::Ratified, "the new table waits for the operator's ratification of slice G");
-        assert_eq!(Span::root("s").table(), TaintTable::Ratified);
-        assert_eq!(Span::with_ceiling("s", Tier::L0).table(), TaintTable::Ratified);
-        let today = |t: Tier, a: Action| -> Gate {
+    fn spec_145_the_switch_is_on_and_gate_is_the_what_leaves_table() {
+        assert_eq!(TAINT_TABLE, TaintTable::WhatLeaves, "the operator ratified slice G on 2026-11-29 (#915)");
+        assert_eq!(Span::root("s").table(), TaintTable::WhatLeaves);
+        assert_eq!(Span::with_ceiling("s", Tier::L0).table(), TaintTable::WhatLeaves);
+        let now = |_: Tier, a: Action| -> Gate {
+            match a {
+                Action::Read | Action::WorktreeWrite | Action::DispatchAgent => Gate::Allow,
+                Action::Outbound | Action::ConnectorWrite => Gate::Red,
+            }
+        };
+        let before = |t: Tier, a: Action| -> Gate {
             let tainted = t <= Tier::L1;
             match a {
                 Action::Read => Gate::Allow,
@@ -667,12 +679,13 @@ mod tests {
         };
         for t in [Tier::L0, Tier::L1, Tier::L2, Tier::L3, Tier::L4, Tier::L5] {
             for a in [Action::Read, Action::WorktreeWrite, Action::Outbound, Action::DispatchAgent, Action::ConnectorWrite] {
-                assert_eq!(gate(t, a), today(t, a), "{t} {a:?}");
-                assert_eq!(Span::with_ceiling("s", t).gate(a), today(t, a), "{t} {a:?}");
-                assert_eq!(gate_in(TaintTable::Ratified, t, a), today(t, a));
+                assert_eq!(gate(t, a), now(t, a), "{t} {a:?}");
+                assert_eq!(Span::with_ceiling("s", t).gate(a), now(t, a), "{t} {a:?}");
+                assert_eq!(gate_in(TaintTable::Ratified, t, a), before(t, a), "the old table, unchanged: {t} {a:?}");
             }
         }
-        assert!(!Span::with_ceiling("s", Tier::L0).marks_writes(), "switched off, nothing is marked instead of refused");
+        assert!(Span::with_ceiling("s", Tier::L0).marks_writes(), "switched on, a tainted span's writes are marked");
+        assert!(!Span::with_ceiling("s", Tier::L0).under(TaintTable::Ratified).marks_writes(), "under the old table, refused instead");
     }
 
     /// `specs/145` §2.1, with the switch on: what leaves asks, what stays proceeds.

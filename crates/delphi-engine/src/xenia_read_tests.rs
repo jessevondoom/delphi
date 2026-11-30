@@ -152,9 +152,12 @@ fn a_span_that_quarantine_reads_an_l1_record_is_gated_and_one_that_reads_an_l2_s
     let mut tainted = Span::root("s-l1");
     quarantine_get(&kb, ORG, STORE, &u(1), now()).unwrap().observe(&mut tainted);
     assert_eq!(tainted.ceiling(), delphi_core::provenance::Tier::L1);
-    assert_eq!(gate(tainted.ceiling(), Action::WorktreeWrite), Gate::Deny, "no worktree write after reading an unendorsed record");
-    assert_ne!(gate(tainted.ceiling(), Action::Outbound), Gate::Allow, "no call out either (Deny is stricter than the Red the spec allows)");
-    assert_eq!(gate(tainted.ceiling(), Action::DispatchAgent), Gate::Red, "a child would inherit the taint, so dispatch needs a Red approval");
+    // `specs/145` slice B changed this on purpose (GOVERNANCE §4.3 as ratified 2026-11-29): the worktree write stays, marked at the
+    // span's taint; calling out is Red, never waived; a dispatch is allowed and the child inherits the taint (below).
+    assert_eq!(gate(tainted.ceiling(), Action::WorktreeWrite), Gate::Allow, "a worktree write after reading an unendorsed record is marked");
+    assert!(tainted.marks_writes(), "its writes carry its taint");
+    assert_eq!(gate(tainted.ceiling(), Action::Outbound), Gate::Red, "no call out without the operator's synchronous yes");
+    assert_eq!(gate(tainted.ceiling(), Action::DispatchAgent), Gate::Allow, "a child inherits the taint, so dispatch is no card");
     // A span that reads only the L2 summary through the agent read keeps its ceiling at L2 and acts per its HITL tier.
     let mut clean = Span::root("s-l2");
     let r = agent_search(&kb, "retry payment client", 5, now()).unwrap();

@@ -340,9 +340,10 @@ fn a_span_given_held_text_cannot_promote() {
     assert_eq!((hit.label, hit.source_type.as_str()), (crate::kb::HELD_LABEL, "external_untrusted"));
 }
 
-/// The operator's rulings of 2026-11-27 (they reverse slice B's builder decision 1): a role that does not act (here the scout) is
-/// given a held source's passage by its default search and its span's start, labelled held text, untrusted and not validated; a
-/// role that acts (the builder) is not, unless it asks with `include_held`. Its taint is unchanged: the span that is given it starts
+/// Pinned to the old table (`TaintTable::Ratified`), which this test exists to keep. The operator's rulings of 2026-11-27 (they
+/// reverse slice B's builder decision 1): a role that does not act (here the scout) is given a held source's passage by its default
+/// search and its span's start, labelled held text, untrusted and not validated; a role that acts (the builder) is not, unless it
+/// asks with `include_held`. Under the table in force (`specs/145` slice B) every role is (`tools::tests::spec_144_with_the_switch_on_…`). Its taint is unchanged: the span that is given it starts
 /// at `external_untrusted` (L0). A private source is never returned to anyone, and what may leave the machine is unchanged.
 #[test]
 fn a_role_that_does_not_act_is_given_held_text_by_default_and_a_builder_only_when_it_asks() {
@@ -361,8 +362,9 @@ fn a_role_that_does_not_act_is_given_held_text_by_default_and_a_builder_only_whe
     }
     let held = format!("library/sources/{id}/source.md");
     let strs = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    let scout = crate::retrieval::held_by_default("scout", &strs(&["missions/**/research/**", "context/domains/**"]), &strs(&["repo-mapper", "web-search", "dependency-auditor"]));
-    let builder = crate::retrieval::held_by_default("builder", &strs(&["@worktree/**"]), &strs(&["shell-worktree-scoped", "test-runner", "git-worktree", "cli-harness-delegate"]));
+    let old = delphi_core::provenance::TaintTable::Ratified;
+    let scout = crate::retrieval::held_for(old, "scout", &strs(&["missions/**/research/**", "context/domains/**"]), &strs(&["repo-mapper", "web-search", "dependency-auditor"]));
+    let builder = crate::retrieval::held_for(old, "builder", &strs(&["@worktree/**"]), &strs(&["shell-worktree-scoped", "test-runner", "git-worktree", "cli-harness-delegate"]));
     assert!(scout && !builder);
     let ask = |role: &str, include_held: bool| crate::retrieval::search(home.path(), &db, "held sentence tides", crate::kb::SearchOpts { role: Some(role.into()), include_held, ..Default::default() }).unwrap().hits;
     // The scout's default search, as `kb_search` asks for it.
