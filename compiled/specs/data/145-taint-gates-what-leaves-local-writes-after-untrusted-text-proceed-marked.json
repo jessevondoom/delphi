@@ -115,12 +115,18 @@
       "line": 204,
       "number": "9",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 215,
+      "number": "10",
+      "title": "Amendment 145-A2: a provenance record that outlives the mission (2026-11-29)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/145-taint-gates-what-leaves-local-writes-after-untrusted-text-proceed-marked.md",
-    "sha256": "3f43b7fedb240c9698dd17cb78727134039e8a6ab6dc8238474b4f0437e3d41a"
+    "sha256": "ceb646c4391be654652081b0ba0ab09153e1487de42816f62bdc6ca642787bbd"
   },
   "source_status_at_hash": {
     "line": {
@@ -133,7 +139,7 @@
       },
       "text": "status: approved   # by the operator on 2026-11-27: \"145 is approved. keep going\", approved before the red-team review of §6, which still runs before slice G is ratified"
     },
-    "sha256": "3f43b7fedb240c9698dd17cb78727134039e8a6ab6dc8238474b4f0437e3d41a",
+    "sha256": "ceb646c4391be654652081b0ba0ab09153e1487de42816f62bdc6ca642787bbd",
     "word": "approved"
   },
   "spec": {
