@@ -154,23 +154,37 @@ Planned before the build (kept for the record):
 - **139 F `892f85bd`** comes after C, and its `page_run.rs` context passes `lib.held()`. `d606776e` follows F and has not
   been tried.
 
-## PR 4b: spec 139 C to F (after 3b, and after 141 A unless C's 141 lines are moved)
+## PR 4b: spec 139 C to F (built: `main-stack/139b`, PR #921, on `main-stack/142b`)
 
-- Commits: D `18157137`; E `02fc6d99`; D/E rulings `6d7ad9c2`; C `fcb93333`; F `892f85bd`; the live-page fixes `d606776e`;
-  from `ac7f5315`, the page budget block's `credential_for(&harness)` (143 C's API).
-- Order: D, E and the rulings could also go as their own PR straight after 4a, since they need nothing new. C needs 142 B
-  and C (PR 3b) and 141 A. Either 4b follows PR 6, or C's `with_workspace`/`workspace` lines and its `label_tests.rs` hunk
-  move to 141's PR with a `main-stack note:`. The second keeps the order 3a, 4a, 3b, 4b, 5, 6.
-- Tracker: `tracker/139/{C,D,E,F}.md`; their `eval_waived` lines wait for 140 F.
-- Expected conflicts: `library_topics.rs`, `page_run.rs`, `service.rs` tests, `job_admission.rs` (page budget row),
-  `pages_cmd.rs`/`main.rs` and the references.
+- Built 2026-11-30 with C's 141 A lines moved (the order stays 3a, 4a, 3b, 4b, 5, 6). Commits (in order): D `18157137`;
+  E `02fc6d99`; D/E rulings `6d7ad9c2`; C `fcb93333`; F `892f85bd`; `d606776e` in part; `ac7f5315`'s `page_run.rs` budget
+  block (fix-up, `Implements-Spec: 139`).
+- Changed on the way:
+  - D: `host_research.rs` reply keeps the base's `quotes_in_host_captures` (142 C) beside `subject`; the CLI table keeps the
+    base's lines and re-applies `pages rename`/`retitle`. Rulings: the same for the `pages` detail.
+  - C: built before 141 A. Its `workspace: self.workspace.clone()` in `with_more_records`, the expand tests' `.with_workspace(&ws)`
+    (the tests pass without it) and its `label_tests.rs` hunk (`seed: crate::topic_seed::of_material(&g)` in `build`) are
+    left out: **PR 6 adds them right after 141 A**. `tracker/139/C.md` says so. `Library::held()`, `preview`, `fixed_now` come
+    from 3b.
+  - F: `job_admission.rs`/`summary.rs` conflicts with 142 G settled as on knowledge-v2 (`Inputs` has `summary_week_tokens`
+    and `pages_week_tokens`, `reserve`, `bridged`; `weekly_budget(job, &Inputs)`); `job_admission.rs` equals knowledge-v2's.
+  - `d606776e`: only the writer's brief (`library_page_search.rs`), the seed's `NO_CLAIM` (`topic_seed.rs`) and their tests.
+    **Its validator part goes to PR 8, at its head** (`library_page_validate.rs`: `validator_max_output`, `END ASSERTIONS`,
+    `partial`, `omitted`, the verdicts in `page_draft_failed`; its test
+    `the_validator_sees_its_limits_and_is_not_failed_on_what_it_was_not_shown` and the `END ASSERTIONS` lines of
+    `replies_are_parsed_strictly_and_validator_text_is_made_safe` in `library_tests.rs`; `omitted: vec![]` in
+    `single_call_tests.rs`). Why 144: 139 §1 rules out any change to what the validator requires; 057 (which made the
+    validator) says nothing on cut-off replies or partial records; 144 §2.3 does (AC-6), and 144's commits are written on
+    this code.
+  - The `eval_waived:` lines of `tracker/139/{C,D,E,F}.md` are left out (spec 140 F's key): **PR 5 restores them**.
+- Gates: test (6172 passed), clippy and lint pass on the head; `cargo check` and lint pass on every commit. Pty and app tests skipped locally (`ui/node_modules`, `app/node_modules` absent).
 
 ## PR 5: spec 140, a golden set for retrieval (A to G)
 
 - Commits: tracker stubs (140); A `df88973d`; B `41f55070`; D `6c9becf1`; the `retrieval.rs` half of `1ae56cd0` (the test
   hook's lock); E `c286c38c`; F `7dc92949`; G `e0a80eea`; C `9579cd84`; tracker `016edb46` (OD-2 accepted).
 - Tracker: `tracker/140/{S0,A,B,C,D,E,F,G,H}.md`. With F, restore the `eval_waived` lines left out before: `tracker/143/{C,C1,E}.md`
-  (PR 2), `tracker/139/{D,E}.md` (PR 4b) and `tracker/142/{B,G}.md` (PR 3b; from `fe19609d` and `5fd92d2f`).
+  (PR 2), `tracker/139/{C,D,E,F}.md` (PR 4b) and `tracker/142/{B,G}.md` (PR 3b; from `fe19609d` and `5fd92d2f`).
 - Expected conflicts: `retrieval.rs`, `kb.rs`, `service.rs` with 142 B; `forge` finisher files; `doctor.rs`; generated docs.
   If PR 3 has to move 142 B after 140, this PR goes before 142 B instead (split PR 3 into 3a: A, E, D1, C, G and 3b: B).
 - Depends on: PR 2 (and PR 3 for the order of `retrieval.rs`).
@@ -183,6 +197,10 @@ Planned before the build (kept for the record):
   `5fd92d2f`) and AC-25's `Labeller` assertions in
   `source_summary_tests.rs::a_held_sources_summary_is_unlabelled_and_sent_and_a_private_ones_is_refused_everywhere`
   (restore them from `5fd92d2f`, replacing the placeholder comment). Put them right after 141 A with a `main-stack note:`.
+- From PR 4b: 139 C's 141 A lines (from `fcb93333`): `workspace: self.workspace.clone()` in `with_more_records`
+  (`library_topics.rs`; 141 A's new field makes the literal fail to compile without it), `.with_workspace(&ws)` in
+  `expand_tests::fixture`, and the `label_tests.rs` hunk (`build` passes `seed: crate::topic_seed::of_material(&g)`). Put
+  them right after 141 A with a `main-stack note:`.
 - Tracker: `tracker/141/{S0,A,B,C,D,E,F}.md`.
 - Expected conflicts: `label.rs` and `private_read.rs` with 142 G; bundle/Xenia/bibliography sinks; `main.rs` and docs.
 - Depends on: PR 3 (142 B and G).
@@ -206,6 +224,8 @@ Planned before the build (kept for the record):
   `8e8d99ab`, `ac71cf63`, `05a61614`; E `b2c6def2`; A3 text `bf9a58f1`; A3 `3141a07c`; E `3ca35c40`, `0f1d9076`; A4 text
   (144 part of `88c0f60e`); A4-S2 `8fcac36c`; A4-S1 `775f9db1`; A4-S3 `3b4c54e1`; E `e2c5317e`; A4-S5 `867e5081`; E
   `ed6739bf`; A4-fix `573fe7fb`; wording (144 part of `2eaf4ba1`); E `9e6cfddb`, `3c12022c`.
+- First, from PR 4b: the page validator's part of `d606776e` (`library_page_validate.rs`, its `library_tests.rs` test and
+  assertions, `single_call_tests.rs`'s `omitted: vec![]`), with `Implements-Spec: 144` and a `main-stack note:`.
 - Tracker: `tracker/144/{S0,A,A1,A2,A3,A4-S1,A4-S2,A4-S3,A4-S5,A4-fix,B,C1,D,E}.md`.
 - Expected conflicts: `library_topics.rs`, `topic_seed.rs`, `page_run.rs`, `library_page_validate.rs` with 139; `kb.rs`,
   `retrieval.rs` with 140 and 142 B; `tools.rs` with 145; `harness_single.rs` (A4-S3) with 143 C1; the writer skill
