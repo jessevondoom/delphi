@@ -212,7 +212,25 @@ Planned before the build (kept for the record):
   If PR 3 has to move 142 B after 140, this PR goes before 142 B instead (split PR 3 into 3a: A, E, D1, C, G and 3b: B).
 - Depends on: PR 2 (and PR 3 for the order of `retrieval.rs`).
 
-## PR 6: spec 141, labels enforced at the sinks
+## PR 6: spec 141, labels enforced at the sinks (built: `main-stack/141`, PR #923, on `main-stack/140`)
+
+- Built 2026-11-30. Commits (in order): tracker stubs from `2fc6f41f` (141 only); A `63a109d5`; the 142 G restore (new
+  commit, `Implements-Spec: 142`: `5fd92d2f`'s `label.rs` hunk and AC-25's `Labeller` lines); B `0af2a78e`; C `87d862c3`; D
+  `006f7e7d`; E `e8d786fd`.
+- Changed on the way:
+  - A: the `Library` struct and literals keep 142 B's `preview`/`fixed_now` and add `workspace`. 139 C's three 141-A lines
+    (from `fcb93333`) went into A itself, not a commit of their own as planned: A does not compile without them.
+  - B: `READS` is 37 (36 on the base plus B's `label.rs` row; 38 on knowledge-v2 with 144's `evidence_pack.rs` row).
+    `5594536a` has nothing left to change and was not picked. The CLI `sources` entry keeps the base's synopsis and
+    re-applies B's two sentences.
+  - D: `SINKS` keeps C's rows and takes D's (they met in a merge commit on knowledge-v2); `egress.rs` equals knowledge-v2's.
+  - E: `handling_cmd.rs` keeps D's and E's tests; it equals knowledge-v2's.
+  - The 141 files equal knowledge-v2's except the 144 lines of `label.rs`/`label_tests.rs`, which wait for PR 8.
+- Left out: 141 F (not built). Nothing of 144 or 145 was pulled in.
+- Gates: test (6248 passed, 0 failed), clippy and lint pass on the head; `cargo check` and lint pass on every commit. Pty and
+  app tests skipped locally.
+
+Planned before the build (kept for the record):
 
 - Commits: tracker stubs (141); A `63a109d5`; B `0af2a78e`; the 141 B rows of `5594536a` (count 36); C `87d862c3`; D
   `006f7e7d`; E `e8d786fd`.
