@@ -216,6 +216,7 @@ async fn with_no_single_call_route_summaries_stay_pending_and_health_counts_them
 /// neither carries `text_held`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_held_sources_summary_is_unlabelled_and_sent_and_a_private_ones_is_refused_everywhere() {
+    use crate::label::{Labeller, Mark};
     let f = setup(vec![Step::text(SUMMARY), Step::text("A private account of the inner harbour's tide table.")], 5.0, |_| {});
     let lib = lib_of(&f);
     let text = long_text();
@@ -223,9 +224,14 @@ async fn a_held_sources_summary_is_unlabelled_and_sent_and_a_private_ones_is_ref
     let private = read(&lib, "https://private.example/tides", "The private tide table for the inner harbour.", &AddOpts { keep_closed_privately: true, ..Default::default() });
     assert_eq!(f.engine.summaries_drain(None, 10).await.written.len(), 2);
     let home = f.engine.ws.home.clone();
+    let labeller = Labeller::new(Some(&lib), None);
     let held_path = format!("library/sources/{held}/{SUMMARY_MD}");
     let private_path = format!("library/sources/{private}/{SUMMARY_MD}");
-    // The labels themselves (`Labeller::summary`) are checked here once spec 141 A's `label.rs` is in.
+    let hl = labeller.path("library", &held_path).label;
+    let pl = labeller.path("library", &private_path).label;
+    assert!(labeller.path("library", &format!("library/sources/{held}/source.md")).label.has(Mark::TextHeld), "the source itself is held");
+    assert!(!hl.has(Mark::TextHeld) && !hl.has(Mark::LibraryPrivate), "the held source's summary is unlabelled: {:?}", hl.names());
+    assert!(pl.has(Mark::LibraryPrivate) && !pl.has(Mark::TextHeld), "{:?}", pl.names());
     // Indexed, both.
     let files = crate::kb::sources(&f.engine.ws.dir);
     assert!(files.iter().any(|x| x.rel_path == held_path) && files.iter().any(|x| x.rel_path == private_path));

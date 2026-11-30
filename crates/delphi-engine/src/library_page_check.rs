@@ -839,7 +839,9 @@ impl Library {
     /// check` runs.
     pub fn check_page_text(&self, text: &str, scope: Scope) -> Checked {
         // A cached encyclopedia page starts with YAML frontmatter (`specs/097`); the banner is the first line after it.
-        let text = super::page_meta::strip(text);
+        // The visible handling line the daemon puts at the top of a labelled page (`specs/141` §2.2) is its label shown, not the page's text.
+        let text = crate::label::without_line(super::page_meta::strip(text));
+        let text = text.as_str();
         let mut found = Vec::new();
         let mut lines = text.lines().skip_while(|l| l.trim().is_empty());
         let first = lines.next().unwrap_or("");
@@ -917,7 +919,7 @@ impl Library {
         for c in cited {
             let Ok(rec) = self.resolve(c, scope) else { continue };
             let citation = |ids: &[String]| -> String {
-                let text: Vec<String> = ids.iter().filter_map(|id| self.read_meta(id).map(|m| (id, m))).map(|(id, m)| if m["kept_privately"].is_string() { "(kept privately)".to_string() } else if is_private(&m) { "(private source)".to_string() } else { bib::export(self, std::slice::from_ref(id), style).map(|e| norm(&e.text)).unwrap_or_default() }).filter(|t| !t.is_empty()).collect();
+                let text: Vec<String> = ids.iter().filter_map(|id| self.read_meta(id).map(|m| (id, m))).map(|(id, m)| if m["kept_privately"].is_string() { "(kept privately)".to_string() } else if is_private(&m) { "(private source)".to_string() } else { bib::for_page(self, std::slice::from_ref(id), style).map(|e| norm(&e.text)).unwrap_or_default() }).filter(|t| !t.is_empty()).collect();
                 // `specs/142` §2.3 item 3: the orphans of a source, as a count beside its entry; they are listed under the source.
                 let orphans: Vec<String> = ids.iter().map(|id| (id, self.orphans_of(id).len())).filter(|(_, n)| *n > 0).map(|(id, n)| format!("{} orphaned anchor{}, listed under s-{}", n, if n == 1 { "" } else { "s" }, id)).collect();
                 let text: Vec<String> = text.into_iter().chain(orphans).collect();

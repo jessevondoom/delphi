@@ -79,7 +79,8 @@ CREATE TABLE IF NOT EXISTS kb_documents (
     web_corroborated INTEGER NOT NULL DEFAULT 0,
     kind            TEXT,
     valid_until     TEXT,
-    confirmed       TEXT
+    confirmed       TEXT,
+    marks           TEXT
 );
 CREATE TABLE IF NOT EXISTS kb_chunks (
     chunk_id        INTEGER PRIMARY KEY,
@@ -633,7 +634,7 @@ impl Kb {
         xenia::ensure(&conn)?;
         // An index made before files were compared by modification time gains the columns; 0 means "read it once".
         let columns: Vec<String> = conn.prepare("PRAGMA table_info(kb_documents)")?.query_map([], |r| r.get::<_, String>(1))?.flatten().collect();
-        for (name, ddl) in [("mtime_ns", "ALTER TABLE kb_documents ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0"), ("size", "ALTER TABLE kb_documents ADD COLUMN size INTEGER NOT NULL DEFAULT 0"), ("web_corroborated", "ALTER TABLE kb_documents ADD COLUMN web_corroborated INTEGER NOT NULL DEFAULT 0"), ("kind", "ALTER TABLE kb_documents ADD COLUMN kind TEXT"), ("valid_until", "ALTER TABLE kb_documents ADD COLUMN valid_until TEXT"), ("confirmed", "ALTER TABLE kb_documents ADD COLUMN confirmed TEXT")] {
+        for (name, ddl) in [("mtime_ns", "ALTER TABLE kb_documents ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0"), ("size", "ALTER TABLE kb_documents ADD COLUMN size INTEGER NOT NULL DEFAULT 0"), ("web_corroborated", "ALTER TABLE kb_documents ADD COLUMN web_corroborated INTEGER NOT NULL DEFAULT 0"), ("kind", "ALTER TABLE kb_documents ADD COLUMN kind TEXT"), ("valid_until", "ALTER TABLE kb_documents ADD COLUMN valid_until TEXT"), ("confirmed", "ALTER TABLE kb_documents ADD COLUMN confirmed TEXT"), ("marks", "ALTER TABLE kb_documents ADD COLUMN marks TEXT")] {
             if !columns.iter().any(|c| c == name) {
                 conn.execute(ddl, [])?;
                 // Documents indexed before the column existed are read once more, so it is filled in.
@@ -835,6 +836,8 @@ impl Kb {
         // A provisional note past its `valid_until` moves to `expired/`, which is not indexed (`specs/116` §2 item 6).
         crate::provisional_notes::sweep(ws, &delphi_core::bundles::today());
         let rep = self.sync_lexical(&sources(ws), now)?;
+        // `specs/141` §2.2: each row's label, from the daemon's records, as they are now.
+        crate::label::relabel_index(self, ws)?;
         // `specs/116` §7: the disputes and ended-well counts every search reads, from the daemon's ledgers.
         if let Err(e) = crate::use_signals::publish(ws, self) {
             delphi_core::elog::warn("engine", "use_signals_publish", &e, serde_json::json!({}));
@@ -939,6 +942,41 @@ impl Kb {
             self.conn.execute("INSERT INTO kb_meta(key, value) VALUES ('index_generation', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1", [])?;
         }
         Ok(rep)
+    }
+
+    /// The label of the document at `rel_path` as the index holds it (`specs/141` §2.1 item 4): a row written before labels existed,
+    /// and a document the index does not hold, read as every mark.
+    pub fn marks_of(&self, rel_path: &str) -> crate::label::Label {
+        let v: Option<Option<String>> = self.conn.query_row("SELECT marks FROM kb_documents WHERE rel_path = ?1", [rel_path], |r| r.get(0)).ok();
+        crate::label::Label::from_column(v.flatten().as_deref())
+    }
+
+    /// The zone and the stored label of the document at `rel_path`, or `None` when the index does not hold it: what a sink joins with
+    /// the label it recomputes from the records (`egress::index_label`).
+    pub fn row_label(&self, rel_path: &str) -> Option<(String, crate::label::Label)> {
+        let (zone, marks): (String, Option<String>) = self.conn.query_row("SELECT zone, marks FROM kb_documents WHERE rel_path = ?1", [rel_path], |r| Ok((r.get(0)?, r.get(1)?))).ok()?;
+        Some((zone, crate::label::Label::from_column(marks.as_deref())))
+    }
+
+    /// Write every row's `marks` column with `label_of(zone, rel_path)`, the daemon's own computation (`label::relabel_rows`). Only rows
+    /// whose label changed are written. Returns the rows read and the rows changed.
+    pub fn relabel_rows(&mut self, label_of: &mut dyn FnMut(&str, &str) -> crate::label::Label) -> Result<(usize, usize), KbError> {
+        let rows: Vec<(String, String, Option<String>)> = {
+            let mut st = self.conn.prepare("SELECT rel_path, zone, marks FROM kb_documents")?;
+            let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.flatten().collect()
+        };
+        let mut changed = 0;
+        let tx = self.conn.transaction()?;
+        for (rel_path, zone, marks) in &rows {
+            let now = label_of(zone, rel_path).column();
+            if marks.as_deref() != Some(now.as_str()) {
+                tx.execute("UPDATE kb_documents SET marks = ?2 WHERE rel_path = ?1", params![rel_path, now])?;
+                changed += 1;
+            }
+        }
+        tx.commit()?;
+        Ok((rows.len(), changed))
     }
 
     /// Drop everything and index again from the files.
@@ -1653,6 +1691,11 @@ impl Kb {
 
     /// [`Kb::export_vectors`] with the chunks of the documents `withhold` names left out (`specs/142` §2.5 item 4 (b): a held source's).
     pub fn export_vectors_except(&self, withhold: &dyn Fn(&str) -> bool) -> Result<Vec<u8>, KbError> {
+        self.export_vectors_counted(withhold).map(|(b, _)| b)
+    }
+
+    /// [`Kb::export_vectors_except`], and how many chunks it left out because `withhold` named their document (asked once a document).
+    pub fn export_vectors_counted(&self, withhold: &dyn Fn(&str) -> bool) -> Result<(Vec<u8>, usize), KbError> {
         let model = self.embedder.as_ref().ok_or_else(|| KbError::Io("there is no embedding model to export vectors for".into()))?;
         let rows: Vec<(i64, String, String, String, i64)> = {
             let mut st = self.conn.prepare("SELECT c.chunk_id, c.rel_path, c.heading_path, c.raw_content, m.windows FROM kb_chunks c JOIN kb_chunk_vec m ON m.chunk_id = c.chunk_id ORDER BY c.chunk_id")?;
@@ -1661,8 +1704,11 @@ impl Kb {
         };
         let mut seen = HashSet::new();
         let mut entries: Vec<(embed::vectors::Key, Vec<Vec<f32>>)> = Vec::new();
+        let mut left_out = 0;
+        let mut asked: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
         for (id, path, heading, raw, windows) in rows {
-            if withhold(&path) {
+            if *asked.entry(path.clone()).or_insert_with(|| withhold(&path)) {
+                left_out += 1;
                 continue;
             }
             let pieces: Vec<String> = embed::windows(&raw, WINDOW_CHARS, VEC_STRIDE as usize).into_iter().map(|p| embed_text(&path, &heading, &p)).collect();
@@ -1677,7 +1723,7 @@ impl Kb {
             }
             entries.push((k, vecs));
         }
-        Ok(embed::vectors::VecCache::serialize(model.model_id(), model.dim(), EMBED_FORMAT, &entries))
+        Ok((embed::vectors::VecCache::serialize(model.model_id(), model.dim(), EMBED_FORMAT, &entries), left_out))
     }
 
     /// Chunks nearest the query, best first, each once, with cosine similarity at or above the model's floor.
@@ -2000,6 +2046,10 @@ pub struct Hit {
     /// Who disputed the item since the operator last reviewed it (`specs/116` §7 item 2): role ids, `host`, `operator`. Empty for
     /// most. Shown with the label; it never hides the item from an explicit search.
     pub disputed: Vec<String>,
+    /// The label of the hit's document (`specs/141` §2.2), as the daemon wrote it into the index from its own records at the last sync,
+    /// never from the document's frontmatter. A row written before labels existed reads as every mark. Nothing in retrieval reads it:
+    /// it is for the sinks that leave the machine.
+    pub marks: crate::label::Label,
 }
 
 impl Hit {
@@ -2286,8 +2336,8 @@ impl Kb {
                     }
                 }
             }
-            let row = self.conn.query_row("SELECT c.rel_path, c.start_line, c.end_line, c.heading_path, c.raw_content, d.content_blake3, d.zone, d.source_type, d.status, d.web_corroborated, d.author FROM kb_chunks c JOIN kb_documents d ON d.doc_id = c.doc_id WHERE c.chunk_id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?, r.get::<_, String>(7)?, r.get::<_, String>(8)?, r.get::<_, i64>(9)? != 0, r.get::<_, Option<String>>(10)?)));
-            let Ok((rel_path, a, b, heading_path, raw, blake3, zone, tier_name, doc_status, web_corroborated, doc_author)) = row else { continue };
+            let row = self.conn.query_row("SELECT c.rel_path, c.start_line, c.end_line, c.heading_path, c.raw_content, d.content_blake3, d.zone, d.source_type, d.status, d.web_corroborated, d.author, d.marks FROM kb_chunks c JOIN kb_documents d ON d.doc_id = c.doc_id WHERE c.chunk_id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?, r.get::<_, String>(6)?, r.get::<_, String>(7)?, r.get::<_, String>(8)?, r.get::<_, i64>(9)? != 0, (r.get::<_, Option<String>>(10)?, r.get::<_, Option<String>>(11)?))));
+            let Ok((rel_path, a, b, heading_path, raw, blake3, zone, tier_name, doc_status, web_corroborated, (doc_author, marks))) = row else { continue };
             // A finding of another project is not this search's to return (`specs/116` §5.3); a home finding is everyone's.
             // `specs/115` §3 item 1: unless the operator shares research and that project is in the caller's list.
             let theirs = project_of(&zone, &rel_path);
@@ -2424,7 +2474,7 @@ impl Kb {
                 ks.label()
             };
             let disputed = disputes.get(&rel_path).map(|d| d.by.clone()).unwrap_or_default();
-            hits.push(Hit { pointer, rel_path, start_line: a as usize, end_line: b as usize, heading_path, blake3, preview, score: s, note, status: ks.as_str(), label, vouched_by, zone, source_type: tier_name, doc_status, doc_author, shared: shared_from.is_some(), project: shared_from, internal, confirmed_by, disputed });
+            hits.push(Hit { pointer, rel_path, start_line: a as usize, end_line: b as usize, heading_path, blake3, preview, score: s, note, status: ks.as_str(), label, vouched_by, zone, source_type: tier_name, doc_status, doc_author, shared: shared_from.is_some(), project: shared_from, internal, confirmed_by, disputed, marks: crate::label::Label::from_column(marks.as_deref()) });
         }
         Ok(Found { hits, best_rerank, withheld })
     }
@@ -2739,7 +2789,9 @@ pub fn sync_workspace(ws: &Path) -> Result<IndexReport, KbError> {
     let mut kb = Kb::open(&db_path(ws))?;
     crate::learn::project_staged(ws);
     crate::provisional_notes::sweep(ws, &delphi_core::bundles::today());
-    kb.sync_lexical(&sources(ws), &now())
+    let rep = kb.sync_lexical(&sources(ws), &now())?;
+    crate::label::relabel_index(&mut kb, ws)?;
+    Ok(rep)
 }
 
 fn db_path(ws: &Path) -> PathBuf {
@@ -3312,6 +3364,14 @@ pub fn import_text(ws: &Path, name: &str, text: &str) -> Result<crate::kb_import
     crate::kb_import::import(ws, &crate::kb_import::Input { text, name_hint: name, modified_secs: None, now_secs, keep_id: None }, &|t| kb.resolve_link(t))
 }
 
+/// What `delphi kb seed-export` writes, and how many chunks it left out: every chunk of a document whose label, as the seed-export sink
+/// reads it (`egress::index_label`), is refused there (every mark is, `specs/141` §2.4), and every chunk of a held source.
+pub fn seed_export(kb: &Kb, home: &Path, ws: &Path) -> Result<(Vec<u8>, usize), KbError> {
+    let lib = crate::library::Library::in_home(home).with_workspace(ws);
+    let labeller = crate::label::Labeller::new(Some(&lib), Some(ws));
+    kb.export_vectors_counted(&|p| crate::egress::check_label(&crate::egress::index_label(&labeller, kb, p), crate::egress::Sink::SeedExport).refused() || crate::held_text::withholds_path(home, p))
+}
+
 pub fn run(home: &Path, ws: &Path, args: &[String]) -> i32 {
     let sub = args.first().map(String::as_str).unwrap_or("");
     let open = || Kb::open(&db_path(ws));
@@ -3561,10 +3621,14 @@ pub fn run(home: &Path, ws: &Path, args: &[String]) -> i32 {
                     eprintln!("delphi kb: {} of {} chunk(s) have no vector; run `delphi kb index` first", c - v, c);
                     return Ok(1);
                 }
-                // No vector of a chunk of a held source is written out (`specs/142` §2.5 item 4 (b)).
-                let bytes = kb.export_vectors_except(&|p| crate::held_text::withholds_path(home, p))?;
+                // No vector of a chunk of a labelled document or of a held source is written out (`specs/141` §2.4, the seed-export row;
+                // `specs/142` §2.5 item 4 (b)). Each document's label is recomputed from the records now (AC-7, AC-19).
+                let (bytes, left_out) = seed_export(&kb, home, ws)?;
                 std::fs::write(out, &bytes).map_err(|e| KbError::Io(format!("{}: {}", out, e)))?;
                 println!("wrote {} ({:.1} KB) for {}", out, bytes.len() as f64 / 1024.0, kb.embedder().map(|e| e.model_id()).unwrap_or(""));
+                if left_out > 0 {
+                    println!("left out {} chunk(s) of labelled or held documents: no vector of them leaves this machine", left_out);
+                }
                 Ok(0)
             }
             "model" => model_cmd(home, &args[1..]),
