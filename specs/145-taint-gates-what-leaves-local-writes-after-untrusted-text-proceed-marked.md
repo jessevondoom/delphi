@@ -105,7 +105,9 @@ Connector writes stay a Red gate at every taint level.
 
 GOVERNANCE §4.3, fourth bullet, becomes:
 
-> - **Taint gates what leaves, and marks what stays:** a span whose computed taint is `federated_peer` or lower keeps its local writes and sandboxed execution, under the ordinary approval tier; every file it writes carries its computed taint, and each such write is noticed in the log; it may not write a file the host runs outside the sandbox, and code it runs has no network. Every outbound action it requests (network, `gh`, agent-to-agent, connector) requires a Red-tier approval of the exact payload, shown in full on the approving channel, which no permission mode waives; a dispatch it requests starts the child at its taint. Writes to the promotion paths remain barred as above.
+> - **Taint gates what leaves:** at `federated_peer` or lower a span keeps local writes, each marked with its taint, but no host-run file or network; outbound actions need Red-tier approval (`specs/145`).
+
+The bullet is kept to the old one's length because the scout's charter excerpt is held under 600 tokens (`specs/114` §2 item 3); the detail is in `specs/001` §5.2's table (§2.1), which the charter calls the actual control (2026-11-29, PR #915).
 
 ### 2.4 Amendment 145-A1: what the reviews closed, prioritized
 
@@ -211,3 +213,26 @@ Scripted tests in `delphi-core` (`provenance`) and `delphi-engine` (`tools`, the
   - It found lasting taint closed and five items open.
 - **Prioritized** at the operator's request: the five items of §2.4 are kept; the rest are accepted risks (§7). The operator accepted this on 2026-11-27.
 - **Still needed:** the operator's ratification of slice G's charter diff.
+
+## 10. Amendment 145-A2: a provenance record that outlives the mission (2026-11-29)
+
+> **Approved by the operator on 2026-11-29:** "the plan is approved and yes to 145 provenance. go", on the architect's plan held in the host after the operator's ruling: "consider loosening our validation efforts. Perfect data that is unusable is no good to anyone."
+
+**Why.** Slice A's builder found that taint marks live in each mission's log (001-A4). A file written at a taint therefore reads back at its path's default in a later mission, which reopens the laundering that the refused write used to close.
+
+**The change.** One workspace-wide record, kept by the daemon (`local/provenance.db` or its equivalent):
+- it holds each written file's path, content hash and taint;
+- it is written on every marked write;
+- it is checked on every read by any span in any later mission.
+
+**How marks last and clear:**
+- a file whose content hash still matches carries its mark;
+- a write by a clean span, or the operator's own edit, replaces the hash and clears the mark;
+- a missing or unreadable record reads as the path's default only for files never written by a tainted span, and the daemon knows which, because every marked write is in the record.
+
+**Slice A2** (2 to 3 h), a precondition of switching the gate on.
+
+**AC-A2:**
+- a file written at L0 in one mission reads at L0 in the next;
+- after a clean span rewrites it, it reads at its default;
+- a copy made by a file tool keeps the mark.

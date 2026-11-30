@@ -193,6 +193,11 @@ impl MissionState {
             index.apply_event(e);
             status.apply(e);
         }
+        // `specs/145` 145-A2: a mission of a workspace keeps and reads the workspace's provenance record, so a mark outlives the
+        // mission that made it. Attached after the replay: what this log already holds is in the record (or rebuilt into it).
+        if let Some(ws) = delphi_core::provenance_record::Record::workspace_of_mission(dir) {
+            index.attach(delphi_core::provenance_record::Record::for_workspace(&ws));
+        }
         ledger.lock().unwrap().catch_up(dir)?;
         Ok(Arc::new(MissionState {
             id: id.to_string(),
@@ -758,6 +763,39 @@ mod tests {
         assert_eq!(s.iter().map(|e| e.seq).collect::<Vec<_>>(), vec![1, 2]);
         let second = MissionState::open(t.path(), "m1", Hub::new(), Arc::new(Mutex::new(Ledger::open_in_memory().unwrap())), SecretRegistry::new(), 5.0);
         assert!(matches!(second, Err(EngineError::Log(LogError::Locked(_)))));
+    }
+
+    /// `specs/145` 145-A2: a mission of a workspace stamps into the workspace's record, and the next mission's index reads the mark;
+    /// a ratification appended in a later mission clears it; and a record deleted behind the daemon comes back from the logs.
+    #[tokio::test]
+    async fn spec_145_ac_a2_a_mark_made_in_one_mission_is_read_by_the_next() {
+        use delphi_core::provenance::{OriginRules, Tier, Zone};
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path();
+        let rules = OriginRules::with_defaults();
+        let read = |m: &MissionState| m.index.lock().unwrap().tier_of(Zone::Local, "missions/m1/notes.md", "h1", &rules, true);
+        let (m1, _, _) = open(&ws.join("local/missions/m1"));
+        let tier = m1.index.lock().unwrap().stamp(Zone::Local, "missions/m1/notes.md", "h1", Tier::L0);
+        m1.append(EventEnvelope::new("m1", "provenance.stamp", Index::stamp_payload(Zone::Local, "missions/m1/notes.md", "h1", tier))).await.unwrap();
+        drop(m1);
+        let (m2, _, _) = open(&ws.join("local/sessions/m2"));
+        assert_eq!(read(&m2), Tier::L0, "the next mission reads the mark, not the path's default L3");
+        assert_eq!(m2.index.lock().unwrap().tier_of(Zone::Local, "missions/m1/notes.md", "h2", &rules, true), Tier::L3, "other content reads at the default");
+        drop(m2);
+
+        // Deleted behind the daemon: the next open rebuilds the record from the mission logs.
+        std::fs::remove_file(ws.join(delphi_core::provenance_record::RECORD_FILE)).unwrap();
+        let (m3, _, _) = open(&ws.join("local/sessions/m3"));
+        assert_eq!(read(&m3), Tier::L0, "rebuilt from m1's log");
+        // The operator ratifies that exact content (a live stamp above L1): the mark is cleared for every later mission.
+        m3.append(EventEnvelope::new("m3", "provenance.stamp", Index::stamp_payload(Zone::Local, "missions/m1/notes.md", "h1", Tier::L5))).await.unwrap();
+        drop(m3);
+        let (m4, _, _) = open(&ws.join("local/sessions/m4"));
+        assert_eq!(read(&m4), Tier::L3);
+        // A mission outside a workspace keeps no record, as before.
+        let other = tempfile::tempdir().unwrap();
+        let (m5, _, _) = open(other.path());
+        assert_eq!(m5.index.lock().unwrap().stamp(Zone::Local, "missions/m1/notes.md", "h1", Tier::L3), Tier::L3);
     }
 }
 

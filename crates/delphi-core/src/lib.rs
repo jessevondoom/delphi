@@ -25,6 +25,7 @@ pub mod pathguard;
 pub mod peer;
 pub mod knowledge_status;
 pub mod provenance;
+pub mod provenance_record;
 pub mod proto;
 pub mod redact;
 pub mod research;
