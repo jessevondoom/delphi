@@ -11460,8 +11460,16 @@ mod tests {
             }
             let cancelled = c.call("task.cancel", json!({"task_id": t["task_id"]})).unwrap_or_else(|e| panic!("task.cancel failed: {:?}", e));
             let again = c.call("task.cancel", json!({"task_id": t["task_id"]})).unwrap();
-            std::thread::sleep(Duration::from_millis(300));
-            (cancelled, again, c.call("session.snapshot", json!({})).unwrap())
+            // The cancelled task winds down on its own task: the snapshot is taken once it has, however loaded the machine is.
+            let end = std::time::Instant::now() + Duration::from_secs(20);
+            let snap = loop {
+                let snap = c.call("session.snapshot", json!({})).unwrap();
+                if snap["running_tasks"].as_array().is_some_and(|a| a.is_empty()) || std::time::Instant::now() > end {
+                    break snap;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            };
+            (cancelled, again, snap)
         })
         .await;
         assert_eq!(cancelled["cancelled"].as_array().unwrap().len(), 1);
