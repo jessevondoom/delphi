@@ -458,6 +458,9 @@ pub struct Engine {
     /// daemon minted for the run). Set once at boot beside the grant, by `core_main` and by nothing else; with a grant and no places,
     /// every command is denied.
     pub(crate) places: std::sync::OnceLock<Arc<crate::authorization_run::RunPlaces>>,
+    /// The ratified `config.toml#access` that `cfg` was built from ([`crate::boot::follow_ratified`]): a ratification made by another
+    /// process (a CLI setup flow, `delphi bundle connectors map`) changes its pin, and the daemon then reads the file again.
+    pub cfg_from: std::sync::Mutex<crate::boot::LoadedFrom>,
 }
 
 /// What the operator decided about weaker substitutes for one task, as `(endpoint, model)` pairs.

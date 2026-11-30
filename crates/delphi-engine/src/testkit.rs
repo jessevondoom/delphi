@@ -203,6 +203,7 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         solo_mode: Default::default(),
         grant: Default::default(),
         places: Default::default(),
+        cfg_from: std::sync::Mutex::new(crate::boot::LoadedFrom::read(&ws_dir_for_exec)),
         connectors: crate::connectors::ConnectorHost::new(cfg_for_connectors.clone(), &ws_dir_for_exec, Arc::new(crate::connectors::tests::FixedToken(Default::default())), Arc::new(crate::connectors::tests::MockFactory(connector_mock.clone())), Some(Arc::new(crate::connectors::tests::FixedIdentity("me@example.com".into())))),
     });
     Fx { _t: t, engine, m, model, root, connector_mock, now }

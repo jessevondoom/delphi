@@ -3110,6 +3110,8 @@ impl EngineService {
             every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 every.tick().await;
+                // First, so the idle jobs of this same tick already use a configuration another process ratified.
+                svc.config_tick();
                 svc.timer_tick().await;
                 svc.acquire_tick().await;
                 svc.background_validate_tick().await;
@@ -3124,6 +3126,17 @@ impl EngineService {
                 svc.notices_tick().await;
             }
         });
+    }
+
+    /// A ratification of `config.toml#access` made by another process reaches this daemon within a second
+    /// ([`crate::boot::follow_ratified`]); what of it waits for a restart is a notice. A file that fails to load is logged once and the
+    /// configuration in force stays.
+    pub fn config_tick(&self) {
+        match crate::boot::follow_ratified(&self.engine) {
+            None => {}
+            Some(Ok(r)) => self.set_notices(r.notices.into_iter().chain(r.restart).collect()),
+            Some(Err(e)) => delphi_core::elog::error("daemon", "config_reload_failed", &e, json!({"phase": "ratified"})),
+        }
     }
 
     /// The merge trigger (`specs/102` §3.2 item 1). `delphi merge` has no daemon connection and must not write the history store, so
@@ -5666,12 +5679,18 @@ impl EngineService {
                     let (zone, path) = if id.starts_with("op:") { (delphi_core::provenance::Zone::Local, bare.to_string()) } else { crate::tools::zone_of(bare) };
                     m.append(EventEnvelope::new(&m.id, "provenance.stamp", delphi_core::provenance::Index::stamp_payload(zone, &path, &pin, delphi_core::provenance::Tier::L5))).await.map_err(engine_err)?;
                 }
-                // Newly ratified endpoints are live immediately; no restart.
+                // Newly ratified endpoints are live immediately; no restart. What the daemon reads only when it starts is named.
+                let mut restart = None;
                 if !reject && id.ends_with("#access") {
-                    let notices = crate::boot::reload_config(&self.engine).map_err(|e| err(-32000, e))?;
-                    self.set_notices(notices);
+                    let r = crate::boot::reload(&self.engine).map_err(|e| err(-32000, e))?;
+                    restart = r.restart.clone();
+                    self.set_notices(r.notices.into_iter().chain(r.restart).collect());
                 }
-                Ok(json!({"id": id, "blake3": pin}))
+                let mut out = json!({"id": id, "blake3": pin});
+                if let Some(r) = restart {
+                    out["restart"] = json!(r);
+                }
+                Ok(out)
             }
             Err(crate::ratify::RatifyError::Stale { .. }) => Err(err(code::CONFIRMATION_REQUIRED, "stale: ".to_string() + &result_msg(id))),
             Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),

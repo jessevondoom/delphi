@@ -77,9 +77,11 @@ pub fn handle(cmd: &mut Client, args: &[String], last: &mut Vec<Value>) -> Strin
                 };
             };
             match cmd.call(method, json!({"id": p["id"], "expected_blake3": expected})) {
-                Ok(_) => {
+                Ok(done) => {
                     last.remove(n - 1);
-                    format!("{} {}\n", if method == "ratify.apply" { "ratified" } else { "rejected" }, p["id"].as_str().unwrap_or(""))
+                    // A ratified change the daemon reads only when it starts: the daemon says a restart is needed.
+                    let restart = done["restart"].as_str().map(|r| format!("{}\n", delphi_core::elog::clean_chars(r, 600))).unwrap_or_default();
+                    format!("{} {}\n{}", if method == "ratify.apply" { "ratified" } else { "rejected" }, p["id"].as_str().unwrap_or(""), restart)
                 }
                 Err(e) => format!("{}\n", rpc_error(&e)),
             }

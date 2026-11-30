@@ -962,6 +962,44 @@ mod tests {
         assert!(!f.model.requests().is_empty(), "confirmed: the writer is asked");
     }
 
+    /// The operator's copy, 2026-11-28: a `[library.pages] week_tokens` raised and ratified by another process (a CLI flow ratifies in
+    /// its own process and tells no daemon) reaches the running daemon at its next look, and the next page admission uses it, without
+    /// a restart. Nothing is re-read while the pin is unchanged.
+    #[tokio::test]
+    async fn a_page_budget_ratified_elsewhere_is_used_by_the_next_admission_without_a_restart() {
+        use crate::daemon_notice::Job;
+        use crate::job_admission::{Call, Ledger, Origin};
+        use crate::research_record::{Asker, Begin, Topic};
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = crate::service::EngineService::new(f.engine.clone(), "m1");
+        // The daemon runs on the workspace's own ratified file.
+        let ratify_all = || {
+            for p in crate::ratify::list(&f.engine.ws.home, &f.engine.ws.dir).into_iter().filter(|p| p.id.ends_with(crate::ratify::CONFIG_KEY)) {
+                crate::ratify::apply(&f.engine.ws.home, &f.engine.ws.dir, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+            }
+        };
+        std::fs::write(f.engine.ws.dir.join("config.toml"), crate::testkit::CONFIG).unwrap();
+        ratify_all();
+        svc.config_tick();
+        assert_eq!(f.engine.cfg.get().library.pages.week_tokens, 600_000);
+        assert!(crate::boot::follow_ratified(&f.engine).is_none(), "an unchanged pin reads nothing");
+        let t = Topic::begin(&f.engine.ws.dir, &Begin { question: "How do zyxquor lamps vromble?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+        t.finish("r-1", "done", Some(&serde_json::json!({"answer": "Zyxquor lamps vromble on a mercury bath.", "claims": []})), &[], None, 0).unwrap();
+        crate::library::Library::in_home(&f.engine.ws.home).topics_from_research(&f.engine.ws.dir, 1);
+        let now = (f.engine.clock_unix)();
+        let ledger = Ledger::in_home(&f.engine.ws.home);
+        ledger.start(&Call { id: "old".into(), at: now - 60, job: Some(Job::Pages), origin: Origin::Command, credential: "elsewhere".into(), endpoint: "x".into(), tokens: 554_739, outcome: None });
+        let err = f.engine.topic_rebuild("zyxquor-lamps-vromble").await.unwrap_err();
+        assert!(err.contains(super::PAGE_BUDGET_SPENT) && err.contains("of 600000 tokens"), "{err}");
+        // The operator raises the budget and ratifies it outside the daemon.
+        std::fs::write(f.engine.ws.dir.join("config.toml"), format!("{}\n[library.pages]\nweek_tokens = 2600000\n", crate::testkit::CONFIG)).unwrap();
+        ratify_all();
+        svc.config_tick();
+        assert_eq!(f.engine.cfg.get().library.pages.week_tokens, 2_600_000, "the running daemon has it");
+        let _ = f.engine.topic_rebuild("zyxquor-lamps-vromble").await;
+        assert!(!f.model.requests().is_empty(), "the next admission used the new budget: the writer is asked");
+    }
+
     /// A research run on tides that kept a claim anchored in a source with citable text, ended `done`.
     fn tides_research(f: &Fx, question: &str, run: &str) -> crate::research_record::Topic {
         use crate::research_record::{Asker, Begin, Topic};

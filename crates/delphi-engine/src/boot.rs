@@ -377,13 +377,80 @@ fn now_rfc3339() -> String {
 }
 
 /// Re-read `config.toml` through the ratification rule and swap it into the running engine. Called after the
-/// operator ratifies an endpoint change, so it takes effect without a restart. Returns the new notices.
+/// operator ratifies an endpoint change, so it takes effect without a restart. Returns the new notices, with the one that names what
+/// of the change waits for a restart ([`Reloaded::restart`]).
 pub fn reload_config(engine: &Engine) -> Result<Vec<String>, String> {
+    reload(engine).map(|r| r.notices.into_iter().chain(r.restart).collect())
+}
+
+/// What a reload found: the attach notices, and the sentence naming a ratified change the daemon reads only at start.
+pub struct Reloaded {
+    pub notices: Vec<String>,
+    pub restart: Option<String>,
+}
+
+/// [`reload_config`], with the restart sentence apart.
+pub fn reload(engine: &Engine) -> Result<Reloaded, String> {
+    // What the configuration is built from is noted first, and even when the file then fails to load: a bad file is reported once,
+    // not at every look of [`follow_ratified`].
+    let now = LoadedFrom::read(&engine.ws.dir);
+    let before = std::mem::replace(&mut *engine.cfg_from.lock().unwrap_or_else(|e| e.into_inner()), now.clone());
     let live = std::fs::read_to_string(engine.ws.dir.join("config.toml")).map_err(|e| format!("cannot read config.toml: {}", e))?;
     let (text, notices) = effective_config(&engine.ws.dir, &live)?;
     let cfg = Config::parse(&text).map_err(|errs| format!("config.toml has problems:\n  - {}", errs.join("\n  - ")))?;
     engine.cfg.set(cfg);
-    Ok(notices)
+    Ok(Reloaded { notices, restart: restart_sentence(&restart_needed(&before.blocks, &now.blocks)) })
+}
+
+/// What a running configuration was built from: the pin of the ratified endpoint/access copy (`config.toml#access` in
+/// `local/ratified.lock`) and that copy's text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LoadedFrom {
+    pub pin: Option<String>,
+    pub blocks: String,
+}
+
+impl LoadedFrom {
+    pub fn read(ws_dir: &Path) -> LoadedFrom {
+        LoadedFrom { pin: access_pin(ws_dir), blocks: std::fs::read_to_string(ws_dir.join("local/ratified").join(crate::ratify::CONFIG_COPY)).unwrap_or_default() }
+    }
+}
+
+/// The pin of the ratified endpoint/access copy, if there is one.
+fn access_pin(ws_dir: &Path) -> Option<String> {
+    lock::read(&ws_dir.join("local/ratified.lock")).ok().and_then(|l| l.files.get(crate::ratify::CONFIG_KEY).cloned())
+}
+
+/// Follow a ratification of `config.toml#access` that this daemon did not make. The console's `/ratify` reloads the configuration
+/// itself, but a CLI flow that ratifies in its own process (`delphi bridge setup`, `delphi setup`, `delphi research setup`,
+/// `delphi bundle connectors map`) only changes the pin, and a running daemon kept the old values until it was restarted (the page
+/// budget of 2026-11-28). Cheap: the lock file is read. `None` when the pin is the one the running configuration was built from.
+pub fn follow_ratified(engine: &Engine) -> Option<Result<Reloaded, String>> {
+    if engine.cfg_from.lock().unwrap_or_else(|e| e.into_inner()).pin == access_pin(&engine.ws.dir) {
+        return None;
+    }
+    Some(reload(engine))
+}
+
+/// The ratified tables a running daemon reads only when it starts (into its settings, its command runner and its hooks). A ratified
+/// change to one is in force from the next start; everything else in the ratified copy takes effect at once.
+pub const RESTART_TABLES: [&str; 4] = ["harness", "exec", "hooks", "seats"];
+/// Keys of a ratified table that is otherwise read live, read only at start: `(table, key)`.
+pub const RESTART_KEYS: [(&str, &str); 1] = [("access", "standing_foreign_tokens")];
+
+/// What a ratification from `old` to `new` (two copies of the ratified blocks) changed that takes effect only at the next start, as
+/// `[table]` or `[table] key`. Empty when everything it changed is live at once.
+pub fn restart_needed(old: &str, new: &str) -> Vec<String> {
+    let parse = |t: &str| toml::from_str::<toml::Value>(t).unwrap_or(toml::Value::Table(Default::default()));
+    let (old, new) = (parse(old), parse(new));
+    let mut out: Vec<String> = RESTART_TABLES.iter().filter(|t| old.get(**t) != new.get(**t)).map(|t| format!("[{t}]")).collect();
+    out.extend(RESTART_KEYS.iter().filter(|(t, k)| old.get(*t).and_then(|x| x.get(*k)) != new.get(*t).and_then(|x| x.get(*k))).map(|(t, k)| format!("[{t}] {k}")));
+    out
+}
+
+/// The sentence `/ratify` (and the attach notices) show when a ratification changed what is read only at start ([`restart_needed`]); `None` otherwise.
+pub fn restart_sentence(changed: &[String]) -> Option<String> {
+    (!changed.is_empty()).then(|| format!("{} {} read when the daemon starts: restart it for the change to take effect (everything else you ratified is in force now).", changed.join(", "), if changed.len() == 1 { "is" } else { "are" }))
 }
 
 pub struct Booted {
@@ -537,6 +604,8 @@ pub fn build(home: &Path, ws_dir: &Path, hub: Hub) -> Result<Booted, String> {
 
 /// As [`build`], optionally with a model client supplied (tests).
 pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<dyn ModelClient>>) -> Result<Booted, String> {
+    // Read before the files, so a ratification made while they are read is followed later rather than missed.
+    let loaded_from = LoadedFrom::read(ws_dir);
     let live_text = std::fs::read_to_string(ws_dir.join("config.toml")).map_err(|e| format!("cannot read {}/config.toml: {}", ws_dir.display(), e))?;
     let (text, mut notices) = effective_config(ws_dir, &live_text)?;
     let cfg = Config::parse(&text).map_err(|errs| format!("config.toml has problems:\n  - {}", errs.join("\n  - ")))?;
@@ -626,6 +695,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         solo_mode: Default::default(),
         grant: Default::default(),
         places: Default::default(),
+        cfg_from: Mutex::new(loaded_from),
     });
     let day = &now_rfc3339()[..10];
     let default_mission = format!("{}-session", day);
@@ -1041,6 +1111,28 @@ mod tests {
         pin_config(&ws);
         assert!(reload_config(&b.engine).unwrap().is_empty());
         assert_eq!(b.engine.cfg.get().endpoints.len(), 3, "now live");
+    }
+
+    /// A ratified change to what the daemon reads only at start is named, for `/ratify` to say that it waits for a restart; a change
+    /// to anything else read live (`[library.pages]`, endpoints) names nothing.
+    #[test]
+    fn a_ratified_change_read_only_at_start_is_named_as_waiting_for_a_restart() {
+        let (_t, ws) = workspace_with_config("");
+        pin_config(&ws);
+        let b = build(&ws.home, &ws.dir, Hub::new()).unwrap();
+        let live = fs::read_to_string(ws.dir.join("config.toml")).unwrap();
+        fs::write(ws.dir.join("config.toml"), format!("{live}\n[library.pages]\nweek_tokens = 2600000\n")).unwrap();
+        pin_config(&ws);
+        let r = follow_ratified(&b.engine).expect("the pin moved").unwrap();
+        assert_eq!((r.restart, b.engine.cfg.get().library.pages.week_tokens), (None, 2_600_000));
+        assert!(follow_ratified(&b.engine).is_none());
+        let more = live.replacen("[access]\n", "[access]\nstanding_foreign_tokens = 5\n", 1);
+        assert_ne!(more, live);
+        fs::write(ws.dir.join("config.toml"), format!("{more}\n[library.pages]\nweek_tokens = 2600000\n[harness]\nfirst_event_secs = 30\n")).unwrap();
+        pin_config(&ws);
+        let r = follow_ratified(&b.engine).expect("the pin moved").unwrap();
+        assert_eq!(r.restart.as_deref(), Some("[harness], [access] standing_foreign_tokens are read when the daemon starts: restart it for the change to take effect (everything else you ratified is in force now)."));
+        assert_eq!(restart_needed("", ""), Vec::<String>::new());
     }
 
     #[test]
