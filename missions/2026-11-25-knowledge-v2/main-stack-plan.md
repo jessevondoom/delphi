@@ -46,7 +46,7 @@ No commit on knowledge-v2 touches a gate-changing path (`merge-gates.toml`: `.gi
 - 144 needs 139 to 143 and 145 A.
 - 139 A1 (`7d314aba`) and 139 H′/A2 (`1081cde4`) were built on 144 (the outline, the validator's units); they wait for 144.
 
-So the order is: **2 = 143, 3 = 142, 4 = 139 (A-F), 5 = 140 (A-G), 6 = 141, 7 = 145, 8 = 144**, then three small follow-ups
+So the order is (as first planned; PR 3 was split on 2026-11-29, see PR 3a/3b): **2 = 143, 3 = 142, 4 = 139 (A-F), 5 = 140 (A-G), 6 = 141, 7 = 145, 8 = 144**, then three small follow-ups
 (140 A1, 139 A1 + H′, and the other specs' fixes). One spec per PR gives eight PRs after #913, not seven: 144 and 145 cannot
 share one (cross-spec bundles are not allowed), and 145 must precede 144. If the operator wants seven, the choice is theirs:
 fold the follow-ups into a later amendment PR of their own spec, or approve a 144+145 bundle by exception.
@@ -67,20 +67,48 @@ fold the follow-ups into a later amendment PR of their own spec, or approve a 14
   `testkit::UNREQUESTED_PAGES_ON` (spec 144 D's): **PR 8 puts it back**.
 - Gates: test, clippy and lint pass on the head; `cargo check` and lint pass on every commit.
 
-## PR 3: spec 142, the source text cache
+## PR 3a: spec 142 A, E, D1 (built: `main-stack/142`, PR #918)
 
-- Commits: tracker stubs from `2fc6f41f` (142); A `ad750d0f`; E `c0dcce8b`; D1 `3c5360db`; B `7a564eb9`; C `75f815f1`,
-  tracker `130a534c`; G `5fd92d2f`; B second part `fe19609d`; `private_read.rs` count `5594536a` (only 142 G's rows, i.e. the
-  count as 142 G leaves it; 141 adds its own); the 142 wording of `2eaf4ba1` (spec text + compile).
-- Integration hunks to carry: from `75c66841` the egress whole-word match (`body_may_leave(`) and the encyclopedia-read test's
-  `library/cache-use.json` exemption; from `ac7f5315` the `source_summary.rs` credential fallback to copilot (a fix-up commit
+- Commits (in order): tracker stubs from `2fc6f41f` (142 only; the `spec-tracker.md` section came with #916); A `ad750d0f`;
+  E `c0dcce8b`; D1 `3c5360db`; the encyclopedia-read test's `library/cache-use.json` exemption from `75c66841` (a fix-up
   with `Implements-Spec: 142`).
-- Tracker: `tracker/142/{S0,A,B,C,D1,D2,E,F,G}.md`.
-- Expected conflicts: `main.rs` CLI table (`sources` line), `docs/reference/*` (regenerate), `retrieval.rs` and `kb.rs` against
-  main (140 not yet in; 142 B was written after 140 E-G merged, so `7a564eb9`'s context may name 140 code: if it does, stop and
-  re-order 140 before 142 B), `bridge_cmd.rs` and `job_admission.rs` (on top of 143), `config.rs`/schema/example
-  (`text_cache_max_mib`).
-- Depends on: PR 2.
+- Tracker: `tracker/142/{S0,A,E,D1}.md` with their slice states; `B,C,D2,F,G` as stubs (not-built).
+- Changed on the way: `private_read.rs`'s `READS` is one row shorter than on knowledge-v2 (139 A's `topic_seed.rs` row is not
+  on main): 31, 32, 32 after A, E, D1. The CLI table kept main's `pages` line (143 F's rebuild targets) and each slice's
+  `sources` line; references regenerated, no diff. D1's hunk in `topic_seed_build` (`library_topics.rs`, `text_cache` on the
+  seed page's `Library`) is left out: the function is 139 B's, **PR 4 adds the field**.
+- Gates: test, clippy and lint pass on the head; `cargo check` and lint pass on every commit. `ui/node_modules` absent in the
+  worktree, so pty tests skipped locally.
+
+### Why PR 3 was split (checked 2026-11-29)
+
+- **142 B (`7a564eb9`) does not depend on 140** (it touches no `retrieval.rs` and none of 140's `kb.rs`; a trial pick named no
+  140 code). **It depends on 139 A and B:** `held_text.rs` re-exports `topic_seed::SHORTENED` and implements
+  `topic_seed::HeldText`; its sender inventory lists "the seed page of 139" (`page_run.rs`, `lib.held()`); its test
+  `a_seed_page_built_by_the_daemon_passes_body_may_leave_for_a_held_source` builds a 139 seed page; its last page check in
+  `topic_store` takes 139's `seed` argument and `Outcome::Seed`; `page_run.rs` passes `held` into 139's
+  `SeedRequest`/`TopicRequest`. 139 A/B were built first with a stand-in (`NoHeldText`) that 142 B replaces.
+- **142 C (`75f815f1`) needs 142 B**: `library::is_held` and `AddOpts::keep_closed_held` (tried: `cargo check` fails).
+- **142 G (`5fd92d2f`) needs 142 B** (`held_text::body_may_leave`, `shorten`, `withholds_path`) **and 141 A** (`label.rs`'s
+  `Labeller::summary`; its test uses `Labeller`).
+- **`fe19609d`** (142 B part 2, held text by role, 2026-11-27) was written after all of 140 and 141 A-E and touches
+  `retrieval.rs`, `kb.rs`, `tools.rs`, `engine.rs`; it uses no 145 code (it predates 145 A) but must be checked against 140.
+- **The `145 B` paragraph of `tracker/142/B.md`** comes from `615aced7` (145 B: `TAINT_TABLE = WhatLeaves`, 2026-11-29), a
+  commit this plan did not list: it goes with PR 7.
+- **The 142 wording of `2eaf4ba1`** describes the behaviour after 144's A4 fix (`573fe7fb`): a small 142 follow-up after PR 8.
+
+## PR 3b: spec 142 B, C, G (after PR 4's 139 A and B; G's label hunk after 141 A)
+
+- Commits: B `7a564eb9`; C `75f815f1` (its tracker's `eval_waived` line from `130a534c` waits for 140 F, as in PR 2);
+  G `5fd92d2f`; B second part `fe19609d`; the 142 G rows of `5594536a`; `ac7f5315`'s `source_summary.rs` credential fallback
+  to copilot (fix-up, `Implements-Spec: 142`); the egress whole-word hunk of `75c66841` if PR 4 has not brought it.
+- Order problem: 141 builds on 142 B and G, and G's `label.rs` hunk needs 141 A. Either (i) 3b goes after PR 4, with G's
+  `label.rs` hunk and the `Labeller` lines of its test moved to 141's PR (a `main-stack note:`), or (ii) 3b goes after 141 A.
+  (i) keeps one spec per PR and the order 3a, 4a, 3b, 4b, 5, 6. `fe19609d` may also need 140; if it does, it moves to a
+  142 follow-up after PR 5.
+- 139's own later slices (D `18157137`, E `02fc6d99`, C `fcb93333`, F `892f85bd`) were built after 142 B on the branch:
+  PR 4 should check whether they need it and, if so, split into 4a (139 A, B and the integration fixes) before 3b and 4b
+  (C to F) after it.
 
 ## PR 4: spec 139, pages seeded from research (A to F)
 
@@ -88,7 +116,9 @@ fold the follow-ups into a later amendment PR of their own spec, or approve a 14
   record), `4dd6a05b` (`topic_with_material`, the retractions list), `5a342020` (a seed page is due for the writer's
   expansion; un-ignores the idle no-route test); D `18157137`; E `02fc6d99`; D/E rulings `6d7ad9c2`; C `fcb93333`; F
   `892f85bd`; the live-page fixes `d606776e`.
-- Integration hunks to carry: from `ac7f5315` the page budget block's `credential_for(&harness)` (143 C's API).
+- Integration hunks to carry: from `ac7f5315` the page budget block's `credential_for(&harness)` (143 C's API); 142 D1's
+  `text_cache: self.text_cache` field in `topic_seed_build` (left out of PR 3a); the egress whole-word hunk of `75c66841`
+  (`body_may_leave(` in `topic_seed.rs`).
 - `4dd6a05b` will conflict on `topic_with_material`, which PR 2 already added: keep one copy and apply the rest
   (the `#[ignore]`, the other tests' setup, the retractions list).
 - Tracker: `tracker/139/{S0,A,B,C,D,E,F,G,H}.md`.
@@ -115,7 +145,9 @@ fold the follow-ups into a later amendment PR of their own spec, or approve a 14
 
 ## PR 7: spec 145, taint gates what leaves
 
-- Commits: A `8d8bf932`; amendment A2 text (145 part of `88c0f60e`); A2 `f3fdfd74`; §2.3 text `99583856`. (The
+- Commits: A `8d8bf932`; amendment A2 text (145 part of `88c0f60e`); A2 `f3fdfd74`; §2.3 text `99583856`; B `615aced7`
+  (2026-11-29, the switch on; also writes a paragraph into `tracker/142/B.md` and `tracker/144/B.md`, so it needs 3b and 144 B's
+  tracker files: it may have to follow PR 8). (The
   charter-excerpt test fix `d003a4e5` reached main on its own in #914; skip it.)
 - Tracker: `tracker/145/{A,A2}.md`.
 - Expected conflicts: `engine.rs`, `tools.rs`, `harness_run.rs` (also touched by 062 S6 `33d67f5e` and 128 `f03daaba`;
