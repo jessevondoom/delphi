@@ -279,6 +279,9 @@ pub struct Library {
     workspace: Option<PathBuf>,
     /// A replay (`specs/144` §11 item 2): set, this library appends nothing to its log ([`Library::quiet`]).
     quiet: bool,
+    /// The writer's pack as a long page's call would carry it now, read once per library value by the due check (`specs/139` §2.6
+    /// item 4, [`Library::writer_pack_now`]).
+    writer_pack: std::sync::OnceLock<Option<String>>,
 }
 
 /// The id of a private pointer (`Library::add_private_pointer`): a hash of the kind and the locator, each as one cleaned line, so the
@@ -418,7 +421,7 @@ struct Prepared {
 
 impl Library {
     pub fn in_home(home: &Path) -> Library {
-        Library { root: home.join("library"), support: crate::corroboration::Params::default(), retractions: crate::retractions::Policy::off(), records: Vec::new(), topic_slugs: None, text_cache: None, preview: None, fixed_now: None, workspace: None, quiet: false }
+        Library { root: home.join("library"), support: crate::corroboration::Params::default(), retractions: crate::retractions::Policy::off(), records: Vec::new(), topic_slugs: None, text_cache: None, preview: None, fixed_now: None, workspace: None, quiet: false, writer_pack: Default::default() }
     }
 
     /// The same library, appending nothing to its log: what a replay of failed drafts reads with (`specs/144` §11 item 2), so it

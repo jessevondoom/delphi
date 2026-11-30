@@ -220,6 +220,81 @@ pub fn load_blocking(ws: &WorkspacePaths, step: Step, budget: usize) -> Result<R
     Ok(out)
 }
 
+/// The budget of a writer's call for a page at the `long` depth (`specs/139` §2.6 item 2): room for the whole page skill, the writer's
+/// charter excerpt and its lessons beside it.
+pub const LONG_BUDGET_TOKENS: usize = 6000;
+
+/// How the refusal of a long page's writer call begins when the page skill cannot be carried whole (`specs/139` §2.6 item 2).
+pub const SKILL_NOT_CARRIED: &str = "the writer's page skill cannot be carried whole";
+
+impl RoleText {
+    /// A hash of exactly the text this call carries (`specs/139` §2.6 items 3 and 4, and §7: the hash of the loaded role text, so that it
+    /// changes when, and only when, what the writer is given changes). The ratified store is its only input, so only a change the
+    /// operator ratified (the charter, the skill in the release, the heuristics, the lessons) can change it. Sixteen hex digits.
+    pub fn pack_hash(&self) -> String {
+        let parts = [self.role.as_str(), self.charter.as_str(), self.skill.0.as_str(), self.skill.1.as_str(), self.heuristics.as_str(), self.lessons.as_str()];
+        let joined = parts.iter().map(|p| format!("{}\n{}\n", p.len(), p)).collect::<String>();
+        hash(joined.as_bytes())[..16].to_string()
+    }
+}
+
+/// The writer's text for a page at the `long` depth (`specs/139` §2.6 item 2, AC-13). The page skill is loaded first and **whole**: one
+/// that is missing from the release or does not fit `budget` is an `Err` beginning [`SKILL_NOT_CARRIED`], and no page is written. Then
+/// the writer's charter excerpt, then the lessons and the heuristics in what is left: those are shortened first, whole rules at a time,
+/// and listed in [`RoleText::dropped`]. `Err` too for tampering, as [`load_blocking`]. Blocking: it reads files.
+pub fn load_long_blocking(ws: &WorkspacePaths, budget: usize) -> Result<RoleText, String> {
+    let step = Step::WritePage;
+    let mut out = RoleText::bare(step);
+    let role = step.role();
+    let body = match skill_body(ws, step.skill()) {
+        Ok(b) => b,
+        Err(LoadError::Tampered(p)) => return Err(LoadError::Tampered(p).to_string()),
+        Err(e) => return Err(format!("{SKILL_NOT_CARRIED}: skill `{}` was not loaded: {}", step.skill(), e)),
+    };
+    if est_tokens(&body) > budget {
+        return Err(format!("{SKILL_NOT_CARRIED}: skill `{}` is {} tokens, more than the call's {} for the role", step.skill(), est_tokens(&body), budget));
+    }
+    let mut left = budget - est_tokens(&body);
+    out.skill.1 = body;
+    let snap = match ws.load_snapshot_with(role, false) {
+        Ok(s) => s,
+        Err(LoadError::Tampered(p)) => return Err(LoadError::Tampered(p).to_string()),
+        Err(e) => {
+            out.notes.push(format!("nothing else was loaded for `{}`: {}", role, e));
+            return Ok(out);
+        }
+    };
+    let charter_hash = ws.ratified_workspace("GOVERNANCE.md").map(|t| hash(t.as_bytes())[..16].to_string()).unwrap_or_default();
+    match crate::charter_excerpt::excerpt(&snap.governance, role, &charter_hash) {
+        Ok(ex) if est_tokens(&ex) <= left => {
+            left -= est_tokens(&ex);
+            out.charter = ex;
+        }
+        Ok(ex) => out.dropped.push(format!("charter excerpt ({} tokens)", est_tokens(&ex))),
+        Err(e) => out.notes.push(format!("the charter excerpt was not built: {}", e)),
+    }
+    let (lessons, dropped) = fit_rules(&snap.lessons, left, "lessons");
+    left = left.saturating_sub(est_tokens(&lessons));
+    out.lessons = lessons;
+    out.dropped.extend(dropped);
+    let (heuristics, dropped) = fit_rules(&snap.heuristics, left, "heuristics");
+    out.heuristics = heuristics;
+    out.dropped.extend(dropped);
+    Ok(out)
+}
+
+/// The writer's pack as a long page's call would carry it now ([`load_long_blocking`] at [`LONG_BUDGET_TOKENS`], hashed): what a topic
+/// page's `built_with.writer_pack` is compared with (`specs/139` §2.6 item 4). `None` when the call could not be made at all.
+pub fn writer_pack_now(ws: &WorkspacePaths) -> Option<String> {
+    load_long_blocking(ws, LONG_BUDGET_TOKENS).ok().map(|t| t.pack_hash())
+}
+
+/// [`load_long_blocking`] at [`LONG_BUDGET_TOKENS`], off the async runtime's threads.
+pub(crate) async fn load_long(engine: &crate::engine::Engine) -> Result<RoleText, String> {
+    let ws = engine.ws.clone();
+    tokio::task::spawn_blocking(move || load_long_blocking(&ws, LONG_BUDGET_TOKENS)).await.map_err(|_| "loading the role's text stopped unexpectedly".to_string())?.map_err(|e| if e.starts_with(SKILL_NOT_CARRIED) { e } else { format!("the writer's call was not made: {}", e) })
+}
+
 /// [`load_blocking`] with the default budget, off the async runtime's threads (reading files can block).
 pub(crate) async fn load(engine: &crate::engine::Engine, step: Step) -> Result<RoleText, String> {
     let ws = engine.ws.clone();
@@ -455,7 +530,7 @@ pub(crate) mod tests {
         assert_eq!(scout.plan("what is tokio", &crate::research_method::Known::default()).await.unwrap().len(), 3);
         let claims = [crate::research_method::AnswerClaim { id: "c-0123456789ab".into(), text: "tokio is an asynchronous runtime for Rust".into(), sub: 0, contested: false, counter: false, held: false, quote: None }];
         assert!(scout.write_answer(&crate::research_method::AnswerAsk { question: "what is tokio", subs: &[], claims: &claims, groups: &[], fix: None }).await.unwrap().contains("[c-0123456789ab]"));
-        let writer = crate::page_run::EnginePageWriter { engine: f.engine.clone(), key: f.engine.scout_key().unwrap(), max_tokens: 500, spent: Default::default() };
+        let writer = crate::page_run::EnginePageWriter::new(f.engine.clone(), f.engine.scout_key().unwrap(), 500);
         writer.write("Write a page about tokio from the records.").await.unwrap();
     }
 

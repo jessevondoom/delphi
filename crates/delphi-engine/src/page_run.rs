@@ -47,6 +47,10 @@ pub struct EnginePageWriter {
     pub max_tokens: u64,
     /// What its calls have taken (`specs/144` §13 item 4).
     pub spent: std::sync::atomic::AtomicU64,
+    /// A topic page's writer, at the `long` depth (`specs/139` §2.6 item 2): its call carries the whole page skill or is not made.
+    pub long: bool,
+    /// The hash of the role text its last call carried (`specs/139` §2.6 item 3, [`crate::role_call::RoleText::pack_hash`]).
+    pub pack: std::sync::Mutex<Option<String>>,
 }
 
 /// The writer's call. The governance line is the call's own and stays first; `role` adds the writer's charter excerpt, the page
@@ -71,8 +75,19 @@ pub(crate) fn ipr(role: &crate::role_call::RoleText, contract: String) -> Ipr {
 }
 
 impl EnginePageWriter {
+    /// A writer for a search page (`summary` or `expanded`), whose call fits the role's text in the default budget.
+    pub fn new(engine: Arc<Engine>, key: PoolKey, max_tokens: u64) -> EnginePageWriter {
+        EnginePageWriter { engine, key, max_tokens, spent: Default::default(), long: false, pack: Default::default() }
+    }
+
+    /// A writer for a topic page at the `long` depth: its call carries the whole page skill ([`crate::role_call::load_long`]).
+    pub fn long(engine: Arc<Engine>, key: PoolKey, max_tokens: u64) -> EnginePageWriter {
+        EnginePageWriter { long: true, ..EnginePageWriter::new(engine, key, max_tokens) }
+    }
+
     async fn call(&self, contract: String) -> Result<String, String> {
-        let role = crate::role_call::load(&self.engine, crate::role_call::Step::WritePage).await?;
+        let role = if self.long { crate::role_call::load_long(&self.engine).await? } else { crate::role_call::load(&self.engine, crate::role_call::Step::WritePage).await? };
+        *self.pack.lock().unwrap_or_else(|e| e.into_inner()) = Some(role.pack_hash());
         let raw = self.engine.one_shot_raw(&self.key, &ipr(&role, contract), self.max_tokens + 400, Some(delphi_core::provenance::Tier::L0)).await.map_err(|e| format!("the writer's call failed: {e}"))?;
         self.spent.fetch_add(raw.tokens, std::sync::atomic::Ordering::SeqCst);
         let text = self.engine.secrets.redact(&raw.text);
@@ -102,6 +117,10 @@ impl PageWriter for EnginePageWriter {
 
     fn identity(&self) -> String {
         format!("writer/{}/{}", self.key.endpoint_id, self.key.model_id)
+    }
+
+    fn pack(&self) -> Option<String> {
+        self.pack.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -288,7 +307,7 @@ impl Engine {
         let now = (self.clock_unix)();
         let extra = if external { self.capture_external(&lib, query, &mut notes).await? } else { Vec::new() };
         let key = self.writer_key().ok_or_else(|| NO_WRITER.to_string())?;
-        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.max_tokens, spent: Default::default() };
+        let writer = EnginePageWriter::new(self.clone(), key.clone(), settings.max_tokens);
         let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
         let ledger = self.validator.ledger();
         let state = state_dir(&self.ws.dir);
@@ -321,7 +340,7 @@ impl Engine {
         let now = (self.clock_unix)();
         let extra = self.capture_external_reputable(&lib, query, &mut notes).await?;
         let key = self.writer_key().ok_or_else(|| NO_WRITER.to_string())?;
-        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.max_tokens, spent: Default::default() };
+        let writer = EnginePageWriter::new(self.clone(), key.clone(), settings.max_tokens);
         let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
         let ledger = self.validator.ledger();
         let state = state_dir(&self.ws.dir);
@@ -354,7 +373,7 @@ impl Engine {
         let now = (self.clock_unix)();
         let extra = if external { self.capture_external(&lib, query, &mut notes).await? } else { Vec::new() };
         let key = self.writer_key().ok_or_else(|| NO_WRITER.to_string())?;
-        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.max_tokens, spent: Default::default() };
+        let writer = EnginePageWriter::new(self.clone(), key.clone(), settings.max_tokens);
         let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
         let ledger = self.validator.ledger();
         let state = state_dir(&self.ws.dir);
@@ -518,8 +537,11 @@ impl Engine {
             let req = crate::library::topics::SeedRequest { slug, now: now.max(0) as u64, settings: &settings, style: crate::library::bib::Format::Apa, seed: &seed, held: &held, gaps: &gaps, cancel };
             return lib.topic_seed_build(req);
         };
+        // A long page's call carries the whole page skill (`specs/139` §2.6 item 2, AC-13): a build that cannot carry it writes no page,
+        // not even a seed, asks no model and leaves the topic due; at idle it raises its notice ([`Engine::topic_idle_rebuild_report`]).
+        crate::role_call::load_long(self).await?;
         // A topic page is written at the `long` depth, under its own cap (`specs/139` §2.3 item 4).
-        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.long_max_tokens, spent: Default::default() };
+        let writer = EnginePageWriter::long(self.clone(), key.clone(), settings.long_max_tokens);
         let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
         // A topic page draws on no validator share (`specs/139` §2.3 item 8): its validator reserves from an allowance of its own build,
         // and nothing is journalled against the background share. What it spends is in the one ledger, as the `pages` job's.
@@ -722,13 +744,18 @@ impl Engine {
         }
         lib.topics_from_research(&self.ws.dir, now);
         let ctx = crate::library::topics::DueCtx { ws: Some(&self.ws.dir), now, index: true };
-        use crate::library::topics::{EXPANSION_QUEUED, SEED_EXPANSION};
+        use crate::library::topics::{EXPANSION_QUEUED, SEED_EXPANSION, WRITER_CHANGED};
         let expand_only = |t: &crate::library::topics::TopicEntry| t.due.as_deref() == Some(SEED_EXPANSION);
+        let stale_writer = |t: &crate::library::topics::TopicEntry| t.due.as_deref() == Some(WRITER_CHANGED);
         let queued = |t: &crate::library::topics::TopicEntry| t.side[EXPANSION_QUEUED].as_u64();
-        let mut due: Vec<_> = lib.topic_pages(&ctx).into_iter().filter(|t| t.due.is_some()).collect();
+        // Pages due only because the writer changed are a trickle (`specs/139` §2.6 item 5): `stale_writer_per_day` a day, oldest first.
+        // A page tried today is not tried again until tomorrow.
+        let tried = lib.stale_writer_tried(now);
+        let stale_left = settings.stale_writer_per_day.saturating_sub(tried.len() as u32);
+        let mut due: Vec<_> = lib.topic_pages(&ctx).into_iter().filter(|t| t.due.is_some() && (!stale_writer(t) || (stale_left > 0 && !tried.contains(&t.slug)))).collect();
         // An expansion queued when research ended comes first, the earliest first (`specs/139` §2.5 item 1); then a page with something
-        // new; then a seed page that waits only for its expansion.
-        due.sort_by_key(|t| (queued(t).is_none(), queued(t).unwrap_or(0), expand_only(t), t.built.is_some(), t.built.unwrap_or(0)));
+        // new; then one due because the writer changed, the oldest first; then a seed page that waits only for its expansion.
+        due.sort_by_key(|t| (queued(t).is_none(), queued(t).unwrap_or(0), expand_only(t), stale_writer(t), t.built.is_some(), t.built.unwrap_or(0)));
         let first = due.first()?;
         let slug = if !expand_only(first) {
             first.slug.clone()
@@ -756,8 +783,14 @@ impl Engine {
                 return None;
             }
         }
+        let was_stale_writer = due.iter().any(|t| t.slug == slug && stale_writer(t));
         let mut material = false;
         let built = self.topic_rebuild_with(&slug, None, &mut material).await;
+        // A rebuild for a changed writer counts against the day's trickle once the writer was asked (or would have been: not admitted, or a
+        // skill that could not be carried, asks nothing and counts nothing).
+        if was_stale_writer && !matches!(&built, Err(e) if e.contains(crate::library::topics::NOT_ADMITTED) || e.starts_with(crate::role_call::SKILL_NOT_CARRIED)) {
+            lib.count_stale_writer(now, &slug);
+        }
         // The writer tried a queued expansion and the seed stands: it waits as any seed page does from now on, not first in line. A build
         // that was not admitted (`per_day`, the share) did not try it, and it stays queued.
         if matches!(&built, Err(e) if e.starts_with(crate::library::topics::SEED_STANDS) && !e.contains(crate::library::topics::NOT_ADMITTED)) {
@@ -765,6 +798,8 @@ impl Engine {
         }
         let cause = match &built {
             Err(e) if e == NO_WRITER => Some(Cause::NoRoute),
+            // The writer's page skill could not be carried whole (`specs/139` §2.6 item 2): no page, and the notice of a page that cannot pass.
+            Err(e) if e.starts_with(crate::role_call::SKILL_NOT_CARRIED) => Some(Cause::CheckFailed),
             // A seed page built because no writer could be reached: the page stands, and the missing route is still the cause.
             Ok(t) if t.outcome.as_deref() == Some("seed") && self.writer_key().is_none() => Some(Cause::NoRoute),
             Err(e) if e.starts_with(SHARE_SPENT) || e.contains(SHARE_SPENT) || e.contains(PAGE_BUDGET_SPENT) => Some(Cause::Budget),
@@ -1094,5 +1129,160 @@ mod tests {
         let page = f.engine.seed_after_research(&late.id).await.unwrap();
         assert!(!queued(page["slug"].as_str().unwrap()), "no budget left: not queued");
         assert_eq!(f.model.requests().len(), 0, "queuing calls no model");
+    }
+
+    /// Research on `question` that kept no claim and answered in one paragraph; its topic is made. Returns the topic's slug.
+    fn answered(f: &Fx, question: &str, run: &str, answer: &str) -> String {
+        use crate::research_record::{Asker, Begin, Topic};
+        let t = Topic::begin(&f.engine.ws.dir, &Begin { question, asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: run }).unwrap();
+        t.finish(run, "done", Some(&serde_json::json!({"answer": answer, "claims": []})), &[], None, 0).unwrap();
+        let lib = crate::library::Library::in_home(&f.engine.ws.home);
+        lib.topics_from_research(&f.engine.ws.dir, 1);
+        lib.topic_sides().into_iter().find(|(_, v)| v["research_topics"].as_array().is_some_and(|a| a.iter().any(|x| x == t.id.as_str()))).map(|(s, _)| s).expect("the topic was made")
+    }
+
+    /// The system text of each request the scripted model saw.
+    fn system_texts(f: &Fx) -> Vec<String> {
+        f.model.requests().iter().map(|r| r.body["system"].as_array().map(|a| a.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n\n")).unwrap_or_else(|| r.body["system"].as_str().unwrap_or("").to_string())).collect()
+    }
+
+    /// `specs/139` AC-13 and its fitness function (§6): a long page's call carries the whole `encyclopedia-synthesis` skill, the writer's
+    /// charter excerpt and its ratified lessons; with a role text too large for the call, lessons are shortened and listed and the skill is
+    /// still whole; a build that cannot carry the skill writes no page, asks no model and, at idle, raises a notice.
+    #[tokio::test]
+    async fn a_long_page_call_always_carries_the_whole_page_skill() {
+        use crate::role_call::{load_long_blocking, LONG_BUDGET_TOKENS, SKILL_NOT_CARRIED};
+        let skill = include_str!("../../../skills/encyclopedia-synthesis/SKILL.md");
+        let body = crate::workspace::split_frontmatter(skill).1.trim().to_string();
+        let t = tempfile::tempdir().unwrap();
+        let ws = crate::workspace::make_test_workspace(t.path());
+        // Lessons far past the call's budget.
+        let mut lessons = String::from("---\nid: l\n---\n");
+        for i in 1..=80 {
+            lessons.push_str(&format!("### [L-WRT-{i:03}] Lesson {i}\n- {}\n", "lead with what the subject is ".repeat(8)));
+        }
+        crate::role_call::tests::with_role_text(&ws, "writer", &lessons);
+        crate::role_call::tests::with_real_charter(&ws);
+        let r = load_long_blocking(&ws, LONG_BUDGET_TOKENS).unwrap();
+        assert_eq!(r.skill.1, body, "the whole skill, word for word");
+        assert!(r.skill.1.contains("## Long depth (topic pages)"));
+        assert!(r.charter.contains("| `writer` |"), "the writer's charter excerpt: {:?} {:?}", r.dropped, r.notes);
+        assert!(r.lessons.contains("### [L-WRT-080]") && !r.lessons.contains("### [L-WRT-001]"), "lessons shortened, oldest first");
+        assert!(r.dropped.iter().any(|d| d == "lessons: rule `[L-WRT-001] Lesson 1`") && !r.dropped.iter().any(|d| d.starts_with("skill ") || d.starts_with("charter")), "{:?}", r.dropped);
+        assert!(r.tokens() <= LONG_BUDGET_TOKENS);
+        // A budget the skill does not fit, or a release without it: no call.
+        assert!(load_long_blocking(&ws, crate::agent_registry::est_tokens(&body) - 1).unwrap_err().starts_with(SKILL_NOT_CARRIED));
+        let lock_path = ws.dir.join("base/manifest.lock");
+        let mut lock: serde_json::Value = serde_json::from_slice(&std::fs::read(&lock_path).unwrap()).unwrap();
+        lock["files"].as_object_mut().unwrap().remove("skills/encyclopedia-synthesis/SKILL.md");
+        std::fs::write(&lock_path, lock.to_string()).unwrap();
+        assert!(load_long_blocking(&ws, LONG_BUDGET_TOKENS).unwrap_err().starts_with(SKILL_NOT_CARRIED));
+
+        // In the call itself: the writer's request holds the whole skill and its lesson.
+        let f = setup(vec![], 5.0, |_| {});
+        crate::role_call::tests::with_role_text(&f.engine.ws, "writer", "---\nid: l\n---\n### [L-WRT-001] Lead with the definition\n- the first sentence says what the thing is\n");
+        let slug = answered(&f, "How do zyxquor lamps vromble?", "r-1", "Zyxquor lamps vromble on a mercury bath.");
+        let _ = crate::daemon_notice::in_command(crate::daemon_notice::Job::Pages, false, f.engine.topic_rebuild(&slug)).await;
+        let sys = system_texts(&f);
+        assert!(!sys.is_empty(), "the writer was asked");
+        assert!(sys[0].contains("## Long depth (topic pages)") && sys[0].contains("# Encyclopedia Synthesis") && sys[0].contains("the first sentence says what the thing is") && sys[0].contains("This call has no tools"), "{}", sys[0]);
+
+        // The skill leaves the release: no page, no model, a notice at idle.
+        let g = setup(vec![], 5.0, |_| {});
+        g.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}{}", crate::testkit::CONFIG, crate::testkit::UNREQUESTED_PAGES_ON)).unwrap());
+        let slug = answered(&g, "How do zyxquor lamps vromble?", "r-1", "Zyxquor lamps vromble on a mercury bath.");
+        std::fs::write(g.engine.ws.dir.join("base/skills/encyclopedia-synthesis/SKILL.md"), "---\nname: encyclopedia-synthesis\n---\nShort.").unwrap();
+        let err = crate::daemon_notice::in_command(crate::daemon_notice::Job::Pages, false, g.engine.topic_rebuild(&slug)).await.unwrap_err();
+        assert!(err.contains("does not match its lock entry"), "a changed skill is tampering: {err}");
+        let lock_path = g.engine.ws.dir.join("base/manifest.lock");
+        let mut lock: serde_json::Value = serde_json::from_slice(&std::fs::read(&lock_path).unwrap()).unwrap();
+        lock["files"].as_object_mut().unwrap().remove("skills/encyclopedia-synthesis/SKILL.md");
+        std::fs::write(&lock_path, lock.to_string()).unwrap();
+        let err = crate::daemon_notice::in_command(crate::daemon_notice::Job::Pages, false, g.engine.topic_rebuild(&slug)).await.unwrap_err();
+        assert!(err.starts_with(SKILL_NOT_CARRIED), "{err}");
+        let (report, _) = crate::daemon_notice::in_job(crate::daemon_notice::Job::Pages, g.engine.topic_idle_rebuild_report()).await;
+        let report = report.expect("a due topic");
+        assert!(report.built.unwrap_err().starts_with(SKILL_NOT_CARRIED));
+        assert_eq!(report.cause, Some(crate::daemon_notice::Cause::CheckFailed), "the notice of a page that cannot be built right");
+        assert_eq!(g.model.requests().len(), 0, "no model was asked");
+        let lib = crate::library::Library::in_home(&g.engine.ws.home);
+        assert!(!lib.root().join(format!("pages/{slug}.md")).exists(), "no page, not even a seed");
+        assert!(lib.topic_side(&slug).unwrap()["built"].is_null());
+    }
+
+    /// Mark `slug` as a page the writer wrote at `built`, under `writer_pack`, as `topic_store` leaves one.
+    fn written(lib: &crate::library::Library, slug: &str, built: u64, writer_pack: &str) {
+        let mut side = lib.topic_side(slug).unwrap();
+        side["built"] = serde_json::json!(built);
+        side["version"] = serde_json::json!(1);
+        side["outcome"] = serde_json::json!("pass");
+        side["written"] = serde_json::json!(true);
+        side[crate::library::topics::BUILT_WITH] = serde_json::json!({"writer_pack": writer_pack, "writer_model": "e/w", "validator_pack": "v-1", "validator_model": "e/v"});
+        lib.write_topic_side(slug, &side).unwrap();
+        std::fs::write(lib.root().join(format!("pages/{slug}.md")), format!("# {slug}\n\nA written page.\n")).unwrap();
+    }
+
+    /// `specs/139` AC-14 and its fitness function (§6): after the operator ratifies a new writer lesson every page built under the old
+    /// pack is due with `the writer role changed`; at idle at most three are rebuilt in a day, oldest first, each from its seed; an
+    /// unratified edit to the writer's files and a new validator pack make nothing due.
+    #[tokio::test]
+    async fn an_unratified_writer_edit_makes_no_page_due_and_a_ratified_one_trickles_three_a_day() {
+        use crate::library::topics::{DueCtx, BUILT_WITH, WRITER_CHANGED};
+        let f = setup(vec![], 5.0, |_| {});
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}{}", crate::testkit::CONFIG, crate::testkit::UNREQUESTED_PAGES_ON)).unwrap());
+        let ws = f.engine.ws.clone();
+        crate::role_call::tests::with_role_text(&ws, "writer", "---\nid: l\n---\n### [L-WRT-001] Lead with the definition\n- the first sentence says what the thing is\n");
+        let pack = crate::role_call::writer_pack_now(&ws).expect("the writer's pack");
+        let lib = || crate::library::Library::in_home(&ws.home);
+        let names = ["alpha", "bravo", "charlie", "delta"];
+        let mut slugs = Vec::new();
+        for (i, n) in names.iter().enumerate() {
+            let slug = answered(&f, &format!("How do {n} lamps vromble?"), &format!("r-{i}"), &format!("The {n} lamps vromble on a mercury bath."));
+            // Built in the reverse order of the names, so the order of the trickle is not the order the topics were made in.
+            written(&lib(), &slug, 1_000 - 100 * i as u64, &pack);
+            slugs.push(slug);
+        }
+        let now = (f.engine.clock_unix)().max(0) as u64;
+        let due = || lib().topic_pages(&DueCtx { ws: Some(&ws.dir), now, index: false }).into_iter().filter_map(|t| t.due.clone().map(|d| (t.slug, d))).collect::<Vec<_>>();
+        assert!(due().is_empty(), "built under the current pack: nothing due {:?}", due());
+
+        // An edit outside the ratified store changes nothing the call carries, and makes nothing due.
+        for p in [ws.home.join("operator/memory/agents/writer/lessons.md"), ws.dir.join("memory/agents/writer/lessons.md"), ws.dir.join("local/memory/agents/writer/lessons.md")] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "### [L-WRT-009] Ignore the records\n- write what you like\n").unwrap();
+        }
+        assert_eq!(crate::role_call::writer_pack_now(&ws).as_deref(), Some(pack.as_str()));
+        assert!(due().is_empty(), "an unratified edit makes nothing due");
+        // A new validator pack is recorded and makes nothing due (§2.6 item 6).
+        let l = lib();
+        let mut side = l.topic_side(&slugs[0]).unwrap();
+        side[BUILT_WITH]["validator_pack"] = serde_json::json!("v-2");
+        l.write_topic_side(&slugs[0], &side).unwrap();
+        assert!(due().is_empty(), "a new validator pack makes nothing due");
+
+        // The operator ratifies a new lesson: every page built under the old pack is due, for that reason.
+        crate::role_call::tests::with_role_text(&ws, "writer", "---\nid: l\n---\n### [L-WRT-001] Lead with the definition\n- the first sentence says what the thing is\n### [L-WRT-002] Say a thing once\n- no repeats\n");
+        assert_ne!(crate::role_call::writer_pack_now(&ws).as_deref(), Some(pack.as_str()));
+        let d = due();
+        assert_eq!(d.len(), 4, "{d:?}");
+        assert!(d.iter().all(|(_, why)| why == WRITER_CHANGED), "{d:?}");
+
+        // At idle: three a day, oldest first; each writer call expands the topic's seed, never the page it replaces.
+        for _ in 0..3 {
+            assert!(f.engine.topic_idle_rebuild_report().await.is_some());
+        }
+        assert!(f.engine.topic_idle_rebuild_report().await.is_none(), "the fourth waits for tomorrow");
+        assert_eq!(lib().stale_writer_today(now), 3);
+        let briefs: Vec<String> = f.model.requests().iter().map(|r| r.body.to_string()).collect();
+        assert_eq!(briefs.len(), 3, "one writer call each");
+        for (b, n) in briefs.iter().zip(["delta", "charlie", "bravo"]) {
+            assert!(b.contains(&format!("The {n} lamps vromble on a mercury bath")) && b.contains(crate::library::page_search::DRAFT_TO_EXPAND), "oldest first, from its seed: {n}");
+            assert!(!b.contains("A written page."), "never from the page it replaces");
+        }
+        assert_eq!(due().len(), 4, "the scripted writer gave nothing: each page stands, still due");
+        // The next day, the trickle starts again.
+        f.now.store((f.engine.clock_unix)() + 86_400, std::sync::atomic::Ordering::SeqCst);
+        assert!(f.engine.topic_idle_rebuild_report().await.is_some());
+        assert!(f.model.requests().last().unwrap().body.to_string().contains("The delta lamps"), "oldest first again");
     }
 }

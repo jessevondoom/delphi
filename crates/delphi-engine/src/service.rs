@@ -4089,7 +4089,8 @@ impl EngineService {
         if let Some(why) = stop(self.engine.bridge_preflight(job, self.engine.writer_key().as_ref())) {
             return Err(err(code::INVALID_PARAMS, why));
         }
-        let many = p["due"].as_bool().unwrap_or(false) || p["all"].as_bool().unwrap_or(false);
+        let stale_writer = p["stale_writer"].as_bool().unwrap_or(false);
+        let many = p["due"].as_bool().unwrap_or(false) || p["all"].as_bool().unwrap_or(false) || stale_writer;
         if !many {
             let slug = p["slug"].as_str().unwrap_or("").to_string();
             let e = crate::daemon_notice::in_command(job, confirmed, self.engine.clone().topic_rebuild(&slug)).await.map_err(|e| err(code::INVALID_PARAMS, e))?;
@@ -4097,12 +4098,16 @@ impl EngineService {
         }
         let lib = crate::library::Library::in_home(&self.engine.ws.home);
         let now = (self.engine.clock_unix)().max(0) as u64;
-        let slugs: Vec<String> = lib
+        let mut topics: Vec<_> = lib
             .topic_pages(&crate::library::topics::DueCtx { ws: Some(&self.engine.ws.dir), now, index: true })
             .into_iter()
-            .filter(|t| p["all"].as_bool().unwrap_or(false) || t.due.is_some())
-            .map(|t| t.slug)
+            .filter(|t| if stale_writer { t.due.as_deref() == Some(crate::library::topics::WRITER_CHANGED) } else { p["all"].as_bool().unwrap_or(false) || t.due.is_some() })
             .collect();
+        // `--stale-writer` (`specs/139` §2.6 item 5): every page due because the writer changed, the oldest first, past the daily trickle.
+        if stale_writer {
+            topics.sort_by_key(|t| t.built.unwrap_or(0));
+        }
+        let slugs: Vec<String> = topics.into_iter().map(|t| t.slug).collect();
         let (mut built, mut failed, mut stopped) = (Vec::new(), Vec::new(), None);
         for slug in &slugs {
             if let Some(why) = stop(self.engine.bridge_preflight(job, self.engine.writer_key().as_ref())) {
@@ -6372,6 +6377,50 @@ mod tests {
         rt.finish("r1", "done", Some(&json!({"claims": [&c]})), std::slice::from_ref(&c), None, 0).unwrap();
         lib.topic_create(title, crate::library::topics::Origin::Operator, 1).unwrap();
         lib.topic_create(title, crate::library::topics::Origin::Research(rt.id.clone()), 1).unwrap();
+    }
+
+    /// `specs/139` §2.6 item 5: `pages.rebuild {stale_writer}` rebuilds every page due because the writer changed, oldest first and past
+    /// the day's trickle, and no other due page.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn pages_rebuild_stale_writer_rebuilds_only_the_pages_the_writer_change_made_due() {
+        use crate::library::topics::{DueCtx, BUILT_WITH, WRITER_CHANGED};
+        use crate::research_record::{Asker, Begin, Topic};
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        let ws = f.engine.ws.clone();
+        let lib = crate::library::Library::in_home(&ws.home);
+        for (i, n) in ["alpha", "bravo", "charlie"].iter().enumerate() {
+            let t = Topic::begin(&ws.dir, &Begin { question: &format!("How do {n} lamps vromble?"), asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: &format!("r-{i}") }).unwrap();
+            t.finish(&format!("r-{i}"), "done", Some(&json!({"answer": format!("The {n} lamps vromble on a mercury bath."), "claims": []})), &[], None, 0).unwrap();
+        }
+        lib.topics_from_research(&ws.dir, 1);
+        let slugs: Vec<String> = lib.topic_sides().into_iter().map(|(s, _)| s).collect();
+        assert_eq!(slugs.len(), 3);
+        // Two written pages under an old writer pack (the older one built first), and one never built (due for that, not this).
+        for (slug, built) in [(&slugs[0], 500u64), (&slugs[1], 100)] {
+            let mut side = lib.topic_side(slug).unwrap();
+            side["built"] = json!(built);
+            side["version"] = json!(1);
+            side["outcome"] = json!("pass");
+            side["written"] = json!(true);
+            side[BUILT_WITH] = json!({"writer_pack": "an-old-pack", "writer_model": "e/w", "validator_pack": null, "validator_model": "e/v"});
+            lib.write_topic_side(slug, &side).unwrap();
+        }
+        let now = (f.engine.clock_unix)().max(0) as u64;
+        let due: Vec<(String, String)> = lib.topic_pages(&DueCtx { ws: Some(&ws.dir), now, index: false }).into_iter().filter_map(|t| t.due.clone().map(|d| (t.slug, d))).collect();
+        assert_eq!(due.iter().filter(|(_, d)| d == WRITER_CHANGED).count(), 2, "{due:?}");
+        assert_eq!(due.len(), 3, "{due:?}");
+        let console = CallContext { scope: Scope::Console, client_id: 0 };
+        let v = svc.pages_rebuild(json!({"stale_writer": true}), console).await.unwrap();
+        assert_eq!(v["topics"], 2, "only the two the writer change made due: {v}");
+        let briefs: Vec<String> = f.model.requests().iter().map(|r| r.body.to_string()).collect();
+        assert_eq!(briefs.len(), 2, "one writer call each");
+        let older = format!("QUERY: {}", lib.topic_side(&slugs[1]).unwrap()["title"].as_str().unwrap());
+        assert!(briefs[0].contains(&older), "the oldest first");
+        // The trickle's day count is the idle rebuild's: the operator's command does not spend it.
+        assert_eq!(lib.stale_writer_today(now), 0);
+        // Outside the console it is refused.
+        assert!(svc.pages_rebuild(json!({"stale_writer": true}), CallContext { scope: Scope::Narrator, client_id: 0 }).await.is_err());
     }
 
     // `specs/143` AC-7 and §2.7 item 6: an idle rebuild that fails for want of a route writes one `daemon.notice` with cause

@@ -12,8 +12,8 @@ input_schema:
       description: "The search words the page answers"
     depth:
       type: string
-      enum: ["summary", "expanded"]
-      description: "summary is short (about 150 to 400 words); expanded adds sections and figures"
+      enum: ["summary", "expanded", "long"]
+      description: "summary is short (about 150 to 400 words); expanded adds sections and figures; long is a topic page that expands its outline"
     records:
       type: array
       items: {type: string}
@@ -88,3 +88,10 @@ The daemon clamps `days` to its configured bounds and writes the expiry. If you 
 
 ## Expanded depth
 When `depth` is `expanded`, the records include material fetched from reputable outside sources. Add sections for context, history or open questions, place the new figures, and keep every added statement cited. Do not drop what a summary page already said unless a newer record contradicts it.
+
+## Long depth (topic pages)
+When `depth` is `long`, the page is a topic's, and the brief gives you a DRAFT TO EXPAND after the records: an outline code made from the topic's research.
+- Follow the outline's structure and order. Its markers name the records each block rests on; a block with no marker supports nothing.
+- Write from the records' passages, not from the outline's words. Every sentence, list item, table row and caption ends with its own marker.
+- A lead of up to four paragraphs, then `##` sections, as long as the records support and no longer. Do not pad a thin topic.
+- The daemon writes the hatnote, `## Contents` and the navigation; leave them out. No infobox.
