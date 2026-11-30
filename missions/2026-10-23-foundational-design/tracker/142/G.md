@@ -2,6 +2,7 @@
 state: built
 date: 2026-11-26
 title: "summaries of every source, the budget row, kb summarize, then the pointer backfill"
+eval_waived: "no ranking term, chunking rule or search path changes; summaries are indexed as new documents at external_untrusted, which a default search (it asks for nothing untrusted) never returns, and no install holds a summary until the job runs, so a before/after run would compare the same index; the diff base counts knowledge-v2's own retrieval changes"
 ---
 
 Built 2026-11-26 on branch `build/142-g` (from `knowledge-v2`). Not merged.

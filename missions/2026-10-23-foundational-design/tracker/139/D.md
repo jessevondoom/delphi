@@ -2,6 +2,7 @@
 state: built
 date: 2026-11-26
 title: "titles: subject, the writer's title, the derived title, pages rename, pages retitle"
+eval_waived: "no ranking term, search path or index changes in this slice; the diff base counts knowledge-v2's own retrieval changes"
 ---
 
 Slice D of spec 139, built 2026-11-26 on `build/139-de` (from `knowledge-v2`).
