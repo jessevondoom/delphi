@@ -467,16 +467,18 @@ impl Engine {
         use crate::daemon_notice::{current_command, current_job, Cause, Job};
         use crate::job_admission::{self as adm, Admission, Origin};
         let cfg = self.cfg.get();
-        let bridged = cfg.endpoint(&key.endpoint_id).is_some_and(|e| e.path == delphi_adapter::config::AccessPath::Harness);
+        let bridged_ep = cfg.endpoint(&key.endpoint_id).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness);
+        let bridged = bridged_ep.is_some();
+        let harness = bridged_ep.and_then(|e| e.harness.clone()).unwrap_or_else(|| "claude".into());
         let origin = match (current_job(), current_command()) {
             (Some(Job::Pages), _) => Origin::Idle,
             (_, Some((Job::Pages, true))) => Origin::Confirmed,
             _ => Origin::Command,
         };
         let credential = if bridged {
-            match cfg.bridge.claude_credential.as_deref() {
+            match cfg.bridge.credential_for(&harness) {
                 Some(r) => adm::credential_id(r),
-                None => return Err("no credential is set for the bridge ([bridge.claude] credential); the topic stays due".into()),
+                None => return Err(format!("no credential is set for the bridge ({}); the topic stays due", delphi_adapter::config::BridgeConfig::credential_key(&harness))),
             }
         } else {
             crate::summary::endpoint_credential(&key.endpoint_id)
