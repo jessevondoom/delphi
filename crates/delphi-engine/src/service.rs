@@ -5840,7 +5840,8 @@ mod tests {
 
     // `specs/143` AC-7 and §2.7 item 6: an idle rebuild that fails for want of a route writes one `daemon.notice` with cause
     // `no_route`, one line in the log at the default level and one line in `delphi kb health`; the same failure an hour later
-    // writes no second notice that day; the topic stays due and no stub is written; none of it holds text of a page or a claim.
+    // writes no second notice that day; the topic stays due (its seed page waits for the writer's expansion, `specs/139` §2.5 item 1),
+    // no stub and no second seed version is written; none of it holds text of a page or a claim.
     #[tokio::test(flavor = "multi_thread")]
     async fn an_idle_rebuild_with_no_route_is_one_notice_a_day_and_holds_no_entry_text() {
         use crate::daemon_notice as dn;
@@ -5849,12 +5850,14 @@ mod tests {
         f.now.store(1_795_608_000, std::sync::atomic::Ordering::SeqCst);
         let svc = harness_only(&f);
         let lib = crate::library::Library::in_home(&f.engine.ws.home);
-        lib.topic_create("Zanzibar lighthouse lamps", crate::library::topics::Origin::Operator, 1).unwrap();
+        topic_with_material(&f, "Zanzibar lighthouse lamps");
         svc.topic_idle_rebuild_noticed().await;
         let notices = events_of(&f, "daemon.notice");
         assert_eq!(notices.len(), 1);
         assert_eq!(notices[0].payload, json!({"cause": "no_route", "job": "pages", "key": null}));
-        assert!(fs::read(lib.root().join("pages/zanzibar-lighthouse-lamps.md")).is_err(), "no stub takes the page's place");
+        // The page is the seed (`specs/139` §2.2), never a stub; it is due for the writer's expansion (`specs/139` §2.5 item 1).
+        let page = fs::read_to_string(lib.root().join("pages/zanzibar-lighthouse-lamps.md")).expect("the seed page");
+        assert!(page.contains(crate::topic_seed::SEED_BANNER), "{page}");
         let now = (f.engine.clock_unix)();
         let due = |now: i64| lib.topic_pages(&crate::library::topics::DueCtx { ws: Some(&f.engine.ws.dir), now: now as u64, index: false }).iter().filter(|t| t.due.is_some()).count();
         assert_eq!(due(now), 1, "the topic stays due");
@@ -5863,6 +5866,9 @@ mod tests {
         f.now.fetch_add(3600, std::sync::atomic::Ordering::SeqCst);
         svc.topic_idle_rebuild_noticed().await;
         assert_eq!(events_of(&f, "daemon.notice").len(), 1, "one notice for a cause in a day");
+        assert_eq!(due(now + 3600), 1, "the seed still waits for its expansion");
+        let pages = lib.topic_pages(&crate::library::topics::DueCtx { ws: Some(&f.engine.ws.dir), now: (now + 3600) as u64, index: false });
+        assert_eq!((pages[0].version, pages[0].due.as_deref()), (1, Some(crate::library::topics::SEED_EXPANSION)), "no second seed version");
         let console = svc.notices_json();
         assert_eq!(console, vec![dn::line(dn::Cause::NoRoute, 2, None)]);
 
@@ -5893,7 +5899,7 @@ mod tests {
         let f = setup(vec![], 5.0, |_| {});
         let svc = harness_only(&f);
         f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}[routing]\nsingle_call_harness = \"off\"\n[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n", crate::testkit::harness_only_config())).unwrap());
-        crate::library::Library::in_home(&f.engine.ws.home).topic_create("Tide tables", crate::library::topics::Origin::Operator, 1).unwrap();
+        topic_with_material(&f, "Tide tables");
         svc.topic_idle_rebuild_noticed().await;
         let notices = events_of(&f, "daemon.notice");
         assert_eq!(notices.len(), 1);
@@ -5963,7 +5969,7 @@ mod tests {
         let svc = EngineService::new(f.engine.clone(), "m1");
         svc.adopt(f.m.clone());
         let lib = crate::library::Library::in_home(&f.engine.ws.home);
-        lib.topic_create("Tide tables", crate::library::topics::Origin::Operator, 1).unwrap();
+        topic_with_material(&f, "Tide tables");
         let now = (f.engine.clock_unix)();
         let due = || lib.topic_pages(&crate::library::topics::DueCtx { ws: Some(&f.engine.ws.dir), now: now as u64, index: false }).iter().filter(|t| t.due.is_some()).count();
 
@@ -6172,7 +6178,7 @@ mod tests {
         for job in Job::ALL {
             let exists = match job {
                 Job::Pages => {
-                    crate::library::Library::in_home(&f.engine.ws.home).topic_create("Tide tables", crate::library::topics::Origin::Operator, 1).unwrap();
+                    topic_with_material(&f, "Tide tables");
                     svc.topic_idle_rebuild_noticed().await;
                     true
                 }
@@ -12755,6 +12761,11 @@ mod tests {
         let anchor = crate::library::claims::AnchorSpec { source_id: s, locator: Some("§1".into()), quote: "twice a day".into(), ..Default::default() };
         let c = lib.add_claim("Tides come twice a day.", &Default::default(), &[anchor]).unwrap()["id"].as_str().unwrap().to_string();
         lib.topic_create("Lighthouse lamps", crate::library::topics::Origin::Operator, 1).unwrap();
+        // The topic follows a research record, so a rebuild has a linked row to seed from (`specs/139` §2.1: none waits, no stub).
+        let b = crate::research_record::Begin { question: "When do tides come?", asked_by: crate::research_record::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r1" };
+        let rt = crate::research_record::Topic::begin(&f.engine.ws.dir, &b).unwrap();
+        rt.finish("r1", "done", Some(&json!({"claims": [&c]})), std::slice::from_ref(&c), None, 0).unwrap();
+        lib.topic_create("Lighthouse lamps", crate::library::topics::Origin::Research(rt.id.clone()), 1).unwrap();
         let svc = EngineService::new(f.engine.clone(), "m1");
         svc.adopt(f.m.clone());
         let ext = svc.extension();
@@ -13209,8 +13220,11 @@ mod encyclopedia_reads_tests {
         lib.add_claim("The ledger lists every visitor.", &Default::default(), &[anchor(&ps, "lists every visitor")]).unwrap();
         // A research topic, a topic page built twice (a version and a link), a finding, lessons and an index.
         let b = crate::research_record::Begin { question: "When do tides come?", asked_by: crate::research_record::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r1" };
-        crate::research_record::Topic::begin(&ws, &b).unwrap().finish("r1", "done", Some(&json!({"claims": [&c]})), std::slice::from_ref(&c), None, 0).unwrap();
+        let rt = crate::research_record::Topic::begin(&ws, &b).unwrap();
+        rt.finish("r1", "done", Some(&json!({"claims": [&c]})), std::slice::from_ref(&c), None, 0).unwrap();
         lib.topic_create("Lighthouse lamps", crate::library::topics::Origin::Operator, 1).unwrap();
+        // The topic follows the research record, so its seed has a linked row (`specs/139` §2.1: a topic with none waits, no stub).
+        lib.topic_create("Lighthouse lamps", crate::library::topics::Origin::Research(rt.id.clone()), 1).unwrap();
         f.engine.topic_rebuild("lighthouse-lamps").await.unwrap();
         f.engine.topic_rebuild("lighthouse-lamps").await.unwrap();
         let finding = crate::finding_record::Finding::parse(&json!({"question": "Why do tides come twice?", "conclusion": "The moon and the sun.", "status": "open", "evidence": [], "ruled_out": [], "how_verified": "Read the tables."}), &[], &|s| s.to_string()).unwrap();
