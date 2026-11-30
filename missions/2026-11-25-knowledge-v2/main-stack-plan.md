@@ -261,7 +261,35 @@ Planned before the build (kept for the record):
 - Gates: test (6273 passed, 0 failed), clippy and lint pass on the head; `cargo check` passes on every commit's code and
   lint on every commit. Pty and app tests skipped locally (`node_modules` absent).
 
-## PR 8: spec 144, pages built from evidence
+## PR 8: spec 144, pages built from evidence (built: `main-stack/144`, PR #925, on `main-stack/145`)
+
+- Built 2026-11-30. Commits (in order, 38): the validator part of `d606776e` (new commit, `Implements-Spec: 144`); S0
+  `ddcb6a17`; C1 `a9428677`; A `efbfb345`; D `a62c3e0e`; B `ec43f446`; **140-A1 text `4dd23067` (text only)**; E `6006079c`,
+  `59e3fd80` (**whole**), `8f6f337b`, `ff7debdd`; A1 texts `af1bad4d`, `0ad9807a`; **`24cba69c` whole (144-A2 and 139-A1
+  texts)**; A1 `8a74ded9`; A2 `8e8d99ab`, `ac71cf63`; E `b2c6def2`; A2 fix `05a61614`; A3 text `bf9a58f1`; A3 `3141a07c`; E
+  `3ca35c40`, `0f1d9076`; A4 text (144 part of `88c0f60e`); **057-A2 text (057 part of `88c0f60e`)**; A4-S2 `8fcac36c`;
+  A4-S1 `775f9db1`; A4-S3 `3b4c54e1`; E `e2c5317e`; A4-S5 `867e5081`; E `ed6739bf`; A4-fix `573fe7fb`; wording (144 part of
+  `2eaf4ba1`); E `9e6cfddb`, `3c12022c`; **A4-cost `c6b6b7f9`, `02b0c5df`** (missing from the list above); E `f6218603` (the
+  check run's binary; after 145 B on knowledge-v2, tracker only).
+- Changed on the way:
+  - D: also puts back `testkit::UNREQUESTED_PAGES_ON` in `summary.rs`'s `bridged_copilot` (143 C's test, left out of #916).
+  - A4-S5, `kb.rs`: knowledge-v2 had 140 A1's `exclude_held` beside S5's `include_research`; S5's lines taken, every
+    `exclude_held` line left out (the 140 A1 follow-up adds them).
+  - A4-fix, `library_topics.rs`: knowledge-v2 had 139 A1's `Seed::bibliography_sources()` on the held-text fit line; the fix
+    taken with the base's `named_sources.clone()` (the 139 A1 follow-up changes it).
+  - **Texts moved forward:** 144 E's tracker cites "amendment 140-A1" (from its first commit), A4-S5's tracker cites "140 §10",
+    and E names binaries that carried "139-A1"; `tests/spec_refs.rs` fails on a citation of absent text (its allowlist must not
+    grow). So the 140-A1 text (`4dd23067`, and `59e3fd80`'s correction) and the 139-A1 text (`24cba69c` whole) are in this PR,
+    in their original places, without their code. 057-A2 (text only) is here too: 144 A4's code carries it out.
+  - All other picks were clean; `compiled/` and `docs/reference/` regenerated after each spec-text or CLI commit.
+  - 144's `label.rs`/`label_tests.rs` lines and the `evidence_pack.rs` `READS` row (38) came with C1, A and D as picked.
+- Check against knowledge-v2: the reference is `e10e9d4c` (the merge of A4-cost, just before 145 B), not `615aced7~1`,
+  which lacks A4-cost. With 140 A1, 139 A1 and 139 H′ applied on top on a scratch branch, every file 144 touches equals
+  `e10e9d4c`, except the order of two tests in `library_topics_evidence_tests.rs` (from that trial merge) and E.md's
+  `f6218603` entry. What is left differs only in the other specs' follow-ups (062, 098, 114, 128) and 142's wording.
+- Gates: test (6338 passed, 0 failed; the first run's two failures were the scratch files and the missing 140-A1/139-A1 texts, both fixed), clippy and lint pass on the head; `cargo check` and lint pass on every commit. Pty and app tests skipped locally.
+
+Planned before the build (kept for the record):
 
 - Commits: S0 `ddcb6a17`; C1 `a9428677`; A `efbfb345`; D `a62c3e0e`; B `ec43f446`; E `6006079c`, `59e3fd80` (tracker part),
   `8f6f337b`, `ff7debdd`; amendment A1 texts `af1bad4d`, `0ad9807a`; A2 text (144 part of `24cba69c`); A1 `8a74ded9`; A2
@@ -276,20 +304,24 @@ Planned before the build (kept for the record):
   (regenerate the catalog and worker files); docs.
 - Depends on: PRs 2 to 7.
 
-## Follow-ups (small, after PR 8)
+## Follow-ups (small, after PR 8), in this order
 
-- **145 B** (one PR, spec 145, right after PR 8): `615aced7`, switching the gate on (`TAINT_TABLE = WhatLeaves`). Checked
-  2026-11-30: it depends on 144 B (`ec43f446`), which adds `retrieval::held_for` (145 B rewrites `held_by_default` as
-  `held_for(TAINT_TABLE, ..)` and renames 142 B's rule `does_not_act`); it changes 144 B's and 144 A4-S5's tests and
-  `include_research`; and it writes paragraphs into `tracker/144/B.md` (PR 8) and `tracker/142/B.md` (3b). Tracker
-  `145/B.md`.
-- **140 A1** (one PR, spec 140): amendment text `4dd23067` and the 140 part of `59e3fd80`; `2cec06bd`; `88df6f7f`; tracker
-  `140/A1.md`. Needs 144 B.
-- **139 A1 and H′** (one PR, spec 139): amendment texts (139 parts of `24cba69c` and `88c0f60e`); `7d314aba`; `1081cde4`;
-  tracker `139/A1.md`, `139/H.md`. Needs 144.
-- **Other specs, one PR each** (small, may go any time after PR 2 if they apply cleanly): 062 S6 `33d67f5e`
-  (request_help's empty answer); 098 `f47ed986` (host-first descriptions; touches the ecosystem skill: regenerate); 114 M3
-  `92c4e31b` (the scout's plan deadline); 128 S3 `f03daaba` (agy guard test); 057-A2 text (057 part of `88c0f60e`).
+1. **145 B** (one PR, spec 145, on `main-stack/144`): `615aced7`, switching the gate on (`TAINT_TABLE = WhatLeaves`). It
+   depends on 144 B's `retrieval::held_for`; it rewrites `held_by_default` as `held_for(TAINT_TABLE, ..)`, renames 142 B's
+   rule `does_not_act`, changes 144 B's and A4-S5's tests and `include_research`, and writes into `tracker/144/B.md` and
+   `tracker/142/B.md`. Tracker `145/B.md`.
+2. **140 A1** (one PR, spec 140): code only, since the texts (`4dd23067`, `59e3fd80`) came with PR 8: `2cec06bd`, `88df6f7f`,
+   tracker `140/A1.md`. Expected conflict: `kb.rs` beside 144 A4-S5's `include_research` (the field, the default literal and
+   the vector filter keep both; tried on a scratch branch 2026-11-30).
+3. **139 A1 and H′** (one PR, spec 139): `7d314aba` (the outline seed); the 139-A2 text (139 part of `88c0f60e`); `1081cde4`;
+   trackers `139/A1.md`, `139/H.md`. The 139-A1 text came with PR 8. Expected conflicts (tried 2026-11-30): `library_topics.rs`
+   (keep the A4 fix, use `bibliography_sources()`), `library_page_validate.rs` (H′'s `only` filter on A4-cost's `waiting`),
+   `library_topics_evidence_tests.rs` (keep both sides' tests).
+4. **Other specs, one PR each** (small, any time): 062 S6 `33d67f5e` (request_help's empty answer); 098 `f47ed986`
+   (host-first descriptions; touches the ecosystem skill: regenerate); 114 M3 `92c4e31b` (the scout's plan deadline); 128 S3
+   `f03daaba` (agy guard test); 142 wording (142 part of `2eaf4ba1`, one line). (057-A2 went into PR 8.)
+- After all of them, `git diff origin/knowledge-v2 <last stack branch>` should be empty outside the mission files and this plan.
+
 - **Mission files** (`missions/2026-11-25-knowledge-v2/handoff.md` commits `99958e6a`, `9557d7bc` and the handoff hunks of
   `4dd6a05b`, `1ae56cd0`, `5a342020`): the handoff is already on main from #913 in its later form; leave it there.
 
