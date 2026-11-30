@@ -424,9 +424,13 @@ impl EngineService {
         use std::os::unix::fs::OpenOptionsExt;
         self.update.lock().unwrap_or_else(|e| e.into_inner()).child = Some(pid);
         if let Some(m) = self.update_marker() {
-            let _ = std::fs::remove_file(&m);
-            if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&m) {
-                let _ = writeln!(f, "{} {}", pid, (self.engine.clock_unix)());
+            // Written whole beside it, then renamed into place: a daemon that reads the marker never finds it there but empty (it
+            // would take that for no process, remove it, and start an apply beside a running one).
+            let tmp = m.with_extension("lock.tmp");
+            let _ = std::fs::remove_file(&tmp);
+            let written = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).and_then(|mut f| writeln!(f, "{} {}", pid, (self.engine.clock_unix)()));
+            if written.and_then(|()| std::fs::rename(&tmp, &m)).is_err() {
+                let _ = std::fs::remove_file(&tmp);
             }
         }
     }
@@ -1553,10 +1557,11 @@ mod tests {
         // A running apply writes its marker (0600, pid and time) and removes it at the end.
         r.svc.update_check_now().await;
         std::fs::write(r.rec.join("hang"), "").unwrap();
-        r.svc.set_update_limit(Duration::from_secs(3));
         r.svc.app_update_apply(KEY, json!({})).await.unwrap();
+        // The child hangs until the test ends it, so the marker is looked at while it surely runs (with a time limit of a few seconds
+        // instead, a test thread held up that long on a loaded machine saw the apply end before it looked).
         let end = std::time::Instant::now() + Duration::from_secs(30);
-        while !marker.exists() {
+        while !marker.exists() || r.svc.update.lock().unwrap().child.is_none() {
             assert!(std::time::Instant::now() < end, "no marker while the child runs");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -1565,6 +1570,7 @@ mod tests {
         let (pid, at): (i32, i64) = (words.next().unwrap().parse().unwrap(), words.next().unwrap().parse().unwrap());
         assert!(pid > 0 && at > 0, "{text}");
         assert_eq!(std::fs::metadata(&marker).unwrap().permissions().mode() & 0o777, 0o600);
+        r.svc.update_shutdown().await;
         r.wait("app.update_refused", 1).await;
         assert!(!marker.exists(), "the marker is removed when the apply ends");
 
