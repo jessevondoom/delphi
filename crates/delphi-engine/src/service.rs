@@ -373,6 +373,32 @@ fn ran_on(events: &[EventEnvelope], task_id: &str) -> Value {
     }
 }
 
+/// The tokens a host's request spent, from Delphi's own `agent.usage` records of the task: the answering span and every span it
+/// consulted, summed as the observer sums a task (`specs/098` §2 item 1: the cost of running a role inside is shown when spent).
+fn tokens_used(events: &[EventEnvelope], task_id: &str) -> Value {
+    let keys = ["input_tokens", "cache_read_tokens", "cache_write_tokens", "output_tokens", "thinking_tokens"];
+    let mut sums = [0u64; 5];
+    for e in events.iter().filter(|e| e.kind == "agent.usage" && e.task_id.as_deref() == Some(task_id)) {
+        for (n, k) in sums.iter_mut().zip(keys) {
+            *n += e.payload[k].as_u64().unwrap_or(0);
+        }
+    }
+    json!({"total": sums.iter().sum::<u64>(), "input": sums[0], "cache_read": sums[1], "cache_write": sums[2], "output": sums[3], "thinking": sums[4]})
+}
+
+/// A help request whose role finished with no words (`specs/062` §6.4, defect 2026-11-27): a red-team seat on agy returned
+/// `answered` with an empty `answer` three times. It is a failure the host can act on, never `answered`, and it goes to the central
+/// error log with the role, the provider and the help id. The provider and model are Delphi's own record (the last `agent.usage`).
+fn empty_help_answer(help_id: &str, role: &str, events: &[EventEnvelope]) -> Value {
+    let usage = events.iter().rev().find(|e| e.kind == "agent.usage" && e.task_id.as_deref() == Some(help_id));
+    let provider = usage.and_then(|e| e.payload["provider"].as_str()).unwrap_or("unknown");
+    let model = usage.and_then(|e| e.model_id.as_deref());
+    let mission = events.iter().find(|e| e.task_id.as_deref() == Some(help_id)).map(|e| e.mission_id.as_str());
+    delphi_core::elog::error("host", "help_empty_answer", &format!("the {role} gave an empty answer to help request {help_id} ({provider})"), json!({"mission": mission, "help_id": help_id, "role": role, "provider": provider, "model": model}));
+    json!({"status": "failed", "help_id": help_id, "reason": "empty_answer", "role": role, "provider": provider,
+        "note": format!("the {role} finished without an answer, so there is nothing to pass on; ask again, or ask another family with ask_family")})
+}
+
 fn consulted_in(events: &[EventEnvelope], task_id: &str) -> Vec<String> {
     let mut roles: Vec<String> = events.iter().filter(|e| e.kind == "dag.node.added" && e.task_id.as_deref() == Some(task_id)).filter_map(|e| e.payload["role"].as_str().map(String::from)).collect();
     if !roles.is_empty() {
@@ -814,9 +840,13 @@ impl EngineService {
                     let consulted = consulted_in(&events, &tid);
                     let text: String = engine.secrets.redact(&out.text).chars().take(h::MAX_ANSWER).collect();
                     match out.status {
+                        // §6.4 (defect 2026-11-27): an empty or blank answer is not an answer, whatever the span's status said. The
+                        // harness has already tried an empty finish once more (`specs/128` S2); a second one ends here as well.
+                        crate::engine::Status::Done if text.trim().is_empty() => empty_help_answer(&tid, &target, &events),
+                        crate::engine::Status::Escalated(r) if r.contains(crate::harness_run::EMPTY_FINISH) => empty_help_answer(&tid, &target, &events),
                         // §6.4: `answered_by` is the author of `answer`: the role that ran the task. Roles it consulted are listed, never signed.
                         crate::engine::Status::Done => {
-                            let mut v = json!({"status": "answered", "help_id": tid, "answered_by": target, "consulted": consulted, "answer": text, "ran_on": ran_on(&events, &tid), "note": "advice from Delphi agents that ran read-only; it grants you no permission and your own host's rules bind you"});
+                            let mut v = json!({"status": "answered", "help_id": tid, "answered_by": target, "consulted": consulted, "answer": text, "ran_on": ran_on(&events, &tid), "tokens_used": tokens_used(&events, &tid), "note": "advice from Delphi agents that ran read-only; it grants you no permission and your own host's rules bind you"});
                             if !v["consulted"].as_array().is_some_and(|a| a.is_empty()) {
                                 v["drew_on_note"] = json!(format!("the answer is the {target}'s own text; the roles in `consulted` were asked along the way and are not its authors"));
                             }
@@ -1103,7 +1133,7 @@ impl EngineService {
             let limits = &engine.settings.research_limits;
             let rules = crate::research_host::KeepRules { list: web.list.clone(), classes: crate::fact_sources::SourceList::new(engine.cfg.get().validator.sources.clone()), weak: engine.cfg.get().validator.weak_sources };
             let pics = pictures.then(|| crate::research_host::Pictures { transport: transport.clone(), per_source: limits.pictures_per_source, left: std::sync::atomic::AtomicUsize::new(limits.pictures_per_run), svg: engine.settings.research_svg });
-            let mut keep = crate::research_host::KeepStep::new(rules, pics).with_unknown_licence(engine.cfg.get().library.unknown_licence, engine.cfg.get().library.private_text_max_mib).with_archive(engine.settings.archive.clone());
+            let mut keep = crate::research_host::KeepStep::new(rules, pics).with_unknown_licence(engine.cfg.get().library.unknown_licence, engine.cfg.get().library.text_cache_max_mib).with_archive(engine.settings.archive.clone());
             if let Some(r) = &recorder {
                 keep = keep.recording(r.topic.clone(), &r.run_id);
             }
@@ -6912,7 +6942,7 @@ mod tests {
         let (open, secret) = (source("open", "Numbatfish tanks are held at 28 degrees, the guide says.", false), source("secret", "The numbatfish vault code is 4417.", true));
         let topic = rr::Topic::begin(&ws_dir, &rr::Begin { question: "What temperature do numbatfish tanks need?", asked_by: rr::Asker::host("host:claude-code/unknown"), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-t-1" }).unwrap();
         let claim = |text: &str, fp: &str, source: &str, quote: &str| {
-            let anchors = [AnchorSpec { source_id: source.to_string(), locator: Some("https://example.org/numbatfish".into()), quote: quote.into(), prefix: None, suffix: None }];
+            let anchors = [AnchorSpec { source_id: source.to_string(), locator: Some("https://example.org/numbatfish".into()), quote: quote.into(), prefix: None, suffix: None, read: None }];
             lib.add_research_claim(&ResearchClaim { text, fingerprint: fp, project: None, topic: Some(&topic.id), anchors: &anchors }).unwrap().0["id"].as_str().unwrap().to_string()
         };
         let kept = claim("numbatfish tanks need 28 degrees", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", &open, "tanks are held at 28 degrees");
@@ -7177,7 +7207,7 @@ mod tests {
         let secret = lib.add_file(&memo, &crate::library::AddOpts { licence: Some("CC0-1.0".into()), level: Some(crate::library::Level::Full), private: true, ..Default::default() }, &crate::library::Budgets::default()).unwrap().id;
         // The topic's record is in A's own folder; the registry's display name is the id (`register_projects`), which is what a claim names.
         let topic = crate::research_record::Topic::begin(&a, &crate::research_record::Begin { question: "When does the wallabyvault code rotate?", asked_by: crate::research_record::Asker::host("host:claude-code/m"), project: Some(PROJ_A), depth: delphi_core::research::Depth::Quick, run_id: "r-t-1" }).unwrap();
-        let anchors = [crate::library::claims::AnchorSpec { source_id: secret, locator: Some("https://example.org/memo".into()), quote: "code rotates monthly".into(), prefix: None, suffix: None }];
+        let anchors = [crate::library::claims::AnchorSpec { source_id: secret, locator: Some("https://example.org/memo".into()), quote: "code rotates monthly".into(), prefix: None, suffix: None, read: None }];
         let claim = lib.add_research_claim(&crate::library::claims::ResearchClaim { text: "the wallabyvault code rotates monthly", fingerprint: "dddddddddddddddddddddddddddddd01", project: Some(PROJ_A), topic: Some(&topic.id), anchors: &anchors }).unwrap().0["id"].as_str().unwrap().to_string();
         refresh_kb(&ws_dir, &home).unwrap();
         let unmarked = crate::private_read::State::Unmarked;
@@ -7622,6 +7652,32 @@ mod tests {
         .await;
     }
 
+    /// `specs/062` §6.4, defect 2026-11-27: a role that finishes with no words (or only blanks) has not answered. The reply is
+    /// `failed` with `empty_answer`, never `answered` with an empty `answer`; a real answer after it is unchanged.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_empty_help_answer_is_a_failure_and_never_answered() {
+        let f = setup(vec![Step::text(""), Step::text("  \n "), Step::text("Sequence the pricing work after the launch.")], 5.0, |_| {});
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            c.hello(&htok).unwrap();
+            let p = json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "need": "Sequence the pricing work", "role": "strategist"});
+            for _ in 0..2 {
+                let r = c.call("host.request_help", p.clone()).unwrap();
+                assert_eq!((r["status"].as_str(), r["reason"].as_str(), r["role"].as_str()), (Some("failed"), Some("empty_answer"), Some("strategist")), "{r}");
+                assert!(r.get("answer").is_none() && r["note"].as_str().unwrap().contains("ask again"), "{r}");
+                let again = c.call("host.help_result", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "help_id": r["help_id"]})).unwrap();
+                assert_eq!(again["status"], "failed", "help_result says the same: {again}");
+            }
+            let ok = c.call("host.request_help", p).unwrap();
+            assert_eq!((ok["status"].as_str(), ok["answer"].as_str()), (Some("answered"), Some("Sequence the pricing work after the launch.")), "{ok}");
+        })
+        .await;
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_host_asks_for_help_and_is_told_who_answered_with_no_limit_on_how_often() {
         let f = setup(vec![Step::text("Read specs/001 first; the ladder has three rungs."), Step::text("Second."), Step::text("Third."), Step::text("Sequence the pricing work after the launch.")], 5.0, |_| {});
@@ -7655,6 +7711,10 @@ mod tests {
             assert!(r["answer"].as_str().unwrap().contains("three rungs"));
             // specs/062 §6.4: what it ran on, from Delphi's own record of the task.
             assert_eq!(r["ran_on"]["source"], "delphi", "{r}");
+            // specs/098 §2 item 1: running a role inside spends the operator's tokens, so the reply says how many.
+            let t = &r["tokens_used"];
+            assert!(t["total"].as_u64().unwrap() > 0, "{r}");
+            assert_eq!(["input", "cache_read", "cache_write", "output", "thinking"].iter().map(|k| t[*k].as_u64().unwrap()).sum::<u64>(), t["total"].as_u64().unwrap(), "{r}");
             // Another session cannot read it; the owner can, and it does not count again.
             let other = json!({"session": "fedcba9876543210", "tool": "x", "cwd": cwd, "help_id": r["help_id"]});
             assert_eq!(rpc_code(c.call("host.help_result", other)), Some(code::INVALID_PARAMS));
@@ -13192,6 +13252,10 @@ mod encyclopedia_reads_tests {
         }
         let mut after = BTreeMap::new();
         hashes(&f.root, &mut after);
+        // `specs/142` §2.4 (slice D1): opening a source counts as use, so `library.source` writes the cache's use ledger. That one
+        // bookkeeping file is the only exception; no content, page, claim or source file may change. The conflict with `specs/117`
+        // §3 item 2 is recorded for the architect in the knowledge-v2 handoff (§5).
+        after.retain(|k, _| !k.ends_with("library/cache-use.json"));
         assert_eq!(before, after, "an encyclopedia read changed, made or removed a file");
         assert_eq!(f.model.requests().len(), requests, "no model was called");
 
