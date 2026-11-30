@@ -280,6 +280,8 @@ struct Pending {
     written: Option<i64>,
     /// How many times this process wrote the file.
     writes: u64,
+    /// Writes started on a thread of their own and not yet done ([`Library::note_use`]).
+    flushing: u32,
 }
 
 fn pending() -> &'static std::sync::Mutex<HashMap<PathBuf, Pending>> {
@@ -317,14 +319,31 @@ impl Library {
             let due = p.written.is_none_or(|w| now - w >= LEDGER_EVERY);
             if due {
                 p.written = Some(now);
+                p.flushing += 1;
             }
             due
         };
         if due {
             let lib = Library::in_home(self.root.parent().unwrap_or(&self.root));
-            std::thread::spawn(move || lib.flush_uses());
+            std::thread::spawn(move || {
+                lib.flush_uses();
+                if let Some(p) = pending().lock().unwrap_or_else(|e| e.into_inner()).get_mut(&lib.root) {
+                    p.flushing = p.flushing.saturating_sub(1);
+                }
+            });
         }
         due
+    }
+
+    /// Wait until the ledger writes [`Library::note_use`] started on threads of their own are done: a test that compares the files of a
+    /// home before and after must not catch one half-written (its temporary file beside the ledger).
+    #[cfg(test)]
+    pub(crate) fn settle_uses(&self) {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while pending().lock().unwrap_or_else(|e| e.into_inner()).get(&self.root).is_some_and(|p| p.flushing > 0) {
+            assert!(std::time::Instant::now() < end, "a use-ledger write never ended");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     /// Write the uses held in memory to the ledger now, merged with what the file holds (the later time wins) and without the
