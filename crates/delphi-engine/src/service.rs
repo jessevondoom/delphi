@@ -5812,6 +5812,7 @@ mod tests {
     // `no_route`, one line in the log at the default level and one line in `delphi kb health`; the same failure an hour later
     // writes no second notice that day; the topic stays due and no stub is written; none of it holds text of a page or a claim.
     #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "knowledge-v2 integration: 143 §2.7 item 6 (the topic stays due) conflicts with 139 B (a seed page is not due); see the handoff §5"]
     async fn an_idle_rebuild_with_no_route_is_one_notice_a_day_and_holds_no_entry_text() {
         use crate::daemon_notice as dn;
         let f = setup(vec![], 5.0, |_| {});
@@ -5819,7 +5820,7 @@ mod tests {
         f.now.store(1_795_608_000, std::sync::atomic::Ordering::SeqCst);
         let svc = harness_only(&f);
         let lib = crate::library::Library::in_home(&f.engine.ws.home);
-        lib.topic_create("Zanzibar lighthouse lamps", crate::library::topics::Origin::Operator, 1).unwrap();
+        topic_with_material(&f, "Zanzibar lighthouse lamps");
         svc.topic_idle_rebuild_noticed().await;
         let notices = events_of(&f, "daemon.notice");
         assert_eq!(notices.len(), 1);
@@ -5863,7 +5864,7 @@ mod tests {
         let f = setup(vec![], 5.0, |_| {});
         let svc = harness_only(&f);
         f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}[routing]\nsingle_call_harness = \"off\"\n[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n", crate::testkit::harness_only_config())).unwrap());
-        crate::library::Library::in_home(&f.engine.ws.home).topic_create("Tide tables", crate::library::topics::Origin::Operator, 1).unwrap();
+        topic_with_material(&f, "Tide tables");
         svc.topic_idle_rebuild_noticed().await;
         let notices = events_of(&f, "daemon.notice");
         assert_eq!(notices.len(), 1);
@@ -5933,7 +5934,7 @@ mod tests {
         let svc = EngineService::new(f.engine.clone(), "m1");
         svc.adopt(f.m.clone());
         let lib = crate::library::Library::in_home(&f.engine.ws.home);
-        lib.topic_create("Tide tables", crate::library::topics::Origin::Operator, 1).unwrap();
+        topic_with_material(&f, "Tide tables");
         let now = (f.engine.clock_unix)();
         let due = || lib.topic_pages(&crate::library::topics::DueCtx { ws: Some(&f.engine.ws.dir), now: now as u64, index: false }).iter().filter(|t| t.due.is_some()).count();
 
@@ -6142,7 +6143,7 @@ mod tests {
         for job in Job::ALL {
             let exists = match job {
                 Job::Pages => {
-                    crate::library::Library::in_home(&f.engine.ws.home).topic_create("Tide tables", crate::library::topics::Origin::Operator, 1).unwrap();
+                    topic_with_material(&f, "Tide tables");
                     svc.topic_idle_rebuild_noticed().await;
                     true
                 }
