@@ -389,8 +389,14 @@ fn row_answers(f: &Followed, mask: &dyn Fn(&str) -> String) -> Vec<Span> {
         }
         out.extend(body_spans(Row::Answer, false, "research answer", &format!("{}/results/{}", f.rel, run), answer, 1, &question, "○ not validated", Some(&f.topic.id), mask));
     }
+    // A run that drew no claim says so in its answer ("No claim could be drawn ..."): that is a report on the search, not about the
+    // subject, and a page built from it says nothing true about the subject (the live proof, 2026-11-27).
+    out.retain(|s| !s.text.trim_start().starts_with(NO_CLAIM));
     out
 }
+
+/// How a research answer that drew no claim begins (`research_run.rs`, `research_empty::answer`).
+pub const NO_CLAIM: &str = "No claim could be drawn";
 
 /// The source ids and page addresses the followed topics' records read.
 fn read_by(fs: &[Followed]) -> (BTreeSet<String>, BTreeSet<String>) {
@@ -550,6 +556,23 @@ fn row_search(lib: &Library, home: &Path, ws: &Path, side: &Value, fs: &[Followe
         out.push(Span { row: Row::Search, label: r.label, kind: r.kind, rel_path: r.rel_path, start_line: r.start_line, end_line: end, title: mask(&r.title), hash: r.hash, text, status: r.status, topic: None });
     }
     out
+}
+
+/// For tests that hand a topic rebuild its material directly: the seed that material gives, its records as search spans (row 6) and its
+/// claims as claim spans (row 7), as [`assemble`] would make them from an index and a research record.
+#[cfg(test)]
+pub fn of_material(g: &crate::library::page_search::Gathered) -> Seed {
+    let mut seed = Seed::default();
+    for r in &g.records {
+        let end = r.start_line + r.text.lines().count().saturating_sub(1);
+        seed.spans.push(Span { row: Row::Search, label: r.label.clone(), kind: r.kind.clone(), rel_path: r.rel_path.clone(), start_line: r.start_line, end_line: end, title: r.title.clone(), hash: r.hash.clone(), text: r.text.clone(), status: r.status.clone(), topic: None });
+    }
+    for c in &g.claims {
+        let id = c["id"].as_str().unwrap_or("").to_string();
+        let text = c["text"].as_str().unwrap_or("").to_string();
+        seed.spans.push(Span { row: Row::Claim, label: id.clone(), kind: "claim".into(), rel_path: format!("library/claims/{}.json", id), start_line: 1, end_line: 1, title: String::new(), hash: crate::library::page_search::claim_print(c), text, status: crate::library::pages::shown_status(crate::library::claims::status(c)), topic: None });
+    }
+    seed
 }
 
 fn row_claims(lib: &Library, side: &Value, ws: &Path, mask: &dyn Fn(&str) -> String) -> Vec<Span> {
@@ -859,6 +882,23 @@ mod tests {
             }
         }
         s
+    }
+
+    /// The live proof (2026-11-27): a research run that drew no claim answers "No claim could be drawn ...". That is a report on the
+    /// search, not about the subject, and the seed leaves it out; a run with a real answer keeps it.
+    #[test]
+    fn an_answer_that_drew_no_claim_is_not_a_span_of_the_seed() {
+        let home = tempfile::tempdir().unwrap();
+        let ws = home.path().join("workspaces/w");
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        research(&ws, "Why do estuary tides lag?", "r-1", "No claim could be drawn: 3 page(s) were read and none stated an answer. (not validated)", &[]);
+        let lib = Library::in_home(home.path());
+        let slug = lib.topics_from_research(&ws, 1).remove(0);
+        let seed = assemble(&lib, home.path(), &ws, &lib.topic_side(&slug).unwrap(), &none());
+        assert!(seed.spans.iter().all(|s| !s.text.contains("No claim could be drawn")), "{:?}", seed.spans);
+        research(&ws, "Why do estuary tides lag?", "r-2", "Estuary tides lag because the channel is shallow.", &[]);
+        let seed = assemble(&lib, home.path(), &ws, &lib.topic_side(&slug).unwrap(), &none());
+        assert!(seed.spans.iter().any(|s| s.row == Row::Answer && s.text.contains("channel is shallow")), "{:?}", seed.spans);
     }
 
     /// AC-1: the whole of a 6,000-character answer is in the seed as spans, in file order, before any span search found.

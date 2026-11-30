@@ -4,9 +4,11 @@
 //! data and the draft comes back as text the daemon still checks. External search asks the engines in `[search]` (the
 //! ratified table that names who receives queries), and what it finds enters the library as *noted, not validated*
 //! sources through the normal capture path; nothing goes straight into a page. A query that names a `private` source is
-//! not sent. A page costs a writer call and a validator call: the validator's tokens come out of the shared allowance and
-//! are journalled against the background share of `specs/040` §20, and `[library.pages] per_day` caps how many pages the
-//! daemon builds in a day. A cache hit costs nothing and passes none of these gates.
+//! not sent. A page costs a writer call and a validator call. A search page's validator tokens come out of the shared allowance
+//! and are journalled against the background share of `specs/040` §20. A topic page draws on no validator share: what its writer
+//! and validator spend is counted in the one ledger against `[library.pages] week_tokens`, a row of the admission table
+//! (`specs/139` §2.3 item 8, [`Engine::page_admission`]). `[library.pages] per_day` caps how many pages the daemon builds in a
+//! day. A cache hit costs nothing and passes none of these gates.
 
 use crate::engine::Engine;
 use crate::fact_audit::{Journal, BACKGROUND, BACKGROUND_SHARE, FLOOR_TOKENS, WEEK_SECS};
@@ -22,6 +24,18 @@ use std::sync::Arc;
 
 /// The worst case the share is asked for before a page is built: a writer's page and the validator's list.
 pub const PAGE_RESERVE: u64 = 20_000;
+
+/// What a page build sets aside against the page budget before it starts (`specs/139` §2.3 item 8): in proportion to its depth,
+/// a long page four times a summary page.
+pub fn page_reserve(depth: crate::library::page_meta::Depth) -> u64 {
+    match depth {
+        crate::library::page_meta::Depth::Long => 4 * PAGE_RESERVE,
+        _ => PAGE_RESERVE,
+    }
+}
+
+/// How the refusal of the page budget begins ([`Engine::page_admission`]).
+pub const PAGE_BUDGET_SPENT: &str = "this week's page budget is spent";
 /// Results captured from one external search.
 pub const EXTERNAL_CAPTURES: usize = 3;
 /// Reputable sources captured when expanding an encyclopedia search page (`specs/097` §4.2).
@@ -326,6 +340,63 @@ impl Engine {
         .unwrap_or_default()
     }
 
+    /// "Seed now, expand at idle" (`specs/139` §2.5): when a research run ends `done` or `partial`, and when a host's `record_research`
+    /// returns. The research topic's topic page is made if it has none, and its seed page is written at once: no model is called, so it
+    /// is never paused and counts against no budget. A topic whose page the writer wrote keeps it (its due check sees the new research),
+    /// and a seed page whose spans did not change is not written again. Then the writer's expansion is queued for the next idle time,
+    /// ahead of older due topics. `None` when pages are off, `[library.pages] build_after_research = false`, or no topic follows the
+    /// research (a private one). Otherwise `{slug, outcome}`: `seed`, the written page's outcome, `waiting` when the research gives the
+    /// seed nothing yet, or `check_failed`. Fixed words only.
+    pub async fn seed_after_research(self: &Arc<Self>, research_topic: &str) -> Option<serde_json::Value> {
+        use crate::library::topics::{DueCtx, SeedRequest, SEED_EXPANSION};
+        let settings = self.cfg.get().library.pages.clone();
+        if !settings.enabled || !settings.build_after_research {
+            return None;
+        }
+        let now = (self.clock_unix)().max(0) as u64;
+        let (home, ws, id) = (self.ws.home.clone(), self.ws.dir.clone(), research_topic.to_string());
+        let topic = tokio::task::spawn_blocking(move || {
+            let lib = Library::in_home(&home);
+            lib.topics_from_research(&ws, now);
+            let t = lib.topic_for_research(&id)?;
+            let due = lib.topic_due(&t.side, &DueCtx { ws: Some(&ws), now, index: false });
+            Some((t, due))
+        })
+        .await
+        .ok()??;
+        let (topic, due) = topic;
+        let lib = Library::in_home(&self.ws.home);
+        let seeded = topic.outcome.as_deref() == Some(crate::library::page_validate::Outcome::Seed.as_str());
+        let outcome = match topic.outcome.clone() {
+            // A page the writer wrote stands; the new research makes it due by its own check.
+            Some(o) if !seeded => o,
+            // A seed page that nothing changed is not written again.
+            Some(o) if due.as_deref() == Some(SEED_EXPANSION) => o,
+            _ => {
+                let seed = self.topic_seed(&topic.side).await;
+                let gaps = lib.topic_gaps(&topic.side, &self.ws.dir);
+                let held = lib.held();
+                let req = SeedRequest { slug: &topic.slug, now, settings: &settings, style: crate::library::bib::Format::Apa, seed: &seed, held: &held, gaps: &gaps, cancel: None };
+                match lib.topic_seed_build(req) {
+                    Ok(e) => e.outcome.unwrap_or_default(),
+                    Err(e) => {
+                        let word = if e.starts_with(crate::topic_seed::WAITING) { "waiting" } else if e.starts_with("check_failed") { "check_failed" } else { "failed" };
+                        return Some(json!({"slug": topic.slug, "outcome": word}));
+                    }
+                }
+            }
+        };
+        let _ = lib.topic_queue_expansion(&topic.slug, now);
+        Some(json!({"slug": topic.slug, "outcome": outcome}))
+    }
+
+    /// The page of the topic that follows `research_topic`, as a research result names it (`specs/139` §2.5 item 4): its slug and outcome
+    /// (`null` before any page). Reads only.
+    pub fn research_page(&self, research_topic: &str) -> Option<serde_json::Value> {
+        let t = Library::in_home(&self.ws.home).topic_for_research(research_topic)?;
+        Some(json!({"slug": t.slug, "outcome": t.outcome}))
+    }
+
     /// Rebuild one topic's page now (`specs/117` §2 item 2): the operator's `delphi pages rebuild`, or the idle rebuild. The writer and the
     /// validator are the search page's; the validator's tokens are journalled against the background share, as a search page's are.
     pub async fn topic_rebuild(self: &Arc<Self>, slug: &str) -> Result<crate::library::topics::TopicEntry, String> {
@@ -338,8 +409,19 @@ impl Engine {
         self.topic_rebuild_with(slug, cancel, &mut false).await
     }
 
-    /// The rebuild; `material` is set when the library had something for the page, so the writer was to be asked.
+    /// The rebuild; `material` is set when the library had something for the page, so the writer was to be asked. A rebuild is the
+    /// `pages` job (`specs/139` §2.3 item 8): one asked for outside the daemon's idle job or a page command (the app's button) runs as
+    /// a page command, so its calls are counted against the page budget like any other page's.
     async fn topic_rebuild_with(self: &Arc<Self>, slug: &str, cancel: Option<&crate::library::topics::Cancel>, material: &mut bool) -> Result<crate::library::topics::TopicEntry, String> {
+        use crate::daemon_notice::{current_command, current_job, in_command, Job};
+        if current_job() == Some(Job::Pages) || current_command().is_some_and(|(j, _)| j == Job::Pages) {
+            self.topic_rebuild_in_job(slug, cancel, material).await
+        } else {
+            in_command(Job::Pages, false, self.topic_rebuild_in_job(slug, cancel, material)).await
+        }
+    }
+
+    async fn topic_rebuild_in_job(self: &Arc<Self>, slug: &str, cancel: Option<&crate::library::topics::Cancel>, material: &mut bool) -> Result<crate::library::topics::TopicEntry, String> {
         let settings = self.cfg.get().library.pages.clone();
         if !settings.enabled {
             return Err("generated pages are off ([library.pages] enabled = false)".into());
@@ -349,10 +431,13 @@ impl Engine {
         let now = (self.clock_unix)();
         let gathered = self.topic_material(&side).await;
         let seed = self.topic_seed(&side).await;
-        *material = !gathered.is_empty();
-        // The page check resolves `[s-kb-...]` and `[f-...]` against these records and nothing else.
+        // The writer expands the seed (`specs/139` §2.3): its spans are material as much as what the search gathered.
+        *material = !gathered.is_empty() || !seed.is_empty();
+        let gathered = lib.expansion_material(&seed, gathered);
+        // The page check resolves `[s-kb-...]` and `[f-...]` against these records (the seed's spans and the gathered) and nothing else.
         let gaps = lib.topic_gaps(&side, &self.ws.dir);
-        let slugs = lib.topic_slugs();
+        // A `page:` link may name a topic by an old slug: it resolves through the topic's aliases.
+        let slugs = lib.topic_link_names();
         let lib = lib.with_records(gathered.records.clone()).with_topic_slugs(slugs);
         // No writer can be reached (an install with only harnesses, `specs/139` O7): the page is the seed, which calls no model. The
         // idle rebuild still raises its `no_route` notice for it (`specs/143` §2.7 item 6: the seed page stands, the cause is shown).
@@ -361,22 +446,62 @@ impl Engine {
             let req = crate::library::topics::SeedRequest { slug, now: now.max(0) as u64, settings: &settings, style: crate::library::bib::Format::Apa, seed: &seed, held: &held, gaps: &gaps, cancel };
             return lib.topic_seed_build(req);
         };
-        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.max_tokens };
+        // A topic page is written at the `long` depth, under its own cap (`specs/139` §2.3 item 4).
+        let writer = EnginePageWriter { engine: self.clone(), key: key.clone(), max_tokens: settings.long_max_tokens };
         let validator = EnginePageValidator { engine: self.clone(), writer_family: Some(key.family.clone()), writer_model: Some(key.model_id.clone()) };
-        let ledger = self.validator.ledger();
-        let state = state_dir(&self.ws.dir);
-        let week = crate::fact_serve::shares_of(&self.ws.dir, "pages").install_week;
-        let gate = move || share_allows(&state, week, now);
-        let before = ledger.spent();
+        // A topic page draws on no validator share (`specs/139` §2.3 item 8): its validator reserves from an allowance of its own build,
+        // and nothing is journalled against the background share. What it spends is in the one ledger, as the `pages` job's.
+        let ledger = crate::fact_judge::TokenLedger::new(settings.week_tokens.max(page_reserve(crate::library::page_meta::Depth::Long)));
+        let (engine, gate_key) = (self.clone(), key.clone());
+        let gate = move || engine.page_admission(&gate_key, crate::library::page_meta::Depth::Long);
         let held = lib.held();
         let req = crate::library::topics::TopicRequest { slug, now: now.max(0) as u64, settings: &settings, style: crate::library::bib::Format::Apa, gathered, gaps, seed, held: &held, cancel };
-        let built = lib.topic_rebuild(req, &writer, &validator, &ledger, &gate).await;
-        // Written whether the rebuild was built, failed or was stopped after its writer was called: the tokens were spent.
-        let used = ledger.spent().saturating_sub(before);
-        if used > 0 {
-            Journal::new(&state_dir(&self.ws.dir)).append("span", json!({"mission": BACKGROUND, "tokens": used, "page": true}), now);
+        lib.topic_rebuild(req, &writer, &validator, &ledger, &gate).await
+    }
+
+    /// May a page of `depth`, written through `key`, start now (`specs/139` §2.3 item 8)? The one admission function decides
+    /// ([`crate::job_admission::job_may_run`]), over the one ledger: the page switches (read by `job_switched_on`, with `[bridge.jobs]
+    /// pages` when the bridge serves the page), the bridge's limits when it does, and the page budget with this page's reserve. The
+    /// origin is the build's: the daemon's idle job, or a command. `Err` is why not, in fixed words; the build keeps its seed.
+    pub(crate) fn page_admission(&self, key: &PoolKey, depth: crate::library::page_meta::Depth) -> Result<(), String> {
+        use crate::daemon_notice::{current_command, current_job, Cause, Job};
+        use crate::job_admission::{self as adm, Admission, Origin};
+        let cfg = self.cfg.get();
+        let bridged_ep = cfg.endpoint(&key.endpoint_id).filter(|e| e.path == delphi_adapter::config::AccessPath::Harness);
+        let bridged = bridged_ep.is_some();
+        let harness = bridged_ep.and_then(|e| e.harness.clone()).unwrap_or_else(|| "claude".into());
+        let origin = match (current_job(), current_command()) {
+            (Some(Job::Pages), _) => Origin::Idle,
+            (_, Some((Job::Pages, true))) => Origin::Confirmed,
+            _ => Origin::Command,
+        };
+        let credential = if bridged {
+            match cfg.bridge.credential_for(&harness) {
+                Some(r) => adm::credential_id(r),
+                None => return Err(format!("no credential is set for the bridge ({}); the topic stays due", delphi_adapter::config::BridgeConfig::credential_key(&harness))),
+            }
+        } else {
+            crate::summary::endpoint_credential(&key.endpoint_id)
+        };
+        let calls = adm::Ledger::in_home(&self.ws.home).calls();
+        let now = (self.clock_unix)();
+        let reserve = page_reserve(depth);
+        let inputs = adm::Inputs { now, calls: &calls, limits: &cfg.bridge.limits, switched_on: self.job_switched_on(Some(Job::Pages), origin, &cfg, bridged), consolidate_tokens: cfg.memory.consolidate_tokens, summary_week_tokens: cfg.library.summary_week_tokens, pages_week_tokens: cfg.library.pages.week_tokens, reserve, bridged, last_active: self.bridge.last_active.load(std::sync::atomic::Ordering::SeqCst) };
+        match adm::job_may_run(Some(Job::Pages), origin, &credential, &inputs) {
+            Admission::Admit => Ok(()),
+            Admission::Wait(_) => Err("the bridge asks idle work to wait (the operator is at work, or quota was spent); the topic stays due".into()),
+            Admission::Refuse(Cause::NoRoute) => Err("pages are switched off for this run ([library.pages] or [bridge.jobs] pages); the topic stays due".into()),
+            Admission::Refuse(Cause::Quota) => Err("the subscription's quota is spent; the topic stays due".into()),
+            Admission::Refuse(_) => {
+                let spent = adm::week_spent(&calls, Job::Pages, now);
+                let budget = cfg.library.pages.week_tokens;
+                if spent.saturating_add(reserve) > budget {
+                    Err(format!("{PAGE_BUDGET_SPENT} ({spent} of {budget} tokens in seven days; a {} page reserves {reserve}); the topic stays due and its seed stands", depth.as_str()))
+                } else {
+                    Err("the bridge's limits for now are reached; the topic stays due".into())
+                }
+            }
         }
-        built
     }
 
     /// The idle rebuild (`specs/117` §2 item 3): make a topic for each research topic that has none, then rebuild the due topic that
@@ -401,11 +526,13 @@ impl Engine {
         }
         lib.topics_from_research(&self.ws.dir, now);
         let ctx = crate::library::topics::DueCtx { ws: Some(&self.ws.dir), now, index: true };
-        use crate::library::topics::SEED_EXPANSION;
+        use crate::library::topics::{EXPANSION_QUEUED, SEED_EXPANSION};
         let expand_only = |t: &crate::library::topics::TopicEntry| t.due.as_deref() == Some(SEED_EXPANSION);
+        let queued = |t: &crate::library::topics::TopicEntry| t.side[EXPANSION_QUEUED].as_u64();
         let mut due: Vec<_> = lib.topic_pages(&ctx).into_iter().filter(|t| t.due.is_some()).collect();
-        // A page with something new comes first; a seed page that waits only for its expansion after it (`specs/139` §2.5 item 1).
-        due.sort_by_key(|t| (expand_only(t), t.built.is_some(), t.built.unwrap_or(0)));
+        // An expansion queued when research ended comes first, the earliest first (`specs/139` §2.5 item 1); then a page with something
+        // new; then a seed page that waits only for its expansion.
+        due.sort_by_key(|t| (queued(t).is_none(), queued(t).unwrap_or(0), expand_only(t), t.built.is_some(), t.built.unwrap_or(0)));
         let first = due.first()?;
         let slug = if !expand_only(first) {
             first.slug.clone()
@@ -414,11 +541,12 @@ impl Engine {
             // counted again at the next idle time (`specs/143` §2.7 item 6).
             return Some(IdleRebuild { built: Err(NO_WRITER.into()), cause: Some(Cause::NoRoute) });
         } else {
-            // The first seed page the writer has material for, of a bounded few: one with nothing to give the writer is left as it is.
+            // The first seed page the writer has material for, of a bounded few: its seed's spans (`specs/139` §2.3) or what the search
+            // gathers. One with nothing to give the writer is left as it is.
             let mut pick = None;
             for t in due.iter().take(EXPANSION_CANDIDATES) {
                 let Some(side) = lib.topic_side(&t.slug) else { continue };
-                if !self.topic_material(&side).await.is_empty() {
+                if !self.topic_seed(&side).await.is_empty() || !self.topic_material(&side).await.is_empty() {
                     pick = Some(t.slug.clone());
                     break;
                 }
@@ -434,11 +562,16 @@ impl Engine {
         }
         let mut material = false;
         let built = self.topic_rebuild_with(&slug, None, &mut material).await;
+        // The writer tried a queued expansion and the seed stands: it waits as any seed page does from now on, not first in line. A build
+        // that was not admitted (`per_day`, the share) did not try it, and it stays queued.
+        if matches!(&built, Err(e) if e.starts_with(crate::library::topics::SEED_STANDS) && !e.contains(crate::library::topics::NOT_ADMITTED)) {
+            lib.topic_unqueue(&slug);
+        }
         let cause = match &built {
             Err(e) if e == NO_WRITER => Some(Cause::NoRoute),
             // A seed page built because no writer could be reached: the page stands, and the missing route is still the cause.
             Ok(t) if t.outcome.as_deref() == Some("seed") && self.writer_key().is_none() => Some(Cause::NoRoute),
-            Err(e) if e.starts_with(SHARE_SPENT) => Some(Cause::Budget),
+            Err(e) if e.starts_with(SHARE_SPENT) || e.contains(SHARE_SPENT) || e.contains(PAGE_BUDGET_SPENT) => Some(Cause::Budget),
             // The writer's page of a seed failed its check and the seed stands; a failed writer call has left its own cause.
             Err(e) if material && e.starts_with(crate::library::topics::SEED_STANDS) && e.contains("check") => Some(Cause::CheckFailed),
             Ok(t) if material && t.outcome.as_deref() == Some("claims_only") => Some(Cause::CheckFailed),
@@ -453,9 +586,9 @@ impl Engine {
 mod tests {
     use crate::testkit::*;
 
-    /// `specs/117` §2 item 3 with `specs/139` §2.2: the idle rebuild does nothing with `auto_rebuild = false`, builds a due topic
-    /// otherwise, and then has nothing left to do. A topic with nothing gathered gets its seed page, so no model is called (AC-3); a topic
-    /// with no span is waiting for material and gets no page (AC-4).
+    /// `specs/117` §2 item 3 with `specs/139` §2.2 and §2.3: the idle rebuild does nothing with `auto_rebuild = false`, and otherwise asks
+    /// the writer to expand a due topic's seed; a writer that gives nothing leaves the seed as the page (AC-3, AC-6), and a later failure
+    /// writes no new version. A topic with no span is waiting for material and gets no page (AC-4).
     #[tokio::test]
     async fn the_idle_rebuild_builds_a_due_topic_only_when_it_is_on() {
         use crate::research_record::{Asker, Begin, Topic};
@@ -469,13 +602,163 @@ mod tests {
         f.engine.cfg.set(delphi_adapter::config::Config::parse(&off).unwrap());
         assert!(f.engine.topic_idle_rebuild().await.is_none(), "off: nothing is rebuilt");
         f.engine.cfg.set(delphi_adapter::config::Config::parse(crate::testkit::CONFIG).unwrap());
-        let built = f.engine.topic_idle_rebuild().await.expect("a due topic").expect("built");
-        assert_eq!((built.slug.as_str(), built.version, built.outcome.as_deref()), ("how-do-zyxquor-lamps-vromble", 1, Some("seed")));
-        let md = std::fs::read_to_string(lib.root().join("pages/how-do-zyxquor-lamps-vromble.md")).unwrap();
+        // The writer is asked to expand the seed (`specs/139` §2.3) and gives nothing here: the seed is the page, with outcome `seed`.
+        let err = f.engine.topic_idle_rebuild().await.expect("a due topic").unwrap_err();
+        assert!(err.starts_with(crate::library::topics::SEED_STANDS), "{err}");
+        let built = lib.topic_side("zyxquor-lamps-vromble").unwrap();
+        assert_eq!((built["version"].as_u64(), built["outcome"].as_str()), (Some(1), Some("seed")));
+        let md = std::fs::read_to_string(lib.root().join("pages/zyxquor-lamps-vromble.md")).unwrap();
         assert!(md.contains(crate::topic_seed::SEED_BANNER) && md.contains("Zyxquor lamps vromble on a mercury bath."), "{md}");
-        assert!(f.engine.topic_idle_rebuild().await.is_none(), "nothing is due any more");
         assert!(std::fs::read(lib.root().join("pages/lighthouse-lamps.md")).is_err(), "no stub");
-        assert_eq!(f.model.requests().len(), 0);
-        assert_eq!(lib.pages_today(u64::MAX / 2), 0, "a seed counts against no page budget");
+        // The seed stays: a second try that fails again writes no new version.
+        let _ = f.engine.topic_idle_rebuild().await;
+        assert_eq!(lib.topic_side("zyxquor-lamps-vromble").unwrap()["version"].as_u64(), Some(1));
+        assert!(lib.topic_versions("zyxquor-lamps-vromble").unwrap().is_empty());
+    }
+
+    /// `specs/139` AC-10 (slice E): when research ends, its topic's seed page is written at once with no model call and the writer's
+    /// expansion is queued; the next idle rebuild asks the writer for it ahead of an older due topic. A seed the writer could not expand
+    /// stands and leaves the queue. With `build_after_research = false` none of it happens and the older topic goes first.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_queued_expansion_runs_ahead_of_an_older_due_topic_unless_the_trigger_is_off() {
+        use crate::library::topics::EXPANSION_QUEUED;
+        use crate::research_record::{Asker, Begin, Topic};
+        for on in [true, false] {
+            let f = setup(vec![], 5.0, |_| {});
+            if !on {
+                let off = crate::testkit::CONFIG.replace("[access]", "[library.pages]\nbuild_after_research = false\n[access]");
+                f.engine.cfg.set(delphi_adapter::config::Config::parse(&off).unwrap());
+            }
+            let ws = f.engine.ws.dir.clone();
+            let lib = crate::library::Library::in_home(&f.engine.ws.home);
+            let doc = f.engine.ws.home.join("tides.md");
+            std::fs::write(&doc, "# Tides\n\nThe tide comes in twice a day.\n").unwrap();
+            let s = lib.add_file(&doc, &crate::library::AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &crate::library::Budgets::default()).unwrap().id;
+            let anchor = crate::library::claims::AnchorSpec { source_id: s, locator: Some("§1".into()), quote: "twice a day".into(), ..Default::default() };
+            let c = lib.add_claim("Tides come twice a day.", &Default::default(), &[anchor]).unwrap()["id"].as_str().unwrap().to_string();
+            let run = |q: &str, id: &str, answer: &str| {
+                let t = Topic::begin(&ws, &Begin { question: q, asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: id }).unwrap();
+                t.finish(id, "done", Some(&serde_json::json!({"answer": answer, "claims": [&c]})), std::slice::from_ref(&c), None, 0).unwrap();
+                t
+            };
+            // The older topic: made at an earlier idle time and never built, so it is due.
+            run("Are anchor tides early?", "r-1", "Anchor tides come early in spring.");
+            lib.topics_from_research(&ws, 1);
+            let newer = run("How do lighthouse lamps turn?", "r-2", "Lighthouse lamps turn on a mercury bath.");
+            let page = f.engine.seed_after_research(&newer.id).await;
+            let side = lib.topic_side("lighthouse-lamps-turn");
+            if on {
+                assert_eq!(page, Some(serde_json::json!({"slug": "lighthouse-lamps-turn", "outcome": "seed"})));
+                let side = side.expect("the topic was made");
+                assert!(side[EXPANSION_QUEUED].is_u64(), "{side}");
+                let md = std::fs::read_to_string(lib.root().join("pages/lighthouse-lamps-turn.md")).unwrap();
+                assert!(md.contains(crate::topic_seed::SEED_BANNER) && md.contains("Lighthouse lamps turn on a mercury bath."), "{md}");
+                assert_eq!(f.model.requests().len(), 0, "the seed calls no model");
+                assert_eq!(f.engine.seed_after_research(&newer.id).await, page, "nothing changed: the seed is not written again");
+                assert_eq!(lib.topic_versions("lighthouse-lamps-turn").unwrap().len(), 0);
+            } else {
+                assert_eq!(page, None);
+                assert!(side.is_none(), "the trigger is off: no topic and no page until an idle time");
+            }
+            let r = f.engine.topic_idle_rebuild_report().await.expect("a due topic");
+            let first = f.model.requests().first().map(|s| s.body.to_string()).unwrap_or_default();
+            if on {
+                assert!(first.contains("QUERY: Lighthouse lamps turn"), "the queued expansion goes first: {first}");
+                assert!(r.built.unwrap_err().starts_with(crate::library::topics::SEED_STANDS), "the writer failed and the seed stands");
+                let side = lib.topic_side("lighthouse-lamps-turn").unwrap();
+                assert_eq!((side["outcome"].as_str(), side[EXPANSION_QUEUED].is_null()), (Some("seed"), true), "tried once, it leaves the queue");
+            } else {
+                assert!(first.contains("QUERY: Anchor tides early"), "the older due topic goes first: {first}");
+            }
+        }
+    }
+
+    /// `specs/139` AC-11 (slice F): the reserve a page build asks of the page budget is in proportion to its depth: a long page reserves
+    /// four times what a summary page does.
+    #[test]
+    fn a_long_page_reserves_four_times_a_summary_page() {
+        use crate::library::page_meta::Depth;
+        assert_eq!(super::page_reserve(Depth::Long), 4 * super::page_reserve(Depth::Summary));
+        assert_eq!(super::page_reserve(Depth::Summary), super::PAGE_RESERVE);
+    }
+
+    /// `specs/139` AC-11 (slice F): with `week_tokens` spent (in the one ledger, by pages served elsewhere), a due topic is not written:
+    /// no writer is asked, its seed page stands, it stays due, the idle job's cause is `budget`, and `delphi kb health` says so. What was
+    /// left would fit a summary page's reserve and not a long page's. Once the budget has room, the topic page's calls (through an API
+    /// endpoint here) are counted in the one ledger as the `pages` job's, and nothing is journalled against the validator's share.
+    #[tokio::test]
+    async fn a_spent_page_budget_keeps_the_seed_and_a_page_is_never_charged_to_the_validators_share() {
+        use crate::daemon_notice::Job;
+        use crate::job_admission::{week_spent, Call, Ledger, Origin};
+        use crate::library::topics::{NOT_ADMITTED, SEED_STANDS};
+        use crate::research_record::{Asker, Begin, Topic};
+        let f = setup(vec![], 5.0, |_| {});
+        let lib = crate::library::Library::in_home(&f.engine.ws.home);
+        let t = Topic::begin(&f.engine.ws.dir, &Begin { question: "How do zyxquor lamps vromble?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+        t.finish("r-1", "done", Some(&serde_json::json!({"answer": "Zyxquor lamps vromble on a mercury bath.\n\nThey turn once a minute.", "claims": []})), &[], None, 0).unwrap();
+        let now = (f.engine.clock_unix)();
+        let budget = f.engine.cfg.get().library.pages.week_tokens;
+        assert_eq!(budget, 600_000);
+        // 550,000 tokens of pages two days ago, through another credential: the week is the job's, whatever served it. 50,000 are
+        // left: a summary page's reserve (20,000) would fit, a long page's (80,000) does not.
+        let ledger = Ledger::in_home(&f.engine.ws.home);
+        let spent = budget - 50_000;
+        ledger.start(&Call { id: "old".into(), at: now - 2 * 86_400, job: Some(Job::Pages), origin: Origin::Command, credential: "elsewhere".into(), endpoint: "x".into(), tokens: spent, outcome: None });
+        ledger.end("old", now - 2 * 86_400 + 5, Some(spent), false, "ok");
+        assert!(super::page_reserve(crate::library::page_meta::Depth::Summary) <= budget - spent && super::page_reserve(crate::library::page_meta::Depth::Long) > budget - spent);
+
+        let (report, _) = crate::daemon_notice::in_job(Job::Pages, f.engine.topic_idle_rebuild_report()).await;
+        let report = report.expect("a due topic");
+        let err = report.built.unwrap_err();
+        assert!(err.starts_with(SEED_STANDS) && err.contains(NOT_ADMITTED) && err.contains(super::PAGE_BUDGET_SPENT), "{err}");
+        assert_eq!(report.cause, Some(crate::daemon_notice::Cause::Budget));
+        assert_eq!(f.model.requests().len(), 0, "no writer is asked");
+        let side = lib.topic_side("zyxquor-lamps-vromble").unwrap();
+        assert_eq!(side["outcome"].as_str(), Some("seed"), "the seed stands");
+        let due = lib.topic_pages(&crate::library::topics::DueCtx { ws: Some(&f.engine.ws.dir), now: now as u64, index: false });
+        assert!(due.iter().any(|t| t.slug == "zyxquor-lamps-vromble" && t.due.is_some()), "the topic stays due");
+        // `delphi kb health` says so.
+        let h = crate::knowledge_health::gather(&f.engine.ws.home, &f.engine.ws.dir, now);
+        assert_eq!(h.pages_week, Some((spent, budget)));
+        assert!(h.lines(now).iter().any(|l| l.text.starts_with("pages: 1 due, this week's page budget is spent (550000 of 600000 tokens")), "{:?}", h.lines(now).iter().map(|l| l.text.clone()).collect::<Vec<_>>());
+        assert_eq!(h.to_json()["pages_week"], serde_json::json!({"due": 1, "spent": spent, "week_tokens": budget}));
+
+        // A week later the budget has room: the writer is asked, through an API endpoint, and its call is the `pages` job's in the
+        // one ledger. Nothing is journalled against the validator's share.
+        f.now.store(now + 8 * 86_400, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(crate::knowledge_health::gather(&f.engine.ws.home, &f.engine.ws.dir, now + 8 * 86_400).pages_week, None, "nothing to say");
+        let (report, _) = crate::daemon_notice::in_job(Job::Pages, f.engine.topic_idle_rebuild_report()).await;
+        assert!(report.expect("still due").built.unwrap_err().starts_with(SEED_STANDS), "the scripted writer gives nothing");
+        assert!(!f.model.requests().is_empty(), "the writer was asked");
+        let calls = ledger.calls();
+        let page_calls: Vec<&Call> = calls.iter().filter(|c| c.id != "old").collect();
+        assert!(!page_calls.is_empty() && page_calls.iter().all(|c| c.job == Some(Job::Pages) && c.origin == Origin::Idle && c.credential == crate::summary::endpoint_credential(&c.endpoint) && c.outcome.is_some()), "{page_calls:?}");
+        assert!(week_spent(&calls, Job::Pages, now + 8 * 86_400) > 0, "the page's tokens count against the page budget");
+        let journal = crate::fact_audit::Journal::new(&crate::fact_mode::state_dir(&f.engine.ws.dir)).all();
+        assert!(!journal.iter().any(|e| e["kind"] == "span" && e["mission"] == crate::fact_audit::BACKGROUND), "a topic page draws on no validator share: {journal:?}");
+        assert!(crate::fact_audit::background_allows(&crate::fact_mode::state_dir(&f.engine.ws.dir), 1_000_000, now + 8 * 86_400, 100_000).is_ok());
+    }
+
+    /// `specs/139` AC-11 (slice F): a rebuild the operator asks for outside a page command (the app's button) is the `pages` job too, so
+    /// a spent page budget stops it before its writer as it stops the idle rebuild, and the seed stands.
+    #[tokio::test]
+    async fn a_rebuild_outside_a_page_command_is_held_to_the_page_budget() {
+        use crate::daemon_notice::Job;
+        use crate::job_admission::{Call, Ledger, Origin};
+        use crate::research_record::{Asker, Begin, Topic};
+        let f = setup(vec![], 5.0, |_| {});
+        let t = Topic::begin(&f.engine.ws.dir, &Begin { question: "How do zyxquor lamps vromble?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+        t.finish("r-1", "done", Some(&serde_json::json!({"answer": "Zyxquor lamps vromble on a mercury bath.", "claims": []})), &[], None, 0).unwrap();
+        let lib = crate::library::Library::in_home(&f.engine.ws.home);
+        lib.topics_from_research(&f.engine.ws.dir, 1);
+        let now = (f.engine.clock_unix)();
+        let ledger = Ledger::in_home(&f.engine.ws.home);
+        ledger.start(&Call { id: "old".into(), at: now - 60, job: Some(Job::Pages), origin: Origin::Command, credential: "elsewhere".into(), endpoint: "x".into(), tokens: 600_000, outcome: None });
+        let err = f.engine.topic_rebuild("zyxquor-lamps-vromble").await.unwrap_err();
+        assert!(err.contains(super::PAGE_BUDGET_SPENT), "{err}");
+        assert_eq!(f.model.requests().len(), 0, "no writer is asked");
+        // A typed confirmation passes the page budget, as it passes the bridge's daily cap.
+        let _ = crate::daemon_notice::in_command(Job::Pages, true, f.engine.topic_rebuild("zyxquor-lamps-vromble")).await;
+        assert!(!f.model.requests().is_empty(), "confirmed: the writer is asked");
     }
 }

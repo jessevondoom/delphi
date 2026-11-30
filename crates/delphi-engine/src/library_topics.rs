@@ -8,10 +8,16 @@
 //! and `.json`, so the versions are listed and readable; the new record carries one line, computed by code from the two texts,
 //! that says what changed (`3 statements added, 1 source replaced`). Nothing in the line is a model's.
 //!
-//! **Seeded** (`specs/139` §2.2; slice B). When the writer has nothing gathered, or no writer can be reached, the page is the topic's
-//! seed ([`Library::topic_seed_build`]): the research's own words, assembled and checked by code, with outcome `seed` and its own banner.
-//! It calls no model and counts against no budget. A topic with no span gets no page: it is `waiting for material`. The stub that said
-//! the library held nothing is no longer written.
+//! **Seeded** (`specs/139` §2.2; slice B). When no writer can be reached, the page is the topic's seed ([`Library::topic_seed_build`]):
+//! the research's own words, assembled and checked by code, with outcome `seed` and its own banner. It calls no model and counts against
+//! no budget. A topic with no span gets no page: it is `waiting for material`. The stub that said the library held nothing is no longer
+//! written.
+//!
+//! **Expanded** (`specs/139` §2.3; slice C). The writer writes a topic page at the `long` depth from the seed page, given as
+//! `DRAFT TO EXPAND`, and the spans, claims, sources and assets as records; the page is capped at `[library.pages] long_max_tokens`.
+//! Every rebuild assembles the seed again from the stored documents: the page it replaces and its versions are read only for the change
+//! line and to keep the version, never put in a brief. When the writer errors, its page fails the check, or the budget or the share
+//! refuses the call, the seed is the page ([`Library::topic_keep_seed`]); the claims alone never are.
 //!
 //! **Due.** A page is due when it has never been built, a claim or source it was built from changed or left the library, a
 //! claim of one of its research topics is not yet in it, or its lifetime has passed ([`Library::topic_due`]). The daemon rebuilds
@@ -71,6 +77,163 @@ pub fn slug_for(title: &str) -> String {
     let s = slug(title);
     let s = if s.is_empty() { "topic".to_string() } else { s };
     if valid_slug(&s) { s } else { format!("topic-{}", s.chars().take(MAX_SLUG - 6).collect::<String>().trim_end_matches('-')) }
+}
+
+/// The longest title a `subject` or the writer may give (`specs/139` §2.4 item 3).
+pub const MAX_CONCEPT_TITLE: usize = 80;
+/// The lead-ins a derived title loses, and that a `subject` or a writer's title may not begin with (`specs/139` §2.4 item 2).
+pub const LEAD_INS: [&str; 11] = ["what is", "what are", "how do", "how does", "how to", "why", "should", "can", "is", "are", "does"];
+/// Words that do not count as shared between a title and its question.
+const STOP_WORDS: [&str; 24] = ["a", "an", "the", "of", "and", "or", "to", "in", "on", "for", "with", "by", "at", "from", "as", "it", "its", "be", "this", "that", "what", "how", "why", "which"];
+
+/// Where a topic's title came from (`specs/139` §2.4 item 1), best first. A sidecar with no `title_source` is read as `operator`
+/// when the operator made the topic and `question` otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TitleSource {
+    Operator,
+    Subject,
+    Writer,
+    Derived,
+    Question,
+}
+
+impl TitleSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TitleSource::Operator => "operator",
+            TitleSource::Subject => "subject",
+            TitleSource::Writer => "writer",
+            TitleSource::Derived => "derived",
+            TitleSource::Question => "question",
+        }
+    }
+
+    /// The source a topic's record names.
+    pub fn of(side: &Value) -> TitleSource {
+        match side["title_source"].as_str() {
+            Some("operator") => TitleSource::Operator,
+            Some("subject") => TitleSource::Subject,
+            Some("writer") => TitleSource::Writer,
+            Some("derived") => TitleSource::Derived,
+            Some("question") => TitleSource::Question,
+            _ if side["origin"]["kind"] == "operator" => TitleSource::Operator,
+            _ => TitleSource::Question,
+        }
+    }
+
+    /// A title from a better source may replace this one: only a title made by code from the question (`derived`, `question`).
+    pub fn replaceable(self) -> bool {
+        matches!(self, TitleSource::Derived | TitleSource::Question)
+    }
+}
+
+/// The words of `s` that count when a title and a question are compared: lowercase letters and digits, stop words left out.
+fn content_words(s: &str) -> BTreeSet<String> {
+    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty() && !STOP_WORDS.contains(w)).map(String::from).collect()
+}
+
+/// The lead-in `s` begins with, as whole words and in any case, if any.
+fn lead_in(s: &str) -> Option<&'static str> {
+    let s = s.trim_start();
+    LEAD_INS.iter().copied().filter(|l| s.len() >= l.len() && s.as_bytes()[..l.len()].eq_ignore_ascii_case(l.as_bytes()) && s.is_char_boundary(l.len()) && s[l.len()..].chars().next().is_none_or(|c| !c.is_alphanumeric())).max_by_key(|l| l.len())
+}
+
+/// The title code makes from a question (`specs/139` §2.4 item 2, `derived`): the lead-ins of [`LEAD_INS`] at its start and its
+/// closing question mark removed, the first letter made a capital. `None` when nothing is left, or what is left is still a question
+/// or longer than [`MAX_CONCEPT_TITLE`]: the title is then the question.
+pub fn derived_title(question: &str) -> Option<String> {
+    let mut t = norm_ws(&question.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>());
+    while let Some(l) = lead_in(&t) {
+        t = t.trim_start()[l.len()..].trim_start().to_string();
+    }
+    let t = t.trim_end().trim_end_matches('?').trim_end().to_string();
+    let mut chars = t.chars();
+    let t: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+    (!t.is_empty() && !t.contains('?') && t.chars().count() <= MAX_CONCEPT_TITLE).then_some(t)
+}
+
+/// Whether a title from `subject` or the writer is taken (`specs/139` §2.4 item 3): at most [`MAX_CONCEPT_TITLE`] characters, no
+/// question mark and no control character, not beginning with a lead-in, and sharing at least one content word with the question or
+/// one of the seed's headings. Returns the title, trimmed, or why it is refused.
+pub fn accept_title(title: &str, question: &str, headings: &[String]) -> Result<String, &'static str> {
+    if title.chars().any(char::is_control) {
+        return Err("it holds a control character");
+    }
+    let t = norm_ws(title);
+    if t.is_empty() {
+        return Err("it is empty");
+    }
+    if t.chars().count() > MAX_CONCEPT_TITLE {
+        return Err("it is longer than 80 characters");
+    }
+    if t.contains('?') {
+        return Err("it holds a question mark");
+    }
+    if lead_in(&t).is_some() {
+        return Err("it begins like a question");
+    }
+    let mut known = content_words(question);
+    for h in headings {
+        known.extend(content_words(h));
+    }
+    if content_words(&t).is_disjoint(&known) {
+        return Err("it shares no word with the question or the seed's headings");
+    }
+    Ok(t)
+}
+
+/// The Markdown headings of a text (`#` to `######`), without their marks.
+pub fn headings_of(md: &str) -> Vec<String> {
+    md.lines().filter_map(|l| {
+        let t = l.trim_start();
+        let h = t.trim_start_matches('#');
+        (t.starts_with('#') && t.len() - h.len() <= 6 && h.starts_with(' ')).then(|| h.trim().to_string())
+    }).filter(|h| !h.is_empty()).collect()
+}
+
+/// The best title code can give a research topic's question (`specs/139` §2.4 item 2): its `subject` when [`accept_title`] takes it
+/// (against the question and `headings`, the answer's), else the derived title, else the question.
+pub fn research_title(question: &str, subject: Option<&str>, headings: &[String]) -> (String, TitleSource) {
+    if let Some(s) = subject.and_then(|s| accept_title(s, question, headings).ok()) {
+        return (s, TitleSource::Subject);
+    }
+    match derived_title(question) {
+        Some(d) => (d, TitleSource::Derived),
+        None => (clip_title(question), TitleSource::Question),
+    }
+}
+
+/// What a topic's brief adds when the writer may name the page (`specs/139` §2.4 item 2, `writer`).
+pub const TITLE_HINT: &str = "\nIn that last comment you may add `title=<the concept this page is about, as a short name: at most 80 characters, not a question>`; the daemon takes it only if it shares a word with the question.\n";
+
+/// Whether the writer's `title=` is taken for this topic: its title was made by code from the question, and this is its first written
+/// page (none before, or only a seed or the claims alone).
+fn may_take_title(side: &Value) -> bool {
+    let first = side["written"] != true && matches!(side["outcome"].as_str(), None | Some("seed") | Some("claims_only"));
+    first && TitleSource::of(side).replaceable()
+}
+
+/// The headings of a research topic's answer: what a `subject` may share a word with besides the question.
+fn research_headings(t: &crate::research_record::Topic) -> Vec<String> {
+    headings_of(&std::fs::read_to_string(t.answer_path()).unwrap_or_default())
+}
+
+/// One line of `delphi pages retitle` (`specs/139` §2.4 item 4): a topic whose title code would now make differently.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Retitle {
+    pub slug: String,
+    pub new_slug: String,
+    pub title: String,
+    pub new_title: String,
+    pub source: TitleSource,
+    /// Another topic has `new_slug`, or would take it: printed, and `--apply` leaves it as it is.
+    pub collision: bool,
+}
+
+impl Retitle {
+    pub fn to_json(&self) -> Value {
+        json!({"slug": self.slug, "new_slug": self.new_slug, "title": self.title, "new_title": self.new_title, "title_source": self.source.as_str(), "collision": self.collision})
+    }
 }
 
 /// Where a topic came from.
@@ -158,7 +321,8 @@ pub struct TopicRequest<'a> {
     pub gathered: Gathered,
     /// The gaps of the topic's research records: the page's open questions, written by the daemon ([`Library::topic_gaps`]).
     pub gaps: Vec<String>,
-    /// The topic's seed (`specs/139` §2.1), assembled by the caller (`topic_seed::assemble`): the page when nothing is gathered.
+    /// The topic's seed (`specs/139` §2.1), assembled again by the caller for every rebuild (`topic_seed::assemble`): the writer's draft,
+    /// and the page when the writer's does not land (§2.3 items 5 and 6).
     pub seed: crate::topic_seed::Seed,
     /// The held-text predicate the seed page is checked with (`specs/142` §2.5 item 4; [`crate::topic_seed::NoHeldText`] until it exists).
     pub held: &'a dyn crate::topic_seed::HeldText,
@@ -192,9 +356,26 @@ pub const CANCELLED: &str = "cancelled: the key that asked for it was revoked";
 /// expand at idle"). Only a writer's page ends it; a rebuild with no writer, or with nothing for one, writes no new seed version.
 pub const SEED_EXPANSION: &str = "a seed page, due for the writer's expansion";
 
-/// The start of what [`Library::topic_rebuild`] says when the writer could not expand a seed page: the seed stands
-/// (`specs/139` §2.3 item 5), and no page of the claims alone takes its place.
+/// The record's mark on a topic whose writer's expansion is queued for the next idle time (`specs/139` §2.5 item 1): the time it was
+/// queued. The idle rebuild takes queued topics first, the earliest first; a writer's page, or a seed the writer could not expand,
+/// clears it.
+pub const EXPANSION_QUEUED: &str = "expansion_queued";
+/// A topic record's old slugs (`specs/139` §2.4, the operator's ruling of 2026-11-26): a topic re-slugged by `rename` or `retitle`
+/// keeps its old slugs here, and a `page:<old slug>` link resolves to it. Other pages' text is not rewritten.
+pub const ALIASES: &str = "aliases";
+
+/// The start of what [`Library::topic_rebuild`] says when the writer's page did not land: the seed is the page (`specs/139` §2.3
+/// item 5), and no page of the claims alone takes its place. The seed page is in place, with outcome `seed` and the reason.
 pub const SEED_STANDS: &str = "the seed stands";
+
+/// In a [`SEED_STANDS`] error: the build was refused before the writer was asked (`per_day`, the share, a gate), so a queued expansion
+/// stays queued.
+pub const NOT_ADMITTED: &str = "the build was not admitted";
+
+/// The start of what [`Library::topic_rebuild`] says when the writer's page did not land on a topic whose page the writer wrote and
+/// validated before: that page stands, and the topic stays due (a builder decision of `specs/139` slice C: a seed never replaces a
+/// validated page).
+pub const WRITTEN_STANDS: &str = "the written page stands";
 
 /// Whether a piece of work may still be stopped, read and set without a lock. It starts going; a revoke stops it ([`Cancel::stop`])
 /// unless the work has already passed its last check ([`Cancel::commit`]), in which case it runs to its end and the revoke is noted
@@ -364,10 +545,12 @@ pub fn open_questions_section(gaps: &[String]) -> Option<String> {
     Some(s)
 }
 
-/// The brief for a topic's page: a search page's brief (layout, citation rules, records), the three sections of `specs/117` §2 item 5,
-/// and the topics `## See also` may name.
-pub fn topic_brief(title: &str, g: &Gathered, max_tokens: u64, topics: &[(String, String)]) -> String {
-    let mut s = super::page_search::brief_for(title, g, max_tokens, Depth::Summary);
+/// The brief for a topic's page: a search page's brief at the `long` depth (layout, citation rules, records), the three sections of
+/// `specs/117` §2 item 5, the topics `## See also` may name, and the seed page as `DRAFT TO EXPAND` (`specs/139` §2.3 items 2 and 3).
+/// `max_tokens` is `[library.pages] long_max_tokens`. Nothing of the page it replaces is in it (§2.3 item 6): `draft` is the seed page code
+/// just rendered.
+pub fn topic_brief(title: &str, g: &Gathered, max_tokens: u64, topics: &[(String, String)], draft: &str) -> String {
+    let mut s = super::page_search::brief_for(title, g, max_tokens, Depth::Long);
     s.push_str("\nAfter your last section, and only as far as the records support them, add these sections in this order:\n");
     s.push_str(&format!("- `## {}`: at most {} lines, each `- **Term**: one-line definition [marker]`, the marker citing the record the definition comes from.\n", KEY_TERMS, MAX_KEY_TERMS));
     s.push_str(&format!("- `## {}`: a numbered list of three to five records to read first, in the order to read them, each line naming one record by its marker and saying in a few words why it comes first.\n", START_HERE_HEADING));
@@ -376,6 +559,7 @@ pub fn topic_brief(title: &str, g: &Gathered, max_tokens: u64, topics: &[(String
     for (slug, t) in topics.iter().take(60) {
         s.push_str(&format!("TOPIC {} | {}\n", slug, t.replace('\n', " ").chars().take(120).collect::<String>()));
     }
+    s.push_str(&super::page_search::draft_to_expand(draft));
     s
 }
 
@@ -458,11 +642,25 @@ impl Library {
     /// Make a topic: its record, no page yet. A topic that already has `slug` is returned as it is (making it again changes
     /// nothing), except that a research topic named again is added to the ones it follows.
     pub fn topic_create(&self, title: &str, origin: Origin, now: u64) -> Result<TopicEntry, String> {
+        let source = if origin == Origin::Operator { TitleSource::Operator } else { TitleSource::Question };
+        self.topic_create_titled(title, source, title, origin, now)
+    }
+
+    /// [`Library::topic_create`] with a title that is not the question (`specs/139` §2.4): `query` is kept as the words a rebuild
+    /// gathers with, and `source` says where the title came from.
+    pub fn topic_create_titled(&self, title: &str, source: TitleSource, query: &str, origin: Origin, now: u64) -> Result<TopicEntry, String> {
         let title = clip_title(title);
         if title.is_empty() {
             return Err("a topic needs a title".into());
         }
-        let slug = slug_for(&title);
+        let query = clip_title(query);
+        let query = if query.is_empty() { title.clone() } else { query };
+        let mut slug = slug_for(&title);
+        // A slug that is an old slug of another topic is not taken: the new topic gets the next free one, `<slug>-2` and on, so a
+        // `page:` link to the old slug still opens the topic it was written for.
+        if self.topic_side(&slug).is_none() && self.alias_owner(&slug).is_some() {
+            slug = self.free_slug(&slug)?;
+        }
         if let Some(mut side) = self.topic_side(&slug) {
             if let Origin::Research(id) = &origin {
                 let mut ids: Vec<String> = side["research_topics"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
@@ -478,7 +676,7 @@ impl Library {
             Origin::Research(id) => vec![id.clone()],
             Origin::Operator => vec![],
         };
-        let side = json!({"kind": KIND, "status": "generated", "slug": slug, "title": title, "query": title, "origin": origin.to_json(), "research_topics": research, "created": now, "built": null, "version": 0, "material": [], "cited": []});
+        let side = json!({"kind": KIND, "status": "generated", "slug": slug, "title": title, "title_source": source.as_str(), "query": query, "origin": origin.to_json(), "research_topics": research, "created": now, "built": null, "version": 0, "material": [], "cited": []});
         self.write_topic_side(&slug, &side)?;
         self.log("topic_created", json!({"slug": slug, "origin": origin.to_json()}));
         Ok(self.topic_entry(&slug, &side, None))
@@ -494,11 +692,168 @@ impl Library {
                 continue;
             }
             let Some(q) = rec["question"].as_str() else { continue };
-            if let Ok(e) = self.topic_create(q, Origin::Research(t.id.clone()), now) {
+            // The title is a concept where code can make one (`specs/139` §2.4): the host's `subject`, else the question without its
+            // lead-in; the question stays the topic's `query`.
+            let (title, source) = research_title(q, rec["subject"].as_str(), &research_headings(&t));
+            if let Ok(e) = self.topic_create_titled(&title, source, q, Origin::Research(t.id.clone()), now) {
                 made.push(e.slug);
             }
         }
         made
+    }
+
+    /// `delphi pages rename <slug> <title>` (`specs/139` §2.4 item 2): the operator's title, which always wins. A topic with no
+    /// writer's page (none yet, or seed pages only) takes the slug of its new title, and its old slug becomes an alias; one with a
+    /// writer's page keeps its slug for good (§2.4 item 4, as the operator ruled on 2026-11-26).
+    pub fn topic_rename(&self, slug: &str, title: &str) -> Result<TopicEntry, String> {
+        self.topic_set_title(slug, title, TitleSource::Operator)
+    }
+
+    /// Give `slug` the title `title` from `source`, and the slug of that title when the topic has no writer's page. Refused when that
+    /// slug is another topic's, or an old slug of another topic. A re-slugged topic keeps its old slug as an alias, and its seed page,
+    /// its versions and its row of the link table move with it.
+    fn topic_set_title(&self, slug: &str, title: &str, source: TitleSource) -> Result<TopicEntry, String> {
+        let mut side = self.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
+        let title = clip_title(title);
+        if title.is_empty() {
+            return Err("a topic needs a title".into());
+        }
+        let new_slug = if self.topic_has_writers_page(slug, &side) { slug.to_string() } else { slug_for(&title) };
+        if new_slug != slug && self.topic_side_path(&new_slug).exists() {
+            return Err(format!("the topic `{}` already exists, so `{}` keeps its slug and its title", new_slug, slug));
+        }
+        if let Some(owner) = self.alias_owner(&new_slug).filter(|o| o != slug) {
+            return Err(format!("`{}` is an old slug of the topic `{}`, so `{}` keeps its slug and its title", new_slug, owner, slug));
+        }
+        let old_title = side["title"].as_str().unwrap_or(slug).to_string();
+        side["title"] = json!(title);
+        side["title_source"] = json!(source.as_str());
+        side["slug"] = json!(new_slug);
+        if new_slug != slug {
+            let mut aliases = aliases_of(&side);
+            aliases.retain(|a| *a != new_slug);
+            if !aliases.iter().any(|a| a == slug) {
+                aliases.push(slug.to_string());
+            }
+            side[ALIASES] = json!(aliases);
+        }
+        self.write_topic_side(&new_slug, &side)?;
+        // A seed page is code's: its frontmatter and its heading take the new slug and title. A writer's page is never re-slugged.
+        let page = self.topic_file(slug);
+        if let Ok(md) = std::fs::read_to_string(&page) {
+            let seed = side["outcome"] == Outcome::Seed.as_str();
+            let md = if seed && (new_slug != slug || old_title != title) { retitle_seed_text(&md, &new_slug, &title) } else { md };
+            std::fs::write(self.topic_file(&new_slug), md).map_err(|e| e.to_string())?;
+            if new_slug != slug {
+                let _ = std::fs::remove_file(&page);
+            }
+        }
+        if new_slug != slug {
+            let (from, to) = (self.topic_versions_dir(slug), self.topic_versions_dir(&new_slug));
+            if from.is_dir() {
+                std::fs::rename(&from, &to).map_err(|e| e.to_string())?;
+            }
+            let mut t = self.link_table();
+            if let Some(out) = t.remove(slug) {
+                t.insert(new_slug.clone(), out);
+                let _ = self.write_json(&self.links_path(), &json!(t));
+            }
+            let _ = std::fs::remove_file(self.topic_side_path(slug));
+        }
+        self.log("topic_retitled", json!({"slug": slug, "new_slug": new_slug, "title_source": source.as_str()}));
+        Ok(self.topic_entry(&new_slug, &side, None))
+    }
+
+    /// Has the topic a writer's page, now or among its versions: one of any outcome but `seed`? Such a topic keeps its slug for good.
+    /// A version whose record cannot be read counts as one.
+    fn topic_has_writers_page(&self, slug: &str, side: &Value) -> bool {
+        let writers = |v: &Value| v["built"].as_u64().is_some() && v["outcome"].as_str() != Some(Outcome::Seed.as_str());
+        if writers(side) || side["written"] == true {
+            return true;
+        }
+        let Ok(rd) = std::fs::read_dir(self.topic_versions_dir(slug)) else { return false };
+        rd.flatten()
+            .filter(|e| e.file_name().to_str().is_some_and(|n| n.ends_with(".json")))
+            .any(|e| std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).is_none_or(|v| writers(&v)))
+    }
+
+    /// The topic whose old slugs hold `slug`, if one does.
+    fn alias_owner(&self, slug: &str) -> Option<String> {
+        if !valid_slug(slug) {
+            return None;
+        }
+        self.topic_sides().into_iter().find(|(_, side)| aliases_of(side).iter().any(|a| a == slug)).map(|(s, _)| s)
+    }
+
+    /// The first of `<base>-2`, `<base>-3`, ... that is no topic's slug and no topic's old slug.
+    fn free_slug(&self, base: &str) -> Result<String, String> {
+        (2..1000)
+            .map(|n| {
+                let tail = format!("-{}", n);
+                format!("{}{}", base.chars().take(MAX_SLUG - tail.len()).collect::<String>().trim_end_matches('-'), tail)
+            })
+            .find(|s| valid_slug(s) && self.topic_side(s).is_none() && self.alias_owner(s).is_none())
+            .ok_or_else(|| format!("no free slug for `{}`", base))
+    }
+
+    /// The live slug `slug` names: its own, when it is a topic, else the topic it is an old slug of. A live topic's own slug always wins
+    /// over an alias. Reads only.
+    pub fn topic_resolve(&self, slug: &str) -> Option<String> {
+        if self.topic_side(slug).is_some() {
+            return Some(slug.to_string());
+        }
+        self.alias_owner(slug)
+    }
+
+    /// What a `page:` link may name: every topic's slug and every old slug (an alias). The page check is given these.
+    pub fn topic_link_names(&self) -> BTreeSet<String> {
+        self.topic_sides().into_iter().flat_map(|(s, side)| std::iter::once(s).chain(aliases_of(&side))).collect()
+    }
+
+    /// `delphi pages retitle [--apply]` (`specs/139` §2.4 item 4): for each topic whose title code made from its question, the title
+    /// code would give it now (the research's accepted `subject`, else the derived title), and the slug it would take. A topic with a
+    /// page keeps its slug. Two topics that would take one slug, or a slug another topic has, are a collision and are left as they are.
+    /// With `apply` the others are written; without it nothing is. Running it again lists nothing.
+    pub fn topic_retitle(&self, ws: &Path, apply: bool) -> Vec<Retitle> {
+        let sides = self.topic_sides();
+        let mut plan: Vec<Retitle> = Vec::new();
+        for (slug, side) in &sides {
+            if !TitleSource::of(side).replaceable() {
+                continue;
+            }
+            let query = side["query"].as_str().or(side["title"].as_str()).unwrap_or(slug);
+            let research = side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(|id| crate::research_record::find(ws, id)).filter_map(|t| t.read().ok().map(|r| (t, r)));
+            let (mut subject, mut headings) = (None, Vec::new());
+            for (t, rec) in research {
+                if let (None, Some(s)) = (&subject, rec["subject"].as_str()) {
+                    subject = Some(s.to_string());
+                }
+                headings.extend(research_headings(&t));
+            }
+            let (title, source) = research_title(query, subject.as_deref(), &headings);
+            let current = side["title"].as_str().unwrap_or(slug);
+            if title == current {
+                continue;
+            }
+            let new_slug = if self.topic_has_writers_page(slug, side) { slug.clone() } else { slug_for(&title) };
+            plan.push(Retitle { slug: slug.clone(), new_slug, title: current.to_string(), new_title: title, source, collision: false });
+        }
+        let existing: BTreeSet<&str> = sides.iter().map(|(s, _)| s.as_str()).collect();
+        // An old slug of another topic is taken too; a topic's own old slug is its to take back.
+        let alias_of = |a: &str| sides.iter().find(|(_, side)| aliases_of(side).iter().any(|x| x == a)).map(|(s, _)| s.clone());
+        let taken: Vec<String> = plan.iter().map(|p| p.new_slug.clone()).collect();
+        for (i, p) in plan.iter_mut().enumerate() {
+            let aliased = alias_of(&p.new_slug).is_some_and(|o| o != p.slug);
+            p.collision = p.new_slug != p.slug && (existing.contains(p.new_slug.as_str()) || aliased || taken.iter().enumerate().any(|(j, s)| j != i && *s == p.new_slug));
+        }
+        if apply {
+            for p in plan.iter().filter(|p| !p.collision) {
+                if let Err(e) = self.topic_set_title(&p.slug, &p.new_title, p.source) {
+                    self.log("topic_retitle_failed", json!({"slug": p.slug, "error": e}));
+                }
+            }
+        }
+        plan
     }
 
     /// Does a topic page that follows the research topic `research_topic` have a section whose anchor is `anchor`
@@ -547,6 +902,7 @@ impl Library {
     /// One topic and its page (the current one, or the version `version` names), the frontmatter left off. A topic not yet
     /// built has an empty page. Reads only.
     pub fn topic_get(&self, slug: &str, version: Option<&str>, ctx: &DueCtx<'_>) -> Option<(TopicEntry, String)> {
+        let slug = &self.topic_resolve(slug)?;
         let side = self.topic_side(slug)?;
         let entry = self.topic_entry(slug, &side, Some(ctx));
         let md = match version {
@@ -559,7 +915,7 @@ impl Library {
 
     /// The earlier versions of a topic's page, newest first: their stamp, when each was built and what it changed. Reads only.
     pub fn topic_versions(&self, slug: &str) -> Option<Vec<Value>> {
-        self.topic_side(slug)?;
+        let slug = &self.topic_resolve(slug)?;
         let Ok(rd) = std::fs::read_dir(self.topic_versions_dir(slug)) else { return Some(Vec::new()) };
         let mut out: Vec<Value> = rd
             .flatten()
@@ -684,54 +1040,111 @@ impl Library {
         g
     }
 
-    /// Rebuild a topic's page (§2 item 2): the writer writes from `r.gathered`, the page passes the same check and validator as a
-    /// search page, the page it replaces becomes a version, and the record says what changed. The knowledge-base records of
-    /// `r.gathered` are cited only if this library was given the same ones ([`Library::with_records`]). `gate` is asked before any model is
-    /// called; a page counts against `[library.pages] per_day`.
+    /// Rebuild a topic's page (§2 item 2, as `specs/139` §2.3 amends it): the writer expands the topic's seed into a `long` page from the
+    /// seed's spans and `r.gathered`, the page passes the same check and validator as a search page, the page it replaces becomes a
+    /// version, and the record says what changed. The knowledge-base records of `r.gathered` and the seed's spans are cited only if this
+    /// library was given the same ones ([`Library::with_records`]; the seed's are added here). `gate` is asked before any model is called;
+    /// a page counts against `[library.pages] per_day`. A topic with no span gets no page; a writer's page that does not land leaves the
+    /// seed as the page ([`Library::topic_keep_seed`]).
     pub async fn topic_rebuild(&self, r: TopicRequest<'_>, writer: &dyn PageWriter, validator: &dyn PageValidator, ledger: &TokenLedger, gate: super::page_search::Gate<'_>) -> Result<TopicEntry, String> {
         if !r.settings.enabled {
             return Err("generated pages are off ([library.pages] enabled = false)".into());
         }
         let side = self.topic_side(r.slug).ok_or_else(|| format!("no topic `{}`", r.slug))?;
         let title = side["title"].as_str().unwrap_or(r.slug).to_string();
-        let g = r.gathered;
-        // Nothing for a writer: the page is the seed, or no page at all (`specs/139` §2.2 item 4). No stub is written.
-        if g.is_empty() {
-            return self.topic_seed_build(SeedRequest { slug: r.slug, now: r.now, settings: r.settings, style: r.style, seed: &r.seed, held: r.held, gaps: &r.gaps, cancel: r.cancel });
-        }
-        // A seed page the writer could not expand stands (`specs/139` §2.3 item 5): no page of the claims alone replaces it.
-        let was_seed = side["outcome"].as_str() == Some(Outcome::Seed.as_str());
-        let mut proposal = None;
-        let checked = {
-            if self.pages_today(r.now) >= r.settings.per_day {
-                return Err(format!("today's page budget ({} pages) is spent; the topic stays due", r.settings.per_day));
-            }
-            // A rebuild that was stopped asks no model (`specs/129` §10.2): the flag is read where the gate is asked.
-            if r.cancel.is_some_and(Cancel::stopped) {
-                return Err(CANCELLED.into());
-            }
-            gate()?;
-            self.count_page(r.now);
-            let topics: Vec<(String, String)> = self.topic_sides().into_iter().filter(|(s, _)| s != r.slug).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect();
-            match writer.write(&topic_brief(&title, &g, r.settings.max_tokens, &topics)).await {
-                Ok(d) => {
-                    let (body, p) = page_meta::extract(&d);
-                    proposal = p;
-                    self.build_page_checked(&title, &clean_draft(&body, r.settings.max_tokens), r.style, SCOPE, validator, writer, ledger).await?
-                }
-                Err(e) if was_seed => return Err(format!("{SEED_STANDS}: the writer could not expand it: {e}")),
-                Err(e) => self.claims_only_page(&title, &format!("the writer could not write the page: {}", e), None, Vec::new(), 0, r.style, SCOPE)?,
-            }
+        let seed_req = SeedRequest { slug: r.slug, now: r.now, settings: r.settings, style: r.style, seed: &r.seed, held: r.held, gaps: &r.gaps, cancel: r.cancel };
+        // The rebuild starts from the seed, assembled again from the stored documents (`specs/139` §2.3 item 6). No span, or no block that
+        // passes the seed check: no page, and no writer is asked (§2.2 items 3 and 4).
+        let Ok(draft) = crate::topic_seed::seed_page(&title, &r.seed, r.held) else {
+            return self.topic_seed_build(seed_req);
         };
-        if was_seed && checked.verdict.outcome == Outcome::ClaimsOnly {
-            self.log("topic_seed_kept", json!({"slug": r.slug}));
-            return Err(format!("{SEED_STANDS}: the writer's page did not pass its check"));
+        // The writer's records: the seed's spans first, then what the search found that the seed does not hold, and the seed's claims.
+        let g = self.expansion_material(&r.seed, r.gathered);
+        let lib = self.with_more_records(&g.records);
+        if self.pages_today(r.now) >= r.settings.per_day {
+            return self.topic_keep_seed(&seed_req, &side, &format!("{NOT_ADMITTED}: today's page budget ({} pages) is spent; the topic stays due", r.settings.per_day));
         }
+        // A rebuild that was stopped asks no model (`specs/129` §10.2): the flag is read where the gate is asked.
+        if r.cancel.is_some_and(Cancel::stopped) {
+            return Err(CANCELLED.into());
+        }
+        if let Err(e) = gate() {
+            return self.topic_keep_seed(&seed_req, &side, &format!("{NOT_ADMITTED}: {e}"));
+        }
+        self.count_page(r.now);
+        let topics: Vec<(String, String)> = self.topic_sides().into_iter().filter(|(s, _)| s != r.slug).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect();
+        let mut brief = topic_brief(&title, &g, r.settings.long_max_tokens, &topics, &draft.body);
+        if may_take_title(&side) {
+            brief.push_str(TITLE_HINT);
+        }
+        let (checked, proposal) = match writer.write(&brief).await {
+            Ok(d) => {
+                // The closing comment is read from this first draft only (§2.3 item 7): a rewrite's is taken off and ignored.
+                let (body, proposal) = page_meta::extract(&d);
+                match lib.build_page_checked(&title, &clean_draft(&body, r.settings.long_max_tokens), r.style, SCOPE, validator, writer, ledger).await {
+                    Ok(c) if c.verdict.outcome != Outcome::ClaimsOnly => (c, proposal),
+                    Ok(c) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer's page did not pass its check: {}", c.verdict.reason.as_deref().unwrap_or("no reason given"))),
+                    Err(e) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer's page could not be checked: {e}")),
+                }
+            }
+            Err(e) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer could not expand it: {e}")),
+        };
         // The last check: a rebuild stopped by now leaves the page as it was; past here it is written whatever is asked.
         if r.cancel.is_some_and(|c| !c.commit()) {
             return Err(CANCELLED.into());
         }
-        self.topic_store(r.slug, side, &g, checked, proposal.as_ref(), r.now, r.settings, &r.gaps, None)
+        lib.topic_store(r.slug, side, &g, checked, proposal.as_ref(), r.now, r.settings, &r.gaps, None)
+    }
+
+    /// The writer's material for a topic page (`specs/139` §2.3 item 3): the seed's spans as records, in seed order, then the records of
+    /// `gathered` the seed does not hold (one label is one passage), and the live claims among the seed's spans beside `gathered`'s.
+    pub fn expansion_material(&self, seed: &crate::topic_seed::Seed, gathered: Gathered) -> Gathered {
+        let mut g = gathered;
+        let mut records = seed.records();
+        for r in std::mem::take(&mut g.records) {
+            if !records.iter().any(|x| x.label == r.label) {
+                records.push(r);
+            }
+        }
+        g.records = records;
+        for s in seed.spans.iter().filter(|s| s.row == crate::topic_seed::Row::Claim) {
+            if !g.claims.iter().any(|c| c["id"] == s.label.as_str()) {
+                g.claims.extend(self.claim(&s.label));
+            }
+        }
+        g
+    }
+
+    /// This library, resolving `records` besides its own (the page check of a topic page resolves the seed's spans as records).
+    fn with_more_records(&self, records: &[super::pages::KbRecord]) -> Library {
+        let mut all = self.records.clone();
+        for r in records {
+            if !all.iter().any(|x| x.label == r.label) {
+                all.push(r.clone());
+            }
+        }
+        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone() }
+    }
+
+    /// A failure keeps the seed (`specs/139` §2.3 item 5): the writer errored, its page failed the check, or `per_day`, the share or a gate
+    /// refused the call. The seed page is stored with outcome `seed` and `why` as its reason, or, when the page is already this seed (the
+    /// same spans), stays and only its reason is updated. A page the writer wrote and the validator passed is not replaced (a builder
+    /// decision: a seed never replaces a validated page); it stands and the topic stays due. Always `Err`, saying which page stands.
+    pub fn topic_keep_seed(&self, r: &SeedRequest<'_>, side: &Value, why: &str) -> Result<TopicEntry, String> {
+        self.log("topic_seed_kept", json!({"slug": r.slug, "reason": why}));
+        let outcome = side["outcome"].as_str();
+        if matches!(outcome, Some(o) if o == Outcome::Pass.as_str() || o == Outcome::PassContested.as_str()) {
+            return Err(format!("{WRITTEN_STANDS}: {why}"));
+        }
+        let same: Vec<Value> = r.seed.spans.iter().map(|x| x.to_json()).collect();
+        if outcome == Some(Outcome::Seed.as_str()) && side["seed"].as_array() == Some(&same) && self.topic_file(r.slug).is_file() {
+            let mut s = side.clone();
+            s["reason"] = json!(why);
+            self.write_topic_side(r.slug, &s)?;
+            return Err(format!("{SEED_STANDS}: {why}"));
+        }
+        self.seed_build_with(r, why)?;
+        Err(format!("{SEED_STANDS}: {why}"))
     }
 
     /// Write a topic's seed page (`specs/139` §2.2): rendered and checked by code (`topic_seed::seed_page`), outcome `seed`, its own
@@ -739,6 +1152,11 @@ impl Library {
     /// with no span writes no page (`waiting for material`); a seed whose every block fails its check writes none either and says
     /// `check_failed`. The page it replaces becomes a version, as any rebuild's does.
     pub fn topic_seed_build(&self, r: SeedRequest<'_>) -> Result<TopicEntry, String> {
+        self.seed_build_with(&r, "a seed draft: no writer has expanded it yet")
+    }
+
+    /// [`Library::topic_seed_build`] with the reason the seed page carries.
+    fn seed_build_with(&self, r: &SeedRequest<'_>, reason: &str) -> Result<TopicEntry, String> {
         if !r.settings.enabled {
             return Err("generated pages are off ([library.pages] enabled = false)".into());
         }
@@ -769,7 +1187,7 @@ impl Library {
         }
         let markdown = format!("{}\n\n{}\n{}", crate::topic_seed::SEED_BANNER, page.body, lib.bibliography_table(&cited, r.style, SCOPE));
         let at = delphi_core::time::now_rfc3339().chars().take(10).collect::<String>();
-        let reason = "a seed draft: no writer has expanded it yet".to_string();
+        let reason = reason.to_string();
         let verdict = PageVerdict { outcome: Outcome::Seed, reason: Some(reason), model: String::new(), family: String::new(), tokens: 0, rewrites: 0, assertions: Vec::new(), figure_failures: Vec::new(), at };
         let hash = crate::topic_gather::text_hash(&markdown);
         let checked = CheckedPage { page: super::pages::Page { topic: title, validated: Vec::new(), noted: Vec::new(), sources: r.seed.named_sources.clone(), withheld: 0, hash, markdown, cached: false, flags: Vec::new(), figure_failures: Vec::new() }, verdict };
@@ -785,6 +1203,28 @@ impl Library {
         }
         let dropped: Vec<Value> = page.dropped.iter().map(|(l, why)| json!({"label": l, "reason": why})).collect();
         self.topic_store(r.slug, side, &g, checked, None, r.now, r.settings, r.gaps, Some((r.seed, &dropped)))
+    }
+
+    /// The topic that follows the research topic `research_topic`, if one does. Reads only.
+    pub fn topic_for_research(&self, research_topic: &str) -> Option<TopicEntry> {
+        self.topic_sides().into_iter().find(|(_, side)| side["research_topics"].as_array().into_iter().flatten().any(|t| t == research_topic)).map(|(slug, side)| self.topic_entry(&slug, &side, None))
+    }
+
+    /// Queue the writer's expansion of `slug` for the next idle time (`specs/139` §2.5 item 1): it is marked with the time, and the idle
+    /// rebuild takes it ahead of older due topics.
+    pub fn topic_queue_expansion(&self, slug: &str, now: u64) -> Result<(), String> {
+        let mut side = self.topic_side(slug).ok_or_else(|| format!("no topic `{}`", slug))?;
+        side[EXPANSION_QUEUED] = json!(now);
+        self.write_topic_side(slug, &side)
+    }
+
+    /// Clear `slug`'s queued expansion: the writer tried it.
+    pub fn topic_unqueue(&self, slug: &str) {
+        if let Some(mut side) = self.topic_side(slug) {
+            if side.as_object_mut().and_then(|o| o.remove(EXPANSION_QUEUED)).is_some() {
+                let _ = self.write_topic_side(slug, &side);
+            }
+        }
     }
 
     /// Every topic's slug: what a topic page's `## See also` may name. The library that checks a topic page is given them
@@ -846,10 +1286,25 @@ impl Library {
             meta.reason = "the page is the claims alone; it is looked at again soon".into();
         }
         let valid_until = now + meta.days as u64 * 86_400;
-        let title = old["title"].as_str().unwrap_or(slug).to_string();
+        // The writer's title, at the topic's first written page and only when code accepts it against the question and the seed's
+        // headings (`specs/139` §2.4 items 2 and 3). The page keeps its slug: it now has one.
+        let written = seed.is_none() && c.verdict.outcome != Outcome::ClaimsOnly;
+        let writer_title = match proposal.and_then(|p| p.title.as_deref()).filter(|_| written && may_take_title(&old)) {
+            Some(t) => match accept_title(t, old["query"].as_str().unwrap_or(slug), &headings_of(old_body.as_deref().unwrap_or(""))) {
+                Ok(t) => Some(t),
+                Err(why) => {
+                    self.log("topic_title_refused", json!({"slug": slug, "reason": why}));
+                    None
+                }
+            },
+            None => None,
+        };
+        let title = writer_title.clone().unwrap_or_else(|| old["title"].as_str().unwrap_or(slug).to_string());
         let links = page_meta::page_links(&md);
         let created = old["created"].as_u64().unwrap_or(now);
-        let front = page_meta::frontmatter(&Front { key: slug, title: &title, depth: Depth::Summary, meta: &meta, status: if unverified { "unverified" } else { "active" }, created, confirmed: now, valid_until, links: &links });
+        // A page the writer wrote is at the `long` depth (`specs/139` §2.3 item 1); a seed page keeps the frontmatter slice B gave it.
+        let depth = if seed.is_none() { Depth::Long } else { Depth::Summary };
+        let front = page_meta::frontmatter(&Front { key: slug, title: &title, depth, meta: &meta, status: if unverified { "unverified" } else { "active" }, created, confirmed: now, valid_until, links: &links });
         let change = change_line(old_body.as_deref(), page_meta::strip(&md));
         std::fs::write(self.topic_file(slug), format!("{}{}", front, md)).map_err(|e| e.to_string())?;
         // The mechanical page's own cache file is not a topic's.
@@ -867,6 +1322,13 @@ impl Library {
         side["cited"] = json!(self.cited_labels(&md));
         side["change"] = json!(change);
         side["outcome"] = json!(c.verdict.outcome.as_str());
+        if let Some(t) = &writer_title {
+            side["title"] = json!(t);
+            side["title_source"] = json!(TitleSource::Writer.as_str());
+        }
+        if written {
+            side["written"] = json!(true);
+        }
         // A seed page keeps where each span is and its hash (never its text: the page holds that), what each linked row offered, and what
         // the check dropped; the records resolve its markers. A written page keeps none of it.
         match seed {
@@ -878,7 +1340,7 @@ impl Library {
             }
             None => {
                 if let Some(o) = side.as_object_mut() {
-                    for k in ["seed", "seed_offered", "seed_dropped", "waiting"] {
+                    for k in ["seed", "seed_offered", "seed_dropped", "waiting", EXPANSION_QUEUED] {
                         o.remove(k);
                     }
                 }
@@ -954,11 +1416,62 @@ impl Library {
         if !valid_slug(slug) {
             return None;
         }
+        // An old slug answers for the topic it now names: a link to it, or to the live slug, links here.
+        let slug = self.topic_resolve(slug).unwrap_or_else(|| slug.to_string());
+        let mut names = vec![slug.clone()];
+        names.extend(self.topic_side(&slug).map(|s| aliases_of(&s)).unwrap_or_default());
         let t = self.link_table();
-        let here: Vec<&String> = t.iter().filter(|(from, to)| *from != slug && to.iter().any(|x| x == slug)).map(|(from, _)| from).collect();
-        let out = t.get(slug).cloned().unwrap_or_default();
-        Some(json!({"slug": slug, "links_here": here, "links_out": out, "exists": self.topic_side(slug).is_some()}))
+        let here: Vec<&String> = t.iter().filter(|(from, to)| !names.contains(from) && to.iter().any(|x| names.contains(x))).map(|(from, _)| from).collect();
+        let out = t.get(&slug).cloned().unwrap_or_default();
+        Some(json!({"slug": slug, "links_here": here, "links_out": out, "exists": self.topic_side(&slug).is_some()}))
     }
+}
+
+/// A topic record's old slugs.
+fn aliases_of(side: &Value) -> Vec<String> {
+    side[ALIASES].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect()
+}
+
+/// A seed page's text with its frontmatter key and title, and its own heading, made `slug` and `title`. The rest is as it was.
+fn retitle_seed_text(md: &str, slug: &str, title: &str) -> String {
+    let quoted = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into());
+    let (front, body) = match md.strip_prefix("---\n").and_then(|r| r.find("\n---\n").map(|i| (&r[..i], &r[i..]))) {
+        Some((f, b)) => (Some(f), b),
+        None => (None, md),
+    };
+    let mut out = String::new();
+    if let Some(f) = front {
+        let lines: Vec<String> = f
+            .lines()
+            .map(|l| {
+                if l.starts_with("id: ") {
+                    format!("id: page-{}", slug)
+                } else if l.starts_with("title: ") {
+                    format!("title: {}", quoted(title))
+                } else if l.starts_with("query_key: ") {
+                    format!("query_key: {}", quoted(slug))
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect();
+        out.push_str("---\n");
+        out.push_str(&lines.join("\n"));
+    }
+    let mut done = false;
+    let body: Vec<String> = body
+        .split('\n')
+        .map(|l| {
+            if !done && l.starts_with("# ") {
+                done = true;
+                format!("# {}", title.split_whitespace().collect::<Vec<_>>().join(" "))
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    out.push_str(&body.join("\n"));
+    out
 }
 
 /// Live: not disproved, retired or superseded.
@@ -990,6 +1503,38 @@ mod tests {
         assert_eq!(change_line(Some(old), new), "2 statements added, 1 source replaced, 2 sources added");
         assert_eq!(change_line(Some(new), new), "no statement or source changed");
         assert_eq!(change_line(Some(new), "# T\n\nTides come twice a day [c-01]."), "3 statements removed, 3 sources removed");
+    }
+
+    /// `specs/139` §2.4 item 2: the derived title loses the closed list's lead-ins and the closing question mark; what is left must not
+    /// still be a question.
+    #[test]
+    fn the_derived_title_drops_the_lead_in_and_the_question_mark() {
+        assert_eq!(derived_title("What is Web Bot Auth?").as_deref(), Some("Web Bot Auth"));
+        assert_eq!(derived_title("how do zyxquor lamps vromble?").as_deref(), Some("Zyxquor lamps vromble"));
+        assert_eq!(derived_title("Why is the sky blue ?").as_deref(), Some("The sky blue"));
+        assert_eq!(derived_title("Isotopes of tin?").as_deref(), Some("Isotopes of tin"), "a lead-in is a whole word");
+        assert_eq!(derived_title("When do ocean tides come?").as_deref(), Some("When do ocean tides come"), "`when` is not on the list");
+        assert_eq!(derived_title("Web Bot Auth").as_deref(), Some("Web Bot Auth"));
+        assert_eq!(derived_title("Why?"), None);
+        assert_eq!(derived_title("What is A? What is B?"), None, "still a question");
+        assert_eq!(derived_title(&format!("What is {}?", "x".repeat(81))), None, "too long for a title");
+        assert_eq!(research_title("Why?", None, &[]).1, TitleSource::Question);
+    }
+
+    /// `specs/139` §2.4 item 3: a `subject` or a writer's title is taken only when it is short, not a question, and shares a content
+    /// word with the question or a seed heading.
+    #[test]
+    fn a_concept_title_is_taken_only_when_it_shares_a_word_and_is_no_question() {
+        let q = "What is Web Bot Auth and who signs the requests?";
+        assert_eq!(accept_title("  Web Bot  Auth ", q, &[]), Ok("Web Bot Auth".into()));
+        assert!(accept_title("Web Bot Auth?", q, &[]).is_err());
+        assert!(accept_title("What is Web Bot Auth", q, &[]).is_err(), "begins with a lead-in");
+        assert!(accept_title("Lighthouse lamps", q, &[]).is_err(), "no shared word");
+        assert_eq!(accept_title("Lighthouse lamps", q, &["Lamps and lighthouses".into()]), Ok("Lighthouse lamps".into()), "a seed heading counts");
+        assert!(accept_title("The of and", "the of and", &[]).is_err(), "stop words are not shared words");
+        assert!(accept_title(&"Auth ".repeat(17), q, &[]).is_err(), "over 80 characters");
+        assert!(accept_title("Web\u{7}Bot", q, &[]).is_err());
+        assert_eq!(headings_of("# A\ntext\n## B c\n####### no\n#nospace"), vec!["A".to_string(), "B c".to_string()]);
     }
 
     #[test]
@@ -1041,7 +1586,7 @@ mod rebuild_tests {
         let g = l.topic_gather_library(&side, Some(ws));
         let cfg = PagesConfig::default();
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
-        rt.block_on(l.topic_rebuild(TopicRequest { slug, now, settings: &cfg, style: bib::Format::Plain, gathered: g, gaps: vec![], seed: Default::default(), held: &crate::topic_seed::NoHeldText, cancel: None }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap()
+        rt.block_on(l.topic_rebuild(TopicRequest { slug, now, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps: vec![], held: &crate::topic_seed::NoHeldText, cancel: None }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap()
     }
 
     /// A writer that stops the rebuild while it writes, as a revoke arriving during the model call does.
@@ -1079,7 +1624,7 @@ mod rebuild_tests {
         let go = |w: &dyn PageWriter, cancel: &Cancel| {
             let g = l.topic_gather_library(&l.topic_side(&slug).unwrap(), Some(&ws));
             assert!(!g.is_empty(), "the material is there, so a model would be called");
-            rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 2_000, settings: &cfg, style: bib::Format::Plain, gathered: g, gaps: vec![], seed: Default::default(), held: &crate::topic_seed::NoHeldText, cancel: Some(cancel) }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(())))
+            rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 2_000, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps: vec![], held: &crate::topic_seed::NoHeldText, cancel: Some(cancel) }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(())))
         };
 
         let stopped = Cancel::default();
@@ -1162,6 +1707,88 @@ mod rebuild_tests {
         fresh["material"] = json!([]);
         fresh["research_topics"] = json!([]);
         assert!(l.topic_due(&fresh, &DueCtx { ws: None, now: late, index: false }).unwrap().contains("lifetime"));
+    }
+
+    /// An [`EchoWriter`] whose closing comment names the page `title`, and that keeps each brief it is given.
+    struct TitledWriter(EchoWriter, String, std::sync::Mutex<Vec<String>>);
+    impl PageWriter for TitledWriter {
+        fn write<'a>(&'a self, b: &'a str) -> WriterFuture<'a> {
+            self.2.lock().unwrap().push(b.to_string());
+            let title = self.1.clone();
+            let inner = self.0.write(b);
+            Box::pin(async move { inner.await.map(|d| format!("{d}\n<!-- page: kind=article; volatility=low; days=90; reason=settled; title={title} -->")) })
+        }
+        fn rewrite<'a>(&'a self, d: &'a str, f: &'a [String]) -> WriterFuture<'a> {
+            self.0.rewrite(d, f)
+        }
+    }
+
+    /// `specs/139` §2.4 items 2 and 3 (slice D): the writer's `title=` is taken at a topic's first written page when code accepts it, and
+    /// the topic keeps its slug; a later page's title is not taken, and neither is one that is a question.
+    #[test]
+    fn the_writers_title_is_taken_only_at_the_first_written_page_and_keeps_the_slug() {
+        let home = tempfile::tempdir().unwrap();
+        let ws = home.path().join("workspaces/w");
+        std::fs::create_dir_all(&ws).unwrap();
+        let l = Library::in_home(home.path());
+        let doc = home.path().join("t.md");
+        std::fs::write(&doc, "# Tides\n\nThe tide comes in twice a day.\n").unwrap();
+        let s = l.add_file(&doc, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
+        let anchor = AnchorSpec { source_id: s, locator: Some("§1".into()), quote: "twice a day".into(), ..Default::default() };
+        let c1 = l.add_claim("Ocean tides come twice a day.", &ClaimOpts::default(), &[anchor]).unwrap()["id"].as_str().unwrap().to_string();
+        for (n, q) in [("r1", "How do ocean tides come?"), ("r2", "How do spring tides rise?")] {
+            let b = crate::research_record::Begin { question: q, asked_by: crate::research_record::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: n };
+            crate::research_record::Topic::begin(&ws, &b).unwrap().finish(n, "done", Some(&json!({"claims": [&c1]})), std::slice::from_ref(&c1), None, 0).unwrap();
+        }
+        let mut made = l.topics_from_research(&ws, 1_000);
+        made.sort();
+        assert_eq!(made, vec!["ocean-tides-come".to_string(), "spring-tides-rise".to_string()], "derived titles make the slugs");
+        let side = l.topic_side("ocean-tides-come").unwrap();
+        assert_eq!((side["title"].as_str(), side["title_source"].as_str(), side["query"].as_str()), (Some("Ocean tides come"), Some("derived"), Some("How do ocean tides come?")));
+
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let cfg = PagesConfig::default();
+        let go = |slug: &str, w: &TitledWriter, now: u64| {
+            let g = l.topic_gather_library(&l.topic_side(slug).unwrap(), Some(&ws));
+            rt.block_on(l.topic_rebuild(TopicRequest { slug, now, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps: vec![], held: &crate::topic_seed::NoHeldText, cancel: None }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap()
+        };
+        let w = TitledWriter(EchoWriter(AtomicUsize::new(0)), "Ocean tides".into(), Default::default());
+        let first = go("ocean-tides-come", &w, 2_000);
+        assert_eq!((first.slug.as_str(), first.title.as_str(), first.side["title_source"].as_str()), ("ocean-tides-come", "Ocean tides", Some("writer")));
+        assert!(w.2.lock().unwrap()[0].contains(TITLE_HINT), "the first brief asks for a title");
+        let md = std::fs::read_to_string(l.pages_dir().join("ocean-tides-come.md")).unwrap();
+        assert!(md.contains("title: Ocean tides") || md.contains("title: \"Ocean tides\""), "the frontmatter carries it: {md}");
+
+        let later = TitledWriter(EchoWriter(AtomicUsize::new(0)), "Ocean clocks".into(), Default::default());
+        let second = go("ocean-tides-come", &later, 3_000);
+        assert_eq!(second.title, "Ocean tides", "a later page's title is not taken");
+        assert!(!later.2.lock().unwrap()[0].contains(TITLE_HINT));
+
+        let asks = TitledWriter(EchoWriter(AtomicUsize::new(0)), "Do spring tides rise?".into(), Default::default());
+        let refused = go("spring-tides-rise", &asks, 4_000);
+        assert_eq!((refused.title.as_str(), refused.side["title_source"].as_str()), ("Spring tides rise", Some("derived")), "a question is refused");
+    }
+
+    /// `specs/139` §2.4 items 2 and 4: `pages rename` is the operator's title and always wins; a topic with no page takes the slug of its
+    /// title, one with a page keeps its slug, and a slug another topic has is refused.
+    #[test]
+    fn rename_gives_the_operators_title_and_moves_only_an_unbuilt_topic() {
+        let home = tempfile::tempdir().unwrap();
+        let l = Library::in_home(home.path());
+        l.topic_create("How do tides turn?", Origin::Research("t1".into()), 1).unwrap();
+        l.topic_create("Moon", Origin::Operator, 1).unwrap();
+        let e = l.topic_rename("how-do-tides-turn", "Tidal turning").unwrap();
+        assert_eq!((e.slug.as_str(), e.title.as_str(), e.side["title_source"].as_str(), e.side["query"].as_str()), ("tidal-turning", "Tidal turning", Some("operator"), Some("How do tides turn?")));
+        assert!(l.topic_side("how-do-tides-turn").is_none(), "the old record is gone");
+        assert!(l.topic_rename("tidal-turning", "Moon").unwrap_err().contains("already exists"));
+        let mut side = l.topic_side("moon").unwrap();
+        side["version"] = json!(1);
+        side["built"] = json!(2);
+        side["outcome"] = json!("pass");
+        l.write_topic_side("moon", &side).unwrap();
+        let kept = l.topic_rename("moon", "The Moon and its pull").unwrap();
+        assert_eq!((kept.slug.as_str(), kept.title.as_str()), ("moon", "The Moon and its pull"), "a topic with a page keeps its slug");
+        assert!(!TitleSource::of(&kept.side).replaceable(), "nothing made by code replaces the operator's title");
     }
 
     #[test]
@@ -1253,12 +1880,13 @@ mod section_tests {
             let side = l.topic_side(&e.slug).unwrap();
             let g = l.topic_gather_library(&side, None);
             let lib = Library::in_home(home.path()).with_topic_slugs(l.topic_slugs());
-            rt.block_on(lib.topic_rebuild(TopicRequest { slug: &e.slug, now: 100, settings: &cfg, style: bib::Format::Plain, gathered: g, gaps, seed: Default::default(), held: &crate::topic_seed::NoHeldText, cancel: None }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(()))).unwrap()
+            rt.block_on(lib.topic_rebuild(TopicRequest { slug: &e.slug, now: 100, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps, held: &crate::topic_seed::NoHeldText, cancel: None }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(())))
         };
-        // A see-also slug that is no topic fails the check twice: the page falls back to the claims alone.
-        let wrong = build(&Sections("sun"), vec![]);
-        assert_eq!(wrong.outcome.as_deref(), Some("claims_only"), "{wrong:?}");
-        let built = build(&Sections("moon"), vec!["Why do spring tides follow the moon?".into()]);
+        // A see-also slug that is no topic fails the check twice: the seed is the page, never the claims alone (`specs/139` §2.3 item 5).
+        let wrong = build(&Sections("sun"), vec![]).unwrap_err();
+        assert!(wrong.starts_with(SEED_STANDS), "{wrong}");
+        assert_eq!(l.topic_side(&e.slug).unwrap()["outcome"], "seed");
+        let built = build(&Sections("moon"), vec!["Why do spring tides follow the moon?".into()]).unwrap();
         assert_eq!(built.outcome.as_deref(), Some("pass"), "{built:?}");
         let side = l.topic_side(&e.slug).unwrap();
         assert_eq!(side["key_terms"][0]["term"], "Tide");
@@ -1299,12 +1927,14 @@ mod seed_tests {
         let t = Topic::begin(&ws, &Begin { question: "Why do tides lag?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
         t.finish("r-1", "done", Some(&json!({"answer": "Tides lag because the estuary is shallow.\n\n## Measurements\n\nThe lag is an hour at the harbour wall.", "claims": []})), &[], None, 0).unwrap();
         let slug = l.topics_from_research(&ws, 1).remove(0);
-        // Through the ordinary rebuild: nothing gathered, so no writer is asked.
+        // Through the ordinary rebuild, with the share refusing: no writer is asked and the seed is the page (`specs/139` §2.3 item 5).
         let cfg = PagesConfig::default();
         let seed = assemble_linked(&l, &ws, &l.topic_side(&slug).unwrap());
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
         let w = rebuild_tests::EchoWriter(std::sync::atomic::AtomicUsize::new(0));
-        let built = rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 100, settings: &cfg, style: bib::Format::Plain, gathered: Default::default(), gaps: vec![], seed, held: &NoHeldText, cancel: None }, &w, &rebuild_tests::Pass, &TokenLedger::new(1_000_000), &|| Err("no gate".into()))).unwrap();
+        let err = rt.block_on(l.topic_rebuild(TopicRequest { slug: &slug, now: 100, settings: &cfg, style: bib::Format::Plain, gathered: Default::default(), gaps: vec![], seed, held: &NoHeldText, cancel: None }, &w, &rebuild_tests::Pass, &TokenLedger::new(1_000_000), &|| Err("no gate".into()))).unwrap_err();
+        assert!(err.starts_with(SEED_STANDS) && err.contains(NOT_ADMITTED), "{err}");
+        let built = l.topic_pages(&DueCtx { ws: Some(&ws), now: 100, index: false }).remove(0);
         assert_eq!(w.0.load(std::sync::atomic::Ordering::SeqCst), 0, "no model is called");
         assert_eq!((built.version, built.outcome.as_deref()), (1, Some("seed")));
         let md = std::fs::read_to_string(l.pages_dir().join(format!("{slug}.md"))).unwrap();
@@ -1426,5 +2056,362 @@ mod seed_tests {
         let err = l.topic_seed_build(SeedRequest { slug: &slug, now: 1, settings: &cfg, style: bib::Format::Plain, seed: &seed, held: &Refuses, gaps: &[], cancel: None }).unwrap_err();
         assert!(err.starts_with("check_failed"), "{err}");
         assert!(!l.pages_dir().join(format!("{slug}.md")).exists());
+    }
+
+    /// A topic with a run seeded twice: its seed page and one version of it.
+    fn seeded_twice(home: &Path) -> (Library, std::path::PathBuf, String) {
+        let ws = home.join("workspaces/w");
+        std::fs::create_dir_all(&ws).unwrap();
+        let l = Library::in_home(home);
+        let t = Topic::begin(&ws, &Begin { question: "Why do tides lag?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+        t.finish("r-1", "done", Some(&json!({"answer": "Tides lag because the estuary is shallow.", "claims": []})), &[], None, 0).unwrap();
+        let slug = l.topics_from_research(&ws, 1).remove(0);
+        seed_build(&l, &slug, &ws, 100).unwrap();
+        t.amend(|_| {}).unwrap();
+        let path = t.answer_path();
+        std::fs::write(&path, std::fs::read_to_string(&path).unwrap().replace("shallow", "shallow and long")).unwrap();
+        assert_eq!(seed_build(&l, &slug, &ws, 200).unwrap().outcome.as_deref(), Some("seed"));
+        assert_eq!(l.topic_versions(&slug).unwrap().len(), 1);
+        (l, ws, slug)
+    }
+
+    /// The operator's ruling of 2026-11-26, item 1: "no written page" means no writer's page. A topic whose only pages are seeds is
+    /// re-slugged by `rename`; its seed page, its versions and its row of the link table move with it, and the seed takes the new title.
+    #[test]
+    fn a_seed_only_topic_is_re_slugged_and_its_seed_versions_and_links_move() {
+        let home = tempfile::tempdir().unwrap();
+        let (l, _ws, old) = seeded_twice(home.path());
+        l.update_links(&old, &json!({"links": ["moon"]}));
+        let e = l.topic_rename(&old, "Estuary lag").unwrap();
+        assert_eq!((e.slug.as_str(), e.title.as_str(), e.version), ("estuary-lag", "Estuary lag", 2));
+        assert_eq!(e.side[ALIASES], json!([old]), "the old slug is kept as an alias");
+        assert!(l.topic_side(&old).is_none() && !l.pages_dir().join(format!("{old}.json")).exists(), "the old record is gone");
+        assert!(!l.pages_dir().join(format!("{old}.md")).exists() && !l.topic_versions_dir(&old).exists(), "nothing is left under the old slug");
+        let md = std::fs::read_to_string(l.pages_dir().join("estuary-lag.md")).unwrap();
+        assert!(md.contains("id: page-estuary-lag\n") && md.contains("title: \"Estuary lag\"\n") && md.contains("\n# Estuary lag\n"), "{md}");
+        assert!(md.contains("Tides lag because the estuary is shallow and long."), "the seed's text moved: {md}");
+        assert_eq!(l.topic_versions("estuary-lag").unwrap().len(), 1, "the version moved");
+        assert_eq!(l.topic_links("estuary-lag").unwrap()["links_out"], json!(["moon"]), "the link table's row moved");
+        assert!(!l.link_table().contains_key(&old));
+    }
+
+    /// Item 1, the other side: a topic with a writer's page, now or only among its versions, keeps its slug for good.
+    #[test]
+    fn a_topic_with_a_writers_page_keeps_its_slug() {
+        let home = tempfile::tempdir().unwrap();
+        let (l, _ws, slug) = seeded_twice(home.path());
+        // Only a version was the writer's: the current page is a seed again.
+        let dir = l.topic_versions_dir(&slug);
+        let v = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "json")).unwrap();
+        let mut old: Value = serde_json::from_slice(&std::fs::read(&v).unwrap()).unwrap();
+        old["outcome"] = json!("pass");
+        std::fs::write(&v, serde_json::to_vec(&old).unwrap()).unwrap();
+        let e = l.topic_rename(&slug, "Estuary lag").unwrap();
+        assert_eq!((e.slug.as_str(), e.title.as_str()), (slug.as_str(), "Estuary lag"), "a writer's page among the versions keeps the slug");
+        assert!(e.side.get(ALIASES).is_none());
+        // The current page is the writer's.
+        let mut side = l.topic_side(&slug).unwrap();
+        side["outcome"] = json!("pass");
+        l.write_topic_side(&slug, &side).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(l.topic_rename(&slug, "Harbour lag").unwrap().slug, slug, "a current writer's page keeps the slug");
+    }
+
+    /// The operator's ruling of 2026-11-26, item 2: an old slug is an alias. `page:<old slug>` passes the page check's `## See also`,
+    /// and the topic lookups (`pages topic`, the app's `pages.get`, versions and links) find the topic by it. A live slug wins over an
+    /// alias; a new topic whose slug would be another's alias takes the next free slug; a rename onto another's alias is refused.
+    #[test]
+    fn an_old_slug_resolves_as_an_alias_in_a_page_link_and_in_the_topic_lookups() {
+        let home = tempfile::tempdir().unwrap();
+        let (l, ws, old) = seeded_twice(home.path());
+        l.update_links("moon", &json!({"links": [old]}));
+        let title = l.topic_side(&old).unwrap()["title"].as_str().unwrap().to_string();
+        l.topic_rename(&old, "Estuary lag").unwrap();
+        let see_also = format!("## See also\n\n- [Tides](page:{old})\n");
+        assert!(!section_findings(&see_also, &l.topic_slugs()).is_empty(), "by the live slugs alone it is unknown");
+        assert!(section_findings(&see_also, &l.topic_link_names()).is_empty(), "the alias resolves");
+        assert_eq!(l.topic_resolve(&old).as_deref(), Some("estuary-lag"));
+        let ctx = DueCtx { ws: Some(&ws), now: 300, index: false };
+        let (e, md) = l.topic_get(&old, None, &ctx).unwrap();
+        assert_eq!(e.slug, "estuary-lag");
+        assert!(md.contains("# Estuary lag"));
+        assert_eq!(l.topic_versions(&old).unwrap().len(), 1);
+        assert_eq!(l.topic_links(&old).unwrap()["links_here"], json!(["moon"]), "a link to the old slug links here");
+        let got = crate::encyclopedia::pages_get(home.path(), &ws, 300, &json!({"slug": old})).unwrap();
+        assert_eq!(got["slug"], "estuary-lag", "the app's lookup resolves the alias");
+        // A new topic whose title gives the old slug takes the next free one; the alias still names the renamed topic.
+        let fresh = l.topic_create(&title, Origin::Operator, 400).unwrap();
+        assert_eq!(fresh.slug, format!("{old}-2"));
+        assert_eq!(l.topic_resolve(&old).as_deref(), Some("estuary-lag"));
+        let refused = l.topic_rename(&fresh.slug, &title).unwrap_err();
+        assert!(refused.contains("old slug of the topic `estuary-lag`"), "{refused}");
+        // Renaming the topic back takes its own old slug again.
+        assert_eq!(l.topic_rename("estuary-lag", &title).unwrap().slug, old);
+        assert_eq!(l.topic_side(&old).unwrap()[ALIASES], json!(["estuary-lag"]));
+    }
+}
+
+/// `specs/139` slice C: the writer expands the seed into a `long` page, and a failure keeps the seed (§2.3).
+#[cfg(test)]
+mod expand_tests {
+    use super::*;
+    use crate::library::page_validate::{PageWriter, WriterFuture};
+    use crate::research_record::{Asker, Begin, Topic};
+    use crate::topic_seed::{assemble_linked, NoHeldText, Seed, SEED_BANNER};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Mutex;
+
+    const ANSWER: &str = "Tides lag because the estuary is shallow.\n\n## Measurements\n\nThe lag is an hour at the harbour wall.";
+
+    /// A writer that keeps every text it is given (brief and rewrite alike) and answers with fixed drafts; `{a}` and `{b}` in a draft
+    /// become the labels of the seed's first two spans.
+    struct Scripted {
+        seen: Mutex<Vec<String>>,
+        calls: AtomicUsize,
+        first: Result<String, String>,
+        rewrite: String,
+    }
+    impl Scripted {
+        fn new(seed: &Seed, first: Result<&str, &str>, rewrite: &str) -> Scripted {
+            let fill = |s: &str| s.replace("{a}", &seed.spans[0].label).replace("{b}", &seed.spans[seed.spans.len().min(2) - 1].label);
+            Scripted { seen: Mutex::new(Vec::new()), calls: AtomicUsize::new(0), first: first.map(fill).map_err(String::from), rewrite: fill(rewrite) }
+        }
+        fn seen(&self) -> Vec<String> {
+            self.seen.lock().unwrap().clone()
+        }
+    }
+    impl PageWriter for Scripted {
+        fn write<'a>(&'a self, b: &'a str) -> WriterFuture<'a> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.seen.lock().unwrap().push(b.to_string());
+            let r = self.first.clone();
+            Box::pin(async move { r })
+        }
+        fn rewrite<'a>(&'a self, d: &'a str, f: &'a [String]) -> WriterFuture<'a> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.seen.lock().unwrap().push(format!("{d}\n{}", f.join("\n")));
+            let r = self.rewrite.clone();
+            Box::pin(async move { Ok(r) })
+        }
+    }
+
+    const GOOD: &str = "# Tides lag\n\n**Tides lag** in a shallow estuary [{a}].\n\n## Measurements\n\nAt the harbour wall the lag is about an hour [{b}].\n";
+    /// A draft whose marker names no record: it fails the check, and so does its rewrite when the rewrite is the same.
+    const BAD: &str = "# Tides lag\n\n**Tides lag** in a shallow estuary [s-kb-0000000000000000].\n";
+
+    fn fixture(home: &Path) -> (Library, std::path::PathBuf, String, Topic) {
+        let ws = home.join("workspaces/w");
+        std::fs::create_dir_all(&ws).unwrap();
+        let l = Library::in_home(home);
+        let t = Topic::begin(&ws, &Begin { question: "Why do tides lag?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+        t.finish("r-1", "done", Some(&json!({"answer": ANSWER, "claims": []})), &[], None, 0).unwrap();
+        let slug = l.topics_from_research(&ws, 1).remove(0);
+        (l, ws, slug, t)
+    }
+
+    fn rebuild_with(l: &Library, ws: &Path, slug: &str, now: u64, cfg: &PagesConfig, w: &dyn PageWriter, gate: super::super::page_search::Gate<'_>) -> Result<TopicEntry, String> {
+        let side = l.topic_side(slug).unwrap();
+        let seed = assemble_linked(l, ws, &side);
+        let g = l.topic_gather_library(&side, Some(ws));
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        rt.block_on(l.topic_rebuild(TopicRequest { slug, now, settings: cfg, style: bib::Format::Plain, gathered: g, gaps: vec![], seed, held: &NoHeldText, cancel: None }, w, &rebuild_tests::Pass, &TokenLedger::new(1_000_000), gate))
+    }
+
+    fn seed_of(l: &Library, ws: &Path, slug: &str) -> Seed {
+        assemble_linked(l, ws, &l.topic_side(slug).unwrap())
+    }
+
+    fn page(l: &Library, slug: &str) -> String {
+        std::fs::read_to_string(l.pages_dir().join(format!("{slug}.md"))).unwrap()
+    }
+
+    fn change_answer(t: &Topic) {
+        t.amend(|_| {}).unwrap();
+        let path = t.answer_path();
+        std::fs::write(&path, std::fs::read_to_string(&path).unwrap().replace("an hour", "two hours")).unwrap();
+    }
+
+    /// AC-5: a topic rebuild's brief asks for the long size, holds the seed page under `DRAFT TO EXPAND`, and names `long_max_tokens` as
+    /// the cap the page is cut at; the writer's page is written at the `long` depth.
+    #[test]
+    fn a_topic_brief_asks_for_the_long_size_holds_the_seed_as_the_draft_and_is_cut_at_long_max_tokens() {
+        let home = tempfile::tempdir().unwrap();
+        let (l, ws, slug, _t) = fixture(home.path());
+        let seed = seed_of(&l, &ws, &slug);
+        // A long draft: forty cited paragraphs, far past a cap of 300 tokens (1,200 characters).
+        let mut long = String::from("# Tides lag\n\n");
+        for i in 0..40 {
+            long.push_str(&format!("Paragraph {i}: tides lag in a shallow estuary [{{a}}].\n\n"));
+        }
+        let w = Scripted::new(&seed, Ok(&long), "");
+        let cfg = PagesConfig { long_max_tokens: 300, ..Default::default() };
+        let built = rebuild_with(&l, &ws, &slug, 100, &cfg, &w, &|| Ok(())).unwrap();
+        assert_eq!(built.outcome.as_deref(), Some("pass"), "{built:?}");
+        let brief = w.seen().remove(0);
+        assert!(brief.contains(crate::library::page_search::LONG_SIZE) && brief.contains("1,200 to 2,500 words") && brief.contains("two to four paragraphs"), "{brief}");
+        assert!(brief.contains("At most about 300 tokens."), "the cap the brief names is long_max_tokens");
+        assert!(!brief.contains("about 150 to 400 words"), "not the summary size");
+        // The seed page, as code renders it, is the draft: its blocks and their markers, after the records.
+        let draft = crate::topic_seed::seed_page(&built.title, &seed, &NoHeldText).unwrap().body;
+        let at = brief.rfind("\nDRAFT TO EXPAND (").expect("the draft is in the brief");
+        assert!(brief.find("RECORDS:").unwrap() < at && brief[at..].contains(draft.trim()) && brief[at..].contains("\nEND DRAFT\n"), "{brief}");
+        assert!(brief.contains(&format!("RECORD {} |", seed.spans[0].label)), "the spans are records the page may cite");
+        // The page is cut at the cap, at a paragraph.
+        let md = page(&l, &slug);
+        assert!(md.contains("Paragraph 0:") && !md.contains("Paragraph 39:"), "{md}");
+        let kept = md.matches("Paragraph ").count();
+        assert!(kept * "Paragraph 10: tides lag in a shallow estuary [s-kb-0123456789abcdef].\n\n".len() <= 300 * 4 + 100, "{kept} paragraphs kept");
+        assert!(md.contains("depth: long"), "a writer's topic page is at the long depth: {md}");
+    }
+
+    /// AC-5, second half: a search page's brief is unchanged by the long depth: the summary size line, its own cap, no draft.
+    #[test]
+    fn a_search_pages_brief_is_unchanged() {
+        let g = Gathered::default();
+        let b = crate::library::page_search::brief("tides", &g, 3000);
+        assert_eq!(b, crate::library::page_search::brief_for("tides", &g, 3000, Depth::Summary));
+        assert!(b.contains("about 150 to 400 words") && b.contains("At most about 3000 tokens."));
+        assert!(!b.contains("DRAFT TO EXPAND") && !b.contains(crate::library::page_search::LONG_SIZE));
+        let e = crate::library::page_search::brief_for("tides", &g, 3000, Depth::Expanded);
+        assert!(e.contains("This is the expanded page") && !e.contains("DRAFT TO EXPAND"));
+        assert_eq!(Depth::Long.as_str(), "long");
+    }
+
+    /// The live proof of `specs/143` E (2026-11-27): a seed carried a research answer's sentence about the search ("The retrieved papers
+    /// are ..."), the writer kept it, and the validator rightly found the cited paper did not support it. Every brief, of a search page and
+    /// of a topic page, tells the writer to write about the subject and leave out sentences about the research.
+    #[test]
+    fn every_brief_tells_the_writer_to_leave_out_sentences_about_the_research() {
+        let g = Gathered::default();
+        let rule = "Write about the subject, never about the research";
+        for b in [crate::library::page_search::brief("tides", &g, 3000), crate::library::page_search::brief_for("tides", &g, 3000, Depth::Expanded), topic_brief("Tides", &g, 8000, &[], "# Tides\n\nThe retrieved papers are A and B. [s-kb-1]\n")] {
+            assert!(b.contains(rule) && b.contains("the retrieved papers are"), "{b}");
+            // The second live page (2026-11-27): a lead that must start `**Title** is` led the writer to widen a passage about one
+            // practice into a definition of the whole subject. A definition is asked for only when a record gives one.
+            assert!(b.contains("When no record defines the subject, do not write a definition") && b.contains("Never widen what a record says about a part"), "{b}");
+        }
+    }
+
+    /// AC-6: a writer that errors, a page that fails the check, and a refused budget (`per_day`, the share) each leave the seed page in
+    /// place with outcome `seed` and the reason, and the topic stays due. No page of the claims alone is ever written.
+    #[test]
+    fn a_writer_error_a_failing_page_and_a_refused_budget_each_leave_the_seed_with_its_reason() {
+        let home = tempfile::tempdir().unwrap();
+        let (l, ws, slug, _t) = fixture(home.path());
+        let cfg = PagesConfig::default();
+        let seed = seed_of(&l, &ws, &slug);
+        let ctx = DueCtx { ws: Some(&ws), now: 1_000, index: false };
+        let check = |err: String, why: &str, version: u64| {
+            assert!(err.starts_with(SEED_STANDS) && err.contains(why), "{err}");
+            let t = l.topic_pages(&ctx).remove(0);
+            assert_eq!((t.version, t.outcome.as_deref(), t.due.as_deref()), (version, Some("seed"), Some(SEED_EXPANSION)), "{t:?}");
+            let side = l.topic_side(&slug).unwrap();
+            assert!(side["reason"].as_str().unwrap_or("").contains(why), "{side}");
+            assert!(page(&l, &slug).contains(SEED_BANNER));
+        };
+
+        // The writer errors on a topic with no page yet: the seed is stored, with the reason.
+        let w = Scripted::new(&seed, Err("the model is away"), "");
+        check(rebuild_with(&l, &ws, &slug, 100, &cfg, &w, &|| Ok(())).unwrap_err(), "the writer could not expand it", 1);
+        // Its page fails the check, and so does the rewrite: the seed stays (same spans: no new version), with the new reason.
+        let w = Scripted::new(&seed, Ok(BAD), BAD);
+        check(rebuild_with(&l, &ws, &slug, 200, &cfg, &w, &|| Ok(())).unwrap_err(), "did not pass its check", 1);
+        assert_eq!(w.calls.load(Ordering::SeqCst), 2, "one draft and one rewrite");
+        // The share refuses: no model is asked.
+        let w = Scripted::new(&seed, Ok(GOOD), GOOD);
+        check(rebuild_with(&l, &ws, &slug, 300, &cfg, &w, &|| Err("the validator's share of this week's tokens is spent".into())).unwrap_err(), "share of this week's tokens is spent", 1);
+        // `per_day` is spent: no model is asked.
+        let none = PagesConfig { per_day: 0, ..Default::default() };
+        check(rebuild_with(&l, &ws, &slug, 400, &none, &w, &|| Ok(())).unwrap_err(), "page budget (0 pages) is spent", 1);
+        assert_eq!(w.calls.load(Ordering::SeqCst), 0);
+        assert!(l.topic_versions(&slug).unwrap().is_empty(), "a seed that stays is not written again");
+        // A refused build is marked as not admitted (a queued expansion stays queued); a writer that tried is not.
+        assert!(rebuild_with(&l, &ws, &slug, 450, &none, &w, &|| Ok(())).unwrap_err().contains(NOT_ADMITTED));
+        // The seed changes and the writer errors again: the new seed is stored, the old one is a version.
+        change_answer(&_t);
+        check(rebuild_with(&l, &ws, &slug, 500, &cfg, &Scripted::new(&seed, Err("the model is away"), ""), &|| Ok(())).unwrap_err(), "the writer could not expand it", 2);
+        assert!(page(&l, &slug).contains("two hours"));
+        // The writer's page lands at last.
+        let built = rebuild_with(&l, &ws, &slug, 600, &cfg, &w, &|| Ok(())).unwrap();
+        assert_eq!((built.version, built.outcome.as_deref()), (3, Some("pass")));
+        assert!(!page(&l, &slug).contains(SEED_BANNER));
+    }
+
+    /// A builder decision of slice C: a failure after the writer's page passed validation leaves that page in place (a seed never
+    /// replaces a validated page), and the topic stays due.
+    #[test]
+    fn a_failed_rebuild_never_replaces_a_validated_page_with_the_seed() {
+        let home = tempfile::tempdir().unwrap();
+        let (l, ws, slug, t) = fixture(home.path());
+        let cfg = PagesConfig::default();
+        let seed = seed_of(&l, &ws, &slug);
+        rebuild_with(&l, &ws, &slug, 100, &cfg, &Scripted::new(&seed, Ok(GOOD), GOOD), &|| Ok(())).unwrap();
+        let before = page(&l, &slug);
+        // New research changes the answer, so the page is due; the writer then fails.
+        change_answer(&t);
+        let err = rebuild_with(&l, &ws, &slug, 200, &cfg, &Scripted::new(&seed, Err("the model is away"), ""), &|| Ok(())).unwrap_err();
+        assert!(err.starts_with(WRITTEN_STANDS), "{err}");
+        assert_eq!(page(&l, &slug), before);
+        assert_eq!(l.topic_side(&slug).unwrap()["outcome"], "pass");
+        assert_eq!(l.topic_versions(&slug).unwrap().len(), 0, "nothing was written");
+    }
+
+    /// AC-7, the canary of §2.3 item 6: a sentence planted in the stored page and in each of its versions appears in no text given to the
+    /// writer at the next rebuild, the first brief or the rewrite's.
+    #[test]
+    fn no_brief_holds_text_of_the_previous_page() {
+        const CANARY: &str = "The canary sings at the seventh bell of the harbour.";
+        let home = tempfile::tempdir().unwrap();
+        let (l, ws, slug, t) = fixture(home.path());
+        let cfg = PagesConfig::default();
+        let seed = seed_of(&l, &ws, &slug);
+        rebuild_with(&l, &ws, &slug, 100, &cfg, &Scripted::new(&seed, Ok(GOOD), GOOD), &|| Ok(())).unwrap();
+        change_answer(&t);
+        rebuild_with(&l, &ws, &slug, 200, &cfg, &Scripted::new(&seed_of(&l, &ws, &slug), Ok(GOOD), GOOD), &|| Ok(())).unwrap();
+        // Plant the sentence in the page and in every version.
+        let mut planted = vec![l.pages_dir().join(format!("{slug}.md"))];
+        planted.extend(std::fs::read_dir(l.pages_dir().join("versions").join(&slug)).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "md")));
+        assert!(planted.len() >= 2, "{planted:?}");
+        for p in &planted {
+            let md = std::fs::read_to_string(p).unwrap();
+            let at = md.find("**Tides lag**").unwrap();
+            std::fs::write(p, format!("{}{CANARY}\n\n{}", &md[..at], &md[at..])).unwrap();
+            assert!(std::fs::read_to_string(p).unwrap().contains(CANARY));
+        }
+        // The next rebuild: a first draft that fails, so the rewrite's text is seen too.
+        let w = Scripted::new(&seed_of(&l, &ws, &slug), Ok(BAD), GOOD);
+        rebuild_with(&l, &ws, &slug, 300, &cfg, &w, &|| Ok(())).unwrap();
+        let seen = w.seen();
+        assert_eq!(seen.len(), 2, "a brief and a rewrite");
+        for s in &seen {
+            assert!(!s.contains("canary") && !s.contains("seventh bell"), "{s}");
+        }
+        assert!(seen[0].contains("two hours"), "the brief is built from the seed as it is now");
+    }
+
+    /// §2.3 item 7: the closing comment is read from the writer's first draft only. A rewrite's `title=` and lifetime are ignored.
+    #[test]
+    fn a_rewrites_closing_comment_is_ignored_and_the_first_drafts_stands() {
+        let home = tempfile::tempdir().unwrap();
+        let (l, ws, slug, _t) = fixture(home.path());
+        let cfg = PagesConfig::default();
+        let seed = seed_of(&l, &ws, &slug);
+        let first = format!("{BAD}\n<!-- page: kind=article; volatility=low; days=90; reason=settled; title=Estuary tide lag -->");
+        let rewrite = format!("{GOOD}\n<!-- page: kind=article; volatility=high; days=2; reason=moving; title=Harbour wall tides -->");
+        let built = rebuild_with(&l, &ws, &slug, 100, &cfg, &Scripted::new(&seed, Ok(&first), &rewrite), &|| Ok(())).unwrap();
+        assert_eq!(built.outcome.as_deref(), Some("pass"));
+        let side = l.topic_side(&slug).unwrap();
+        assert_eq!((side["title"].as_str(), side["volatility"].as_str()), (Some("Estuary tide lag"), Some("low")), "{side}");
+        let md = page(&l, &slug);
+        assert!(!md.contains("Harbour wall tides") && !md.contains("<!-- page:"), "{md}");
+    }
+
+    /// The fitness function of §6: a topic page is never the claims alone. `topic_rebuild` (the production text of this file) never calls
+    /// the claims-only fallback.
+    #[test]
+    fn topic_rebuild_never_calls_the_claims_only_fallback() {
+        let src = include_str!("library_topics.rs");
+        let production = &src[..src.find("#[cfg(test)]").unwrap()];
+        assert!(!production.contains(&["claims_only_page", "("].concat()), "library_topics.rs calls the claims-only fallback");
     }
 }
