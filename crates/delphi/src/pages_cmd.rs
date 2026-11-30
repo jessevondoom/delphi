@@ -20,10 +20,13 @@ const USAGE: &str = "usage:
   delphi pages list [--json] [--home <dir>]
   delphi pages pin|unpin <key> [--home <dir>]
   delphi pages new <title words...> [--home <dir>]
+  delphi pages rename <slug> <title words...> [--home <dir>]
+  delphi pages retitle [--apply] [--json] [--home <dir>] [--workspace <name>]
   delphi pages topics [--json] [--home <dir>]
   delphi pages topic <slug> [--version <stamp>] [--json] [--home <dir>]
   delphi pages versions <slug> [--json] [--home <dir>]
-  delphi pages rebuild <slug> [--home <dir>]";
+  delphi pages rebuild <slug> [--home <dir>]
+  delphi pages seeds --count [--json] [--home <dir>] [--workspace <name>]";
 
 fn value_of(args: &[String], name: &str) -> Result<Option<String>, String> {
     match args.iter().position(|a| a == name) {
@@ -41,6 +44,18 @@ fn report(findings: &[Finding]) {
     for f in findings {
         eprintln!("  {}", f);
     }
+}
+
+/// May this page be printed (`specs/142` §2.5 item 4 (d))? Not when it carries more of a held source than may leave this machine: a page
+/// printed goes wherever the terminal's output goes. Says why on standard error when it may not.
+fn printable(home: &Path, markdown: &str) -> bool {
+    emit(home, markdown, &mut std::io::sink()).map_err(|e| eprintln!("delphi pages: the page is not printed: {}", e)).is_ok()
+}
+
+/// Write `markdown` to `out` when it may leave, and nothing when it may not.
+fn emit(home: &Path, markdown: &str, out: &mut dyn std::io::Write) -> Result<(), String> {
+    delphi_engine::held_text::check_in_home(home, markdown, &[])?;
+    out.write_all(markdown.as_bytes()).map_err(|e| e.to_string())
 }
 
 fn search(home: &Path, ws_dir: &Path, query: &str, external: Option<bool>, as_json: bool) -> i32 {
@@ -61,6 +76,7 @@ fn search(home: &Path, ws_dir: &Path, query: &str, external: Option<bool>, as_js
         let _ = attached.client.call("daemon.shutdown", json!({}));
     }
     match r {
+        Ok(v) if !printable(home, v["markdown"].as_str().unwrap_or("")) => 1,
         Ok(v) if as_json => {
             println!("{}", v);
             0
@@ -98,6 +114,7 @@ fn expand(home: &Path, ws_dir: &Path, query: &str, as_json: bool) -> i32 {
         let _ = attached.client.call("daemon.shutdown", json!({}));
     }
     match r {
+        Ok(v) if !printable(home, v["markdown"].as_str().unwrap_or("")) => 1,
         Ok(v) if as_json => {
             println!("{}", v);
             0
@@ -177,6 +194,66 @@ fn target_is_one(params: &serde_json::Value) -> bool {
     params["slug"].is_string()
 }
 
+/// `delphi pages seeds --count` (`specs/139` §4 slice A, AC-17): for each topic, how many spans each row of §2.1 would give its seed, and
+/// what the caps keep. Reads only: no page, record or index is written, and no model is called.
+fn seeds_count(lib: &Library, home: &Path, ws: &Path, as_json: bool) -> i32 {
+    use delphi_engine::topic_seed::{assemble, count_json, Assemble, Row};
+    let ids = delphi_engine::query_guard::identifiers(ws);
+    let ctx = delphi_engine::library::topics::DueCtx { ws: Some(ws), now: now_unix(), index: false };
+    let topics = lib.topic_pages(&ctx);
+    let lines: Vec<serde_json::Value> = topics.iter().map(|t| count_json(&t.slug, &assemble(lib, home, ws, &t.side, &Assemble { identifiers: &ids, search: true }))).collect();
+    if as_json {
+        println!("{}", json!({"topics": lines}));
+        return 0;
+    }
+    if lines.is_empty() {
+        println!("no topics yet: a research run makes one, or `delphi pages new <title>`");
+        return 0;
+    }
+    for l in &lines {
+        let rows: Vec<String> = Row::ALL
+            .iter()
+            .map(|r| {
+                let row = &l["rows"][r.number() - 1];
+                let (o, k) = (row["offered"].as_u64().unwrap_or(0), row["kept"].as_u64().unwrap_or(0));
+                if o == k { format!("{} {}", r.name(), k) } else { format!("{} {} of {}", r.name(), k, o) }
+            })
+            .collect();
+        let named = l["named_sources"].as_u64().unwrap_or(0);
+        let waiting = if l["spans"] == 0 { "  (waiting for material)" } else { "" };
+        println!("{}\n  {}{}\n  = {} spans, {} bytes, answer {} characters{}", l["slug"].as_str().unwrap_or(""), rows.join(" · "), if named > 0 { format!(" · {} source(s) named only", named) } else { String::new() }, l["spans"], l["bytes"], l["answer_chars"], waiting);
+    }
+    0
+}
+
+/// `delphi pages retitle [--apply]` (`specs/139` §2.4 item 4, AC-9): the titles code would give the topics whose title it made from
+/// their question, and the slugs they would take. It prints first; only `--apply` writes, and a collision is never applied.
+fn retitle(lib: &Library, ws: &Path, apply: bool, as_json: bool) -> i32 {
+    let plan = lib.topic_retitle(ws, apply);
+    let collisions = plan.iter().filter(|p| p.collision).count();
+    if as_json {
+        println!("{}", json!({"applied": apply, "topics": plan.iter().map(|p| p.to_json()).collect::<Vec<_>>(), "collisions": collisions}));
+        return if apply && collisions > 0 { 1 } else { 0 };
+    }
+    if plan.is_empty() {
+        println!("every topic already has the title code would give it");
+        return 0;
+    }
+    for p in &plan {
+        let slug = if p.new_slug == p.slug { format!("{} (keeps its slug)", p.slug) } else { format!("{} -> {}", p.slug, p.new_slug) };
+        let mark = if p.collision { "  COLLISION: another topic has or would take this slug; left as it is" } else { "" };
+        println!("{}  \"{}\" -> \"{}\" ({}){}", slug, p.title, p.new_title, p.source.as_str(), mark);
+    }
+    let done = plan.len() - collisions;
+    if apply {
+        println!("{} topic(s) retitled{}", done, if collisions > 0 { format!(", {} collision(s) left as they are", collisions) } else { String::new() });
+        if collisions > 0 { 1 } else { 0 }
+    } else {
+        println!("nothing written; run again with --apply to retitle {} topic(s){}", done, if collisions > 0 { format!(" ({} collision(s) are refused)", collisions) } else { String::new() });
+        0
+    }
+}
+
 fn now_unix() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -207,6 +284,7 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
             };
             let topic = pos.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ");
             match lib.build_page(&topic, draft.as_deref(), style) {
+                Ok(p) if !printable(home, &p.markdown) => 1,
                 Ok(p) => {
                     print!("{}", p.markdown);
                     if !p.flags.is_empty() {
@@ -304,6 +382,36 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
                 }
             }
         }
+        Some("rename") if pos.len() >= 2 => {
+            if crate::xenia_terminal::inside_an_agent_seat() {
+                eprintln!("delphi pages rename: refused; a topic's title is the operator's to give and this process was started by an agent seat");
+                return 2;
+            }
+            let title = pos[1..].iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" ");
+            match lib.topic_rename(pos[0], &title) {
+                Ok(e) if e.slug == *pos[0] => {
+                    println!("{} is now titled {}", e.slug, e.title);
+                    0
+                }
+                Ok(e) => {
+                    println!("{} is now {} ({}); it had no writer's page, so it took the slug of its title and keeps {} as an alias", pos[0], e.slug, e.title, pos[0]);
+                    0
+                }
+                Err(e) => {
+                    eprintln!("delphi pages rename: {}", e);
+                    1
+                }
+            }
+        }
+        Some("retitle") if pos.is_empty() => {
+            let Some(ws) = ws_dir else { return 4 };
+            let apply = rest.iter().any(|a| a == "--apply");
+            if apply && crate::xenia_terminal::inside_an_agent_seat() {
+                eprintln!("delphi pages retitle --apply: refused; a topic's title is the operator's to change and this process was started by an agent seat");
+                return 2;
+            }
+            retitle(&lib, ws, apply, rest.iter().any(|a| a == "--json"))
+        }
         Some("topics") => {
             let ctx = delphi_engine::library::topics::DueCtx { ws: ws_dir, now: now_unix(), index: true };
             let topics = lib.topic_pages(&ctx);
@@ -315,7 +423,7 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
                 println!("no topics yet: a research run makes one, or `delphi pages new <title>`");
             }
             for t in &topics {
-                let built = t.built.map(|b| format!("version {}, built {}", t.version, delphi_engine::library::page_meta::ymd(b))).unwrap_or_else(|| "not built".into());
+                let built = t.built.map(|b| format!("version {}, built {}{}", t.version, delphi_engine::library::page_meta::ymd(b), t.outcome.as_deref().filter(|o| *o == "seed").map(|_| ", seed draft").unwrap_or_default())).unwrap_or_else(|| if t.waiting { delphi_engine::topic_seed::WAITING.into() } else { "not built".into() });
                 println!("{}  {}  {}{}", t.slug, built, t.title, t.due.as_ref().map(|d| format!("  (due: {})", d)).unwrap_or_default());
             }
             0
@@ -365,6 +473,10 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
             }
             0
         }
+        Some("seeds") if pos.is_empty() && rest.iter().any(|a| a == "--count") => {
+            let Some(ws) = ws_dir else { return 4 };
+            seeds_count(&lib, home, ws, rest.iter().any(|a| a == "--json"))
+        }
         Some("rebuild") => {
             let Some(ws) = ws_dir else { return 4 };
             let (due, all) = (rest.iter().any(|a| a == "--due"), rest.iter().any(|a| a == "--all"));
@@ -404,6 +516,122 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A held source written as the library keeps one (`specs/142` §2.5 item 2): its record with the `text_held` mark and its text.
+    pub(crate) fn held_source(home: &Path, id: &str, text: &str) {
+        let dir = home.join("library/sources").join(id);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("meta.json"), json!({"type": "webpage", "title": "Held", "licence": "unknown", "capture_level": "full", "text_held": true, "status": "not validated"}).to_string()).unwrap();
+        std::fs::write(dir.join("source.md"), text).unwrap();
+    }
+
+    /// `specs/142` AC-9, a page printed: a page that carries 400 characters of a held source no record of it names is not printed, and
+    /// nothing reaches the output; a page that quotes 200 characters of it is printed whole.
+    #[test]
+    fn a_page_that_carries_a_held_source_past_the_bound_is_not_printed() {
+        let home = tempfile::tempdir().unwrap();
+        let text: String = (0..300).map(|i| format!("Held sentence {i:03} runs on and on. ")).collect();
+        held_source(home.path(), "held-a", &text);
+        let long = format!("# Tides\n\nA note copied this: {}\n", text.chars().skip(50).take(400).collect::<String>());
+        let mut out = Vec::new();
+        let err = emit(home.path(), &long, &mut out).unwrap_err();
+        assert!(err.contains("s-held-a") && out.is_empty(), "{err}");
+        let short = format!("# Tides\n\nA short quote: {}\n", text.chars().skip(50).take(200).collect::<String>());
+        emit(home.path(), &short, &mut out).unwrap();
+        assert_eq!(out, short.as_bytes());
+    }
+
+    fn tree(dir: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                out.extend(tree(&p));
+            } else {
+                out.push((p.display().to_string(), std::fs::read(&p).unwrap_or_default()));
+            }
+        }
+        out.sort();
+        out
+    }
+
+    /// `specs/139` AC-17: `delphi pages seeds --count` counts each topic's spans by row and writes nothing.
+    #[test]
+    fn pages_seeds_count_counts_by_row_and_writes_nothing() {
+        use delphi_engine::research_record::{Asker, Begin, Topic};
+        let home = tempfile::tempdir().unwrap();
+        let ws = home.path().join("workspaces/w");
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        let t = Topic::begin(&ws, &Begin { question: "Why do tides lag?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+        t.finish("r-1", "done", Some(&json!({"answer": "Tides lag.\n\n## Why\n\nThe estuary is shallow.", "claims": []})), &[], None, 0).unwrap();
+        let lib = Library::in_home(home.path());
+        lib.topics_from_research(&ws, 1);
+        lib.topic_create("Lighthouses", delphi_engine::library::topics::Origin::Operator, 1).unwrap();
+        let before = tree(home.path());
+        assert_eq!(cli(&["seeds".into(), "--count".into(), "--json".into()], home.path(), Some(&ws)), 0);
+        assert_eq!(cli(&["seeds".into(), "--count".into()], home.path(), Some(&ws)), 0);
+        assert_eq!(tree(home.path()), before, "the count writes nothing");
+        assert_eq!(cli(&["seeds".into()], home.path(), Some(&ws)), 2, "only the count exists");
+        let seed = delphi_engine::topic_seed::assemble(&lib, home.path(), &ws, &lib.topic_side("do-tides-lag").unwrap(), &delphi_engine::topic_seed::Assemble { identifiers: &[], search: true });
+        let line = delphi_engine::topic_seed::count_json("do-tides-lag", &seed);
+        assert_eq!((line["rows"][0]["kept"].clone(), line["spans"].clone()), (json!(2), json!(2)));
+    }
+
+    /// `specs/139` AC-9: on three unbuilt topics and one built, `pages retitle` prints and writes nothing; `--apply` gives each unbuilt
+    /// topic its new slug, and the built one its title only; a second run changes nothing; two topics that would take one slug are a
+    /// collision, and `--apply` leaves them as they are.
+    #[test]
+    fn pages_retitle_prints_first_applies_only_with_apply_and_refuses_a_collision() {
+        use delphi_engine::library::topics::Origin;
+        let home = tempfile::tempdir().unwrap();
+        let ws = home.path().join("workspaces/w");
+        std::fs::create_dir_all(&ws).unwrap();
+        let lib = Library::in_home(home.path());
+        for q in ["What is Web Bot Auth?", "How do tides turn?", "Why is the sky blue?", "How does lamp oil burn?"] {
+            lib.topic_create(q, Origin::Research(format!("t-{}", q.len())), 1).unwrap();
+        }
+        let built = lib.root().join("pages/how-does-lamp-oil-burn.json");
+        let mut side: serde_json::Value = serde_json::from_slice(&std::fs::read(&built).unwrap()).unwrap();
+        side["version"] = json!(1);
+        side["built"] = json!(1);
+        side["outcome"] = json!("pass");
+        std::fs::write(&built, serde_json::to_vec(&side).unwrap()).unwrap();
+        let before = tree(home.path());
+        assert_eq!(cli(&["retitle".into()], home.path(), Some(&ws)), 0);
+        let plan = lib.topic_retitle(&ws, false);
+        assert_eq!(tree(home.path()), before, "without --apply nothing is written");
+        let moves: Vec<(&str, &str, &str)> = plan.iter().map(|p| (p.slug.as_str(), p.new_slug.as_str(), p.new_title.as_str())).collect();
+        assert_eq!(moves, [("how-do-tides-turn", "tides-turn", "Tides turn"), ("how-does-lamp-oil-burn", "how-does-lamp-oil-burn", "Lamp oil burn"), ("what-is-web-bot-auth", "web-bot-auth", "Web Bot Auth"), ("why-is-the-sky-blue", "the-sky-blue", "The sky blue")]);
+        assert!(plan.iter().all(|p| !p.collision));
+
+        assert_eq!(cli(&["retitle".into(), "--apply".into()], home.path(), Some(&ws)), 0);
+        let slugs: Vec<String> = lib.topic_pages(&delphi_engine::library::topics::DueCtx { ws: None, now: 2, index: false }).into_iter().map(|t| format!("{}={}", t.slug, t.title)).collect();
+        assert_eq!(slugs, ["how-does-lamp-oil-burn=Lamp oil burn", "the-sky-blue=The sky blue", "tides-turn=Tides turn", "web-bot-auth=Web Bot Auth"]);
+        assert_eq!(lib.topic_side("web-bot-auth").unwrap()["query"], "What is Web Bot Auth?", "the question stays the query");
+        let after = tree(home.path());
+        assert!(lib.topic_retitle(&ws, true).is_empty(), "a second run changes nothing");
+        assert_eq!(tree(home.path()), after);
+
+        lib.topic_create("What is tide power?", Origin::Research("t-a".into()), 1).unwrap();
+        lib.topic_create("Is tide power?", Origin::Research("t-b".into()), 1).unwrap();
+        let clash = lib.topic_retitle(&ws, false);
+        assert_eq!(clash.iter().filter(|p| p.collision && p.new_slug == "tide-power").count(), 2, "{clash:?}");
+        assert_eq!(cli(&["retitle".into(), "--apply".into()], home.path(), Some(&ws)), 1, "a collision is refused");
+        assert!(lib.topic_side("what-is-tide-power").is_some() && lib.topic_side("is-tide-power").is_some() && lib.topic_side("tide-power").is_none());
+    }
+
+    /// The operator's ruling of 2026-11-26: a re-slugged topic's old slug is an alias, so `pages topic <old slug>` finds it.
+    #[test]
+    fn pages_topic_finds_a_renamed_topic_by_its_old_slug() {
+        use delphi_engine::library::topics::Origin;
+        let home = tempfile::tempdir().unwrap();
+        let lib = Library::in_home(home.path());
+        lib.topic_create("How do tides turn?", Origin::Research("t-1".into()), 1).unwrap();
+        assert_eq!(lib.topic_rename("how-do-tides-turn", "Tidal turning").unwrap().slug, "tidal-turning");
+        assert_eq!(cli(&["topic".into(), "tidal-turning".into()], home.path(), None), 0);
+        assert_eq!(cli(&["topic".into(), "how-do-tides-turn".into()], home.path(), None), 0, "the old slug is an alias");
+        assert_eq!(cli(&["topic".into(), "no-such-topic".into()], home.path(), None), 1);
+    }
 
     #[test]
     fn pages_expand_usage_on_missing_args() {

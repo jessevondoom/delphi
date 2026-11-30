@@ -33,6 +33,9 @@ pub struct Health {
     /// Anchors that no longer resolve (`specs/142` §2.3 item 3), by why: `not in the newer text`, `text evicted`, `text purged`.
     pub orphans: BTreeMap<String, usize>,
     pub pages: usize,
+    /// Pages held at `pass_contested` because a statement rests only on text a host handed over that was read privately and can never
+    /// be confirmed (`specs/142` §2.2 item 5).
+    pub pages_host_private: usize,
     /// Topic pages due for a rebuild (`specs/117` §2 item 3).
     pub pages_due: usize,
     /// The newest idle rebuild failed and none has run since (`specs/143` §2.7 item 3): the cause code and the day it was first seen.
@@ -40,8 +43,15 @@ pub struct Health {
     /// `[bridge.jobs] pages`, when it is not `auto` and the pages would be written through the bridge (every allowed endpoint is a
     /// harness): due pages then wait for the operator, or are off (`specs/143` §2.8 item 5).
     pub pages_mode: Option<delphi_adapter::config::JobMode>,
+    /// The page budget is spent (`specs/139` §2.3 item 8): what pages spent in the last seven days, from the one ledger, and
+    /// `[library.pages] week_tokens`. Set when a long page's reserve no longer fits.
+    pub pages_week: Option<(u64, u64)>,
     pub summaries: usize,
     pub summaries_without_source: usize,
+    /// Source summaries (`specs/142` §2.6 item 9): sources that hold text or excerpts, those with a summary, and those whose summary is
+    /// pending; and when the week's budget next allows more, when it is spent (Unix seconds).
+    pub source_summaries: crate::source_summary::Counts,
+    pub source_summaries_free_at: Option<i64>,
     pub staged: usize,
     /// The day the oldest waiting note was staged.
     pub staged_oldest: Option<String>,
@@ -107,6 +117,16 @@ fn bridged_mode(ws_dir: &Path, pick: impl Fn(&delphi_adapter::config::BridgeJobs
     Some(pick(&cfg.bridge.jobs)).filter(|m| bridged && *m != JobMode::Auto)
 }
 
+/// The page budget, when it is spent (`specs/139` §2.3 item 8): the tokens pages spent in the seven days before `now`, counted from
+/// the one ledger in the home, and `[library.pages] week_tokens` (its default when `config.toml` cannot be read). Spent means a long
+/// page's reserve no longer fits, so the next topic page would not start.
+fn page_budget_spent(home: &Path, ws_dir: &Path, now: i64) -> Option<(u64, u64)> {
+    let budget = std::fs::read_to_string(ws_dir.join("config.toml")).ok().and_then(|t| delphi_adapter::config::Config::parse(&t).ok()).map(|c| c.library.pages.week_tokens).unwrap_or_else(|| delphi_adapter::config::PagesConfig::default().week_tokens);
+    let calls = crate::job_admission::Ledger::in_home(home).calls();
+    let spent = crate::job_admission::week_spent(&calls, crate::daemon_notice::Job::Pages, now);
+    (spent.saturating_add(crate::page_run::page_reserve(crate::library::page_meta::Depth::Long)) > budget).then_some((spent, budget))
+}
+
 /// Count everything. `now` is Unix seconds. Reads only.
 pub fn gather(home: &Path, ws_dir: &Path, now: i64) -> Health {
     let mut h = Health { date: day_of(now), ..Health::default() };
@@ -134,10 +154,25 @@ pub fn gather(home: &Path, ws_dir: &Path, now: i64) -> Health {
         h.orphans.insert(why.to_string(), n);
     }
     h.pages = files_under(&lib.root().join("pages"), ".json", &[]).len();
+    h.pages_host_private = std::fs::read_dir(lib.root().join("pages"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
+        .filter_map(|e| serde_json::from_slice::<Value>(&std::fs::read(e.path()).ok()?).ok())
+        .filter(|v| v["host_line"] == crate::library::page_validate::HOST_LINE_PRIVATE)
+        .count();
     // A read for a reader: the index is not opened, so nothing is written.
     h.pages_due = lib.topic_pages(&crate::library::topics::DueCtx { ws: Some(ws_dir), now: now.max(0) as u64, index: false }).iter().filter(|t| t.due.is_some()).count();
     h.pages_failed = crate::daemon_notice::last_failure(ws_dir, crate::daemon_notice::Job::Pages).map(|(c, since)| (c.code().to_string(), since));
     h.pages_mode = bridged_mode(ws_dir, |j| j.pages);
+    h.pages_week = page_budget_spent(home, ws_dir, now);
+
+    // Source summaries (`specs/142` §2.6 item 9).
+    h.source_summaries = crate::source_summary::counts(&lib);
+    if h.source_summaries.pending > 0 {
+        h.source_summaries_free_at = std::fs::read_to_string(ws_dir.join("config.toml")).ok().and_then(|t| delphi_adapter::config::Config::parse(&t).ok()).and_then(|cfg| crate::source_summary::budget_free_at(home, &cfg, now));
+    }
 
     // Imported summary pages and their bibliographies (`specs/068`).
     let summaries = ws_dir.join(crate::kb_import::DIR);
@@ -210,13 +245,21 @@ impl Health {
             o.insert("orphaned_anchors".into(), json!({"total": self.orphans.values().sum::<usize>(), "why": self.orphans}));
         }
         o.insert("pages".into(), json!(self.pages));
+        if self.pages_host_private > 0 {
+            o.insert("pages_host_private".into(), json!(self.pages_host_private));
+        }
         if let Some((cause, since)) = &self.pages_failed {
             o.insert("pages_idle_rebuild".into(), json!({"due": self.pages_due, "failed": cause, "since": since}));
         }
         if let Some(mode) = self.pages_mode {
             o.insert("pages_bridged".into(), json!({"due": self.pages_due, "mode": mode.as_str()}));
         }
+        if let Some((spent, budget)) = self.pages_week {
+            o.insert("pages_week".into(), json!({"due": self.pages_due, "spent": spent, "week_tokens": budget}));
+        }
         o.insert("summaries".into(), json!({"total": self.summaries, "no_source": self.summaries_without_source}));
+        let c = &self.source_summaries;
+        o.insert("source_summaries".into(), json!({"with_text": c.with_text, "summarised": c.summarised, "pending": c.pending, "budget_free_at": self.source_summaries_free_at.map(|t| delphi_core::time::format_unix_millis(t, 0))}));
         o.insert("staged_notes".into(), json!({"waiting": self.staged, "oldest": self.staged_oldest}));
         o.insert("lessons".into(), json!(self.lessons));
         o.insert("research_30d".into(), json!({"asked": self.research_asked, "ran": self.research_ran, "no_web_search": self.research_no_web}));
@@ -262,10 +305,26 @@ impl Health {
             fact(format!("{} claims ({})", self.claims_total(), order.iter().filter_map(|k| self.claims.get(*k).map(|n| format!("{k} {n}"))).collect::<Vec<_>>().join(", ")))
         });
 
+        // Source summaries (`specs/142` §2.6 item 9): said when any source has text or a summary.
+        let c = &self.source_summaries;
+        if c.with_text > 0 || c.summarised > 0 || c.pending > 0 {
+            let when = match self.source_summaries_free_at {
+                Some(t) if c.pending > 0 => format!("; the week's budget ([library] summary_week_tokens) allows more from {}", day_of(t)),
+                _ => String::new(),
+            };
+            let then = if c.pending > 0 { ". See delphi kb summarize --pending." } else { "" };
+            out.push(fact(format!("source summaries: {} sources with text, {} with a summary, {} pending{when}{then}", c.with_text, c.summarised, c.pending)));
+        }
+
         // Anchors that no longer resolve (`specs/142` §2.3 item 3): said only when there are some.
         let orphans: usize = self.orphans.values().sum();
         if orphans > 0 {
             out.push(fact(format!("{orphans} orphaned anchors ({}): delphi sources show <id> lists a source's", self.orphans.iter().map(|(k, n)| format!("{k} {n}")).collect::<Vec<_>>().join(", "))));
+        }
+
+        // `specs/142` §2.2 item 5: pages that cannot pass, because they rest on text read privately that Delphi can never confirm.
+        if self.pages_host_private > 0 {
+            out.push(fact(format!("{} pages held at pass_contested: they rest in part on text a host read privately, which Delphi cannot confirm", self.pages_host_private)));
         }
 
         if let Some(n) = self.topics {
@@ -279,6 +338,10 @@ impl Health {
                 delphi_adapter::config::JobMode::Off => format!("pages: {} due, off: [bridge.jobs] pages = \"off\", so no page is written through the bridge. See delphi help bridge.", self.pages_due),
                 _ => format!("pages: {} due, waiting for the operator: [bridge.jobs] pages = \"manual\". See delphi pages rebuild --due.", self.pages_due),
             }));
+        }
+        // `specs/139` §2.3 item 8: the page budget is spent. The due topics keep their seed pages and wait for the week to roll on.
+        if let Some((spent, budget)) = self.pages_week {
+            out.push(stalled(format!("pages: {} due, this week's page budget is spent ({} of {} tokens in seven days): the topics stay due and their seed pages stand until the week rolls on. [library.pages] week_tokens sets it.", self.pages_due, spent, budget)));
         }
         // `specs/143` §2.7 item 3: the newest idle rebuild failed. The cause is a fixed code; no page or claim text is in the line.
         if let Some((cause, since)) = self.pages_failed.as_ref().and_then(|(c, s)| crate::daemon_notice::Cause::parse(c).map(|c| (c, s))) {

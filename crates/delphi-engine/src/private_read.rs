@@ -81,7 +81,7 @@ pub struct Read {
 
 /// Every file of this crate that returns, or can return, the text of a private entry. The inventory test below checks the table against
 /// the accessors it scans for; a reader of private text that is not here fails it.
-pub const READS: [Read; 32] = [
+pub const READS: [Read; 35] = [
     Read { file: "shared_research.rs", what: "`host_search` (`specs/115` §2 item 3): the `project_research` group of `host.search_kb` (and of `kb_retrieve`, which asks the daemon for it) returns a project's claim that rests on a private or internal source (its sentence, its quote and a pointer; the session's own project's or, where the operator shares research, another's), never the source's own record or text. `pull` (slice X4) hands the claim pull pointers to such claims (id, project and label only, `specs/115` §11 item 3), and `mark_task` marks the Delphi TASK handed one (its key `<mission>/<task>`, §11 item 2; the tasks it starts hold it by OD-5) for every reader of this row and of `retrieval.rs`, for the task that opens a pulled pointer (`opened_entry`, block 5) and for a follow-up handed a marked task's replies (`held_in_mission`). A host session is still marked as a whole, by `service.rs`", how: How::Marks },
     Read { file: "retrieval.rs", what: "`passages` (`specs/116` §4): reads, with `chunk_content`, the text of the chunks a search just returned, for a span's start context (`span_start`) and the agent's `kb_search`; since `specs/115` slice X4 both searches return the mission's project's claims and the claims the other projects share, an internal-source one among them (`Start::internal`, the `shared_research::GIVEN` event), and the engine marks the task that was handed it (§11 item 2)", how: How::Marks },
     Read { file: "service.rs", what: "`host.search_kb`: the `noted` layer returns entries a host left, with the preview; one the daemon stored private is private text handed to the host. (The same file's `kb.search` and `kb.get` serve the console and the narrator pane with `include_staged`: the operator's own view, not a seat; the per-method tables `HOST_SURFACE` and `MCP_SURFACE` name every method a host can call)", how: How::Marks },
@@ -98,6 +98,7 @@ pub const READS: [Read; 32] = [
     Read { file: "library_private.rs", what: "`remove_bodies` (`specs/142` §2.1 item 2) asks whether a source keeps any excerpt, to say how it is kept once its text is evicted or purged", how: How::NoReturn { why: "it removes text and writes marks; it asks only whether the list of excerpts is empty and returns byte counts" } },
     Read { file: "library_archive.rs", what: "asks whether a source's `source.md` exists", how: How::NoReturn { why: "an `is_file` check; it reads no text" } },
     Read { file: "library_excerpts.rs", what: "`Library::excerpts` returns the kept excerpt text of any source, private included; `add_excerpt` reads `source.md` to locate a quote", how: How::NotYetMarked { why: "a helper: its callers are `library_claims.rs` (withholds), `library_page_check.rs` (above) and `library_export.rs` (egress-checked); `add_excerpt` is the operator's own act. No seat or host method calls it directly" } },
+    Read { file: "source_summary.rs", what: "a source's summary (`specs/142` §2.6): reads `source.md` or `excerpts.md` of any source, private included, and sends at most 24 KiB of it to the summariser model in one tool-less single call", how: How::NotYetMarked { why: "the operator ruled on 2026-11-25 that every configured model route may see the whole knowledge base (`specs/142` §3); the call has no tools and no session, and the summary it keeps carries `library_private` with its source, so every sink refuses it (`withholds_path`, the bundle and export egress checks)" } },
     Read { file: "library_export.rs", what: "`export_one` reads `source.md` and the excerpts of a source to write a bundle", how: How::Withholds { proof_file: "delphi-engine/src/library_tests.rs", proof_test: "a_private_source_never_leaves_and_is_never_indexed" } },
     Read { file: "library_extract.rs", what: "reads source text to check that a summary page's quote is a verbatim substring of a source the library holds, for the operator's accept and attest flow", how: How::OperatorOnly { why: "reached by `digest.act` and the attest commands, which need the console scope or the operator's terminal; the candidates carry the page's own quote" } },
     Read { file: "library_history.rs", what: "`Library::history` lists a source's kept captures", how: How::NoReturn { why: "it measures `source.md` (bytes) and reads the record; the entry carries a version, a hash, a size, a change note and an anchor count, no text" } },
@@ -117,7 +118,10 @@ pub const READS: [Read; 32] = [
     // ---- `specs/117` (the encyclopedia): topic pages ----
     Read { file: "topic_gather.rs", what: "a topic page's material (`specs/117` §2 item 4): one search of the index in the operator's view, and `chunk_content` to see whether a cited passage changed; the passages go into the page writer's prompt as records", how: How::NoReturn { why: "the index lists no private library source and the search sets neither `include_staged` nor provisional notes; a hit flagged `internal` (a claim on a private or internal source) and a hit of another project are skipped; the writer is a model with no tools and the page is a library record, not a send. The due check returns a reason, not text" } },
     Read { file: "library_topics.rs", what: "`source_view` (`specs/117` §3 item 3, the method `library.source`): a source's record and its kept text or excerpts, private sources included", how: How::OperatorOnly { why: "its one caller is `encyclopedia::library_source`, behind the method `library.source`, whose handler refuses every scope but the console and the paired app (`need_reader`); the app is the operator's window. A topic page itself is built at the external scope, so no private record reaches its writer" } },
+    Read { file: "topic_seed.rs", what: "a topic page's seed (`specs/139` §2.1): the answers of the public research topics it follows, the summary and kept excerpts (each cut to 300 characters) of the library sources their records read, findings, kept summary pages, and the search of `topic_gather`; `delphi pages seeds --count` prints only counts", how: How::Withholds { proof_file: "delphi-engine/src/topic_seed.rs", proof_test: "a_private_record_is_never_a_span" } },
     Read { file: "research_known.rs", what: "the search a research run makes before its first query (`specs/114` §3 item 1): it names `source.md` only to tell a library source's row of the index from another row by its path", how: How::NoReturn { why: "it reads no source text and keeps no row's preview: a source is its id, its address and the day it was last checked; a claim is its one-line statement and status and is left out when it rests on a private or internal source; a private topic is not listed (`a_host_is_told_nothing_its_own_search_could_not_return`)" } },
+    // ---- `specs/142` slice B (held text) ----
+    Read { file: "held_text.rs", what: "the held-text predicate (`specs/142` §2.5 item 4): reads a held source's `source.md` to compare it with an output and to keep its block index", how: How::NoReturn { why: "it returns verdicts, source ids and an output cut to fit (the caller's own text with runs removed), never a source's text; a held source is not private, and a private one it does not read" } },
 ];
 
 // ---- slice M4 (`specs/103` §6, the red-team pass): every way a host reaches the daemon ---------------------------------------------------
@@ -142,7 +146,7 @@ const SEATS_CANNOT_READ: &str = "an answer written by seats that cannot read a n
 const MCP_OWN: &str = "runs in the MCP server's own process over files and the index; their file sets and zones exclude `staged` (`the_mcp_servers_own_readers_never_return_a_noted_entry`) and the index lists no private source";
 
 /// The methods of the host socket (`delphi_core::server::HOST_METHODS`).
-pub const HOST_SURFACE: [Surface; 33] = [
+pub const HOST_SURFACE: [Surface; 34] = [
     no_return("session.ping", "answers `pong`"),
     Surface { name: "host.search_kb", how: How::Marks },
     no_return("host.propose_note", WRITES),
@@ -169,6 +173,7 @@ pub const HOST_SURFACE: [Surface; 33] = [
     no_return("host.research_status", "fixed-form progress; no entry text"),
     no_return("host.research_result", "the answer of a run over the indexed KB (no private source, no staged note) and pages the run fetched; a claim resting on a private source is counted and kept out of outbound queries; NOT VALIDATED beyond reading the run's callers"),
     no_return("host.record_research", "a write: it returns a topic id, a research id, counts and fixed words, never the text of an entry"),
+    no_return("host.capture_source", "a write (`specs/142` §2.2): the host's own text or file in; per item a source id, digests, an outcome, a label and findings about the host's own fields out, and in a dry run the record that would be written (citation fields, never the text). Under the mark the daemon fetches nothing and every source is library-private"),
     no_return("host.research_feed", "a write (`specs/119` §2.1 item 4): search results in (a query the run asked and addresses; no title or snippet is kept), counts and fixed words out, never an entry's text. Under the mark the daemon fetches none of the addresses"),
     no_return("host.cancel_job", WRITES),
     no_return("host.route_decided", WRITES),
@@ -179,7 +184,7 @@ pub const HOST_SURFACE: [Surface; 33] = [
 ];
 
 /// The tools of the MCP server (`mcp_host::tools()`).
-pub const MCP_SURFACE: [Surface; 47] = [
+pub const MCP_SURFACE: [Surface; 48] = [
     Surface { name: "search_kb", how: How::Marks },
     no_return("list_roles", PROJECT_FILES),
     no_return("delphi_roster", PROJECT_FILES),
@@ -223,6 +228,7 @@ pub const MCP_SURFACE: [Surface; 47] = [
     no_return("research_status", "fixed-form progress; no entry text"),
     no_return("research_result", "see `host.research_result`"),
     no_return("record_research", WRITES),
+    no_return("capture_source", "see `host.capture_source`"),
     no_return("research_feed", "see `host.research_feed`"),
     no_return("cancel_job", WRITES),
     no_return("ask_family", "see `host.ask_family`"),

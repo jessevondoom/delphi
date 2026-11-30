@@ -1308,7 +1308,8 @@ impl McpConfig {
 pub struct LibraryConfig {
     pub pages: PagesConfig,
     pub acquire: AcquireConfig,
-    /// How much of a web page whose licence is unknown (or closed) a research run keeps (`specs/119` §3). The default is `excerpts`.
+    /// How much of a web page whose licence is unknown (or closed) a research run keeps (`specs/119` §3, `specs/142` §2.5). The default
+    /// is `local_text`.
     #[serde(deserialize_with = "de_unknown_licence")]
     pub unknown_licence: UnknownLicence,
     /// The old name of [`LibraryConfig::text_cache_max_mib`] (`specs/119` §3 item 5), read as it when the new key is absent.
@@ -1317,6 +1318,16 @@ pub struct LibraryConfig {
     /// of every held capture and of every host capture. Past it the least recently used is evicted, its `raw` first. Default 1024,
     /// at least 16. With this key absent and `private_text_max_mib` set, that value is the cap.
     pub text_cache_max_mib: u64,
+    /// The most bytes one host session may hand over with `capture_source` in an hour, in MiB (`specs/142` §2.2 item 7). Default 16,
+    /// at least 1. One session may also hand over at most 120 sources an hour.
+    pub handover_session_mib: u64,
+    /// The most bytes all host sessions together may hand over in an hour, in MiB (`specs/142` §2.2 item 7), so several sessions cannot
+    /// do together what one may not. Default 64, at least 1. All sessions together may also hand over at most 300 sources an hour.
+    pub handover_hour_mib: u64,
+    /// The tokens source summaries may spend in a week (`specs/142` §2.6 item 3). Default 300,000, at least 1. Through the bridge it is
+    /// the summaries' row of the admission table (`specs/143` §2.3), counted from its ledger; past it a source reads `summary: pending`
+    /// and is summarised when the week's spend falls back under it.
+    pub summary_week_tokens: u64,
     /// `deny` (the default) or `allow` (`specs/098` §7.2). Read by the doctor and the seat check from the file itself; named here so
     /// that `[library]` with it parses.
     #[serde(deserialize_with = "de_private_to_models")]
@@ -1325,20 +1336,24 @@ pub struct LibraryConfig {
 
 impl Default for LibraryConfig {
     fn default() -> Self {
-        LibraryConfig { pages: PagesConfig::default(), acquire: AcquireConfig::default(), unknown_licence: UnknownLicence::default(), private_text_max_mib: 500, text_cache_max_mib: 1024, private_to_models: "deny".into() }
+        LibraryConfig { pages: PagesConfig::default(), acquire: AcquireConfig::default(), unknown_licence: UnknownLicence::default(), private_text_max_mib: 500, text_cache_max_mib: 1024, handover_session_mib: 16, handover_hour_mib: 64, summary_week_tokens: 300_000, private_to_models: "deny".into() }
     }
 }
 
-/// `[library] unknown_licence` (`specs/119` §3 item 1; the operator chose `excerpts` as the default on 2026-11-14).
+/// `[library] unknown_licence` (`specs/119` §3 item 1; `specs/142` §2.5 item 1 made `local_text` the default, the operator's decision
+/// of 2026-11-25).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UnknownLicence {
     /// The behaviour before spec 119: an address, a title and a hash; no text. A claim's anchor keeps its quote alone.
     Pointer,
     /// The passages a run quoted, each at most 300 characters with up to 200 on either side, as kept excerpts.
-    #[default]
     Excerpts,
     /// The whole text, kept as a private source: indexed for nothing that leaves the install, quoted at most 300 characters at a time.
     PrivateText,
+    /// The whole text, kept for local reading (`specs/142` §2.5): `rights: held` and the `text_held` mark, not private, indexed for the
+    /// operator and the operator's agents at `external_untrusted`; what of it may leave in any output is `body_may_leave`.
+    #[default]
+    LocalText,
 }
 
 impl UnknownLicence {
@@ -1347,6 +1362,7 @@ impl UnknownLicence {
             UnknownLicence::Pointer => "pointer",
             UnknownLicence::Excerpts => "excerpts",
             UnknownLicence::PrivateText => "private_text",
+            UnknownLicence::LocalText => "local_text",
         }
     }
 
@@ -1355,6 +1371,7 @@ impl UnknownLicence {
             "pointer" => Some(UnknownLicence::Pointer),
             "excerpts" => Some(UnknownLicence::Excerpts),
             "private_text" => Some(UnknownLicence::PrivateText),
+            "local_text" => Some(UnknownLicence::LocalText),
             _ => None,
         }
     }
@@ -1368,7 +1385,7 @@ impl UnknownLicence {
 
 fn de_unknown_licence<'de, D: serde::Deserializer<'de>>(d: D) -> Result<UnknownLicence, D::Error> {
     let s = <String as serde::Deserialize>::deserialize(d)?;
-    UnknownLicence::parse(&s).ok_or_else(|| serde::de::Error::custom(format!("unknown_licence `{}` is not one of pointer, excerpts, private_text", s)))
+    UnknownLicence::parse(&s).ok_or_else(|| serde::de::Error::custom(format!("unknown_licence `{}` is not one of pointer, excerpts, private_text, local_text", s)))
 }
 
 fn de_private_to_models<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
@@ -1396,21 +1413,32 @@ pub struct PagesConfig {
     #[serde(deserialize_with = "de_external")]
     pub external: PagesExternal,
     pub max_tokens: u64,
+    /// The longest topic page the writer may write, in tokens (`specs/139` §2.3 item 4): topic pages are written at the `long` depth;
+    /// `max_tokens` still governs search pages.
+    pub long_max_tokens: u64,
     #[serde(deserialize_with = "de_ttl", rename = "external_ttl")]
     pub external_ttl_secs: u64,
-    /// Pages the daemon builds in one day; a cache hit is free. They also count against the validator's share (`specs/040` §20).
+    /// Pages the daemon builds in one day; a cache hit is free. Search pages also count against the validator's share (`specs/040`
+    /// §20); topic pages count against `week_tokens` instead.
     pub per_day: u32,
+    /// What writing and validating topic pages may spend in seven days, in tokens (`specs/139` §2.3 item 8). Not a meter of its own:
+    /// one row of the admission table (`specs/143` §2.3 item 6), counted from the one ledger.
+    pub week_tokens: u64,
     /// The bounds, in days, on the cache lifetime the `writer` proposes for a page (`specs/097` §4.4).
     pub min_ttl_days: u32,
     pub max_ttl_days: u32,
     /// Topic pages that are due are rebuilt by the daemon while it is idle, within `per_day` (`specs/117` §2 item 3). `false` leaves
     /// rebuilding to the operator (`delphi pages rebuild`). Idle rebuilds spend model tokens nobody asked for at that moment.
     pub auto_rebuild: bool,
+    /// When a research run ends `done` or `partial`, and when a host's `record_research` returns, the research topic's topic page is made
+    /// and its seed written at once, and the writer's expansion is queued for the next idle time (`specs/139` §2.5). The seed calls no
+    /// model. `false` turns the trigger off; `auto_rebuild` still governs the writer's rebuilds.
+    pub build_after_research: bool,
 }
 
 impl Default for PagesConfig {
     fn default() -> Self {
-        PagesConfig { enabled: true, external: PagesExternal::Ask, max_tokens: 3000, external_ttl_secs: 7 * 86_400, per_day: 20, min_ttl_days: 1, max_ttl_days: 365, auto_rebuild: true }
+        PagesConfig { enabled: true, external: PagesExternal::Ask, max_tokens: 3000, long_max_tokens: 8000, external_ttl_secs: 7 * 86_400, per_day: 20, week_tokens: 600_000, min_ttl_days: 1, max_ttl_days: 365, auto_rebuild: true, build_after_research: true }
     }
 }
 
@@ -1665,6 +1693,8 @@ impl Config {
             match table.clone().try_into::<LibraryConfig>() {
                 Ok(v) if v.private_text_max_mib == 0 => errs.push("[library]: private_text_max_mib is at least 1".into()),
                 Ok(v) if v.text_cache_max_mib < 16 => errs.push("[library]: text_cache_max_mib is at least 16".into()),
+                Ok(v) if v.handover_session_mib == 0 || v.handover_hour_mib == 0 => errs.push("[library]: handover_session_mib and handover_hour_mib are at least 1".into()),
+                Ok(v) if v.summary_week_tokens == 0 => errs.push("[library]: summary_week_tokens is at least 1".into()),
                 Ok(mut v) => match v.acquire.check() {
                     Ok(()) => {
                         // `specs/142` §2.4 item 1: the old key is read as the new one's name when the new key is absent.
@@ -2476,7 +2506,13 @@ pub(crate) mod tests {
     fn library_pages_defaults_and_ttl_forms() {
         let d = Config::parse(SAMPLE).unwrap().library.pages;
         assert!(d.enabled && d.external == PagesExternal::Ask);
+        assert!(d.build_after_research, "specs/139 §2.5 item 3: the seed is written when research ends unless it is turned off");
+        assert!(!Config::parse(&format!("{}\n[library.pages]\nbuild_after_research = false\n", SAMPLE)).unwrap().library.pages.build_after_research);
         assert_eq!((d.max_tokens, d.external_ttl_secs, d.per_day, d.min_ttl_days, d.max_ttl_days), (3000, 7 * 86_400, 20, 1, 365));
+        assert_eq!(d.long_max_tokens, 8000, "specs/139 §2.3 item 4: a topic page's cap");
+        assert_eq!(Config::parse(&format!("{}\n[library.pages]\nlong_max_tokens = 6000\n", SAMPLE)).unwrap().library.pages.long_max_tokens, 6000);
+        assert_eq!(d.week_tokens, 600_000, "specs/139 §2.3 item 8: the page budget of a week");
+        assert_eq!(Config::parse(&format!("{}\n[library.pages]\nweek_tokens = 90000\n", SAMPLE)).unwrap().library.pages.week_tokens, 90_000);
         for (v, secs) in [("3", 3 * 86_400), ("\"12h\"", 12 * 3600), ("\"90m\"", 5400), ("\"7d\"", 7 * 86_400)] {
             let c = Config::parse(&format!("{}\n[library.pages]\nexternal = \"off\"\nexternal_ttl = {}\n", SAMPLE, v)).unwrap().library.pages;
             assert_eq!((c.external, c.external_ttl_secs), (PagesExternal::Off, secs), "{v}");
@@ -2931,13 +2967,14 @@ tools = { search = "read", note = "draft", send = "write" }
         }
     }
 
-    /// `specs/119` §3 item 1: excerpts by default; `pointer` and `private_text` only when set; any other word is a problem the doctor
+    /// `specs/119` §3 item 1 and `specs/142` §2.5 item 1: `local_text` by default; `pointer`, `excerpts` and `private_text` only when set;
+    /// any other word is a problem the doctor
     /// names. `private_to_models` parses beside it (it was refused as an unknown field of `[library]` before).
     #[test]
-    fn unknown_licence_defaults_to_excerpts_and_its_neighbours_parse() {
+    fn unknown_licence_defaults_to_local_text_and_its_neighbours_parse() {
         let def = Config::parse(SAMPLE).unwrap().library;
-        assert_eq!((def.unknown_licence, def.private_text_max_mib, def.private_to_models.as_str()), (UnknownLicence::Excerpts, 500, "deny"));
-        for (word, want) in [("pointer", UnknownLicence::Pointer), ("excerpts", UnknownLicence::Excerpts), ("private_text", UnknownLicence::PrivateText)] {
+        assert_eq!((def.unknown_licence, def.private_text_max_mib, def.private_to_models.as_str()), (UnknownLicence::LocalText, 500, "deny"));
+        for (word, want) in [("pointer", UnknownLicence::Pointer), ("excerpts", UnknownLicence::Excerpts), ("private_text", UnknownLicence::PrivateText), ("local_text", UnknownLicence::LocalText)] {
             let c = Config::parse(&format!("{}\n[library]\nunknown_licence = \"{}\"\nprivate_to_models = \"allow\"\nprivate_text_max_mib = 20\n", SAMPLE, word)).unwrap().library;
             assert_eq!((c.unknown_licence, c.private_text_max_mib, c.private_to_models.as_str()), (want, 20, "allow"));
             assert_eq!(UnknownLicence::read(&format!("[library]\nunknown_licence = \"{}\"\n", word)), want);
@@ -2946,7 +2983,7 @@ tools = { search = "read", note = "draft", send = "write" }
             let errs = Config::parse(&format!("{}\n[library]\n{}\n", SAMPLE, bad)).unwrap_err().join("\n");
             assert!(errs.contains(why), "{}: {}", bad, errs);
         }
-        assert_eq!(UnknownLicence::read("[library]\nunknown_licence = \"full\"\n"), UnknownLicence::Excerpts, "a wrong word keeps the default");
+        assert_eq!(UnknownLicence::read("[library]\nunknown_licence = \"full\"\n"), UnknownLicence::LocalText, "a wrong word keeps the default");
     }
 
     /// `specs/142` §2.4 item 1 and AC-12: the cache cap is 1 GiB by default and at least 16 MiB; with no new key set and
@@ -2962,7 +2999,7 @@ tools = { search = "read", note = "draft", send = "write" }
         assert_eq!(lib("text_cache_max_mib = 16").unwrap().text_cache_max_mib, 16);
         let err = lib("text_cache_max_mib = 15").unwrap_err();
         assert!(format!("{err:?}").contains("text_cache_max_mib is at least 16"), "{err:?}");
-        assert_eq!(UnknownLicence::read("not toml ["), UnknownLicence::Excerpts);
+        assert_eq!(UnknownLicence::read("not toml ["), UnknownLicence::LocalText);
     }
 
     #[test]

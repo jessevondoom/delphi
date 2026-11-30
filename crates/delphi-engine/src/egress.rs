@@ -223,7 +223,9 @@ mod tests {
             }
             let text = std::fs::read_to_string(f.path()).unwrap();
             let prod = text.split("#[cfg(test)]\nmod ").next().unwrap_or("");
-            assert!(!prod.contains("may_leave("), "{name} calls may_leave directly: go through egress::check");
+            // A whole-word match: `body_may_leave(` (the held-text predicate of `specs/142` §2.5) is another function, not the gate.
+            let direct = prod.match_indices("may_leave(").any(|(i, _)| !prod[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_'));
+            assert!(!direct, "{name} calls may_leave directly: go through egress::check");
         }
     }
 
@@ -271,7 +273,8 @@ mod tests {
             ("delphi-engine/src/research_host.rs".to_string(), (1, 0, 1, 1)),
             // the daemon restores the set for a host's claim (`propose_kb_entry`) and a host's recorded research (`record_research`, specs/113
             // §2 item 3) from the `research.observed` events its own research job wrote
-            ("delphi-engine/src/service.rs".to_string(), (0, 2, 0, 0)),
+            // and a host's handed text (`capture_source`, specs/142 §2.2 item 1), whose address alone the daemon reads under the same rules
+            ("delphi-engine/src/service.rs".to_string(), (0, 3, 0, 0)),
         ]
         .into_iter()
         .collect();
