@@ -277,22 +277,43 @@ fn prune_per_call(cache: &Path) {
     }
 }
 
-fn flock(f: &std::fs::File, op: libc::c_int) -> bool {
+/// A POSIX record lock over the whole of `f` (`F_RDLCK` shared, `F_WRLCK` alone, `F_UNLCK`), waiting for it when `wait`. It is held by
+/// this process, not by an open file description as `flock` is: a child that another thread of the daemon forks holds a copy of every
+/// descriptor until its `exec`, and with `flock` that copy kept the lock of a call that had ended, so the next call took itself for one
+/// running beside another, passed over files it must refuse and left the clean-up undone.
+fn record_lock(f: &std::fs::File, kind: libc::c_short, wait: bool) -> bool {
     use std::os::fd::AsRawFd;
-    // SAFETY: an advisory lock on a file this process holds open.
-    unsafe { libc::flock(f.as_raw_fd(), op) == 0 }
+    // SAFETY: a zeroed `flock` is a valid request for the whole file (start 0, length 0) once its type and origin are set.
+    let mut whole: libc::flock = unsafe { std::mem::zeroed() };
+    whole.l_type = kind;
+    whole.l_whence = libc::SEEK_SET as libc::c_short;
+    // SAFETY: an advisory lock on a file this process holds open, described by a struct that lives for the call.
+    unsafe { libc::fcntl(f.as_raw_fd(), if wait { libc::F_SETLKW } else { libc::F_SETLK }, &whole) == 0 }
+}
+
+/// This process's hold on one cache's lock file: the one descriptor its record lock lives on (closing any descriptor of the file would
+/// drop the lock), and how many of its calls use the cache now.
+struct Holder {
+    file: std::fs::File,
+    users: usize,
+}
+
+fn holders() -> &'static std::sync::Mutex<std::collections::HashMap<PathBuf, Holder>> {
+    static H: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<PathBuf, Holder>>> = std::sync::OnceLock::new();
+    H.get_or_init(Default::default)
 }
 
 /// One call's use of `copilot`'s package cache (amendment C1). [`CacheUse::open`] checks the cache before the launch; dropping it,
 /// after the call however it ended, removes what the call wrote besides the package and, after a first fill, records the manifest.
 ///
-/// Calls run side by side, in the daemon and in `delphi bridge setup`: each holds a shared lock on `<cache>.lock` while it runs. The
-/// emptying of an outdated cache and the clean-up are done only by a call that holds the lock alone; one that starts while another
-/// runs checks the same manifest but passes over the files a running call writes for itself, and leaves the clean-up to the last
-/// call out.
+/// Calls run side by side, in the daemon and in `delphi bridge setup`: each process holds a shared lock on `<cache>.lock` while any of
+/// its calls runs. The emptying of an outdated cache and the clean-up are done only by a call that is alone (no other call of its
+/// process uses the cache, and no other process holds the lock); one that starts while another runs checks the same manifest but
+/// passes over the files a running call writes for itself, and leaves the clean-up to the last call out. Within a process, a call
+/// that is alone does its check before any other call of that process starts its own.
 pub struct CacheUse {
     dir: PathBuf,
-    lock: std::fs::File,
+    lock: PathBuf,
     fingerprint: String,
     /// The cache had no manifest for this program when the call started: the call may create files, and is allowed [`FILL_TIMEOUT`].
     pub first_fill: bool,
@@ -318,39 +339,66 @@ impl CacheUse {
         if let Some(inside) = outside.iter().find(|o| real.starts_with(std::fs::canonicalize(o).unwrap_or_else(|_| o.to_path_buf()))) {
             return Err(format!("copilot's package cache {} lies inside {}", cache.display(), inside.display()));
         }
-        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(cache_side(cache, "lock")).map_err(|e| format!("cannot open the cache's lock: {e}"))?;
-        let alone = flock(&lock, libc::LOCK_EX | libc::LOCK_NB);
-        if !alone {
-            flock(&lock, libc::LOCK_SH);
+        let key = cache_side(cache, "lock");
+        // Held for the whole check, so a call of this process that is alone finishes its check before another of them starts.
+        let mut held = holders().lock().unwrap_or_else(|e| e.into_inner());
+        if !held.contains_key(&key) {
+            let file = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&key).map_err(|e| format!("cannot open the cache's lock: {e}"))?;
+            held.insert(key.clone(), Holder { file, users: 0 });
         }
-        let mut manifest = load_manifest(cache);
-        if alone && manifest.as_ref().is_none_or(|m| m.fingerprint != fingerprint) {
-            if manifest.is_some() {
-                delphi_core::elog::warn("harness", "copilot_cache_refill", "copilot was updated since its package cache was filled; the cache is emptied and filled again", serde_json::json!({}));
+        let alone = {
+            let h = held.get_mut(&key).expect("inserted above");
+            let alone = h.users == 0 && record_lock(&h.file, libc::F_WRLCK as libc::c_short, false);
+            if h.users == 0 && !alone {
+                // Another process's call runs: wait until it holds the lock shared, then share it.
+                record_lock(&h.file, libc::F_RDLCK as libc::c_short, true);
             }
-            empty_cache(cache).map_err(emptied)?;
-            manifest = None;
-        }
-        let mut first_fill = manifest.as_ref().is_none_or(|m| m.fingerprint != fingerprint);
-        if let Some(m) = manifest.as_ref().filter(|_| !first_fill) {
-            let found = scan_cache(cache);
-            if let Some((rel, _)) = found.iter().find(|(rel, e)| m.entries.get(*rel) != Some(*e) && (alone || !is_per_call(rel))) {
-                let why = format!("copilot's package cache holds `{rel}`, which is not one of copilot's package files as its manifest lists them; the launch is refused and the cache is emptied");
-                delphi_core::elog::error("harness", "copilot_cache_unexpected", &why, serde_json::json!({}));
-                drop(empty_cache(cache));
-                return Err(why);
-            }
-            if alone && m.entries.keys().any(|k| !found.contains_key(k)) {
-                // Files gone from the package: nothing unexpected is there, so the cache is filled again rather than refused.
+            alone
+        };
+        let checked = (|| -> Result<bool, String> {
+            let mut manifest = load_manifest(cache);
+            if alone && manifest.as_ref().is_none_or(|m| m.fingerprint != fingerprint) {
+                if manifest.is_some() {
+                    delphi_core::elog::warn("harness", "copilot_cache_refill", "copilot was updated since its package cache was filled; the cache is emptied and filled again", serde_json::json!({}));
+                }
                 empty_cache(cache).map_err(emptied)?;
-                first_fill = true;
+                manifest = None;
+            }
+            let mut first_fill = manifest.as_ref().is_none_or(|m| m.fingerprint != fingerprint);
+            if let Some(m) = manifest.as_ref().filter(|_| !first_fill) {
+                let found = scan_cache(cache);
+                if let Some((rel, _)) = found.iter().find(|(rel, e)| m.entries.get(*rel) != Some(*e) && (alone || !is_per_call(rel))) {
+                    let why = format!("copilot's package cache holds `{rel}`, which is not one of copilot's package files as its manifest lists them; the launch is refused and the cache is emptied");
+                    delphi_core::elog::error("harness", "copilot_cache_unexpected", &why, serde_json::json!({}));
+                    drop(empty_cache(cache));
+                    return Err(why);
+                }
+                if alone && m.entries.keys().any(|k| !found.contains_key(k)) {
+                    // Files gone from the package: nothing unexpected is there, so the cache is filled again rather than refused.
+                    empty_cache(cache).map_err(emptied)?;
+                    first_fill = true;
+                }
+            }
+            Ok(first_fill)
+        })();
+        let h = held.get_mut(&key).expect("inserted above");
+        match checked {
+            Ok(first_fill) => {
+                if alone {
+                    // Held shared for the call, as the others hold it.
+                    record_lock(&h.file, libc::F_RDLCK as libc::c_short, false);
+                }
+                h.users += 1;
+                Ok(CacheUse { dir: cache.to_path_buf(), lock: key, fingerprint, first_fill })
+            }
+            Err(why) => {
+                if h.users == 0 {
+                    // No call of this process uses the cache: closing the descriptor lets the lock go.
+                    held.remove(&key);
+                }
+                Err(why)
             }
         }
-        if alone {
-            // Held shared for the call, as the others hold it.
-            flock(&lock, libc::LOCK_SH);
-        }
-        Ok(CacheUse { dir: cache.to_path_buf(), lock, fingerprint, first_fill })
     }
 
     /// The cache's directory, for `COPILOT_CACHE_HOME`.
@@ -361,10 +409,24 @@ impl CacheUse {
 
 impl Drop for CacheUse {
     fn drop(&mut self) {
-        // Only the last call out cleans up; a call still running keeps its own files until it ends.
-        if !flock(&self.lock, libc::LOCK_EX | libc::LOCK_NB) {
+        let mut held = holders().lock().unwrap_or_else(|e| e.into_inner());
+        let Some(h) = held.get_mut(&self.lock) else { return };
+        h.users = h.users.saturating_sub(1);
+        // Only the last call out cleans up; a call still running, in this process or another, keeps its own files until it ends.
+        if h.users > 0 {
             return;
         }
+        if record_lock(&h.file, libc::F_WRLCK as libc::c_short, false) {
+            self.clean_up();
+        }
+        // Closing the descriptor lets this process's lock go.
+        held.remove(&self.lock);
+    }
+}
+
+impl CacheUse {
+    /// What the last call out does: remove what the calls wrote besides the package and, after a first fill, record the manifest.
+    fn clean_up(&self) {
         prune_per_call(&self.dir);
         if load_manifest(&self.dir).is_some_and(|m| m.fingerprint == self.fingerprint) {
             return;
@@ -1273,6 +1335,37 @@ printf '{}' > "$HOME/config.json"
         assert!(!cache.join("settings.json").exists() && !load_manifest(&cache).unwrap().entries.contains_key("settings.json"));
         // A cache inside a workspace is refused.
         assert!(CacheUse::open(&cache, &prog, &[f.d.path().to_path_buf()]).err().unwrap().contains("lies inside"));
+    }
+
+    // AC-C1, under a daemon's load: a child that another thread forked while a call held the lock (it holds a copy of every descriptor
+    // until its `exec`) does not make the next call take itself for one running beside another. With `flock` it did: the lock lived on
+    // in the child's copy, the next call passed over a file of a call that had ended, and the run of tests side by side failed.
+    #[tokio::test]
+    async fn a_child_forked_while_a_call_held_the_lock_does_not_make_the_next_call_share_it() {
+        let f = fx();
+        let prog = recording_copilot(f.d.path(), &f.rec, &filling_copilot(&f.rec));
+        let cache = copilot_cache_dir(&f.d.path().join("daemon"));
+        assert!(cached_call(&f, &prog, &cache).await.0.is_ok());
+        let used = CacheUse::open(&cache, &prog, &[]).unwrap();
+        // SAFETY: the child only sleeps and exits (both async-signal-safe), and is ended and waited for below.
+        let child = unsafe { libc::fork() };
+        if child == 0 {
+            unsafe {
+                libc::sleep(60);
+                libc::_exit(0);
+            }
+        }
+        assert!(child > 0);
+        drop(used);
+        std::fs::write(cache.join("copilot-user-cache.json"), "{\"planted\": true}").unwrap();
+        let refused = CacheUse::open(&cache, &prog, &[]).err();
+        // SAFETY: the child forked above.
+        unsafe {
+            libc::kill(child, libc::SIGKILL);
+            libc::waitpid(child, std::ptr::null_mut(), 0);
+        }
+        let err = refused.expect("alone, the call refuses a file that a call which ended left");
+        assert!(err.contains("copilot-user-cache.json") && err.contains("emptied"), "{err}");
     }
 
     // AC-C1: a failed probe call's report holds the CLI's own error line, with the token redacted; the report is saved with it and
