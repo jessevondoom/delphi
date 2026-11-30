@@ -418,3 +418,134 @@ Proposed here, from the reviews of revisions 3 and 5:
   - each delivered page's title, lead and headings checked (P1);
   - `citable_text` split into capture validity and content, with tables counted (P2).
 - **Still needed:** an independent review of this revision by a second model family (a committed Council or Panel record cited in `reviewed_by`), or the operator's waiver quoted in the status line. Then the operator's approval.
+
+## 10. Amendment 144-A1: the marker rule repaired before it fails a page (2026-11-28)
+
+> **Approved by the operator on 2026-11-28:** "make the fixes and we'll try again".
+
+**Why.** Arm A0 (`tracker/144/E.md`) made 5 attempts and delivered 0 pages. Every finished attempt failed the closed marker rule (§2.2) twice, before the validator ran. In each, the writer added an unmarked unit: a bold opening definition, a transition sentence, or a table row. The second attempt did not repair it.
+
+**The change** (narrows nothing that a page may claim; refined the same day by the architect's review in the host):
+1. **Code drops unmarked units first, on every draft.**
+   - **When:** before the page check and the validator, on the first draft as well as the rewrite, so the one rewrite goes to the validator's findings, not to markers.
+   - **What it deletes:** each body sentence, list item and `Key terms` line that carries no marker.
+   - **What it never deletes:** a table row, a figure caption, a heading, a code-written part, or a lead-in that states a fact. Each of these still fails without a marker; deleting a row, a caption or a list's lead-in changes what the rest means.
+   - **The count:** the number deleted is logged on the attempt (`dropped_uncited`).
+2. **Deletion has limits, and each fails the attempt:**
+   - `no cited lead`: the lead is left with no sentence;
+   - `a pronoun left without its subject`: a unit that begins with *It*, *This*, *They*, *These*, *Such*, *He* or *She* directly after a deleted unit in the same paragraph;
+   - `too much deleted`: more than a quarter of the draft's units were deleted.
+3. **The rewrite is told exactly what failed.** Its brief lists each failing unit by number and full text, and says: *delete each, unless a record you were given states that unit itself; do not attach a nearby marker*. This guards against citation reach.
+4. **Unchanged:** every check of §2.2 and §2.3 runs on the text that remains, and the validator judges every unit.
+
+**Slice A1** (2–3 h): the deletion pass on every draft and its limits, `dropped_uncited`, and the rewrite brief.
+
+**AC-A1:**
+- a first draft whose only fault is an unmarked transition reaches the validator and passes without a rewrite, with `dropped_uncited: 1`;
+- an unmarked table row still fails;
+- a wholly unmarked lead fails with `no cited lead`;
+- an orphaned pronoun fails;
+- deleting more than a quarter fails;
+- the rewrite brief lists the failing units by number and full text.
+
+**The trial:** A0 is recorded failed. A fresh arm **A0b** runs on all 15 topics with the binary that carries this amendment, under the same protocol.
+
+## 11. Amendment 144-A2: the brief agrees with the rule, and failed drafts can be replayed (2026-11-28)
+
+> **Approved by the operator on 2026-11-28:** "follow your recommendations", on the architect's review of A0, held in the host.
+
+1. **The topic brief agrees with §2.2.**
+   - **Markers:** the brief's line "markers placed after the sentence or paragraph" becomes "after each sentence, item or row".
+   - **No table:** topic pages are no longer invited to add a table. A table may still appear, and then every row needs a marker.
+   - **Length** (amends 139 §2.3 item 2): `long`'s "1,200 to 2,500 words" becomes "up to 2,500 words, as far as the records support". A thin topic is not padded with glosses to reach a floor.
+
+   Search pages are unchanged.
+2. **Replaying failed drafts:** `delphi pages replay-failed [--since <date>] [--json]`, refused inside an agent seat.
+   - **What it takes:** the drafts that failed under §2.2 and §2.3. They are logged with their verdicts (`page_draft_failed`).
+   - **What it does:** it runs each through A1's deletion pass, the page check and the validator (one validator call each, no writer call), and prints what would now pass.
+   - **What it writes:** no page, nothing of the library. It is an estimate before an arm, counted against the page budget.
+
+**Slice A2** (2–3 h).
+
+**AC-A2:**
+- the brief holds no "or paragraph" and no table invitation for topic pages, and its size line has no floor;
+- `replay-failed` on a logged failed draft prints its new outcome and writes no page.
+
+## 12. Amendment 144-A3: pinpoint checks that guard without failing at random (2026-11-28)
+
+> **Approved by the operator on 2026-11-28:** "go", on the three changes below with the safeguard in item 2.
+
+**Why.** `pages replay-failed` judged 18 of A0's logged drafts on the test copy, and none would pass. Most of its "unchecked" units failed one of the mechanical pinpoint checks of §2.3 item 4, not the validator's judgement:
+- **The neighbouring-qualifier test was too broad.** A pinpoint failed when an adjacent sentence held any qualifier word the statement lacked ("if", "when", any number among them), so nearly every passage failed.
+- **A validator's fragment of a real sentence** failed as `the passage is not whole sentences`.
+- **A natural lead-in** failed when it was not on the fixed phrase list, even when every item under it was cited.
+
+**The change** (amends §2.3 item 4 and A1 item 1):
+1. **Neighbouring qualifiers.**
+   - **When a neighbour counts:** an adjacent sentence counts only when it **opens** with a limiting connective (*however, but, yet, although, though, unless, except, only, not, instead, nevertheless, still*) or with a negation that refers back (*this/that/it/they is not, does not, do not, cannot*).
+   - **What happens then:** that sentence is added to the pinpoint passage by code, and the unit is judged with it. It no longer fails for the neighbour alone.
+   - **Other adjacent sentences** do not count.
+2. **Fragments.**
+   - **Extension:** a passage that is part of a sentence or sentences of the stored capture is extended by code to those whole sentences, then item 1 applies.
+   - **Safeguard:** if an extended sentence holds a qualifier word (the §2.3 list: the negations, *only, unless, except, without, if, when, provided*, or a number) outside the validator's fragment and absent from the statement, the unit stays `unchecked` (`the fragment leaves out a qualifier of its own sentence`).
+   - **Unchanged:** a passage not found in the capture still fails as before.
+3. **Lead-ins.** An unmarked lead-in that is not on the fixed list is deleted by the deletion pass when every item of the list it introduces carries a marker. Otherwise it still fails.
+
+**Slice A3** (about 3 h).
+
+**AC-A3:**
+- an adjacent sentence opening "However," is added to the passage and the unit is judged;
+- an adjacent sentence holding only "when" or a year does not fail the unit;
+- a fragment of a real sentence is extended and passes;
+- a fragment whose own sentence holds "only" outside it, which the statement drops, stays unchecked;
+- a lead-in over a fully cited list is deleted, and over a list with an uncited item it fails.
+
+## 13. Amendment 144-A4: a proportionate standard, published and marked (2026-11-29)
+
+> **Approved by the operator on 2026-11-29:** "the plan is approved and yes to 145 provenance. go", on the architect's plan held in the host after the operator's ruling: "consider loosening our validation efforts. Perfect data that is unusable is no good to anyone."
+
+**Why.**
+- **The result:** arms A0 and A0b delivered no page in 19 attempts. Of A0b's failing units, about 210 were citation errors, 158 of them support found in another record the writer was given. 137 were mechanical pinpoint checks. About 120 said the content was unsupported.
+- **The bar was set too high.** Delphi's own specs rest on this research as noted, cited and read. The whole-page gate of §2.2 and §2.3 held pages to a stricter bar than the project holds itself. Spec 057 §3.3 already had the proportionate rule: "uncited but consistent" passes and is shown as unchecked.
+
+**The change** (supersedes the gating parts of §2.2, §2.3, A1 item 2 and A3; keeps their checks as marks):
+1. **Hard lines,** decided by code. Each fails the page, and the seed stays:
+   1. every marker names a record that was in the writer's material;
+   2. every quotation is found verbatim in its stored source (057 §3.1);
+   3. no private record or rejected material is on the page; held text past `body_may_leave` may sit on a local page but never crosses an exit, where every sink refuses it (141; 144 §2.6 item 3; corrected 2026-11-29 after the first live run, which kept a seed because the exit limit had been applied to the local page);
+   4. the banner is "Generated, not validated", and no check of its own makes a page validated (057 §3.5).
+2. **Marks, which block nothing.** Every unit carries one:
+   - `supported`: a pinpoint passage was found;
+   - `unchecked`: not yet judged, or judged without a passage that counts;
+   - `citation needed`: no marker;
+   - `failed verification`: the validator says the cited record does not state it.
+
+   §2.2's marker rule, §2.3's pinpoint, fragment and qualifier checks, A1's deletion limits and A3's rules all become marks. A1's deletion pass no longer runs; an unmarked statement stays and is marked `citation needed`. A statement that contradicts a noted claim is shown under **Contested** (057).
+3. **Citation repair.** When the validator verifies a passage in a different record that the writer was given, code moves the unit's marker to that record and marks the unit `supported`. Each move is logged (`citations_repointed`).
+4. **One writer pass, a sampled validator.**
+   - **No rewrite loop:** the writer writes once.
+   - **At build:** the validator judges the lead, the headings, every unit with a number or a negation, and 5 units drawn at random.
+   - **Later:** the other units start `unchecked`, and are judged later in the bridge's idle share.
+5. **Trust shown, not assumed.** The page shows "spot-checked: n of m supported". It becomes "reviewed" only by the operator's ratification.
+6. **Unchanged:** §2.1 (citable text), §2.5 (packs), §2.6 (what agents see), §2.7 items 1 to 4 (evidence, outline seed, validator material, labels), and the seed as the fallback.
+
+**Slices:**
+
+| Slice | What | Hours |
+| :-- | :-- | --: |
+| S1 | the integrity gate, marks in the page model and renderer, citation repair | 10 |
+| S2 | the writer and validator material mismatch behind "fabricated citation" | 3 |
+| S3 | one pass, the sampled validator, idle-share validation | 6 |
+| S5 | claims and packs in every role's search, with their marks | 5 |
+| S6 | `replay-failed` as an integrity-only check (no model call), then all 15 topics built | 3 |
+
+**AC-A4:**
+- a draft whose only faults are unmarked statements and a wrong-record citation is published, with `citation needed` marks and one repointed citation;
+- a draft citing a record not given fails;
+- a quotation not verbatim fails;
+- private material fails;
+- the validator is called on the lead, headings, numbers, negations and 5 random units only;
+- the page shows its spot-check line;
+- no page is marked validated by its own checks.
+
+**Measured by:** the operator reading the 15 pages against their seeds (value at least 60%), material errors in leads on at most 2 pages, and tokens per page under 40,000.

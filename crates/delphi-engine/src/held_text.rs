@@ -546,7 +546,9 @@ pub const SENDERS: &[Sender] = &[
     // (d) a page of any outcome, when built and when written out or printed
     Sender { name: "a page's mechanical check (every written page)", file: "crates/delphi-engine/src/library_page_check.rs", how: How::Asks { call: "held().refused(" }, proof: Some(("crates/delphi-engine/src/held_text_tests.rs", "a_page_draft_that_quotes_a_held_source_past_the_bound_fails_its_check")) },
     Sender { name: "a claims-only page", file: "crates/delphi-engine/src/library_page_validate.rs", how: How::Asks { call: "held.carries(" }, proof: Some(("crates/delphi-engine/src/held_text_tests.rs", "a_page_of_every_outcome_is_cut_or_refused_before_it_is_written")) },
-    Sender { name: "a topic page of any outcome, as it is written", file: "crates/delphi-engine/src/library_topics.rs", how: How::Asks { call: "held().fit(" }, proof: Some(("crates/delphi-engine/src/held_text_tests.rs", "a_page_of_every_outcome_is_cut_or_refused_before_it_is_written")) },
+    // a topic page a writer wrote is the operator's local view and is kept whole (`specs/144` §13 item 1.3, the A4 fix of 2026-11-29):
+    // the exits above and below refuse it when it carries more of a held source than may leave
+    Sender { name: "a topic page code made (a seed, the claims alone), as it is written", file: "crates/delphi-engine/src/library_topics.rs", how: How::Asks { call: "held().fit(" }, proof: Some(("crates/delphi-engine/src/held_text_tests.rs", "a_page_of_every_outcome_is_cut_or_refused_before_it_is_written")) },
     Sender { name: "the seed page of 139", file: "crates/delphi-engine/src/page_run.rs", how: How::Asks { call: "lib.held()" }, proof: Some(("crates/delphi-engine/src/held_text_tests.rs", "a_seed_page_built_by_the_daemon_passes_body_may_leave_for_a_held_source")) },
     Sender { name: "a search page, as it is written", file: "crates/delphi-engine/src/library_page_search.rs", how: How::Asks { call: "held().fit(" }, proof: Some(("crates/delphi-engine/src/held_text_tests.rs", "a_page_of_every_outcome_is_cut_or_refused_before_it_is_written")) },
     Sender { name: "delphi pages show | search | expand (printed)", file: "crates/delphi/src/pages_cmd.rs", how: How::Asks { call: "held_text::check_in_home(" }, proof: Some(("crates/delphi/src/pages_cmd.rs", "a_page_that_carries_a_held_source_past_the_bound_is_not_printed")) },
@@ -563,6 +565,9 @@ pub const SENDERS: &[Sender] = &[
     // since `specs/141` slice C the app's export and print read the page again and act on the daemon's decision (`page_gate`), which
     // refuses a page that carries more of a held source than may leave; the window's copy follows the reply's `copy` decision
     Sender { name: "the app's export_page, print_page and copy", file: "app/src-tauri/src/lib.rs", how: How::Asks { call: "page_gate(" }, proof: Some(("app/src-tauri/src/sink.rs", "export_refuses_a_private_page")) },
+    // a research topic's evidence pack (`specs/144` §2.5 item 4): every exit above that carries it labels it, through `label::of_files`,
+    // with the label of every source its runs read, computed at that moment; `check_files` applies the bound to its quotations
+    Sender { name: "an evidence pack, as a bundle, an export, a Xenia publish, a push or a document carries it", file: "crates/delphi-engine/src/label.rs", how: How::Asks { call: "crate::evidence_pack::label_of(" }, proof: Some(("crates/delphi-engine/src/evidence_pack_tests.rs", "a_bundle_export_or_push_that_carries_a_pack_of_a_held_or_private_source_is_refused")) },
     // the network files that carry no held text (`egress.rs` NETWORK_FILES)
     Sender { name: "model API calls", file: "crates/delphi-adapter/src/http.rs", how: How::NotASink { why: PROMPT }, proof: None },
     Sender { name: "the model-call abstraction", file: "crates/delphi-engine/src/model.rs", how: How::NotASink { why: PROMPT }, proof: None },

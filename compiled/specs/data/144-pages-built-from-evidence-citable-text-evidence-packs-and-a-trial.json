@@ -139,12 +139,36 @@
       "line": 361,
       "number": "9",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 422,
+      "number": "10",
+      "title": "Amendment 144-A1: the marker rule repaired before it fails a page (2026-11-28)"
+    },
+    {
+      "level": 2,
+      "line": 453,
+      "number": "11",
+      "title": "Amendment 144-A2: the brief agrees with the rule, and failed drafts can be replayed (2026-11-28)"
+    },
+    {
+      "level": 2,
+      "line": 474,
+      "number": "12",
+      "title": "Amendment 144-A3: pinpoint checks that guard without failing at random (2026-11-28)"
+    },
+    {
+      "level": 2,
+      "line": 503,
+      "number": "13",
+      "title": "Amendment 144-A4: a proportionate standard, published and marked (2026-11-29)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/144-pages-built-from-evidence-citable-text-evidence-packs-and-a-trial.md",
-    "sha256": "ca9a02c5c5e4786c7830f44256223c5da01285158acc48ad7803d6b037c1183c"
+    "sha256": "d946d917930829814b7ca072ac2dd7b21178a9c496e2a14d509378e3ca62d14f"
   },
   "source_status_at_hash": {
     "line": {
@@ -157,7 +181,7 @@
       },
       "text": "status: approved   # revision 7, by the operator on 2026-11-27: \"approved 144 rev 7\"; reviewed by Council t_0012 (Claude and OpenAI heard) and the OpenAI rechecks t_0015, approved by the operator in place of a committed record"
     },
-    "sha256": "ca9a02c5c5e4786c7830f44256223c5da01285158acc48ad7803d6b037c1183c",
+    "sha256": "d946d917930829814b7ca072ac2dd7b21178a9c496e2a14d509378e3ca62d14f",
     "word": "approved"
   },
   "spec": {

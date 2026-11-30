@@ -116,7 +116,7 @@ impl Label {
         Label { marks: Mark::ALL.into_iter().map(|m| (m, BTreeSet::from([why.to_string()]))).collect() }
     }
 
-    fn with(mut self, m: Mark, from: &str) -> Label {
+    pub(crate) fn with(mut self, m: Mark, from: &str) -> Label {
         self.add(m, from);
         self
     }
@@ -494,6 +494,16 @@ impl<'a> Labeller<'a> {
         Labeller { lib, ws: ws.map(Path::to_path_buf), h, ws_unreadable, lib_unreadable, records, metas: RefCell::new(HashMap::new()) }
     }
 
+    /// The library this labeller reads, when it has one.
+    pub fn library(&self) -> Option<&'a Library> {
+        self.lib
+    }
+
+    /// The workspace this labeller reads, when it has one.
+    pub fn workspace(&self) -> Option<&Path> {
+        self.ws.as_deref()
+    }
+
     fn meta(&self, id: &str) -> Option<Value> {
         let lib = self.lib?;
         self.metas.borrow_mut().entry(id.to_string()).or_insert_with(|| lib.read_meta(id)).clone()
@@ -604,6 +614,18 @@ impl<'a> Labeller<'a> {
             let id = rest.rsplit('/').next().unwrap_or("").trim_end_matches(".json").trim_end_matches(".md");
             return self.claim(id);
         }
+        // A published topic page as the index holds it (`specs/144` §13 slice S5): the label a sink reads for the page, computed now.
+        if let Some(slug) = crate::research_index::page_of_path(p) {
+            let label = match self.library().and_then(|l| l.topic_side(slug)) {
+                Some(side) => self.page_shown(&side),
+                None => Label::every(p),
+            };
+            return Facts { line: format!("{p}={}", label.column()), label };
+        }
+        // A topic's evidence pack (`specs/144` §2.5 item 3): the label of every source its runs read, computed now.
+        if let Some(topic) = crate::evidence_pack::topic_of_path(p) {
+            return crate::evidence_pack::label_of(self, topic);
+        }
         if let Some(rest) = p.strip_prefix("research/topics/") {
             return self.research_record(rest.split('/').next().unwrap_or(""));
         }
@@ -675,12 +697,23 @@ impl<'a> Labeller<'a> {
         for (zone, rel) in records.values() {
             note(format!("record {rel}"), &|| self.path(zone, rel));
         }
-        for s in side["seed"].as_array().into_iter().flatten() {
+        // A seed page's spans, and a written page's outline: the seed the writer was given (`specs/144` §2.7 item 4).
+        for s in side["seed"].as_array().into_iter().chain(side[crate::library::topics::OUTLINE].as_array()).flatten() {
             let Some(rel) = s["rel_path"].as_str() else { continue };
             note(format!("record {rel}"), &|| self.path("", rel));
         }
+        // The evidence packs merged into the writer's evidence: each at the label of every source its run read, computed now.
+        for p in side[crate::library::topics::EVIDENCE_PACKS].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            note(format!("record {p}"), &|| self.path(crate::research_index::ZONE, p));
+        }
+        // The claims the validator was shown as the records a statement may contradict.
+        for id in side[crate::library::topics::CONTRADICTING].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            note(format!("claim {id}"), &|| self.claim(id));
+        }
+        // A research topic the page follows: its record, and every source its runs read, quoted or not (its answer is in the seed and
+        // may paraphrase any of them).
         for t in side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            note(format!("topic {t}"), &|| self.research_record(t));
+            note(format!("topic {t}"), &|| crate::evidence_pack::run_label(self, t));
         }
         if facts.is_empty() {
             return (Label::every(UNREADABLE), "none".into());
@@ -699,15 +732,22 @@ impl<'a> Labeller<'a> {
 /// the sidecar lists against the records as they are now, joined with the stored one. A sidecar with no `label`, and a stored label
 /// whose fingerprint no longer matches the facts, are every mark until the page is rebuilt or relabelled.
 pub fn at_sink(lib: &Library, ws: Option<&Path>, side: &Value) -> Label {
-    let (now, fp) = Labeller::new(Some(lib), ws).page(side);
-    if side["label"].is_null() {
-        return Label::every(UNREADABLE).join(&now);
+    Labeller::new(Some(lib), ws).page_shown(side)
+}
+
+impl Labeller<'_> {
+    /// [`at_sink`] over this labeller's records: the label a sink, or a search (`specs/144` §2.6 item 3), reads for a page.
+    pub fn page_shown(&self, side: &Value) -> Label {
+        let (now, fp) = self.page(side);
+        if side["label"].is_null() {
+            return Label::every(UNREADABLE).join(&now);
+        }
+        let (stored, stored_fp) = Label::from_stored(&side["label"]);
+        if stored_fp.as_deref() != Some(fp.as_str()) {
+            return Label::every(STALE).join(&now).join(&stored);
+        }
+        stored.join(&now)
     }
-    let (stored, stored_fp) = Label::from_stored(&side["label"]);
-    if stored_fp.as_deref() != Some(fp.as_str()) {
-        return Label::every(STALE).join(&now).join(&stored);
-    }
-    stored.join(&now)
 }
 
 /// Is a page's stored label stale: computed from facts that have changed since? A page with no stored label is not stale (it is
@@ -859,6 +899,10 @@ pub fn of_files(home: &Path, ws: Option<&Path>, root: Option<&Path>, files: &[(S
             pages.push((without_line(split_page(&md).1), label));
         }
     }
+    // the evidence packs of the workspace's topics, each with its body and the label computed now (`specs/144` §2.5 item 4)
+    let packs: Vec<(String, Label)> = ws
+        .map(|w| crate::research_record::list(w).into_iter().filter_map(|(t, _)| std::fs::read_to_string(crate::evidence_pack::path_of(&t)).ok().map(|md| (split_page(&md).1.to_string(), crate::evidence_pack::label_of(&labeller, &t.id).label))).collect())
+        .unwrap_or_default();
     // the private sources whose text is kept
     let private: Vec<(String, String)> = lib
         .list()
@@ -885,6 +929,15 @@ pub fn of_files(home: &Path, ws: Option<&Path>, root: Option<&Path>, files: &[(S
         for (body, page_label) in &pages {
             if crate::held_text::carries_run(body, &text) {
                 label = label.join(page_label);
+            }
+        }
+        // a file that says it is a pack takes that topic's pack label; one that carries a run of a pack takes the pack's
+        if let Some(topic) = crate::evidence_pack::named_in(&text) {
+            label = label.join(&crate::evidence_pack::label_of(&labeller, &topic).label);
+        }
+        for (body, pack_label) in &packs {
+            if crate::held_text::carries_run(body, &text) {
+                label = label.join(pack_label);
             }
         }
         for (id, t) in &private {

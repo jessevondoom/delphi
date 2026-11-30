@@ -37,7 +37,7 @@ async fn page_run_makes_one_request_with_no_tools() {
     use crate::library::page_validate::PageWriter;
     let f = setup(vec![Step::text("# Tide tables\n\nA page.")], 5.0, |_| {});
     let key = f.engine.writer_key().expect("a writer");
-    let writer = crate::page_run::EnginePageWriter { engine: f.engine.clone(), key, max_tokens: 500 };
+    let writer = crate::page_run::EnginePageWriter { engine: f.engine.clone(), key, max_tokens: 500, spent: Default::default() };
     let _ = writer.write("Write a page on tide tables from the material below.").await;
     one_request_with_no_tools(&f);
     // The golden set's synthetic question (`specs/140` slice C), the file's second caller: one request, no tools, too.
@@ -53,7 +53,7 @@ async fn library_page_validate_makes_one_request_with_no_tools() {
     use crate::library::page_validate::{EnginePageValidator, PageQuery, PageValidator};
     let f = setup(vec![Step::text("[]")], 5.0, |_| {});
     let validator = EnginePageValidator { engine: f.engine.clone(), writer_family: None, writer_model: None };
-    let _ = validator.validate(&PageQuery { body: "Tides follow the moon.".into(), material: vec![] }).await;
+    let _ = validator.validate(&PageQuery { body: "Tides follow the moon.".into(), material: vec![], omitted: vec![], units: vec![] }).await;
     one_request_with_no_tools(&f);
 }
 

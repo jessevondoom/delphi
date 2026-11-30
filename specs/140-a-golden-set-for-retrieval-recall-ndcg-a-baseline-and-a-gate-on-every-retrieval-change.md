@@ -290,3 +290,25 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 | the note entry point and ledger rules that 139 H leaned on | P2 | 139 §2.7 item 2 now owns its own; slice G here uses the same entry point |
 
 **Not adopted:** nothing on this spec was rejected.
+
+## 10. Amendment 140-A1: two views of every run (2026-11-28)
+
+> **Approved by the operator on 2026-11-28:** "yes i think we should make kb eval report the reading-role. please do that work as an approved action. i'll approve the spec ammendment".
+
+**Why.** Spec 144 B makes an answer or a pack from a run that read held text untrusted. A search that does not admit held text leaves it out: today that is the acting roles' default search, under 142 B's rule while spec 145's switch is off. On the operator's test copy on 2026-11-28, `kb eval run` measured only that search. That measure could not tell admission from ranking. (Correction, 2026-11-28, after the fix: the 0.96 to 0.78 drop seen that day was not held-text policy. It came from about 420 chunks that never got vectors, because the copy's daemon had started before its models existed; see `tracker/140/A1.md`. With vectors restored, the reading view scored 0.9636 and the default view 0.2364. That gap is the policy this amendment makes visible.)
+
+**The change.**
+1. `kb eval run` scores each path of §2.2 in two **views**, and reports both:
+   - `default`: a search that admits no held text, as an acting role's default search does under 142 B's rule;
+   - `reading`: a search that admits held text (`include_held: true`), as a reading role's default search does, and as every role's will once spec 145's switch is on.
+
+   Nothing else differs between the two views. Private material is withheld in both (144 §2.6 item 3).
+2. `--view default|reading|both` picks the views; the default is `both`. The printed table, the run file (§2.2 item 5), `--json` and the history rows (§2.6) carry a `view` column.
+3. `compare` compares like views only, and names the cases that differ between the two views of one run.
+4. §2.4's rule applies to each view. A change that moves only the gap between the views changes what is admitted, not how it is ranked. The comparison says so, so the change is not read as a ranking regression.
+
+**Slice A1** (1–2 h): `kb_eval.rs` (both views on every path, the `view` field), the history row and `compare`, the CLI flag and its docs. **AC-A1:**
+- a fixture whose relevant passage is an answer of a run that read held text scores a miss in `default` and a hit in `reading`, on every path;
+- with no held material the two views are equal;
+- `compare` refuses to compare a `default` run with a `reading` one;
+- a run file without `view`, written before this amendment, reads as `default`.

@@ -124,3 +124,13 @@ Gather and the full stale check read and hash every source's whole text before t
 - **D-4:** pages are cached until their sources change locally.
 
 > **Amended by [`specs/064`](064-knowledge-retrieval-for-agents-and-mcp.md) (2026-11-01):** agent and MCP knowledge retrieval, scope per request, and the search-page order (see 064 §3 to §8).
+
+## 12. Amendment 057-A2: what "fabricated" means, and no automatic rewrite, for topic pages (2026-11-29)
+
+> **Approved by the operator on 2026-11-29:** "the plan is approved and yes to 145 provenance. go", on the architect's plan held in the host after the operator's ruling: "consider loosening our validation efforts. Perfect data that is unusable is no good to anyone."
+
+For topic pages (spec 144 A4):
+1. **§3.3:** a fabricated citation is a marker that names no record the writer was given. A cited record that does not state its statement is shown as `failed verification` on the page, and does not fail it.
+2. **§3.4:** there is no automatic rewrite. A page that passes the hard lines of 144 A4 item 1 is published with its marks.
+
+Search pages are unchanged.

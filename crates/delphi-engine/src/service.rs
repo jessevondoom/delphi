@@ -1217,9 +1217,15 @@ impl EngineService {
         type EndedOwned = (crate::research_jobs::State, Option<Value>, Option<String>, u64);
         let ended_copy: Arc<std::sync::Mutex<Option<EndedOwned>>> = Default::default();
         let keep = ended_copy.clone();
+        let pack_home = ws.home.clone();
         let on_end = move |ended: &crate::research_jobs::Ended<'_>| {
             if let Some(t) = &topic {
                 crate::research_record::record_end(t, &ended_rid, ended);
+                // `specs/144` §2.5 item 1: a run that ended `done` or `partial` writes its topic's evidence pack, by code, from the record
+                // just written and the library's stored text. The next search's refresh indexes it.
+                if matches!(ended.state, crate::research_jobs::State::Done | crate::research_jobs::State::Partial) {
+                    crate::evidence_pack::after_run(&pack_home, t);
+                }
             }
             *keep.lock().unwrap() = Some((ended.state, ended.result.cloned(), ended.error.map(String::from), ended.ms));
         };
@@ -1314,6 +1320,8 @@ impl EngineService {
         let root = project.as_ref().map(|(_, r)| r.clone()).unwrap_or_else(|| ws.dir.clone());
         if let Some(t) = crate::research_record::Topic::at(&root, &topic_id) {
             let _ = crate::research_record::point_run(&ws.dir, &c.session, &run_id, &t, project.as_ref().map(|(n, _)| n.as_str()));
+            // `specs/144` §2.5 item 1: the host's run has ended; its topic's evidence pack is written by code before the index refresh.
+            crate::evidence_pack::after_run(&ws.home, &t);
         }
         // The pages kept are indexed now, so the next `search_kb` finds them, as after a research run. A failure is not the call's.
         let (w, hm) = (ws.dir.clone(), ws.home.clone());
@@ -3279,7 +3287,18 @@ impl EngineService {
         };
         let (svc, tasks) = (self.clone(), self.running.lock().unwrap().len());
         tokio::spawn(async move {
-            let _ = crate::daemon_notice::in_job(crate::daemon_notice::Job::Validation, svc.engine.background_validate_tick(&m, svc.last_operator.load(SeqCst), tasks)).await;
+            let last_operator = svc.last_operator.load(SeqCst);
+            let engine = svc.engine.clone();
+            let _ = crate::daemon_notice::in_job(crate::daemon_notice::Job::Validation, async move {
+                let checked = engine.background_validate_tick(&m, last_operator, tasks).await;
+                // `specs/144` §13 item 4: with no claim to check, the idle share judges a published topic page's unchecked units, while
+                // the operator is away and no task runs.
+                if checked.is_none() && tasks == 0 && (engine.clock_unix)() - last_operator >= crate::fact_background::IDLE_SECS {
+                    let _ = engine.page_marks_idle_tick().await;
+                }
+                checked
+            })
+            .await;
             svc.background_running.store(false, SeqCst);
         });
     }
@@ -4083,6 +4102,20 @@ impl EngineService {
             }
         }
         Ok(json!({"topics": slugs.len(), "built": built, "failed": failed, "stopped": stopped}))
+    }
+
+    /// `pages.replay_failed {since, confirmed}` (`specs/144` §11 item 2): the logged failed topic-page drafts judged again, one
+    /// validator call each and no writer call, as the job `pages` started by the operator, so its calls count against the page budget.
+    /// Console only; it writes no page and nothing of the library.
+    async fn pages_replay_failed(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let confirmed = p["confirmed"].as_bool().unwrap_or(false);
+        let job = crate::daemon_notice::Job::Pages;
+        if let Some(why) = command_stop(self.engine.bridge_preflight(job, self.engine.writer_key().as_ref()), confirmed, PAGES_OFF) {
+            return Err(err(code::INVALID_PARAMS, why));
+        }
+        let since = p["since"].as_str().map(String::from);
+        crate::daemon_notice::in_command(job, confirmed, self.engine.clone().pages_replay_failed(since.as_deref())).await.map_err(|e| err(code::INVALID_PARAMS, e))
     }
 
     /// `memory.consolidate {confirmed}` (`specs/143` §2.8 item 1, `specs/116` §6): one consolidation pass now, as the job
@@ -6128,6 +6161,7 @@ impl Extension for ServiceExt {
                 "pages.open" => svc.pages_open(params, ctx).await,
                 "pages.pin" => svc.pages_pin(params, ctx).await,
                 "pages.rebuild" => svc.pages_rebuild(params, ctx).await,
+                "pages.replay_failed" => svc.pages_replay_failed(params, ctx).await,
                 "bridge.preflight" => svc.bridge_preflight(params, ctx),
                 "memory.consolidate" => svc.memory_consolidate(params, ctx).await,
                 "validation.pending" => svc.validation_pending(params, ctx).await,
@@ -6273,7 +6307,7 @@ mod tests {
 
     /// An install whose only endpoint is a harness that cannot serve a single call (`agy`: its tools cannot be turned off).
     fn harness_only(f: &Fx) -> Arc<EngineService> {
-        f.engine.cfg.set(delphi_adapter::config::Config::parse(&crate::testkit::harness_only_config().replace("harness = \"claude\"", "harness = \"agy\"")).unwrap());
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}{}", crate::testkit::harness_only_config().replace("harness = \"claude\"", "harness = \"agy\""), crate::testkit::UNREQUESTED_PAGES_ON)).unwrap());
         let svc = EngineService::new(f.engine.clone(), "m1");
         svc.adopt(f.m.clone());
         svc
@@ -6355,7 +6389,7 @@ mod tests {
     async fn with_the_bridge_off_the_no_route_notice_names_the_key() {
         let f = setup(vec![], 5.0, |_| {});
         let svc = harness_only(&f);
-        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}[routing]\nsingle_call_harness = \"off\"\n[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n", crate::testkit::harness_only_config())).unwrap());
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}[routing]\nsingle_call_harness = \"off\"\n[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n{}", crate::testkit::harness_only_config(), crate::testkit::UNREQUESTED_PAGES_ON)).unwrap());
         topic_with_material(&f, "Tide tables");
         svc.topic_idle_rebuild_noticed().await;
         let notices = events_of(&f, "daemon.notice");
@@ -7810,8 +7844,8 @@ mod tests {
     }
 
     // `specs/139` AC-10 (slice E): `record_research` writes the topic's seed page at once, with no model call, and returns its slug with
-    // outcome `seed`; the research result names it too, and the writer's expansion is queued. With `[library.pages] build_after_research =
-    // false` no topic or page is made and neither reply names one.
+    // outcome `seed`; the research result names it too. No expansion is queued for an answer alone (`specs/144` §2.5 item 6). With
+    // `[library.pages] build_after_research = false` no topic or page is made and neither reply names one.
     #[tokio::test(flavor = "multi_thread")]
     async fn record_research_writes_the_seed_page_at_once_and_names_it_unless_the_trigger_is_off() {
         for on in [true, false] {
@@ -7844,7 +7878,8 @@ mod tests {
                 assert_eq!(r["page"], json!({"slug": "web-bot-auth", "outcome": "seed"}), "{r}");
                 assert_eq!(back["page"], json!({"slug": "web-bot-auth", "outcome": "seed"}), "{back}");
                 assert!(fs::read_to_string(&page).unwrap().contains("Web Bot Auth signs each request an agent sends."));
-                assert!(lib.topic_side("web-bot-auth").unwrap()[crate::library::topics::EXPANSION_QUEUED].is_u64());
+                // `specs/144` §2.5 item 6: an answer alone is no citable evidence, and `auto_rebuild` is off by default: nothing is queued.
+                assert!(lib.topic_side("web-bot-auth").unwrap()[crate::library::topics::EXPANSION_QUEUED].is_null());
                 assert_eq!(f.model.requests().len(), 0, "the seed calls no model");
             } else {
                 assert!(r.get("page").is_none() && back.get("page").is_none(), "{r} {back}");
