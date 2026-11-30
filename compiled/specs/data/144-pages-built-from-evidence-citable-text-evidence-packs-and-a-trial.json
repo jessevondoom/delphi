@@ -168,7 +168,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/144-pages-built-from-evidence-citable-text-evidence-packs-and-a-trial.md",
-    "sha256": "581ed95b11d65b40f5a639af5f8a4a06ea173fb71a34ed51f0a8997c09befe3f"
+    "sha256": "d946d917930829814b7ca072ac2dd7b21178a9c496e2a14d509378e3ca62d14f"
   },
   "source_status_at_hash": {
     "line": {
@@ -181,7 +181,7 @@
       },
       "text": "status: approved   # revision 7, by the operator on 2026-11-27: \"approved 144 rev 7\"; reviewed by Council t_0012 (Claude and OpenAI heard) and the OpenAI rechecks t_0015, approved by the operator in place of a committed record"
     },
-    "sha256": "581ed95b11d65b40f5a639af5f8a4a06ea173fb71a34ed51f0a8997c09befe3f",
+    "sha256": "d946d917930829814b7ca072ac2dd7b21178a9c496e2a14d509378e3ca62d14f",
     "word": "approved"
   },
   "spec": {
