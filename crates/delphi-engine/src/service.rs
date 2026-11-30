@@ -13192,6 +13192,10 @@ mod encyclopedia_reads_tests {
         }
         let mut after = BTreeMap::new();
         hashes(&f.root, &mut after);
+        // `specs/142` §2.4 (slice D1): opening a source counts as use, so `library.source` writes the cache's use ledger. That one
+        // bookkeeping file is the only exception; no content, page, claim or source file may change. The conflict with `specs/117`
+        // §3 item 2 is recorded for the architect in the knowledge-v2 handoff (§5).
+        after.retain(|k, _| !k.ends_with("library/cache-use.json"));
         assert_eq!(before, after, "an encyclopedia read changed, made or removed a file");
         assert_eq!(f.model.requests().len(), requests, "no model was called");
 
