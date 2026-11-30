@@ -1,0 +1,156 @@
+# Knowledge v2 onto main: the stack of pull requests
+
+Date: 2026-11-29. Base: `origin/main` at `1a7666d3` (#913, the approved texts of specs 139 to 145). Source: `origin/knowledge-v2`
+(133 non-merge commits and 38 merge commits not on main). Each pull request carries one spec, cherry-picked with `-x` in the
+original order from a branch `main-stack/<spec>` cut from main (or from the previous stack branch while it is unmerged). Agents
+open them; the operator merges, in this order, with a merge commit.
+
+No commit on knowledge-v2 touches a gate-changing path (`merge-gates.toml`: `.github/`, `deny.toml`, `GOVERNANCE.md`,
+`REVIEW.md`, `AGENTS.md`, `context/heuristics.md`, the listed tests, `crates/delphi/src/merge/`). The charter text of spec 145
+§2.3 was filed separately as PR #915 (gate-changing, the operator's); it is not part of this stack.
+
+## Rules used for every pull request
+
+- **Spec-text commits.** The draft, Council, Panel and approval commits of 139 to 145 (`2860428a` .. `d72471cd`) are already on
+  main as their final texts (#913) and are not cherry-picked. Amendments made after #913 are: 143-C1 (`278be744`), 140-A1
+  (`4dd23067`, `59e3fd80` text part), 144-A1 to A4 (`af1bad4d`, `0ad9807a`, `24cba69c` 144 part, `bf9a58f1`, `88c0f60e` 144
+  part, `2eaf4ba1` 144 part), 139-A1 (`24cba69c` 139 part), 139-A2 (`88c0f60e` 139 part), 145-A2 (`88c0f60e` 145 part; the earlier
+  rechecks of `690cf7f6` are on main already), 145 §2.3 (`99583856`), 142 wording (`2eaf4ba1` 142 part), 057-A2 (`88c0f60e` 057 part). A commit that amends several
+  specs is split by spec (checkout of the spec file from the commit, then `delphi specs compile`), each part in its spec's PR.
+- **Tracker keys.** A tracker file may carry a key a later spec adds (`eval_waived`, spec 140 F); leave it out until
+  that spec's PR, which restores it, because the lint refuses unknown keys and CI lints every commit.
+- **Tracker files.** The approval commit `2fc6f41f` created `tracker/<spec>/*.md` stubs for 139 to 143 and a section in
+  `spec-tracker.md`; neither is on main. Each PR first adds its spec's stubs as of `2fc6f41f` (PR 2 also adds the
+  `spec-tracker.md` section), then the slice commits update them. 144 and 145 trackers start in their slice commits.
+- **Generated files.** `compiled/specs/**` and `docs/reference/{cli.md,delphi.1,config.md}` are regenerated after each
+  conflicting pick (`delphi specs compile`, `delphi docs cli|man`), never merged by hand.
+- **Commits that cross specs** are split: the hunks for the PR's spec go in, the rest wait for the spec they belong to (listed
+  under "carried forward" below).
+- **The 38 merge commits** are not picked. Their conflict resolutions are re-derived when the later spec is applied on top of
+  the earlier one. Known substantive resolutions: `363b6673` (`page_run.rs`: 139 B's seed page with no writer still raises 143's
+  `no_route`), `1e590e42` (140 A against 143 A/B in the service path), `aed22692` (142 B held text against 098/114/128). At the
+  end of the stack, `git diff origin/knowledge-v2 <last stack branch>` must be empty outside `missions/2026-11-25-knowledge-v2/`
+  and this plan; any difference is a lost resolution.
+
+## Dependencies
+
+- 143 stands alone (its slice D's `daemon_notice` is used by everything after it; its `job_admission` table is used by 139 F
+  and 142 G; its `harness_single` single call is used by 142 G and 144).
+- 142 A, E, D1, C stand on main; 142 B (`7a564eb9`) after 140 E-G were merged on the branch (`a1e9aa7d`) and shares
+  `retrieval.rs` with 140; 142 G needs 143 (single call, admission table, `bridge_cmd.rs`).
+- 139 A and B seed from 142's summaries and excerpts (spec 139: "order after 142"); 139 F needs 143's admission table.
+- 140 A..G stand on 143 (service path) and touch `retrieval.rs` with 142 B; 140 A1 (`2cec06bd`, `88df6f7f`) needs 144 B's
+  views (held text, `exclude_held`), so it waits for 144.
+- 141 builds on 142 B (held text) and 142 G (`private_read.rs` inventory, `5594536a`).
+- 145 A is built switched off and is used by 144 B and 144 A4-S5 ("behind 145's switch"); 145 A2 on 145 A.
+- 144 needs 139 to 143 and 145 A.
+- 139 A1 (`7d314aba`) and 139 H′/A2 (`1081cde4`) were built on 144 (the outline, the validator's units); they wait for 144.
+
+So the order is: **2 = 143, 3 = 142, 4 = 139 (A-F), 5 = 140 (A-G), 6 = 141, 7 = 145, 8 = 144**, then three small follow-ups
+(140 A1, 139 A1 + H′, and the other specs' fixes). One spec per PR gives eight PRs after #913, not seven: 144 and 145 cannot
+share one (cross-spec bundles are not allowed), and 145 must precede 144. If the operator wants seven, the choice is theirs:
+fold the follow-ups into a later amendment PR of their own spec, or approve a 144+145 bundle by exception.
+
+## PR 2: spec 143, the single-turn harness bridge (built: `main-stack/143`, PR #916)
+
+- Commits (in order): tracker stubs from `2fc6f41f`; D `e9a1dc9a`; A `65a7bd9f`; B `4dcca8b7`, `139d6710`; the
+  `harness_single.rs` half of `1ae56cd0`; G `e791d2c3`; F `3896a08c`, `59b8003b`; E `9fba9e73`; C `ac7f5315`; amendment
+  C1 text `278be744`; C1 `da72b60b`; live probe `410a20fc`.
+- Tracker: `tracker/143/{S0,A,B,C,C1,D,E,F,G}.md`, `spec-tracker.md` section for 139 to 143.
+- Left out: 139 A's `pages seeds --count` and 142's `sources verify`/cache text that conflict in `pages_cmd.rs` and the CLI
+  table (they arrive with 139 and 142); `ac7f5315`'s hunks in `source_summary.rs` (142 G) and in the page budget block of
+  `page_run.rs` (139 F), re-applied in those PRs; `4dd6a05b` (the idle tests' `topic_with_material`, needed only once 139 B
+  makes a topic with no linked row wait: goes with 139; its helper `topic_with_material` was added in F part 1, which
+  uses it).
+- Changed on the way: the `eval_waived:` lines of `tracker/143/{C,C1,E}.md` are left out (the key is spec 140 F's; the
+  lint refuses it before then): **PR 5 restores them**. The copilot test in `summary.rs` no longer appends
+  `testkit::UNREQUESTED_PAGES_ON` (spec 144 D's): **PR 8 puts it back**.
+- Gates: test, clippy and lint pass on the head; `cargo check` and lint pass on every commit.
+
+## PR 3: spec 142, the source text cache
+
+- Commits: tracker stubs from `2fc6f41f` (142); A `ad750d0f`; E `c0dcce8b`; D1 `3c5360db`; B `7a564eb9`; C `75f815f1`,
+  tracker `130a534c`; G `5fd92d2f`; B second part `fe19609d`; `private_read.rs` count `5594536a` (only 142 G's rows, i.e. the
+  count as 142 G leaves it; 141 adds its own); the 142 wording of `2eaf4ba1` (spec text + compile).
+- Integration hunks to carry: from `75c66841` the egress whole-word match (`body_may_leave(`) and the encyclopedia-read test's
+  `library/cache-use.json` exemption; from `ac7f5315` the `source_summary.rs` credential fallback to copilot (a fix-up commit
+  with `Implements-Spec: 142`).
+- Tracker: `tracker/142/{S0,A,B,C,D1,D2,E,F,G}.md`.
+- Expected conflicts: `main.rs` CLI table (`sources` line), `docs/reference/*` (regenerate), `retrieval.rs` and `kb.rs` against
+  main (140 not yet in; 142 B was written after 140 E-G merged, so `7a564eb9`'s context may name 140 code: if it does, stop and
+  re-order 140 before 142 B), `bridge_cmd.rs` and `job_admission.rs` (on top of 143), `config.rs`/schema/example
+  (`text_cache_max_mib`).
+- Depends on: PR 2.
+
+## PR 4: spec 139, pages seeded from research (A to F)
+
+- Commits: tracker stubs (139); A `e2a01b55`; B `841b6ba9`; integration `75c66841` (the two service tests' linked research
+  record), `4dd6a05b` (`topic_with_material`, the retractions list), `5a342020` (a seed page is due for the writer's
+  expansion; un-ignores the idle no-route test); D `18157137`; E `02fc6d99`; D/E rulings `6d7ad9c2`; C `fcb93333`; F
+  `892f85bd`; the live-page fixes `d606776e`.
+- Integration hunks to carry: from `ac7f5315` the page budget block's `credential_for(&harness)` (143 C's API).
+- `4dd6a05b` will conflict on `topic_with_material`, which PR 2 already added: keep one copy and apply the rest
+  (the `#[ignore]`, the other tests' setup, the retractions list).
+- Tracker: `tracker/139/{S0,A,B,C,D,E,F,G,H}.md`.
+- Expected conflicts: `page_run.rs` with 143 B (resolution as in `363b6673`), `pages_cmd.rs`/`main.rs` (`seeds --count`,
+  rebuild targets already from 143 F), `library_topics.rs`, `service.rs` tests, `job_admission.rs` (page budget row).
+- Depends on: PRs 2 and 3.
+
+## PR 5: spec 140, a golden set for retrieval (A to G)
+
+- Commits: tracker stubs (140); A `df88973d`; B `41f55070`; D `6c9becf1`; the `retrieval.rs` half of `1ae56cd0` (the test
+  hook's lock); E `c286c38c`; F `7dc92949`; G `e0a80eea`; C `9579cd84`; tracker `016edb46` (OD-2 accepted).
+- Tracker: `tracker/140/{S0,A,B,C,D,E,F,G,H}.md`.
+- Expected conflicts: `retrieval.rs`, `kb.rs`, `service.rs` with 142 B; `forge` finisher files; `doctor.rs`; generated docs.
+  If PR 3 has to move 142 B after 140, this PR goes before 142 B instead (split PR 3 into 3a: A, E, D1, C, G and 3b: B).
+- Depends on: PR 2 (and PR 3 for the order of `retrieval.rs`).
+
+## PR 6: spec 141, labels enforced at the sinks
+
+- Commits: tracker stubs (141); A `63a109d5`; B `0af2a78e`; the 141 B rows of `5594536a` (count 36); C `87d862c3`; D
+  `006f7e7d`; E `e8d786fd`.
+- Tracker: `tracker/141/{S0,A,B,C,D,E,F}.md`.
+- Expected conflicts: `label.rs` and `private_read.rs` with 142 G; bundle/Xenia/bibliography sinks; `main.rs` and docs.
+- Depends on: PR 3 (142 B and G).
+
+## PR 7: spec 145, taint gates what leaves
+
+- Commits: A `8d8bf932`; amendment A2 text (145 part of `88c0f60e`); A2 `f3fdfd74`; §2.3 text `99583856`. (The
+  charter-excerpt test fix `d003a4e5` reached main on its own in #914; skip it.)
+- Tracker: `tracker/145/{A,A2}.md`.
+- Expected conflicts: `engine.rs`, `tools.rs`, `harness_run.rs` (also touched by 062 S6 `33d67f5e` and 128 `f03daaba`;
+  pick those small PRs first if they conflict), `provenance.rs`, `ui/src/fold.ts`.
+- Depends on: PR 2 only in context; may go before 139 to 141 if the operator prefers.
+- Separate, operator's: PR #915 (GOVERNANCE.md, gate-changing).
+
+## PR 8: spec 144, pages built from evidence
+
+- Commits: S0 `ddcb6a17`; C1 `a9428677`; A `efbfb345`; D `a62c3e0e`; B `ec43f446`; E `6006079c`, `59e3fd80` (tracker part),
+  `8f6f337b`, `ff7debdd`; amendment A1 texts `af1bad4d`, `0ad9807a`; A2 text (144 part of `24cba69c`); A1 `8a74ded9`; A2
+  `8e8d99ab`, `ac71cf63`, `05a61614`; E `b2c6def2`; A3 text `bf9a58f1`; A3 `3141a07c`; E `3ca35c40`, `0f1d9076`; A4 text
+  (144 part of `88c0f60e`); A4-S2 `8fcac36c`; A4-S1 `775f9db1`; A4-S3 `3b4c54e1`; E `e2c5317e`; A4-S5 `867e5081`; E
+  `ed6739bf`; A4-fix `573fe7fb`; wording (144 part of `2eaf4ba1`); E `9e6cfddb`, `3c12022c`.
+- Tracker: `tracker/144/{S0,A,A1,A2,A3,A4-S1,A4-S2,A4-S3,A4-S5,A4-fix,B,C1,D,E}.md`.
+- Expected conflicts: `library_topics.rs`, `topic_seed.rs`, `page_run.rs`, `library_page_validate.rs` with 139; `kb.rs`,
+  `retrieval.rs` with 140 and 142 B; `tools.rs` with 145; `harness_single.rs` (A4-S3) with 143 C1; the writer skill
+  (regenerate the catalog and worker files); docs.
+- Depends on: PRs 2 to 7.
+
+## Follow-ups (small, after PR 8)
+
+- **140 A1** (one PR, spec 140): amendment text `4dd23067` and the 140 part of `59e3fd80`; `2cec06bd`; `88df6f7f`; tracker
+  `140/A1.md`. Needs 144 B.
+- **139 A1 and H′** (one PR, spec 139): amendment texts (139 parts of `24cba69c` and `88c0f60e`); `7d314aba`; `1081cde4`;
+  tracker `139/A1.md`, `139/H.md`. Needs 144.
+- **Other specs, one PR each** (small, may go any time after PR 2 if they apply cleanly): 062 S6 `33d67f5e`
+  (request_help's empty answer); 098 `f47ed986` (host-first descriptions; touches the ecosystem skill: regenerate); 114 M3
+  `92c4e31b` (the scout's plan deadline); 128 S3 `f03daaba` (agy guard test); 057-A2 text (057 part of `88c0f60e`).
+- **Mission files** (`missions/2026-11-25-knowledge-v2/handoff.md` commits `99958e6a`, `9557d7bc` and the handoff hunks of
+  `4dd6a05b`, `1ae56cd0`, `5a342020`): the handoff is already on main from #913 in its later form; leave it there.
+
+## Cross-cutting
+
+- `75c66841`, `4dd6a05b`, `1ae56cd0`, `5a342020`, `d606776e`, `5594536a`: integration fixes, assigned above by
+  the files they fix.
+- The CLI table in `main.rs` and the generated references conflict in nearly every PR: take the base side, re-apply the
+  commit's own `Cmd` change by hand, then regenerate the references.
