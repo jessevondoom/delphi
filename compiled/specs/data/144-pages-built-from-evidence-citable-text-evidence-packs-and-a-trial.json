@@ -157,12 +157,18 @@
       "line": 474,
       "number": "12",
       "title": "Amendment 144-A3: pinpoint checks that guard without failing at random (2026-11-28)"
+    },
+    {
+      "level": 2,
+      "line": 503,
+      "number": "13",
+      "title": "Amendment 144-A4: a proportionate standard, published and marked (2026-11-29)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/144-pages-built-from-evidence-citable-text-evidence-packs-and-a-trial.md",
-    "sha256": "c9e21079d4bd8092c9453d432a1230af79439466b321ac2c8eed9fc0c263b87a"
+    "sha256": "581ed95b11d65b40f5a639af5f8a4a06ea173fb71a34ed51f0a8997c09befe3f"
   },
   "source_status_at_hash": {
     "line": {
@@ -175,7 +181,7 @@
       },
       "text": "status: approved   # revision 7, by the operator on 2026-11-27: \"approved 144 rev 7\"; reviewed by Council t_0012 (Claude and OpenAI heard) and the OpenAI rechecks t_0015, approved by the operator in place of a committed record"
     },
-    "sha256": "c9e21079d4bd8092c9453d432a1230af79439466b321ac2c8eed9fc0c263b87a",
+    "sha256": "581ed95b11d65b40f5a639af5f8a4a06ea173fb71a34ed51f0a8997c09befe3f",
     "word": "approved"
   },
   "spec": {
