@@ -212,9 +212,20 @@ impl Reader<'_> {
             "/v1/search" => self.search(&q),
             "/v1/doc" => self.doc(&q),
             "/v1/image" => self.image(&q),
-            _ => return fail(404, "no such endpoint: /v1/health /v1/collections /v1/kinds /v1/documents /v1/search /v1/doc /v1/image"),
+            "/v1/eval/history" => self.eval_history(),
+            _ => return fail(404, "no such endpoint: /v1/health /v1/collections /v1/kinds /v1/documents /v1/search /v1/doc /v1/image /v1/eval/history"),
         };
         r.unwrap_or_else(|e| fail(500, &e))
+    }
+
+    /// The retrieval-quality history (`specs/140` §2.6 item 6, slice H): the golden set's ledger as series, for the app's panel. The
+    /// operator's view only (the console, the narrator socket and the paired app, through `kb.get`); over HTTP it is not served. It reads
+    /// the ledger and nothing else, and writes nothing.
+    fn eval_history(&self) -> Result<Reply, String> {
+        if !self.operator {
+            return Ok(fail(403, "the retrieval-quality history is served to the operator's console and app only"));
+        }
+        Ok(reply(200, crate::kb_eval::history_json(self.ws)))
     }
 
     fn health(&self) -> Result<Reply, String> {

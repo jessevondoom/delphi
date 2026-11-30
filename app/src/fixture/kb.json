@@ -284,5 +284,181 @@
       "blake3": "a7",
       "text": "---\ntitle: \"Queue survey\"\nauthor: operator-import\ntimestamp: 2026-11-09T08:15:00Z\nsource_type: external_untrusted\nconfidence: low\nstatus: active\n---\n\n# Queue survey\n\nThree write-ups on queues kept in a database table, brought in by the operator. Not validated.\n"
     }
+  },
+  "eval_history": {
+    "series": [
+      {
+        "set": 1,
+        "path": "hybrid",
+        "view": "default",
+        "name": "set v1, hybrid path, default view",
+        "trend": "nDCG@10 0.2364, steady over 2 runs",
+        "runs_total": 2,
+        "runs": [
+          {
+            "run": "20261121T030000Z",
+            "at": "2026-11-21T03:00:00Z",
+            "trigger": "manual",
+            "recall10": 0.2273,
+            "recall20": 0.2473,
+            "ndcg10": 0.2364,
+            "change": null,
+            "mrr": 0.2264,
+            "p50_ms": 42,
+            "p95_ms": 121,
+            "vector_leg": null
+          },
+          {
+            "run": "20261122T030000Z",
+            "at": "2026-11-22T03:00:00Z",
+            "trigger": "scheduled",
+            "recall10": 0.2273,
+            "recall20": 0.2473,
+            "ndcg10": 0.2364,
+            "change": 0.0,
+            "mrr": 0.2264,
+            "p50_ms": 43,
+            "p95_ms": 122,
+            "vector_leg": null
+          }
+        ]
+      },
+      {
+        "set": 1,
+        "path": "hybrid",
+        "view": "reading",
+        "name": "set v1, hybrid path, reading view",
+        "trend": "nDCG@10 0.9435, steady over 2 runs",
+        "runs_total": 2,
+        "runs": [
+          {
+            "run": "20261121T030000Z",
+            "at": "2026-11-21T03:00:00Z",
+            "trigger": "manual",
+            "recall10": 0.9636,
+            "recall20": 0.9836,
+            "ndcg10": 0.9435,
+            "change": null,
+            "mrr": 0.9335,
+            "p50_ms": 42,
+            "p95_ms": 121,
+            "vector_leg": null
+          },
+          {
+            "run": "20261122T030000Z",
+            "at": "2026-11-22T03:00:00Z",
+            "trigger": "scheduled",
+            "recall10": 0.9636,
+            "recall20": 0.9836,
+            "ndcg10": 0.9435,
+            "change": 0.0,
+            "mrr": 0.9335,
+            "p50_ms": 43,
+            "p95_ms": 122,
+            "vector_leg": null
+          }
+        ]
+      },
+      {
+        "set": 1,
+        "path": "service",
+        "view": "default",
+        "name": "set v1, service path, default view",
+        "trend": "nDCG@10 0.2364, steady over 3 runs",
+        "runs_total": 3,
+        "runs": [
+          {
+            "run": "20261121T030000Z",
+            "at": "2026-11-21T03:00:00Z",
+            "trigger": "manual",
+            "recall10": 0.2273,
+            "recall20": 0.2473,
+            "ndcg10": 0.2364,
+            "change": null,
+            "mrr": 0.2264,
+            "p50_ms": 42,
+            "p95_ms": 121,
+            "vector_leg": 0.98
+          },
+          {
+            "run": "20261122T030000Z",
+            "at": "2026-11-22T03:00:00Z",
+            "trigger": "scheduled",
+            "recall10": 0.2273,
+            "recall20": 0.2473,
+            "ndcg10": 0.2364,
+            "change": 0.0,
+            "mrr": 0.2264,
+            "p50_ms": 43,
+            "p95_ms": 122,
+            "vector_leg": 0.98
+          },
+          {
+            "run": "20261123T030000Z",
+            "at": "2026-11-23T03:00:00Z",
+            "trigger": "scheduled",
+            "recall10": 0.2273,
+            "recall20": 0.2473,
+            "ndcg10": 0.2364,
+            "change": 0.0,
+            "mrr": 0.2264,
+            "p50_ms": 44,
+            "p95_ms": 123,
+            "vector_leg": 0.98
+          }
+        ]
+      },
+      {
+        "set": 1,
+        "path": "service",
+        "view": "reading",
+        "name": "set v1, service path, reading view",
+        "trend": "nDCG@10 0.9435, steady over 3 runs",
+        "runs_total": 3,
+        "runs": [
+          {
+            "run": "20261121T030000Z",
+            "at": "2026-11-21T03:00:00Z",
+            "trigger": "manual",
+            "recall10": 0.9636,
+            "recall20": 0.9836,
+            "ndcg10": 0.9435,
+            "change": null,
+            "mrr": 0.9335,
+            "p50_ms": 42,
+            "p95_ms": 121,
+            "vector_leg": 0.98
+          },
+          {
+            "run": "20261122T030000Z",
+            "at": "2026-11-22T03:00:00Z",
+            "trigger": "scheduled",
+            "recall10": 0.9545,
+            "recall20": 0.9745,
+            "ndcg10": 0.9401,
+            "change": -0.0034,
+            "mrr": 0.9301,
+            "p50_ms": 43,
+            "p95_ms": 122,
+            "vector_leg": 0.98
+          },
+          {
+            "run": "20261123T030000Z",
+            "at": "2026-11-23T03:00:00Z",
+            "trigger": "scheduled",
+            "recall10": 0.9636,
+            "recall20": 0.9836,
+            "ndcg10": 0.9435,
+            "change": 0.0034,
+            "mrr": 0.9335,
+            "p50_ms": 44,
+            "p95_ms": 123,
+            "vector_leg": 0.98
+          }
+        ]
+      }
+    ],
+    "unreadable": 0,
+    "every_days_key": "[retrieval] eval_every_days"
   }
 }
