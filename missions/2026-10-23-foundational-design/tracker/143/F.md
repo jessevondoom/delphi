@@ -62,3 +62,7 @@ Verified (tests):
 - **`delphi sessions summarize <session> | --pending`.** `Engine::summarize_session` exists but has no caller outside a test, so nothing yet finds the sessions that are due or stores a summary for them (`specs/030` §4.3). The command needs that pipeline first.
 - **`delphi kb summarize`** waits for 142 G. `delphi kb eval run` calls no model and needs nothing here.
 - **The app's buttons** for these jobs, and their daemon methods in `crates/delphi/tests/app_grants.toml` (`pages.rebuild`, `memory.consolidate`, `validation.pending`, `bridge.preflight`), with the app's confirmation dialog. That is a gate-changing path, so it goes in its own pull request, which the operator merges at a terminal.
+
+## Part 3, the app's buttons (built 2026-11-30)
+
+Built on `build/pre-release-app-grants` as slice id `F3`; see `tracker/143/F3.md`. `delphi sessions summarize` is still not built, so this slice stays `not-built`.

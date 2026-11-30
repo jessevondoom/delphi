@@ -428,6 +428,17 @@ const TOPICS_TICK_SECS: i64 = 600;
 /// How often the daemon looks at the forge tools record (`specs/135` §14.7 rule 3): for notices, and for a probe while idle.
 const FORGE_TICK_SECS: i64 = 60;
 
+/// The jobs the operator starts by hand (`specs/143` §2.8): the console, or the desktop app on a key that holds the `jobs` grant (the
+/// server lets an app session reach these methods only then, `delphi_core::app_keys::JOB_METHODS`). The narrator, a relay and a host
+/// are refused.
+fn need_jobs(scope: Scope) -> Result<(), RpcError> {
+    if matches!(scope, Scope::Console | Scope::App) {
+        Ok(())
+    } else {
+        Err(err(code::FORBIDDEN, "this method requires the console scope, or the app on a key that holds `jobs`"))
+    }
+}
+
 /// The encyclopedia's reads (`specs/117` §3) are the operator's: the console, or the desktop app on a key the operator paired (whose
 /// `read` grant lists them). The narrator, a relay and a host are refused.
 fn need_reader(scope: Scope) -> Result<(), RpcError> {
@@ -4065,7 +4076,7 @@ impl EngineService {
     /// `pages.rebuild`: the operator rebuilds one topic's page now (`specs/117` §2 item 2). Console only; it calls the writer and the validator.
     /// `bridge.preflight {job}` (`specs/143` §2.8 item 3): what a job the operator starts would meet at the bridge now. Reads only.
     fn bridge_preflight(&self, p: Value, ctx: CallContext) -> RpcOutcome {
-        need_console(&ctx)?;
+        need_jobs(ctx.scope)?;
         let job = p["job"].as_str().and_then(crate::daemon_notice::Job::parse).ok_or_else(|| err(code::INVALID_PARAMS, "job must be one of pages, summaries, validation, session_summaries, consolidation"))?;
         let key = match job {
             crate::daemon_notice::Job::Pages => self.engine.writer_key(),
@@ -4073,7 +4084,12 @@ impl EngineService {
             crate::daemon_notice::Job::Summaries => self.engine.source_summary_key(),
             _ => self.engine.scout_key(),
         };
-        Ok(self.engine.bridge_preflight(job, key.as_ref()).to_json())
+        // The job's mode and whether the bridge serves it (`specs/143` §2.8 items 2 and 4): what the app's button shows.
+        let bridged = key.as_ref().is_some_and(|k| self.engine.key_is_bridged(k));
+        let mut v = self.engine.bridge_preflight(job, key.as_ref()).to_json();
+        v["mode"] = json!(crate::summary::bridge_job_mode(&self.engine.cfg.get().bridge.jobs, job).as_str());
+        v["bridged"] = json!(bridged);
+        Ok(v)
     }
 
     /// `pages.rebuild {slug | due | all, confirmed}` (`specs/117` §2 item 2, `specs/143` §2.8): the operator's rebuild, as the job
@@ -4082,7 +4098,11 @@ impl EngineService {
     /// first limit.
     async fn pages_rebuild(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         use crate::summary::Preflight;
-        need_console(&ctx)?;
+        need_jobs(ctx.scope)?;
+        // The app's button rebuilds the due pages and nothing else (`specs/143` §2.8 item 2); one page is `app.page_rebuild`'s.
+        if ctx.scope == Scope::App && (p["due"] != true || p["all"].as_bool().unwrap_or(false) || p["stale_writer"].as_bool().unwrap_or(false) || !p["slug"].is_null()) {
+            return Err(err(code::INVALID_PARAMS, "from the app, pages.rebuild rebuilds the due pages only: {\"due\": true}"));
+        }
         let confirmed = p["confirmed"].as_bool().unwrap_or(false);
         let job = crate::daemon_notice::Job::Pages;
         let stop = |pf: Preflight| command_stop(pf, confirmed, PAGES_OFF);
@@ -4140,7 +4160,7 @@ impl EngineService {
     /// `consolidation` started by the operator. Refused when `[memory] consolidate` is off, when the job is `off` through the bridge,
     /// past a limit unless `confirmed`, and past the ceiling. It runs whether or not a pass ran today.
     async fn memory_consolidate(&self, p: Value, ctx: CallContext) -> RpcOutcome {
-        need_console(&ctx)?;
+        need_jobs(ctx.scope)?;
         let confirmed = p["confirmed"].as_bool().unwrap_or(false);
         let job = crate::daemon_notice::Job::Consolidation;
         let mem = self.engine.cfg.get().memory.clone();
@@ -4162,7 +4182,7 @@ impl EngineService {
     /// background` or to the operator being away; the validator's mode, latch, backlog, daily cap and weekly share hold. It stops at
     /// the first of those, and at the bridge's first limit.
     async fn validation_pending(self: &Arc<Self>, p: Value, ctx: CallContext) -> RpcOutcome {
-        need_console(&ctx)?;
+        need_jobs(ctx.scope)?;
         let confirmed = p["confirmed"].as_bool().unwrap_or(false);
         let limit = p["limit"].as_u64().unwrap_or(20).clamp(1, 200);
         let job = crate::daemon_notice::Job::Validation;
@@ -6421,6 +6441,40 @@ mod tests {
         assert_eq!(lib.stale_writer_today(now), 0);
         // Outside the console it is refused.
         assert!(svc.pages_rebuild(json!({"stale_writer": true}), CallContext { scope: Scope::Narrator, client_id: 0 }).await.is_err());
+    }
+
+    /// `specs/143` AC-19, the app's half (slice F part 3): the four methods behind the app's job buttons answer the console and an app
+    /// session (the server lets one reach them only on a key that holds `jobs`), and refuse the narrator, a relay and a host; from the app,
+    /// `pages.rebuild` rebuilds the due pages and nothing else; the preflight names the job's mode and whether the bridge serves it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_apps_job_buttons_reach_their_four_methods_and_no_other_scope_does() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = Arc::new(EngineService::new(f.engine.clone(), "m1"));
+        let at = |scope: Scope| CallContext { scope, client_id: 7 };
+        let forbidden = |r: &RpcOutcome| matches!(r, Err(e) if e.code == code::FORBIDDEN);
+        for scope in [Scope::Narrator, Scope::Relay, Scope::Host] {
+            assert!(forbidden(&svc.bridge_preflight(json!({"job": "pages"}), at(scope))), "{scope:?}");
+            assert!(forbidden(&svc.pages_rebuild(json!({"due": true}), at(scope)).await), "{scope:?}");
+            assert!(forbidden(&svc.memory_consolidate(json!({}), at(scope)).await), "{scope:?}");
+            assert!(forbidden(&svc.validation_pending(json!({}), at(scope)).await), "{scope:?}");
+        }
+        // The app: the preflight with the job's mode.
+        let v = svc.bridge_preflight(json!({"job": "pages"}), at(Scope::App)).unwrap();
+        assert_eq!(v["mode"], crate::summary::bridge_job_mode(&f.engine.cfg.get().bridge.jobs, crate::daemon_notice::Job::Pages).as_str());
+        assert_eq!(v["bridged"], false, "the test kit's writer is an API endpoint: {v}");
+        assert!(v["admission"].is_string());
+        // From the app, `pages.rebuild` is the due pages only.
+        for bad in [json!({}), json!({"all": true}), json!({"slug": "tides"}), json!({"due": true, "slug": "tides"}), json!({"due": true, "all": true}), json!({"due": true, "stale_writer": true})] {
+            let e = svc.pages_rebuild(bad.clone(), at(Scope::App)).await.unwrap_err();
+            assert_eq!(e.code, code::INVALID_PARAMS, "{bad}");
+        }
+        let v = svc.pages_rebuild(json!({"due": true}), at(Scope::App)).await.unwrap();
+        assert_eq!(v["topics"], 0, "nothing is due in an empty workspace: {v}");
+        // The two others reach their jobs: whatever the job answers, it is not a refusal of the scope.
+        assert!(!forbidden(&svc.memory_consolidate(json!({}), at(Scope::App)).await));
+        assert!(!forbidden(&svc.validation_pending(json!({"limit": 1}), at(Scope::App)).await));
+        // The console keeps every form.
+        assert!(svc.pages_rebuild(json!({"all": true}), at(Scope::Console)).await.is_ok());
     }
 
     // `specs/143` AC-7 and §2.7 item 6: an idle rebuild that fails for want of a route writes one `daemon.notice` with cause

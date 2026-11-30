@@ -52,7 +52,11 @@ pub struct Grant {
 ///   [`crate::server::Extension::app_request`] and by nothing else, so no other socket reaches them.
 /// * `update` (§13.2): one method, `app.update_apply`, no parameters. Without the key's standing `--auto` it makes a pending request that
 ///   the operator approves at a terminal; with it, the daemon goes on at once. Answered by `app_request` as `request`'s are.
-pub const GRANTS: [Grant; 3] = [
+/// * `jobs` (`specs/143` §2.8 item 2, slice F part 3): the four methods behind the app's buttons for the jobs the single-turn bridge can
+///   serve ([`JOB_METHODS`]): what a job would meet now, and the three jobs the operator can start (the due topic pages, a consolidation
+///   pass, the claims waiting for the validator), each as the operator's command, held to the bridge's limits, past the daily cap only
+///   with `confirmed` (the app's typed dialog) and never past the ceiling. Never given at pairing; `delphi app grant <name> jobs` gives it.
+pub const GRANTS: [Grant; 4] = [
     Grant {
         name: "read",
         methods: &[
@@ -84,7 +88,13 @@ pub const GRANTS: [Grant; 3] = [
     },
     Grant { name: "request", methods: &REQUEST_METHODS },
     Grant { name: "update", methods: &UPDATE_METHODS },
+    Grant { name: "jobs", methods: &JOB_METHODS },
 ];
+
+/// The `jobs` grant's methods (`specs/143` §2.8 item 2): the bridge's preflight and the three jobs the app has a button for. The daemon
+/// answers them for the console and for an app key that holds `jobs`, and for no other client. Never given at pairing ([`PAIRING_GRANTS`],
+/// [`CODE_GRANTS`]).
+pub const JOB_METHODS: [&str; 4] = ["bridge.preflight", "pages.rebuild", "memory.consolidate", "validation.pending"];
 
 /// The `request` grant's methods (`specs/120` §4.2): the only methods of the app socket that start anything.
 pub const REQUEST_METHODS: [&str; 4] = ["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"];
@@ -289,8 +299,15 @@ mod tests {
         }
         assert_eq!((GRANTS[2].name, GRANTS[2].methods), ("update", &["app.update_apply"][..]));
         assert!(!PAIRING_GRANTS.contains(&"update") && !CODE_GRANTS.contains(&"update"), "a key never starts with `update` (§13.2 item 1)");
-        assert_eq!(all_methods().len(), 28, "23 reads, 4 requests and 1 update; a 29th method needs an approved spec and the gate file");
-        assert_eq!(GRANTS.len(), 3, "a fourth grant needs an approved spec (specs/120 §5 item 1)");
+        // `specs/143` §2.8 item 2: the jobs behind the app's buttons, never given at pairing.
+        assert_eq!((GRANTS[3].name, GRANTS[3].methods), ("jobs", &JOB_METHODS[..]));
+        assert!(!PAIRING_GRANTS.contains(&"jobs") && !CODE_GRANTS.contains(&"jobs"), "a key never starts with `jobs`");
+        for m in JOB_METHODS {
+            assert!(!crate::server::NARRATOR_METHODS.contains(&m) && !ENCYCLOPEDIA_READS.contains(&m) && !REQUEST_METHODS.contains(&m), "{m}");
+            assert!(!["approval", "settings", "budget", "permissions", "grant", "revoke", "pair", "key"].iter().any(|w| m.contains(w)), "{m}");
+        }
+        assert_eq!(all_methods().len(), 32, "23 reads, 4 requests, 1 update and 4 jobs; a 33rd method needs an approved spec and the gate file");
+        assert_eq!(GRANTS.len(), 4, "a fifth grant needs an approved spec (specs/120 §5 item 1)");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
         let mut once = all.clone();

@@ -158,6 +158,14 @@ Off by default. `delphi app grant <name> update` gives a key one method, `app.up
 
 Known limits of the update grant, left as they are: a process id could in theory be signalled after its group was reaped; descriptors are closed for the child only up to 8192; the presence file can be written again after a clean shutdown removed it; the app can show "waiting" a moment after a request ended; a local program can use the request budgets and cancel a request by guessing codes (nuisances only); the daemon's check for a release reads GitHub with no `gh` login (the child's PATH is `/usr/bin:/bin`), so a private repository is not reachable from the daemon.
 
+### Starting the bridged jobs by hand: the `jobs` grant
+
+Off by default: pairing never gives it. `delphi app grant <name> jobs` gives a key four methods ([`specs/143`](../../specs/143-a-single-turn-harness-bridge-one-prompt-one-answer-through-an-allowed-harness.md) §2.8): `bridge.preflight` and three jobs, each the same as its command at a terminal: rebuilding the due topic pages (`delphi pages rebuild --due`; from the app the due pages only), a consolidation pass (`delphi memory consolidate`) and checking up to 20 claims that wait for the validator (`delphi kb validate --pending`).
+
+- **Where.** The knowledge view's "Jobs you can start": one card per job, with its `[bridge.jobs]` mode (`auto`, `manual`, `off`, or not served through the bridge) and what was spent today on the subscription that would serve it, against the daily cap. After a job ran, the card says what it did.
+- **As your command.** A job started here has the origin `command`: it waits for no idle pause and is not held to the idle share, but it yields to seats and spans, runs with tools off, and `off` refuses it with its key.
+- **Past today's limit only by a word you type.** When the window or the daily cap is reached, the button opens a dialog with a word chosen at random; the job starts past the limit only once you type it back. Nothing passes the ceiling. The daemon cannot tell that dialog from any other client that holds the grant, which is why the grant is off by default.
+
 ## Several daemons: the start screen and the switcher
 
 Each daemon writes a small presence file beside its sockets (`<home>/run/<hash>.json`, [`specs/130`](../../specs/130-the-desktop-app-finds-every-daemon-and-says-what-each-is-doing.md)), and the app reads them. A file is believed only when the socket it names answers as the daemon that wrote it; a crash leaves a file that the app shows as stopped, and a daemon from before the files is shown as an older daemon.

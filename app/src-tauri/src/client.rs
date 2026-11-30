@@ -1,6 +1,7 @@
 //! The app's own client of the daemon (spec 111 §2, §3.2): newline-delimited JSON-RPC 2.0 over a Unix socket. It can send
 //! only the methods of [`Method`]: twenty reads and, since spec 120 K5, the four requests of the daemon's `request` grant
-//! ([`Method::REQUESTS`]). No other method that acts can be named from here, let alone from the window.
+//! ([`Method::REQUESTS`]), the update, and since spec 143 §2.8 the four methods of its `jobs` grant ([`Method::JOBS`]). No other
+//! method that acts can be named from here, let alone from the window.
 //!
 //! It attaches in one of two ways, and each fixes what it attached as:
 //! * on the **narrator** socket, with the token that socket issues ([`Client::attach`]): scope `narrator` and nothing else;
@@ -61,6 +62,12 @@ pub enum Method {
     PageDispute,
     /// The one method of the daemon's `update` grant (spec 120 §13.2): it takes no parameters.
     UpdateApply,
+    /// The daemon's `jobs` grant (spec 143 §2.8 item 2): what a job would meet at the bridge now, and the three jobs the app has a
+    /// button for. Sent only on a connection whose key holds `jobs`.
+    BridgePreflight,
+    PagesRebuild,
+    MemoryConsolidate,
+    ValidationPending,
 }
 
 impl Method {
@@ -68,6 +75,8 @@ impl Method {
     pub const REQUESTS: [Method; 4] = [Method::ResearchContinue, Method::ResearchAsk, Method::PageRebuild, Method::PageDispute];
     /// The `update` grant's methods (spec 120 §13.2): one, and it carries no parameter.
     pub const UPDATES: [Method; 1] = [Method::UpdateApply];
+    /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
+    pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -84,7 +93,7 @@ impl Method {
         Method::MemoryRole,
         Method::ChangesSince,
     ];
-    pub const ALL: [Method; 25] = [
+    pub const ALL: [Method; 29] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -110,6 +119,10 @@ impl Method {
         Method::PageRebuild,
         Method::PageDispute,
         Method::UpdateApply,
+        Method::BridgePreflight,
+        Method::PagesRebuild,
+        Method::MemoryConsolidate,
+        Method::ValidationPending,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -117,14 +130,22 @@ impl Method {
         Method::PAIRED_ONLY.contains(&self)
     }
 
-    /// Whether this is one of the four requests or the update: a method that asks the daemon to start something.
+    /// Whether this is one of the four requests, the update or a job: a method that asks the daemon to start something (the preflight
+    /// is sent the same way, since only a key that holds `jobs` may send it).
     pub fn asks(self) -> bool {
-        Method::REQUESTS.contains(&self) || Method::UPDATES.contains(&self)
+        Method::REQUESTS.contains(&self) || Method::UPDATES.contains(&self) || Method::JOBS.contains(&self)
     }
 
-    /// The grant a key must hold for this method to be sent at all (the daemon holds the same line): `update` for the update, else `request`.
+    /// The grant a key must hold for this method to be sent at all (the daemon holds the same line): `update` for the update, `jobs`
+    /// for a job, else `request`.
     pub fn grant(self) -> &'static str {
-        if Method::UPDATES.contains(&self) { "update" } else { "request" }
+        if Method::UPDATES.contains(&self) {
+            "update"
+        } else if Method::JOBS.contains(&self) {
+            "jobs"
+        } else {
+            "request"
+        }
     }
 
     pub fn name(self) -> &'static str {
@@ -154,6 +175,10 @@ impl Method {
             Method::PageRebuild => "app.page_rebuild",
             Method::PageDispute => "app.page_dispute",
             Method::UpdateApply => "app.update_apply",
+            Method::BridgePreflight => "bridge.preflight",
+            Method::PagesRebuild => "pages.rebuild",
+            Method::MemoryConsolidate => "memory.consolidate",
+            Method::ValidationPending => "validation.pending",
         }
     }
 }
