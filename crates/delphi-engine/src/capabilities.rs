@@ -142,6 +142,12 @@ pub fn agy_version(program: &str) -> Option<String> {
     (out.status.success() && !line.is_empty()).then_some(line)
 }
 
+/// How long a seat's launch waits for `<cli> --version` before it takes the version as unknown. In this crate's own tests it is longer:
+/// their stand-in CLIs answer at once, but on a machine running the whole workspace's tests side by side (load far above its cores)
+/// starting a freshly written script took over five seconds, and the seat then lost its version for a reason no test was about. The
+/// test of a CLI that hangs on `--version` still shows the wait is bounded.
+pub const VERSION_PROBE_SECS: u64 = if cfg!(test) { 20 } else { 5 };
+
 /// As [`agy_version`], bounded: the program is killed after `secs` seconds and the answer is `None` (a CLI that hangs on `--version` is not
 /// started). Its output goes to a temporary file, not a pipe, so a grandchild that outlives the kill cannot hold this call open.
 pub fn cli_version_bounded(program: &str, secs: u64) -> Option<String> {

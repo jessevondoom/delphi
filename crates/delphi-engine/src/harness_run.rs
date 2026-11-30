@@ -634,7 +634,7 @@ impl Engine {
     /// within a day. A span reads the cache, never the catalog itself (`delphi doctor` reads and caches it); no cache, no judgment.
     pub(crate) fn copilot_fresh_catalog(&self) -> Option<crate::model_catalog::Catalog> {
         let cached = crate::model_catalog::load(&self.ws.dir.join("local"))?;
-        let version = crate::capabilities::cli_version_bounded(&self.settings.copilot_program, 5)?;
+        let version = crate::capabilities::cli_version_bounded(&self.settings.copilot_program, crate::capabilities::VERSION_PROBE_SECS)?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
         cached.usable_for(&version, now).then_some(cached)
     }
@@ -1045,7 +1045,7 @@ impl Engine {
         // version is read first, and a CLI that will not say or is older is not started (the other seat or the API serves the span).
         if granted && cli == Cli::Claude {
             let prog = launch.program.clone();
-            let line = tokio::task::spawn_blocking(move || crate::capabilities::cli_version_bounded(&prog, 5)).await.ok().flatten();
+            let line = tokio::task::spawn_blocking(move || crate::capabilities::cli_version_bounded(&prog, crate::capabilities::VERSION_PROBE_SECS)).await.ok().flatten();
             if let Some(why) = crate::authorization_grant::claude_version_problem(line.as_deref()) {
                 sc.m.append(sc.ev("authorization.refused", json!({"seat": cli.program(), "reason": why, "version": line.as_deref().map(|l| crate::authorization_grant::clean_for_log(l, 40)), "approved": false}))).await?;
                 return Ok(Err(HarnessErr::retry(format!("a run with an operator authorization cannot use the claude seat: {why}"))));

@@ -777,7 +777,7 @@ pub fn installed_cli_version(program: &str) -> Option<String> {
             return v.clone();
         }
     }
-    let v = crate::capabilities::cli_version_bounded(program, 5);
+    let v = crate::capabilities::cli_version_bounded(program, crate::capabilities::VERSION_PROBE_SECS);
     CACHE.lock().unwrap().get_or_insert_with(Default::default).insert(program.to_string(), (std::time::Instant::now(), v.clone()));
     v
 }
@@ -821,7 +821,7 @@ impl LiveProbe {
         // The version installed now must still be the one being probed.
         let now_version = tokio::task::spawn_blocking({
             let p = program.clone();
-            move || crate::capabilities::cli_version_bounded(&p, 5)
+            move || crate::capabilities::cli_version_bounded(&p, crate::capabilities::VERSION_PROBE_SECS)
         })
         .await
         .ok()
