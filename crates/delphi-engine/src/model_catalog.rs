@@ -423,7 +423,9 @@ mod tests {
         let prog = d.path().join("copilot");
         std::fs::write(&prog, script).unwrap();
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let r = read_live(prog.to_str().unwrap(), Duration::from_secs(5)).expect("an answer");
+        // The read ends at the answer; the bound is only how long a freshly written stand-in may take to start and answer on a machine
+        // running the whole workspace's tests side by side (five seconds was not always enough).
+        let r = read_live(prog.to_str().unwrap(), Duration::from_secs(30)).expect("an answer");
         assert_eq!(parse_session_new(&r).len(), 4);
         let s = std::fs::read_to_string(&seen).unwrap();
         assert!(s.starts_with("--acp ") && s.contains("session/new") && !s.contains("session/prompt"), "{s}");
