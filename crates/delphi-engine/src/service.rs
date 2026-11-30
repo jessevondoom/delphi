@@ -83,6 +83,9 @@ pub struct EngineService {
     /// The idle rebuild of topic pages (`specs/117` §2 item 3): when it last looked, and whether a rebuild is running.
     topics_checked: std::sync::atomic::AtomicI64,
     topics_running: std::sync::atomic::AtomicBool,
+    /// The idle summaries of sources (`specs/142` §2.6 item 3): when it last looked, and whether a run is going.
+    summaries_checked: std::sync::atomic::AtomicI64,
+    summaries_running: std::sync::atomic::AtomicBool,
     /// The merge trigger (`specs/102` §3.2): when the merge ledger was last looked at, and the byte offset the daemon has read to
     /// (`None` until the first look, which starts at the ledger's end so an old merge never concludes a later prompt).
     merge_checked: std::sync::atomic::AtomicI64,
@@ -444,6 +447,12 @@ pub const CONSOLIDATION_OFF: &str = "[bridge.jobs] consolidation = \"off\": no c
 /// What a validation the operator asked for says when `[bridge.jobs] validation = "off"`.
 pub const VALIDATION_OFF: &str = "[bridge.jobs] validation = \"off\": no claim is checked through the bridge. Set it to \"manual\" or \"auto\" in config.toml to allow it";
 
+/// What a summary run the operator asked for says when `[bridge.jobs] summaries = "off"`.
+pub const SUMMARIES_OFF: &str = "[bridge.jobs] summaries = \"off\": no source summary is written through the bridge. Set it to \"manual\" or \"auto\" in config.toml to allow it";
+/// How often the daemon looks for source summaries to write while idle (`specs/142` §2.6 item 3), and the most one look writes.
+const SUMMARIES_TICK_SECS: i64 = 300;
+const SUMMARIES_PER_TICK: usize = 5;
+
 /// Why a job the operator started must not run, from its preflight (`specs/143` §2.8 item 3), or `None` to go on: `off` says
 /// `off_words`; past a limit it needs `confirmed`; past the ceiling nothing runs.
 pub fn command_stop(pf: crate::summary::Preflight, confirmed: bool, off_words: &str) -> Option<String> {
@@ -487,7 +496,7 @@ impl EngineService {
         let _ = engine.research_ask.set(tx);
         // One queue for every research run, under the one limits table (`specs/112` §4 item 6).
         let research_queue = crate::research_jobs::Jobs::with_limits(&engine.settings.research_limits);
-        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
+        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
             #[cfg(test)]
             research_web: Mutex::new(None),
             #[cfg(test)]
@@ -1272,6 +1281,80 @@ impl EngineService {
 
     /// The registered project a host's folder belongs to, as `(name, root)`; `None` for a folder outside every registered project
     /// and when the registry cannot be trusted. A research run asked from inside a project belongs to it (`specs/112` §2.1).
+    /// `host.capture_source` (`specs/142` §2.2): a host hands over the text it read, or a file it saved, or names an address for the
+    /// daemon to read under its own rules. The logic is `host_capture::capture`; this checks the caller, holds the host gate across the
+    /// limit check and the write (so two sessions cannot pass the hour's limit together), and hands it the daemon's fetcher. Under the
+    /// private-read mark the fetcher is never built: nothing is requested.
+    async fn host_capture_source(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        use crate::host_capture as hc;
+        use crate::host_rpc as h;
+        need_host(&ctx)?;
+        let ws = &self.engine.ws;
+        h::gate(&ws.dir).map_err(host_err)?;
+        let c = h::Caller::parse(&p).map_err(host_err)?;
+        let (items, dry) = hc::parse(&p).map_err(host_err)?;
+        let label = c.label(p["model"].as_str());
+        let private_read = crate::private_read::state(&ws.dir, &c.mission()).would_affect_a_send();
+        let project = self.host_project(&c.cwd);
+        let library = self.engine.cfg.get().library.clone();
+        let (e, wsd, home, wider, secrets) = (self.engine.clone(), ws.dir.clone(), ws.home.clone(), self.engine.settings.wider_fetch.clone(), self.engine.secrets.clone());
+        let session = c.session.clone();
+        let now_unix = (self.engine.clock_unix)();
+        // One host capture at a time: the hour's limits are checked and counted with nothing else handing over in between.
+        let _gate = self.host_gate.lock().await;
+        let observed = match self.mission_at(Some(&c.mission()), c.cwd.to_str()).await {
+            Ok(m) => m.replay().map(|ev| crate::research_observed::from_events(&ev)).unwrap_or_default(),
+            Err(_) => Default::default(),
+        };
+        let reply = tokio::task::spawn_blocking(move || -> Result<Value, String> {
+            let identifiers = crate::query_guard::identifiers(&wsd);
+            let now = delphi_core::time::format_unix_millis(now_unix, 0);
+            let ctx = hc::Ctx {
+                home: &home,
+                session: &session,
+                label: &label,
+                project_root: project.as_ref().map(|(_, r)| r.as_path()),
+                handover: hc::Ctx::handover_of(&home, &session),
+                read_marked: private_read,
+                identifiers: &identifiers,
+                keep: library.unknown_licence.as_str(),
+                cache_max: Some(library.text_cache_max_mib.saturating_mul(1024 * 1024)),
+                limits: hc::Limits::of(library.handover_session_mib, library.handover_hour_mib),
+                now,
+                now_unix,
+                limited: true,
+            };
+            let redact = |s: &str| secrets.redact(s);
+            let wants_web = !private_read && !dry;
+            if wants_web {
+                let transport = Arc::new(delphi_adapter::research::transport::HttpTransport::new()?);
+                let list = Arc::new(crate::research_setup::lists(&wsd, &home)?);
+                let web = crate::research_host::LiveWeb::new(transport, list, crate::research_setup::engines(&e), wider);
+                web.observed.restore(observed);
+                let fetch = |u: &str| -> Result<crate::host_research::Fetched, String> {
+                    use crate::research_run::Web;
+                    let page = web.fetch(u)?;
+                    let snap = web.held.read_as(&page.url, &page.text).ok_or_else(|| "fetch_failed".to_string())?;
+                    Ok((page.url, snap))
+                };
+                hc::capture(&ctx, &items, dry, &redact, &fetch)
+            } else {
+                // §2.2 item 5: under the mark the daemon fetches nothing; no transport is made.
+                hc::capture(&ctx, &items, dry, &redact, &|_| Err("not fetched".to_string()))
+            }
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()))?
+        .map_err(|m| err(code::INVALID_PARAMS, m))?;
+        drop(_gate);
+        // What was kept is indexed now, so the next search finds it. A failure is not the call's.
+        if !dry {
+            let (w, hm) = (ws.dir.clone(), ws.home.clone());
+            let _ = tokio::task::spawn_blocking(move || refresh_kb(&w, &hm)).await;
+        }
+        Ok(reply)
+    }
+
     fn host_project(&self, cwd: &std::path::Path) -> Option<(String, std::path::PathBuf)> {
         let ws = &self.engine.ws.dir;
         let id = crate::scope::resolve(ws, cwd).project.filter(|id| id.as_str() != crate::scope::DEFAULT_PROJECT)?;
@@ -2971,6 +3054,7 @@ impl EngineService {
                 svc.acquire_tick().await;
                 svc.background_validate_tick().await;
                 svc.topics_tick().await;
+                svc.summaries_tick().await;
                 svc.forge_probe_tick().await;
                 svc.merge_ledger_tick().await;
                 svc.health_tick().await;
@@ -3170,6 +3254,50 @@ impl EngineService {
             svc.topic_idle_rebuild_noticed().await;
             svc.topics_running.store(false, SeqCst);
         });
+    }
+
+    /// Every `SUMMARIES_TICK_SECS`, while the operator has been quiet for `fact_background::IDLE_SECS` and no task runs: write a few
+    /// pending source summaries (`specs/142` §2.6 item 3), as the job `summaries` nobody started. One run at a time, in its own task.
+    async fn summaries_tick(self: &Arc<Self>) {
+        use std::sync::atomic::Ordering::SeqCst;
+        let now = (self.engine.clock_unix)();
+        if now - self.summaries_checked.load(SeqCst) < SUMMARIES_TICK_SECS {
+            return;
+        }
+        self.summaries_checked.store(now, SeqCst);
+        if now - self.last_operator.load(SeqCst) < crate::fact_background::IDLE_SECS || !self.running.lock().unwrap().is_empty() {
+            return;
+        }
+        if self.summaries_running.swap(true, SeqCst) {
+            return;
+        }
+        let svc = self.clone();
+        tokio::spawn(async move {
+            svc.summaries_idle().await;
+            svc.summaries_running.store(false, SeqCst);
+        });
+    }
+
+    /// One idle run of the summaries, and its notice when it could not run (`specs/143` §2.7). What it wrote is indexed now.
+    pub(crate) async fn summaries_idle(&self) -> crate::source_summary::Drained {
+        let e = self.engine.clone();
+        let home = e.ws.home.clone();
+        let has = tokio::task::spawn_blocking(move || !crate::source_summary::pending(&crate::library::Library::in_home(&home)).is_empty()).await.unwrap_or(false);
+        if !has {
+            return Default::default();
+        }
+        let (out, _) = crate::daemon_notice::in_job(crate::daemon_notice::Job::Summaries, e.summaries_drain(None, SUMMARIES_PER_TICK)).await;
+        if !out.written.is_empty() {
+            self.reindex_library().await;
+        }
+        self.notices_tick().await;
+        out
+    }
+
+    /// Bring the index up to date with the library now, so a search finds what was just kept. A failure is not the caller's.
+    async fn reindex_library(&self) {
+        let (w, hm) = (self.engine.ws.dir.clone(), self.engine.ws.home.clone());
+        let _ = tokio::task::spawn_blocking(move || refresh_kb(&w, &hm)).await;
     }
 
     /// One idle rebuild, and what the operator is told when it could not run (`specs/143` §2.7): a failure with a cause becomes a
@@ -3804,6 +3932,7 @@ impl EngineService {
         let key = match job {
             crate::daemon_notice::Job::Pages => self.engine.writer_key(),
             crate::daemon_notice::Job::Validation => self.engine.judge_key(None),
+            crate::daemon_notice::Job::Summaries => self.engine.source_summary_key(),
             _ => self.engine.scout_key(),
         };
         Ok(self.engine.bridge_preflight(job, key.as_ref()).to_json())
@@ -3900,6 +4029,99 @@ impl EngineService {
             }
         }
         Ok(json!({"checked": checked.len(), "facts": checked, "stopped": stopped}))
+    }
+
+    /// `library.summarize {source | pending, plan, confirmed}` (`specs/142` §2.6 item 10, `specs/143` §2.8): write source summaries now,
+    /// as the job `summaries` started by the operator. `plan: true` answers what it would do and spend and writes nothing. One `source`
+    /// must hold text or excerpts. Refused when the job is `off` through the bridge, past a limit unless `confirmed`, past the ceiling
+    /// always; a run over several sources stops at the first limit.
+    pub(crate) async fn library_summarize(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        use crate::source_summary as ss;
+        need_console(&ctx)?;
+        let confirmed = p["confirmed"].as_bool().unwrap_or(false);
+        let job = crate::daemon_notice::Job::Summaries;
+        let lib = crate::library::Library::in_home(&self.engine.ws.home);
+        let ids: Vec<String> = match p["source"].as_str() {
+            Some(id) => {
+                if lib.read_meta(id).is_none() {
+                    return Err(err(code::NOT_FOUND, format!("no source `{id}` in the library")));
+                }
+                if ss::input_of(&lib, id).is_none() {
+                    return Err(err(code::INVALID_PARAMS, ss::Skip::NothingToSummarise.words()));
+                }
+                vec![id.to_string()]
+            }
+            None if p["pending"].as_bool() == Some(true) => ss::pending(&lib),
+            None => return Err(err(code::INVALID_PARAMS, "name a source, or pending: true")),
+        };
+        let key = self.engine.source_summary_key();
+        if p["plan"].as_bool() == Some(true) {
+            let tokens: u64 = ids.iter().filter_map(|id| ss::input_of(&lib, id)).map(|i| ss::estimate(&i)).sum();
+            let cfg = self.engine.cfg.get();
+            let bridged = key.as_ref().is_some_and(|k| cfg.endpoint(&k.endpoint_id).is_some_and(|e| e.path == delphi_adapter::config::AccessPath::Harness));
+            return Ok(json!({"sources": ids, "count": ids.len(), "tokens_estimate": tokens, "route": key.as_ref().map(|k| format!("{}/{}", k.endpoint_id, k.model_id)), "bridged": bridged, "week_tokens": cfg.library.summary_week_tokens, "free_at": self.engine.summaries_free_at()}));
+        }
+        if let Some(why) = command_stop(self.engine.bridge_preflight(job, key.as_ref()), confirmed, SUMMARIES_OFF) {
+            return Err(err(code::INVALID_PARAMS, why));
+        }
+        let n = ids.len();
+        let out = crate::daemon_notice::in_command(job, confirmed, self.engine.summaries_drain(Some(ids), n.max(1))).await;
+        if !out.written.is_empty() {
+            self.reindex_library().await;
+        }
+        Ok(out.to_json())
+    }
+
+    /// `library.recheck_pointers {limit, plan, confirmed}` (`specs/142` §2.7): read again the sources held as pointers, at most
+    /// `limit` (default 20), under the daemon's own fetch rules and the `[library] unknown_licence` in force. Each one read gains its
+    /// text, its pinned excerpts and its resolved anchors, and is queued for its summary; the summaries of what was read are then
+    /// written as the job `summaries` started by the operator, within its limits (past one only when `confirmed`). A pointer the
+    /// daemon may not fetch is listed as `needs a host capture` with its locator. `plan: true` fetches nothing and writes nothing.
+    async fn library_recheck_pointers(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let limit = p["limit"].as_u64().unwrap_or(20).clamp(1, 500) as usize;
+        let confirmed = p["confirmed"].as_bool().unwrap_or(false);
+        let (home, wsd, e) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone(), self.engine.clone());
+        if p["plan"].as_bool() == Some(true) {
+            return Ok(crate::source_summary::recheck_plan(&crate::library::Library::in_home(&home), limit));
+        }
+        let library = self.engine.cfg.get().library.clone();
+        let wider = self.engine.settings.wider_fetch.clone();
+        let rows = tokio::task::spawn_blocking(move || -> Result<Vec<crate::source_summary::Reread>, String> {
+            let lib = crate::library::Library::in_home(&home).with_text_cache(Some(library.text_cache_max_mib.saturating_mul(1024 * 1024)));
+            let keep = library.unknown_licence.as_str();
+            let opts = crate::library::AddOpts { keep_closed_held: keep == "local_text", keep_closed_privately: keep == "private_text", ..Default::default() };
+            let transport = Arc::new(delphi_adapter::research::transport::HttpTransport::new()?);
+            let list = Arc::new(crate::research_setup::lists(&wsd, &home)?);
+            let web = crate::research_host::LiveWeb::new(transport, list, crate::research_setup::engines(&e), wider);
+            let fetch = |u: &str| -> Result<crate::host_research::Fetched, String> {
+                use crate::research_run::Web;
+                let page = web.fetch(u)?;
+                let snap = web.held.read_as(&page.url, &page.text).ok_or_else(|| "fetch_failed".to_string())?;
+                Ok((page.url, snap))
+            };
+            Ok(crate::source_summary::recheck_pointers(&lib, limit, &opts, &fetch))
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()))?
+        .map_err(|m| err(code::INVALID_PARAMS, m))?;
+        let read = crate::source_summary::read_ids(&rows);
+        self.reindex_library().await;
+        // The summaries of what was read, within the job's limits: past one only by the confirmation, never past the ceiling.
+        let job = crate::daemon_notice::Job::Summaries;
+        let summaries = match command_stop(self.engine.bridge_preflight(job, self.engine.source_summary_key().as_ref()), confirmed, SUMMARIES_OFF) {
+            Some(why) => json!({"written": [], "stopped": why}),
+            None if read.is_empty() => json!({"written": []}),
+            None => {
+                let n = read.len();
+                let out = crate::daemon_notice::in_command(job, confirmed, self.engine.summaries_drain(Some(read), n)).await;
+                if !out.written.is_empty() {
+                    self.reindex_library().await;
+                }
+                out.to_json()
+            }
+        };
+        Ok(json!({"rows": rows.iter().map(|r| r.to_json()).collect::<Vec<_>>(), "summaries": summaries}))
     }
 
     async fn pages_pin(&self, p: Value, ctx: CallContext) -> RpcOutcome {
@@ -5675,6 +5897,7 @@ impl Extension for ServiceExt {
                 "host.council_result" => svc.host_council_read(params, ctx, true).await,
                 "host.request_research" => svc.host_request_research(params, ctx).await,
                 "host.record_research" => svc.host_record_research(params, ctx).await,
+                "host.capture_source" => svc.host_capture_source(params, ctx).await,
                 "host.research_feed" => svc.host_research_feed(params, ctx).await,
                 "host.research_status" => svc.host_research_read(params, ctx, false).await,
                 "host.research_result" => svc.host_research_read(params, ctx, true).await,
@@ -5734,6 +5957,8 @@ impl Extension for ServiceExt {
                 "bridge.preflight" => svc.bridge_preflight(params, ctx),
                 "memory.consolidate" => svc.memory_consolidate(params, ctx).await,
                 "validation.pending" => svc.validation_pending(params, ctx).await,
+                "library.summarize" => svc.library_summarize(params, ctx).await,
+                "library.recheck_pointers" => svc.library_recheck_pointers(params, ctx).await,
                 "pages.get" => svc.pages_get(params, ctx).await,
                 "pages.versions" => svc.pages_versions(params, ctx).await,
                 "pages.links" => svc.pages_links(params, ctx).await,
@@ -6194,8 +6419,14 @@ mod tests {
                     f.engine.consolidate_pass(delphi_adapter::config::Consolidate::Model, 1000).await;
                     true
                 }
-                // Source summaries are `specs/142` §2.6 and are not built: the job joins this test when it is.
-                Job::Summaries => false,
+                // `specs/142` §2.6 item 9: a source waits for its summary and no model can serve a single call.
+                Job::Summaries => {
+                    let lib = crate::library::Library::in_home(&f.engine.ws.home);
+                    let url = "https://tides.example/a";
+                    lib.add_fetched(url, &crate::fact_fetch::test_snapshot(url, "Tides", &["Twice a day."]), &Default::default(), &Default::default()).unwrap();
+                    assert!(svc.summaries_idle().await.written.is_empty());
+                    true
+                }
             };
             svc.notices_tick().await;
             let record: Value = serde_json::from_slice(&fs::read(f.engine.ws.dir.join(crate::daemon_notice::FILE)).unwrap()).unwrap();
@@ -6204,9 +6435,9 @@ mod tests {
             built += exists as u64;
             assert_eq!(record["causes"]["no_route"]["count"], json!(built), "{job:?}");
         }
-        assert_eq!(built, 4);
+        assert_eq!(built, 5);
         assert_eq!(events_of(&f, "daemon.notice").len(), 1, "one notice for the cause, whatever the job");
-        assert_eq!(svc.notices_json(), vec![crate::daemon_notice::line(Cause::NoRoute, 4, None)]);
+        assert_eq!(svc.notices_json(), vec![crate::daemon_notice::line(Cause::NoRoute, 5, None)]);
         assert_eq!(f.model.requests().len(), 0, "no model was called");
     }
     use delphi_core::client::{Client, ClientError};
@@ -10345,9 +10576,9 @@ mod tests {
             assert_eq!(run["state"], "done", "{who}: {rec}");
             let id = run["run_id"].as_str().unwrap();
             assert!(rec["queries"].as_array().unwrap().iter().any(|q| q["run"] == id), "{who}: the run's queries are in its record: {rec}");
-            // A page of unknown licence is captured as a pointer and gains the quoted passage (`specs/119` §3 item 6): a later run
-            // finds it held as excerpts.
-            assert!(rec["pages"].as_array().unwrap().iter().any(|p| p["run"] == id && p["url"] == page && matches!(p["kept"].as_str(), Some("pointer" | "excerpts"))), "{who}: the page it read is in its record: {rec}");
+            // A page of unknown licence is kept whole for local reading (`specs/142` §2.5, `local_text`, the default); under `excerpts`
+            // it would be a pointer that gains the quoted passage (`specs/119` §3 item 6).
+            assert!(rec["pages"].as_array().unwrap().iter().any(|p| p["run"] == id && p["url"] == page && matches!(p["kept"].as_str(), Some("full" | "pointer" | "excerpts"))), "{who}: the page it read is in its record: {rec}");
             assert_eq!(rec["claims"].as_array().unwrap().len(), 1, "{who}: the claim it kept is listed once: {rec}");
             assert!(topic.search_log().is_some_and(|l| l["lines"].as_array().is_some_and(|a| !a.is_empty())), "{who}: the run has a search log");
             assert!(topic.answer().contains("aspirin lowers fever"), "{who}: {}", topic.answer());
@@ -10613,13 +10844,17 @@ mod tests {
         assert_eq!((entry(wiki)["form"].as_str(), entry(wiki)["dest"].as_str(), entry(wiki)["licence"].as_str()), (Some("full"), Some("shared"), Some("CC-BY-SA-4.0")), "{st}");
         assert!(entry(wiki)["path"].as_str().unwrap().starts_with("library/sources/") && entry(wiki)["path"].as_str().unwrap().ends_with("/source.md"));
         assert_eq!((entry(weak)["form"].as_str(), entry(weak)["dest"].as_str()), (Some("pointer"), Some("pending")), "a weak source is held: a pointer, never text: {st}");
-        assert_eq!((entry(other)["form"].as_str(), entry(other)["dest"].as_str()), (Some("pointer"), Some("shared")), "{st}");
+        // `specs/142` §2.5: a page of unknown licence is kept whole for local reading under `local_text`, the default.
+        assert_eq!((entry(other)["form"].as_str(), entry(other)["dest"].as_str()), (Some("full"), Some("shared")), "{st}");
         let lines = st["sources"].as_array().unwrap();
         assert_eq!(lines.iter().filter(|l| l["status"] == "done").count(), 3, "one line per page, as the console draws them: {st}");
         let told = crate::research_report::finished_payload("does aspirin lower fever", Some("architect"), &st);
         assert_eq!((told["new"].as_u64(), told["held"].as_u64(), told["project"].as_u64()), (Some(3), Some(1), Some(0)), "{told}");
         let lib = crate::library::Library::in_home(&home);
-        assert_eq!(lib.indexable().len(), 1, "only the page whose licence allows it has its text where the index reads it");
+        // The open page, and the page of unknown licence held whole for local reading (`specs/142` §2.5 item 3), which the index reads
+        // at `external_untrusted`; never the weak source.
+        assert_eq!(lib.indexable().len(), 2, "the open page and the held one have their text where the index reads it");
+        assert_eq!(lib.indexable().iter().filter(|(id, _)| lib.read_meta(id).is_some_and(|m| crate::library::is_held(&m))).count(), 1);
         assert!(!ws.join("local/knowledge/web").exists() && !ws.join("local/pending/web").exists());
         // Another workspace, and the question asked from inside a registered project: its own record, in its own folder, and
         // claims scoped to it.
@@ -10689,7 +10924,9 @@ mod tests {
         assert!(rec["queries"].as_array().unwrap().iter().any(|q| q["run"] == second_run && q["query"].as_str().unwrap().contains("in winter")), "the continued run searched, with its note: {rec}");
         let pages = rec["pages"].as_array().unwrap();
         assert_eq!((pages.len(), pages[0]["run"].as_str()), (1, Some(first_run.as_str())), "the page is still the first run's: it was not read again: {rec}");
-        assert_eq!(crate::research_host::canned::served(page), fetched_before + 1, "the continued run fetched the page once, to see that it had not changed");
+        // `specs/142` §2.5: under `local_text` (the default) the page of unknown licence is kept whole, so the library's fresh copy stands
+        // in for the fetch (`specs/114` §3 item 4) and the continued run makes no request for it.
+        assert_eq!(crate::research_host::canned::served(page), fetched_before, "the continued run read the page from the library, not the web");
         assert_eq!(rec["claims"].as_array().unwrap().len(), 1, "{rec}");
         assert_eq!(topic.answer(), answer, "a run that read nothing new leaves the topic's answer as it was");
         let schema: Value = serde_json::from_str(&std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../schemas/research-record.schema.json")).unwrap()).unwrap();
