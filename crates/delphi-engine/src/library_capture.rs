@@ -33,6 +33,9 @@ pub(super) struct Capture {
     pub fetched: Option<(String, u16)>,
     /// The name and version of what made the text from the bytes.
     pub extractor: (&'static str, Option<&'static str>),
+    /// The text was made again from the kept `raw` by `sources reextract` (§2.1 item 5): the same bytes with other text are a new
+    /// version, never a revisit.
+    pub remade: bool,
 }
 
 /// The text as it is stored and hashed (`specs/142` §2.3 item 1): no byte-order mark, one kind of line ending, one Unicode normal
@@ -41,6 +44,11 @@ pub fn normalise(text: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     let t = text.strip_prefix('\u{feff}').unwrap_or(text);
     t.replace("\r\n", "\n").replace('\r', "\n").nfc().collect()
+}
+
+/// The text a library capture stores from what the extractor made: the title as a heading, then the text, normalised.
+pub fn stored_text(title: &str, text: &str) -> String {
+    normalise(&format!("{}{}\n", if title.is_empty() { String::new() } else { format!("# {}\n\n", title) }, text))
 }
 
 /// The rights a capture is kept under: `private` (never leaves the install), `open` (a licence lets the library keep and share it, or
@@ -194,6 +202,87 @@ impl Library {
         }
         out
     }
+
+    /// `delphi sources reextract <id> | --all [--apply]` (`specs/142` §2.1 item 5): make a source's text again from its kept `raw` with
+    /// the current extractor. The same text is `Same` and nothing is written. Other text is `Changed`; with `apply` it is stored as a
+    /// new version with the same `raw` (so the same `raw_sha256`), the extractor's current name and version, and every anchor resolved
+    /// again by the step every new version takes (`reanchor_claims`, by quote and then context; no old position is used). Without
+    /// `apply` nothing is written. Only text the library's own extractor made can be made again: a host's capture, a file kept as it
+    /// is, a bundle's copy, a capture whose `raw` is gone or does not match its record, and a capture whose text was removed are skipped
+    /// with why.
+    pub fn reextract(&self, id: &str, apply: bool, b: &Budgets) -> Reextracted {
+        let out = |outcome| Reextracted { id: id.to_string(), outcome };
+        let skip = |why: &str| out(Remade::Skipped(why.to_string()));
+        if !valid_id(id) {
+            return skip("not a valid source id");
+        }
+        let Some(meta) = self.read_meta(id) else { return skip("no such source") };
+        if !meta["purged"].is_null() {
+            return skip("taken down (purged)");
+        }
+        let Some(rec) = self.capture_record(id) else { return skip("no capture record (captured before records existed)") };
+        let by = rec["captured_by"].as_str().unwrap_or("");
+        if by.starts_with("host:") {
+            return skip("a host's capture: its text is the host's word, not made here");
+        }
+        let name = rec["extractor"]["name"].as_str().unwrap_or("unknown");
+        if name != crate::fact_fetch::EXTRACTOR_NAME {
+            return skip(&format!("its text was made by `{}`, not by the library's extractor", name));
+        }
+        if !rec["purged"].is_null() || !rec["evicted"]["text"].is_null() || !rec["evicted"]["raw"].is_null() {
+            return skip("its text or raw was evicted or purged");
+        }
+        let dir = self.source_dir(id);
+        let Ok(raw) = std::fs::read(dir.join(RAW)) else { return skip("no raw is kept") };
+        if rec["raw_sha256"].as_str() != Some(sha256_hex(&raw).as_str()) {
+            return skip("raw is not what was captured (see `delphi sources verify`)");
+        }
+        let media_type = rec["media_type"].as_str().unwrap_or("text/html").to_string();
+        let (title, body) = crate::fact_fetch::extract_text(&raw, &media_type);
+        let text = stored_text(&title, &body);
+        let to = sha256_hex(text.as_bytes());
+        let from = rec["text_sha256"].as_str().unwrap_or("").to_string();
+        let was = format!("{} {}", name, rec["extractor"]["version"].as_str().unwrap_or("?"));
+        if to == from {
+            return out(Remade::Same);
+        }
+        if !apply {
+            return out(Remade::Changed { from, to, was, version: None });
+        }
+        let level = meta["capture_level"].as_str().and_then(Level::parse).unwrap_or(Level::Full);
+        let fetched = rec["final_url"].as_str().map(|u| (u.to_string(), rec["status"].as_u64().unwrap_or(200) as u16));
+        let capture = Capture { raw, media_type, captured_by: by.to_string(), fetched, extractor: (crate::fact_fetch::EXTRACTOR_NAME, Some(crate::fact_fetch::EXTRACTOR_VERSION)), remade: true };
+        let assets = dir.join("assets");
+        let mut m = meta.as_object().cloned().unwrap_or_default();
+        m.remove("change_note");
+        let prepared = Prepared { id: id.to_string(), meta: m, text: Some(text), assets: assets.is_dir().then_some(assets), requested: Some(level), excerpts: None, imported: meta["imported_from"].is_string(), capture: Some(capture) };
+        match self.store(prepared, b) {
+            Ok(Stored { outcome: Outcome::NewVersion(v), .. }) => {
+                self.log("reextracted", json!({"id": id, "version": v, "from": was, "text_sha256": to}));
+                out(Remade::Changed { from, to, was, version: Some(v) })
+            }
+            Ok(s) => skip(&format!("not stored as a new version ({})", s.notes.join("; "))),
+            Err(e) => skip(&e),
+        }
+    }
+}
+
+/// What [`Library::reextract`] found for one source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reextracted {
+    pub id: String,
+    pub outcome: Remade,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Remade {
+    /// The current extractor makes the same text: nothing to do.
+    Same,
+    /// It makes other text. `was` names the extractor and version that made the stored text; `version` is the new version when it was
+    /// written.
+    Changed { from: String, to: String, was: String, version: Option<u64> },
+    /// Not made again, and why.
+    Skipped(String),
 }
 
 // ---- a capture a host handed over (`specs/142` §2.2; slice C) ----
@@ -361,7 +450,7 @@ impl Library {
             meta.insert("text_held".into(), json!(true));
             Some(Level::Full)
         };
-        let capture = Capture { raw: h.raw.clone(), media_type: h.media_type.clone(), captured_by: h.captured_by.clone(), fetched: None, extractor: if h.from_file { (crate::fact_fetch::EXTRACTOR_NAME, Some(crate::fact_fetch::EXTRACTOR_VERSION)) } else { (HOST_EXTRACTOR, None) } };
+        let capture = Capture { raw: h.raw.clone(), media_type: h.media_type.clone(), captured_by: h.captured_by.clone(), fetched: None, extractor: if h.from_file { (crate::fact_fetch::EXTRACTOR_NAME, Some(crate::fact_fetch::EXTRACTOR_VERSION)) } else { (HOST_EXTRACTOR, None) }, remade: false };
         self.store(Prepared { id: h.id.clone(), meta, text: Some(text), assets: None, requested, excerpts: None, imported: false, capture: Some(capture) }, b)
     }
 
@@ -403,6 +492,56 @@ mod tests {
 
     fn files(dir: &Path) -> Vec<(String, Vec<u8>)> {
         [RAW, TEXT, RECORD].iter().map(|f| (f.to_string(), std::fs::read(dir.join(f)).unwrap())).collect()
+    }
+
+    /// AC-15 (slice F): text an older extractor made is made again from the kept `raw`: printed first and written nothing; with
+    /// `apply` a new version with the same `raw_sha256`, the current extractor named, and every anchor re-resolved in the new text; a
+    /// second run changes nothing. Text the library's extractor did not make is skipped.
+    #[test]
+    fn reextract_makes_a_new_version_from_the_same_raw_and_a_second_run_changes_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let l = Library::in_home(d.path());
+        let s = l.add_fetched(URL, &page("", "The tide turns twice a day in this bay."), &open(), &Budgets::default()).unwrap();
+        let dir = l.source_dir(&s.id);
+        // What an older extractor (version 0) made of the same bytes: the same words with its own residue.
+        let old_text = format!("{}\nmenu skip to content\n", std::fs::read_to_string(dir.join(TEXT)).unwrap());
+        std::fs::write(dir.join(TEXT), &old_text).unwrap();
+        let mut rec = l.capture_record(&s.id).unwrap();
+        rec["text_sha256"] = json!(sha256_hex(old_text.as_bytes()));
+        rec["extractor"] = json!({"name": crate::fact_fetch::EXTRACTOR_NAME, "version": "0"});
+        std::fs::write(dir.join(RECORD), serde_json::to_vec_pretty(&rec).unwrap()).unwrap();
+        let claim = l.add_claim("Tides turn twice a day", &ClaimOpts::default(), &[AnchorSpec { source_id: s.id.clone(), locator: Some("p1".into()), quote: "turns twice a day in this bay".into(), ..Default::default() }]).unwrap();
+        let claim_id = claim["id"].as_str().unwrap().to_string();
+        assert_eq!(l.claim(&claim_id).unwrap()["anchors"][0]["text_sha256"], rec["text_sha256"]);
+
+        let before = files(&dir);
+        let dry = l.reextract(&s.id, false, &Budgets::default());
+        let Remade::Changed { from, to, was, version: None } = dry.outcome else { panic!("{dry:?}") };
+        assert_eq!((from.as_str(), was.as_str()), (rec["text_sha256"].as_str().unwrap(), "fact-fetch-text 0"));
+        assert_eq!(files(&dir), before, "without --apply nothing is written");
+        assert!(!dir.join("versions").exists());
+
+        let applied = l.reextract(&s.id, true, &Budgets::default());
+        assert!(matches!(&applied.outcome, Remade::Changed { version: Some(2), to: t, .. } if *t == to), "{applied:?}");
+        let new = l.capture_record(&s.id).unwrap();
+        assert_eq!(new["raw_sha256"], rec["raw_sha256"], "the same raw");
+        assert_eq!(new["text_sha256"], json!(to));
+        assert_eq!(new["extractor"], json!({"name": crate::fact_fetch::EXTRACTOR_NAME, "version": crate::fact_fetch::EXTRACTOR_VERSION}));
+        assert_eq!(sha256_hex(&std::fs::read(dir.join(TEXT)).unwrap()), to);
+        assert_eq!(files(&dir.join("versions/1")), before, "the first version's files are byte for byte what they were");
+        let anchor = l.claim(&claim_id).unwrap()["anchors"][0].clone();
+        assert_eq!((anchor["version"].as_str(), anchor["text_sha256"].as_str()), (Some("2"), Some(to.as_str())), "{anchor}");
+        assert!(anchor["orphan"].is_null(), "{anchor}");
+        assert_eq!(l.verify(Some(&s.id)).differ, vec![]);
+
+        assert_eq!(l.reextract(&s.id, true, &Budgets::default()).outcome, Remade::Same, "a second run changes nothing");
+        assert!(!dir.join("versions/2").exists());
+
+        let f = d.path().join("notes.md");
+        std::fs::write(&f, "# Notes\n\nKept as it is.\n").unwrap();
+        let file = l.add_file(&f, &open(), &Budgets::default()).unwrap();
+        assert!(matches!(l.reextract(&file.id, true, &Budgets::default()).outcome, Remade::Skipped(w) if w.contains("plain-text")));
+        assert!(matches!(l.reextract("no-such", true, &Budgets::default()).outcome, Remade::Skipped(_)));
     }
 
     /// AC-1.

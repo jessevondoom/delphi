@@ -619,6 +619,29 @@ fn sources_cache_list_pin_and_purge_and_the_old_spelling_still_works() {
     assert!(text(&o.stdout).contains("0 source(s)"), "{}", text(&o.stdout));
 }
 
+// specs/142 AC-15 (slice F), the command: `sources reextract` names one source or --all; a file kept as it is has no extractor to run
+// again and is skipped with why (exit 1 for one named source); --all reads every source and writes nothing without --apply.
+#[test]
+fn sources_reextract_skips_text_it_did_not_make_and_writes_nothing_without_apply() {
+    let (t, home) = library_home();
+    let page = t.path().join("tides.md");
+    std::fs::write(&page, "# Tides\n\nThe tide turns twice a day.\n").unwrap();
+    let o = delphi_at(&home, &["sources", "add", page.to_str().unwrap(), "--licence", "CC0-1.0"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let id = std::fs::read_dir(home.join("library/sources")).unwrap().flatten().next().unwrap().file_name().to_string_lossy().to_string();
+    let before = tree(&home);
+    let o = delphi_at(&home, &["sources", "reextract", &id]);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o.stderr));
+    assert!(text(&o.stdout).contains("skipped: its text was made by `plain-text`"), "{}", text(&o.stdout));
+    let o = delphi_at(&home, &["sources", "reextract", "--all", "--json"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!((v["applied"].as_bool(), v["sources"][0]["outcome"].as_str()), (Some(false), Some("skipped")), "{v}");
+    assert_eq!(tree(&home), before, "nothing was written");
+    let o = delphi_at(&home, &["sources", "reextract"]);
+    assert_eq!(o.status.code(), Some(2));
+}
+
 // specs/142 AC-14: `delphi sources show` lists a source's orphans below its record, each with its own quote, the version and date it
 // last resolved in, and why; `kb health` counts them.
 #[test]

@@ -18,6 +18,7 @@ const USAGE: &str = "usage:
   delphi sources show <id> [--json] [--offline] [--home <dir>]
   delphi sources history <id> [--json] [--home <dir>]
   delphi sources verify [<id>] [--json] [--home <dir>]
+  delphi sources reextract <id> | --all [--apply] [--json] [--home <dir>]
   delphi sources capture <file.json> [--dry-run] [--json] [--home <dir>]
   delphi sources lint [<id>] [--json] [--home <dir>]
   delphi sources archive <id | url> [--licence <id>] [--title <t>] [--level full|excerpts|pointer] [--workspace <name>] [--home <dir>]
@@ -111,6 +112,7 @@ pub fn cli(args: &[String], home: &Path) -> i32 {
         Some("private") => private(&lib, rest),
         Some("cache") => cache(&lib, rest),
         Some(w @ ("pin" | "unpin")) => pin(&lib, w, rest),
+        Some("reextract") => reextract(&lib, rest),
         Some("history") => history(&lib, rest),
         Some("verify") => verify(&lib, rest),
         Some("capture") => capture(rest, home),
@@ -564,6 +566,54 @@ fn private(lib: &Library, args: &[String]) -> i32 {
             2
         }
     }
+}
+
+/// `delphi sources reextract <id> | --all [--apply] [--json]` (`specs/142` §2.1 item 5): make a source's text again from its kept `raw`
+/// with the current extractor. It prints what would change and writes nothing; `--apply` keeps each changed text as a new version with
+/// the same `raw`, and its anchors are found again by their quotes. A second run changes nothing. `--apply` is the operator's alone.
+fn reextract(lib: &Library, args: &[String]) -> i32 {
+    use delphi_engine::library::capture::Remade;
+    let apply = args.iter().any(|a| a == "--apply");
+    if apply && !operator_only("reextract --apply") {
+        return 2;
+    }
+    let pos = positional(args);
+    let all = args.iter().any(|a| a == "--all");
+    let ids: Vec<String> = match (all, &pos[..]) {
+        (true, []) => lib.list().into_iter().map(|(id, _)| id).collect(),
+        (false, [id]) => vec![id.to_string()],
+        _ => {
+            eprintln!("delphi sources reextract: name one source or pass --all\n{}", USAGE);
+            return 2;
+        }
+    };
+    let done: Vec<_> = ids.iter().map(|id| lib.reextract(id, apply, &Budgets::default())).collect();
+    if args.iter().any(|a| a == "--json") {
+        let rows: Vec<Value> = done
+            .iter()
+            .map(|r| match &r.outcome {
+                Remade::Same => serde_json::json!({"id": r.id, "outcome": "same"}),
+                Remade::Changed { from, to, was, version } => serde_json::json!({"id": r.id, "outcome": if version.is_some() { "new_version" } else { "would_change" }, "from_text_sha256": from, "to_text_sha256": to, "made_by": was, "version": version}),
+                Remade::Skipped(why) => serde_json::json!({"id": r.id, "outcome": "skipped", "why": why}),
+            })
+            .collect();
+        println!("{}", serde_json::to_string_pretty(&serde_json::json!({"applied": apply, "sources": rows})).unwrap_or_default());
+    } else {
+        for r in &done {
+            match &r.outcome {
+                Remade::Same => println!("{}: the same text; nothing to do", r.id),
+                Remade::Changed { was, version: Some(v), .. } => println!("{}: made again (was {}): version {} with the same raw; its anchors were found again", r.id, was, v),
+                Remade::Changed { was, .. } => println!("{}: the current extractor makes other text (was {}); --apply keeps it as a new version", r.id, was),
+                Remade::Skipped(why) if !all => println!("{}: skipped: {}", clean(&r.id, 80), clean(why, 200)),
+                Remade::Skipped(_) => {}
+            }
+        }
+        let n = |f: fn(&Remade) -> bool| done.iter().filter(|r| f(&r.outcome)).count();
+        let changed = n(|o| matches!(o, Remade::Changed { .. }));
+        println!("{} source(s) checked: {} {}, {} the same, {} skipped.{}", done.len(), changed, if apply { "made again" } else { "would change" }, n(|o| *o == Remade::Same), n(|o| matches!(o, Remade::Skipped(_))), if apply || changed == 0 { "" } else { " Nothing was written." });
+    }
+    let failed = !all && matches!(done[0].outcome, Remade::Skipped(_));
+    i32::from(failed)
 }
 
 /// `delphi sources pin|unpin <id>` (`specs/142` §2.4 item 4): a pinned source is never evicted from the text cache, whatever its last
