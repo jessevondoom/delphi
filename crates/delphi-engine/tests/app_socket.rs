@@ -71,7 +71,8 @@ impl Fixture {
     /// Connect to the app socket and read the challenge. `None` when the daemon closed the connection without one.
     fn knock(&self) -> Option<Knock> {
         let mut c = Client::connect(&self.app_sock).unwrap();
-        c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        // On macOS, setting a timeout on a socket the daemon has already closed fails with EINVAL: that is a closed connection too.
+        c.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
         let ch = c.next_notification().ok()?;
         assert_eq!(ch["method"], "app.challenge");
         let p = &ch["params"];
