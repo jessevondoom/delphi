@@ -633,6 +633,41 @@ impl Grades {
     }
 }
 
+/// `[routing] single_call_harness` (`specs/143` §2.1 item 4): whether a harness endpoint may serve a single call (one prompt, one
+/// answer, no tools) through the single-turn bridge.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SingleCallHarness {
+    /// A harness serves a single call only when no other allowed endpoint is eligible for it.
+    #[default]
+    Auto,
+    /// A harness competes like any endpoint.
+    On,
+    /// A harness never serves a single call.
+    Off,
+}
+
+impl SingleCallHarness {
+    /// The key, as a notice and the doctor name it.
+    pub const KEY: &'static str = "[routing] single_call_harness";
+
+    pub fn parse(s: &str) -> Option<SingleCallHarness> {
+        match s {
+            "auto" => Some(SingleCallHarness::Auto),
+            "on" => Some(SingleCallHarness::On),
+            "off" => Some(SingleCallHarness::Off),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SingleCallHarness::Auto => "auto",
+            SingleCallHarness::On => "on",
+            SingleCallHarness::Off => "off",
+        }
+    }
+}
+
 /// `[routing]`: the model pool and per-role targets (`specs/002` §4.1, D-26). Other keys in the table
 /// (`enable_dynamic_scaling`, …) are not read here.
 #[derive(Debug, Clone, PartialEq)]
@@ -655,11 +690,152 @@ pub struct Routing {
     pub emergency: Option<(String, String)>,
     /// `[routing] max_cost_class` (`specs/056` §10.5), ratified; `standard` for every role when absent.
     pub max_cost_class: CostCap,
+    /// `[routing] single_call_harness` (`specs/143` §2.1 item 4); `auto` when absent.
+    pub single_call_harness: SingleCallHarness,
+    /// `[routing] single_call_harness_timeout_secs` (`specs/143` §2.3 item 4): how long a bridged call may run. 180 when absent.
+    pub single_call_harness_timeout_secs: u64,
+    /// `[routing] single_call_harness_parallel` (`specs/143` §2.3 item 3): bridged calls at once on one endpoint. 2 when absent.
+    pub single_call_harness_parallel: u64,
+}
+
+/// The longest a bridged call runs when the config does not say.
+pub const DEFAULT_SINGLE_CALL_TIMEOUT_SECS: u64 = 180;
+
+/// `[bridge]` (`specs/143`): the single-turn harness bridge.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BridgeConfig {
+    /// `[bridge.claude] credential`: a credential reference (never the token) for the subscription token the bridge signs the
+    /// `claude` CLI in with (`specs/143` §2.2 item 1, §2.9). Absent: that CLI is not eligible for a single call (§2.9 item 4).
+    pub claude_credential: Option<String>,
+    /// `[bridge.copilot] credential`: a credential reference for the token the bridge signs the `copilot` CLI in with (`specs/143`
+    /// slice C: a fine-grained personal access token with the Copilot Requests permission, set as `COPILOT_GITHUB_TOKEN` in the
+    /// child's environment only). Absent: that CLI is not eligible for a single call.
+    pub copilot_credential: Option<String>,
+    /// `[bridge.copilot] probed`: the fingerprint of the `copilot` program whose one-prompt probe passed (AC-10), written by
+    /// `delphi bridge setup copilot` and ratified like any configuration. Absent: the CLI is not eligible. A program that no longer
+    /// has this fingerprint (an update) is not launched until it is probed again.
+    pub copilot_probed: Option<String>,
+    /// `[bridge.limits]` (`specs/143` §2.3 item 6): what one credential may spend through the bridge.
+    pub limits: BridgeLimits,
+    /// `[bridge.jobs]` (`specs/143` §2.8 item 4): for each job, whether its bridged calls run by themselves, only by hand, or not.
+    pub jobs: BridgeJobs,
+}
+
+/// A job's mode through the bridge (`specs/143` §2.8 item 4). It governs bridged calls only: a job an API endpoint serves is governed
+/// by its own switches, and where one of those says no this mode cannot say yes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum JobMode {
+    /// Runs by itself while the daemon is idle, within every limit, and by hand.
+    #[default]
+    Auto,
+    /// Runs only when the operator starts it.
+    Manual,
+    /// Does not run through a harness at all; its command says so.
+    Off,
+}
+
+impl JobMode {
+    pub fn parse(s: &str) -> Option<JobMode> {
+        match s {
+            "auto" => Some(JobMode::Auto),
+            "manual" => Some(JobMode::Manual),
+            "off" => Some(JobMode::Off),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            JobMode::Auto => "auto",
+            JobMode::Manual => "manual",
+            JobMode::Off => "off",
+        }
+    }
+}
+
+/// `[bridge.jobs]` (`specs/143` §2.8 item 4): one mode for each job the bridge can serve. Every one is `auto` unless set.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BridgeJobs {
+    pub pages: JobMode,
+    pub summaries: JobMode,
+    pub validation: JobMode,
+    pub session_summaries: JobMode,
+    pub consolidation: JobMode,
+}
+
+impl BridgeJobs {
+    /// The keys of the table, in its order.
+    pub const KEYS: [&'static str; 5] = ["pages", "summaries", "validation", "session_summaries", "consolidation"];
+
+    fn slot(&mut self, key: &str) -> Option<&mut JobMode> {
+        match key {
+            "pages" => Some(&mut self.pages),
+            "summaries" => Some(&mut self.summaries),
+            "validation" => Some(&mut self.validation),
+            "session_summaries" => Some(&mut self.session_summaries),
+            "consolidation" => Some(&mut self.consolidation),
+            _ => None,
+        }
+    }
+}
+
+/// `[bridge.limits]` (`specs/143` §2.3 item 6), for each credential. Guesses until a week of use shows what a subscription allows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeLimits {
+    /// The rolling window, in hours.
+    pub window_hours: u64,
+    /// The most bridged calls in any window.
+    pub window_calls: u64,
+    /// The most tokens in any window.
+    pub window_tokens: u64,
+    /// The most bridged calls in a day (UTC).
+    pub daily_calls: u64,
+    /// The most tokens in a day.
+    pub daily_tokens: u64,
+    /// The ceiling nothing passes, as a multiple of the daily cap.
+    pub ceiling_factor: u64,
+    /// The share of the window and of the daily cap that jobs nobody started may use.
+    pub idle_share: f64,
+}
+
+impl Default for BridgeLimits {
+    fn default() -> BridgeLimits {
+        BridgeLimits { window_hours: 5, window_calls: 30, window_tokens: 300_000, daily_calls: 100, daily_tokens: 1_000_000, ceiling_factor: 3, idle_share: 0.5 }
+    }
+}
+
+impl BridgeConfig {
+    /// The key, as a notice and the doctor name it.
+    pub const CLAUDE_CREDENTIAL_KEY: &'static str = "[bridge.claude] credential";
+    pub const COPILOT_CREDENTIAL_KEY: &'static str = "[bridge.copilot] credential";
+    pub const COPILOT_PROBED_KEY: &'static str = "[bridge.copilot] probed";
+
+    /// The credential reference the bridge signs `harness` in with, or `None` (no token named, or a CLI the bridge never runs).
+    pub fn credential_for(&self, harness: &str) -> Option<&str> {
+        match harness {
+            "claude" => self.claude_credential.as_deref(),
+            "copilot" => self.copilot_credential.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// The key that names `harness`'s credential, as a notice and the doctor name it.
+    pub fn credential_key(harness: &str) -> &'static str {
+        match harness {
+            "copilot" => Self::COPILOT_CREDENTIAL_KEY,
+            _ => Self::CLAUDE_CREDENTIAL_KEY,
+        }
+    }
+
+    /// Whether `s` has the shape of a program fingerprint (`[bridge.copilot] probed`): sixteen lower-case hexadecimal digits.
+    pub fn is_fingerprint(s: &str) -> bool {
+        s.len() == 16 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
 }
 
 impl Default for Routing {
     fn default() -> Routing {
-        Routing { pool: None, targets: BTreeMap::new(), tuning: PoolTuning::default(), assignment: Assignment::Static, evidence_enough: DEFAULT_EVIDENCE_ENOUGH, reserve: BTreeMap::new(), registry: RegistryMode::Flat, emergency: None, max_cost_class: CostCap::default() }
+        Routing { pool: None, targets: BTreeMap::new(), tuning: PoolTuning::default(), assignment: Assignment::Static, evidence_enough: DEFAULT_EVIDENCE_ENOUGH, reserve: BTreeMap::new(), registry: RegistryMode::Flat, emergency: None, max_cost_class: CostCap::default(), single_call_harness: SingleCallHarness::Auto, single_call_harness_timeout_secs: DEFAULT_SINGLE_CALL_TIMEOUT_SECS, single_call_harness_parallel: 2 }
     }
 }
 
@@ -693,6 +869,8 @@ pub struct Config {
     pub connectors: BTreeMap<String, Connector>,
     /// `[harness.<cli>]` (`claude`, `agy`): how Delphi runs and equips each subscription CLI.
     pub harness: BTreeMap<String, HarnessProfile>,
+    /// `[bridge]`: the single-turn harness bridge (`specs/143`).
+    pub bridge: BridgeConfig,
     /// `[search]`: the engines the archives pane's research job asks, in order (`specs/028` §10).
     pub search: crate::research::SearchConfig,
     /// `[validator]`: the fact validator's mode and the operator's additions to the source list (`specs/040` §15.1, §6.1).
@@ -1561,6 +1739,57 @@ impl Config {
                 }
             }
         }
+        if let Some(c) = root.get("bridge").and_then(|b| b.get("claude")).and_then(|c| c.get("credential")) {
+            // A reference, never a secret: the same kinds an endpoint's credential takes. The value is not shown when it is refused.
+            match c.as_str().map(crate::credential::CredentialRef::parse) {
+                Some(Ok(_)) => cfg.bridge.claude_credential = c.as_str().map(String::from),
+                Some(Err(e)) => errs.push(format!("[bridge.claude] credential: {e}")),
+                None => errs.push("[bridge.claude] credential must be a credential reference, such as \"keychain:bridge-claude\"".into()),
+            }
+        }
+        if let Some(c) = root.get("bridge").and_then(|b| b.get("copilot")).and_then(|c| c.get("credential")) {
+            match c.as_str().map(crate::credential::CredentialRef::parse) {
+                Some(Ok(_)) => cfg.bridge.copilot_credential = c.as_str().map(String::from),
+                Some(Err(e)) => errs.push(format!("[bridge.copilot] credential: {e}")),
+                None => errs.push("[bridge.copilot] credential must be a credential reference, such as \"keychain:bridge-copilot\"".into()),
+            }
+        }
+        if let Some(p) = root.get("bridge").and_then(|b| b.get("copilot")).and_then(|c| c.get("probed")) {
+            match p.as_str() {
+                Some(f) if BridgeConfig::is_fingerprint(f) => cfg.bridge.copilot_probed = Some(f.to_string()),
+                _ => errs.push("[bridge.copilot] probed must be the fingerprint `delphi bridge setup copilot` writes (16 hexadecimal digits)".into()),
+            }
+        }
+        if let Some(l) = root.get("bridge").and_then(|b| b.get("limits")).and_then(|l| l.as_table()) {
+            let lim = &mut cfg.bridge.limits;
+            for (key, slot) in [("window_hours", &mut lim.window_hours), ("window_calls", &mut lim.window_calls), ("window_tokens", &mut lim.window_tokens), ("daily_calls", &mut lim.daily_calls), ("daily_tokens", &mut lim.daily_tokens), ("ceiling_factor", &mut lim.ceiling_factor)] {
+                if let Some(v) = l.get(key) {
+                    match v.as_integer().filter(|n| *n >= 1) {
+                        Some(n) => *slot = n as u64,
+                        None => errs.push(format!("[bridge.limits] {key} must be a whole number of 1 or more")),
+                    }
+                }
+            }
+            if let Some(v) = l.get("idle_share") {
+                match v.as_float().or_else(|| v.as_integer().map(|n| n as f64)).filter(|s| (0.0..=1.0).contains(s)) {
+                    Some(s) => lim.idle_share = s,
+                    None => errs.push("[bridge.limits] idle_share must be a number from 0 to 1".into()),
+                }
+            }
+            for key in l.keys().filter(|k| !["window_hours", "window_calls", "window_tokens", "daily_calls", "daily_tokens", "ceiling_factor", "idle_share"].contains(&k.as_str())) {
+                errs.push(format!("[bridge.limits] has no key `{key}`"));
+            }
+        }
+        if let Some(j) = root.get("bridge").and_then(|b| b.get("jobs")).and_then(|j| j.as_table()) {
+            for (key, v) in j {
+                let mode = v.as_str().and_then(JobMode::parse);
+                match (cfg.bridge.jobs.slot(key), mode) {
+                    (Some(slot), Some(m)) => *slot = m,
+                    (Some(_), None) => errs.push(format!("[bridge.jobs] {key} must be \"auto\", \"manual\" or \"off\"")),
+                    (None, _) => errs.push(format!("[bridge.jobs] has no key `{key}` (expected {})", BridgeJobs::KEYS.join(", "))),
+                }
+            }
+        }
         if let Some(r) = root.get("routing").and_then(|r| r.as_table()) {
             if let Some(p) = r.get("pool") {
                 match p.clone().try_into::<PoolRaw>() {
@@ -1594,6 +1823,24 @@ impl Config {
                 match CostCap::parse(v) {
                     Ok(cap) => cfg.routing.max_cost_class = cap,
                     Err(e) => errs.push(e),
+                }
+            }
+            if let Some(a) = r.get("single_call_harness") {
+                match a.as_str().and_then(SingleCallHarness::parse) {
+                    Some(v) => cfg.routing.single_call_harness = v,
+                    None => errs.push("[routing] single_call_harness must be \"auto\", \"on\" or \"off\"".into()),
+                }
+            }
+            if let Some(n) = r.get("single_call_harness_parallel") {
+                match n.as_integer().filter(|n| (1..=16).contains(n)) {
+                    Some(n) => cfg.routing.single_call_harness_parallel = n as u64,
+                    None => errs.push("[routing] single_call_harness_parallel must be a whole number from 1 to 16".into()),
+                }
+            }
+            if let Some(n) = r.get("single_call_harness_timeout_secs") {
+                match n.as_integer().filter(|n| (1..=3600).contains(n)) {
+                    Some(n) => cfg.routing.single_call_harness_timeout_secs = n as u64,
+                    None => errs.push("[routing] single_call_harness_timeout_secs must be a whole number of seconds from 1 to 3600".into()),
                 }
             }
             if let Some(a) = r.get("registry") {
@@ -2429,6 +2676,32 @@ allowed_endpoints = ["corp-gateway", "bedrock-us"]
 
     #[test]
     fn the_agent_registry_is_flat_unless_asked_for() {
+        assert_eq!(with_routing("").unwrap().routing.single_call_harness, SingleCallHarness::Auto, "specs/143 §2.4 item 2: the shipped default");
+        for (word, mode) in [("auto", SingleCallHarness::Auto), ("on", SingleCallHarness::On), ("off", SingleCallHarness::Off)] {
+            assert_eq!(with_routing(&format!("[routing]\nsingle_call_harness = \"{word}\"")).unwrap().routing.single_call_harness, mode);
+            assert_eq!(mode.as_str(), word);
+        }
+        assert_eq!(with_routing("").unwrap().routing.single_call_harness_timeout_secs, 180);
+        assert_eq!(with_routing("[routing]\nsingle_call_harness_timeout_secs = 30").unwrap().routing.single_call_harness_timeout_secs, 30);
+        assert!(with_routing("[routing]\nsingle_call_harness_timeout_secs = 0").is_err());
+        assert_eq!(with_routing("").unwrap().bridge.claude_credential, None);
+        assert_eq!(with_routing("").unwrap().routing.single_call_harness_parallel, 2);
+        assert_eq!(with_routing("[routing]\nsingle_call_harness_parallel = 1").unwrap().routing.single_call_harness_parallel, 1);
+        assert!(with_routing("[routing]\nsingle_call_harness_parallel = 0").is_err());
+        assert_eq!(with_routing("").unwrap().bridge.limits, BridgeLimits::default());
+        let set = with_routing("[bridge.limits]\nwindow_hours = 4\nwindow_calls = 10\nwindow_tokens = 1000\ndaily_calls = 20\ndaily_tokens = 2000\nceiling_factor = 2\nidle_share = 0.25").unwrap().bridge.limits;
+        assert_eq!(set, BridgeLimits { window_hours: 4, window_calls: 10, window_tokens: 1000, daily_calls: 20, daily_tokens: 2000, ceiling_factor: 2, idle_share: 0.25 });
+        for bad in ["window_calls = 0", "idle_share = 1.5", "weekly = 3"] {
+            assert!(with_routing(&format!("[bridge.limits]\n{bad}")).is_err(), "{bad}");
+        }
+        assert_eq!(with_routing("[bridge.claude]\ncredential = \"keychain:bridge-claude\"").unwrap().bridge.claude_credential.as_deref(), Some("keychain:bridge-claude"));
+        let copilot = with_routing("[bridge.copilot]\ncredential = \"keychain:bridge-copilot\"\nprobed = \"0123456789abcdef\"").unwrap().bridge;
+        assert_eq!((copilot.credential_for("copilot"), copilot.copilot_probed.as_deref(), copilot.credential_for("codex")), (Some("keychain:bridge-copilot"), Some("0123456789abcdef"), None));
+        assert!(with_routing("[bridge.copilot]\nprobed = \"yes\"").is_err(), "a probe is a fingerprint, not a word");
+        assert!(with_routing("[bridge.copilot]\ncredential = \"github_pat_pasted\"").unwrap_err().join("; ").contains("[bridge.copilot] credential"));
+        let pasted = with_routing("[bridge.claude]\ncredential = \"sk-ant-oat01-pasted-secret\"").unwrap_err().join("; ");
+        assert!(pasted.contains("[bridge.claude] credential") && !pasted.contains("pasted-secret"), "a pasted token is refused and not shown: {pasted}");
+        assert!(with_routing("[routing]\nsingle_call_harness = \"maybe\"").is_err_and(|e| e.join("; ").contains("must be \"auto\", \"on\" or \"off\"")));
         assert_eq!(with_routing("").unwrap().routing.registry, RegistryMode::Flat);
         assert_eq!(with_routing("[routing]\nregistry = \"auto\"").unwrap().routing.registry, RegistryMode::Auto);
         assert!(with_routing("[routing]\nregistry = \"on\"").is_err());
@@ -2703,5 +2976,23 @@ tools = { search = "read", note = "draft", send = "write" }
             assert!(errs.contains("[handling]"), "{bad}: {errs}");
             assert_eq!(HandlingConfig::read(bad), HandlingConfig::default(), "{bad}: a broken table configures nothing");
         }
+    }
+}
+
+#[cfg(test)]
+mod bridge_jobs_tests {
+    use super::*;
+
+    // `specs/143` §2.8 item 4: every job is `auto` unless set; each takes auto, manual or off; another value or another key is refused.
+    #[test]
+    fn bridge_jobs_default_to_auto_and_take_only_their_three_modes() {
+        assert_eq!(Config::parse("").unwrap().bridge.jobs, BridgeJobs::default());
+        assert_eq!(BridgeJobs::default().pages, JobMode::Auto);
+        let c = Config::parse("[bridge.jobs]\npages = \"manual\"\nconsolidation = \"off\"\n").unwrap();
+        assert_eq!((c.bridge.jobs.pages, c.bridge.jobs.consolidation, c.bridge.jobs.summaries), (JobMode::Manual, JobMode::Off, JobMode::Auto));
+        let e = Config::parse("[bridge.jobs]\npages = \"sometimes\"\n").unwrap_err().join("; ");
+        assert!(e.contains("[bridge.jobs] pages must be"), "{e}");
+        let e = Config::parse("[bridge.jobs]\nwriting = \"auto\"\n").unwrap_err().join("; ");
+        assert!(e.contains("has no key `writing`"), "{e}");
     }
 }
