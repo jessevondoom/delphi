@@ -1428,6 +1428,9 @@ mod tests {
         // If this process did not ignore SIGINT while the child runs, the test runner itself would be killed here.
         // (The turn: no other test may change SIGINT's disposition while it is ignored and a child is about to send one.)
         let _turn = crate::run_granted::SIGNAL_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        // What this process had before: the default, or "ignored" when the test runner was started as a background job of a shell.
+        let before = unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
+        unsafe { libc::signal(libc::SIGINT, before) };
         let mut cmd = std::process::Command::new("sh");
         cmd.args(["-c", "kill -INT $PPID; sleep 0.1; exit 7"]);
         assert_eq!(run_ui(&mut cmd).unwrap(), 7);
@@ -1435,9 +1438,9 @@ mod tests {
         let mut cmd = std::process::Command::new("sh");
         cmd.args(["-c", "kill -INT $$; sleep 5"]);
         assert_eq!(run_ui(&mut cmd).unwrap(), 130);
-        // And this process's own disposition is restored: SIGINT is not left ignored.
+        // And this process's own disposition is restored: SIGINT is as it was before, not left ignored by the launcher.
         let now = unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
-        assert_ne!(now, libc::SIG_IGN, "the launcher put the previous disposition back");
+        assert_eq!(now, before, "the launcher put the previous disposition back");
         unsafe { libc::signal(libc::SIGINT, now) };
         assert!(run_ui(&mut std::process::Command::new("/nonexistent/delphi-ui")).is_err());
     }
