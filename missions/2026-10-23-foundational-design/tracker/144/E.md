@@ -188,3 +188,8 @@ A topic counts when the operator, reading its page against its seed, judges both
   - **Tokens per page:** 59,680 to 104,858, about 77,000 on average (writer 25,224 to 64,294; validator 26,612 to 53,550), against the target of under 40,000.
   - **The operator's verdict on value, 2026-11-29:** "these pages are good. fix the bug and keep going". The operator judged the pages worth having over their seeds: the value measure passes.
   - **Next:** the material defect fix and a cost cut (narrower claim windows for the validator, a cap on the writer's evidence).
+- **Check run, binary:** `delphi-kv2` from `knowledge-v2` at `61e30353` (2026-11-29 21:27 local). It adds:
+  - 144 A4-cost: record ids read without their dressing; claim windows of 1,536 characters; writer evidence capped at 24 KiB;
+  - 145 B: the gate switched on; held text and research for every role.
+
+  Measures: tokens per page (target under 40,000) and the share of judged units supported now that the record-id defect is fixed. Flaky in the full run: `service::encyclopedia_reads_tests::every_encyclopedia_read_leaves_the_workspace_byte_identical_and_calls_no_model`, which passes alone 3 of 3 times; also reported flaky by two earlier builders.
