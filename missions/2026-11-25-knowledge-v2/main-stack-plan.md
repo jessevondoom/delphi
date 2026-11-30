@@ -338,9 +338,27 @@ Planned before the build (kept for the record):
   (failed in 3 of 4 full runs under load) and `harness_single::tests::a_file_outside_the_manifest_fails_the_launch_and_empties_the_cache`
   (once). Pty and app tests skipped locally (`node_modules` absent).
 
+## Follow-up item 4: the other specs, one PR each (built 2026-11-30: #926, #928, #930, #932, #933)
+
+- **062 S6, #926 on `main`** (`main-stack/062-s6`): `33d67f5e`. Base main: it needs no knowledge-v2 code. `service.rs` conflicted on
+  context only (knowledge-v2 has 098's `tokens_used` beside the new `empty_help_answer`): only `empty_help_answer` taken. The
+  `eval_waived:` line of `tracker/062/S6.md` left out (refused on main). Gates: test 6053 passed, 0 failed; clippy; lint.
+- **098, #928 on `main`** (`main-stack/098`): `f47ed986`, clean. The ecosystem skill is the commit's own edit; nothing to regenerate
+  (docs test and lint clean). The `eval_waived:` line of `tracker/098/host-first-desc.md` left out. Gates: test 6048 passed, 1
+  failed (`service::app_update::tests::a_marker_names_a_running_apply_and_a_new_daemon_waits_for_an_orphan`, flaky: passes alone);
+  clippy; lint.
+- **114 M3, #930 on `main`** (`main-stack/114-m3`): `92c4e31b`, clean and unchanged. Gates: test 6049 passed, 1 failed
+  (`harness_run::tests::an_unprobed_cli_version_keeps_the_seat_toolless_and_is_left_for_the_background_probe`, flaky: passes
+  alone); clippy; lint.
+- **128 S3, #932 on `main`** (`main-stack/128-s3`): `f03daaba`, clean and unchanged. Gates: test 6050 passed, 0 failed; clippy; lint.
+- **142 wording, #933 on `main-stack/144`** (`main-stack/142-wording`): the 142 part of `2eaf4ba1`. Base #925: the sentence is
+  true only after 144's A4 fix. Conflict: `compiled/specs/index.md`'s 144 row (already on the base), base side taken and
+  `specs compile` rerun. Gates: `specs compile --check` and lint.
+- With these, every item of the follow-ups is built.
+
 ## Follow-ups (small, after PR 8), in this order
 
-Items 1 to 3 are built (PRs 9 to 11 above); item 4 is left.
+Items 1 to 3 are built (PRs 9 to 11 above); item 4 is built too (#926, #928, #930, #932, #933, above).
 
 
 1. **145 B** (one PR, spec 145, on `main-stack/144`): `615aced7`, switching the gate on (`TAINT_TABLE = WhatLeaves`). It
