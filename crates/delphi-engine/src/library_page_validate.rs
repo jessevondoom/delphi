@@ -1395,7 +1395,7 @@ impl Library {
             .collect()
     }
 
-    /// A failed topic-page draft judged again (`specs/144` §11 item 2): A1's deletion pass, the page check and the validator, once, on
+    /// A failed topic-page draft judged again (`specs/144` §11 item 2): the page check and the validator, once, on
     /// the draft as logged; no writer is asked and no rewrite is made. Its figure blocks are left out (a replay renders and stores no
     /// figure). Nothing is written: no page, no record, and nothing in the log when this library is [`Library::quiet`].
     pub async fn replay_topic_draft(&self, topic: &str, draft: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> Replayed {

@@ -532,7 +532,7 @@ impl Engine {
     }
 
     /// `delphi pages replay-failed` (`specs/144` §11 item 2): every topic-page draft the library's log holds as failed
-    /// (`page_draft_failed`), at or after `since`, judged again by A1's deletion pass, the page check and the validator: one validator
+    /// (`page_draft_failed`), at or after `since`, judged again by the page check and the validator (A1's deletion pass no longer runs, §13 item 2): one validator
     /// call each, no writer call. The log keeps each draft and its verdicts but not the records its writer was given, so each is judged
     /// against its topic's material as the library holds it now ([`REPLAY_MATERIAL`]). It writes no page and nothing of the library. Its
     /// validator calls are the `pages` job's, counted against the page budget, and each draft is admitted as a page is; the first
