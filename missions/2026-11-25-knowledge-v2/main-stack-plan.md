@@ -247,17 +247,19 @@ Planned before the build (kept for the record):
 - Expected conflicts: `label.rs` and `private_read.rs` with 142 G; bundle/Xenia/bibliography sinks; `main.rs` and docs.
 - Depends on: PR 3 (142 B and G).
 
-## PR 7: spec 145, taint gates what leaves
+## PR 7: spec 145, taint gates what leaves (built: `main-stack/145`, PR #924, on `main-stack/141`)
 
-- Commits: A `8d8bf932`; amendment A2 text (145 part of `88c0f60e`); A2 `f3fdfd74`; §2.3 text `99583856`; B `615aced7`
-  (2026-11-29, the switch on; also writes a paragraph into `tracker/142/B.md` and `tracker/144/B.md`, so it needs 3b and 144 B's
-  tracker files: it may have to follow PR 8). (The
-  charter-excerpt test fix `d003a4e5` reached main on its own in #914; skip it.)
-- Tracker: `tracker/145/{A,A2}.md`.
-- Expected conflicts: `engine.rs`, `tools.rs`, `harness_run.rs` (also touched by 062 S6 `33d67f5e` and 128 `f03daaba`;
-  pick those small PRs first if they conflict), `provenance.rs`, `ui/src/fold.ts`.
-- Depends on: PR 2 only in context; may go before 139 to 141 if the operator prefers.
-- Separate, operator's: PR #915 (GOVERNANCE.md, gate-changing).
+- Built 2026-11-30, switched off (`TAINT_TABLE` stays `Ratified`). Commits (in order): A `8d8bf932`; amendment A2 text (145
+  part of `88c0f60e`: `specs/145` checked out from it, `compiled/` regenerated, with a `main-stack note:`); A2 `f3fdfd74`;
+  §2.3 text `99583856`. All picks were clean; no conflicts. (The charter-excerpt test fix `d003a4e5` reached main on its own
+  in #914; skipped. Slice G's charter text is on main, #917.)
+- Tracker: `tracker/145/{A,A2}.md` (their `eval_waived` lines are accepted: 140 F is in the base).
+- No 144 lines to hold back: 145 A predates 144 on knowledge-v2, and A2's diff names no 144 code. After the stack,
+  `crates/delphi-core/`, `mission.rs`, `artifacts.rs`, `merge_class.rs`, `ui/src/fold.ts` and `specs/145` equal
+  `615aced7~1` (knowledge-v2 just before 145 B).
+- **145 B (`615aced7`) is left out and moves to its own follow-up after PR 8** (below): it depends on 144 B.
+- Gates: test (6273 passed, 0 failed), clippy and lint pass on the head; `cargo check` passes on every commit's code and
+  lint on every commit. Pty and app tests skipped locally (`node_modules` absent).
 
 ## PR 8: spec 144, pages built from evidence
 
@@ -276,6 +278,11 @@ Planned before the build (kept for the record):
 
 ## Follow-ups (small, after PR 8)
 
+- **145 B** (one PR, spec 145, right after PR 8): `615aced7`, switching the gate on (`TAINT_TABLE = WhatLeaves`). Checked
+  2026-11-30: it depends on 144 B (`ec43f446`), which adds `retrieval::held_for` (145 B rewrites `held_by_default` as
+  `held_for(TAINT_TABLE, ..)` and renames 142 B's rule `does_not_act`); it changes 144 B's and 144 A4-S5's tests and
+  `include_research`; and it writes paragraphs into `tracker/144/B.md` (PR 8) and `tracker/142/B.md` (3b). Tracker
+  `145/B.md`.
 - **140 A1** (one PR, spec 140): amendment text `4dd23067` and the 140 part of `59e3fd80`; `2cec06bd`; `88df6f7f`; tracker
   `140/A1.md`. Needs 144 B.
 - **139 A1 and H′** (one PR, spec 139): amendment texts (139 parts of `24cba69c` and `88c0f60e`); `7d314aba`; `1081cde4`;
