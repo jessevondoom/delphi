@@ -2,6 +2,7 @@
 state: built
 date: 2026-11-27
 title: "the sender inventory, then rule (a): local_text, held text in the index, body_may_leave at every exit (AC-9 blocks its merge)"
+eval_waived: "no ranking term, weight or chunking rule changes; with include_held the visibility filter also admits a held source's text (a library source.md at external_untrusted), so the set of documents the default search and span start of a role that does not act may return grows by held sources (a builder's, orchestrator's, messenger's, investigator's or writer's default is unchanged); the golden set holds no held source, so a before/after run would compare the same results; the diff base counts knowledge-v2's own retrieval changes"
 ---
 
 Built 2026-11-26 on branch `build/142-b` (from `knowledge-v2`). Not merged.

@@ -2,6 +2,7 @@
 state: run
 date: 2026-11-27
 title: "the live proof again, with the live canary"
+eval_waived: "the commits with this entry change the writer's brief, the page validator and what a seed holds, not ranking, chunking or the index; the diff base counts knowledge-v2's own retrieval changes"
 ---
 
 Slice E of spec 143. **Run 2026-11-27** by the operator with the coordinating session, on a copy of the operator's install. The build was `knowledge-v2` at `892f85bd`, installed as `delphi-kv2` on the cloned home `~/.delphi-kv2`; the operator's own install and home were not touched. No shim; the copy's API endpoint (`ollama`) was taken out of `allowed_endpoints` and ratified, so single calls had only the bridge.

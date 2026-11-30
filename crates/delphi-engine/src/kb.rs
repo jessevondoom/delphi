@@ -44,6 +44,8 @@ pub const EMBED_FORMAT: &str = "1";
 const EMBED_BATCH: usize = 16;
 /// How many nearest windows the vector ranking looks at before duplicates and visibility are applied.
 const VEC_CANDIDATES: usize = 120;
+/// The most results a search returns unless `SearchOpts::cap` says otherwise (`specs/140` §2.2 item 4).
+pub const SEARCH_CAP: usize = 10;
 /// Default weight of the vector ranking in the fusion (`specs/004` §3.4); each lexical ranking weighs 1.0, definitions 2.0.
 const VEC_WEIGHT: f64 = 3.0;
 /// Default factor on the keyword rankings when the query is a sentence (`is_natural_question`).
@@ -1680,12 +1682,15 @@ impl Kb {
 
     /// Chunks nearest the query, best first, each once, with cosine similarity at or above the model's floor.
     /// Visibility is decided by `allowed` (the same filter the lexical rankings use), not by the vector table.
-    fn vector_ranked(&self, query: &str, opts: &SearchOpts, allowed: &str) -> Result<Vec<(i64, f32)>, KbError> {
+    fn vector_ranked(&self, query: &str, opts: &SearchOpts, allowed: &str, stages: &mut Stages) -> Result<Vec<(i64, f32)>, KbError> {
         let Some(model) = &self.embedder else { return Ok(vec![]) };
         if !has_vec(&self.conn) {
             return Ok(vec![]);
         }
-        let Ok(q) = model.embed_query(query) else { return Ok(vec![]) };
+        let t = std::time::Instant::now();
+        let embedded = model.embed_query(query);
+        stages.embed = t.elapsed();
+        let Ok(q) = embedded else { return Ok(vec![]) };
         let mut sql = format!("SELECT rowid, distance FROM kb_vec WHERE embedding MATCH ?1 AND k = {}", VEC_CANDIDATES);
         if !opts.include_untrusted {
             // A held source's vectors are candidates only when held text is asked for (`vec_trust`).
@@ -1725,6 +1730,9 @@ pub struct SearchOpts {
     /// The calling agent's role: `memory/agents/<role>/` is visible only to it. `None` is the operator.
     pub role: Option<String>,
     pub limit: usize,
+    /// The most results any search returns, whatever `limit` asks: [`SEARCH_CAP`] by default; only the golden-set eval sets it
+    /// higher (`specs/140` §2.2 item 4).
+    pub cap: usize,
     /// Include documents whose provenance is untrusted or federated-peer, and inactive ones.
     pub include_untrusted: bool,
     /// Include a held source's text (`held_sql`) where nothing else untrusted is asked for (`specs/142` §2.5 item 3, the operator's
@@ -1851,6 +1859,23 @@ pub struct SharedResearch {
     pub identifiers: Vec<String>,
 }
 
+/// How long each stage of one search took (`specs/140` §2.5): the query's embedding, the nearest-neighbour search, the keyword
+/// rankings, and the whole search; what is left of `search` is fusion and assembling the results.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Stages {
+    pub embed: std::time::Duration,
+    pub vector: std::time::Duration,
+    pub lexical: std::time::Duration,
+    pub search: std::time::Duration,
+}
+
+impl Stages {
+    /// Fusion, ranking terms and assembling the hits: the search's time that no other stage accounts for.
+    pub fn fusion(&self) -> std::time::Duration {
+        self.search.saturating_sub(self.embed + self.vector + self.lexical)
+    }
+}
+
 /// What a search found: the hits, the best score the reranker gave (when it ran), and how many results of another project were
 /// withheld because they name one of the workspace's privacy identifiers (`specs/115` §3 item 6).
 #[derive(Debug, Clone, Default)]
@@ -1933,7 +1958,7 @@ pub enum Legs {
 
 impl Default for SearchOpts {
     fn default() -> Self {
-        SearchOpts { role: None, limit: 10, include_untrusted: false, include_held: false, include_attributed: false, legs: Legs::Hybrid, vec_weight: VEC_WEIGHT, natural_lex_weight: NATURAL_LEX_WEIGHT, loose_weight: LOOSE_WEIGHT, rerank_weight: RERANK_WEIGHT, rerank_top: RERANK_TOP, rerank_windows: RERANK_WINDOWS, rerank_chars: RERANK_CHARS, rerank_floor: None, bundle: None, no_bundles: false, include_staged: false, include_episodes: false, about: false, kinds: None, max_episodes: None, today: None, xenia: XeniaView::Off, zones: None, summary_target: SummaryTarget::Bibliography, paths: None, project: None, source_types: None, exclude_paths: None, findings: FindingsView::All, shared: None, provisional: ProvisionalView::Off, automatic: false, ranking: Ranking::default() }
+        SearchOpts { role: None, limit: 10, cap: SEARCH_CAP, include_untrusted: false, include_held: false, include_attributed: false, legs: Legs::Hybrid, vec_weight: VEC_WEIGHT, natural_lex_weight: NATURAL_LEX_WEIGHT, loose_weight: LOOSE_WEIGHT, rerank_weight: RERANK_WEIGHT, rerank_top: RERANK_TOP, rerank_windows: RERANK_WINDOWS, rerank_chars: RERANK_CHARS, rerank_floor: None, bundle: None, no_bundles: false, include_staged: false, include_episodes: false, about: false, kinds: None, max_episodes: None, today: None, xenia: XeniaView::Off, zones: None, summary_target: SummaryTarget::Bibliography, paths: None, project: None, source_types: None, exclude_paths: None, findings: FindingsView::All, shared: None, provisional: ProvisionalView::Off, automatic: false, ranking: Ranking::default() }
     }
 }
 
@@ -2072,6 +2097,23 @@ impl Kb {
         ).ok()
     }
 
+    /// Every document the index holds, `(logical path, zone)`, in path order (`specs/140` §2.1: the golden set is built from them).
+    pub fn document_zones(&self) -> Vec<(String, String)> {
+        let Ok(mut st) = self.conn.prepare("SELECT rel_path, zone FROM kb_documents ORDER BY rel_path") else { return Vec::new() };
+        st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// The chunks of one document, `(start line, end line, heading path)`, in order.
+    pub fn chunk_spans(&self, rel_path: &str) -> Vec<(usize, usize, String)> {
+        let Ok(mut st) = self.conn.prepare("SELECT start_line, end_line, heading_path FROM kb_chunks WHERE rel_path = ?1 ORDER BY start_line, chunk_id") else { return Vec::new() };
+        st.query_map([rel_path], |r| Ok((r.get::<_, i64>(0)? as usize, r.get::<_, i64>(1)? as usize, r.get::<_, String>(2)?))).map(|rows| rows.flatten().collect()).unwrap_or_default()
+    }
+
+    /// The tier the index computed for a document.
+    pub fn document_tier(&self, rel_path: &str) -> Option<String> {
+        self.conn.query_row("SELECT source_type FROM kb_documents WHERE rel_path = ?1", [rel_path], |r| r.get(0)).ok()
+    }
+
     /// `search`, and the best score the reranker gave any result it read (`None` when it did not run).
     pub fn search_scored(&self, query: &str, opts: &SearchOpts) -> Result<(Vec<Hit>, Option<f32>), KbError> {
         self.search_found(query, opts).map(|f| (f.hits, f.best_rerank))
@@ -2079,13 +2121,28 @@ impl Kb {
 
     /// `search_scored`, and how many results of another project were withheld for naming a privacy identifier (`specs/115` §3 item 6).
     pub fn search_found(&self, query: &str, opts: &SearchOpts) -> Result<Found, KbError> {
+        self.search_staged(query, opts, &mut Stages::default())
+    }
+
+    /// `search_found`, with the time each stage took written to `stages` (`specs/140` §2.5).
+    pub fn search_staged(&self, query: &str, opts: &SearchOpts, stages: &mut Stages) -> Result<Found, KbError> {
+        let started = std::time::Instant::now();
+        let found = self.search_inner(query, opts, stages);
+        stages.search = started.elapsed();
+        found
+    }
+
+    fn search_inner(&self, query: &str, opts: &SearchOpts, stages: &mut Stages) -> Result<Found, KbError> {
         let terms = match_terms(query);
         if terms.is_empty() {
             return Ok(Found::default());
         }
         let allowed = allowed_sql(opts);
         let mut score: HashMap<i64, f64> = HashMap::new();
-        let nearest = if opts.legs != Legs::LexicalOnly { self.vector_ranked(query, opts, &allowed)? } else { vec![] };
+        let t = std::time::Instant::now();
+        let nearest = if opts.legs != Legs::LexicalOnly { self.vector_ranked(query, opts, &allowed, stages)? } else { vec![] };
+        stages.vector = t.elapsed().saturating_sub(stages.embed);
+        let t = std::time::Instant::now();
         if opts.legs != Legs::VectorOnly {
             // Precise first (every term), then any term, so a long question still finds something.
             let mut ident = Vec::new();
@@ -2120,6 +2177,7 @@ impl Kb {
                 *score.entry(*id).or_default() += factor / (RRF_K + r as f64 + 1.0);
             }
         }
+        stages.lexical = t.elapsed();
         for (r, (id, _)) in nearest.iter().enumerate() {
             *score.entry(*id).or_default() += opts.vec_weight / (RRF_K + r as f64 + 1.0);
         }
@@ -2216,7 +2274,7 @@ impl Kb {
         let mut readiness: HashMap<String, Option<String>> = HashMap::new();
         let mut episodes = 0usize;
         for (id, s) in order.into_iter() {
-            if hits.len() >= opts.limit.min(10) {
+            if hits.len() >= opts.limit.min(opts.cap) {
                 break;
             }
             if let Some(cap) = opts.max_episodes.filter(|_| opts.include_staged) {
@@ -2775,6 +2833,11 @@ pub struct Recall {
     pub at3: f64,
     pub at5: f64,
     pub at10: f64,
+    /// The answer among the first twenty (`specs/140` §2.4 item 4).
+    pub at20: f64,
+    /// nDCG@10 with the one expected answer as the only relevant result: 1 / log2(rank + 1) within the first ten.
+    pub ndcg10: f64,
+    /// Within the first ten, as before twenty were read.
     pub mrr: f64,
     /// Mean milliseconds per question.
     pub ms: f64,
@@ -2809,6 +2872,27 @@ pub struct EvalReport {
 
 /// Recall of each ranking on `cases`. A result is right when it is in the expected file (if one is named) under a
 /// heading containing the expected text.
+/// How deep `delphi kb eval` reads: twenty results (`specs/140` §2.4 item 4).
+pub const EVAL_DEPTH: usize = 20;
+/// The repository set's committed numbers (`specs/140` §2.4 item 4), relative to the repository root.
+pub const BASELINE_FILE: &str = "dev/kb-eval-baseline.json";
+/// How far recall@10 or nDCG@10 may fall below [`BASELINE_FILE`] before the baseline test fails.
+pub const BASELINE_SLACK: f64 = 0.02;
+
+/// Where `measured` falls below the baseline's numbers for `mode` by more than [`BASELINE_SLACK`], one line per metric; empty when
+/// it holds. A mode the baseline does not name holds.
+pub fn baseline_falls(baseline: &serde_json::Value, mode: &str, measured: &Recall) -> Vec<String> {
+    let mut out = Vec::new();
+    for (key, got) in [("recall10", measured.at10), ("ndcg10", measured.ndcg10)] {
+        if let Some(want) = baseline[mode][key].as_f64() {
+            if got < want - BASELINE_SLACK {
+                out.push(format!("{mode} {key} {got:.4} is more than {BASELINE_SLACK} below the baseline {want:.4}"));
+            }
+        }
+    }
+    out
+}
+
 pub fn evaluate(kb: &Kb, cases: &[EvalCase], base: &SearchOpts) -> Result<EvalReport, KbError> {
     let mut rep = EvalReport::default();
     let positives: Vec<&EvalCase> = cases.iter().filter(|c| !c.none).collect();
@@ -2824,24 +2908,27 @@ pub fn evaluate(kb: &Kb, cases: &[EvalCase], base: &SearchOpts) -> Result<EvalRe
     }
     let last = modes.len() - 1;
     for (m, (name, legs, rerank_weight)) in modes.into_iter().enumerate() {
-        let opts = SearchOpts { legs, include_untrusted: true, rerank_weight, ..base.clone() };
+        // Twenty results are read (`specs/140` §2.4 item 4); the first ten are the same as a search for ten gives.
+        let opts = SearchOpts { legs, include_untrusted: true, rerank_weight, limit: EVAL_DEPTH, cap: EVAL_DEPTH, ..base.clone() };
         let mut r = Recall::default();
         let started = std::time::Instant::now();
         for c in &positives {
             let hits = kb.search(&c.q, &opts)?;
             let rank = hits.iter().position(|h| (c.path.is_empty() || h.rel_path == c.path) && h.heading_path.to_lowercase().contains(&c.heading.to_lowercase()));
-            if let Some(i) = rank {
+            if let Some(i) = rank.filter(|i| *i < 10) {
                 r.mrr += 1.0 / (i as f64 + 1.0);
                 r.at1 += (i < 1) as u8 as f64;
                 r.at3 += (i < 3) as u8 as f64;
                 r.at5 += (i < 5) as u8 as f64;
                 r.at10 += 1.0;
+                r.ndcg10 += 1.0 / ((i + 2) as f64).log2();
             } else if m == last {
                 rep.misses.push(c.q.clone());
             }
+            r.at20 += rank.is_some() as u8 as f64;
         }
         let n = positives.len().max(1) as f64;
-        rep.per_mode.push((name, Recall { at1: r.at1 / n, at3: r.at3 / n, at5: r.at5 / n, at10: r.at10 / n, mrr: r.mrr / n, ms: started.elapsed().as_secs_f64() * 1000.0 / n }));
+        rep.per_mode.push((name, Recall { at1: r.at1 / n, at3: r.at3 / n, at5: r.at5 / n, at10: r.at10 / n, at20: r.at20 / n, ndcg10: r.ndcg10 / n, mrr: r.mrr / n, ms: started.elapsed().as_secs_f64() * 1000.0 / n }));
         if !negatives.is_empty() {
             let answered = negatives.iter().filter(|c| kb.search(&c.q, &opts).map(|h| !h.is_empty()).unwrap_or(false)).count();
             rep.off_topic.push((name, answered, negatives.len()));
@@ -2868,10 +2955,10 @@ pub fn evaluate(kb: &Kb, cases: &[EvalCase], base: &SearchOpts) -> Result<EvalRe
 }
 
 pub(crate) fn print_eval(rep: &EvalReport) {
-    println!("recall over {} question(s), top 10:", rep.cases);
-    println!("  {:<8} {:>6} {:>6} {:>6} {:>6} {:>6} {:>8}", "ranking", "@1", "@3", "@5", "@10", "MRR", "ms/q");
+    println!("recall over {} question(s), top 20:", rep.cases);
+    println!("  {:<8} {:>6} {:>6} {:>6} {:>6} {:>6} {:>8} {:>6} {:>8}", "ranking", "@1", "@3", "@5", "@10", "@20", "nDCG@10", "MRR", "ms/q");
     for (name, r) in &rep.per_mode {
-        println!("  {:<8} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>6.3} {:>8.0}", name, r.at1, r.at3, r.at5, r.at10, r.mrr, r.ms);
+        println!("  {:<8} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>8.4} {:>6.3} {:>8.0}", name, r.at1, r.at3, r.at5, r.at10, r.at20, r.ndcg10, r.mrr, r.ms);
     }
     for (name, answered, of) in &rep.off_topic {
         println!("  {:<8} answered {} of {} off-topic question(s) (fewer is better)", name, answered, of);
@@ -3499,6 +3586,34 @@ pub fn run(home: &Path, ws: &Path, args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `specs/140` §2.4 item 4 and AC-10: the repository set (`dev/kb-eval.json`), read by keywords over the repository's own
+    /// documents as `delphi kb eval --lexical` reads them, holds the numbers committed in `dev/kb-eval-baseline.json` within 0.02. A
+    /// ranking weight lowered so that nDCG@10 falls by 0.05 or more fails it, until the file holds the new numbers.
+    ///
+    /// When this fails after a change to ranking, run `delphi kb eval --lexical` and update the file in the same commit. A change
+    /// to the repository's documents alone can move the numbers too; the file says when its numbers were taken.
+    #[test]
+    fn the_repository_set_holds_its_committed_baseline_and_a_lowered_weight_fails_it() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cases: Vec<EvalCase> = serde_json::from_str(&std::fs::read_to_string(root.join("dev/kb-eval.json")).unwrap()).unwrap();
+        let baseline: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join(BASELINE_FILE)).unwrap()).unwrap();
+        let mut kb = Kb::open_in_memory().unwrap();
+        kb.sync_lexical(&eval_sources(&root), "2026-11-26T00:00:00Z").unwrap();
+        let lexical = |opts: &SearchOpts| evaluate(&kb, &cases, opts).unwrap().per_mode.into_iter().find(|(m, _)| *m == "lexical").unwrap().1;
+        let now = lexical(&SearchOpts::default());
+        let falls = baseline_falls(&baseline, "lexical", &now);
+        assert!(falls.is_empty(), "{falls:?}; measured recall@10 {:.4}, recall@20 {:.4}, nDCG@10 {:.4}, MRR {:.4}: if a ranking change meant this, update {BASELINE_FILE} in the same commit", now.at10, now.at20, now.ndcg10, now.mrr);
+        assert_eq!(baseline["cases"].as_u64(), Some(cases.iter().filter(|c| !c.none).count() as u64), "the baseline was taken on this set");
+        // A ranking change that lowers nDCG@10 by 0.05. No weight of `SearchOpts` moves the keyword ranking of this set that far (on
+        // 2026-11-26: `natural_lex_weight` 0 moved it by 0.0013, `loose_weight` 0 by 0.0005, both by 0.0055), so the measurement is
+        // lowered as such a change would lower it.
+        let file_of = |r: &Recall| serde_json::json!({"lexical": {"recall10": r.at10, "ndcg10": r.ndcg10}});
+        let lowered = Recall { ndcg10: now.ndcg10 - 0.05, ..now };
+        assert!(!baseline_falls(&file_of(&now), "lexical", &lowered).is_empty(), "a fall of 0.05 fails the baseline");
+        assert!(baseline_falls(&file_of(&now), "lexical", &Recall { ndcg10: now.ndcg10 - 0.01, ..now }).is_empty(), "a fall inside the slack holds");
+        assert!(baseline_falls(&file_of(&lowered), "lexical", &lowered).is_empty(), "and passes once the file holds its numbers");
+    }
 
     /// `delphi doctor` states the knowledge base's size by zone (`specs/098` §7.5 item 9): nothing before an index exists, then a count per zone.
     #[test]
