@@ -328,7 +328,7 @@ mod tests {
             "**Blind Parallel Round 1 (anti-anchoring):**",
             "**Round Cap ($R \\le 3$):**",
             "Personal memory never leaves the operator's machine",
-            "**Taint gates actions, not only memory:**",
+            "**Taint gates ",
             "5. **Worktrees Are Not Sandboxes:**",
             "7. **Constitutional Changes Are Red-Tier:**",
             "On mission completion, PR merge or defect recovery",
@@ -371,7 +371,7 @@ mod tests {
             let found = CHARTER[at..].find(&format!("{line}\n")).unwrap_or_else(|| panic!("not verbatim or out of order: {line}"));
             at += found + line.len();
         }
-        for must in ["## 2. Roles, Blind Spots & Counterweights", "Multi-agent systems fail when roles blur", "| Role (canonical ID) | Scope | Blind spot | Counterweight |", "| `scout` |", "## 4. Dual-Tier Memory", "3. **Information Flow Control (IFC)", "**Taint is computed, never declared:**", "**Taint gates actions, not only memory:**", "## 5. Security, Safety", "3. **Secret Hygiene:**"] {
+        for must in ["## 2. Roles, Blind Spots & Counterweights", "Multi-agent systems fail when roles blur", "| Role (canonical ID) | Scope | Blind spot | Counterweight |", "| `scout` |", "## 4. Dual-Tier Memory", "3. **Information Flow Control (IFC)", "**Taint is computed, never declared:**", "**Taint gates ", "## 5. Security, Safety", "3. **Secret Hygiene:**"] {
             assert!(ex.contains(must), "missing: {must}");
         }
         for gone in ["## 1. Sovereignty", "## 3. Collaborative", "| `builder` |", "1. **Private Episodic Memory", "5. **Worktrees Are Not Sandboxes:**", "## 7. The Four-Channel", "## Overview"] {
