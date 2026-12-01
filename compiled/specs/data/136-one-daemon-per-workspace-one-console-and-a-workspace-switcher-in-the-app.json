@@ -58,103 +58,109 @@
     },
     {
       "level": 3,
-      "line": 190,
+      "line": 201,
       "number": "3.3",
       "title": "Names, not ids"
     },
     {
       "level": 3,
-      "line": 201,
+      "line": 212,
       "number": "3.4",
       "title": "The list of workspaces"
     },
     {
       "level": 3,
-      "line": 214,
+      "line": 225,
       "number": "3.5",
       "title": "One app key per home"
     },
     {
       "level": 3,
-      "line": 227,
+      "line": 242,
       "number": "3.6",
       "title": "The title row and the list"
     },
     {
       "level": 3,
-      "line": 251,
+      "line": 266,
       "number": "3.7",
       "title": "The app does more without the console doing less"
     },
     {
       "level": 3,
-      "line": 263,
+      "line": 278,
       "number": "3.8",
       "title": "The spawn-site gate covers the app (S6a)"
     },
     {
       "level": 2,
-      "line": 267,
+      "line": 282,
       "number": "4",
       "title": "Authority"
     },
     {
       "level": 2,
-      "line": 283,
+      "line": 298,
       "number": "5",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 324,
+      "line": 339,
       "number": "6",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 368,
+      "line": 385,
       "number": "7",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 392,
+      "line": 409,
       "number": "8",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 401,
+      "line": 418,
       "number": "9",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 415,
+      "line": 432,
       "number": "10",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 419,
+      "line": 436,
       "number": "10.1",
       "title": "Council `t_0005` (2026-12-01)"
     },
     {
       "level": 3,
-      "line": 444,
+      "line": 461,
       "number": "10.2",
       "title": "Earlier reviews"
     },
     {
       "level": 3,
-      "line": 449,
+      "line": 466,
       "number": "10.3",
+      "title": "Architect's refinements: help `t_0006` (2026-12-01)"
+    },
+    {
+      "level": 3,
+      "line": 480,
+      "number": "10.4",
       "title": "Still needed"
     },
     {
       "level": 2,
-      "line": 453,
+      "line": 484,
       "number": "11",
       "title": "The G1 Council's changes, and where they are"
     }
@@ -162,7 +168,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md",
-    "sha256": "e6f178a6d9ce3ccc772e062b941ea0e0f9a68957ee9cbaf76c6a12cc5d85ee1e"
+    "sha256": "493f9a8e8c0d164bd18987530bd06740a4876758560318674d0773695d2ad62f"
   },
   "source_status_at_hash": {
     "line": {
@@ -175,7 +181,7 @@
       },
       "text": "status: approved   # by the operator on 2026-12-01: \"yes both 137 ans 136 are approved\"; the Council review on the record (t_0005) followed, and its changes are applied in §10"
     },
-    "sha256": "e6f178a6d9ce3ccc772e062b941ea0e0f9a68957ee9cbaf76c6a12cc5d85ee1e",
+    "sha256": "493f9a8e8c0d164bd18987530bd06740a4876758560318674d0773695d2ad62f",
     "word": "approved"
   },
   "spec": {
@@ -190,10 +196,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4059,
+      "end": 4170,
       "end_line": 35,
       "line": 35,
-      "start": 3657
+      "start": 3768
     },
     "text": "A workspace has exactly one daemon and at most one driving console. A second of either stops with a clear message instead of racing the first. With that guarantee the desktop app can treat the workspace as the thing the operator picks: the title row shows its name beside the connection dot, and clicking the name lists every workspace in the home, running or not. Picking a running one attaches to it."
   }
