@@ -6,6 +6,7 @@ import { openBridge, type Bridge } from './bridge.ts';
 import { showStart, switchable, type DaemonList } from './daemons.ts';
 import { load, save, type Prefs, type Screen } from './prefs.ts';
 import { canAsk, connWords, refusalWords, requestStates } from './requests.ts';
+import { canRunJobs } from './jobs.ts';
 import { Activity } from './screens/Activity.tsx';
 import { Council } from './screens/Council.tsx';
 import { Encyclopedia } from './screens/Encyclopedia.tsx';
@@ -211,7 +212,7 @@ export function App() {
         ) : prefs.screen === 'council' ? (
           <Council key={council} info={info} state={state} events={events} light={light} pick={council} />
         ) : prefs.screen === 'knowledge' ? (
-          <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} ask={ask} />
+          <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} ask={ask} jobs={{ can: !!bridge && bridge.kind === 'app' && canRunJobs(conn), send: asker.send }} />
         ) : prefs.screen === 'encyclopedia' ? (
           <Asking.Provider value={asker}>
             <Encyclopedia key={visit} bridge={bridge} info={info} light={light} searchKb={(q) => { setAsk(q); setVisit((v) => v + 1); update({ screen: 'knowledge' }); }} />

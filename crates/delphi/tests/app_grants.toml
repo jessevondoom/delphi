@@ -58,3 +58,16 @@ name = "update"
 methods = [
     "app.update_apply",
 ]
+
+# The jobs behind the app's buttons (spec 143 section 2.8 item 2, slice F part 3): what a job would meet at the single-turn bridge now,
+# and the three jobs the operator can start by hand from the app (the due topic pages, a consolidation pass, the claims waiting for the
+# validator). Each runs as the operator's command, held to the bridge's limits; past the daily cap only with the app's typed dialog, never
+# past the ceiling. Never given at pairing; `delphi app grant <name> jobs` gives it.
+[[grant]]
+name = "jobs"
+methods = [
+    "bridge.preflight",
+    "pages.rebuild",
+    "memory.consolidate",
+    "validation.pending",
+]

@@ -19,6 +19,15 @@ use crate::client::Method;
 
 /// The most typed text a request carries, in characters (the daemon's bound; each command has a tighter one of its own).
 pub const TEXT_MAX: usize = 2_000;
+/// How many waiting claims the app's "check waiting claims" button asks the validator about: what `delphi kb validate --pending` does.
+pub const JOB_VALIDATION_LIMIT: u64 = 20;
+
+/// A job the app has a button for (spec 143 §2.8 item 2), by the daemon's name: the due topic pages, a consolidation pass, the claims
+/// waiting for the validator.
+fn job(v: &Value) -> Option<&'static str> {
+    ["pages", "consolidation", "validation"].into_iter().find(|j| v.as_str() == Some(*j))
+}
+
 /// The longest section anchor (the daemon's bound).
 const ANCHOR_MAX: usize = 80;
 
@@ -79,6 +88,20 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
         // The update takes no parameter at all: whatever the window hands over is dropped, and the daemon names the release.
         "update.apply" => (Method::UpdateApply, json!({})),
         "page.dispute" => (Method::PageDispute, json!({ "claim": id(&arg["claim"])?, "note": typed(&arg["note"]).filter(|n| !n.is_empty())? })),
+        // The jobs of spec 143 §2.8 item 2: a job's name, and for a start whether the operator passed the app's typed dialog.
+        "job.preflight" => (Method::BridgePreflight, json!({ "job": job(&arg["job"])? })),
+        "job.start" => {
+            let confirmed = match &arg["confirmed"] {
+                Value::Null => false,
+                Value::Bool(b) => *b,
+                _ => return None,
+            };
+            match job(&arg["job"])? {
+                "pages" => (Method::PagesRebuild, json!({ "due": true, "confirmed": confirmed })),
+                "consolidation" => (Method::MemoryConsolidate, json!({ "confirmed": confirmed })),
+                _ => (Method::ValidationPending, json!({ "confirmed": confirmed, "limit": JOB_VALIDATION_LIMIT })),
+            }
+        }
         _ => return None,
     })
 }
@@ -146,6 +169,31 @@ mod tests {
         assert_eq!(Method::UpdateApply.name(), "app.update_apply");
         for not in ["update", "update.apply ", "app.update_apply", "update.check", "update.approve"] {
             assert!(request(not, &json!({})).is_none(), "{not}");
+        }
+    }
+
+    /// Spec 143 §2.8 item 2: the window names a job and, to start it, whether its dialog passed. The pages job is the due pages only;
+    /// nothing else the window hands over (a slug, `all`, a limit, a mode) is passed on, and a job of another name refuses the request.
+    #[test]
+    fn a_job_button_names_its_job_and_nothing_else() {
+        let extra = json!({"slug": "tides", "all": true, "limit": 999, "mode": "auto", "stale_writer": true});
+        let with = |j: &str, c: Value| { let mut a = extra.clone(); a["job"] = json!(j); a["confirmed"] = c; a };
+        assert_eq!(request("job.preflight", &with("pages", Value::Null)).unwrap(), (Method::BridgePreflight, json!({"job": "pages"})));
+        assert_eq!(request("job.start", &with("pages", json!(true))).unwrap(), (Method::PagesRebuild, json!({"due": true, "confirmed": true})));
+        assert_eq!(request("job.start", &with("consolidation", Value::Null)).unwrap(), (Method::MemoryConsolidate, json!({"confirmed": false})));
+        assert_eq!(request("job.start", &with("validation", json!(false))).unwrap(), (Method::ValidationPending, json!({"confirmed": false, "limit": 20})));
+        for bad in ["summaries", "session_summaries", "Pages", "", "pages "] {
+            assert!(request("job.start", &json!({"job": bad})).is_none(), "{bad:?}");
+            assert!(request("job.preflight", &json!({"job": bad})).is_none(), "{bad:?}");
+        }
+        for c in [json!("yes"), json!(1), json!([true])] {
+            assert!(request("job.start", &json!({"job": "pages", "confirmed": c})).is_none(), "{c}");
+        }
+        let all: Vec<Method> = [("job.preflight", "pages"), ("job.start", "pages"), ("job.start", "consolidation"), ("job.start", "validation")].iter().map(|(w, j)| request(w, &json!({"job": j})).unwrap().0).collect();
+        assert_eq!(all, Method::JOBS);
+        assert!(all.iter().all(|m| m.asks() && m.grant() == "jobs" && !m.paired_only()));
+        for not in ["bridge.preflight", "pages.rebuild", "memory.consolidate", "validation.pending", "job", "job.run"] {
+            assert!(request(not, &json!({"job": "pages"})).is_none(), "{not}");
         }
     }
 
