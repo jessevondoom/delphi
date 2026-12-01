@@ -309,3 +309,16 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 - a topic with three citable sources and no answer gets an outline seed, and its rebuild reaches the writer;
 - a topic with no citable source is still waiting for material;
 - the outline seed carries no sentence beyond titles and headings, and passes the seed check.
+
+## 11. Amendment 139-A2: learning from validation, trimmed to what the operator and agents use (2026-11-29)
+
+> **Approved by the operator on 2026-11-29:** "the plan is approved and yes to 145 provenance. go", on the architect's plan held in the host after the operator's ruling: "consider loosening our validation efforts. Perfect data that is unusable is no good to anyone."
+
+Slice H becomes slice **H'** (8 h).
+1. **`pages history <slug>`:** each version with its marks by class, `citations_repointed` and the spot-check line.
+2. **A health line:** pages by marks, and pages awaiting idle validation.
+3. **The disputes queue:** every `failed verification` and Contested unit, in one list the operator or an agent can resolve. Resolving one re-validates that unit only.
+4. **Refresh by unit:** when a cited source changes or a statement gains a claim, only the affected units are rechecked.
+5. **Repeated classes:** a mark class that repeats across pages becomes a staged note for the writer's brief. It is ratified in `/retro`, never applied by itself (charter §7).
+
+The app's panel and the note entry point of §2.7 item 2 stand.

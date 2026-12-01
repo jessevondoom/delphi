@@ -4331,6 +4331,30 @@ impl EngineService {
         lib.dispute_claim(p["claim"].as_str().unwrap_or(""), p["note"].as_str().unwrap_or("")).map_err(|e| err(code::INVALID_PARAMS, e))
     }
 
+    /// `pages.dispute_answer {slug, unit, answer, note, confirmed}` (`specs/139` §11 item 3): the operator's answer to a disputed unit
+    /// of a topic page (`keep`, `drop`, or `note` with its text), from a console only. The answer is recorded and that unit alone is
+    /// judged again, as the job `validation` started by a command: `off` through the bridge refuses before anything is written, past a
+    /// limit only `confirmed`, never past the ceiling.
+    async fn pages_dispute_answer(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        use crate::library::page_learn::Answer;
+        need_console(&ctx)?;
+        let answer = match (p["answer"].as_str(), p["note"].as_str()) {
+            (Some("keep"), _) => Answer::Keep,
+            (Some("drop"), _) => Answer::Drop,
+            (Some("note"), Some(t)) => Answer::Note(t.to_string()),
+            _ => return Err(err(code::INVALID_PARAMS, "answer is keep, drop, or note with its text")),
+        };
+        let unit = p["unit"].as_u64().ok_or_else(|| err(code::INVALID_PARAMS, "unit is the statement's number"))? as usize;
+        let slug = p["slug"].as_str().unwrap_or("").to_string();
+        let confirmed = p["confirmed"].as_bool().unwrap_or(false);
+        let job = crate::daemon_notice::Job::Validation;
+        if let Some(why) = command_stop(self.engine.bridge_preflight(job, self.engine.judge_key(None).as_ref()), confirmed, VALIDATION_OFF) {
+            return Err(err(code::INVALID_PARAMS, why));
+        }
+        let engine = self.engine.clone();
+        crate::daemon_notice::in_command(job, confirmed, async move { engine.page_dispute_answer(&slug, unit, &answer).await }).await.map_err(|e| err(code::INVALID_PARAMS, e))
+    }
+
     async fn pages_promote(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         let lib = crate::library::Library::in_home(&self.engine.ws.home);
@@ -6179,6 +6203,7 @@ impl Extension for ServiceExt {
                 "memory.role" => svc.memory_role(params, ctx).await,
                 "changes.since" => svc.changes_since(params, ctx).await,
                 "pages.dispute" => svc.pages_dispute(params, ctx).await,
+                "pages.dispute_answer" => svc.pages_dispute_answer(params, ctx).await,
                 "pages.promote" => svc.pages_promote(params, ctx).await,
                 "digest.act" => svc.digest_act(params, ctx).await,
                 "library.acquire" => svc.library_acquire(ctx).await,

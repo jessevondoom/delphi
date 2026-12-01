@@ -17,6 +17,13 @@
 //! 6. what today's search returns (`topic_gather::gather`), to fill what is left; never a library source's text or excerpts;
 //! 7. the live claims of the followed topics, when there are any.
 //!
+//! **The outline seed** (`specs/139` §10, amendment A1): a topic whose rows 1 to 4 give no span but whose records read sources that hold
+//! citable text (`specs/144` §2.1 item 1) gets a seed built by code from those sources alone ([`Row::Outline`]): a lead that is the
+//! topic's question, then one `## ` section per source, under the source's title, listing that source's own headings as its stored text
+//! holds them, and a bibliography. It cites each source (`[s-<id>]`) for its title only, and its page is labelled [`OUTLINE_BANNER`]. It
+//! holds no sentence beyond titles and headings. Such a topic is not `waiting for material`; only one with no span and no source with
+//! citable text is.
+//!
 //! **Caps** (§2.1 item 3): at most [`MAX_SPANS`] spans and [`MAX_BYTES`] of text; a span is at most [`SPAN_MAX`] and is cut at a
 //! paragraph (a longer section becomes several spans). Row 1 is never dropped. Inside a row the order is by path, then line (row 1:
 //! newest topic first, then file order), so the same files give the same seed, byte for byte.
@@ -60,15 +67,18 @@ pub enum Row {
     IngestFile = 5,
     Search = 6,
     Claim = 7,
+    /// The outline seed of `specs/139` §10 (A1): the topic's question and, per source read that holds citable text, its title and
+    /// headings. Only when rows 1 to 4 give nothing.
+    Outline = 8,
 }
 
 impl Row {
-    pub const ALL: [Row; 7] = [Row::Answer, Row::SourceRead, Row::Finding, Row::SharedSource, Row::IngestFile, Row::Search, Row::Claim];
+    pub const ALL: [Row; 8] = [Row::Answer, Row::SourceRead, Row::Finding, Row::SharedSource, Row::IngestFile, Row::Search, Row::Claim, Row::Outline];
 
     /// The `link` word of the table of §2.1 item 2.
     pub fn link(self) -> &'static str {
         match self {
-            Row::Answer | Row::SourceRead | Row::IngestFile | Row::Claim => "research_topic",
+            Row::Answer | Row::SourceRead | Row::IngestFile | Row::Claim | Row::Outline => "research_topic",
             Row::Finding => "session",
             Row::SharedSource => "shared_source",
             Row::Search => "search",
@@ -92,6 +102,7 @@ impl Row {
             Row::IngestFile => "ingested files",
             Row::Search => "search",
             Row::Claim => "claims",
+            Row::Outline => "outline from sources",
         }
     }
 }
@@ -121,9 +132,10 @@ pub struct Span {
 }
 
 impl Span {
-    /// The record a page check resolves the span's marker to. `None` for a claim, which resolves as itself.
+    /// The record a page check resolves the span's marker to. `None` for a claim, which resolves as itself, and for an outline span:
+    /// its marker names the library source (`s-<id>`), which resolves as a source, and its lead carries no marker.
     pub fn to_record(&self) -> Option<KbRecord> {
-        (self.row != Row::Claim).then(|| KbRecord {
+        (self.row != Row::Claim && self.row != Row::Outline).then(|| KbRecord {
             label: self.label.clone(),
             kind: self.kind.clone(),
             title: self.title.clone(),
@@ -150,7 +162,7 @@ pub struct Seed {
     /// Library sources the topic's records read that gave no span (no summary, no excerpt): named in the bibliography only.
     pub named_sources: Vec<String>,
     /// Spans each row would give before the caps.
-    pub offered: [usize; 7],
+    pub offered: [usize; 8],
     /// Every library source the followed topics' records read: the sources the seed page is checked against besides the block index.
     pub sources_read: Vec<String>,
 }
@@ -161,10 +173,33 @@ impl Seed {
     }
 
     /// The spans kept, by row.
-    pub fn counts(&self) -> [usize; 7] {
-        let mut out = [0usize; 7];
+    pub fn counts(&self) -> [usize; 8] {
+        let mut out = [0usize; 8];
         for s in &self.spans {
             out[s.row.number() - 1] += 1;
+        }
+        out
+    }
+
+    /// Is this the outline seed of `specs/139` §10 (built from the sources alone)?
+    pub fn is_outline(&self) -> bool {
+        self.spans.iter().any(|s| s.row == Row::Outline)
+    }
+
+    /// The library sources the outline seed has a section for, in seed order: each is cited for its title only, and the writer is given
+    /// its passages (`specs/144` §2.7 item 1).
+    pub fn outline_sources(&self) -> Vec<String> {
+        self.spans.iter().filter(|s| s.row == Row::Outline && s.kind == OUTLINE_SOURCE).filter_map(|s| s.label.strip_prefix("s-").map(String::from)).collect()
+    }
+
+    /// The sources the seed's page names in its bibliography without a span of their own words: [`Seed::named_sources`], then
+    /// [`Seed::outline_sources`].
+    pub fn bibliography_sources(&self) -> Vec<String> {
+        let mut out = self.named_sources.clone();
+        for id in self.outline_sources() {
+            if !out.contains(&id) {
+                out.push(id);
+            }
         }
         out
     }
@@ -604,6 +639,76 @@ fn row_claims(lib: &Library, side: &Value, ws: &Path, mask: &dyn Fn(&str) -> Str
     out
 }
 
+/// The kind of an outline seed's lead span (`specs/139` §10 item 1): the topic's question. It is rendered with no marker.
+pub const OUTLINE_LEAD: &str = "outline lead";
+/// The kind of an outline seed's span for one source: its title and headings, cited `[s-<id>]` for its title only.
+pub const OUTLINE_SOURCE: &str = "source outline";
+/// The most headings an outline section lists of one source.
+pub const OUTLINE_HEADINGS_MAX: usize = 24;
+
+/// A source's own headings, from its stored text: every Markdown heading outside a code fence, as one line, in order, once each, the
+/// heading that is its title left out; at most [`OUTLINE_HEADINGS_MAX`]. Words of a heading only: no sentence of its body.
+pub fn headings_of(text: &str, title: &str) -> Vec<String> {
+    let title = one_line(title).to_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    let mut fence = false;
+    for l in text.lines() {
+        let t = l.trim_start();
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = !fence;
+            continue;
+        }
+        let hashes = t.bytes().take_while(|b| *b == b'#').count();
+        if fence || !(1..=6).contains(&hashes) || !t[hashes..].starts_with(' ') {
+            continue;
+        }
+        let h = one_line(t[hashes..].trim().trim_end_matches('#').trim());
+        if h.is_empty() || h.to_lowercase() == title || out.iter().any(|x| x.eq_ignore_ascii_case(&h)) {
+            continue;
+        }
+        out.push(h);
+        if out.len() == OUTLINE_HEADINGS_MAX {
+            break;
+        }
+    }
+    out
+}
+
+/// The outline seed's spans (`specs/139` §10 item 1): a lead (the followed topic's question, else the topic's title), then, per source
+/// the records read that is public, not purged or retired, and holds citable text, its title and headings. Empty when there is no such
+/// source.
+fn row_outline(lib: &Library, side: &Value, fs: &[Followed], ids: &BTreeSet<String>, mask: &dyn Fn(&str) -> String) -> Vec<Span> {
+    let mut sources: Vec<Span> = Vec::new();
+    for id in ids {
+        let Some(meta) = lib.read_meta(id) else { continue };
+        if is_private(&meta) || !meta["purged"].is_null() || !meta["retired"].is_null() || !lib.citable_logged(id) {
+            continue;
+        }
+        let title = mask(&one_line(meta["title"].as_str().unwrap_or(id)));
+        let title = if title.is_empty() { id.clone() } else { title };
+        let heads: Vec<String> = lib.source_text(id).map(|t| headings_of(&t, &title)).unwrap_or_default().iter().map(|h| mask(h)).collect();
+        // A source with no heading of its own is listed by its title alone.
+        let text = if heads.is_empty() { title.clone() } else { heads.iter().map(|h| format!("- {h}")).collect::<Vec<_>>().join("\n") };
+        let rel = format!("library/sources/{}/headings", id);
+        let status = record_status(meta["status"].as_str().unwrap_or(""));
+        sources.push(Span { row: Row::Outline, label: format!("s-{id}"), kind: OUTLINE_SOURCE.into(), rel_path: rel, start_line: 1, end_line: 1, title, hash: text_hash(&text), text, status, topic: None });
+    }
+    if sources.is_empty() {
+        return sources;
+    }
+    let title = side["title"].as_str().unwrap_or("").to_string();
+    let question = fs.iter().find_map(|f| f.rec["question"].as_str().map(String::from)).unwrap_or_default();
+    let lead = if question.trim().is_empty() || norm_ws(&question).eq_ignore_ascii_case(&norm_ws(&title)) { title } else { question };
+    let lead = mask(&one_line(&lead));
+    let rel = fs.first().map(|f| format!("{}/record.json", f.rel)).unwrap_or_else(|| "library/topics".into());
+    let mut out = Vec::new();
+    if !lead.is_empty() {
+        out.push(Span { row: Row::Outline, label: label_of(false, &format!("{rel}#outline-lead"), 1), kind: OUTLINE_LEAD.into(), rel_path: rel, start_line: 1, end_line: 1, title: lead.clone(), hash: text_hash(&lead), text: lead, status: "○ not validated".into(), topic: fs.first().map(|f| f.topic.id.clone()) });
+    }
+    out.extend(sources);
+    out
+}
+
 /// A topic's seed (§2.1): reads the files, never writes; with `a.search`, also asks today's search (read-only) for row 6.
 pub fn assemble(lib: &Library, home: &Path, ws: &Path, side: &Value, a: &Assemble<'_>) -> Seed {
     let ids = a.identifiers.to_vec();
@@ -620,6 +725,20 @@ pub fn assemble(lib: &Library, home: &Path, ws: &Path, side: &Value, a: &Assembl
     rows.push(if a.search { row_search(lib, home, ws, side, &fs, &mask) } else { Vec::new() });
     rows.push(row_claims(lib, side, ws, &mask));
     let mut seen: BTreeSet<String> = BTreeSet::new();
+    // `specs/139` §10 (A1): rows 1 to 4 give nothing, so the seed is the outline of the sources read that hold citable text. It comes
+    // first; a source it has a section for is no longer only named.
+    if rows[..4].iter().all(Vec::is_empty) {
+        let outline = row_outline(lib, side, &fs, &read_ids, &mask);
+        seed.offered[Row::Outline.number() - 1] = outline.len();
+        for s in outline {
+            if let Some(id) = s.label.strip_prefix("s-").filter(|_| s.kind == OUTLINE_SOURCE) {
+                seed.named_sources.retain(|n| n != id);
+            }
+            if seen.insert(s.label.clone()) && (s.kind == OUTLINE_LEAD || seed.spans.len() < MAX_SPANS) {
+                seed.spans.push(s);
+            }
+        }
+    }
     for (i, mut row) in rows.into_iter().enumerate() {
         if i > 0 {
             row.sort_by(|x, y| (x.rel_path.as_str(), x.start_line).cmp(&(y.rel_path.as_str(), y.start_line)));
@@ -653,6 +772,8 @@ pub fn count_json(slug: &str, seed: &Seed) -> Value {
 
 /// What a seed page's banner says (§2.2 item 2). It stands where a written page's banner stands.
 pub const SEED_BANNER: &str = "Seed draft: assembled by code from research notes. Not written up and not validated.";
+/// The banner of an outline seed's page (`specs/139` §10 item 1): built by code from its sources' titles and headings alone.
+pub const OUTLINE_BANNER: &str = "Seed draft: outline from sources; not validated. Assembled by code from the titles and headings of the sources read.";
 /// The mark the held-text predicate puts where it cut a block's quotation of a held source back to the bound (§2.2 item 3).
 pub const SHORTENED: &str = "[shortened: quoted source text]";
 
@@ -763,7 +884,13 @@ fn render(title: &str, seed: &Seed, blocks: &[Block]) -> String {
             }
             group = Some(b.group.as_str());
         }
-        s.push_str(&format!("{} [{}]\n\n", b.text.trim_end(), seed.spans[b.span].label));
+        let span = &seed.spans[b.span];
+        // An outline seed's lead (the topic's question) cites nothing (`specs/139` §10 item 1).
+        if span.kind == OUTLINE_LEAD {
+            s.push_str(&format!("{}\n\n", b.text.trim_end()));
+        } else {
+            s.push_str(&format!("{} [{}]\n\n", b.text.trim_end(), span.label));
+        }
     }
     s.trim_end().to_string() + "\n"
 }
@@ -774,8 +901,12 @@ fn verbatim(block: &str, span: &str) -> bool {
     block.split(SHORTENED).map(str::trim).filter(|p| !p.is_empty()).all(|p| clean_span.contains(p))
 }
 
-/// Does a span come from a document a seed leaves out (§2.1 item 4, item 3)? A generated page, or a library source's own text.
+/// Does a span come from a document a seed leaves out (§2.1 item 4, item 3)? A generated page, or a library source's own text. A
+/// source's headings in an outline seed are not its text (`specs/139` §10 item 1).
 fn left_out(s: &Span) -> bool {
+    if s.row == Row::Outline {
+        return s.rel_path.starts_with("library/pages/");
+    }
     let src = s.rel_path.strip_prefix("library/sources/").is_some_and(|r| !(r.ends_with("/summary.md") || r.ends_with("/excerpts.json")));
     s.rel_path.starts_with("library/pages/") || src
 }
@@ -798,6 +929,9 @@ pub fn seed_page(title: &str, seed: &Seed, held: &dyn HeldText) -> Result<SeedPa
             Row::Finding => "Findings".into(),
             Row::SharedSource | Row::IngestFile | Row::Search => "Related notes".into(),
             Row::Claim => "Claims".into(),
+            // The lead has no heading; each source's section is under its title (`specs/139` §10 item 1).
+            Row::Outline if s.kind == OUTLINE_LEAD => String::new(),
+            Row::Outline => one_line(&s.title),
         };
         if left_out(s) {
             dropped.push((s.label.clone(), "a document a seed leaves out".into()));
@@ -849,7 +983,7 @@ pub fn seed_page(title: &str, seed: &Seed, held: &dyn HeldText) -> Result<SeedPa
     }
     let body = render(title, seed, &blocks);
     let mut cited: Vec<String> = Vec::new();
-    for b in &blocks {
+    for b in blocks.iter().filter(|b| seed.spans[b.span].kind != OUTLINE_LEAD) {
         let l = &seed.spans[b.span].label;
         if !cited.contains(l) {
             cited.push(l.clone());
@@ -888,13 +1022,15 @@ fn without_claim_marks(text: &str) -> String {
 pub fn outline(page: &SeedPage, seed: &Seed, citable: &dyn Fn(&str) -> bool) -> String {
     let labels: BTreeSet<&str> = seed.spans.iter().map(|s| s.label.as_str()).collect();
     let answers: BTreeSet<&str> = seed.spans.iter().filter(|s| s.row == Row::Answer).map(|s| s.label.as_str()).collect();
+    // An outline seed's lead carries no marker; it is the outline's own, as a heading is.
+    let leads: BTreeSet<String> = seed.spans.iter().filter(|s| s.kind == OUTLINE_LEAD).map(|s| clean(&s.text)).collect();
     let with_marker = |prose: &str, to: &[String]| if to.is_empty() { prose.trim_end().to_string() } else { format!("{} [{}]", prose.trim_end(), to.join(", ")) };
     let mut out: Vec<String> = Vec::new();
     // The paragraphs of the block being read: a block ends at the paragraph that carries its span's marker.
     let mut pending: Vec<&str> = Vec::new();
     for para in page.body.split("\n\n").map(str::trim_end).filter(|p| !p.is_empty()) {
         // A heading between blocks is the outline's own; one inside a block stays with it.
-        if para.starts_with('#') && pending.is_empty() {
+        if (para.starts_with('#') || leads.contains(para)) && pending.is_empty() {
             out.push(para.to_string());
             continue;
         }

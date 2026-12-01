@@ -299,7 +299,10 @@ mod tests {
             let mut kb = crate::kb::Kb::open(&db_of(&ws)).unwrap();
             kb.upsert_from("context/estuary.md", "context", "external_untrusted", "# Estuary tides\n\nThe estuary tides now turn three times a day.\n", "t").unwrap();
         }
-        assert!(lib.topic_pages(&ctx)[0].due.as_deref().unwrap_or("").contains(&passage.label));
+        // A unit cites it: the units that cite it go back to `unchecked`, and the page is not rebuilt for it (`specs/139` §11 item 4).
+        assert!(lib.topic_pages(&ctx)[0].due.as_deref().is_none_or(|d| !d.contains(&passage.label)));
+        let refreshed = crate::library::Library::in_home(lib.root().parent().unwrap()).with_workspace(&ws).refresh_unit_marks(101);
+        assert!(refreshed.iter().any(|(s, units)| *s == e.slug && !units.is_empty()), "{refreshed:?}");
     }
 }
 
