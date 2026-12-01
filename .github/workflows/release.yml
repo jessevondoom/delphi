@@ -28,7 +28,8 @@ jobs:
   model:
     name: models
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Embedding the shipped documents is ~1 s a chunk on a hosted runner (4138 chunks at 0.6.8, ~80 min); 90 left no room.
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Fetch, check and pack the embedding model
