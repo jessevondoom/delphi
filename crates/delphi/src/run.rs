@@ -654,7 +654,7 @@ fn drive(attached: &mut delphi_core::spawn::Attached, opts: &Opts, started: Inst
             match decide(&opts.on_card, card) {
                 Some((decision, reason)) => {
                     sum.card(card, decision, &reason);
-                    if let Err(err) = cmd.call("approval.resolve", json!({"approval_id": card["approval_id"], "payload_blake3": card["payload_blake3"], "decision": decision, "reason": reason})) {
+                    if let Err(err) = cmd.call("approval.resolve", json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": decision, "reason": reason})) {
                         // A card that already timed out or was answered elsewhere is not an error for this run.
                         if !matches!(err, ClientError::Rpc { .. }) {
                             lost = true;

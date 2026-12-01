@@ -4604,8 +4604,9 @@ impl EngineService {
 
     fn approval_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
-        let (Some(id), Some(hash)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str()) else {
-            return Err(err(code::INVALID_PARAMS, "`approval_id` and `payload_blake3` are required"));
+        // Bound to the card, its workspace and the exact action shown (`specs/137` AC-20).
+        let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
+            return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
         };
         let answer = match p["decision"].as_str() {
             Some("allow") => Answer::Allow,
@@ -4614,7 +4615,7 @@ impl EngineService {
             Some("deny") => Answer::Deny { reason: p["reason"].as_str().unwrap_or("").chars().take(500).collect() },
             _ => return Err(err(code::INVALID_PARAMS, "`decision` must be allow, allow_similar, allow_session or deny")),
         };
-        match self.engine.broker.resolve(id, hash, answer, &format!("console-{}", ctx.client_id)) {
+        match self.engine.broker.resolve_bound(ws, id, hash, answer, &format!("console-{}", ctx.client_id)) {
             Ok(r) => Ok(r.event_payload(id, &format!("console-{}", ctx.client_id))),
             Err(ResolveError::Gone { resolution, by }) => Err(RpcError { code: code::NOT_FOUND, message: format!("{}", ResolveError::Gone { resolution: resolution.clone(), by: by.clone() }), data: Some(json!({"by": by, "resolution": resolution.map(|r| r.event_payload(id, "")) })) }),
             Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),
@@ -4630,8 +4631,9 @@ impl EngineService {
         if ctx.scope != Scope::Relay {
             return Err(err(code::FORBIDDEN, "this method is for the relay scope; the console uses approval.resolve"));
         }
-        let (Some(id), Some(hash)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str()) else {
-            return Err(err(code::INVALID_PARAMS, "`approval_id` and `payload_blake3` are required"));
+        // Bound like a console answer: card, workspace and exact action (`specs/137` section 2 item 4).
+        let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
+            return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
         };
         let allow = match p["decision"].as_str() {
             Some("allow") => true,
@@ -4674,7 +4676,7 @@ impl EngineService {
         let clean = |v: &Value, max: usize| -> String { v.as_str().unwrap_or("").chars().take(max).map(|c| if c.is_ascii_alphanumeric() || "@._:+-".contains(c) { c } else { '_' }).collect() };
         let by = format!("relay:{}:{}{}", clean(&p["channel"], 24), clean(&p["sender"], 80), if stepped_up { "+totp" } else { "" });
         let answer = if allow { Answer::Allow } else { Answer::Deny { reason: p["reason"].as_str().unwrap_or("").chars().take(500).collect() } };
-        match self.engine.broker.resolve(id, hash, answer, &by) {
+        match self.engine.broker.resolve_bound(ws, id, hash, answer, &by) {
             Ok(r) => Ok(r.event_payload(id, &by)),
             Err(ResolveError::Gone { resolution, by: who }) => Err(RpcError { code: code::NOT_FOUND, message: format!("{}", ResolveError::Gone { resolution: resolution.clone(), by: who.clone() }), data: Some(json!({"by": who, "resolution": resolution.map(|r| r.event_payload(id, "")) })) }),
             Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),
@@ -10108,7 +10110,7 @@ mod tests {
                 if e["type"] == "approval.requested" && !answered {
                     answered = true;
                     let p = &e["payload"];
-                    let r = relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "payload_blake3": p["payload_blake3"], "decision": "allow", "channel": "email", "sender": "me@example.com"})).unwrap();
+                    let r = relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "workspace": p["workspace"], "payload_blake3": p["payload_blake3"], "decision": "allow", "channel": "email", "sender": "me@example.com"})).unwrap();
                     assert_eq!(r["resolution"], "approved");
                 }
                 if e["type"] == "task.completed" {
@@ -10160,8 +10162,8 @@ mod tests {
                     assert_eq!((p["summary"].as_str(), p["withheld"].as_bool(), p["tool"].as_str()), (Some(crate::private_read::RELAY_PHRASE), Some(true), Some("write_file")), "the card arrives with its details withheld: {p}");
                     assert!(p["approval_id"].is_string() && p["payload_blake3"].is_string() && p["tier"].is_string(), "the ids the operator needs stay: {p}");
                     listed = relay.call("approval.list", json!({})).unwrap();
-                    allow_code = rpc_code(relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "payload_blake3": p["payload_blake3"], "decision": "allow", "channel": "email", "sender": "me@example.com"})));
-                    denied = relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "payload_blake3": p["payload_blake3"], "decision": "deny", "channel": "email", "sender": "me@example.com"})).is_ok();
+                    allow_code = rpc_code(relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "workspace": p["workspace"], "payload_blake3": p["payload_blake3"], "decision": "allow", "channel": "email", "sender": "me@example.com"})));
+                    denied = relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "workspace": p["workspace"], "payload_blake3": p["payload_blake3"], "decision": "deny", "channel": "email", "sender": "me@example.com"})).is_ok();
                 }
                 if e["type"] == "task.completed" || e["type"] == "task.failed" {
                     break;
@@ -10187,7 +10189,7 @@ mod tests {
         use crate::approval::{Request, Tier};
         let f = setup(vec![Step::text("x")], 5.0, |_| {});
         let s = serve(&f).await;
-        let mk = |task: &str| Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: "write_file".into(), pattern: "write_file".into(), worktree: None, summary: "write the private plan".into(), payload: json!({"tool": "write_file", "note": task}), payload_blake3: String::new(), timeout: Duration::from_secs(60) };
+        let mk = |task: &str| Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: "write_file".into(), pattern: "write_file".into(), worktree: None, summary: "write the private plan".into(), payload: json!({"tool": "write_file", "note": task}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
         crate::private_read::mark(&f.engine.ws.dir, "t_0001", "entry-1", 100).unwrap();
         let marked = f.engine.broker.request(mk("t_0001"));
         let marked2 = f.engine.broker.request(mk("t_0001"));
@@ -10197,6 +10199,7 @@ mod tests {
         let hashes: Vec<String> = ids.iter().map(|i| hash(i)).collect();
         let (r_sock, r_tok, c_sock, c_tok) = (s.relay_sock.clone(), s.relay.clone(), s.sock.clone(), s.console.clone());
         let (ids_in, ws_dir) = (ids.clone(), f.engine.ws.dir.clone());
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let ids = ids_in;
             let mut r = Client::connect(&r_sock).unwrap();
@@ -10205,7 +10208,7 @@ mod tests {
             let mut c = Client::connect(&c_sock).unwrap();
             c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             c.hello(&c_tok).unwrap();
-            let call = |r: &mut Client, i: usize, decision: &str| r.call("approval.relay_resolve", json!({"approval_id": ids[i], "payload_blake3": hashes[i], "decision": decision, "channel": "email", "sender": "me@example.com"}));
+            let call = |r: &mut Client, i: usize, decision: &str| r.call("approval.relay_resolve", json!({"approval_id": ids[i], "workspace": wsid, "payload_blake3": hashes[i], "decision": decision, "channel": "email", "sender": "me@example.com"}));
             // what each scope is shown
             let summary_of = |list: &Value, id: &str| list.as_array().unwrap().iter().find(|c| c["approval_id"] == id).map(|c| c["summary"].as_str().unwrap().to_string()).unwrap();
             let relay_list = r.call("approval.list", json!({})).unwrap();
@@ -10224,7 +10227,7 @@ mod tests {
             assert_eq!(rpc_code(call(&mut r, 0, "allow")), Some(code::FORBIDDEN), "a card whose details were withheld stays for the console");
             // deny is open for both cards; the console can still allow
             assert!(call(&mut r, 0, "deny").is_ok());
-            let allowed_at_console = c.call("approval.resolve", json!({"approval_id": ids[1], "payload_blake3": hashes[1], "decision": "allow"}));
+            let allowed_at_console = c.call("approval.resolve", json!({"approval_id": ids[1], "workspace": wsid, "payload_blake3": hashes[1], "decision": "allow"}));
             assert!(allowed_at_console.is_ok(), "the console allows what a relay could not: {allowed_at_console:?}");
         })
         .await;
@@ -10238,7 +10241,7 @@ mod tests {
         use crate::approval::{Request, Tier};
         let f = setup(vec![Step::text("x")], 5.0, |_| {});
         let s = serve(&f).await;
-        let mk = |tier: Tier, tool: &str| Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60) };
+        let mk = |tier: Tier, tool: &str| Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
         let amber = f.engine.broker.request(mk(Tier::Amber, "write_file"));
         let red = f.engine.broker.request(mk(Tier::Red, "merge"));
         let red2 = f.engine.broker.request(mk(Tier::Red, "pull_request"));
@@ -10248,20 +10251,24 @@ mod tests {
         let hashes: Vec<String> = ids.iter().map(|i| hash(i)).collect();
         let (r_sock, r_tok, c_sock, c_tok) = (s.relay_sock.clone(), s.relay.clone(), s.sock.clone(), s.console.clone());
         let ids_in = ids.clone();
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let ids = ids_in;
             let mut r = Client::connect(&r_sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&r_tok).unwrap();
-            let call = |r: &mut Client, i: usize, decision: &str| r.call("approval.relay_resolve", json!({"approval_id": ids[i], "payload_blake3": hashes[i], "decision": decision, "channel": "email", "sender": "me@example.com"}));
+            let call = |r: &mut Client, i: usize, decision: &str| r.call("approval.relay_resolve", json!({"approval_id": ids[i], "workspace": wsid, "payload_blake3": hashes[i], "decision": decision, "channel": "email", "sender": "me@example.com"}));
             // Red: allow is refused by the daemon, whoever asks; the card is still waiting.
             assert_eq!(rpc_code(call(&mut r, 1, "allow")), Some(code::FORBIDDEN));
             assert_eq!(rpc_code(call(&mut r, 2, "allow")), Some(code::FORBIDDEN));
             // "Allow similar" is not a relay decision at all.
             assert_eq!(rpc_code(call(&mut r, 0, "allow_similar")), Some(code::INVALID_PARAMS));
             // A wrong payload hash approves nothing.
-            let bad = r.call("approval.relay_resolve", json!({"approval_id": ids[0], "payload_blake3": "0000", "decision": "allow", "channel": "email", "sender": "x"}));
+            let bad = r.call("approval.relay_resolve", json!({"approval_id": ids[0], "workspace": wsid, "payload_blake3": "0000", "decision": "allow", "channel": "email", "sender": "x"}));
             assert!(bad.is_err(), "a changed payload is a new approval");
+            // specs/137 section 2 item 4: a relay answer is bound to the card's workspace like a console answer.
+            let other_ws = r.call("approval.relay_resolve", json!({"approval_id": ids[0], "workspace": "ws_0000000000000000", "payload_blake3": hashes[0], "decision": "allow", "channel": "email", "sender": "x"}));
+            assert_eq!(rpc_code(other_ws), Some(code::INVALID_PARAMS), "another workspace's answer is refused");
             // Amber: allowed. Red: denied is fine.
             assert_eq!(call(&mut r, 0, "allow").unwrap()["resolution"], "approved");
             assert!(call(&mut r, 1, "deny").is_ok());
@@ -10655,7 +10662,7 @@ mod tests {
 
     fn red_card(f: &Fx, tool: &str) -> (crate::approval::Waiting, String, String) {
         use crate::approval::{Request, Tier};
-        let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Red, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60) });
+        let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Red, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
         let id = w.approval_id.clone();
         let hash = f.engine.broker.get(&id).unwrap().payload_blake3;
         (w, id, hash)
@@ -10672,12 +10679,13 @@ mod tests {
         let wrong = if good == "000000" { "000001".to_string() } else { "000000".to_string() };
         let (sock, tok) = (s.relay_sock.clone(), s.relay.clone());
         let good2 = good.clone();
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let mut r = Client::connect(&sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&tok).unwrap();
             let ask = |r: &mut Client, id: &str, hash: &str, decision: &str, totp: Option<&str>| {
-                let mut p = json!({"approval_id": id, "payload_blake3": hash, "decision": decision, "channel": "email", "sender": "me@example.com"});
+                let mut p = json!({"approval_id": id, "workspace": wsid, "payload_blake3": hash, "decision": decision, "channel": "email", "sender": "me@example.com"});
                 if let Some(t) = totp {
                     p["totp"] = json!(t);
                 }
@@ -10714,7 +10722,7 @@ mod tests {
         let cards: Vec<_> = ["merge", "pull_request"].iter().map(|t| red_card(&f, t)).collect();
         let bash = |line: &str| {
             use crate::approval::{Request, Tier};
-            let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "builder".into(), tier: Tier::Red, tool: "harness_bash".into(), pattern: "harness_bash".into(), worktree: None, summary: "s".into(), payload: json!({"tool": "Bash", "command": line}), payload_blake3: String::new(), timeout: Duration::from_secs(60) });
+            let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "builder".into(), tier: Tier::Red, tool: "harness_bash".into(), pattern: "harness_bash".into(), worktree: None, summary: "s".into(), payload: json!({"tool": "Bash", "command": line}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
             let id = w.approval_id.clone();
             let hash = f.engine.broker.get(&id).unwrap().payload_blake3;
             (w, id, hash)
@@ -10726,18 +10734,19 @@ mod tests {
         let ids: Vec<(String, String)> = cards.iter().map(|(_, i, h)| (i.clone(), h.clone())).collect();
         let now = (f.engine.clock_unix)() as u64;
         let good = delphi_core::totp::code_at(b"12345678901234567890", now);
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let mut r = Client::connect(&sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&tok).unwrap();
             for (id, hash) in &ids {
-                let e = r.call("approval.relay_resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": good}));
+                let e = r.call("approval.relay_resolve", json!({"approval_id": id, "workspace": wsid, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": good}));
                 match e {
                     Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("only at the console"), "{}", message),
                     other => panic!("{:?}", other),
                 }
             }
-            assert!(r.call("approval.relay_resolve", json!({"approval_id": ids[0].0, "payload_blake3": ids[0].1, "decision": "deny", "channel": "email", "sender": "me@example.com"})).is_ok(), "denying stays open");
+            assert!(r.call("approval.relay_resolve", json!({"approval_id": ids[0].0, "workspace": wsid, "payload_blake3": ids[0].1, "decision": "deny", "channel": "email", "sender": "me@example.com"})).is_ok(), "denying stays open");
         })
         .await;
         assert!(f.engine.broker.get(&cards[1].1).is_some(), "the refused card is still waiting for the console");
@@ -10752,15 +10761,16 @@ mod tests {
         let good = delphi_core::totp::code_at(b"12345678901234567890", now);
         let wrong = if good == "000000" { "000001" } else { "000000" };
         let (sock, tok) = (s.relay_sock.clone(), s.relay.clone());
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let mut r = Client::connect(&sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&tok).unwrap();
             for _ in 0..delphi_core::totp::MAX_FAILURES {
-                let e = r.call("approval.relay_resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": wrong}));
+                let e = r.call("approval.relay_resolve", json!({"approval_id": id, "workspace": wsid, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": wrong}));
                 assert_eq!(rpc_code(e), Some(code::FORBIDDEN));
             }
-            let e = r.call("approval.relay_resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": good}));
+            let e = r.call("approval.relay_resolve", json!({"approval_id": id, "workspace": wsid, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": good}));
             match e {
                 Err(ClientError::Rpc { message, .. }) => assert!(message.contains("locked"), "{}", message),
                 other => panic!("{:?}", other),
@@ -10779,11 +10789,12 @@ mod tests {
         let good = delphi_core::totp::code_at(b"12345678901234567890", (f.engine.clock_unix)() as u64);
         let (sock, tok) = (s.relay_sock.clone(), s.relay.clone());
         let (i2, h2, g2) = (id.clone(), hash.clone(), good.clone());
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let mut r = Client::connect(&sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&tok).unwrap();
-            let e = r.call("approval.relay_resolve", json!({"approval_id": i2, "payload_blake3": h2, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": g2}));
+            let e = r.call("approval.relay_resolve", json!({"approval_id": i2, "workspace": wsid, "payload_blake3": h2, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": g2}));
             match e {
                 Err(ClientError::Rpc { message, .. }) => assert!(message.contains("step-up is not set up"), "{}", message),
                 other => panic!("{:?}", other),
@@ -10795,11 +10806,12 @@ mod tests {
         let s = serve(&f).await;
         let (_w, id, hash) = red_card(&f, "run_command");
         let (sock, tok) = (s.relay_sock.clone(), s.relay.clone());
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let mut r = Client::connect(&sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&tok).unwrap();
-            let e = r.call("approval.relay_resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": "123456"}));
+            let e = r.call("approval.relay_resolve", json!({"approval_id": id, "workspace": wsid, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": "123456"}));
             match e {
                 Err(ClientError::Rpc { message, .. }) => assert!(message.contains("not usable"), "{}", message),
                 other => panic!("{:?}", other),
@@ -11523,6 +11535,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn approval_cards_are_answered_over_rpc_with_bound_payloads_and_first_answer_wins() {
+        // Also specs/137 AC-20 over the console socket: workspace-bound, action-bound, one answer commits.
         let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
         let s = serve(&f).await;
         let (sock, tok) = (s.sock.clone(), s.console.clone());
@@ -11544,9 +11557,14 @@ mod tests {
             };
             let (id, hash) = (card["approval_id"].as_str().unwrap().to_string(), card["payload_blake3"].as_str().unwrap().to_string());
             assert_eq!((card["tier"].as_str(), card["tool"].as_str()), (Some("amber"), Some("write_file")));
-            let wrong = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "payload_blake3": "00ff", "decision": "allow"})));
-            let a = c1.call("approval.resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow"}));
-            let b = c2.call("approval.resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "deny"}));
+            let wrong = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": "00ff", "decision": "allow"})));
+            // specs/137 AC-20: the answer names the card's workspace; none, or another one, is refused and the card waits on.
+            assert!(card["workspace"].as_str().is_some_and(|w| w.starts_with("ws_")), "the card names its workspace: {card}");
+            let no_ws = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow"})));
+            let other_ws = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "workspace": "ws_0000000000000000", "payload_blake3": hash, "decision": "allow"})));
+            assert_eq!((no_ws, other_ws), (Some(code::INVALID_PARAMS), Some(code::INVALID_PARAMS)), "specs/137 AC-20: an answer for no or another workspace is refused");
+            let a = c1.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": hash, "decision": "allow"}));
+            let b = c2.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": hash, "decision": "deny"}));
             let final_text = loop {
                 let n = c1.next_notification().unwrap();
                 if n["method"] == "event" && n["params"]["type"] == "task.output" {

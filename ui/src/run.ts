@@ -121,9 +121,9 @@ export function renderTimers(v: any): string {
   return lines.join('\n');
 }
 
-/** Answer a card: the daemon checks the payload hash, so what is approved is exactly what was shown. */
+/** Answer a card: the daemon checks the card's workspace and payload hash, so what is approved is exactly what was shown (specs/137 AC-20). */
 export async function resolveCard(cmd: Rpc, card: Approval, decision: 'allow' | 'allow_similar' | 'allow_session' | 'deny'): Promise<string | null> {
-  try { await cmd.call('approval.resolve', { approval_id: card.id, payload_blake3: card.blake3, decision }); return null; }
+  try { await cmd.call('approval.resolve', { approval_id: card.id, workspace: card.workspace ?? '', payload_blake3: card.blake3, decision }); return null; }
   catch (e) { return errText(e); }
 }
 

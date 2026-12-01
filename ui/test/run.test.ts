@@ -23,15 +23,15 @@ test('/council parses seats, author and the proposition', () => {
   assert.match(String(parseCouncil('')), /needs a proposition/);
 });
 
-test('a card is answered with its payload hash, once it has been on screen for 300 ms', async () => {
-  const s = fold(initial(0), ev('approval.requested', { approval_id: 'a1', role: 'builder', tier: 'amber', payload_blake3: 'h1', payload: { preview: 'x' }, summary: 'write a file', timeout_secs: 60 }), 1000);
+test('a card is answered with its workspace and payload hash (specs/137 AC-20), once it has been on screen for 300 ms', async () => {
+  const s = fold(initial(0), ev('approval.requested', { approval_id: 'a1', role: 'builder', tier: 'amber', payload_blake3: 'h1', workspace: 'ws_0123456789abcdef', payload: { preview: 'x' }, summary: 'write a file', timeout_secs: 60 }), 1000);
   const early = ctx(s);
   await runSlash('/y', early.c, 1100);
   assert.deepEqual(early.calls, [], 'too soon: nothing is sent');
   assert.match(early.out[0]!, /only just appeared/);
   const ok = ctx(s);
   await runSlash('/y', ok.c, 1400);
-  assert.deepEqual(ok.calls, [['approval.resolve', { approval_id: 'a1', payload_blake3: 'h1', decision: 'allow' }]]);
+  assert.deepEqual(ok.calls, [['approval.resolve', { approval_id: 'a1', workspace: 'ws_0123456789abcdef', payload_blake3: 'h1', decision: 'allow' }]]);
 });
 
 test('allow-similar is refused for a red card and nothing is sent', async () => {

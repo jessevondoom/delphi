@@ -646,7 +646,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         ws: WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() },
         cfg,
         hub,
-        broker: Broker::new_unique(),
+        broker: Broker::new_unique(&crate::approval::workspace_id(ws_dir)),
         model,
         secrets,
         job_failures: Default::default(),
