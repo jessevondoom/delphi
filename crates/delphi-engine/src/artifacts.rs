@@ -1148,12 +1148,22 @@ mod tests {
         assert!(back.content.contains("# Q3 review") && back.content.contains("| North | 120 |"), "{}", back.content);
     }
 
+    /// `specs/145` slice B changed this on purpose: under the table in force a tainted artifact may go where its manifest allows,
+    /// marked at the span's taint (`L0`), not its path's default. Under the old ratified table it went only where it read back as
+    /// `L0`, which the second half keeps.
     #[test]
     fn a_tainted_artifact_goes_only_where_it_reads_back_as_l0() {
         let mut f = fx(&["missions/**"]);
         f.span.observe_input(Tier::L0);
         let mut args = page_args();
         args["path"] = json!("missions/m1/specs/report.html");
+        let (r, stamps) = run_tool(&mut f, "write_html", args.clone());
+        assert!(!r.is_error && r.content.contains("tier L0"), "marked, not refused: {}", r.content);
+        assert!(!stamps.is_empty() && stamps.iter().all(|s| s.tier == Tier::L0), "the file and its sidecar carry the span's taint");
+        // The old table, pinned.
+        let mut f = fx(&["missions/**"]);
+        f.span = f.span.clone().under(delphi_core::provenance::TaintTable::Ratified);
+        f.span.observe_input(Tier::L0);
         let (r, _) = run_tool(&mut f, "write_html", args);
         assert!(r.is_error && r.content.contains("provenance gate"), "{}", r.content);
         let (ok, _) = run_tool(&mut f, "write_html", page_args());

@@ -83,6 +83,10 @@ The console picks a palette for dark or light terminals and for custom tints suc
 
 Lessons, rules, config changes and imported skills all arrive as proposals and take effect only when you `/ratify` them; rules the orchestrator proposes after a mission wait in `/retro`. Always-loaded rule files stay small. Cheap capture of staged notes (`delphi learn`) and a **training mode** (`delphi train validate|plan|run`) with research and code cases, truth packs, a blinded jury and a report measure whether a change in prompts or models actually helps ([`specs/031`](../specs/031-layered-learning-and-training-mode.md), [`037`](../specs/037-training-experiments-quality-and-efficiency.md)).
 
+## Untrusted text gates what leaves, not what stays
+
+Since [`specs/145`](../specs/145-taint-gates-what-leaves-local-writes-after-untrusted-text-proceed-marked.md) (GOVERNANCE §4.3, ratified 2026-11-29), reading untrusted text (a web page, held library text, a vendored file) no longer takes an agent's tools away, and every role's knowledge search returns held text and research material, labelled. What the agent writes on this machine afterwards still goes through, but each file is marked with the taint it was written at (the mark follows the file into later missions and copies) and a `wrote after untrusted text: …` notice appears in the console. Anything that would leave the machine (a web request, a connector write, a push) is a Red card showing the full payload, which only you can approve at the console and no permission mode waives. A tainted agent is still refused files the host runs outside the sandbox (`build.rs`, `.envrc`, `.github/**`, `.cargo/config*` and the like), the network (its commands run only in the sandbox, with the network off), and the promotion paths (heuristics, REVIEW, lessons, skills).
+
 ## Diagnostics
 
 `delphi doctor [--fix]` checks the install; `delphi status`, `missions`, `sessions`, `tools` and `changelog` show what is going on; errors, panics and (opt in) debug detail go to one redacted, size-capped log (`delphi logs`, `DELPHI_LOG=debug`) and `delphi debug bundle` packs it up for a bug report ([`specs/039`](../specs/039-error-log.md)).

@@ -319,7 +319,7 @@ pub const MAX_START_CHARS: usize = delphi_adapter::config::MAX_START_CHARS;
 
 /// The zones a span starts from (`specs/116` §4 item 3). Adding a zone is one entry here; what a role may see of it is still the
 /// index's own rule (`kb::allowed_sql`), so a zone named here can never show another role's memory or untrusted text, except a held
-/// source's text in `library` for a role that does not act ([`StartBudget::held`], [`held_by_default`]), labelled `kb::HELD_LABEL`;
+/// source's text in `library` where [`StartBudget::held`] is set ([`held_by_default`]: every role, `specs/145`), labelled `kb::HELD_LABEL`;
 /// the span that is given a passage of it starts at its tier, `external_untrusted`.
 ///
 /// Zone `research` (`specs/112` §3 item 5: topic records, their answers and library claims) is read as the library is: at the
@@ -338,8 +338,8 @@ pub struct StartBudget {
     /// `[memory] provisional`: whether the role's provisional notes are among the zones (`specs/116` §4 item 3). Off, none is
     /// retrieved, whatever files exist.
     pub provisional: bool,
-    /// Whether held text may start the span ([`held_by_default`] of its role). Off unless set: a span that holds mutating or outbound
-    /// tools would lose them to a passage it did not ask for.
+    /// Whether held text may start the span ([`held_for`] its role under its table: every role under the table in force). Off
+    /// unless set, so a caller that does not say gives none.
     pub held: bool,
 }
 
@@ -356,22 +356,27 @@ pub const ACTING_ROLES: [&str; 3] = ["builder", "orchestrator", "messenger"];
 /// the operator decides, and the daemon's own fetches. Any other name counts as acting.
 pub const NON_ACTING_EXECUTE: [&str; 10] = ["org-context", "kb-search", "web-search", "daemon-fetch", "repo-mapper", "dependency-auditor", "ast-search", "scoped-web-verify", "inspect-system", "propose-admin-action"];
 
-/// Whether a span of this role is given held text (`specs/142` §2.5 item 3) by its default `kb_search` and its start passages (the
-/// operator's rulings of 2026-11-27). Held text is `external_untrusted`: a span that reads it is tainted and loses its mutating and
-/// outbound tools (GOVERNANCE §4.3, `provenance::gate`), so it is the default only for a span that holds none: decided by the role's
-/// manifest (no write into `@worktree`, every `execute` name in [`NON_ACTING_EXECUTE`]) and never for one of [`ACTING_ROLES`]. Any
-/// other span gets it on an explicit `include_held`.
-pub fn held_by_default(role: &str, write: &[String], execute: &[String]) -> bool {
+/// 142 B's role rule (the operator's rulings of 2026-11-27), the default under the old taint table only: a span holds no mutating or
+/// outbound tool, by the role's manifest (no write into `@worktree`, every `execute` name in [`NON_ACTING_EXECUTE`]) and never one of
+/// [`ACTING_ROLES`]. Under that table a span that read held text lost those tools, so only such a span got it without asking.
+pub fn does_not_act(role: &str, write: &[String], execute: &[String]) -> bool {
     !ACTING_ROLES.contains(&role) && !write.iter().any(|w| w.trim_start().starts_with("@worktree")) && execute.iter().all(|e| NON_ACTING_EXECUTE.contains(&e.as_str()))
 }
 
-/// Whether a span is given held text by default, under the taint table it runs under (`specs/144` §2.6 item 1). Under `specs/145`'s
-/// what-leaves table reading untrusted text marks what a span writes and leaves its tools in place, so every role's default search and
-/// start passages return held text (labelled, at `external_untrusted`). Under the ratified table, which is in force
-/// (`provenance::TAINT_TABLE`), 142 B's role rule stands: [`held_by_default`]. The engine passes `Settings::taint_table`, the same
-/// switch as 145 A's; nothing else turns it.
+/// Whether a span of this role is given held text (`specs/142` §2.5 item 3) and research material (`specs/144` §13 slice S5) by its
+/// default `kb_search` and its start passages, under the table in force (`provenance::TAINT_TABLE`). Since `specs/145` slice B
+/// (the operator ratified GOVERNANCE §4.3's "Taint gates what leaves" on 2026-11-29, #915) that is **every role** (145 §2.2 item 4):
+/// reading untrusted text marks what a span writes and leaves its tools in place. `kb_search`'s `include_held` and
+/// `include_research` are kept, accepted and documented as no-ops.
+pub fn held_by_default(role: &str, write: &[String], execute: &[String]) -> bool {
+    held_for(delphi_core::provenance::TAINT_TABLE, role, write, execute)
+}
+
+/// Whether a span is given held text by default, under the taint table it runs under (`specs/144` §2.6 item 1): under `specs/145`'s
+/// what-leaves table, in force, every role; under the old ratified table (the daemon's own tests of it only), [`does_not_act`]. The
+/// engine passes `Settings::taint_table`, which is always the constant outside tests; nothing else turns it.
 pub fn held_for(table: delphi_core::provenance::TaintTable, role: &str, write: &[String], execute: &[String]) -> bool {
-    table == delphi_core::provenance::TaintTable::WhatLeaves || held_by_default(role, write, execute)
+    table == delphi_core::provenance::TaintTable::WhatLeaves || does_not_act(role, write, execute)
 }
 
 /// What a span starts with.
@@ -543,24 +548,30 @@ pub fn span_start(home: &Path, db: &Path, mission: &str, objective: &str, role: 
 mod tests {
     use super::*;
 
-    /// The operator's rulings of 2026-11-27, read from the shipped manifests: the roles whose spans hold no mutating or outbound tool
-    /// are given held text by default; the builder, the orchestrator and the messenger never are, and neither is a role whose manifest
-    /// writes into the worktree or runs commands (the investigator's shell, the writer's worktree docs).
+    /// Pinned to the old table: the operator's rulings of 2026-11-27, read from the shipped manifests. Under `TaintTable::Ratified`
+    /// the roles whose spans hold no mutating or outbound tool are given held text by default; the builder, the orchestrator and the
+    /// messenger never are, and neither is a role whose manifest writes into the worktree or runs commands (the investigator's shell,
+    /// the writer's worktree docs). Under the table in force (`specs/145` slice B, the operator ratified slice G on 2026-11-29, #915)
+    /// every shipped role is.
     #[test]
     fn held_text_is_the_default_only_for_the_shipped_roles_that_do_not_act() {
+        use delphi_core::provenance::TaintTable;
         let agents = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agents");
         let mut on = Vec::new();
         let mut off = Vec::new();
         for e in std::fs::read_dir(&agents).unwrap().flatten() {
             let Ok(text) = std::fs::read_to_string(e.path().join("AGENT.md")) else { continue };
             let m = crate::workspace::AgentManifest::parse(&text).unwrap();
-            if held_by_default(&m.id, &m.write, &m.execute) { on.push(m.id) } else { off.push(m.id) }
+            assert!(held_by_default(&m.id, &m.write, &m.execute), "{}: every role under the table in force", m.id);
+            assert!(held_for(TaintTable::WhatLeaves, &m.id, &m.write, &m.execute));
+            if held_for(TaintTable::Ratified, &m.id, &m.write, &m.execute) { on.push(m.id) } else { off.push(m.id) }
         }
         on.sort();
         off.sort();
         assert_eq!(on, ["administrator", "advocate", "architect", "assistant", "red-team", "scout", "strategist", "validator"]);
         assert_eq!(off, ["builder", "investigator", "messenger", "orchestrator", "writer"]);
-        assert!(!held_by_default("scout", &[], &["something-new".into()]), "an execute name not known to be read-only counts as acting");
+        assert!(!held_for(TaintTable::Ratified, "scout", &[], &["something-new".into()]), "an execute name not known to be read-only counts as acting");
+        assert!(held_by_default("scout", &[], &["something-new".into()]) && held_by_default("builder", &[], &[]));
     }
 
     fn src(rel: &str, path: PathBuf) -> crate::kb::SourceFile {

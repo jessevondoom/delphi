@@ -73,3 +73,7 @@ Existing tests changed on purpose:
 - No live run. How many real answers come from runs that read held text, and so leave the default search of the acting roles under the ratified table, is not measured.
 - Cost: a search that returns run files or library rows builds one labeller (it reads the handling records once) and reads each topic's record and its sources' metadata. This is not measured on a large install.
 - The engine passing `Settings::taint_table` to `held_for` is tested through `held_for` and the tool, not by an engine run with the switch on.
+
+## 145 B, 2026-11-29: the switch is on
+
+`TAINT_TABLE` is `TaintTable::WhatLeaves` (spec 145 slice B, after the operator ratified slice G, #915), so held text and the research material of A4-S5 are in every role's default search and start passages through `retrieval::held_for`; `include_held` and `include_research` are accepted no-ops. See `tracker/145/B.md` for the tests changed.

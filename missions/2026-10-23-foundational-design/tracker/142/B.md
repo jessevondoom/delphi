@@ -131,3 +131,7 @@ Tests:
 - The exit tests and `every_sender_is_listed_and_every_exit_asks` are unchanged and pass.
 
 Not verified: no live run. A role that does not act now gets held text in its start passages, which taints the span from its first turn; for the scout and the validator that was already the usual case, but for the architect and the strategist it means a span that wrote specs or roadmaps may now be refused those writes (a tainted span writes only where output stays L0) after a held passage starts it. That consequence follows the operator's list and has not been measured.
+
+## 145 B, 2026-11-29: the switch is on
+
+Spec 145 slice B set `TAINT_TABLE` to `TaintTable::WhatLeaves` after the operator ratified slice G (#915). Every role's default `kb_search` and start passages now return held text, labelled (`retrieval::held_by_default` is true for every role); reading it marks what the span writes instead of taking its tools away. `include_held` is kept as an accepted no-op. The role rule above is kept as `retrieval::does_not_act`, used only under the old table by the tests pinned to it (`tracker/145/B.md`).

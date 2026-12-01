@@ -4443,8 +4443,8 @@ echo "$answer" > '{answer_file}'
         }
     }
 
-    /// `specs/145` AC-3 (switch on): with nobody at a console (a headless run), the tainted request is denied, never sent; under the
-    /// ratified table (the switch off) it is refused outright, as today.
+    /// `specs/145` AC-3 (switch on, the table in force): with nobody at a console (a headless run), the tainted request is denied,
+    /// never sent; under the old ratified table (pinned) it is refused outright, as it was.
     #[tokio::test]
     async fn spec_145_ac3_a_tainted_web_request_nobody_answers_is_denied_and_switched_off_it_is_refused() {
         let scripts = tempfile::tempdir().unwrap();
@@ -4464,10 +4464,10 @@ echo "$answer" > '{answer_file}'
         assert_eq!(events_of(&f, "approval.resolved").last().unwrap().payload["by"], "timeout");
         // An operator authorization (GOVERNANCE §5.12) never covers a card from a span at L1 or below.
         assert!(crate::authorization_use::pre_refusal(true, Tier::L0, true).is_some());
-        // Switched off: refused with no card at all.
+        // The old table, pinned: refused with no card at all.
         let scripts = tempfile::tempdir().unwrap();
         let (body, answer) = tainted_then_ask_cli(scripts.path(), "WebSearch", r#"{"query":"a b"}"#);
-        let (f, _s) = fixture(&body, |_| {});
+        let (f, _s) = fixture(&body, |s| s.taint_table = delphi_core::provenance::TaintTable::Ratified);
         use_harness_profile(&f, "[harness.claude]\nbridge = false\napprovals = \"delphi\"\nnative_tools = [\"Read\", \"WebSearch\"]\n");
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Search").await }) };
         let read = pending_card(&f, "harness_read").await;

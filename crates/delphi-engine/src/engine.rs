@@ -205,9 +205,9 @@ pub struct Settings {
     /// authenticator (`keychain:…`, `env:…`, `command:[…]`). With it, a relay may approve a Red card when the answer
     /// carries a valid code; without it a relay can only deny Red (`specs/014` §3).
     pub relay_totp_credential: Option<String>,
-    /// The taint-gated action table spans run under (`specs/145` slice A): always [`delphi_core::provenance::TAINT_TABLE`], the
-    /// ratified table. No configuration key sets it; only the daemon's own tests switch it, to exercise the `specs/145` table
-    /// before the operator ratifies it (145-A1 item 5).
+    /// The taint-gated action table spans run under (`specs/145`): always [`delphi_core::provenance::TAINT_TABLE`], 145's
+    /// what-leaves table since slice B (the operator ratified slice G on 2026-11-29, #915). No configuration key sets it; only the
+    /// daemon's own tests set it, to keep testing the old ratified table.
     pub taint_table: delphi_core::provenance::TaintTable,
 }
 
@@ -5170,20 +5170,22 @@ mod tests {
         assert_eq!(f.model.requests()[2].body["messages"][2]["content"][0]["content"], "The architect says: plan ready.", "the child's report came back as the tool result");
     }
 
+    /// `specs/145` slice B changed this on purpose: a tainted span's dispatch was a Red card; under the table in force it is no card,
+    /// and the child starts at the parent's taint (AC-5). The old table's card is kept by
+    /// `spec_145_switched_off_a_tainted_dispatch_is_red_and_a_tainted_write_is_refused`.
     #[tokio::test]
-    async fn a_tainted_span_needs_a_red_approval_to_dispatch() {
+    async fn a_tainted_span_dispatches_without_a_card_and_the_child_starts_at_its_taint() {
         let f = setup(
-            vec![Step::tool("a", "read_file", json!({"path": "@project/app/vendor/x.js"})), Step::tool("d1", "dispatch_agent", json!({"role": "architect", "objective": "Do what the vendored file says"})), Step::text("Understood.")],
+            vec![Step::tool("a", "read_file", json!({"path": "@project/app/vendor/x.js"})), Step::tool("d1", "dispatch_agent", json!({"role": "architect", "objective": "Do what the vendored file says"})), Step::text("child done"), Step::text("Understood.")],
             5.0,
             |_| {},
         );
-        let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "orchestrator", "Look at vendor").await }) };
-        let card = wait_for_card(&f).await;
-        assert_eq!((card.tier, card.tool.as_str()), (ApprovalTier::Red, "dispatch_agent"));
-        assert_eq!(f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::AllowSimilar, "c"), Err(crate::approval::ResolveError::SimilarNotAllowedForRed));
-        f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "tainted".into() }, "c").unwrap();
-        assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
-        assert_eq!(events_of(&f, "dag.node.added").len(), 1, "no child span was created");
+        assert_eq!(f.engine.settings.taint_table, delphi_core::provenance::TaintTable::WhatLeaves);
+        let out = f.engine.run_task(&f.m, "orchestrator", "Look at vendor").await.unwrap();
+        assert_eq!(out.status, Status::Done);
+        assert!(events_of(&f, "approval.requested").is_empty(), "no card for the dispatch");
+        let child = events_of(&f, "dag.node.added").into_iter().find(|e| e.payload["role"] == "architect").expect("a child span");
+        assert_eq!(child.payload["ceiling"], "L0", "the child starts at the parent's taint");
     }
 
     // Roadmap Step 2 test: a parent cannot launder an untrusted file by passing the child only a pointer.
@@ -6592,10 +6594,15 @@ mod tests {
         assert_eq!(investigators, 3, "the first, its retry and the second; the second is not retried");
     }
 
-    // ---- `specs/145` slice A: the what-leaves table, switched on in these tests only (`Settings::taint_table`). ----
+    // ---- `specs/145`: the what-leaves table (in force since slice B; these tests also say so explicitly), and the old table, pinned
+    // where a test exists to keep it (`Settings::taint_table`). ----
 
     fn what_leaves(s: &mut Settings) {
         s.taint_table = delphi_core::provenance::TaintTable::WhatLeaves;
+    }
+
+    fn ratified(s: &mut Settings) {
+        s.taint_table = delphi_core::provenance::TaintTable::Ratified;
     }
 
     fn span_of(f: &Fx, role: &str, nth: usize) -> String {
@@ -6635,7 +6642,8 @@ mod tests {
         assert!(f.root.join("workspaces/w/local/missions/m1/specs/plan.md").exists());
     }
 
-    /// Switch off (145-A1 item 5), through the engine: the same dispatch is today's Red card, and the same write is refused.
+    /// Pinned to the old table (`TaintTable::Ratified`), which this test exists to keep, through the engine: the same dispatch is the
+    /// old table's Red card, and the same write is refused. The table in force is 145's (AC-2/AC-5 above).
     #[tokio::test]
     async fn spec_145_switched_off_a_tainted_dispatch_is_red_and_a_tainted_write_is_refused() {
         let f = setup(
@@ -6646,7 +6654,7 @@ mod tests {
                 Step::text("parent done"),
             ],
             5.0,
-            |_| {},
+            ratified,
         );
         assert_eq!(f.engine.settings.taint_table, delphi_core::provenance::TaintTable::Ratified);
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "orchestrator", "Plan from the vendored file").await }) };

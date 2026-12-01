@@ -519,8 +519,8 @@ tools = { search = "read", draft_note = "draft", send = "write" }
         .await;
         f.engine.run_task(&f.m, "orchestrator", "Send it").await.unwrap();
         assert!(f.connector_mock.calls.lock().unwrap().is_empty());
-        // Switched off: the same send is Red as before, and a relay could still be asked (with step-up), exactly as today.
-        let f = fixture(steps()).await;
+        // The old table, pinned: the same send is Red as before, and a relay could still be asked (with step-up), as it was.
+        let f = fixture_with(steps(), |s| s.taint_table = delphi_core::provenance::TaintTable::Ratified).await;
         let seen = approver_full(&f);
         f.engine.run_task(&f.m, "orchestrator", "Send it").await.unwrap();
         let cards = seen.lock().unwrap().clone();

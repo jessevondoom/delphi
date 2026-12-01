@@ -1819,13 +1819,13 @@ pub struct SearchOpts {
     /// Include documents whose provenance is untrusted or federated-peer, and inactive ones.
     pub include_untrusted: bool,
     /// Include a held source's text (`held_sql`) where nothing else untrusted is asked for (`specs/142` §2.5 item 3, the operator's
-    /// rulings of 2026-11-27): on by default for a role that does not act (`retrieval::held_by_default`), and an explicit opt-in for
-    /// one that does, since the span that reads it is tainted and loses its mutating and outbound tools (GOVERNANCE §4.3).
+    /// rulings of 2026-11-27). The engine sets it by `retrieval::held_for`: under the table in force (`specs/145` slice B) for every
+    /// role, since a span that reads it keeps its local writes, marked, and asks before anything leaves (GOVERNANCE §4.3).
     pub include_held: bool,
     /// Include research material that is untrusted text (`research_sql`: evidence packs, published topic pages, a registered project's
     /// research files, and a run's answer or record that is untrusted for the held text it read) where nothing else untrusted is asked
-    /// for (`specs/144` §13 slice S5). The engine sets it with held text (`retrieval::held_for`): under the ratified table by default
-    /// only for a role that does not act, since a span that reads it is tainted (GOVERNANCE §4.3); under `specs/145`'s table for all.
+    /// for (`specs/144` §13 slice S5). The engine sets it with held text (`retrieval::held_for`): under `specs/145`'s table, in force,
+    /// for every role; under the old ratified table (tests of it only) only for a role that does not act.
     pub include_research: bool,
     /// Include `kind: attributed` records, which are otherwise never returned (`specs/040` §24.3).
     pub include_attributed: bool,
