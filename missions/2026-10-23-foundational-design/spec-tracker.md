@@ -542,6 +542,12 @@ Slices: per-slice files (spec 135 §14.10); see `delphi forge tracker --spec 135
 
 Slices: per-slice files (spec 135 §14.10); see `delphi forge tracker --spec 036`, `delphi forge tracker --spec 135`.
 
+## One daemon per workspace, one console, a workspace switcher: spec 136 (2026-12-01, draft)
+
+The operator asked on 2026-11-20 for one daemon per workspace and a workspace switcher in the app, answered five questions on 2026-11-21, and on 2026-12-01 lifted the hold on the desktop-app build plan, whose Wave 0 includes this spec. Written from the work plan (PR #843) with the G1 Council's changes; `launch` moved to spec 138a and the lock proof to spec 137 slice 137-5 (PR #878). A draft is a proposal: nothing may be built against it.
+
+Slices: per-slice files (spec 135 §14.10); see `delphi forge tracker --spec 136`.
+
 ## Knowledge, second pass: specs 139 to 143 (approved 2026-11-25)
 
 Five specs from the knowledge audit of 2026-11-25 and the live proof (step 0): 143 (a single-turn harness bridge), 142 (the source text cache), 139 (pages seeded from research), 140 (a golden set for retrieval) and 141 (labels enforced at the sinks). Approved by the operator on 2026-11-25, as relayed by the coordinating session: "approve 139–143 as recommended, waive §1.3". Every open decision takes its recommended value, and GOVERNANCE §1.3 is waived by the operator: the reviews on record (Councils `t_0002` and `t_0003`, Panel `t_0004`) include no independent one. Build order: 143 with 139's seed slices (A, B, D, E); 140's baseline (A, B, D); 142 (A, E, D1, B, C, G); the pointer backfill; 139 C and F; the rest of 140; 141; and, kept late, 139 G and H, 140 H, 142 D2 and F.
