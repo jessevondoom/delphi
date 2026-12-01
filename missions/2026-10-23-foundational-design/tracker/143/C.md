@@ -2,6 +2,7 @@
 state: built
 date: 2026-11-28
 title: "codex and copilot: a probe of each, then eligibility"
+eval_waived: "this slice changes the bridge config keys, launch, probe and doctor, not ranking, chunking or the index; the diff base is main, so it counts knowledge-v2's own retrieval changes"
 ---
 
 Slice C of spec 143. **Built 2026-11-28** on the branch `build/143-c` (from `knowledge-v2`; pushed, no pull request). Every test uses a stand-in CLI or a fixture token. No test reads a keychain or a real token. No live call was made: the live probes need the operator's sign-in, and their steps are at the end.

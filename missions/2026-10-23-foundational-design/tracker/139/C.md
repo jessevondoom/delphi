@@ -2,6 +2,7 @@
 state: built
 date: 2026-11-26
 title: "Depth::Long: the brief, long_max_tokens, the seed as the draft, failure keeps the seed"
+eval_waived: "no ranking term, search path, chunking or index change in this slice; the diff base counts knowledge-v2's own retrieval changes"
 ---
 
 Slice C of spec 139, built 2026-11-26 on `build/139-c` (from `knowledge-v2`).

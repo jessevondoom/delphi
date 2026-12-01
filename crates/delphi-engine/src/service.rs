@@ -90,6 +90,10 @@ pub struct EngineService {
     /// (`None` until the first look, which starts at the ledger's end so an old merge never concludes a later prompt).
     merge_checked: std::sync::atomic::AtomicI64,
     merge_offset: Mutex<Option<u64>>,
+    /// When the search service's warm-up and record last ran (`specs/140` §2.5); 0 until the first tick.
+    retrieval_checked: std::sync::atomic::AtomicI64,
+    /// When the scheduled golden-set run was last looked at (`specs/140` §2.6 item 4); 0 until the first look.
+    eval_checked: std::sync::atomic::AtomicI64,
     research_jobs: crate::research_jobs::Jobs,
     /// What each app key asked in the last hour, and what of it still runs (`specs/120` §4.2 item 3).
     app_asked: Mutex<app_requests::Tally>,
@@ -301,6 +305,9 @@ fn need_host(ctx: &CallContext) -> Result<(), RpcError> {
 const HELP_WAIT: Duration = Duration::from_secs(45);
 /// How often the daemon looks at the merge ledger for the history store's merge trigger (`specs/102` §3.2). A hypothesis.
 const MERGE_TICK_SECS: i64 = 5;
+/// How often the daemon warms the search service's reader after a sync and records how searches were answered (`specs/140` §2.5).
+/// A reopen with the model loaded costs about 2 ms, so a sync is followed within this many seconds at little cost.
+const RETRIEVAL_TICK_SECS: i64 = 5;
 
 /// How long `host.ask_result` holds with `wait: true` (`specs/104` §2).
 const ASK_RESULT_WAIT: Duration = Duration::from_secs(25);
@@ -431,6 +438,15 @@ fn need_reader(scope: Scope) -> Result<(), RpcError> {
     }
 }
 
+/// Is the client of this call on this machine (`specs/141` §2.4, the row of a client off this machine)? Yes for every client today:
+/// the daemon serves Unix sockets only (`delphi_core::server`, the console, narrator, relay, host and app listeners), which a program
+/// on another machine cannot reach, and the relay scope is refused every read (`need_reader`). A test holds that no listener of the
+/// daemon is a network one (`egress::sink_tests::no_daemon_listener_is_reachable_from_another_machine`); a listener added that is
+/// must answer no here, and `egress::reply_to_client` then refuses every labelled reply.
+fn client_on_this_machine(_ctx: &CallContext) -> bool {
+    true
+}
+
 /// Run one of the encyclopedia's reads on a blocking thread: they read files.
 async fn blocking_read(f: impl FnOnce() -> Result<Value, String> + Send + 'static) -> RpcOutcome {
     tokio::task::spawn_blocking(f).await.map_err(|e| err(-32000, e.to_string()))?.map_err(|e| err(code::NOT_FOUND, e))
@@ -496,7 +512,7 @@ impl EngineService {
         let _ = engine.research_ask.set(tx);
         // One queue for every research run, under the one limits table (`specs/112` §4 item 6).
         let research_queue = crate::research_jobs::Jobs::with_limits(&engine.settings.research_limits);
-        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
+        let svc = Arc::new(EngineService { engine, aborts: Mutex::new(HashMap::new()), host_aborts: Mutex::new(HashMap::new()), default_mission: default_mission.to_string(), missions: Mutex::new(HashMap::new()), running: Arc::new(Mutex::new(HashMap::new())), notices: Mutex::new(Vec::new()), open_gate: tokio::sync::Mutex::new(()), host_gate: tokio::sync::Mutex::new(()), shown: Mutex::new(crate::host_shown::Tally::default()), helps: Arc::new(Mutex::new(HashMap::new())), asks: Arc::new(Mutex::new(HashMap::new())), recovery: Mutex::new(HashMap::new()), bundle_exe: Mutex::new(None), attest: Mutex::new(HashMap::new()), admin_card: Mutex::new(None), research: Mutex::new(None), briefs: Arc::new(Mutex::new(Briefs::default())), acquire_checked: Mutex::new(0), last_operator: Default::default(), background_checked: Default::default(), background_running: Default::default(), topics_checked: Default::default(), topics_running: Default::default(), summaries_checked: Default::default(), summaries_running: Default::default(), merge_checked: Default::default(), merge_offset: Mutex::new(None), retrieval_checked: Default::default(), eval_checked: Default::default(), research_jobs: research_queue, app_asked: Default::default(), update: Default::default(),
             #[cfg(test)]
             research_web: Mutex::new(None),
             #[cfg(test)]
@@ -923,6 +939,8 @@ impl EngineService {
         // cleaned and passes the identifier guard, and the reply and the result say the run was planned under the mark.
         let asked_at = (self.engine.clock_unix)();
         let marked = crate::private_read::state(&ws.dir, &c.mission()).would_affect_a_send();
+        // `specs/141` §2.5: the query notice, from what this session was given; the run adds its own `known` list.
+        let planned_with = Arc::new(crate::research_run::PlannedWith::for_asker(&ws.dir, &ws.home, Some(&crate::handling::span_key(&c.mission(), "host")), &asker_mark(&ws.dir, &c.mission())));
         // Spec 119 §13.1: in a host whose row of the host tool table names a search tool, the host's own tools are the source, unless
         // the request asks for Delphi's own runner. `tool` is the host's own word for itself: a host that names another only gets
         // itself asked to search, or not.
@@ -1007,7 +1025,7 @@ impl EngineService {
         let host_searches = crate::search_log::parse_declared(&p["host_searches"]);
         let web = self.run_web(RunWeb { list, engines, transport: Arc::new(transport), identifiers });
         let asked = offered.then(|| question.clone());
-        self.queue_run(RunAsk { question, depth, run_id: research_id.clone(), session: c.session.clone(), label, topic, project: project.map(|(name, _)| name), host_searches, mission, pictures: self.engine.settings.research_images, after: None, resume, known: Some(known), sources, marked, host }, web);
+        self.queue_run(RunAsk { question, depth, run_id: research_id.clone(), session: c.session.clone(), label, topic, project: project.map(|(name, _)| name), host_searches, mission, pictures: self.engine.settings.research_images, after: None, resume, known: Some(known), sources, marked, host, planned_with: Some(planned_with.clone()) }, web);
         let mut reply = json!({"research_id": research_id, "status": "queued", "depth": depth, "sources": sources.as_str(), "note": "research runs in the background, trusted sources first: read it with research_status, then research_result. Everything it returns is not validated unless a claim says otherwise. The result carries a coverage report per rung; `coverage: thin` means the knowledge base and the trusted sources gave little, and your own tools and connectors can search further."});
         if sources == crate::research_run::Sources::Local {
             reply["sources_note"] = json!(crate::research_setup::local_note());
@@ -1024,6 +1042,12 @@ impl EngineService {
             reply["queries"] = json!(queries);
             reply["host_tool"] = json!(host_tool);
             reply["host_note"] = json!(crate::research_setup::HOST_SEARCH_NOTE);
+        }
+        // `specs/141` §2.5: read after the host's plan was waited for, so a planned-query reply names the `known` list's marks too.
+        let with = planned_with.names();
+        if !with.is_empty() {
+            reply["planned_with"] = json!(with);
+            reply["planned_with_note"] = json!(crate::research_run::PLANNED_WITH_NOTE);
         }
         if switched {
             reply["runner_switched"] = json!({"from": "daemon", "to": "host", "reason": "no_model_seat"});
@@ -1111,7 +1135,7 @@ impl EngineService {
     /// record and the same claims in the library. The job waits for one of the running slots of the one queue.
     fn queue_run(&self, ask: RunAsk, web: RunWeb) {
         let ws = &self.engine.ws;
-        let RunAsk { question: q, depth, run_id: research_id, session, label, topic, project, host_searches, mission, pictures, after, resume, known, sources, marked, host } = ask;
+        let RunAsk { question: q, depth, run_id: research_id, session, label, topic, project, host_searches, mission, pictures, after, resume, known, sources, marked, host, planned_with } = ask;
         let RunWeb { list, engines, transport, identifiers } = web;
         // A local run is handed no engine at all (`specs/119` §13.2): whatever the runner did, there is nobody to send a query to.
         // So is a host's run with no engine configured: the host's tools are its only web source.
@@ -1161,7 +1185,7 @@ impl EngineService {
                 let (k, question) = (k.clone(), q.clone());
                 let _ = tokio::task::spawn_blocking(move || crate::research_method::KnownFirst::find(k.as_ref(), &question)).await;
             }
-            let deps = crate::research_run::Deps { sources, marked, host: host.as_ref(), web: web.as_ref(), scout: &scout, validator: &validator, library: &library, redactor: &redactor, sites: &sites, thin_below: engine.settings.thin_below, support: &engine.settings.support, host_searches: &host_searches, retractions: retractions_line.as_deref(), chain, record: recorder.as_ref().map(|r| r as &dyn crate::research_run::Recorder), limits, resume: resume.as_ref(), known: known.as_deref().map(|k| k as &dyn crate::research_method::KnownFirst) };
+            let deps = crate::research_run::Deps { sources, marked, host: host.as_ref(), web: web.as_ref(), scout: &scout, validator: &validator, library: &library, redactor: &redactor, sites: &sites, thin_below: engine.settings.thin_below, support: &engine.settings.support, host_searches: &host_searches, retractions: retractions_line.as_deref(), chain, record: recorder.as_ref().map(|r| r as &dyn crate::research_run::Recorder), limits, resume: resume.as_ref(), known: known.as_deref().map(|k| k as &dyn crate::research_method::KnownFirst), planned_with: planned_with.as_deref() };
             let mut out = crate::research_run::run_research(&jc, &q, depth, &deps).await;
             // What the run teaches (`specs/114` §6 item 1) leaves the result here: no reader of a result sees it.
             let teaches = match &mut out {
@@ -1193,9 +1217,15 @@ impl EngineService {
         type EndedOwned = (crate::research_jobs::State, Option<Value>, Option<String>, u64);
         let ended_copy: Arc<std::sync::Mutex<Option<EndedOwned>>> = Default::default();
         let keep = ended_copy.clone();
+        let pack_home = ws.home.clone();
         let on_end = move |ended: &crate::research_jobs::Ended<'_>| {
             if let Some(t) = &topic {
                 crate::research_record::record_end(t, &ended_rid, ended);
+                // `specs/144` §2.5 item 1: a run that ended `done` or `partial` writes its topic's evidence pack, by code, from the record
+                // just written and the library's stored text. The next search's refresh indexes it.
+                if matches!(ended.state, crate::research_jobs::State::Done | crate::research_jobs::State::Partial) {
+                    crate::evidence_pack::after_run(&pack_home, t);
+                }
             }
             *keep.lock().unwrap() = Some((ended.state, ended.result.cloned(), ended.error.map(String::from), ended.ms));
         };
@@ -1290,6 +1320,8 @@ impl EngineService {
         let root = project.as_ref().map(|(_, r)| r.clone()).unwrap_or_else(|| ws.dir.clone());
         if let Some(t) = crate::research_record::Topic::at(&root, &topic_id) {
             let _ = crate::research_record::point_run(&ws.dir, &c.session, &run_id, &t, project.as_ref().map(|(n, _)| n.as_str()));
+            // `specs/144` §2.5 item 1: the host's run has ended; its topic's evidence pack is written by code before the index refresh.
+            crate::evidence_pack::after_run(&ws.home, &t);
         }
         // The pages kept are indexed now, so the next `search_kb` finds them, as after a research run. A failure is not the call's.
         let (w, hm) = (ws.dir.clone(), ws.home.clone());
@@ -3086,6 +3118,8 @@ impl EngineService {
                 svc.forge_probe_tick().await;
                 svc.merge_ledger_tick().await;
                 svc.health_tick().await;
+                let _ = svc.retrieval_tick().await;
+                let _ = svc.eval_tick().await;
                 svc.consolidate_tick().await;
                 svc.notices_tick().await;
             }
@@ -3140,6 +3174,56 @@ impl EngineService {
         tokio::task::spawn_blocking(move || {
             let _ = crate::knowledge_health::write_daily(&ws, &crate::knowledge_health::gather(&home, &ws, now));
         });
+    }
+
+    /// The search service's warm-up and its record (`specs/140` §2.5 items 2 and 3). At the first tick, and every
+    /// [`RETRIEVAL_TICK_SECS`] after, the reader of the workspace's index is opened on a thread of its own when it is missing or older
+    /// than the index, so a sync by any process is followed by a warm-up and no search pays for the model's load. On the same beat
+    /// the counts of the searches answered since the last tick, by mode, are appended to `local/search-modes.jsonl`, which
+    /// `delphi kb health` and the doctor read.
+    pub async fn retrieval_tick(&self) -> Option<tokio::task::JoinHandle<()>> {
+        use std::sync::atomic::Ordering::SeqCst;
+        let now = (self.engine.clock_unix)();
+        let last = self.retrieval_checked.load(SeqCst);
+        if (last != 0 && now - last < RETRIEVAL_TICK_SECS) || self.retrieval_checked.compare_exchange(last, now, SeqCst, SeqCst).is_err() {
+            return None;
+        }
+        let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
+        Some(tokio::task::spawn_blocking(move || {
+            let db = ws.join("local/state.db");
+            if let Some(h) = crate::retrieval::warm(&home, &db) {
+                // This thread is the tick's own, not the timer loop's: waiting here holds up nothing but the next record line.
+                let _ = h.join();
+            }
+            let _ = crate::retrieval::record_modes(&ws, now, crate::retrieval::take_mode_counts(&db));
+        }))
+    }
+
+    /// The scheduled run of the golden set (`specs/140` §2.6 item 4): every `[retrieval] eval_every_days` (0 is off), when an
+    /// accepted set exists and the daemon has been idle five minutes with no task running, the `service` path is run on it, as
+    /// `delphi kb eval run --path service` would, with the trigger `scheduled`. It calls no model and spends no tokens. Looked at
+    /// once an hour; the run is on a blocking thread, one at a time.
+    pub async fn eval_tick(&self) -> Option<tokio::task::JoinHandle<()>> {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+        let now = (self.engine.clock_unix)();
+        let last = self.eval_checked.load(SeqCst);
+        if (last != 0 && now - last < 3600) || self.eval_checked.compare_exchange(last, now, SeqCst, SeqCst).is_err() {
+            return None;
+        }
+        let every = self.engine.cfg.get().retrieval.eval_every_days;
+        let last_operator = self.last_operator.load(SeqCst);
+        let idle = self.running.lock().unwrap().is_empty() && (last_operator == 0 || now - last_operator >= crate::consolidate::IDLE_SECS);
+        let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
+        if every == 0 || !idle || RUNNING.swap(true, SeqCst) {
+            return None;
+        }
+        Some(tokio::task::spawn_blocking(move || {
+            if crate::kb_eval::scheduled_due(every, now, crate::kb_eval::newest_run(&ws), idle) && crate::kb_eval::load_accepted(&ws, None).is_ok() {
+                let _ = crate::kb_eval::run_recorded(&home, &ws, &[crate::kb_eval::RunPath::Service], &crate::kb_eval::BOTH_VIEWS, None, crate::kb_eval::Trigger::Scheduled);
+            }
+            RUNNING.store(false, SeqCst);
+        }))
     }
 
     /// Consolidation (`specs/116` §6): once a day, when `[memory] consolidate` is on and the daemon has been idle five minutes with no
@@ -3203,7 +3287,18 @@ impl EngineService {
         };
         let (svc, tasks) = (self.clone(), self.running.lock().unwrap().len());
         tokio::spawn(async move {
-            let _ = crate::daemon_notice::in_job(crate::daemon_notice::Job::Validation, svc.engine.background_validate_tick(&m, svc.last_operator.load(SeqCst), tasks)).await;
+            let last_operator = svc.last_operator.load(SeqCst);
+            let engine = svc.engine.clone();
+            let _ = crate::daemon_notice::in_job(crate::daemon_notice::Job::Validation, async move {
+                let checked = engine.background_validate_tick(&m, last_operator, tasks).await;
+                // `specs/144` §13 item 4: with no claim to check, the idle share judges a published topic page's unchecked units, while
+                // the operator is away and no task runs.
+                if checked.is_none() && tasks == 0 && (engine.clock_unix)() - last_operator >= crate::fact_background::IDLE_SECS {
+                    let _ = engine.page_marks_idle_tick().await;
+                }
+                checked
+            })
+            .await;
             svc.background_running.store(false, SeqCst);
         });
     }
@@ -3875,7 +3970,8 @@ impl EngineService {
     async fn pages_get(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_reader(ctx.scope)?;
         let (home, ws, now) = self.reader_paths();
-        blocking_read(move || crate::encyclopedia::pages_get(&home, &ws, now, &p)).await
+        let here = client_on_this_machine(&ctx);
+        blocking_read(move || crate::encyclopedia::pages_get(&home, &ws, now, &p, here)).await
     }
 
     /// `pages.versions {slug}` (`specs/117` §3). Reads only.
@@ -3909,8 +4005,9 @@ impl EngineService {
     /// `library.source {id}` (`specs/117` §3 item 3): a source's record and kept text, as the operator's console shows it. Reads only.
     async fn library_source(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_reader(ctx.scope)?;
-        let (home, _, _) = self.reader_paths();
-        blocking_read(move || crate::encyclopedia::library_source(&home, &p)).await
+        let (home, ws, _) = self.reader_paths();
+        let here = client_on_this_machine(&ctx);
+        blocking_read(move || crate::encyclopedia::library_source(&home, &ws, &p, here)).await
     }
 
     /// `library.claim {id}` (`specs/117` §3). Reads only.
@@ -4007,6 +4104,20 @@ impl EngineService {
         Ok(json!({"topics": slugs.len(), "built": built, "failed": failed, "stopped": stopped}))
     }
 
+    /// `pages.replay_failed {since, confirmed}` (`specs/144` §11 item 2): the logged failed topic-page drafts judged again, one
+    /// validator call each and no writer call, as the job `pages` started by the operator, so its calls count against the page budget.
+    /// Console only; it writes no page and nothing of the library.
+    async fn pages_replay_failed(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let confirmed = p["confirmed"].as_bool().unwrap_or(false);
+        let job = crate::daemon_notice::Job::Pages;
+        if let Some(why) = command_stop(self.engine.bridge_preflight(job, self.engine.writer_key().as_ref()), confirmed, PAGES_OFF) {
+            return Err(err(code::INVALID_PARAMS, why));
+        }
+        let since = p["since"].as_str().map(String::from);
+        crate::daemon_notice::in_command(job, confirmed, self.engine.clone().pages_replay_failed(since.as_deref())).await.map_err(|e| err(code::INVALID_PARAMS, e))
+    }
+
     /// `memory.consolidate {confirmed}` (`specs/143` §2.8 item 1, `specs/116` §6): one consolidation pass now, as the job
     /// `consolidation` started by the operator. Refused when `[memory] consolidate` is off, when the job is `off` through the bridge,
     /// past a limit unless `confirmed`, and past the ceiling. It runs whether or not a pass ran today.
@@ -4100,6 +4211,60 @@ impl EngineService {
         Ok(out.to_json())
     }
 
+    /// `kb.eval.synthetic {n, plan}` (`specs/140` §2.1 item 4, slice C): the golden set's synthetic questions, for the operator's
+    /// `delphi kb eval build` at a terminal. It samples up to `n` chunks of the workspace's index (opened read-only). With `plan` it
+    /// makes no model call and says what the calls would take (the chunks, the model, the tokens, whether through the bridge); else it
+    /// asks the `fast` writer one question per chunk, one call at a time, stops at the first call that fails, and returns the cases the
+    /// two filters keep. It writes nothing: the command writes the set.
+    pub(crate) async fn kb_eval_synthetic(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        use crate::kb_eval as ke;
+        need_console(&ctx)?;
+        let n = (p["n"].as_u64().unwrap_or(ke::MIN_SYNTHETIC as u64) as usize).clamp(1, ke::SYNTHETIC_MAX);
+        let ws = self.engine.ws.dir.clone();
+        let db = ws.join("local/state.db");
+        let sample = {
+            let (ws, db) = (ws.clone(), db.clone());
+            tokio::task::spawn_blocking(move || crate::kb::Kb::open_readonly(&db).map(|kb| ke::sample_chunks(&kb, &ws, n)).map_err(|e| e.to_string()))
+        };
+        let chunks = sample.await.map_err(|e| err(-32000, e.to_string()))?.map_err(|e| err(code::INVALID_PARAMS, format!("the index cannot be read ({e}); run `delphi kb index` first")))?;
+        let key = self.engine.question_key();
+        let route = key.as_ref().map(|k| format!("{}/{}", k.endpoint_id, k.model_id));
+        if p["plan"].as_bool() == Some(true) {
+            let strata: std::collections::BTreeSet<&str> = chunks.iter().map(|c| c.stratum.as_str()).collect();
+            return Ok(json!({"chunks": chunks.len(), "strata": strata.len(), "tokens_estimate": ke::estimate_tokens(&chunks), "route": route, "bridged": key.as_ref().is_some_and(|k| self.engine.key_is_bridged(k))}));
+        }
+        let Some(key) = key else {
+            return Err(err(code::INVALID_PARAMS, "no model can serve a single call on the fast tier right now"));
+        };
+        let mut answers: Vec<Option<String>> = Vec::with_capacity(chunks.len());
+        let (mut tokens, mut stopped) = (0u64, None);
+        for c in &chunks {
+            match self.engine.synthetic_question(&key, ke::question_contract(c), &c.tier).await {
+                Ok((text, t)) => {
+                    tokens += t;
+                    answers.push(Some(text));
+                }
+                // An empty answer is that chunk's loss; any other failure would fail every call after it.
+                Err(crate::summary::CallError::Empty) => answers.push(None),
+                Err(e) => {
+                    stopped = Some(e.to_string());
+                    break;
+                }
+            }
+        }
+        let route = route.unwrap_or_default();
+        let made = tokio::task::spawn_blocking(move || {
+            let kb = crate::kb::Kb::open_readonly(&db).map_err(|e| e.to_string())?;
+            let mut s = ke::synthetic_from(&kb, &ws, &chunks, &answers);
+            s.route = route;
+            s.tokens = tokens;
+            s.stopped = stopped;
+            Ok::<_, String>(s)
+        });
+        let s = made.await.map_err(|e| err(-32000, e.to_string()))?.map_err(|e| err(code::INVALID_PARAMS, e))?;
+        serde_json::to_value(&s).map_err(|e| err(-32000, e.to_string()))
+    }
+
     /// `library.recheck_pointers {limit, plan, confirmed}` (`specs/142` §2.7): read again the sources held as pointers, at most
     /// `limit` (default 20), under the daemon's own fetch rules and the `[library] unknown_licence` in force. Each one read gains its
     /// text, its pinned excerpts and its resolved anchors, and is queued for its summary; the summaries of what was read are then
@@ -4164,6 +4329,30 @@ impl EngineService {
         need_console(&ctx)?;
         let lib = crate::library::Library::in_home(&self.engine.ws.home);
         lib.dispute_claim(p["claim"].as_str().unwrap_or(""), p["note"].as_str().unwrap_or("")).map_err(|e| err(code::INVALID_PARAMS, e))
+    }
+
+    /// `pages.dispute_answer {slug, unit, answer, note, confirmed}` (`specs/139` §11 item 3): the operator's answer to a disputed unit
+    /// of a topic page (`keep`, `drop`, or `note` with its text), from a console only. The answer is recorded and that unit alone is
+    /// judged again, as the job `validation` started by a command: `off` through the bridge refuses before anything is written, past a
+    /// limit only `confirmed`, never past the ceiling.
+    async fn pages_dispute_answer(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        use crate::library::page_learn::Answer;
+        need_console(&ctx)?;
+        let answer = match (p["answer"].as_str(), p["note"].as_str()) {
+            (Some("keep"), _) => Answer::Keep,
+            (Some("drop"), _) => Answer::Drop,
+            (Some("note"), Some(t)) => Answer::Note(t.to_string()),
+            _ => return Err(err(code::INVALID_PARAMS, "answer is keep, drop, or note with its text")),
+        };
+        let unit = p["unit"].as_u64().ok_or_else(|| err(code::INVALID_PARAMS, "unit is the statement's number"))? as usize;
+        let slug = p["slug"].as_str().unwrap_or("").to_string();
+        let confirmed = p["confirmed"].as_bool().unwrap_or(false);
+        let job = crate::daemon_notice::Job::Validation;
+        if let Some(why) = command_stop(self.engine.bridge_preflight(job, self.engine.judge_key(None).as_ref()), confirmed, VALIDATION_OFF) {
+            return Err(err(code::INVALID_PARAMS, why));
+        }
+        let engine = self.engine.clone();
+        crate::daemon_notice::in_command(job, confirmed, async move { engine.page_dispute_answer(&slug, unit, &answer).await }).await.map_err(|e| err(code::INVALID_PARAMS, e))
     }
 
     async fn pages_promote(&self, p: Value, ctx: CallContext) -> RpcOutcome {
@@ -4692,7 +4881,7 @@ impl EngineService {
                     crate::kb::embed_in_background(&home, &ws);
                 }
             }
-            Ok(crate::kbserve::Reader { kb: &kb, ws: &ws, operator: true, home: Some(home.as_path()) }.get(&target))
+            Ok(crate::kbserve::Reader { kb: &kb, ws: &ws, operator: true, home: Some(home.as_path()), remote: false }.get(&target))
         })
         .await
         .map_err(|e| err(-32000, e.to_string()))?
@@ -4964,6 +5153,8 @@ impl EngineService {
         let ws = &self.engine.ws;
         // An inside agent's task under the private-read mark researches as any other (`specs/119` §15); its result says so.
         let marked = report_to.as_ref().is_some_and(|(mission, _)| crate::private_read::state(&ws.dir, mission).would_affect_a_send());
+        // `specs/141` §2.5: the query notice, from what the asking agent's span was given; the operator's own run has only its `known` list.
+        let planned_with = Arc::new(crate::research_run::PlannedWith::for_asker(&ws.dir, &ws.home, report_to.as_ref().map(|(mission, role)| crate::handling::span_key(mission, role)).as_deref(), &report_to.as_ref().map_or(crate::research_run::AskerMark::None, |(mission, _)| asker_mark(&ws.dir, mission))));
         let caller = match &report_to {
             Some((_, role)) => crate::research_known::Caller::Role(role.clone()),
             None => crate::research_known::Caller::Operator,
@@ -5035,7 +5226,7 @@ impl EngineService {
                 }
             }
         });
-        self.queue_run(RunAsk { question, depth, run_id: run_id.clone(), session: rc::SESSION.to_string(), label, topic: run.topic.clone(), project: project.map(|(name, _)| name), host_searches: Vec::new(), mission: observed_in, pictures: self.engine.settings.research_images, after: Some(after), resume, known: Some(known), sources, marked, host: None }, web);
+        self.queue_run(RunAsk { question, depth, run_id: run_id.clone(), session: rc::SESSION.to_string(), label, topic: run.topic.clone(), project: project.map(|(name, _)| name), host_searches: Vec::new(), mission: observed_in, pictures: self.engine.settings.research_images, after: Some(after), resume, known: Some(known), sources, marked, host: None, planned_with: Some(planned_with) }, web);
         Ok(json!({"started": true, "research_id": run_id, "topic_id": topic_id, "topic": topic, "continued": again.is_some(), "offered": offered, "sources": sources.as_str()}))
     }
 
@@ -5762,6 +5953,18 @@ struct RunAsk {
     marked: bool,
     /// The host's turn, when the host's own search tool is the run's source (`specs/119` §13.1).
     host: Option<crate::research_run::HostTurn>,
+    /// The query notice (`specs/141` §2.5): the marks of what the asker was given; the run joins its `known` list's.
+    planned_with: Option<Arc<crate::research_run::PlannedWith>>,
+}
+
+/// The asker's private-read mark for the query notice (`specs/141` §2.5): read here, where the mark is already read, so the runner
+/// names no mark module. It only adds to a notice; it holds, grants and withholds nothing.
+fn asker_mark(ws_dir: &std::path::Path, key: &str) -> crate::research_run::AskerMark {
+    match crate::private_read::state(ws_dir, key) {
+        crate::private_read::State::Unmarked => crate::research_run::AskerMark::None,
+        crate::private_read::State::Marked { entries, .. } => crate::research_run::AskerMark::Entries(entries),
+        crate::private_read::State::Unreadable => crate::research_run::AskerMark::Unreadable,
+    }
 }
 
 /// How long `request_research` waits for the run's plan before it answers, so that the reply can carry the queries the host is
@@ -5982,10 +6185,12 @@ impl Extension for ServiceExt {
                 "pages.open" => svc.pages_open(params, ctx).await,
                 "pages.pin" => svc.pages_pin(params, ctx).await,
                 "pages.rebuild" => svc.pages_rebuild(params, ctx).await,
+                "pages.replay_failed" => svc.pages_replay_failed(params, ctx).await,
                 "bridge.preflight" => svc.bridge_preflight(params, ctx),
                 "memory.consolidate" => svc.memory_consolidate(params, ctx).await,
                 "validation.pending" => svc.validation_pending(params, ctx).await,
                 "library.summarize" => svc.library_summarize(params, ctx).await,
+                "kb.eval.synthetic" => svc.kb_eval_synthetic(params, ctx).await,
                 "library.recheck_pointers" => svc.library_recheck_pointers(params, ctx).await,
                 "pages.get" => svc.pages_get(params, ctx).await,
                 "pages.versions" => svc.pages_versions(params, ctx).await,
@@ -5998,6 +6203,7 @@ impl Extension for ServiceExt {
                 "memory.role" => svc.memory_role(params, ctx).await,
                 "changes.since" => svc.changes_since(params, ctx).await,
                 "pages.dispute" => svc.pages_dispute(params, ctx).await,
+                "pages.dispute_answer" => svc.pages_dispute_answer(params, ctx).await,
                 "pages.promote" => svc.pages_promote(params, ctx).await,
                 "digest.act" => svc.digest_act(params, ctx).await,
                 "library.acquire" => svc.library_acquire(ctx).await,
@@ -6067,9 +6273,67 @@ mod tests {
     use crate::model::Step;
     use crate::testkit::{events_of, setup, Fx};
 
+    /// `specs/140` §2.5 items 2 and 3 (slice E): the daemon's tick opens the search reader outside any search, so the first search
+    /// after it is not cold; it runs again only after five seconds, and then appends the searches' modes to the record that
+    /// `delphi kb health` and the doctor read.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_retrieval_tick_warms_the_reader_and_records_how_searches_were_answered() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let f = setup(vec![], 5.0, |_| {});
+        f.now.store(1_795_608_000, SeqCst);
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        let (home, ws) = (f.engine.ws.home.clone(), f.engine.ws.dir.clone());
+        let db = ws.join("local/state.db");
+        fs::create_dir_all(ws.join("local")).unwrap();
+        crate::kb::Kb::open(&db).unwrap().upsert_from("context/heron.md", "context", "external_untrusted", "# Heron\n\nThe heron wades in shallow water.\n", "t").unwrap();
+        svc.retrieval_tick().await.expect("the first tick runs").await.unwrap();
+        let opts = crate::kb::SearchOpts { include_untrusted: true, ..Default::default() };
+        let r = crate::retrieval::search(&home, &db, "heron water", opts.clone()).unwrap();
+        assert!(!r.timing.cold && !r.hits.is_empty(), "the tick opened the reader; the search did not");
+        assert!(svc.retrieval_tick().await.is_none(), "not again within five seconds");
+        assert!(crate::knowledge_health::modes_since(&ws, 0).is_none(), "nothing recorded before the next tick");
+        f.now.fetch_add(RETRIEVAL_TICK_SECS, SeqCst);
+        svc.retrieval_tick().await.expect("the next tick").await.unwrap();
+        let n = crate::knowledge_health::modes_since(&ws, 0).expect("the search is recorded");
+        assert_eq!(n, [0, 1, 0, 0], "one search, answered by keywords (no model in a test home)");
+        let health = crate::knowledge_health::gather(&home, &ws, (f.engine.clock_unix)());
+        let line = health.lines((f.engine.clock_unix)()).into_iter().find(|l| l.text.contains("service searches in 24 hours")).expect("the health line");
+        assert!(!line.warn && line.text.contains("lexical-deadline 0 (0.0%)"), "{}", line.text);
+    }
+
+    /// `specs/140` §2.6 item 4 and AC-14: with `[retrieval] eval_every_days = 0` the daemon makes no scheduled run; at the default
+    /// it runs the accepted set's service path while idle, adds a `scheduled` line to the ledger and rebuilds the view, then waits.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_scheduled_golden_set_run_is_made_while_idle_and_never_at_zero_days() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let f = setup(vec![], 5.0, |_| {});
+        f.now.store(1_795_608_000, SeqCst);
+        let ws = f.engine.ws.dir.clone();
+        crate::kb_eval::accepted_in(&ws);
+        let mut cfg = f.engine.cfg.get().as_ref().clone();
+        cfg.retrieval.eval_every_days = 0;
+        f.engine.cfg.set(cfg.clone());
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        assert!(svc.eval_tick().await.is_none(), "0 is off");
+        assert!(crate::kb_eval::read_history(&ws).lines.is_empty());
+        cfg.retrieval.eval_every_days = 7;
+        f.engine.cfg.set(cfg);
+        f.now.fetch_add(3600, SeqCst);
+        svc.eval_tick().await.expect("an idle daemon looks").await.unwrap();
+        let h = crate::kb_eval::read_history(&ws);
+        assert_eq!(h.lines.len(), 2, "one line per view: {:?}", h.lines);
+        assert_eq!((h.lines[0]["trigger"].as_str(), h.lines[0]["path"].as_str(), h.lines[0]["view"].as_str()), (Some("scheduled"), Some("service"), Some("default")));
+        assert_eq!(h.lines[1]["view"].as_str(), Some("reading"));
+        assert!(ws.join(crate::kb_eval::VIEW).is_file());
+        // An hour later the run of today is not due again.
+        f.now.fetch_add(3600, SeqCst);
+        svc.eval_tick().await.expect("it looks again").await.unwrap();
+        assert_eq!(crate::kb_eval::read_history(&ws).lines.len(), 2, "one run in seven days");
+    }
+
     /// An install whose only endpoint is a harness that cannot serve a single call (`agy`: its tools cannot be turned off).
     fn harness_only(f: &Fx) -> Arc<EngineService> {
-        f.engine.cfg.set(delphi_adapter::config::Config::parse(&crate::testkit::harness_only_config().replace("harness = \"claude\"", "harness = \"agy\"")).unwrap());
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}{}", crate::testkit::harness_only_config().replace("harness = \"claude\"", "harness = \"agy\""), crate::testkit::UNREQUESTED_PAGES_ON)).unwrap());
         let svc = EngineService::new(f.engine.clone(), "m1");
         svc.adopt(f.m.clone());
         svc
@@ -6151,7 +6415,7 @@ mod tests {
     async fn with_the_bridge_off_the_no_route_notice_names_the_key() {
         let f = setup(vec![], 5.0, |_| {});
         let svc = harness_only(&f);
-        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}[routing]\nsingle_call_harness = \"off\"\n[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n", crate::testkit::harness_only_config())).unwrap());
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}[routing]\nsingle_call_harness = \"off\"\n[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n{}", crate::testkit::harness_only_config(), crate::testkit::UNREQUESTED_PAGES_ON)).unwrap());
         topic_with_material(&f, "Tide tables");
         svc.topic_idle_rebuild_noticed().await;
         let notices = events_of(&f, "daemon.notice");
@@ -7606,8 +7870,8 @@ mod tests {
     }
 
     // `specs/139` AC-10 (slice E): `record_research` writes the topic's seed page at once, with no model call, and returns its slug with
-    // outcome `seed`; the research result names it too, and the writer's expansion is queued. With `[library.pages] build_after_research =
-    // false` no topic or page is made and neither reply names one.
+    // outcome `seed`; the research result names it too. No expansion is queued for an answer alone (`specs/144` §2.5 item 6). With
+    // `[library.pages] build_after_research = false` no topic or page is made and neither reply names one.
     #[tokio::test(flavor = "multi_thread")]
     async fn record_research_writes_the_seed_page_at_once_and_names_it_unless_the_trigger_is_off() {
         for on in [true, false] {
@@ -7640,7 +7904,8 @@ mod tests {
                 assert_eq!(r["page"], json!({"slug": "web-bot-auth", "outcome": "seed"}), "{r}");
                 assert_eq!(back["page"], json!({"slug": "web-bot-auth", "outcome": "seed"}), "{back}");
                 assert!(fs::read_to_string(&page).unwrap().contains("Web Bot Auth signs each request an agent sends."));
-                assert!(lib.topic_side("web-bot-auth").unwrap()[crate::library::topics::EXPANSION_QUEUED].is_u64());
+                // `specs/144` §2.5 item 6: an answer alone is no citable evidence, and `auto_rebuild` is off by default: nothing is queued.
+                assert!(lib.topic_side("web-bot-auth").unwrap()[crate::library::topics::EXPANSION_QUEUED].is_null());
                 assert_eq!(f.model.requests().len(), 0, "the seed calls no model");
             } else {
                 assert!(r.get("page").is_none() && back.get("page").is_none(), "{r} {back}");
@@ -7811,7 +8076,24 @@ mod tests {
             assert!(r.get("sources_note").is_none(), "{r}");
             assert_eq!(crate::research_asks::counts_since(&dir, now - 60), crate::research_asks::Counts { asked: 3, ran: 3, no_web: 2 });
             let _ = c.call("host.cancel_job", json!({"session": "abcdef0123456789", "tool": "codex", "cwd": root.to_string_lossy(), "research_id": r["research_id"]}));
-            assert!(r.get("planned_under_mark").is_none(), "{r}");
+            assert!(r.get("planned_under_mark").is_none() && r.get("planned_with").is_none(), "{r}");
+
+            // specs/141 AC-10: a session that was given a confidential item researches as any other; the reply, the result and its
+            // search log carry `planned_with`, and the engine is asked as before.
+            let item = "local/knowledge/board-minutes.md";
+            let h = crate::handling::Handling::workspace_only(&dir);
+            h.operator_set(item, crate::handling::Trait::Confidential).unwrap();
+            crate::handling::note_given(&h, &dir, &crate::handling::span_key("host-abcdef0123456789", "host"), &[item.to_string()]);
+            let asked_before = web.seen.lock().unwrap().len();
+            let r = c.call("host.request_research", json!({"session": "abcdef0123456789", "tool": "codex", "cwd": root.to_string_lossy(), "question": "does aspirin reduce fever", "new": true})).unwrap();
+            assert_eq!((r["status"].as_str(), r["sources"].as_str(), r["planned_with"].clone()), (Some("queued"), Some("engines"), json!(["confidential", "internal"])), "{r}");
+            assert!(r["planned_with_note"].as_str().unwrap().contains("withholds nothing for a mark"), "{r}");
+            let done = c.call("host.research_result", json!({"session": "abcdef0123456789", "tool": "codex", "cwd": root.to_string_lossy(), "research_id": r["research_id"], "wait": true})).unwrap();
+            assert_eq!(done["planned_with"], json!(["confidential", "internal"]), "{done}");
+            let lines = done["search_log"]["lines"].as_array().cloned().unwrap_or_default();
+            assert!(lines.iter().any(|l| l["planned_with"] == json!(["confidential", "internal"])) && lines.iter().all(|l| l.get("withheld").is_none()), "{lines:?}");
+            assert!(web.seen.lock().unwrap().len() > asked_before, "the engine was asked as before");
+            assert_eq!(crate::research_record::planned_with_count(&dir).1, 1, "the status count has the run");
 
             // specs/119 §15: a session under the private-read mark researches as any other. Its run is not local; the reply says the
             // queries are cleaned, guarded and listed.

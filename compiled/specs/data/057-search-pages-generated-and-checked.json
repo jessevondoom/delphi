@@ -109,12 +109,18 @@
       "line": 120,
       "number": "11",
       "title": "Decisions (operator, 2026-10-29)"
+    },
+    {
+      "level": 2,
+      "line": 128,
+      "number": "12",
+      "title": "Amendment 057-A2: what \"fabricated\" means, and no automatic rewrite, for topic pages (2026-11-29)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/057-search-pages-generated-and-checked.md",
-    "sha256": "9fc9bfa6dc950a77bc0386726a0157c1fbad26d34e30127b3d8a366a326b77be"
+    "sha256": "60d92180bf8df9bbe5b95fd66231a1d2ded1493a93727aea5603a82515eb9264"
   },
   "source_status_at_hash": {
     "line": {
@@ -127,7 +133,7 @@
       },
       "text": "status: approved   # ratified by the operator, 2026-10-29, after building the design together: \"let's clearly label each document as generated, not authoritative. include a bibliography/citations table in all docs ... not every sentence needs a citation ... nothing can contradict known citable truths ... pass it to the validator\""
     },
-    "sha256": "9fc9bfa6dc950a77bc0386726a0157c1fbad26d34e30127b3d8a366a326b77be",
+    "sha256": "60d92180bf8df9bbe5b95fd66231a1d2ded1493a93727aea5603a82515eb9264",
     "word": "approved"
   },
   "spec": {

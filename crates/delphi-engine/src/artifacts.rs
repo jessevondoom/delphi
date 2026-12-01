@@ -14,7 +14,7 @@ use crate::tools::{denied, observe, str_arg, with_provenance_header, zone_of, Ac
 use delphi_adapter::claude::ToolDef;
 use delphi_docs::{chart, diagram, htmlkinds, htmlpage, sheetwriter};
 use delphi_core::pathguard::{Access, Guard};
-use delphi_core::provenance::{gate_write, OutputCheck, Tier};
+use delphi_core::provenance::{gate_write, OutputCheck, Span};
 use serde_json::{json, Value};
 
 /// Output cap for an artifact; plain-text `write_file` stays at 256 KB.
@@ -390,7 +390,8 @@ pub struct Target {
 /// Everything that can refuse an artifact without touching the filesystem, run before the operator is asked:
 /// the path, the role's write scope (for the file and its provenance record), the provenance gate, and read
 /// access to each input.
-pub fn precheck(guard: &Guard, ceiling: Tier, mission_id: &str, tool: &str, args: &Value) -> Result<Target, ToolResult> {
+pub fn precheck(guard: &Guard, span: &Span, host_extra: &[String], mission_id: &str, tool: &str, args: &Value) -> Result<Target, ToolResult> {
+    let ceiling = span.ceiling();
     let normalized;
     let args = if tool == "write_chart" || tool == "write_diagram" {
         normalized = chart_normalize(args).map_err(ToolResult::err)?;
@@ -408,7 +409,7 @@ pub fn precheck(guard: &Guard, ceiling: Tier, mission_id: &str, tool: &str, args
     for p in std::iter::once(&resolved).chain(sidecar.iter()) {
         guard.check_policy(p, Access::Write).map_err(denied)?;
         gate_write(p, ceiling).map_err(|g| ToolResult::err(g.to_string()))?;
-        crate::tools::gate_tainted_write(p, ceiling)?;
+        crate::tools::gate_tainted_write(p, span, host_extra)?;
     }
     if tool == "write_archive" {
         for m in members_of(args).map_err(|e| ToolResult::err(e.0))? {
@@ -442,11 +443,16 @@ fn string_leaves(v: &Value) -> String {
     }
 }
 
-/// The held-text exit of the document path (`specs/142` §2.5 item 4 (f)): `files`, read as one output, against the library of the
-/// workspace's home. A workspace with no home above it has no library and nothing held.
+/// The document sink (`specs/141` §2.4, the row of a document or a deck written out; `specs/142` §2.5 item 4 (f)): `files`, read as
+/// one output, are labelled from the daemon's records by what they carry (a run of a labelled page or of a private source's text,
+/// `label::of_files`) and decided at `Sink::Document`, with the quotation bound over all of them. A tool call has no person to
+/// confirm a labelled send (`Confirm::Nobody`), so an `internal` document is refused too. A workspace with no home above it has no
+/// library: nothing in it is labelled or held.
 fn held_check(guard: &Guard, files: &[(String, Vec<u8>)]) -> Result<(), ToolResult> {
     match crate::hostmap::home_of_local(&guard.zones.local) {
-        Some(home) => crate::held_text::check_files(home, files).map_err(|e| ToolResult::err(format!("the document is {e}; quote less of it"))),
+        Some(home) => crate::egress::check_output(home, guard.zones.local.parent(), None, files, crate::egress::Sink::Document, crate::egress::Confirm::Nobody)
+            .map(|_| ())
+            .map_err(|e| ToolResult::err(format!("the document is not written: {e}; quote less of it, or leave out what is labelled"))),
         None => Ok(()),
     }
 }
@@ -468,8 +474,13 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
     let tier = ctx.span.output_tier(OutputCheck::Unverified);
     let hash = blake3::hash(bytes).to_hex().to_string();
     let (zone, rel) = zone_of(resolved);
-    ctx.index.stamp(zone, &rel, &hash, tier);
+    // A copy of a marked file keeps its mark (`specs/145` 145-A2): the index says the tier it was stamped at.
+    let tier = ctx.index.stamp(zone, &rel, &hash, tier);
     ctx.stamps.push(Stamp { zone, path: rel, blake3: hash.clone(), tier });
+    // `specs/145` §2.2 item 1: one notice for the write (its provenance record is part of it), when the span is marked.
+    if let Some(notice) = crate::tools::taint_notice(ctx.span, resolved) {
+        ctx.events.push((crate::tools::TAINT_NOTICE.into(), notice));
+    }
     let head = format!("{} {} ({} bytes, blake3 {}…, tier {} {})", if created { "created" } else { "replaced" }, resolved, bytes.len(), &hash[..12], tier, tier.name());
     let Some(side) = &target.sidecar else {
         return ToolResult::ok(format!("{}; no provenance record file (this role cannot write the mission folder): the stamp is in the mission log", head));
@@ -504,8 +515,8 @@ pub fn write_artifact(ctx: &mut ToolCtx, target: &Target, bytes: &[u8], tool: &s
     }
     let shash = blake3::hash(sidecar.as_bytes()).to_hex().to_string();
     let (szone, srel) = zone_of(side);
-    ctx.index.stamp(szone, &srel, &shash, tier);
-    ctx.stamps.push(Stamp { zone: szone, path: srel, blake3: shash, tier });
+    let stier = ctx.index.stamp(szone, &srel, &shash, tier);
+    ctx.stamps.push(Stamp { zone: szone, path: srel, blake3: shash, tier: stier });
     ToolResult::ok(format!("{}; provenance record: {}", head, side))
 }
 
@@ -515,7 +526,7 @@ fn member_name(logical: &str) -> String {
 }
 
 fn write_archive(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
-    let target = match precheck(ctx.guard, ctx.span.ceiling(), ctx.mission_id, "write_archive", args) {
+    let target = match precheck(ctx.guard, ctx.span, &[], ctx.mission_id, "write_archive", args) {
         Ok(t) => t,
         Err(e) => return e,
     };
@@ -567,7 +578,7 @@ fn write_deck(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
 }
 
 fn write_page(ctx: &mut ToolCtx, tool: &str, args: &Value) -> ToolResult {
-    let target = match precheck(ctx.guard, ctx.span.ceiling(), ctx.mission_id, tool, args) {
+    let target = match precheck(ctx.guard, ctx.span, &[], ctx.mission_id, tool, args) {
         Ok(t) => t,
         Err(e) => return e,
     };
@@ -607,7 +618,7 @@ fn write_page(ctx: &mut ToolCtx, tool: &str, args: &Value) -> ToolResult {
 }
 
 fn write_sheet(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
-    let target = match precheck(ctx.guard, ctx.span.ceiling(), ctx.mission_id, "write_sheet", args) {
+    let target = match precheck(ctx.guard, ctx.span, &[], ctx.mission_id, "write_sheet", args) {
         Ok(t) => t,
         Err(e) => return e,
     };
@@ -620,7 +631,7 @@ fn write_sheet(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
 }
 
 fn write_diagram(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
-    let target = match precheck(ctx.guard, ctx.span.ceiling(), ctx.mission_id, "write_diagram", args) {
+    let target = match precheck(ctx.guard, ctx.span, &[], ctx.mission_id, "write_diagram", args) {
         Ok(t) => t,
         Err(e) => return e,
     };
@@ -661,7 +672,7 @@ fn write_diagram(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
 }
 
 fn write_chart(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
-    let target = match precheck(ctx.guard, ctx.span.ceiling(), ctx.mission_id, "write_chart", args) {
+    let target = match precheck(ctx.guard, ctx.span, &[], ctx.mission_id, "write_chart", args) {
         Ok(t) => t,
         Err(e) => return e,
     };
@@ -872,7 +883,7 @@ mod tests {
     use crate::probe::AssumeClean;
     use crate::tools::Registry;
     use delphi_core::pathguard::Zones;
-    use delphi_core::provenance::{Index, OriginRules, Span};
+    use delphi_core::provenance::{Index, OriginRules, Span, Tier};
     use std::collections::HashSet;
     use std::fs;
 
@@ -1137,12 +1148,22 @@ mod tests {
         assert!(back.content.contains("# Q3 review") && back.content.contains("| North | 120 |"), "{}", back.content);
     }
 
+    /// `specs/145` slice B changed this on purpose: under the table in force a tainted artifact may go where its manifest allows,
+    /// marked at the span's taint (`L0`), not its path's default. Under the old ratified table it went only where it read back as
+    /// `L0`, which the second half keeps.
     #[test]
     fn a_tainted_artifact_goes_only_where_it_reads_back_as_l0() {
         let mut f = fx(&["missions/**"]);
         f.span.observe_input(Tier::L0);
         let mut args = page_args();
         args["path"] = json!("missions/m1/specs/report.html");
+        let (r, stamps) = run_tool(&mut f, "write_html", args.clone());
+        assert!(!r.is_error && r.content.contains("tier L0"), "marked, not refused: {}", r.content);
+        assert!(!stamps.is_empty() && stamps.iter().all(|s| s.tier == Tier::L0), "the file and its sidecar carry the span's taint");
+        // The old table, pinned.
+        let mut f = fx(&["missions/**"]);
+        f.span = f.span.clone().under(delphi_core::provenance::TaintTable::Ratified);
+        f.span.observe_input(Tier::L0);
         let (r, _) = run_tool(&mut f, "write_html", args);
         assert!(r.is_error && r.content.contains("provenance gate"), "{}", r.content);
         let (ok, _) = run_tool(&mut f, "write_html", page_args());
@@ -1405,6 +1426,72 @@ mod tests {
             assert!(!f.root.join("local/missions/m1/artifacts").join(name).exists(), "{name} was written");
         }
         let (r, _) = run_tool(&mut f, "write_deck", deck(quote(30, 200)));
+        assert!(!r.is_error, "{}", r.content);
+    }
+
+    /// `specs/141` AC-4 and AC-15, the row of a document or a deck written out, through the document path's real entry point (the
+    /// artifact tools): a deck that copies a library page built from a source with each one mark is refused (personal, confidential,
+    /// library private), refused because no person can confirm a labelled send from a tool call (internal), or written under the
+    /// quotation bound (text held, the page's own words); a deck of the operator's own words is written. A refusal names the marks and
+    /// the items, and no text.
+    #[test]
+    fn sink_document_follows_its_row() {
+        use crate::handling::{self, Handling, Trait};
+        use crate::label::{Kind, Mark};
+        let mut f = fx(&["missions/**"]);
+        let ws = f.root.clone();
+        let home = ws.parent().unwrap().parent().unwrap().to_path_buf();
+        let lib = crate::library::Library::in_home(&home).with_workspace(&ws);
+        let pages = lib.pages_dir();
+        fs::create_dir_all(&pages).unwrap();
+        let mut got = String::new();
+        let mut want = String::new();
+        for (k, m) in Mark::ALL.into_iter().enumerate() {
+            let p = home.join(format!("{}.md", m.as_str()));
+            fs::write(&p, format!("A source note {k} about the tides.")).unwrap();
+            let private = m == Mark::LibraryPrivate;
+            let opts = crate::library::AddOpts { private, licence: Some(if private { "own" } else { "CC0-1.0" }.into()), ..Default::default() };
+            let id = lib.add_file(&p, &opts, &crate::library::Budgets::default()).unwrap().id;
+            let h = Handling::of(&ws, &home);
+            match m {
+                Mark::Personal => drop(h.operator_set(&handling::source_item(&id), Trait::Personal).unwrap()),
+                Mark::Internal => drop(h.operator_set(&handling::source_item(&id), Trait::Internal).unwrap()),
+                Mark::Confidential => drop(h.operator_set(&handling::source_item(&id), Trait::Confidential).unwrap()),
+                Mark::TextHeld => {
+                    let path = lib.source_dir(&id).join("meta.json");
+                    let mut meta: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+                    meta["text_held"] = json!(true);
+                    fs::write(&path, meta.to_string()).unwrap();
+                }
+                Mark::LibraryPrivate => {}
+            }
+            // a page of this one source, in words of its own long enough to be found when copied
+            let body: String = (0..12).map(|i| format!("Page {} sentence {i:02} on the harbour and its moorings. ", m.as_str())).collect();
+            let slug = format!("doc-{k}");
+            fs::write(pages.join(format!("{slug}.json")), json!({"kind": "topic_page", "slug": slug, "title": slug, "material": [{"id": format!("s-{id}")}]}).to_string()).unwrap();
+            fs::write(pages.join(format!("{slug}.md")), format!("---\ntitle: {slug}\n---\n\n{body}")).unwrap();
+            crate::label::relabel(&home, &ws, None).unwrap();
+            let deck = json!({"path": format!("copy-{k}"), "title": "Copy", "slides": [{"title": "One", "body_md": body}]});
+            let (r, _) = run_tool(&mut f, "write_deck", deck);
+            let row = crate::label::row(crate::label::Sink::Document, m);
+            want.push(match row {
+                Kind::Refuse => 'R',
+                Kind::SendLabelled => 'L',
+                Kind::Quotations => 'Q',
+                Kind::Send => 'S',
+            });
+            got.push(match (r.is_error, r.content.contains("no person can confirm")) {
+                (true, true) => 'L',
+                (true, false) => 'R',
+                (false, _) => 'Q',
+            });
+            if r.is_error {
+                assert!(r.content.contains(&handling::source_item(&id)) && !r.content.contains("on the harbour"), "the refusal names the item and no text: {}", r.content);
+                assert!(!f.root.join(format!("local/missions/m1/artifacts/copy-{k}.html")).exists(), "nothing is written");
+            }
+        }
+        assert_eq!(got, want);
+        let (r, _) = run_tool(&mut f, "write_deck", json!({"path": "own", "title": "Own", "slides": [{"title": "One", "body_md": "Words of the operator's own."}]}));
         assert!(!r.is_error, "{}", r.content);
     }
 

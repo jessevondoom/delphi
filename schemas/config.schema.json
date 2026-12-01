@@ -292,8 +292,8 @@
             "week_tokens": { "type": "integer", "minimum": 0, "default": 600000, "description": "What writing and validating topic pages may spend in seven days, in tokens (specs/139 section 2.3 item 8). One row of the admission table, counted from the one ledger; a long page reserves four times a summary page before it starts. When it is spent the topic stays due, the seed stands, and delphi kb health says so." },
             "min_ttl_days": { "type": "integer", "minimum": 1, "default": 1, "description": "The shortest cache lifetime, in days, the daemon accepts for a page the writer proposed one for (specs/097)." },
             "max_ttl_days": { "type": "integer", "minimum": 1, "default": 365, "description": "The longest cache lifetime, in days, the daemon accepts for a page the writer proposed one for (specs/097)." },
-            "auto_rebuild": { "type": "boolean", "default": true, "description": "Topic pages that are due (a claim or source they cite changed, a new claim carries their topic, or their lifetime passed) are rebuilt by the daemon while it is idle, within per_day (specs/117 section 2 item 3). false: only `delphi pages rebuild` rebuilds them." },
-            "build_after_research": { "type": "boolean", "default": true, "description": "When a research run ends done or partial, and when a host's record_research returns, the research topic's topic page is made and its seed page written at once (no model call), and the writer's expansion is queued for the next idle time, ahead of older due topics (specs/139 section 2.5). false: neither happens. auto_rebuild still governs the writer's rebuilds." }
+            "auto_rebuild": { "type": "boolean", "default": false, "description": "true: topic pages that are due (a claim or source they cite changed, a new claim carries their topic, or their lifetime passed) are rebuilt by the daemon while it is idle, within per_day (specs/117 section 2 item 3), and an expansion queued by research runs then. false, the default until the trial of specs/144 passes (section 2.7 item 5): only `delphi pages rebuild` rebuilds them. A bridged build also needs [bridge.jobs] pages = auto." },
+            "build_after_research": { "type": "boolean", "default": true, "description": "When a research run ends done or partial, and when a host's record_research returns, the research topic's topic page is made and its seed page written at once (no model call), and the writer's expansion is queued for the next idle time, ahead of older due topics (specs/139 section 2.5), only when auto_rebuild (and, through the bridge, [bridge.jobs] pages = auto) allows it, the topic has evidence with citable text and the page budget has room (specs/144 section 2.5 item 6). false: neither happens." }
           }
         }
       }
@@ -367,9 +367,9 @@
         "jobs": {
           "type": "object",
           "additionalProperties": false,
-          "description": "For each job the bridge can serve, whether its bridged calls run by themselves (auto), only when you start them (manual), or not at all through a harness (off) (specs/143 section 2.8). It governs bridged calls only; a job an API endpoint serves keeps its own switches. Each is auto unless set.",
+          "description": "For each job the bridge can serve, whether its bridged calls run by themselves (auto), only when you start them (manual), or not at all through a harness (off) (specs/143 section 2.8). It governs bridged calls only; a job an API endpoint serves keeps its own switches. Each is auto unless set, but pages, which is manual (specs/144 section 2.7 item 5).",
           "properties": {
-            "pages": { "enum": ["auto", "manual", "off"] },
+            "pages": { "enum": ["auto", "manual", "off"], "default": "manual" },
             "summaries": { "enum": ["auto", "manual", "off"] },
             "validation": { "enum": ["auto", "manual", "off"] },
             "session_summaries": { "enum": ["auto", "manual", "off"] },
@@ -482,7 +482,8 @@
         "start_chars": { "type": "integer", "minimum": 0, "maximum": 16000, "default": 4000, "description": "How many characters the start passages may take in all (specs/116 section 4.2)." },
         "use_boost": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0, "description": "Share of its score added to an item the daemon handed to spans that then ended well (specs/116 section 7 item 3): one count a task, saturating at three; a provisional note and an agent's own search earn none. 0 is off." },
         "dispute_penalty": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0, "description": "Share of its score taken from an item disputed with flag_wrong (counted disputes only) or by the operator; it is still returned, labelled. 0 is off." },
-        "confidence_weight": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0, "description": "Share of its score added to a validated fact by the confidence the fact store recorded (high: all of it, medium: half); a file elsewhere that claims a confidence counts as low. 0 is off." }
+        "confidence_weight": { "type": "number", "minimum": 0, "maximum": 0.5, "default": 0, "description": "Share of its score added to a validated fact by the confidence the fact store recorded (high: all of it, medium: half); a file elsewhere that claims a confidence counts as low. 0 is off." },
+        "eval_every_days": { "type": "integer", "minimum": 0, "default": 7, "description": "How often, in days, the daemon runs the accepted golden set's service path while idle and adds it to local/eval/history.jsonl (specs/140 section 2.6 item 4). It calls no model and spends no tokens. 0 is off." }
       }
     },
     "projects": {
@@ -502,6 +503,7 @@
         "org_domains": { "type": "array", "items": { "type": "string" }, "default": [], "description": "The organisation's mail domains (example.com). A message or meeting whose every address is on one is also internal." },
         "list_addresses": { "type": "array", "items": { "type": "string" }, "default": [], "description": "List addresses: an email sent to one is internal and not private." },
         "company_wide_recipients": { "type": "integer", "minimum": 1, "default": 10, "description": "An email to more than this many recipients is company-wide: internal, not private." },
+        "internal_remotes": { "type": "array", "maxItems": 50, "items": { "type": "string", "minLength": 1, "maxLength": 400, "pattern": "^\\S+$" }, "default": [], "description": "The git remotes an internal file may be pushed to (specs/141 section 2.4, the repository row): by `delphi handling check --remote` and the daemon's push, labelled with its `> Handling:` line and after the operator confirms. Compared whole, after a trailing / and .git are dropped; no prefix or pattern. Empty: an internal file is refused at every remote. Private, confidential and private (library) are refused at every remote whatever this says." },
         "path": {
           "type": "array",
           "maxItems": 200,

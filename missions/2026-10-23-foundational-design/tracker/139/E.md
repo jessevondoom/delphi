@@ -2,6 +2,7 @@
 state: built
 date: 2026-11-26
 title: "build now: seed at once, expansion queued for idle"
+eval_waived: "no ranking term, search path or index changes in this slice; the diff base counts knowledge-v2's own retrieval changes"
 ---
 
 Slice E of spec 139, built 2026-11-26 on `build/139-de` (from `knowledge-v2`).

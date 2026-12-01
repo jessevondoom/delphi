@@ -2,6 +2,7 @@
 state: built
 date: 2026-11-26
 title: "the page budget as a row of the admission table"
+eval_waived: "no ranking term, search path, chunking or index change in this slice; the diff base counts knowledge-v2's own retrieval changes"
 ---
 
 Slice F of spec 139, built 2026-11-26 on `build/139-f` (from `knowledge-v2`).

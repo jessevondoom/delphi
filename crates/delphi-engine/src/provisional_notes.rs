@@ -584,6 +584,84 @@ pub fn write_merged(ws_dir: &Path, parts: &[Note], text: &str, now: &str) -> Res
     Ok(n.reference())
 }
 
+/// The trigger of a note the daemon writes itself, from numbers (`specs/140` §2.6 item 7).
+pub const DAEMON_TRIGGER: &str = "retrieval_eval";
+
+/// A note no agent's event raised (`specs/140` §2.6 item 7): the daemon's own words, made by code from numbers. It is a `fact` of the
+/// home layer in the [`SHARED`] folder, at the daemon's own tier (`L3`, never above), under the mission `retrieval-eval`; `key` makes
+/// its id. It is a provisional note like any other: unreviewed, data, never instruction, and promoted only by the operator.
+/// `Ok(None)` when the tier is off (`[memory] provisional`), the same note is already held, or its fingerprint was marked wrong
+/// within 180 days.
+pub fn keep_daemon_fact(ws_dir: &Path, key: &str, text: &str, now: &str) -> Result<Option<String>, String> {
+    keep_daemon_note(ws_dir, &DaemonNote { role: SHARED, kind: "fact", mission: "retrieval-eval", trigger: DAEMON_TRIGGER }, key, text, now)
+}
+
+/// Who a note the daemon writes itself is for, and why (`specs/139` §2.7 item 2: the entry point by which the daemon keeps a provisional
+/// note with no agent's event behind it; `specs/140` §2.6 item 7 uses it too).
+pub struct DaemonNote {
+    /// The role it is for, or [`SHARED`].
+    pub role: &'static str,
+    /// One of [`KINDS`].
+    pub kind: &'static str,
+    /// The mission it is filed under: plain, no agent's mission.
+    pub mission: &'static str,
+    pub trigger: &'static str,
+}
+
+/// The trigger of a note the daemon writes from the marks of topic pages (`specs/139` §11 item 5).
+pub const PAGE_MARKS_TRIGGER: &str = "page_marks";
+
+/// A note no agent's event raised, in the daemon's own words made by code from numbers: of the home layer, at the daemon's own tier
+/// (`L3`, never above), for `who`; `key` makes its id. It is a provisional note like any other: unreviewed, data, never instruction, and
+/// promoted only by the operator. `Ok(None)` when the tier is off (`[memory] provisional`), the same note is already held, or its
+/// fingerprint was marked wrong within 180 days.
+pub fn keep_daemon_note(ws_dir: &Path, who: &DaemonNote, key: &str, text: &str, now: &str) -> Result<Option<String>, String> {
+    if !enabled(ws_dir) {
+        return Ok(None);
+    }
+    if !KINDS.contains(&who.kind) || !role_ok(who.role) || !plain(who.mission) {
+        return Err("the daemon's note names no plain role, kind or mission".into());
+    }
+    let text = one_line(text);
+    let (root, _) = root_of(ws_dir, "").ok_or("the workspace has no home layer")?;
+    let hash = blake3::hash(format!("{key}\n{text}").as_bytes()).to_hex().to_string();
+    let n = Note {
+        id: format!("{}-{}-e{}", day(now), who.mission, &hash[..8]),
+        role: who.role.into(),
+        mission: who.mission.into(),
+        note: format!("e{}", &hash[..8]),
+        project: String::new(),
+        tier: Tier::L3,
+        kind: who.kind.into(),
+        created: now.to_string(),
+        valid_until: date_plus(now, LIFE_DAYS),
+        uses: 0,
+        trigger: who.trigger.into(),
+        source: None,
+        left_uses: None,
+        text,
+        path: PathBuf::new(),
+    };
+    if n.text.is_empty() || !plain(&n.id) {
+        return Err("the note says nothing".into());
+    }
+    lock(ws_dir, || {
+        let print = n.fingerprint();
+        if rejected(ws_dir, &print, now) {
+            return Ok(None);
+        }
+        let dir = plain_dir(&root, &[&n.role])?;
+        if note_files(&dir).iter().filter_map(|p| read(p)).any(|o| o.fingerprint() == print) {
+            return Ok(None);
+        }
+        let file = dir.join(format!("{}.md", n.id));
+        let text = n.render();
+        let shown = crate::handling::label_file(ws_dir, None, &file, &text, None, &[]).unwrap_or(text);
+        write_atomic(&file, &shown)?;
+        Ok(Some(n.rel_path()))
+    })
+}
+
 /// The operator retired a note from the digest (`specs/116` §6 item 2: covered by a lesson): it moves to `retired/` with `key: value`
 /// naming why. Its fingerprint is not remembered: unlike a note marked wrong, it may be written again.
 pub fn retire(ws_dir: &Path, n: &Note, key: &str, value: &str, now: &str) -> Result<PathBuf, String> {

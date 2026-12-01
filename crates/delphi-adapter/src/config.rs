@@ -753,14 +753,21 @@ impl JobMode {
     }
 }
 
-/// `[bridge.jobs]` (`specs/143` §2.8 item 4): one mode for each job the bridge can serve. Every one is `auto` unless set.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// `[bridge.jobs]` (`specs/143` §2.8 item 4): one mode for each job the bridge can serve. Every one is `auto` unless set, but `pages`,
+/// which is `manual` (`specs/144` §2.7 item 5: a long page nobody asked for is not built until the trial passes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BridgeJobs {
     pub pages: JobMode,
     pub summaries: JobMode,
     pub validation: JobMode,
     pub session_summaries: JobMode,
     pub consolidation: JobMode,
+}
+
+impl Default for BridgeJobs {
+    fn default() -> Self {
+        BridgeJobs { pages: JobMode::Manual, summaries: JobMode::Auto, validation: JobMode::Auto, session_summaries: JobMode::Auto, consolidation: JobMode::Auto }
+    }
 }
 
 impl BridgeJobs {
@@ -987,7 +994,8 @@ impl AgentsConfig {
 /// and `start_chars`: how many, and how many characters in all (six and 4,000 by default; at most ten and 16,000; zero in either
 /// gives a span none). The three ranking terms of `specs/116` §7 item 3 are each a share of a result's score, off at zero (the
 /// default) and at most [`MAX_RANK_TERM`]: `use_boost` raises an item the daemon handed to spans that then ended well, `dispute_penalty`
-/// lowers an item flagged wrong, and `confidence_weight` raises a validated fact by its stored `confidence`.
+/// lowers an item flagged wrong, and `confidence_weight` raises a validated fact by its stored `confidence`. `eval_every_days`: how
+/// often the daemon runs the golden set's `service` path while idle (`specs/140` §2.6 item 4); 7 by default, 0 is off.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RetrievalConfig {
@@ -997,6 +1005,7 @@ pub struct RetrievalConfig {
     pub use_boost: f64,
     pub dispute_penalty: f64,
     pub confidence_weight: f64,
+    pub eval_every_days: u32,
 }
 
 /// The most `[retrieval] start_passages` and `start_chars` may be.
@@ -1007,7 +1016,7 @@ pub const MAX_RANK_TERM: f64 = 0.5;
 
 impl Default for RetrievalConfig {
     fn default() -> RetrievalConfig {
-        RetrievalConfig { auto: true, start_passages: 6, start_chars: 4000, use_boost: 0.0, dispute_penalty: 0.0, confidence_weight: 0.0 }
+        RetrievalConfig { auto: true, start_passages: 6, start_chars: 4000, use_boost: 0.0, dispute_penalty: 0.0, confidence_weight: 0.0, eval_every_days: 7 }
     }
 }
 
@@ -1071,6 +1080,10 @@ pub struct HandlingConfig {
     /// An email to more than this many recipients is company-wide: `internal`, not `personal`.
     pub company_wide_recipients: usize,
     pub path: Vec<HandlingPath>,
+    /// The git remotes an `internal` file may be pushed to, labelled, after the operator confirms (`specs/141` §2.4, the repository
+    /// row). Compared whole, after a trailing `/` and `.git` are dropped ([`HandlingConfig::is_internal_remote`]); no prefix and no
+    /// pattern. Empty (the default): an `internal` file is refused at every remote.
+    pub internal_remotes: Vec<String>,
 }
 
 /// One `[[handling.path]]` row.
@@ -1091,10 +1104,18 @@ pub struct HandlingPath {
 pub const HANDLING_TRAITS: [&str; 3] = ["personal", "internal", "confidential"];
 /// The most `[[handling.path]]` rows.
 pub const MAX_HANDLING_PATHS: usize = 200;
+/// The most `internal_remotes`.
+pub const MAX_INTERNAL_REMOTES: usize = 50;
+
+/// A remote URL as `internal_remotes` compares it: trimmed, without a trailing `/` or `.git`.
+fn remote_key(url: &str) -> &str {
+    let u = url.trim().trim_end_matches('/');
+    u.strip_suffix(".git").unwrap_or(u).trim_end_matches('/')
+}
 
 impl Default for HandlingConfig {
     fn default() -> HandlingConfig {
-        HandlingConfig { org_domains: Vec::new(), list_addresses: Vec::new(), company_wide_recipients: 10, path: Vec::new() }
+        HandlingConfig { org_domains: Vec::new(), list_addresses: Vec::new(), company_wide_recipients: 10, path: Vec::new(), internal_remotes: Vec::new() }
     }
 }
 
@@ -1117,6 +1138,14 @@ impl HandlingConfig {
                 return Err(format!("list_addresses: `{}` is not an address", a));
             }
         }
+        if self.internal_remotes.len() > MAX_INTERNAL_REMOTES {
+            return Err(format!("at most {} internal_remotes", MAX_INTERNAL_REMOTES));
+        }
+        for r in &self.internal_remotes {
+            if remote_key(r).is_empty() || r.len() > 400 || r.contains(char::is_whitespace) {
+                return Err(format!("internal_remotes: `{}` is not a remote URL (write it as `git remote get-url` prints it)", r));
+            }
+        }
         for (i, p) in self.path.iter().enumerate() {
             let ok = !p.kind.is_empty() && p.kind.len() <= 40 && p.kind.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
             if !ok {
@@ -1130,6 +1159,13 @@ impl HandlingConfig {
             }
         }
         Ok(())
+    }
+
+    /// Is `url` (as `git remote get-url` prints it) on `internal_remotes`? The whole URL, after a trailing `/` and `.git` are
+    /// dropped from both; nothing else is normalised, so a remote written another way (SSH for HTTPS) is not on the list.
+    pub fn is_internal_remote(&self, url: &str) -> bool {
+        let key = remote_key(url);
+        !key.is_empty() && self.internal_remotes.iter().any(|r| remote_key(r) == key)
     }
 
     /// The table as `config.toml` holds it. A file that does not parse, or a table that fails [`HandlingConfig::check`], reads as
@@ -1427,18 +1463,20 @@ pub struct PagesConfig {
     /// The bounds, in days, on the cache lifetime the `writer` proposes for a page (`specs/097` §4.4).
     pub min_ttl_days: u32,
     pub max_ttl_days: u32,
-    /// Topic pages that are due are rebuilt by the daemon while it is idle, within `per_day` (`specs/117` §2 item 3). `false` leaves
-    /// rebuilding to the operator (`delphi pages rebuild`). Idle rebuilds spend model tokens nobody asked for at that moment.
+    /// Topic pages that are due are rebuilt by the daemon while it is idle, within `per_day` (`specs/117` §2 item 3). `false`, the
+    /// default (`specs/144` §2.7 item 5), leaves rebuilding to the operator (`delphi pages rebuild`), and a queued expansion waits for
+    /// it too. Idle rebuilds spend model tokens nobody asked for at that moment.
     pub auto_rebuild: bool,
     /// When a research run ends `done` or `partial`, and when a host's `record_research` returns, the research topic's topic page is made
-    /// and its seed written at once, and the writer's expansion is queued for the next idle time (`specs/139` §2.5). The seed calls no
-    /// model. `false` turns the trigger off; `auto_rebuild` still governs the writer's rebuilds.
+    /// and its seed written at once, and the writer's expansion is queued for the next idle time (`specs/139` §2.5): only as `auto_rebuild`
+    /// (and, through the bridge, `[bridge.jobs] pages`) allows, with citable evidence and page budget left (`specs/144` §2.5 item 6). The
+    /// seed calls no model. `false` turns the trigger off.
     pub build_after_research: bool,
 }
 
 impl Default for PagesConfig {
     fn default() -> Self {
-        PagesConfig { enabled: true, external: PagesExternal::Ask, max_tokens: 3000, long_max_tokens: 8000, external_ttl_secs: 7 * 86_400, per_day: 20, week_tokens: 600_000, min_ttl_days: 1, max_ttl_days: 365, auto_rebuild: true, build_after_research: true }
+        PagesConfig { enabled: true, external: PagesExternal::Ask, max_tokens: 3000, long_max_tokens: 8000, external_ttl_secs: 7 * 86_400, per_day: 20, week_tokens: 600_000, min_ttl_days: 1, max_ttl_days: 365, auto_rebuild: false, build_after_research: true }
     }
 }
 
@@ -2508,6 +2546,8 @@ pub(crate) mod tests {
         assert!(d.enabled && d.external == PagesExternal::Ask);
         assert!(d.build_after_research, "specs/139 §2.5 item 3: the seed is written when research ends unless it is turned off");
         assert!(!Config::parse(&format!("{}\n[library.pages]\nbuild_after_research = false\n", SAMPLE)).unwrap().library.pages.build_after_research);
+        assert!(!d.auto_rebuild, "specs/144 §2.7 item 5: no idle rebuild unless it is turned on");
+        assert!(Config::parse(&format!("{}\n[library.pages]\nauto_rebuild = true\n", SAMPLE)).unwrap().library.pages.auto_rebuild);
         assert_eq!((d.max_tokens, d.external_ttl_secs, d.per_day, d.min_ttl_days, d.max_ttl_days), (3000, 7 * 86_400, 20, 1, 365));
         assert_eq!(d.long_max_tokens, 8000, "specs/139 §2.3 item 4: a topic page's cap");
         assert_eq!(Config::parse(&format!("{}\n[library.pages]\nlong_max_tokens = 6000\n", SAMPLE)).unwrap().library.pages.long_max_tokens, 6000);
@@ -3040,17 +3080,36 @@ tools = { search = "read", note = "draft", send = "write" }
             assert_eq!(HandlingConfig::read(bad), HandlingConfig::default(), "{bad}: a broken table configures nothing");
         }
     }
+
+    /// `specs/141` §2.4 (the repository row; slice D): `internal_remotes` is empty by default; a listed remote matches whole, with or
+    /// without a trailing `.git` or `/`; a prefix, another scheme or another repository does not; a remote with a space is a problem.
+    #[test]
+    fn internal_remotes_match_a_whole_remote_and_nothing_else() {
+        assert!(HandlingConfig::default().internal_remotes.is_empty());
+        assert!(!HandlingConfig::default().is_internal_remote("https://git.example.com/team/notes.git"));
+        let c = HandlingConfig::read("[handling]\ninternal_remotes = [\"https://git.example.com/team/notes.git\"]\n");
+        for yes in ["https://git.example.com/team/notes.git", "https://git.example.com/team/notes", "https://git.example.com/team/notes/", " https://git.example.com/team/notes.git "] {
+            assert!(c.is_internal_remote(yes), "{yes}");
+        }
+        for no in ["https://git.example.com/team", "https://git.example.com/team/notes-public.git", "git@git.example.com:team/notes.git", "https://git.example.com/team/notes.git/extra", ""] {
+            assert!(!c.is_internal_remote(no), "{no}");
+        }
+        let errs = Config::parse(&format!("{}\n[handling]\ninternal_remotes = [\"a b\"]\n", SAMPLE)).unwrap_err().join("\n");
+        assert!(errs.contains("internal_remotes"), "{errs}");
+    }
 }
 
 #[cfg(test)]
 mod bridge_jobs_tests {
     use super::*;
 
-    // `specs/143` §2.8 item 4: every job is `auto` unless set; each takes auto, manual or off; another value or another key is refused.
+    // `specs/143` §2.8 item 4: every job is `auto` unless set, but `pages`, which is `manual` (`specs/144` §2.7 item 5); each takes
+    // auto, manual or off; another value or another key is refused.
     #[test]
     fn bridge_jobs_default_to_auto_and_take_only_their_three_modes() {
         assert_eq!(Config::parse("").unwrap().bridge.jobs, BridgeJobs::default());
-        assert_eq!(BridgeJobs::default().pages, JobMode::Auto);
+        assert_eq!(BridgeJobs::default().pages, JobMode::Manual);
+        assert_eq!(Config::parse("[bridge.jobs]\npages = \"auto\"\n").unwrap().bridge.jobs.pages, JobMode::Auto);
         let c = Config::parse("[bridge.jobs]\npages = \"manual\"\nconsolidation = \"off\"\n").unwrap();
         assert_eq!((c.bridge.jobs.pages, c.bridge.jobs.consolidation, c.bridge.jobs.summaries), (JobMode::Manual, JobMode::Off, JobMode::Auto));
         let e = Config::parse("[bridge.jobs]\npages = \"sometimes\"\n").unwrap_err().join("; ");

@@ -19,10 +19,18 @@
 //! line and to keep the version, never put in a brief. When the writer errors, its page fails the check, or the budget or the share
 //! refuses the call, the seed is the page ([`Library::topic_keep_seed`]); the claims alone never are.
 //!
+//! **Built from evidence** (`specs/144` §2.7; slice D). The writer's evidence is the topic's evidence merged: the evidence packs of the
+//! research topics it follows ([`Library::merge_packs`]), its findings and knowledge-base passages, and its claims. The seed reaches the
+//! writer as an outline only ([`crate::topic_seed::outline`]): its structure and order, each marker re-pointed to the records the block
+//! rests on, and no marker on a block that rests on none. The validator judges the page against exactly that evidence and the topic's
+//! claims, the records a statement may contradict; a marker naming a record the writer was not given fails the page. The sidecar names
+//! the packs, the outline's spans and the contradicting claims, so the page's label (`Labeller::page`) joins all of it, cited or not,
+//! and is computed again from the records at every exit.
+//!
 //! **Due.** A page is due when it has never been built, a claim or source it was built from changed or left the library, a
 //! claim of one of its research topics is not yet in it, or its lifetime has passed ([`Library::topic_due`]). The daemon rebuilds
-//! due pages while it is idle, within `[library.pages] per_day`, unless `auto_rebuild = false`; the operator can always ask
-//! (`delphi pages rebuild <slug>`).
+//! due pages while it is idle, within `[library.pages] per_day`, only when `auto_rebuild = true` (off by default, `specs/144` §2.7
+//! item 5; a bridged build also needs `[bridge.jobs] pages = "auto"`); the operator can always ask (`delphi pages rebuild <slug>`).
 //!
 //! **What a topic page may carry.** It is written by the writer from the material the daemon gathered and checked by the same
 //! mechanical check and validator as a search page, so it is never a source and never trusted text. No private record is put on
@@ -54,6 +62,11 @@ const RESERVED: [&str; 4] = ["budget", "history", "versions", "links"];
 pub const LINKS_FILE: &str = "links.json";
 /// The page every topic is built at: never a private record (see the module's comment).
 pub const SCOPE: Scope = Scope::External;
+/// The sidecar's keys for what a written page's writer and validator were given besides its material (`specs/144` §2.7 item 4): the
+/// evidence packs merged (logical paths), the seed's spans given as its outline, and the claims shown as contradicting records.
+pub const EVIDENCE_PACKS: &str = "evidence_packs";
+pub const OUTLINE: &str = "outline";
+pub const CONTRADICTING: &str = "contradicting";
 /// How many versions a topic keeps; the oldest goes first.
 pub const MAX_VERSIONS: usize = 50;
 
@@ -344,10 +357,14 @@ pub struct SeedRequest<'a> {
     pub cancel: Option<&'a Cancel>,
 }
 
-/// What a rebuild says for a topic whose seed has no span (`specs/139` §2.2 item 4). No page is written.
+/// What a rebuild says for a topic whose seed has no span (`specs/139` §2.2 item 4, as §10 item 3 amends it). No page is written.
 pub fn waiting_message() -> String {
-    format!("{}: no research answer, finding or note gives this topic's seed anything yet, so no page is written", crate::topic_seed::WAITING)
+    format!("{}: no research answer, finding or note gives this topic's seed anything yet, and no source it read holds citable text, so no page is written", crate::topic_seed::WAITING)
 }
+
+/// The most of one source's stored text an outline seed's writer is given as its passage (`specs/139` §10 item 2), cut at a paragraph:
+/// as much as a search page's writer sees of a source.
+pub const OUTLINE_PASSAGE_MAX: usize = 3 * 1024;
 
 /// What [`Library::topic_rebuild`] says when its [`Cancel`] stopped it.
 pub const CANCELLED: &str = "cancelled: the key that asked for it was revoked";
@@ -554,13 +571,166 @@ pub fn topic_brief(title: &str, g: &Gathered, max_tokens: u64, topics: &[(String
     s.push_str("\nAfter your last section, and only as far as the records support them, add these sections in this order:\n");
     s.push_str(&format!("- `## {}`: at most {} lines, each `- **Term**: one-line definition [marker]`, the marker citing the record the definition comes from.\n", KEY_TERMS, MAX_KEY_TERMS));
     s.push_str(&format!("- `## {}`: a numbered list of three to five records to read first, in the order to read them, each line naming one record by its marker and saying in a few words why it comes first.\n", START_HERE_HEADING));
-    s.push_str(&format!("- `## {}`: lines `- [Title](page:slug)` naming only topics from the TOPICS list below; leave the section out when none is related.\n", SEE_ALSO));
-    s.push_str(&format!("Do not write a `## {}` section: the daemon adds it.\n\nTOPICS (other topic pages that exist; data):\n", OPEN_QUESTIONS));
+    s.push_str(&format!("Do not write a `## {}` section: the daemon adds it.\n", OPEN_QUESTIONS));
+    s.push_str(&topic_rules());
+    s.push_str("\nTOPICS (other topic pages that exist; data):\n");
     for (slug, t) in topics.iter().take(60) {
         s.push_str(&format!("TOPIC {} | {}\n", slug, t.replace('\n', " ").chars().take(120).collect::<String>()));
     }
+    s.push_str(&format!("\n{}\n", OUTLINE_NOTE));
     s.push_str(&super::page_search::draft_to_expand(draft));
     s
+}
+
+/// A source's passage for an outline seed's writer (`specs/139` §10 item 2): its stored text from the first paragraph on, whole
+/// paragraphs up to [`OUTLINE_PASSAGE_MAX`] bytes (a first paragraph longer than that is cut at a character).
+pub fn outline_passage(text: &str) -> String {
+    let mut out = String::new();
+    for p in text.split("\n\n").map(str::trim).filter(|p| !p.is_empty()) {
+        if out.len() + p.len() + 2 > OUTLINE_PASSAGE_MAX {
+            if out.is_empty() {
+                out = p.chars().scan(0usize, |n, c| {
+                    *n += c.len_utf8();
+                    (*n <= OUTLINE_PASSAGE_MAX).then_some(c)
+                }).collect();
+            }
+            break;
+        }
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(p);
+    }
+    out
+}
+
+/// The closed marker rule of a topic page, as its brief states it (`specs/144` §2.2 item 1), and the rule text of §2.3 item 3.
+pub fn topic_rules() -> String {
+    let leads: Vec<String> = super::page_units::LEAD_INS.iter().map(|l| format!("\"{}\"", l)).collect();
+    format!(
+        "\nOn this page each statement carries its own citation:\n\
+- Every sentence of body prose, every list item, every table row, every figure caption and every `{}` line ends with at least one marker. A marker covers only the sentence, item or row it ends.\n\
+- Headings carry no marker, but each is judged against its section's records: a heading that states a fact its section does not support fails like a sentence.\n\
+- The daemon writes the hatnote, `## Contents` and `## {}`: do not write them.\n\
+- A lead-in ending in \":\" before a list or table carries no marker only when it is one of these: {}. Any other lead-in is a sentence and needs a marker.\n\
+- Leave out a sentence you would add with no record behind it, such as a gloss or a transition. Before the check, the daemon deletes every sentence, list item and `{}` line that still has no marker; a table row or a caption without one fails the page.\n\
+- No raw HTML, no footnotes and no code blocks. An image's text is a short label of at most {} words; what it shows goes in its cited caption.\n\
+- {}\n",
+        KEY_TERMS,
+        SEE_ALSO,
+        leads.join(", "),
+        KEY_TERMS,
+        super::page_units::IMAGE_LABEL_WORDS,
+        super::page_units::RULE_TEXT
+    )
+}
+
+/// The longest passage an evidence pack's entry gives the writer: the paragraph of its source's stored text that holds the quote.
+pub const PACK_PASSAGE_MAX: usize = super::page_units::CLAIM_WINDOW;
+/// The longest a source's cut grows to as pack passages are merged into it.
+pub const PACK_CUT_MAX: usize = 6 * 1024;
+
+/// The most topics code lists under a topic page's `## See also`.
+pub const MAX_SEE_ALSO: usize = 8;
+
+/// What code writes on a topic page from its title and the other topics (`specs/144` §2.2 item 1): the hatnote, when another topic's
+/// title starts with this one's or this one's with the other's (`Tides` and `Tides (music)`), and `See also`, the other topics whose
+/// titles share a content word with this one, by slug, at most [`MAX_SEE_ALSO`]. Nothing here is a model's.
+pub fn navigation(slug: &str, title: &str, topics: &[(String, String)]) -> (Option<String>, Vec<(String, String)>) {
+    let mine = content_words(title);
+    let low = title.trim().to_lowercase();
+    let mut others: Vec<&(String, String)> = topics.iter().filter(|(s, t)| s != slug && valid_slug(s) && !t.trim().is_empty()).collect();
+    others.sort_by(|a, b| a.0.cmp(&b.0));
+    let hatnote = others.iter().find(|(_, t)| {
+        let o = t.trim().to_lowercase();
+        o != low && (o.starts_with(&format!("{low} ")) || low.starts_with(&format!("{o} ")))
+    });
+    let hatnote = hatnote.map(|(s, t)| {
+        let t = t.replace(['[', ']', '*', '\n'], "");
+        format!("This page is about {}. For {}, see [{}](page:{}).", title.replace(['[', ']', '*', '\n'], ""), t, t, s)
+    });
+    let see_also: Vec<(String, String)> = others.iter().filter(|(_, t)| !content_words(t).is_disjoint(&mine)).take(MAX_SEE_ALSO).map(|(s, t)| (s.clone(), t.clone())).collect();
+    (hatnote, see_also)
+}
+
+/// What a topic brief says of the draft's research prose (`specs/144` §2.1 item 3).
+pub const OUTLINE_NOTE: &str = "The DRAFT TO EXPAND is an outline: use its structure and its order. Its markers name the RECORDS above each block rests on. A block with no marker rests on no record: it supports nothing; leave it out, or cite the records that say the same.";
+
+/// The labels of every record a topic page's writer is given (`specs/144` §2.7 items 1 and 3): its claims, its sources (`s-<id>`) and
+/// its knowledge-base passages and findings. The validator judges the page against these and the contradicting records, and nothing
+/// else: a marker naming any other record fails the page.
+pub fn writer_evidence(g: &Gathered) -> BTreeSet<String> {
+    let claims = g.claims.iter().filter_map(|c| c["id"].as_str().map(String::from));
+    let sources = g.sources.iter().map(|(id, _, _)| format!("s-{id}"));
+    claims.chain(sources).chain(g.records.iter().map(|r| r.label.clone())).collect()
+}
+
+/// The most evidence a topic page's writer is given, in bytes of its records as the brief prints them (`specs/144` A4-cost,
+/// 2026-11-29): 24 KiB, about 6,000 tokens. On the operator's copy the writer took 25,000 to 64,000 tokens a page, its brief holding
+/// every gathered source's 3 KiB cut (6 KiB with pack passages), every claim and every knowledge-base passage. At 24 KiB the brief
+/// still holds eight source cuts, or six sources, ten claims and four passages: about what a long page of 8 to 12 sections cites (the
+/// trial's pages cited 10 to 15 records).
+pub const WRITER_EVIDENCE_MAX: usize = 24 * 1024;
+
+/// What one record of the writer's brief costs, in bytes: its text and the `RECORD` line around it.
+fn claim_size(c: &Value) -> usize {
+    c["id"].as_str().map_or(0, str::len) + c["text"].as_str().map_or(0, str::len) + 40
+}
+
+fn source_size(id: &str, m: &Value, text: &str) -> usize {
+    id.len() + m["title"].as_str().map_or(0, str::len) + text.len() + 60
+}
+
+fn record_size(r: &super::page_check::KbRecord) -> usize {
+    r.label.len() + r.title.len() + r.locator.len() + r.kind.len() + r.text.len() + 60
+}
+
+/// The bytes of evidence `g` gives a writer: its claims, sources and passages, as [`WRITER_EVIDENCE_MAX`] counts them.
+pub fn writer_evidence_size(g: &Gathered) -> usize {
+    g.claims.iter().map(claim_size).sum::<usize>() + g.sources.iter().map(|(id, m, t)| source_size(id, m, t)).sum::<usize>() + g.records.iter().map(record_size).sum::<usize>()
+}
+
+/// Cap a topic page's writer evidence at `max` bytes ([`writer_evidence_size`]): the lowest-ranked record goes first, never one whose
+/// label is in `keep` (the records the outline's markers point to). Each kind's list is in rank order (the seed's spans, then the
+/// gather's best match first, then pack and outline additions), so a record's rank is its place in its list as a share of the list's
+/// length: the last of each list goes before the first of any, and a longer record before a shorter one of the same rank. A source
+/// that goes takes its pictures with it. The labels dropped, in the order they went; when `keep` alone passes `max`, all else goes.
+pub fn cap_writer_evidence(g: &mut Gathered, keep: &BTreeSet<String>, max: usize) -> Vec<String> {
+    let mut total = writer_evidence_size(g);
+    if total <= max {
+        return Vec::new();
+    }
+    // (rank as a share of the list, size, label): every record that may go.
+    let mut items: Vec<(f64, usize, String)> = Vec::new();
+    let share = |i: usize, n: usize| (i + 1) as f64 / n as f64;
+    let n = g.claims.len();
+    for (i, c) in g.claims.iter().enumerate() {
+        items.push((share(i, n), claim_size(c), c["id"].as_str().unwrap_or("").to_string()));
+    }
+    let n = g.sources.len();
+    for (i, (id, m, t)) in g.sources.iter().enumerate() {
+        items.push((share(i, n), source_size(id, m, t), format!("s-{id}")));
+    }
+    let n = g.records.len();
+    for (i, r) in g.records.iter().enumerate() {
+        items.push((share(i, n), record_size(r), r.label.clone()));
+    }
+    items.retain(|(_, _, l)| !l.is_empty() && !keep.contains(l));
+    items.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2)));
+    let mut dropped: Vec<String> = Vec::new();
+    for (_, size, label) in items {
+        if total <= max {
+            break;
+        }
+        total -= size;
+        dropped.push(label);
+    }
+    let gone: BTreeSet<&str> = dropped.iter().map(String::as_str).collect();
+    g.claims.retain(|c| !gone.contains(c["id"].as_str().unwrap_or("")));
+    g.sources.retain(|(id, _, _)| !gone.contains(format!("s-{id}").as_str()));
+    g.records.retain(|r| !gone.contains(r.label.as_str()));
+    g.assets.retain(|a| !gone.contains(format!("s-{}", a.source_id).as_str()));
+    dropped
 }
 
 /// The change line of `specs/117` §2 item 2, from the page's previous body and its new one: statements (paragraphs or items that
@@ -613,7 +783,7 @@ fn clip_title(s: &str) -> String {
 }
 
 impl Library {
-    fn topic_file(&self, slug: &str) -> PathBuf {
+    pub(crate) fn topic_file(&self, slug: &str) -> PathBuf {
         self.pages_dir().join(format!("{}.md", slug))
     }
 
@@ -634,7 +804,18 @@ impl Library {
         (v["kind"] == KIND && v["slug"] == slug).then_some(v)
     }
 
-    fn write_topic_side(&self, slug: &str, v: &Value) -> Result<(), String> {
+    /// The sidecar of the page a reader is shown (`specs/141` §2.2, read at the sink): the current one, or the record an earlier
+    /// version was kept with. `None` when there is none, which a sink reads as every mark.
+    pub fn topic_side_shown(&self, slug: &str, version: Option<&str>) -> Option<Value> {
+        let slug = self.topic_resolve(slug)?;
+        match version {
+            None => self.topic_side(&slug),
+            Some(v) if valid_stamp(v) => serde_json::from_slice(&std::fs::read(self.topic_versions_dir(&slug).join(format!("{}.json", v))).ok()?).ok(),
+            Some(_) => None,
+        }
+    }
+
+    pub(crate) fn write_topic_side(&self, slug: &str, v: &Value) -> Result<(), String> {
         self.ensure().map_err(|e| e.to_string())?;
         self.write_json(&self.topic_side_path(slug), v)
     }
@@ -866,7 +1047,7 @@ impl Library {
         })
     }
 
-    fn topic_sides(&self) -> Vec<(String, Value)> {
+    pub(crate) fn topic_sides(&self) -> Vec<(String, Value)> {
         let Ok(rd) = std::fs::read_dir(self.pages_dir()) else { return Vec::new() };
         let mut out: Vec<(String, Value)> = rd.flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).map(String::from)).filter_map(|s| self.topic_side(&s).map(|v| (s, v))).collect();
         out.sort_by(|a, b| a.0.cmp(&b.0));
@@ -922,7 +1103,7 @@ impl Library {
             .filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".md")).filter(|n| valid_stamp(n)).map(String::from))
             .map(|v| {
                 let side: Value = std::fs::read(self.topic_versions_dir(slug).join(format!("{}.json", v))).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
-                json!({"version": v, "built": side["built"], "number": side["version"], "change": side["change"], "outcome": side["outcome"]})
+                json!({"version": v, "built": side["built"], "number": side["version"], "change": side["change"], "outcome": side["outcome"], "dropped_uncited": side["validator"]["dropped_uncited"]})
             })
             .collect();
         out.sort_by(|a, b| b["version"].as_str().cmp(&a["version"].as_str()));
@@ -963,36 +1144,37 @@ impl Library {
             }
         }
         let mut held: BTreeSet<String> = BTreeSet::new();
+        // A page whose units carry current marks is refreshed by unit (`specs/139` §11 item 4): a record a unit cites that changed, or
+        // a source a unit cites that gained a claim, sends those units back to `unchecked`, and the page is not rebuilt for it.
+        let by_unit = super::page_learn::unit_cites(side);
         for m in side["material"].as_array().into_iter().flatten() {
             let (id, was) = (m["id"].as_str().unwrap_or(""), m["hash"].as_str().unwrap_or(""));
             held.insert(id.to_string());
-            // A knowledge-base passage or a finding: its text as the index holds it now (`specs/117` §2 item 4). Checked when the
-            // workspace is known.
-            if super::page_check::is_record_label(id) {
-                let (Some(ws), true) = (ctx.ws, ctx.index) else { continue };
-                let Some(r) = side["records"].as_array().into_iter().flatten().filter_map(super::page_check::KbRecord::from_json).find(|r| r.label == id) else { continue };
-                match crate::topic_gather::record_hash_now(ws, &r.rel_path, r.start_line) {
-                    None => return Some(format!("`{}` is gone from the knowledge base", id)),
-                    Some(h) if h != was => return Some(format!("`{}` changed", id)),
-                    _ => continue,
-                }
-            }
-            let now_print = match id.strip_prefix("s-") {
-                Some(sid) => self.read_meta(sid).map(|meta| source_print(sid, &meta)),
-                None => self.claim(id).map(|c| claim_print(&c)),
-            };
-            match now_print {
-                None => return Some(format!("`{}` is gone from the library", id)),
-                Some(p) if p != was => return Some(format!("`{}` changed", id)),
-                _ => {}
+            match self.material_print_now(side, id, ctx) {
+                Printed::Unknown => {}
+                Printed::Gone if super::page_check::is_record_label(id) => return Some(format!("`{}` is gone from the knowledge base", id)),
+                Printed::Gone => return Some(format!("`{}` is gone from the library", id)),
+                Printed::Now(p) if p != was && !by_unit.contains(id) => return Some(format!("`{}` changed", id)),
+                Printed::Now(_) => {}
             }
         }
+        held.extend(side[super::page_learn::REFRESHED_CLAIMS].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from));
         if let Some(ws) = ctx.ws {
             for tid in side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str) {
                 let Some(rec) = crate::research_record::find(ws, tid).and_then(|t| t.read().ok()) else { continue };
-                if let Some(c) = rec["claims"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|c| !held.contains(*c) && self.claim(c).is_some_and(|cl| live(&cl))) {
+                if let Some(c) = rec["claims"].as_array().into_iter().flatten().filter_map(Value::as_str).find(|c| !held.contains(*c) && self.claim(c).is_some_and(|cl| live(&cl) && !super::page_learn::anchors_on(&cl, &by_unit))) {
                     return Some(format!("`{}` is a new claim of research topic `{}`", c, tid));
                 }
+            }
+        }
+        // The operator dropped a statement of this version in the disputes queue (`specs/139` §11 item 3).
+        if let Some(n) = super::page_learn::dropped_unit(side) {
+            return Some(format!("the operator dropped statement {n} in the disputes queue"));
+        }
+        // A label-bearing fact of its material changed (`specs/141` §2.1 item 4, AC-3): the label is recomputed at the next build.
+        if let Some(ws) = ctx.ws {
+            if crate::label::stale(self, Some(ws), side) {
+                return Some("a label of its material changed".into());
             }
         }
         if side["valid_until"].as_u64().is_some_and(|u| ctx.now > u) {
@@ -1002,6 +1184,21 @@ impl Library {
             return Some(SEED_EXPANSION.into());
         }
         None
+    }
+
+    /// A record of a topic's material as the library or the index holds it now, printed as `material` keeps it (`specs/117` §2 item 4).
+    /// A knowledge-base passage or a finding is read only when the workspace is known and the index may be opened.
+    pub(crate) fn material_print_now(&self, side: &Value, id: &str, ctx: &DueCtx<'_>) -> Printed {
+        if super::page_check::is_record_label(id) {
+            let (Some(ws), true) = (ctx.ws, ctx.index) else { return Printed::Unknown };
+            let Some(r) = side["records"].as_array().into_iter().flatten().filter_map(super::page_check::KbRecord::from_json).find(|r| r.label == id) else { return Printed::Unknown };
+            return crate::topic_gather::record_hash_now(ws, &r.rel_path, r.start_line).map_or(Printed::Gone, Printed::Now);
+        }
+        let now_print = match id.strip_prefix("s-") {
+            Some(sid) => self.read_meta(sid).map(|meta| source_print(sid, &meta)),
+            None => self.claim(id).map(|c| claim_print(&c)),
+        };
+        now_print.map_or(Printed::Gone, Printed::Now)
     }
 
     /// The claims of the research topics `side` follows that are still live: a rebuild's material always holds them, so a claim a
@@ -1058,8 +1255,22 @@ impl Library {
         let Ok(draft) = crate::topic_seed::seed_page(&title, &r.seed, r.held) else {
             return self.topic_seed_build(seed_req);
         };
-        // The writer's records: the seed's spans first, then what the search found that the seed does not hold, and the seed's claims.
-        let g = self.expansion_material(&r.seed, r.gathered);
+        // The writer's records: the seed's spans first, then what the search found that the seed does not hold, the seed's claims and
+        // the topic's evidence packs, merged (`specs/144` §2.7 item 1). Nothing of the page it replaces is among them.
+        let g = self.topic_writer_material(&r.seed, r.gathered, &side, &title);
+        // The seed reaches the writer as an outline only, its markers re-pointed to the records it rests on (§2.7 item 2).
+        let outline = {
+            let given = writer_evidence(&g);
+            crate::topic_seed::outline(&draft, &r.seed, &|label| given.contains(label))
+        };
+        // A4-cost: the writer's evidence is capped; what goes is the lowest-ranked, never a record the outline's markers point to. A record
+        // dropped here is not given, so the writer cannot cite it and the validator is never asked about it.
+        let mut g = g;
+        let keep: BTreeSet<String> = markers(&outline).iter().map(|c| c.label()).collect();
+        let dropped = cap_writer_evidence(&mut g, &keep, WRITER_EVIDENCE_MAX);
+        if !dropped.is_empty() {
+            self.log("topic_evidence_capped", json!({"slug": r.slug, "dropped": dropped, "bytes": writer_evidence_size(&g), "cap": WRITER_EVIDENCE_MAX}));
+        }
         let lib = self.with_more_records(&g.records);
         if self.pages_today(r.now) >= r.settings.per_day {
             return self.topic_keep_seed(&seed_req, &side, &format!("{NOT_ADMITTED}: today's page budget ({} pages) is spent; the topic stays due", r.settings.per_day));
@@ -1073,7 +1284,7 @@ impl Library {
         }
         self.count_page(r.now);
         let topics: Vec<(String, String)> = self.topic_sides().into_iter().filter(|(s, _)| s != r.slug).map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect();
-        let mut brief = topic_brief(&title, &g, r.settings.long_max_tokens, &topics, &draft.body);
+        let mut brief = topic_brief(&title, &g, r.settings.long_max_tokens, &topics, &outline);
         if may_take_title(&side) {
             brief.push_str(TITLE_HINT);
         }
@@ -1081,7 +1292,10 @@ impl Library {
             Ok(d) => {
                 // The closing comment is read from this first draft only (§2.3 item 7): a rewrite's is taken off and ignored.
                 let (body, proposal) = page_meta::extract(&d);
-                match lib.build_page_checked(&title, &clean_draft(&body, r.settings.long_max_tokens), r.style, SCOPE, validator, writer, ledger).await {
+                // `specs/144` §2.2, §2.3: the closed marker rule, every unit judged, pinpoints; code writes the hatnote and navigation.
+                let (hatnote, see_also) = navigation(r.slug, &title, &topics);
+                let t = super::page_validate::TopicPage { gathered: &g, hatnote, see_also };
+                match lib.build_topic_page_checked(&title, &clean_draft(&body, r.settings.long_max_tokens), r.style, SCOPE, validator, writer, ledger, &t).await {
                     Ok(c) if c.verdict.outcome != Outcome::ClaimsOnly => (c, proposal),
                     Ok(c) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer's page did not pass its check: {}", c.verdict.reason.as_deref().unwrap_or("no reason given"))),
                     Err(e) => return self.topic_keep_seed(&seed_req, &side, &format!("the writer's page could not be checked: {e}")),
@@ -1100,7 +1314,36 @@ impl Library {
     /// `gathered` the seed does not hold (one label is one passage), and the live claims among the seed's spans beside `gathered`'s.
     pub fn expansion_material(&self, seed: &crate::topic_seed::Seed, gathered: Gathered) -> Gathered {
         let mut g = gathered;
-        let mut records = seed.records();
+        // `specs/144` §2.1 item 3: a research answer is an outline. Its spans are no record; the claims its markers name are.
+        let mut records = seed.citable_records();
+        for id in seed.answer_claims() {
+            if !g.claims.iter().any(|c| c["id"] == id.as_str()) {
+                g.claims.extend(self.claim(&id).filter(|c| live(c) && !self.rests_on_private(c)));
+            }
+        }
+        // `specs/139` §10 item 2: an outline seed's sources are the writer's passages. Each that the gather did not bring is given as
+        // its stored text, cut at a paragraph; a source that is private, gone or holds no citable text gives none.
+        for id in seed.outline_sources() {
+            if g.sources.iter().any(|(s, _, _)| *s == id) {
+                continue;
+            }
+            let Some(meta) = self.read_meta(&id).filter(|m| !is_private(m) && m["purged"].is_null() && m["retired"].is_null()) else { continue };
+            if !self.citable_logged(&id) {
+                continue;
+            }
+            let Some(text) = self.source_text(&id) else { continue };
+            let passage = outline_passage(&text);
+            if !passage.is_empty() {
+                g.titles_only.retain(|(s, _)| *s != id);
+                g.sources.push((id, meta, passage));
+            }
+        }
+        // The sources the seed only names are read for their titles (`specs/144` §2.1 item 2).
+        for id in &seed.named_sources {
+            if let Some(m) = self.read_meta(id).filter(|m| !is_private(m)) {
+                g.read_title_only(id, m["title"].as_str().unwrap_or(id));
+            }
+        }
         for r in std::mem::take(&mut g.records) {
             if !records.iter().any(|x| x.label == r.label) {
                 records.push(r);
@@ -1115,15 +1358,105 @@ impl Library {
         g
     }
 
+    /// Has a topic evidence with citable text (`specs/144` §2.5 item 6)? A seed span of a source's kept excerpt (a seed takes one only
+    /// from a source with citable text), a passage or research file whose text passes `citable_text`, or an evidence pack entry whose
+    /// source has citable text. A research answer, a finding, a summary and a claim alone are not. Reads only.
+    pub fn topic_has_citable_evidence(&self, seed: &crate::topic_seed::Seed, side: &Value) -> bool {
+        use crate::topic_seed::Row;
+        let spans = seed.spans.iter().any(|s| match s.row {
+            // An outline seed has a section only for a source that holds citable text (`specs/139` §10 item 1).
+            Row::SourceRead => true,
+            Row::Outline => s.kind == crate::topic_seed::OUTLINE_SOURCE,
+            Row::Search | Row::IngestFile => crate::citable_text::citable_text(&s.text, None).is_ok(),
+            _ => false,
+        });
+        spans || {
+            let mut g = Gathered::default();
+            self.merge_packs(&mut g, side);
+            !g.sources.is_empty()
+        }
+    }
+
+    /// Merge into `g` the evidence packs of the research topics `side` follows (`specs/144` §2.7 item 1). Each pack is built again from
+    /// its record and the stored text (`evidence_pack::build`, so it is the pack as it is now, not the file's last copy): each entry's
+    /// claim joins the claims, and the paragraph of its source's stored text that holds the quote joins that source's cut, which the
+    /// writer is shown and the validator judges against. A pack that is withheld (a run that read a private source) is not merged; a
+    /// source that is private, gone, or has no citable text gives no passage. The packs merged are named in `g.packs`, so the page's
+    /// sidecar names them and its label joins theirs (§2.7 item 4). With no workspace known there is no pack. Reads only.
+    pub fn merge_packs(&self, g: &mut Gathered, side: &Value) {
+        let Some(ws) = self.workspace() else { return };
+        let labeller = crate::label::Labeller::new(Some(self), Some(ws));
+        for t in side["research_topics"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            let path = format!("research/topics/{t}/{}", crate::evidence_pack::FILE);
+            if g.packs.contains(&path) || crate::evidence_pack::withheld(&crate::evidence_pack::label_of(&labeller, t).label) {
+                continue;
+            }
+            let Some(pack) = crate::research_record::find(ws, t).and_then(|topic| crate::evidence_pack::build(self, &topic).ok()) else { continue };
+            let mut merged = false;
+            for e in &pack.entries {
+                let Some(meta) = self.read_meta(&e.source_id).filter(|m| !is_private(m) && m["purged"].is_null() && m["retired"].is_null()) else { continue };
+                if !self.citable_logged(&e.source_id) {
+                    g.read_title_only(&e.source_id, meta["title"].as_str().unwrap_or(&e.source_id));
+                    continue;
+                }
+                let Ok(text) = self.stored_text(&e.source_id) else { continue };
+                // The paragraph that holds the quote, cut around it (A4-S2: a host capture is often one long paragraph, whose first part
+                // does not hold the quote).
+                let passage: String = match text.split("\n\n").find_map(|p| super::page_units::passage_around(p, &e.quote, PACK_PASSAGE_MAX)) {
+                    Some(p) => p,
+                    None => format!("{}{}{}", e.before, e.quote, e.after),
+                };
+                match g.sources.iter_mut().find(|(id, _, _)| *id == e.source_id) {
+                    Some((_, _, cut)) => {
+                        if !norm_ws(cut).contains(&norm_ws(&passage)) && cut.len() + passage.len() <= PACK_CUT_MAX {
+                            cut.push_str("\n\n");
+                            cut.push_str(&passage);
+                        }
+                    }
+                    None => g.sources.push((e.source_id.clone(), meta, passage)),
+                }
+                if !g.claims.iter().any(|c| c["id"] == e.claim_id.as_str()) {
+                    g.claims.extend(self.claim(&e.claim_id).filter(|c| live(c) && !self.rests_on_private(c)));
+                }
+                merged = true;
+            }
+            if merged {
+                g.packs.push(path);
+            }
+        }
+    }
+
+    /// The writer's records for a topic page, as a rebuild gives them (§2.7 items 1 and 3): the seed's spans first, then what the search
+    /// found that the seed does not hold, the seed's claims and the topic's evidence packs, merged; the seed's spans as the outline; and
+    /// beside them the topic's claims, the records a statement may contradict (the page's label joins those too, §2.7 item 4). Reads only.
+    pub fn topic_writer_material(&self, seed: &crate::topic_seed::Seed, gathered: Gathered, side: &Value, title: &str) -> Gathered {
+        let mut g = self.expansion_material(seed, gathered);
+        self.merge_packs(&mut g, side);
+        g.outline = seed.spans.iter().map(|s| s.to_json()).collect();
+        g.contradicting = self.topic_claims(&norm_ws(title)).0.iter().filter_map(|c| c["id"].as_str()).filter(|id| !g.claims.iter().any(|x| x["id"] == *id)).map(String::from).collect();
+        g
+    }
+
+    /// The topic whose title is `title` (spaces collapsed), with its record: (slug, record). Reads only.
+    pub fn topic_by_title(&self, title: &str) -> Option<(String, Value)> {
+        let want = norm_ws(title);
+        self.topic_sides().into_iter().find(|(_, v)| norm_ws(v["title"].as_str().unwrap_or("")) == want)
+    }
+
+    /// Every topic's slug and title, by slug. Reads only.
+    pub fn topic_titles(&self) -> Vec<(String, String)> {
+        self.topic_sides().into_iter().map(|(s, v)| (s, v["title"].as_str().unwrap_or("").to_string())).collect()
+    }
+
     /// This library, resolving `records` besides its own (the page check of a topic page resolves the seed's spans as records).
-    fn with_more_records(&self, records: &[super::pages::KbRecord]) -> Library {
+    pub(crate) fn with_more_records(&self, records: &[super::pages::KbRecord]) -> Library {
         let mut all = self.records.clone();
         for r in records {
             if !all.iter().any(|x| x.label == r.label) {
                 all.push(r.clone());
             }
         }
-        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone() }
+        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone(), workspace: self.workspace.clone(), quiet: self.quiet }
     }
 
     /// A failure keeps the seed (`specs/139` §2.3 item 5): the writer errored, its page failed the check, or `per_day`, the share or a gate
@@ -1178,19 +1511,20 @@ impl Library {
             return Err(CANCELLED.into());
         }
         // The bibliography resolves the seed's spans as records, and names the sources read that gave no span.
-        let lib = Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: r.seed.records(), topic_slugs: None, text_cache: self.text_cache, preview: None, fixed_now: None };
+        let lib = Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: r.seed.records(), topic_slugs: None, text_cache: self.text_cache, preview: None, fixed_now: None, workspace: self.workspace.clone(), quiet: self.quiet };
         let mut cited: Vec<Cite> = Vec::new();
         for c in markers(&page.body).into_iter().chain(r.seed.named_sources.iter().map(|id| Cite { id: id.clone(), source: true, shown: None })) {
             if !cited.iter().any(|x| x.label() == c.label()) {
                 cited.push(c);
             }
         }
-        let markdown = format!("{}\n\n{}\n{}", crate::topic_seed::SEED_BANNER, page.body, lib.bibliography_table(&cited, r.style, SCOPE));
+        let banner = if r.seed.is_outline() { crate::topic_seed::OUTLINE_BANNER } else { crate::topic_seed::SEED_BANNER };
+        let markdown = format!("{}\n\n{}\n{}", banner, page.body, lib.bibliography_table(&cited, r.style, SCOPE));
         let at = delphi_core::time::now_rfc3339().chars().take(10).collect::<String>();
         let reason = reason.to_string();
-        let verdict = PageVerdict { outcome: Outcome::Seed, reason: Some(reason), model: String::new(), family: String::new(), tokens: 0, rewrites: 0, assertions: Vec::new(), figure_failures: Vec::new(), at };
+        let verdict = PageVerdict { outcome: Outcome::Seed, reason: Some(reason), model: String::new(), family: String::new(), tokens: 0, rewrites: 0, dropped_uncited: 0, assertions: Vec::new(), figure_failures: Vec::new(), at, marks: None, repointed: 0, writer_tokens: 0 };
         let hash = crate::topic_gather::text_hash(&markdown);
-        let checked = CheckedPage { page: super::pages::Page { topic: title, validated: Vec::new(), noted: Vec::new(), sources: r.seed.named_sources.clone(), withheld: 0, hash, markdown, cached: false, flags: Vec::new(), figure_failures: Vec::new() }, verdict };
+        let checked = CheckedPage { page: super::pages::Page { topic: title, validated: Vec::new(), noted: Vec::new(), sources: r.seed.bibliography_sources(), withheld: 0, hash, markdown, cached: false, flags: Vec::new(), figure_failures: Vec::new() }, verdict };
         // The material a due check compares by the index: the search rows' records and the claims, as for a written page.
         let used: BTreeSet<&str> = page.cited.iter().map(String::as_str).collect();
         let mut g = Gathered::default();
@@ -1203,6 +1537,12 @@ impl Library {
         }
         let dropped: Vec<Value> = page.dropped.iter().map(|(l, why)| json!({"label": l, "reason": why})).collect();
         self.topic_store(r.slug, side, &g, checked, None, r.now, r.settings, r.gaps, Some((r.seed, &dropped)))
+    }
+
+    /// A source's stored text, for an outline seed's headings and its writer's passage (`specs/139` §10). `None` when the text no longer
+    /// matches its recorded hash.
+    pub(crate) fn source_text(&self, id: &str) -> Option<String> {
+        self.stored_text(id).ok()
     }
 
     /// The topic that follows the research topic `research_topic`, if one does. Reads only.
@@ -1262,13 +1602,17 @@ impl Library {
                 None => md.push_str(&format!("\n{}", q)),
             }
         }
-        // The last check before a page of any outcome is written (`specs/142` §2.5 item 4 (d)). A page code made (a seed, the claims
-        // alone) is cut to fit, its last blocks that carry a held source going first; a written page has passed its check already and is
-        // refused here if it still carries one, and nothing is written.
-        let named: Vec<String> = g.sources.iter().map(|(id, _, _)| id.clone()).chain(seed.map(|(s, _)| s.named_sources.clone()).unwrap_or_default()).collect();
-        let md = if matches!(c.verdict.outcome, Outcome::ClaimsOnly | Outcome::Seed) { self.held().fit(&md, &named)? } else { self.held().check(&md, &named).map(|_| md)? };
+        // A page code made (a seed, the claims alone) is cut to fit as it is written (`specs/142` §2.5 item 4 (d)), its last blocks that
+        // carry a held source going first. A page a writer wrote is kept whole on this machine: held text on a local page is not a hard
+        // line (`specs/144` §13 item 1.3 is about what crosses an exit; the A4 fix of 2026-11-29), and every exit refuses a page that
+        // carries more of a held source than may leave (`held_text::check_files`, `egress::check_output`, `pages_cmd`, the app's
+        // `page_gate`).
+        let named: Vec<String> = g.sources.iter().map(|(id, _, _)| id.clone()).chain(seed.map(|(s, _)| s.bibliography_sources()).unwrap_or_default()).collect();
+        let md = if matches!(c.verdict.outcome, Outcome::ClaimsOnly | Outcome::Seed) { self.held().fit(&md, &named)? } else { md };
+        // A visible handling line the writer wrote is not the label: it goes, and the daemon's own is put at the top when the page is written.
+        let md = crate::label::without_line(&md);
         let old_md = std::fs::read_to_string(self.topic_file(slug)).ok();
-        let old_body = old_md.as_deref().map(|m| page_meta::strip(m).to_string());
+        let old_body = old_md.as_deref().map(|m| crate::label::without_line(page_meta::strip(m)));
         if let (Some(prev), Some(built)) = (old_md.as_ref(), old["built"].as_u64()) {
             let dir = self.topic_versions_dir(slug);
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -1306,7 +1650,6 @@ impl Library {
         let depth = if seed.is_none() { Depth::Long } else { Depth::Summary };
         let front = page_meta::frontmatter(&Front { key: slug, title: &title, depth, meta: &meta, status: if unverified { "unverified" } else { "active" }, created, confirmed: now, valid_until, links: &links });
         let change = change_line(old_body.as_deref(), page_meta::strip(&md));
-        std::fs::write(self.topic_file(slug), format!("{}{}", front, md)).map_err(|e| e.to_string())?;
         // The mechanical page's own cache file is not a topic's.
         let temp = format!("{}-{}", super::pages::slug(&c.page.topic), c.page.hash);
         let _ = std::fs::remove_file(self.pages_dir().join(format!("{}.md", temp)));
@@ -1319,6 +1662,16 @@ impl Library {
         side["built"] = json!(now);
         side["version"] = json!(old["version"].as_u64().unwrap_or(0) + 1);
         side["material"] = json!(material);
+        // What else the writer and the validator were given (`specs/144` §2.7 item 4): the evidence packs merged, the seed as outline and
+        // the contradicting records. The label joins them all, cited or not. A seed page was given to no one: it keeps none of them.
+        for (k, v) in [(EVIDENCE_PACKS, json!(g.packs)), (OUTLINE, json!(g.outline)), (CONTRADICTING, json!(g.contradicting))] {
+            match side.as_object_mut() {
+                Some(o) if v.as_array().is_none_or(Vec::is_empty) => {
+                    o.remove(k);
+                }
+                _ => side[k] = v,
+            }
+        }
         side["cited"] = json!(self.cited_labels(&md));
         side["change"] = json!(change);
         side["outcome"] = json!(c.verdict.outcome.as_str());
@@ -1348,6 +1701,11 @@ impl Library {
         }
         side["reason"] = json!(c.verdict.reason);
         side["validator"] = c.verdict.to_json();
+        // A topic page's marks are bound to the version they are of (`specs/144` §13; the red-team review of A4): a reader of a later
+        // version that finds them stale reads every unit `unchecked`.
+        if side["validator"]["marks"].is_object() {
+            side["validator"]["marks"]["page_version"] = side["version"].clone();
+        }
         side["figure_failures"] = json!(c.verdict.figure_failures);
         side["valid_until"] = json!(valid_until);
         side["volatility"] = json!(meta.volatility.as_str());
@@ -1358,9 +1716,15 @@ impl Library {
             side[k] = parts[k].clone();
         }
         side["open_questions"] = json!(gaps.iter().take(MAX_OPEN_QUESTIONS).collect::<Vec<_>>());
+        // The page's label (`specs/141` §2.2): computed by the daemon from everything in its material, cited or not, never from what the
+        // writer's draft or frontmatter declares. Shown as the `handling:` view and the visible line; kept, with the fingerprint of the
+        // facts it came from, in the sidecar.
+        let (label, fingerprint) = crate::label::Labeller::new(Some(self), self.workspace()).page(&side);
+        side["label"] = label.to_stored(&fingerprint);
+        std::fs::write(self.topic_file(slug), crate::label::show_on_page(&front, &md, &label)).map_err(|e| e.to_string())?;
         self.write_topic_side(slug, &side)?;
         self.update_links(slug, &side);
-        self.log("topic_built", json!({"slug": slug, "version": side["version"], "outcome": side["outcome"], "change": change}));
+        self.log("topic_built", json!({"slug": slug, "version": side["version"], "outcome": side["outcome"], "dropped_uncited": side["validator"]["dropped_uncited"], "change": change}));
         Ok(self.topic_entry(slug, &side, None))
     }
 
@@ -1474,8 +1838,17 @@ fn retitle_seed_text(md: &str, slug: &str, title: &str) -> String {
     out
 }
 
+/// What a record of a page's material is now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Printed {
+    /// It cannot be read here (a knowledge-base record with no workspace or index).
+    Unknown,
+    Gone,
+    Now(String),
+}
+
 /// Live: not disproved, retired or superseded.
-fn live(c: &Value) -> bool {
+pub(crate) fn live(c: &Value) -> bool {
     !matches!(super::claims::status(c), delphi_core::knowledge_status::Status::Disproved | delphi_core::knowledge_status::Status::Retired) && c["superseded_by"].is_null()
 }
 
@@ -1576,8 +1949,9 @@ mod rebuild_tests {
     }
     pub(crate) struct Pass;
     impl PageValidator for Pass {
-        fn validate<'a>(&'a self, _q: &'a PageQuery) -> ValidatorFuture<'a> {
-            Box::pin(async move { Ok(ValidatorReply { assertions: vec![Assertion { text: "x".into(), judgement: Judgement::Supported, record: None }], model: "m".into(), family: "f".into(), tokens: 10 }) })
+        fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a> {
+            let assertions = crate::library::page_validate::support_all(q);
+            Box::pin(async move { Ok(ValidatorReply { assertions, model: "m".into(), family: "f".into(), tokens: 10 }) })
         }
     }
 
@@ -1609,7 +1983,7 @@ mod rebuild_tests {
         let home = tempfile::tempdir().unwrap();
         let ws = home.path().join("workspaces/w");
         std::fs::create_dir_all(&ws).unwrap();
-        let l = Library::in_home(home.path());
+        let l = Library::in_home(home.path()).with_workspace(&ws);
         let doc = home.path().join("t.md");
         std::fs::write(&doc, "# Tides\n\nThe tide comes in twice a day.\n").unwrap();
         let s = l.add_file(&doc, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
@@ -1655,7 +2029,7 @@ mod rebuild_tests {
         let home = tempfile::tempdir().unwrap();
         let ws = home.path().join("workspaces/w");
         std::fs::create_dir_all(&ws).unwrap();
-        let l = Library::in_home(home.path());
+        let l = Library::in_home(home.path()).with_workspace(&ws);
         let doc = home.path().join("t.md");
         std::fs::write(&doc, "# Tides\n\nThe tide comes in twice a day. Spring tides follow the full moon.\n").unwrap();
         let s = l.add_file(&doc, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
@@ -1698,9 +2072,12 @@ mod rebuild_tests {
         let (_, old) = l.topic_get(slug, Some(&stamp), &DueCtx { ws: Some(&ws), now: 3_001, index: false }).unwrap();
         assert!(old.contains("Ocean tides come twice a day") && !old.contains("Spring tides"), "the earlier text is readable as a version");
         assert!(l.topic_get(slug, Some("../../x"), &DueCtx { ws: None, now: 0, index: false }).is_none());
-        // A cited claim that changes makes the page due again.
+        // A cited claim that changes sends the units that cite it back to `unchecked`, and the page is not rebuilt for it
+        // (`specs/139` §11 item 4).
         l.dispute_claim(&c2, "the moon is not the only cause").unwrap();
-        assert!(l.topic_pages(&DueCtx { ws: Some(&ws), now: 3_002, index: false })[0].due.as_deref().unwrap().contains("changed"));
+        assert!(l.topic_pages(&DueCtx { ws: Some(&ws), now: 3_002, index: false })[0].due.as_deref().is_none_or(|d| !d.contains("changed")));
+        let refreshed = Library::in_home(l.root().parent().unwrap()).with_workspace(&ws).refresh_unit_marks(3_002);
+        assert!(refreshed.iter().any(|(s, units)| s == slug && !units.is_empty()), "{refreshed:?}");
         // Its lifetime passing does too.
         let late = second.valid_until.unwrap() + 1;
         let mut fresh = l.topic_side(slug).unwrap();
@@ -1730,7 +2107,7 @@ mod rebuild_tests {
         let home = tempfile::tempdir().unwrap();
         let ws = home.path().join("workspaces/w");
         std::fs::create_dir_all(&ws).unwrap();
-        let l = Library::in_home(home.path());
+        let l = Library::in_home(home.path()).with_workspace(&ws);
         let doc = home.path().join("t.md");
         std::fs::write(&doc, "# Tides\n\nThe tide comes in twice a day.\n").unwrap();
         let s = l.add_file(&doc, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
@@ -1846,7 +2223,7 @@ mod section_tests {
     impl PageWriter for Sections {
         fn write<'a>(&'a self, b: &'a str) -> WriterFuture<'a> {
             let id = b.lines().find_map(|l| l.strip_prefix("RECORD c-").map(|r| format!("c-{}", r.split(' ').next().unwrap_or("")))).unwrap_or_default();
-            let topics_listed = b.contains("TOPIC moon | Moon");
+            let topics_listed = b.contains("TOPIC moon-tides | Moon tides");
             let d = format!("# Tides\n\nTides come twice a day [{id}].\n\n## Key terms\n\n- **Tide**: the rise and fall of the sea [{id}].\n\n## Start here\n\n1. [{id}] the main claim.\n2. [{id}] again, for its source.\n3. [{id}] once more.\n\n## See also\n\n- [Moon](page:{})\n", if topics_listed { self.0 } else { "no-topics-listed" });
             Box::pin(async move { Ok(d) })
         }
@@ -1857,8 +2234,9 @@ mod section_tests {
     }
     struct Pass;
     impl PageValidator for Pass {
-        fn validate<'a>(&'a self, _q: &'a PageQuery) -> ValidatorFuture<'a> {
-            Box::pin(async move { Ok(ValidatorReply { assertions: vec![Assertion { text: "x".into(), judgement: Judgement::Supported, record: None }], model: "m".into(), family: "f".into(), tokens: 10 }) })
+        fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a> {
+            let assertions = crate::library::page_validate::support_all(q);
+            Box::pin(async move { Ok(ValidatorReply { assertions, model: "m".into(), family: "f".into(), tokens: 10 }) })
         }
     }
 
@@ -1872,7 +2250,7 @@ mod section_tests {
         std::fs::write(&doc, "# Tides\n\nThe tide comes in twice a day.\n").unwrap();
         let s = l.add_file(&doc, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
         l.add_claim("Tides come twice a day.", &ClaimOpts::default(), &[AnchorSpec { source_id: s, locator: Some("§1".into()), quote: "twice a day".into(), ..Default::default() }]).unwrap();
-        l.topic_create("Moon", Origin::Operator, 1).unwrap();
+        l.topic_create("Moon tides", Origin::Operator, 1).unwrap();
         let e = l.topic_create("Tides", Origin::Operator, 1).unwrap();
         let cfg = PagesConfig::default();
         let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
@@ -1882,25 +2260,24 @@ mod section_tests {
             let lib = Library::in_home(home.path()).with_topic_slugs(l.topic_slugs());
             rt.block_on(lib.topic_rebuild(TopicRequest { slug: &e.slug, now: 100, settings: &cfg, style: bib::Format::Plain, seed: crate::topic_seed::of_material(&g), gathered: g, gaps, held: &crate::topic_seed::NoHeldText, cancel: None }, w, &Pass, &TokenLedger::new(1_000_000), &|| Ok(())))
         };
-        // A see-also slug that is no topic fails the check twice: the seed is the page, never the claims alone (`specs/139` §2.3 item 5).
-        let wrong = build(&Sections("sun"), vec![]).unwrap_err();
-        assert!(wrong.starts_with(SEED_STANDS), "{wrong}");
-        assert_eq!(l.topic_side(&e.slug).unwrap()["outcome"], "seed");
-        let built = build(&Sections("moon"), vec!["Why do spring tides follow the moon?".into()]).unwrap();
+        // `specs/144` §2.2 item 1: code writes `See also`, from the other topics whose titles share a word with this one; the writer's own
+        // (here naming `sun`, which is no topic) is taken out.
+        let built = build(&Sections("sun"), vec!["Why do spring tides follow the moon?".into()]).unwrap();
         assert_eq!(built.outcome.as_deref(), Some("pass"), "{built:?}");
         let side = l.topic_side(&e.slug).unwrap();
         assert_eq!(side["key_terms"][0]["term"], "Tide");
         assert_eq!(side["start_here"].as_array().unwrap().len(), 3);
-        assert_eq!(side["see_also"], json!(["moon"]));
+        assert_eq!(side["see_also"], json!(["moon-tides"]));
         assert_eq!(side["open_questions"], json!(["Why do spring tides follow the moon?"]));
         let md = std::fs::read_to_string(l.root().join(format!("pages/{}.md", e.slug))).unwrap();
         let (q, table) = (md.find("## Open questions").unwrap(), md.find("## Bibliography and citations").unwrap());
         assert!(q < table, "the open questions sit just above the bibliography");
         assert!(l.check_page_text(&md, Scope::External).findings.is_empty(), "the stored page still checks clean");
         // AC-5: `moon` is linked from `tides`.
-        let links = l.topic_links("moon").unwrap();
+        assert!(!md.contains("page:sun"), "{md}");
+        let links = l.topic_links("moon-tides").unwrap();
         assert_eq!((links["links_here"].clone(), links["exists"].clone()), (json!(["tides"]), json!(true)));
-        assert_eq!(l.topic_links("tides").unwrap()["links_out"], json!(["moon"]));
+        assert_eq!(l.topic_links("tides").unwrap()["links_out"], json!(["moon-tides"]));
     }
 }
 
@@ -1923,7 +2300,7 @@ mod seed_tests {
         let home = tempfile::tempdir().unwrap();
         let ws = home.path().join("workspaces/w");
         std::fs::create_dir_all(&ws).unwrap();
-        let l = Library::in_home(home.path());
+        let l = Library::in_home(home.path()).with_workspace(&ws);
         let t = Topic::begin(&ws, &Begin { question: "Why do tides lag?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
         t.finish("r-1", "done", Some(&json!({"answer": "Tides lag because the estuary is shallow.\n\n## Measurements\n\nThe lag is an hour at the harbour wall.", "claims": []})), &[], None, 0).unwrap();
         let slug = l.topics_from_research(&ws, 1).remove(0);
@@ -1975,7 +2352,7 @@ mod seed_tests {
         let home = tempfile::tempdir().unwrap();
         let ws = home.path().join("workspaces/w");
         std::fs::create_dir_all(&ws).unwrap();
-        let l = Library::in_home(home.path());
+        let l = Library::in_home(home.path()).with_workspace(&ws);
         let doc = home.path().join("tides.md");
         std::fs::write(&doc, "# Tides\n\nTides lag in a shallow estuary.\n").unwrap();
         let s = l.add_file(&doc, &crate::library::AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &crate::library::Budgets::default()).unwrap().id;
@@ -2010,7 +2387,7 @@ mod seed_tests {
         let home = tempfile::tempdir().unwrap();
         let ws = home.path().join("workspaces/w");
         std::fs::create_dir_all(&ws).unwrap();
-        let l = Library::in_home(home.path());
+        let l = Library::in_home(home.path()).with_workspace(&ws);
         let e = l.topic_create("Lighthouse lamps", Origin::Operator, 1).unwrap();
         let err = seed_build(&l, &e.slug, &ws, 10).unwrap_err();
         assert!(err.starts_with(crate::topic_seed::WAITING), "{err}");
@@ -2048,7 +2425,7 @@ mod seed_tests {
         let home = tempfile::tempdir().unwrap();
         let ws = home.path().join("workspaces/w");
         std::fs::create_dir_all(&ws).unwrap();
-        let l = Library::in_home(home.path());
+        let l = Library::in_home(home.path()).with_workspace(&ws);
         Topic::begin(&ws, &Begin { question: "Why do tides lag?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap().finish("r-1", "done", Some(&json!({"answer": "Tides lag.", "claims": []})), &[], None, 0).unwrap();
         let slug = l.topics_from_research(&ws, 1).remove(0);
         let seed = assemble_linked(&l, &ws, &l.topic_side(&slug).unwrap());
@@ -2137,7 +2514,7 @@ mod seed_tests {
         assert!(md.contains("# Estuary lag"));
         assert_eq!(l.topic_versions(&old).unwrap().len(), 1);
         assert_eq!(l.topic_links(&old).unwrap()["links_here"], json!(["moon"]), "a link to the old slug links here");
-        let got = crate::encyclopedia::pages_get(home.path(), &ws, 300, &json!({"slug": old})).unwrap();
+        let got = crate::encyclopedia::pages_get(home.path(), &ws, 300, &json!({"slug": old}), true).unwrap();
         assert_eq!(got["slug"], "estuary-lag", "the app's lookup resolves the alias");
         // A new topic whose title gives the old slug takes the next free one; the alias still names the renamed topic.
         let fresh = l.topic_create(&title, Origin::Operator, 400).unwrap();
@@ -2162,6 +2539,8 @@ mod expand_tests {
     use std::sync::Mutex;
 
     const ANSWER: &str = "Tides lag because the estuary is shallow.\n\n## Measurements\n\nThe lag is an hour at the harbour wall.";
+    /// The source the fixture's claims are anchored in.
+    const SOURCE: &str = "Tides lag in a shallow estuary. At the harbour wall the lag is about an hour.";
 
     /// A writer that keeps every text it is given (brief and rewrite alike) and answers with fixed drafts; `{a}` and `{b}` in a draft
     /// become the labels of the seed's first two spans.
@@ -2173,7 +2552,9 @@ mod expand_tests {
     }
     impl Scripted {
         fn new(seed: &Seed, first: Result<&str, &str>, rewrite: &str) -> Scripted {
-            let fill = |s: &str| s.replace("{a}", &seed.spans[0].label).replace("{b}", &seed.spans[seed.spans.len().min(2) - 1].label);
+            // The records a written page may cite (`specs/144` §2.1 item 3): not the research answer's spans, which are an outline.
+            let citable: Vec<&str> = seed.spans.iter().filter(|s| s.row != crate::topic_seed::Row::Answer).map(|s| s.label.as_str()).collect();
+            let fill = |s: &str| s.replace("{a}", citable[0]).replace("{b}", citable[citable.len().min(2) - 1]);
             Scripted { seen: Mutex::new(Vec::new()), calls: AtomicUsize::new(0), first: first.map(fill).map_err(String::from), rewrite: fill(rewrite) }
         }
         fn seen(&self) -> Vec<String> {
@@ -2202,9 +2583,16 @@ mod expand_tests {
     fn fixture(home: &Path) -> (Library, std::path::PathBuf, String, Topic) {
         let ws = home.join("workspaces/w");
         std::fs::create_dir_all(&ws).unwrap();
-        let l = Library::in_home(home);
+        let l = Library::in_home(home).with_workspace(&ws);
+        // The claims the answer rests on, each anchored in a source's text (`specs/144` §2.1: a written page cites claims and passages,
+        // never the answer's prose).
+        let doc = home.join("tides.md");
+        std::fs::write(&doc, format!("# Tides\n\n{SOURCE}\n")).unwrap();
+        let src = l.add_file(&doc, &crate::library::AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &crate::library::Budgets::default()).unwrap().id;
+        let claim = |q: &str| l.add_claim(q, &Default::default(), &[crate::library::claims::AnchorSpec { source_id: src.clone(), locator: Some("¶1".into()), quote: q.into(), ..Default::default() }]).unwrap()["id"].as_str().unwrap().to_string();
+        let claims = vec![claim("Tides lag in a shallow estuary."), claim("At the harbour wall the lag is about an hour.")];
         let t = Topic::begin(&ws, &Begin { question: "Why do tides lag?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
-        t.finish("r-1", "done", Some(&json!({"answer": ANSWER, "claims": []})), &[], None, 0).unwrap();
+        t.finish("r-1", "done", Some(&json!({"answer": ANSWER, "claims": claims})), &claims, None, 0).unwrap();
         let slug = l.topics_from_research(&ws, 1).remove(0);
         (l, ws, slug, t)
     }
@@ -2248,14 +2636,20 @@ mod expand_tests {
         let built = rebuild_with(&l, &ws, &slug, 100, &cfg, &w, &|| Ok(())).unwrap();
         assert_eq!(built.outcome.as_deref(), Some("pass"), "{built:?}");
         let brief = w.seen().remove(0);
-        assert!(brief.contains(crate::library::page_search::LONG_SIZE) && brief.contains("1,200 to 2,500 words") && brief.contains("two to four paragraphs"), "{brief}");
+        assert!(brief.contains(crate::library::page_search::LONG_SIZE) && brief.contains("up to 2,500 words in all, as far as the records support") && brief.contains("a lead of up to four paragraphs"), "{brief}");
         assert!(brief.contains("At most about 300 tokens."), "the cap the brief names is long_max_tokens");
         assert!(!brief.contains("about 150 to 400 words"), "not the summary size");
         // The seed page, as code renders it, is the draft: its blocks and their markers, after the records.
-        let draft = crate::topic_seed::seed_page(&built.title, &seed, &NoHeldText).unwrap().body;
+        // `specs/144` §2.7 item 2: the seed page as an outline, its markers re-pointed to the records the writer was given.
+        let seed_pg = crate::topic_seed::seed_page(&built.title, &seed, &NoHeldText).unwrap();
+        let given: BTreeSet<String> = seed.citable_records().iter().map(|r| r.label.clone()).chain(seed.spans.iter().filter(|s| s.row == crate::topic_seed::Row::Claim).map(|s| s.label.clone())).collect();
+        let draft = crate::topic_seed::outline(&seed_pg, &seed, &|l| given.contains(l));
         let at = brief.rfind("\nDRAFT TO EXPAND (").expect("the draft is in the brief");
         assert!(brief.find("RECORDS:").unwrap() < at && brief[at..].contains(draft.trim()) && brief[at..].contains("\nEND DRAFT\n"), "{brief}");
-        assert!(brief.contains(&format!("RECORD {} |", seed.spans[0].label)), "the spans are records the page may cite");
+        let claim = seed.spans.iter().find(|s| s.row == crate::topic_seed::Row::Claim).unwrap();
+        assert!(brief.contains(&format!("RECORD {} |", claim.label)), "the claim spans are records the page may cite");
+        // `specs/144` §2.1 item 3: the answer is an outline, in the draft only.
+        assert!(!brief.contains(&format!("RECORD {} |", seed.spans[0].label)) && brief.contains(OUTLINE_NOTE), "{brief}");
         // The page is cut at the cap, at a paragraph.
         let md = page(&l, &slug);
         assert!(md.contains("Paragraph 0:") && !md.contains("Paragraph 39:"), "{md}");
@@ -2313,10 +2707,11 @@ mod expand_tests {
         // The writer errors on a topic with no page yet: the seed is stored, with the reason.
         let w = Scripted::new(&seed, Err("the model is away"), "");
         check(rebuild_with(&l, &ws, &slug, 100, &cfg, &w, &|| Ok(())).unwrap_err(), "the writer could not expand it", 1);
-        // Its page fails the check, and so does the rewrite: the seed stays (same spans: no new version), with the new reason.
-        let w = Scripted::new(&seed, Ok(BAD), BAD);
+        // Its page fails a hard line: the seed stays (same spans: no new version), with the new reason. No rewrite is asked for
+        // (`specs/057` A2, `specs/144` §13 item 4: the writer writes once).
+        let w = Scripted::new(&seed, Ok(BAD), GOOD);
         check(rebuild_with(&l, &ws, &slug, 200, &cfg, &w, &|| Ok(())).unwrap_err(), "did not pass its check", 1);
-        assert_eq!(w.calls.load(Ordering::SeqCst), 2, "one draft and one rewrite");
+        assert_eq!(w.calls.load(Ordering::SeqCst), 1, "one draft and no rewrite");
         // The share refuses: no model is asked.
         let w = Scripted::new(&seed, Ok(GOOD), GOOD);
         check(rebuild_with(&l, &ws, &slug, 300, &cfg, &w, &|| Err("the validator's share of this week's tokens is spent".into())).unwrap_err(), "share of this week's tokens is spent", 1);
@@ -2357,7 +2752,7 @@ mod expand_tests {
     }
 
     /// AC-7, the canary of §2.3 item 6: a sentence planted in the stored page and in each of its versions appears in no text given to the
-    /// writer at the next rebuild, the first brief or the rewrite's.
+    /// writer at the next rebuild. Since A4 there is no rewrite: the brief is the only text the writer is given.
     #[test]
     fn no_brief_holds_text_of_the_previous_page() {
         const CANARY: &str = "The canary sings at the seventh bell of the harbour.";
@@ -2378,25 +2773,25 @@ mod expand_tests {
             std::fs::write(p, format!("{}{CANARY}\n\n{}", &md[..at], &md[at..])).unwrap();
             assert!(std::fs::read_to_string(p).unwrap().contains(CANARY));
         }
-        // The next rebuild: a first draft that fails, so the rewrite's text is seen too.
-        let w = Scripted::new(&seed_of(&l, &ws, &slug), Ok(BAD), GOOD);
+        // The next rebuild.
+        let w = Scripted::new(&seed_of(&l, &ws, &slug), Ok(GOOD), GOOD);
         rebuild_with(&l, &ws, &slug, 300, &cfg, &w, &|| Ok(())).unwrap();
         let seen = w.seen();
-        assert_eq!(seen.len(), 2, "a brief and a rewrite");
+        assert_eq!(seen.len(), 1, "the brief, and no rewrite");
         for s in &seen {
             assert!(!s.contains("canary") && !s.contains("seventh bell"), "{s}");
         }
         assert!(seen[0].contains("two hours"), "the brief is built from the seed as it is now");
     }
 
-    /// §2.3 item 7: the closing comment is read from the writer's first draft only. A rewrite's `title=` and lifetime are ignored.
+    /// §2.3 item 7: the closing comment is read from the writer's first draft, which since A4 is its only draft (no rewrite is asked for).
     #[test]
-    fn a_rewrites_closing_comment_is_ignored_and_the_first_drafts_stands() {
+    fn the_first_drafts_closing_comment_stands() {
         let home = tempfile::tempdir().unwrap();
         let (l, ws, slug, _t) = fixture(home.path());
         let cfg = PagesConfig::default();
         let seed = seed_of(&l, &ws, &slug);
-        let first = format!("{BAD}\n<!-- page: kind=article; volatility=low; days=90; reason=settled; title=Estuary tide lag -->");
+        let first = format!("{GOOD}\n<!-- page: kind=article; volatility=low; days=90; reason=settled; title=Estuary tide lag -->");
         let rewrite = format!("{GOOD}\n<!-- page: kind=article; volatility=high; days=2; reason=moving; title=Harbour wall tides -->");
         let built = rebuild_with(&l, &ws, &slug, 100, &cfg, &Scripted::new(&seed, Ok(&first), &rewrite), &|| Ok(())).unwrap();
         assert_eq!(built.outcome.as_deref(), Some("pass"));
@@ -2415,3 +2810,11 @@ mod expand_tests {
         assert!(!production.contains(&["claims_only_page", "("].concat()), "library_topics.rs calls the claims-only fallback");
     }
 }
+
+#[cfg(test)]
+#[path = "library_topics_evidence_tests.rs"]
+mod evidence_tests;
+
+#[cfg(test)]
+#[path = "library_topics_outline_tests.rs"]
+mod outline_tests;

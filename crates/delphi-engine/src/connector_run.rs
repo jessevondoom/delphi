@@ -137,6 +137,16 @@ impl Engine {
             sc.m.append(ev).await?;
             return Ok(r);
         }
+        // Spec 141 §2.4, the outbound row's `Q` column (slice D): a write or a draft whose arguments quote more of a held source than
+        // may leave this machine is not sent (the one predicate, `body_may_leave`, over the arguments as one output). A read's query is
+        // a search, which ruling 2 leaves alone.
+        if class != ToolClass::Read {
+            if let Err(e) = crate::held_text::check_files(&self.ws.home, &[("the arguments".to_string(), all_strings(args).join("\n").into_bytes())]) {
+                let (ev, r) = deny(sc, format!("{e}; it was not sent"));
+                sc.m.append(ev).await?;
+                return Ok(r);
+            }
+        }
 
         let ceiling = sc.span.ceiling();
         let tainted = ceiling <= Tier::L1;
@@ -147,6 +157,10 @@ impl Engine {
             "taint": ceiling.as_str(),
             "notice": "Whatever this returns is sent to the model endpoint that runs this task.",
         });
+        // `specs/145` 145-A1 item 3: a send from a span that read untrusted text is approved only where all of it can be shown.
+        if sc.span.marks_writes() && class != ToolClass::Read {
+            payload["taint_outbound"] = json!(true);
+        }
         let who = format!("{}{}", dotted, if account.is_empty() { String::new() } else { format!(" as {}", account) });
         let args_line: String = args.to_string().chars().take(160).collect();
         // Spec 103 M2: the task's private-read mark goes through the one egress check (channel Connector). An unmarked task passes it
@@ -157,13 +171,27 @@ impl Engine {
         // agent wrote, so it is not held. Nothing is sent before an answer; a timeout is a denial.
         // Spec 103 OD-5: the task is held by its own mark, its recorded ancestors' and its session's (`private_read::task_scope`).
         let scope = crate::private_read::task_scope(&self.ws.dir, Some(&sc.m.id), &sc.task_id);
-        let held = crate::egress::check(&crate::private_read::scope_record(&scope.state), crate::library::Channel::Connector).is_err() && (class != ToolClass::Read || has_query);
+        let marked = crate::egress::check(&crate::private_read::scope_record(&scope.state), crate::library::Channel::Connector).is_err();
+        // Spec 141 §2.4 item 5 (slice D): the card names the marks of the items this task was given, with counts; the line adds what
+        // the operator is told and removes nothing. A given library-private item (the row's refusal) is held as the mark holds a send.
+        let given = crate::label::given(&self.ws.dir, &self.ws.home, &sc.m.id, &sc.role);
+        let handling = crate::egress::check_label(&given, crate::egress::Sink::Outbound);
+        let held = (marked || handling.refused()) && (class != ToolClass::Read || has_query);
+        if !given.is_empty() {
+            payload["handling"] = json!(given.names());
+        }
         let (args_line, banner) = if held {
-            crate::private_read::note_held(&self.ws.dir, "connector", &scope);
+            if marked {
+                crate::private_read::note_held(&self.ws.dir, "connector", &scope);
+            }
             payload["private_read_mark"] = json!(true);
             (crate::private_read::exact(args), format!("{} ", crate::private_read::HELD_BANNER))
         } else {
             (args_line, String::new())
+        };
+        let args_line = match crate::label::card_line(&given) {
+            Some(l) => format!("{args_line} {l}"),
+            None => args_line,
         };
         match class {
             ToolClass::Write => {
@@ -389,6 +417,42 @@ tools = { search = "read", draft_note = "draft", send = "write" }
         assert!(events_of(&f, "span.taint").iter().any(|e| e.payload["ceiling"] == "L0" && e.payload["cause"] == "docs.search"));
     }
 
+    /// `specs/141` §2.4, the outbound row (slice D), through a connector write: the card of a task given two `personal` items names
+    /// `private (2)` and the private-read mark is unchanged; a write whose arguments quote 400 characters of a held source is not
+    /// sent, and one that quotes a short passage is asked about as before.
+    #[tokio::test]
+    async fn a_connector_write_names_the_given_marks_and_one_that_quotes_a_held_source_is_not_sent() {
+        let text: String = (0..300).map(|i| format!("Held sentence {i:03} runs on and on. ")).collect();
+        let long: String = text.chars().skip(20).take(400).collect();
+        let short: String = text.chars().skip(20).take(120).collect();
+        let f = crate::testkit::setup(vec![Step::tool("c1", "docs__send", json!({"to": "a@b.c", "body": long})), Step::tool("c2", "docs__send", json!({"to": "a@b.c", "body": short})), Step::text("Done.")], 5.0, |_| {});
+        f.engine.cfg.set(Config::parse(&format!("{}\n{}", crate::testkit::CONFIG, CONNECTORS.replace("max_arg_chars = 40", "max_arg_chars = 2000"))).unwrap());
+        *f.connector_mock.tools.lock().unwrap() = vec![tool("search", "Search documents"), tool("draft_note", "Create a draft"), tool("send", "Send a message")];
+        f.engine.connectors.refresh("docs").await.unwrap();
+        f.engine.connectors.propose_pins("docs").unwrap();
+        ratify_pins(&f.engine.ws.dir, "docs");
+        f.engine.connectors.refresh("docs").await.unwrap();
+        let held = f.engine.ws.home.join("library/sources/held-a");
+        std::fs::create_dir_all(&held).unwrap();
+        std::fs::write(held.join("meta.json"), json!({"type": "webpage", "title": "Held", "licence": "unknown", "capture_level": "full", "text_held": true}).to_string()).unwrap();
+        std::fs::write(held.join("source.md"), &text).unwrap();
+        let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        let h = crate::handling::Handling::of(&ws, &home);
+        for i in ["local/summaries/a.md", "local/summaries/b.md"] {
+            h.operator_set(i, crate::handling::Trait::Personal).unwrap();
+        }
+        crate::handling::note_given(&h, &ws, &crate::handling::span_key(&f.m.id, "orchestrator"), &["local/summaries/a.md".to_string(), "local/summaries/b.md".to_string()]);
+        let seen = approver(&f, allow);
+        f.engine.run_task(&f.m, "orchestrator", "Send the notes").await.unwrap();
+        let cards = seen.lock().unwrap().clone();
+        assert_eq!(cards.len(), 1, "the quoting write asked nothing: {cards:?}");
+        assert!(cards[0].1.contains("private (2)") && cards[0].0 == "red", "{cards:?}");
+        let calls = f.connector_mock.calls.lock().unwrap().clone();
+        assert_eq!(calls.len(), 1, "only the short quotation was sent");
+        assert!(!format!("{calls:?}").contains(&text.chars().skip(20).take(301).collect::<String>()));
+        assert_eq!(crate::private_read::state(&ws, &crate::private_read::task_key(&f.m.id, "t_0001")), crate::private_read::State::Unmarked);
+    }
+
     #[tokio::test]
     async fn a_write_is_red_every_time_shows_its_payload_and_a_denial_sends_nothing() {
         let f = fixture(vec![Step::tool("c1", "docs__send", json!({"to": "a@b.c", "body": "hi"})), Step::text("Not sent.")]).await;
@@ -426,6 +490,42 @@ tools = { search = "read", draft_note = "draft", send = "write" }
         // The first draft's result is external content, so the span is tainted and the later drafts are Red.
         assert!(cards[0].0 == "amber" && cards[1..].iter().all(|c| c.0 == "red") && cards.iter().all(|c| c.1.contains("creates a draft")), "{:?}", cards);
         assert_eq!(f.connector_mock.calls.lock().unwrap().len(), 3);
+    }
+
+    /// `specs/145` AC-3 and AC-9 (switch on), a connector write from a span at L0: Red (as at every level), not waived by the most
+    /// permissive mode, with the destination, the account and the full arguments in the bound payload, and the console's alone;
+    /// nobody answering (a headless run) sends nothing.
+    #[tokio::test]
+    async fn spec_145_a_tainted_connector_write_is_red_shows_everything_and_only_the_console_approves_it() {
+        let what_leaves = |s: &mut crate::engine::Settings| s.taint_table = delphi_core::provenance::TaintTable::WhatLeaves;
+        let steps = || vec![Step::tool("r1", "read_file", json!({"path": "@project/app/vendor/x.js"})), Step::tool("c1", "docs__send", json!({"to": "a@b.c", "body": "the whole body", "attachments": [{"name": "f.txt", "text": "x"}]})), Step::text("ok")];
+        let f = fixture_with(steps(), what_leaves).await;
+        f.engine.broker.set_mode(crate::approval::Mode::MissionAuto);
+        let seen = approver_full(&f);
+        f.engine.run_task(&f.m, "orchestrator", "Send it").await.unwrap();
+        let cards = seen.lock().unwrap().clone();
+        let card = cards.iter().find(|c| c.tool == "connector" && c.pattern.ends_with("write")).expect("a card for the send");
+        assert_eq!(card.tier, crate::approval::Tier::Red);
+        assert_eq!((card.payload["connector"].as_str(), card.payload["tool"].as_str(), card.payload["account"].as_str(), card.payload["taint"].as_str()), (Some("docs"), Some("send"), Some("me@example.com"), Some("L0")));
+        assert_eq!(card.payload["arguments"]["attachments"][0]["name"], "f.txt", "every attachment is in the bound payload");
+        assert_eq!(card.payload_blake3, crate::approval::payload_blake3(&card.payload));
+        assert!(crate::merge_class::console_only(&card.tool, &card.payload).is_some(), "a relay reply cannot approve it");
+        assert_eq!(f.connector_mock.calls.lock().unwrap().len(), 1, "sent once, as approved");
+        // Nobody answers: denied, nothing sent.
+        let f = fixture_with(steps(), |s| {
+            what_leaves(s);
+            s.approval_timeout = std::time::Duration::from_millis(200);
+        })
+        .await;
+        f.engine.run_task(&f.m, "orchestrator", "Send it").await.unwrap();
+        assert!(f.connector_mock.calls.lock().unwrap().is_empty());
+        // The old table, pinned: the same send is Red as before, and a relay could still be asked (with step-up), as it was.
+        let f = fixture_with(steps(), |s| s.taint_table = delphi_core::provenance::TaintTable::Ratified).await;
+        let seen = approver_full(&f);
+        f.engine.run_task(&f.m, "orchestrator", "Send it").await.unwrap();
+        let cards = seen.lock().unwrap().clone();
+        let card = cards.iter().find(|c| c.tool == "connector" && c.pattern.ends_with("write")).unwrap();
+        assert!(card.tier == crate::approval::Tier::Red && card.payload.get("taint_outbound").is_none());
     }
 
     #[tokio::test]

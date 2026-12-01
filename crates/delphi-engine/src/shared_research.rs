@@ -792,9 +792,10 @@ mod tests {
         let all = Kb::open_readonly(&f.ws.join("local/state.db")).unwrap().indexed_paths().unwrap();
         assert!(all.iter().all(|p| !p.contains(&secret)), "the private source is not in the index at all");
         assert!(all.contains(&format!("projects/{A}/files/research/topics/{}/answer.md", closed.id)), "the fixture: the private topic's answer is in A's own layer");
-        // A reads its own private topic and its own claims, the internal one flagged for the mark, neither marked shared.
+        // A reads its own claims, the internal one flagged for the mark, neither marked shared.
         let own = search_as(&f, A, "numbatshelf cable landing grid drops ninety metres");
-        assert!(own.hits.iter().any(|h| h.rel_path.contains(&closed.id)), "{:?}", paths(&own));
+        // `specs/144` §2.6 item 3: a private topic (its run read a private source) is withheld from every agent search, its own project's too.
+        assert!(!own.hits.iter().any(|h| h.rel_path.contains(&closed.id)), "{:?}", paths(&own));
         let own_int = own.hits.iter().find(|h| h.rel_path.contains(&internal)).expect("A finds its own internal-source claim");
         assert_eq!((own_int.shared, own_int.internal, own_int.label), (false, true, OWN_CONFIRMED_LABEL));
         assert!(own.hits.iter().any(|h| h.rel_path.contains(&public) && !h.shared && !h.internal));
@@ -1244,7 +1245,7 @@ mod tests {
         let f = fx();
         let (theirs, _, _) = x4(&f);
         let kb = Kb::open_readonly(&f.ws.join("local/state.db")).unwrap();
-        let reader = |operator: bool| crate::kbserve::Reader { kb: &kb, ws: &f.ws, operator, home: Some(&f.home) };
+        let reader = |operator: bool| crate::kbserve::Reader { kb: &kb, ws: &f.ws, operator, home: Some(&f.home), remote: false };
         let results = |r: &crate::kbserve::Reply| -> Vec<(String, Option<String>)> { r.body["results"].as_array().unwrap().iter().map(|x| (x["path"].as_str().unwrap().to_string(), x["project"].as_str().map(String::from))).collect() };
         let all = reader(true).get("/v1/search?q=quokkatide+survey+spring+range&rerank=0&facets=1&projects=all&limit=30");
         assert_eq!(all.status, 200, "{}", all.body);

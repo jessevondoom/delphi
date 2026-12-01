@@ -138,7 +138,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/142-the-source-text-cache-immutable-captures-host-text-handover-and-anchors-that-show-their-orphans.md",
-    "sha256": "4140028344fd38a791d6897add1a83f6a0b636d6d58b8cb0987ae56a32f5eeca"
+    "sha256": "c69d0a3bdc87ef34d91d1781352a3d0ddc32a5c9e8018b0e140bc5ef5eba7c49"
   },
   "source_status_at_hash": {
     "line": {
@@ -151,7 +151,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-25: \"approve 139–143 as recommended, waive §1.3\". The words are the operator's, as relayed by the coordinating session to the architect agent that wrote this line; the approval takes effect when the operator merges the pull request that carries it. \"As recommended\" settles every open decision of section 8 at its recommended value. \"waive §1.3\" is the operator's own waiver of the review GOVERNANCE §1.3 asks for, and it is needed: no independent review of this text exists. Council t_0003 read an earlier draft with its context cut, and its red-team seat (the one seat of a second family) gave no readable final critique; Panel t_0004 read the text whole, with a red-team seat, on one model family only, the family that wrote the spec, so it does not count as an independent review and cannot be cited in reviewed_by. The findings of both, and of the Panel's recheck, are applied (section 9)."
     },
-    "sha256": "4140028344fd38a791d6897add1a83f6a0b636d6d58b8cb0987ae56a32f5eeca",
+    "sha256": "c69d0a3bdc87ef34d91d1781352a3d0ddc32a5c9e8018b0e140bc5ef5eba7c49",
     "word": "approved"
   },
   "spec": {

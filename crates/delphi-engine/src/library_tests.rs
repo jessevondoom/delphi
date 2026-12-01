@@ -1400,7 +1400,7 @@ mod page_validation {
     }
 
     fn a(j: Judgement, rec: Option<&str>, t: &str) -> Assertion {
-        Assertion { text: t.into(), judgement: j, record: rec.map(String::from) }
+        Assertion { text: t.into(), judgement: j, record: rec.map(String::from), unit: None, passage: None }
     }
 
     /// (dir, library, validated claim, noted claim)
@@ -1450,7 +1450,7 @@ mod page_validation {
     #[test]
     fn a_rewrite_that_keeps_its_page_directive_is_checked_without_it() {
         let (_d, l, v, _n) = setup();
-        let bad = Assertion { text: "Tides come once a day.".into(), judgement: Judgement::Contradicts, record: Some(v.clone()) };
+        let bad = Assertion { text: "Tides come once a day.".into(), judgement: Judgement::Contradicts, record: Some(v.clone()), unit: None, passage: None };
         let f = Fake::new(vec![Ok(vec![bad]), Ok(vec![a(Judgement::Supported, None, "ok")])]);
         let w = Rewriter { out: Ok(format!("Tides come twice a day, again [{v}].\n\n## See also\n\n<!-- page: kind=article; volatility=low; days=30; reason=stable -->")), calls: Mutex::new(vec![]) };
         let p = run(&l, &format!("Tides come once a day [{v}]."), &f, &w, 1_000_000).unwrap();
@@ -1461,7 +1461,7 @@ mod page_validation {
     #[test]
     fn a_contradiction_with_a_validated_claim_fails_once_is_rewritten_with_the_findings_and_is_not_shown() {
         let (_d, l, v, _n) = setup();
-        let bad = Assertion { text: "Tides come once a day.".into(), judgement: Judgement::Contradicts, record: Some(v.clone()) };
+        let bad = Assertion { text: "Tides come once a day.".into(), judgement: Judgement::Contradicts, record: Some(v.clone()), unit: None, passage: None };
         let f = Fake::new(vec![Ok(vec![bad]), Ok(vec![a(Judgement::Supported, None, "ok")])]);
         let w = Rewriter { out: Ok(format!("Tides come twice a day, again [{v}].")), calls: Mutex::new(vec![]) };
         let p = run(&l, &format!("Tides come once a day [{v}]."), &f, &w, 1_000_000).unwrap();
@@ -1474,7 +1474,7 @@ mod page_validation {
     #[test]
     fn two_failures_give_the_claims_only_page_with_the_reason_in_the_banner() {
         let (_d, l, v, _n) = setup();
-        let bad = || Assertion { text: "Cited text says nothing like it.".into(), judgement: Judgement::FabricatedCitation, record: Some(v.clone()) };
+        let bad = || Assertion { text: "Cited text says nothing like it.".into(), judgement: Judgement::FabricatedCitation, record: Some(v.clone()), unit: None, passage: None };
         let f = Fake::new(vec![Ok(vec![bad()]), Ok(vec![bad()])]);
         let w = Rewriter { out: Ok(format!("Another try [{v}].")), calls: Mutex::new(vec![]) };
         let p = run(&l, &format!("Made up [{v}]."), &f, &w, 1_000_000).unwrap();
@@ -1491,7 +1491,7 @@ mod page_validation {
     #[test]
     fn a_contradiction_with_only_a_noted_claim_passes_under_contested() {
         let (_d, l, v, n) = setup();
-        let c = Assertion { text: "Spring tides are the lowest.".into(), judgement: Judgement::Contradicts, record: Some(n.clone()) };
+        let c = Assertion { text: "Spring tides are the lowest.".into(), judgement: Judgement::Contradicts, record: Some(n.clone()), unit: None, passage: None };
         let f = Fake::new(vec![Ok(vec![c])]);
         let w = rw(Err("unused"));
         let p = run(&l, &format!("Tides come twice a day [{v}]. Spring tides are the lowest."), &f, &w, 1_000_000).unwrap();
@@ -1505,7 +1505,7 @@ mod page_validation {
     #[test]
     fn a_contradiction_naming_an_unknown_record_fails_closed_and_an_unavailable_validator_falls_back() {
         let (_d, l, v, _n) = setup();
-        let c = Assertion { text: "x".into(), judgement: Judgement::Contradicts, record: Some("c-nope".into()) };
+        let c = Assertion { text: "x".into(), judgement: Judgement::Contradicts, record: Some("c-nope".into()), unit: None, passage: None };
         let f = Fake::new(vec![Ok(vec![c.clone()]), Ok(vec![c])]);
         let w = Rewriter { out: Ok(format!("Again [{v}].")), calls: Mutex::new(vec![]) };
         assert_eq!(run(&l, &format!("T [{v}]."), &f, &w, 1_000_000).unwrap().verdict.outcome, Outcome::ClaimsOnly);
@@ -1534,10 +1534,32 @@ mod page_validation {
     fn replies_are_parsed_strictly_and_validator_text_is_made_safe() {
         assert!(parse_reply("I think the page is fine.").is_none());
         assert_eq!(parse_reply("NO ASSERTIONS").unwrap().len(), 0);
-        let r = parse_reply("ASSERTION fabricated | c-1 | see [c-9](http://x.test/y) `bad` | table\nASSERTION maybe | - | ignored\nASSERTION supported | - | fine").unwrap();
+        let r = parse_reply("ASSERTION fabricated | c-1 | see [c-9](http://x.test/y) `bad` | table\nASSERTION maybe | - | ignored\nASSERTION supported | - | fine\nEND ASSERTIONS").unwrap();
         assert_eq!(r.len(), 2);
         assert_eq!(r[0].record.as_deref(), Some("c-1"));
         assert!(!r[0].text.contains(['[', ']', '(', ')', '`', '|']) && !r[0].text.contains("://"), "{}", r[0].text);
+        // A list cut off before its end line is no verdict: the statements after the cut were never judged.
+        assert!(parse_reply("ASSERTION supported | - | fine\nASSERTION supported | - | also fine").is_none());
+    }
+
+    /// The architect's review of the live proof (2026-11-27): a validator's reply is sized to the page, the contract says how far a
+    /// citation reaches and which records were shown in part or not at all, and a statement judged fabricated against a record the
+    /// validator saw only in part, or did not see, is unchecked rather than failed.
+    #[test]
+    fn the_validator_sees_its_limits_and_is_not_failed_on_what_it_was_not_shown() {
+        use crate::library::page_validate::*;
+        assert_eq!(validator_max_output("A short page."), VALIDATOR_MAX_OUTPUT);
+        let long = "A statement [s-kb-1]. ".repeat(200);
+        assert_eq!(validator_max_output(&long), VALIDATOR_MAX_OUTPUT_CAP);
+        let mid = "A statement [s-kb-1]. ".repeat(40);
+        assert!(validator_max_output(&mid) > VALIDATOR_MAX_OUTPUT && validator_max_output(&mid) < VALIDATOR_MAX_OUTPUT_CAP);
+        let m = |id: &str, partial: bool| Material { id: id.into(), standing: "○ not validated".into(), validated: false, cited: true, text: "Positioning says what a product is.".into(), unverifiable: false, host_word: None, partial, parts: Vec::new(), text_kind: "" };
+        let q = PageQuery { body: "Body [s-a].".into(), material: vec![m("s-a", true), m("s-b", false)], omitted: vec!["s-c".into()], units: vec![] };
+        let c = contract(&q);
+        assert!(c.contains("supports every sentence back to the previous marker") && c.contains("first part only") && c.contains("NOT SHOWN") && c.contains("s-c") && c.contains(END_ASSERTIONS), "{c}");
+        let fab = |rec: &str| Assertion { text: format!("a statement citing {rec}"), judgement: Judgement::FabricatedCitation, record: Some(rec.into()), unit: None, passage: None };
+        let r = classify_for_test(&[fab("s-a"), fab("s-c"), fab("s-b")], &q.material, &q.omitted);
+        assert_eq!(r, vec!["unchecked", "unchecked", "fail"], "shown in part, not shown, shown whole");
     }
 
     #[test]
@@ -1896,7 +1918,7 @@ mod page_search_cache {
     impl PageValidator for V {
         fn validate<'a>(&'a self, _q: &'a PageQuery) -> ValidatorFuture<'a> {
             let j = { let mut g = self.0.lock().unwrap(); if g.len() > 1 { g.remove(0) } else { g[0] } };
-            Box::pin(async move { Ok(ValidatorReply { assertions: vec![Assertion { text: "x".into(), judgement: j, record: None }], model: "m".into(), family: "f".into(), tokens: 10 }) })
+            Box::pin(async move { Ok(ValidatorReply { assertions: vec![Assertion { text: "x".into(), judgement: j, record: None, unit: None, passage: None }], model: "m".into(), family: "f".into(), tokens: 10 }) })
         }
     }
 
@@ -2022,20 +2044,22 @@ mod page_search_cache {
         let tampered = add("tamper.md", "tides in a document that changes", &open("CC0-1.0"));
         std::fs::write(l.source_dir(&tampered).join("source.md"), "something else entirely").unwrap();
         let pointer = add("ptr.md", "tides pointer body", &AddOpts { level: Some(Level::Pointer), title: Some("Tides pointer".into()), ..open("CC0-1.0") });
-        let unrelated = add("u.md", "gardening notes", &open("CC0-1.0"));
+        let unrelated = add("u.md", "Gardening notes on the roses in the yard.", &open("CC0-1.0"));
         let on_private = l.add_claim("Tides rest on the private ledger.", &ClaimOpts::default(), &[AnchorSpec { source_id: private.clone(), locator: Some("§1".into()), quote: "private ledger".into(), ..Default::default() }]).unwrap()["id"].as_str().unwrap().to_string();
 
         let internal = l.gather("tides", Scope::Internal, &[]);
         let ids = |g: &crate::library::page_search::Gathered| g.sources.iter().map(|(id, _, _)| id.clone()).collect::<BTreeSet<_>>();
-        let want: BTreeSet<String> = [&public, &private, &big, &pointer].into_iter().cloned().collect();
+        let want: BTreeSet<String> = [&public, &private, &big].into_iter().cloned().collect();
         assert_eq!(ids(&internal), want, "retired, tampered (empty text, no title match) and unrelated sources are left out");
+        // `specs/144` §2.1: a pointer holds no text, so it is read for its title only.
+        assert!(internal.titles_only.iter().any(|(id, _)| *id == pointer), "{:?}", internal.titles_only);
         assert!(internal.claims.iter().any(|c| c["id"] == on_private.as_str()));
         assert_eq!(internal.withheld, 0);
         assert!(internal.sources.iter().find(|(id, _, _)| *id == big).unwrap().2.chars().count() <= 3 * 1024);
         assert!(l.gather("lunarwave", Scope::Internal, &[]).sources.is_empty(), "only the first 20 KiB of text is scanned");
 
         let external = l.gather("tides", Scope::External, &[]);
-        let want: BTreeSet<String> = [&public, &big, &pointer].into_iter().cloned().collect();
+        let want: BTreeSet<String> = [&public, &big].into_iter().cloned().collect();
         assert_eq!(ids(&external), want, "a private source is left out of an external page");
         assert!(external.claims.iter().all(|c| c["id"] != on_private.as_str()));
         assert_eq!(external.withheld, 1, "a claim resting on a private source is withheld, and counted");
@@ -2185,7 +2209,7 @@ mod page_search_cache {
 
         // the console's picture reader serves it to the operator only, and nothing outside `assets/`
         let kb = crate::kb::Kb::open_in_memory().unwrap();
-        let get = |operator: bool, src: &str| crate::kbserve::Reader { kb: &kb, ws: &ws, operator, home: Some(d.path()) }.get(&format!("/v1/image?src={src}"));
+        let get = |operator: bool, src: &str| crate::kbserve::Reader { kb: &kb, ws: &ws, operator, home: Some(d.path()), remote: false }.get(&format!("/v1/image?src={src}"));
         let ok = get(true, &format!("lib:{}/chart.png", s.id));
         assert_eq!((ok.status, ok.body["width"].as_u64()), (200, Some(64)), "{}", ok.body);
         assert_eq!(ok.body["credit"]["line"], "author not stated, internal, workspace:docs/img/chart.png", "the picture comes with its credit");
@@ -2229,7 +2253,7 @@ mod page_search_cache {
         l.write_json(&l.source_dir(&s.id).join("meta.json"), &meta).unwrap();
 
         let kb = crate::kb::Kb::open_in_memory().unwrap();
-        let get = |src: &str| crate::kbserve::Reader { kb: &kb, ws: &ws, operator: true, home: Some(d.path()) }.get(&format!("/v1/image?src={src}"));
+        let get = |src: &str| crate::kbserve::Reader { kb: &kb, ws: &ws, operator: true, home: Some(d.path()), remote: false }.get(&format!("/v1/image?src={src}"));
         let w = get(&format!("lib:{}/map.webp&max=40", s.id));
         assert_eq!((w.status, w.body["width"].as_u64(), w.body["height"].as_u64()), (200, Some(40), Some(20)), "{}", w.body);
         assert!(w.body["credit"]["line"].as_str().is_some_and(|c| c.contains("CC-BY-4.0")), "{}", w.body);
@@ -2493,7 +2517,7 @@ mod page_figures {
     struct PassValidator;
     impl PageValidator for PassValidator {
         fn validate<'a>(&'a self, _q: &'a crate::library::page_validate::PageQuery) -> ValidatorFuture<'a> {
-            Box::pin(async { Ok(ValidatorReply { model: "m".into(), family: "f".into(), tokens: 5, assertions: vec![Assertion { text: "ok".into(), judgement: Judgement::Supported, record: None }] }) })
+            Box::pin(async { Ok(ValidatorReply { model: "m".into(), family: "f".into(), tokens: 5, assertions: vec![Assertion { text: "ok".into(), judgement: Judgement::Supported, record: None, unit: None, passage: None }] }) })
         }
     }
 

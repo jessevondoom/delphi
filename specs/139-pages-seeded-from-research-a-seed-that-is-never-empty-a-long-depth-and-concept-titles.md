@@ -289,3 +289,36 @@ Panel `t_0004` (a witnessed host Panel of 2026-11-25, session `host-e11ba3fe9035
 | live and manual criteria need dated tracker entries | P2 | §4 |
 
 **Not adopted:** nothing on this spec was rejected. One reading was narrowed: the Panel asked that held spans be cut to 300 characters **or** replaced by the source's summary; this text does both and goes further (no source body is ever a span), which makes the rule independent of what is held.
+
+## 10. Amendment 139-A1: a seed from passages alone (2026-11-28)
+
+> **Approved by the operator on 2026-11-28:** "follow your recommendations", on the architect's review of spec 144's trial. In it, 3 of 15 topics, each with 4 to 10 sources holding text, were refused as `waiting for material` because no answer, finding or note gave their seed a span.
+
+1. **A topic with sources that hold citable text** (`citable_text`, 144 §2.1) but no span of §2.1 rows 1 to 4 gets a **code-built outline seed**:
+   - the topic's title and question as its lead;
+   - one `## ` section per source, under the source's title, listing that source's own headings;
+   - a bibliography.
+
+   No model writes it. It cites each source for its title only, and it is labelled "outline from sources; not validated".
+2. **The writer's input:** such a seed reaches the writer as the outline of 144 §2.7 item 2. The writer writes from the sources' passages (144 §2.7 item 1), and every check applies.
+3. **Amends §2.2 item 4:** "waiting for material" now applies only to a topic with no span **and** no source with citable text.
+
+**Slice A1** (4–6 h).
+
+**AC-A1:**
+- a topic with three citable sources and no answer gets an outline seed, and its rebuild reaches the writer;
+- a topic with no citable source is still waiting for material;
+- the outline seed carries no sentence beyond titles and headings, and passes the seed check.
+
+## 11. Amendment 139-A2: learning from validation, trimmed to what the operator and agents use (2026-11-29)
+
+> **Approved by the operator on 2026-11-29:** "the plan is approved and yes to 145 provenance. go", on the architect's plan held in the host after the operator's ruling: "consider loosening our validation efforts. Perfect data that is unusable is no good to anyone."
+
+Slice H becomes slice **H'** (8 h).
+1. **`pages history <slug>`:** each version with its marks by class, `citations_repointed` and the spot-check line.
+2. **A health line:** pages by marks, and pages awaiting idle validation.
+3. **The disputes queue:** every `failed verification` and Contested unit, in one list the operator or an agent can resolve. Resolving one re-validates that unit only.
+4. **Refresh by unit:** when a cited source changes or a statement gains a claim, only the affected units are rechecked.
+5. **Repeated classes:** a mark class that repeats across pages becomes a staged note for the writer's brief. It is ratified in `/retro`, never applied by itself (charter §7).
+
+The app's panel and the note entry point of §2.7 item 2 stand.
