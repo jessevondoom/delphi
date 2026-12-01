@@ -3220,7 +3220,7 @@ impl EngineService {
         }
         Some(tokio::task::spawn_blocking(move || {
             if crate::kb_eval::scheduled_due(every, now, crate::kb_eval::newest_run(&ws), idle) && crate::kb_eval::load_accepted(&ws, None).is_ok() {
-                let _ = crate::kb_eval::run_recorded(&home, &ws, &[crate::kb_eval::RunPath::Service], None, crate::kb_eval::Trigger::Scheduled);
+                let _ = crate::kb_eval::run_recorded(&home, &ws, &[crate::kb_eval::RunPath::Service], &crate::kb_eval::BOTH_VIEWS, None, crate::kb_eval::Trigger::Scheduled);
             }
             RUNNING.store(false, SeqCst);
         }))
@@ -6296,13 +6296,14 @@ mod tests {
         f.now.fetch_add(3600, SeqCst);
         svc.eval_tick().await.expect("an idle daemon looks").await.unwrap();
         let h = crate::kb_eval::read_history(&ws);
-        assert_eq!(h.lines.len(), 1, "{:?}", h.lines);
-        assert_eq!((h.lines[0]["trigger"].as_str(), h.lines[0]["path"].as_str()), (Some("scheduled"), Some("service")));
+        assert_eq!(h.lines.len(), 2, "one line per view: {:?}", h.lines);
+        assert_eq!((h.lines[0]["trigger"].as_str(), h.lines[0]["path"].as_str(), h.lines[0]["view"].as_str()), (Some("scheduled"), Some("service"), Some("default")));
+        assert_eq!(h.lines[1]["view"].as_str(), Some("reading"));
         assert!(ws.join(crate::kb_eval::VIEW).is_file());
         // An hour later the run of today is not due again.
         f.now.fetch_add(3600, SeqCst);
         svc.eval_tick().await.expect("it looks again").await.unwrap();
-        assert_eq!(crate::kb_eval::read_history(&ws).lines.len(), 1, "one run in seven days");
+        assert_eq!(crate::kb_eval::read_history(&ws).lines.len(), 2, "one run in seven days");
     }
 
     /// An install whose only endpoint is a harness that cannot serve a single call (`agy`: its tools cannot be turned off).

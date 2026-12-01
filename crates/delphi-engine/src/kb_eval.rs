@@ -854,9 +854,48 @@ impl RunPath {
     }
 }
 
-/// The search options every path of a run uses: the operator's view (§3: untrusted passages and every registered project's
+/// A view of amendment A1 (§10): what a search admits. Both admit the operator's corpus as §2.2 measures it (untrusted text
+/// included: a registered project's research files are indexed untrusted); nothing but held text differs between the two, and private
+/// material is withheld in both (`specs/144` §2.6 item 3, the index's trace).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum View {
+    /// No held text admitted (`exclude_held`), as an acting role's default search treated it under the old table (142 B's rule).
+    Default,
+    /// Held text admitted (`include_held`), as every role's default search does since 145's switch is on (slice B).
+    Reading,
+}
+
+/// Both views, in the order a run scores them.
+pub const BOTH_VIEWS: [View; 2] = [View::Default, View::Reading];
+
+impl View {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            View::Default => "default",
+            View::Reading => "reading",
+        }
+    }
+
+    /// `--view default|reading|both`.
+    pub fn parse(s: &str) -> Option<Vec<View>> {
+        match s {
+            "default" => Some(vec![View::Default]),
+            "reading" => Some(vec![View::Reading]),
+            "both" => Some(BOTH_VIEWS.to_vec()),
+            _ => None,
+        }
+    }
+
+    /// The view of a run file's path entry or a history line; one written before A1 has none and is `default`.
+    pub fn of(v: &Value) -> &str {
+        v["view"].as_str().unwrap_or("default")
+    }
+}
+
+/// The search options every path of a run starts from: the operator's view (§3: untrusted passages and every registered project's
 /// research included, as `kb search --all-projects` reads them), twenty results, the reranker off (the service never reranks), and
-/// the workspace's own ranking terms.
+/// the workspace's own ranking terms. A registered project's research files, most of a real set's relevant passages, are indexed
+/// untrusted, so without `include_untrusted` neither view could find them. Which held text is admitted is the view's ([`view_opts`]).
 pub fn run_opts(ws: &Path) -> crate::kb::SearchOpts {
     let projects: Vec<(String, String)> = crate::scope::project_entries(ws).into_iter().map(|p| (p.id.as_str().to_string(), p.name)).collect();
     crate::kb::SearchOpts {
@@ -870,9 +909,15 @@ pub fn run_opts(ws: &Path) -> crate::kb::SearchOpts {
     }
 }
 
+/// [`run_opts`] in one view: the same options, with held text left out in `default` (`exclude_held`, which holds although every other
+/// untrusted text is admitted) and admitted in `reading`.
+pub fn view_opts(ws: &Path, view: View) -> crate::kb::SearchOpts {
+    crate::kb::SearchOpts { include_held: view == View::Reading, exclude_held: view == View::Default, ..run_opts(ws) }
+}
+
 /// The options as a run file records them.
 fn opts_json(o: &crate::kb::SearchOpts) -> Value {
-    json!({"limit": o.limit, "cap": o.cap, "include_untrusted": o.include_untrusted, "vec_weight": o.vec_weight, "natural_lex_weight": o.natural_lex_weight, "loose_weight": o.loose_weight, "rerank_weight": o.rerank_weight, "shared_projects": o.shared.as_ref().map_or(0, |s| s.projects.len()), "ranking": {"use_boost": o.ranking.use_boost, "dispute_penalty": o.ranking.dispute_penalty, "confidence_weight": o.ranking.confidence_weight}})
+    json!({"limit": o.limit, "cap": o.cap, "include_untrusted": o.include_untrusted, "include_held": o.include_held, "exclude_held": o.exclude_held, "vec_weight": o.vec_weight, "natural_lex_weight": o.natural_lex_weight, "loose_weight": o.loose_weight, "rerank_weight": o.rerank_weight, "shared_projects": o.shared.as_ref().map_or(0, |s| s.projects.len()), "ranking": {"use_boost": o.ranking.use_boost, "dispute_penalty": o.ranking.dispute_penalty, "confidence_weight": o.ranking.confidence_weight}})
 }
 
 fn percentile(sorted: &[f64], p: f64) -> Option<f64> {
@@ -883,9 +928,9 @@ fn percentile(sorted: &[f64], p: f64) -> Option<f64> {
     Some((sorted[i] * 10.0).round() / 10.0)
 }
 
-/// One path's part of a run.
-fn path_run(home: &Path, ws: &Path, db: &Path, path: RunPath, cases: &[Case], present: &dyn Fn(&Relevant) -> bool) -> Result<Value, String> {
-    let opts = run_opts(ws);
+/// One path's part of a run, in one view.
+fn path_run(home: &Path, ws: &Path, db: &Path, path: RunPath, view: View, cases: &[Case], present: &dyn Fn(&Relevant) -> bool) -> Result<Value, String> {
+    let opts = view_opts(ws, view);
     let mut results: Vec<Vec<Got>> = Vec::with_capacity(cases.len());
     let mut modes: BTreeMap<&'static str, usize> = BTreeMap::new();
     let (mut cold, mut warm): (Option<f64>, Vec<f64>) = (None, Vec::new());
@@ -911,7 +956,7 @@ fn path_run(home: &Path, ws: &Path, db: &Path, path: RunPath, cases: &[Case], pr
         RunPath::Hybrid | RunPath::Lexical => {
             let mut kb = Kb::open_readonly(db).map_err(|e| e.to_string())?;
             let opts = if path == RunPath::Hybrid {
-                if !crate::kb::attach_default_readonly(home, &mut kb) {
+                if !attach_model(home, &mut kb) {
                     return Err("the hybrid path needs the embedding model the index's vectors were made with".into());
                 }
                 opts
@@ -929,7 +974,7 @@ fn path_run(home: &Path, ws: &Path, db: &Path, path: RunPath, cases: &[Case], pr
     let (m, ranks) = score(cases, &results, present);
     warm.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let n = cases.len().max(1) as f64;
-    let mut v = json!({"path": path.as_str(), "metrics": m, "ranks": ranks, "p50_ms": percentile(&warm, 0.5), "p95_ms": percentile(&warm, 0.95)});
+    let mut v = json!({"path": path.as_str(), "view": view.as_str(), "metrics": m, "ranks": ranks, "p50_ms": percentile(&warm, 0.5), "p95_ms": percentile(&warm, 0.95)});
     if path == RunPath::Service {
         v["cold_ms"] = json!(cold);
         v["modes"] = json!(modes.iter().map(|(k, c)| (k.to_string(), json!({"count": c, "share": round4(*c as f64 / n)}))).collect::<serde_json::Map<String, Value>>());
@@ -950,8 +995,9 @@ pub fn runs_dir(ws: &Path) -> PathBuf {
     eval_dir(ws).join("runs")
 }
 
-/// Score the accepted set (§2.2) on `paths` and write the run file. The index is opened read-only; nothing else is written.
-pub fn run(home: &Path, ws: &Path, paths: &[RunPath], label: Option<&str>) -> Result<(PathBuf, Value), String> {
+/// Score the accepted set (§2.2) on `paths`, each in every one of `views` (§10), and write the run file. The index is opened
+/// read-only; nothing else is written.
+pub fn run(home: &Path, ws: &Path, paths: &[RunPath], views: &[View], label: Option<&str>) -> Result<(PathBuf, Value), String> {
     let (h, cases) = load_accepted(ws, None)?;
     let db = ws.join("local/state.db");
     let kb = Kb::open_readonly(&db).map_err(|e| e.to_string())?;
@@ -962,7 +1008,9 @@ pub fn run(home: &Path, ws: &Path, paths: &[RunPath], label: Option<&str>) -> Re
     drop(kb);
     let mut out = Vec::new();
     for p in paths {
-        out.push(path_run(home, ws, &db, *p, &cases, &present)?);
+        for view in views {
+            out.push(path_run(home, ws, &db, *p, *view, &cases, &present)?);
+        }
     }
     let stamp = stamp();
     let v = json!({
@@ -972,6 +1020,7 @@ pub fn run(home: &Path, ws: &Path, paths: &[RunPath], label: Option<&str>) -> Re
         "models": {"embedder": crate::embed::installed_model_id(Some(home)), "reranker": crate::embed::installed_reranker_id(Some(home))},
         "build": {"version": env!("CARGO_PKG_VERSION"), "commit": option_env!("DELPHI_GIT_COMMIT").unwrap_or("unknown")},
         "opts": opts_json(&run_opts(ws)),
+        "views": views.iter().map(|v| v.as_str()).collect::<Vec<_>>(),
         "paths": out,
     });
     std::fs::create_dir_all(runs_dir(ws)).map_err(|e| e.to_string())?;
@@ -986,12 +1035,12 @@ pub fn run(home: &Path, ws: &Path, paths: &[RunPath], label: Option<&str>) -> Re
 /// The summary a terminal or a pull request shows: numbers and case ids, never a question or a passage (§2.2 item 5).
 pub fn summary(v: &Value) -> String {
     let mut s = format!("run {} on golden-v{} ({} chunk(s), index generation {})\n", v["run"].as_str().unwrap_or("?"), v["set"]["version"], v["corpus"]["chunks"], v["corpus"]["index_generation"]);
-    s.push_str(&format!("  {:<8} {:>6} {:>9} {:>9} {:>8} {:>6} {:>8} {:>8}\n", "path", "cases", "recall@10", "recall@20", "nDCG@10", "MRR", "p50 ms", "p95 ms"));
+    s.push_str(&format!("  {:<8} {:<8} {:>6} {:>9} {:>9} {:>8} {:>6} {:>8} {:>8}\n", "path", "view", "cases", "recall@10", "recall@20", "nDCG@10", "MRR", "p50 ms", "p95 ms"));
     for p in v["paths"].as_array().into_iter().flatten() {
         let m = &p["metrics"];
         let f = |x: &Value| x.as_f64().map_or("-".to_string(), |x| format!("{x:.4}"));
         let ms = |x: &Value| x.as_f64().map_or("-".to_string(), |x| format!("{x:.0}"));
-        s.push_str(&format!("  {:<8} {:>6} {:>9} {:>9} {:>8} {:>6} {:>8} {:>8}\n", p["path"].as_str().unwrap_or("?"), m["cases"], f(&m["recall10"]), f(&m["recall20"]), f(&m["ndcg10"]), f(&m["mrr"]), ms(&p["p50_ms"]), ms(&p["p95_ms"])));
+        s.push_str(&format!("  {:<8} {:<8} {:>6} {:>9} {:>9} {:>8} {:>6} {:>8} {:>8}\n", p["path"].as_str().unwrap_or("?"), View::of(p), m["cases"], f(&m["recall10"]), f(&m["recall20"]), f(&m["ndcg10"]), f(&m["mrr"]), ms(&p["p50_ms"]), ms(&p["p95_ms"])));
         if m["none_cases"].as_u64().unwrap_or(0) > 0 {
             s.push_str(&format!("           none cases answered: {} of {}\n", m["none_answered"], m["none_cases"]));
         }
@@ -1012,19 +1061,81 @@ pub fn read_run(ws: &Path, name: &str) -> Result<Value, String> {
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))
 }
 
+/// The views a run scored, in order (a run written before §10 holds only `default`).
+fn views_of(v: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for p in v["paths"].as_array().into_iter().flatten() {
+        if !out.iter().any(|x| x == View::of(p)) {
+            out.push(View::of(p).to_string());
+        }
+    }
+    out
+}
+
+/// A run's entry for one path in one view.
+fn entry<'a>(v: &'a Value, path: &Value, view: &str) -> Option<&'a Value> {
+    v["paths"].as_array().into_iter().flatten().find(|p| p["path"] == *path && View::of(p) == view)
+}
+
+/// The rank a case's first relevant passage has in a path entry, past the cap when it was not returned.
+fn rank_in(p: &Value, id: &str) -> i64 {
+    p["ranks"][id].as_u64().map(|r| r as i64).unwrap_or(RUN_CAP as i64 + 1)
+}
+
+/// Within one run (§10 item 3): for each path scored in both views, the case ids whose first relevant rank differs between them.
+pub fn view_differences(v: &Value) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
+    for d in v["paths"].as_array().into_iter().flatten().filter(|p| View::of(p) == "default") {
+        let Some(r) = entry(v, &d["path"], "reading") else { continue };
+        let ids: BTreeSet<&String> = d["ranks"].as_object().into_iter().flatten().chain(r["ranks"].as_object().into_iter().flatten()).map(|(id, _)| id).collect();
+        let fmt = |x: i64| if x > RUN_CAP as i64 { "-".to_string() } else { x.to_string() };
+        let differ: Vec<String> = ids.into_iter().filter(|id| rank_in(d, id) != rank_in(r, id)).map(|id| format!("{id} ({} -> {})", fmt(rank_in(d, id)), fmt(rank_in(r, id)))).collect();
+        out.push((d["path"].as_str().unwrap_or("?").to_string(), differ));
+    }
+    out
+}
+
+/// [`view_differences`] as the lines `compare` prints for one run.
+pub fn view_differences_text(v: &Value) -> String {
+    view_differences(v)
+        .into_iter()
+        .map(|(path, ids)| format!("  {} {path}: cases that differ between the default and reading views: {}\n", v["run"].as_str().unwrap_or("?"), if ids.is_empty() { "none".into() } else { ids.join(", ") }))
+        .collect()
+}
+
+/// §10 item 4: whether only the gap between the views moved on `path` from run `a` to run `b`: one view held steady (recall@10
+/// and nDCG@10 within the noticeable change of §2.6 item 7) while the gap between them moved by at least that much.
+pub fn only_the_gap_moved(a: &Value, b: &Value, path: &Value) -> bool {
+    let (Some(ad), Some(ar), Some(bd), Some(br)) = (entry(a, path, "default"), entry(a, path, "reading"), entry(b, path, "default"), entry(b, path, "reading")) else { return false };
+    let m = |p: &Value, k: &str| p["metrics"][k].as_f64().unwrap_or(0.0);
+    let keys = ["recall10", "ndcg10"];
+    let steady = |x: &Value, y: &Value| keys.iter().all(|k| (m(y, k) - m(x, k)).abs() < NOTICE_METRIC - 1e-9);
+    let gap_moved = keys.iter().any(|k| ((m(br, k) - m(bd, k)) - (m(ar, k) - m(ad, k))).abs() >= NOTICE_METRIC - 1e-9);
+    gap_moved && (steady(ad, bd) || steady(ar, br))
+}
+
+/// The line `compare` prints when only the gap between the views moved (§10 item 4).
+pub const GAP_ONLY: &str = "only the gap between the default and reading views moved: the change is in what is admitted, not in ranking";
+
 /// Two runs side by side (§2.2 item 6): the change in each metric, and the case ids whose first relevant rank moved by more than
-/// three. Refused for runs on different set versions. No question text: a run file holds none.
+/// three. Refused for runs on different set versions, and for runs that share no view (§10 item 3: like views only). For a run
+/// with both views, the cases that differ between them; and a line when only the gap between the views moved (§10 item 4). No
+/// question text: a run file holds none.
 pub fn compare(a: &Value, b: &Value) -> Result<String, String> {
     if a["set"]["version"] != b["set"]["version"] || a["set"]["sha256"] != b["set"]["sha256"] {
         return Err(format!("the runs are on different golden sets (v{} and v{}); runs are compared only on the same set", a["set"]["version"], b["set"]["version"]));
+    }
+    let (va, vb) = (views_of(a), views_of(b));
+    if !va.iter().any(|v| vb.contains(v)) {
+        return Err(format!("the runs are in different views ({} and {}); a default run is compared only with a default run, a reading run with a reading run", va.join("+"), vb.join("+")));
     }
     let mut s = format!("{} -> {} on golden-v{}\n", a["run"].as_str().unwrap_or("?"), b["run"].as_str().unwrap_or("?"), a["set"]["version"]);
     if a["corpus"]["index_generation"] != b["corpus"]["index_generation"] {
         s.push_str(&format!("  warning: the index changed between the runs (generation {} -> {}); the corpus, not the code, may have moved the numbers\n", a["corpus"]["index_generation"], b["corpus"]["index_generation"]));
     }
     for pa in a["paths"].as_array().into_iter().flatten() {
-        let Some(pb) = b["paths"].as_array().into_iter().flatten().find(|p| p["path"] == pa["path"]) else { continue };
-        s.push_str(&format!("  {}:\n", pa["path"].as_str().unwrap_or("?")));
+        let Some(pb) = entry(b, &pa["path"], View::of(pa)) else { continue };
+        s.push_str(&format!("  {} ({} view):\n", pa["path"].as_str().unwrap_or("?"), View::of(pa)));
         for k in ["recall10", "recall20", "ndcg10", "mrr"] {
             let (x, y) = (pa["metrics"][k].as_f64().unwrap_or(0.0), pb["metrics"][k].as_f64().unwrap_or(0.0));
             s.push_str(&format!("    {:<9} {:.4} -> {:.4} ({:+.4})\n", k, x, y, y - x));
@@ -1034,10 +1145,22 @@ pub fn compare(a: &Value, b: &Value) -> Result<String, String> {
                 s.push_str(&format!("    {:<9} {} -> {}\n", k, x, y));
             }
         }
-        let rank = |p: &Value, id: &str| p["ranks"][id].as_u64().map(|r| r as i64).unwrap_or(RUN_CAP as i64 + 1);
-        let moved: Vec<String> = pa["ranks"].as_object().into_iter().flatten().map(|(id, _)| id).filter(|id| (rank(pa, id) - rank(pb, id)).abs() > 3).map(|id| format!("{id} ({} -> {})", rank(pa, id), rank(pb, id))).collect();
+        let moved: Vec<String> = pa["ranks"].as_object().into_iter().flatten().map(|(id, _)| id).filter(|id| (rank_in(pa, id) - rank_in(pb, id)).abs() > 3).map(|id| format!("{id} ({} -> {})", rank_in(pa, id), rank_in(pb, id))).collect();
         s.push_str(&format!("    moved more than three ranks: {}\n", if moved.is_empty() { "none".into() } else { moved.join(", ") }));
     }
+    let mut paths: Vec<&Value> = Vec::new();
+    for p in a["paths"].as_array().into_iter().flatten() {
+        if !paths.contains(&&p["path"]) {
+            paths.push(&p["path"]);
+        }
+    }
+    for path in paths {
+        if only_the_gap_moved(a, b, path) {
+            s.push_str(&format!("  {}: {GAP_ONLY}\n", path.as_str().unwrap_or("?")));
+        }
+    }
+    s.push_str(&view_differences_text(a));
+    s.push_str(&view_differences_text(b));
     Ok(s)
 }
 
@@ -1045,7 +1168,7 @@ pub fn compare(a: &Value, b: &Value) -> Result<String, String> {
 pub fn list_runs(ws: &Path) -> Vec<Value> {
     let mut names: Vec<String> = std::fs::read_dir(runs_dir(ws)).into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str().and_then(|n| n.strip_suffix(".json")).map(String::from)).collect();
     names.sort();
-    names.into_iter().filter_map(|n| read_run(ws, &n).ok()).map(|v| json!({"run": v["run"], "set": v["set"]["version"], "label": v["label"], "paths": v["paths"].as_array().into_iter().flatten().map(|p| json!({"path": p["path"], "recall10": p["metrics"]["recall10"], "ndcg10": p["metrics"]["ndcg10"]})).collect::<Vec<_>>()})).collect()
+    names.into_iter().filter_map(|n| read_run(ws, &n).ok()).map(|v| json!({"run": v["run"], "set": v["set"]["version"], "label": v["label"], "paths": v["paths"].as_array().into_iter().flatten().map(|p| json!({"path": p["path"], "view": View::of(p), "recall10": p["metrics"]["recall10"], "ndcg10": p["metrics"]["ndcg10"]})).collect::<Vec<_>>()})).collect()
 }
 
 
@@ -1113,10 +1236,10 @@ fn model_sha(src: crate::embed::ModelSource, embedded: Option<&'static [u8]>) ->
     Some(h)
 }
 
-/// The hash of the search options of a run and the `[retrieval]` keys in effect (§2.6 item 1, `config_sha256`).
-fn config_sha(ws: &Path) -> String {
+/// The hash of the search options of a run in one view and the `[retrieval]` keys in effect (§2.6 item 1, `config_sha256`).
+fn config_sha(ws: &Path, view: View) -> String {
     let keys = std::fs::read_to_string(ws.join("config.toml")).ok().and_then(|t| toml::from_str::<toml::Value>(&t).ok()).and_then(|v| v.get("retrieval").cloned()).and_then(|v| serde_json::to_value(v).ok()).unwrap_or(Value::Null);
-    sha256_hex(json!({"opts": opts_json(&run_opts(ws)), "retrieval": keys}).to_string().as_bytes())
+    sha256_hex(json!({"opts": opts_json(&view_opts(ws, view)), "retrieval": keys}).to_string().as_bytes())
 }
 
 /// The ledger lines of a run file: one per path, numbers and identifiers only (§2.6 item 1).
@@ -1126,18 +1249,18 @@ pub fn ledger_lines(home: &Path, ws: &Path, run: &Value, trigger: Trigger, at: &
         "embedder": {"id": crate::embed::installed_model_id(Some(home)), "sha256": model_sha(crate::embed::locate(Some(home)), crate::embed::embedded_bytes())},
         "reranker": {"id": crate::embed::installed_reranker_id(Some(home)), "sha256": model_sha(crate::embed::locate_reranker(Some(home)), crate::embed::embedded_reranker_bytes())},
     });
-    let config = config_sha(ws);
     run["paths"]
         .as_array()
         .into_iter()
         .flatten()
         .map(|p| {
             let m = &p["metrics"];
+            let view = if View::of(p) == "reading" { View::Reading } else { View::Default };
             json!({
                 "v": HISTORY_V, "at": at, "run": run["run"], "trigger": trigger.as_str(),
                 "set": {"version": run["set"]["version"], "sha256": run["set"]["sha256"], "counts": run["set"]["counts"]},
                 "corpus": {"documents": run["corpus"]["documents"], "chunks": run["corpus"]["chunks"], "vectors": vectors, "index_generation": run["corpus"]["index_generation"]},
-                "config_sha256": config, "models": models, "build": run["build"], "path": p["path"],
+                "config_sha256": config_sha(ws, view), "models": models, "build": run["build"], "path": p["path"], "view": view.as_str(),
                 "recall10": m["recall10"], "recall20": m["recall20"], "ndcg10": m["ndcg10"], "mrr": m["mrr"],
                 "p50_ms": p["p50_ms"], "p95_ms": p["p95_ms"], "vector_leg": p.get("vector_leg").cloned().unwrap_or(Value::Null),
             })
@@ -1173,11 +1296,14 @@ pub fn read_history(ws: &Path) -> History {
     h
 }
 
-/// A series: one set version on one path (§2.6 item 2), in the order the ledger holds its runs.
-pub fn series(lines: &[Value]) -> BTreeMap<(u64, String), Vec<&Value>> {
-    let mut out: BTreeMap<(u64, String), Vec<&Value>> = BTreeMap::new();
+/// A series' key: the set version, the path and the view (§10 item 2; a line without `view` is `default`).
+pub type SeriesKey = (u64, String, String);
+
+/// A series: one set version on one path in one view (§2.6 item 2, §10), in the order the ledger holds its runs.
+pub fn series(lines: &[Value]) -> BTreeMap<SeriesKey, Vec<&Value>> {
+    let mut out: BTreeMap<SeriesKey, Vec<&Value>> = BTreeMap::new();
     for l in lines {
-        out.entry((l["set"]["version"].as_u64().unwrap_or(0), l["path"].as_str().unwrap_or("?").to_string())).or_default().push(l);
+        out.entry((l["set"]["version"].as_u64().unwrap_or(0), l["path"].as_str().unwrap_or("?").to_string(), View::of(l).to_string())).or_default().push(l);
     }
     out
 }
@@ -1251,22 +1377,22 @@ pub fn trend(runs: &[&Value]) -> String {
     }
 }
 
-fn series_name(set: u64, path: &str) -> String {
-    format!("set v{set}, {path} path")
+fn series_name(set: u64, path: &str, view: &str) -> String {
+    format!("set v{set}, {path} path, {view} view")
 }
 
-/// The rows of a series' table: the run, its trigger, the metrics, and the change in nDCG@10 from the run before.
+/// The rows of a series' table: the run, its trigger, its view, the metrics, and the change in nDCG@10 from the run before.
 fn table(runs: &[&Value]) -> String {
     let f = |x: &Value| x.as_f64().map_or("-".to_string(), |x| format!("{x:.4}"));
     let ms = |x: &Value| x.as_f64().map_or("-".to_string(), |x| format!("{x:.0}"));
-    let mut s = String::from("| Run | Trigger | recall@10 | recall@20 | nDCG@10 | change | MRR | p95 ms | vector leg |\n| :-- | :-- | --: | --: | --: | --: | --: | --: | --: |\n");
+    let mut s = String::from("| Run | Trigger | View | recall@10 | recall@20 | nDCG@10 | change | MRR | p95 ms | vector leg |\n| :-- | :-- | :-- | --: | --: | --: | --: | --: | --: | --: |\n");
     let from = runs.len().saturating_sub(VIEW_ROWS);
     for (i, l) in runs.iter().enumerate().skip(from) {
         let change = match (i.checked_sub(1).and_then(|j| runs[j]["ndcg10"].as_f64()), l["ndcg10"].as_f64()) {
             (Some(a), Some(b)) => format!("{:+.4}", b - a),
             _ => "-".into(),
         };
-        s.push_str(&format!("| {} | {} | {} | {} | {} | {} | {} | {} | {} |\n", l["run"].as_str().unwrap_or("?"), l["trigger"].as_str().unwrap_or("?"), f(&l["recall10"]), f(&l["recall20"]), f(&l["ndcg10"]), change, f(&l["mrr"]), ms(&l["p95_ms"]), f(&l["vector_leg"])));
+        s.push_str(&format!("| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n", l["run"].as_str().unwrap_or("?"), l["trigger"].as_str().unwrap_or("?"), View::of(l), f(&l["recall10"]), f(&l["recall20"]), f(&l["ndcg10"]), change, f(&l["mrr"]), ms(&l["p95_ms"]), f(&l["vector_leg"])));
     }
     s
 }
@@ -1279,8 +1405,8 @@ pub fn write_view(ws: &Path) -> Result<bool, String> {
     }
     let h = read_history(ws);
     let mut s = String::from("# Retrieval quality\n\nHow well the knowledge base's search finds what the operator's golden set expects (specs/140), as measured by `delphi kb eval run` and the daemon's scheduled run. This page is a view of the ledger `local/eval/history.jsonl`, rebuilt after every run; the ledger is the record.\n");
-    for ((set, path), runs) in series(&h.lines) {
-        s.push_str(&format!("\n## Retrieval quality: {}\n\nSet v{set}, {path} path: {}.\n\n{}", series_name(set, &path), trend(&runs), table(&runs)));
+    for ((set, path, view), runs) in series(&h.lines) {
+        s.push_str(&format!("\n## Retrieval quality: {}\n\nSet v{set}, {path} path, {view} view: {}.\n\n{}", series_name(set, &path, &view), trend(&runs), table(&runs)));
     }
     if h.lines.is_empty() {
         s.push_str("\nNo run yet.\n");
@@ -1303,8 +1429,9 @@ pub fn note_changes(ws: &Path, now: &str) -> Vec<String> {
     let h = read_history(ws);
     let mut noted: BTreeMap<String, String> = std::fs::read_to_string(noted_path(ws)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let mut written = Vec::new();
-    for ((set, path), runs) in series(&h.lines) {
-        let key = format!("v{set}/{path}");
+    for ((set, path, view), runs) in series(&h.lines) {
+        // The default view keeps the key of the notes written before §10.
+        let key = if view == "default" { format!("v{set}/{path}") } else { format!("v{set}/{path}/{view}") };
         match noticeable(&runs) {
             None => {
                 noted.remove(&key);
@@ -1318,7 +1445,7 @@ pub fn note_changes(ws: &Path, now: &str) -> Vec<String> {
                 let diff = differed(prev, new);
                 let text = format!(
                     "Retrieval quality, {}: {} in run {} against the median of the five runs before it; the run before it was {}. Between those two runs {}.",
-                    series_name(set, &path),
+                    series_name(set, &path, &view),
                     moved.join("; "),
                     new["run"].as_str().unwrap_or("?"),
                     prev["run"].as_str().unwrap_or("?"),
@@ -1347,8 +1474,8 @@ pub fn record(home: &Path, ws: &Path, run: &Value, trigger: Trigger) -> Result<V
 
 /// A run as the operator's command and the daemon make it: [`run`], then [`record`]. Returns the run file, the run, and the notes
 /// a noticeable change left.
-pub fn run_recorded(home: &Path, ws: &Path, paths: &[RunPath], label: Option<&str>, trigger: Trigger) -> Result<(PathBuf, Value, Vec<String>), String> {
-    let (file, v) = run(home, ws, paths, label)?;
+pub fn run_recorded(home: &Path, ws: &Path, paths: &[RunPath], views: &[View], label: Option<&str>, trigger: Trigger) -> Result<(PathBuf, Value, Vec<String>), String> {
+    let (file, v) = run(home, ws, paths, views, label)?;
     let notes = record(home, ws, &v, trigger)?;
     Ok((file, v, notes))
 }
@@ -1357,10 +1484,10 @@ pub fn run_recorded(home: &Path, ws: &Path, paths: &[RunPath], label: Option<&st
 pub fn health_numbers(ws: &Path) -> Option<(String, f64, Option<f64>)> {
     let h = read_history(ws);
     let newest = h.lines.iter().max_by(|a, b| a["at"].as_str().cmp(&b["at"].as_str()))?;
-    let (set, path) = (newest["set"]["version"].as_u64().unwrap_or(0), newest["path"].as_str().unwrap_or("?").to_string());
+    let (set, path, view) = (newest["set"]["version"].as_u64().unwrap_or(0), newest["path"].as_str().unwrap_or("?").to_string(), View::of(newest).to_string());
     let all = series(&h.lines);
-    let runs = all.get(&(set, path.clone()))?;
-    Some((series_name(set, &path), newest["ndcg10"].as_f64()?, median_before(runs, "ndcg10")))
+    let runs = all.get(&(set, path.clone(), view.clone()))?;
+    Some((series_name(set, &path, &view), newest["ndcg10"].as_f64()?, median_before(runs, "ndcg10")))
 }
 
 /// Is a scheduled run due (§2.6 item 4)? `every_days` 0 is off; otherwise when the newest line of the ledger is that old, or there is
@@ -1375,11 +1502,11 @@ pub fn newest_run(ws: &Path) -> Option<i64> {
 }
 
 /// `delphi kb eval history`: each series as a table, with the change from run to run and a one-line trend.
-pub fn history_text(ws: &Path, set: Option<u64>, path: Option<&str>) -> String {
+pub fn history_text(ws: &Path, set: Option<u64>, path: Option<&str>, view: Option<&str>) -> String {
     let h = read_history(ws);
     let mut s = String::new();
-    for ((v, p), runs) in series(&h.lines).into_iter().filter(|((v, p), _)| set.is_none_or(|s| s == *v) && path.is_none_or(|q| q == p)) {
-        s.push_str(&format!("{}: {}\n{}\n", series_name(v, &p), trend(&runs), table(&runs)));
+    for ((v, p, w), runs) in series(&h.lines).into_iter().filter(|((v, p, w), _)| set.is_none_or(|s| s == *v) && path.is_none_or(|q| q == p) && view.is_none_or(|q| q == w)) {
+        s.push_str(&format!("{}: {}\n{}\n", series_name(v, &p, &w), trend(&runs), table(&runs)));
     }
     if s.is_empty() {
         s.push_str("no runs in the history yet (`delphi kb eval run`)\n");
@@ -1392,7 +1519,7 @@ pub fn history_text(ws: &Path, set: Option<u64>, path: Option<&str>) -> String {
 
 // ── the command (§2.3) ──────────────────────────────────────────────────────
 
-pub const USAGE: &str = "usage: delphi kb eval build [--real-only | --synthetic <n>] | accept | run [--path service|hybrid|lexical|all] [--label <text>] [--trigger before|after] [--json] | compare <run> <run> [--json] | runs [--json] | history [--set <n>] [--path <p>] [--json]   [--workspace <name>] [--home <dir>]";
+pub const USAGE: &str = "usage: delphi kb eval build [--real-only | --synthetic <n>] | accept | run [--path service|hybrid|lexical|all] [--view default|reading|both] [--label <text>] [--trigger before|after] [--json] | compare <run> [<run>] [--json] | runs [--json] | history [--set <n>] [--path <p>] [--view <v>] [--json]   [--workspace <name>] [--home <dir>]";
 
 /// `delphi kb eval build|accept|run|compare|runs|history …` for the workspace at `ws`. The caller has refused `build` and `accept`
 /// inside an agent seat; `compare`, `runs` and `history` read only. `run` writes its run file, and with `record` (the operator's
@@ -1404,6 +1531,10 @@ pub fn cli(home: &Path, ws: &Path, args: &[String], record_it: bool) -> i32 {
         Some("run") => {
             let Some(paths) = RunPath::parse(flag("--path").as_deref().unwrap_or("all")) else {
                 eprintln!("delphi kb eval run: --path is service, hybrid, lexical or all\n{USAGE}");
+                return 2;
+            };
+            let Some(views) = View::parse(flag("--view").as_deref().unwrap_or("both")) else {
+                eprintln!("delphi kb eval run: --view is default, reading or both\n{USAGE}");
                 return 2;
             };
             // `--trigger before|after` marks the runs of a retrieval change (§2.4); a label of `before` or `after` says the same.
@@ -1418,7 +1549,7 @@ pub fn cli(home: &Path, ws: &Path, args: &[String], record_it: bool) -> i32 {
                     }
                 },
             };
-            let done = if record_it { run_recorded(home, ws, &paths, label.as_deref(), trigger) } else { run(home, ws, &paths, label.as_deref()).map(|(f, v)| (f, v, Vec::new())) };
+            let done = if record_it { run_recorded(home, ws, &paths, &views, label.as_deref(), trigger) } else { run(home, ws, &paths, &views, label.as_deref()).map(|(f, v)| (f, v, Vec::new())) };
             match done {
                 Ok((file, v, notes)) => {
                     if json_out {
@@ -1445,6 +1576,29 @@ pub fn cli(home: &Path, ws: &Path, args: &[String], record_it: bool) -> i32 {
         }
         Some("compare") => {
             let names: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with("--")).collect();
+            // One run: the cases that differ between its two views (§10 item 3).
+            if let [one] = names[..] {
+                return match read_run(ws, one) {
+                    Ok(v) if views_of(&v).len() < 2 => {
+                        eprintln!("delphi kb eval compare: run {} has only the {} view; run it with --view both to compare its views", v["run"].as_str().unwrap_or("?"), views_of(&v).join("+"));
+                        1
+                    }
+                    Ok(v) => {
+                        let text = view_differences_text(&v);
+                        if json_out {
+                            let diff: serde_json::Map<String, Value> = view_differences(&v).into_iter().map(|(p, ids)| (p, json!(ids))).collect();
+                            println!("{}", serde_json::to_string_pretty(&json!({"run": v["run"], "set": v["set"]["version"], "differ": diff, "text": text})).unwrap_or_default());
+                        } else {
+                            print!("{text}");
+                        }
+                        0
+                    }
+                    Err(e) => {
+                        eprintln!("delphi kb eval compare: {e}");
+                        1
+                    }
+                };
+            }
             let [a, b] = names[..] else {
                 eprintln!("{USAGE}");
                 return 2;
@@ -1484,12 +1638,27 @@ pub fn cli(home: &Path, ws: &Path, args: &[String], record_it: bool) -> i32 {
                 eprintln!("delphi kb eval history: --path is service, hybrid or lexical\n{USAGE}");
                 return 2;
             }
+            let view = flag("--view");
+            if view.as_deref().is_some_and(|v| !matches!(v, "default" | "reading")) {
+                eprintln!("delphi kb eval history: --view is default or reading\n{USAGE}");
+                return 2;
+            }
             if json_out {
                 let h = read_history(ws);
-                let lines: Vec<&Value> = h.lines.iter().filter(|l| set.is_none_or(|s| l["set"]["version"].as_u64() == Some(s)) && path.as_deref().is_none_or(|p| l["path"] == p)).collect();
+                // Each line carries its view; one written before §10 reads as `default`.
+                let lines: Vec<Value> = h
+                    .lines
+                    .iter()
+                    .filter(|l| set.is_none_or(|s| l["set"]["version"].as_u64() == Some(s)) && path.as_deref().is_none_or(|p| l["path"] == p) && view.as_deref().is_none_or(|v| View::of(l) == v))
+                    .map(|l| {
+                        let mut l = l.clone();
+                        l["view"] = json!(View::of(&l).to_string());
+                        l
+                    })
+                    .collect();
                 println!("{}", serde_json::to_string_pretty(&json!({"lines": lines, "unreadable": h.unreadable})).unwrap_or_default());
             } else {
-                print!("{}", history_text(ws, set, path.as_deref()));
+                print!("{}", history_text(ws, set, path.as_deref(), view.as_deref()));
             }
             0
         }
@@ -1501,7 +1670,7 @@ pub fn cli(home: &Path, ws: &Path, args: &[String], record_it: bool) -> i32 {
                 println!("no runs yet (`delphi kb eval run`)");
             } else {
                 for r in &runs {
-                    let paths: Vec<String> = r["paths"].as_array().into_iter().flatten().map(|p| format!("{} recall@10 {} nDCG@10 {}", p["path"].as_str().unwrap_or("?"), p["recall10"], p["ndcg10"])).collect();
+                    let paths: Vec<String> = r["paths"].as_array().into_iter().flatten().map(|p| format!("{} ({}) recall@10 {} nDCG@10 {}", p["path"].as_str().unwrap_or("?"), p["view"].as_str().unwrap_or("default"), p["recall10"], p["ndcg10"])).collect();
                     println!("{}  golden-v{}  {}{}", r["run"].as_str().unwrap_or("?"), r["set"], paths.join("; "), r["label"].as_str().map(|l| format!("  ({l})")).unwrap_or_default());
                 }
             }
@@ -1530,6 +1699,21 @@ pub fn cli(home: &Path, ws: &Path, args: &[String], record_it: bool) -> i32 {
             2
         }
     }
+}
+
+/// The hybrid path's model: the installed one (a test may set its own, [`TEST_EMBEDDER`]).
+fn attach_model(home: &Path, kb: &mut Kb) -> bool {
+    #[cfg(test)]
+    if let Some(e) = TEST_EMBEDDER.with(|t| t.borrow().clone()) {
+        return kb.attach_embedder_readonly(e);
+    }
+    crate::kb::attach_default_readonly(home, kb)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests only: the model the hybrid path attaches instead of the installed one.
+    pub(crate) static TEST_EMBEDDER: std::cell::RefCell<Option<std::sync::Arc<dyn crate::embed::Embedder>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Tests only: three research records, two findings and four misses in the workspace at `ws`, indexed.
@@ -1714,7 +1898,7 @@ mod tests {
         let (d, ws) = accepted();
         let db = ws.join("local/state.db");
         crate::retrieval::test_hooks::LATE.lock().unwrap().push((db.clone(), crate::retrieval::DEADLINE + std::time::Duration::from_millis(300)));
-        let (_, v) = run(d.path(), &ws, &[RunPath::Service], Some("late")).unwrap();
+        let (_, v) = run(d.path(), &ws, &[RunPath::Service], &[View::Default], Some("late")).unwrap();
         crate::retrieval::test_hooks::LATE.lock().unwrap().retain(|(p, _)| *p != db);
         let p = &v["paths"][0];
         assert_eq!(p["path"], "service");
@@ -1728,13 +1912,13 @@ mod tests {
     #[test]
     fn runs_compare_on_one_set_only_and_print_no_question_text() {
         let (d, ws) = accepted();
-        let (_, a) = run(d.path(), &ws, &[RunPath::Lexical, RunPath::Hybrid, RunPath::Service], None).unwrap_or_else(|e| {
+        let (_, a) = run(d.path(), &ws, &[RunPath::Lexical, RunPath::Hybrid, RunPath::Service], &BOTH_VIEWS, None).unwrap_or_else(|e| {
             // No model in a test home: the hybrid path says so, and the rest run.
             assert!(e.contains("embedding model"), "{e}");
-            run(d.path(), &ws, &[RunPath::Lexical, RunPath::Service], None).unwrap()
+            run(d.path(), &ws, &[RunPath::Lexical, RunPath::Service], &BOTH_VIEWS, None).unwrap()
         });
         std::thread::sleep(std::time::Duration::from_millis(1100));
-        let (_, b) = run(d.path(), &ws, &[RunPath::Lexical, RunPath::Service], Some("after")).unwrap();
+        let (_, b) = run(d.path(), &ws, &[RunPath::Lexical, RunPath::Service], &BOTH_VIEWS, Some("after")).unwrap();
         let cmp = compare(&a, &b).unwrap();
         assert!(cmp.contains("recall10") && cmp.contains("moved more than three ranks"), "{cmp}");
         let (_, cases) = load_accepted(&ws, None).unwrap();
@@ -1755,7 +1939,7 @@ mod tests {
         let (d, ws) = accepted();
         let db = ws.join("local/state.db");
         let before = (std::fs::read(&db).unwrap(), std::fs::read(set_path(&ws, 1)).unwrap());
-        let (file, _) = run(d.path(), &ws, &[RunPath::Lexical], None).unwrap();
+        let (file, _) = run(d.path(), &ws, &[RunPath::Lexical], &[View::Default], None).unwrap();
         assert_eq!((std::fs::read(&db).unwrap(), std::fs::read(set_path(&ws, 1)).unwrap()), before);
         assert!(file.starts_with(runs_dir(&ws)));
     }
@@ -1766,7 +1950,7 @@ mod tests {
     #[test]
     fn every_run_adds_its_ledger_line_and_no_rebuild_new_set_or_pruning_touches_the_earlier_ones() {
         let (d, ws) = accepted();
-        run_recorded(d.path(), &ws, &[RunPath::Lexical], None, Trigger::Manual).unwrap();
+        run_recorded(d.path(), &ws, &[RunPath::Lexical], &[View::Default], None, Trigger::Manual).unwrap();
         let h = read_history(&ws);
         assert_eq!(h.lines.len(), 1, "one path, one line");
         let l = &h.lines[0];
@@ -1791,18 +1975,18 @@ mod tests {
         accept(&ws, &mut answers(&"keep\n".repeat(n)), &mut Vec::new()).unwrap();
         std::fs::remove_dir_all(runs_dir(&ws)).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(1100));
-        run_recorded(d.path(), &ws, &[RunPath::Lexical, RunPath::Service], Some("after"), Trigger::After).unwrap();
+        run_recorded(d.path(), &ws, &[RunPath::Lexical, RunPath::Service], &[View::Default], Some("after"), Trigger::After).unwrap();
         let after = std::fs::read(history_path(&ws)).unwrap();
         assert!(after.starts_with(&before), "every earlier line, byte for byte");
         let h = read_history(&ws);
         assert_eq!(h.lines.len(), 3);
-        assert_eq!(series(&h.lines).keys().cloned().collect::<Vec<_>>(), vec![(1, "lexical".to_string()), (2, "lexical".to_string()), (2, "service".to_string())], "a new set version is a new series");
+        assert_eq!(series(&h.lines).keys().cloned().collect::<Vec<_>>(), vec![(1, "lexical".to_string(), "default".to_string()), (2, "lexical".to_string(), "default".to_string()), (2, "service".to_string(), "default".to_string())], "a new set version is a new series");
         assert!(h.lines[2]["vector_leg"].is_number() && h.lines[1]["vector_leg"].is_null(), "the vector leg is the service path's");
         // A torn write: skipped and said.
         let mut f = std::fs::OpenOptions::new().append(true).open(history_path(&ws)).unwrap();
         f.write_all(b"{\"v\":1,\"at\":\"2026").unwrap();
         assert_eq!((read_history(&ws).lines.len(), read_history(&ws).unreadable), (3, 1));
-        assert!(history_text(&ws, None, None).contains("1 line(s)"));
+        assert!(history_text(&ws, None, None, None).contains("1 line(s)"));
         // Only `append_history` writes the ledger, and it appends.
         let src = include_str!("kb_eval.rs");
         let code = &src[..src.find("#[cfg(test)]").unwrap()];
@@ -1815,9 +1999,9 @@ mod tests {
     #[test]
     fn after_a_run_the_view_holds_each_series_and_no_question_and_an_agent_search_finds_it() {
         let (d, ws) = accepted();
-        let (_, v, _) = run_recorded(d.path(), &ws, &[RunPath::Lexical], None, Trigger::Manual).unwrap();
+        let (_, v, _) = run_recorded(d.path(), &ws, &[RunPath::Lexical], &[View::Default], None, Trigger::Manual).unwrap();
         let view = std::fs::read_to_string(ws.join(VIEW)).unwrap();
-        assert!(view.contains("Set v1, lexical path: nDCG@10 ") && view.contains("one run so far"), "{view}");
+        assert!(view.contains("Set v1, lexical path, default view: nDCG@10 ") && view.contains("one run so far"), "{view}");
         assert!(view.contains(&format!("| {} | manual |", v["run"].as_str().unwrap())), "{view}");
         let (_, cases) = load_accepted(&ws, None).unwrap();
         assert!(cases.iter().all(|c| !view.contains(&c.q)), "no question");
@@ -1882,14 +2066,205 @@ mod tests {
         lexical["path"] = json!("lexical");
         lines.push(lexical);
         append_history(&ws, &lines).unwrap();
-        let text = history_text(&ws, None, None);
-        assert!(text.contains("set v1, service path: nDCG@10 0.9060, steady over 6 runs"), "{text}");
-        assert!(text.contains("| r6 | scheduled | 0.9000 | 0.9300 | 0.9060 | +0.0010 |"), "{text}");
-        assert!(text.contains("set v1, lexical path: nDCG@10 0.6100, one run so far"), "{text}");
-        let narrowed = history_text(&ws, Some(1), Some("lexical"));
+        let text = history_text(&ws, None, None, None);
+        assert!(text.contains("set v1, service path, default view: nDCG@10 0.9060, steady over 6 runs"), "{text}");
+        assert!(text.contains("| r6 | scheduled | default | 0.9000 | 0.9300 | 0.9060 | +0.0010 |"), "{text}");
+        assert!(text.contains("set v1, lexical path, default view: nDCG@10 0.6100, one run so far"), "{text}");
+        let narrowed = history_text(&ws, Some(1), Some("lexical"), None);
         assert!(narrowed.contains("lexical path") && !narrowed.contains("service path"));
-        assert!(history_text(&ws, Some(2), None).contains("no runs in the history yet"));
-        assert_eq!(health_numbers(&ws).map(|(s, x, _)| (s, x)), Some(("set v1, lexical path".to_string(), 0.61)), "the newest run");
+        assert!(history_text(&ws, Some(2), None, None).contains("no runs in the history yet"));
+        assert_eq!(health_numbers(&ws).map(|(s, x, _)| (s, x)), Some(("set v1, lexical path, default view".to_string(), 0.61)), "the newest run");
+    }
+
+    // ── amendment A1 (§10): two views of every run ─────────────────────────────
+
+    fn concepts() -> std::sync::Arc<dyn crate::embed::Embedder> {
+        std::sync::Arc::new(crate::embed::testing::ConceptEmbedder::new(&[&["quoll", "quolls", "dens", "den", "creek", "logs"]]))
+    }
+
+    /// A workspace under an install home with one research run that read held text and kept no claim: its answer only paraphrases
+    /// it, so the answer is the held text's (`specs/144` §2.6 item 2). Indexed with vectors, and the golden set built and accepted.
+    /// Returns the home's directory, the workspace and the case id of the run's question.
+    fn held_fixture() -> (tempfile::TempDir, PathBuf, String) {
+        use crate::library::{AddOpts, Budgets, Library};
+        use crate::research_record::{Asker, Begin, Topic};
+        let root = tempfile::tempdir().unwrap();
+        let ws = root.path().join("workspaces/w");
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        let lib = Library::in_home(root.path());
+        let url = "https://held.example/quolls";
+        let text: String = (0..120).map(|i| format!("Line {i:03} of the keepers' notes on the colony's burrows. ")).collect();
+        let snap = crate::fact_fetch::test_snapshot(url, "Keepers' notes held", &[&text]);
+        let held = lib.add_fetched(url, &snap, &AddOpts { keep_closed_held: true, ..Default::default() }, &Budgets::default()).unwrap().id;
+        let t = Topic::begin(&ws, &Begin { question: "Where do quolls make dens?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+        t.page("r-1", url, &held, Some("sha256:00")).unwrap();
+        let result = json!({"answer": "Quolls make dens by creek banks beneath fallen logs, the keepers report (not validated).", "claims": [], "budget_used": {"steps": 1, "check_steps": 0}, "search_log": {"version": 1, "private": false, "lines": [], "flow": {}}});
+        t.finish("r-1", "done", Some(&result), &[], None, 1).unwrap();
+        let mut kb = Kb::open(&ws.join("local/state.db")).unwrap();
+        kb.refresh(&ws, "").unwrap();
+        kb.attach_embedder(concepts()).unwrap();
+        kb.embed_pending(&mut |_, _| {}).unwrap();
+        drop(kb);
+        let h = build(&ws, &open(&ws)).unwrap();
+        let n = sample(&parse_jsonl(&std::fs::read_to_string(set_path(&ws, h.version)).unwrap()).unwrap()).len();
+        accept(&ws, &mut answers(&"keep\n".repeat(n)), &mut Vec::new()).unwrap();
+        let id = load_accepted(&ws, None).unwrap().1.iter().find(|c| c.from == format!("research:{}", t.id)).map(|c| c.id.clone()).expect("the run's case");
+        (root, ws, id)
+    }
+
+    /// AC-A1: the answer of a run that read held text is a miss in the `default` view and a hit in the `reading` view, on every
+    /// path; the run file, the summary and the ledger carry the view; and one run names the case as differing between its views.
+    #[test]
+    fn an_answer_of_a_run_that_read_held_text_is_a_miss_in_default_and_a_hit_in_reading_on_every_path() {
+        let (root, ws, id) = held_fixture();
+        TEST_EMBEDDER.with(|t| *t.borrow_mut() = Some(concepts()));
+        let got = run(root.path(), &ws, &[RunPath::Service, RunPath::Hybrid, RunPath::Lexical], &BOTH_VIEWS, None);
+        TEST_EMBEDDER.with(|t| *t.borrow_mut() = None);
+        let (file, v) = got.unwrap();
+        assert_eq!(v["views"], json!(["default", "reading"]));
+        assert_eq!(v["paths"].as_array().unwrap().len(), 6, "three paths, two views each");
+        for path in ["service", "hybrid", "lexical"] {
+            let (d, r) = (entry(&v, &json!(path), "default").unwrap(), entry(&v, &json!(path), "reading").unwrap());
+            assert!(d["ranks"][&id].is_null(), "{path}: a miss without held text: {}", d["ranks"]);
+            assert!(r["ranks"][&id].as_u64().is_some(), "{path}: a hit with held text: {}", r["ranks"]);
+            assert!(r["metrics"]["recall10"].as_f64() > d["metrics"]["recall10"].as_f64(), "{path}");
+        }
+        let differ = view_differences(&v);
+        assert_eq!(differ.len(), 3);
+        assert!(differ.iter().all(|(_, ids)| ids.iter().any(|x| x.starts_with(&format!("{id} (- -> ")))), "{differ:?}");
+        assert!(summary(&v).contains(" view ") && summary(&v).contains("reading"), "{}", summary(&v));
+        assert_eq!(read_run(&ws, file.to_str().unwrap()).unwrap()["paths"][1]["view"], "reading", "the run file carries the view");
+        let lines = ledger_lines(root.path(), &ws, &v, Trigger::Manual, "2026-11-28T00:00:00Z");
+        assert_eq!(lines.iter().map(|l| l["view"].as_str().unwrap()).collect::<Vec<_>>(), ["default", "reading", "default", "reading", "default", "reading"]);
+        assert_ne!(lines[0]["config_sha256"], lines[1]["config_sha256"], "the views' options differ in held text");
+    }
+
+    /// The fault of 2026-11-28 after A1: a registered project's research files are indexed untrusted (`kb::project_sources`), and on a
+    /// real set they are most of the relevant passages. A run that read no held text answers a case with its project answer: that
+    /// answer is found in both views, on every path, at the same rank, although it is untrusted text. A1's own fixture (a run that
+    /// read held text) still differs between the views, so held text is the one difference.
+    #[test]
+    fn an_untrusted_project_research_answer_is_found_in_both_views_on_every_path() {
+        use crate::research_record::{Asker, Begin, Topic};
+        const ID: &str = "cccccccccccccccccccccccccccccccc";
+        let root = tempfile::tempdir().unwrap();
+        let ws = root.path().join("workspaces/w");
+        let project = root.path().join("harbour");
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        std::fs::create_dir_all(&project).unwrap();
+        let projects = json!({"schema": 1, "projects": {ID: {"project_id": ID, "root": project, "display_name": "harbour", "created_unix": 1}}});
+        std::fs::write(ws.join("local/projects.json"), projects.to_string()).unwrap();
+        let t = Topic::begin(&project, &Begin { question: "Where do quolls make dens?", asked_by: Asker::host("host:claude-code/m"), project: Some("harbour"), depth: delphi_core::research::Depth::Quick, run_id: "r-p-1" }).unwrap();
+        let result = json!({"answer": "Quolls make dens by creek banks beneath fallen logs (not validated).", "claims": [], "budget_used": {"steps": 1, "check_steps": 0}, "search_log": {"version": 1, "private": false, "lines": [], "flow": {}}});
+        t.finish("r-p-1", "done", Some(&result), &[], None, 1).unwrap();
+        let mut kb = Kb::open(&ws.join("local/state.db")).unwrap();
+        kb.refresh(&ws, "").unwrap();
+        kb.attach_embedder(concepts()).unwrap();
+        kb.embed_pending(&mut |_, _| {}).unwrap();
+        drop(kb);
+        let answer = format!("projects/{ID}/files/research/topics/{}/answer.md", t.id);
+        let kb = Kb::open_readonly(&ws.join("local/state.db")).unwrap();
+        // A registered project's research is searched with that project shared, as `run_opts` lists every one.
+        let find = |o: crate::kb::SearchOpts| kb.search("Where do quolls make dens?", &crate::kb::SearchOpts { legs: crate::kb::Legs::LexicalOnly, ..o }).unwrap().into_iter().find(|h| h.rel_path == answer);
+        let hit = find(crate::kb::SearchOpts { include_untrusted: true, ..run_opts(&ws) }).expect("the project answer is indexed and found");
+        assert_eq!(hit.source_type, "external_untrusted", "a project's research file is untrusted text");
+        assert!(find(crate::kb::SearchOpts { include_untrusted: false, include_held: true, ..run_opts(&ws) }).is_none(), "A1's options, without `include_untrusted`, never find it");
+        drop(kb);
+        let h = build(&ws, &open(&ws)).unwrap();
+        let n = sample(&parse_jsonl(&std::fs::read_to_string(set_path(&ws, h.version)).unwrap()).unwrap()).len();
+        accept(&ws, &mut answers(&"keep\n".repeat(n)), &mut Vec::new()).unwrap();
+        let case = load_accepted(&ws, None).unwrap().1.into_iter().find(|c| c.from == format!("research:{ID}/{}", t.id)).expect("the project run's case");
+        assert!(case.relevant.iter().any(|r| r.path == answer), "{:?}", case.relevant);
+        TEST_EMBEDDER.with(|e| *e.borrow_mut() = Some(concepts()));
+        let got = run(root.path(), &ws, &[RunPath::Service, RunPath::Hybrid, RunPath::Lexical], &BOTH_VIEWS, None);
+        TEST_EMBEDDER.with(|e| *e.borrow_mut() = None);
+        let (_, v) = got.unwrap();
+        for path in ["service", "hybrid", "lexical"] {
+            let (d, r) = (entry(&v, &json!(path), "default").unwrap(), entry(&v, &json!(path), "reading").unwrap());
+            assert_eq!(d["ranks"][&case.id], json!(1), "{path}: found in default: {}", d["ranks"]);
+            assert_eq!(r["ranks"][&case.id], json!(1), "{path}: found in reading: {}", r["ranks"]);
+            assert_eq!(d["metrics"], r["metrics"], "{path}: no held text, so the views are equal");
+        }
+        assert_eq!(v["opts"]["include_untrusted"], json!(true), "the run admits untrusted text, as §2.2 measured it");
+        assert!(view_differences(&v).iter().all(|(_, ids)| ids.is_empty()));
+    }
+
+    /// `exclude_held` leaves out what `include_held` admits, even where every other untrusted text is admitted, and nothing else; a
+    /// search that does not set it is unchanged.
+    #[test]
+    fn exclude_held_leaves_out_held_text_alone_when_untrusted_text_is_admitted() {
+        let (root, ws, _) = held_fixture();
+        std::fs::create_dir_all(ws.join("base/context")).unwrap();
+        std::fs::write(ws.join("base/context/quolls.md"), "# Quoll notes\n\nQuolls make dens in hollow logs by the creek.\n").unwrap();
+        Kb::open(&ws.join("local/state.db")).unwrap().refresh(&ws, "").unwrap();
+        let kb = Kb::open_readonly(&ws.join("local/state.db")).unwrap();
+        let ask = |o: crate::kb::SearchOpts| -> Vec<String> { kb.search("quolls make dens creek logs", &crate::kb::SearchOpts { legs: crate::kb::Legs::LexicalOnly, limit: 20, ..o }).unwrap().into_iter().map(|h| h.rel_path).collect() };
+        let all = ask(crate::kb::SearchOpts { include_untrusted: true, ..Default::default() });
+        let held: Vec<&String> = all.iter().filter(|p| p.starts_with("library/sources/") || p.starts_with("research/")).collect();
+        assert!(!held.is_empty(), "the held source or the run's answer is among {all:?}");
+        let without = ask(crate::kb::SearchOpts { include_untrusted: true, exclude_held: true, ..Default::default() });
+        assert!(held.iter().all(|p| !without.contains(p)), "held text and the held run's answer are out: {without:?}");
+        assert!(all.iter().any(|p| p == "context/quolls.md"), "{all:?}");
+        assert!(all.iter().filter(|p| !held.contains(p)).all(|p| without.contains(p)), "nothing else is: {all:?} vs {without:?}");
+        assert_eq!(ask(crate::kb::SearchOpts { include_held: true, exclude_held: true, ..Default::default() }), ask(Default::default()), "it wins over include_held");
+        drop(root);
+    }
+
+    /// AC-A1: with no held material the two views are equal, metric for metric and rank for rank.
+    #[test]
+    fn with_no_held_material_the_two_views_are_equal() {
+        let (d, ws) = accepted();
+        let (_, v) = run(d.path(), &ws, &[RunPath::Lexical, RunPath::Service], &BOTH_VIEWS, None).unwrap();
+        for path in ["lexical", "service"] {
+            let (a, b) = (entry(&v, &json!(path), "default").unwrap(), entry(&v, &json!(path), "reading").unwrap());
+            assert_eq!((&a["metrics"], &a["ranks"]), (&b["metrics"], &b["ranks"]), "{path}");
+            assert!(a["metrics"]["recall10"].as_f64().unwrap() > 0.0, "{path}: something was found");
+        }
+        assert!(view_differences(&v).iter().all(|(_, ids)| ids.is_empty()));
+        assert!(view_differences_text(&v).contains("between the default and reading views: none"));
+    }
+
+    /// AC-A1: `compare` refuses a `default` run against a `reading` one; a run file written before §10, without `view`, reads as
+    /// `default` and compares with a default run.
+    #[test]
+    fn compare_refuses_mixed_views_and_a_run_file_without_view_reads_as_default() {
+        let (d, ws) = accepted();
+        let (_, a) = run(d.path(), &ws, &[RunPath::Lexical], &[View::Default], None).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let (_, b) = run(d.path(), &ws, &[RunPath::Lexical], &[View::Reading], None).unwrap();
+        let err = compare(&a, &b).unwrap_err();
+        assert!(err.contains("different views (default and reading)"), "{err}");
+        assert!(compare(&b, &a).is_err());
+        // A run file of before: no `view` on its paths, no `views`.
+        let mut old = a.clone();
+        old.as_object_mut().unwrap().remove("views");
+        for p in old["paths"].as_array_mut().unwrap() {
+            p.as_object_mut().unwrap().remove("view");
+        }
+        old["run"] = json!("20261101T000000Z");
+        std::fs::write(runs_dir(&ws).join("20261101T000000Z.json"), serde_json::to_string(&old).unwrap()).unwrap();
+        let old = read_run(&ws, "20261101T000000Z").unwrap();
+        assert_eq!(View::of(&old["paths"][0]), "default");
+        let cmp = compare(&old, &a).unwrap();
+        assert!(cmp.contains("lexical (default view):"), "{cmp}");
+        assert!(compare(&old, &b).unwrap_err().contains("different views"));
+        assert_eq!(ledger_lines(d.path(), &ws, &old, Trigger::Manual, "2026-11-28T00:00:00Z")[0]["view"], "default");
+        assert!(list_runs(&ws).iter().all(|r| r["paths"].as_array().unwrap().iter().all(|p| p["view"].is_string())));
+        // A history line without `view` is in the default series.
+        assert_eq!(series(&[json!({"v": 1, "set": {"version": 1}, "path": "lexical"})]).keys().next().unwrap().2, "default");
+    }
+
+    /// §10 item 4: when one view holds steady and only the gap between the views moves, the comparison says the change is in what is
+    /// admitted, not in ranking; when both views move together it does not.
+    #[test]
+    fn a_change_of_only_the_gap_between_the_views_is_said_to_be_in_what_is_admitted() {
+        let entry_of = |view: &str, r: f64| json!({"path": "hybrid", "view": view, "metrics": {"recall10": r, "recall20": r, "ndcg10": r, "mrr": r}, "ranks": {}});
+        let run_of = |name: &str, d: f64, r: f64| json!({"run": name, "set": {"version": 1, "sha256": "s"}, "corpus": {"index_generation": 1}, "paths": [entry_of("default", d), entry_of("reading", r)]});
+        let (a, gap, both) = (run_of("a", 0.96, 0.96), run_of("b", 0.78, 0.96), run_of("c", 0.78, 0.78));
+        let text = compare(&a, &gap).unwrap();
+        assert!(text.contains(&format!("hybrid: {GAP_ONLY}")), "{text}");
+        assert!(!compare(&a, &both).unwrap().contains(GAP_ONLY), "both views fell: ranking");
+        assert!(!compare(&a, &a).unwrap().contains(GAP_ONLY), "nothing moved");
     }
 
     /// `specs/140` §2.6 item 4 and AC-14: a scheduled run is due every `eval_every_days` while idle; 0 is off.
