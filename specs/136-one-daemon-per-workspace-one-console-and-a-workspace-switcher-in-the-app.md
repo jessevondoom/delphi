@@ -3,8 +3,8 @@ id: spec-136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-th
 title: "136: One daemon per workspace, one console, and a workspace switcher in the app"
 author: architect
 timestamp: 2026-12-01T06:46:07Z
-status: draft
-reviewed_by: []   # the G1 Council (2026-11-21, §11) read the plan, not this text; its record is not committed, so it is not cited here
+status: approved   # by the operator on 2026-12-01: "yes both 137 ans 136 are approved"; the Council review on the record (t_0005) followed, and its changes are applied in §10
+reviewed_by: [council:t_0005]   # missions/2026-11-21-one-daemon-switcher/councils/004-review-spec-136-one-daemon-per-workspace.md (2026-12-01); the G1 Council (§11) read the plan, not this text, and its record is not committed
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -15,15 +15,20 @@ tags: [spec, daemon, console, app, switcher, driver-seat, workspaces]
 
 # Spec 136: One daemon per workspace, one console, and a workspace switcher in the app
 
-> **Status: draft.** Written from the work plan `missions/2026-11-21-one-daemon-switcher/work-plan.md` (PR #843, merged), with the G1 Council's changes folded in (§11). It also takes three changes from the control-plane plan (PR #878, `missions/2026-11-22-app-control-plane/design.md`). Spec 137 revision 3 (PR #939, draft, `specs/137-parity-with-the-host-agent-…`; not on main yet, so it is not linked) replaces that plan's §2 and §3. This text follows 137 revision 3:
+> **Status: approved** by the operator on 2026-12-01 ("yes both 137 ans 136 are approved"). The operator then asked for a Council review on the record. Council `t_0005` ruled PROCEED-WITH-CHANGES, and its changes are applied here (§10). The ruling: fix the driver seat (§3.2) before S2 is built; S3, S4 and S6a may proceed.
+>
+> Written from the work plan `missions/2026-11-21-one-daemon-switcher/work-plan.md` (PR #843, merged), with the G1 Council's changes folded in (§11). It also takes three changes from the control-plane plan (PR #878, `missions/2026-11-22-app-control-plane/design.md`). Spec 137 replaces that plan's §2 and §3. Spec 137 was approved 2026-12-01 (revision 4, PR #939, `specs/137-parity-with-the-host-agent-…`); it is not on main yet, so it is not linked. This text follows spec 137:
 > - **`launch` is not in this spec.** Starting a workspace from the app is slice 138a-12 of spec 138a, through spec 137's `delphi daemon start` starter. The plan's slice S6b and its criteria (plan AC-8, AC-9, AC-15, the second half of AC-10) move there.
-> - **The lock proof is spec 137's.** Slice S2a makes the daemon take its own lock by path and signal readiness with an attempt id; this is plan 136 S1's lock proof. Slice S2b adds `delphi daemon start` (through launchd, `systemd --user` or `setsid`) and makes every start path go through it. 137 §4.2 item 6 writes `started_from`. This spec keeps the criterion (AC-1) and only what 137 does not cover: the words a refusal prints, and how `started_from` is read.
+> - **The lock proof is spec 137's.** Slice S2a makes the daemon take its own lock by path and signal readiness with an attempt id; this is plan 136 S1's lock proof. Slice S2b adds `delphi daemon start` (through launchd, `systemd --user` or `setsid`) and makes every start path go through it. 137 §4.2 item 6 writes `started_from`. Spec 137 S2a alone owns the lock criterion (137 AC-9, cited here as AC-1). This spec covers only what 137 does not: the words a refusal prints, and how `started_from` is read.
 > - **The console seat is a driver seat.** In this spec only a terminal console holds it. Spec 138a may let the app hold it later, under the same rules.
 > - **Posture.** Under 137 §2 ("parity with the host agent"), every local check in this spec is a confirmation or a coordination rule. None of them defends against a local agent: the one-daemon lock, the driver seat, the console-only rule and the per-home key check are all in that class.
 >
 > **Amends, on approval:** [`specs/130`](130-the-desktop-app-finds-every-daemon-and-says-what-each-is-doing.md) §1.1 (second bullet), §3.1, §3.2 (after S3 passes), §4 items 3, 5 (the start command becomes `delphi daemon start`), 6 and 8, and AC-9; [`specs/111`](111-the-desktop-app-a-read-only-window-on-the-daemon.md) §2 item 6 (wording only).
 >
-> **Depends on:** spec 137 (draft, revision 3): slice S2a for AC-1, slices S2a and S2b and §4.2 item 6 for S1, and §5.3 for the "start it" command.
+> **Depends on:** spec 137 (approved, revision 4):
+> - slice S2a for AC-1;
+> - slices S2a and S2b and §4.2 item 6 for S1;
+> - slice S2b and §5.3 before the copied "start it" command ships in S5.
 
 ## 1. Scope and objectives
 
@@ -100,27 +105,98 @@ The plan's section 3 was read at b9c2b5f2. Re-read at 9712d1d4; corrections are 
    `Delphi is already running for workspace "research" (pid 4121, since 09:14, started by launchd). Open it with: delphi --workspace research. Stop it with: delphi daemon stop --workspace research.`
 
    The facts come from the presence file. A grant run keeps its own first clause ("an authorized run needs a daemon of its own") and adds the rest.
+
+   **Where it is printed.** The function lives in `crates/delphi-core/src/presence.rs`. The launcher prints it from `spawn.rs`, `run.rs` and `chat.rs`. The daemon that loses the lock prints it to its log from `crates/delphi-engine/src/core_main.rs`, at the point where 137 S2a's lock fails.
+
+   **When the presence file is missing or stale** (the winner has not written it yet, or it names a dead pid), the paragraph drops the pid, the time and `started_from`: `Delphi is already running for workspace "research" (no details yet). Open it with: … Stop it with: …`. It never reports a stale file's facts as live.
+
+   The commands use the selector of §3.3 item 4.
 5. **`started_from` is untrusted display text** (G1). Spec 137 §4.2 item 6 writes it as one of `launchd`, `systemd`, `setsid` or `direct-authorized`; a daemon from before 137 shows `unknown`. A reader shows any other value as `unknown`. Every reader (this message, `delphi workspaces`, the app's card) cuts it to 64 characters, drops control characters, and never uses it as anything but text. It holds no secret; spec 130 AC-2's key scan still holds.
 
 ### 3.2 One driver seat per workspace
 
 The seat belongs to whoever types into the workspace (operator, 2026-11-21). In this spec only a terminal console can hold it. Nothing below assumes a terminal except the console's own entry points.
 
-1. **Who claims it.** Exactly two senders: the full-screen console (`ui/src/rpc.ts` `attachAsConsole`) and the plain and inline console (`chat::connect`, `chat.rs:689`). Nothing else: not `launch_ui`'s own connection (`chat.rs:1022`), not `delphi run`, the research follow, `pages`, `decisions`, `timers`, `private-read`, `app`, `daemon status|stop|restart`, the job runner (`bridge_cmd.rs:437`), `delphi mcp`, the relay, `delphi status`, hooks, or the app. A host plugin session is never refused because a console is open. A test per caller asserts this (AC-8; G1 C8).
-2. **How.** `hello` on the console socket gains an optional `driver` object: `{"tty": "<name>", "reclaim": "<seat id>"?, "take": true?}`. The daemon keeps one seat: `{seat_id, pid, tty, since}`, with `pid` from the peer credentials and `tty` cut to 32 characters, control characters dropped. A `hello` without `driver` is admitted as today. No new socket, no new scope, no new token.
-3. **Refused.** A `driver` hello while the seat is held returns a new error `driver_seat_held` with `{pid, tty, since}`. The console prints this and exits with code 4, before drawing a screen:
+**Rewritten after Council `t_0005` (§10, P0 1 to 3).** Every console has two connections to the daemon:
+- The full-screen console opens `cmd` and `ev` (`ui/src/main.tsx:76-83`). Each calls `attachAsConsole` (`ui/src/rpc.ts:105`), and each attaches again in `keepAlive`.
+- The plain and inline console attaches through `connect_or_spawn` (`chat.rs:689`), then opens a second connection for its event reader (`chat.rs:708`).
+
+So the seat belongs to a console **instance**, not to a connection.
+
+1. **Who claims it.** Only a console's own connections claim the seat:
+   - the full-screen console's `cmd` and `ev`;
+   - the plain or inline console's command connection and its reader.
+
+   `connect_or_spawn` is shared by many callers (§2 item 6), so it gains an optional claim argument. Only `chat::connect` passes one; every other caller passes none and attaches as today. That includes `launch_ui`'s own connection (`chat.rs:1022`), `delphi run`, the research follow, `pages`, `decisions`, `timers`, `private-read`, `app`, `daemon status|stop|restart`, the job runner (`bridge_cmd.rs:437`), `delphi mcp`, the relay, `delphi status`, hooks and the app. A host plugin session is never refused because a console is open. A test per caller asserts this (AC-8; G1 C8).
+2. **The claim.** `hello` on the console socket gains an optional `driver` object: `{"instance": "<hex>", "role": "command" | "events", "tty": "<name>", "generation": n?, "take": true?}`.
+   - `instance` is 16 random bytes, made once per console process and shared by its two connections.
+   - The daemon keeps one seat: `{instance, generation, pid, tty, since, bound: {command, events}}`. `pid` comes from the peer credentials. `tty` is cut to 32 characters, with control characters dropped. `generation` is a counter the daemon raises at every grant and every take; it starts at 1 each time the daemon starts.
+   - A granted `hello` replies with `seat: {instance, generation}` and the daemon's `instance`.
+   - A `hello` without `driver` is admitted as today, as a connection that does not drive.
+   - No new socket, no new scope, no new token.
+3. **Admission rules.** The daemon decides each `driver` hello by one function, under one lock:
+
+   | Seat state | The hello presents | Result |
+   | :-- | :-- | :-- |
+   | free | no generation | granted; `generation` is raised; this instance holds the seat |
+   | held by this instance | no generation | answered with the current generation. This covers the companion connection at start and a claim whose reply was lost |
+   | held by this instance | the current generation | admitted. An older connection of the same `role` is closed first, so a reconnect can arrive before the daemon sees the old connection's end |
+   | held by another instance, or another generation | anything without `take` | refused: `driver_seat_held {pid, tty, since}` |
+   | free | the generation last granted, same instance | reclaimed at that generation |
+   | free | any other generation | refused: `driver_seat_lost` (another console held it since, or the daemon does not know it) |
+   | any | `take` and no generation | taken (item 5) |
+
+   At most one connection per role is bound to the seat, so two connections can never both drive.
+4. **Freed** when the last connection bound to the current generation closes. A crash closes it. There is no hold timer (G1 C3). A close of a connection that is not bound to the current generation changes nothing, so a stale disconnect never clears a newer seat.
+5. **`--take` is one atomic change of generation** (G1 C2; `t_0005` P0 2). `delphi` and `delphi chat` gain `--take`. Under the seat lock, the daemon:
+   - raises the generation;
+   - binds the seat to the new instance;
+   - closes every connection of the old generation;
+   - logs `driver.taken {from_tty, by_tty, from_generation, generation}` to the event log and the error log.
+
+   `driver.taken {by_tty}` is sent to the old connections before they close. It is a notice only, and nothing relies on it arriving. A console that receives it, or whose connections close, prints `taken over from ttys007` and exits with code 0.
+
+   `--take` needs a console token, so a terminal, as attaching already does. It is used once, on the first claim of the process, and is never replayed on a reconnect. Under 137 §2 it is visible and logged, not prevented: any process running as the operator can take the seat.
+6. **The old driver is fenced at commit.** Each console connection carries the generation it was bound under. Every request that changes state and is sent on a driver connection is checked against the seat's current generation when it commits, not when it arrives: answering a card, sending a turn, `/ratify`, a setting. A mismatch is rejected with `driver_seat_lost`. So an answer the old console queued before a take is refused, even if it arrives later.
+7. **Open cards and running turns survive a take.** Cards are daemon state. They keep their identity, payload and deadline, and the new driver sees and answers them. A task an agent is running keeps running; it belongs to the mission, not to the seat. A message the daemon accepted from the old driver before the take stands. One it had not committed is refused (item 6). Text typed in the old console and not sent is lost when that console exits.
+8. **Reconnect and recovery.**
+   - A console reconnecting to the same daemon (the same daemon `instance` in the reply) presents its instance and current generation on each connection.
+   - After a lost claim reply, it retries the claim with no generation: at most 3 tries within 10 seconds. The second row of item 3 gives it the current generation.
+   - After a confirmed daemon restart (the daemon's `instance` changed), it makes a fresh claim with no generation and without `take`. A free seat is granted, so the first console to claim after a restart wins. This resolves the earlier text's contradiction.
+   - A displaced instance is refused (`driver_seat_held` or `driver_seat_lost`).
+9. **Refusal and loss end the console.** A refusal at start, a refusal or loss on reconnect, or retries used up all end the same way:
+   - both connections stop (`keepAlive` stops retrying; today `rpc.ts:58-72` retries forever);
+   - the terminal is restored;
+   - the console says why;
+   - it exits with code 4.
+
+   At start, before a screen is drawn, it prints:
 
    `A console is already open for "research" on ttys003 (since 09:14). Use that one, or take it over here with: delphi --workspace research --take. To watch without typing, use the desktop app.`
-4. **`--take`** (G1 C2, in the first cut). `delphi` and `delphi chat` gain `--take`. The daemon sends the holder a `driver.taken {by_tty}` notification and frees the seat; the old console prints `taken over from ttys007` and exits with code 0; the new one gets the seat. `--take` needs a console token, so a terminal, as attaching already does. Without it a console left open in a forgotten window would lock the operator out.
-5. **Freed at once** when its connection closes; a crash closes it (G1 C3). No hold timer.
-6. **Reclaim by seat id** (G1 C3). The reply to a granted claim carries `seat_id` (16 random bytes, hex). The daemon remembers the last id it granted. A reconnecting console sends `reclaim`: if the seat is free and the id is the last one granted, it gets the seat back. If another console claimed the seat since, the reconnect is refused with `driver_seat_held` (or `driver_seat_lost` when the seat is free again) and prints item 3. A daemon restart forgets ids, so after a restart the first claim wins. The Ink UI's reconnect (`ui/src/rpc.ts`, `reconnected`) is the main user of this.
-7. **What this rule is.** It guards against confusion, and it is not a security boundary. Under 137 §2 it is a confirmation and coordination rule, not a defence against a local agent. Any process running as the operator, a host agent included, can attach and leave `driver` out, or use `--take`. The same is true of the console-only rule: a console token needs a terminal (`server.rs:721`), but that check confirms intent and stops no agent. Authority is unchanged (spec 093; GOVERNANCE §5.4, which spec 137 §3 proposes to amend).
+
+   The command in that line uses the selector of §3.3 item 4.
+10. **Plumbing.**
+    - `--take` is carried from `delphi` or `delphi chat` through `launch_ui`, in the UI's JSON argument (a flag, no secret), to the UI's first claim.
+    - When the UI exits with code 3 (a version mismatch, before any claim) and `delphi chat` falls back to the inline console, the flag goes with it.
+    - `launch_ui` treats the UI's exit code 4 as final and never falls back to the inline console on it.
+    - The seat refusal (code 4, the words above) is distinct from the lock refusal of §3.1 item 4 (the launcher's words) and from the version fallback (code 3).
+11. **Version skew** (`t_0005` P1). Exclusivity is **not guaranteed during an upgrade**:
+    - A new console attached to an old daemon gets a reply without `seat`. It runs as today and prints once: `this daemon keeps no driver seat; another console may be open (delphi daemon restart runs the new one)`.
+    - An old console attached to a new daemon sends no `driver`, so it is admitted as a connection that does not drive. A new console beside it is not refused.
+
+    Exclusivity holds once the daemon and every open console run this release. `delphi update`'s restart (137 S2b) replaces the daemon; consoles already open keep their old program until they exit.
+12. **What this rule is.** It guards against confusion, and it is not a security boundary. Under 137 §2 it is a confirmation and coordination rule, not a defence against a local agent. Any process running as the operator, a host agent included, can attach and leave `driver` out, or use `--take`. The same is true of the console-only rule: a console token needs a terminal (`server.rs:721`), but that check confirms intent and stops no agent. Authority is unchanged (spec 093; GOVERNANCE §5.4, which spec 137 §3 proposes to amend).
 
 ### 3.3 Names, not ids
 
 1. **The key is the hash; the label is the name**: the workspace folder's base name, as the presence file already writes it (`crates/delphi-core/src/presence.rs:51`). Nothing is keyed by name.
-2. **Two workspaces with one name** show the name and, under it, the shortened path. The title row shows `delphi · ~/work/delphi` only when the name is shared.
+2. **Two workspaces with one name** show the name and, under it, the shortened path. The title row shows `delphi · ~/work/delphi` only when the name is shared. Within one home this happens only for a daemon whose workspace is not `<home>/workspaces/<name>`: `resolve_ws` always resolves `--workspace <name>` to that path (`crates/delphi/src/main.rs:788-815`). One case is a presence file left by a test or by an older build.
 3. **A renamed folder is a new workspace** (a new hash). Its old history stays where it was. No user-chosen display names.
+4. **Every printed or copied command names its workspace unambiguously** (`t_0005` P1).
+   - The selector is `--workspace <name>`, plus `--home <home>` when the home is not the default.
+   - Each value is quoted for a POSIX shell (single quotes, an embedded `'` written as `'\''`).
+   - A workspace that is not `<home>/workspaces/<name>` gets no command, only its path, because no `--workspace` value reaches it.
+   - One function builds the selector. The launcher's messages, `delphi workspaces` and the app's copy buttons all use it (the app holds its own copy, kept equal to the CLI's by a fixture of shell-hostile names: spaces, quotes, `$`, a leading `-`).
 
 ### 3.4 The list of workspaces
 
@@ -129,11 +205,22 @@ The seat belongs to whoever types into the workspace (operator, 2026-11-21). In 
 3. **A terminal equivalent.** `delphi workspaces [--json] [--home <dir>]` prints the same list: name, state, path, version, needs-you count, and `started_from` (bounded). The app never knows something the terminal cannot show.
 4. **Where the scan lives.** The app and `delphi` share no code (`app/src-tauri/src/key.rs`, the test vector's comment). The scan is written twice, as `discover` already is: in `delphi-core` for the command, and in the app's `locate.rs` beside `discover`. One fixture home (a symbolic link, a file, a folder without `config.toml`, a folder owned by another user where the test can make one, 65 folders) is held equal by a test on each side (AC-7). OD-2 offers the alternative.
 5. **Amends** spec 130 §3.1 (one read outside the run folder: the directory entries of `<home>/workspaces/`) and §4 item 8 (the bridge gains one read, `workspaces`; it starts no process).
+6. **Limits never hide waiting work** (`t_0005` P1). The app reads at most 32 presence files (`RUN_ENTRIES_MAX`, `app/src-tauri/src/locate.rs:163`) and summarizes at most 8 daemons (`SUMMARIES_MAX`, `:168`). The scan of this spec reads at most 64 folders. Rules:
+   - A running daemon that was not summarized, or that did not answer its probe in time, is shown as **`not checked`**, never `idle`. It sorts after `needs you` and before `working`.
+   - When a limit cut the list, its last line says how many were not shown and names `delphi workspaces`. That command reads up to 1,024 folders and run entries and prints the same overflow line past that.
+   - Waiting work can be unknown, but it is never shown as absent. A daemon past the summary limit may have something waiting, and its card says `not checked`. Showing needs-you for every daemon with the list closed is primary-interface work for 138a and 138b (§3.7 item 4).
+7. **Switching drops the old workspace's events.** The bridge tags each event with the hash of the daemon it came from. After the bridge attaches to B, the window drops any event tagged with A, including one that was already in flight.
 
 ### 3.5 One app key per home
 
 1. **Prove it, then correct the spec.** §2 item 7 says the daemon side is already per home. Slice S3 adds an engine test: pair a key at daemon A; connect to daemon B of another workspace in the same home and get a signed session with the same grants; a key from another home is refused. If it passes, spec 130 §3.2's sentence is corrected and nothing else changes. If it fails, the fix is in the handshake's key lookup, not the signature: binding the socket and instance is what stops a recorded exchange being replayed at another daemon, and it stays.
-2. **What it means.** A grant given at any terminal of the home applies at every workspace of the home. `delphi app revoke` at any of them ends the key everywhere: the daemon that runs the revoke closes its own connections, and every other daemon refuses the key at its next call, because the record is read on each call (G1 C4). S3's test checks the next-call rule.
+1a. **If S3's test shows the key does not work across daemons today, S3 stops for review** (`t_0005` P1). Changing the lookup would widen an existing key's reach. It is then a spec 130 amendment (§3.2's "a key is per daemon" reversed), named as an authority change in §4, and is not built until the operator accepts it.
+2. **What it means.** A grant given at any terminal of the home applies at every workspace of the home. `delphi app revoke` at any of them ends the key everywhere:
+   - the daemon that runs the revoke closes its own connections;
+   - every other daemon refuses the key at its next call, because the record is read on each call (G1 C4);
+   - a stream already open on another daemon (an `events.subscribe` on the app socket) is closed when that daemon next reads the record: at its next call, or at its next event delivery, whichever comes first.
+
+   S3's test checks the next call and an open stream on a second daemon.
 3. **The app's key store** is the file (§2 item 7). Nothing changes there.
 4. **What the key check is.** Pairing guards against a mistake, such as an unpaired copy of the app acting. Under 137 §2 item 3 it does not stop a local agent, which can read the key file as the operator can (spec 120 §12 item 3 already says so). The key check matters most for the channels that reach beyond this machine, and they are not changed here.
 
@@ -155,7 +242,7 @@ The dot stays where it is. The workspace name sits next to it and is always a bu
 ```
 
 1. `needs you` sorts first and says "answer it in the console" (spec 130 §4 item 2). Picking it attaches, nothing more.
-2. A `not running` card shows `delphi daemon start --workspace <name>` (spec 137 §5.3) with a copy button, and no button that starts a process. (138a-12 adds Start.) The empty state of spec 130 §4 item 5 shows the same command.
+2. A `not running` card shows `delphi daemon start` with the selector of §3.3 item 4 (spec 137 §5.3), with a copy button, and no button that starts a process. (138a-12 adds Start.) The empty state of spec 130 §4 item 5 shows the same command. **This command ships only once 137 S2b has merged.** Until then the card shows spec 130's present command, `delphi --workspace <name>`, with the same selector.
 3. The dot is green when attached and paired, hollow when attached read-only, grey while reconnecting.
 4. The list opens with one workspace too, so the name is always a button (amends spec 130 §4 item 6, "plain text with one daemon").
 5. Keyboard: the name is focusable; Enter opens; arrows move; Enter attaches; Escape closes.
@@ -166,6 +253,12 @@ The dot stays where it is. The workspace name sits next to it and is always a bu
 1. **The app reads across workspaces; the console acts in one.** The list, the states and the needs-you counts are the app's reach. Typing to agents, answering cards, governed edits, merges, settings, pairing approvals and grant changes stay at a terminal in this spec.
 2. **Every app action has a terminal equivalent**: `delphi workspaces`, `delphi daemon start --workspace <name>`, `delphi --workspace <name>` (attach), `delphi daemon stop`.
 3. **The app never takes the driver seat in this spec.** It attaches on the narrator or app socket, so an open app never blocks a console and a console never blocks the app.
+4. **Not yet a primary interface** (`t_0005`; not blocking this spec). The app becomes the operator's primary interface only with more work, owned by 138a and 138b:
+   - starting a workspace (138a-12);
+   - typing to agents and answering cards;
+   - the app holding the driver seat;
+   - needs-you visible for every workspace with the list closed;
+   - notifications.
 
 ### 3.8 The spawn-site gate covers the app (S6a)
 
@@ -173,11 +266,14 @@ The dot stays where it is. The workspace name sits next to it and is always a bu
 
 ## 4. Authority
 
-This spec adds no authority. It follows spec 137 §2 (parity with the host agent). Every check it adds or relies on confirms intent or coordinates clients: the lock, the driver seat, the console-only rule, the per-home key and the workspace scan's owner check. None of them is a defence against a local agent running as the operator, and no slice may describe one that way. Slice by slice:
+This spec adds no authority unless S3's test fails (below). It follows spec 137 §2 (parity with the host agent). Every check it adds or relies on confirms intent or coordinates clients: the lock, the driver seat, the console-only rule, the per-home key and the workspace scan's owner check. None of them is a defence against a local agent running as the operator, and no slice may describe one that way. Slice by slice:
 
 - **S1** changes words and reads a bounded display field. The lock that S1's words describe belongs to 137 S2a.
-- **S2** adds a refusal (the seat) and a hand-over (`--take`) between consoles that each already hold a console token. It grants nothing: `--take` needs a console token, as attaching does. It is a coordination rule, not a boundary (§3.2 item 7).
-- **S3** is a test and a correction of spec text. If the test passes, nothing changes in code. If it fails, the key lookup is changed to match the operator's decision Q3 (one key per home, 2026-11-21): a key then reaches daemons of its own home it did not reach before, with the grants the operator gave it at a terminal, and no more. That widening is the operator's decision, recorded here; the signature, the grants table and `app_grants.toml` are unchanged.
+- **S2** adds a refusal (the seat) and a hand-over (`--take`) between consoles that each already hold a console token. It grants nothing: `--take` needs a console token, as attaching does. It is a coordination rule, not a boundary (§3.2 item 12). Fencing (§3.2 item 6) only refuses requests; it grants nothing.
+- **S3** is a test, a correction of spec text, and the revoke rule for open streams.
+  - **If the test passes,** the key already works across daemons, and only the text changes.
+  - **If it fails,** making one key work per home **widens an existing key's reach**: the key would reach daemons of its own home that it does not reach today, with the grants the operator gave it at a terminal and no more. This is an authority change and a spec 130 §3.2 amendment. S3 stops for review, and the change is built only after the operator accepts it, as an amendment to this spec that names it (§3.5 item 1a). The operator's decision Q3 (one key per home, 2026-11-21) is the reason; it does not stand in for that review.
+  - In both cases the signature, the grants table and `app_grants.toml` are unchanged.
 - **S4** reads directory entries under `<home>/workspaces/`: names and file types only, bounded, no symbolic links, owner checked. It reads no file's contents.
 - **S5** draws the list. The app gains no method and no grant; `app_grants.toml` is unchanged; no button starts a process or answers a card.
 - **S6a** lists process-start sites that already exist and corrects spec text. It adds none.
@@ -190,66 +286,106 @@ S0 is this spec. Hours are estimates, not measurements.
 
 | Slice | Criteria closed | Files | Lines (est.) | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | :-- | :-- |
-| S0 | (the spec) | this file; `compiled/`; tracker | (docs) | none | the operator's approval |
-| S3 | AC-6 | `crates/delphi-engine/tests/app_socket.rs`; spec 130 §3.2 text | 60-150 | S0 | none |
-| S1 | AC-2, AC-10 | `crates/delphi-core/src/presence.rs` (the reader and the message), `spawn.rs`, `crates/delphi/src/run.rs`, `chat.rs` | 100-180 | S0, 137 S2a, S2b | spec 137's approval; OD-1 |
-| S4 | AC-7 | new `crates/delphi-core/src/workspaces.rs`; `crates/delphi/src/main.rs` (`CMDS`, `workspaces`); `docs/reference/`; `app/src-tauri/src/locate.rs`, `lib.rs` (the `workspaces` read) | 250-350 | S0 | OD-2 |
-| S2 | AC-3, AC-4, AC-5, AC-8, AC-9 | `crates/delphi-core/src/server.rs`, `proto.rs` (`driver_seat_held`, `driver_seat_lost`), `crates/delphi/src/chat.rs`, `main.rs` (`--take`), `ui/src/rpc.ts` and the refusal screen; tests in `crates/delphi-engine/tests/daemon.rs`, `crates/delphi/tests/e2e.rs` (pty) | 350-500 | S0 | none |
-| S5 | AC-11, AC-13 | `app/src/App.tsx`, `daemons.ts`, `requests.ts`, `app/test/` | 200-300 | S4 | none |
+| S0 | (the spec) | this file; `compiled/`; tracker | (docs) | none | none (approved 2026-12-01) |
+| S3 | AC-6 | `crates/delphi-engine/tests/app_socket.rs`; the revoke check at event delivery (`crates/delphi-core/src/server.rs`); spec 130 §3.2 text | 80-180 | S0 | stops for review if its test shows the key does not work across daemons today (§3.5 item 1a) |
+| S1 | AC-2, AC-10a | `crates/delphi-core/src/presence.rs` (the message, the reader, the selector), `spawn.rs`, `crates/delphi/src/run.rs`, `chat.rs`, `crates/delphi-engine/src/core_main.rs` (the lock loser's log line) | 120-200 | S0, 137 S2a, 137 S2b | OD-1 |
+| S4 | AC-7, AC-10b, AC-16, AC-17a | new `crates/delphi-core/src/workspaces.rs`; `crates/delphi/src/main.rs` (`CMDS`, `workspaces`); `docs/reference/`; `app/src-tauri/src/locate.rs`, `lib.rs` (the `workspaces` read) | 300-400 | S0 | OD-2 |
+| S2 | AC-3, AC-4, AC-5, AC-8, AC-9, AC-14, AC-15 | `crates/delphi-core/src/server.rs` (the seat, admission, fencing), `proto.rs` (`driver_seat_held`, `driver_seat_lost`), `spawn.rs` (the claim argument), `crates/delphi/src/chat.rs` (claim, `--take`, `launch_ui` exit 4), `main.rs` (`--take`), `ui/src/main.tsx`, `ui/src/rpc.ts` (instance, claim, terminal state); tests in `crates/delphi-engine/tests/daemon.rs`, `crates/delphi/tests/e2e.rs` (pty), `ui/test/` | 500-700 | S0 | the red-team check of the amended seat design (§10) |
+| S5 | AC-10c, AC-11, AC-13, AC-17b | `app/src/App.tsx`, `daemons.ts`, `requests.ts`, the bridge's event tag (`app/src-tauri/src/bridge.rs`), `app/test/` | 250-350 | S4 | the copied `delphi daemon start` waits for 137 S2b (§3.6 item 2) |
 | S6a | AC-12 | `crates/delphi/tests/spawn_sites.rs`, `spawn_sites.toml`; specs 111 and 130 text | 60-120 | S0 | none (gate file: the operator merges at a terminal) |
 
-S2 is over the 300-line guide because each caller gets its own test (AC-8) and the seat's pty tests are long. Splitting it would leave a seat with no `--take`, which G1 refused.
+AC-1 is closed by no slice here. It is spec 137 S2a's (137 AC-9).
+
+S2 is over the 300-line guide. Each caller gets its own test (AC-8), and the seat's tests drive both real consoles through pty and both connections. It may be built as two commits of one pull request: the daemon's seat and fencing, then the two consoles. It is not split further, because a seat without `--take` and fencing is what G1 and `t_0005` refused.
 
 | Slice | Hours |
 | :-- | --: |
-| S0 | 3-4 |
-| S3 | 2-4 (more if the test fails) |
-| S1 | 2-4 |
-| S4 | 4-6 |
-| S2 | 10-16 |
-| S5 | 6-10 |
+| S0 | 3-4, plus the `t_0005` amendment, 2-3 |
+| S3 | 3-5 (more, and a review, if the test fails) |
+| S1 | 3-5 |
+| S4 | 5-8 |
+| S2 | 16-24 |
+| S5 | 7-11 |
 | S6a | 2-3 |
-| **Total** | **29-47** |
+| **Total** | **41-63** |
 
-**Order.** After S0: S3 first (it settles §2 item 7, read from code only). S4, S2 and S6a can run beside it. S1 waits for 137 S2a and S2b. S5 waits for S4. S2 and 137 S2a both touch the daemon's start, readiness and `hello`, and whichever lands second rebases. S6a and 137 S2b both edit `spawn_sites.toml`.
+**Order.**
+1. After S0: S3, S4 and S6a may start (`t_0005`).
+2. S2 waits for the red-team check of §3.2 as amended here.
+3. S1 waits for 137 S2a and S2b.
+4. S5 waits for S4. Its copied `delphi daemon start` waits for 137 S2b.
+5. S2 and 137 S2a both touch the daemon's start, readiness and `hello`. Whichever lands second reruns the startup and `hello` tests (AC-1, AC-3, AC-15).
+6. S6a and 137 S2b both edit `spawn_sites.toml`. Whichever lands second rebases.
 
-**Cut line.** S3, S4 and S5 deliver the list and the per-home key on their own. S1 and S2 deliver one daemon and one console. None of them blocks another across the line, and none adds authority.
+**Cut line.** S3, S4 and S5 deliver the list and the per-home key. S5 can ship with spec 130's present start command until 137 S2b lands. S1 and S2 deliver one daemon and one console. None of these slices blocks another across the line. None adds authority, unless S3's test fails (§4).
 
-**Moved out** (for 138a-12): the `launch` grant and its table entry, `delphi app launch`, the signing domain, the per-key limit, the bridge command and the Start button; the plan's G2 red-team pass goes with them.
+**Moved out** (for 138a-12): the `launch` grant and its table entry, `delphi app launch`, the signing domain, the per-key limit, the bridge command and the Start button. The plan's G2 red-team pass goes with them.
 
 ## 6. Acceptance criteria
 
-1. **AC-1:** a daemon started while another daemon of the same workspace runs exits with code 4 before binding any socket, and the first daemon's sockets still answer (start one, start a second by hand, probe the first). *Built and tested in 137 S2a (its AC-9); the test is named `specs/136 AC-1` there as well.*
-2. **AC-2:** a launcher that finds a running daemon it cannot attach to (no terminal; a grant run) prints §3.1 item 4's paragraph, with the pid, the start time and `started_from` from the presence file, and exits non-zero. A daemon refused by the lock prints the same paragraph to its log.
-3. **AC-3:** a second driving console is refused with `driver_seat_held`, prints §3.2 item 3, and exits with code 4 without drawing a screen. While a console holds the seat, `delphi pages`, `delphi decisions`, `delphi daemon status`, `delphi mcp`, `delphi status`, `delphi run`, a job through `bridge_cmd::with_daemon` and the app all attach.
-4. **AC-4:** a console killed with SIGKILL frees the seat; the next console gets it.
-5. **AC-5:** `--take` moves the seat; the old console prints the line naming the new terminal and exits with code 0; the new one drives.
-6. **AC-6:** a key paired at daemon A opens a signed session at daemon B of the same home with the same grants; a key of another home is refused; after `delphi app revoke` at A, B refuses the key's next call.
-7. **AC-7:** `delphi workspaces` and the app's `workspaces` read list running daemons and the scan of `<home>/workspaces/` merged by hash. A symbolic link, a file, a folder without `config.toml`, a folder owned by another user and a 65th entry are skipped. Both sides give the same list for the same fixture home.
-8. **AC-8:** a test per caller: only `attachAsConsole` in `ui/src/rpc.ts` and `chat::connect` send `driver`. `launch_ui`'s own connection, `run`, the research follow, `pages`, `decisions`, `timers`, `private-read`, `app`, `daemon status|stop|restart`, the job runner, `mcp`, the relay and the app do not.
-9. **AC-9:** a reconnect presenting the last granted seat id reclaims a free seat; one presenting an id after another console claimed the seat is refused.
-10. **AC-10:** every reader (the message, `delphi workspaces`, the app's card) shows `started_from` as one of `launchd`, `systemd`, `setsid`, `direct-authorized` or `unknown`. A missing value, one outside that list, one longer than 64 characters, or one holding control characters is shown as `unknown`.
+1. **AC-1 (owned by spec 137 S2a; cited, not closed here):** a daemon started while another daemon of the same workspace runs exits with code 4 before binding any socket. The first daemon's sockets and presence file are untouched. This is 137 AC-9.
+2. **AC-2:** a launcher that finds a running daemon it cannot attach to (no terminal, or a grant run) prints §3.1 item 4's paragraph and exits non-zero. The paragraph carries the pid, the start time and `started_from` from the presence file. A daemon that loses the lock prints the same paragraph to its log, from `core_main.rs`. When the presence file is absent or stale, both print the "no details yet" form and no stale facts.
+3. **AC-3:** a second driving console is refused with `driver_seat_held`. It prints §3.2 item 9's words and exits with code 4, without drawing a screen and without falling back to the inline console. This is tested with the full-screen and the plain console each holding the seat. While a console holds the seat, these all attach: `delphi pages`, `delphi decisions`, `delphi daemon status`, `delphi mcp`, `delphi status`, `delphi run`, a job through `bridge_cmd::with_daemon`, and the app.
+4. **AC-4:** for both consoles:
+   - the seat's two connections share one seat, and the console does not refuse itself;
+   - killing either connection alone keeps the seat while the other lives, and the console re-binds it;
+   - SIGKILL of the console frees the seat, and the next console gets it.
+5. **AC-5:** `--take` raises the generation and closes every old connection, and the new console drives. The old console prints the line naming the new terminal and exits with code 0, even when the `driver.taken` notice is dropped. `driver.taken` is in the event log. A reconnect never sends `take`.
+6. **AC-6:** for the per-home key:
+   - a key paired at daemon A opens a signed session at daemon B of the same home, with the same grants;
+   - a key of another home is refused;
+   - after `delphi app revoke` at A, B refuses the key's next call and closes the key's open event stream.
+
+   If the cross-daemon half fails before any change, S3 stops for review (§3.5 item 1a).
+7. **AC-7:** `delphi workspaces` and the app's `workspaces` read list running daemons and the scan of `<home>/workspaces/`, merged by hash. A symbolic link, a file, a folder without `config.toml`, a folder owned by another user and a 65th entry are skipped. Both sides give the same list for the same fixture home.
+8. **AC-8:** a test per caller. Only the two consoles' own connections send `driver`: `attachAsConsole` on both UI connections, and `chat::connect` with its reader. None of these sends it: `launch_ui`'s own connection, `run`, the research follow, `pages`, `decisions`, `timers`, `private-read`, `app`, `daemon status|stop|restart`, the job runner, `mcp`, the relay and the app.
+9. **AC-9:** reconnects:
+   - a reconnect presenting the current instance and generation is admitted, including before the daemon has seen the old connection close (the old one is then closed);
+   - a claim whose reply was lost is recovered within the bounded retry;
+   - a displaced instance is refused, and the console stops both connections, restores the terminal, says why and exits 4;
+   - after a confirmed daemon restart, a fresh claim without `take` gets a free seat.
+10. **AC-10:** `started_from` is shown as one of `launchd`, `systemd`, `setsid`, `direct-authorized` or `unknown`. A missing value, one outside the list, one longer than 64 characters, or one holding control characters is shown as `unknown`. Each reader is tested in its own slice: **(a)** the message (S1), **(b)** `delphi workspaces` and the app's scan reader (S4), **(c)** the app's card (S5).
 11. **AC-11:** under `prefers-reduced-motion` or `DELPHI_REDUCE_MOTION=1`, nothing in the title row or the list animates.
-12. **AC-12:** the spawn-site gate scans `app/src-tauri/` and `spawn_sites.toml` lists exactly its four sites; adding a fifth fails the test.
-13. **AC-13:** the list: `needs you` sorts first and offers no answer; the name is a button with one workspace; a shared name shows the path; a `not running` card offers `delphi daemon start --workspace <name>` with a copy button, and nothing that starts a process; `app_grants.toml` is unchanged.
+12. **AC-12:** the spawn-site gate scans `app/src-tauri/`, and `spawn_sites.toml` lists exactly its four sites. Adding a fifth fails the test.
+13. **AC-13:** the list:
+    - `needs you` sorts first and offers no answer;
+    - the name is a button even with one workspace;
+    - a shared name shows the path;
+    - a `not running` card offers the start command of §3.6 item 2 with a copy button, and nothing that starts a process;
+    - `app_grants.toml` is unchanged.
+14. **AC-14:** fencing:
+    - a card answer queued by the old console and arriving after a take is rejected with `driver_seat_lost`, and the card stays open for the new driver;
+    - a late close of an old-generation connection leaves the new seat held;
+    - two concurrent `--take`s and two concurrent fresh claims each leave exactly one holder.
+15. **AC-15:** version skew:
+    - a new console against a daemon whose reply has no `seat` runs and prints the one-line notice;
+    - an old console that sends no `driver` is admitted without driving, and a new console beside it is not refused.
+
+    The spec states both as "exclusivity not guaranteed during an upgrade".
+16. **AC-16:** every printed or copied command uses the selector of §3.3 item 4. For a fixture of shell-hostile names (spaces, quotes, `$`, a leading `-`) and a non-default home, `sh -c` running the copied text with `delphi` replaced by an argument printer reaches the intended workspace and home. A workspace outside `<home>/workspaces/` gets no command.
+17. **AC-17:** **(a)** with 70 workspace folders and more than 8 running daemons, nothing is shown as `idle` unless it was checked; the unchecked ones say `not checked`; the overflow line names the count and `delphi workspaces`. **(b)** After switching from A to B, an event from A delivered late is not shown under B.
 
 ## 7. Verification plan
 
 | Criterion | How it is verified |
 | :-- | :-- |
-| AC-1 | spec 137 slice S2a's engine test (its AC-9, two concurrent starts), named `specs/136 AC-1` (beside `crates/delphi-engine/tests/daemon.rs`) |
-| AC-2 | a unit test of the message function over fixture presence files; an e2e test of `delphi run` with no terminal against a running daemon |
-| AC-3 | a pty test in `crates/delphi/tests/e2e.rs`: two consoles, the second refused with the words and code 4; then each listed client attaches while the seat is held (`crates/delphi-engine/tests/daemon.rs` for the daemon side) |
-| AC-4 | a pty test: SIGKILL the holder, start another, it drives |
-| AC-5 | a pty test: `--take` from a second pty; the first prints the line and exits 0 |
-| AC-6 | `crates/delphi-engine/tests/app_socket.rs`: two daemons in one scratch home, one in another; pair, connect, revoke, next call |
+| AC-1 | spec 137 S2a's engine test (137 AC-9, two concurrent starts); nothing here |
+| AC-2 | unit tests of the message over fixture presence files (live, absent, stale); an e2e test of `delphi run` with no terminal against a running daemon; a daemon test that the lock loser's log holds the paragraph |
+| AC-3 | pty tests in `crates/delphi/tests/e2e.rs` with the real full-screen console and the real plain console as holders; the second refused with the words and code 4, and no inline fallback; then each listed client attaches (`crates/delphi-engine/tests/daemon.rs` for the daemon side) |
+| AC-4 | pty tests for each console: drop `cmd` alone, drop `ev` alone, SIGKILL the console |
+| AC-5 | a pty test of `--take` with the notice dropped by a test hook; the event log read |
+| AC-6 | `crates/delphi-engine/tests/app_socket.rs`: two daemons in one scratch home, one in another; pair, connect, subscribe at B, revoke at A, next call and the stream at B |
 | AC-7 | a unit test in `delphi-core` and one in `app/src-tauri/src/locate.rs` over the same fixture home, held equal by a shared expected list |
-| AC-8 | a test per caller: a daemon-side recorder of `hello` params in `crates/delphi-engine/tests/daemon.rs` for the Rust callers; a `ui/test/` test of `attachAsConsole` |
-| AC-9 | a daemon test: claim, drop, reclaim with the id; claim, drop, a second claim, reclaim with the old id refused |
-| AC-10 | unit tests of the reader in `presence.rs` and in the app's `locate.rs`; a TypeScript test of the card text |
+| AC-8 | a daemon-side recorder of `hello` params in `crates/delphi-engine/tests/daemon.rs` for the Rust callers; a `ui/test/` test of both UI connections |
+| AC-9 | daemon tests of the admission table, one per row; a test hook that drops a claim reply; a `ui/test/` test that a seat refusal stops `keepAlive` and exits 4; a daemon restart test |
+| AC-10 | (a) `presence.rs` unit tests; (b) `workspaces.rs` and `locate.rs` unit tests; (c) a TypeScript test of the card text |
 | AC-11 | `app/test/` reduced-motion test of the title row and the list |
 | AC-12 | `crates/delphi/tests/spawn_sites.rs` with the scan extended; a planted fifth site fails it |
 | AC-13 | pure TypeScript tests of the list's order and words (`app/test/`); `crates/delphi/tests/app_grants.rs` passes untouched |
+| AC-14 | daemon tests with a held-back request and a delayed close; concurrent take and claim from threads, run 100 times |
+| AC-15 | a daemon test with an old-shaped `hello`; a console test against a stand-in daemon that replies without `seat` |
+| AC-16 | unit tests of the selector on both sides over one fixture; the `sh -c` test |
+| AC-17 | `app/test/` tests over a fixture of 70 folders and 10 presence files; a bridge test that tags and drops a late event |
 
 By hand, once, after S5: two scratch homes (`delphi init --home <tmp>`; never the real `~/.delphi`), daemons up in two workspaces, a third not running; the built app started with `DELPHI_HOME` set; the row read, the list opened, one card attached, the copy button used.
 
@@ -257,10 +393,10 @@ By hand, once, after S5: two scratch homes (`delphi init --home <tmp>`; never th
 
 - **§2 item 3** (a second daemon takes over a live one's sockets) is read from the code, not reproduced. The first time it is run is 137 S2a's test (AC-1).
 - **§2 item 7** (one key works at every daemon of a home) is read from the code. S3 is the first test.
-- **Whether a forgotten console is common enough for `--take` to matter**, or whether operators run two consoles on purpose (a console per monitor). Nothing measures it. If they do, the seat is a cost; the refusal text names `--take` and the app.
-- **The Ink UI's reconnect timing.** Reclaim (§3.2 item 6) assumes the UI reconnects with its seat id before another console claims. Not observed.
-- **Spec 137's final shape.** 137 is a draft (revision 3, PR #939) and not approved. If S2a does not lock by path, or §4.2 item 6's `started_from` values change, S1, AC-1 and AC-10 are re-cut (OD-1).
-- **No red-team seat has read the design.** G1's red-team (Gemini, agy) gave an empty answer. This spec adds no authority, so GOVERNANCE §1.3's review is the operator's call (§10).
+- **Whether a forgotten console is common enough for `--take` to matter**, or whether operators run two consoles on purpose (a console per monitor). Nothing measures it. If they do, the seat is a cost. The refusal text names `--take` and the app.
+- **The admission table (§3.2 item 3) has not been checked by a red-team seat.** `t_0005` asked for it; S2 waits for that check (§10).
+- **Which requests count as "changes state"** for fencing (§3.2 item 6) is listed by kind, not by method name. S2 writes the method list and tests each.
+- **Spec 137's final shape.** 137 is approved (revision 4, PR #939) but not built. If S2a does not lock by path, or §4.2 item 6's `started_from` values change, S1, AC-1 and AC-10 are re-cut (OD-1).
 
 ## 9. Decisions for the operator
 
@@ -268,26 +404,59 @@ The architect proposes whether a decision is reversible; the operator decides.
 
 | OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
 | :-- | :-- | :-- | :-- | :-- |
-| OD-1 | If spec 137 slice S2a has not merged when S2 is ready, build the plan's interim lock proof here (device and inode equal the path's, `flock`, before `bind_private`)? | **No: wait for 137 S2a.** The interim check is thrown away when S2a locks by path. Build it only if 137 is not approved within two weeks of this spec | proposed: yes | S1, AC-1 |
-| OD-2 | The app's list: its own scan in `locate.rs` (recommended), or the app runs `delphi workspaces --json`? | **Its own scan.** No new process start, and it matches how `discover` already works; the cost is a second copy held equal by a fixture (AC-7) | proposed: yes | S4 |
+| OD-1 | If spec 137 slice S2a has not merged when S1 is ready, build the plan's interim lock proof here (the descriptor's device and inode equal the path's, then `flock`, before `bind_private`)? | **No: wait for 137 S2a.** Spec 137 is approved (revision 4), and the interim check is thrown away once S2a locks by path. Build it only if S2a has not merged within two weeks of this spec | proposed: yes | S1 |
+| OD-2 | The app's list: its own scan in `locate.rs` (recommended), or the app runs `delphi workspaces --json`? | **Its own scan.** No new process start, and it matches how `discover` already works; the cost is a second copy held equal by a fixture (AC-7, AC-16) | proposed: yes | S4 |
 | OD-3 | A Stop for idle workspaces in the list (plan D1)? | **No, not in this spec.** `delphi daemon stop` stays at the terminal; a Stop is a power for 138a's action table | proposed: yes | none |
 | OD-4 | A `/workspace <name>` command in the console (plan D2)? | **No for now.** `delphi --workspace <name>` from the shell is enough | proposed: yes | none |
 | OD-5 | Should the app reattach at start to the last workspace it used (plan D3, spec 130 §9 Q2)? | **Yes**, in S5: the list is there to fall back on when it is not running | proposed: yes | S5 (adds one AC if yes) |
 | OD-6 | The `hello` field is named `driver` (this spec) rather than the plan's `interactive`, after the operator's "driver seat" | **`driver`**, so 138a can let the app claim the same seat by name | proposed: no (a protocol field) | S2 |
+| OD-7 | The seat's owner model (`t_0005`): an instance id and generation shared by a console's connections, at most one bound per role (this spec), or the red-team's owner connection with bound companions? | **Instance and generation, one per role.** It needs no new message to bind a companion, and the one-per-role rule meets the red-team's concern that two connections could both drive | proposed: no (a protocol shape) | S2 |
 
 ## 10. Review
 
-- **G1 Council (2026-11-21)** read the plan, not this text: PROCEED-WITH-CHANGES from the architect and strategist seats; the red-team seat abstained. Its changes are in §11. The record (`missions/host-2cefcaabeb1e496a/councils/001-review-the-work-plan-for-one-daemon-per.md`) was never committed, so `reviewed_by` stays empty.
-- **The control-plane Council (t_0005, 2026-11-22)** moved `launch` out and gave the lock proof to spec 137. Spec 137 revision 3 (2026-12-01, the operator's parity posture) replaces that plan's §2 and §3 and places the lock proof in S2a. This text follows revision 3.
-- **Still needed:** the operator's approval. A red-team pass on this text is not asked for, since it adds no authority; the red-team pass on `launch` (the plan's G2) moves to 138a.
+**Approved by the operator on 2026-12-01** ("yes both 137 ans 136 are approved"). The operator then asked for a Council review on the record ("get the council opinions on both").
+
+### 10.1 Council `t_0005` (2026-12-01)
+
+The record is `missions/2026-11-21-one-daemon-switcher/councils/004-review-spec-136-one-daemon-per-workspace.md`.
+- Seats: architect on Claude; red-team on OpenAI. The strategist (Gemini) abstained with "Broken pipe".
+- Both seats: PROCEED-WITH-CHANGES. Fix the driver seat before S2; S3, S4 and S6a may proceed.
+
+Each finding and its change:
+
+| # | Finding | Change |
+| :-- | :-- | :-- |
+| P0 1 | A console has two connections (`ui/src/main.tsx:76-83`; the plain console's reader, `chat.rs:708`), so the full-screen console could refuse itself | The seat belongs to a console instance and a generation, shared by its connections, at most one bound per role (§3.2 items 2 to 4); AC-4, OD-7 |
+| P0 2 | `--take` relied on the notice; a stalled old console could commit a queued answer or clear the new seat on a late disconnect | One atomic change of generation: old connections closed, requests fenced at commit, stale disconnects ignored, the notice best-effort, logged; open cards and turns stated (§3.2 items 5 to 7); AC-5, AC-14 |
+| P0 3 | Reconnect before EOF, a lost claim reply, restart, and `rpc.ts` retrying forever | The admission table, bounded retry, a fresh claim after a confirmed restart, `--take` never replayed, and a terminal state that stops both connections and exits 4 (§3.2 items 3, 8, 9); AC-9 |
+| P1 | AC-1 needs one owner; S1 must follow S2a and S2b; retest after rebasing | AC-1 cited from 137 AC-9 and closed by no slice; S1 depends on both; the second to land reruns the startup and `hello` tests (§5, §6) |
+| P1 | AC-10 belongs to readers in three slices; AC-2's lock-loser file; absent or stale presence | AC-10 split into a, b, c; `core_main.rs` named; the "no details yet" form (§3.1 item 4; AC-2) |
+| P1 | S5's copied `delphi daemon start` needs 137 S2b | gated on S2b, with spec 130's command until then; the cut line corrected (§3.6 item 2, §5) |
+| P1 | Claim plumbing through the shared `connect_or_spawn`, `--take` through `launch_ui` and the fallback, exit 4 distinct from the fallback and the lock refusal | §3.2 items 1 and 10; AC-3 |
+| P1 | Tests with both real consoles: either connection dropping, concurrent claim and take, stale disconnect, queued answer, restart, lost reply, version skew | §7 rows for AC-3, AC-4, AC-5, AC-9, AC-14, AC-15 |
+| P1 | Version skew: old consoles omit `driver`; a new console must detect a reply without a seat | stated and tested: exclusivity is not guaranteed during an upgrade (§3.2 item 11; AC-15) |
+| P1 | Names are not unique and copied commands can misparse | One quoted selector with `--home` when needed, no command for a workspace outside the home's folder (§3.3 items 2 and 4); AC-16. Checked: within one home `--workspace` always resolves to `<home>/workspaces/<name>` |
+| P1 | One key per home may widen an existing key's reach; open streams after revoke | S3 stops for review if its test shows widening, named as a spec 130 amendment and an authority change (§3.5 item 1a, §4); open streams closed and tested (§3.5 item 2; AC-6) |
+| P1 | List limits must not hide waiting work or show it idle; late events after a switch | `not checked`, the overflow line, and the event tag (§3.4 items 6 and 7); AC-17. The limits were checked: `locate.rs:163` (32 files) and `:168` (8 summaries) |
+| note | Primary-interface readiness | Recorded as 138a and 138b work, not blocking (§3.7 item 4) |
+| record | Draft metadata, empty `reviewed_by`, "137 draft" | Frontmatter, header, §8 and OD-1 updated |
+
+### 10.2 Earlier reviews
+
+- **The G1 Council (2026-11-21)** read the plan, not this text. Its changes are in §11. Its record (`missions/host-2cefcaabeb1e496a/councils/001-review-the-work-plan-for-one-daemon-per.md`) was never committed.
+- **The control-plane Council (2026-11-22, another session's `t_0005`; record not committed)** moved `launch` out and gave the lock proof to spec 137. Spec 137 (revision 3 onward, the operator's parity posture) replaces that plan's §2 and §3 and places the lock proof in S2a.
+
+### 10.3 Still needed
+
+`t_0005`'s next step 3: a red-team seat checks §3.2 as amended, and its tests, against the P0 findings before S2 is built. S3, S4 and S6a do not wait for it.
 
 ## 11. The G1 Council's changes, and where they are
 
 | Question | Answer | Where |
 | :-- | :-- | :-- |
 | C1 workspace lock | accept the two-homes gap | §3.1 item 3 |
-| C2 `--take` | in the first cut | §3.2 item 4, AC-5 |
-| C3 dropped seat | free at once; reclaim by seat id; no timer | §3.2 items 5 and 6, AC-9 |
+| C2 `--take` | in the first cut | §3.2 item 5, AC-5 |
+| C3 dropped seat | free at once; reclaim; no timer | §3.2 items 4 and 8, AC-9 (reclaim is by instance and generation since `t_0005`) |
 | C4 revoke across daemons | at the next call, because the record is read per call | §3.5 item 2, AC-6 |
 | C5 `launch` at pairing | terminal only | moved to 138a |
 | C6 signed launch challenge | keep it | moved to 138a |
@@ -296,4 +465,4 @@ The architect proposes whether a decision is reversible; the operator decides.
 
 Other findings applied: the lock is proved before any socket is bound (now 137 S2a, AC-1); a hand-started `__core` stays refused (§3.1 item 2); `started_from` is untrusted text (§3.1 item 5, AC-10); scope trimmed to lock, seat, list and key (§1.1); a cut line (§5).
 
-Plan criteria, renumbered: plan AC-1, 2, 3, 4, 5, 6, 7 are AC-1 to AC-7 here; plan AC-12 is AC-8; AC-13 is AC-9; AC-14 is AC-10; AC-11 is AC-11; the first half of plan AC-10 is AC-12; AC-13 is new (the list, from the plan's §4.8). Plan AC-8, AC-9, AC-15 and the second half of AC-10 move to 138a-12.
+Plan criteria, renumbered: plan AC-1, 2, 3, 4, 5, 6, 7 are AC-1 to AC-7 here; plan AC-12 is AC-8; AC-13 is AC-9; AC-14 is AC-10; AC-11 is AC-11; the first half of plan AC-10 is AC-12; AC-13 is new (the list, from the plan's §4.8). AC-14 to AC-17 were added after Council `t_0005` (§10.1). Plan AC-8, AC-9, AC-15 and the second half of AC-10 move to 138a-12.

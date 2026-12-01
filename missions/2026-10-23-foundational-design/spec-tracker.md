@@ -542,9 +542,11 @@ Slices: per-slice files (spec 135 §14.10); see `delphi forge tracker --spec 135
 
 Slices: per-slice files (spec 135 §14.10); see `delphi forge tracker --spec 036`, `delphi forge tracker --spec 135`.
 
-## One daemon per workspace, one console, a workspace switcher: spec 136 (2026-12-01, draft)
+## One daemon per workspace, one console, a workspace switcher: spec 136 (2026-12-01, approved)
 
-The operator asked on 2026-11-20 for one daemon per workspace and a workspace switcher in the app, answered five questions on 2026-11-21, and on 2026-12-01 lifted the hold on the desktop-app build plan, whose Wave 0 includes this spec. Written from the work plan (PR #843) with the G1 Council's changes; `launch` moved to spec 138a and the lock proof to spec 137 slice S2a (spec 137 revision 3, PR #939, which replaces the control-plane plan of PR #878 §2-3). A draft is a proposal: nothing may be built against it.
+Approved by the operator on 2026-12-01 ("yes both 137 ans 136 are approved"). Council `t_0005` (PROCEED-WITH-CHANGES) followed; its changes are in the spec's §10.1. S3, S4 and S6a may start. S2 waits for a red-team check of the amended driver seat.
+
+The operator asked on 2026-11-20 for one daemon per workspace and a workspace switcher in the app, answered five questions on 2026-11-21, and on 2026-12-01 lifted the hold on the desktop-app build plan, whose Wave 0 includes this spec. Written from the work plan (PR #843) with the G1 Council's changes; `launch` moved to spec 138a and the lock proof to spec 137 slice S2a (spec 137, approved, revision 4, PR #939, which replaces the control-plane plan of PR #878 §2-3).
 
 Slices: per-slice files (spec 135 §14.10); see `delphi forge tracker --spec 136`.
 
