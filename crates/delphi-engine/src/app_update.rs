@@ -988,7 +988,7 @@ mod tests {
         let rec = bin.path().join("rec");
         std::fs::create_dir(&rec).unwrap();
         let script = format!(
-            "#!/bin/sh\nrec='{}'\n{{ echo \"ARGV $*\"; echo \"PWD $(pwd)\"; echo \"TMP $TMPDIR\"; echo \"ENV $(env | cut -d= -f1 | sort | tr '\\n' ' ')\"; echo \"PATH $PATH\"; if [ -t 0 ]; then echo 'STDIN tty'; else echo 'STDIN none'; fi; }} >> \"$rec/calls\"\nif [ -e \"$rec/leakfd\" ]; then n=$(cat \"$rec/leakfd\"); {{ echo LEAK >&\"$n\"; }} 2>/dev/null; echo CHECKED >> \"$rec/leak\"; fi\nif [ -e \"$rec/hang\" ]; then sleep 300 & echo $! > \"$rec/bgpid\"; sleep 300; fi\nif [ -e \"$rec/linger\" ]; then sleep 300 & echo $! > \"$rec/bgpid\"; fi\ncase \"$*\" in\n  *--check*) if [ -e \"$rec/slow\" ]; then while [ ! -e \"$rec/go\" ]; do sleep 0.05; done; fi; cat \"$rec/check.out\"; exit 0 ;;\n  *) cat \"$rec/apply.out\"; exit \"$(cat \"$rec/apply.code\")\" ;;\nesac\n",
+            "#!/bin/sh\nrec='{}'\n{{ echo \"ARGV $*\"; echo \"PWD $(pwd)\"; echo \"TMP $TMPDIR\"; echo \"ENV $(env | cut -d= -f1 | sort | tr '\\n' ' ')\"; echo \"PATH $PATH\"; if [ -t 0 ]; then echo 'STDIN tty'; else echo 'STDIN none'; fi; }} >> \"$rec/calls\"\nif [ -e \"$rec/leakfd\" ]; then n=$(cat \"$rec/leakfd\"); ( echo LEAK >> \"/dev/fd/$n\" ) 2>/dev/null; echo CHECKED >> \"$rec/leak\"; fi\nif [ -e \"$rec/hang\" ]; then sleep 300 & echo $! > \"$rec/bgpid\"; sleep 300; fi\nif [ -e \"$rec/linger\" ]; then sleep 300 & echo $! > \"$rec/bgpid\"; fi\ncase \"$*\" in\n  *--check*) if [ -e \"$rec/slow\" ]; then while [ ! -e \"$rec/go\" ]; do sleep 0.05; done; fi; cat \"$rec/check.out\"; exit 0 ;;\n  *) cat \"$rec/apply.out\"; exit \"$(cat \"$rec/apply.code\")\" ;;\nesac\n",
             rec.display()
         );
         let exe = bin.path().join("delphi");
