@@ -54,6 +54,13 @@ ignore = [
     { id = "RUSTSEC-2024-0436", reason = "paste: unmaintained proc-macro, build-time only, via candle-core's gemm; revisit by 2027-02-07" },
     { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile: unmaintained, via the TLS stacks of lettre and imap; revisit by 2027-02-07" },
     { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml: unmaintained, via serde_yaml; revisit by 2027-02-07" },
+    # curve25519-dalek 4.1.3 (via ed25519-dalek 2.2.0, used by delphi-xenia for Xenia records and release signatures): a wrong
+    # scalar multiplication in the AVX-512 backend (published 2026-11-30). On 4.x that backend is chosen only by a nightly
+    # compiler with runtime AVX-512 detection; this repository pins stable 1.99.1 (rust-toolchain.toml) and sets no
+    # curve25519_dalek_backend cfg, no target-cpu and no AVX-512 target feature anywhere (.cargo/, the workflows), so the
+    # serial backend is what every build ships. The fix is curve25519-dalek >= 5.1.0, which needs an ed25519-dalek release
+    # built on it: a dependency decision, not a lockfile update.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 via ed25519-dalek: AVX-512 backend only; stable toolchain, no avx512 cfg or target-cpu, so never built; needs ed25519-dalek on dalek >= 5.1; revisit by 2027-01-31" },
 ]
 
 [licenses]
