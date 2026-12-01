@@ -279,6 +279,9 @@ pub struct Library {
     workspace: Option<PathBuf>,
     /// A replay (`specs/144` §11 item 2): set, this library appends nothing to its log ([`Library::quiet`]).
     quiet: bool,
+    /// The writer's pack as a long page's call would carry it now, read once per library value by the due check (`specs/139` §2.6
+    /// item 4, [`Library::writer_pack_now`]).
+    writer_pack: std::sync::OnceLock<Option<String>>,
 }
 
 /// The id of a private pointer (`Library::add_private_pointer`): a hash of the kind and the locator, each as one cleaned line, so the
@@ -418,7 +421,7 @@ struct Prepared {
 
 impl Library {
     pub fn in_home(home: &Path) -> Library {
-        Library { root: home.join("library"), support: crate::corroboration::Params::default(), retractions: crate::retractions::Policy::off(), records: Vec::new(), topic_slugs: None, text_cache: None, preview: None, fixed_now: None, workspace: None, quiet: false }
+        Library { root: home.join("library"), support: crate::corroboration::Params::default(), retractions: crate::retractions::Policy::off(), records: Vec::new(), topic_slugs: None, text_cache: None, preview: None, fixed_now: None, workspace: None, quiet: false, writer_pack: Default::default() }
     }
 
     /// The same library, appending nothing to its log: what a replay of failed drafts reads with (`specs/144` §11 item 2), so it
@@ -649,7 +652,9 @@ impl Library {
             // A pointer with no hash is the same capture when its citation and licence are.
             let hash = p.meta.get("content_hash").cloned().unwrap_or(Value::Null);
             let same = o["content_hash"] == hash && old_level == Some(level) && (hash.is_string() || (o["licence"] == p.meta["licence"] && o["title"] == p.meta["title"] && o["canonical_url"] == p.meta.get("canonical_url").cloned().unwrap_or(Value::Null)));
-            if same && !purged {
+            // A re-extraction (`specs/142` §2.1 item 5) brings the same bytes on purpose: its text is checked to differ before it comes here.
+            let remade = p.capture.as_ref().is_some_and(|c| c.remade);
+            if same && !purged && !remade {
                 let mut m = o.clone();
                 m["last_checked"] = json!(now);
                 if let Some(slot) = &self.preview {
@@ -869,8 +874,7 @@ impl Library {
     /// The text a snapshot is stored as: its title as a heading, then its text, in the stored normal form. What `text_sha256` is the
     /// hash of, and what an anchor's position counts in.
     pub fn capture_text(snap: &crate::fact_fetch::Snapshot) -> String {
-        let title = snap.title.for_daemon();
-        capture::normalise(&format!("{}{}\n", if title.is_empty() { String::new() } else { format!("# {}\n\n", title) }, snap.text.for_daemon()))
+        capture::stored_text(snap.title.for_daemon(), snap.text.for_daemon())
     }
 
     fn url_record(url: &str, opts: &AddOpts) -> Result<(String, String, Map<String, Value>), String> {
@@ -1004,7 +1008,7 @@ impl Library {
             requested = Some(Level::Full);
         }
         let by = if opts.by_operator { "operator" } else { "daemon" };
-        let capture = capture::Capture { raw: snap.body_for_daemon().to_vec(), media_type: snap.content_type.clone(), captured_by: by.into(), fetched: Some((snap.final_url.for_daemon().clone(), snap.status)), extractor: (crate::fact_fetch::EXTRACTOR_NAME, Some(crate::fact_fetch::EXTRACTOR_VERSION)) };
+        let capture = capture::Capture { raw: snap.body_for_daemon().to_vec(), media_type: snap.content_type.clone(), captured_by: by.into(), fetched: Some((snap.final_url.for_daemon().clone(), snap.status)), extractor: (crate::fact_fetch::EXTRACTOR_NAME, Some(crate::fact_fetch::EXTRACTOR_VERSION)), remade: false };
         let mut s = self.store(Prepared { id, meta, text, assets: None, requested, excerpts: None, imported: false, capture: Some(capture) }, b)?;
         // A page expanded with its pictures (`specs/118` §1 E-3): the same gates, licence decision and record as a research run's
         // pictures (`research_images::keep_for_source`), so a picture kept here has its licence record. At most three a page.
@@ -1071,7 +1075,7 @@ impl Library {
         meta.insert("tags".into(), json!([]));
         Self::attribute(&mut meta, opts.attribution_text.as_ref(), "operator");
         // The file's own bytes are the capture's `raw`; its text is those bytes in the stored normal form, so nothing extracted it.
-        let capture = (len <= b.text).then(|| capture::Capture { raw: bytes, media_type: if name.ends_with(".md") { "text/markdown" } else { "text/plain" }.into(), captured_by: "operator".into(), fetched: None, extractor: ("plain-text", None) });
+        let capture = (len <= b.text).then(|| capture::Capture { raw: bytes, media_type: if name.ends_with(".md") { "text/markdown" } else { "text/plain" }.into(), captured_by: "operator".into(), fetched: None, extractor: ("plain-text", None), remade: false });
         let mut s = self.store(Prepared { id, meta, text, assets: None, requested, excerpts: None, imported: false, capture }, &b)?;
         notes.append(&mut s.notes);
         s.notes = notes;
@@ -1155,7 +1159,7 @@ impl Library {
         meta.insert("imported_from".into(), json!(label));
         let assets = dir.join("assets");
         // What the bundle shipped is what was handed over: its `source.md` is the capture's `raw`.
-        let capture = text.as_ref().map(|t| capture::Capture { raw: t.clone().into_bytes(), media_type: "text/markdown".into(), captured_by: "ingest".into(), fetched: None, extractor: ("bundle", None) });
+        let capture = text.as_ref().map(|t| capture::Capture { raw: t.clone().into_bytes(), media_type: "text/markdown".into(), captured_by: "ingest".into(), fetched: None, extractor: ("bundle", None), remade: false });
         let stored = self.store(Prepared { id: id.to_string(), meta, text, assets: assets.is_dir().then_some(assets), requested: Some(level), excerpts: std::fs::read(dir.join("excerpts.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()), imported: true, capture }, budgets)?;
         if matches!(stored.outcome, Outcome::Added | Outcome::NewVersion(_)) {
             self.record_bundle_pictures(id, label, &given);

@@ -335,6 +335,11 @@ pub type WriterFuture<'a> = Pin<Box<dyn Future<Output = Result<String, String>> 
 
 pub trait PageValidator: Send + Sync {
     fn validate<'a>(&'a self, q: &'a PageQuery) -> ValidatorFuture<'a>;
+
+    /// The validator role's `pack_hash` (`specs/139` §2.6 item 3), recorded in a page's `built_with`; it never makes a page due (item 6).
+    fn pack(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The writer role: a first draft from the gathered material (SK8c), and the rewrite of a failed draft, given the findings.
@@ -360,6 +365,12 @@ pub trait PageWriter: Send + Sync {
     /// The tokens this writer's calls have taken so far (`specs/144` §13 item 4: a page's tokens are recorded, writer and validator).
     fn tokens(&self) -> u64 {
         0
+    }
+
+    /// The hash of the role text the writer's last call carried (`specs/139` §2.6 item 3): a page's `built_with.writer_pack`. `None`
+    /// for a writer that loads no role text (a test's).
+    fn pack(&self) -> Option<String> {
+        None
     }
 }
 
@@ -543,6 +554,11 @@ impl PageValidator for EnginePageValidator {
             let assertions = parse_reply(&raw.text).ok_or_else(|| "the validator's reply was not a complete list of assertions (it was cut off, or not a list)".to_string())?;
             Ok(ValidatorReply { assertions, model: format!("{}/{}", raw.endpoint_id, raw.model_id), family: key.family, tokens: raw.tokens })
         })
+    }
+
+    /// The validator's compact pack, as `get_agent` would serve it (`mcp_packs`); recorded only.
+    fn pack(&self) -> Option<String> {
+        crate::mcp_packs::Packs::new(self.engine.ws.clone()).compact_pack_hash("validator").ok().filter(|h| !h.is_empty())
     }
 }
 
@@ -1395,7 +1411,7 @@ impl Library {
             .collect()
     }
 
-    /// A failed topic-page draft judged again (`specs/144` §11 item 2): A1's deletion pass, the page check and the validator, once, on
+    /// A failed topic-page draft judged again (`specs/144` §11 item 2): the page check and the validator, once, on
     /// the draft as logged; no writer is asked and no rewrite is made. Its figure blocks are left out (a replay renders and stores no
     /// figure). Nothing is written: no page, no record, and nothing in the log when this library is [`Library::quiet`].
     pub async fn replay_topic_draft(&self, topic: &str, draft: &str, validator: &dyn PageValidator, ledger: &TokenLedger, t: &TopicPage<'_>) -> Replayed {

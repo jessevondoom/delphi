@@ -159,9 +159,11 @@ pub(crate) enum Target<'a> {
     Slug(&'a str),
     Due,
     All,
+    /// Every page due because the writer's role changed (`specs/139` §2.6 item 5).
+    StaleWriter,
 }
 
-/// `delphi pages rebuild <slug> | --due | --all` (`specs/117` §2 item 2, `specs/143` §2.8): the daemon rebuilds topic pages as the job
+/// `delphi pages rebuild <slug> | --due | --all | --stale-writer` (`specs/117` §2 item 2, `specs/143` §2.8): the daemon rebuilds topic pages as the job
 /// `pages` started by the operator. Before anything runs it asks the daemon what the job would meet at the bridge: `off` refuses and
 /// says why; past the window, the daily cap or the weekly budget it asks for the typed confirmation (a terminal, no agent seat, the
 /// word typed back), and without it stays within the limits; past the ceiling nothing runs. Exit codes: 0 built · 1 a page failed or
@@ -179,6 +181,7 @@ fn rebuild_on(client: &mut delphi_core::client::Client, target: Target<'_>) -> i
         Target::Slug(slug) => json!({"slug": slug, "confirmed": confirmed}),
         Target::Due => json!({"due": true, "confirmed": confirmed}),
         Target::All => json!({"all": true, "confirmed": confirmed}),
+        Target::StaleWriter => json!({"stale_writer": true, "confirmed": confirmed}),
     };
     let passed = |client: &mut delphi_core::client::Client| crate::bridge_cmd::say_passed(client, "pages", confirmed);
     match (target_is_one(&params), client.call("pages.rebuild", params)) {
@@ -708,13 +711,14 @@ pub fn cli(args: &[String], home: &Path, ws_dir: Option<&Path>) -> i32 {
         }
         Some("rebuild") => {
             let Some(ws) = ws_dir else { return 4 };
-            let (due, all) = (rest.iter().any(|a| a == "--due"), rest.iter().any(|a| a == "--all"));
-            match (pos.as_slice(), due, all) {
-                ([slug], false, false) => rebuild(home, ws, Target::Slug(slug)),
-                ([], true, false) => rebuild(home, ws, Target::Due),
-                ([], false, true) => rebuild(home, ws, Target::All),
+            let (due, all, stale) = (rest.iter().any(|a| a == "--due"), rest.iter().any(|a| a == "--all"), rest.iter().any(|a| a == "--stale-writer"));
+            match (pos.as_slice(), due, all, stale) {
+                ([slug], false, false, false) => rebuild(home, ws, Target::Slug(slug)),
+                ([], true, false, false) => rebuild(home, ws, Target::Due),
+                ([], false, true, false) => rebuild(home, ws, Target::All),
+                ([], false, false, true) => rebuild(home, ws, Target::StaleWriter),
                 _ => {
-                    eprintln!("usage: delphi pages rebuild <slug> | --due | --all");
+                    eprintln!("usage: delphi pages rebuild <slug> | --due | --all | --stale-writer");
                     2
                 }
             }

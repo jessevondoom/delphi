@@ -17,7 +17,7 @@ export interface Bridge {
   snapshot(): Promise<Envelope[]>;
   /** `session.snapshot`: the daemon's mode, budget and which agents are on. */
   session(): Promise<Record<string, unknown>>;
-  /** One knowledge base read: `/v1/search`, `/v1/documents`, `/v1/doc`, `/v1/image`, `/v1/kinds` or `/v1/collections`, with its query. */
+  /** One knowledge base read: `/v1/search`, `/v1/documents`, `/v1/doc`, `/v1/image`, `/v1/kinds`, `/v1/collections` or `/v1/eval/history`, with its query. */
   kb(target: string): Promise<KbReply>;
   /**
    * One of the encyclopedia's eleven reads (spec 117 §3): the read's name and its few arguments. The app sends it only
@@ -66,14 +66,15 @@ export function fixtureInfo(): Info {
 
 type Fixture = { info?: Info; state: OState; events: Envelope[] };
 
-/** The fixture's knowledge base: the same five reads, answered from a small file in the daemon's shapes. */
+/** The fixture's knowledge base: the same reads, answered from a small file in the daemon's shapes. */
 async function fixtureKb(target: string): Promise<KbReply> {
-  const kb = (await import('./fixture/kb.json', { with: { type: 'json' } })).default as unknown as { search: unknown; documents: unknown; kinds: unknown; collections: unknown; docs: Record<string, unknown> };
+  const kb = (await import('./fixture/kb.json', { with: { type: 'json' } })).default as unknown as { search: unknown; documents: unknown; kinds: unknown; collections: unknown; eval_history: unknown; docs: Record<string, unknown> };
   const [path, query = ''] = target.split('?');
   if (path === '/v1/search') return { status: 200, body: kb.search };
   if (path === '/v1/documents') return { status: 200, body: kb.documents };
   if (path === '/v1/kinds') return { status: 200, body: kb.kinds };
   if (path === '/v1/collections') return { status: 200, body: kb.collections };
+  if (path === '/v1/eval/history') return { status: 200, body: kb.eval_history };
   if (path === '/v1/image') return { status: 404, body: { error: 'the fixture holds no pictures' } };
   if (path === '/v1/doc') { const doc = kb.docs[new URLSearchParams(query).get('path') ?? '']; return doc ? { status: 200, body: doc } : { status: 404, body: { error: 'no such document' } }; }
   return { status: 404, body: { error: 'not a read the fixture knows' } };

@@ -1517,6 +1517,40 @@ pub fn history_text(ws: &Path, set: Option<u64>, path: Option<&str>, view: Optio
     s
 }
 
+/// The most runs of one series [`history_json`] sends: a weekly run fills it in about four years.
+pub const HISTORY_JSON_RUNS: usize = 200;
+
+/// The ledger's series as data, for the app's "Retrieval quality" panel (`specs/140` §2.6 item 6, slice H): the same series and the same
+/// numbers `delphi kb eval history` prints, in the same order, read from the same lines ([`read_history`], [`series`], [`trend`]).
+/// Numbers and run stamps only, never a question; the newest [`HISTORY_JSON_RUNS`] runs of each series, oldest first, each with its
+/// change in nDCG@10 from the run before it. `unreadable` counts the lines skipped.
+pub fn history_json(ws: &Path) -> Value {
+    let h = read_history(ws);
+    let all: Vec<Value> = series(&h.lines)
+        .into_iter()
+        .map(|((set, path, view), runs)| {
+            let from = runs.len().saturating_sub(HISTORY_JSON_RUNS);
+            let rows: Vec<Value> = runs
+                .iter()
+                .enumerate()
+                .skip(from)
+                .map(|(i, l)| {
+                    let change = match (i.checked_sub(1).and_then(|j| runs[j]["ndcg10"].as_f64()), l["ndcg10"].as_f64()) {
+                        (Some(a), Some(b)) => json!(b - a),
+                        _ => Value::Null,
+                    };
+                    json!({
+                        "run": l["run"], "at": l["at"], "trigger": l["trigger"], "recall10": l["recall10"], "recall20": l["recall20"], "ndcg10": l["ndcg10"],
+                        "change": change, "mrr": l["mrr"], "p50_ms": l["p50_ms"], "p95_ms": l["p95_ms"], "vector_leg": l["vector_leg"],
+                    })
+                })
+                .collect();
+            json!({"set": set, "path": path, "view": view, "name": series_name(set, &path, &view), "trend": trend(&runs), "runs_total": runs.len(), "runs": rows})
+        })
+        .collect();
+    json!({"series": all, "unreadable": h.unreadable, "every_days_key": "[retrieval] eval_every_days"})
+}
+
 // ── the command (§2.3) ──────────────────────────────────────────────────────
 
 pub const USAGE: &str = "usage: delphi kb eval build [--real-only | --synthetic <n>] | accept | run [--path service|hybrid|lexical|all] [--view default|reading|both] [--label <text>] [--trigger before|after] [--json] | compare <run> [<run>] [--json] | runs [--json] | history [--set <n>] [--path <p>] [--view <v>] [--json]   [--workspace <name>] [--home <dir>]";
@@ -2074,6 +2108,52 @@ mod tests {
         assert!(narrowed.contains("lexical path") && !narrowed.contains("service path"));
         assert!(history_text(&ws, Some(2), None, None).contains("no runs in the history yet"));
         assert_eq!(health_numbers(&ws).map(|(s, x, _)| (s, x)), Some(("set v1, lexical path, default view".to_string(), 0.61)), "the newest run");
+    }
+
+    /// `specs/140` AC-14 (slice H): the app's panel reads the same series and numbers as `delphi kb eval history`, both views, through
+    /// `kb.get` of `/v1/eval/history`, which serves the operator's view only and writes nothing.
+    #[test]
+    fn the_apps_panel_reads_the_same_series_and_numbers_as_kb_eval_history_in_both_views() {
+        let d = tempfile::tempdir().unwrap();
+        let ws = d.path().join("ws");
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        let mut lines: Vec<Value> = (1..=6).map(|i| line(&format!("r{i}"), 0.90 + i as f64 / 1000.0, "aaa")).collect();
+        for i in 1..=2 {
+            let mut reading = line(&format!("r{i}"), 0.95, "aaa");
+            reading["view"] = json!("reading");
+            lines.push(reading);
+        }
+        append_history(&ws, &lines).unwrap();
+        std::fs::OpenOptions::new().append(true).open(history_path(&ws)).unwrap().write_all(b"{torn").unwrap();
+        let v = history_json(&ws);
+        let text = history_text(&ws, None, None, None);
+        let series = v["series"].as_array().unwrap();
+        assert_eq!(series.len(), 2, "{v}");
+        assert_eq!(v["unreadable"], 1, "the torn line is skipped and counted");
+        for s in series {
+            // Each series' name and trend are the command's, and every run's numbers are its table's.
+            assert!(text.contains(&format!("{}: {}", s["name"].as_str().unwrap(), s["trend"].as_str().unwrap())), "{s}\n{text}");
+            for r in s["runs"].as_array().unwrap() {
+                let change = r["change"].as_f64().map_or("-".to_string(), |c| format!("{c:+.4}"));
+                let row = format!("| {} | {} | {} | {:.4} | {:.4} | {:.4} | {} |", r["run"].as_str().unwrap(), r["trigger"].as_str().unwrap(), s["view"].as_str().unwrap(), r["recall10"].as_f64().unwrap(), r["recall20"].as_f64().unwrap(), r["ndcg10"].as_f64().unwrap(), change);
+                assert!(text.contains(&row), "{row}\n{text}");
+            }
+        }
+        assert_eq!(series.iter().map(|s| s["view"].as_str().unwrap()).collect::<Vec<_>>(), ["default", "reading"], "both views");
+        assert_eq!(series[0]["runs"].as_array().unwrap().len(), 6);
+        assert!(!v.to_string().contains("question"), "numbers and stamps only");
+
+        // Through the retrieval service: the operator's view reads it, a program on the HTTP port does not, and nothing is written.
+        let home = d.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let kb = Kb::open(&ws.join("local/state.db")).unwrap();
+        let before = std::fs::read(history_path(&ws)).unwrap();
+        let get = |operator: bool| crate::kbserve::Reader { kb: &kb, ws: &ws, operator, home: Some(home.as_path()), remote: false }.get("/v1/eval/history");
+        let r = get(true);
+        assert_eq!(r.status, 200);
+        assert_eq!(r.body, v);
+        assert_eq!(get(false).status, 403, "not served over HTTP");
+        assert_eq!(std::fs::read(history_path(&ws)).unwrap(), before);
     }
 
     // ── amendment A1 (§10): two views of every run ─────────────────────────────

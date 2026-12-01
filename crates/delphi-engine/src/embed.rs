@@ -20,7 +20,8 @@ pub mod local;
 pub mod vectors;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// The model package compiled into this binary, if the build asked for one (`--features embedded-model` with
 /// `DELPHI_EMBED_MODEL_FILE` naming the package; the release workflow does).
@@ -84,20 +85,57 @@ pub fn embedded_reranker_bytes() -> Option<&'static [u8]> {
     EMBEDDED_RERANK
 }
 
-/// The installed model, loaded once per process. `Err` says why a model that is installed could not be used.
+/// How long "no model is installed" is believed before the model is looked for again.
+pub const ABSENT_RECHECK: Duration = Duration::from_secs(60);
+
+/// One installed model, held for the life of the process. A loaded model, or a real error loading one that is installed, is kept;
+/// "none installed" is kept for [`ABSENT_RECHECK`] only, then looked for again. So a daemon started before the model files existed
+/// uses them once they are there, without a restart (2026-11-28: a daemon that cached "absent" for ever never embedded anything).
+pub struct ModelCache<T: ?Sized> {
+    state: Mutex<Option<(Loaded<T>, Instant)>>,
+}
+
+/// What looking for a model found: the model, none installed, or why an installed one could not be used.
+pub type Loaded<T> = Result<Option<Arc<T>>, String>;
+
+impl<T: ?Sized> ModelCache<T> {
+    pub const fn new() -> ModelCache<T> {
+        ModelCache { state: Mutex::new(None) }
+    }
+
+    /// The cached answer, or `load`'s when there is none yet or "none installed" is older than [`ABSENT_RECHECK`] at `now`.
+    pub fn get(&self, now: Instant, load: impl FnOnce() -> Loaded<T>) -> Loaded<T> {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        match &*st {
+            Some((Ok(None), at)) if now.saturating_duration_since(*at) >= ABSENT_RECHECK => {}
+            Some((answer, _)) => return answer.clone(),
+            None => {}
+        }
+        let answer = load();
+        *st = Some((answer.clone(), now));
+        answer
+    }
+}
+
+impl<T: ?Sized> Default for ModelCache<T> {
+    fn default() -> Self {
+        ModelCache::new()
+    }
+}
+
+/// The installed model, loaded once per process ([`ModelCache`]: an absent one is looked for again after a minute). `Err` says why a
+/// model that is installed could not be used.
 pub fn open_default(home: Option<&Path>) -> Result<Option<Arc<dyn Embedder>>, String> {
-    static LOADED: OnceLock<Result<Option<Arc<dyn Embedder>>, String>> = OnceLock::new();
-    LOADED
-        .get_or_init(|| match locate(home) {
-            ModelSource::Disabled | ModelSource::Absent => Ok(None),
-            #[cfg(feature = "local-embeddings")]
-            ModelSource::File(p) => local::open(&p).map(Some),
-            #[cfg(feature = "local-embeddings")]
-            ModelSource::Embedded => local::open_bytes(EMBEDDED.unwrap_or_default()).map(Some),
-            #[cfg(not(feature = "local-embeddings"))]
-            _ => Err("this build has no embedding runtime".to_string()),
-        })
-        .clone()
+    static LOADED: ModelCache<dyn Embedder> = ModelCache::new();
+    LOADED.get(Instant::now(), || match locate(home) {
+        ModelSource::Disabled | ModelSource::Absent => Ok(None),
+        #[cfg(feature = "local-embeddings")]
+        ModelSource::File(p) => local::open(&p).map(Some),
+        #[cfg(feature = "local-embeddings")]
+        ModelSource::Embedded => local::open_bytes(EMBEDDED.unwrap_or_default()).map(Some),
+        #[cfg(not(feature = "local-embeddings"))]
+        _ => Err("this build has no embedding runtime".to_string()),
+    })
 }
 
 /// Scores how well passages answer a question, reading both together. Slower than an embedder, so it is applied to
@@ -138,20 +176,19 @@ pub fn locate_reranker(home: Option<&Path>) -> ModelSource {
     ModelSource::Absent
 }
 
-/// The installed reranker, loaded once per process. `Err` says why one that is installed could not be used.
+/// The installed reranker, loaded once per process and, when absent, looked for again after a minute, as [`open_default`]. `Err`
+/// says why one that is installed could not be used.
 pub fn open_default_reranker(home: Option<&Path>) -> Result<Option<Arc<dyn Reranker>>, String> {
-    static LOADED: OnceLock<Result<Option<Arc<dyn Reranker>>, String>> = OnceLock::new();
-    LOADED
-        .get_or_init(|| match locate_reranker(home) {
-            ModelSource::Disabled | ModelSource::Absent => Ok(None),
-            #[cfg(feature = "local-embeddings")]
-            ModelSource::File(p) => local::open_reranker(&p).map(Some),
-            #[cfg(feature = "local-embeddings")]
-            ModelSource::Embedded => local::open_reranker_bytes(EMBEDDED_RERANK.unwrap_or_default()).map(Some),
-            #[cfg(not(feature = "local-embeddings"))]
-            _ => Err("this build has no embedding runtime".to_string()),
-        })
-        .clone()
+    static LOADED: ModelCache<dyn Reranker> = ModelCache::new();
+    LOADED.get(Instant::now(), || match locate_reranker(home) {
+        ModelSource::Disabled | ModelSource::Absent => Ok(None),
+        #[cfg(feature = "local-embeddings")]
+        ModelSource::File(p) => local::open_reranker(&p).map(Some),
+        #[cfg(feature = "local-embeddings")]
+        ModelSource::Embedded => local::open_reranker_bytes(EMBEDDED_RERANK.unwrap_or_default()).map(Some),
+        #[cfg(not(feature = "local-embeddings"))]
+        _ => Err("this build has no embedding runtime".to_string()),
+    })
 }
 
 /// The id of the installed reranker, read from the package header without loading its weights.
@@ -289,6 +326,36 @@ mod tests {
         // One enormous line is cut, never carried whole, and never in the middle of a character.
         let wide = "é".repeat(1000);
         assert!(windows(&wide, 300, 16).iter().all(|p| p.len() <= 301));
+    }
+
+    /// A model installed after the process started is used without a restart: "none installed" is looked for again after
+    /// [`ABSENT_RECHECK`], while a loaded model and a real load error are kept.
+    #[test]
+    fn a_model_that_appears_after_start_is_used_without_a_restart() {
+        let home = tempfile::tempdir().unwrap();
+        let model = home.path().join(HOME_MODEL);
+        let looks = std::cell::Cell::new(0);
+        let look = || {
+            looks.set(looks.get() + 1);
+            Ok(model.is_file().then(|| Arc::new(testing::ConceptEmbedder::new(&[&["tide"]])) as Arc<dyn Embedder>))
+        };
+        let cache: ModelCache<dyn Embedder> = ModelCache::new();
+        let start = Instant::now();
+        assert!(cache.get(start, look).unwrap().is_none(), "no model yet");
+        std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+        std::fs::write(&model, b"weights").unwrap();
+        assert!(cache.get(start + Duration::from_secs(30), look).unwrap().is_none(), "within the minute the answer stands");
+        assert_eq!(looks.get(), 1, "and nothing is looked at");
+        let found = cache.get(start + ABSENT_RECHECK, look).unwrap().expect("the model is found once the minute is over");
+        assert_eq!((found.model_id(), looks.get()), ("test-concepts-v1", 2));
+        // Loaded, it is kept: no more looks, even when the file goes.
+        std::fs::remove_file(&model).unwrap();
+        assert!(cache.get(start + ABSENT_RECHECK * 10, look).unwrap().is_some());
+        assert_eq!(looks.get(), 2);
+        // A model that is installed but cannot be loaded is an error that stands: it is not loaded again every minute.
+        let broken: ModelCache<dyn Embedder> = ModelCache::new();
+        assert_eq!(broken.get(start, || Err("bad package".into())).err().as_deref(), Some("bad package"));
+        assert_eq!(broken.get(start + ABSENT_RECHECK * 10, || Ok(None)).err().as_deref(), Some("bad package"));
     }
 
     #[test]

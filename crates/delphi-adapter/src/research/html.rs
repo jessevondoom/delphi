@@ -422,6 +422,17 @@ pub fn plain_text(markdown: &str) -> String {
 mod tests {
     use super::*;
 
+    /// `specs/142` AC-15, the pinned output: this conversion's output for [`PAGE`] is pinned together with its version. Changing what
+    /// [`to_markdown`] makes of these bytes without raising [`EXTRACTOR_VERSION`] fails here; after raising it, pin the new hash beside
+    /// the new version.
+    #[test]
+    fn the_conversions_output_is_pinned_to_its_version() {
+        let m = to_markdown(PAGE, "https://en.wikipedia.org/wiki/Byzantine_fault", 10_000);
+        let i = to_markdown_with_images("<p>A <a href=\"/x\"><img src=\"https://example.org/a.png\" alt=\"tide\"></a> chart.</p>", "https://example.org/", 10_000);
+        let got = blake3::hash(format!("{}\0{:?}\0{}", m.markdown, m.title, i.markdown).as_bytes()).to_hex().to_string();
+        assert_eq!((EXTRACTOR_NAME, EXTRACTOR_VERSION, got.as_str()), ("html-markdown", "1", "b536dce2bba86f737f48327cd80a76f687c5f8236deb9e3057c366aada41b526"), "{:?}: the output changed; raise EXTRACTOR_VERSION and pin the new hash with it", m.markdown);
+    }
+
     const PAGE: &str = r##"<!doctype html><html><head><title>Byzantine fault &#8211; Wikipedia</title><style>p{}</style><script>alert(1)</script></head>
 <body><nav>Menu <a href="/x">skip</a></nav>
 <div class="mw-editsection">[edit]</div>

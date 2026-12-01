@@ -424,9 +424,13 @@ impl EngineService {
         use std::os::unix::fs::OpenOptionsExt;
         self.update.lock().unwrap_or_else(|e| e.into_inner()).child = Some(pid);
         if let Some(m) = self.update_marker() {
-            let _ = std::fs::remove_file(&m);
-            if let Ok(mut f) = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&m) {
-                let _ = writeln!(f, "{} {}", pid, (self.engine.clock_unix)());
+            // Written whole beside it, then renamed into place: a daemon that reads the marker never finds it there but empty (it
+            // would take that for no process, remove it, and start an apply beside a running one).
+            let tmp = m.with_extension("lock.tmp");
+            let _ = std::fs::remove_file(&tmp);
+            let written = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).and_then(|mut f| writeln!(f, "{} {}", pid, (self.engine.clock_unix)()));
+            if written.and_then(|()| std::fs::rename(&tmp, &m)).is_err() {
+                let _ = std::fs::remove_file(&tmp);
             }
         }
     }
@@ -984,7 +988,7 @@ mod tests {
         let rec = bin.path().join("rec");
         std::fs::create_dir(&rec).unwrap();
         let script = format!(
-            "#!/bin/sh\nrec='{}'\n{{ echo \"ARGV $*\"; echo \"PWD $(pwd)\"; echo \"TMP $TMPDIR\"; echo \"ENV $(env | cut -d= -f1 | sort | tr '\\n' ' ')\"; echo \"PATH $PATH\"; if [ -t 0 ]; then echo 'STDIN tty'; else echo 'STDIN none'; fi; }} >> \"$rec/calls\"\nif [ -e \"$rec/leakfd\" ]; then if [ -e \"/dev/fd/$(cat \"$rec/leakfd\")\" ]; then echo LEAK >> \"$rec/leak\"; else echo CLEAN >> \"$rec/leak\"; fi; fi\nif [ -e \"$rec/hang\" ]; then sleep 300 & echo $! > \"$rec/bgpid\"; sleep 300; fi\nif [ -e \"$rec/linger\" ]; then sleep 300 & echo $! > \"$rec/bgpid\"; fi\ncase \"$*\" in\n  *--check*) if [ -e \"$rec/slow\" ]; then while [ ! -e \"$rec/go\" ]; do sleep 0.05; done; fi; cat \"$rec/check.out\"; exit 0 ;;\n  *) cat \"$rec/apply.out\"; exit \"$(cat \"$rec/apply.code\")\" ;;\nesac\n",
+            "#!/bin/sh\nrec='{}'\n{{ echo \"ARGV $*\"; echo \"PWD $(pwd)\"; echo \"TMP $TMPDIR\"; echo \"ENV $(env | cut -d= -f1 | sort | tr '\\n' ' ')\"; echo \"PATH $PATH\"; if [ -t 0 ]; then echo 'STDIN tty'; else echo 'STDIN none'; fi; }} >> \"$rec/calls\"\nif [ -e \"$rec/leakfd\" ]; then n=$(cat \"$rec/leakfd\"); ( echo LEAK >> \"/dev/fd/$n\" ) 2>/dev/null; echo CHECKED >> \"$rec/leak\"; fi\nif [ -e \"$rec/hang\" ]; then sleep 300 & echo $! > \"$rec/bgpid\"; sleep 300; fi\nif [ -e \"$rec/linger\" ]; then sleep 300 & echo $! > \"$rec/bgpid\"; fi\ncase \"$*\" in\n  *--check*) if [ -e \"$rec/slow\" ]; then while [ ! -e \"$rec/go\" ]; do sleep 0.05; done; fi; cat \"$rec/check.out\"; exit 0 ;;\n  *) cat \"$rec/apply.out\"; exit \"$(cat \"$rec/apply.code\")\" ;;\nesac\n",
             rec.display()
         );
         let exe = bin.path().join("delphi");
@@ -1347,16 +1351,34 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn the_child_inherits_no_descriptor_above_two() {
         let r = rig(vec![key(KEY, &["read", "update"], true)]);
-        let f = std::fs::File::open("/dev/null").unwrap();
-        use std::os::fd::AsRawFd;
-        // A descriptor that is not close-on-exec, as the daemon's lock and readiness descriptors are.
-        let leaked = unsafe { libc::fcntl(f.as_raw_fd(), libc::F_DUPFD, 200) };
+        // A descriptor that is not close-on-exec, as the daemon's lock and readiness descriptors are: the write end of a pipe whose
+        // read end this test keeps. The stand-in writes into the number it is given; only that very descriptor carries the words here.
+        // (Asking whether the number is open in the child says nothing: the shell running the stand-in holds its script at 255, and
+        // with 200-254 taken by other tests of a loaded run, the number given was 255, a false "leak".)
+        let mut fds = [0i32; 2];
+        // SAFETY: plain pipe(2) and fcntl(2) on the descriptors it returned.
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        let leaked = unsafe {
+            libc::fcntl(fds[0], libc::F_SETFD, libc::FD_CLOEXEC);
+            libc::fcntl(fds[0], libc::F_SETFL, libc::O_NONBLOCK);
+            let high = libc::fcntl(fds[1], libc::F_DUPFD, 200);
+            libc::close(fds[1]);
+            high
+        };
         assert!(leaked >= 200);
         std::fs::write(r.rec.join("leakfd"), leaked.to_string()).unwrap();
         r.svc.update_check_now().await;
         let seen = std::fs::read_to_string(r.rec.join("leak")).unwrap();
-        unsafe { libc::close(leaked) };
-        assert_eq!(seen.trim(), "CLEAN", "the descriptor was open in the child");
+        let mut buf = [0u8; 64];
+        // SAFETY: a read into a buffer of its own length, then the two descriptors this test made are closed.
+        let got = unsafe {
+            libc::close(leaked);
+            let n = libc::read(fds[0], buf.as_mut_ptr().cast(), buf.len());
+            libc::close(fds[0]);
+            n
+        };
+        assert_eq!(seen.trim(), "CHECKED", "the stand-in ran its check once");
+        assert!(got <= 0, "the descriptor was open in the child: it wrote {:?}", String::from_utf8_lossy(&buf[..got.max(0) as usize]));
     }
 
     /// Item 7: any key waits after an apply, longer after an install than after a failure, and the wall clock is no part of it.
@@ -1535,10 +1557,11 @@ mod tests {
         // A running apply writes its marker (0600, pid and time) and removes it at the end.
         r.svc.update_check_now().await;
         std::fs::write(r.rec.join("hang"), "").unwrap();
-        r.svc.set_update_limit(Duration::from_secs(3));
         r.svc.app_update_apply(KEY, json!({})).await.unwrap();
+        // The child hangs until the test ends it, so the marker is looked at while it surely runs (with a time limit of a few seconds
+        // instead, a test thread held up that long on a loaded machine saw the apply end before it looked).
         let end = std::time::Instant::now() + Duration::from_secs(30);
-        while !marker.exists() {
+        while !marker.exists() || r.svc.update.lock().unwrap().child.is_none() {
             assert!(std::time::Instant::now() < end, "no marker while the child runs");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -1547,6 +1570,7 @@ mod tests {
         let (pid, at): (i32, i64) = (words.next().unwrap().parse().unwrap(), words.next().unwrap().parse().unwrap());
         assert!(pid > 0 && at > 0, "{text}");
         assert_eq!(std::fs::metadata(&marker).unwrap().permissions().mode() & 0o777, 0o600);
+        r.svc.update_shutdown().await;
         r.wait("app.update_refused", 1).await;
         assert!(!marker.exists(), "the marker is removed when the apply ends");
 

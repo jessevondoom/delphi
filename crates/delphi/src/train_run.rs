@@ -2186,10 +2186,13 @@ mod tests {
         }
         assert!(!fs::read_to_string(tpl.join("workspaces/train/config.toml")).unwrap().contains("routing"), "the template is untouched");
         assert_eq!(Row::from_json(&rows[1].to_json()).unwrap().routing.as_deref(), Some("discovered"), "rows.jsonl keeps the arm's routing");
-        // A cap below the run's 1,000 tokens: the run ends before a look, and is failed for going over.
+        // A cap below the run's 1,000 tokens: the run ends before a look, and is failed for going over. No look is due during the run
+        // (the first is an hour away), so it is the check after the run that catches it, however long a loaded machine takes to run it.
         config.token_caps = BTreeMap::from([("s".to_string(), 999)]);
+        let poll = std::mem::replace(&mut config.cap_poll, Duration::from_secs(3600));
         let (rows, _) = run_all(&config, &[&c]);
         assert!(rows.iter().all(|r| r.passed == Some(false) && r.gate.capped && r.failed_checks.iter().any(|f| f.contains("went over its token cap: 1000 tokens, cap 999"))), "{:?}", rows);
+        config.cap_poll = poll;
         // A run still going when a look finds it over its cap is stopped there: graded, not passed.
         config.env.push(("FAKE_SLEEP".into(), "20".into()));
         let started = Instant::now();

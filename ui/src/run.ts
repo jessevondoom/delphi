@@ -479,8 +479,10 @@ async function ratify(ctx: Ctx, args: string[]): Promise<string> {
     if (!p) return `no proposal #${n}`;
     if (act === 'show') return `${p.id} — ${p.summary}${alignmentLines(p)}\n${p.diff || '(no diff for this kind of change)'}`;
     const method = act === 'reject' ? 'ratify.reject' : 'ratify.apply';
-    await ctx.cmd.call(method, { id: p.id, expected_blake3: p.live_blake3 ?? p.ratified_blake3 });
+    const done = await ctx.cmd.call(method, { id: p.id, expected_blake3: p.live_blake3 ?? p.ratified_blake3 });
     if (p.live_blake3) lastRatify.splice(n - 1, 1);
-    return `${method === 'ratify.apply' ? 'ratified' : 'rejected'} ${p.id}`;
+    // A ratified change the daemon reads only when it starts: the daemon names it, and says a restart is needed.
+    const restart = typeof done?.restart === 'string' ? `\n${sanitize(done.restart)}` : '';
+    return `${method === 'ratify.apply' ? 'ratified' : 'rejected'} ${p.id}${restart}`;
   } catch (e) { return errText(e); }
 }

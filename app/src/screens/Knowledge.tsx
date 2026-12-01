@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { DocView } from '../DocView.tsx';
+import { RetrievalQuality } from '../RetrievalQuality.tsx';
 import type { Bridge } from '../bridge.ts';
 import { dayOf, docInAddress, headingOf, listTarget, searchTarget, sourceWords, titleOf, type Collection, type DocRow, type Hit, type SearchBody } from '../kb.ts';
 import type { Info, OState } from '../types.ts';
@@ -99,6 +100,7 @@ export function Knowledge({ bridge, info, state, light, ask }: Props) {
               </button>
             ))}
           </section>
+          <RetrievalQuality bridge={bridge} />
         </div>
       </main>
     );

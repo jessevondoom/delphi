@@ -1472,11 +1472,14 @@ pub struct PagesConfig {
     /// (and, through the bridge, `[bridge.jobs] pages`) allows, with citable evidence and page budget left (`specs/144` §2.5 item 6). The
     /// seed calls no model. `false` turns the trigger off.
     pub build_after_research: bool,
+    /// Pages due because the writer's role changed that the idle rebuild takes in one day, oldest first, inside `per_day` and the page
+    /// budget (`specs/139` §2.6 item 5). `delphi pages rebuild --stale-writer` rebuilds the rest at once.
+    pub stale_writer_per_day: u32,
 }
 
 impl Default for PagesConfig {
     fn default() -> Self {
-        PagesConfig { enabled: true, external: PagesExternal::Ask, max_tokens: 3000, long_max_tokens: 8000, external_ttl_secs: 7 * 86_400, per_day: 20, week_tokens: 600_000, min_ttl_days: 1, max_ttl_days: 365, auto_rebuild: false, build_after_research: true }
+        PagesConfig { enabled: true, external: PagesExternal::Ask, max_tokens: 3000, long_max_tokens: 8000, external_ttl_secs: 7 * 86_400, per_day: 20, week_tokens: 600_000, min_ttl_days: 1, max_ttl_days: 365, auto_rebuild: false, build_after_research: true, stale_writer_per_day: 3 }
     }
 }
 
@@ -2546,6 +2549,8 @@ pub(crate) mod tests {
         assert!(d.enabled && d.external == PagesExternal::Ask);
         assert!(d.build_after_research, "specs/139 §2.5 item 3: the seed is written when research ends unless it is turned off");
         assert!(!Config::parse(&format!("{}\n[library.pages]\nbuild_after_research = false\n", SAMPLE)).unwrap().library.pages.build_after_research);
+        assert_eq!(d.stale_writer_per_day, 3, "specs/139 §2.6 item 5: three a day");
+        assert_eq!(Config::parse(&format!("{}\n[library.pages]\nstale_writer_per_day = 0\n", SAMPLE)).unwrap().library.pages.stale_writer_per_day, 0);
         assert!(!d.auto_rebuild, "specs/144 §2.7 item 5: no idle rebuild unless it is turned on");
         assert!(Config::parse(&format!("{}\n[library.pages]\nauto_rebuild = true\n", SAMPLE)).unwrap().library.pages.auto_rebuild);
         assert_eq!((d.max_tokens, d.external_ttl_secs, d.per_day, d.min_ttl_days, d.max_ttl_days), (3000, 7 * 86_400, 20, 1, 365));

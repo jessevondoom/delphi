@@ -2959,13 +2959,17 @@ pub fn embed_in_background(home: &Path, ws: &Path) {
     }
     let (home, db) = (home.to_path_buf(), db_path(ws));
     std::thread::spawn(move || {
-        let _ = (|| -> Result<(), KbError> {
+        let done = (|| -> Result<(), KbError> {
             let mut kb = Kb::open(&db)?;
             if attach_default(&home, &mut kb)? {
                 kb.embed_pending(&mut |_, _| {})?;
             }
             Ok(())
         })();
+        // Nobody waits for this thread, so a failure is written to the central log (`specs/039`) or it is never seen.
+        if let Err(e) = done {
+            delphi_core::elog::error("engine", "kb_background_embed_failed", &e.to_string(), serde_json::json!({"phase": "embed"}));
+        }
         BACKGROUND_EMBEDDING.store(false, Ordering::SeqCst);
     });
 }

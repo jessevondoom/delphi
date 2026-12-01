@@ -527,6 +527,21 @@ struct RedirectRec {
 mod tests {
     use super::*;
     use delphi_core::provenance::Tier;
+
+    /// `specs/142` AC-15, the pinned output: the extractor's output for a fixed page is pinned together with its version. Changing what
+    /// [`extract_text`] makes of these bytes without raising [`EXTRACTOR_VERSION`] fails here; after raising it, pin the new hash beside
+    /// the new version, and `delphi sources reextract --all --apply` makes the stored texts again.
+    #[test]
+    fn the_extractors_output_is_pinned_to_its_version() {
+        const FIXTURE: &str = "<!doctype html><html><head><title>Tides &amp; currents</title><meta charset=\"utf-8\"><style>p{color:red}</style>\
+<script>var x = '<p>not text</p>';</script></head><body><!-- a comment --><noscript>enable scripts</noscript><template><p>later</p></template>\
+<nav>Menu</nav><h1>Tides</h1><p>The tide turns <b>twice</b> a day&nbsp;in this bay &lt;mostly&gt;.</p>\n\n<p>It is &quot;highest&quot; at the full moon &#39;usually&#39;.</p>\
+<ul><li>one</li><li>two</li></ul><SCRIPT type=\"text/javascript\">alert(1)</SCRIPT ><footer>© 2026</footer></body></html>";
+        let (title, text) = extract_text(FIXTURE.as_bytes(), "text/html");
+        let plain = extract_text(b"  The tide turns.\n\nTwice a day.\n", "text/plain");
+        let got = sha256_hex(format!("{title}\0{text}\0{}\0{}", plain.0, plain.1).as_bytes());
+        assert_eq!((EXTRACTOR_NAME, EXTRACTOR_VERSION, got.as_str()), ("fact-fetch-text", "1", "7c36a8799f89e6d4838c6ad8020dd532a802e40fa50ff4c4b242dc4adfd15687"), "title {title:?}, text {text:?}: the output changed; raise EXTRACTOR_VERSION and pin the new hash with it");
+    }
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::Arc;

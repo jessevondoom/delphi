@@ -7,8 +7,8 @@
 //!
 //! **What carries no marker, by a code test:** headings; the `Contents` and `See also` sections and the hatnote, which code writes
 //! ([`strip_code_written`] takes a draft's own copies out, [`code_written`] writes them); and a lead-in ending in `:` that is on the
-//! fixed list [`LEAD_INS`]. Any other lead-in is a sentence and needs a marker (`a lead-in that states a fact`); without one, the
-//! deletion pass cuts it when every item of its list carries a marker (`specs/144` §12 item 3), and otherwise it fails.
+//! fixed list [`LEAD_INS`]. Any other lead-in is a sentence and needs a marker (`a lead-in that states a fact`); without one, it is
+//! a unit with no marker, which stays and is marked (A4, `specs/144` §13 item 2: A1's deletion pass no longer runs).
 //!
 //! **What the parse cannot place** fails (`a construct the page check cannot read`): raw HTML, an image with a descriptive text, a
 //! footnote, a fenced block. Search pages are not parsed: they keep `specs/057` as it is.
@@ -107,8 +107,6 @@ pub struct Parsed {
     pub findings: Vec<String>,
     /// What failed the marker rule or could not be read, one by one, with the whole text (`specs/144` §10 item 1).
     pub failing: Vec<Failing>,
-    /// The paragraphs of prose and the list items, by their lines in the body: what the deletion pass may cut ([`drop_uncited`]).
-    pub blocks: Vec<Block>,
 }
 
 /// A unit that fails the marker rule, or a construct the parse cannot read (no unit: `n` is `None`, and `after` is the unit before it).
@@ -120,16 +118,6 @@ pub struct Failing {
     pub what: String,
     /// The whole unit or line, not cut short.
     pub text: String,
-}
-
-/// A part of the body the deletion pass looks at, by its lines `[start, end)`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Block {
-    /// A paragraph of prose: each sentence, its unit number (none for a lead-in on the fixed list) and whether code may delete it (it
-    /// has no marker and is not a lead-in).
-    Prose { lines: (usize, usize), quote: bool, sentences: Vec<(String, Option<usize>, bool)> },
-    /// A list item or a `Key terms` line, with its unit number and whether it has no marker.
-    Item { lines: (usize, usize), n: usize, uncited: bool },
 }
 
 fn norm(s: &str) -> String {
@@ -330,36 +318,6 @@ pub fn fixed_lead_in(sentence: &str) -> bool {
 
 /// Parse a topic page's body (a draft without the parts code writes) into its units, with what the check refuses.
 pub fn parse(body: &str) -> Parsed {
-    parse_with(body, true)
-}
-
-/// Does every item of the list that starts at `lines[from..]` (after any blank lines) carry a marker? `false` when no list follows.
-fn list_all_cited(lines: &[&str], from: usize) -> bool {
-    let mut i = from;
-    let mut items = 0usize;
-    loop {
-        while i < lines.len() && lines[i].trim().is_empty() {
-            i += 1;
-        }
-        let Some(item) = lines.get(i).and_then(|l| list_item(l)) else { break };
-        let mut text = item.to_string();
-        i += 1;
-        while i < lines.len() && !lines[i].trim().is_empty() && lines[i].starts_with([' ', '\t']) && list_item(lines[i]).is_none() {
-            text.push(' ');
-            text.push_str(lines[i].trim());
-            i += 1;
-        }
-        if markers(&text).is_empty() {
-            return false;
-        }
-        items += 1;
-    }
-    items > 0
-}
-
-/// [`parse`], with whether an unmarked lead-in not on the fixed list over a fully cited list may be deleted (`specs/144` §12 item 3).
-/// The deletion pass's later rounds pass `false`: a lead-in whose list had an uncited item fails, even once that item is cut.
-fn parse_with(body: &str, lead_ins_deletable: bool) -> Parsed {
     let mut p = Parsed::default();
     let mut section = 0usize;
     let mut in_key_terms = false;
@@ -468,7 +426,6 @@ fn parse_with(body: &str, lead_ins_deletable: bool) -> Parsed {
         }
         if let Some(item) = list_item(l) {
             let mut text = item.to_string();
-            let start = i;
             i += 1;
             // Continuation lines of the item: indented, not blank, not another item.
             while i < lines.len() && !lines[i].trim().is_empty() && lines[i].starts_with([' ', '\t']) && list_item(lines[i]).is_none() {
@@ -476,15 +433,11 @@ fn parse_with(body: &str, lead_ins_deletable: bool) -> Parsed {
                 text.push_str(lines[i].trim());
                 i += 1;
             }
-            let n = push(&mut p, if in_key_terms { UnitKind::KeyTerm } else { UnitKind::Item }, &text, section);
-            let uncited = p.units[n - 1].cites.is_empty();
-            p.blocks.push(Block::Item { lines: (start, i), n, uncited });
+            push(&mut p, if in_key_terms { UnitKind::KeyTerm } else { UnitKind::Item }, &text, section);
             continue;
         }
         // A paragraph of prose (a quotation block's lines are prose too): up to a blank line, a heading, a list, a table or an image.
         let mut para: Vec<&str> = Vec::new();
-        let start = i;
-        let quote = t.starts_with('>');
         while i < lines.len() {
             let x = lines[i].trim();
             if x.is_empty() || (x.len() >= 3 && x.chars().all(|c| c == '-')) || heading(lines[i]).is_some() || table_line(x) || list_item(lines[i]).is_some() || image_line(x).is_some() || x.starts_with("```") || is_hatnote(lines[i]) {
@@ -507,11 +460,9 @@ fn parse_with(body: &str, lead_ins_deletable: bool) -> Parsed {
         let leads = list_item(next).is_some() || table_line(next.trim());
         let all = sentences(&joined);
         let last = all.len().saturating_sub(1);
-        let mut kept: Vec<(String, Option<usize>, bool)> = Vec::new();
         for (k, s) in all.iter().enumerate() {
             let lead_in = k == last && leads && strip_markers(s).trim_end().ends_with(':');
             if lead_in && fixed_lead_in(s) {
-                kept.push((s.clone(), None, false));
                 continue;
             }
             if lead_in && markers(s).is_empty() {
@@ -519,154 +470,12 @@ fn parse_with(body: &str, lead_ins_deletable: bool) -> Parsed {
                 let n = p.units.len() + 1;
                 p.failing.push(Failing { n: Some(n), after: n - 1, what: LEAD_IN_FACT.into(), text: s.clone() });
                 p.units.push(Unit { n, kind: UnitKind::Sentence, text: s.clone(), cites: Vec::new(), section });
-                // Deleted only when every item of its list carries a marker (§12 item 3): the list then stands on its own markers.
-                // Otherwise it stays, and fails: its list would be left without what introduces it.
-                let deletable = lead_ins_deletable && list_item(next).is_some() && list_all_cited(&lines, i);
-                kept.push((s.clone(), Some(n), deletable));
                 continue;
             }
-            let n = push(&mut p, UnitKind::Sentence, s, section);
-            let uncited = p.units[n - 1].cites.is_empty();
-            kept.push((s.clone(), Some(n), uncited));
+            push(&mut p, UnitKind::Sentence, s, section);
         }
-        p.blocks.push(Block::Prose { lines: (start, i), quote, sentences: kept });
     }
     p
-}
-
-/// How an attempt fails when the deletion pass leaves the lead (the text before the first `## ` section) with no sentence (`specs/144`
-/// §10 item 2).
-pub const NO_CITED_LEAD: &str = "no cited lead";
-/// How an attempt fails when a unit that opens with a pronoun follows a deleted unit in its paragraph (§10 item 4).
-pub const PRONOUN_STRANDED: &str = "a pronoun left without its subject";
-/// How an attempt fails when the deletion pass cuts more than [`MAX_DELETED_PERCENT`] of the draft's units (§10 item 4).
-pub const TOO_MUCH_DELETED: &str = "too much deleted";
-/// The most of a draft's units, in percent, the deletion pass may cut before the attempt fails.
-pub const MAX_DELETED_PERCENT: usize = 25;
-/// The words that, opening a unit, need the unit before it (§10 item 4).
-pub const PRONOUNS: [&str; 7] = ["It", "This", "They", "These", "Such", "He", "She"];
-/// What the rewrite brief says after the units that fail the marker rule (§10 item 1).
-pub const MARKER_REPAIR: &str = "The units above fail the marker rule: delete each, unless a record you were given states that unit itself; do not attach a nearby marker. Add no new statement without a marker.";
-
-/// What the deletion pass did to a draft ([`drop_uncited`]).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Dropped {
-    /// The draft without the units it cut.
-    pub body: String,
-    /// How many units it cut (`dropped_uncited`).
-    pub dropped: usize,
-    /// The numbers, in the draft as the writer wrote it, of the units it cut.
-    pub deleted: Vec<usize>,
-    /// What fails the attempt because of the cut: [`NO_CITED_LEAD`], [`PRONOUN_STRANDED`], [`TOO_MUCH_DELETED`].
-    pub findings: Vec<String>,
-}
-
-fn opens_with_pronoun(sentence: &str) -> bool {
-    let t = strip_markers(sentence).replace(['*', '_', '"', '“', '('], "");
-    let first: String = t.trim_start().chars().take_while(|c| c.is_alphabetic()).collect();
-    PRONOUNS.contains(&first.as_str())
-}
-
-/// The sentences of the lead: the units before the first `## ` heading that are sentences.
-fn lead_sentences(p: &Parsed) -> usize {
-    p.units.iter().take_while(|u| !(u.kind == UnitKind::Heading && u.text.starts_with("## "))).filter(|u| u.kind == UnitKind::Sentence).count()
-}
-
-/// One round of the cut: the body without the deletable units, how many it cut and their numbers, and the pronouns it stranded.
-fn drop_round(body: &str, p: &Parsed) -> (String, usize, Vec<usize>, Vec<String>) {
-    let lines: Vec<&str> = body.lines().collect();
-    let mut out: Vec<Option<String>> = lines.iter().map(|l| Some(l.to_string())).collect();
-    let mut dropped = 0usize;
-    let mut deleted = Vec::new();
-    let mut stranded = Vec::new();
-    for b in &p.blocks {
-        match b {
-            Block::Item { lines: (s, e), n, uncited: true } => {
-                (*s..*e).for_each(|k| out[k] = None);
-                dropped += 1;
-                deleted.push(*n);
-            }
-            Block::Item { .. } => {}
-            Block::Prose { lines: (s, e), quote, sentences } => {
-                if !sentences.iter().any(|x| x.2) {
-                    continue;
-                }
-                let mut kept: Vec<&str> = Vec::new();
-                for (k, (text, n, cut)) in sentences.iter().enumerate() {
-                    if *cut {
-                        dropped += 1;
-                        deleted.extend(n);
-                        continue;
-                    }
-                    if k > 0 && sentences[k - 1].2 && opens_with_pronoun(text) {
-                        stranded.push(format!("{}: {}", PRONOUN_STRANDED, text));
-                    }
-                    kept.push(text);
-                }
-                (*s..*e).for_each(|k| out[k] = None);
-                if !kept.is_empty() {
-                    out[*s] = Some(format!("{}{}", if *quote { "> " } else { "" }, kept.join(" ")));
-                }
-            }
-        }
-    }
-    let mut t = out.into_iter().flatten().collect::<Vec<_>>().join("\n").trim().to_string();
-    while t.contains("\n\n\n") {
-        t = t.replace("\n\n\n", "\n\n");
-    }
-    (t + "\n", dropped, deleted, stranded)
-}
-
-/// The deletion pass (`specs/144` §10 item 2), run by code on every draft before the page check and the validator: every body sentence,
-/// list item and `Key terms` line with no marker is deleted, and so is an unmarked lead-in over a list whose every item carries a marker
-/// (§12 item 3). A table row, a figure caption, a heading, any other lead-in that states a fact and what code writes are never deleted
-/// (each that fails still fails). Code adds nothing. The cut fails the attempt when it leaves the
-/// lead with no sentence, leaves a pronoun without the unit before it, or cuts more than [`MAX_DELETED_PERCENT`] of the draft's units.
-pub fn drop_uncited(body: &str) -> Dropped {
-    let first = parse(body);
-    let total = first.units.iter().filter(|u| u.kind != UnitKind::Heading).count();
-    let (mut cur, mut dropped, deleted, mut stranded) = drop_round(body, &first);
-    // A lead-in on the fixed list whose items were all cut is left introducing nothing: it is a sentence with no marker now, and goes too.
-    for _ in 0..3 {
-        let p = parse_with(&cur, false);
-        if !p.blocks.iter().any(|b| matches!(b, Block::Item { uncited: true, .. }) || matches!(b, Block::Prose { sentences, .. } if sentences.iter().any(|x| x.2))) {
-            break;
-        }
-        let (next, n, _, more) = drop_round(&cur, &p);
-        cur = next;
-        dropped += n;
-        stranded.extend(more);
-    }
-    if dropped == 0 {
-        return Dropped { body: body.to_string(), ..Default::default() };
-    }
-    let mut findings = Vec::new();
-    if lead_sentences(&first) > 0 && lead_sentences(&parse(&cur)) == 0 {
-        findings.push(NO_CITED_LEAD.to_string());
-    }
-    findings.extend(stranded);
-    if dropped * 100 > total * MAX_DELETED_PERCENT {
-        findings.push(format!("{}: {} of the draft's {} units had no marker (at most {}% may be deleted)", TOO_MUCH_DELETED, dropped, total, MAX_DELETED_PERCENT));
-    }
-    Dropped { body: cur, dropped, deleted, findings }
-}
-
-/// The rewrite brief's list of what fails the marker rule (`specs/144` §10 item 1): each unit by its number in `draft` (the draft as the
-/// writer wrote it) and its whole text, then [`MARKER_REPAIR`]. Units in `deleted` are left out; a construct that cannot be read is named
-/// by the unit it follows. Empty when nothing fails the rule.
-pub fn marker_findings(draft: &Parsed, deleted: &[usize]) -> Vec<String> {
-    let mut out = Vec::new();
-    for f in &draft.failing {
-        match f.n {
-            Some(n) if deleted.contains(&n) => {}
-            Some(n) => out.push(format!("{}: unit {} ({}): {}", f.what, n, draft.units[n - 1].kind.as_str(), f.text)),
-            None => out.push(format!("{}, after unit {}: {}", f.what, f.after, f.text)),
-        }
-    }
-    if !out.is_empty() {
-        out.push(MARKER_REPAIR.to_string());
-    }
-    out
 }
 
 /// The rule text of `specs/144` §2.3 item 3, word for word in the writer's brief and the validator's contract.
@@ -1146,53 +955,6 @@ mod tests {
             assert!(p.findings.iter().any(|f| f.starts_with(UNREADABLE)), "{body}: {:?}", p.findings);
         }
         assert!(parse("# T\n\n![Chart](lib:s-1/c.png)\n*Figure 1: Lag [c-1].*\n").findings.is_empty());
-    }
-
-    /// `specs/144` §10 item 2: code deletes a sentence, a list item and a `Key terms` line with no marker, and nothing else: a table row,
-    /// a caption, a heading and a lead-in that states a fact stay (and still fail). A lead-in on the fixed list whose items all went goes
-    /// too. The units still failing are listed by their number in the draft as written, with their whole text.
-    #[test]
-    fn the_deletion_pass_cuts_only_sentences_items_and_key_terms() {
-        let body = "# Tides\n\nTides lag in a shallow estuary [c-1]. The lag grows in spring. Spring tides are higher [c-1].\n\n## Parts\n\nThe main parts are:\n\n- The bar\n- The spit\n\nGauges show the lag doubled:\n\n- The quay [c-2]\n- The pier\n\n| Place | Lag |\n| :-- | :-- |\n| Quay | 2 h |\n\n![Chart](lib:s-1/chart.png)\n*Figure 1: The lag by month.*\n\n## Key terms\n\n- **Bar**: a ridge of sand [c-2]\n- **Lag**: the delay\n";
-        let d = drop_uncited(body);
-        assert_eq!(d.dropped, 6, "{}", d.body);
-        for gone in ["The lag grows", "The bar", "The spit", "The main parts are:", "the delay", "The pier"] {
-            assert!(!d.body.contains(gone), "{gone}: {}", d.body);
-        }
-        for kept in ["Tides lag in a shallow estuary [c-1]. Spring tides are higher [c-1].", "Gauges show the lag doubled:", "| Quay | 2 h |", "*Figure 1: The lag by month.*", "## Key terms", "- **Bar**: a ridge of sand [c-2]"] {
-            assert!(d.body.contains(kept), "{kept}: {}", d.body);
-        }
-        assert!(d.findings.is_empty() || d.findings.iter().all(|f| f.starts_with(TOO_MUCH_DELETED)), "{:?}", d.findings);
-        let left = parse(&d.body);
-        assert_eq!(left.findings.len(), 3, "the lead-in, the row and the caption still fail: {:?}", left.findings);
-        let listed = marker_findings(&parse(body), &d.deleted);
-        assert_eq!(listed.len(), 4, "{listed:#?}");
-        assert!(listed[0].starts_with(LEAD_IN_FACT) && listed[0].contains("Gauges show the lag doubled:"), "{listed:#?}");
-        assert!(listed.iter().any(|l| l == &format!("{}: unit 11 (table row): | Quay | 2 h |", NO_CITATION)), "{listed:#?}");
-        assert_eq!(listed[3], MARKER_REPAIR);
-        // Nothing to cut: the draft is left as it is.
-        let clean = "# Tides\n\nTides lag [c-1].\n";
-        assert_eq!(drop_uncited(clean), Dropped { body: clean.into(), ..Default::default() });
-    }
-
-    /// AC-A3 item 3: an unmarked lead-in not on the fixed list is deleted when every item of its list carries a marker; over a list with
-    /// an uncited item it stays and fails, even after that item is cut.
-    #[test]
-    fn a_lead_in_over_a_fully_cited_list_is_deleted() {
-        let cited = "# Tides\n\nTides lag in a shallow estuary [c-1].\n\nThe gauges along the harbour record:\n\n- The lag at the quay [c-1]\n- The lag at the pier\n  in spring [c-2]\n";
-        let d = drop_uncited(cited);
-        assert_eq!(d.dropped, 1, "{}", d.body);
-        assert!(!d.body.contains("The gauges along the harbour record:") && d.body.contains("- The lag at the quay [c-1]"), "{}", d.body);
-        assert!(parse(&d.body).findings.is_empty(), "{:?}", parse(&d.body).findings);
-        assert!(marker_findings(&parse(cited), &d.deleted).is_empty());
-        let uncited = "# Tides\n\nTides lag in a shallow estuary [c-1].\n\nThe gauges along the harbour record:\n\n- The lag at the quay [c-1]\n- The lag at the pier\n";
-        let d = drop_uncited(uncited);
-        assert!(d.body.contains("The gauges along the harbour record:") && !d.body.contains("the pier"), "{}", d.body);
-        let left = parse(&d.body);
-        assert!(left.findings.len() == 1 && left.findings[0].starts_with(LEAD_IN_FACT), "{:?}", left.findings);
-        // A lead-in over a table is not a list's: it still fails.
-        let table = "# Tides\n\nTides lag [c-1].\n\nThe gauges record:\n\n| Place | Lag |\n| :-- | :-- |\n| Quay | 2 h [c-1] |\n";
-        assert!(parse(&drop_uncited(table).body).findings.iter().any(|f| f.starts_with(LEAD_IN_FACT)));
     }
 
     /// Code writes the hatnote, `Contents` and `See also`; a draft's own copies are taken out first.

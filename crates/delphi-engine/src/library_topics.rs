@@ -373,6 +373,15 @@ pub const CANCELLED: &str = "cancelled: the key that asked for it was revoked";
 /// expand at idle"). Only a writer's page ends it; a rebuild with no writer, or with nothing for one, writes no new seed version.
 pub const SEED_EXPANSION: &str = "a seed page, due for the writer's expansion";
 
+/// Why a written page is due when the writer's pack changed (`specs/139` §2.6 item 4).
+pub const WRITER_CHANGED: &str = "the writer role changed";
+
+/// Where the idle rebuilds of pages due because the writer changed are counted, by day (`specs/139` §2.6 item 5).
+pub const STALE_WRITER_FILE: &str = "stale-writer.json";
+
+/// The record's field that says what a written page was built with (`specs/139` §2.6 item 3).
+pub const BUILT_WITH: &str = "built_with";
+
 /// The record's mark on a topic whose writer's expansion is queued for the next idle time (`specs/139` §2.5 item 1): the time it was
 /// queued. The idle rebuild takes queued topics first, the earliest first; a writer's page, or a seed the writer could not expand,
 /// clears it.
@@ -1177,6 +1186,14 @@ impl Library {
                 return Some("a label of its material changed".into());
             }
         }
+        // The writer changed (`specs/139` §2.6 item 4): a written page built under another writer pack than the one a long page's call
+        // carries now. The pack is made from the ratified store only, so only a change the operator ratified can do this. A page with no
+        // `built_with` (a seed, or one built before it was recorded) is not due for it; a change of the validator's pack never is (item 6).
+        if let (Some(was), Some(ws)) = (side[BUILT_WITH]["writer_pack"].as_str(), ctx.ws) {
+            if side["outcome"].as_str() != Some(Outcome::Seed.as_str()) && self.writer_pack_now(ws).is_some_and(|now| now != was) {
+                return Some(WRITER_CHANGED.into());
+            }
+        }
         if side["valid_until"].as_u64().is_some_and(|u| ctx.now > u) {
             return Some(format!("its lifetime ended on {}", page_meta::ymd(side["valid_until"].as_u64().unwrap_or(0))));
         }
@@ -1184,6 +1201,41 @@ impl Library {
             return Some(SEED_EXPANSION.into());
         }
         None
+    }
+
+    /// The writer's pack a long page's call would carry now in the workspace `ws` ([`crate::role_call::writer_pack_now`]), read once per
+    /// library value. `None` when the call could not be made (the skill missing, a file that fails its lock): nothing is then due for it.
+    pub fn writer_pack_now(&self, ws: &Path) -> Option<String> {
+        self.writer_pack
+            .get_or_init(|| {
+                let home = self.root().parent()?.to_path_buf();
+                crate::role_call::writer_pack_now(&crate::workspace::WorkspacePaths { home, dir: ws.to_path_buf() })
+            })
+            .clone()
+    }
+
+    /// The pages due because the writer changed that the idle rebuild tried today (`specs/139` §2.6 item 5), in the order it tried them.
+    /// A page tried once is not tried again the same day, whether or not its writer's page landed.
+    pub fn stale_writer_tried(&self, now: u64) -> Vec<String> {
+        let v: Value = std::fs::read(self.pages_dir().join(STALE_WRITER_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+        if v["day"].as_u64() != Some(now / 86_400) {
+            return Vec::new();
+        }
+        v["tried"].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect()
+    }
+
+    /// How many pages due because the writer changed were rebuilt at idle today.
+    pub fn stale_writer_today(&self, now: u64) -> u32 {
+        self.stale_writer_tried(now).len() as u32
+    }
+
+    /// Count one idle rebuild of `slug`, due because the writer changed.
+    pub fn count_stale_writer(&self, now: u64, slug: &str) {
+        let mut tried = self.stale_writer_tried(now);
+        tried.push(slug.to_string());
+        if self.ensure().is_ok() {
+            let _ = std::fs::write(self.pages_dir().join(STALE_WRITER_FILE), json!({"day": now / 86_400, "tried": tried}).to_string());
+        }
     }
 
     /// A record of a topic's material as the library or the index holds it now, printed as `material` keeps it (`specs/117` §2 item 4).
@@ -1307,7 +1359,14 @@ impl Library {
         if r.cancel.is_some_and(|c| !c.commit()) {
             return Err(CANCELLED.into());
         }
-        lib.topic_store(r.slug, side, &g, checked, proposal.as_ref(), r.now, r.settings, &r.gaps, None)
+        // What the page was built with (`specs/139` §2.6 item 3): the writer's role text and model, the validator's pack and model.
+        let built_with = json!({
+            "writer_pack": writer.pack(),
+            "writer_model": writer.identity().strip_prefix("writer/").map(String::from),
+            "validator_pack": validator.pack(),
+            "validator_model": (!checked.verdict.model.is_empty()).then(|| checked.verdict.model.clone()),
+        });
+        lib.topic_store(r.slug, side, &g, checked, proposal.as_ref(), r.now, r.settings, &r.gaps, None, Some(built_with))
     }
 
     /// The writer's material for a topic page (`specs/139` §2.3 item 3): the seed's spans as records, in seed order, then the records of
@@ -1456,7 +1515,7 @@ impl Library {
                 all.push(r.clone());
             }
         }
-        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone(), workspace: self.workspace.clone(), quiet: self.quiet }
+        Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: all, topic_slugs: self.topic_slugs.clone(), text_cache: self.text_cache, preview: self.preview.clone(), fixed_now: self.fixed_now.clone(), workspace: self.workspace.clone(), quiet: self.quiet, writer_pack: Default::default() }
     }
 
     /// A failure keeps the seed (`specs/139` §2.3 item 5): the writer errored, its page failed the check, or `per_day`, the share or a gate
@@ -1511,7 +1570,7 @@ impl Library {
             return Err(CANCELLED.into());
         }
         // The bibliography resolves the seed's spans as records, and names the sources read that gave no span.
-        let lib = Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: r.seed.records(), topic_slugs: None, text_cache: self.text_cache, preview: None, fixed_now: None, workspace: self.workspace.clone(), quiet: self.quiet };
+        let lib = Library { root: self.root.clone(), support: self.support.clone(), retractions: self.retractions.clone(), records: r.seed.records(), topic_slugs: None, text_cache: self.text_cache, preview: None, fixed_now: None, workspace: self.workspace.clone(), quiet: self.quiet, writer_pack: Default::default() };
         let mut cited: Vec<Cite> = Vec::new();
         for c in markers(&page.body).into_iter().chain(r.seed.named_sources.iter().map(|id| Cite { id: id.clone(), source: true, shown: None })) {
             if !cited.iter().any(|x| x.label() == c.label()) {
@@ -1536,7 +1595,7 @@ impl Library {
             }
         }
         let dropped: Vec<Value> = page.dropped.iter().map(|(l, why)| json!({"label": l, "reason": why})).collect();
-        self.topic_store(r.slug, side, &g, checked, None, r.now, r.settings, r.gaps, Some((r.seed, &dropped)))
+        self.topic_store(r.slug, side, &g, checked, None, r.now, r.settings, r.gaps, Some((r.seed, &dropped)), None)
     }
 
     /// A source's stored text, for an outline seed's headings and its writer's passage (`specs/139` §10). `None` when the text no longer
@@ -1590,7 +1649,7 @@ impl Library {
     /// Put a built page in place: the current page and its record become a version, the new page and record are written, and the
     /// link table is brought up to date.
     #[allow(clippy::too_many_arguments)]
-    fn topic_store(&self, slug: &str, old: Value, g: &Gathered, c: CheckedPage, proposal: Option<&page_meta::Proposal>, now: u64, settings: &PagesConfig, gaps: &[String], seed: Option<(&crate::topic_seed::Seed, &[Value])>) -> Result<TopicEntry, String> {
+    fn topic_store(&self, slug: &str, old: Value, g: &Gathered, c: CheckedPage, proposal: Option<&page_meta::Proposal>, now: u64, settings: &PagesConfig, gaps: &[String], seed: Option<(&crate::topic_seed::Seed, &[Value])>, built_with: Option<Value>) -> Result<TopicEntry, String> {
         self.ensure().map_err(|e| e.to_string())?;
         let mut md = format!("{}\n", page_meta::extract(&c.page.markdown).0);
         // The open questions are the daemon's, from the research record, put just above the bibliography: the writer's text and the
@@ -1696,6 +1755,15 @@ impl Library {
                     for k in ["seed", "seed_offered", "seed_dropped", "waiting", EXPANSION_QUEUED] {
                         o.remove(k);
                     }
+                }
+            }
+        }
+        // A written page says what it was built with; a seed page, which no role wrote, records none (`specs/139` §2.6 item 3).
+        match built_with {
+            Some(b) => side[BUILT_WITH] = b,
+            None => {
+                if let Some(o) = side.as_object_mut() {
+                    o.remove(BUILT_WITH);
                 }
             }
         }

@@ -86,11 +86,33 @@ pub(crate) fn setup(steps: Vec<Step>, budget_usd: f64, tweak: impl FnOnce(&mut S
     setup_with_exec(steps, budget_usd, tweak, |_| {})
 }
 
+/// Put the release's `encyclopedia-synthesis` skill in a test workspace's `base/`, with its lock entry.
+pub(crate) fn with_page_skill(ws: &crate::workspace::WorkspacePaths) {
+    let text = include_str!("../../../skills/encyclopedia-synthesis/SKILL.md");
+    let logical = "skills/encyclopedia-synthesis/SKILL.md";
+    fs::create_dir_all(ws.dir.join("base").join(logical).parent().unwrap()).unwrap();
+    fs::write(ws.dir.join("base").join(logical), text).unwrap();
+    let lock_path = ws.dir.join("base/manifest.lock");
+    let mut lock: serde_json::Value = serde_json::from_slice(&fs::read(&lock_path).unwrap()).unwrap();
+    lock["files"][logical] = serde_json::json!(crate::workspace::hash(text.as_bytes()));
+    fs::write(&lock_path, lock.to_string()).unwrap();
+    // Ratified as the release's other files are, so it is no proposal waiting for the operator.
+    fs::create_dir_all(ws.dir.join("local/ratified").join(logical).parent().unwrap()).unwrap();
+    fs::write(ws.dir.join("local/ratified").join(logical), text).unwrap();
+    let lock_path = ws.dir.join("local/ratified.lock");
+    let mut lock: serde_json::Value = serde_json::from_slice(&fs::read(&lock_path).unwrap()).unwrap();
+    lock["files"][logical] = serde_json::json!(crate::workspace::hash(text.as_bytes()));
+    fs::write(&lock_path, lock.to_string()).unwrap();
+}
+
 /// As [`setup`], also adjusting the sandbox policy (`[sandbox]`) the engine runs commands under.
 pub(crate) fn setup_with_exec(steps: Vec<Step>, budget_usd: f64, tweak: impl FnOnce(&mut Settings), tweak_exec: impl FnOnce(&mut crate::exec::ExecConfig)) -> Fx {
     let t = tempfile::tempdir().unwrap();
     let root = t.path().to_path_buf();
-    make_workspace(&root);
+    let ws = make_workspace(&root);
+    // The writer's page skill, in the release as a real install has it: a topic page's call carries it whole or is not made (`specs/139`
+    // §2.6 item 2).
+    with_page_skill(&ws);
     fs::create_dir_all(root.join("proj/src")).unwrap();
     fs::create_dir_all(root.join("proj/vendor")).unwrap();
     fs::write(root.join("proj/src/lib.rs"), "pub fn needle() {}\n").unwrap();
@@ -203,6 +225,7 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         solo_mode: Default::default(),
         grant: Default::default(),
         places: Default::default(),
+        cfg_from: std::sync::Mutex::new(crate::boot::LoadedFrom::read(&ws_dir_for_exec)),
         connectors: crate::connectors::ConnectorHost::new(cfg_for_connectors.clone(), &ws_dir_for_exec, Arc::new(crate::connectors::tests::FixedToken(Default::default())), Arc::new(crate::connectors::tests::MockFactory(connector_mock.clone())), Some(Arc::new(crate::connectors::tests::FixedIdentity("me@example.com".into())))),
     });
     Fx { _t: t, engine, m, model, root, connector_mock, now }
