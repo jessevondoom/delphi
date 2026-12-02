@@ -4,6 +4,7 @@ title: "137: Parity with the host agent: no local defence beyond it, a clean dae
 author: architect
 timestamp: 2026-12-01T00:00:00Z
 status: approved   # by the operator on 2026-12-01 ("yes both 137 ans 136 are approved"), revision 3; revision 4 folds in Council t_0003's corrections and keeps the posture
+approved_by: operator (2026-12-01)   # "yes both 137 ans 136 are approved"; amendment 137-A1: "approve 137 4.1"
 reviewed_by: [council:t_0003]   # daemon Council of session host-0d4e33d74b032f73, 2026-12-01, record committed as missions/2026-12-01-parity-posture/councils/003-review-spec-137-revision-3-parity-with-t.md (the id t_0003 also names an unrelated knowledge-v2 record; this is the one meant); its changes are applied (section 12)
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
