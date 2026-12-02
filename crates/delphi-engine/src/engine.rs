@@ -976,7 +976,11 @@ impl Engine {
             return Err(EngineError::Invalid(format!("`{}` is not an enabled or dispatchable role", target)));
         }
         if announce {
-            let mut created = EventEnvelope::new(&m.id, "task.created", json!({"prompt": prompt, "target": target, "bundle_agent": bundle_agent, "source": if operator_task { "operator" } else if self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id)) { "host" } else { "timer" }}));
+            // `specs/137` AC-17: the ceiling the task starts at and its read-only mark go in the log with it, so a task the daemon
+            // dies before starting is resumed at its inputs' taint, read-only if it was (`Engine::resume_task`), never at full trust.
+            let readonly = self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id));
+            let ceiling = parent.as_ref().map(|p| p.ceiling()).unwrap_or(delphi_core::provenance::Tier::L5);
+            let mut created = EventEnvelope::new(&m.id, "task.created", json!({"prompt": prompt, "target": target, "bundle_agent": bundle_agent, "source": if operator_task { "operator" } else if readonly { "host" } else { "timer" }, "ceiling": ceiling.as_str(), "readonly": readonly}));
             created.task_id = Some(task_id.clone());
             m.append(created).await?;
         }
@@ -1630,9 +1634,14 @@ impl Engine {
             return Err(EngineError::Invalid(format!("task `{}` already completed", task_id)));
         }
         self.reprobe_due(m).await?;
+        // `specs/137` AC-17: a host's task stays read-only across the restart (the mark is in memory, so it is set again from the log).
+        let _readonly = t.readonly.then(|| crate::council::SetMark::new(&self.readonly_tasks, readonly_key(&m.id, task_id)));
         let Some(root) = t.root_span.clone() else {
-            // It never started a span: run it from the saved request.
-            return self.start_task(m, task_id.to_string(), &t.target, &t.prompt, false, None).await;
+            // It never started a span: run it from the saved request, at the ceiling it was to start at. A log from before the ceiling
+            // was recorded says nothing of it, and nothing it says is trusted: such a task resumes at the lowest trust, never the highest.
+            let ceiling = t.ceiling.unwrap_or(delphi_core::provenance::Tier::L0);
+            let parent = (ceiling < delphi_core::provenance::Tier::L5).then(|| Span::with_ceiling("resumed", ceiling));
+            return self.start_task(m, task_id.to_string(), &t.target, &t.prompt, false, parent).await;
         };
         let st = rec.spans.get(&root).ok_or_else(|| EngineError::Invalid(format!("no recorded span `{}`", root)))?;
         let outcome = match &st.status {
