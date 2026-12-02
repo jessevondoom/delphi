@@ -4,6 +4,7 @@ title: "136: One daemon per workspace, one console, and a workspace switcher in 
 author: architect
 timestamp: 2026-12-01T06:46:07Z
 status: approved   # by the operator on 2026-12-01: "yes both 137 ans 136 are approved"; the Council review on the record (t_0005) followed, and its changes are applied in §10
+approved_by: operator (2026-12-01)   # "yes both 137 ans 136 are approved"
 reviewed_by: [council:t_0005]   # missions/2026-11-21-one-daemon-switcher/councils/004-review-spec-136-one-daemon-per-workspace.md (2026-12-01); the G1 Council (§11) read the plan, not this text, and its record is not committed
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
