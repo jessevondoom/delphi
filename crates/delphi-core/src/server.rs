@@ -633,9 +633,20 @@ impl Daemon {
         // ── Authenticated phase.
         let queue = ClientQueue::new(self.cfg.queue_cap);
         let client_id = self.hub.attach(scope, queue.clone());
+        // An app session is registered under its key's name, with the one thing that ends it at once: revoking the key
+        // (`specs/120` §2 item 8), or taking a grant from it.
+        let closed = app_key.as_ref().map(|name| {
+            let n = Arc::new(Notify::new());
+            self.app.lock().unwrap().sessions.insert(client_id, (name.clone(), n.clone()));
+            n
+        });
         let (resp_tx, mut resp_rx) = mpsc::unbounded_channel::<Response>();
         let writer = tokio::spawn({
             let queue = queue.clone();
+            // An app session's open event stream: the record is read again before each event is sent, so a key revoked at
+            // another daemon of this home (which cannot reach this daemon's sessions) ends here at the next event, not only at
+            // the session's next call (`specs/136` §3.5 item 2).
+            let stream_check = app_key.clone().zip(closed.clone()).map(|(name, cut)| (self.clone(), name, cut));
             async move {
                 loop {
                     tokio::select! {
@@ -645,20 +656,21 @@ impl Daemon {
                             None => break,
                         },
                         n = queue.pop() => match n {
-                            Some(n) => if write_line(&mut wr, &n).await.is_err() { break },
+                            Some(n) => {
+                                if let Some((me, name, cut)) = &stream_check {
+                                    if n.method == "event" && !me.app_key_on_record(name) {
+                                        // Sent nothing more: the session is cut, as a revoke at this daemon cuts it.
+                                        cut.notify_one();
+                                        break;
+                                    }
+                                }
+                                if write_line(&mut wr, &n).await.is_err() { break }
+                            }
                             None => break,
                         },
                     }
                 }
             }
-        });
-
-        // An app session is registered under its key's name, with the one thing that ends it at once: revoking the key
-        // (`specs/120` §2 item 8), or taking a grant from it.
-        let closed = app_key.as_ref().map(|name| {
-            let n = Arc::new(Notify::new());
-            self.app.lock().unwrap().sessions.insert(client_id, (name.clone(), n.clone()));
-            n
         });
         let peer = Peer { pid: peer_pid, app: app_key, gone: AtomicBool::new(false) };
         let session = async {
@@ -1064,6 +1076,14 @@ impl Daemon {
             c.notify_one();
         }
         open.len()
+    }
+
+    /// Is the key `name` still in the record? Read before each event an app session is sent (`specs/136` §3.5 item 2): the record
+    /// is the home's, so a revoke at any daemon of the home is seen here. A record that cannot be read holds no key, as
+    /// [`Daemon::app_may_call`] reads it.
+    fn app_key_on_record(&self, name: &str) -> bool {
+        let _writers = self.app.lock().unwrap();
+        self.keys.load().is_ok_and(|keys| keys.iter().any(|k| k.name == name))
     }
 
     /// May this app session call `method` now? The key's record is read for every call (`specs/120` §3 item 5).

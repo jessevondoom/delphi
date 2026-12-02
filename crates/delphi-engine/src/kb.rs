@@ -3496,6 +3496,9 @@ pub fn run(home: &Path, ws: &Path, args: &[String]) -> i32 {
                 let model = attach_default(home, &mut kb)?;
                 let files = sources(ws);
                 let rep = if sub == "reindex" { kb.rebuild_lexical(&files, &now())? } else { kb.sync_lexical(&files, &now())? };
+                // `specs/141` §2.2: each row's label from the daemon's records, as `refresh` writes it. Without it every row this command
+                // wrote read as written before labels existed, every mark, and `seed-export` left out every chunk (the 0.6.8 dry run).
+                crate::label::relabel_rows(&mut kb, home, ws)?;
                 kb.integrity_check()?;
                 let (d, c) = kb.counts()?;
                 println!("kb: {} document(s), {} chunk(s): {} added, {} updated, {} removed, {} unchanged", d, c, rep.added, rep.updated, rep.removed, rep.unchanged);
@@ -3764,6 +3767,28 @@ pub fn run(home: &Path, ws: &Path, args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `specs/141` §2.2: `delphi kb index` labels the rows it writes, as the daemon's `refresh` does. Before, its rows had no marks,
+    /// which read as every mark, so `delphi kb seed-export` after it left out every chunk: the 0.6.8 release dry run built an empty
+    /// preloaded-vectors file and failed its check.
+    #[test]
+    fn kb_index_labels_its_rows_so_seed_export_keeps_a_shipped_spec() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path();
+        let ws = home.join("workspaces/w");
+        std::fs::create_dir_all(ws.join("base/specs")).unwrap();
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        // a shipped document, as the release's seed workspace holds them
+        std::fs::write(ws.join("base/specs/001-harbour.md"), "# Harbour\n\nThe harbour spec, shipped with the release.\n").unwrap();
+        assert_eq!(run(home, &ws, &["index".to_string()]), 0);
+        let kb = Kb::open(&db_path(&ws)).unwrap();
+        let (_, stored) = kb.row_label("specs/001-harbour.md").expect("the shipped spec is indexed");
+        assert!(stored.is_empty(), "the row holds the daemon's label, not none: {:?}", stored.names());
+        let lib = crate::library::Library::in_home(home).with_workspace(&ws);
+        let labeller = crate::label::Labeller::new(Some(&lib), Some(&ws));
+        let label = crate::egress::index_label(&labeller, &kb, "specs/001-harbour.md");
+        assert!(!crate::egress::check_label(&label, crate::egress::Sink::SeedExport).refused(), "seed-export keeps it: {:?}", label.names());
+    }
 
     /// `specs/140` §2.4 item 4 and AC-10: the repository set (`dev/kb-eval.json`), read by keywords over the repository's own
     /// documents as `delphi kb eval --lexical` reads them, holds the numbers committed in `dev/kb-eval-baseline.json` within 0.02. A
