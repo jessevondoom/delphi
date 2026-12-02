@@ -25,6 +25,7 @@ tags: [spec, merge, pull-requests, workflow, approvals, authority, builder, git,
 > **Amendment §16 (operator, 2026-11-23):** two fixes to `delphi merge`: "no checks yet" is a state of its own (pending while waiting, never green), and the flow refuses to compile or judge `compiled/specs/` with a spec compiler that is not the tree's own.
 > **Amendment §17 (operator, 2026-11-24):** `delphi merge` builds the diff it shows before a gate-changing merge locally with git, from the derived base and head, instead of asking GitHub (which refuses a large one), and folds generated paths in a large diff; the CI skill names the macOS jobs as they are.
 > **Amendment §18 (operator, 2026-11-24):** `delphi merge` judges only the checks of the newest run of each workflow on the pull request's current head, as GitHub's required check does; entries from a superseded run or another head are left out and named.
+> **Amendment §19 (operator, 2026-12-02):** batching is the default: `delphi merge` given two or more pull requests (named, or the queue under `--all`) builds a rollup without `--batch`, and `--no-batch` keeps the serial path; a pull request is refreshed only when it cannot join the rollup; the strict ruleset stays; the rehearsal S23 is waived in favour of the first real batch.
 > **Amends, when approved:** `specs/003` §3.1.2 and `specs/006` §3.1 (the hash pin of an approved spec in `ratified.lock` and the daemon's "blocks Builder unless the hash is ratified" govern work run through a Delphi daemon on specs inside a workspace's tree; Delphi's own repository is built from host-agent sessions as well, and there a spec is approved by its frontmatter and the operator's recorded instruction, with no pin) and `GOVERNANCE.md` §1.1 (how a core-repo merge is approved). Both edits are in this pull request. The `GOVERNANCE.md` edit is a constitutional change (§5.7) and is a gate-changing change under §3.4: the operator reviews it line by line.
 
 ---
@@ -732,3 +733,49 @@ Nothing here widens authority: the flow still merges only the derived head with 
 ### 18.6 Acceptance criteria
 
 - **AC-30 (S30).** With a fake forge: #909's checks (a cancelled entry from an older run beside an all-green newest run) merge, and the merge and `merge status` say "ignored 1 check entry from superseded run 45430975730"; a cancelled or failed entry in the newest run refuses; an older red run superseded by a newer green run merges; a newer run still running is pending (a wait keeps polling) even when the older run was green; entries from a run on another head never count, and only such entries is "no checks yet"; a run that cannot be read, or too many runs, is an error. `gh pr checks`'s JSON with these fields is parsed, the run read from the link.
+
+## 19. Amendment (operator, 2026-12-02): batching is the default
+
+**Approval, stated plainly.** The operator's words, in a host session on 2026-12-02: "i agree. your plan is approved and this path sounds good.", answering the plan recorded in §19.2 (a) to (d). On the rehearsal of §13 (S23, V-13.4) the operator said: "i'm comfortable trialing it in production instead of running a mock test". The amendment is approved on those words; the operator has not read this text and no Council has reviewed it. It changes `crates/delphi/src/merge/**`, so its pull request is gate-changing (§3.4) and the operator merges it at a terminal. Unchanged and absolute: agents never merge on their own; every pull request in a batch carries the operator's own approval (§13.4 invariant 4); a gate-changing pull request is never batched; there is no auto-merge.
+
+### 19.1 The problem
+
+The strict `ci-gate` rule (§12.2.1) refuses a head that does not contain the base tip, so on the serial path of §11.3.3 every merge to `main` makes every other open pull request behind: each is refreshed and its CI run again, about 19 minutes, before it can merge. The rollup of §13 (S17 to S22, all built) removes that cost, but only when the operator remembers `--batch`. The bottleneck stays until batching is what `delphi merge` does by itself.
+
+### 19.2 The rule (S31)
+
+- **(a) Batching is the default for two or more.** `delphi merge <PR> <PR>...` and `delphi merge --all` with two or more queued pull requests take the batch path of §13.2 without `--batch`: a rollup of up to 4 (the default size of OD-14; `--batch=N` still takes 2 to 8). `--no-batch` keeps the serial path of §11.3.3; `--batch` and `--no-batch` together are a usage error, and `--no-batch` belongs to `<PR>...` and `--all` only. One pull request (`delphi merge <PR>`) is unchanged. `--auto` is unchanged: a session batches only with `--batch` (§13.14 S22). `--dry-run` on two or more prints the candidate, as `--batch --dry-run` did.
+- **Routing, when batching by default.** The choice of §13.2 step 1 is made first. Fewer than two that may be batched: every pull request takes the serial path, in the order given (a rollup of one costs a CI run and saves none). Otherwise the chosen ones make the rollup; after it, those skipped for a reason (gate-changing, red, a draft, no approved spec) and those the build left out (`rollup-refused`, `rollup-stale`) take the serial path, which merges or refuses each as it always did, with its own approval; those left out only because the batch was full are not merged in this run and wait for the next. An explicit `--batch` keeps its §13 meaning exactly: only the rollup, nothing serial after it.
+- **(b) Refresh only when a pull request cannot join the rollup.** The rollup is built on the current base tip (§13.2 step 3), so a constituent that is behind is never refreshed: a merge to `main` no longer sends every other pull request round CI again. A refresh happens only on the serial path: a pull request that conflicts with the rollup outside the closed list (§13.2 step 3) and the other serial cases below.
+- **(c) The strict ruleset stays on.** §12.2.1 is unchanged. So the serial path, which merges each pull request's own head, still refreshes one that is behind (§11.3.3): a single pull request, `--no-batch`, a gate-changing pull request and one the rollup left out. Plan (b) holds on the batch path only.
+- **(d) The skill and the docs** (`docs/guides/merging-core-changes.md`, the builder skills `git-merge-and-conflict-resolution` and `agentic-ci-cd-strategy`, the command's help and `docs/reference/`) present batching as the default and `--no-batch` as the way back.
+
+### 19.3 What this changes in §13 and §11
+
+- §11.3.3's `--all` paragraph ("each is refreshed and waited for in turn") now describes `--all --no-batch`, and the serial remainder of a default batch.
+- §13.14 S21: pull requests two rounds of bisection did not isolate "stay queued; `--all` without `--batch` takes them". With batching the default, a plain `--all` would batch them again; they are merged with `delphi merge --all --no-batch` (or named one at a time).
+- §13.12 S23 is **waived**: the operator's rehearsal (V-13.4, two scratch pull requests and a hand-made rollup) is not run. The first real batch is the experiment of §13.6: after it merges, each constituent is read with `gh pr view <n> --json state,mergedAt,mergeCommit`. GitHub's indirect-merge marking is documented, not tested here; a constituent it does not mark, whose approved head is in the base, is closed with a comment linking the rollup (OD-17, built in S20). V-13.5 (merges per hour from the ledger) stays, counted from the first real batch.
+
+### 19.4 Options considered
+
+| Option | Kind | Why |
+| :-- | :-- | :-- |
+| (a) Keep `--batch` opt-in and document it | status quo | Changes no code, but leaves the 19-minute refresh after every merge whenever the flag is forgotten. Not adopted. |
+| (b) Batch by default for two or more, `--no-batch` to opt out | conventional (bors and merge queues batch by default) | **Adopted** by the operator, 2026-12-02. |
+| (c) Turn the strict ruleset off and merge serially without refresh | removes a constraint | Lands results no CI run tested (the red `main` of §11). Rejected; the operator keeps the ruleset (c). |
+
+### 19.5 Slice (one pull request; gate-changing, merged by the operator at a terminal)
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| S31 | §19.2: the default and `--no-batch` in the parser and `cli`; `merge/batch_default.rs` (size and routing); `rollup_pr::batch_chosen` returns what the build left out; the help, `docs/reference/`, the guide and the two skills | 3 |
+
+### 19.6 Acceptance criteria (each mapped to its test, spec 133)
+
+- **AC-31a.** Two or more pull requests batch by default, at size 4: `batch_default::tests::two_or_more_batch_by_default_and_one_does_not`; the parse of `merge 5 6` and `--all` in `parse_tests::no_batch_and_the_default`.
+- **AC-31b.** `--no-batch` keeps the serial path; `--batch --no-batch`, and `--no-batch` with `--auto` or a subcommand, are usage errors: `batch_default::tests::no_batch_keeps_the_serial_path_and_an_explicit_size_wins`, `parse_tests::no_batch_and_the_default`.
+- **AC-31c.** A single pull request is unchanged (the serial path): `batch_default::tests::two_or_more_batch_by_default_and_one_does_not`.
+- **AC-31d.** Fewer than two that may be batched take the serial path; after a rollup, skipped and left-out pull requests take it in order and a full batch's remainder waits: `batch_default::tests::fewer_than_two_batchable_send_everything_down_the_serial_path`, `..._the_rest_go_serial_after_the_rollup_and_a_full_batch_waits`, `..._a_pull_request_the_build_left_out_joins_the_serial_path_in_order`.
+- **AC-31e.** The rollup path itself is unchanged: the existing `rollup_pr_tests`, `bisect_tests` and `auto_batch_tests` pass through `batch`, which now calls `batch_chosen`.
+- **AC-31f.** The help, `docs/reference/` and the guide agree: `cargo test -p delphi --test docs` and `delphi lint`.
+- **V-13.5 (measurement, unchanged).** Merges per hour, CI runs per merged pull request, red rollups and their rounds, from the ledger, starting with the first real batch.
