@@ -5485,6 +5485,16 @@ impl EngineService {
             ps.iter()
                 .map(|p| {
                     let mut v = json!({"id": p.id, "kind": p.kind.as_str(), "summary": p.summary, "live_blake3": p.live_blake3, "ratified_blake3": p.ratified_blake3, "diff": p.diff.chars().take(20_000).collect::<String>()});
+                    // Spec 137 §4.1 item 3 (137-A1): the `env:` names the proposed blocks name and this daemon lacks. The console that
+                    // applies the proposal sends their values from its own environment with `ratify.apply`; names only here.
+                    if p.id.ends_with("#access") {
+                        let live = std::fs::read_to_string(self.engine.ws.dir.join("config.toml")).unwrap_or_default();
+                        let blocks: toml::Value = toml::from_str(&delphi_core::lock::access_blocks(&live)).unwrap_or(toml::Value::Table(Default::default()));
+                        let names = crate::boot::missing_env_names(&blocks);
+                        if !names.is_empty() {
+                            v["env_names"] = json!(names);
+                        }
+                    }
                     // A spec the operator is about to approve is checked against the organization's goals and decisions it
                     // cites (`specs/026` §5, §7.2). Advice only: the approval is the operator's act and nothing here gates it.
                     if p.kind == crate::ratify::Kind::SpecApproval {
@@ -5706,7 +5716,11 @@ impl EngineService {
                 }
                 // Newly ratified endpoints are live immediately; no restart. What the daemon reads only when it starts is named.
                 let mut restart = None;
+                let mut handed = Vec::new();
                 if !reject && id.ends_with("#access") {
+                    // Spec 137 §4.1 item 3 (137-A1): a credential the ratified blocks name and this daemon lacks, handed over by the
+                    // ratifying console from its own environment, once. Held in memory only; never written, logged or put in an event.
+                    handed = crate::boot::hand_over_ratified(&self.engine.ws.dir, &p["env"], &|s| self.engine.secrets.register(s));
                     let r = crate::boot::reload(&self.engine).map_err(|e| err(-32000, e))?;
                     restart = r.restart.clone();
                     self.set_notices(r.notices.into_iter().chain(r.restart).collect());
@@ -5714,6 +5728,9 @@ impl EngineService {
                 let mut out = json!({"id": id, "blake3": pin});
                 if let Some(r) = restart {
                     out["restart"] = json!(r);
+                }
+                if !handed.is_empty() {
+                    out["handed"] = json!(handed);
                 }
                 Ok(out)
             }
@@ -11685,6 +11702,48 @@ mod tests {
         assert_eq!(lines.len(), 2, "the live goal and the live decision are not findings: {:?}", lines);
         assert!(find("013-clean.md").get("alignment").is_none(), "a spec that cites only what stands has nothing to add");
         assert_eq!(f.model.requests().len(), 0, "no model read anything");
+    }
+
+    /// specs/137 AC-7 (137-A1): an endpoint naming a new `env:` variable, ratified at a console while the daemon runs, is usable without
+    /// a restart: the proposal lists the name, the console's value goes with the ratification once, the daemon holds it in memory for
+    /// the endpoint's seat, takes nothing it was not asked for, and the value is in no file under the home.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn specs_137_ac7_a_credential_named_at_ratification_is_handed_over_without_a_restart() {
+        const VALUE: &str = "s137-handed-secret-value-7f3a";
+        let f = setup(vec![Step::text("x")], 5.0, |_| {});
+        let cfg = f.root.join("workspaces/w/config.toml");
+        let old = fs::read_to_string(&cfg).unwrap_or_default();
+        fs::write(&cfg, format!("{}\n[[endpoints]]\nid = \"handed\"\nfamily = \"claude\"\npath = \"api\"\ncredential = \"env:S137_HANDED_TOKEN\"\n", old)).unwrap();
+        let s = serve(&f).await;
+        let (c_sock, c_tok) = (s.sock.clone(), s.console.clone());
+        let (listed, applied) = blocking(move || {
+            let mut c = Client::connect(&c_sock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            c.hello(&c_tok).unwrap();
+            let listed = c.call("ratify.list", json!({})).unwrap();
+            let p = listed.as_array().unwrap().iter().find(|p| p["id"].as_str().unwrap_or("").ends_with("#access")).cloned().expect("the access proposal");
+            let applied = c.call("ratify.apply", json!({"id": p["id"], "expected_blake3": p["live_blake3"], "env": {"S137_HANDED_TOKEN": VALUE, "S137_NOT_NAMED": "nope"}})).unwrap();
+            (p, applied)
+        })
+        .await;
+        assert_eq!(listed["env_names"], json!(["S137_HANDED_TOKEN"]), "names only: {listed}");
+        assert_eq!(applied["handed"], json!(["S137_HANDED_TOKEN"]));
+        assert!(applied.get("restart").is_none_or(|r| !r.as_str().unwrap_or("").contains("env")), "no restart for the credential: {applied}");
+        assert_eq!(delphi_core::daemon_env::var("S137_HANDED_TOKEN").as_deref(), Some(VALUE));
+        assert!(delphi_core::daemon_env::var("S137_NOT_NAMED").is_none(), "a name the ratified blocks do not name is not taken");
+        assert_eq!(crate::harness::cli_env_for("env:S137_HANDED_TOKEN", &[]).get("S137_HANDED_TOKEN").map(String::as_str), Some(VALUE), "the endpoint's seat has it");
+        assert!(!crate::harness::cli_env_for("keychain:other", &[]).contains_key("S137_HANDED_TOKEN"), "no other seat does");
+        let mut stack = vec![f.root.clone()];
+        while let Some(d) = stack.pop() {
+            for e in fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(bytes) = fs::read(&p) {
+                    assert!(!bytes.windows(VALUE.len()).any(|w| w == VALUE.as_bytes()), "{} holds the handed-over value", p.display());
+                }
+            }
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

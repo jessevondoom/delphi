@@ -32,6 +32,7 @@ mod finisher_gates;
 mod forge_cmd;
 mod forge_ready;
 mod doctor;
+mod doctor_daemon_env;
 mod escalation;
 // Moved to the engine so the daemon's `check` tool and the CLI share one implementation.
 mod frontmatter {
@@ -754,6 +755,10 @@ fn cmd_init(args: &[String]) -> i32 {
             for p in &projects {
                 println!("  project: {} (unchanged; Delphi writes nothing into projects)", p.display());
             }
+            // Spec 137 §4.1 item 2: a daemon started without a terminal (the app) has no PATH of its own. Propose the one to ratify.
+            let cfg = std::fs::read_to_string(ws.dir.join("config.toml")).unwrap_or_default();
+            let lines = doctor_daemon_env::proposal(&cfg, &std::env::var("PATH").unwrap_or_default());
+            println!("  daemon PATH: so a daemon started from the app (which has no PATH) finds the same tools as one started here, add these lines to config.toml and ratify them (/ratify), or run `delphi doctor` after setup:\n    {}", lines.join("\n    "));
             use std::io::IsTerminal;
             let tty = interactive && std::io::stdin().is_terminal();
             // The install question of the project history (specs/102 §7 item 3): asked here, before setup takes over, because setup returns

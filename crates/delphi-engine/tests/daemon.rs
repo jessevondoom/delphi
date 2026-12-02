@@ -657,3 +657,32 @@ fn a_daemon_writes_its_presence_file_and_removes_it_on_clean_shutdown() {
     }
     assert!(!l.presence.exists(), "a clean shutdown removes the presence file");
 }
+
+/// specs/137 AC-5: a start with no terminal whose launcher lacks a credential a ratified endpoint names still starts the daemon (the
+/// endpoint is unusable and says why), and a launcher's token, loader variable and authorized-run marker do not stop it either.
+#[test]
+fn specs_137_ac5_a_start_lacking_a_named_credential_still_starts() {
+    let dir = tempfile::Builder::new().prefix("de").tempdir_in("/tmp").unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (home, ws) = (root.join("h"), root.join("w"));
+    std::fs::create_dir_all(ws.join("local/ratified")).unwrap();
+    let config = "[[endpoints]]\nid = \"foo\"\nfamily = \"claude\"\npath = \"api\"\ncredential = \"env:FOO_TOKEN\"\n";
+    std::fs::write(ws.join("config.toml"), config).unwrap();
+    let blocks = delphi_core::lock::access_blocks(config);
+    std::fs::write(ws.join("local/ratified").join(delphi_core::lock::CONFIG_COPY), &blocks).unwrap();
+    let mut lf = delphi_core::lock::LockFile::default();
+    lf.files.insert(delphi_core::lock::CONFIG_KEY.into(), delphi_core::lock::hash(blocks.as_bytes()));
+    delphi_core::lock::write(&ws.join("local/ratified.lock"), &lf).unwrap();
+    let opts = SpawnOptions { home: &home, workspace: &ws, daemon_exe: Path::new(DAEMON_EXE), extra_args: vec![], prefix_args: vec![], own_version: None };
+    // No terminal: no TERM, no FOO_TOKEN; a stray token and marker that must not reach it.
+    let launcher: Vec<(String, String)> = [("HOME", std::env::var("HOME").unwrap_or_default().as_str()), ("BAR_TOKEN", "b"), ("DELPHI_AUTHORIZED_RUN", "1")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let mut a = delphi_core::spawn::connect_or_spawn_from(&opts, &launcher).expect("the daemon starts without the credential");
+    assert!(a.spawned);
+    assert_eq!(a.client.call("session.ping", json!({})).unwrap(), json!("pong"));
+    let _ = a.client.call("daemon.shutdown", json!({}));
+    let l = layout(&home, &ws).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while l.presence.exists() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
