@@ -30,7 +30,7 @@ After this spec:
 
 ### 1.1 Non-goals
 
-- **Starting a daemon from the app.** The app starts no process (spec 111 §2, spec 120 §2). A stopped workspace is shown with the command to start it.
+- **Starting a daemon from the app.** The app starts no daemon (spec 111 §2, spec 120 §2): the only processes it starts are `delphi daemon where` and the system's `open` or `xdg-open` (corrected in words by spec 136 S6a, 2026-12-01). A stopped workspace is shown with the command to start it.
 - **Network discovery** (Bonjour, a remote daemon). Local, same user, same home only.
 - **Notifications, a Dock badge, a menu-bar item.** Each needs a Tauri plugin, which the dependency gate refuses (`app/dev/check-deps.mjs`, at most 10 production packages, an allowlist), and spec 111 §2 lists the window commands. They are a later amendment, not this one.
 - **Pairing, installing, updating** (specs 120 and 122 amendments).
@@ -124,7 +124,7 @@ The window shows tokens, not dollars ([`feedback-tokens-not-money`]); `spent_usd
 - **AC-6.** The window, given two daemons and no `DELPHI_WORKSPACE`, shows the start screen; given one, attaches as today; given none, shows the empty state with the command.
 - **AC-7.** `attach` with a hash not in the last list is refused and changes nothing.
 - **AC-8.** A card with a waiting approval sorts first and offers no button that answers it.
-- **AC-9.** A stopped card offers a copy button and no button that starts a process (a test of the bridge's command list: no spawn site is added; `crates/delphi/tests/spawn_sites.toml` is unchanged).
+- **AC-9.** A stopped card offers a copy button and no button that starts a process (a test of the bridge's command list: no spawn site is added; the app's entries in `crates/delphi/tests/spawn_sites.toml`, listed by spec 136 S6a, are unchanged).
 - **AC-10.** Under `prefers-reduced-motion`, nothing on the start screen animates.
 
 ## 7. Verification plan
