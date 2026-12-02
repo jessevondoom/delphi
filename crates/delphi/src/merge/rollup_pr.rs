@@ -132,7 +132,7 @@ pub fn recognise(forge: &dyn Forge, env: Env, v: &Verdict) -> Result<Recognised,
         chosen.push(Constituent { pr: *k, head_sha: head.clone(), head_ref: cv.pr.head_ref.clone(), title: cv.pr.title.clone(), spec: spec.clone() });
         parts.push(cv);
     }
-    let choice = Choice { base_ref: m.base_ref.clone(), chosen, skipped: Vec::new() };
+    let choice = Choice { base_ref: m.base_ref.clone(), chosen, skipped: Vec::new(), full: Vec::new() };
     let c = rebuild(forge, env.git, env.home, &choice, &format!("check-{}", v.pr.number), &m.base_sha).map_err(|e| refused(format!("the rebuild from the manifest failed: {e}")))?;
     if let Some((k, why)) = c.dropped.first() {
         return Err(if why.contains("its branch is at") { format!("{STALE}#{k}: {why}") } else { refused(format!("the rebuild left #{k} out: {why}")) });
@@ -166,27 +166,36 @@ fn lifted(v: &Verdict) -> Verdict {
 
 /// `delphi merge --batch` without `--dry-run`: choose, show the batch, take the operator's approval of it, build, open, then wait
 /// for the rollup's checks and merge it (§13.2). The approval is bound to the heads shown.
+/// The command calls `batch_chosen` (the choice is made first, §19); the tests drive the whole path through this.
+#[cfg(test)]
 pub fn batch(ctx: &mut Ctx, numbers: &[u64], max: usize, from_all: bool, id: &str) -> Result<Outcome, String> {
-    let env = ctx.rollup.ok_or("a rollup is built only in a repository")?;
     let choice = super::rollup::choose(ctx.forge, numbers, max);
+    batch_chosen(ctx, &choice, from_all, id).map(|(out, _)| out)
+}
+
+/// `batch` on a choice already made (spec 094 §19: the default batch chooses first, to send a choice of fewer than two down the
+/// serial path). Returns the rollup's outcome and the pull requests the build left out (`rollup-refused` or `rollup-stale`), which
+/// go to the serial path.
+pub fn batch_chosen(ctx: &mut Ctx, choice: &Choice, from_all: bool, id: &str) -> Result<(Outcome, Vec<u64>), String> {
+    let env = ctx.rollup.ok_or("a rollup is built only in a repository")?;
     for (n, why) in &choice.skipped {
         ctx.term.show(&format!("#{n}: not in the batch, it stays on the serial path: {why}"));
     }
     if choice.chosen.is_empty() {
         return Err("no pull request can be batched".into());
     }
-    shown(&choice).iter().for_each(|l| ctx.term.show(l));
+    shown(choice).iter().for_each(|l| ctx.term.show(l));
     let prs: Vec<u64> = choice.chosen.iter().map(|c| c.pr).collect();
     let att = attest_rollup(ctx.term, ctx.quote.as_deref(), &prs, from_all)?;
     let approval = Approval { att, pairs: choice.chosen.iter().map(|c| (c.pr, c.head_sha.clone())).collect() };
-    let c = super::rollup::build(ctx.forge, env.git, env.home, &choice, id)?;
+    let c = super::rollup::build(ctx.forge, env.git, env.home, choice, id)?;
     c.lines().iter().for_each(|l| ctx.term.show(l));
     let pr = open(ctx.forge, env, ctx.ledger, ctx.errors, &c, &approval, &(ctx.now)())?;
     ctx.term.show(&format!("opened rollup #{pr} from `{}`", c.branch));
     let v = evaluate(ctx.forge, pr).map_err(|e| format!("rollup #{pr} was opened, but it cannot be read ({e}); run `delphi merge {pr}` later"))?;
     let out = merge(ctx, env, v, Some(&approval));
     super::note(ctx, &out);
-    Ok(out)
+    Ok((out, c.dropped.iter().map(|(n, _)| *n).collect()))
 }
 
 /// `delphi merge <PR>` on a pull request whose branch is a rollup's: recognised, or refused with the reasons of an ordinary one.

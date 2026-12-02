@@ -44,6 +44,8 @@ pub struct Choice {
     pub chosen: Vec<Constituent>,
     /// Pull requests left for the serial path, with the reason.
     pub skipped: Vec<(u64, String)>,
+    /// Of `skipped`, those left out only because the batch was full: they wait for the next batch (spec 094 §19).
+    pub full: Vec<u64>,
 }
 
 /// Choose up to `max` pull requests from `numbers`, in order (§13.2 step 1). Only the facts are read; nothing is written.
@@ -52,6 +54,7 @@ pub fn choose(forge: &dyn Forge, numbers: &[u64], max: usize) -> Choice {
     for &n in numbers {
         if c.chosen.len() >= max {
             c.skipped.push((n, format!("the batch is full ({max}); it waits for the next one")));
+            c.full.push(n);
             continue;
         }
         let v = match evaluate(forge, n) {
