@@ -805,6 +805,16 @@ The background process: status, stop, restart.
   delphi daemon status|stop|restart [--workspace <name>] [--home <dir>]
 ```
 
+### `delphi workspaces`
+
+Every workspace of the home, running or not, as the desktop app lists them.
+
+```
+  delphi workspaces [--json] [--home <dir>]
+```
+
+Lists the daemons running in the home (from the presence files in <home>/run/, each asked over its narrator socket) merged with the folders of <home>/workspaces/ that hold a config.toml (directories only, yours, not symbolic links), by workspace hash: name, state (needs you, not checked, working, idle, stopped, older daemon, not running), the count of what waits on you, version, how the daemon was started (launchd, systemd, setsid, direct-authorized or unknown) and path. It reads up to 1,024 folders and run entries; past that its last line says how many were not shown. --json prints the same list as one object, with each workspace's selector (`--workspace <name>`, and `--home <dir>` when the home is not ~/.delphi, quoted for a shell) and the command that opens it; a workspace outside <home>/workspaces/ has none. Reads only: it writes, starts and stops nothing, and needs no terminal.
+
 ### `delphi lint`
 
 Check a repository's Delphi files.
