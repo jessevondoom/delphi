@@ -1590,10 +1590,20 @@ impl Session {
         if cli == Cli::Claude && l.profile.claudeai_connectors && !l.profile.settle.is_zero() {
             settle_connectors(&mut stdin, &mut rx, l.profile.settle, &l.profile.expect_servers).await;
         }
-        stdin.write_all(first.as_bytes()).await.map_err(|e| e.to_string())?;
-        stdin.flush().await.map_err(|e| e.to_string())?;
+        let written = match stdin.write_all(first.as_bytes()).await {
+            Ok(()) => stdin.flush().await,
+            Err(e) => Err(e),
+        };
+        let open = match written {
+            Ok(()) => true,
+            // The CLI exited before it took the prompt (a model it does not offer, a flag it refuses, a lapsed login). Its own
+            // `result`, exit code and stderr say why, so the session goes on without input and the run reports those, rather
+            // than a bare "Broken pipe" that hides them (`specs/039` §3: a failed harness run logs its exit code and stderr tail).
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => false,
+            Err(e) => return Err(e.to_string()),
+        };
         // `codex exec` and `copilot` read their prompt to the end of stdin, so the input closes with the one turn.
-        let stdin = if matches!(cli, Cli::Codex | Cli::Copilot) { None } else { Some(stdin) };
+        let stdin = if !open || matches!(cli, Cli::Codex | Cli::Copilot) { None } else { Some(stdin) };
         Ok(Session { child, stdin, rx, pgid, exited: false, stderr_tail, stderr_task, out: None, cli: l.cli, idle_killed: false })
     }
 
@@ -1866,6 +1876,38 @@ pub(crate) mod tests {
             }
         }
         assert!(got, "the line after the bad one was read");
+    }
+
+    // 2026-12-01: agy refused a model it no longer offers and exited before reading the prompt; writing a large prompt then
+    // failed with EPIPE, and the seat abstained with a bare "Broken pipe (os error 32)". The CLI's own error must come through.
+    #[tokio::test]
+    async fn a_cli_that_exits_before_reading_its_prompt_reports_its_own_error_not_a_broken_pipe() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let prog = d.path().join("fake-agy");
+        std::fs::write(&prog, "#!/bin/sh\necho 'invalid model selection' >&2\necho '{\"event\":\"result\",\"result\":{\"status\":\"ERROR\",\"response\":\"\",\"error\":\"model m is not recognized\",\"usage\":{}}}'\nexit 1\n").unwrap();
+        std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut l = launch(prog.display().to_string(), d.path());
+        l.cli = Cli::Agy;
+        l.profile.single_call = false;
+        // Far more than a pipe buffer holds, so the write cannot finish before the CLI is gone.
+        l.user_prompt = "x".repeat(4 << 20);
+        let mut s = Session::start(&l).await.expect("the session starts even though the CLI took no input");
+        let (mut error, mut code) = (None, None);
+        while let Some(ev) = s.next(Duration::from_secs(10)).await {
+            match ev {
+                Event::Result { text, is_error: true, .. } => error = Some(text),
+                Event::Exit { code: c } => {
+                    code = c;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(error.as_deref(), Some("model m is not recognized"));
+        assert_eq!(code, Some(1));
+        let tail = s.stderr_tail().await;
+        assert!(tail.is_empty() || tail.contains("invalid model selection"), "{tail}");
     }
 
     #[tokio::test]

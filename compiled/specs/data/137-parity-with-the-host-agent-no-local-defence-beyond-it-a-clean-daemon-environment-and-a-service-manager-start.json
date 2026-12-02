@@ -1,0 +1,173 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 17,
+      "number": null,
+      "title": "Spec 137: Parity with the host agent"
+    },
+    {
+      "level": 2,
+      "line": 25,
+      "number": "1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 27,
+      "number": "1.1",
+      "title": "The problem"
+    },
+    {
+      "level": 3,
+      "line": 43,
+      "number": "1.2",
+      "title": "Non-goals"
+    },
+    {
+      "level": 3,
+      "line": 49,
+      "number": "1.3",
+      "title": "Options considered"
+    },
+    {
+      "level": 2,
+      "line": 58,
+      "number": "2",
+      "title": "The posture"
+    },
+    {
+      "level": 2,
+      "line": 74,
+      "number": "3",
+      "title": "Charter text (slice G; applied only by the operator's ratification)"
+    },
+    {
+      "level": 2,
+      "line": 84,
+      "number": "4",
+      "title": "Design of the build slices"
+    },
+    {
+      "level": 3,
+      "line": 86,
+      "number": "4.1",
+      "title": "A cleared environment for every daemon (slice S1)"
+    },
+    {
+      "level": 3,
+      "line": 99,
+      "number": "4.2",
+      "title": "One starter: `delphi daemon start` (slices S2a and S2b)"
+    },
+    {
+      "level": 3,
+      "line": 117,
+      "number": "4.3",
+      "title": "The carrier's own sandbox for unattended seats (slice S3)"
+    },
+    {
+      "level": 3,
+      "line": 125,
+      "number": "4.4",
+      "title": "The fixed reminder (slice C)"
+    },
+    {
+      "level": 2,
+      "line": 129,
+      "number": "5",
+      "title": "Aligning the other specs (slices W and R)"
+    },
+    {
+      "level": 3,
+      "line": 131,
+      "number": "5.1",
+      "title": "Slice W: wording"
+    },
+    {
+      "level": 3,
+      "line": 142,
+      "number": "5.2",
+      "title": "Slice R: spec 129's arming is retired"
+    },
+    {
+      "level": 3,
+      "line": 150,
+      "number": "5.3",
+      "title": "What the other dependencies keep"
+    },
+    {
+      "level": 2,
+      "line": 154,
+      "number": "6",
+      "title": "Observed premises (2026-12-01, macOS 26.6.2, Apple silicon)"
+    },
+    {
+      "level": 2,
+      "line": 166,
+      "number": "7",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 184,
+      "number": "8",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 2,
+      "line": 207,
+      "number": "9",
+      "title": "Verification plan"
+    },
+    {
+      "level": 2,
+      "line": 227,
+      "number": "10",
+      "title": "What is not verified"
+    },
+    {
+      "level": 2,
+      "line": 234,
+      "number": "11",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 2,
+      "line": 252,
+      "number": "12",
+      "title": "Review"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/137-parity-with-the-host-agent-no-local-defence-beyond-it-a-clean-daemon-environment-and-a-service-manager-start.md",
+    "sha256": "185b4e09f69508d4b15242f256156dbeafac27ad8b9789c072811889eac27426"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 473,
+        "end_line": 6,
+        "line": 6,
+        "start": 301
+      },
+      "text": "status: approved   # by the operator on 2026-12-01 (\"yes both 137 ans 136 are approved\"), revision 3; revision 4 folds in Council t_0003's corrections and keeps the posture"
+    },
+    "sha256": "185b4e09f69508d4b15242f256156dbeafac27ad8b9789c072811889eac27426",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "governance-and-safety",
+    "number": "137",
+    "stem": "137-parity-with-the-host-agent-no-local-defence-beyond-it-a-clean-daemon-environment-and-a-service-manager-start",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "137: Parity with the host agent: no local defence beyond it, a clean daemon environment and a service-manager start"
+  },
+  "summary": null
+}
