@@ -245,6 +245,8 @@ pub fn help() -> &'static str {
 #[derive(Debug, Clone)]
 pub struct Card {
     pub approval_id: String,
+    /// The card's workspace: echoed in the answer, which the daemon binds to it (`specs/137` AC-20).
+    pub workspace: String,
     pub payload_blake3: String,
     pub tier: String,
     pub payload: Value,
@@ -253,7 +255,7 @@ pub struct Card {
 
 impl Card {
     pub fn from_event(payload: &Value, now: Instant) -> Card {
-        Card { approval_id: payload["approval_id"].as_str().unwrap_or("").into(), payload_blake3: payload["payload_blake3"].as_str().unwrap_or("").into(), tier: payload["tier"].as_str().unwrap_or("amber").into(), payload: payload["payload"].clone(), rendered_at: now }
+        Card { approval_id: payload["approval_id"].as_str().unwrap_or("").into(), workspace: payload["workspace"].as_str().unwrap_or("").into(), payload_blake3: payload["payload_blake3"].as_str().unwrap_or("").into(), tier: payload["tier"].as_str().unwrap_or("amber").into(), payload: payload["payload"].clone(), rendered_at: now }
     }
 
     /// The focus guard: refuse answers that arrive too soon after the card appeared.
@@ -875,7 +877,7 @@ impl Session {
                     Decision::AllowSession => "allow_session",
                     _ => "deny",
                 };
-                if let Err(e) = self.cmd.call("approval.resolve", json!({"approval_id": card.approval_id, "payload_blake3": card.payload_blake3, "decision": decision})) {
+                if let Err(e) = self.cmd.call("approval.resolve", json!({"approval_id": card.approval_id, "workspace": card.workspace, "payload_blake3": card.payload_blake3, "decision": decision})) {
                     say(&format!("{}\n", rpc_error(&e)));
                 }
             }
@@ -934,7 +936,7 @@ impl Session {
             let card = self.shared.card.lock().unwrap().clone();
             if let Some(c) = card {
                 say("(input closed; denying the waiting approval)\n");
-                let _ = self.cmd.call("approval.resolve", json!({"approval_id": c.approval_id, "payload_blake3": c.payload_blake3, "decision": "deny", "reason": "input closed"}));
+                let _ = self.cmd.call("approval.resolve", json!({"approval_id": c.approval_id, "workspace": c.workspace, "payload_blake3": c.payload_blake3, "decision": "deny", "reason": "input closed"}));
                 std::thread::sleep(Duration::from_millis(50));
             }
             if self.shared.running.load(Ordering::SeqCst) == 0 || self.shared.closed.load(Ordering::SeqCst) {
