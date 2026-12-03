@@ -10,7 +10,7 @@ use crate::approval::{Need, Tier as ApprovalTier};
 use crate::bridge::{agy_native_tools, Bridge, BridgeCall, HookAsk, HookNote, HookPolicy, AGY_TOOL_PREFIX, TOOL_PREFIX};
 use crate::engine::{Engine, SpanCtx};
 use crate::exec::{self, GitGuard, Verdict};
-use crate::harness::{cli_env_with, Cli, Decision, Event, Launch, LaunchProfile, Permission, Session, SessionMode, Tools};
+use crate::harness::{cli_env_for, Cli, Decision, Event, Launch, LaunchProfile, Permission, Session, SessionMode, Tools};
 use crate::mission::{EngineError, LiveRedactor};
 use crate::tools::{ActionKind, Classified, ToolTier};
 use crate::worktree::Worktree;
@@ -1024,7 +1024,7 @@ impl Engine {
             }
         };
         let user_prompt = format!("{}{}", sent.first_user_text(), retry_note);
-        let launch = Launch { cli, program, model, system_prompt, user_prompt, cwd, tools, env: cli_env_with(&profile.env_allow), profile: lp, opts };
+        let launch = Launch { cli, program, model, system_prompt, user_prompt, cwd, tools, env: cli_env_for(&ep.credential, &profile.env_allow), profile: lp, opts };
         let ctl = Ctl { bridge_on, delegate, refuse_outside_reads: cli == Cli::Copilot, profile: &profile };
         let guard = builder.then(|| GitGuard::snapshot(&wt.as_ref().expect("builder has a worktree").git_internals()));
         let before = builder.then(|| exec::snapshot(&wt.as_ref().expect("builder has a worktree").path));

@@ -143,7 +143,13 @@ fn tail(path: &Path) -> String {
 /// upgrade does not stop it) would run old code under a new client: when it is idle it is stopped and started again;
 /// when it is busy it is left alone and `stale` says so.
 pub fn connect_or_spawn(opts: &SpawnOptions) -> Result<Attached, ClientError> {
-    let mut a = connect_or_spawn_once(opts, None)?;
+    connect_or_spawn_from(opts, &crate::daemon_env::launcher_env())
+}
+
+/// [`connect_or_spawn`] with the launcher's environment given: a daemon this call starts gets only what
+/// [`crate::daemon_env::for_workspace`] takes from it (`specs/137` §4.1).
+pub fn connect_or_spawn_from(opts: &SpawnOptions, launcher: &[(String, String)]) -> Result<Attached, ClientError> {
+    let mut a = connect_or_spawn_once(opts, None, launcher)?;
     let own = opts.own_version.unwrap_or(env!("CARGO_PKG_VERSION"));
     if a.spawned || a.daemon_version == own {
         return Ok(a);
@@ -164,7 +170,7 @@ pub fn connect_or_spawn(opts: &SpawnOptions) -> Result<Attached, ClientError> {
         std::thread::sleep(Duration::from_millis(50));
     }
     drop(a);
-    let mut fresh = connect_or_spawn_once(opts, None)?;
+    let mut fresh = connect_or_spawn_once(opts, None, launcher)?;
     fresh.replaced = Some(if old.is_empty() { "an older release".to_string() } else { old });
     Ok(fresh)
 }
@@ -187,10 +193,10 @@ pub fn granted_env(vars: impl Iterator<Item = (String, String)>) -> Vec<(String,
 /// end the daemon inherits (`--grant-fd N`) and reads once. A daemon already running for the workspace is an error, since a grant can
 /// only be handed to a daemon the launcher spawned itself. The payload goes in no environment variable, argument or file.
 pub fn connect_or_spawn_granted(opts: &SpawnOptions, grant: &[u8]) -> Result<Attached, ClientError> {
-    connect_or_spawn_once(opts, Some(grant))
+    connect_or_spawn_once(opts, Some(grant), &crate::daemon_env::launcher_env())
 }
 
-fn connect_or_spawn_once(opts: &SpawnOptions, grant: Option<&[u8]>) -> Result<Attached, ClientError> {
+fn connect_or_spawn_once(opts: &SpawnOptions, grant: Option<&[u8]>, launcher: &[(String, String)]) -> Result<Attached, ClientError> {
     let l = layout(opts.home, opts.workspace)?;
     ensure_run_dir(&l.run_dir)?;
 
@@ -263,13 +269,21 @@ fn connect_or_spawn_once(opts: &SpawnOptions, grant: Option<&[u8]>) -> Result<At
     let log = OpenOptions::new().create(true).append(true).open(&l.log)?;
     fs::set_permissions(&l.log, fs::Permissions::from_mode(0o600))?;
     let mut cmd = Command::new(opts.daemon_exe);
-    // A daemon that holds an operator authorization starts with an ALLOWLISTED environment (spec 092 S2d1), never the launcher's whole one:
-    // no API key, token or cloud credential the operator's shell happens to export reaches it, and so none reaches a seat it starts.
+    cmd.env_clear();
     if grant.is_some() {
-        cmd.env_clear();
+        // A daemon that holds an operator authorization starts with an ALLOWLISTED environment (spec 092 S2d1), never the launcher's whole
+        // one: no API key, token or cloud credential the operator's shell happens to export reaches it, and so none reaches a seat it starts.
         for (k, v) in granted_env(std::env::vars()) {
             cmd.env(k, v);
         }
+    } else {
+        // Every other daemon starts from an explicit list (`specs/137` §4.1): the base, the ratified `PATH`, and the variables a ratified
+        // credential reference or `[daemon] env_pass` names. Never `granted_env`, whose marker stays unique to spec 092's path. The
+        // daemon is the first and only process this starter launches, so nothing runs with the launcher's environment before it.
+        for (k, v) in crate::daemon_env::for_workspace(opts.workspace, launcher) {
+            cmd.env(k, v);
+        }
+        crate::daemon_env::record_migration(opts.workspace, launcher);
     }
     cmd.args(&opts.prefix_args).arg("--daemon")
         .arg("--workspace")
