@@ -282,7 +282,13 @@ details.card > summary { cursor: pointer; }
 .daemon-needs { font-weight: 600; }
 .copy-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .copy-line code { padding: 6px 8px; border-radius: 6px; background: var(--inset); border: 1px solid var(--line); overflow-wrap: anywhere; user-select: all; }
-@media (prefers-reduced-motion: reduce) { .start *, .switcher *, .where-btn { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+/* The title row's dot and the list of workspaces (spec 136 §3.6): green attached and paired, hollow read-only, grey otherwise. */
+.where-btn .dot { display: inline-block; align-self: center; flex: none; }
+.dot.hollow { background: transparent; box-shadow: inset 0 0 0 1.5px var(--live); }
+.ws-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; width: 100%; }
+.ws-overflow, .ws-footer { grid-column: 1 / -1; }
+.ws-footer { font-size: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+@media (prefers-reduced-motion: reduce) { .start *, .switcher *, .where-btn, .where-btn *, .ws-list * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 @media print {
   .titlebar, .menu, .aside, .no-print, .passage-notes { display: none !important; }

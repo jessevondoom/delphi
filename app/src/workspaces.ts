@@ -1,0 +1,95 @@
+// The list of workspaces in the title row (spec 136 §3.6): what the bridge's `workspaces` read returned in (S4,
+// `src-tauri/src/locate.rs`), rows to draw out. Pure. Every field is text from files on disk: a name, a path or a command is
+// shown and copied, never run, and a row offers nothing that answers a card or starts a process.
+import { tilde } from './view.ts';
+import type { Conn } from './types.ts';
+
+/** One workspace, as `delphi workspaces --json` gives it. */
+export type WorkspaceEntry = {
+  hash: string;
+  name: string;
+  state: string;
+  path: string;
+  version: string | null;
+  /** Approvals, agents waiting on the operator and escalations; null when the daemon was not asked or is not running. */
+  needs_you: number | null;
+  started_from: string | null;
+  pid: number | null;
+  selector: string | null;
+  /** `delphi <selector>`: spec 130's command, until spec 137 S2b's `delphi daemon start` ships (spec 136 §3.6 item 2). */
+  command: string | null;
+};
+
+export type WorkspaceList = { home: string; workspaces: WorkspaceEntry[]; not_shown: number; overflow: string | null };
+
+/** `needs you` first; a daemon that was not checked before any that was (spec 136 §3.4 item 6), `not running` last. */
+export const WORKSPACE_ORDER = ['needs you', 'not checked', 'working', 'idle', 'stopped', 'older daemon', 'not running'];
+
+/** How a daemon was started, from the closed list of spec 137 §4.2 item 7; anything else is `unknown` (spec 136 AC-10). */
+export const STARTED_FROM = ['launchd', 'systemd', 'setsid', 'direct-authorized'];
+export const startedFromShown = (raw: string | null | undefined): string => (typeof raw === 'string' && STARTED_FROM.includes(raw) ? raw : 'unknown');
+
+/** A running daemon this window can be pointed at; a folder past the run folder's limit is `not checked` and has no pid. */
+const ATTACHABLE = ['needs you', 'not checked', 'working', 'idle', 'older daemon'];
+
+export type Row = {
+  hash: string;
+  name: string;
+  state: string;
+  /** Shown under the name when another workspace of the list has the same one (spec 136 §3.3 item 2), and for one outside
+   * `<home>/workspaces/`, which no command names. */
+  path: string | null;
+  /** `1 waiting on you`, `started by launchd`, …: the row's small print. */
+  lines: string[];
+  needsYou: string | null;
+  /** For a workspace with no daemon: the command to copy. Null for one outside `<home>/workspaces/`, which no command reaches. */
+  command: string | null;
+  attachable: boolean;
+  current: boolean;
+};
+
+export const ANSWER_IN_CONSOLE = 'Answer it in the console.';
+
+const clean = (s: string) => [...s].filter((c) => { const n = c.charCodeAt(0); return n > 0x1f && n !== 0x7f && n !== 0x2028 && n !== 0x2029; }).join('');
+
+export function rows(list: WorkspaceList, current: string | null): Row[] {
+  const count = new Map<string, number>();
+  for (const w of list.workspaces) count.set(w.name, (count.get(w.name) ?? 0) + 1);
+  const rank = (w: WorkspaceEntry) => { const i = WORKSPACE_ORDER.indexOf(w.state); return i < 0 ? WORKSPACE_ORDER.length : i; };
+  const sorted = [...list.workspaces].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name) || a.hash.localeCompare(b.hash));
+  return sorted.map((w) => {
+    const running = w.pid !== null && ATTACHABLE.includes(w.state);
+    const lines: string[] = [];
+    if (w.needs_you) lines.push(`${w.needs_you} waiting on you`);
+    if (w.state === 'not checked') lines.push('not checked: it may have something waiting');
+    if (w.started_from !== null) lines.push(`started by ${startedFromShown(w.started_from)}`);
+    return {
+      hash: w.hash,
+      name: clean(w.name) || w.hash,
+      state: w.state,
+      path: (count.get(w.name) ?? 0) > 1 || w.selector === null ? clean(tilde(w.path)) : null,
+      lines,
+      needsYou: w.state === 'needs you' ? ANSWER_IN_CONSOLE : null,
+      command: running ? null : w.command,
+      attachable: running,
+      current: w.hash === current,
+    };
+  });
+}
+
+/** The list's footer: the key this window proved and its grants, or that it reads without one (the key's name moved here, §3.6). */
+export function footerWords(conn: Conn | null): string | null {
+  if (!conn || !conn.connected) return null;
+  if (!conn.paired) return 'read-only: no key paired with this window';
+  const grants = (conn.grants ?? []).filter((g) => /^[a-z]{1,20}$/.test(g));
+  return `paired as ${conn.paired} · ${grants.length ? grants.join(', ') : 'no grants'}`;
+}
+
+/** The title row's dot (§3.6 item 3): green attached and paired, hollow attached read-only, grey while not attached. */
+export const dotClass = (conn: Conn): string => (!conn.connected ? 'dot wait' : conn.paired ? 'dot on' : 'dot hollow');
+
+/**
+ * Whether a batch of events belongs on screen (§3.4 item 7): it is tagged with the daemon it came from, and once the window has
+ * chosen a daemon a batch from any other is dropped, including one that was already on its way.
+ */
+export const accepts = (current: string | null, from: string | undefined): boolean => !current || !from || from === current;
