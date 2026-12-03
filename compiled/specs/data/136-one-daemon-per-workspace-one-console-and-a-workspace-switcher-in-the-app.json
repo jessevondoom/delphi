@@ -192,7 +192,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md",
-    "sha256": "ab27c52a09443a8adcbd06b8d7667a5f4c76b5146f6b1c527328ca9d58318cb0"
+    "sha256": "3c0c72bf5e3943bfbefffd377bc4c9d43fe72e45b75a5944c737fc7c5c5a3709"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +205,7 @@
       },
       "text": "status: approved   # by the operator on 2026-12-01: \"yes both 137 ans 136 are approved\"; the Council review on the record (t_0005) followed, and its changes are applied in §10"
     },
-    "sha256": "ab27c52a09443a8adcbd06b8d7667a5f4c76b5146f6b1c527328ca9d58318cb0",
+    "sha256": "3c0c72bf5e3943bfbefffd377bc4c9d43fe72e45b75a5944c737fc7c5c5a3709",
     "word": "approved"
   },
   "spec": {
@@ -220,10 +220,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4693,
+      "end": 4619,
       "end_line": 38,
       "line": 38,
-      "start": 4291
+      "start": 4217
     },
     "text": "A workspace has exactly one daemon and at most one driving console. A second of either stops with a clear message instead of racing the first. With that guarantee the desktop app can treat the workspace as the thing the operator picks: the title row shows its name beside the connection dot, and clicking the name lists every workspace in the home, running or not. Picking a running one attaches to it."
   }
