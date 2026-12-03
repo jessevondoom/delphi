@@ -2963,7 +2963,7 @@ impl EngineService {
             return Err(err(code::INVALID_PARAMS, "no host handoff for this project: a coding tool leaves one with `handoff_put`"));
         };
         let target = if h::servable_role(ws, &env.target_agent).is_ok() && self.engine.can_work(&env.target_agent) { env.target_agent.clone() } else { "orchestrator".to_string() };
-        let task_id = self.spawn_task(&m, &target, &h::resume_prompt(&session, &env), None, None);
+        let task_id = self.spawn_task(&m, &target, &h::resume_prompt(&session, &env), None, None, false);
         Ok(json!({"task_id": task_id, "mission_id": m.id, "session": session, "role": target}))
     }
 
@@ -3039,6 +3039,8 @@ impl EngineService {
         if prompt.is_empty() || prompt.chars().count() > 20_000 {
             return Err(err(code::INVALID_PARAMS, "`prompt` must be 1 to 20,000 characters"));
         }
+        // `specs/137` §4.3: a console's typed prompt is the interactive session's turn; `delphi run` says `unattended`, and so is its seat.
+        let attended = !p["unattended"].as_bool().unwrap_or(false);
         // `@<bundle>:<agent>`: validated against the added bundles and the host role's being enabled, before anything starts.
         if target.starts_with("bundle:") {
             let a = crate::bundle_load::agent(&self.engine.ws, &target).map_err(|e| err(code::INVALID_PARAMS, e))?;
@@ -3048,7 +3050,7 @@ impl EngineService {
             if !self.engine.is_interactive(&target) && !self.engine.is_interactive(&a.host_role) {
                 return Err(err(code::INVALID_PARAMS, format!("`{}` runs as {}, which is not an interactive role for the operator", target, a.host_role)));
             }
-            let task_id = self.spawn_task(&m, &target, &prompt, None, None);
+            let task_id = self.spawn_task(&m, &target, &prompt, None, None, attended);
             return Ok(json!({"task_id": task_id, "mission_id": m.id, "bundle_agent": a.id, "role": a.host_role}));
         }
         if self.engine.is_forbidden(&target) {
@@ -3057,14 +3059,14 @@ impl EngineService {
         if !self.engine.is_interactive(&target) {
             return Err(err(code::INVALID_PARAMS, format!("`{}` is not an interactive role for the operator (interactive: {})", target, self.engine.settings.interactive_agents.join(", "))));
         }
-        let task_id = self.spawn_task(&m, &target, &prompt, None, None);
+        let task_id = self.spawn_task(&m, &target, &prompt, None, None, attended);
         Ok(json!({"task_id": task_id, "mission_id": m.id}))
     }
 
     /// Start a task in the background and track it for `task.cancel` and the snapshot. A `ceiling` starts it
     /// below full trust (a timer's wake carries its setter's). `timer` names the timer whose wake this is: the task is linked to the task
     /// that set the timer BEFORE it starts, so it is held by what its parent holds from its first send (`specs/103` §7.1 OD-5).
-    fn spawn_task(&self, m: &Arc<MissionState>, target: &str, prompt: &str, ceiling: Option<Tier>, timer: Option<&str>) -> String {
+    fn spawn_task(&self, m: &Arc<MissionState>, target: &str, prompt: &str, ceiling: Option<Tier>, timer: Option<&str>, attended: bool) -> String {
         let task_id = m.next_task_id();
         if let Some(timer_id) = timer {
             let _ = crate::private_read::link_woken_task(&self.engine.ws.dir, timer_id, &crate::private_read::task_key(&m.id, &task_id));
@@ -3074,6 +3076,7 @@ impl EngineService {
         let h = tokio::spawn(async move {
             let run = match ceiling {
                 Some(c) => engine.run_task_woken(&m, tid.clone(), &target, &prompt, c).await,
+                None if attended => engine.run_task_attended(&m, tid.clone(), &target, &prompt).await,
                 None => engine.run_task_with_id(&m, tid.clone(), &target, &prompt).await,
             };
             if let Err(e) = run {
@@ -3101,7 +3104,7 @@ impl EngineService {
                 continue;
             }
             let fired = Fired::of(&t, now);
-            let task_id = self.spawn_task(&m, &t.target, &timers::wake_prompt(&t, &fired), Some(Tier::parse(&t.ceiling).unwrap_or(Tier::L0)), Some(&t.id));
+            let task_id = self.spawn_task(&m, &t.target, &timers::wake_prompt(&t, &fired), Some(Tier::parse(&t.ceiling).unwrap_or(Tier::L0)), Some(&t.id), false);
             let mut ev = EventEnvelope::new(&m.id, "timer.fired", json!({"timer_id": t.id, "task_id": task_id, "target": t.target, "creator": t.creator, "note": t.note, "due_unix": t.due_unix, "late_by_secs": fired.late_by_secs, "missed": fired.missed, "every_secs": t.every_secs}));
             ev.task_id = Some(task_id);
             let _ = m.append(ev).await;

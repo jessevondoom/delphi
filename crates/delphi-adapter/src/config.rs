@@ -292,11 +292,45 @@ pub struct HarnessProfile {
     /// `[daemon] path` ratified, its directory is added to the daemon's `PATH`.
     #[serde(default)]
     pub path: Option<String>,
+    /// When a seat on this CLI starts with the CLI's own sandbox switched on (`specs/137` §4.3): `unattended` (the default) for every
+    /// seat but the interactive session's own turn-by-turn seat, `always`, or `never`. Ratified with the rest of the block.
+    #[serde(default)]
+    pub native_sandbox: NativeSandbox,
+}
+
+/// `[harness.<cli>] native_sandbox` (`specs/137` §4.3 item 1).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NativeSandbox {
+    /// Every seat except the interactive one. Whether a client happens to be attached is not consulted.
+    #[default]
+    Unattended,
+    Always,
+    Never,
+}
+
+impl NativeSandbox {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NativeSandbox::Unattended => "unattended",
+            NativeSandbox::Always => "always",
+            NativeSandbox::Never => "never",
+        }
+    }
+
+    /// Whether a seat asks for the carrier's sandbox: `attended` is the interactive session's own turn-by-turn seat.
+    pub fn wanted(self, attended: bool) -> bool {
+        match self {
+            NativeSandbox::Unattended => !attended,
+            NativeSandbox::Always => true,
+            NativeSandbox::Never => false,
+        }
+    }
 }
 
 impl Default for HarnessProfile {
     fn default() -> Self {
-        HarnessProfile { bridge: true, approvals: ApprovalSource::Delegate, native_tools: default_native_tools(), claudeai_connectors: true, connector_reads: vec![], env_allow: vec![], profile: None, effort: None, json_schema: None, session: None, add_dirs: None, sandbox: None, print_timeout_secs: None, max_turns: None, max_budget_usd: None, fallback_models: None, partial_messages: None, agents: None, settings: None, mode: None, quota_source: None, max_prompt_bytes: None, path: None }
+        HarnessProfile { bridge: true, approvals: ApprovalSource::Delegate, native_tools: default_native_tools(), claudeai_connectors: true, connector_reads: vec![], env_allow: vec![], profile: None, effort: None, json_schema: None, session: None, add_dirs: None, sandbox: None, print_timeout_secs: None, max_turns: None, max_budget_usd: None, fallback_models: None, partial_messages: None, agents: None, settings: None, mode: None, quota_source: None, max_prompt_bytes: None, path: None, native_sandbox: NativeSandbox::Unattended }
     }
 }
 
@@ -2699,6 +2733,20 @@ allowed_endpoints = ["corp-gateway", "bedrock-us"]
         assert_eq!((can("direct"), can("bedrock-us"), can("corp-gateway"), can("c"), can("a")), (true, true, true, true, false));
         assert!(c.endpoint("a").unwrap().is_metered_by_subscription() && c.endpoint("c").unwrap().is_metered_by_subscription() && !c.endpoint("direct").unwrap().is_metered_by_subscription());
         assert_eq!((c.catalog_entry("big").unwrap().context_tokens, c.catalog_entry("sonnet-x").unwrap().context_tokens), (1_000_000, 0), "unset means unknown");
+    }
+
+    /// `specs/137` AC-15: `native_sandbox` defaults to `unattended`, takes the three named values, and refuses any other.
+    #[test]
+    fn native_sandbox_defaults_to_unattended_and_takes_only_its_three_values() {
+        assert_eq!(HarnessProfile::default().native_sandbox, NativeSandbox::Unattended);
+        for (v, want) in [("unattended", NativeSandbox::Unattended), ("always", NativeSandbox::Always), ("never", NativeSandbox::Never)] {
+            let c = Config::parse(&format!("{}\n[harness.claude]\nnative_sandbox = \"{v}\"\n", SAMPLE)).unwrap();
+            assert_eq!((c.harness["claude"].native_sandbox, c.harness["claude"].native_sandbox.as_str()), (want, v));
+        }
+        assert!(Config::parse(&format!("{}\n[harness.agy]\nnative_sandbox = \"sometimes\"\n", SAMPLE)).is_err());
+        // Attended is the interactive seat: only `always` sandboxes it; `never` sandboxes nothing.
+        let table: Vec<(bool, bool)> = [NativeSandbox::Unattended, NativeSandbox::Always, NativeSandbox::Never].iter().map(|n| (n.wanted(true), n.wanted(false))).collect();
+        assert_eq!(table, [(false, true), (true, true), (false, false)]);
     }
 
     #[test]

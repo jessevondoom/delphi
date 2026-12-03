@@ -203,6 +203,7 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     let copilot_catalog = || delphi_engine::model_catalog::read_live("copilot", std::time::Duration::from_secs(20));
     check_copilot_catalog(Some(&ws.dir), &cfg, &run_cli, &copilot_catalog, now_unix, &mut r);
     check_conformance(&ws.dir, &cfg, &run_cli, now_unix, &mut r);
+    check_native_sandbox(&cfg, &mut r);
     check_coverage_drift(&cfg, &help_page, &mut r);
     check_version_drift(&cfg, &run_cli, &mut r);
     check_mcp_policy(&cfg, &delphi_engine::policy::local_policy(&std::env::current_exe().unwrap_or_default()), &std::env::current_exe().unwrap_or_default(), &mut r);
@@ -967,6 +968,28 @@ fn check_harnesses(ws: Option<&Path>, cfg_text: &str, run: &dyn Fn(&str, &[&str]
             Some("gemini") => r.warn("10 harness", id.to_string(), "the Gemini CLI no longer supports personal Google sign-in (it points to Antigravity); use `harness = \"agy\"`"),
             other => r.warn("10 harness", id.to_string(), format!("the `{}` harness is not implemented yet", other.unwrap_or("?"))),
         }
+    }
+}
+
+/// `specs/137` §4.3 item 4: one line per CLI a harness endpoint names, saying which seats start with the CLI's own sandbox and whether
+/// an unattended seat of it can ever be `on`; a CLI whose cannot is listed by name. Information about the config only: no CLI is run.
+fn check_native_sandbox(cfg_text: &str, r: &mut Report) {
+    let Ok(cfg) = delphi_adapter::config::Config::parse(cfg_text) else { return };
+    let mut not_on = Vec::new();
+    for harness in ["claude", "agy", "codex", "copilot"] {
+        if !cfg.endpoints.iter().any(|e| e.path == delphi_adapter::config::AccessPath::Harness && e.harness.as_deref().unwrap_or("claude") == harness) {
+            continue;
+        }
+        let Some(cli) = delphi_engine::harness::Cli::from_harness(harness) else { continue };
+        let setting = cfg.harness.get(harness).map(|p| p.native_sandbox).unwrap_or_default();
+        let (can_be_on, line) = delphi_engine::native_sandbox::doctor_line(cli, setting);
+        r.push(Level::Ok, "10 harness", format!("{harness} sandbox"), line);
+        if !can_be_on {
+            not_on.push(harness);
+        }
+    }
+    if !not_on.is_empty() {
+        r.push(Level::Ok, "10 harness", "native sandbox", format!("unattended seats of {} run without a proven sandbox of their own; they run as before, and their receipts say so (specs/137 §4.3)", not_on.join(", ")));
     }
 }
 
@@ -2584,6 +2607,22 @@ mod tests {
         assert!(on[1].0 == Level::Ok && on[1].1.contains("business plan") && on[1].1.contains("10% of 100 credits used"), "{:?}", on);
         let silent = say(&cfg, &|_: &str, _: &[&str]| None, &|| None);
         assert!(silent[0].0 == Level::Skipped && silent[0].1.contains("unknown"), "{:?}", silent);
+    }
+
+    /// specs/137 §4.3 item 4: one line per configured carrier on its own sandbox, and the carriers whose unattended seats cannot be `on`
+    /// listed by name; a carrier with no endpoint says nothing.
+    #[test]
+    fn doctor_lists_the_carriers_whose_own_sandbox_cannot_be_proven() {
+        let cfg = "[[endpoints]]\nid=\"c\"\nfamily=\"claude\"\npath=\"harness\"\nharness=\"claude\"\ncredential=\"harness-login\"\n[[endpoints]]\nid=\"ag\"\nfamily=\"gemini\"\npath=\"harness\"\nharness=\"agy\"\ncredential=\"harness-login\"\n";
+        let mut r = Report::default();
+        check_native_sandbox(cfg, &mut r);
+        let at = |loc: &str| r.findings.iter().find(|f| f.location == loc).map(|f| f.message.clone()).unwrap_or_default();
+        assert!(at("claude sandbox").contains("every seat but the interactive one") && at("agy sandbox").contains("`requested` at most"), "{:?}", r.findings);
+        assert!(at("native sandbox").contains("unattended seats of agy run") && !at("native sandbox").contains("claude"), "{:?}", r.findings);
+        assert!(at("codex sandbox").is_empty(), "no codex endpoint, no line");
+        let mut never = Report::default();
+        check_native_sandbox(&format!("{cfg}[harness.claude]\nnative_sandbox = \"never\"\n"), &mut never);
+        assert!(never.findings.iter().any(|f| f.location == "native sandbox" && f.message.contains("claude, agy")), "{:?}", never.findings);
     }
 
     /// specs/132 AC-12: doctor reads the conformance record for the installed CLI version only; a moved CLI is an unprobed version.
