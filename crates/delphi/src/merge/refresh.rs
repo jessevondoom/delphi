@@ -1,5 +1,6 @@
 //! `delphi merge refresh <PR>` (spec 094 §11.3.2): bring a pull request that is behind its base up to date, by a merge of the
-//! base into its branch, settling only the conflicts this repository has seen and knows how to settle by rule.
+//! base into its branch, settling only the conflicts this repository has seen and knows how to settle by rule. Since §20 the merge
+//! commands run it only for a pull request that conflicts with its base; run by hand, it still updates one that is only behind.
 //!
 //! - It refuses at once a pull request that is not open, a draft, a fork's, gate-changing, or already current.
 //! - It works in a temporary worktree of its own under the Delphi home, on the pull request's head commit, and removes it at
@@ -482,8 +483,8 @@ mod tests {
         assert!(e.contains("README.md") && !e.contains(spec_compile::GROUPS_FILE), "{e}");
         let e = settle_plan(&[TRACKER.to_string()], &gates).unwrap_err();
         assert!(e.contains(TRACKER), "{e}");
-        let e = settle_plan(&["AGENTS.md".to_string()], &gates).unwrap_err();
-        assert!(e.contains("gate path") && e.contains("AGENTS.md"), "{e}");
+        let e = settle_plan(&["REVIEW.md".to_string()], &gates).unwrap_err();
+        assert!(e.contains("gate path") && e.contains("REVIEW.md"), "{e}");
         let many: Vec<String> = (0..11).map(|i| format!("{}/data/{i}.json", spec_compile::TREE_DIR)).collect();
         assert!(settle_plan(&many, &gates).unwrap_err().contains("more than 10"));
         assert_eq!(settle_plan(&many[..10], &gates).unwrap().len(), 10);
