@@ -432,6 +432,9 @@ pub struct Engine {
     /// Tasks raised by a host agent (`specs/062` §6.3, §7), by `<mission id>/<task id>`: every span of one, dispatched or not, runs
     /// narrowed to read-only. Task ids repeat across missions (`t_0003`), so a host task must not narrow another mission's task.
     pub(crate) readonly_tasks: Mutex<HashSet<String>>,
+    /// The excerpts a help request's brief preloaded (`specs/062` §6.5 item 2), by `<mission id>/<root handoff id>` while the task runs:
+    /// only the task's first span, the one the host's request starts, is handed them.
+    pub(crate) help_excerpts: Mutex<HashMap<String, Vec<ContextSlice>>>,
     /// Single spans narrowed to read-only, by `<mission id>/<handoff id>` (`specs/086` §6.4, `specs/062` §6): a host Panel's foreign
     /// seat opened with tools. Its task is the host's Panel, not a host-raised task, so `readonly_tasks` does not reach it.
     pub(crate) readonly_handoffs: Mutex<HashSet<String>>,
@@ -628,6 +631,24 @@ pub(crate) fn outbound_withheld(readonly: bool, ceiling: delphi_core::provenance
 /// (`t_0003`, `ho_t_0003_red-team_r1`), so the mission is part of it.
 pub(crate) fn readonly_key(mission: &str, id: &str) -> String {
     format!("{mission}/{id}")
+}
+
+/// A help task's entry in `help_excerpts`, removed when the task ends, is cancelled or fails, so nothing outlives it.
+struct HelpMark<'a, T: Clone + Default>(&'a Mutex<HashMap<String, T>>, String);
+
+impl<'a, T: Clone + Default> HelpMark<'a, T> {
+    fn new(map: &'a Mutex<HashMap<String, T>>, key: String, value: T) -> Self {
+        map.lock().unwrap().insert(key.clone(), value);
+        HelpMark(map, key)
+    }
+}
+
+impl<T: Clone + Default> Drop for HelpMark<'_, T> {
+    fn drop(&mut self) {
+        if let Ok(mut m) = self.0.lock() {
+            m.remove(&self.1);
+        }
+    }
 }
 
 /// `specs/145` 145-A1 item 1: under the `specs/145` table a span that has read untrusted text runs code only in the OS sandbox,
@@ -892,7 +913,14 @@ impl Engine {
     /// A task a host agent asked for (`specs/062` §6): read-only throughout, and below full trust from its first turn, since
     /// the request is content from outside. The caller allocated `task_id` so it can say which task is answering.
     pub async fn run_task_for_host(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str) -> Result<TaskOutcome, EngineError> {
+        self.run_help_task(m, task_id, target, prompt, Vec::new()).await
+    }
+
+    /// A host's help task (`specs/062` §6.5): as [`Self::run_task_for_host`], with the excerpts its brief preloaded handed to its
+    /// first span as context slices.
+    pub async fn run_help_task(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str, excerpts: Vec<ContextSlice>) -> Result<TaskOutcome, EngineError> {
         let _mark = crate::council::SetMark::new(&self.readonly_tasks, readonly_key(&m.id, &task_id));
+        let _excerpts = HelpMark::new(&self.help_excerpts, readonly_key(&m.id, &format!("ho_{task_id}")), excerpts);
         self.start_task(m, task_id, target, prompt, true, Some(Span::with_ceiling("host", delphi_core::provenance::Tier::L0))).await
     }
 
@@ -1187,6 +1215,10 @@ impl Engine {
                 injected.contains_key(&handoff.handoff_id)
             };
             sc.council_seat = council_seat;
+            // `specs/062` §6.5 item 2: a help task's preloaded excerpts, for its root span only; a span it dispatches is not handed them.
+            if let Some(extra) = self.help_excerpts.lock().unwrap().get(&readonly_key(&m.id, &handoff.handoff_id)) {
+                slices.extend(extra.iter().cloned());
+            }
             // Span-start retrieval (`specs/064` §4.2, `specs/116` §4.1): one deterministic query, for a root span and for a child span's
             // first turn, whether or not the handoff already carries pointers (a claim pulled from the library used to remove the
             // passages). Never for a Council seat (Round 1 stays blind), a distill span or a span without tools. The slice goes in the
@@ -3478,6 +3510,29 @@ mod tests {
         f.engine.run_task(&f.m, "orchestrator", "Again").await.unwrap();
         let tools2 = f.model.requests()[1].body["tools"].to_string();
         assert!(tools2.contains("write_file"));
+    }
+
+    // `specs/062` §6.5 AC-13 (§6.3, §14 item 5): a help task whose brief carries preloaded excerpts is as read-only as before, the
+    // excerpt is read once (in the brief, not again as a pointer of the handoff), and it reaches no span outside the task.
+    #[tokio::test]
+    async fn a_help_task_with_excerpts_stays_read_only_and_its_excerpts_reach_no_other_task() {
+        let f = setup(vec![Step::text("From the excerpt: needle does nothing."), Step::text("Other.")], 5.0, |_| {});
+        let root = std::fs::canonicalize(f.root.join("proj")).unwrap();
+        std::fs::write(root.join("src/lib.rs"), "pub fn needle() {} // EXCERPT-MARKER\n").unwrap();
+        let c = crate::host_rpc::Caller { session: "abcdef0123456789".into(), tool: "claude-code".into(), cwd: f.root.clone(), projects: vec![("app".into(), root)] };
+        let b = crate::host_rpc::help_brief(&c, &f.engine.ws, &json!({"need": "What does needle do?", "context_pointers": [{"uri": "src/lib.rs#L1-L1", "reason": "it"}]})).unwrap();
+        assert_eq!(b.excerpts.count(), 1, "{:?}", b.excerpts);
+        let out = f.engine.run_help_task(&f.m, "t-host".into(), "orchestrator", &b.prompt, b.excerpts.slices()).await.unwrap();
+        assert!(out.text.contains("needle"));
+        let first = f.model.requests()[0].body.to_string();
+        assert_eq!(first.matches("EXCERPT-MARKER").count(), 1, "read once, in the brief: {first}");
+        let offered = offered_tools(&f, 0);
+        for banned in ["write_file", "run_command", "shell", "timer", "settings", "record_change", "raise_decision", "request_research", "ratify_fact"] {
+            assert!(!offered.contains(&banned.to_string()), "{banned} offered: {offered:?}");
+        }
+        assert!(offered.iter().all(|t| !t.contains("__")), "no connector tool: {offered:?}");
+        f.engine.run_task(&f.m, "orchestrator", "Another question").await.unwrap();
+        assert!(!f.model.requests()[1].body.to_string().contains("EXCERPT-MARKER"), "the excerpt stays in its task");
     }
 
     // `specs/062` §6.3: the host mark is keyed by mission and task. Task ids repeat across missions (`t_0001`), so before the fix a

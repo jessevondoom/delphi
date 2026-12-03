@@ -843,7 +843,7 @@ impl EngineService {
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
         c.projects = self.engine.projects.clone();
-        let (prompt, kind) = h::help_prompt(&c, ws, &p).map_err(host_err)?;
+        let h::HelpBrief { prompt, kind, excerpts, .. } = h::help_brief(&c, ws, &p).map_err(host_err)?;
         // `specs/062` §6.4: a role the operator named answers itself; otherwise the orchestrator chooses.
         let named = h::help_target(ws, &p).map_err(host_err)?;
         if let Some(r) = named.as_deref().filter(|r| !self.engine.can_work(r)) {
@@ -869,7 +869,7 @@ impl EngineService {
         };
         let (engine, helps, tid, mm) = (self.engine.clone(), self.helps.clone(), task_id.clone(), m.clone());
         let job = tokio::spawn(async move {
-            let run = engine.run_task_for_host(&mm, tid.clone(), &target, &prompt).await;
+            let run = engine.run_help_task(&mm, tid.clone(), &target, &prompt, excerpts.slices()).await;
             let result = match run {
                 Ok(out) => {
                     let events = mm.replay().unwrap_or_default();

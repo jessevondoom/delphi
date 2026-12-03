@@ -712,6 +712,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         forge_reads: Default::default(),
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
+        help_excerpts: Default::default(),
         readonly_handoffs: Default::default(),
         approver_calls: Default::default(),
         pace: Default::default(),
