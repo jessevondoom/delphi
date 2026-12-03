@@ -1,0 +1,176 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 16,
+      "number": null,
+      "title": "Spec 138a: The app control plane"
+    },
+    {
+      "level": 2,
+      "line": 26,
+      "number": "1",
+      "title": "Scope and objectives"
+    },
+    {
+      "level": 3,
+      "line": 43,
+      "number": "1.1",
+      "title": "Non-goals"
+    },
+    {
+      "level": 3,
+      "line": 51,
+      "number": "1.2",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 3,
+      "line": 56,
+      "number": "1.3",
+      "title": "Options considered"
+    },
+    {
+      "level": 2,
+      "line": 66,
+      "number": "2",
+      "title": "Design"
+    },
+    {
+      "level": 3,
+      "line": 68,
+      "number": "2.1",
+      "title": "Grants"
+    },
+    {
+      "level": 3,
+      "line": 83,
+      "number": "2.2",
+      "title": "Answering a card (slices A1, A2)"
+    },
+    {
+      "level": 3,
+      "line": 101,
+      "number": "2.3",
+      "title": "Stopping work (slice C1)"
+    },
+    {
+      "level": 3,
+      "line": 108,
+      "number": "2.4",
+      "title": "Live status (slice L1)"
+    },
+    {
+      "level": 3,
+      "line": 116,
+      "number": "2.5",
+      "title": "Driving: the app holds the driver seat (slices D1, D2)"
+    },
+    {
+      "level": 3,
+      "line": 137,
+      "number": "2.6",
+      "title": "Starting a workspace (slice W1)"
+    },
+    {
+      "level": 3,
+      "line": 147,
+      "number": "2.7",
+      "title": "Friction counts (part of slice A1)"
+    },
+    {
+      "level": 2,
+      "line": 153,
+      "number": "3",
+      "title": "Authority"
+    },
+    {
+      "level": 2,
+      "line": 183,
+      "number": "4",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 202,
+      "number": "5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 2,
+      "line": 220,
+      "number": "6",
+      "title": "Observed premises and spikes"
+    },
+    {
+      "level": 2,
+      "line": 238,
+      "number": "7",
+      "title": "Verification plan"
+    },
+    {
+      "level": 2,
+      "line": 260,
+      "number": "8",
+      "title": "What is not verified"
+    },
+    {
+      "level": 2,
+      "line": 269,
+      "number": "9",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 2,
+      "line": 282,
+      "number": "10",
+      "title": "Deferred to spec 138b"
+    },
+    {
+      "level": 2,
+      "line": 300,
+      "number": "11",
+      "title": "Review"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
+    "sha256": "ce5f2db023935557956db098933fe3212332091e3b3f19e5f59f4eba1d43edb2"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 397,
+        "end_line": 6,
+        "line": 6,
+        "start": 283
+      },
+      "text": "status: draft   # a proposal for the operator's approval; nothing here may be built until the operator approves it"
+    },
+    "sha256": "ce5f2db023935557956db098933fe3212332091e3b3f19e5f59f4eba1d43edb2",
+    "word": "draft"
+  },
+  "spec": {
+    "group": "install-and-lifecycle",
+    "number": "138a",
+    "stem": "138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "138a: The app control plane: answering cards, starting and stopping work, live status, and the driver seat"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 2568,
+      "end_line": 28,
+      "line": 28,
+      "start": 2349
+    },
+    "text": "The operator's goal (2026-11-21): the desktop app becomes Delphi's primary human interface. It answers approval cards, Red ones included; it starts and stops work; it shows what agents are doing. Never a signed Mac app."
+  }
+}
