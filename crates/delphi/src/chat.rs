@@ -1431,6 +1431,21 @@ fn untokened_daemon(sock: &Path, action: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// `specs/136` §3.2 items 5 and 8: `--take` goes with the console's first claim only; a later claim (the companion connection, a
+    /// reconnect) carries the generation and the daemon it was told, and never `take`.
+    #[test]
+    fn specs_136_take_goes_with_the_first_claim_only() {
+        use delphi_core::seat::Role;
+        let mut seat = DriverSeat::new(true, "e2e".into(), PathBuf::new());
+        let first = seat.claim(Role::Command);
+        assert_eq!((first["take"].as_bool(), first["role"].as_str(), first.get("generation")), (Some(true), Some("command"), None));
+        assert!(seat.accept(&json!({"seat": {"instance": first["instance"], "generation": 2}, "instance": "d".repeat(32)})));
+        let second = seat.claim(Role::Events);
+        assert_eq!((second.get("take"), second["generation"].as_u64(), second["instance"].clone()), (None, Some(2), first["instance"].clone()));
+        assert!(seat.claim(Role::Command).get("take").is_none(), "never replayed on a reconnect");
+        assert!(DriverSeat::new(false, "e2e".into(), PathBuf::new()).claim(Role::Command).get("take").is_none());
+    }
+
     /// `delphi daemon stop` from a process with no terminal said "not running" while a daemon ran (spec 135 §14.1 item 4, F4 report
     /// §4 item 4). A socket that answers is a running daemon: the message says so and that a terminal is needed; nothing answering is
     /// "not running", as before.

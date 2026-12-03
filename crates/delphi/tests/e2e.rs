@@ -822,7 +822,7 @@ fn specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old
     let b = PtyConsole::start(&e.home, &["chat", "--plain", "--workspace", "e2e"], 30, 140);
     b.wait_for("To watch without typing, use the desktop app.");
     let refused = b.everything();
-    assert!(refused.contains("A console is already open for \"e2e\" on tty") && refused.contains("take it over here with: delphi --workspace e2e --home "), "{refused}");
+    assert!(refused.contains("A console is already open for \"e2e\" on ") && !refused.contains("on another terminal") && refused.contains("take it over here with: delphi --workspace e2e --home "), "{refused}");
     assert!(!refused.contains("/help for commands"), "nothing is drawn: {refused}");
     assert_eq!(b.wait_exit(), 4);
 
@@ -830,7 +830,7 @@ fn specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old
     c.wait_for("/help for commands");
     a.wait_for("This one has stopped.");
     let old = a.everything();
-    assert!(old.contains("The console for \"e2e\" is now open on tty"), "{old}");
+    assert!(old.contains("The console for \"e2e\" is now open on ") && !old.contains("on another terminal"), "{old}");
     assert_eq!(a.wait_exit(), 4);
     let pid = pid_in(&c.everything());
     c.type_keys("/quit\r");
