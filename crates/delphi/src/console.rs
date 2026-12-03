@@ -521,8 +521,10 @@ fn event_loop(term: &mut ratatui::DefaultTerminal, session: &mut Session, rx: &m
             print_reply(term, session, &r, width, pal);
         }
         if session.shared.closed.load(Ordering::SeqCst) {
-            let _ = print_lines(term, &["(the daemon connection closed)".to_string()], width, pal);
-            return 1;
+            // A seat refusal (`specs/136` §3.2 item 9) says why and ends with its own code; the terminal is restored by the caller.
+            let (code, words) = session.shared.stopped.lock().unwrap().take().unwrap_or((1, "(the daemon connection closed)".to_string()));
+            let _ = print_lines(term, &[words], width, pal);
+            return code;
         }
         if dirty {
             let obs = session.shared.obs.lock().unwrap().clone();

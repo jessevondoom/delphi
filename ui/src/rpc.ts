@@ -2,6 +2,7 @@
 // in flight fail at once instead of hanging, and with `keepAlive` the connection is retried and re-attached.
 import net from 'node:net';
 import { EventEmitter } from 'node:events';
+import { seatRefusal, type Role, type Seat } from './seat.ts';
 
 export class Rpc extends EventEmitter {
   private sock: net.Socket | null = null;
@@ -64,9 +65,11 @@ export class Rpc extends EventEmitter {
         await this.restore!();
         this.usable = true;
         this.emit('reconnected');
-      } catch {
+      } catch (e) {
         try { this.sock?.destroy(); } catch { /* already gone */ }
         this.sock = null;
+        // A seat refusal is final (`specs/136` §3.2 item 9): no more retries; the console stops and says why.
+        if (seatRefusal(e)) { this.stopped = true; this.emit('refused', e); return; }
         this.schedule(Math.min(ms * 2, 5000));
       }
     }, ms);
@@ -101,10 +104,15 @@ export class Rpc extends EventEmitter {
     return this.usable && this.sock ? Promise.resolve() : new Promise((ok) => this.once('reconnected', () => ok()));
   }
 
-  /** Attach as a console: ask for a token (the daemon requires a terminal), then say hello. */
-  async attachAsConsole() {
+  /**
+   * Attach as a console: ask for a token (the daemon requires a terminal), then say hello, claiming the driver seat for `role`
+   * when a seat is given (`specs/136` §3.2). A call that failed when a connection closed is never sent again (136-A1 F5).
+   */
+  async attachAsConsole(seat?: Seat, role?: Role) {
     const t = await this.call('auth.issue', { scope: 'console' });
-    return this.call('hello', { protocol_version: 1, binary_version: 'ink-spike', token: t.token });
+    const reply = await this.call('hello', { protocol_version: 1, binary_version: 'ink-spike', token: t.token, ...(seat && role ? { driver: seat.claim(role) } : {}) });
+    seat?.accept(reply);
+    return reply;
   }
 
   close() {

@@ -5,6 +5,7 @@ import { PassThrough } from 'node:stream';
 import { readFileSync } from 'node:fs';
 import { App } from './app.tsx';
 import { Rpc } from './rpc.ts';
+import { Seat, seatRefusal, heldAtStartText, nowOpenText, NO_SEAT_NOTICE, type Role } from './seat.ts';
 import { Term } from './terminal.ts';
 import { initial } from './fold.ts';
 import { emptyArch } from './archives.ts';
@@ -72,23 +73,53 @@ if (VERSION !== 'dev' && VERSION !== info.version) {
   process.exit(3);
 }
 let cmd: Rpc, ev: Rpc, mission: string, history = initial(Date.now());
+// The driver seat (`specs/136` §3.2): both connections claim it as one instance; a refusal ends the console with code 4.
+const seat = new Seat(Boolean(info.take), info.tty ?? '');
+const wsName = info.workspace_name ?? info.workspace.split('/').filter(Boolean).pop() ?? '';
+/** Connect and claim for `role`. A claim whose reply was lost is tried again with no generation: at most 3 tries within 10 seconds. */
+async function attach(role: Role): Promise<Rpc> {
+  const until = Date.now() + 10_000;
+  for (let n = 1; ; n++) {
+    let r: Rpc | null = null;
+    try { r = await Rpc.connect(info.console_socket); await r.attachAsConsole(seat, role); return r; } catch (e) {
+      r?.close();
+      if (seatRefusal(e) || n >= 3 || Date.now() >= until) throw e;
+      await new Promise((ok) => setTimeout(ok, 1000));
+    }
+  }
+}
 try {
-  cmd = await Rpc.connect(info.console_socket);
-  await cmd.attachAsConsole();
+  cmd = await attach('command');
+  if (seat.keeps === false) console.error(NO_SEAT_NOTICE);
   mission = (await cmd.call('mission.open', { mission_id: info.mission, cwd: process.cwd() })).mission_id as string;
-  ev = await Rpc.connect(info.console_socket);
-  await ev.attachAsConsole();
+  ev = await attach('events');
   await ev.call('events.subscribe', {});
-  cmd.keepAlive(async () => { await cmd.attachAsConsole(); await cmd.call('mission.open', { mission_id: mission }); });
-  ev.keepAlive(async () => { await ev.attachAsConsole(); await ev.call('events.subscribe', {}); });
+  cmd.keepAlive(async () => { await cmd.attachAsConsole(seat, 'command'); await cmd.call('mission.open', { mission_id: mission }); });
+  ev.keepAlive(async () => { await ev.attachAsConsole(seat, 'events'); await ev.call('events.subscribe', {}); });
   history = await loadHistory(cmd, mission);
 } catch (e: any) {
+  const refused = seatRefusal(e);
+  if (refused) {
+    // Before a screen is drawn: the words, and code 4, which `delphi` treats as final (no inline fallback).
+    console.error(heldAtStartText(wsName, refused, info.take_command));
+    process.exit(4);
+  }
   elogError('daemon_unreachable', 'cannot attach to the daemon', { phase: 'console' });
   console.error('delphi-ui: cannot attach to the daemon: ' + (e?.message ?? JSON.stringify(e)));
   process.exit(1);
 }
 
 const term = new Term({ mouse: !process.argv.includes('--no-mouse') && !process.env.DELPHI_NO_MOUSE });
+// A reconnect refused because another console holds the seat (after a take, say) ends this one: both connections stop, the
+// terminal is restored, and the console says who has it now (`specs/136` §3.2 item 9).
+const onRefused = (e: any) => {
+  cmd.close(); ev.close();
+  term.stop();
+  console.error(nowOpenText(wsName, seatRefusal(e)!));
+  process.exit(4);
+};
+cmd.on('refused', onRefused);
+ev.on('refused', onRefused);
 term.once('ev', () => {}); // keep the emitter alive until the app subscribes
 term.start();
 const { dark, forced, bg } = await detectDark(term);

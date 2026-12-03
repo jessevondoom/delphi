@@ -13,7 +13,7 @@
 use crate::client::{Client, ClientError};
 use crate::proto::Scope;
 use crate::starter::Backend;
-use serde_json::json;
+use serde_json::{json, Value};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -83,6 +83,8 @@ pub struct Attached {
     /// The capability token, for opening further connections as the same console.
     pub token: String,
     pub sock: PathBuf,
+    /// The daemon's `hello` reply: with `seat` and the daemon's `instance` when a claim was granted (`specs/136` §3.2 item 2).
+    pub hello: Value,
 }
 
 pub struct SpawnOptions<'a> {
@@ -151,13 +153,23 @@ fn tail(path: &Path) -> String {
 /// upgrade does not stop it) would run old code under a new client: when it is idle it is stopped and started again;
 /// when it is busy it is left alone and `stale` says so.
 pub fn connect_or_spawn(opts: &SpawnOptions) -> Result<Attached, ClientError> {
-    connect_or_spawn_from(opts, &crate::daemon_env::launcher_env())
+    connect_or_spawn_claiming(opts, None)
+}
+
+/// [`connect_or_spawn`] with the console's claim on the driver seat (`specs/136` §3.2 item 1): `driver` is sent in `hello`. Only
+/// `chat::connect` passes one; every other caller attaches as a connection that does not drive.
+pub fn connect_or_spawn_claiming(opts: &SpawnOptions, driver: Option<&Value>) -> Result<Attached, ClientError> {
+    attach_or_spawn(opts, &crate::daemon_env::launcher_env(), driver)
 }
 
 /// [`connect_or_spawn`] with the launcher's environment given: a daemon this call starts gets only what
 /// [`crate::daemon_env::for_workspace`] takes from it (`specs/137` §4.1).
 pub fn connect_or_spawn_from(opts: &SpawnOptions, launcher: &[(String, String)]) -> Result<Attached, ClientError> {
-    let mut a = connect_or_spawn_once(opts, None, launcher)?;
+    attach_or_spawn(opts, launcher, None)
+}
+
+fn attach_or_spawn(opts: &SpawnOptions, launcher: &[(String, String)], driver: Option<&Value>) -> Result<Attached, ClientError> {
+    let mut a = connect_or_spawn_once(opts, None, launcher, driver)?;
     let own = opts.own_version.unwrap_or(env!("CARGO_PKG_VERSION"));
     if a.spawned || a.daemon_version == own {
         return Ok(a);
@@ -178,7 +190,7 @@ pub fn connect_or_spawn_from(opts: &SpawnOptions, launcher: &[(String, String)])
         std::thread::sleep(Duration::from_millis(50));
     }
     drop(a);
-    let mut fresh = connect_or_spawn_once(opts, None, launcher)?;
+    let mut fresh = connect_or_spawn_once(opts, None, launcher, driver)?;
     fresh.replaced = Some(if old.is_empty() { "an older release".to_string() } else { old });
     Ok(fresh)
 }
@@ -201,22 +213,24 @@ pub fn granted_env(vars: impl Iterator<Item = (String, String)>) -> Vec<(String,
 /// end the daemon inherits (`--grant-fd N`) and reads once. A daemon already running for the workspace is an error, since a grant can
 /// only be handed to a daemon the launcher spawned itself. The payload goes in no environment variable, argument or file.
 pub fn connect_or_spawn_granted(opts: &SpawnOptions, grant: &[u8]) -> Result<Attached, ClientError> {
-    connect_or_spawn_once(opts, Some(grant), &crate::daemon_env::launcher_env())
+    connect_or_spawn_once(opts, Some(grant), &crate::daemon_env::launcher_env(), None)
 }
 
-fn connect_or_spawn_once(opts: &SpawnOptions, grant: Option<&[u8]>, launcher: &[(String, String)]) -> Result<Attached, ClientError> {
+fn connect_or_spawn_once(opts: &SpawnOptions, grant: Option<&[u8]>, launcher: &[(String, String)], driver: Option<&Value>) -> Result<Attached, ClientError> {
     if let Some(grant) = grant {
         return spawn_granted(opts, grant);
     }
     let l = layout(opts.home, opts.workspace)?;
     ensure_run_dir(&l.run_dir)?;
-    if let Some(a) = try_attach(&l)? {
+    if let Some(a) = try_attach(&l, driver)? {
         return Ok(a);
     }
-    match start(opts, launcher, Want::Console)? {
-        Start::Started(Started { console: Some((client, token)), pid, version, .. }) => Ok(Attached { client, scope: Scope::Console, spawned: true, daemon_pid: pid, daemon_version: version, replaced: None, stale: false, token, sock: l.sock.clone() }),
+    // The console's seat claim (`specs/136` §3.2 item 1) rides on the starter's own hello, the one that presents the attempt secret.
+    let backend = crate::starter::choose(opts.home, launcher);
+    match start_inner(opts, launcher, Want::Console, backend, &crate::starter::Tools::system(), driver)? {
+        Start::Started(Started { console: Some((client, token)), pid, version, hello, .. }) => Ok(Attached { client, scope: Scope::Console, spawned: true, daemon_pid: pid, daemon_version: version, replaced: None, stale: false, token, sock: l.sock.clone(), hello }),
         // Another launcher's daemon answered meanwhile: attach to it as any launcher does.
-        _ => try_attach(&l)?.ok_or_else(|| io::Error::other("a daemon answered and then went away").into()),
+        _ => try_attach(&l, driver)?.ok_or_else(|| io::Error::other("a daemon answered and then went away").into()),
     }
 }
 
@@ -242,6 +256,8 @@ pub struct Started {
     pub console: Option<(Client, String)>,
     /// Set when the platform's service manager could not start it and `setsid` did (§4.2 item 9): why.
     pub fallback: Option<String>,
+    /// The daemon's answer: the `hello` reply with [`Want::Console`] (with `seat` when a driver claim was granted), else the ping's.
+    pub hello: Value,
 }
 
 /// What [`start`] did. Made once per start and taken apart at once, so its size does not matter.
@@ -262,6 +278,11 @@ pub fn start(opts: &SpawnOptions, launcher: &[(String, String)], want: Want) -> 
 
 /// [`start`] with the backend and the service managers' programs given (tests give stand-ins).
 pub fn start_with(opts: &SpawnOptions, launcher: &[(String, String)], want: Want, backend: Backend, tools: &crate::starter::Tools) -> Result<Start, ClientError> {
+    start_inner(opts, launcher, want, backend, tools, None)
+}
+
+/// [`start_with`], with the console's claim on the driver seat (`specs/136` §3.2 item 1) sent in the secret's `hello`.
+fn start_inner(opts: &SpawnOptions, launcher: &[(String, String)], want: Want, backend: Backend, tools: &crate::starter::Tools, driver: Option<&Value>) -> Result<Start, ClientError> {
     let l = layout(opts.home, opts.workspace)?;
     ensure_run_dir(&l.run_dir)?;
     if Client::connect(&l.sock).is_ok() {
@@ -320,7 +341,7 @@ pub fn start_with(opts: &SpawnOptions, launcher: &[(String, String)], want: Want
             return Err(e.into());
         }
     };
-    let ready = wait_ready(&l, &id, &secret, want, &mut job, Instant::now() + START_TIMEOUT);
+    let ready = wait_ready(&l, &id, &secret, want, &mut job, Instant::now() + START_TIMEOUT, driver);
     // Success and rollback both happen under the start lock: no later attempt can exist while this one's job is removed.
     let out = match ready {
         Ok(mut s) => {
@@ -428,7 +449,7 @@ fn launch_setsid(opts: &SpawnOptions, l: &Layout, id: &str, env: &[(String, Stri
 /// Wait until this attempt's daemon is ready: its presence file names the attempt, and on its socket the secret's `hello`
 /// ([`Want::Console`]) or a scope-less ping ([`Want::Ready`]) answers with the attempt id. A presence file of another attempt (a
 /// stale one) is never taken as ready.
-fn wait_ready(l: &Layout, id: &str, secret: &str, want: Want, job: &mut Job, deadline: Instant) -> io::Result<Started> {
+fn wait_ready(l: &Layout, id: &str, secret: &str, want: Want, job: &mut Job, deadline: Instant, driver: Option<&Value>) -> io::Result<Started> {
     loop {
         if let Some(code) = job.exited() {
             return Err(match code {
@@ -440,7 +461,7 @@ fn wait_ready(l: &Layout, id: &str, secret: &str, want: Want, job: &mut Job, dea
         if ours {
             if let Ok(mut c) = Client::connect(&l.sock) {
                 let answer = match want {
-                    Want::Console => c.hello_attempt(secret),
+                    Want::Console => c.hello_attempt_driving(secret, driver),
                     Want::Ready => c.ping(),
                 };
                 let v = answer.map_err(|e| io::Error::other(format!("the daemon of this attempt did not accept its hello ({e})")))?;
@@ -451,7 +472,7 @@ fn wait_ready(l: &Layout, id: &str, secret: &str, want: Want, job: &mut Job, dea
                     Want::Console => Some((c, v["token"].as_str().ok_or_else(|| io::Error::other("the daemon's hello carried no token"))?.to_string())),
                     Want::Ready => None,
                 };
-                return Ok(Started { attempt: id.to_string(), started_from: "", pid: v["pid"].as_u64().unwrap_or(0), version: v["binary_version"].as_str().unwrap_or("").to_string(), console, fallback: None });
+                return Ok(Started { attempt: id.to_string(), started_from: "", pid: v["pid"].as_u64().unwrap_or(0), version: v["binary_version"].as_str().unwrap_or("").to_string(), hello: v.clone(), console, fallback: None });
             }
         }
         if Instant::now() >= deadline {
@@ -569,19 +590,20 @@ fn spawn_granted(opts: &SpawnOptions, grant: &[u8]) -> Result<Attached, ClientEr
     });
     let token = reply.trim().to_string();
     let mut client = Client::connect(&l.sock)?;
+    // An authorized run's console does not claim the driver seat.
     let hello = client.hello(&token)?;
-    Ok(Attached { client, scope: Scope::Console, spawned: true, daemon_pid: hello["pid"].as_u64().unwrap_or(0), daemon_version: hello["binary_version"].as_str().unwrap_or("").to_string(), replaced: None, stale: false, token, sock: l.sock.clone() })
+    Ok(Attached { client, scope: Scope::Console, spawned: true, daemon_pid: hello["pid"].as_u64().unwrap_or(0), daemon_version: hello["binary_version"].as_str().unwrap_or("").to_string(), replaced: None, stale: false, token, sock: l.sock.clone(), hello })
 }
 
 /// Connect to a running daemon and obtain a console token through the TTY challenge.
-fn try_attach(l: &Layout) -> Result<Option<Attached>, ClientError> {
+fn try_attach(l: &Layout, driver: Option<&Value>) -> Result<Option<Attached>, ClientError> {
     let mut client = match Client::connect(&l.sock) {
         Ok(c) => c,
         Err(_) => return Ok(None),
     };
     let token = client.issue_token(Scope::Console)?;
-    let hello = client.hello(&token)?;
-    Ok(Some(Attached { client, scope: Scope::Console, spawned: false, daemon_pid: hello["pid"].as_u64().unwrap_or(0), daemon_version: hello["binary_version"].as_str().unwrap_or("").to_string(), replaced: None, stale: false, token, sock: l.sock.clone() }))
+    let hello = client.hello_driving(&token, driver)?;
+    Ok(Some(Attached { client, scope: Scope::Console, spawned: false, daemon_pid: hello["pid"].as_u64().unwrap_or(0), daemon_version: hello["binary_version"].as_str().unwrap_or("").to_string(), replaced: None, stale: false, token, sock: l.sock.clone(), hello }))
 }
 
 #[cfg(test)]

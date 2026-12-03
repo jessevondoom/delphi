@@ -507,7 +507,7 @@ pub fn submit_params(mission: &str, target: Option<&str>, text: &str) -> Value {
 // ── terminal wiring ─────────────────────────────────────────────────────────
 
 use delphi_core::client::{Client, ClientError};
-use delphi_core::spawn::{connect_or_spawn, layout, SpawnOptions};
+use delphi_core::spawn::{connect_or_spawn, connect_or_spawn_claiming, layout, SpawnOptions};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -524,6 +524,117 @@ pub(crate) struct Shared {
     pub(crate) running: AtomicUsize,
     pub(crate) failures: AtomicUsize,
     pub(crate) closed: AtomicBool,
+    /// This console's claim on the driver seat, shared by its two connections (`specs/136` §3.2).
+    seat: Mutex<DriverSeat>,
+    /// Set when the console must stop (a seat refusal, or reconnects used up): its exit code and the words that say why.
+    pub(crate) stopped: Mutex<Option<(i32, String)>>,
+}
+
+/// `--take` (`specs/136` §3.2 item 5): set once by `delphi` or `delphi chat`, used on the first claim of this process only.
+static TAKE: AtomicBool = AtomicBool::new(false);
+
+pub fn set_take(take: bool) {
+    TAKE.store(take, Ordering::SeqCst);
+}
+
+/// One console process's claim on the driver seat (`specs/136` §3.2 item 2): the instance both connections share, the generation
+/// and the daemon instance from the last reply, and `take` for the first claim only (never replayed on a reconnect).
+pub(crate) struct DriverSeat {
+    instance: String,
+    tty: String,
+    generation: Option<u64>,
+    daemon: Option<String>,
+    take: bool,
+    /// The workspace's name and the paths the words and a reconnect need.
+    name: String,
+    sock: PathBuf,
+    /// The console token this process attached with; a daemon that restarted since issues a new one.
+    token: String,
+}
+
+impl DriverSeat {
+    fn new(take: bool, name: String, sock: PathBuf) -> DriverSeat {
+        let instance = delphi_core::seat::new_instance().unwrap_or_else(|_| format!("{:032x}", std::process::id() as u128 ^ Instant::now().elapsed().as_nanos()));
+        DriverSeat { instance, tty: delphi_core::seat::own_tty(), generation: None, daemon: None, take, name, sock, token: String::new() }
+    }
+
+    fn claim(&mut self, role: delphi_core::seat::Role) -> Value {
+        let c = delphi_core::seat::Claim { instance: self.instance.clone(), role, tty: self.tty.clone(), generation: self.generation, daemon: self.daemon.clone(), take: std::mem::take(&mut self.take) };
+        c.to_json()
+    }
+
+    /// Keep what a granted `hello` says. `false` when the reply has no `seat`: an older daemon that keeps none (§3.2 item 11).
+    fn accept(&mut self, hello: &Value) -> bool {
+        let Some(g) = hello["seat"]["generation"].as_u64() else { return false };
+        self.generation = Some(g);
+        self.daemon = hello["instance"].as_str().map(String::from);
+        true
+    }
+
+    /// The words for a seat refusal on a reconnect (§3.2 item 9), or `None` for any other error.
+    fn refused(&self, e: &ClientError) -> Option<String> {
+        use delphi_core::proto::code;
+        match e {
+            ClientError::Rpc { code: c, data, .. } if *c == code::DRIVER_SEAT_HELD => {
+                let (tty, since) = delphi_core::seat::holder_of(data.as_ref());
+                Some(delphi_core::seat::now_open_text(&self.name, &tty, &since))
+            }
+            ClientError::Rpc { code: c, .. } if *c == code::DRIVER_SEAT_LOST => Some(format!("Another console has driven \"{}\" since this one lost its connection. This one has stopped.", self.name)),
+            _ => None,
+        }
+    }
+}
+
+/// The notice a console prints once when the daemon keeps no driver seat (`specs/136` §3.2 item 11).
+pub(crate) const NO_SEAT_NOTICE: &str = "this daemon keeps no driver seat; another console may be open (delphi daemon restart runs the new one)";
+
+/// Open a connection for `role` again after one closed (`specs/136` §3.2 item 8): at most 3 tries within 10 seconds, each with the
+/// token this console has, then a fresh one (a daemon that restarted knows the old one no more). `Err` carries the words the console
+/// stops with.
+fn reclaim(seat: &Mutex<DriverSeat>, role: delphi_core::seat::Role) -> Result<Client, String> {
+    let until = Instant::now() + Duration::from_secs(10);
+    let (sock, token) = {
+        let s = seat.lock().unwrap();
+        (s.sock.clone(), s.token.clone())
+    };
+    let hello = |fresh: bool| {
+        Client::connect(&sock).map_err(ClientError::from).and_then(|mut c| {
+            let token = if fresh { c.issue_token(delphi_core::proto::Scope::Console)? } else { token.clone() };
+            let claim = seat.lock().unwrap().claim(role);
+            c.hello_driving(&token, Some(&claim)).map(|h| (c, h))
+        })
+    };
+    for _ in 0..3 {
+        let attempt = hello(false).or_else(|e| if matches!(e, ClientError::Closed | ClientError::Io(_)) { hello(true) } else { Err(e) });
+        match attempt {
+            Ok((c, hello)) => {
+                seat.lock().unwrap().accept(&hello);
+                return Ok(c);
+            }
+            Err(e) => {
+                if let Some(words) = seat.lock().unwrap().refused(&e) {
+                    return Err(words);
+                }
+            }
+        }
+        if Instant::now() >= until {
+            break;
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    Err("(the daemon connection closed)".to_string())
+}
+
+/// Stop the console with `code` and `words` (`specs/136` §3.2 item 9): the inline console is told, and restores the terminal
+/// before it says them and exits; the plain console has no terminal state to restore, and exits here.
+fn stop_console(shared: &Shared, code: i32, words: String) {
+    if inline() {
+        *shared.stopped.lock().unwrap() = Some((code, words));
+        shared.closed.store(true, Ordering::SeqCst);
+    } else {
+        say(&format!("\n{}\n", words));
+        std::process::exit(code);
+    }
 }
 
 /// Where console output goes. Plain mode writes to stdout; the inline console installs a channel and prints
@@ -602,6 +713,21 @@ pub(crate) fn already_running(home: &Path, ws_dir: &Path) -> String {
     delphi_core::presence::already_running(home, ws_dir, delphi_core::presence::default_home().as_deref())
 }
 
+/// The words a console prints when its first claim is refused because another console holds the seat (`specs/136` §3.2 item 9),
+/// or `None` for any other error.
+fn seat_refusal_at_start(home: &Path, ws_dir: &Path, e: &ClientError) -> Option<String> {
+    use delphi_core::proto::code;
+    let ClientError::Rpc { code: c, data, .. } = e else { return None };
+    if *c != code::DRIVER_SEAT_HELD && *c != code::DRIVER_SEAT_LOST {
+        return None;
+    }
+    let name = ws_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let in_home = std::fs::canonicalize(home.join("workspaces").join(&name)).ok().zip(std::fs::canonicalize(ws_dir).ok()).is_some_and(|(a, b)| a == b);
+    let sel = delphi_core::presence::selector(&name, in_home, home, delphi_core::presence::default_home().as_deref());
+    let (tty, since) = delphi_core::seat::holder_of(data.as_ref());
+    Some(delphi_core::seat::held_at_start_text(&name, &tty, &since, sel.as_deref()))
+}
+
 /// [`rpc_error`] for a console that starts or joins the daemon: a refusal for want of a terminal is the paragraph above.
 fn attach_error(home: &Path, ws_dir: &Path, e: &ClientError) -> String {
     match e {
@@ -612,6 +738,16 @@ fn attach_error(home: &Path, ws_dir: &Path, e: &ClientError) -> String {
 
 fn reader(mut ev: Client, shared: Arc<Shared>) {
     loop {
+        if ev.is_closed() {
+            // A closed connection always means "reconnect" (`specs/136` §3.2 item 8); a refusal ends the console (item 9).
+            match reclaim(&shared.seat, delphi_core::seat::Role::Events) {
+                Ok(c) => {
+                    ev = c;
+                    let _ = ev.call("events.subscribe", json!({}));
+                }
+                Err(words) => return stop_console(&shared, 4, words),
+            }
+        }
         match ev.next_notification() {
             Ok(n) => match n["method"].as_str() {
                 Some("delta.frame") => {
@@ -632,6 +768,7 @@ fn reader(mut ev: Client, shared: Arc<Shared>) {
                 Some("resync_required") => say("\n(the console fell behind; some live text was skipped)\n"),
                 _ => {}
             },
+            Err(_) if ev.is_closed() && shared.seat.lock().unwrap().generation.is_some() => continue,
             Err(_) => {
                 shared.closed.store(true, Ordering::SeqCst);
                 say("\n(the daemon connection closed)\n");
@@ -702,13 +839,25 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
         eprintln!("delphi chat: cannot locate this program to start the daemon");
         return Err(1);
     };
-    let mut attached = match connect_or_spawn(&SpawnOptions { home, workspace: ws_dir, daemon_exe: &exe, extra_args: vec![], prefix_args: vec!["__core".into()], own_version: Some(env!("CARGO_PKG_VERSION")) }) {
+    let name = ws_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let sock = layout(home, ws_dir).map(|l| l.sock).unwrap_or_default();
+    let mut seat = DriverSeat::new(TAKE.load(Ordering::SeqCst), name, sock);
+    let claim = seat.claim(delphi_core::seat::Role::Command);
+    let mut attached = match connect_or_spawn_claiming(&SpawnOptions { home, workspace: ws_dir, daemon_exe: &exe, extra_args: vec![], prefix_args: vec!["__core".into()], own_version: Some(env!("CARGO_PKG_VERSION")) }, Some(&claim)) {
         Ok(a) => a,
         Err(e) => {
+            if let Some(words) = seat_refusal_at_start(home, ws_dir, &e) {
+                eprintln!("{words}");
+                return Err(4);
+            }
             eprintln!("delphi chat: {}", attach_error(home, ws_dir, &e));
             return Err(1);
         }
     };
+    seat.token = attached.token.clone();
+    if !seat.accept(&attached.hello) {
+        say(&format!("({NO_SEAT_NOTICE})\n"));
+    }
     if let Some(n) = daemon_note(&attached) {
         say(&format!("{}\n", n));
     }
@@ -721,11 +870,20 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
     };
     let mission_id = opened["mission_id"].as_str().unwrap_or("").to_string();
     let recovery_note = render_recovery(&opened["recovery"]);
-    let mut ev = match Client::connect(&attached.sock).map_err(ClientError::from).and_then(|mut c| c.hello(&attached.token).map(|_| c)) {
+    let ev_claim = seat.claim(delphi_core::seat::Role::Events);
+    let mut ev = match Client::connect(&attached.sock).map_err(ClientError::from).and_then(|mut c| c.hello_driving(&attached.token, Some(&ev_claim)).map(|_| c)) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("delphi chat: {}", rpc_error(&e));
-            return Err(1);
+            return Err(match seat_refusal_at_start(home, ws_dir, &e) {
+                Some(words) => {
+                    eprintln!("{words}");
+                    4
+                }
+                None => {
+                    eprintln!("delphi chat: {}", rpc_error(&e));
+                    1
+                }
+            });
         }
     };
     let _ = ev.call("events.subscribe", json!({}));
@@ -741,7 +899,7 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
             obs.apply(e);
         }
     }
-    let shared = Arc::new(Shared { card: Mutex::new(None), obs: Mutex::new(obs), renderer: Mutex::new(Renderer::new(names.clone())), names, more: Mutex::new(Vec::new()), running: AtomicUsize::new(0), failures: AtomicUsize::new(0), closed: AtomicBool::new(false) });
+    let shared = Arc::new(Shared { card: Mutex::new(None), obs: Mutex::new(obs), renderer: Mutex::new(Renderer::new(names.clone())), names, more: Mutex::new(Vec::new()), running: AtomicUsize::new(0), failures: AtomicUsize::new(0), closed: AtomicBool::new(false), seat: Mutex::new(seat), stopped: Mutex::new(None) });
     let s2 = shared.clone();
     std::thread::spawn(move || reader(ev, s2));
 
@@ -788,6 +946,20 @@ impl Session {
 
     /// Run one parsed input. `false` means the operator asked to quit.
     pub(crate) fn handle(&mut self, input: Input) -> bool {
+        // The command connection closed since the last input: reconnect before this one is sent. What was sent before the close is
+        // not sent again; its error was shown, and the operator may send it again (`specs/136` 136-A1 F5).
+        if self.cmd.is_closed() {
+            match reclaim(&self.shared.seat, delphi_core::seat::Role::Command) {
+                Ok(c) => {
+                    self.cmd = c;
+                    let _ = self.cmd.call("mission.open", json!({"mission_id": self.mission_id}));
+                }
+                Err(words) => {
+                    stop_console(&self.shared, 4, words);
+                    return true;
+                }
+            }
+        }
         match input {
             Input::Empty => {}
             Input::Quit => return false,
@@ -986,6 +1158,10 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
         session.drain();
     }
     say("\n");
+    if let Some((code, words)) = session.shared.stopped.lock().unwrap().take() {
+        say(&format!("{words}\n"));
+        return code;
+    }
     if session.shared.failures.load(Ordering::SeqCst) > 0 {
         1
     } else {
@@ -1059,6 +1235,15 @@ pub fn launch_ui(ui: &Path, home: &Path, ws_dir: &Path, mission: Option<String>,
         let _ = std::fs::remove_file(&relaunch);
         let mut info = ui_info(&l.sock, &l.narrator_sock, ws_dir, mission.take(), names);
         info["relaunch_file"] = json!(relaunch);
+        // `--take` reaches the UI's first claim as a flag, with the selector its words name (`specs/136` §3.2 item 10). A relaunch
+        // into another directory claims afresh, without it.
+        info["tty"] = json!(delphi_core::seat::own_tty());
+        if TAKE.load(Ordering::SeqCst) {
+            info["take"] = json!(true);
+        }
+        if let Some(sel) = take_selector(home, ws_dir) {
+            info["take_command"] = json!(format!("delphi {sel} --take"));
+        }
         let code = match run_ui(std::process::Command::new(ui).arg("--info").arg(info.to_string())) {
             Ok(code) => code,
             Err(e) => {
@@ -1069,13 +1254,22 @@ pub fn launch_ui(ui: &Path, home: &Path, ws_dir: &Path, mission: Option<String>,
         let asked = std::fs::read_to_string(&relaunch).ok();
         let _ = std::fs::remove_file(&relaunch);
         match asked.and_then(|t| relaunch_target(ws_dir, &t)) {
-            Some(dir) if code == 0 && std::env::set_current_dir(&dir).is_ok() => continue,
+            Some(dir) if code == 0 && std::env::set_current_dir(&dir).is_ok() => {
+                set_take(false);
+                continue;
+            }
             _ => return code,
         }
     }
 }
 
 /// `specs/058` §15: the directory the console asked to restart in, only when it is the home workspace or a registered project root.
+fn take_selector(home: &Path, ws_dir: &Path) -> Option<String> {
+    let name = ws_dir.file_name()?.to_string_lossy().into_owned();
+    let in_home = std::fs::canonicalize(home.join("workspaces").join(&name)).ok().zip(std::fs::canonicalize(ws_dir).ok()).is_some_and(|(a, b)| a == b);
+    delphi_core::presence::selector(&name, in_home, home, delphi_core::presence::default_home().as_deref())
+}
+
 pub(crate) fn relaunch_target(ws_dir: &Path, asked: &str) -> Option<PathBuf> {
     let dir = std::fs::canonicalize(asked.trim()).ok()?;
     let home_dir = std::fs::canonicalize(ws_dir).ok()?;
@@ -1252,6 +1446,21 @@ fn untokened_daemon(sock: &Path, action: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `specs/136` §3.2 items 5 and 8: `--take` goes with the console's first claim only; a later claim (the companion connection, a
+    /// reconnect) carries the generation and the daemon it was told, and never `take`.
+    #[test]
+    fn specs_136_take_goes_with_the_first_claim_only() {
+        use delphi_core::seat::Role;
+        let mut seat = DriverSeat::new(true, "e2e".into(), PathBuf::new());
+        let first = seat.claim(Role::Command);
+        assert_eq!((first["take"].as_bool(), first["role"].as_str(), first.get("generation")), (Some(true), Some("command"), None));
+        assert!(seat.accept(&json!({"seat": {"instance": first["instance"], "generation": 2}, "instance": "d".repeat(32)})));
+        let second = seat.claim(Role::Events);
+        assert_eq!((second.get("take"), second["generation"].as_u64(), second["instance"].clone()), (None, Some(2), first["instance"].clone()));
+        assert!(seat.claim(Role::Command).get("take").is_none(), "never replayed on a reconnect");
+        assert!(DriverSeat::new(false, "e2e".into(), PathBuf::new()).claim(Role::Command).get("take").is_none());
+    }
 
     /// `delphi daemon stop` from a process with no terminal said "not running" while a daemon ran (spec 135 §14.1 item 4, F4 report
     /// §4 item 4). A socket that answers is a running daemon: the message says so and that a terminal is needed; nothing answering is

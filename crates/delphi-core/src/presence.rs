@@ -179,7 +179,7 @@ fn alive(pid: u32) -> bool {
 }
 
 /// `started` (RFC 3339) as a local clock time, with the date when it is not the day of `now` (Unix seconds).
-fn local_since(started: &str, now: i64) -> Option<String> {
+pub(crate) fn local_since(started: &str, now: i64) -> Option<String> {
     let at = crate::time::parse_rfc3339(started)?;
     let local = |t: i64| crate::time::format_unix_millis(t + crate::time::local_offset_secs(t), 0);
     let (s, today) = (local(at), local(now));

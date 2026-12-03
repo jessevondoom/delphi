@@ -13,6 +13,8 @@ pub struct Client {
     next_id: u64,
     /// Notifications that arrived while waiting for a response.
     pending: VecDeque<Value>,
+    /// Set once the connection is found closed (a read of nothing, or a failed read or write).
+    closed: bool,
 }
 
 #[derive(Debug)]
@@ -44,11 +46,16 @@ impl From<io::Error> for ClientError {
 
 impl Client {
     pub fn from_stream(stream: UnixStream) -> io::Result<Client> {
-        Ok(Client { reader: BufReader::new(stream.try_clone()?), writer: stream, next_id: 1, pending: VecDeque::new() })
+        Ok(Client { reader: BufReader::new(stream.try_clone()?), writer: stream, next_id: 1, pending: VecDeque::new(), closed: false })
     }
 
     pub fn connect(path: &std::path::Path) -> io::Result<Client> {
         Client::from_stream(UnixStream::connect(path)?)
+    }
+
+    /// Has this connection been found closed? A console reconnects then, and never resends what it sent before (`specs/136` 136-A1 F5).
+    pub fn is_closed(&self) -> bool {
+        self.closed
     }
 
     pub fn set_read_timeout(&self, t: Option<Duration>) -> io::Result<()> {
@@ -60,13 +67,17 @@ impl Client {
         self.next_id += 1;
         let mut line = serde_json::to_string(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})).map_err(io::Error::other)?;
         line.push('\n');
-        self.writer.write_all(line.as_bytes())?;
+        self.writer.write_all(line.as_bytes()).inspect_err(|_| self.closed = true)?;
         Ok(id)
     }
 
     fn read_value(&mut self) -> Result<Value, ClientError> {
         let mut line = String::new();
-        if self.reader.read_line(&mut line)? == 0 {
+        let n = self.reader.read_line(&mut line);
+        if !matches!(n, Ok(1..)) && !matches!(&n, Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)) {
+            self.closed = true;
+        }
+        if n? == 0 {
             return Err(ClientError::Closed);
         }
         serde_json::from_str(&line).map_err(|e| ClientError::Io(io::Error::new(io::ErrorKind::InvalidData, e)))
@@ -111,13 +122,31 @@ impl Client {
         self.hello_as(token, PROTOCOL_MAJOR)
     }
 
+    /// `hello` with a claim on the driver seat (`specs/136` §3.2 item 2) when `driver` is given, a plain `hello` otherwise.
+    pub fn hello_driving(&mut self, token: &str, driver: Option<&Value>) -> Result<Value, ClientError> {
+        match driver {
+            Some(d) => self.call("hello", json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": env!("CARGO_PKG_VERSION"), "token": token, "driver": d})),
+            None => self.hello(token),
+        }
+    }
+
     pub fn hello_as(&mut self, token: &str, protocol_major: u32) -> Result<Value, ClientError> {
         self.call("hello", json!({"protocol_version": protocol_major, "binary_version": env!("CARGO_PKG_VERSION"), "token": token}))
     }
 
     /// The starter's hello (`specs/137` §4.2 item 4): the attempt secret instead of a token. The answer carries the console token.
     pub fn hello_attempt(&mut self, secret: &str) -> Result<Value, ClientError> {
-        self.call("hello", json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": env!("CARGO_PKG_VERSION"), "attempt_secret": secret}))
+        self.hello_attempt_driving(secret, None)
+    }
+
+    /// [`Client::hello_attempt`] carrying the console's claim on the driver seat (`specs/136` §3.2 item 1), as [`Client::hello_driving`]
+    /// does for a token.
+    pub fn hello_attempt_driving(&mut self, secret: &str, driver: Option<&Value>) -> Result<Value, ClientError> {
+        let mut p = json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": env!("CARGO_PKG_VERSION"), "attempt_secret": secret});
+        if let Some(d) = driver {
+            p["driver"] = d.clone();
+        }
+        self.call("hello", p)
     }
 
     /// The scope-less readiness check: the daemon's start attempt id and pid, and no authority.

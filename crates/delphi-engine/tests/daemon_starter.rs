@@ -161,6 +161,19 @@ fn specs_137_ac8_no_argument_log_or_run_file_holds_a_credential_or_the_secret() 
     assert!(!elog.contains(synthetic) && !elog.contains(&token));
 }
 
+/// specs/137 §4.2 with specs/136 §3.2 item 1: a console that starts the daemon claims the driver seat in the starter's own `hello`
+/// (the one that presents the attempt secret), so the claim works through the starter as it does on attach.
+#[test]
+fn specs_137_the_consoles_seat_claim_rides_on_the_starters_hello() {
+    let s = Scratch::new();
+    let driver = json!({"instance": "0123456789abcdef0123456789abcdef", "role": "command"});
+    let a = delphi_core::spawn::connect_or_spawn_claiming(&s.opts(), Some(&driver)).expect("the console starts the daemon");
+    assert!(a.spawned, "this call started the daemon");
+    assert!(a.hello["seat"]["generation"].as_u64().is_some(), "the seat was granted on the start: {}", a.hello);
+    assert_eq!(a.hello["seat"]["instance"], json!("0123456789abcdef0123456789abcdef"));
+    assert!(a.hello["attempt"].as_str().is_some_and(handoff::valid_attempt));
+}
+
 /// An in-process daemon of one attempt, on its own console socket, with a short secret window.
 async fn attempt_daemon(window: Duration) -> (tempfile::TempDir, PathBuf, std::sync::Arc<Daemon>) {
     let dir = tempfile::Builder::new().prefix("da").tempdir_in("/tmp").unwrap();
