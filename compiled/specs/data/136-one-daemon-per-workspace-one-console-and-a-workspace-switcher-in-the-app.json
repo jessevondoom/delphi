@@ -1,0 +1,206 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 17,
+      "number": null,
+      "title": "Spec 136: One daemon per workspace, one console, and a workspace switcher in the app"
+    },
+    {
+      "level": 2,
+      "line": 34,
+      "number": "1",
+      "title": "Scope and objectives"
+    },
+    {
+      "level": 3,
+      "line": 48,
+      "number": "1.1",
+      "title": "Non-goals"
+    },
+    {
+      "level": 3,
+      "line": 57,
+      "number": "1.2",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 3,
+      "line": 62,
+      "number": "1.3",
+      "title": "Options considered"
+    },
+    {
+      "level": 2,
+      "line": 73,
+      "number": "2",
+      "title": "What is true on `main` today (9712d1d4)"
+    },
+    {
+      "level": 2,
+      "line": 96,
+      "number": "3",
+      "title": "Design"
+    },
+    {
+      "level": 3,
+      "line": 98,
+      "number": "3.1",
+      "title": "One daemon per workspace"
+    },
+    {
+      "level": 3,
+      "line": 117,
+      "number": "3.2",
+      "title": "One driver seat per workspace"
+    },
+    {
+      "level": 3,
+      "line": 202,
+      "number": "3.3",
+      "title": "Names, not ids"
+    },
+    {
+      "level": 3,
+      "line": 213,
+      "number": "3.4",
+      "title": "The list of workspaces"
+    },
+    {
+      "level": 3,
+      "line": 226,
+      "number": "3.5",
+      "title": "One app key per home"
+    },
+    {
+      "level": 3,
+      "line": 243,
+      "number": "3.6",
+      "title": "The title row and the list"
+    },
+    {
+      "level": 3,
+      "line": 267,
+      "number": "3.7",
+      "title": "The app does more without the console doing less"
+    },
+    {
+      "level": 3,
+      "line": 279,
+      "number": "3.8",
+      "title": "The spawn-site gate covers the app (S6a)"
+    },
+    {
+      "level": 2,
+      "line": 283,
+      "number": "4",
+      "title": "Authority"
+    },
+    {
+      "level": 2,
+      "line": 299,
+      "number": "5",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 340,
+      "number": "6",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 2,
+      "line": 386,
+      "number": "7",
+      "title": "Verification plan"
+    },
+    {
+      "level": 2,
+      "line": 410,
+      "number": "8",
+      "title": "What is not verified"
+    },
+    {
+      "level": 2,
+      "line": 419,
+      "number": "9",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 2,
+      "line": 433,
+      "number": "10",
+      "title": "Review"
+    },
+    {
+      "level": 3,
+      "line": 437,
+      "number": "10.1",
+      "title": "Council `t_0005` (2026-12-01)"
+    },
+    {
+      "level": 3,
+      "line": 462,
+      "number": "10.2",
+      "title": "Earlier reviews"
+    },
+    {
+      "level": 3,
+      "line": 467,
+      "number": "10.3",
+      "title": "Architect's refinements: help `t_0006` (2026-12-01)"
+    },
+    {
+      "level": 3,
+      "line": 481,
+      "number": "10.4",
+      "title": "Still needed"
+    },
+    {
+      "level": 2,
+      "line": 485,
+      "number": "11",
+      "title": "The G1 Council's changes, and where they are"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md",
+    "sha256": "44f475f8b1b26cd8ef356fbfa2b8abc3b8cee015dee64c6b67ca1e33330ba054"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 405,
+        "end_line": 6,
+        "line": 6,
+        "start": 229
+      },
+      "text": "status: approved   # by the operator on 2026-12-01: \"yes both 137 ans 136 are approved\"; the Council review on the record (t_0005) followed, and its changes are applied in §10"
+    },
+    "sha256": "44f475f8b1b26cd8ef356fbfa2b8abc3b8cee015dee64c6b67ca1e33330ba054",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "install-and-lifecycle",
+    "number": "136",
+    "stem": "136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "136: One daemon per workspace, one console, and a workspace switcher in the app"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 4245,
+      "end_line": 36,
+      "line": 36,
+      "start": 3843
+    },
+    "text": "A workspace has exactly one daemon and at most one driving console. A second of either stops with a clear message instead of racing the first. With that guarantee the desktop app can treat the workspace as the thing the operator picks: the title row shows its name beside the connection dot, and clicking the name lists every workspace in the home, running or not. Picking a running one attaches to it."
+  }
+}

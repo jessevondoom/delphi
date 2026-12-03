@@ -20,6 +20,7 @@ pub mod hub;
 pub mod ledger;
 pub mod lock;
 pub mod presence;
+pub mod workspaces;
 pub mod log;
 pub mod pathguard;
 pub mod peer;
