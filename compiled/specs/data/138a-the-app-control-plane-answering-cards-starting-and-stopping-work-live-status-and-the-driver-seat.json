@@ -138,7 +138,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "ce5f2db023935557956db098933fe3212332091e3b3f19e5f59f4eba1d43edb2"
+    "sha256": "b8148651dbe26c5e4d05afa952e47e983cf3c083414d0af581531e45aa50b47b"
   },
   "source_status_at_hash": {
     "line": {
@@ -151,7 +151,7 @@
       },
       "text": "status: draft   # a proposal for the operator's approval; nothing here may be built until the operator approves it"
     },
-    "sha256": "ce5f2db023935557956db098933fe3212332091e3b3f19e5f59f4eba1d43edb2",
+    "sha256": "b8148651dbe26c5e4d05afa952e47e983cf3c083414d0af581531e45aa50b47b",
     "word": "draft"
   },
   "spec": {
@@ -166,10 +166,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2568,
+      "end": 2664,
       "end_line": 28,
       "line": 28,
-      "start": 2349
+      "start": 2445
     },
     "text": "The operator's goal (2026-11-21): the desktop app becomes Delphi's primary human interface. It answers approval cards, Red ones included; it starts and stops work; it shows what agents are doing. Never a signed Mac app."
   }
