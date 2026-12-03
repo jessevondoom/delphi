@@ -210,7 +210,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/044-decisions-pane.md",
-    "sha256": "b7998356ad9e7dd365666d6b98de2ff8a19f3bd4009745f9fac68a8f6c2c23b0"
+    "sha256": "6515fecb2bbc696579c4e57241da61b0f9e16e1b4570a91a274ce6698809bee6"
   },
   "source_status_at_hash": {
     "line": {
@@ -223,7 +223,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-28 (\"create and ratify the full spec. approve things so we can get building\"); the mockups (\"the decision pages are perfect\") and decisions D-1..D-10 are the operator's; nothing is built"
     },
-    "sha256": "b7998356ad9e7dd365666d6b98de2ff8a19f3bd4009745f9fac68a8f6c2c23b0",
+    "sha256": "6515fecb2bbc696579c4e57241da61b0f9e16e1b4570a91a274ce6698809bee6",
     "word": "approved"
   },
   "spec": {

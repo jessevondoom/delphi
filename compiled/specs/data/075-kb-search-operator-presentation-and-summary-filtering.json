@@ -34,61 +34,61 @@
     },
     {
       "level": 2,
-      "line": 57,
+      "line": 59,
       "number": "3",
       "title": "Design Specification"
     },
     {
       "level": 3,
-      "line": 59,
+      "line": 61,
       "number": "3.1",
       "title": "Search Options Extension (`SearchOpts`)"
     },
     {
       "level": 3,
-      "line": 86,
+      "line": 88,
       "number": "3.2",
       "title": "CLI Flags (`delphi kb search`)"
     },
     {
       "level": 3,
-      "line": 92,
+      "line": 94,
       "number": "3.3",
       "title": "TUI & Daemon Configuration"
     },
     {
       "level": 3,
-      "line": 110,
+      "line": 112,
       "number": "3.4",
       "title": "Autonomous Agent Preservation"
     },
     {
       "level": 2,
-      "line": 115,
+      "line": 117,
       "number": "4",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 117,
+      "line": 119,
       "number": "4.1",
       "title": "Banning `.bib.md` Sidecars Entirely"
     },
     {
       "level": 3,
-      "line": 122,
+      "line": 124,
       "number": "4.2",
       "title": "Requiring CLI Users to Run Separate Subcommands"
     },
     {
       "level": 2,
-      "line": 129,
+      "line": 131,
       "number": "5",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 151,
+      "line": 153,
       "number": "6",
       "title": "Implementation Slices & Time Estimates"
     }
@@ -96,7 +96,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/075-kb-search-operator-presentation-and-summary-filtering.md",
-    "sha256": "9090d0ec4d2629141c4ea60bb110c555d7c8dc7c2d05854f53c3fc3b064695ae"
+    "sha256": "ea3031b84caca5f94d13fc8bd8496018cb98a7f75249a54d30e6725e1912b3b8"
   },
   "source_status_at_hash": {
     "line": {
@@ -109,7 +109,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "9090d0ec4d2629141c4ea60bb110c555d7c8dc7c2d05854f53c3fc3b064695ae",
+    "sha256": "ea3031b84caca5f94d13fc8bd8496018cb98a7f75249a54d30e6725e1912b3b8",
     "word": "approved"
   },
   "spec": {

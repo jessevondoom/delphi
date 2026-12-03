@@ -124,7 +124,7 @@ It uses the same pattern as the 040 latch: the daemon has no write path to the r
 - **Accept-all is disabled** while `vetted` is latched.
 - **Items batch-accepted since the last good audit are flagged `re-audit due`.** They stay `validated`, because the operator accepted them, and stay searchable with the flag. They are **not** silently retired. The operator may audit them, or `retract` the batch (040 §15.2).
 - **The roll-back is an event,** `tier.rollback {tier, trigger, sample, errors, bound, audit_batch}`, written by the daemon, shown in `delphi needs` and in the next `tier-report`.
-- **Only the operator raises a tier again:** `delphi validation tier restore <tier> --reason "<text>"`, which starts a new audit batch. An agent cannot run it.
+- **Only the operator raises a tier again:** `delphi validation tier restore <tier> --reason "<text>"`, which starts a new audit batch. An agent cannot run it. *Note (`specs/137` §2, slice W):* "an agent cannot run it" holds for an agent with only Delphi's tools (a **broker boundary**, kept); a process with the operator's own reach can run the command at a terminal as the operator does, so against it the restore is a **confirmation** of intent, recorded with its reason (GOVERNANCE §5.13).
 
 ### 7.4 What the audit cannot show
 

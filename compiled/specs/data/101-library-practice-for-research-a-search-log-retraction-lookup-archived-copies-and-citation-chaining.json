@@ -132,7 +132,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/101-library-practice-for-research-a-search-log-retraction-lookup-archived-copies-and-citation-chaining.md",
-    "sha256": "6ab858de7eab8757a054eb6e4877e597369e71122455917bda9ad4cb8f0677ec"
+    "sha256": "0752c0257c36aaebb2972ec1386252bad5c43525d5e2ac080560d668f2508188"
   },
   "source_status_at_hash": {
     "line": {
@@ -145,7 +145,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-11 (\"spec 101 is approved\"): the text as written. OD-1 to OD-6 of section 16 take their recommendations. The amendments of section 9 take effect when this pull request merges."
     },
-    "sha256": "6ab858de7eab8757a054eb6e4877e597369e71122455917bda9ad4cb8f0677ec",
+    "sha256": "0752c0257c36aaebb2972ec1386252bad5c43525d5e2ac080560d668f2508188",
     "word": "approved"
   },
   "spec": {

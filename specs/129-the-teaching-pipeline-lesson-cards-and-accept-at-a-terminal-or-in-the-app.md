@@ -70,7 +70,7 @@ D is chosen because A alone leaves the operator without a view of what a role ca
 
 1. **One pipe.** Every lesson comes from a card; the three ways in differ only in who started the card and how it is labelled.
 2. **The daemon renders what is stored.** What the operator reads at the accept is the text the daemon will write, rendered by the daemon from the card. A model's rendering of a card is advice about where to look.
-3. **Trust lives in the channel, not in the words.** The terminal and the app are channels Delphi controls. A card's words may come from anywhere; the operator's accept, at one of those two, is the act that makes it a lesson.
+3. **Trust lives in the channel, not in the words.** The terminal and the app are channels Delphi controls. A card's words may come from anywhere; the operator's accept, at one of those two, is the act that makes it a lesson. *Note (`specs/137` §2, slice W):* the channels are a **broker boundary** for an agent that has only Delphi's tools (no Delphi tool, bridge call or host MCP call accepts a card), and that stays enforced. Against a process with the operator's own reach (a host agent, or a seat's native shell) the accept is a **confirmation** of intent, not a defence: such a process can use the terminal as the operator does (GOVERNANCE §5.13). What protects later agents is the lesson's taint, review and probation (GOVERNANCE §4), unchanged.
 4. **Evidence is counted.** The daemon counts what it observed. No model assesses a lesson.
 5. **Measure before building the next slice.** The slices of section 12 each end with a measured result or stop.
 
