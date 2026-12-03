@@ -304,6 +304,14 @@ fn ac61_a_failing_check_wins_over_a_later_one_and_over_waiting() {
     assert_eq!(r.next().who, "operator");
     f.files.insert(("main".into(), SPEC.into()), APPROVED.into());
     let r = go(&f, &mut script("CLEAN", &one_commit()));
+    // While CI runs, `delphi merge queue` would refuse it, so queueing is only a note and the next is to wait (seen live on #964).
+    assert_eq!(r.next().run.as_deref(), Some("gh pr checks 7 --watch"), "{}", r.text());
+    assert_eq!(get(&r, "dry-run").state, State::Note);
+    assert!(get(&r, "dry-run").detail.contains("once everything above passes, `delphi merge queue 7`"));
+    assert_eq!(r.code(), 3);
+    // With CI green, the missing label is what blocks, and queueing is next.
+    f.checks[0].bucket = "pass".into();
+    let r = go(&f, &mut script("CLEAN", &one_commit()));
     assert_eq!(r.next().run.as_deref(), Some("delphi merge queue 7"), "{}", r.text());
     assert_eq!(r.code(), 1);
 }

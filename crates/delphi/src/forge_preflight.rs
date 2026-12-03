@@ -394,12 +394,19 @@ pub fn preflight(ctx: &mut Ctx, n: u64) -> Result<Report, GhFailed> {
     let spec_reasons: Vec<&String> = v.specs.iter().filter_map(|s| if let SpecState::Missing(w) = s { Some(w) } else { None }).collect();
     let mut fail: Vec<(String, Next)> = Vec::new();
     let mut wait: Vec<(String, Next)> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     for r in crate::merge::wait::reasons(&v) {
         let already = r.starts_with(NO_CHECKS_MARK) || r.starts_with("checks failed") || r.starts_with("checks are still running") || (r.contains(CONFLICT_MARK) && dirty) || (spec_reported && spec_reasons.contains(&&r));
         if already {
             continue;
         }
         if r.starts_with("it is not queued") {
+            // `delphi merge queue` refuses a pull request that is not ready, so queueing is the next step only once nothing above
+            // fails or waits (found on the first live run, #964: CI still running, and `next` said to queue).
+            if rows.iter().any(|x| matches!(x.state, State::Fail | State::Wait)) {
+                notes.push(format!("not queued yet: once everything above passes, `delphi merge queue {p}`"));
+                continue;
+            }
             fail.push((r, Next::builder(Some(format!("delphi merge queue {p}")), "queue it; the operator merges it")));
         } else if r == "it is a draft" {
             fail.push((r, Next::builder(Some(format!("delphi forge ready {p}")), "mark it ready once its push's run registered")));
@@ -416,6 +423,8 @@ pub fn preflight(ctx: &mut Ctx, n: u64) -> Result<Report, GhFailed> {
         rows.push(row("dry-run", State::Fail, all.join("; "), Some(next.clone())));
     } else if let Some((r, next)) = wait.first() {
         rows.push(row("dry-run", State::Wait, r.clone(), Some(next.clone())));
+    } else if !notes.is_empty() {
+        rows.push(row("dry-run", State::Note, notes.join("; "), None));
     } else if v.gate_changing() {
         rows.push(row("dry-run", State::Ok, "no other refusal; gate-changing, so it is never queued: the operator merges it at a terminal", None));
     } else {
