@@ -114,6 +114,8 @@ pub mod harness_single;
 pub mod job_admission;
 #[cfg(test)]
 mod single_call_tests;
+#[cfg(test)]
+mod broker_boundary_tests;
 pub mod endpoints_cli;
 pub mod engine;
 pub mod exec;
