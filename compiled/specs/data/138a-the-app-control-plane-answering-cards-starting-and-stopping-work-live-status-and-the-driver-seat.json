@@ -4,133 +4,133 @@
   "outline": [
     {
       "level": 1,
-      "line": 16,
+      "line": 17,
       "number": null,
       "title": "Spec 138a: The app control plane"
     },
     {
       "level": 2,
-      "line": 26,
+      "line": 28,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 43,
+      "line": 45,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 51,
+      "line": 53,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 56,
+      "line": 58,
       "number": "1.3",
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 66,
+      "line": 68,
       "number": "2",
       "title": "Design"
     },
     {
       "level": 3,
-      "line": 68,
+      "line": 70,
       "number": "2.1",
       "title": "Grants"
     },
     {
       "level": 3,
-      "line": 83,
+      "line": 87,
       "number": "2.2",
       "title": "Answering a card (slices A1, A2)"
     },
     {
       "level": 3,
-      "line": 107,
+      "line": 111,
       "number": "2.3",
       "title": "Stopping work (slice C1; the buttons in L1 and W1)"
     },
     {
       "level": 3,
-      "line": 114,
+      "line": 118,
       "number": "2.4",
       "title": "Live status (slice L1)"
     },
     {
       "level": 3,
-      "line": 122,
+      "line": 127,
       "number": "2.5",
       "title": "Driving: the app holds the driver seat (slices D1, D2)"
     },
     {
       "level": 3,
-      "line": 143,
+      "line": 148,
       "number": "2.6",
       "title": "Starting a workspace (slice W1)"
     },
     {
       "level": 3,
-      "line": 153,
+      "line": 158,
       "number": "2.7",
-      "title": "Friction counts (part of slice A1)"
+      "title": "Friction counts (part of slice C1)"
     },
     {
       "level": 2,
-      "line": 159,
+      "line": 167,
       "number": "3",
       "title": "Authority"
     },
     {
       "level": 2,
-      "line": 189,
+      "line": 197,
       "number": "4",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 208,
+      "line": 216,
       "number": "5",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 226,
+      "line": 235,
       "number": "6",
       "title": "Observed premises and spikes"
     },
     {
       "level": 2,
-      "line": 244,
+      "line": 253,
       "number": "7",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 266,
+      "line": 276,
       "number": "8",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 275,
+      "line": 286,
       "number": "9",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 288,
+      "line": 299,
       "number": "10",
       "title": "Deferred to spec 138b"
     },
     {
       "level": 2,
-      "line": 307,
+      "line": 318,
       "number": "11",
       "title": "Review"
     }
@@ -138,21 +138,21 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "bfa276a98df1af0bae2531e71be775c4a67c14c43b85abdb2c79031605c57b1e"
+    "sha256": "e0cd76b3ad916b962f38cb199017c6b56d2e481f010031a899ddcd92ac63d56c"
   },
   "source_status_at_hash": {
     "line": {
       "kind": "quote",
       "span": {
-        "end": 397,
+        "end": 299,
         "end_line": 6,
         "line": 6,
         "start": 283
       },
-      "text": "status: draft   # a proposal for the operator's approval; nothing here may be built until the operator approves it"
+      "text": "status: approved"
     },
-    "sha256": "bfa276a98df1af0bae2531e71be775c4a67c14c43b85abdb2c79031605c57b1e",
-    "word": "draft"
+    "sha256": "e0cd76b3ad916b962f38cb199017c6b56d2e481f010031a899ddcd92ac63d56c",
+    "word": "approved"
   },
   "spec": {
     "group": "install-and-lifecycle",
@@ -166,10 +166,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3131,
-      "end_line": 28,
-      "line": 28,
-      "start": 2912
+      "end": 3975,
+      "end_line": 30,
+      "line": 30,
+      "start": 3756
     },
     "text": "The operator's goal (2026-11-21): the desktop app becomes Delphi's primary human interface. It answers approval cards, Red ones included; it starts and stops work; it shows what agents are doing. Never a signed Mac app."
   }
