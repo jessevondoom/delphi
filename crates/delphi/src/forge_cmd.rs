@@ -27,7 +27,7 @@ fn has(args: &[String], f: &str) -> bool {
 }
 
 pub fn usage() -> &'static str {
-    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]"
+    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]"
 }
 
 fn now() -> i64 {
@@ -93,6 +93,10 @@ pub fn exec(args: &[String]) -> Out {
             };
             crate::forge_ready::ready(&repo, pr, wait, &mut crate::finisher_gates::SystemRunner, &mut std::thread::sleep)
         }
+        Some("preflight") => {
+            let [pr] = &pos[..] else { return usage_err("preflight takes a pull request number") };
+            crate::forge_preflight::cli(&repo, &home, pr, has(rest, "--json"), now())
+        }
         _ => usage_err("name a subcommand"),
     }
 }
@@ -145,5 +149,7 @@ mod tests {
         assert_eq!(exec(&v(&["ready"])).code, 2);
         assert_eq!(exec(&v(&["ready", "7", "--wait", "soon"])).code, 2);
         assert_eq!(exec(&v(&["ready", "x7"])).code, 2);
+        assert_eq!(exec(&v(&["preflight"])).code, 2);
+        assert_eq!(exec(&v(&["preflight", "x7", "--json"])).code, 2);
     }
 }
