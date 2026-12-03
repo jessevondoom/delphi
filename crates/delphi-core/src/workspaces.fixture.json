@@ -1,0 +1,28 @@
+{
+  "about": "specs/136 §3.4 item 4, AC-7, AC-16: one fixture home, built by a test on each side (crates/delphi-core/src/workspaces.rs and app/src-tauri/src/locate.rs), and the list both must give for it. Entries are created in <home>/workspaces/ under these names; `numbered` adds w-00, w-01, ... as plain workspaces. A daemon is a presence file in <home>/run/ and, unless it is stale, a narrator socket that answers with the given observe.state. `outside` is a running daemon whose workspace is not under <home>/workspaces/. Paths in `expected` are written with <home> and <tmp> (the folder that holds <home>). The folder owned by another user is tested on each side by scanning as another user id, because a test that is not root cannot make one.",
+  "limit": 64,
+  "entries": [
+    { "name": "-dash", "kind": "workspace" },
+    { "name": "a b", "kind": "workspace", "daemon": { "state": { "approvals": { "ap_1": { "role": "builder", "since_ms": 1000 } } }, "started_from": "launchd" } },
+    { "name": "a\"dq", "kind": "workspace" },
+    { "name": "a$x", "kind": "workspace", "daemon": { "stale": true, "started_from": "systemd" } },
+    { "name": "a'q", "kind": "workspace", "daemon": { "state": {}, "started_from": "rm -rf ~ \u001b[31m" } },
+    { "name": "b-link", "kind": "link" },
+    { "name": "c-file", "kind": "file" },
+    { "name": "d-bare", "kind": "no-config" },
+    { "name": "e-cfgdir", "kind": "config-dir" },
+    { "name": "e-cfglink", "kind": "config-link" }
+  ],
+  "numbered": { "prefix": "w-", "count": 55 },
+  "outside": { "name": "elsewhere", "daemon": { "state": { "agents": { "builder": { "state": "running" } } } } },
+  "not_shown": 1,
+  "expected": [
+    { "name": "a b", "state": "needs you", "needs_you": 1, "version": "0.6.5", "started_from": "launchd", "path": "<home>/workspaces/a b", "command": "delphi --workspace 'a b' --home <home>" },
+    { "name": "elsewhere", "state": "working", "needs_you": 0, "version": "0.6.5", "started_from": "unknown", "path": "<tmp>/elsewhere", "command": null },
+    { "name": "a'q", "state": "idle", "needs_you": 0, "version": "0.6.5", "started_from": "unknown", "path": "<home>/workspaces/a'q", "command": "delphi --workspace 'a'\\''q' --home <home>" },
+    { "name": "a$x", "state": "stopped", "needs_you": null, "version": "0.6.5", "started_from": "systemd", "path": "<home>/workspaces/a$x", "command": "delphi --workspace 'a$x' --home <home>" },
+    { "name": "-dash", "state": "not running", "needs_you": null, "version": null, "started_from": null, "path": "<home>/workspaces/-dash", "command": "delphi --workspace '-dash' --home <home>" },
+    { "name": "a\"dq", "state": "not running", "needs_you": null, "version": null, "started_from": null, "path": "<home>/workspaces/a\"dq", "command": "delphi --workspace 'a\"dq' --home <home>" }
+  ],
+  "expected_numbered": { "count": 54, "state": "not running" }
+}

@@ -126,6 +126,15 @@ fn daemons(app: tauri::AppHandle, bridge: State<'_, Arc<Bridge>>, summaries: Opt
     Ok(Daemons { held: bridge.held(), current: bridge.current(), app_version: app.package_info().version.to_string(), daemons, program: locate::program() })
 }
 
+/// Every workspace of the home, running or not (spec 136 §3.4): the daemons `daemons` finds, merged with the folders of
+/// `<home>/workspaces/` (at most 64, names and file types only). The same list `delphi workspaces` prints. A running daemon past the
+/// summary limit, or one that did not answer in time, is `not checked`; a list a limit cut says so in `overflow`. It reads files and
+/// sockets of the Delphi home and starts nothing.
+#[tauri::command(async)]
+fn workspaces(bridge: State<'_, Arc<Bridge>>, summaries: Option<bool>) -> Result<locate::WorkspaceList, String> {
+    Ok(bridge.workspaces(&home()?, summaries.unwrap_or(false)))
+}
+
 /// Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2): the bridge attaches to it again. Any other
 /// hash is refused and nothing changes.
 #[tauri::command(async)]
@@ -264,7 +273,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, attach, kb, encyclopedia, request, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, attach, kb, encyclopedia, request, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

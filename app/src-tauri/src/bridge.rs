@@ -271,6 +271,17 @@ impl Bridge {
         found
     }
 
+    /// The list of workspaces (spec 136 §3.4): the daemons as [`Bridge::daemons`] finds them (and remembers, so a running one can be
+    /// attached to), merged with the folders of `<home>/workspaces/`. Reads files and sockets; starts nothing.
+    pub fn workspaces(&self, home: &Path, summaries: bool) -> locate::WorkspaceList {
+        let found = self.daemons(home, summaries);
+        let uid = locate::operator_uid(home);
+        match uid {
+            Some(uid) => locate::workspaces_from(home, locate::default_home().as_deref(), uid, &found),
+            None => locate::WorkspaceList { home: home.to_string_lossy().into_owned(), workspaces: Vec::new(), not_shown: 0, overflow: None },
+        }
+    }
+
     /// Point the bridge at a daemon of the last list and attach again (spec 130 §3.2). A hash that is not in that list, or
     /// names a daemon that is not running, is refused and nothing changes. `info_for` makes what the window is told about
     /// the daemon (`locate::info_for`); it is not called for a refused hash.
