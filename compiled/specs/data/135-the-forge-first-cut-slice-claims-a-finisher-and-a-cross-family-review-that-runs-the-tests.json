@@ -270,7 +270,7 @@
       "level": 2,
       "line": 443,
       "number": "15",
-      "title": "Amendment 135-A1 (PROPOSED, not approved): preflight, sync and `ci why`, three commands a builder runs before it asks for a merge (2026-12-03)"
+      "title": "Amendment 135-A1 (approved 2026-12-03): preflight, sync and `ci why`, three commands a builder runs before it asks for a merge (2026-12-03)"
     },
     {
       "level": 3,
@@ -348,13 +348,13 @@
       "level": 3,
       "line": 622,
       "number": "15.12",
-      "title": "Decisions for the operator"
+      "title": "Decisions for the operator (decided 2026-12-03, as recommended)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "aeef2f867ca6c4f875eca2607a210aba51a17ef7669b08937ff29ef8a97a515f"
+    "sha256": "475fa128a018ddd40e6c7dd1ee55ffc87cd356c5b317e9a10b347dbcf8c139b7"
   },
   "source_status_at_hash": {
     "line": {
@@ -367,7 +367,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "aeef2f867ca6c4f875eca2607a210aba51a17ef7669b08937ff29ef8a97a515f",
+    "sha256": "475fa128a018ddd40e6c7dd1ee55ffc87cd356c5b317e9a10b347dbcf8c139b7",
     "word": "approved"
   },
   "spec": {
@@ -382,10 +382,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3188,
+      "end": 3263,
       "end_line": 25,
       "line": 25,
-      "start": 2870
+      "start": 2945
     },
     "text": "The idea discussed with the operator was a \"forge\": a host calls Delphi with an approved slice and gets a pull request back, built by seats of several model families. Read against what actually goes wrong, most of the value is not in many writers. It is in four recurring failures, three of which need no model at all:"
   }

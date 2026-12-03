@@ -16,7 +16,7 @@ tags: [spec, forge, build, claims, finisher, review, cross-family, sandbox, host
 # Spec 135: The forge, first cut: slice claims, a finisher, and a cross-family review that runs the tests
 
 > **Status: approved by the operator in advance, on the plan, 2026-11-20** (see the frontmatter). Built in slices F0, F1 and F2 (section 9).
-> **Amendment 135-A1 (section 15) is PROPOSED, not approved.** The spec keeps its status; section 15 does not share it. No slice of section 15 may be claimed or built until the operator approves it.
+> **Amendment 135-A1 (section 15):** Approved by the operator on 2026-12-03 ("tooling ammendments (135-A1 and 062-A1) are approved as recommended"). Every open decision of 15.12 takes its recommendation. Its slices may now be claimed and built, once this text is on `main`.
 > **Number:** 135. On 2026-11-20 133 and 134 are taken by pull request #812 (the spec-to-build handoff contract and its charter sibling). That spec states the build contract in skills; this one adds code a builder calls. They do not overlap: F1's tracker check (section 5.3) is the code form of #812's tracker rule.
 > **Builds on:** [`specs/094`](094-core-repo-merge-flow.md) (merge flow, gate-changing paths), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §10 (builder in the host), [`specs/104`](104-responsive-foreign-seats-jobs-progress-concurrency-standing-consent-and-a-four-call-panel.md) (`ask_family` as a job, standing consent), [`specs/116`](116-memory-that-grows-a-provisional-tier-findings-consolidation-and-a-larger-start-context.md) §8.1 (the investigation copy), [`specs/093`](093-authority-invariants-batch1.md) K1 (spawn sites), heuristics `[H-007]` and `[H-008]`.
 
@@ -440,9 +440,9 @@ A state that is not clear is the closest, never a silent guess: the file says "t
 - `AGENTS.md` (a gate path) still says "Update the spec tracker (`missions/2026-10-23-foundational-design/spec-tracker.md`) in the PR that changes a spec's state". Proposed replacement: "Record a slice's state in its own file, `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md`, in the PR that changes it (`specs/135` §14.10); `spec-tracker.md` takes no slice rows."
 - Open pull requests that add rows to `spec-tracker.md` conflict with E4b; their authors move the row into a per-slice file instead.
 
-## 15. Amendment 135-A1 (PROPOSED, not approved): preflight, sync and `ci why`, three commands a builder runs before it asks for a merge (2026-12-03)
+## 15. Amendment 135-A1 (approved 2026-12-03): preflight, sync and `ci why`, three commands a builder runs before it asks for a merge (2026-12-03)
 
-**Status: PROPOSED.** Spec 135 stays approved; this section is not approved and binds nothing until the operator approves it. `delphi forge claim` checks only the spec's `status`, so it would accept a claim of a slice below: a session must not claim or build one before the approval is recorded here. Written by a builder agent on 2026-12-03 from the operator's words of that day; no Council has read it.
+**Status: Approved by the operator on 2026-12-03 ("tooling ammendments (135-A1 and 062-A1) are approved as recommended").** Spec 135 stays approved, with its original `approved_by`; this section now shares that status. Every open decision of 15.12 is decided as recommended. Its slices may now be claimed and built, once this text is on `main`. Written by a builder agent on 2026-12-03 from the operator's words of that day; no Council has read it.
 
 **The operator's words (2026-12-03).** After a night in which merging took longer than building, the operator approved moving the deterministic merge and CI checks into Delphi commands and loading context just in time: "yes please". They also asked: "will the builder understand how to operate and use delphi tooling in the merge and CI/CD steps?" Section 15.6 is the answer this amendment gives: each command prints the next command to run, the builder's skills say "run X, act on its output", `AGENTS.md` names them, an eval checks that a builder picks them, and each is run once on a real pull request before it counts as done. The just-in-time half is spec 106's amendment 106-A1; the bounded help request is spec 062's amendment 062-A1. One spec per pull request, so they are separate.
 
@@ -482,7 +482,7 @@ Read-only. It answers one question: what stands between this pull request and a 
 
 #### 15.2.1 Recovery from two spec paths (W-1)
 
-History is never rewritten (no rebase, no force-push). When `spec-links` fails because a spec was renamed under the slice commits, `next` prints these steps with the real names filled in: a new branch from `origin/main` (`git switch -c <branch>-r origin/main`); `git cherry-pick -x` of each slice commit, editing each message so its trailer names the path on `main` (`git cherry-pick -x -e`); `delphi forge finish --body`; a new pull request whose body says it replaces #N; and "ask the operator to close #N" (closing another session's pull request is not the builder's call). OD-5 asks whether `delphi merge` should instead treat a rename as one spec.
+History is never rewritten (no rebase, no force-push). When `spec-links` fails because a spec was renamed under the slice commits, `next` prints these steps with the real names filled in: a new branch from `origin/main` (`git switch -c <branch>-r origin/main`); `git cherry-pick -x` of each slice commit, editing each message so its trailer names the path on `main` (`git cherry-pick -x -e`); `delphi forge finish --body`; a new pull request whose body says it replaces #N; and "ask the operator to close #N" (closing another session's pull request is not the builder's call). OD-5 asked whether `delphi merge` should instead treat a rename as one spec (decided 2026-12-03: not now).
 
 ### 15.3 `delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>]`
 
@@ -527,7 +527,7 @@ The classes are tried in the table's order, so a cancelled job is never called a
 
 **The one outside call.** Only the outage check leaves GitHub: one HTTPS GET of `https://www.githubstatus.com/api/v2/summary.json` (the current state of each component) and, for a run that ended more than 10 minutes ago, one of `https://www.githubstatus.com/api/v2/incidents.json` (recent incidents with their times and components). Fetched with the crate's existing HTTP client (`reqwest`, no process start), a 10 s timeout, no credentials, no cookies, no request body and a generic user agent; nothing from the run or the repository is sent. A fetch that fails gives `outage: unknown` in the evidence and classification goes on. `--offline` skips it. Status-page text is data: it is printed truncated and stripped of control characters, and only a component's status value decides anything.
 
-**The flake record.** No flake record is committed today: spec 125's R6 (`dev/flaky_record.py`) prints one from the `junit-*` artifacts of the last N runs and keeps nothing. `ci why` applies R6's rules in Rust: it downloads those artifacts (`gh run download <id> --pattern 'junit-*'`, read-only), caches each run's report under `<home>/ci/junit/<run>/` (a finished run's artifacts never change) and reads `<flakyFailure>` and `<failure>` elements. A run whose artifacts have expired counts as not seen. OD-7 asks whether to commit a record instead.
+**The flake record.** No flake record is committed today: spec 125's R6 (`dev/flaky_record.py`) prints one from the `junit-*` artifacts of the last N runs and keeps nothing. `ci why` applies R6's rules in Rust: it downloads those artifacts (`gh run download <id> --pattern 'junit-*'`, read-only), caches each run's report under `<home>/ci/junit/<run>/` (a finished run's artifacts never change) and reads `<flakyFailure>` and `<failure>` elements. A run whose artifacts have expired counts as not seen. OD-7 asked whether to commit a record instead (decided 2026-12-03: on demand with the cache).
 
 **Output and exit.** `--json`: `{"run", "workflow", "head", "attempt", "class", "evidence": [...], "first_failure": {"job", "step", "test", "assertion"} | null, "related_to_diff": bool | null, "next"}`, `next` as in 15.2. Exit 0 when a class was given (any class, including `failure`: the command worked), 1 when no class fits (the evidence is printed, and `next` is `who: operator`), 2 usage, 4 `gh` missing or failing. The `gh` calls (`gh run view --json jobs`, `gh api` for annotations, `gh run download`, `gh run list`) go through `finisher_gates::SystemRunner`, as in 15.3. The code is `crates/delphi/src/ci_why.rs` and a new top-level `ci` command in `CMDS`.
 
@@ -596,10 +596,10 @@ A decision table in `git-pr-packaging` maps each situation of 15.6's eval to its
 
 | Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | :-- | :-- |
-| P0 | (this amendment) | this file, `compiled/`, `missions/2026-10-23-foundational-design/tracker/135/P0.md` | 3 | none | the operator's approval of this section for every later slice |
+| P0 | (this amendment) | this file, `compiled/`, `missions/2026-10-23-foundational-design/tracker/135/P0.md` | 3 | none | none (approved 2026-12-03) |
 | P1 | AC-60, AC-61, AC-70 | `crates/delphi/src/forge_preflight.rs`, `forge_preflight_tests.rs`, `forge_cmd.rs`, `main.rs` (`CMDS`), `schemas/forge-preflight.schema.json`, `docs/reference/` | 10-14 | P0 | none |
-| P2 | AC-62 to AC-64, AC-70 | `crates/delphi/src/forge_sync.rs`, `forge_sync_tests.rs`, `forge_cmd.rs`, `main.rs`, `docs/reference/` | 12-16 | P0 | OD-4, OD-8 |
-| P3 | AC-65, AC-66, AC-70 | `crates/delphi/src/ci_why.rs`, `ci_why_tests.rs`, `main.rs` (a `ci` command), `schemas/ci-why.schema.json`, `docs/reference/`, `llms.txt` | 12-16 | P0 | OD-6, OD-7, OD-8 |
+| P2 | AC-62 to AC-64, AC-70 | `crates/delphi/src/forge_sync.rs`, `forge_sync_tests.rs`, `forge_cmd.rs`, `main.rs`, `docs/reference/` | 12-16 | P0 | none (OD-4, OD-8 decided 2026-12-03) |
+| P3 | AC-65, AC-66, AC-70 | `crates/delphi/src/ci_why.rs`, `ci_why_tests.rs`, `main.rs` (a `ci` command), `schemas/ci-why.schema.json`, `docs/reference/`, `llms.txt` | 12-16 | P0 | none (OD-6, OD-7, OD-8 decided 2026-12-03) |
 | P4 | AC-67 | `skills/git-pr-packaging/SKILL.md`, `skills/git-merge-and-conflict-resolution/SKILL.md`, `skills/ci-triage/SKILL.md`, `skills/agentic-ci-cd-strategy/SKILL.md`, `skills/spec-driven-build/SKILL.md`, `docs/reference/catalog.md`, the builder's pack golden, `docs/guides/merging-core-changes.md` | 4-6 | P1, P2, P3 merged (a skill must not name a command that does not exist) | none |
 | P5 | AC-67, AC-68 | `dev/skill-evals/command_choice/cases.json`, `run.py`, `README.md` | 5-7 | P4 | the operator's yes to spend the live eval's tokens |
 | P6 | (15.6 item 3) | `AGENTS.md` (one line), `CONTRIBUTING.md` | 1 | P4 | gate-changing: the operator merges it at a terminal (OD-9) |
@@ -619,14 +619,14 @@ Nothing here merges, approves, queues on its own, or widens a scope. Preflight a
 4. That one git spawn site of class `operator-cli` is the right class for sync's git calls (OD-8).
 5. The hour estimates, which are from the similar slices `forge ready` (I1) and `merge refresh` (S9), not measured.
 
-### 15.12 Decisions for the operator
+### 15.12 Decisions for the operator (decided 2026-12-03, as recommended)
 
-| OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
+| OD | Question | Decision | Reversible? (operator decides) | Blocks |
 | :-- | :-- | :-- | :-- | :-- |
-| OD-4 | Should `forge sync` push on its own (`--push`), or always leave the push to the builder? | Push only with `--push`; the skill tells the builder to use it. | yes | P2 |
-| OD-5 | Should `delphi merge` treat a spec renamed on `main` (same frontmatter `id:`) as one spec, so W-1 needs no replacement pull request? | Not now: it changes `merge/**` (gate-changing). Preflight prints the recovery of 15.2.1; revisit if W-1 happens twice more. | yes | none |
-| OD-6 | `ci why` calls githubstatus.com by default (one or two GETs, no data sent; `--offline` skips it). Allowed? | Yes. | yes | P3 |
-| OD-7 | Flake record: computed on demand from the runs' JUnit artifacts and cached (no new workflow), or a committed record refreshed by a scheduled workflow (gate-changing, `.github/`)? | On demand with the cache. | yes | P3 |
-| OD-8 | Sync's git calls and `ci why`'s `gh` calls go through the existing `operator-cli` spawn site (`finisher_gates::SystemRunner`), so `spawn_sites.toml` is unchanged. Acceptable, or should they get their own sites (gate-changing)? | The existing site, as `forge ready` does. | yes | P2, P3 |
-| OD-9 | The `AGENTS.md` line of 15.6 item 3: this wording? | Yes; the operator merges it at a terminal. | yes | P6 |
-| OD-10 | Should preflight exit 0 only when ready, so a builder can chain on it (`preflight && ...`)? | Yes, as written (0 ready, 1 blocked, 3 waiting). | yes | P1 |
+| OD-4 | Should `forge sync` push on its own (`--push`), or always leave the push to the builder? | Decided 2026-12-03: Push only with `--push`; the skill tells the builder to use it. | yes | P2 |
+| OD-5 | Should `delphi merge` treat a spec renamed on `main` (same frontmatter `id:`) as one spec, so W-1 needs no replacement pull request? | Decided 2026-12-03: Not now: it changes `merge/**` (gate-changing). Preflight prints the recovery of 15.2.1; revisit if W-1 happens twice more. | yes | none |
+| OD-6 | `ci why` calls githubstatus.com by default (one or two GETs, no data sent; `--offline` skips it). Allowed? | Decided 2026-12-03: Yes. | yes | P3 |
+| OD-7 | Flake record: computed on demand from the runs' JUnit artifacts and cached (no new workflow), or a committed record refreshed by a scheduled workflow (gate-changing, `.github/`)? | Decided 2026-12-03: On demand with the cache. | yes | P3 |
+| OD-8 | Sync's git calls and `ci why`'s `gh` calls go through the existing `operator-cli` spawn site (`finisher_gates::SystemRunner`), so `spawn_sites.toml` is unchanged. Acceptable, or should they get their own sites (gate-changing)? | Decided 2026-12-03: The existing site, as `forge ready` does. | yes | P2, P3 |
+| OD-9 | The `AGENTS.md` line of 15.6 item 3: this wording? | Decided 2026-12-03: Yes; the operator merges it at a terminal. | yes | P6 |
+| OD-10 | Should preflight exit 0 only when ready, so a builder can chain on it (`preflight && ...`)? | Decided 2026-12-03: Yes, as written (0 ready, 1 blocked, 3 waiting). | yes | P1 |
