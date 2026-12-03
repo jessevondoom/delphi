@@ -17,6 +17,7 @@ tags: [spec, mcp, host-agents, claude-code, copilot, codex, roles, council, memo
 # Spec 062: Delphi for host agents
 
 > **Status: approved by the operator, 2026-10-31.** Slices follow §11, one per pull request. Extends [`specs/025`](025-plugin-skill-and-tool-compatibility.md) §4.4 (`delphi bundle serve`, read-only knowledge), uses [`specs/041`](041-agent-registry-routing-and-role-extensions.md) §5.6 (`request_help`), [`specs/003`](003-collaboration-and-council.md) §4 (Council), [`specs/058`](058-project-scopes-scaffolding-and-promotion.md) (project scopes), [`specs/004`](004-memory-and-coaching.md), [`specs/031`](031-layered-learning-and-training-mode.md) and [`specs/050`](050-memory-lifecycle-types-supersession-and-trace-mining.md) (staged learning). Amends nothing; where 025 §4.4 says the served surface is read-only, this spec adds a second server and leaves `bundle serve` as it is.
+> **Amendment 062-A1 (section 6.5) is PROPOSED, not approved.** The spec keeps its status; section 6.5 does not share it. No slice of section 6.5 may be claimed or built until the operator approves it.
 
 ## 1. Scope & Objectives
 
@@ -155,6 +156,63 @@ The operator's words, in a host session on 2026-11-16: "i've seen many instances
 4. **`ran_on`**: what the task ran on, from Delphi's own events for the task: the model when an event names one (`model.assigned`, `model.promoted`, `model.homogeneous`) and the tier from the dispatch record, with `source: delphi`. When no event names a model it says so and gives the tier.
 5. **Authority.** Unchanged: the task runs read-only at L0, whichever role runs it; every span is narrowed as §6.3 says; a host still cannot choose an inside-only role (one that hosts are not served). The named role is the operator's choice relayed by the host, and it raises nothing.
 6. Not verified: run end to end against a live daemon with a real model. A test of the result's shape (author, `ran_on`) is the evidence.
+
+
+### 6.5 Amendment 062-A1 (PROPOSED, not approved): a help request with its pointers preloaded and a reading budget (2026-12-03)
+
+**Status: PROPOSED.** Spec 062 stays approved; this section is not approved and binds nothing until the operator approves it. No slice of it may be claimed or built before then. Written by a builder agent on 2026-12-03; no Council has read it. Its siblings are spec 135's amendment 135-A1 (`forge preflight`, `forge sync`, `ci why`) and spec 106's amendment 106-A1 (the builder's context loaded just in time), each in its own pull request: the operator's words of 2026-12-03 that start all three are "yes please", to moving deterministic merge and CI checks into Delphi commands and loading context just in time, and the question "will the builder understand how to operate and use delphi tooling in the merge and CI/CD steps?"
+
+**Why here.** `request_help` is defined for Delphi's own agents by [`specs/041`](041-agent-registry-routing-and-role-extensions.md) §5.6 (the shape, the orchestrator decides, two requests per task) and for hosts by this spec's §6, which adds `context_pointers`, runs the request as a help task, narrows its spans to read-only (§6.3) and shapes the answer (§6.2). What this amendment changes (what a pointer delivers, how much the help task may read, what the answer reports) is all §6's. It is not spec 106's: packs played no part in the failure. A Delphi agent's own request (041 §5.6) runs on the same engine path; whether it gets the same budget is Q-7, an amendment to 041 in its own pull request.
+
+1. **Found.** A builder's `request_help` (reported to the operator on 2026-12-03) failed at 526k tokens, over the 500k cap of a span (`[harness] subscription_budget_tokens`), and returned nothing. The request named files, and the help task explored the repository around them. Today a pointer is a line in the prompt, never read by the daemon (`host_rpc::pointer_lines`: "this reads no content"), so every span of the task reads each pointed file itself and then whatever else it judges useful; nothing bounds that reading but the span cap, and a span stopped at the cap returns no answer. The task spends the most exactly when it answers least.
+2. **The pointers are preloaded.** The daemon reads each pointer that `resolve_pointer` resolves to one file of a registered project (a regular file whose real path stays inside the project root; no `.git` segment, as today), and puts its text in the task's prompt as a fenced excerpt: the lines a `#L<a>-L<b>` suffix names, else the first 200 lines with the file's line count. Each excerpt is at most 12,000 characters and all of them together at most 40,000; what is cut is said in the excerpt's last line. A pointer that resolves to nothing, to several projects, or to a file that cannot be read is listed with the reason and not read. The text is the host's project content: the task already starts at `L0` (§6.1) and the excerpts are fenced as data, as the question is; nothing here raises trust or reads outside a project.
+3. **A reading budget.** A help task has one: `reading_budget` (an optional argument, in tokens, from 10,000 to 200,000; default 60,000, and 30,000 when the request has no `context_pointers`). Every result of a read tool returned to any span of the task (`read_file`, `search_project`, `search_kb`, `search_memory`, `query_memory`, `kb_retrieve`, `specs_show`, and the others §6.3 leaves a read-only span) counts toward it, estimated as the daemon estimates prompt size (`prompt_budget.rs`); the preloaded excerpts do not. At 80 percent the next read result carries the line "reading budget nearly spent: answer from what you have". At 100 percent `exec_tool` refuses every read tool for the rest of the task with "answer with what you have; say what you could not read" (the sentence 041 §5.6 uses for a third request). The model is not trusted to stop: the refusal is code.
+4. **A lower cap for a help task's spans.** Each span of a help task is capped at the smaller of the span cap and 200,000 tokens, so a task that ignores 3 is stopped at 200k, not 500k. A span stopped at a cap gives `status: "unanswered"`, `reason: "budget"` and the list of what it read, instead of `failed` with nothing.
+5. **The prompt says to answer from the excerpts.** The task's brief gains one fixed sentence: "The excerpts below are what the asker pointed at. Answer from them first; read more only for what they lack, and name what you read." Fixed text, this spec's; no model writes it.
+6. **The answer reports its reading.** §6.2's result gains `read`: `{"excerpts": n, "excerpt_chars": n, "not_read": [{"pointer", "reason"}], "tool_reads": n, "tokens_read": n, "budget": n, "budget_hit": bool}`. When `budget_hit` is true or the status is `unanswered`, the result's `next` says: "ask again with narrower context_pointers (line ranges) on what was not answered", with the pointers that were cut.
+7. **§9 still holds.** This bounds the size of one request, as the 8,000-character answer does; it is not a count or a quota, and no request is refused for how often it is made.
+
+**How the builder uses it.**
+- **Result `next`**, item 6; the tool's result is already structured JSON, so there is no separate `--json`.
+- **Skill text.** `skills/spec-driven-build/SKILL.md` and the host plugin's `delphi` skill (its text in `crates/delphi-engine/src/mcp_hosts.rs`; `ecosystem/` regenerated) gain: "When you ask for help (`request_help`), point at what the helper must read, with line ranges (`crates/x/src/y.rs#L40-L120`), at most 10 pointers. The helper answers from those under a reading budget; it does not explore for you. If the answer says the budget was hit, ask again with narrower pointers."
+- **`AGENTS.md` (proposed; a gate path, the operator's own pull request at a terminal):** "When you call `request_help`, pass `context_pointers` with line ranges for what the helper must read; it answers from them under a reading budget and does not explore the repository."
+- **Eval cases.** `dev/skill-evals/help_requests/` (`cases.json`, `checks.py`, `run.py`, `README.md`; standard library only; a subdirectory, because `dev/skill_trigger_eval.py` reads every `dev/skill-evals/*.json` as trigger rows): a builder's situation (a review of a three-file change, a failing test it cannot explain, a design question on one function), and a check on the `request_help` call the builder writes: it has `context_pointers`, each with a line range where the situation names lines, at most 10, and no `reading_budget` above the default without a stated reason. `run.py selftest` (offline) runs a good and a bad canned call through each check; `run.py live --budget-tokens <n> --yes` asks a model with the builder's compact pack and the skill text. **Bar:** 5 of 6 cases on two families.
+- **One live run.** A builder asks for help on a real pull request's review, with three pointers: the answer arrives with `budget_hit` false, `tokens_read` under the budget, and the record (the call, the `read` block, the answer's quality in one line) goes in the slice's tracker file.
+
+**Acceptance criteria.**
+- **AC-9 (item 2):** a pointer with a line range yields those lines; one without yields the first 200 with the count; the 12,000 and 40,000 character caps cut with a note; a pointer outside every project, through a symbolic link out, or into `.git` is listed as not read and its file is never opened (a test with a file outside the root).
+- **AC-10 (item 3):** with a scripted seat that keeps reading, the nearly-spent line appears at 80 percent and every read tool is refused from 100 percent with the fixed sentence; the excerpts do not count; `reading_budget` outside 10,000 to 200,000 is refused.
+- **AC-11 (item 4):** a help span is capped at 200,000 tokens; a span stopped at a cap gives `unanswered`, `reason: "budget"` and its reads.
+- **AC-12 (item 6):** the result carries `read` with true counts, and `next` when the budget was hit.
+- **AC-13 (§6.3, §14):** a help task with excerpts has no write, execute or network capability, as before; the excerpts never reach a span outside the task.
+- **AC-14:** the skill lines and the eval's selftest are in place; the live eval meets its bar; the live run is recorded.
+
+**Verification plan.** AC-9 in `host_rpc.rs` tests with a temporary project; AC-10 to AC-12 in `service.rs` tests with the scripted seat the help tests use (`host.request_help`); AC-13 by the invariant tests of §14; AC-14 by `run.py selftest`, a recorded live eval and the tracker record.
+
+| Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| H0 | (this amendment) | this file, `compiled/`, `missions/2026-10-23-foundational-design/tracker/062/H0.md` | 2 | none | the operator's approval of this section for every later slice |
+| H1 | AC-9, AC-13 | `crates/delphi-engine/src/host_rpc.rs` (`pointer_lines` becomes excerpts), its tests | 5-7 | H0 | none |
+| H2 | AC-10 to AC-12 | `crates/delphi-engine/src/service.rs` (the help task's budget and result), the `exec_tool` read counter for a help task (`crates/delphi-engine/src/engine.rs`), `crates/delphi-engine/src/harness_run.rs` (the lower cap), `crates/delphi-engine/src/mcp_host.rs` (`reading_budget` in the schema), `docs/reference/` | 8-12 | H1 | Q-6 |
+| H3 | AC-14 (text and selftest) | `skills/spec-driven-build/SKILL.md`, `crates/delphi-engine/src/mcp_hosts.rs`, `ecosystem/`, `docs/reference/catalog.md`, `dev/skill-evals/help_requests/` | 3-4 | H2 | none |
+| H4 | (the `AGENTS.md` line) | `AGENTS.md` | 0.5 | H3 | gate-changing: the operator merges it at a terminal (Q-9) |
+| H5 | AC-14 (live) | H5's tracker file | 1-2 | H3 | the operator's yes to spend the live eval's tokens |
+
+Total about 20 to 28 hours.
+
+**Authority.** Unchanged and narrowed: the daemon now reads the pointed files itself, which the task's spans could already read under the same read-only scope (§6.3); it reads nothing outside a registered project and adds nothing a span could not read. The budget and the lower cap only take reading away. The answer stays untrusted, the task stays at `L0`, and no span gains a tool.
+
+**Not verified.** That 60,000 tokens is enough for a good answer to a typical review question (H5 is the first measure); that a model answers well from excerpts it did not choose; that the token estimate of `prompt_budget.rs` tracks the provider's count closely enough for an 80 percent warning to land before the cap.
+
+**Decisions for the operator.**
+
+| Q | Question | Recommendation | Reversible? (operator decides) | Blocks |
+| :-- | :-- | :-- | :-- | :-- |
+| Q-6 | A help task's default reading budget of 60,000 tokens (30,000 with no pointers) and a span cap of 200,000: these numbers? | Yes, to be revisited after H5. | yes | H2 |
+| Q-7 | Give a Delphi agent's own `request_help` (041 §5.6) the same budget and cap, by a short amendment to spec 041 in its own pull request? | Yes, after H5's live run. | yes | none here |
+| Q-8 | The budget, caps and excerpt sizes as constants plus the per-request `reading_budget` argument, or as `[mcp]` configuration keys? | Constants and the argument; no new key. | yes | H2 |
+| Q-9 | The `AGENTS.md` line above: this wording? | Yes; the operator merges it at a terminal. | yes | H4 |
+| Q-10 | A request with no `context_pointers`: allowed with half the budget (as written), or refused? | Allowed with half the budget; the result says pointers would have helped. | yes | H2 |
 
 ## 7. Councils
 
