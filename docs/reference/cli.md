@@ -11,18 +11,20 @@
 Set up whatever is missing, then open the console.
 
 ```
-  delphi [--no-onboard] [--plain] [--workspace <name>] [--home <dir>]
+  delphi [--no-onboard] [--plain] [--take] [--workspace <name>] [--home <dir>]
 ```
+
+`--take` takes the console over from another terminal that has it open.
 
 ### `delphi chat`
 
 The console, on today's mission or one you name.
 
 ```
-  delphi chat [--plain] [--inline] [--no-mouse] [--workspace <name>] [--mission <id>] [--home <dir>]
+  delphi chat [--plain] [--inline] [--no-mouse] [--take] [--workspace <name>] [--mission <id>] [--home <dir>]
 ```
 
-`delphi missions` lists the missions you can reopen.
+`delphi missions` lists missions to reopen. `--take` takes the console over from another terminal.
 
 ### `delphi run`
 
