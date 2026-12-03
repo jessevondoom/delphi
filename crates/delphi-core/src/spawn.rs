@@ -12,6 +12,7 @@
 
 use crate::client::{Client, ClientError};
 use crate::proto::Scope;
+use crate::starter::Backend;
 use serde_json::json;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -239,19 +240,28 @@ pub struct Started {
     pub version: String,
     /// With [`Want::Console`]: the connection that presented the secret, and the console token it was given.
     pub console: Option<(Client, String)>,
+    /// Set when the platform's service manager could not start it and `setsid` did (§4.2 item 9): why.
+    pub fallback: Option<String>,
 }
 
-/// What [`start`] did.
+/// What [`start`] did. Made once per start and taken apart at once, so its size does not matter.
+#[allow(clippy::large_enum_variant)]
 pub enum Start {
     /// A daemon already answered (perhaps one another launcher started meanwhile); nothing was started.
     Running,
     Started(Started),
 }
 
-/// The one starter (`specs/137` §4.2): start this workspace's daemon unless one answers. Launchers are serialized by the start lock;
-/// the attempt is ready when the daemon's presence file and its answer carry the attempt id; a failed attempt removes only its own
-/// job and handoff file, and the error names the reason and the daemon log.
+/// The one starter (`specs/137` §4.2): start this workspace's daemon unless one answers, with the backend this platform and home
+/// call for ([`crate::starter::choose`]). Launchers are serialized by the start lock; the attempt is ready when the daemon's presence
+/// file and its answer carry the attempt id; a failed attempt removes only its own job and handoff file, and the error names the
+/// reason and the daemon log.
 pub fn start(opts: &SpawnOptions, launcher: &[(String, String)], want: Want) -> Result<Start, ClientError> {
+    start_with(opts, launcher, want, crate::starter::choose(opts.home, launcher), &crate::starter::Tools::system())
+}
+
+/// [`start`] with the backend and the service managers' programs given (tests give stand-ins).
+pub fn start_with(opts: &SpawnOptions, launcher: &[(String, String)], want: Want, backend: Backend, tools: &crate::starter::Tools) -> Result<Start, ClientError> {
     let l = layout(opts.home, opts.workspace)?;
     ensure_run_dir(&l.run_dir)?;
     if Client::connect(&l.sock).is_ok() {
@@ -283,8 +293,27 @@ pub fn start(opts: &SpawnOptions, launcher: &[(String, String)], want: Want) -> 
     let env = crate::daemon_env::for_workspace(opts.workspace, launcher);
     crate::daemon_env::record_migration(opts.workspace, launcher);
     let hp = crate::handoff::path(&l, &id);
-    crate::handoff::write(&hp, &crate::handoff::Handoff { attempt: id.clone(), secret: secret.clone(), env: None })?;
-    let mut job = match launch_setsid(opts, &l, &id, &env) {
+    // A service manager cannot be given the environment without writing it into the job: it travels in the handoff file.
+    let carried = (backend != Backend::Setsid).then(|| env.clone());
+    crate::handoff::write(&hp, &crate::handoff::Handoff { attempt: id.clone(), secret: secret.clone(), env: carried })?;
+    let mut fallback = None;
+    let launched = match backend {
+        Backend::Setsid => launch_setsid(opts, &l, &id, &env),
+        Backend::Launchd => crate::starter::launch_launchd(&l, &daemon_argv(opts, &id, backend), launcher, tools).map(Job::Service),
+        Backend::Systemd => crate::starter::launch_systemd(&l, &id, &daemon_argv(opts, &id, backend), launcher, tools).map(Job::Service),
+    };
+    // §4.2 item 9 (P16): no GUI domain or no reachable user manager (a start over SSH, a headless box): the defined fallback is
+    // `setsid`, and the start says so.
+    let launched = match launched {
+        Err(e) if backend != Backend::Setsid => {
+            let note = format!("{} could not start the daemon ({e}); started it with setsid instead", backend.name());
+            crate::elog::warn("daemon", "start_fallback", &note, json!({"phase": "launch", "backend": backend.name(), "attempt": id}));
+            fallback = Some(note);
+            launch_setsid(opts, &l, &id, &env)
+        }
+        other => other,
+    };
+    let mut job = match launched {
         Ok(j) => j,
         Err(e) => {
             let _ = fs::remove_file(&hp);
@@ -292,10 +321,11 @@ pub fn start(opts: &SpawnOptions, launcher: &[(String, String)], want: Want) -> 
         }
     };
     let ready = wait_ready(&l, &id, &secret, want, &mut job, Instant::now() + START_TIMEOUT);
-    drop(start_lock);
-    match ready {
+    // Success and rollback both happen under the start lock: no later attempt can exist while this one's job is removed.
+    let out = match ready {
         Ok(mut s) => {
             s.started_from = job.started_from();
+            s.fallback = fallback;
             job.release();
             Ok(Start::Started(s))
         }
@@ -305,30 +335,38 @@ pub fn start(opts: &SpawnOptions, launcher: &[(String, String)], want: Want) -> 
             crate::elog::error("daemon", "daemon_start_failed", &e.to_string(), json!({"phase": "launch", "kind": format!("{:?}", e.kind()), "attempt": id, "stderr_tail": tail(&l.log)}));
             Err(io::Error::new(e.kind(), format!("{e} (start attempt {id}; daemon log {}):\n{}", l.log.display(), tail(&l.log))).into())
         }
-    }
+    };
+    drop(start_lock);
+    out
 }
 
 /// One attempt's job: what a failed attempt removes, and only that (`specs/137` §4.2 item 6).
 enum Job {
     /// The daemon itself, started in its own session.
     Child(std::process::Child),
+    /// A launchd job or a systemd unit.
+    Service(crate::starter::Job),
 }
 
 impl Job {
     fn started_from(&self) -> &'static str {
         match self {
             Job::Child(_) => "setsid",
+            Job::Service(j) => j.backend().name(),
         }
     }
 
-    /// `Some(status)` once the job's daemon has exited (`None` inside: killed by a signal).
+    /// `Some(status)` once the job's daemon has exited (`None` inside: killed by a signal). A service job is not watched: its
+    /// attempt ends at readiness or at the timeout.
     fn exited(&mut self) -> Option<Option<i32>> {
         match self {
             Job::Child(c) => c.try_wait().ok().flatten().map(|s| s.code()),
+            Job::Service(_) => None,
         }
     }
 
-    /// Stop and remove this attempt's job. It never reaches another attempt's daemon: the child is this attempt's own process.
+    /// Stop and remove this attempt's job. It never reaches another attempt's daemon: the child is this attempt's own process, and
+    /// the service job is removed under the start lock.
     fn roll_back(self) {
         match self {
             Job::Child(mut c) => {
@@ -337,19 +375,28 @@ impl Job {
                 }
                 let _ = c.wait();
             }
+            Job::Service(j) => j.roll_back(),
         }
     }
 
     /// The attempt succeeded: the daemon is on its own; leave no zombie handle behind.
     fn release(self) {
-        match self {
-            Job::Child(mut c) => {
-                std::thread::spawn(move || {
-                    let _ = c.wait();
-                });
-            }
+        if let Job::Child(mut c) = self {
+            std::thread::spawn(move || {
+                let _ = c.wait();
+            });
         }
     }
+}
+
+/// The daemon's whole argument list for a service manager's job: the program, then what [`daemon_command`] and [`launch_setsid`]
+/// give it. Paths and the public attempt id only.
+fn daemon_argv(opts: &SpawnOptions, id: &str, backend: Backend) -> Vec<std::ffi::OsString> {
+    let mut v: Vec<std::ffi::OsString> = vec![opts.daemon_exe.into()];
+    v.extend(opts.prefix_args.iter().map(Into::into));
+    v.extend(["--daemon".into(), "--workspace".into(), opts.workspace.into(), "--home".into(), opts.home.into(), "--attempt".into(), id.into(), "--started-from".into(), backend.name().into()]);
+    v.extend(opts.extra_args.iter().map(Into::into));
+    v
 }
 
 /// The daemon's program and fixed arguments, with an empty environment: the one place this module starts a process. The order
@@ -404,7 +451,7 @@ fn wait_ready(l: &Layout, id: &str, secret: &str, want: Want, job: &mut Job, dea
                     Want::Console => Some((c, v["token"].as_str().ok_or_else(|| io::Error::other("the daemon's hello carried no token"))?.to_string())),
                     Want::Ready => None,
                 };
-                return Ok(Started { attempt: id.to_string(), started_from: "", pid: v["pid"].as_u64().unwrap_or(0), version: v["binary_version"].as_str().unwrap_or("").to_string(), console });
+                return Ok(Started { attempt: id.to_string(), started_from: "", pid: v["pid"].as_u64().unwrap_or(0), version: v["binary_version"].as_str().unwrap_or("").to_string(), console, fallback: None });
             }
         }
         if Instant::now() >= deadline {

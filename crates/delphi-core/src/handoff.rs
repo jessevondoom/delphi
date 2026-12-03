@@ -78,6 +78,12 @@ pub fn take(path: &Path, id: &str) -> io::Result<Handoff> {
     Ok(h)
 }
 
+/// The part of a handoff's environment a daemon applies: well-formed names, never a reserved one but `PATH` (`specs/137` §4.1
+/// item 4), so a tampered file cannot hand the daemon a loader variable or a marker Delphi sets itself.
+pub fn applicable(env: &[(String, String)]) -> Vec<(&str, &str)> {
+    env.iter().filter(|(k, _)| crate::daemon_env::valid_name(k) && (k == "PATH" || !crate::daemon_env::reserved(k))).map(|(k, v)| (k.as_str(), v.as_str())).collect()
+}
+
 /// Remove every handoff file of this workspace except attempt `keep`'s. Called only by the holder of the workspace lock: no other
 /// attempt of this workspace is running then (§4.1 item 5).
 pub fn sweep(l: &Layout, keep: &str) -> usize {
@@ -133,6 +139,14 @@ mod tests {
         assert!(take(&p, &id).is_err() && !p.exists());
         std::os::unix::fs::symlink(l.run_dir.join("elsewhere"), &p).unwrap();
         assert!(take(&p, &id).is_err());
+    }
+
+    /// specs/137 AC-5 (service backends): a daemon applies PATH and the named variables of its handoff file, never a loader
+    /// variable, the authorized-run marker or a malformed name.
+    #[test]
+    fn specs_137_ac5_a_daemon_applies_no_reserved_name_from_its_handoff() {
+        let env: Vec<(String, String)> = [("PATH", "/usr/bin"), ("FOO_TOKEN", "x"), ("DYLD_INSERT_LIBRARIES", "y"), ("DELPHI_AUTHORIZED_RUN", "1"), ("BAD=NAME", "z")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        assert_eq!(applicable(&env), [("PATH", "/usr/bin"), ("FOO_TOKEN", "x")]);
     }
 
     /// specs/137 AC-8: a file left by a crashed attempt is removed by the next lock holder; its own file and other workspaces' stay.

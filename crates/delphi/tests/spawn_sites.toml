@@ -36,6 +36,15 @@ file = "crates/delphi-core/src/spawn.rs"
 count = 1
 class = "self"
 
+# The service-manager backends of the one starter (spec 137 §4.2): `launchctl bootstrap|bootout` and `systemd-run --user` /
+# `systemctl --user stop`, at fixed system paths, with arguments Delphi builds (this program's own daemon argument list, the
+# workspace's label or the attempt's unit, the job file in `<home>/run/`) and a cleared environment. They start this program's own
+# daemon, so the class is `self`; no agent-chosen word reaches them.
+[[site]]
+file = "crates/delphi-core/src/starter.rs"
+count = 1
+class = "self"
+
 [[site]]
 file = "crates/delphi-core/src/xenia_store.rs"
 count = 1

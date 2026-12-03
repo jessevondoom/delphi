@@ -195,11 +195,9 @@ fn apply_env(env: &[(String, String)]) {
         // SAFETY: called before this process starts any thread (the runtime, the log and the watchers come later).
         unsafe { std::env::remove_var(k) };
     }
-    for (k, v) in env {
-        if delphi_core::daemon_env::valid_name(k) && (k == "PATH" || !delphi_core::daemon_env::reserved(k)) {
-            // SAFETY: as above, one thread.
-            unsafe { std::env::set_var(k, v) };
-        }
+    for (k, v) in delphi_core::handoff::applicable(env) {
+        // SAFETY: as above, one thread.
+        unsafe { std::env::set_var(k, v) };
     }
 }
 

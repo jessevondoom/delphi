@@ -35,6 +35,7 @@ pub mod research;
 pub mod server;
 pub mod sessions;
 pub mod spawn;
+pub mod starter;
 pub mod specdoc;
 pub mod tempname;
 pub mod theme_names;

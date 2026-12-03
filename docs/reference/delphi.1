@@ -684,11 +684,16 @@ model. It prints the calls and cost first, and runs only on y or yes typed at a 
 \-\-all\-at standard is the 1x\-and\-below run. Cached cases are free. Counts feed routing only, never a prompt;
 `delphi models` shows them and any class proposal, which you ratify in model\-classes.toml.
 .SS delphi daemon
-the background process: status, stop, restart.
+the background process: status, start, stop, restart.
 .PP
 .nf
-  delphi daemon status|stop|restart [\-\-workspace <name>] [\-\-home <dir>]
+  delphi daemon status|start|stop|restart [\-\-workspace <name>] [\-\-home <dir>]
 .fi
+.PP
+`start` starts the daemon when none answers and waits until it is ready (no terminal needed, no console token).
+Every start goes through it: on macOS a launchd job (its file in <home>/run/, never ~/Library/LaunchAgents),
+on Linux a unit of your user systemd, else `setsid`; a home under the temporary folders, or a start with no
+service manager (over SSH), uses `setsid`. DELPHI_DAEMON_BACKEND=setsid chooses it. `status` says how it started.
 .SS delphi workspaces
 every workspace of the home, running or not, as the desktop app lists them.
 .PP

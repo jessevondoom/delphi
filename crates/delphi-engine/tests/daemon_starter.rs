@@ -44,6 +44,18 @@ impl Drop for Scratch {
     }
 }
 
+/// Ratify an endpoint whose credential is `env:FOO_TOKEN`.
+fn ratify_foo_endpoint(ws: &Path) {
+    let config = "[[endpoints]]\nid = \"foo\"\nfamily = \"claude\"\npath = \"api\"\ncredential = \"env:FOO_TOKEN\"\n";
+    std::fs::create_dir_all(ws.join("local/ratified")).unwrap();
+    std::fs::write(ws.join("config.toml"), config).unwrap();
+    let blocks = delphi_core::lock::access_blocks(config);
+    std::fs::write(ws.join("local/ratified").join(delphi_core::lock::CONFIG_COPY), &blocks).unwrap();
+    let mut lf = delphi_core::lock::LockFile::default();
+    lf.files.insert(delphi_core::lock::CONFIG_KEY.into(), delphi_core::lock::hash(blocks.as_bytes()));
+    delphi_core::lock::write(&ws.join("local/ratified.lock"), &lf).unwrap();
+}
+
 fn started(s: Start) -> delphi_core::spawn::Started {
     match s {
         Start::Started(s) => s,
@@ -129,14 +141,7 @@ fn specs_137_ac10_readiness_is_the_attempt_and_a_stale_presence_file_is_not_read
 #[test]
 fn specs_137_ac8_no_argument_log_or_run_file_holds_a_credential_or_the_secret() {
     let s = Scratch::new();
-    let config = "[[endpoints]]\nid = \"foo\"\nfamily = \"claude\"\npath = \"api\"\ncredential = \"env:FOO_TOKEN\"\n";
-    std::fs::create_dir_all(s.ws.join("local/ratified")).unwrap();
-    std::fs::write(s.ws.join("config.toml"), config).unwrap();
-    let blocks = delphi_core::lock::access_blocks(config);
-    std::fs::write(s.ws.join("local/ratified").join(delphi_core::lock::CONFIG_COPY), &blocks).unwrap();
-    let mut lf = delphi_core::lock::LockFile::default();
-    lf.files.insert(delphi_core::lock::CONFIG_KEY.into(), delphi_core::lock::hash(blocks.as_bytes()));
-    delphi_core::lock::write(&s.ws.join("local/ratified.lock"), &lf).unwrap();
+    ratify_foo_endpoint(&s.ws);
     let l = layout(&s.home, &s.ws).unwrap();
     let synthetic = "synthetic-credential-s137ac8";
     let launcher = vec![("HOME".to_string(), std::env::var("HOME").unwrap_or_default()), ("FOO_TOKEN".to_string(), synthetic.to_string())];
@@ -207,4 +212,179 @@ async fn specs_137_ac18_the_attempt_secret_expires() {
     })
     .await
     .unwrap();
+}
+
+// ── Slice S2b: the service-manager backends, each with stand-in `launchctl`, `systemd-run` and `systemctl` programs in the scratch
+// home. No test here reaches the real launchd or systemd: a real bootstrap is a check for the operator, by hand.
+
+const FAKE_LAUNCHCTL: &str = r#"#!/bin/sh
+d=$(dirname "$0")
+echo "launchctl $*" >> "$d/calls.log"
+case "$1" in
+  bootstrap)
+    [ -f "$d/refuse" ] && { echo "Bootstrap failed: 125: Domain does not support specified action" >&2; exit 125; }
+    [ -f "$d/inert" ] && exit 0
+    cp "$3" "$d/seen.plist"
+    cp "$(dirname "$3")"/*.handoff "$d/seen.handoff"
+    args=$(sed -n '/<key>ProgramArguments<\/key>/,/<\/array>/s/.*<string>\(.*\)<\/string>.*/\1/p' "$3" | tr '\n' ' ')
+    nohup $args >/dev/null 2>&1 </dev/null &
+    exit 0 ;;
+esac
+exit 0
+"#;
+
+const FAKE_SYSTEMD_RUN: &str = r#"#!/bin/sh
+d=$(dirname "$0")
+echo "systemd-run $*" >> "$d/calls.log"
+[ -f "$d/inert" ] && exit 0
+while [ "$1" != "--" ]; do shift; done
+shift
+nohup "$@" >/dev/null 2>&1 </dev/null &
+exit 0
+"#;
+
+const FAKE_SYSTEMCTL: &str = "#!/bin/sh\necho \"systemctl $*\" >> \"$(dirname \"$0\")/calls.log\"\nexit 0\n";
+
+/// Stand-in service-manager programs in `<home>/fake-bin`; `flags` are the files that change their behaviour (`inert`, `refuse`).
+fn fake_tools(s: &Scratch, flags: &[&str]) -> (delphi_core::starter::Tools, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = s.home.join("fake-bin");
+    std::fs::create_dir_all(&dir).unwrap();
+    for (name, text) in [("launchctl", FAKE_LAUNCHCTL), ("systemd-run", FAKE_SYSTEMD_RUN), ("systemctl", FAKE_SYSTEMCTL)] {
+        std::fs::write(dir.join(name), text).unwrap();
+        std::fs::set_permissions(dir.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    for f in flags {
+        std::fs::write(dir.join(f), "").unwrap();
+    }
+    (delphi_core::starter::Tools { launchctl: dir.join("launchctl"), systemd_run: dir.join("systemd-run"), systemctl: dir.join("systemctl") }, dir)
+}
+
+/// The daemon's own environment, where this platform shows it to its user: `/proc` on Linux, `ps -E` on macOS.
+fn environment_of(pid: u64) -> Option<String> {
+    if let Ok(b) = std::fs::read(format!("/proc/{pid}/environ")) {
+        return Some(String::from_utf8_lossy(&b).replace('\0', "\n"));
+    }
+    let out = Command::new("ps").args(["-wwE", "-o", "command=", "-p", &pid.to_string()]).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    text.contains(" PATH=").then(|| text.split(' ').collect::<Vec<_>>().join("\n"))
+}
+
+/// A launcher with a synthetic credential, a stray token and a loader variable.
+fn launcher_with_credential() -> Vec<(String, String)> {
+    [("HOME", std::env::var("HOME").unwrap_or_default().as_str()), ("PATH", "/usr/bin:/bin"), ("FOO_TOKEN", "synthetic-credential-s137ac11"), ("BAR_TOKEN", "stray-s137"), ("DYLD_INSERT_LIBRARIES", "/x.dylib")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+/// Every file in the run folder and the stand-ins' call log, as text.
+fn run_texts(l: &delphi_core::spawn::Layout, fake: &Path) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = std::fs::read_dir(&l.run_dir).unwrap().flatten().map(|e| (e.file_name().to_string_lossy().into_owned(), String::from_utf8_lossy(&std::fs::read(e.path()).unwrap_or_default()).into_owned())).collect();
+    out.push(("calls.log".into(), std::fs::read_to_string(fake.join("calls.log")).unwrap_or_default()));
+    out
+}
+
+/// specs/137 AC-11, AC-5 and AC-8 on launchd (stand-in `launchctl`): the job is booted into `gui/<uid>` from `<home>/run/<h>.plist`
+/// (0600, `RunAtLoad`, no `KeepAlive`, no environment), the daemon's environment arrives through the handoff file (the credential,
+/// no stray token, no loader variable), and no job file, argument or call holds a value.
+#[test]
+fn specs_137_ac11_launchd_backend_with_a_stand_in_launchctl() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = Scratch::new();
+    ratify_foo_endpoint(&s.ws);
+    let l = layout(&s.home, &s.ws).unwrap();
+    let (tools, fake) = fake_tools(&s, &[]);
+    let st = started(delphi_core::spawn::start_with(&s.opts(), &launcher_with_credential(), Want::Console, delphi_core::starter::Backend::Launchd, &tools).expect("the stand-in launchd starts the daemon"));
+    assert_eq!((st.started_from, st.fallback.as_deref()), ("launchd", None));
+    let p = delphi_core::presence::read(&l.presence).unwrap();
+    assert_eq!((p.started_from.as_deref(), p.attempt.as_deref()), (Some("launchd"), Some(st.attempt.as_str())));
+    let plist = delphi_core::starter::plist_path(&l);
+    assert_eq!(plist.parent(), Some(l.run_dir.as_path()));
+    assert_eq!(std::fs::metadata(&plist).unwrap().permissions().mode() & 0o777, 0o600);
+    let uid = unsafe { libc::getuid() };
+    let label = delphi_core::starter::label(&l);
+    let calls = std::fs::read_to_string(fake.join("calls.log")).unwrap();
+    assert_eq!(calls, format!("launchctl bootout gui/{uid}/{label}\nlaunchctl bootstrap gui/{uid} {}\n", plist.display()));
+    // The handoff file as the job found it (the stand-in copied it before the daemon read it): the environment travels there.
+    let h: Handoff = serde_json::from_slice(&std::fs::read(fake.join("seen.handoff")).unwrap()).unwrap();
+    let env = h.env.expect("a service-started daemon's environment is in the handoff file");
+    assert!(env.iter().any(|(k, v)| k == "FOO_TOKEN" && v == "synthetic-credential-s137ac11"));
+    assert!(!env.iter().any(|(k, _)| k == "BAR_TOKEN" || k.starts_with("DYLD_")), "{env:?}");
+    let seen = std::fs::read_to_string(fake.join("seen.plist")).unwrap();
+    assert!(seen.contains("<key>RunAtLoad</key>") && seen.contains(&format!("<string>{}</string>", st.attempt)) && !seen.contains("EnvironmentVariables"));
+    let (_c, token) = st.console.expect("the console token by the secret");
+    for (name, text) in run_texts(&l, &fake) {
+        assert!(!name.ends_with(".handoff"), "the handoff file is gone");
+        assert!(!text.contains("synthetic-credential-s137ac11") && !text.contains(&token), "{name} holds a value");
+    }
+    // The environment the job was started with (what the OS shows is the one at exec, before the handoff file is applied): the
+    // service manager was given no value.
+    if let Some(env) = environment_of(st.pid) {
+        assert!(!env.contains("synthetic-credential-s137ac11") && !env.contains("BAR_TOKEN") && !env.contains("DYLD_INSERT_LIBRARIES"), "{env}");
+    }
+}
+
+/// specs/137 AC-11, AC-5 and AC-8 on systemd (stand-in `systemd-run`): one transient unit per attempt, collected, its standard
+/// error to the log, no value in its arguments; the environment through the handoff file.
+#[test]
+fn specs_137_ac11_systemd_backend_with_a_stand_in_systemd_run() {
+    let s = Scratch::new();
+    ratify_foo_endpoint(&s.ws);
+    let l = layout(&s.home, &s.ws).unwrap();
+    let (tools, fake) = fake_tools(&s, &[]);
+    let st = started(delphi_core::spawn::start_with(&s.opts(), &launcher_with_credential(), Want::Ready, delphi_core::starter::Backend::Systemd, &tools).expect("the stand-in systemd starts the daemon"));
+    assert_eq!(st.started_from, "systemd");
+    assert_eq!(delphi_core::presence::read(&l.presence).unwrap().started_from.as_deref(), Some("systemd"));
+    let calls = std::fs::read_to_string(fake.join("calls.log")).unwrap();
+    let unit = delphi_core::starter::unit(&l, &st.attempt);
+    assert!(calls.starts_with(&format!("systemd-run --user --collect --quiet --unit={unit} --property=StandardOutput=null --property=StandardError=append:{} -- {DAEMON_EXE} --daemon", l.log.display())), "{calls}");
+    for (name, text) in run_texts(&l, &fake) {
+        assert!(!name.ends_with(".handoff") && !text.contains("synthetic-credential-s137ac11"), "{name} holds a value");
+    }
+    if let Some(env) = environment_of(st.pid) {
+        assert!(!env.contains("synthetic-credential-s137ac11") && !env.contains("BAR_TOKEN"), "the unit was given no value: {env}");
+    }
+}
+
+/// specs/137 AC-13: an attempt whose job never becomes ready removes only its own job (the workspace's label on launchd, its own
+/// unit on systemd), its job file and its handoff file, and fails naming the reason and the log.
+#[test]
+fn specs_137_ac13_a_never_ready_attempt_removes_only_its_own_job() {
+    use delphi_core::starter::Backend;
+    std::thread::scope(|t| {
+        for backend in [Backend::Launchd, Backend::Systemd] {
+            t.spawn(move || {
+                let s = Scratch::new();
+                let l = layout(&s.home, &s.ws).unwrap();
+                let (tools, fake) = fake_tools(&s, &["inert"]);
+                let err = match delphi_core::spawn::start_with(&s.opts(), &[], Want::Ready, backend, &tools) {
+                    Err(e) => e.to_string(),
+                    Ok(_) => panic!("{backend:?}: an inert job was taken as ready"),
+                };
+                assert!(err.contains("did not become ready") && err.contains(&l.log.display().to_string()), "{err}");
+                let calls = std::fs::read_to_string(fake.join("calls.log")).unwrap();
+                let last = calls.lines().last().unwrap().to_string();
+                let attempt = calls.split("--attempt ").nth(1).map(|r| r[..16].to_string());
+                let uid = unsafe { libc::getuid() };
+                match backend {
+                    Backend::Launchd => assert_eq!(last, format!("launchctl bootout gui/{uid}/{}", delphi_core::starter::label(&l))),
+                    _ => assert_eq!(last, format!("systemctl --user stop {}", delphi_core::starter::unit(&l, &attempt.expect("the unit's arguments name the attempt")))),
+                }
+                assert!(!delphi_core::starter::plist_path(&l).exists(), "the job file is removed");
+                assert!(std::fs::read_dir(&l.run_dir).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().ends_with(".handoff")));
+            });
+        }
+    });
+}
+
+/// specs/137 §4.2 item 9 (P16, the case that can be defined without a Mac session): launchd refuses the bootstrap (no `gui/<uid>`
+/// domain, as over SSH); the start falls back to `setsid` and says why.
+#[test]
+fn specs_137_p16_no_gui_domain_falls_back_to_setsid() {
+    let s = Scratch::new();
+    let l = layout(&s.home, &s.ws).unwrap();
+    let (tools, _fake) = fake_tools(&s, &["refuse"]);
+    let st = started(delphi_core::spawn::start_with(&s.opts(), &delphi_core::daemon_env::launcher_env(), Want::Ready, delphi_core::starter::Backend::Launchd, &tools).expect("the fallback starts it"));
+    assert_eq!(st.started_from, "setsid");
+    assert!(st.fallback.as_deref().is_some_and(|w| w.contains("launchd") && w.contains("125")), "{:?}", st.fallback);
+    assert_eq!(delphi_core::presence::read(&l.presence).unwrap().started_from.as_deref(), Some("setsid"));
+    assert!(!delphi_core::starter::plist_path(&l).exists(), "a refused job file is removed");
 }

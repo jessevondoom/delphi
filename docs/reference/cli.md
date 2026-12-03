@@ -799,11 +799,16 @@ model. It prints the calls and cost first, and runs only on y or yes typed at a 
 
 ### `delphi daemon`
 
-The background process: status, stop, restart.
+The background process: status, start, stop, restart.
 
 ```
-  delphi daemon status|stop|restart [--workspace <name>] [--home <dir>]
+  delphi daemon status|start|stop|restart [--workspace <name>] [--home <dir>]
 ```
+
+`start` starts the daemon when none answers and waits until it is ready (no terminal needed, no console token).
+Every start goes through it: on macOS a launchd job (its file in <home>/run/, never ~/Library/LaunchAgents),
+on Linux a unit of your user systemd, else `setsid`; a home under the temporary folders, or a start with no
+service manager (over SSH), uses `setsid`. DELPHI_DAEMON_BACKEND=setsid chooses it. `status` says how it started.
 
 ### `delphi workspaces`
 
