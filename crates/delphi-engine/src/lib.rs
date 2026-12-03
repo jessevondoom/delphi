@@ -50,6 +50,7 @@ pub mod source_summary;
 pub mod summary;
 pub mod checkpoint;
 pub mod changelog;
+pub mod teach;
 pub mod thread_nudge;
 pub mod ctxacct;
 pub mod ctxhist;

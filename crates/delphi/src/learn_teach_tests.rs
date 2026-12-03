@@ -1,7 +1,7 @@
 //! `specs/129` S3: `delphi teach`, `delphi learn lessons`, `delphi learn unteach`, and the card view of `delphi learn list`.
 
 use super::*;
-use delphi_core::log::{EventLog, LogOptions};
+use delphi_core::log::{EventLog, LogError, LogOptions};
 use delphi_engine::mcp_packs::{Detail, Packs};
 use delphi_engine::workspace::WorkspacePaths;
 

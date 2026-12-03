@@ -260,6 +260,14 @@ export async function runSlash(line: string, ctx: Ctx, now = Date.now()): Promis
     case 'retro': { ctx.post(await retro(ctx, rest)); return; }
     case 'research': { ctx.post(await research(ctx, rest)); return; }
     case 'validate': { ctx.post(await validate(ctx, rest)); return; }
+    case 'teach': {
+      // specs/137 §5.2 trim 1: the typed bytes after the role are the lesson, accepted at once in the workspace scope.
+      const m = /^\/teach\s+(\S+)\s+([\s\S]*\S)\s*$/.exec(line.trim());
+      if (!m) { ctx.post('/teach <role> T: <when it applies> D: <what to do> [F: <what would show it wrong>] [G: <why>]'); return; }
+      const v = await call('learn.teach', { role: m[1], text: m[2] });
+      if (v) ctx.post(`taught ${v.role} ${v.id} as you typed it (workspace scope, accepted now; it applies from the role's next pack). Unteach it with: delphi learn unteach ${v.role} ${v.id}`);
+      return;
+    }
     case 'models': { const v = await call('models.get'); if (v) ctx.post(String(v.text ?? '').trimEnd() || 'no models are configured'); return; }
     case 'agents': {
       const running = ctx.state().activity.running;
