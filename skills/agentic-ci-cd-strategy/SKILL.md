@@ -87,9 +87,10 @@ Related skills, not repeated here: `git-pr-packaging` (commits, the PR body, che
 - Never share one `CARGO_TARGET_DIR` across worktrees. `crates/delphi/build.rs` bakes absolute paths into `OUT_DIR`, so `release::tests::the_signer_and_the_binary_see_the_same_files` fails falsely. Using sccache with a separate `target/` per worktree is optional. In one trial it cut a second worktree's cold build from 381 s to 289 s and saved no disk.
 - The fast tier (`forge finish --gates`, which tests only the affected crates first; PR #896) mostly helps you fail early. It does not replace the full gates.
 
-### A9. Same-spec bundling (trial; `CONTRIBUTING.md`; `specs/094` §12.2.4)
-- One PR may carry several slices of **one** spec. Each slice is its own commit with its own `Implements-Spec:` trailer and its own tracker entry. Do not mix gate paths with code. Keep it to about 3 slices or 800 lines, and merge it with a merge commit.
-- CI's `commits` job runs `cargo check` and the lint on each slice commit before the head, but not the tests. Every slice must therefore build on its own.
+### A9. Same-spec bundling (adopted 2026-12-02; `CONTRIBUTING.md`; `specs/094` §12.2.4)
+- One PR may carry several slices of **one** spec: up to 5 slices and about 1,200 hand-written lines. Tests count; generated files, snapshots and tracker entries do not. Each slice is its own commit with its own `Implements-Spec:` trailer and its own tracker entry. Do not mix gate paths with code. Merge it with a merge commit.
+- Order dependencies first and the riskiest slice last. Merge main in (and rerun `delphi specs compile`) only when the pull request conflicts; strict mode is off. Split a bundle branch older than about 3 days. Bundles of 4 or 5 slices get the cross-family review.
+- CI's `commits` job runs `cargo check` and the lint on each slice commit before the head, but not the tests. Every slice must build on its own; run the tests at each commit locally (`git rebase --exec`).
 - Measured: bundles needed 0.95 CI runs per slice, single-slice PRs 1.66. Most bundles stretched the size guideline (37 of 86 stayed within it).
 
 ## B. A new project (`specs/external/<project>/`, a new repository)
