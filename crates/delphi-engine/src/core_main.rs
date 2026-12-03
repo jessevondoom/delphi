@@ -1,6 +1,10 @@
 //! The per-workspace daemon and its maintenance subcommands. Normally started by `delphi` itself
-//! (`delphi __core --daemon …`, through [`delphi_core::spawn::connect_or_spawn`], which passes the locked
-//! descriptor and a readiness pipe), so one executable is all an install needs.
+//! (`delphi __core --daemon …`), so one executable is all an install needs, in one of two ways:
+//! - by the starter (`specs/137` §4.2, [`delphi_core::spawn::start`]): `--attempt <id>`. The daemon reads its attempt's handoff file
+//!   once, takes the workspace lock by path (exit 4 when another daemon holds it, touching nothing of that daemon's), and is ready
+//!   when its presence file and its `hello` carry the attempt id;
+//! - for an operator-authorized run only (spec 092): `--ready-fd N --lock-fd M [--grant-fd G]`, the inherited locked descriptor and
+//!   readiness pipe.
 
 use delphi_core::server::{Daemon, DaemonConfig};
 use delphi_core::spawn::{ensure_run_dir, layout};
@@ -42,17 +46,41 @@ pub fn run(args: Vec<String>) -> ! {
         std::process::exit(crate::endpoints_cli::run(&workspace, &args[1..]));
     }
     if !args.iter().any(|a| a == "--daemon") {
-        die("usage: delphi-core --daemon --workspace <workspace dir> --home <dir> --ready-fd N --lock-fd M");
+        die("usage: delphi-core --daemon --workspace <workspace dir> --home <dir> (--attempt <id> [--started-from <how>] | --ready-fd N --lock-fd M)");
     }
     let workspace = PathBuf::from(arg(&args, "--workspace").unwrap_or_else(|| die("--workspace is required")));
     let home = PathBuf::from(arg(&args, "--home").unwrap_or_else(|| die("--home is required")));
+    let l = layout(&home, &workspace).unwrap_or_else(|e| die(&format!("workspace: {}", e)));
+    // Spec 137 §4.2 item 4: the attempt's handoff file, read once (and deleted) before anything else runs in this process. A
+    // service-started daemon's environment arrives in it, so it is applied while this process has one thread.
+    let attempt = arg(&args, "--attempt").map(|id| {
+        if !delphi_core::handoff::valid_attempt(&id) {
+            die("--attempt takes the 16 hex digits of a start attempt");
+        }
+        let h = delphi_core::handoff::take(&delphi_core::handoff::path(&l, &id), &id).unwrap_or_else(|e| die(&format!("the start attempt's handoff file: {e}")));
+        if let Some(env) = &h.env {
+            apply_env(env);
+        }
+        h
+    });
     delphi_core::elog::init(&home, "daemon", &std::env::var("DELPHI_RELEASE_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string()));
     delphi_core::elog::install_panic_hook("daemon");
-    let ready_fd: i32 = arg(&args, "--ready-fd").and_then(|s| s.parse().ok()).unwrap_or_else(|| die("--ready-fd is required"));
-    // The inherited lock descriptor: held (never closed) for the daemon's lifetime. We do not re-lock by path.
-    let lock_fd: i32 = arg(&args, "--lock-fd").and_then(|s| s.parse().ok()).unwrap_or_else(|| die("--lock-fd is required"));
-    let _lock = unsafe { File::from_raw_fd(lock_fd) };
-    let mut ready = unsafe { File::from_raw_fd(ready_fd) };
+    ensure_run_dir(&l.run_dir).unwrap_or_else(|e| die(&format!("run dir: {}", e)));
+    // The workspace lock, held (never closed) for the daemon's lifetime: inherited from an authorized-run launcher, or taken by path.
+    let (_lock, mut ready) = match arg(&args, "--lock-fd") {
+        Some(fd) => {
+            let lock_fd: i32 = fd.parse().unwrap_or_else(|_| die("--lock-fd takes a descriptor number"));
+            let ready_fd: i32 = arg(&args, "--ready-fd").and_then(|s| s.parse().ok()).unwrap_or_else(|| die("--ready-fd is required with --lock-fd"));
+            // SAFETY: the launcher passed these descriptors across exec for this process to own.
+            unsafe { (File::from_raw_fd(lock_fd), Some(File::from_raw_fd(ready_fd))) }
+        }
+        None if attempt.is_some() => (lock_by_path(&l.lock), None),
+        None => die("--attempt or --lock-fd is required"),
+    };
+    // Only the holder of the workspace lock clears what a crashed attempt left (§4.1 item 5).
+    if let Some(h) = &attempt {
+        delphi_core::handoff::sweep(&l, &h.attempt);
+    }
 
     // Spec 092 S2c: the grant of an operator-authorized run arrives on an inherited pipe, is read once and the descriptor is closed.
     // No environment variable, no file, no socket path. A daemon started without `--grant-fd` holds no grant. A grant that does not
@@ -80,8 +108,12 @@ pub fn run(args: Vec<String>) -> ! {
         });
     }
 
-    let l = layout(&home, &workspace).unwrap_or_else(|e| die(&format!("workspace: {}", e)));
-    ensure_run_dir(&l.run_dir).unwrap_or_else(|e| die(&format!("run dir: {}", e)));
+    // §4.2 item 7: how this daemon was started, for the presence file. Only the starter's own values are taken.
+    let started_from = if boot_grant.is_some() {
+        Some("direct-authorized".to_string())
+    } else {
+        arg(&args, "--started-from").filter(|v| ["launchd", "systemd", "setsid"].contains(&v.as_str()))
+    };
 
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap_or_else(|e| die(&format!("runtime: {}", e)));
     rt.block_on(async move {
@@ -105,6 +137,7 @@ pub fn run(args: Vec<String>) -> ! {
 
         let canon = std::fs::canonicalize(&workspace).unwrap_or_else(|_| workspace.clone());
         let mut cfg = DaemonConfig::new(home.clone(), canon.clone());
+        cfg.attempt = attempt.as_ref().map(|h| (h.attempt.clone(), h.secret.clone()));
         if let Ok(v) = std::env::var("DELPHI_RELEASE_VERSION") {
             cfg.binary_version = v;
         }
@@ -128,15 +161,18 @@ pub fn run(args: Vec<String>) -> ! {
         daemon.set_app_audit(booted.service.app_audit());
         booted.service.start_timers();
         // Spec 130 §2: the daemon announces itself for the desktop app. A failure to write it never stops the daemon.
-        let presence = delphi_core::presence::Presence::new(&l, daemon.instance(), &daemon_version, &canon, &home);
+        let mut presence = delphi_core::presence::Presence::new(&l, daemon.instance(), &daemon_version, &canon, &home);
+        presence.started_from = started_from;
+        presence.attempt = daemon.attempt_id().map(String::from);
         if let Err(e) = delphi_core::presence::write(&l, &presence) {
             eprintln!("delphi-core: the presence file could not be written ({e})");
         }
         // Spec 120 §13.2 item 12: the daemon looks for a newer release at start and every six hours, and says so in the presence file.
         booted.service.set_update_presence(l.clone(), presence);
-        // Ready: the token travels over the pipe only.
-        writeln!(ready, "{}", daemon.console_token()).unwrap_or_else(|e| die(&format!("ready pipe: {}", e)));
-        drop(ready);
+        // Ready. An authorized run's launcher gets the token over the pipe only; the starter gets it by the attempt secret.
+        if let Some(mut pipe) = ready.take() {
+            writeln!(pipe, "{}", daemon.console_token()).unwrap_or_else(|e| die(&format!("ready pipe: {}", e)));
+        }
         // The checks start the program, so they start only once the readiness pipe is closed: nothing started from here holds it open.
         booted.service.start_update_checks();
         eprintln!("delphi-core: ready on {} (mission {})", l.sock.display(), booted.default_mission);
@@ -151,4 +187,40 @@ pub fn run(args: Vec<String>) -> ! {
         let _ = std::fs::remove_file(&l.app_sock);
     });
     std::process::exit(0);
+}
+
+/// Replace this process's environment with the handoff's (`specs/137` §4.1 item 1): nothing the service manager gave it stays.
+fn apply_env(env: &[(String, String)]) {
+    for (k, _) in std::env::vars_os() {
+        // SAFETY: called before this process starts any thread (the runtime, the log and the watchers come later).
+        unsafe { std::env::remove_var(k) };
+    }
+    for (k, v) in env {
+        if delphi_core::daemon_env::valid_name(k) && (k == "PATH" || !delphi_core::daemon_env::reserved(k)) {
+            // SAFETY: as above, one thread.
+            unsafe { std::env::set_var(k, v) };
+        }
+    }
+}
+
+/// The exit status of a daemon that found the workspace lock held (`specs/137` §4.2 item 3).
+pub const LOCK_LOST: i32 = 4;
+
+/// Take the workspace lock by path (`specs/137` §4.2 item 3). Another daemon holds it: exit [`LOCK_LOST`], touching none of its
+/// sockets or its presence file. The path is the one every release uses, so an old and a new daemon exclude each other.
+fn lock_by_path(path: &std::path::Path) -> File {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+    let f = std::fs::OpenOptions::new().create(true).read(true).write(true).truncate(false).mode(0o600).open(path).unwrap_or_else(|e| die(&format!("workspace lock: {e}")));
+    // SAFETY: flock on a descriptor this function owns.
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let e = std::io::Error::last_os_error();
+        if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+            eprintln!("delphi-core: another daemon holds this workspace's lock; this one exits");
+            delphi_core::elog::warn("daemon", "lock_lost", "another daemon holds the workspace lock", serde_json::json!({"phase": "startup"}));
+            std::process::exit(LOCK_LOST);
+        }
+        die(&format!("workspace lock: {e}"));
+    }
+    f
 }

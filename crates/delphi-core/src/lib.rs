@@ -17,6 +17,7 @@ pub mod client;
 pub mod daemon_env;
 pub mod elog;
 pub mod event;
+pub mod handoff;
 pub mod hub;
 pub mod ledger;
 pub mod lock;
