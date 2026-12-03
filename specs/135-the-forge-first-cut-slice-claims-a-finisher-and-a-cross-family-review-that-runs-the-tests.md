@@ -16,7 +16,7 @@ tags: [spec, forge, build, claims, finisher, review, cross-family, sandbox, host
 # Spec 135: The forge, first cut: slice claims, a finisher, and a cross-family review that runs the tests
 
 > **Status: approved by the operator in advance, on the plan, 2026-11-20** (see the frontmatter). Built in slices F0, F1 and F2 (section 9).
-> **Amendment 135-A1 (section 15):** Approved by the operator on 2026-12-03 ("tooling ammendments (135-A1 and 062-A1) are approved as recommended"). Every open decision of 15.12 takes its recommendation. Its slices may now be claimed and built, once this text is on `main`.
+> **Amendment 135-A1 (section 15):** Approved by the operator on 2026-12-03 (in one message with the bounded-help amendment to spec 062: "… are approved as recommended"). Every open decision of 15.12 takes its recommendation. Its slices may now be claimed and built, once this text is on `main`.
 > **Number:** 135. On 2026-11-20 133 and 134 are taken by pull request #812 (the spec-to-build handoff contract and its charter sibling). That spec states the build contract in skills; this one adds code a builder calls. They do not overlap: F1's tracker check (section 5.3) is the code form of #812's tracker rule.
 > **Builds on:** [`specs/094`](094-core-repo-merge-flow.md) (merge flow, gate-changing paths), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §10 (builder in the host), [`specs/104`](104-responsive-foreign-seats-jobs-progress-concurrency-standing-consent-and-a-four-call-panel.md) (`ask_family` as a job, standing consent), [`specs/116`](116-memory-that-grows-a-provisional-tier-findings-consolidation-and-a-larger-start-context.md) §8.1 (the investigation copy), [`specs/093`](093-authority-invariants-batch1.md) K1 (spawn sites), heuristics `[H-007]` and `[H-008]`.
 
@@ -442,9 +442,9 @@ A state that is not clear is the closest, never a silent guess: the file says "t
 
 ## 15. Amendment 135-A1 (approved 2026-12-03): preflight, sync and `ci why`, three commands a builder runs before it asks for a merge (2026-12-03)
 
-**Status: Approved by the operator on 2026-12-03 ("tooling ammendments (135-A1 and 062-A1) are approved as recommended").** Spec 135 stays approved, with its original `approved_by`; this section now shares that status. Every open decision of 15.12 is decided as recommended. Its slices may now be claimed and built, once this text is on `main`. Written by a builder agent on 2026-12-03 from the operator's words of that day; no Council has read it.
+**Status: Approved by the operator on 2026-12-03 (in one message with the bounded-help amendment to spec 062: "… are approved as recommended").** Spec 135 stays approved, with its original `approved_by`; this section now shares that status. Every open decision of 15.12 is decided as recommended. Its slices may now be claimed and built, once this text is on `main`. Written by a builder agent on 2026-12-03 from the operator's words of that day; no Council has read it.
 
-**The operator's words (2026-12-03).** After a night in which merging took longer than building, the operator approved moving the deterministic merge and CI checks into Delphi commands and loading context just in time: "yes please". They also asked: "will the builder understand how to operate and use delphi tooling in the merge and CI/CD steps?" Section 15.6 is the answer this amendment gives: each command prints the next command to run, the builder's skills say "run X, act on its output", `AGENTS.md` names them, an eval checks that a builder picks them, and each is run once on a real pull request before it counts as done. The just-in-time half is spec 106's amendment 106-A1; the bounded help request is spec 062's amendment 062-A1. One spec per pull request, so they are separate.
+**The operator's words (2026-12-03).** After a night in which merging took longer than building, the operator approved moving the deterministic merge and CI checks into Delphi commands and loading context just in time: "yes please". They also asked: "will the builder understand how to operate and use delphi tooling in the merge and CI/CD steps?" Section 15.6 is the answer this amendment gives: each command prints the next command to run, the builder's skills say "run X, act on its output", `AGENTS.md` names them, an eval checks that a builder picks them, and each is run once on a real pull request before it counts as done. The just-in-time half is spec 106's proposed just-in-time amendment (PR #956); the bounded help request is spec 062's bounded-help amendment (PR #957). One spec per pull request, so they are separate.
 
 ### 15.1 Why: the merge failures reported on 2026-12-03
 
@@ -533,7 +533,7 @@ The classes are tried in the table's order, so a cancelled job is never called a
 
 ### 15.5 What the builder is told (the skill text)
 
-The content of the builder's merge, CI and pull request skills changes to "run the command, act on its `next`"; manual `gh` reading stays only as what to do when a command cannot run. Spec 106-A1 decides the skills' structure (which file, which trigger, the size budget); this section owns the words. Proposed text, each a replacement for the steps named:
+The content of the builder's merge, CI and pull request skills changes to "run the command, act on its `next`"; manual `gh` reading stays only as what to do when a command cannot run. The spec 106 just-in-time amendment (PR #956) decides the skills' structure (which file, which trigger, the size budget); this section owns the words. Proposed text, each a replacement for the steps named:
 
 - **`git-pr-packaging`**, steps 8 and 9 become: "8. After every push run `delphi forge preflight <PR>` and do what its `next` says. Do not read `gh pr view` or `gh pr checks` by hand first. 9. To leave draft run `delphi forge ready <PR>` (preflight says when). 10. When preflight says `ready`, stop: ask the operator to merge. Never run `delphi merge <PR>` yourself."
 - **`git-merge-and-conflict-resolution`**, "Look before touching" gains a first step and the decision table a first row: "0. In this repository, run `delphi forge sync` in your worktree. It merges `main` in, settles `compiled/`, `docs/reference/` and your own tracker file by rule, regenerates, and leaves only code conflicts for you. Resolve those by the table below, then `delphi forge sync --continue`." Row: "| Any conflict in this repository | `delphi forge sync`, then resolve only what it lists | Hand-merge a generated file |". The rest of the skill stays: it is what a builder does with the code conflicts sync leaves, and in other repositories.
@@ -605,7 +605,7 @@ A decision table in `git-pr-packaging` maps each situation of 15.6's eval to its
 | P6 | (15.6 item 3) | `AGENTS.md` (one line), `CONTRIBUTING.md` | 1 | P4 | gate-changing: the operator merges it at a terminal (OD-9) |
 | P7 | AC-69 | the tracker files of P1 to P3 (the live records) | 2-3 | P1 to P4 | a real pull request in each state |
 
-Total about 49 to 66 hours. P1, P2 and P3 are independent and may be built in parallel. P4 lands before P5. Spec 106-A1's restructuring of the same skills lands after P4, on P4's text.
+Total about 49 to 66 hours. P1, P2 and P3 are independent and may be built in parallel. P4 lands before P5. The spec 106 just-in-time amendment's (PR #956) restructuring of the same skills lands after P4, on P4's text.
 
 ### 15.10 Authority
 
