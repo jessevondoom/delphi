@@ -36,7 +36,7 @@ struct Fx {
     forge: FakeForge,
 }
 
-/// A base with a README, `AGENTS.md` and one compiled file; pull request 7 on `branch-7` makes the changes `on_pr` writes. The
+/// A base with a README, `REVIEW.md` and one compiled file; pull request 7 on `branch-7` makes the changes `on_pr` writes. The
 /// fake forge reports it ready, gate-changing, with the derived base and head commits.
 fn fixture(on_pr: impl FnOnce(&Path)) -> Fx {
     let t = tempfile::tempdir().unwrap();
@@ -47,7 +47,7 @@ fn fixture(on_pr: impl FnOnce(&Path)) -> Fx {
     g(&root, &["clone", "-q", origin.to_str().unwrap(), dev.to_str().unwrap()]);
     std::fs::create_dir_all(dev.join("compiled")).unwrap();
     std::fs::write(dev.join("README.md"), "readme\n").unwrap();
-    std::fs::write(dev.join("AGENTS.md"), "rules\n").unwrap();
+    std::fs::write(dev.join("REVIEW.md"), "rules\n").unwrap();
     std::fs::write(dev.join("compiled/index.md"), "index\n").unwrap();
     g(&dev, &["add", "-A"]);
     g(&dev, &["commit", "-q", "-m", "base"]);
@@ -89,7 +89,7 @@ fn write(dir: &Path, path: &str, body: &str) {
 #[test]
 fn a_small_gate_changing_pull_request_shows_its_stat_and_its_whole_diff_and_still_needs_the_number_typed() {
     let fx = fixture(|d| {
-        write(d, "AGENTS.md", "rules\nA NEW RULE\n");
+        write(d, "REVIEW.md", "rules\nA NEW RULE\n");
         write(d, "docs/x.md", "a doc\n");
         write(d, "compiled/index.md", "index\nA GENERATED LINE\n");
     });
@@ -105,7 +105,7 @@ fn a_small_gate_changing_pull_request_shows_its_stat_and_its_whole_diff_and_stil
     let shown = term.shown.join("\n");
     // The stat comes first, then the whole patch, generated path included: a small diff folds nothing.
     let stat_at = shown.find("3 files changed").expect(&shown);
-    assert!(stat_at < shown.find("diff --git a/AGENTS.md").expect(&shown), "{shown}");
+    assert!(stat_at < shown.find("diff --git a/REVIEW.md").expect(&shown), "{shown}");
     assert!(shown.contains("+A NEW RULE") && shown.contains("+a doc") && shown.contains("+A GENERATED LINE"), "{shown}");
     assert!(!shown.contains("folded"), "{shown}");
 }
@@ -120,8 +120,8 @@ fn a_large_pull_request_folds_only_its_generated_paths_and_never_a_gate_path() {
         for i in 0..20 {
             write(d, &format!("{TRACKER}/094/S{i}.md"), &body);
         }
-        write(d, "AGENTS.md", "rules\nA NEW RULE\n");
-        write(d, "merge-gates.toml", "paths = [\"AGENTS.md\"]\n");
+        write(d, "REVIEW.md", "rules\nA NEW RULE\n");
+        write(d, "merge-gates.toml", "paths = [\"REVIEW.md\"]\n");
         write(d, "crates/delphi/src/merge/new.rs", "// a gate source\n");
         write(d, "src/lib.rs", "// ordinary code\n");
     });
@@ -132,7 +132,7 @@ fn a_large_pull_request_folds_only_its_generated_paths_and_never_a_gate_path() {
     // The stat names every file, generated ones too, and the counts.
     assert!(shown.contains("224 files changed") && shown.contains("compiled/views/gen-199.md") && shown.contains("tracker/094/S19.md"), "{shown}");
     // Gate paths and ordinary code are in full; the generated patches are folded and counted, with the command to see them.
-    for want in ["diff --git a/AGENTS.md", "+A NEW RULE", "diff --git a/merge-gates.toml", "diff --git a/crates/delphi/src/merge/new.rs", "diff --git a/src/lib.rs"] {
+    for want in ["diff --git a/REVIEW.md", "+A NEW RULE", "diff --git a/merge-gates.toml", "diff --git a/crates/delphi/src/merge/new.rs", "diff --git a/src/lib.rs"] {
         assert!(shown.contains(want), "{want}: {shown}");
     }
     assert!(!shown.contains("diff --git a/compiled/") && !shown.contains(&format!("diff --git a/{TRACKER}")), "{shown}");
@@ -154,7 +154,7 @@ fn a_gate_path_inside_a_generated_directory_is_never_folded() {
 
 #[test]
 fn a_head_that_cannot_be_fetched_fails_the_merge_and_merges_nothing() {
-    let fx = fixture(|d| write(d, "AGENTS.md", "rules\nA NEW RULE\n"));
+    let fx = fixture(|d| write(d, "REVIEW.md", "rules\nA NEW RULE\n"));
     let gone = "0123456789abcdef0123456789abcdef01234567";
     fx.forge.edit(7, |p| p.head_sha = gone.into());
     fx.forge.st.borrow_mut().files.insert((gone.into(), super::fake::SPEC_PATH.into()), super::fake::APPROVED_SPEC.into());

@@ -27,7 +27,8 @@ pub struct Verdict {
     pub specs: Vec<SpecState>,
     /// Every reason this pull request cannot merge now; empty when it can.
     pub refusals: Vec<String>,
-    /// How many commits of the base tip the head does not contain (0 when current, or when the pull request is not open).
+    /// How many commits of the base tip the head does not contain (0 when current, or when the pull request is not open). Said,
+    /// never a refusal: with GitHub's strict mode off, a head that is behind merges on its own green CI (spec 094 §20.2).
     pub behind_by: u64,
 }
 
@@ -40,21 +41,17 @@ pub fn no_checks_reason(head: &str) -> String {
     format!("{NO_CHECKS_MARK} on head `{}` yet: CI may not have started (or the pull request has a conflict with its base, and such a pull request runs no CI)", super::short(head))
 }
 
-/// The words every freshness refusal carries; `errors::classify_refusal` finds the class `behind` by them.
+/// The words the old freshness refusal carried (spec 094 §11.3.1, retired by §20): `errors::classify_refusal` still finds the class
+/// `behind` by them in entries written before §20, and a refresh still moves those entries on.
 pub const BEHIND_MARK: &str = "commit(s) behind";
 
-/// The freshness refusal (spec 094 §11.3.1): what is wrong and what to do about it.
-pub fn behind_reason(n: u64, behind_by: u64, base_ref: &str) -> String {
-    format!("it is {behind_by} {BEHIND_MARK} `{base_ref}`, so its checks ran against an older base: refresh it (`delphi merge refresh {n}`) and wait for CI on the new head")
-}
+/// The words every conflict refusal carries; `errors::classify_refusal` finds the class `conflict` by them, and a merge command
+/// refreshes a pull request whose only obstacle is this one (spec 094 §20.2).
+pub const CONFLICT_MARK: &str = "conflicts with";
 
 impl Verdict {
     pub fn ready(&self) -> bool {
         self.refusals.is_empty()
-    }
-    /// Ready except for being behind the base. Queueing asks this (the queue is advice, §11.3.1): the merge checks freshness.
-    pub fn ready_but_maybe_behind(&self) -> bool {
-        self.refusals.iter().all(|r| r.contains(BEHIND_MARK))
     }
     pub fn gate_changing(&self) -> bool {
         !self.gate_hits.is_empty()
@@ -166,15 +163,13 @@ pub fn evaluate(forge: &dyn Forge, n: u64) -> Result<Verdict, ForgeError> {
     }
     match pr.mergeable.as_str() {
         "MERGEABLE" => {}
-        "CONFLICTING" => refusals.push(format!("it conflicts with `{}`: merge the base into the branch and resolve (the builder's git skill covers this)", pr.base_ref)),
+        "CONFLICTING" => refusals.push(format!("it {CONFLICT_MARK} `{}`: merge the base into the branch and resolve (the builder's git skill covers this)", pr.base_ref)),
         other => refusals.push(format!("GitHub has not finished working out whether it merges (`{}`): try again in a moment", if other.is_empty() { "unknown" } else { other })),
     }
-    // Freshness (§11.3.1): CI tested the head merged with the base as it was at the last push; a head that does not contain the
-    // base tip was never tested against what it would land on. A failed compare is an error (`?`), never a pass.
+    // How far behind (§11.3.1) is read and said, but since §20 it is no refusal: GitHub's strict mode is off, a pull request merges
+    // on its own green CI on its own head, and `main`'s CI after the merge catches the rare semantic clash (the fix is a revert).
+    // A conflict is still refused above. A failed compare is still an error (`?`), never a guess.
     let behind_by = if pr.state == "OPEN" { forge.behind_by(&pr.base_ref, &pr.head_sha)? } else { 0 };
-    if behind_by > 0 {
-        refusals.push(behind_reason(n, behind_by, &pr.base_ref));
-    }
 
     // Only the newest run of each workflow on this head is judged (§18); what was left out is said, never hidden.
     let (checks, check_notes) = current_checks(forge, &pr.head_sha, forge.checks(n)?)?;

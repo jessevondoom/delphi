@@ -277,7 +277,7 @@ fn a_gate_changing_a_draft_a_forks_and_a_current_pull_request_are_refused_before
         (
             "changes a gate",
             Box::new(|fg| {
-                fg.st.borrow_mut().paths.insert(7, vec!["AGENTS.md".into()]);
+                fg.st.borrow_mut().paths.insert(7, vec!["REVIEW.md".into()]);
             }),
         ),
         ("draft", Box::new(|fg| fg.edit(7, |p| p.is_draft = true))),

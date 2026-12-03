@@ -25,6 +25,7 @@ tags: [spec, merge, pull-requests, workflow, approvals, authority, builder, git,
 > **Amendment §16 (operator, 2026-11-23):** two fixes to `delphi merge`: "no checks yet" is a state of its own (pending while waiting, never green), and the flow refuses to compile or judge `compiled/specs/` with a spec compiler that is not the tree's own.
 > **Amendment §17 (operator, 2026-11-24):** `delphi merge` builds the diff it shows before a gate-changing merge locally with git, from the derived base and head, instead of asking GitHub (which refuses a large one), and folds generated paths in a large diff; the CI skill names the macOS jobs as they are.
 > **Amendment §18 (operator, 2026-11-24):** `delphi merge` judges only the checks of the newest run of each workflow on the pull request's current head, as GitHub's required check does; entries from a superseded run or another head are left out and named.
+> **Amendment §20 (operator, 2026-12-03):** GitHub's strict mode is off: a pull request merges on its own green CI on its own head even when `main` has moved, and `delphi merge` refreshes only a pull request that conflicts; pull request CI runs Linux only, macOS runs on pushes to `main` and on rollups; a pull request of specs, compiled views and plain docs takes a fast path; nothing is built on an unmerged spec branch; the gate-changing list narrows to the charter, the rubric, `.github/`, the list itself and the merge command; and the builder's skills take the lessons of 2026-12-02/03.
 > **Amends, when approved:** `specs/003` §3.1.2 and `specs/006` §3.1 (the hash pin of an approved spec in `ratified.lock` and the daemon's "blocks Builder unless the hash is ratified" govern work run through a Delphi daemon on specs inside a workspace's tree; Delphi's own repository is built from host-agent sessions as well, and there a spec is approved by its frontmatter and the operator's recorded instruction, with no pin) and `GOVERNANCE.md` §1.1 (how a core-repo merge is approved). Both edits are in this pull request. The `GOVERNANCE.md` edit is a constitutional change (§5.7) and is a gate-changing change under §3.4: the operator reviews it line by line.
 
 ---
@@ -79,6 +80,8 @@ Safe-delete rules: never a branch whose PR is not merged; never the base or the 
 ### 3.4 The gate-changing class
 
 Paths that decide what is allowed to merge are *gate-changing*: `.github/**`, `deny.toml`, `GOVERNANCE.md`, `REVIEW.md`, `AGENTS.md`, `context/heuristics.md`, the ratchet tests (`crates/delphi/tests/{spawn_sites.*,must_run.rs,home_isolation.rs,deny_policy.rs}`, `crates/delphi-engine/src/service_gates_tests.rs`) and the merge command's own source. The list lives in a file at the repository root, `merge-gates.toml`, and **is read from the base branch, never from the PR**; the file is on its own list, so changing it is itself gate-changing.
+
+**Narrowed by §20.4 (operator, 2026-12-03):** the list is now `.github/**`, `GOVERNANCE.md`, `REVIEW.md`, `merge-gates.toml` and `crates/delphi/src/merge/**`. Everything else above merges on the operator's words in chat, like any pull request.
 
 A gate-changing PR is never queueable, never merged by `--all` or `--auto`. `delphi merge <PR>` for it requires a terminal, shows the whole diff, and the operator types the PR number back. A `chat-quote` attestation is refused. In an `--auto` session such a PR is skipped, labelled `needs-human-review` and reported; the session carries on with the others.
 
@@ -732,3 +735,95 @@ Nothing here widens authority: the flow still merges only the derived head with 
 ### 18.6 Acceptance criteria
 
 - **AC-30 (S30).** With a fake forge: #909's checks (a cancelled entry from an older run beside an all-green newest run) merge, and the merge and `merge status` say "ignored 1 check entry from superseded run 45430975730"; a cancelled or failed entry in the newest run refuses; an older red run superseded by a newer green run merges; a newer run still running is pending (a wait keeps polling) even when the older run was green; entries from a run on another head never count, and only such entries is "no checks yet"; a run that cannot be read, or too many runs, is an error. `gh pr checks`'s JSON with these fields is parsed, the run read from the link.
+
+## 20. Amendment (operator, 2026-12-03): no strict mode, Linux-only pull request CI, a fast path for specs, a narrower terminal gate
+
+**Approval, stated plainly.** The operator's words, in a host session on 2026-12-03: "yeah i hate strict mode so absolutely let's ditch it. adopt all your suggestions. and can we design that effort in a way that doesn't take the whole night to merge so we can get unblocked?" The suggestions adopted are items 1 to 5 of §20.2 to §20.6, as the coordinating session put them to the operator. Later the same night, relayed by the coordinating session: "i'd like to make sure the agent stays with actual best practices", which §20.7 records. The amendment is approved on those words; the operator has not read this text and no Council has reviewed it. It changes `.github/`, `merge-gates.toml` and `crates/delphi/src/merge/**`, so its pull request is gate-changing (§3.4, as it stands on the base) and the operator merges it at a terminal. This spec carries the CI policy for the change; where it touches the CI layout it cites spec 125 §11 and §12 (the macOS build once, two test halves and Clippy beside it), whose layout is unchanged. It supersedes §11.3.1's refusal of a head that is behind, the strict setting of OD-10 and §12.2.1, and, if §19 (pull request #950) merges, its item (c) ("the strict ruleset stays on"). Unchanged and absolute: agents never merge on their own; a gate-changing pull request needs the operator at a terminal; there is no auto-merge.
+
+### 20.1 The problem, as seen on 2026-12-02 and 2026-12-03
+
+Strict mode (§12.2.1's `strict_required_status_checks_policy: true`) makes every merge to `main` turn every other open pull request BEHIND, and a BEHIND pull request cannot merge until it is refreshed and its whole CI run again, macOS included: about 20 minutes each, serially, so a night of approved pull requests took the night to land. Rollups (§13) help only for sets the operator batches. Three other costs stacked on top: pull request CI waited on the macOS jobs, the scarcest runners (five at once for the account), although the Linux jobs run every test; a spec pull request, which compiles nothing, ran the whole suite; and the terminal-only list (§3.4) held back pull requests that change only rules text, such as `AGENTS.md`, `CONTRIBUTING.md` and `spawn_sites.toml`.
+
+What is given up, knowingly: a pull request green on its own head can still clash in meaning with something that merged after its CI ran (the identical-line case of §11.1 item 3 is one). `main`'s own CI after each merge catches it, the base check of §11.3.4 still runs after every merge the flow makes, and the fix is a revert. A set that is risky together goes through a rollup, which is tested as one before it lands.
+
+### 20.2 Strict mode off; `delphi merge` refreshes only a conflict (S32)
+
+- **The operator's step, not done by any agent.** The ruleset (id `25768711`) keeps its three rules and `ci-gate` stays required; only the policy changes to `"strict_required_status_checks_policy": false`, in the call of §12.2.1 with that one value changed.
+- **Behind is said, never refused.** `evaluate` still reads `behind_by` (a failed compare is still an error, never a pass) and `merge queue` names the count, but it is no refusal: a pull request merges when it is open, not a draft, queued, mergeable, every check of its newest run on its own head passes (§18), and its spec is approved. No `behind` entry is written any more; old ones are still read as class `behind`.
+- **A refresh only on a conflict.** The serial path (`<PR>`, `--all`, `--auto`) refreshes a pull request only when GitHub reports it `CONFLICTING` (`mergeStateStatus` `DIRTY`) and nothing else stands in the way except "no checks yet" (GitHub runs no CI on a conflicting head). The refresh, the wait, the two-round bound, the attestation carried to a head the same run made (OD-8) and `--auto`'s refresh-and-move-on are §11.3.3 as before, with "behind" read as "conflicts". A conflicting pull request that is red, or whose checks run, is refused and not refreshed. `delphi merge refresh <PR>` run by hand still updates one that is only behind.
+- **The batch path.** A constituent that is behind joins a rollup as before. A rollup that is behind a base that moved since it was built is no longer stale: it merges on its own green CI when the manifest's base is still in the base branch (an ancestor of the tip) and GitHub does not report it conflicting. A rollup that conflicts, or whose manifest base left the branch, is stale (§13.8) and is built again on the tip, which is the batch path's refresh.
+- **The stale-check logic of §18 with macOS absent.** An ordinary pull request's run has no macOS results: `gh pr checks` lists the skipped jobs with bucket `skipping` (the matrix job unexpanded, as `macos tests`), which is neither failed nor pending, and `ci-gate` passes; nothing else changes in §18.
+
+### 20.3 Pull request CI: Linux only, macOS on `main` and rollups, a fast path (S33)
+
+**macOS.** `build-macos` and `clippy-macos` (and with them the two `test-macos` halves) run on every push to `main`, and on a pull request only when its branch starts with `delphi-rollup/` (a rollup, §13.3), it is not a draft and it is not on the fast path. An ordinary pull request runs Linux only. The branch name is the author's to choose, so it can only add macOS runs to a pull request, never remove a rollup's.
+
+**The fast path.** `changes` (spec 094 §14) widens: `.github/scripts/docs_only.sh` now answers `fast`, true only for a pull request whose every changed file is added or modified and on the list of §14.2.2 or under `specs/**/*.md` or `compiled/**`; any rename, deletion, other path, push or error is false, as before. On the fast path `test-linux-lib`, `ui`, `linux-sandbox` and macOS are skipped, the `lint` job skips Clippy, and `test-linux-integration` runs only its first step, the static spec checks (`spec_refs` and `compiled_specs`, the compile drift check). The repo lint, `deny` and `commits` run as always. A spec pull request then merges in minutes. What it gives up: a test that reads a spec's text other than those two (for example `train_options`, which reads spec 125, and the `about/` seed `crates/delphi/build.rs` embeds) runs on `main` after the merge, not on the pull request.
+
+**`ci-gate`.** It needs the same jobs, and its judgement moves to `.github/scripts/ci_gate.sh` so that it can be tested. A job counts when it succeeded, or was skipped in exactly these cases:
+
+| Job | Skipped is accepted on | Not accepted on |
+| :-- | :-- | :-- |
+| `build-macos`, `clippy-macos`, `test-macos` | a pull request that is a draft, is not a rollup, or is on the fast path | a ready rollup off the fast path; a push to `main` |
+| `test-linux-lib`, `ui`, `linux-sandbox` | a pull request on the fast path | every other pull request; a push to `main` |
+| `commits` | a push to `main` | a pull request |
+| `changes`, `test-linux-integration`, `lint`, `deny` | never | always required |
+
+So: an **ordinary pull request** passes with Linux green and macOS skipped; a **rollup pull request** passes only with macOS green too (unless every file is on the fast path); a **push to `main`** passes only when every job but `commits` succeeded. `changes` must succeed: when it fails, every job runs (each condition starts with `!cancelled()`) and the gate fails, so the run is rerun, never judged on a guess. `changes` runs both scripts' self-tests before it answers, so a script that answers wrong fails the run.
+
+**Options considered.**
+
+| Option | Kind | Why |
+| :-- | :-- | :-- |
+| Keep strict mode and batch everything | status quo plus §19 | Every merge still makes every other pull request behind; only rollups escape it. Not adopted. |
+| GitHub Merge Queue | conventional | Needs an organization-owned repository (§13.7). Not adopted. |
+| Strict off, Linux-only pull request CI, macOS after the merge and on rollups, revert on a red `main` | named method ("optimistic merging" with post-merge verification, as trunk-based teams run it) | **Adopted** by the operator, 2026-12-03. |
+| Skip macOS by a path filter on the workflow | conventional | A workflow skipped by a filter never reports and the required `ci-gate` waits forever (§14.3). Not adopted. |
+
+### 20.4 The terminal-only list narrows (S34)
+
+Before (`merge-gates.toml` and `gates::DEFAULT_GATES` on 2026-12-02): `.github/**`, `deny.toml`, `GOVERNANCE.md`, `REVIEW.md`, `AGENTS.md`, `context/heuristics.md`, `merge-gates.toml`, `crates/delphi/tests/spawn_sites.*`, `crates/delphi/tests/must_run.rs`, `crates/delphi/tests/home_isolation.rs`, `crates/delphi/tests/deny_policy.rs`, `crates/delphi/tests/app_grants.toml`, `crates/delphi-engine/src/service_gates_tests.rs`, `crates/delphi/src/merge/**`.
+
+After: `.github/**`, `GOVERNANCE.md`, `REVIEW.md`, `merge-gates.toml`, `crates/delphi/src/merge/**`, and `deny.toml`, the ratchet tests (`must_run.rs`, `home_isolation.rs`, `deny_policy.rs`, `app_grants.toml`, `service_gates_tests.rs`), kept on the operator's choice (2026-12-03: "follow your recommendation on the ratchet that's safer"): they rarely change, and they are what stops an agent weakening a safety check to get green. `AGENTS.md`, `CONTRIBUTING.md`, `spawn_sites.toml`, `context/heuristics.md` and skills merge with the operator's words in chat, like any pull request: they still need the operator's approval and green CI, never an agent's own. The list is read from the base, so the narrowing takes effect only once this pull request is on `main`; this pull request itself changes `.github/` and stays terminal-only either way. `GOVERNANCE.md` does not list these paths (its §1.1 bullet says only that agents never merge and a native merge by the operator is valid), so no charter edit is needed. `GOVERNANCE.md` §5.5's "flagged Red at merge" for host-executed files is a daemon rule, unchanged.
+
+### 20.5 A spec on `main` before its slices (rule; enforcement a later slice)
+
+A slice starts only once its spec is approved **on `main`**: a builder branches from `origin/main` after the spec pull request has merged, never from a spec branch. A pull request stacked on a spec branch lands on that branch, not on `main` (the #915 miss), and its spec's approval is not on the base `delphi merge` reads (§3.2). Written in `CONTRIBUTING.md`, `AGENTS.md` and the builder's packaging skill. Enforcement in `delphi forge claim` (refuse a claim when the spec is not approved on `origin/main`) is a later slice of spec 135, not built here.
+
+### 20.6 Next slice, not built here: committed generated files (S37)
+
+Committed generated files (`compiled/`, the generated references) still conflict between parallel pull requests, and a conflict now costs a refresh. The next slice generates `compiled/` at merge time, or settles it by a git merge driver that reruns the compile; about 6 to 10 hours, its design to be written as an amendment first.
+
+### 20.7 Lessons of 2026-12-02/03 in the builder's skills (S36)
+
+- `git-merge-and-conflict-resolution`: update a branch only on a conflict (`DIRTY`) or when it breaks after a merge; behind alone means do nothing. Never force-push a pushed branch: on 2026-12-02 a rewritten branch others had built on left its old commits in their history, and four pull requests were refused as two-spec bundles.
+- `git-pr-packaging`: branch from `origin/main` only once the spec is approved there, never stacked on a spec branch; a spec pull request's frontmatter needs both `status: approved` and `approved_by:`; before queueing, check that the pull request names exactly one spec path in its `Implements-Spec` trailers; run `delphi merge <n> --dry-run` to see refusals early.
+- `ci-triage`, the environment class: a job cancelled with no steps and no runner name is runner starvation (rerun the failed jobs; it is not the code); look at githubstatus.com before diagnosing when nothing starts; `fork: Resource temporarily unavailable` and timing failures under load (an `uptime` load above about 15) are the machine: rerun the one test alone and report it.
+- `agents/builder/AGENT.md`: a pause or stop order covers your own background watchers, polls and loops too, not only builds.
+- `agentic-ci-cd-strategy` and `docs/guides/merging-core-changes.md` say §20's rules.
+
+### 20.8 Authority
+
+Nothing here widens an agent's authority. Every merge still needs the operator's words (a chat quote) or the operator at a terminal; a gate-changing pull request still needs the terminal and the whole diff. Narrowing the list moves paths from "terminal" to "the operator's words in chat", never to an agent's own decision. The CI change removes checks from pull requests, never from `main`; a red `main` is still a red mark and still blocks nothing on its own, as before. The ruleset change is the operator's.
+
+### 20.9 Slices (one pull request; gate-changing, merged by the operator at a terminal)
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| S32 | §20.2: no `behind` refusal; refresh only on a conflict on the serial path; a rollup behind but not conflicting merges, a conflicting one is stale; tests | 2 |
+| S33 | §20.3: macOS on `main` and rollups; the fast path in `docs_only.sh`; `ci_gate.sh` and both self-tests in `changes` | 2 |
+| S34 | §20.4: `merge-gates.toml` and `DEFAULT_GATES` | 0.5 |
+| S35 | §20.5 and the rest: `CONTRIBUTING.md`, `AGENTS.md`, the merge guide, the `agentic-ci-cd-strategy` skill, the command's help and `docs/reference/` | 1 |
+| S36 | §20.7: the builder's skills and `AGENT.md` | 1 |
+| S37 | §20.6: generated files at merge time; **not built**, next | 6-10 |
+
+### 20.10 Acceptance criteria (each mapped to its test, spec 133)
+
+- **AC-32a (S32).** A pull request that is only behind merges its own head with no refresh, `--all` over pull requests left behind by earlier merges merges each head as it is, `status` calls it ready and `queue` names the count: `wait_tests::a_pull_request_that_is_only_behind_merges_its_own_green_head_and_is_never_refreshed`, `flow_tests::a_pull_request_behind_the_base_is_not_refused_it_merges_on_its_own_green_checks`, `flow_tests::after_one_merge_of_a_batch_the_next_pull_request_that_is_only_behind_still_merges`, `flow_tests::a_behind_pull_request_is_queued_with_its_count_said_and_status_calls_it_ready`; a failed compare is still a failure: `flow_tests::a_failed_compare_is_a_forge_failure_never_a_pass`.
+- **AC-32b (S32).** A conflicting pull request is refreshed, waited for and merged at its new head with the approval carried over; one that conflicts again gets a second round and then a stop of class `conflict`; one with no checks yet is refreshed; one red or pending is refused and not refreshed; a dry run and a gate-changing one are never refreshed; `status` says it will be refreshed: the `a_conflicting_pull_request_*`, `a_base_that_keeps_moving_*`, `all_merges_each_*`, `conflicting_and_red_*`, `no_wait_*`, `a_new_head_that_goes_red_*`, `an_auto_session_*` and `status_says_a_conflicting_*` tests in `wait_tests.rs`; `flow_tests::a_gate_changing_pull_request_that_is_behind_merges_at_the_terminal_and_a_conflicting_one_is_refused_not_refreshed`.
+- **AC-32c (S32).** A rollup behind a base that moved merges; one that conflicts is stale and never merges: `rollup_pr_tests::a_rollup_behind_a_base_that_moved_merges_and_one_that_conflicts_is_stale`.
+- **AC-32d (S32).** A run with the macOS jobs `skipping` and `ci-gate` green is green: `flow_tests::a_pull_request_ci_with_the_macos_jobs_skipped_and_ci_gate_green_is_green`; §18's tests in `checks_tests.rs` pass unchanged.
+- **AC-33 (S33).** `ci_gate.sh --self-test` (19 cases: an ordinary pull request passes with macOS skipped and fails with a Linux job skipped or failed or `changes` failed; a fast-path pull request passes without the test jobs and fails without the spec checks or the lint; a rollup fails with any macOS job skipped or failed unless on the fast path; a push to `main` fails with macOS or `ui` skipped or any job failed; a pull request fails with `commits` skipped) and `docs_only.sh --self-test` (17 cases: true for a guide, a nested guide and the readme, a mission note, a new spec, a spec with its compiled views; false for `docs/reference/`, a spec image, `AGENTS.md`, a spec with code, a `README.md` under `crates/`, a deletion, a rename, a non-Markdown file under `docs/`, `*.md.sh`, an empty diff, a push, an unreadable base). Both run in `changes` on every run, under `/bin/bash` 3.2 locally.
+- **AC-34 (S34).** `gates::tests::the_built_in_list_covers_the_documented_gate_paths` (the five, `deny.toml` and the five ratchet tests in; `AGENTS.md`, `CONTRIBUTING.md`, `spawn_sites.toml`, `context/heuristics.md`, skills out) and `gates::tests::the_committed_file_is_the_built_in_list`.
+- **AC-35, AC-36 (S35, S36).** `delphi lint --repo .` and `cargo test -p delphi --test docs` pass with the rules, the guide, the skills, the catalog and `docs/reference/` regenerated.
+- **V-20 (after the merge; cannot run in this pull request's own CI).** A workflow change runs from the pull request's own `ci.yml`, but this pull request's branch is not a rollup and changes `.github/`, so its run shows only the ordinary case: `changes` `fast=false`, macOS skipped, `ci-gate` green on Linux. Unverified until they happen: the first push to `main` after the merge (macOS runs, `ci-gate` requires it); the first rollup pull request (macOS runs); the first spec-only pull request (`fast=true`, the test jobs skipped, `ci-gate` green in minutes); and the first ordinary pull request merged while behind, once the operator has switched strict mode off. The workflow was parsed as YAML before the push; `actionlint` was not run.
