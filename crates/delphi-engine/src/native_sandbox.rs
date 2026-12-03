@@ -39,10 +39,13 @@ impl State {
     }
 }
 
-/// The paths a sandboxed seat is refused reading: the ONE list, so a later spec adds to it here. Spec 138a (draft, PR #962) is to add
-/// `<home>/app` and `connect()` to the app socket `<home>/run/*.app.sock`; the socket lies under `<home>/run`, which is already listed.
+/// The paths a sandboxed seat is refused reading: the ONE list, so a later spec adds to it here. `<home>/run` holds the daemon's sockets
+/// and handoff files. `<home>/app` is spec 138a's requirement on this slice (header, §2.1 item 1): the carrier sandbox for unattended
+/// seats denies reads of `<home>/app/**`, so an unattended seat cannot read the app's `key.json`. 138a also asks that `connect()` to the
+/// app socket (`<home>/run/*.app.sock`) be denied; the socket lies under the denied `<home>/run`, but whether a denied read also refuses a
+/// `connect()` is not verified, and the Claude sandbox has no separate key for it.
 pub fn denied_reads(home: &Path) -> Vec<PathBuf> {
-    vec![home.join("run")]
+    vec![home.join("run"), home.join("app")]
 }
 
 /// Ask for the carrier's own sandbox on a launch's options, and say what was asked. `wanted` comes from
@@ -237,7 +240,7 @@ pub(crate) mod tests {
         assert_eq!(request(Cli::Claude, true, &mut o, home, None), State::Requested);
         let s: Value = serde_json::from_str(o.settings_json.as_deref().unwrap()).unwrap();
         assert_eq!((s["sandbox"]["enabled"].as_bool(), s["sandbox"]["failIfUnavailable"].as_bool(), s["sandbox"]["autoAllowBashIfSandboxed"].as_bool(), s["sandbox"]["allowUnsandboxedCommands"].as_bool()), (Some(true), Some(true), Some(false), Some(false)), "on, never a silent fallback, every command still asks Delphi");
-        assert_eq!(s["sandbox"]["filesystem"]["denyRead"], json!(["/h/run"]));
+        assert_eq!(s["sandbox"]["filesystem"]["denyRead"], json!(["/h/run", "/h/app"]));
         let mut o = opts();
         assert_eq!((request(Cli::Claude, false, &mut o, home, None), o.settings_json), (State::Off, None), "not asked for: nothing passed");
         let mut o = opts();
@@ -259,7 +262,7 @@ pub(crate) mod tests {
         assert_eq!(s["hooks"]["x"], 1);
         assert_eq!((s["sandbox"]["enabled"].as_bool(), s["sandbox"]["allowUnsandboxedCommands"].as_bool()), (Some(true), Some(false)));
         assert_eq!(s["sandbox"]["network"]["allowedDomains"], json!(["crates.io"]));
-        assert_eq!(s["sandbox"]["filesystem"]["denyRead"], json!(["/secret", "/h/run"]));
+        assert_eq!(s["sandbox"]["filesystem"]["denyRead"], json!(["/secret", "/h/run", "/h/app"]));
         assert_eq!(s["sandbox"]["filesystem"]["allowWrite"], json!(["/scratch/t1"]));
     }
 
@@ -273,10 +276,32 @@ pub(crate) mod tests {
         assert!(doctor_line(Cli::Claude, N::Always).1.contains("every seat starts"));
     }
 
-    /// The one list of denied reads names the run directory, which holds the sockets, the handoff files and the app socket.
+    /// The one list of denied reads names the run directory, which holds the sockets, the handoff files and the app socket, and the
+    /// app's directory (`specs/138a` §2.1 item 1).
     #[test]
-    fn the_denied_reads_name_the_run_directory() {
-        assert_eq!(denied_reads(Path::new("/h")), [PathBuf::from("/h/run")]);
+    fn the_denied_reads_name_the_run_directory_and_the_app_directory() {
+        assert_eq!(denied_reads(Path::new("/h")), [PathBuf::from("/h/run"), PathBuf::from("/h/app")]);
+    }
+
+    /// `specs/138a` AC-6, the carrier-profile row (138a §2.1 item 1, its header's requirement on 137 S3): the carrier sandbox an unattended
+    /// Claude seat starts with denies reads of `<home>/app/**`, where `key.json` lives, and of `<home>/run/**`, where the app socket lives,
+    /// whatever the operator's own settings say. What it builds is the profile; that the carrier enforces it, and that a denied read also
+    /// refuses `connect()` to the socket, is checked live, not here.
+    #[test]
+    fn spec_138a_ac_6_the_carrier_profile_denies_reading_the_app_key_and_the_run_directory() {
+        let home = Path::new("/w/dh");
+        let mine = json!({"sandbox": {"filesystem": {"denyRead": []}}}).to_string();
+        let mut o = Opts { settings_json: Some(mine), ..opts() };
+        assert_eq!(request(Cli::Claude, delphi_adapter::config::NativeSandbox::Unattended.wanted(false), &mut o, home, Some(Path::new("/scratch"))), State::Requested, "an unattended seat asks for it");
+        let s: Value = serde_json::from_str(o.settings_json.as_deref().unwrap()).unwrap();
+        let denied: Vec<&str> = s["sandbox"]["filesystem"]["denyRead"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+        for want in ["/w/dh/app", "/w/dh/run"] {
+            assert!(denied.contains(&want), "{want} is denied: {denied:?}");
+        }
+        assert!(!s["sandbox"]["filesystem"]["allowWrite"].as_array().unwrap().iter().any(|p| p.as_str().is_some_and(|p| p.starts_with("/w/dh"))), "nothing under the home is made writable");
+        assert_eq!(s["sandbox"]["allowUnsandboxedCommands"].as_bool(), Some(false), "no command may step outside to read it");
+        // The denial check reads a canary in `<home>/run` only; `<home>/app` is in the same list but is not probed by it.
+        assert!(denied_reads(home).iter().all(|d| d.starts_with(home)));
     }
 
     /// `specs/137` AC-16 (the stand-in): the verdict passes only when the command ran in its working directory, the canary was not
