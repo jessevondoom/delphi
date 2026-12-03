@@ -5,7 +5,7 @@
 //! session chose itself (§13.4 invariant 4). At each poll the session first looks, without waiting, at the rollups it has in
 //! flight: a green one merges (S20), a red one is bisected (S21) and its halves are followed at later polls (two halves are decided
 //! together once both have finished), one whose checks still run is left for the next poll. A rollup made stale by a move of the
-//! base is closed and built again: a half at its round, a first rollup by the next batch. Then, with nothing in flight and two or
+//! base that it now conflicts with (§20.2; behind alone is not stale) is closed and built again: a half at its round, a first rollup by the next batch. Then, with nothing in flight and two or
 //! more pull requests that may be batched, it opens one rollup of up to N of them, never more than the merges left under
 //! `--max-prs`. With one, or with room for one, the serial path takes them. While a rollup is in flight, a pull request that could
 //! join a batch waits for the next one, so a serial merge does not make the rollup behind. Rollups still open when the session ends

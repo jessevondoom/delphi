@@ -1,17 +1,19 @@
-//! How the merge commands use `refresh` (spec 094 §11.3.3): a pull request that is behind its base and otherwise ready is
-//! refreshed inside `delphi merge <PR>` and `--all`, which then wait for the new head's checks and merge it only when they all
-//! passed and it is still current; `--auto` refreshes it and moves on, and the session's next poll merges it.
+//! How the merge commands use `refresh` (spec 094 §11.3.3, as §20 narrows it): a pull request that **conflicts** with its base
+//! (GitHub's `mergeable` is `CONFLICTING`, `mergeStateStatus` `DIRTY`) and is otherwise ready is refreshed inside `delphi merge
+//! <PR>` and `--all`, which then wait for the new head's checks and merge it once they all passed and it no longer conflicts;
+//! `--auto` refreshes it and moves on, and the session's next poll merges it. Being behind alone is never a reason to refresh
+//! (§20.2): with GitHub's strict mode off, a behind head merges on its own green CI.
 //!
-//! - At most `MAX_ROUNDS` refreshes per pull request in one invocation: a base that keeps moving stops it, with a report.
-//! - A behind pull request that is red, or whose checks are still running, is not refreshed (that wastes a CI run on a head that
-//!   will be replaced); it is refused as before.
+//! - At most `MAX_ROUNDS` refreshes per pull request in one invocation: a base that keeps conflicting stops it, with a report.
+//! - A conflicting pull request that is red, or whose checks are still running, is not refreshed (that wastes a CI run on a head
+//!   that will be replaced); it is refused as before. "No checks yet" is no obstacle: GitHub runs no CI on a conflicting head.
 //! - The approval carries over to the new head only because this invocation (or session) made the refresh itself (OD-8): the
 //!   heads it made are kept in `made`, and the record of a merge of one of them says `carried_from` the old head. A head that
 //!   changed any other way (somebody pushed while it waited) is refused, and needs the operator again.
 //!
 //! Nothing here merges on its own: the merge still goes through `finish`, with the attestation the invocation already holds.
 
-use super::check::{evaluate, Verdict, BEHIND_MARK, QUEUE_LABEL};
+use super::check::{evaluate, Verdict, CONFLICT_MARK, NO_CHECKS_MARK, QUEUE_LABEL};
 use super::errors::Errors;
 use super::forge::Forge;
 use super::record::{Attestation, Ledger};
@@ -48,7 +50,7 @@ impl Refresher for InRepo<'_> {
     }
 }
 
-/// What a merge command does with a pull request that is behind. Without it (`Ctx::refresh` is `None`) such a pull request is
+/// What a merge command does with a pull request that conflicts. Without it (`Ctx::refresh` is `None`) such a pull request is
 /// refused, as before §11.3.3.
 #[derive(Clone, Copy)]
 pub struct Refreshing<'a> {
@@ -77,14 +79,15 @@ pub fn reasons(v: &Verdict) -> Vec<String> {
     out
 }
 
-/// Behind, and nothing else stands in the way: the only kind of pull request a merge command refreshes.
+/// A conflict with the base, and nothing else stands in the way but "no checks yet" (GitHub runs no CI on a conflicting head): the
+/// only kind of pull request a merge command refreshes (spec 094 §20.2). Being behind is not one: it merges as it is.
 pub fn refreshable(v: &Verdict) -> bool {
-    v.behind_by > 0 && !v.gate_changing() && reasons(v).iter().all(|r| r.contains(BEHIND_MARK))
+    v.pr.mergeable == "CONFLICTING" && !v.gate_changing() && reasons(v).iter().all(|r| r.contains(CONFLICT_MARK) || r.starts_with(NO_CHECKS_MARK))
 }
 
 enum Waited {
     Ready(Verdict),
-    Behind(Verdict),
+    Conflicts(Verdict),
     Refused(Verdict, Vec<String>),
     TimedOut,
     Moved(String),
@@ -102,9 +105,13 @@ fn wait_for(ctx: &Ctx, r: &Refreshing, n: u64, head: &str, limit: Duration) -> W
         if v.pr.head_sha != head {
             return Waited::Moved(v.pr.head_sha);
         }
-        let other: Vec<String> = reasons(&v).into_iter().filter(|r| !r.contains(BEHIND_MARK)).collect();
+        let other = reasons(&v);
         if other.is_empty() {
-            return if v.behind_by > 0 { Waited::Behind(v) } else { Waited::Ready(v) };
+            return Waited::Ready(v);
+        }
+        // The base moved meanwhile and it conflicts again: another round. Behind without a conflict is ready, above.
+        if refreshable(&v) {
+            return Waited::Conflicts(v);
         }
         if !other.iter().all(|r| not_yet(r)) {
             return Waited::Refused(v, other);
@@ -116,15 +123,15 @@ fn wait_for(ctx: &Ctx, r: &Refreshing, n: u64, head: &str, limit: Duration) -> W
     }
 }
 
-/// Refresh `first` (behind and otherwise ready), wait for CI on the new head, and merge it with `att` once it is green and
-/// current; another round if the base moved meanwhile, at most `MAX_ROUNDS` in all.
+/// Refresh `first` (conflicting and otherwise ready), wait for CI on the new head, and merge it with `att` once it is green and
+/// mergeable; another round if it conflicts again, at most `MAX_ROUNDS` in all.
 pub(super) fn refresh_and_merge(ctx: &mut Ctx, r: Refreshing, first: Verdict, att: Attestation) -> Outcome {
     let n = first.pr.number;
     let mut v = first;
     let mut rounds = 0;
     loop {
         if rounds == MAX_ROUNDS {
-            let why = format!("the base kept moving: refreshed {MAX_ROUNDS} times in this run and it is {} {BEHIND_MARK} `{}` again; run it again when the base is quieter", v.behind_by, v.pr.base_ref);
+            let why = format!("the base kept moving: refreshed {MAX_ROUNDS} times in this run and it {CONFLICT_MARK} `{}` again; run it again when the base is quieter", v.pr.base_ref);
             return Outcome::Refused { pr: n, reasons: vec![why], head: v.pr.head_sha };
         }
         rounds += 1;
@@ -143,7 +150,7 @@ pub(super) fn refresh_and_merge(ctx: &mut Ctx, r: Refreshing, first: Verdict, at
                 let rec = ready.record(att.clone(), ctx.session.clone(), (ctx.now)());
                 return finish(ctx, &ready, rec);
             }
-            Waited::Behind(behind) => v = behind,
+            Waited::Conflicts(again) => v = again,
             Waited::Refused(red, why) => return Outcome::Refused { pr: n, reasons: why, head: red.pr.head_sha },
             Waited::TimedOut => return Outcome::Refreshed { pr: n, head: report.new_head, waited: true },
             Waited::Moved(head) => {

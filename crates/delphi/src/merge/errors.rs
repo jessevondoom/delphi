@@ -43,8 +43,8 @@ pub enum Class {
     /// A rollup (spec 094 §13.8) could not be built or recognised: a constituent outside the closed list, a candidate that fails
     /// invariant 1 or 3, or a rebuild that does not reproduce the rollup's tree. `merge fix` can take it.
     RollupRefused,
-    /// A rollup's constituent head moved since the approval, or the base moved under the rollup. Nothing is broken: the operator
-    /// approves again, or the batch is built again.
+    /// A rollup's constituent head moved since the approval, or the rollup conflicts with a base that moved (§20.2). Nothing is
+    /// broken: the operator approves again, or the batch is built again.
     RollupStale,
     /// A red rollup's bisection isolated this constituent (red on its own), or a whole rollup was red together and green apart
     /// (spec 094 §13.5). `merge fix` takes it.
@@ -97,7 +97,7 @@ pub fn classify_refusal(reason: &str) -> Option<Class> {
         Some(Class::RollupRed)
     } else if reason.contains(super::check::BEHIND_MARK) {
         Some(Class::Behind)
-    } else if reason.contains("conflicts with") {
+    } else if reason.contains(super::check::CONFLICT_MARK) {
         Some(Class::Conflict)
     } else if reason.starts_with("checks failed") {
         Some(Class::CiRed)
@@ -274,7 +274,8 @@ mod tests {
             ("it is not queued (no `merge-queue` label)", None),
             ("checks are still running: test", None),
             ("GitHub has not finished working out whether it merges (`UNKNOWN`)", None),
-            (&super::super::check::behind_reason(7, 2, "main"), Some(Class::Behind)),
+            // An entry written before §20, when being behind was a refusal: still read as `behind`.
+            ("it is 2 commit(s) behind `main`, so its checks ran against an older base", Some(Class::Behind)),
             (&super::super::refresh::Stop::HandOver("README.md conflicts with `main`, 3 commit(s) behind".into()).line(7), Some(Class::RefreshRefused)),
             ("#7: not refreshed: it is a draft", None),
             ("rollup refused: the rebuild's tree differs", Some(Class::RollupRefused)),
