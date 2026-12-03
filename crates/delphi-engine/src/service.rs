@@ -409,6 +409,28 @@ fn empty_help_answer(help_id: &str, role: &str, events: &[EventEnvelope]) -> Val
         "note": format!("the {role} finished without an answer, so there is nothing to pass on; ask again, or ask another family with ask_family")})
 }
 
+/// A help result with what its task read (`specs/062` §6.5 items 4 and 6): the `read` block, `next` when the budget was hit or nothing
+/// was answered, and, when a span was stopped at its token cap and no answer came, `unanswered` with `reason: "budget"` and the reads.
+fn with_reading(mut v: Value, excerpts: &crate::host_rpc::Excerpts, pointers: usize, reading: &crate::help_reading::Reading, redact: impl Fn(&str) -> String) -> Value {
+    use crate::help_reading as hr;
+    if reading.capped && v["status"] != "answered" {
+        v = json!({"status": "unanswered", "help_id": v["help_id"], "reason": "budget", "reads": reading.listed.iter().map(|r| redact(r)).collect::<Vec<_>>(),
+            "note": "a span of the help task reached its token cap before it answered"});
+    }
+    let mut read = reading.json();
+    read["excerpts"] = json!(excerpts.count());
+    read["excerpt_chars"] = json!(excerpts.chars);
+    read["not_read"] = json!(excerpts.not_read.iter().map(|(p, r)| json!({"pointer": p, "reason": r})).collect::<Vec<_>>());
+    v["read"] = read;
+    if reading.hit() || v["status"] == "unanswered" {
+        v["next"] = json!(if excerpts.cut.is_empty() { hr::NEXT.to_string() } else { format!("{}; cut: {}", hr::NEXT, excerpts.cut.join(", ")) });
+    }
+    if pointers == 0 {
+        v["pointers_note"] = json!(hr::NO_POINTERS_NOTE);
+    }
+    v
+}
+
 fn consulted_in(events: &[EventEnvelope], task_id: &str) -> Vec<String> {
     let mut roles: Vec<String> = events.iter().filter(|e| e.kind == "dag.node.added" && e.task_id.as_deref() == Some(task_id)).filter_map(|e| e.payload["role"].as_str().map(String::from)).collect();
     if !roles.is_empty() {
@@ -843,7 +865,9 @@ impl EngineService {
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
         c.projects = self.engine.projects.clone();
-        let h::HelpBrief { prompt, kind, excerpts, .. } = h::help_brief(&c, ws, &p).map_err(host_err)?;
+        let h::HelpBrief { prompt, kind, excerpts, pointers } = h::help_brief(&c, ws, &p).map_err(host_err)?;
+        // `specs/062` §6.5 item 3: the request's reading budget, half the default when it names no pointers (Q-10).
+        let budget = crate::help_reading::budget_of(&p, pointers).map_err(|e| err(code::INVALID_PARAMS, e))?;
         // `specs/062` §6.4: a role the operator named answers itself; otherwise the orchestrator chooses.
         let named = h::help_target(ws, &p).map_err(host_err)?;
         if let Some(r) = named.as_deref().filter(|r| !self.engine.can_work(r)) {
@@ -869,7 +893,7 @@ impl EngineService {
         };
         let (engine, helps, tid, mm) = (self.engine.clone(), self.helps.clone(), task_id.clone(), m.clone());
         let job = tokio::spawn(async move {
-            let run = engine.run_help_task(&mm, tid.clone(), &target, &prompt, excerpts.slices()).await;
+            let (run, reading) = engine.run_help_task(&mm, tid.clone(), &target, &prompt, excerpts.slices(), budget).await;
             let result = match run {
                 Ok(out) => {
                     let events = mm.replay().unwrap_or_default();
@@ -893,6 +917,7 @@ impl EngineService {
                 }
                 Err(e) => json!({"status": "failed", "help_id": tid, "reason": engine.secrets.redact(&e.to_string())}),
             };
+            let result = with_reading(result, &excerpts, pointers, &reading, |s| engine.secrets.redact(s));
             if let Some(r) = helps.lock().unwrap().get_mut(&tid) {
                 r.result = Some(result);
                 r.at = Instant::now();
@@ -8472,6 +8497,83 @@ mod tests {
         let events = replay_log(&delphi_core::sessions::dir(&ws_dir, "host-abcdef0123456789"));
         assert_eq!(crate::host_rpc::helps_in(&events), 4);
         assert!(events.iter().any(|e| e.kind == crate::host_rpc::HELP_EVENT && e.payload["role"] == "strategist"));
+    }
+
+    /// `specs/062` §6.5 AC-10 to AC-12: a help result reports its reading (`read`, with true counts), says `next` when the budget was
+    /// hit, notes a request with no pointers (Q-10), refuses a `reading_budget` out of range, and a span stopped at its cap answers
+    /// `unanswered` with `reason: "budget"` and what it read.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_help_result_reports_its_reading_and_what_to_ask_next() {
+        use crate::help_reading as hr;
+        let read = |i: usize| Step::tool(&format!("c{i}"), "read_file", json!({"path": format!("@project/app/src/f{i}.rs")}));
+        let steps = vec![Step::text("Plain."), read(1), read(2), read(3), Step::text("From what I read.")];
+        let f = setup(steps, 5.0, |_| {});
+        for i in 1..=3 {
+            std::fs::write(f.root.join(format!("proj/src/f{i}.rs")), format!("{}\n", "r".repeat(99)).repeat(160)).unwrap();
+        }
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            c.hello(&htok).unwrap();
+            let p = |extra: Value| {
+                let mut b = json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "need": "How do retries work?"});
+                for (k, v) in extra.as_object().unwrap() {
+                    b[k] = v.clone();
+                }
+                b
+            };
+            for bad in [json!(9_999), json!(200_001), json!("60000"), json!(1.5)] {
+                assert_eq!(rpc_code(c.call("host.request_help", p(json!({"reading_budget": bad})))), Some(code::INVALID_PARAMS), "{bad}");
+            }
+            // No pointers: half the budget, nothing read, nothing hit, and a note that pointers would have helped.
+            let r = c.call("host.request_help", p(json!({}))).unwrap();
+            assert_eq!(r["status"], "answered", "{r}");
+            assert_eq!(r["read"], json!({"excerpts": 0, "excerpt_chars": 0, "not_read": [], "tool_reads": 0, "tokens_read": 0, "budget": hr::BUDGET_NO_POINTERS, "budget_hit": false}), "{r}");
+            assert_eq!(r["pointers_note"], hr::NO_POINTERS_NOTE);
+            assert!(r.get("next").is_none(), "{r}");
+            // Three reads of 4,000 tokens against a budget of 10,000: hit, and `next` says to narrow; a pointer that names no file is listed.
+            let r = c.call("host.request_help", p(json!({"reading_budget": 10_000, "context_pointers": [{"uri": "nowhere/gone.rs#L1-L9", "reason": "r"}]}))).unwrap();
+            assert_eq!((r["status"].as_str(), r["answer"].as_str()), (Some("answered"), Some("From what I read.")), "{r}");
+            let read = &r["read"];
+            assert_eq!((read["tool_reads"].as_u64(), read["budget"].as_u64(), read["budget_hit"].as_bool(), read["excerpts"].as_u64()), (Some(3), Some(10_000), Some(true), Some(0)), "{r}");
+            assert!(read["tokens_read"].as_u64().unwrap() >= 12_000, "{r}");
+            assert_eq!(read["not_read"][0]["pointer"], "nowhere/gone.rs#L1-L9", "{r}");
+            assert_eq!(r["next"], hr::NEXT, "{r}");
+            assert!(r.get("pointers_note").is_none(), "{r}");
+        })
+        .await;
+        let events = replay_log(&delphi_core::sessions::dir(&f.engine.ws.dir, "host-abcdef0123456789"));
+        let results: Vec<_> = events.iter().filter(|e| e.kind == "tool.result").collect();
+        assert_eq!(results.len(), 3);
+        assert!(results[1].payload["content"].as_str().unwrap().ends_with(hr::NEARLY_SPENT), "the second read reaches 80 percent");
+        assert!(events.iter().any(|e| e.kind == "help.reading" && e.payload["action"] == "nearly_spent"));
+    }
+
+    /// `specs/062` §6.5 AC-11: a help span stopped at its token cap answers `unanswered`, `reason: "budget"`, with the reads it made,
+    /// instead of failing with nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_help_span_stopped_at_its_cap_is_unanswered_for_the_budget_with_its_reads() {
+        let read = |i: usize| Step::tool(&format!("c{i}"), "read_file", json!({"path": format!("@project/app/src/f{i}.rs")}));
+        // Each scripted turn spends 1,100 tokens: a cap of 2,000 lets the first read run and stops the span at its second turn.
+        let f = setup(vec![read(1), read(2), Step::text("never reached")], 5.0, |s| s.harness_token_cap = 2_000);
+        std::fs::write(f.root.join("proj/src/f1.rs"), "fn f1() {}\n").unwrap();
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            c.hello(&htok).unwrap();
+            let r = c.call("host.request_help", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "need": "What is f1?"})).unwrap();
+            assert_eq!((r["status"].as_str(), r["reason"].as_str()), (Some("unanswered"), Some("budget")), "{r}");
+            assert_eq!(r["reads"], json!(["read_file @project/app/src/f1.rs"]), "{r}");
+            assert_eq!((r["read"]["tool_reads"].as_u64(), r["read"]["budget_hit"].as_bool()), (Some(1), Some(false)), "{r}");
+            assert_eq!(r["next"], crate::help_reading::NEXT, "{r}");
+        })
+        .await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
