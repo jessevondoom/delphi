@@ -2681,3 +2681,42 @@ fn a_launch_with_no_second_factor_configured_refuses_and_a_spent_code_is_refused
     assert!(second.contains("step-up failed") && !second.contains("the authorization checks passed"), "{second}");
     assert_eq!(delphi_engine::authorization_grant::ledger_count(&s.home, &s.id).unwrap(), uses, "a refused code burned no use");
 }
+
+/// `specs/136` AC-2: a launcher that finds a running daemon it cannot attach to prints the one paragraph, with the facts of the
+/// presence file, and exits non-zero. `delphi run` with no terminal (its own session, so no controlling terminal), then a grant run.
+#[test]
+fn specs_136_ac_2_a_launcher_that_cannot_attach_prints_the_one_paragraph() {
+    use delphi_core::spawn::{connect_or_spawn, connect_or_spawn_granted, SpawnOptions};
+    use std::os::unix::process::CommandExt;
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    let _reap = common::DaemonReaper::new(&home);
+    run(&["init", "--non-interactive", "--home", home.to_str().unwrap(), "--workspace", "research"]);
+    let ws = home.join("workspaces/research");
+    let opts = SpawnOptions { home: &home, workspace: &ws, daemon_exe: Path::new(DELPHI), extra_args: vec![], prefix_args: vec!["__core".into()], own_version: Some(env!("CARGO_PKG_VERSION")) };
+    let mut at = connect_or_spawn(&opts).expect("the daemon starts");
+    assert!(at.spawned);
+    let pid = at.daemon_pid;
+    let mut cmd = Command::new(DELPHI);
+    cmd.args(["run", "say hello", "--workspace", "research", "--home", home.to_str().unwrap(), "--timeout", "20s"]).env("HOME", t.path()).env_remove("DELPHI_HOME").stdin(Stdio::null());
+    // SAFETY: setsid in the child between fork and exec leaves it with no controlling terminal.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let o = cmd.output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_ne!(o.status.code(), Some(0), "{err}");
+    let h = home.display();
+    let head = format!("Delphi is already running for workspace \"research\" (pid {pid}, since ");
+    // The daemon came from the one starter on a scratch home (`specs/137` §4.2), so its presence file says `setsid`.
+    let tail = format!(", started by setsid). Open it with: delphi --workspace research --home {h}. Stop it with: delphi daemon stop --workspace research --home {h}.");
+    assert!(err.contains(&head) && err.contains(&tail), "{err}");
+    // A grant run: its own first clause, then the same paragraph, and no daemon of its own is started.
+    let Err(e) = connect_or_spawn_granted(&opts, b"{}") else { panic!("a grant run attached to a running daemon") };
+    let e = e.to_string();
+    assert!(e.starts_with("an authorized run needs a daemon of its own. Delphi is already running for workspace \"research\" (pid ") && e.contains(&tail), "{e}");
+    let _ = at.client.call("daemon.shutdown", json!({}));
+}
