@@ -184,6 +184,8 @@ pub struct Presence {
     /// (spec 120 §13.2 item 12). Optional fields of the file: absent means nothing is known.
     pub update_available: Option<String>,
     pub restart_pending: bool,
+    /// How the daemon was started (spec 137 §4.2 item 7), as [`started_from_shown`] shows it: never anything but one of five words.
+    pub started_from: String,
 }
 
 /// A release as the daemon writes it: three numbers and nothing else. A value of any other shape is not shown.
@@ -224,6 +226,7 @@ pub fn parse_presence(bytes: &[u8], hash: &str) -> Option<Presence> {
         started: text(&v, "started", 64).unwrap_or_default(),
         update_available: release(&v, "update_available"),
         restart_pending: v.get("restart_pending").and_then(|b| b.as_bool()).unwrap_or(false),
+        started_from: started_from_shown(v.get("started_from").and_then(|s| s.as_str())).to_string(),
     })
 }
 
@@ -310,6 +313,8 @@ pub struct Found {
     /// From the presence file (spec 120 §13.2 item 12): the release the daemon found, and whether a restart is due after an update.
     pub update_available: Option<String>,
     pub restart_pending: bool,
+    /// From the presence file (spec 136 §3.1 item 5): `launchd`, `systemd`, `setsid`, `direct-authorized` or `unknown`.
+    pub started_from: String,
 }
 
 /// Whether the daemon that answered `hello` is the one that wrote `p`. A daemon names its instance in the reply; one that
@@ -373,12 +378,12 @@ pub fn discover_as(home: &Path, uid: u32) -> Vec<Found> {
                     match p {
                         Some(p) => {
                             let live = hello.as_ref().is_some_and(|h| hello_matches(h, &p));
-                            Found { hash, state: if live { State::Running } else { State::Stopped }, answers: live, workspace_name: p.workspace_name, workspace: p.workspace, home: p.home, version: p.binary_version, pid: p.pid, started: p.started, narrator_socket, app_socket, summary: None, update_available: p.update_available, restart_pending: p.restart_pending }
+                            Found { hash, state: if live { State::Running } else { State::Stopped }, answers: live, workspace_name: p.workspace_name, workspace: p.workspace, home: p.home, version: p.binary_version, pid: p.pid, started: p.started, narrator_socket, app_socket, summary: None, update_available: p.update_available, restart_pending: p.restart_pending, started_from: p.started_from }
                         }
                         None => {
                             let version = hello.as_ref().and_then(|h| h["binary_version"].as_str()).unwrap_or("").chars().filter(|c| !c.is_control()).take(64).collect();
                             let pid = hello.as_ref().and_then(|h| h["pid"].as_u64()).unwrap_or(0);
-                            Found { hash, state: State::Older, answers, workspace_name: String::new(), workspace: String::new(), home: String::new(), version, pid, started: String::new(), narrator_socket, app_socket, summary: None, update_available: None, restart_pending: false }
+                            Found { hash, state: State::Older, answers, workspace_name: String::new(), workspace: String::new(), home: String::new(), version, pid, started: String::new(), narrator_socket, app_socket, summary: None, update_available: None, restart_pending: false, started_from: "unknown".into() }
                         }
                     }
                 })
@@ -482,6 +487,202 @@ pub fn info_for(found: &Found) -> Value {
         }
     }
     minimal()
+}
+
+// ── The list of workspaces (spec 136 §3.4): the daemons `discover` found, merged by hash with a bounded scan of
+// `<home>/workspaces/`. `delphi workspaces` gives the same list (`crates/delphi-core/src/workspaces.rs`); the two programs share no
+// code, and `crates/delphi-core/src/workspaces.fixture.json` holds them equal (AC-7, AC-16). The scan reads names and file types,
+// never a file's contents.
+
+/// At most this many entries of `<home>/workspaces/` are looked at, in name order (spec 136 §3.4 item 1).
+pub const WORKSPACES_MAX: usize = 64;
+/// No more names than this are taken from one folder before they are sorted.
+const NAMES_MAX: usize = 65_536;
+
+/// The states a listed workspace is in, in the list's order (spec 136 §3.4 items 2 and 6).
+pub const WORKSPACE_STATES: [&str; 7] = ["needs you", "not checked", "working", "idle", "stopped", "older daemon", "not running"];
+
+/// The values of `started_from` shown (spec 137 §4.2 item 7).
+pub const STARTED_FROM: [&str; 4] = ["launchd", "systemd", "setsid", "direct-authorized"];
+
+/// `started_from` as it is shown (spec 136 §3.1 item 5, AC-10): one of [`STARTED_FROM`], or `unknown` for a missing value, one
+/// outside the list, one longer than 64 characters or one holding a control character.
+pub fn started_from_shown(raw: Option<&str>) -> &'static str {
+    let Some(v) = raw.filter(|v| v.len() <= 64 && !v.chars().any(char::is_control)) else { return "unknown" };
+    STARTED_FROM.iter().copied().find(|s| *s == v).unwrap_or("unknown")
+}
+
+/// One value quoted for a POSIX shell (spec 136 §3.3 item 4), as `delphi_core::presence::shell_quote` quotes it: as it is when it
+/// holds only characters no shell treats specially and begins with neither `~` nor `-`, otherwise in single quotes, each `'`
+/// inside written as `'\''`.
+pub fn shell_quote(v: &str) -> String {
+    let plain = !v.is_empty() && !v.starts_with(['~', '-']) && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/' | b'@' | b'%' | b'+' | b'=' | b':' | b','));
+    if plain {
+        v.to_string()
+    } else {
+        format!("'{}'", v.replace('\'', r"'\''"))
+    }
+}
+
+/// The selector a copied command names a workspace with (spec 136 §3.3 item 4), as `delphi_core::presence::selector` builds it:
+/// `--workspace <name>`, plus `--home <home>` when `home` is not `default_home`; `None` for a workspace outside `<home>/workspaces/`.
+pub fn selector(name: &str, in_home: bool, home: &Path, default_home: Option<&Path>) -> Option<String> {
+    if !in_home || name.is_empty() {
+        return None;
+    }
+    let mut s = format!("--workspace {}", shell_quote(name));
+    if default_home != Some(home) {
+        s.push_str(&format!(" --home {}", shell_quote(&home.to_string_lossy())));
+    }
+    Some(s)
+}
+
+/// The names of a folder's entries in name order, at most [`NAMES_MAX`] of them. Only names are read.
+fn entry_names(dir: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir).into_iter().flatten().flatten().take(NAMES_MAX).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    v.sort();
+    v
+}
+
+/// The workspaces of `<home>/workspaces/`: of the first `max` entries in name order, the directories (not symbolic links) owned by
+/// `uid` that hold a regular `config.toml`, as (name, path); and how many entries were past `max` and not looked at.
+pub fn scan_folders(home: &Path, uid: u32, max: usize) -> (Vec<(String, PathBuf)>, usize) {
+    let root = home.join("workspaces");
+    let all = entry_names(&root);
+    let cut = all.len().saturating_sub(max);
+    let found = all
+        .into_iter()
+        .take(max)
+        .filter_map(|name| {
+            let path = root.join(&name);
+            let meta = std::fs::symlink_metadata(&path).ok()?;
+            let config = std::fs::symlink_metadata(path.join("config.toml")).ok()?;
+            (meta.file_type().is_dir() && meta.uid() == uid && config.file_type().is_file()).then_some((name, path))
+        })
+        .collect();
+    (found, cut)
+}
+
+/// The hashes of the run folder's presence files and narrator sockets that [`scan`] did not look at: past [`RUN_ENTRIES_MAX`].
+fn run_cut(home: &Path) -> std::collections::BTreeSet<String> {
+    let run = home.join("run");
+    let (mut files, mut sockets, mut cut) = (0, 0, std::collections::BTreeSet::new());
+    for name in entry_names(&run) {
+        if let Some(hash) = name.strip_suffix(".json").filter(|h| is_hash(h)) {
+            files += 1;
+            if files > RUN_ENTRIES_MAX {
+                cut.insert(hash.to_string());
+            }
+        } else if let Some(hash) = name.strip_suffix(".narrator.sock").filter(|h| is_hash(h)) {
+            sockets += 1;
+            if sockets > RUN_ENTRIES_MAX {
+                cut.insert(hash.to_string());
+            }
+        }
+    }
+    cut
+}
+
+/// The hash `delphi_core::spawn::workspace_hash` names a workspace's files with.
+fn workspace_hash(path: &Path) -> Option<String> {
+    let canon = std::fs::canonicalize(path).ok()?;
+    Some(blake3::hash(canon.as_os_str().as_encoded_bytes()).to_hex()[..12].to_string())
+}
+
+/// One workspace of the list, with the fields `delphi workspaces --json` gives. Shown as text; nothing in it is run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Workspace {
+    pub hash: String,
+    pub name: String,
+    /// One of [`WORKSPACE_STATES`].
+    pub state: &'static str,
+    pub path: String,
+    pub version: Option<String>,
+    /// Approvals, agents waiting on the operator and escalations; `None` when the daemon was not asked or is not running.
+    pub needs_you: Option<u32>,
+    pub started_from: Option<String>,
+    pub pid: Option<u64>,
+    pub selector: Option<String>,
+    pub command: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WorkspaceList {
+    pub home: String,
+    pub workspaces: Vec<Workspace>,
+    /// Entries past a limit that were not looked at (spec 136 §3.4 item 6).
+    pub not_shown: usize,
+    /// The list's last line when `not_shown` is not 0: the count, and `delphi workspaces`.
+    pub overflow: Option<String>,
+}
+
+/// The last line of a list a limit cut, as `delphi_core::workspaces::overflow_line` words it.
+pub fn overflow_line(not_shown: usize) -> Option<String> {
+    (not_shown > 0).then(|| format!("{not_shown} more not shown: the list stops at its limit. `delphi workspaces` reads up to 1,024."))
+}
+
+fn one_component(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains('/') && !name.contains('\0')
+}
+
+/// The list for `home` (spec 136 §3.4) from what [`discover_as`] found, with the summaries [`add_summaries`] added: a running daemon
+/// without one is `not checked`, never `idle`, and so is a folder whose daemon's files were past the run folder's limit.
+pub fn workspaces_from(home: &Path, default_home: Option<&Path>, uid: u32, found: &[Found]) -> WorkspaceList {
+    let (folders, folders_cut) = scan_folders(home, uid, WORKSPACES_MAX);
+    let cut = run_cut(home);
+    let ws_root = std::fs::canonicalize(home.join("workspaces")).ok();
+    let mut by_hash: BTreeMap<String, (String, PathBuf)> = folders.into_iter().filter_map(|(n, p)| workspace_hash(&p).map(|h| (h, (n, p)))).collect();
+    let command = |s: &Option<String>| s.as_ref().map(|s| format!("delphi {s}"));
+    let mut out = Vec::new();
+    for f in found {
+        let folder = by_hash.remove(&f.hash);
+        let name = folder.as_ref().map(|(n, _)| n.clone()).unwrap_or_else(|| f.workspace_name.clone());
+        let path = folder.as_ref().map(|(_, p)| p.to_string_lossy().into_owned()).unwrap_or_else(|| f.workspace.clone());
+        let in_home = folder.is_some() || (one_component(&name) && ws_root.as_ref().is_some_and(|r| std::fs::canonicalize(r.join(&name)).is_ok_and(|c| c == Path::new(&f.workspace))));
+        let summary = f.summary.as_ref();
+        let needs = |s: &Summary| s.approvals + s.waiting + s.escalated;
+        let state = match f.state {
+            State::Running => match summary {
+                Some(s) if needs(s) > 0 => "needs you",
+                Some(s) if s.running > 0 => "working",
+                Some(_) => "idle",
+                None => "not checked",
+            },
+            State::Stopped => "stopped",
+            State::Older => "older daemon",
+        };
+        let selector = selector(&name, in_home, home, default_home);
+        out.push(Workspace {
+            hash: f.hash.clone(),
+            name,
+            state,
+            path,
+            version: (!f.version.is_empty()).then(|| f.version.clone()),
+            needs_you: if f.state == State::Running { summary.map(needs) } else { None },
+            started_from: (f.state != State::Older).then(|| f.started_from.clone()),
+            pid: (f.pid != 0).then_some(f.pid),
+            command: command(&selector),
+            selector,
+        });
+    }
+    let mut cut_shown = 0;
+    for (hash, (name, path)) in by_hash {
+        let unread = cut.contains(&hash);
+        cut_shown += unread as usize;
+        let selector = selector(&name, true, home, default_home);
+        out.push(Workspace { hash, name, state: if unread { "not checked" } else { "not running" }, path: path.to_string_lossy().into_owned(), version: None, needs_you: None, started_from: None, pid: None, command: command(&selector), selector });
+    }
+    out.sort_by(|a, b| {
+        let rank = |w: &Workspace| WORKSPACE_STATES.iter().position(|s| *s == w.state).unwrap_or(WORKSPACE_STATES.len());
+        (rank(a), &a.name, &a.hash).cmp(&(rank(b), &b.name, &b.hash))
+    });
+    let not_shown = folders_cut + cut.len().saturating_sub(cut_shown);
+    WorkspaceList { home: home.to_string_lossy().into_owned(), workspaces: out, not_shown, overflow: overflow_line(not_shown) }
+}
+
+/// The home a copied command need not name: `~/.delphi`.
+pub fn default_home() -> Option<PathBuf> {
+    env_path("HOME").map(|h| h.join(".delphi"))
 }
 
 /// A document's place on disk: `rel` (a path the daemon gave, relative to the workspace) under `root`, only when it names a
@@ -873,6 +1074,7 @@ mod discovery_tests {
             summary: None,
             update_available: None,
             restart_pending: false,
+            started_from: "unknown".into(),
         };
         assert_eq!(start_choice(&[], None), Start::Locate);
         assert_eq!(start_choice(&[f(A, false)], None), Start::Locate);
@@ -881,5 +1083,267 @@ mod discovery_tests {
         assert_eq!(start_choice(&[f(A, true), f(B, true)], Some("beta")), Start::Locate);
         assert_eq!(start_choice(&[f(A, true), f(B, true)], Some("")), Start::Ask);
         assert!(plain_name("default") && plain_name("my.ws_1-b") && !plain_name("-rf") && !plain_name("..") && !plain_name("a b") && !plain_name("a/b") && !plain_name(""));
+    }
+}
+
+/// Spec 136 §3.4: the app's `workspaces` read, held equal to `delphi workspaces` by the fixture both sides build.
+#[cfg(test)]
+mod workspaces_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+
+    const FIXTURE: &str = include_str!("../../../crates/delphi-core/src/workspaces.fixture.json");
+
+    /// This user's id: the owner of a folder the test makes.
+    fn uid() -> u32 {
+        operator_uid(tempfile::tempdir().unwrap().path()).unwrap()
+    }
+
+    /// A narrator socket that answers `auth.issue`, `hello` (with `pid` and no instance) and `observe.state` with `state`.
+    fn fake(path: &Path, pid: u64, state: Value) {
+        let listener = UnixListener::bind(path).unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let state = state.clone();
+                std::thread::spawn(move || {
+                    let mut out = stream.try_clone().unwrap();
+                    for line in BufReader::new(stream).lines() {
+                        let Ok(line) = line else { return };
+                        let req: Value = serde_json::from_str(&line).unwrap();
+                        let result = match req["method"].as_str().unwrap() {
+                            "auth.issue" => json!({"token": "t", "scope": "narrator"}),
+                            "hello" => json!({"protocol_version": 1, "binary_version": "0.6.5", "scope": "narrator", "pid": pid}),
+                            "observe.state" => state.clone(),
+                            m => json!({"echo": m}),
+                        };
+                        if writeln!(out, "{}", json!({"jsonrpc": "2.0", "id": req["id"], "result": result})).is_err() {
+                            return;
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    /// A daemon of `workspace`: a presence file as the daemon writes it and, unless `state` is `None`, a narrator socket.
+    fn daemon(home: &Path, workspace: &Path, pid: u64, state: Option<Value>, started_from: Option<&str>) {
+        let hash = workspace_hash(workspace).unwrap();
+        let run = home.join("run");
+        std::fs::create_dir_all(&run).unwrap();
+        let canon = std::fs::canonicalize(workspace).unwrap();
+        let mut body = json!({
+            "version": 1, "instance": "0123456789abcdef0123456789abcdef", "pid": pid, "binary_version": "0.6.5", "workspace": canon,
+            "workspace_name": canon.file_name().unwrap().to_string_lossy(), "home": home, "started": "2026-12-01T09:14:00Z",
+            "narrator_socket": run.join(format!("{hash}.narrator.sock")), "app_socket": run.join(format!("{hash}.app.sock")),
+        });
+        if let Some(s) = started_from {
+            body["started_from"] = json!(s);
+        }
+        let file = run.join(format!("{hash}.json"));
+        std::fs::write(&file, body.to_string()).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        if let Some(state) = state {
+            fake(&run.join(format!("{hash}.narrator.sock")), pid, state);
+        }
+    }
+
+    fn workspace(root: &Path, name: &str) -> PathBuf {
+        let d = root.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("config.toml"), "").unwrap();
+        d
+    }
+
+    /// The shared fixture home under `tmp`, built as `crates/delphi-core/src/workspaces/tests.rs` builds it.
+    fn build_fixture(tmp: &Path, fx: &Value) -> PathBuf {
+        let home = tmp.join("home");
+        let root = home.join("workspaces");
+        std::fs::create_dir_all(&root).unwrap();
+        let mut pid = 40_000;
+        let mut add_daemon = |ws: &Path, d: &Value| {
+            pid += 1;
+            let state = (!d["stale"].as_bool().unwrap_or(false)).then(|| d["state"].clone());
+            daemon(&home, ws, pid, state, d["started_from"].as_str());
+        };
+        for e in fx["entries"].as_array().unwrap() {
+            let name = e["name"].as_str().unwrap();
+            let path = root.join(name);
+            match e["kind"].as_str().unwrap() {
+                "workspace" => {
+                    workspace(&root, name);
+                }
+                "link" => {
+                    let real = workspace(tmp, "linked-target");
+                    std::os::unix::fs::symlink(real, &path).unwrap();
+                }
+                "file" => std::fs::write(&path, "").unwrap(),
+                "no-config" => std::fs::create_dir_all(&path).unwrap(),
+                "config-dir" => std::fs::create_dir_all(path.join("config.toml")).unwrap(),
+                "config-link" => {
+                    std::fs::create_dir_all(&path).unwrap();
+                    std::fs::write(tmp.join("elsewhere.toml"), "").unwrap();
+                    std::os::unix::fs::symlink(tmp.join("elsewhere.toml"), path.join("config.toml")).unwrap();
+                }
+                k => panic!("unknown kind {k}"),
+            }
+            if e["daemon"].is_object() {
+                add_daemon(&path, &e["daemon"]);
+            }
+        }
+        let n = &fx["numbered"];
+        for i in 0..n["count"].as_u64().unwrap() {
+            workspace(&root, &format!("{}{i:02}", n["prefix"].as_str().unwrap()));
+        }
+        let o = &fx["outside"];
+        let outside = tmp.join(o["name"].as_str().unwrap());
+        std::fs::create_dir_all(&outside).unwrap();
+        add_daemon(&outside, &o["daemon"]);
+        home
+    }
+
+    fn normalized(l: &WorkspaceList, tmp: &Path, home: &Path) -> Vec<Value> {
+        let canon_tmp = std::fs::canonicalize(tmp).unwrap();
+        let fix = |s: &str| s.replace(&*home.to_string_lossy(), "<home>").replace(&*canon_tmp.to_string_lossy(), "<tmp>").replace(&*tmp.to_string_lossy(), "<tmp>");
+        l.workspaces
+            .iter()
+            .map(|e| json!({"name": e.name, "state": e.state, "needs_you": e.needs_you, "version": e.version, "started_from": e.started_from, "path": fix(&e.path), "command": e.command.as_deref().map(fix)}))
+            .collect()
+    }
+
+    fn expected(fx: &Value) -> Vec<Value> {
+        let mut v: Vec<Value> = fx["expected"].as_array().unwrap().clone();
+        let prefix = fx["numbered"]["prefix"].as_str().unwrap();
+        for i in 0..fx["expected_numbered"]["count"].as_u64().unwrap() {
+            let name = format!("{prefix}{i:02}");
+            v.push(json!({"name": name, "state": fx["expected_numbered"]["state"], "needs_you": null, "version": null, "started_from": null, "path": format!("<home>/workspaces/{name}"), "command": format!("delphi --workspace {name} --home <home>")}));
+        }
+        v
+    }
+
+    /// What the window is given: discovery, the summaries of the first eight, the merge.
+    fn read(home: &Path) -> WorkspaceList {
+        let mut found = discover_as(home, uid());
+        add_summaries(&mut found, &mut SummaryCache::new());
+        workspaces_from(home, None, uid(), &found)
+    }
+
+    #[test]
+    fn specs_136_ac_7_the_list_of_the_shared_fixture_home_is_the_expected_one() {
+        let fx: Value = serde_json::from_str(FIXTURE).unwrap();
+        assert_eq!(fx["limit"].as_u64(), Some(WORKSPACES_MAX as u64), "the fixture is written for this limit");
+        let t = tempfile::tempdir().unwrap();
+        let home = build_fixture(t.path(), &fx);
+        let l = read(&home);
+        assert_eq!(normalized(&l, t.path(), &home), expected(&fx));
+        assert_eq!(l.not_shown, fx["not_shown"].as_u64().unwrap() as usize, "the 65th entry is past the limit");
+        for skipped in ["w-54", "b-link", "c-file", "d-bare", "e-cfgdir", "e-cfglink"] {
+            assert!(!l.workspaces.iter().any(|e| e.name == skipped), "{skipped}");
+        }
+    }
+
+    #[test]
+    fn specs_136_ac_7_a_folder_owned_by_another_user_is_skipped() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        workspace(&home.join("workspaces"), "mine");
+        assert_eq!(scan_folders(&home, uid(), 64).0.len(), 1);
+        assert!(scan_folders(&home, uid().wrapping_add(1), 64).0.is_empty());
+        if uid() == 0 {
+            let theirs = workspace(&home.join("workspaces"), "theirs");
+            std::os::unix::fs::chown(&theirs, Some(1), None).unwrap();
+            assert_eq!(scan_folders(&home, 0, 64).0.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["mine"]);
+        }
+        assert_eq!(scan_folders(&t.path().join("none"), uid(), 64), (Vec::new(), 0));
+    }
+
+    #[test]
+    fn specs_136_ac_10b_started_from_is_shown_only_as_one_of_five_words() {
+        for v in STARTED_FROM {
+            assert_eq!(started_from_shown(Some(v)), v);
+        }
+        let long = "launchd".repeat(10);
+        for bad in [None, Some(""), Some("cron"), Some("LAUNCHD"), Some("launchd\n"), Some("launchd\u{1b}[31m"), Some(long.as_str()), Some(" launchd")] {
+            assert_eq!(started_from_shown(bad), "unknown", "{bad:?}");
+        }
+        // Through the presence file's parser: the value is never carried as it was written.
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let a = workspace(&home.join("workspaces"), "a");
+        let b = workspace(&home.join("workspaces"), "b");
+        let c = workspace(&home.join("workspaces"), "c");
+        daemon(&home, &a, 41_001, Some(json!({})), Some("setsid"));
+        daemon(&home, &b, 41_002, Some(json!({})), Some("\u{1b}]0;owned\u{7}"));
+        daemon(&home, &c, 41_003, Some(json!({})), None);
+        let l = read(&home);
+        let got: Vec<(&str, Option<&str>)> = l.workspaces.iter().map(|e| (e.name.as_str(), e.started_from.as_deref())).collect();
+        assert_eq!(got, [("a", Some("setsid")), ("b", Some("unknown")), ("c", Some("unknown"))]);
+    }
+
+    fn argv_of(text: &str) -> Vec<String> {
+        let rest = text.strip_prefix("delphi ").expect("a command begins with delphi");
+        let script = format!("for a in {rest}; do printf '%s\\0' \"$a\"; done");
+        let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).output().unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap().split_terminator('\0').map(String::from).collect()
+    }
+
+    /// The same names and homes as `delphi workspaces`'s test (`crates/delphi-core/src/workspaces/tests.rs`).
+    #[test]
+    fn specs_136_ac_16_every_command_reaches_its_workspace_and_home_through_a_shell() {
+        let fx: Value = serde_json::from_str(FIXTURE).unwrap();
+        let homes = [Path::new("/srv/o/.delphi"), Path::new("/tmp/my home/it's $HOME"), Path::new("/h/-x")];
+        let default = Path::new("/srv/o/.delphi");
+        let mut names: Vec<String> = fx["entries"].as_array().unwrap().iter().filter(|e| e["kind"] == "workspace").map(|e| e["name"].as_str().unwrap().to_string()).collect();
+        names.extend(["research", "a\\b", "x;rm -rf ~", "`id`", "*", "~", "tab\there", "new\nline", "--home"].map(String::from));
+        for home in homes {
+            for name in &names {
+                let sel = selector(name, true, home, Some(default)).unwrap();
+                let mut want = vec!["--workspace".to_string(), name.clone()];
+                if home != default {
+                    want.extend(["--home".to_string(), home.to_string_lossy().into_owned()]);
+                }
+                assert_eq!(argv_of(&format!("delphi {sel}")), want, "{name:?} in {home:?}: {sel}");
+            }
+        }
+        assert_eq!(selector("research", true, default, Some(default)).unwrap(), "--workspace research");
+        assert_eq!(selector("-dash", true, default, Some(default)).unwrap(), "--workspace '-dash'");
+        assert_eq!(selector("research", false, default, Some(default)), None);
+        assert_eq!(selector("", true, default, Some(default)), None);
+        assert_eq!(selector("r", true, default, None).unwrap(), "--workspace r --home /srv/o/.delphi");
+    }
+
+    #[test]
+    fn specs_136_ac_17a_nothing_unchecked_is_idle_and_the_overflow_line_names_the_count_and_the_command() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let root = home.join("workspaces");
+        let dirs: Vec<PathBuf> = (0..70).map(|i| workspace(&root, &format!("ws-{i:02}"))).collect();
+        for (i, d) in dirs.iter().take(10).enumerate() {
+            daemon(&home, d, 42_000 + i as u64, Some(json!({})), Some("launchd"));
+        }
+        let l = read(&home);
+        let count = |s: &str| l.workspaces.iter().filter(|e| e.state == s).count();
+        assert_eq!((count("idle"), count("not checked"), count("not running")), (8, 2, 54));
+        assert!(l.workspaces.iter().filter(|e| e.state == "not checked").all(|e| e.needs_you.is_none()));
+        let first_unchecked = l.workspaces.iter().position(|e| e.state == "not checked").unwrap();
+        assert!(l.workspaces[..first_unchecked].iter().all(|e| e.state == "needs you"));
+        assert_eq!(l.not_shown, 6);
+        let line = l.overflow.clone().unwrap();
+        assert!(line.starts_with("6 more not shown") && line.contains("`delphi workspaces`"), "{line}");
+
+        // A daemon whose presence file is past the run folder's 32 is not read: its folder is `not checked`, never `not running`.
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let root = home.join("workspaces");
+        let dirs: Vec<PathBuf> = (0..36).map(|i| workspace(&root, &format!("ws-{i:02}"))).collect();
+        for (i, d) in dirs.iter().enumerate() {
+            daemon(&home, d, 43_000 + i as u64, None, None);
+        }
+        let l = read(&home);
+        let count = |s: &str| l.workspaces.iter().filter(|e| e.state == s).count();
+        assert_eq!((count("stopped"), count("not checked"), count("not running")), (32, 4, 0));
+        assert_eq!(l.not_shown, 0, "every cut daemon has a folder that is shown");
     }
 }

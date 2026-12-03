@@ -33,6 +33,10 @@ pub struct Presence {
     /// new file.
     #[serde(default, skip_serializing_if = "is_false")]
     pub restart_pending: bool,
+    /// How the daemon was started, as spec 137 §4.2 item 7 writes it. Untrusted display text (`specs/136` §3.1 item 5): read only
+    /// through [`started_from_shown`]. An optional field: `version` stays 1, and a file without it is a daemon from before 137.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_from: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -55,6 +59,7 @@ impl Presence {
             app_socket: layout.app_sock.to_string_lossy().into_owned(),
             update_available: None,
             restart_pending: false,
+            started_from: None,
         }
     }
 }
@@ -91,6 +96,43 @@ pub fn read(path: &Path) -> Option<Presence> {
     (&mut f).take(MAX_BYTES + 1).read_to_string(&mut text).ok()?;
     let p: Presence = serde_json::from_str(&text).ok()?;
     (p.version == VERSION).then_some(p)
+}
+
+/// The values of `started_from` a reader shows (spec 137 §4.2 item 7); every other value is shown as `unknown`.
+pub const STARTED_FROM: [&str; 4] = ["launchd", "systemd", "setsid", "direct-authorized"];
+
+/// `started_from` as every reader shows it (`specs/136` §3.1 item 5, AC-10): one of [`STARTED_FROM`], or `unknown` for a missing
+/// value, one outside the list, one longer than 64 characters or one holding a control character. Only ever text.
+pub fn started_from_shown(raw: Option<&str>) -> &'static str {
+    let Some(v) = raw.filter(|v| v.len() <= 64 && !v.chars().any(char::is_control)) else { return "unknown" };
+    STARTED_FROM.iter().copied().find(|s| *s == v).unwrap_or("unknown")
+}
+
+/// One value quoted for a POSIX shell (`specs/136` §3.3 item 4): as it is when it holds only characters no shell treats specially
+/// and begins with neither `~` nor `-` (a leading `-` is quoted so a reader sees a value, not an option), otherwise in single
+/// quotes, each `'` inside written as `'\''`.
+pub fn shell_quote(v: &str) -> String {
+    let plain = !v.is_empty() && !v.starts_with(['~', '-']) && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/' | b'@' | b'%' | b'+' | b'=' | b':' | b','));
+    if plain {
+        v.to_string()
+    } else {
+        format!("'{}'", v.replace('\'', r"'\''"))
+    }
+}
+
+/// The selector every printed or copied command names a workspace with (`specs/136` §3.3 item 4): `--workspace <name>`, plus
+/// `--home <home>` when `home` is not `default_home` (`~/.delphi`), each value quoted for a POSIX shell. `None` for a workspace
+/// that is not `<home>/workspaces/<name>` (`in_home` false), because no `--workspace` value reaches it: it is shown by its path
+/// only. The app holds its own copy (`app/src-tauri/src/locate.rs`), kept equal by `workspaces.fixture.json`.
+pub fn selector(name: &str, in_home: bool, home: &Path, default_home: Option<&Path>) -> Option<String> {
+    if !in_home || name.is_empty() {
+        return None;
+    }
+    let mut s = format!("--workspace {}", shell_quote(name));
+    if default_home != Some(home) {
+        s.push_str(&format!(" --home {}", shell_quote(&home.to_string_lossy())));
+    }
+    Some(s)
 }
 
 #[cfg(test)]
