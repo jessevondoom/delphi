@@ -1749,7 +1749,7 @@ fn cmd_workspaces(args: &[String]) -> i32 {
     }
     let home = home::delphi_home(flag(args, "--home").as_deref());
     // The home a copied command need not name: `~/.delphi`.
-    let default_home = std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute()).map(|h| h.join(".delphi"));
+    let default_home = delphi_core::presence::default_home();
     let l = delphi_core::workspaces::list(&home, default_home.as_deref());
     if args.iter().any(|a| a == "--json") {
         println!("{}", serde_json::to_string_pretty(&l).unwrap_or_default());

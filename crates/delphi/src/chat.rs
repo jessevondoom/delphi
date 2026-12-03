@@ -596,6 +596,20 @@ pub(crate) fn rpc_error(e: &ClientError) -> String {
     }
 }
 
+/// The paragraph a launcher prints when a daemon runs for the workspace and this process cannot attach to it (`specs/136` §3.1
+/// item 4), from the daemon's presence file.
+pub(crate) fn already_running(home: &Path, ws_dir: &Path) -> String {
+    delphi_core::presence::already_running(home, ws_dir, delphi_core::presence::default_home().as_deref())
+}
+
+/// [`rpc_error`] for a console that starts or joins the daemon: a refusal for want of a terminal is the paragraph above.
+fn attach_error(home: &Path, ws_dir: &Path, e: &ClientError) -> String {
+    match e {
+        ClientError::Rpc { code: c, .. } if *c == delphi_core::proto::code::TTY_REQUIRED => already_running(home, ws_dir),
+        other => rpc_error(other),
+    }
+}
+
 fn reader(mut ev: Client, shared: Arc<Shared>) {
     loop {
         match ev.next_notification() {
@@ -691,7 +705,7 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
     let mut attached = match connect_or_spawn(&SpawnOptions { home, workspace: ws_dir, daemon_exe: &exe, extra_args: vec![], prefix_args: vec!["__core".into()], own_version: Some(env!("CARGO_PKG_VERSION")) }) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("delphi chat: {}", rpc_error(&e));
+            eprintln!("delphi chat: {}", attach_error(home, ws_dir, &e));
             return Err(1);
         }
     };
@@ -1028,7 +1042,7 @@ pub fn launch_ui(ui: &Path, home: &Path, ws_dir: &Path, mission: Option<String>,
             }
         }
         Err(e) => {
-            eprintln!("delphi chat: {}", rpc_error(&e));
+            eprintln!("delphi chat: {}", attach_error(home, ws_dir, &e));
             return 1;
         }
     }

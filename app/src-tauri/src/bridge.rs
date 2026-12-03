@@ -51,8 +51,9 @@ type Loaded = Result<Option<AppKey>, String>;
 /// Where the bridge sends what the window should know. The app's is the window; a test's is a channel.
 pub trait Sink: Send + Sync + 'static {
     fn conn(&self, c: &Conn);
-    /// Persisted events (`event` notifications), in order.
-    fn events(&self, batch: Vec<Value>);
+    /// Persisted events (`event` notifications), in order, with the hash of the daemon they came from (spec 136 §3.4 item 7; empty
+    /// when the socket's name carries none).
+    fn events(&self, from: &str, batch: Vec<Value>);
     /// A live text frame (`delta.frame`): never persisted, only for text that is still being written.
     fn frame(&self, frame: Value);
     /// The daemon dropped notifications for this client: ask for the state again.
@@ -513,6 +514,9 @@ impl Bridge {
     /// Read notifications until the connection is lost. Events that arrive close together go to the window as one batch.
     fn pump(&self, events: &mut Client, sink: &dyn Sink) -> Error {
         let mut batch: Vec<Value> = Vec::new();
+        // The daemon this connection is to: every batch it forwards is tagged with it, so the window can drop one that arrives
+        // after it switched away (spec 136 §3.4 item 7).
+        let from = self.current().unwrap_or_default();
         loop {
             if self.stop.load(Ordering::SeqCst) || self.switch.load(Ordering::SeqCst) || self.reattach.load(Ordering::SeqCst) {
                 return Error::Closed;
@@ -523,7 +527,7 @@ impl Bridge {
                 Ok(n) => n,
                 Err(e) => {
                     if !batch.is_empty() {
-                        sink.events(std::mem::take(&mut batch));
+                        sink.events(&from, std::mem::take(&mut batch));
                     }
                     return e;
                 }
@@ -531,21 +535,21 @@ impl Bridge {
             match next {
                 None => {
                     if !batch.is_empty() {
-                        sink.events(std::mem::take(&mut batch));
+                        sink.events(&from, std::mem::take(&mut batch));
                     }
                 }
                 Some(mut n) => match n["method"].as_str() {
                     Some("event") => {
                         batch.push(n["params"].take());
                         if batch.len() >= BATCH_MAX {
-                            sink.events(std::mem::take(&mut batch));
+                            sink.events(&from, std::mem::take(&mut batch));
                         }
                     }
                     // Anything that is not an event goes out after the events that came before it, so the window sees the
                     // daemon's order.
                     other => {
                         if !batch.is_empty() {
-                            sink.events(std::mem::take(&mut batch));
+                            sink.events(&from, std::mem::take(&mut batch));
                         }
                         match other {
                             Some("delta.frame") => sink.frame(n["params"].take()),
@@ -663,6 +667,8 @@ mod tests {
     enum Got {
         Conn(bool, String),
         Events(Vec<Value>),
+        /// The daemon the next `Events` came from.
+        From(String),
         Frame(Value),
         Resync,
     }
@@ -671,8 +677,10 @@ mod tests {
         fn conn(&self, c: &Conn) {
             let _ = self.0.lock().unwrap().send(Got::Conn(c.connected, c.detail.clone()));
         }
-        fn events(&self, batch: Vec<Value>) {
-            let _ = self.0.lock().unwrap().send(Got::Events(batch));
+        fn events(&self, from: &str, batch: Vec<Value>) {
+            let tx = self.0.lock().unwrap();
+            let _ = tx.send(Got::From(from.to_string()));
+            let _ = tx.send(Got::Events(batch));
         }
         fn frame(&self, frame: Value) {
             let _ = self.0.lock().unwrap().send(Got::Frame(frame));
@@ -738,6 +746,18 @@ mod tests {
         let refused = bridge.call(Method::KbGet, json!({"target": "/v1/doc"})).unwrap_err();
         assert!(refused.contains("-32001") && refused.contains("refused for the test"), "{refused}");
         assert_eq!(bridge.call(Method::Ping, json!({})).unwrap(), json!({"echo": "session.ping"}));
+        bridge.stop();
+    }
+
+    /// Spec 136 §3.4 item 7, AC-17 (b): every batch of events goes to the window tagged with the hash of the daemon it came from.
+    #[test]
+    fn specs_136_ac_17b_each_batch_is_tagged_with_the_daemon_it_came_from() {
+        let t = tempfile::tempdir().unwrap();
+        let sock = t.path().join("a1b2c3d4e5f6.narrator.sock");
+        daemon(&sock, Arc::default(), vec![json!({"jsonrpc": "2.0", "method": "event", "params": {"seq": 1}})], false);
+        let (bridge, rx) = start(sock);
+        assert_eq!(wait_for(&rx, |g| matches!(g, Got::From(_))), Got::From("a1b2c3d4e5f6".into()));
+        assert_eq!(wait_for(&rx, |g| matches!(g, Got::Events(_))), Got::Events(vec![json!({"seq": 1})]));
         bridge.stop();
     }
 

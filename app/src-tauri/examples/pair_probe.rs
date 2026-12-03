@@ -25,7 +25,7 @@ impl Sink for Report {
     fn conn(&self, c: &Conn) {
         let _ = self.0.lock().unwrap().send(c.clone());
     }
-    fn events(&self, _: Vec<Value>) {}
+    fn events(&self, _: &str, _: Vec<Value>) {}
     fn frame(&self, _: Value) {}
     fn resync(&self) {}
 }
