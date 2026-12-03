@@ -3061,7 +3061,7 @@ impl Engine {
         let started = std::time::Instant::now();
         let mut reraised_from: Option<String> = None;
         loop {
-            let req = Request { approval_id: String::new(), task_id: who.task_id.to_string(), span_id: who.span_id.to_string(), role: who.role.to_string(), tier, tool: tool.into(), pattern: pattern.into(), worktree: None, summary: summary.into(), payload: payload.clone(), payload_blake3: payload_blake3(payload), timeout: base_timeout };
+            let req = Request { approval_id: String::new(), task_id: who.task_id.to_string(), span_id: who.span_id.to_string(), role: who.role.to_string(), tier, tool: tool.into(), pattern: pattern.into(), worktree: None, summary: summary.into(), payload: payload.clone(), payload_blake3: payload_blake3(payload), timeout: base_timeout, workspace: String::new() };
             let waiting = self.broker.request(req);
             let id = waiting.approval_id.clone();
             // Spec 103 M4: remember which mission this card belongs to (a card record names only its task), so the relay's card list and its

@@ -101,9 +101,17 @@ pub enum ResolveFail {
     Down(String),
 }
 
+/// What an answer is bound to (`specs/137` section 2 item 4): the card, its workspace and the hash of the exact action it showed.
+/// The daemon refuses an answer whose card is gone, whose workspace is another, or whose action changed.
+pub struct Bound<'a> {
+    pub approval_id: &'a str,
+    pub workspace: &'a str,
+    pub payload_blake3: &'a str,
+}
+
 /// The relay's view of the daemon.
 pub trait Daemon {
-    fn resolve(&mut self, approval_id: &str, payload_blake3: &str, allow: bool, channel: &str, sender: &str, totp: Option<&str>) -> Result<(), ResolveFail>;
+    fn resolve(&mut self, card: Bound<'_>, allow: bool, channel: &str, sender: &str, totp: Option<&str>) -> Result<(), ResolveFail>;
 }
 
 #[derive(Debug, PartialEq)]
@@ -154,6 +162,7 @@ pub fn parse_verdict(line: &str) -> Option<(Verdict, String)> {
 
 struct Outstanding {
     approval_id: String,
+    workspace: String,
     payload_blake3: String,
     token_hash: String,
     tier_red: bool,
@@ -307,7 +316,7 @@ impl<C: Channel, D: Daemon> Relay<C, D> {
         match self.chan.send(&m) {
             Ok(()) => {
                 let secs = p["timeout_secs"].as_u64().unwrap_or(600);
-                self.out.insert(id.clone(), Outstanding { approval_id: id, payload_blake3: p["payload_blake3"].as_str().unwrap_or("").into(), token_hash: token_hash(&token), tier_red: red, expires: now + Duration::from_secs(secs + 30) });
+                self.out.insert(id.clone(), Outstanding { approval_id: id, workspace: p["workspace"].as_str().unwrap_or("").into(), payload_blake3: p["payload_blake3"].as_str().unwrap_or("").into(), token_hash: token_hash(&token), tier_red: red, expires: now + Duration::from_secs(secs + 30) });
             }
             Err(e) => self.note(format!("could not send card {}: {}", id, e)),
         }
@@ -378,7 +387,7 @@ impl<C: Channel, D: Daemon> Relay<C, D> {
         // Single use: the code is gone whatever happens next.
         let Some(o) = self.out.remove(&key) else { return Handled::Ignored("unknown or used token") };
         let forwarded = if allow && red { totp.as_deref() } else { None };
-        match self.daemon.resolve(&o.approval_id, &o.payload_blake3, allow, &self.cfg.channel, &m.sender, forwarded) {
+        match self.daemon.resolve(Bound { approval_id: &o.approval_id, workspace: &o.workspace, payload_blake3: &o.payload_blake3 }, allow, &self.cfg.channel, &m.sender, forwarded) {
             Ok(()) => Handled::Answered { approval_id: o.approval_id, allow },
             Err(ResolveFail::Gone(why)) => {
                 self.notify(&format!("[delphi:{}] too late", o.approval_id), &format!("That card was no longer waiting ({}). Nothing changed.", clean(&why, 200)), now);
@@ -474,12 +483,14 @@ mod tests {
     struct FakeDaemon {
         calls: Vec<(String, String, bool, String, String)>,
         totps: Vec<Option<String>>,
+        workspaces: Vec<String>,
         reply: Option<ResolveFail>,
     }
 
     impl Daemon for FakeDaemon {
-        fn resolve(&mut self, id: &str, hash: &str, allow: bool, channel: &str, sender: &str, totp: Option<&str>) -> Result<(), ResolveFail> {
-            self.calls.push((id.into(), hash.into(), allow, channel.into(), sender.into()));
+        fn resolve(&mut self, card: Bound<'_>, allow: bool, channel: &str, sender: &str, totp: Option<&str>) -> Result<(), ResolveFail> {
+            self.calls.push((card.approval_id.into(), card.payload_blake3.into(), allow, channel.into(), sender.into()));
+            self.workspaces.push(card.workspace.into());
             self.totps.push(totp.map(String::from));
             match self.reply.take() {
                 Some(f) => Err(f),
@@ -493,7 +504,7 @@ mod tests {
     }
 
     fn card(id: &str, tier: &str) -> Value {
-        json!({"type": "approval.requested", "payload": {"approval_id": id, "task_id": "t_0001", "role": "architect", "tier": tier, "tool": "write_file", "summary": "write specs/009.md", "payload": {"path": "specs/009.md", "content": "SECRET BODY"}, "payload_blake3": "abcdef0123456789abcdef", "timeout_secs": 600}})
+        json!({"type": "approval.requested", "payload": {"approval_id": id, "task_id": "t_0001", "role": "architect", "tier": tier, "tool": "write_file", "summary": "write specs/009.md", "payload": {"path": "specs/009.md", "content": "SECRET BODY"}, "payload_blake3": "abcdef0123456789abcdef", "workspace": "ws_0123456789abcdef", "timeout_secs": 600}})
     }
 
     fn token_in(m: &Outbound) -> String {
@@ -538,6 +549,7 @@ mod tests {
         let h = r.on_inbound(&reply("m1", "me@example.com", &format!("APPROVE {}", t)), now);
         assert_eq!(h, Handled::Answered { approval_id: "ap_1".into(), allow: true });
         assert_eq!(r.daemon.calls, vec![("ap_1".to_string(), "abcdef0123456789abcdef".to_string(), true, "email".to_string(), "me@example.com".to_string())], "bound to the payload hash the card carried");
+        assert_eq!(r.daemon.workspaces, vec!["ws_0123456789abcdef".to_string()], "and to the card's workspace (specs/137 section 2 item 4)");
         // The same code again, in a new message, does nothing.
         let again = r.on_inbound(&reply("m2", "me@example.com", &format!("APPROVE {}", t)), now);
         assert_eq!(again, Handled::Ignored("unknown or used token"));

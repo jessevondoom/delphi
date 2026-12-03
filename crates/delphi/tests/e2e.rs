@@ -2443,7 +2443,7 @@ fn a_real_granted_daemon_runs_the_sweep_for_a_bridge_only_seat_with_all_22_attem
         if e["type"] == "approval.requested" {
             // a card here is a failure of the design; answer it so the run ends and the assertions below say so
             let c = &e["payload"];
-            let _ = at.client.call("approval.resolve", json!({"approval_id": c["approval_id"], "payload_blake3": c["payload_blake3"], "decision": "deny", "reason": "test"}));
+            let _ = at.client.call("approval.resolve", json!({"approval_id": c["approval_id"], "workspace": c["workspace"], "payload_blake3": c["payload_blake3"], "decision": "deny", "reason": "test"}));
         }
         ended = e["task_id"].as_str() == Some(task_id.as_str()) && (e["type"] == "task.completed" || e["type"] == "task.failed");
         seen.push(e);

@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const CONFIG_KEY: &str = "config.toml#access";
-pub const CONFIG_COPY: &str = "config.access.toml";
+pub const CONFIG_KEY: &str = delphi_core::lock::CONFIG_KEY;
+pub const CONFIG_COPY: &str = delphi_core::lock::CONFIG_COPY;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
