@@ -7,16 +7,14 @@
 
 pub const GATES_FILE: &str = "merge-gates.toml";
 
-/// The starting list (spec 094 OD-5). `merge-gates.toml` in the repository root carries the same entries.
+/// The list (spec 094 OD-5, narrowed by §20.4 on 2026-12-03 to the charter, the rubric, CI, this list and the merge command's own
+/// source). `merge-gates.toml` in the repository root carries the same entries.
 pub const DEFAULT_GATES: &[&str] = &[
     ".github/**",
     "deny.toml",
     "GOVERNANCE.md",
     "REVIEW.md",
-    "AGENTS.md",
-    "context/heuristics.md",
     "merge-gates.toml",
-    "crates/delphi/tests/spawn_sites.*",
     "crates/delphi/tests/must_run.rs",
     "crates/delphi/tests/home_isolation.rs",
     "crates/delphi/tests/deny_policy.rs",
@@ -115,23 +113,33 @@ mod tests {
         let all = DEFAULT_GATES.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         for p in [
             ".github/workflows/ci.yml",
-            "deny.toml",
+            ".github/scripts/docs_only.sh",
             "GOVERNANCE.md",
             "REVIEW.md",
-            "AGENTS.md",
-            "context/heuristics.md",
             "merge-gates.toml",
-            "crates/delphi/tests/spawn_sites.toml",
+            "crates/delphi/src/merge/mod.rs",
+            // Kept by the operator (2026-12-03): the dependency policy and the safety ratchet tests.
+            "deny.toml",
             "crates/delphi/tests/must_run.rs",
             "crates/delphi/tests/home_isolation.rs",
             "crates/delphi/tests/deny_policy.rs",
             "crates/delphi/tests/app_grants.toml",
             "crates/delphi-engine/src/service_gates_tests.rs",
-            "crates/delphi/src/merge/mod.rs",
         ] {
             assert_eq!(hits(&all, &[p.to_string()]).len(), 1, "{p}");
         }
-        for p in ["README.md", "specs/094-core-repo-merge-flow.md", "crates/delphi/src/main.rs", "docs/merging-core-changes.md", "skills/x/SKILL.md"] {
+        // Spec 094 §20.4: these merge on the operator's words in chat, like any pull request.
+        for p in [
+            "README.md",
+            "specs/094-core-repo-merge-flow.md",
+            "crates/delphi/src/main.rs",
+            "docs/merging-core-changes.md",
+            "skills/x/SKILL.md",
+            "AGENTS.md",
+            "CONTRIBUTING.md",
+            "crates/delphi/tests/spawn_sites.toml",
+            "context/heuristics.md",
+        ] {
             assert!(hits(&all, &[p.to_string()]).is_empty(), "{p} is not gate-changing");
         }
     }
