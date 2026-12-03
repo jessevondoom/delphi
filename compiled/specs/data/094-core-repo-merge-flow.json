@@ -582,7 +582,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/094-core-repo-merge-flow.md",
-    "sha256": "c32476ee13f4289b2da5d8cf7ea20c8913b160270cb9af8bacc7ce5b8e7d1105"
+    "sha256": "7cd3967583d840cf8c4e769317e4664865649b84a1a78f1a37f2871a4ad866d2"
   },
   "source_status_at_hash": {
     "line": {
@@ -595,7 +595,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-07 (\"approve the outstanding draft specs in this workstream\"); OD-1 to OD-5 take the recommendations, as when the operator approved the plan"
     },
-    "sha256": "c32476ee13f4289b2da5d8cf7ea20c8913b160270cb9af8bacc7ce5b8e7d1105",
+    "sha256": "7cd3967583d840cf8c4e769317e4664865649b84a1a78f1a37f2871a4ad866d2",
     "word": "approved"
   },
   "spec": {

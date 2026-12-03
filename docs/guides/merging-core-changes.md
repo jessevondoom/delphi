@@ -27,7 +27,7 @@ The operator turned GitHub's strict mode off ("yeah i hate strict mode so absolu
 - **PR CI runs Linux only.** macOS runs on every push to `main` and on rollup PRs (`delphi-rollup/*`). `ci-gate` accepts macOS skipped on an ordinary PR, requires it on a ready rollup and on `main`.
 - **The fast path.** A PR that only adds or modifies `specs/**/*.md`, `compiled/**`, `missions/**/*.md`, guides under `docs/` (not `docs/reference/`), `README.md`, `CHANGELOG.md` or `changelog.d/*.md` skips the cargo test jobs, Clippy, the UI and sandbox suites; it runs the repo lint and the spec checks and merges in minutes.
 - **A spec on `main` before its slices.** Branch a slice from `origin/main` after its spec PR has merged. Never stack it on a spec branch.
-- **The terminal-only list** is now `.github/**`, `GOVERNANCE.md`, `REVIEW.md`, `merge-gates.toml` and `crates/delphi/src/merge/**`. `AGENTS.md`, `CONTRIBUTING.md`, `deny.toml`, `spawn_sites.toml`, the other ratchet tests and skills merge on your words in chat.
+- **The terminal-only list** is now `.github/**`, `GOVERNANCE.md`, `REVIEW.md`, `merge-gates.toml`, `crates/delphi/src/merge/**`, `deny.toml`, the ratchet tests (`must_run.rs`, `home_isolation.rs`, `deny_policy.rs`, `app_grants.toml`, `service_gates_tests.rs`). `AGENTS.md`, `CONTRIBUTING.md`, `spawn_sites.toml`, `context/heuristics.md` and skills merge on your words in chat.
 - **Your step:** the ruleset call under "The repository setting" with `"strict_required_status_checks_policy":false`.
 
 **Never run against real GitHub.** Everything from S9 on is proven by tests with a fake forge and by fixture repositories with a local bare remote, and by nothing else. The compare call (`behind_by`), a real refresh push, a real wait on real checks, the base check against the real `main`, and the `gh pr create` of `repair-base` have not run against GitHub. The live rehearsal of spec 094 §11.10 V5 (two scratch spec PRs through `delphi merge --all`, with you present) and the V3 replay of 2026-11-20 have not been done. Treat the first real runs as that rehearsal: watch them, and fall back to the native route if one misbehaves.
@@ -132,7 +132,7 @@ The record (`{pr, head_sha, base_sha, paths_hash, spec_blob, checks, attestation
 
 ## The gate-changing class (S3)
 
-Paths that decide what may merge need a human. The list lives in `merge-gates.toml` at the repository root, read from the base branch, never from the PR. Since spec 094 §20.4 (2026-12-03) it is: `.github/**`, `GOVERNANCE.md`, `REVIEW.md`, the merge command's own source (`crates/delphi/src/merge/**`), and `merge-gates.toml` itself. (Until then it also held `deny.toml`, `AGENTS.md`, `context/heuristics.md` and the ratchet tests; those now merge on your words in chat.)
+Paths that decide what may merge need a human. The list lives in `merge-gates.toml` at the repository root, read from the base branch, never from the PR. Since spec 094 §20.4 (2026-12-03) it is: `.github/**`, `GOVERNANCE.md`, `REVIEW.md`, the merge command's own source (`crates/delphi/src/merge/**`), `merge-gates.toml` itself, `deny.toml`, the ratchet tests (`must_run.rs`, `home_isolation.rs`, `deny_policy.rs`, `app_grants.toml`, `service_gates_tests.rs`). (Until then it also held `AGENTS.md`, `context/heuristics.md` and `spawn_sites.*`; those now merge on your words in chat.)
 
 Such a PR is never queueable and never merged by `--all` or `--auto`. `delphi merge <PR>` requires a terminal, shows the whole diff, and you type the PR number back. A `chat-quote` is refused.
 
