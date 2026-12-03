@@ -258,7 +258,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/062-delphi-as-host-agent-mcp-server.md",
-    "sha256": "9ef3adde12696d20a8f57159356adf81b9f5874821a56731f7655bd956d4c4c8"
+    "sha256": "b69cd7cf3bdc48f8845b3d926a895017726f29dd39162b73732982c0dc7fd913"
   },
   "source_status_at_hash": {
     "line": {
@@ -271,7 +271,7 @@
       },
       "text": "status: approved   # §6.4 (2026-11-16) is an amendment written from the operator's words of that day and takes effect when the operator merges its pull request; by the operator, 2026-10-31 (\"approve the spec if it was built on the rules you showed\"): D-1..D-5 ratified; D-6..D-9 follow the architect's recommendations; Q-1..Q-5 stay open and each blocks only the slice named in §12. The text as written is approved when this pull request merges."
     },
-    "sha256": "9ef3adde12696d20a8f57159356adf81b9f5874821a56731f7655bd956d4c4c8",
+    "sha256": "b69cd7cf3bdc48f8845b3d926a895017726f29dd39162b73732982c0dc7fd913",
     "word": "approved"
   },
   "spec": {
@@ -286,10 +286,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3203,
+      "end": 3229,
       "end_line": 24,
       "line": 24,
-      "start": 3008
+      "start": 3034
     },
     "text": "An operator uses Delphi and also another coding tool (Claude Code, Copilot CLI, Codex, others): a **host**. This spec lets a host, on the same machine, use Delphi without leaving its own session:"
   }
