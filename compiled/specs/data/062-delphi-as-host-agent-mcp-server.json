@@ -144,7 +144,7 @@
       "level": 3,
       "line": 161,
       "number": "6.5",
-      "title": "Amendment 062-A1 (PROPOSED, not approved): a help request with its pointers preloaded and a reading budget (2026-12-03)"
+      "title": "Amendment 062-A1 (approved 2026-12-03): a help request with its pointers preloaded and a reading budget (2026-12-03)"
     },
     {
       "level": 2,
@@ -258,7 +258,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/062-delphi-as-host-agent-mcp-server.md",
-    "sha256": "9af3503c8d823a8acdf75660cec805a47497214c1302fca87ea5f98b9435c623"
+    "sha256": "9ef3adde12696d20a8f57159356adf81b9f5874821a56731f7655bd956d4c4c8"
   },
   "source_status_at_hash": {
     "line": {
@@ -271,7 +271,7 @@
       },
       "text": "status: approved   # §6.4 (2026-11-16) is an amendment written from the operator's words of that day and takes effect when the operator merges its pull request; by the operator, 2026-10-31 (\"approve the spec if it was built on the rules you showed\"): D-1..D-5 ratified; D-6..D-9 follow the architect's recommendations; Q-1..Q-5 stay open and each blocks only the slice named in §12. The text as written is approved when this pull request merges."
     },
-    "sha256": "9af3503c8d823a8acdf75660cec805a47497214c1302fca87ea5f98b9435c623",
+    "sha256": "9ef3adde12696d20a8f57159356adf81b9f5874821a56731f7655bd956d4c4c8",
     "word": "approved"
   },
   "spec": {
@@ -286,10 +286,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3124,
+      "end": 3203,
       "end_line": 24,
       "line": 24,
-      "start": 2929
+      "start": 3008
     },
     "text": "An operator uses Delphi and also another coding tool (Claude Code, Copilot CLI, Codex, others): a **host**. This spec lets a host, on the same machine, use Delphi without leaving its own session:"
   }

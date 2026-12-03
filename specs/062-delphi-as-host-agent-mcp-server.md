@@ -17,7 +17,7 @@ tags: [spec, mcp, host-agents, claude-code, copilot, codex, roles, council, memo
 # Spec 062: Delphi for host agents
 
 > **Status: approved by the operator, 2026-10-31.** Slices follow §11, one per pull request. Extends [`specs/025`](025-plugin-skill-and-tool-compatibility.md) §4.4 (`delphi bundle serve`, read-only knowledge), uses [`specs/041`](041-agent-registry-routing-and-role-extensions.md) §5.6 (`request_help`), [`specs/003`](003-collaboration-and-council.md) §4 (Council), [`specs/058`](058-project-scopes-scaffolding-and-promotion.md) (project scopes), [`specs/004`](004-memory-and-coaching.md), [`specs/031`](031-layered-learning-and-training-mode.md) and [`specs/050`](050-memory-lifecycle-types-supersession-and-trace-mining.md) (staged learning). Amends nothing; where 025 §4.4 says the served surface is read-only, this spec adds a second server and leaves `bundle serve` as it is.
-> **Amendment 062-A1 (section 6.5) is PROPOSED, not approved.** The spec keeps its status; section 6.5 does not share it. No slice of section 6.5 may be claimed or built until the operator approves it.
+> **Amendment 062-A1 (section 6.5):** Approved by the operator on 2026-12-03 ("tooling ammendments (135-A1 and 062-A1) are approved as recommended"). Every open question of section 6.5 takes its recommendation. Its slices may now be claimed and built, once this text is on `main`.
 
 ## 1. Scope & Objectives
 
@@ -158,11 +158,11 @@ The operator's words, in a host session on 2026-11-16: "i've seen many instances
 6. Not verified: run end to end against a live daemon with a real model. A test of the result's shape (author, `ran_on`) is the evidence.
 
 
-### 6.5 Amendment 062-A1 (PROPOSED, not approved): a help request with its pointers preloaded and a reading budget (2026-12-03)
+### 6.5 Amendment 062-A1 (approved 2026-12-03): a help request with its pointers preloaded and a reading budget (2026-12-03)
 
-**Status: PROPOSED.** Spec 062 stays approved; this section is not approved and binds nothing until the operator approves it. No slice of it may be claimed or built before then. Written by a builder agent on 2026-12-03; no Council has read it. Its siblings are spec 135's amendment 135-A1 (`forge preflight`, `forge sync`, `ci why`) and spec 106's amendment 106-A1 (the builder's context loaded just in time), each in its own pull request: the operator's words of 2026-12-03 that start all three are "yes please", to moving deterministic merge and CI checks into Delphi commands and loading context just in time, and the question "will the builder understand how to operate and use delphi tooling in the merge and CI/CD steps?"
+**Status: Approved by the operator on 2026-12-03 ("tooling ammendments (135-A1 and 062-A1) are approved as recommended").** Spec 062 stays approved, with its original `approved_by`; this section now shares that status. Every open question below (Q-6 to Q-10) is decided as recommended. Its slices may now be claimed and built, once this text is on `main`. Written by a builder agent on 2026-12-03; no Council has read it. Its siblings are spec 135's amendment 135-A1 (`forge preflight`, `forge sync`, `ci why`) and spec 106's amendment 106-A1 (the builder's context loaded just in time), each in its own pull request: the operator's words of 2026-12-03 that start all three are "yes please", to moving deterministic merge and CI checks into Delphi commands and loading context just in time, and the question "will the builder understand how to operate and use delphi tooling in the merge and CI/CD steps?"
 
-**Why here.** `request_help` is defined for Delphi's own agents by [`specs/041`](041-agent-registry-routing-and-role-extensions.md) §5.6 (the shape, the orchestrator decides, two requests per task) and for hosts by this spec's §6, which adds `context_pointers`, runs the request as a help task, narrows its spans to read-only (§6.3) and shapes the answer (§6.2). What this amendment changes (what a pointer delivers, how much the help task may read, what the answer reports) is all §6's. It is not spec 106's: packs played no part in the failure. A Delphi agent's own request (041 §5.6) runs on the same engine path; whether it gets the same budget is Q-7, an amendment to 041 in its own pull request.
+**Why here.** `request_help` is defined for Delphi's own agents by [`specs/041`](041-agent-registry-routing-and-role-extensions.md) §5.6 (the shape, the orchestrator decides, two requests per task) and for hosts by this spec's §6, which adds `context_pointers`, runs the request as a help task, narrows its spans to read-only (§6.3) and shapes the answer (§6.2). What this amendment changes (what a pointer delivers, how much the help task may read, what the answer reports) is all §6's. It is not spec 106's: packs played no part in the failure. A Delphi agent's own request (041 §5.6) runs on the same engine path; whether it gets the same budget is Q-7 (decided 2026-12-03: yes, after H5's live run), an amendment to 041 in its own pull request.
 
 1. **Found.** A builder's `request_help` (reported to the operator on 2026-12-03) failed at 526k tokens, over the 500k cap of a span (`[harness] subscription_budget_tokens`), and returned nothing. The request named files, and the help task explored the repository around them. Today a pointer is a line in the prompt, never read by the daemon (`host_rpc::pointer_lines`: "this reads no content"), so every span of the task reads each pointed file itself and then whatever else it judges useful; nothing bounds that reading but the span cap, and a span stopped at the cap returns no answer. The task spends the most exactly when it answers least.
 2. **The pointers are preloaded.** The daemon reads each pointer that `resolve_pointer` resolves to one file of a registered project (a regular file whose real path stays inside the project root; no `.git` segment, as today), and puts its text in the task's prompt as a fenced excerpt: the lines a `#L<a>-L<b>` suffix names, else the first 200 lines with the file's line count. Each excerpt is at most 12,000 characters and all of them together at most 40,000; what is cut is said in the excerpt's last line. A pointer that resolves to nothing, to several projects, or to a file that cannot be read is listed with the reason and not read. The text is the host's project content: the task already starts at `L0` (§6.1) and the excerpts are fenced as data, as the question is; nothing here raises trust or reads outside a project.
@@ -191,9 +191,9 @@ The operator's words, in a host session on 2026-11-16: "i've seen many instances
 
 | Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | :-- | :-- |
-| H0 | (this amendment) | this file, `compiled/`, `missions/2026-10-23-foundational-design/tracker/062/H0.md` | 2 | none | the operator's approval of this section for every later slice |
+| H0 | (this amendment) | this file, `compiled/`, `missions/2026-10-23-foundational-design/tracker/062/H0.md` | 2 | none | none (approved 2026-12-03) |
 | H1 | AC-9, AC-13 | `crates/delphi-engine/src/host_rpc.rs` (`pointer_lines` becomes excerpts), its tests | 5-7 | H0 | none |
-| H2 | AC-10 to AC-12 | `crates/delphi-engine/src/service.rs` (the help task's budget and result), the `exec_tool` read counter for a help task (`crates/delphi-engine/src/engine.rs`), `crates/delphi-engine/src/harness_run.rs` (the lower cap), `crates/delphi-engine/src/mcp_host.rs` (`reading_budget` in the schema), `docs/reference/` | 8-12 | H1 | Q-6 |
+| H2 | AC-10 to AC-12 | `crates/delphi-engine/src/service.rs` (the help task's budget and result), the `exec_tool` read counter for a help task (`crates/delphi-engine/src/engine.rs`), `crates/delphi-engine/src/harness_run.rs` (the lower cap), `crates/delphi-engine/src/mcp_host.rs` (`reading_budget` in the schema), `docs/reference/` | 8-12 | H1 | none (Q-6 decided 2026-12-03) |
 | H3 | AC-14 (text and selftest) | `skills/spec-driven-build/SKILL.md`, `crates/delphi-engine/src/mcp_hosts.rs`, `ecosystem/`, `docs/reference/catalog.md`, `dev/skill-evals/help_requests/` | 3-4 | H2 | none |
 | H4 | (the `AGENTS.md` line) | `AGENTS.md` | 0.5 | H3 | gate-changing: the operator merges it at a terminal (Q-9) |
 | H5 | AC-14 (live) | H5's tracker file | 1-2 | H3 | the operator's yes to spend the live eval's tokens |
@@ -204,15 +204,15 @@ Total about 20 to 28 hours.
 
 **Not verified.** That 60,000 tokens is enough for a good answer to a typical review question (H5 is the first measure); that a model answers well from excerpts it did not choose; that the token estimate of `prompt_budget.rs` tracks the provider's count closely enough for an 80 percent warning to land before the cap.
 
-**Decisions for the operator.**
+**Decisions for the operator (decided 2026-12-03, as recommended).**
 
-| Q | Question | Recommendation | Reversible? (operator decides) | Blocks |
+| Q | Question | Decision | Reversible? (operator decides) | Blocks |
 | :-- | :-- | :-- | :-- | :-- |
-| Q-6 | A help task's default reading budget of 60,000 tokens (30,000 with no pointers) and a span cap of 200,000: these numbers? | Yes, to be revisited after H5. | yes | H2 |
-| Q-7 | Give a Delphi agent's own `request_help` (041 §5.6) the same budget and cap, by a short amendment to spec 041 in its own pull request? | Yes, after H5's live run. | yes | none here |
-| Q-8 | The budget, caps and excerpt sizes as constants plus the per-request `reading_budget` argument, or as `[mcp]` configuration keys? | Constants and the argument; no new key. | yes | H2 |
-| Q-9 | The `AGENTS.md` line above: this wording? | Yes; the operator merges it at a terminal. | yes | H4 |
-| Q-10 | A request with no `context_pointers`: allowed with half the budget (as written), or refused? | Allowed with half the budget; the result says pointers would have helped. | yes | H2 |
+| Q-6 | A help task's default reading budget of 60,000 tokens (30,000 with no pointers) and a span cap of 200,000: these numbers? | Decided 2026-12-03: Yes, to be revisited after H5. | yes | H2 |
+| Q-7 | Give a Delphi agent's own `request_help` (041 §5.6) the same budget and cap, by a short amendment to spec 041 in its own pull request? | Decided 2026-12-03: Yes, after H5's live run. | yes | none here |
+| Q-8 | The budget, caps and excerpt sizes as constants plus the per-request `reading_budget` argument, or as `[mcp]` configuration keys? | Decided 2026-12-03: Constants and the argument; no new key. | yes | H2 |
+| Q-9 | The `AGENTS.md` line above: this wording? | Decided 2026-12-03: Yes; the operator merges it at a terminal. | yes | H4 |
+| Q-10 | A request with no `context_pointers`: allowed with half the budget (as written), or refused? | Decided 2026-12-03: Allowed with half the budget; the result says pointers would have helped. | yes | H2 |
 
 ## 7. Councils
 
