@@ -248,6 +248,15 @@ pub trait Extension: Send + Sync {
         Box::pin(async { None })
     }
 
+    /// One of the `answer` or `control` grants' methods ([`crate::app_keys::is_act_method`], `specs/138a` §2.1 item 6), asked on the
+    /// app socket by the key named `key`. The server calls this only for an app session whose key holds the grant at this call, and
+    /// calls nothing else for these methods. The extension reads the key's grants again, acts with no rate tally, and writes
+    /// `app.request`. For `app.daemon_stop` it only checks and records: the server shuts down after an `Ok` answer.
+    fn app_act(&self, key: &str, method: &str, params: Value) -> RpcFuture {
+        let _ = (key, method, params);
+        Box::pin(async { None })
+    }
+
     /// `app.update_pending` and `app.update_approve` ([`APP_UPDATE_ADMIN_METHODS`], `specs/120` §13.2 item 5). The server has already
     /// checked that the caller is a console client and, for the approval, attached to a terminal. An extension that holds no pending
     /// update leaves this as it is.
@@ -1346,6 +1355,21 @@ impl Daemon {
         }
     }
 
+    /// An `answer` or `control` method for the key `key` (`specs/138a` §2.1 item 6), as a task of its own as a request is, so a
+    /// revoke that drops the session does not cut a write in half.
+    async fn app_act(&self, req: Request, key: String, _client_id: u64) -> Response {
+        let id = req.id.clone();
+        let Some(ext) = self.extension.lock().unwrap().clone() else { return Response::err(id, code::METHOD_NOT_FOUND, "unknown method") };
+        let (method, params) = (req.method.clone(), req.params.clone());
+        let work = tokio::spawn(async move { ext.app_act(&key, &method, params).await });
+        match work.await {
+            Ok(Some(Ok(v))) => Response::ok(id, v),
+            Ok(Some(Err(e))) => Response { jsonrpc: "2.0".into(), id, result: None, error: Some(e) },
+            Ok(None) => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
+            Err(_) => Response::err(id, code::INTERNAL, "the request could not be answered"),
+        }
+    }
+
     /// `app.update_pending` (a list, console scope) and `app.update_approve` (console scope and a terminal, as a key's grant is):
     /// checked here, answered by the extension that holds the pending request.
     async fn app_update_admin(&self, req: Request, scope: Scope, peer: &Peer) -> Response {
@@ -1379,6 +1403,14 @@ impl Daemon {
         if app_keys::REQUEST_METHODS.contains(&req.method.as_str()) || app_keys::UPDATE_METHODS.contains(&req.method.as_str()) {
             return match (scope, peer.app.as_deref()) {
                 (Scope::App, Some(key)) => self.app_request(req, key.to_string()).await,
+                _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
+            };
+        }
+        // `answer` and `control` (`specs/138a` §2.1 item 6): the app socket's alone, past the per-call grant read above, through the
+        // extension's own entry that skips only the rate tally. From any other socket they do not exist.
+        if app_keys::is_act_method(&req.method) {
+            return match (scope, peer.app.as_deref()) {
+                (Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id).await,
                 _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
             };
         }

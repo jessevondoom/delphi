@@ -589,8 +589,8 @@ mod tests {
         for bad in ["grant app-0a1b2c request --auto", "grant app-0a1b2c --remove update --auto", "list --auto", "approve --auto", "revoke app-0a1b2c --auto"] {
             assert!(parse(&args(bad)).is_err(), "{bad:?} must not parse");
         }
-        for g in ["answer", "settings", "review", "curate", "console", "*", "Read"] {
-            assert!(parse(&args(&format!("grant app-0a1b2c {g}"))).unwrap_err().contains("the grants are: read, request, update, jobs"), "{g}");
+        for g in ["drive", "settings", "review", "curate", "console", "*", "Read"] {
+            assert!(parse(&args(&format!("grant app-0a1b2c {g}"))).unwrap_err().contains("the grants are: read, request, update, jobs, answer, control"), "{g}");
         }
         assert_eq!(parse(&args("opt-out --home /h")), Ok(Action::OptOut));
         assert_eq!(parse(&args("opt-in")), Ok(Action::OptIn));
@@ -796,7 +796,7 @@ mod tests {
         let said = String::from_utf8(out).unwrap();
         assert_eq!(said.lines().collect::<Vec<_>>(), [format!("{name} no longer holds request; 0 open session(s) closed (grants: read)"), format!("{name} did not hold request (grants: read)"), format!("{name} now holds request (grants: read, request)")]);
         // A grant the table does not define never reaches the record, even past `parse`.
-        assert_eq!(act(&mut s.console, &Action::Grant { name: name.clone(), grant: "answer".into(), remove: false, auto: false }, &mut Vec::new()), 1);
+        assert_eq!(act(&mut s.console, &Action::Grant { name: name.clone(), grant: "drive".into(), remove: false, auto: false }, &mut Vec::new()), 1);
         assert_eq!(app_keys::KeyStore::at(&s.home).load().unwrap()[0].grants, ["read", "request"]);
 
         let mut out: Vec<u8> = Vec::new();

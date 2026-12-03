@@ -625,7 +625,7 @@ async fn a_session_calls_only_the_methods_of_the_grants_its_key_holds_now() {
 
     // `grant` and `--remove`: only names the table defines, only keys that exist.
     let mut con = f.console();
-    for bad in ["answer", "settings", "", "*", "read,request"] {
+    for bad in ["drive", "settings", "", "*", "read,request"] {
         assert_eq!(rpc_code(con.call("app.grant", json!({"name": name, "grant": bad}))), Some(code::INVALID_PARAMS), "{bad:?}");
     }
     assert_eq!(rpc_code(con.call("app.grant", json!({"name": "app-000000", "grant": "read"}))), Some(code::NOT_FOUND));
@@ -1158,4 +1158,84 @@ async fn spec_136_ac6_a_revoke_at_one_daemon_ends_the_key_at_the_next_call_and_t
     let r = k.hello(&A, &name);
     k.refused_and_closed(r);
     assert!(b.refusals().iter().any(|p| p["reason"] == "unknown_key"));
+}
+
+/// An engine stand-in for `specs/138a`'s `answer` and `control` methods: it records each call the server hands to `app_act` and
+/// answers it. Every other entry is the default.
+struct Actor {
+    acted: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl delphi_core::server::Extension for Actor {
+    fn call(&self, _method: &str, _params: Value, _ctx: delphi_core::server::CallContext) -> delphi_core::server::RpcFuture {
+        Box::pin(async { None })
+    }
+
+    fn app_act(&self, key: &str, method: &str, _params: Value) -> delphi_core::server::RpcFuture {
+        self.acted.lock().unwrap().push((key.to_string(), method.to_string()));
+        Box::pin(async { Some(Ok(json!({"resolution": "approved"}))) })
+    }
+}
+
+fn actor(f: &Fixture) -> Arc<Mutex<Vec<(String, String)>>> {
+    let acted = Arc::new(Mutex::new(Vec::new()));
+    f.daemon.set_extension(Arc::new(Actor { acted: acted.clone() }));
+    acted
+}
+
+fn card() -> Value {
+    json!({"approval_id": "ap_0001", "workspace": "ws_0000000000000000", "payload_blake3": "00", "decision": "allow"})
+}
+
+/// `specs/138a` AC-2: `app.approval_resolve` reaches the engine only from a key holding `answer` at that call. A key without it is
+/// refused by the table; given it with `delphi app grant`, the same connection may call it at its next call. A key revoked between two
+/// answers on one open connection is refused at the second, before the engine hears of it: at another daemon of the home by the
+/// per-call read of the record (the connection stays open, the dispatch skips only the rate tally), and at the daemon that revoked it
+/// by the closed session. No other socket has the method.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_2_a_revoke_between_two_answers_on_one_connection_refuses_the_second() {
+    let a = start(TtyPolicy::Disabled, |_| {}).await;
+    let b = start_in(Some(&a.home), TtyPolicy::Disabled, |_| {}).await;
+    let (acted_a, acted_b) = (actor(&a), actor(&b));
+    let name = a.pair(&A);
+    let mut at_b = b.session(&A, &name);
+    match at_b.call("app.approval_resolve", card()) {
+        Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("`answer` grant"), "{message}"),
+        other => panic!("a key without `answer` must be refused, got {other:?}"),
+    }
+    a.console().call("app.grant", json!({"name": name, "grant": "answer"})).unwrap();
+    assert_eq!(at_b.call("app.approval_resolve", card()).unwrap()["resolution"], "approved", "the grant applies at the next call, at every daemon of the home");
+    let mut at_a = a.session(&A, &name);
+    assert_eq!(at_a.call("app.approval_resolve", card()).unwrap()["resolution"], "approved");
+    assert_eq!((acted_a.lock().unwrap().clone(), acted_b.lock().unwrap().clone()), (vec![(name.clone(), "app.approval_resolve".to_string())], vec![(name.clone(), "app.approval_resolve".to_string())]));
+
+    // No other socket has it: the console and the narrator are told there is no such method, and the engine is not asked.
+    let mut nar = Client::connect(&a.narrator_sock).unwrap();
+    nar.hello(a.daemon.narrator_token()).unwrap();
+    assert_eq!(rpc_code(a.console().call("app.approval_resolve", card())), Some(code::METHOD_NOT_FOUND));
+    assert!(matches!(rpc_code(nar.call("app.approval_resolve", card())), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)));
+
+    // Revoked at A between two answers: B's open connection is refused at its next call; A's session is closed.
+    a.console().call("app.revoke", json!({"name": name})).unwrap();
+    match at_b.call("app.approval_resolve", card()) {
+        Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("no longer paired"), "{message}"),
+        other => panic!("the second answer after a revoke must be refused, got {other:?}"),
+    }
+    let _ = at_a.set_read_timeout(Some(Duration::from_secs(3)));
+    assert!(matches!(at_a.call("app.approval_resolve", card()), Err(ClientError::Closed) | Err(ClientError::Io(_))));
+    assert_eq!((acted_a.lock().unwrap().len(), acted_b.lock().unwrap().len()), (1, 1), "neither refused answer reached the engine");
+}
+
+/// `specs/138a` AC-2: a key granted `answer` at one daemon answers at a second daemon of the same home; one record, one grant.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_2_a_granted_key_answers_at_a_second_daemon_of_the_home() {
+    let a = start(TtyPolicy::Disabled, |_| {}).await;
+    let b = start_in(Some(&a.home), TtyPolicy::Disabled, |_| {}).await;
+    let acted = actor(&b);
+    let name = a.pair(&A);
+    a.console().call("app.grant", json!({"name": name, "grant": "answer"})).unwrap();
+    let mut k = b.knock().unwrap();
+    assert_eq!(k.hello(&A, &name).unwrap()["grants"], json!(["read", "request", "answer"]));
+    assert_eq!(k.c.call("app.approval_resolve", card()).unwrap()["resolution"], "approved");
+    assert_eq!(acted.lock().unwrap().clone(), [(name, "app.approval_resolve".to_string())]);
 }

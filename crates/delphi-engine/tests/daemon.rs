@@ -686,3 +686,33 @@ fn specs_137_ac5_a_start_lacking_a_named_credential_still_starts() {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// `specs/138a` AC-6: an agent with only Delphi's tools reaches no `app.*` acting method, through any socket a Delphi token opens: the
+/// host socket (what a host's MCP tools and the bridge's span tokens speak to), the relay, the narrator and the console. The `answer` and
+/// `control` methods, and the ones D1 adds, exist on the app socket alone; pairing and grants are the console's at a terminal. The
+/// bridge's own path is `broker_boundary_tests::ac17_through_the_bridge_a_seat_cannot_answer_its_own_card_ratify_or_obtain_a_token`.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method() {
+    let f = start(TtyPolicy::Required, 64).await;
+    let acting = ["app.approval_resolve", "app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release"];
+    let p = json!({"approval_id": "ap_0001", "workspace": "ws_0000000000000000", "payload_blake3": "00", "decision": "allow", "task_id": "t_0001", "all": true, "target": "builder", "prompt": "x"});
+    let (sock, ns, rs, hs) = (f.sock.clone(), f.narrator_sock.clone(), f.relay_sock.clone(), f.host_sock.clone());
+    let (ct, nt, rt, ht) = (f.daemon.console_token().to_string(), f.daemon.narrator_token().to_string(), f.daemon.relay_token().to_string(), f.daemon.host_token().to_string());
+    tokio::task::spawn_blocking(move || {
+        for (where_, s, t) in [("host", &hs, &ht), ("relay", &rs, &rt), ("narrator", &ns, &nt), ("console", &sock, &ct)] {
+            let mut c = Client::connect(s).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            c.hello(t).unwrap();
+            for m in acting {
+                assert!(matches!(rpc_code(c.call(m, p.clone())), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)), "{m} on the {where_} socket");
+            }
+            // Pairing and grants: the console's at a terminal (this test has none), never the others'.
+            for (m, args) in [("auth.pair_ticket", json!({})), ("app.grant", json!({"name": "app-0a1b2c", "grant": "answer"})), ("app.pair_approve", json!({"code": "ABC-DEF"}))] {
+                assert!(rpc_code(c.call(m, args)).is_some(), "{m} on the {where_} socket");
+            }
+            assert_eq!(c.call("session.ping", json!({})).unwrap(), json!("pong"), "the daemon is still running after the {where_} socket asked");
+        }
+    })
+    .await
+    .unwrap();
+}

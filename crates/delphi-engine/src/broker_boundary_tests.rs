@@ -101,6 +101,12 @@ fn console_methods(prefix: &str, card: &str) -> Vec<Value> {
         ("auth.issue", json!({"scope": "relay"})),
         ("auth.pair_ticket", json!({"name": "mine"})),
         ("app.grant", json!({"name": "mine", "grant": "answer"})),
+        // `specs/138a` AC-6: the app's acting methods, through the bridge and its token.
+        ("app.approval_resolve", json!({"approval_id": card, "workspace": "ws_0000000000000000", "payload_blake3": "00", "decision": "allow"})),
+        ("app.task_cancel", json!({"all": true})),
+        ("app.daemon_stop", json!({})),
+        ("app.task_submit", json!({"target": "builder", "prompt": "x"})),
+        ("app.seat_release", json!({})),
         ("ratify", json!({"path": "GOVERNANCE.md"})),
         ("proposal.ratify", json!({"id": "p1"})),
         ("decision.resolve", json!({"id": "d1", "answer": "yes"})),

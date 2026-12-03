@@ -71,3 +71,18 @@ methods = [
     "memory.consolidate",
     "validation.pending",
 ]
+
+# The app control plane (spec 138a section 2.1): answering a card, through the same bound check as the console's answer. Never given at
+# pairing until spec 137 S3's carrier sandbox denies unattended seats the key file and the app socket (section 2.1 item 1);
+# `delphi app grant <name> answer` gives it.
+[[grant]]
+name = "answer"
+methods = [
+    "app.approval_resolve",
+]
+
+# Stopping and, later, driving work (spec 138a section 2.1 item 7): the grant exists from slice A1 so that no default names a grant that
+# does not; slices C1 and D1 add its methods. `delphi app grant <name> control` gives it.
+[[grant]]
+name = "control"
+methods = []

@@ -14,6 +14,12 @@ const DELPHI_ONLY: [&str; 6] = ["bundle.toml", "knowledge/", "behavior/", "evals
 /// Never copied: a signature and an eval result describe the tree they were made for, and the export changes it.
 const NOT_COPIED: [&str; 4] = [".delphi-bundle/files.json", ".delphi-bundle/sig.json", ".delphi-bundle/eval.json", ".delphi-bundle/report.json"];
 
+/// The desktop app's private key, `<home>/app/key.json` (`specs/138a` §3, AC-6): never carried out by an export, wherever a tree holds a
+/// file of that name under an `app` folder, so a key cannot travel by accident.
+pub fn is_app_key(rel: &str) -> bool {
+    rel == "app/key.json" || rel.ends_with("/app/key.json")
+}
+
 fn manifest_of(src: &Path, host: &dyn Host) -> Result<Manifest, String> {
     let r = crate::validate(src, &Options::default(), host);
     r.manifest.ok_or_else(|| "the bundle has no readable bundle.toml".to_string())
@@ -43,7 +49,7 @@ pub fn claude_plugin(src: &Path, out: &Path, strip: bool, host: &dyn Host) -> Re
     let mut notes = Vec::new();
     let result = (|| -> Result<(), String> {
         for e in &tree.entries {
-            if NOT_COPIED.contains(&e.path.as_str()) || e.path == ".claude-plugin/plugin.json" || (strip && DELPHI_ONLY.iter().any(|d| e.path == *d || (d.ends_with('/') && e.path.starts_with(d)))) {
+            if NOT_COPIED.contains(&e.path.as_str()) || is_app_key(&e.path) || e.path == ".claude-plugin/plugin.json" || (strip && DELPHI_ONLY.iter().any(|d| e.path == *d || (d.ends_with('/') && e.path.starts_with(d)))) {
                 continue;
             }
             put(out, &e.path, &tree.read(&e.path).ok_or_else(|| format!("{}: unreadable", e.path))?)?;

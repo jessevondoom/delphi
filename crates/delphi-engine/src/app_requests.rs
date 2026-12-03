@@ -329,11 +329,76 @@ impl EngineService {
     /// The second look at the key (`specs/129` §10.2): does its record, read now, still hold `request`? The server looked before it
     /// handed the request over; a revoke may have run since.
     fn app_holds_request(&self, key: &str) -> Result<(), String> {
+        self.app_holds(key, "request")
+    }
+
+    /// Does the key's record, read now, hold `grant`?
+    fn app_holds(&self, key: &str, grant: &str) -> Result<(), String> {
         let keys = delphi_core::app_keys::KeyStore::at(&self.engine.ws.home).load().map_err(|_| "the key record cannot be read".to_string())?;
         match keys.iter().find(|k| k.name == key) {
             None => Err("this key is no longer paired".into()),
-            Some(k) if !k.grants.iter().any(|g| g == "request") => Err("this key no longer holds `request`".into()),
+            Some(k) if !k.grants.iter().any(|g| g == grant) => Err(format!("this key no longer holds `{}`", grant)),
             Some(_) => Ok(()),
+        }
+    }
+
+    /// An `answer` or `control` method for the key `key` (`specs/138a` §2.1 item 6). `None` for any other method. Its own dispatch beside
+    /// [`EngineService::app_request`], which skips **only** the rate tally (§2.1 item 5: no limit on the operator's own answers and stops):
+    /// the key's record is read again here at every call, so a revoke or a grant taken away applies to the next one on an open connection,
+    /// and every call writes `app.request` with the key's name, the method, the ids and the outcome, never typed text (AC-15).
+    pub async fn app_act(self: &Arc<Self>, key: &str, method: &str, params: Value) -> Option<RpcOutcome> {
+        use delphi_core::app_keys::{is_name, ANSWER_METHODS, CONTROL_METHODS};
+        let grant = if ANSWER_METHODS.contains(&method) {
+            "answer"
+        } else if CONTROL_METHODS.contains(&method) {
+            "control"
+        } else {
+            return None;
+        };
+        if !is_name(key) {
+            return None;
+        }
+        let by = format!("app:{}", key);
+        let (ids, outcome) = match self.app_holds(key, grant) {
+            Err(why) => (json!({}), Err(err(code::FORBIDDEN, why))),
+            Ok(()) => {
+                self.last_operator.store((self.engine.clock_unix)(), std::sync::atomic::Ordering::SeqCst);
+                self.app_act_on(method, &params, &by).await
+            }
+        };
+        let req = Req { id: self.app_asked.lock().unwrap().next_id(crate::host_rpc::now_ms()), key: key.to_string(), method: method.to_string(), ids };
+        match &outcome {
+            Ok(_) => self.app_event(&req, "done", None).await,
+            Err(e) => self.app_event(&req, "refused", Some(&e.message)).await,
+        }
+        Some(outcome.map(|mut v| {
+            v["request"] = json!(req.id);
+            v
+        }))
+    }
+
+    /// The act itself, once the grant is held: the ids it named, for the record, and the engine's answer.
+    async fn app_act_on(self: &Arc<Self>, method: &str, params: &Value, by: &str) -> (Value, RpcOutcome) {
+        let bad = |m: &str| (json!({}), Err(err(code::INVALID_PARAMS, m)));
+        let Some(obj) = params.as_object() else { return bad("the parameters are one object") };
+        let allowed: &[&str] = match method {
+            // The answer and its card's ids; never a pattern: `allow_similar` uses the one the daemon built and the card showed (AC-4).
+            "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason"],
+            _ => &[],
+        };
+        if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
+            let shown: String = k.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').take(24).collect();
+            return bad(&format!("`{}` takes {} and nothing else; `{}` is not one of them", method, allowed.join(", "), shown));
+        }
+        match method {
+            "app.approval_resolve" => {
+                if obj.values().any(|v| !v.is_string()) {
+                    return bad("every parameter is a string");
+                }
+                let ids = json!({"approval_id": params["approval_id"], "workspace": params["workspace"]});
+                (ids, self.resolve_card(params, by))
+            }
+            _ => bad("no such method"),
         }
     }
 
