@@ -200,7 +200,12 @@ fn connect_or_spawn_once(opts: &SpawnOptions, grant: Option<&[u8]>, launcher: &[
     let l = layout(opts.home, opts.workspace)?;
     ensure_run_dir(&l.run_dir)?;
 
-    let running = || io::Error::new(io::ErrorKind::AlreadyExists, "a daemon is already running for this workspace; an authorized run needs a daemon of its own (stop it with `delphi daemon stop`)");
+    // A grant run never attaches (`specs/136` §3.1 item 4): it asks only whether a daemon answers, so the refusal does not depend on
+    // having a terminal for a token, and it says what runs there in the one paragraph every launcher prints.
+    let running = || io::Error::new(io::ErrorKind::AlreadyExists, format!("an authorized run needs a daemon of its own. {}", crate::presence::already_running(opts.home, opts.workspace, crate::presence::default_home().as_deref())));
+    if grant.is_some() && Client::connect(&l.sock).is_ok() {
+        return Err(running().into());
+    }
     if let Some(a) = try_attach(&l)? {
         if grant.is_some() {
             return Err(running().into());

@@ -518,8 +518,9 @@ pub fn run(home: &Path, ws_dir: &Path, opts: Opts) -> i32 {
     };
     let mut attached = match spawned {
         Ok(a) => a,
-        Err(ClientError::Rpc { code, message, .. }) if code == delphi_core::proto::code::FORBIDDEN => {
-            say_err(&format!("a daemon is already running for this workspace and this process has no terminal, so it cannot be attached to ({}). Stop it with `delphi daemon stop`, or run in another workspace or --home.", message));
+        // A running daemon this process cannot attach to (it has no terminal): the one paragraph of `specs/136` §3.1 item 4.
+        Err(ClientError::Rpc { code, .. }) if code == delphi_core::proto::code::FORBIDDEN || code == delphi_core::proto::code::TTY_REQUIRED => {
+            say_err(&crate::chat::already_running(home, ws_dir));
             return EXIT_INFRA;
         }
         Err(e) => {
