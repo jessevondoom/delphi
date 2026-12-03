@@ -27,13 +27,13 @@ pub struct Next {
 }
 
 impl Next {
-    fn builder(run: Option<String>, say: impl Into<String>) -> Next {
+    pub fn builder(run: Option<String>, say: impl Into<String>) -> Next {
         Next { run, say: say.into(), who: "builder" }
     }
-    fn operator(run: Option<String>, say: impl Into<String>) -> Next {
+    pub fn operator(run: Option<String>, say: impl Into<String>) -> Next {
         Next { run, say: say.into(), who: "operator" }
     }
-    fn wait(run: Option<String>, say: impl Into<String>) -> Next {
+    pub fn wait(run: Option<String>, say: impl Into<String>) -> Next {
         Next { run, say: say.into(), who: "wait" }
     }
     pub fn json(&self) -> Value {
