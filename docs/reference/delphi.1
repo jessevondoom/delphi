@@ -11,16 +11,18 @@ With no command, delphi sets up whatever is missing and opens the console. The o
 set up whatever is missing, then open the console.
 .PP
 .nf
-  delphi [\-\-no\-onboard] [\-\-plain] [\-\-workspace <name>] [\-\-home <dir>]
+  delphi [\-\-no\-onboard] [\-\-plain] [\-\-take] [\-\-workspace <name>] [\-\-home <dir>]
 .fi
+.PP
+`\-\-take` takes the console over from another terminal that has it open.
 .SS delphi chat
 the console, on today's mission or one you name.
 .PP
 .nf
-  delphi chat [\-\-plain] [\-\-inline] [\-\-no\-mouse] [\-\-workspace <name>] [\-\-mission <id>] [\-\-home <dir>]
+  delphi chat [\-\-plain] [\-\-inline] [\-\-no\-mouse] [\-\-take] [\-\-workspace <name>] [\-\-mission <id>] [\-\-home <dir>]
 .fi
 .PP
-`delphi missions` lists the missions you can reopen.
+`delphi missions` lists missions to reopen. `\-\-take` takes the console over from another terminal.
 .SS delphi run
 one task without a terminal, then a summary.
 .PP

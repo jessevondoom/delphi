@@ -20,12 +20,16 @@ pub const REQUEST_EVENT: &str = "app.request";
 /// item 9). Like [`REQUEST_EVENT`], written by the engine itself and never by the server's sink.
 pub const UPDATED_EVENT: &str = "app.updated";
 pub const UPDATE_REFUSED_EVENT: &str = "app.update_refused";
+/// `driver.taken {from_tty, by_tty, from_generation, generation}`, reported by the server through the same sink (`specs/136` §3.2 item 5).
+pub const SEAT_TAKEN_EVENT: &str = "driver.taken";
 
 impl EngineService {
     /// Write one app-socket record as an event. A kind outside [`APP_EVENTS`] is dropped: the server names the kind, and
     /// this is not a way to write any event.
     pub async fn record_app(&self, kind: &str, payload: Value) {
-        if !APP_EVENTS.contains(&kind) || matches!(kind, REQUEST_EVENT | UPDATED_EVENT | UPDATE_REFUSED_EVENT) {
+        // The server's one record that is not the app's: a console took the driver seat over (`specs/136` §3.2 item 5).
+        let seat = kind == SEAT_TAKEN_EVENT;
+        if !seat && (!APP_EVENTS.contains(&kind) || matches!(kind, REQUEST_EVENT | UPDATED_EVENT | UPDATE_REFUSED_EVENT)) {
             return;
         }
         if let Ok(m) = self.mission_at(None, None).await {
@@ -70,5 +74,17 @@ mod tests {
         assert_eq!(refused.len(), 1);
         assert_eq!((refused[0].payload["reason"].as_str(), refused[0].payload["name"].as_str()), (Some("bad_signature"), Some("app-0a1b2c")));
         assert!(events_of(&f, "approval.resolved").is_empty(), "the app record writes its own kinds only");
+    }
+
+    /// `specs/136` AC-5: a take the server reports is a `driver.taken` event in the log.
+    #[tokio::test]
+    async fn specs_136_ac_5_a_take_is_written_as_driver_taken() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        svc.record_app("driver.taken", json!({"from_tty": "ttys003", "by_tty": "ttys007", "from_generation": 1, "generation": 2})).await;
+        let taken = events_of(&f, "driver.taken");
+        assert_eq!(taken.len(), 1);
+        assert_eq!((taken[0].payload["by_tty"].as_str(), taken[0].payload["generation"].as_u64()), (Some("ttys007"), Some(2)));
     }
 }

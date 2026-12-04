@@ -25,6 +25,10 @@ struct Fixture {
 
 /// An in-process daemon on a short socket path (macOS limits Unix socket paths to ~100 bytes).
 async fn start(policy: TtyPolicy, queue_cap: usize) -> Fixture {
+    start_with(policy, queue_cap, |_| {}).await
+}
+
+async fn start_with(policy: TtyPolicy, queue_cap: usize, tweak: impl FnOnce(&mut DaemonConfig)) -> Fixture {
     let dir = tempfile::Builder::new().prefix("dl").tempdir_in("/tmp").unwrap();
     let sock = dir.path().join("d.sock");
     let listener = tokio::net::UnixListener::bind(&sock).unwrap();
@@ -38,6 +42,7 @@ async fn start(policy: TtyPolicy, queue_cap: usize) -> Fixture {
     cfg.tty_policy = policy;
     cfg.queue_cap = queue_cap;
     cfg.auth_timeout = Duration::from_millis(500);
+    tweak(&mut cfg);
     let daemon = Daemon::new(cfg).unwrap();
     tokio::spawn(daemon.clone().serve_everything(listener, Some(narrator_listener), Some(relay_listener), Some(host_listener)));
     Fixture { _dir: dir, sock, narrator_sock, relay_sock, host_sock, daemon }
@@ -715,4 +720,439 @@ async fn spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method() 
     })
     .await
     .unwrap();
+}
+
+// ── specs/136 S2: the driver seat (§3.2, amendment 136-A1). In-process daemons; a stand-in engine records each commit.
+
+/// A stand-in engine: answers every method it is offered, and records each commit with the seat generation it saw at its write.
+/// `settings.set` stalls between the fence's check and that write (the AC-19 hook), and says when it got there.
+#[derive(Clone)]
+struct Committer {
+    daemon: Arc<Daemon>,
+    commits: Arc<std::sync::Mutex<Vec<(String, u64)>>>,
+    entered: Arc<std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>>,
+    stall: Duration,
+}
+
+impl delphi_core::server::Extension for Committer {
+    fn call(&self, method: &str, _params: Value, _ctx: delphi_core::server::CallContext) -> delphi_core::server::RpcFuture {
+        let (me, method) = (self.clone(), method.to_string());
+        Box::pin(async move {
+            if method == "settings.set" {
+                if let Some(tx) = me.entered.lock().unwrap().as_ref() {
+                    let _ = tx.send(());
+                }
+                tokio::time::sleep(me.stall).await;
+            }
+            me.commits.lock().unwrap().push((method.clone(), me.daemon.seat_generation()));
+            Some(Ok(json!({"committed": method})))
+        })
+    }
+}
+
+async fn seat_fixture(stall: Duration, tweak: impl FnOnce(&mut DaemonConfig)) -> (Fixture, Committer) {
+    let f = start_with(TtyPolicy::Disabled, 1024, tweak).await;
+    let ext = Committer { daemon: f.daemon.clone(), commits: Default::default(), entered: Default::default(), stall };
+    f.daemon.set_extension(Arc::new(ext.clone()));
+    (f, ext)
+}
+
+/// The `driver` object a console sends: instance `inst` repeated, its role, and its generation with the daemon it last saw.
+fn driver(daemon: &str, inst: char, role: &str, generation: Option<u64>, take: bool) -> Value {
+    let mut d = json!({"instance": inst.to_string().repeat(32), "role": role, "tty": format!("ttys00{inst}")});
+    if let Some(g) = generation {
+        d["generation"] = json!(g);
+        d["daemon"] = json!(daemon);
+    }
+    if take {
+        d["take"] = json!(true);
+    }
+    d
+}
+
+/// Claim on the console socket: the connection and the generation granted.
+fn claim_at(sock: &Path, token: &str, d: &Value) -> Result<(Client, u64), ClientError> {
+    let mut c = Client::connect(sock)?;
+    c.set_read_timeout(Some(Duration::from_secs(10)))?;
+    let r = c.hello_driving(token, Some(d))?;
+    Ok((c, r["seat"]["generation"].as_u64().expect("a granted claim names its generation")))
+}
+
+fn claim(f: &Fixture, inst: char, role: &str, generation: Option<u64>, take: bool) -> Result<(Client, u64), ClientError> {
+    claim_at(&f.sock, f.daemon.console_token(), &driver(f.daemon.instance(), inst, role, generation, take))
+}
+
+/// The `data.reason` of a seat refusal.
+fn reason<T>(r: Result<T, ClientError>) -> Option<String> {
+    match r {
+        Err(ClientError::Rpc { data, .. }) => data.and_then(|d| d["reason"].as_str().map(String::from)),
+        _ => None,
+    }
+}
+
+fn closed(c: &mut Client) -> bool {
+    matches!(c.call("session.ping", json!({})), Err(ClientError::Closed) | Err(ClientError::Io(_)))
+}
+
+/// Wait until the daemon has seen the seat's last connection close.
+async fn until_free(f: &Fixture) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while f.daemon.seat_held().await {
+        assert!(Instant::now() < deadline, "the seat was never freed");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+// specs/136 AC-18 (F1), during start: `cmd` drops before `ev` binds; `ev` gets the same generation back and `cmd`'s reconnect is admitted.
+#[tokio::test(flavor = "multi_thread")]
+async fn seat_reclaimed_when_cmd_drops_before_ev_binds() {
+    let (f, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let (cmd, g) = claim(&f, 'a', "command", None, false).unwrap();
+    assert_eq!(g, 1);
+    drop(cmd);
+    until_free(&f).await;
+    let (mut ev, g2) = claim(&f, 'a', "events", None, false).unwrap();
+    assert_eq!(g2, 1, "reclaimed at the last generation, not raised");
+    let (mut cmd, g3) = claim(&f, 'a', "command", Some(1), false).expect("the console does not lock itself out");
+    assert_eq!(g3, 1);
+    assert_eq!(cmd.call("settings.set", json!({})).unwrap()["committed"], "settings.set");
+    assert!(!closed(&mut ev));
+}
+
+// specs/136 AC-18 (F1), during a take: a connection of the taking console drops before its companion binds.
+#[tokio::test(flavor = "multi_thread")]
+async fn seat_reclaimed_when_a_connection_drops_during_take() {
+    let (f, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let (mut a_cmd, _) = claim(&f, 'a', "command", None, false).unwrap();
+    let (mut a_ev, _) = claim(&f, 'a', "events", None, false).unwrap();
+    let (b_cmd, g) = claim(&f, 'b', "command", None, true).unwrap();
+    assert_eq!(g, 2);
+    assert!(closed(&mut a_cmd) && closed(&mut a_ev), "a take closes every connection of the old generation");
+    drop(b_cmd);
+    until_free(&f).await;
+    let (_b_ev, g2) = claim(&f, 'b', "events", None, false).unwrap();
+    let (_b_cmd, g3) = claim(&f, 'b', "command", Some(2), false).unwrap();
+    assert_eq!((g2, g3), (2, 2), "the companion and the reconnect are admitted at the take's generation");
+    assert_eq!(reason(claim(&f, 'a', "command", Some(1), false)).as_deref(), Some("driver_seat_held"), "the displaced console is still refused");
+}
+
+// specs/136 AC-18 (F1): the holder presenting another generation is rebound; another instance presenting it is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn seat_rebinds_holder_on_generation_mismatch() {
+    let (f, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let (_a, _) = claim(&f, 'a', "command", None, false).unwrap();
+    let (_a_ev, g) = claim(&f, 'a', "events", Some(9), false).unwrap();
+    assert_eq!(g, 1, "rebound at the current generation");
+    match claim(&f, 'b', "events", Some(9), false) {
+        Err(ClientError::Rpc { code: c, data: Some(d), .. }) => {
+            assert_eq!((c, d["reason"].as_str(), d["tty"].as_str()), (code::DRIVER_SEAT_HELD, Some("driver_seat_held"), Some("ttys00a")));
+            assert!(d["since"].as_str().is_some_and(|s| delphi_core::time::parse_rfc3339(s).is_some()) && d["pid"].as_i64().is_some());
+        }
+        other => panic!("another instance must be refused: {:?}", other.map(|(_, g)| g)),
+    }
+}
+
+// specs/136 AC-9: reconnects, a lost reply, a second connection of a role, a displaced instance, a restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn specs_136_ac_9_reconnects_are_admitted_and_a_displaced_instance_is_refused() {
+    let (f, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let (mut old_cmd, g) = claim(&f, 'a', "command", None, false).unwrap();
+    let (_ev, _) = claim(&f, 'a', "events", Some(g), false).unwrap();
+    // A reconnect before the daemon has seen the old connection close: admitted, and the old one closed.
+    let (mut cmd, g2) = claim(&f, 'a', "command", Some(g), false).unwrap();
+    assert_eq!(g2, g);
+    assert!(closed(&mut old_cmd), "the older connection of the role is closed");
+    // The same with no generation (the "held by this instance, no generation" row).
+    let (_cmd3, g3) = claim(&f, 'a', "command", None, false).unwrap();
+    assert_eq!(g3, g);
+    assert!(closed(&mut cmd));
+    // A displaced instance is refused, naming the holder.
+    assert_eq!(reason(claim(&f, 'b', "command", Some(g), false)).as_deref(), Some("driver_seat_held"));
+    // A claim whose reply was lost: sent, never read, the connection gone. The retry with no generation gets the same one back.
+    let (f3, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let mut s = UnixStream::connect(&f3.sock).unwrap();
+    writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"protocol_version": 1, "token": f3.daemon.console_token(), "driver": driver(f3.daemon.instance(), 'a', "command", None, false)}})).unwrap();
+    drop(s);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while f3.daemon.seat_generation() == 0 && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    until_free(&f3).await;
+    assert_eq!(claim(&f3, 'a', "command", None, false).unwrap().1, 1, "the retry is not refused and the generation is not raised");
+    // A restart: the old generation with the old daemon's instance is a fresh claim without take.
+    let (f2, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let stale = driver(f.daemon.instance(), 'a', "command", Some(7), false);
+    let (_c, fresh) = claim_at(&f2.sock, f2.daemon.console_token(), &stale).expect("a free seat after a restart is granted");
+    assert_eq!(fresh, 1, "the generation starts at 1 at each start");
+    let other = driver(f.daemon.instance(), 'b', "command", Some(7), false);
+    assert_eq!(reason(claim_at(&f2.sock, f2.daemon.console_token(), &other)).as_deref(), Some("driver_seat_held"), "held by another live instance: refused, not taken");
+}
+
+// specs/136 AC-5 (the daemon's half): a take raises the generation, closes every old connection, sends them nothing, and is logged.
+#[tokio::test(flavor = "multi_thread")]
+async fn specs_136_ac_5_a_take_closes_the_old_connections_and_is_logged() {
+    let (f, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let log = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = log.clone();
+    f.daemon.set_app_audit(Arc::new(move |kind: &str, payload: Value| sink.lock().unwrap().push((kind.to_string(), payload))));
+    let (mut a, _) = claim(&f, 'a', "command", None, false).unwrap();
+    let (mut a_ev, _) = claim(&f, 'a', "events", None, false).unwrap();
+    a_ev.call("events.subscribe", json!({})).unwrap();
+    let (_b, g) = claim(&f, 'b', "command", None, true).unwrap();
+    assert_eq!((g, f.daemon.seat_generation()), (2, 2));
+    assert!(matches!(a_ev.next_notification(), Err(ClientError::Closed) | Err(ClientError::Io(_))), "no notice: the connection just closes");
+    assert!(closed(&mut a));
+    let log = log.lock().unwrap();
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].0, "driver.taken");
+    assert_eq!(log[0].1, json!({"from_tty": "ttys00a", "by_tty": "ttys00b", "from_generation": 1, "generation": 2}));
+}
+
+// specs/136 AC-14: a late answer from the old console is refused and the card stays for the new driver; a late close leaves the
+// new seat held; two concurrent takes and two concurrent fresh claims each leave exactly one holder.
+#[tokio::test(flavor = "multi_thread")]
+async fn specs_136_ac_14_fencing_a_late_answer_a_late_close_and_concurrent_claims() {
+    let (f, ext) = seat_fixture(Duration::from_millis(300), |_| {}).await;
+    let (tx, rx) = std::sync::mpsc::channel();
+    *ext.entered.lock().unwrap() = Some(tx);
+    // The old console: a slow setting in flight, then a card answer queued behind it.
+    let mut s = UnixStream::connect(&f.sock).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut lines = BufReader::new(s.try_clone().unwrap()).lines();
+    writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"protocol_version": 1, "token": f.daemon.console_token(), "driver": driver(f.daemon.instance(), 'a', "command", None, false)}})).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap()["result"]["seat"]["generation"], 1);
+    writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 2, "method": "settings.set", "params": {}})).unwrap();
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let (sock, token, inst) = (f.sock.clone(), f.daemon.console_token().to_string(), f.daemon.instance().to_string());
+    let take = std::thread::spawn(move || claim_at(&sock, &token, &driver(&inst, 'b', "command", None, true)));
+    std::thread::sleep(Duration::from_millis(50));
+    writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 3, "method": "approval.resolve", "params": {"approval_id": "ap_1"}})).unwrap();
+    let answers: Vec<Value> = lines.map_while(Result::ok).map(|l| serde_json::from_str(&l).unwrap()).collect();
+    assert_eq!(answers[0]["id"], 2, "the setting in flight committed before the take: {answers:?}");
+    assert!(answers[0]["result"].is_object());
+    assert_eq!((answers[1]["id"].as_u64(), answers[1]["error"]["code"].as_i64(), answers[1]["error"]["data"]["reason"].as_str()), (Some(3), Some(code::DRIVER_SEAT_LOST), Some("driver_seat_lost")), "{answers:?}");
+    let (mut b, g) = take.join().unwrap().unwrap();
+    assert_eq!(g, 2);
+    assert_eq!(*ext.commits.lock().unwrap(), vec![("settings.set".to_string(), 1)], "the late answer never reached the engine");
+    // The card is still open: the new driver answers it.
+    b.call("approval.resolve", json!({"approval_id": "ap_1"})).unwrap();
+    assert_eq!(ext.commits.lock().unwrap().last().cloned(), Some(("approval.resolve".to_string(), 2)));
+    // A late close of an old-generation connection leaves the new seat held.
+    drop(s);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(f.daemon.seat_held().await);
+    assert_eq!(reason(claim(&f, 'c', "command", None, false)).as_deref(), Some("driver_seat_held"));
+
+    // Concurrent claims, 100 rounds each: exactly one holder.
+    for round in 0..100 {
+        let (f, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+        let takes = round % 2 == 1;
+        let _holder = takes.then(|| claim(&f, '9', "command", None, false).unwrap());
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let racers: Vec<_> = ['e', 'f']
+            .into_iter()
+            .map(|inst| {
+                let (sock, token, d, barrier) = (f.sock.clone(), f.daemon.console_token().to_string(), driver(f.daemon.instance(), inst, "command", None, takes), barrier.clone());
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    claim_at(&sock, &token, &d)
+                })
+            })
+            .collect();
+        let mut results: Vec<_> = racers.into_iter().map(|h| h.join().unwrap()).collect();
+        if takes {
+            // Both takes commit, one after the other: the first one's connection is closed by the second.
+            let gens: Vec<u64> = results.iter().map(|r| r.as_ref().unwrap().1).collect();
+            assert_eq!({ let mut g = gens.clone(); g.sort(); g }, vec![2, 3], "round {round}");
+            let mut open: Vec<bool> = results.iter_mut().map(|r| !closed(&mut r.as_mut().unwrap().0)).collect();
+            open.sort();
+            assert_eq!(open, vec![false, true], "round {round}: exactly one holder");
+        } else {
+            let shown: Vec<String> = results.iter().map(|r| match r { Ok((_, g)) => format!("granted {g}"), Err(e) => format!("{e}") }).collect();
+            let granted = results.iter().filter(|r| r.is_ok()).count();
+            let held = results.into_iter().filter_map(reason).filter(|r| r == "driver_seat_held").count();
+            assert_eq!((granted, held), (1, 1), "round {round}: {shown:?}");
+        }
+    }
+}
+
+// specs/136 AC-19 (F2): a commit stalled between its generation check and its write while a take runs either commits before the take
+// (which waits for it) or is refused after it; it never commits under the new generation. 100 runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn fencing_commit_stalled_across_take() {
+    for run in 0..100u64 {
+        let (f, ext) = seat_fixture(Duration::from_millis(20), |_| {}).await;
+        let (tx, rx) = std::sync::mpsc::channel();
+        *ext.entered.lock().unwrap() = Some(tx);
+        let (mut a, g1) = claim(&f, 'a', "command", None, false).unwrap();
+        let commit = std::thread::spawn(move || a.call("settings.set", json!({})));
+        let stalled = run % 2 == 0;
+        if stalled {
+            rx.recv_timeout(Duration::from_secs(5)).expect("the commit reached its stall");
+        } else {
+            std::thread::sleep(Duration::from_micros(run * 37 % 3000));
+        }
+        let (sock, token, inst) = (f.sock.clone(), f.daemon.console_token().to_string(), f.daemon.instance().to_string());
+        let (_b, g2) = std::thread::spawn(move || claim_at(&sock, &token, &driver(&inst, 'b', "command", None, true))).join().unwrap().unwrap();
+        let r = commit.join().unwrap();
+        let commits = ext.commits.lock().unwrap().clone();
+        assert!(commits.iter().all(|(_, g)| *g == g1), "run {run}: a commit under the new generation {g2}: {commits:?}");
+        match r {
+            Ok(_) => assert_eq!(commits, vec![("settings.set".to_string(), g1)], "run {run}"),
+            Err(ClientError::Rpc { code: c, .. }) => assert_eq!((c, commits.len()), (code::DRIVER_SEAT_LOST, 0), "run {run}"),
+            Err(_) => assert!(commits.is_empty(), "run {run}: closed before it was read, and never committed"),
+        }
+        if stalled {
+            assert_eq!(commits.len(), 1, "run {run}: a commit already past its check finishes first, and the take waits for it");
+        }
+        assert_eq!(f.daemon.seat_generation(), g2);
+    }
+}
+
+// specs/136 AC-20 (F3), rows (b) to (d): `driver` or `take` on a connection without a console token is refused, not ignored;
+// without it the same caller attaches as today.
+async fn driver_refused_on(scope: Scope) {
+    let (f, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let (sock, token) = match scope {
+        Scope::Host => (&f.host_sock, f.daemon.host_token()),
+        Scope::Relay => (&f.relay_sock, f.daemon.relay_token()),
+        _ => (&f.narrator_sock, f.daemon.narrator_token()),
+    };
+    for extra in [json!({"driver": driver(f.daemon.instance(), 'a', "command", None, false)}), json!({"take": true})] {
+        let mut c = Client::connect(sock).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut params = json!({"protocol_version": 1, "token": token});
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let r = c.call("hello", params);
+        assert!(matches!(&r, Err(ClientError::Rpc { code: c, .. }) if *c == code::DRIVER_NOT_ALLOWED), "{scope:?}: {r:?}");
+        assert_eq!(reason(r).as_deref(), Some("driver_not_allowed"));
+        assert!(closed(&mut c), "{scope:?}: the refused connection is closed");
+    }
+    assert!(!f.daemon.seat_held().await);
+    let mut c = authed(&f, scope);
+    assert_eq!(c.call("session.ping", json!({})).unwrap(), json!("pong"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn driver_refused_on_host_socket() {
+    driver_refused_on(Scope::Host).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn driver_refused_on_relay_socket() {
+    driver_refused_on(Scope::Relay).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn driver_refused_on_narrator_socket() {
+    driver_refused_on(Scope::Narrator).await;
+}
+
+/// The Rust files that send `driver` (through `connect_or_spawn_claiming` or `hello_driving`), outside the two that define them.
+fn drivers_in_rust() -> Vec<String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut found = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() && !p.ends_with("tests") {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                let text = std::fs::read_to_string(&p).unwrap();
+                let rel = p.strip_prefix(root).unwrap().to_string_lossy().into_owned();
+                if (text.contains("connect_or_spawn_claiming(") || text.contains("hello_driving(")) && !["delphi-core/src/spawn.rs", "delphi-core/src/client.rs"].contains(&rel.as_str()) {
+                    found.push(rel);
+                }
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+// specs/136 AC-8 for the Rust callers: only the plain and inline console (`chat::connect`, its command connection and its reader)
+// sends `driver`. `launch_ui`, `run`, the research follow, `pages`, `decisions`, `timers`, `private-read`, `app`, `daemon
+// status|stop|restart`, the job runner, `mcp`, the relay and `status` attach through `connect_or_spawn` or a plain `hello`.
+#[test]
+fn specs_136_ac_8_only_the_consoles_send_driver() {
+    assert_eq!(drivers_in_rust(), vec!["delphi/src/chat.rs".to_string()]);
+    let chat = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../delphi/src/chat.rs")).unwrap();
+    let launch_ui = &chat[chat.find("pub fn launch_ui(").unwrap()..];
+    let launch_ui = &launch_ui[..launch_ui.find("\n}\n").unwrap()];
+    assert!(launch_ui.contains("connect_or_spawn(&SpawnOptions") && !launch_ui.contains("claiming"), "launch_ui's own connection does not drive");
+}
+
+// specs/136 AC-20 (e): the job runner holds a console token, so the daemon cannot refuse it by scope; it sends no `driver` (AC-8)
+// and attaches while a console holds the seat (AC-3).
+#[tokio::test(flavor = "multi_thread")]
+async fn job_runner_sends_no_driver() {
+    let bridge = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../delphi/src/bridge_cmd.rs")).unwrap();
+    assert!(bridge.contains("connect_or_spawn(") && !bridge.contains("claiming") && !bridge.contains("hello_driving"));
+    let (f, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let (_console, _) = claim(&f, 'a', "command", None, false).unwrap();
+    let mut job = authed(&f, Scope::Console);
+    assert_eq!(job.call("bridge.preflight", json!({})).unwrap()["committed"], "bridge.preflight");
+}
+
+// specs/136 AC-3 (the daemon's half) and AC-15: while a console holds the seat, every client that sends no `driver` attaches, an
+// old-shaped `hello` gets no `seat` and does not drive, and a new console beside an old one is not refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn specs_136_ac_3_and_15_clients_without_driver_attach_beside_the_seat() {
+    let (f, ext) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let mut old = Client::connect(&f.sock).unwrap();
+    let reply = old.hello(f.daemon.console_token()).unwrap();
+    assert!(reply.get("seat").is_none() && reply.get("instance").is_none(), "an old-shaped hello is answered as before");
+    let (_new, g) = claim(&f, 'a', "command", None, false).expect("a new console beside an old one is not refused");
+    assert_eq!(g, 1);
+    for scope in [Scope::Console, Scope::Narrator, Scope::Relay, Scope::Host] {
+        assert_eq!(authed(&f, scope).call("session.ping", json!({})).unwrap(), json!("pong"), "{scope:?}");
+    }
+    // The old console still drives as today (the skew window): its setting commits; it is never fenced by generation.
+    assert_eq!(old.call("settings.set", json!({})).unwrap()["committed"], "settings.set");
+    let (_taker, _) = claim(&f, 'b', "command", None, true).unwrap();
+    assert_eq!(old.call("approval.resolve", json!({})).unwrap()["committed"], "approval.resolve");
+    assert_eq!(ext.commits.lock().unwrap().len(), 2);
+}
+
+// specs/136 136-A1 §12.2 item 1 (F4): each seat-only method from a connection without `driver` is refused `driver_seat_required` once
+// enforcement is on, and admitted as today before; the methods of §3.2 item 11a are never refused for want of a seat.
+#[tokio::test(flavor = "multi_thread")]
+async fn specs_136_f4_seat_only_methods_need_a_driver_connection_once_enforced() {
+    let (f, _) = seat_fixture(Duration::ZERO, |c| c.seat_required = true).await;
+    let mut plain = authed(&f, Scope::Console);
+    let (mut console, _) = claim(&f, 'a', "command", None, false).unwrap();
+    for m in delphi_core::seat::SEAT_ONLY {
+        match plain.call(m, json!({})) {
+            Err(ClientError::Rpc { code: c, data, .. }) => assert_eq!((c, data.unwrap()["reason"].as_str()), (code::DRIVER_SEAT_REQUIRED, Some("driver_seat_required")), "{m}"),
+            other => panic!("{m} without a seat: {other:?}"),
+        }
+        assert_eq!(console.call(m, json!({})).unwrap()["committed"], m, "{m} from the seat");
+    }
+    for m in ["task.submit", "task.cancel", "approval.resolve", "decision.resolve", "decision.reply", "budget.set", "permissions.set", "timer.set", "pages.search", "decisions.review", "mission.open"] {
+        assert!(!delphi_core::seat::SEAT_ONLY.contains(&m));
+        assert_eq!(plain.call(m, json!({})).unwrap()["committed"], m, "{m} needs no seat (§3.2 item 11a)");
+    }
+    let (f, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let mut plain = authed(&f, Scope::Console);
+    for m in delphi_core::seat::SEAT_ONLY {
+        assert!(plain.call(m, json!({})).is_ok(), "{m}: admitted as today until the skew window ends");
+    }
+}
+
+// specs/136 136-A1 §12.2 item 3 (F6): the daemon's instance id is fresh and random at each start, and none of its credentials.
+#[tokio::test(flavor = "multi_thread")]
+async fn specs_136_f6_the_daemon_instance_is_fresh_at_each_start_and_no_credential() {
+    let (a, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let (b, _) = seat_fixture(Duration::ZERO, |_| {}).await;
+    let (ia, ib) = (a.daemon.instance(), b.daemon.instance());
+    assert!(ia.len() == 32 && ia.bytes().all(|c| c.is_ascii_hexdigit()));
+    assert_ne!(ia, ib, "two starts, two instances");
+    for t in [a.daemon.console_token(), a.daemon.narrator_token(), a.daemon.relay_token(), a.daemon.host_token()] {
+        assert!(!t.contains(ia), "the instance is no part of a token");
+    }
+    // Presenting the instance proves nothing: as a token it is refused like any wrong one.
+    let mut c = Client::connect(&a.sock).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    assert!(matches!(c.hello(ia), Err(ClientError::Closed) | Err(ClientError::Io(_))));
 }

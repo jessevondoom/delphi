@@ -661,6 +661,7 @@
         "max_turns": {}, "max_budget_usd": {}, "fallback_models": {}, "partial_messages": {}, "agents": {}, "settings": {}, "mode": {},
         "quota_source": { "enum": ["gh", "off"] },
         "max_prompt_bytes": { "type": "integer", "minimum": 1, "description": "The most bytes of prompt a seat on this CLI is sent (spec 131 S2); 150000 when unset. Over it, pointer slices are shortened." },
+        "native_sandbox": { "enum": ["unattended", "always", "never"], "default": "unattended", "description": "When a seat on this CLI starts with the CLI's own sandbox switched on (spec 137 §4.3): every seat but the interactive session's own turn-by-turn seat (unattended), every seat (always), or none (never). A seat's receipt says `on` only after a denial check passed." },
         "path": { "type": "string", "pattern": "^/", "description": "Where this CLI is installed, an absolute program path that `delphi doctor` and `delphi init` propose (spec 137 §4.1 item 2). With no `[daemon] path` ratified, its directory is added to the daemon's PATH." }
       },
       "additionalProperties": false

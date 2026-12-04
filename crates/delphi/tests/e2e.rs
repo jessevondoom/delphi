@@ -811,6 +811,54 @@ fn the_plain_console_is_still_there_and_gives_the_same_answers() {
     kill_daemon(pid_in(&out));
 }
 
+/// specs/136 AC-3 and AC-5, the plain console: a second console is refused with §3.2 item 9's words and code 4, without a screen;
+/// `--take` takes the seat over, and the first console's reconnect is refused, names the new terminal and exits 4.
+#[test]
+fn specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one() {
+    let m = mock(vec![reply_text("unused")]);
+    let e = setup(m.port);
+    let a = PtyConsole::start(&e.home, &["chat", "--plain", "--workspace", "e2e"], 30, 140);
+    a.wait_for("/help for commands");
+    let b = PtyConsole::start(&e.home, &["chat", "--plain", "--workspace", "e2e"], 30, 140);
+    b.wait_for("To watch without typing, use the desktop app.");
+    let refused = b.everything();
+    assert!(refused.contains("A console is already open for \"e2e\" on ") && !refused.contains("on another terminal") && refused.contains("take it over here with: delphi --workspace e2e --home "), "{refused}");
+    assert!(!refused.contains("/help for commands"), "nothing is drawn: {refused}");
+    assert_eq!(b.wait_exit(), 4);
+
+    let mut c = PtyConsole::start(&e.home, &["chat", "--plain", "--take", "--workspace", "e2e"], 30, 140);
+    c.wait_for("/help for commands");
+    a.wait_for("This one has stopped.");
+    let old = a.everything();
+    assert!(old.contains("The console for \"e2e\" is now open on ") && !old.contains("on another terminal"), "{old}");
+    assert_eq!(a.wait_exit(), 4);
+    let pid = pid_in(&c.everything());
+    c.type_keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    kill_daemon(pid);
+}
+
+/// specs/136 AC-3, the full-screen console as the holder: a second full-screen console and a plain one beside it are each refused
+/// with the words and code 4, and the second full-screen one does not fall back to the inline console.
+#[test]
+fn specs_136_ac_3_a_second_console_beside_the_full_screen_one_is_refused_without_a_fallback() {
+    let m = mock(vec![reply_text("unused")]);
+    let e = setup(m.port);
+    let Some(wrapper) = ui_launcher(e._t.path()) else { return };
+    let envs = [("DELPHI_UI", wrapper.to_str().unwrap())];
+    let a = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 140, &envs);
+    a.wait_for("← / ? →");
+    for args in [&["chat", "--workspace", "e2e"][..], &["chat", "--plain", "--workspace", "e2e"][..]] {
+        let b = PtyConsole::start_env(&e.home, args, 30, 140, &envs);
+        b.wait_for("To watch without typing, use the desktop app.");
+        let out = b.everything();
+        assert!(out.contains("A console is already open for \"e2e\"") && !out.contains("/help for commands") && !out.contains("← / ? →"), "{args:?}: {out}");
+        assert_eq!(b.wait_exit(), 4, "{args:?}");
+    }
+    assert_eq!(a.ctrl_c_out(), 0);
+    let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
+}
+
 #[test]
 fn a_long_reply_is_cut_to_a_screenful_saved_whole_and_available_with_more() {
     let long: String = (1..=60).map(|i| format!("line {} of the long answer", i)).collect::<Vec<_>>().join("\n");

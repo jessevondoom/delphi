@@ -72,6 +72,7 @@ pub mod bundle_load;
 pub mod bundle_serve;
 pub mod host_hooks;
 pub mod host_recall;
+pub mod help_reading;
 pub mod host_rpc;
 pub mod mcp_daemon;
 pub mod mcp_host;
@@ -135,6 +136,9 @@ pub mod hooks_run;
 pub mod harness;
 pub mod coverage;
 pub mod harness_opts;
+pub mod native_sandbox;
+#[cfg(test)]
+mod native_sandbox_run_tests;
 pub mod harness_run;
 pub(crate) mod json_answer;
 #[cfg(test)]

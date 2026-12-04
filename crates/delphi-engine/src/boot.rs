@@ -48,7 +48,7 @@ pub fn project_roots(root: &toml::Value) -> Vec<(String, PathBuf)> {
 
 /// Operational settings from `config.toml`, with the defaults of `crates/delphi/config.example.toml`.
 pub fn settings_from(root: &toml::Value) -> Settings {
-    let mut s = Settings { loop_cfg: crate::loopctl::LoopConfig::from_root(root), ..Settings::default() };
+    let mut s = Settings { loop_cfg: crate::loopctl::LoopConfig::from_root(root), native_sandbox_check: true, ..Settings::default() };
     // `specs/119` §14 item 3: retraction lookup, an archived copy when a page is gone, and citation chaining are on for every
     // workspace whose config does not set them; each stays a key the operator can turn off below. `Settings::default()` leaves them
     // off, so an engine built without a config (a test's) never asks the archive or the citation index.
@@ -712,6 +712,10 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         forge_reads: Default::default(),
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
+        attended_tasks: Default::default(),
+        sandbox_checks: Default::default(),
+        help_reading: Default::default(),
+        help_excerpts: Default::default(),
         readonly_handoffs: Default::default(),
         approver_calls: Default::default(),
         pace: Default::default(),
