@@ -52,7 +52,7 @@ mod show_diff_tests;
 mod wait_tests;
 
 use approve::{attest, StdTerminal, Target, Terminal};
-use check::{evaluate, Verdict, BEHIND_MARK, QUEUE_LABEL, REVIEW_LABEL};
+use check::{evaluate, Verdict, CONFLICT_MARK, QUEUE_LABEL, REVIEW_LABEL};
 use errors::{classify_failure, classify_refusal, log_central, Errors};
 use forge::{Forge, ForgeError, Gh};
 use record::{Attestation, Ledger, Record};
@@ -70,7 +70,7 @@ pub enum Outcome {
     /// The operator did not approve (or the approval was not acceptable).
     Declined { pr: u64, why: String },
     Failed { pr: u64, detail: String, head: String },
-    /// Behind, so this run refreshed it (§11.3.3); CI runs on the new head. `waited`: its checks did not finish in the wait.
+    /// It conflicted with its base, so this run refreshed it (§11.3.3, §20.2); CI runs on the new head. `waited`: its checks did not finish in the wait.
     Refreshed { pr: u64, head: String, waited: bool },
 }
 
@@ -87,8 +87,8 @@ impl Outcome {
             Outcome::NeedsHuman { pr, paths } => format!("#{pr}: left for a human, it changes a gate ({}); labelled `{REVIEW_LABEL}`. Merge it yourself: delphi merge {pr}", paths.join(", ")),
             Outcome::Declined { pr, why } => format!("#{pr}: not merged: {why}"),
             Outcome::Failed { pr, detail, .. } => format!("#{pr}: FAILED: {detail}"),
-            Outcome::Refreshed { pr, head, waited: false } => format!("#{pr}: it was behind, so it was refreshed (new head {}); CI runs on it, and it merges at the next run once green", short(head)),
-            Outcome::Refreshed { pr, head, waited: true } => format!("#{pr}: it was behind, so it was refreshed (new head {}), but its checks did not finish within the wait; run `delphi merge {pr}` again once they are green", short(head)),
+            Outcome::Refreshed { pr, head, waited: false } => format!("#{pr}: it conflicted with its base, so it was refreshed (new head {}); CI runs on it, and it merges at the next run once green", short(head)),
+            Outcome::Refreshed { pr, head, waited: true } => format!("#{pr}: it conflicted with its base, so it was refreshed (new head {}), but its checks did not finish within the wait; run `delphi merge {pr}` again once they are green", short(head)),
         }
     }
 }
@@ -111,7 +111,7 @@ pub struct Ctx<'a> {
     /// How long to wait before asking again when GitHub has not finished working out mergeability.
     pub settle: Duration,
     pub now: fn() -> String,
-    /// Refresh a pull request that is behind and otherwise ready (§11.3.3); `None` refuses it instead (tests of the refusal).
+    /// Refresh a pull request that conflicts and is otherwise ready (§11.3.3, §20.2); `None` refuses it instead (tests of the refusal).
     pub refresh: Option<wait::Refreshing<'a>>,
     /// Where slice claims live and which repository this is (spec 135 F0b); `None` leaves them alone.
     pub claims: Option<Claims<'a>>,
@@ -219,7 +219,8 @@ fn decide_one(ctx: &mut Ctx, n: u64, batch: Option<&Attestation>) -> Outcome {
     }
     // A gate-changing pull request is never queueable, so only an ordinary one must carry the label.
     let reasons = wait::reasons(&v);
-    // Behind and otherwise ready: refreshed below, once the approval is in hand. Never on a dry run.
+    // Conflicting and otherwise ready: refreshed below, once the approval is in hand. Never on a dry run. Behind alone is ready
+    // (§20.2): it merges as it is.
     let refresh = ctx.refresh.filter(|_| !ctx.dry_run && wait::refreshable(&v));
     if !reasons.is_empty() && refresh.is_none() {
         return Outcome::Refused { pr: n, reasons, head: v.pr.head_sha };
@@ -381,8 +382,8 @@ pub fn merge_checked(ctx: &mut Ctx, numbers: &[u64], batch: Option<&Attestation>
 /// Add a ready, ordinary pull request to the queue. A gate-changing one is labelled for a human instead.
 pub fn queue_one(forge: &dyn Forge, n: u64) -> Result<String, String> {
     let v = evaluate(forge, n).map_err(|e| e.to_string())?;
-    // The queue is advice and does not require freshness (§11.3.1): the merge itself refuses a head that is behind.
-    if !v.ready_but_maybe_behind() {
+    // A head that is behind is ready (§20.2); the count is said so nobody is surprised.
+    if !v.ready() {
         return Err(format!("#{n} is not ready to queue: {}", v.refusals.join("; ")));
     }
     if v.gate_changing() {
@@ -390,7 +391,7 @@ pub fn queue_one(forge: &dyn Forge, n: u64) -> Result<String, String> {
         return Err(format!("#{n} changes a gate ({}), so it is not queueable; labelled `{REVIEW_LABEL}`. A human merges it with `delphi merge {n}` at a terminal", v.gate_hits.join(", ")));
     }
     forge.set_label(n, QUEUE_LABEL, true).map_err(|e| e.to_string())?;
-    let behind = if v.behind_by > 0 { format!("; it is {} commit(s) behind `{}`, so refresh it (`delphi merge refresh {n}`) before it can merge", v.behind_by, v.pr.base_ref) } else { String::new() };
+    let behind = if v.behind_by > 0 { format!("; it is {} commit(s) behind `{}`, which does not stop it merging on its own green CI (spec 094 §20)", v.behind_by, v.pr.base_ref) } else { String::new() };
     Ok(format!("#{n} queued (head {}){behind}", short(&v.pr.head_sha)))
 }
 
@@ -400,8 +401,8 @@ pub fn status_lines(forge: &dyn Forge) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     for n in list {
         let v = evaluate(forge, n).map_err(|e| e.to_string())?;
-        out.push(if v.behind_by > 0 && wait::refreshable(&v) {
-            format!("#{n}: {} {BEHIND_MARK} `{}`; will be refreshed at merge, then merged once CI is green on the new head", v.behind_by, v.pr.base_ref)
+        out.push(if wait::refreshable(&v) {
+            format!("#{n}: it {CONFLICT_MARK} `{}`; will be refreshed at merge (only the generated files are settled), then merged once CI is green on the new head", v.pr.base_ref)
         } else if !v.ready() {
             format!("#{n}: not ready: {}", v.refusals.join("; "))
         } else if v.gate_changing() {

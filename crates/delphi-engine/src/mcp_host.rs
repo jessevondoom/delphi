@@ -596,7 +596,8 @@ pub fn tools() -> Value {
                     "kind": {"type": "string", "enum": ["expertise", "second_opinion", "decision"], "default": "expertise"},
                     "suggested_target": {"type": "string", "maxLength": 64, "description": "A role ID you think fits; advisory only."},
                     "role": {"type": "string", "maxLength": 64, "description": "A canonical role ID that answers itself instead of the orchestrator choosing, as Delphi's own run. Pass it only when the operator asked for that role to run inside Delphi; to hear a named role, adopt it with get_agent instead."},
-                    "context_pointers": {"type": "array", "maxItems": 10, "items": {"type": "object", "properties": {"uri": {"type": "string", "maxLength": 200}, "reason": {"type": "string", "maxLength": 200}}, "required": ["uri", "reason"], "additionalProperties": false}},
+                    "context_pointers": {"type": "array", "maxItems": 10, "description": "What the helper must read, as project paths with line ranges (src/y.rs#L40-L120). Delphi reads them itself and hands them over as excerpts (the first 200 lines when no range is given); the helper answers from those under a reading budget and does not explore for you.", "items": {"type": "object", "properties": {"uri": {"type": "string", "maxLength": 200}, "reason": {"type": "string", "maxLength": 200}}, "required": ["uri", "reason"], "additionalProperties": false}},
+                    "reading_budget": {"type": "integer", "minimum": 10000, "maximum": 200000, "description": "Tokens the helper may read beyond the excerpts. Default 60000, or 30000 with no context_pointers; raise it only for a stated reason. The answer's `read` says what was spent."},
                     "model": {"type": "string", "maxLength": 64, "description": "Your model name, self-reported."}
                 },
                 "required": ["need"],

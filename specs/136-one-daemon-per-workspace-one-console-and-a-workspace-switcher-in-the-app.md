@@ -4,6 +4,7 @@ title: "136: One daemon per workspace, one console, and a workspace switcher in 
 author: architect
 timestamp: 2026-12-01T06:46:07Z
 status: approved   # by the operator on 2026-12-01: "yes both 137 ans 136 are approved"; the Council review on the record (t_0005) followed, and its changes are applied in §10
+approved_by: operator (2026-12-01)   # "yes both 137 ans 136 are approved"
 reviewed_by: [council:t_0005]   # missions/2026-11-21-one-daemon-switcher/councils/004-review-spec-136-one-daemon-per-workspace.md (2026-12-01); the G1 Council (§11) read the plan, not this text, and its record is not committed
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -16,6 +17,8 @@ tags: [spec, daemon, console, app, switcher, driver-seat, workspaces]
 # Spec 136: One daemon per workspace, one console, and a workspace switcher in the app
 
 > **Status: approved** by the operator on 2026-12-01 ("yes both 137 ans 136 are approved"). The operator then asked for a Council review on the record. Council `t_0005` ruled PROCEED-WITH-CHANGES, and its changes are applied here (§10). The ruling: fix the driver seat (§3.2) before S2 is built; S3, S4 and S6a may proceed.
+>
+> **Amendment 136-A1 (§12) is approved.** Approved by the operator on 2026-12-03 ("approve and merge 961"). It comes from the red-team check of §3.2 that `t_0005` asked for (§10.4). It edits §3.2 items 2, 3, 4 and 6 in place, adds AC-18 to AC-20 and their rows in §7, and sets requirements for S2 (§12.2). Each edit is marked **136-A1 (approved)**. S2 is unblocked.
 >
 > Written from the work plan `missions/2026-11-21-one-daemon-switcher/work-plan.md` (PR #843, merged), with the G1 Council's changes folded in (§11). It also takes three changes from the control-plane plan (PR #878, `missions/2026-11-22-app-control-plane/design.md`). Spec 137 replaces that plan's §2 and §3. Spec 137 was approved 2026-12-01 (revision 4, PR #939, `specs/137-parity-with-the-host-agent-…`); it is not on main yet, so it is not linked. This text follows spec 137:
 > - **`launch` is not in this spec.** Starting a workspace from the app is slice 138a-12 of spec 138a, through spec 137's `delphi daemon start` starter. The plan's slice S6b and its criteria (plan AC-8, AC-9, AC-15, the second half of AC-10) move there.
@@ -135,21 +138,26 @@ So the seat belongs to a console **instance**, not to a connection.
    - A granted `hello` replies with `seat: {instance, generation}` and the daemon's `instance`.
    - A `hello` without `driver` is admitted as today, as a connection that does not drive.
    - No new socket, no new scope, no new token.
+   - **136-A1 (approved), F3: the daemon says who may send `driver`.** Item 1 limits the claim only on the client side. The daemon honours `driver` and `take` only on a connection admitted with a console token. On any other scope (the app key, the host scope of `delphi mcp`, the relay, the narrator socket) a `hello` carrying `driver` or `take` is refused with `driver_not_allowed`, not ignored. Callers that hold a console token and do not drive (the short commands, `delphi run`, and the job runner `bridge_cmd::with_daemon`, which attaches through `connect_or_spawn` with a console token, §2 item 6) cannot be told apart by scope. They stay covered by item 1 and AC-8. This is the broker boundary that spec 137's parity posture (137 §2) keeps: a confirmation rule, not a defence against a local agent (item 12).
 3. **Admission rules.** The daemon decides each `driver` hello by one function, under one lock:
 
    | Seat state | The hello presents | Result |
    | :-- | :-- | :-- |
    | any | a generation with a `daemon` that is not this daemon's instance (a restart) | handled as "no generation" in the rows below; `take` is not implied |
+   | free, and this instance was the last holder | no generation | **136-A1 (approved), F1:** reclaimed at the last generation, not raised |
    | free | no generation | granted; `generation` is raised; this instance holds the seat |
    | held by this instance | no generation | answered with the current generation. An older connection of the same `role` from this instance is closed first. This covers the companion connection at start and a claim whose reply was lost |
    | held by this instance | the current generation | admitted. An older connection of the same `role` is closed first, so a reconnect can arrive before the daemon sees the old connection's end |
-   | held by another instance, or another generation | anything without `take` | refused: `driver_seat_held {pid, tty, since}` |
+   | held by this instance | another generation | **136-A1 (approved), F1:** admitted and rebound at the current generation, which the reply carries. An older connection of the same `role` is closed first. Only another instance can have raised the generation past this one's, so a mismatch on the holder's own instance is not a displacement |
+   | held by another instance | anything without `take` | refused: `driver_seat_held {pid, tty, since}` (**136-A1 (approved), F1:** narrowed from "held by another instance, or another generation") |
    | free | the generation last granted, same instance | reclaimed at that generation |
    | free | any other generation | refused: `driver_seat_lost` (another console held it since, or the daemon does not know it) |
    | any | `take` and no generation | taken (item 5) |
 
    At most one connection per role is bound to the seat, so two connections can never both drive.
-4. **Freed** when the last connection bound to the current generation closes. A crash closes it. There is no hold timer (G1 C3). A close of a connection that is not bound to the current generation changes nothing, so a stale disconnect never clears a newer seat.
+
+   **136-A1 (approved), F1: why the reclaim row.** Without it a console could lock itself out. Console A's `cmd` connection is granted generation 1 and drops before A's `ev` connection binds. Item 4 frees the seat. `ev` arrives with no generation, matches "free, no generation" and gets generation 2. `cmd` reconnects with generation 1 and is refused `driver_seat_held` by its own instance, so the console exits 4. With the reclaim row, `ev` gets generation 1 back; with the narrowed refusal row, a generation mismatch on the holder's own instance is rebound, not refused. The rows are read top to bottom and the first that matches decides. AC-18 tests a connection that drops during start and during a take.
+4. **Freed** when the last connection bound to the current generation closes. A crash closes it. There is no hold timer (G1 C3). A close of a connection that is not bound to the current generation changes nothing, so a stale disconnect never clears a newer seat. **136-A1 (approved), F1:** a freed seat keeps the last holder's instance and generation, so the reclaim rows of item 3 can match; a daemon restart forgets them (generation starts at 1 again).
 5. **`--take` is one atomic change of generation** (G1 C2; `t_0005` P0 2). `delphi` and `delphi chat` gain `--take`. Under the seat lock, the daemon:
    - raises the generation;
    - binds the seat to the new instance;
@@ -159,7 +167,7 @@ So the seat belongs to a console **instance**, not to a connection.
    The daemon sends no notice to the old console (t_0006 P0 2). A console cannot tell a take from a crash or a network fault by its connections closing. So a closed connection always means "reconnect" (item 8). The reconnect is then refused because the seat is held, and that refusal ends the console (item 9), naming the holder's terminal.
 
    `--take` needs a console token, so a terminal, as attaching already does. It is used once, on the first claim of the process, and is never replayed on a reconnect. Under 137 §2 it is visible and logged, not prevented: any process running as the operator can take the seat.
-6. **The old driver is fenced at commit.** Each console connection carries the generation it was bound under. Every request that changes state and is sent on a driver connection is checked against the seat's current generation when it commits, not when it arrives: answering a card, sending a turn, `/ratify`, a setting. A mismatch is rejected with `driver_seat_lost`. So an answer the old console queued before a take is refused, even if it arrives later.
+6. **The old driver is fenced at commit.** Each console connection carries the generation it was bound under. Every request that changes state and is sent on a driver connection is checked against the seat's current generation when it commits, not when it arrives: answering a card, sending a turn, `/ratify`, a setting. A mismatch is rejected with `driver_seat_lost`. So an answer the old console queued before a take is refused, even if it arrives later. **136-A1 (approved), F2:** the generation compare and the commit form one critical section with the take, under the seat lock or a read lock the take must exclude, so every commit is ordered strictly before or after each take. A check that passes and a write that lands after a take is not possible. AC-19 tests it by stalling a commit between the check and the write while a take runs.
 7. **Open cards and running turns survive a take.** Cards are daemon state. They keep their identity, payload and deadline, and the new driver sees and answers them. A task an agent is running keeps running; it belongs to the mission, not to the seat. A message the daemon accepted from the old driver before the take stands. One it had not committed is refused (item 6). Text typed in the old console and not sent is lost when that console exits.
 8. **Reconnect and recovery.** A closed connection, for any reason, triggers a reconnect.
    - The console presents its instance, its current generation and the last daemon instance it saw, on each connection.
@@ -305,7 +313,7 @@ S0 is this spec. Hours are estimates, not measurements.
 | S3 | AC-6 | `crates/delphi-engine/tests/app_socket.rs`; the revoke check at event delivery (`crates/delphi-core/src/server.rs`); spec 130 §3.2 text | 80-180 | S0 | stops for review if its test shows the key does not work across daemons today (§3.5 item 1a) |
 | S1 | AC-2, AC-10a | `crates/delphi-core/src/presence.rs` (the message, the reader, the selector), `spawn.rs`, `crates/delphi/src/run.rs`, `chat.rs`, `crates/delphi-engine/src/core_main.rs` (the lock loser's log line) | 120-200 | S0, 137 S2a | OD-1 (shows `started_from: unknown` until 137 S2b lands) |
 | S4 | AC-7, AC-10b, AC-16, AC-17a | new `crates/delphi-core/src/workspaces.rs`; `crates/delphi/src/main.rs` (`CMDS`, `workspaces`); `docs/reference/`; `app/src-tauri/src/locate.rs`, `lib.rs` (the `workspaces` read) | 300-400 | S0 | OD-2 |
-| S2 | AC-3, AC-4, AC-5, AC-8, AC-9, AC-14, AC-15 | `crates/delphi-core/src/server.rs` (the seat, admission, fencing), `proto.rs` (`driver_seat_held`, `driver_seat_lost`), `spawn.rs` (the claim argument), `crates/delphi/src/chat.rs` (claim, `--take`, `launch_ui` exit 4), `main.rs` (`--take`), `ui/src/main.tsx`, `ui/src/rpc.ts` (instance, claim, terminal state); tests in `crates/delphi-engine/tests/daemon.rs`, `crates/delphi/tests/e2e.rs` (pty), `ui/test/` | 500-700 | S0 | the red-team check of the amended seat design (§10) |
+| S2 | AC-3, AC-4, AC-5, AC-8, AC-9, AC-14, AC-15; with 136-A1 also AC-18, AC-19, AC-20 and §12.2 | `crates/delphi-core/src/server.rs` (the seat, admission, fencing), `proto.rs` (`driver_seat_held`, `driver_seat_lost`; with 136-A1 `driver_not_allowed`, `driver_seat_required`), `spawn.rs` (the claim argument), `crates/delphi/src/chat.rs` (claim, `--take`, `launch_ui` exit 4), `main.rs` (`--take`), `ui/src/main.tsx`, `ui/src/rpc.ts` (instance, claim, terminal state); tests in `crates/delphi-engine/tests/daemon.rs`, `crates/delphi/tests/e2e.rs` (pty), `ui/test/` | 500-700 | S0 | none: amendment 136-A1 (§12), which answers the red-team check of the amended seat design (§10), was approved by the operator on 2026-12-03 ("approve and merge 961") |
 | S5 | AC-10c, AC-11, AC-13, AC-17b | `app/src/App.tsx`, `daemons.ts`, `requests.ts`, the bridge's event tag (`app/src-tauri/src/bridge.rs`), `app/test/` | 250-350 | S4 | the copied `delphi daemon start` waits for 137 S2b (§3.6 item 2) |
 | S6a | AC-12 | `crates/delphi/tests/spawn_sites.rs`, `spawn_sites.toml`; specs 111 and 130 text | 60-120 | S0 | none (gate file: the operator merges at a terminal) |
 
@@ -326,7 +334,7 @@ S2 is over the 300-line guide. Each caller gets its own test (AC-8), and the sea
 
 **Order.**
 1. After S0: S3, S4 and S6a may start (`t_0005`).
-2. S2 waits for the red-team check of §3.2 as amended here.
+2. S2 waits for the red-team check of §3.2 as amended here. That check is done (§12), and amendment 136-A1 was approved by the operator on 2026-12-03 ("approve and merge 961"). S2 is unblocked.
 3. S1 waits only for 137 S2a. Until 137 S2b fills `started_from`, its message shows `unknown`, so S1 does not wait on 137's probe P16.
 4. S5 waits for S4. Its copied `delphi daemon start` waits for 137 S2b.
 5. S2 and 137 S2a both touch the daemon's start, readiness and `hello`. Whichever lands second reruns the startup and `hello` tests (AC-1, AC-3, AC-15).
@@ -381,6 +389,17 @@ S2 is over the 300-line guide. Each caller gets its own test (AC-8), and the sea
     The spec states both as "exclusivity not guaranteed during an upgrade".
 16. **AC-16:** every printed or copied command uses the selector of §3.3 item 4. For a fixture of shell-hostile names (spaces, quotes, `$`, a leading `-`) and a non-default home, `sh -c` running the copied text with `delphi` replaced by an argument printer reaches the intended workspace and home. A workspace outside `<home>/workspaces/` gets no command.
 17. **AC-17:** **(a)** with 70 workspace folders and more than 8 running daemons, nothing is shown as `idle` unless it was checked; the unchecked ones say `not checked`; the overflow line names the count and `delphi workspaces`. **(b)** After switching from A to B, an event from A delivered late is not shown under B.
+18. **AC-18 (136-A1, approved; F1):** a console never locks itself out.
+    - **During start:** `cmd` is granted, then dropped before `ev` binds. `ev`, claiming with no generation, gets the same generation back (not a raised one). `cmd` reconnects with it and is admitted. The console keeps running; nothing exits 4.
+    - **During a take:** a connection of the taking console drops after the take's grant and before its companion binds. The companion and the reconnect are admitted at the take's generation. The displaced console is still refused `driver_seat_held`.
+    - **Mismatch on the holder's instance:** a connection from the holding instance that presents another generation (same daemon) is rebound at the current generation and not refused. The same hello from another instance is refused `driver_seat_held`.
+19. **AC-19 (136-A1, approved; F2):** a state-changing request on a driver connection is stalled between its generation check and its write while a `--take` runs. Either it commits before the take (and the take waits for it) or it is refused `driver_seat_lost` after it. It never commits under the new generation. Run 100 times.
+20. **AC-20 (136-A1, approved; F3):** a `hello` carrying `driver` or `take` on a connection without a console token is refused with `driver_not_allowed`, one row per caller:
+    - **(a)** the app, on the app socket with a paired key: refused; the same app without `driver` attaches as today;
+    - **(b)** `delphi mcp`, on the host socket: refused; without `driver` it attaches as today;
+    - **(c)** the relay, on the relay socket: refused; without `driver` it attaches as today;
+    - **(d)** the narrator socket (`delphi status`, hooks, the unpaired app): refused; without `driver` it attaches as today;
+    - **(e)** the job runner (`bridge_cmd::with_daemon`), which holds a console token: sends no `driver` (AC-8) and attaches while a console holds the seat (AC-3). The daemon cannot refuse it by scope; this row checks the client side.
 
 ## 7. Verification plan
 
@@ -403,6 +422,9 @@ S2 is over the 300-line guide. Each caller gets its own test (AC-8), and the sea
 | AC-15 | a daemon test with an old-shaped `hello`; a console test against a stand-in daemon that replies without `seat` |
 | AC-16 | unit tests of the selector on both sides over one fixture; the `sh -c` test |
 | AC-17 | `app/test/` tests over a fixture of 70 folders and 10 presence files; a bridge test that tags and drops a late event |
+| AC-18 | `crates/delphi-engine/tests/daemon.rs`: `seat_reclaimed_when_cmd_drops_before_ev_binds`, `seat_reclaimed_when_a_connection_drops_during_take`, `seat_rebinds_holder_on_generation_mismatch`; a pty test in `crates/delphi/tests/e2e.rs`, `console_survives_cmd_drop_at_start`, for the full-screen console |
+| AC-19 | `crates/delphi-engine/tests/daemon.rs`: `fencing_commit_stalled_across_take`, with a test hook that holds a commit between its check and its write; run 100 times |
+| AC-20 | `crates/delphi-engine/tests/daemon.rs`: (a) `driver_refused_on_app_socket`, (b) `driver_refused_on_host_socket`, (c) `driver_refused_on_relay_socket`, (d) `driver_refused_on_narrator_socket`; (e) `job_runner_sends_no_driver`, beside AC-8's recorder |
 
 By hand, once, after S5: two scratch homes (`delphi init --home <tmp>`; never the real `~/.delphi`), daemons up in two workspaces, a third not running; the built app started with `DELPHI_HOME` set; the row read, the list opened, one card attached, the copy button used.
 
@@ -411,8 +433,8 @@ By hand, once, after S5: two scratch homes (`delphi init --home <tmp>`; never th
 - **§2 item 3** (a second daemon takes over a live one's sockets) is read from the code, not reproduced. The first time it is run is 137 S2a's test (AC-1).
 - **§2 item 7** (one key works at every daemon of a home) is read from the code. S3 is the first test.
 - **Whether a forgotten console is common enough for `--take` to matter**, or whether operators run two consoles on purpose (a console per monitor). Nothing measures it. If they do, the seat is a cost. The refusal text names `--take` and the app.
-- **The admission table (§3.2 item 3) has not been checked by a red-team seat.** `t_0005` asked for it; S2 waits for that check (§10).
-- **Which requests count as "changes state"** for fencing (§3.2 item 6) is listed by kind, not by method name. S2 writes the method list and tests each.
+- **The admission table (§3.2 item 3) was checked by one red-team seat only** (Claude, 2026-12-03; the Gemini seat was unavailable). Its findings are amendment 136-A1 (§12). No seat of another family has read the table.
+- **Which requests count as "changes state"** for fencing (§3.2 item 6) is listed by kind, not by method name. S2 writes the method list and tests each (with 136-A1: §12.2 item 1).
 - **Spec 137's final shape.** 137 is approved (revision 4, PR #939) but not built. If S2a does not lock by path, or §4.2 item 7's `started_from` values change, S1, AC-1 and AC-10 are re-cut (OD-1). Spec 137 is to add "the lock loser exits 4" to its §4.2 item 3 and AC-9; this text cites it already.
 
 ## 9. Decisions for the operator
@@ -479,7 +501,7 @@ The operator asked for one more pass from the architect as the spec was finalize
 
 ### 10.4 Still needed
 
-`t_0005`'s next step 3: a red-team seat checks §3.2 as amended, and its tests, against the P0 findings before S2 is built. S3, S4 and S6a do not wait for it.
+`t_0005`'s next step 3: a red-team seat checks §3.2 as amended, and its tests, against the P0 findings before S2 is built. S3, S4 and S6a do not wait for it. **Done 2026-12-03:** its findings are amendment 136-A1 (§12). Approved by the operator on 2026-12-03 ("approve and merge 961"); S2 is unblocked.
 
 ## 11. The G1 Council's changes, and where they are
 
@@ -497,3 +519,31 @@ The operator asked for one more pass from the architect as the spec was finalize
 Other findings applied: the lock is proved before any socket is bound (now 137 S2a, AC-1); a hand-started `__core` stays refused (§3.1 item 2); `started_from` is untrusted text (§3.1 item 5, AC-10); scope trimmed to lock, seat, list and key (§1.1); a cut line (§5).
 
 Plan criteria, renumbered: plan AC-1, 2, 3, 4, 5, 6, 7 are AC-1 to AC-7 here; plan AC-12 is AC-8; AC-13 is AC-9; AC-14 is AC-10; AC-11 is AC-11; the first half of plan AC-10 is AC-12; AC-13 is new (the list, from the plan's §4.8). AC-14 to AC-17 were added after Council `t_0005` (§10.1). Plan AC-8, AC-9, AC-15 and the second half of AC-10 move to 138a-12.
+
+## 12. Amendment 136-A1: driver-seat fixes from the red-team review
+
+**Status: approved.** Approved by the operator on 2026-12-03 ("approve and merge 961"). Spec 136 stays approved, with its original `approved_by`. This section and every edit marked **136-A1 (approved)** above now bind S2, which is unblocked.
+
+**Provenance:** red-team review of §3.2, 2026-12-03 (Claude seat with the red-team pack; the Gemini seat was unavailable). It is the check `t_0005` asked for (§10.4). Written into the spec by a builder agent on 2026-12-03; no Council has read it.
+
+### 12.1 Findings changed in §3.2
+
+| # | Finding | Change | Test |
+| :-- | :-- | :-- | :-- |
+| F1 | Self-lockout after a regrant. A console's `cmd` connection is granted, then drops before its `ev` connection binds. The seat is freed, `ev` is granted a raised generation, and `cmd`'s reconnect is refused `driver_seat_held` by its own instance; the console exits 4 | item 3: a row reclaims a free seat at the last generation for its last holder; the refusal row is narrowed to "held by another instance"; a generation mismatch on the holder's own instance is admitted and rebound. Item 4: a freed seat keeps its last holder | AC-18 |
+| F2 | Fencing outrun by a take. Item 6 checks the generation "when it commits" but did not say under what lock, so a commit could pass its check and write after a take | item 6: the compare and the commit form one critical section with the take, under the seat lock or a read lock the take must exclude | AC-19 |
+| F3 | The daemon did not say who may send `driver`. Item 1 limits the claim on the client side only; the job runner, `delphi mcp`, the relay and the app all use `connect_or_spawn` or their own sockets | item 2: `driver` and `take` are honoured only on a console-token connection; on any other scope they are refused with `driver_not_allowed`. The job runner holds a console token, so for it the rule stays client-side (AC-8) | AC-20, one row per caller |
+
+**A note on F3.** The review named a "bridge token". There is none in the code: `Scope` in `crates/delphi-core/src/proto.rs` has `Console`, `Narrator`, `Relay`, `Host` and `App`, and the job runner attaches through `connect_or_spawn` with a console token (§2 item 6). The daemon-side rule therefore covers the app, `delphi mcp`, the relay and the narrator socket. The job runner, the short commands and `delphi run` remain distinguishable only by what they send.
+
+### 12.2 Requirements for slice S2
+
+These are not edits to §3.2; S2 meets them, and its pull request shows where.
+
+1. **F4: which methods need the seat.** S2 names, by method, which requests need a connection bound to the seat: sending a turn, `/ratify`, settings, and any other method that drives. It also names which do not: the list of §3.2 item 11a, and card answers (which keep the card checks and the one-answer rule). A connection without `driver` that sends a seat-only method is refused `driver_seat_required`. The refusal is enforced once the version-skew window of §3.2 item 11 ends (when the daemon and every open console run the release that has the seat). Until then such a request is admitted as today. Tested per method in `crates/delphi-engine/tests/daemon.rs`.
+2. **F5: no resend after a close.** A reconnect never resends a state-changing request that was sent before the connection closed. The console shows such a request as not sent, and the operator may send it again. Card ids are unique across daemon starts, so an answer meant for a card of an earlier daemon can never match a card of a later one. Tested by a `ui/test/` test of the reconnect path and a daemon test that a card id from before a restart is not found.
+3. **F6: the daemon instance id.** The daemon's instance id (the `daemon` field of §3.2 item 2) is a fresh random id made at each start, as today (`random_token`, `crates/delphi-core/src/server.rs:413`). It is distinct from spec 137's start-attempt secret (137 §4.2 item 4) and is never a credential: it is sent in replies and compared, and it authorizes nothing. A test asserts that it differs between two starts and from the attempt secret.
+
+### 12.3 Authority
+
+136-A1 adds no authority. F1 changes which of a console's own reconnects are admitted; F2 orders commits against takes; F3 and F4 add refusals; F5 removes a resend; F6 constrains an existing id. All stay coordination rules under 137 §2 (§3.2 item 12).

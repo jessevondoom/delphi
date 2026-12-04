@@ -4,6 +4,7 @@ import { listen } from '@tauri-apps/api/event';
 import type { Bridge, KbReply, Listener } from './bridge.ts';
 import type { DaemonList } from './daemons.ts';
 import type { Asked } from './requests.ts';
+import type { WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 
 /** A command the bridge refused says why in a sentence; the window shows it. */
@@ -31,10 +32,12 @@ export function appBridge(): Bridge {
     openUrl: (url: string) => invoke<void>('open_url', { url }),
     // The bridge reads the run folder and names the daemons; `attach` takes a hash from its last list and nothing else (`src-tauri/src/bridge.rs`).
     daemons: (summaries) => invoke<DaemonList>('daemons', { summaries }).catch(said),
+    workspaces: (summaries) => invoke<WorkspaceList>('workspaces', { summaries }).catch(said),
     attach: (hash) => invoke<void>('attach', { hash }).catch(said),
     subscribe(l: Listener) {
       const offs = [
-        listen<Envelope[]>('delphi://events', (m) => m.payload.forEach((e) => l.event(e))),
+        // Each batch is tagged with the daemon it came from (spec 136 §3.4 item 7).
+        listen<{ daemon: string; events: Envelope[] }>('delphi://events', (m) => m.payload.events.forEach((e) => l.event(e, m.payload.daemon))),
         listen<Conn>('delphi://conn', (m) => l.conn(m.payload)),
         listen('delphi://resync', () => l.resync()),
       ];

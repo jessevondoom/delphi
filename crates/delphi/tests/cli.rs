@@ -708,3 +708,36 @@ fn pages_replay_failed_resolves_its_workspace_like_rebuild_and_is_never_silent()
     assert_eq!(replay.status.code(), rebuild.status.code(), "replay: {}", text(&replay.stderr));
     assert!(!text(&replay.stderr).trim().is_empty(), "replay-failed said nothing");
 }
+
+/// `specs/136` §3.4 item 3, AC-7: `delphi workspaces` reads the home without changing it. An empty home says so; a workspace folder
+/// is listed as not running with the command that opens it; `--json` is the same list; an unknown option is refused.
+#[test]
+fn specs_136_ac_7_delphi_workspaces_lists_the_home_and_writes_nothing() {
+    let (o, touched) = run(&["workspaces"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    assert!(text(&o.stdout).starts_with("No workspace in "), "{}", text(&o.stdout));
+    assert!(!touched, "an empty home stays empty");
+
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    std::fs::create_dir_all(home.join("workspaces/notes")).unwrap();
+    std::fs::write(home.join("workspaces/notes/config.toml"), "").unwrap();
+    std::fs::create_dir_all(home.join("workspaces/no config")).unwrap();
+    let run_in = |args: &[&str]| Command::new(DELPHI).args(args).arg("--home").arg(&home).env("HOME", t.path()).env_remove("DELPHI_HOME").stdin(Stdio::null()).current_dir(t.path()).output().unwrap();
+    let o = run_in(&["workspaces"]);
+    assert_eq!(o.status.code(), Some(0), "{}", text(&o.stderr));
+    let out = text(&o.stdout);
+    assert!(out.starts_with("NAME") && out.contains("notes") && out.contains("not running") && !out.contains("no config"), "{out}");
+    let o = run_in(&["workspaces", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let w = &v["workspaces"][0];
+    assert_eq!((w["name"].as_str(), w["state"].as_str(), v["not_shown"].as_u64()), (Some("notes"), Some("not running"), Some(0)));
+    assert_eq!(w["command"].as_str().unwrap(), format!("delphi --workspace notes --home {}", home.display()));
+    assert_eq!(v["workspaces"].as_array().unwrap().len(), 1);
+    let mut names: Vec<String> = std::fs::read_dir(&home).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names, ["workspaces"], "nothing was written to the home");
+    let o = run_in(&["workspaces", "--all"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(text(&o.stderr).contains("unknown option `--all`"), "{}", text(&o.stderr));
+}

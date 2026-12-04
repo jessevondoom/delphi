@@ -2,8 +2,10 @@
 //!
 //! * **Green** actions never ask. **Amber** actions ask unless a permission mode or an in-task
 //!   "allow similar" covers them. **Red** actions always ask: no mode, no "allow similar".
-//! * **Bound answers:** an answer carries the blake3 of the exact payload the card showed. A changed
-//!   payload is a new approval, so a stale or forged answer can't approve something else.
+//! * **Bound answers:** an answer carries the card id, the workspace the card was raised in and the blake3 of
+//!   the exact payload the card showed (`specs/137` section 2 item 4, AC-20). A changed payload (target or
+//!   argument) is a new approval, so a stale or forged answer can't approve something else; an answer for
+//!   another workspace, or one that arrives after the card's expiry, is refused even if the timer has not run yet.
 //! * **First answer wins** by `approval_id`; later answers learn who answered and how.
 //! * **Timeout always denies,** whether or not any console is attached; the agent gets a structured
 //!   denial and does not hang.
@@ -15,6 +17,7 @@
 use crate::tools::{ActionKind, Classified, ToolTier};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -109,6 +112,14 @@ pub fn payload_blake3(payload: &Value) -> String {
     blake3::hash(s.as_bytes()).to_hex().to_string()
 }
 
+/// The id a card names its workspace by (`specs/137` AC-20): `ws_` and 16 hex of the blake3 of the workspace's
+/// canonical path. Stable across daemon restarts; the path itself never goes into a card, so a relay message does not
+/// carry it.
+pub fn workspace_id(dir: &Path) -> String {
+    let canon = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    format!("ws_{}", &blake3::hash(canon.to_string_lossy().as_bytes()).to_hex()[..16])
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub approval_id: String,
@@ -124,6 +135,8 @@ pub struct Request {
     pub payload: Value,
     pub payload_blake3: String,
     pub timeout: Duration,
+    /// The workspace the card belongs to ([`workspace_id`]); the broker sets it when the card is raised.
+    pub workspace: String,
 }
 
 impl Request {
@@ -141,7 +154,7 @@ impl Request {
     pub fn event_payload(&self) -> Value {
         json!({"approval_id": self.approval_id, "task_id": self.task_id, "span_id": self.span_id, "role": self.role, "tier": self.tier.as_str(),
                "tool": self.tool, "pattern": self.pattern, "summary": self.summary, "payload": self.payload, "payload_blake3": self.payload_blake3,
-               "timeout_secs": self.timeout.as_secs(), "similar_allowed": self.similar_allowed(), "session_allowed": self.session_allowed()})
+               "workspace": self.workspace, "timeout_secs": self.timeout.as_secs(), "similar_allowed": self.similar_allowed(), "session_allowed": self.session_allowed()})
     }
 }
 
@@ -187,6 +200,8 @@ pub enum ResolveError {
     PayloadMismatch,
     /// `[a]` on a Red action.
     SimilarNotAllowedForRed,
+    /// The answer names another workspace than the one the card was raised in (`specs/137` AC-20).
+    WrongWorkspace,
 }
 
 impl std::fmt::Display for ResolveError {
@@ -196,6 +211,7 @@ impl std::fmt::Display for ResolveError {
             ResolveError::Gone { .. } => write!(f, "no such pending approval"),
             ResolveError::PayloadMismatch => write!(f, "the answer's payload_blake3 does not match the payload shown"),
             ResolveError::SimilarNotAllowedForRed => write!(f, "`allow similar` never covers a Red action or a connector draft"),
+            ResolveError::WrongWorkspace => write!(f, "the answer is for another workspace than the card's"),
         }
     }
 }
@@ -212,6 +228,8 @@ pub enum Need {
 struct Pending {
     req: Request,
     tx: oneshot::Sender<Resolution>,
+    /// When the card expires: an answer at or after it is refused as timed out, whether or not the timer has fired.
+    deadline: tokio::time::Instant,
 }
 
 #[derive(Default)]
@@ -231,6 +249,8 @@ struct State {
 pub struct Broker {
     state: Mutex<State>,
     prefix: String,
+    /// The workspace this broker raises cards in ([`workspace_id`]).
+    workspace: String,
 }
 
 /// Waits for the operator's answer (or the timeout).
@@ -256,15 +276,23 @@ fn mode_from(i: u8) -> Mode {
 }
 
 impl Broker {
-    /// A broker whose ids are unique across daemon restarts (`ap_<4 hex>_<n>`), so an id in the log never
+    /// A broker whose ids are unique across daemon restarts (`ap_<8 hex>_<n>`, `specs/136` 136-A1 F5), so an id in the log never
     /// refers to two different cards.
-    pub fn new_unique() -> Arc<Broker> {
-        let tag = delphi_core::server::random_token().map(|t| t[..4].to_string()).unwrap_or_else(|_| "0000".into());
-        Broker::new(&format!("ap_{}_", tag))
+    /// Its cards belong to `workspace` (a [`workspace_id`]).
+    pub fn new_unique(workspace: &str) -> Arc<Broker> {
+        let tag = delphi_core::server::random_token().map(|t| t[..8].to_string()).unwrap_or_else(|_| "00000000".into());
+        Arc::new(Broker { state: Mutex::new(State::default()), prefix: format!("ap_{}_", tag), workspace: workspace.to_string() })
     }
 
+    /// A broker for unit tests: fixed id prefix, workspace `ws_test`.
+    #[cfg(test)]
     pub fn new(id_prefix: &str) -> Arc<Broker> {
-        Arc::new(Broker { state: Mutex::new(State::default()), prefix: id_prefix.to_string() })
+        Arc::new(Broker { state: Mutex::new(State::default()), prefix: id_prefix.to_string(), workspace: "ws_test".into() })
+    }
+
+    /// The workspace this broker's cards belong to.
+    pub fn workspace(&self) -> &str {
+        &self.workspace
     }
 
     pub fn mode(&self) -> Mode {
@@ -316,7 +344,9 @@ impl Broker {
                 req.approval_id = format!("{}{:04}", self.prefix, st.next_id);
             }
             req.payload_blake3 = payload_blake3(&req.payload);
-            st.pending.insert(req.approval_id.clone(), Pending { req: req.clone(), tx });
+            req.workspace = self.workspace.clone();
+            let deadline = tokio::time::Instant::now() + req.timeout;
+            st.pending.insert(req.approval_id.clone(), Pending { req: req.clone(), tx, deadline });
         }
         let (me, id, timeout) = (self.clone(), req.approval_id.clone(), req.timeout);
         tokio::spawn(async move {
@@ -334,13 +364,34 @@ impl Broker {
         }
     }
 
-    /// Answer a card. `by` identifies the answering console for the others to see.
+    /// Answer a card in this broker's own workspace (unit tests only; every answer from outside the engine goes
+    /// through [`Broker::resolve_bound`]).
+    #[cfg(test)]
     pub fn resolve(&self, approval_id: &str, payload_blake3: &str, answer: Answer, by: &str) -> Result<Resolution, ResolveError> {
+        let ws = self.workspace.clone();
+        self.resolve_bound(&ws, approval_id, payload_blake3, answer, by)
+    }
+
+    /// Answer a card (`specs/137` AC-20). The answer names the workspace, the card and the hash of the exact action it
+    /// approves; it is refused when the card has expired or was already answered (`Gone`), belongs to another
+    /// workspace, or shows another action than the one the answer approves. Under one lock, so of two concurrent
+    /// answers exactly one commits. `by` identifies the answering console for the others to see.
+    pub fn resolve_bound(&self, workspace: &str, approval_id: &str, payload_blake3: &str, answer: Answer, by: &str) -> Result<Resolution, ResolveError> {
         let mut st = self.state.lock().unwrap();
         let Some(p) = st.pending.get(approval_id) else {
             let prior = st.resolved.get(approval_id).cloned();
             return Err(ResolveError::Gone { resolution: prior.as_ref().map(|(r, _)| r.clone()), by: prior.map(|(_, b)| b) });
         };
+        if p.req.workspace != workspace {
+            return Err(ResolveError::WrongWorkspace);
+        }
+        if tokio::time::Instant::now() >= p.deadline {
+            // Expired: end it here as the timer would, so a late answer never wins a race against a slow timer.
+            let p = st.pending.remove(approval_id).expect("checked above");
+            st.resolved.insert(approval_id.to_string(), (Resolution::TimedOut, "timeout".into()));
+            let _ = p.tx.send(Resolution::TimedOut);
+            return Err(ResolveError::Gone { resolution: Some(Resolution::TimedOut), by: Some("timeout".into()) });
+        }
         if p.req.payload_blake3 != payload_blake3 {
             return Err(ResolveError::PayloadMismatch);
         }
@@ -437,11 +488,11 @@ mod tests {
     }
 
     fn req(c: &Classified, task: &str, timeout: Duration) -> Request {
-        Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: c.tool.clone(), pattern: c.pattern.clone(), worktree: None, summary: c.summary.clone(), payload: c.payload.clone(), payload_blake3: String::new(), timeout }
+        Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: c.tool.clone(), pattern: c.pattern.clone(), worktree: None, summary: c.summary.clone(), payload: c.payload.clone(), payload_blake3: String::new(), timeout, workspace: String::new() }
     }
 
     fn red(task: &str) -> Request {
-        Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "messenger".into(), tier: Tier::Red, tool: "gh_pr_create".into(), pattern: "gh_pr_create".into(), worktree: None, summary: "open a PR".into(), payload: json!({"title": "x"}), payload_blake3: String::new(), timeout: Duration::from_secs(60) }
+        Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "messenger".into(), tier: Tier::Red, tool: "gh_pr_create".into(), pattern: "gh_pr_create".into(), worktree: None, summary: "open a PR".into(), payload: json!({"title": "x"}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() }
     }
 
     #[test]
@@ -529,6 +580,114 @@ mod tests {
                 }
                 other => panic!("the loser should learn who won: {:?}", other),
             }
+        }
+    }
+
+    // specs/137 AC-20: a console answer carries the card id, the workspace and the hash of the exact action.
+    #[tokio::test]
+    async fn spec_137_ac_20_a_card_carries_its_workspace_and_an_answer_for_another_workspace_is_refused() {
+        let b = Broker::new_unique("ws_aaaaaaaaaaaaaaaa");
+        let c = spec_write("x");
+        let hash = payload_blake3(&c.payload);
+        let w = b.request(req(&c, "t1", Duration::from_secs(60)));
+        assert_eq!(b.get(&w.approval_id).unwrap().event_payload()["workspace"], "ws_aaaaaaaaaaaaaaaa", "the card names its workspace");
+        for other in ["ws_bbbbbbbbbbbbbbbb", ""] {
+            assert_eq!(b.resolve_bound(other, &w.approval_id, &hash, Answer::Allow, "console-1"), Err(ResolveError::WrongWorkspace));
+        }
+        assert_eq!(b.pending().len(), 1, "a refused answer leaves the card waiting");
+        assert_eq!(b.resolve_bound("ws_aaaaaaaaaaaaaaaa", &w.approval_id, &hash, Answer::Allow, "console-1"), Ok(Resolution::Approved { similar: false }));
+        assert_eq!(w.wait().await, Resolution::Approved { similar: false });
+    }
+
+    #[test]
+    fn spec_137_ac_20_the_workspace_id_is_stable_short_and_carries_no_path() {
+        let d = tempfile::tempdir().unwrap();
+        let (a, b) = (d.path().join("one"), d.path().join("two"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        assert_eq!(workspace_id(&a), workspace_id(&a.join("../one")), "the same directory however it is spelled");
+        assert_ne!(workspace_id(&a), workspace_id(&b));
+        assert!(workspace_id(&a).starts_with("ws_") && workspace_id(&a).len() == 19 && !workspace_id(&a).contains("one"));
+    }
+
+    #[tokio::test]
+    async fn spec_137_ac_20_an_answer_after_the_cards_expiry_is_refused_even_before_the_timer_runs() {
+        let b = Broker::new("ap_");
+        let c = spec_write("x");
+        // A zero timeout: the deadline has passed by the time any answer arrives, and the timer task has not run yet
+        // (this single-threaded test has not yielded).
+        let w = b.request(req(&c, "t1", Duration::ZERO));
+        let late = b.resolve(&w.approval_id, &payload_blake3(&c.payload), Answer::Allow, "console-1");
+        assert_eq!(late, Err(ResolveError::Gone { resolution: Some(Resolution::TimedOut), by: Some("timeout".into()) }));
+        assert_eq!(w.wait().await, Resolution::TimedOut, "the expired card is denied, never approved");
+        assert!(b.pending().is_empty());
+    }
+
+    #[tokio::test]
+    async fn spec_137_ac_20_an_answer_for_a_changed_target_or_argument_is_refused() {
+        let b = Broker::new("ap_");
+        let shown = classify("write_file", &json!({"path": "specs/009-x.md", "content": "a"})).unwrap();
+        let w = b.request(req(&shown, "t1", Duration::from_secs(60)));
+        let other_target = classify("write_file", &json!({"path": "specs/010-y.md", "content": "a"})).unwrap();
+        let other_argument = classify("write_file", &json!({"path": "specs/009-x.md", "content": "b"})).unwrap();
+        for changed in [other_target, other_argument] {
+            assert_eq!(b.resolve(&w.approval_id, &payload_blake3(&changed.payload), Answer::Allow, "console-1"), Err(ResolveError::PayloadMismatch));
+        }
+        assert_eq!(b.pending().len(), 1);
+        assert!(b.resolve(&w.approval_id, &payload_blake3(&shown.payload), Answer::Allow, "console-1").is_ok());
+    }
+
+    #[tokio::test]
+    async fn spec_137_ac_20_a_replayed_or_duplicate_answer_is_refused_and_learns_who_answered() {
+        let b = Broker::new("ap_");
+        let c = spec_write("x");
+        let hash = payload_blake3(&c.payload);
+        let w = b.request(req(&c, "t1", Duration::from_secs(60)));
+        assert!(b.resolve(&w.approval_id, &hash, Answer::Deny { reason: "no".into() }, "console-1").is_ok());
+        for again in [Answer::Allow, Answer::Deny { reason: "no".into() }] {
+            assert_eq!(b.resolve(&w.approval_id, &hash, again, "console-2"), Err(ResolveError::Gone { resolution: Some(Resolution::Denied { reason: "no".into() }), by: Some("console-1".into()) }));
+        }
+        assert_eq!(w.wait().await, Resolution::Denied { reason: "no".into() });
+    }
+
+    /// `specs/136` 136-A1 F5: card ids are unique across daemon starts, so an answer meant for a card of an earlier daemon is not
+    /// found at a later one, even when the later one has a card of the same number.
+    #[tokio::test]
+    async fn specs_136_f5_a_card_id_from_before_a_restart_is_not_found() {
+        let c = spec_write("x");
+        let hash = payload_blake3(&c.payload);
+        let before = Broker::new_unique("ws_test");
+        let old = before.request(req(&c, "t1", Duration::from_secs(60))).approval_id;
+        let after = Broker::new_unique("ws_test");
+        let new = after.request(req(&c, "t1", Duration::from_secs(60))).approval_id;
+        assert!(old.len() == "ap_".len() + 8 + 1 + 4 && old.ends_with("_0001") && new.ends_with("_0001"), "{old} {new}");
+        assert_ne!(old, new);
+        assert!(matches!(after.resolve_bound("ws_test", &old, &hash, Answer::Allow, "console-1"), Err(ResolveError::Gone { resolution: None, .. })));
+        assert_eq!(after.pending().len(), 1, "the later card is untouched");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn spec_137_ac_20_of_many_concurrent_answers_exactly_one_commits() {
+        let b = Broker::new_unique("ws_test");
+        let c = spec_write("x");
+        let hash = payload_blake3(&c.payload);
+        for _ in 0..20 {
+            let w = b.request(req(&c, "t1", Duration::from_secs(60)));
+            let barrier = Arc::new(std::sync::Barrier::new(8));
+            let handles: Vec<_> = (0..8)
+                .map(|i| {
+                    let (b, id, h, barrier) = (b.clone(), w.approval_id.clone(), hash.clone(), barrier.clone());
+                    std::thread::spawn(move || {
+                        barrier.wait();
+                        let a = if i % 2 == 0 { Answer::Allow } else { Answer::Deny { reason: "n".into() } };
+                        b.resolve_bound("ws_test", &id, &h, a, &format!("console-{}", i))
+                    })
+                })
+                .collect();
+            let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+            let won: Vec<_> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
+            assert_eq!(won.len(), 1, "exactly one answer commits: {:?}", results);
+            assert_eq!(&w.wait().await, won[0]);
         }
     }
 

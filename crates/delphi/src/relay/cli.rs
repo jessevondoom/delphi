@@ -10,7 +10,7 @@
 use super::email::{EmailChannel, EmailConfig};
 use super::net::{Encryption, ImapSmtp, NetConfig};
 use super::telegram::{ReqwestHttp, TelegramChannel, TelegramConfig, DEFAULT_API};
-use super::{Config, Daemon, Detail, Relay, ResolveFail};
+use super::{Bound, Config, Daemon, Detail, Relay, ResolveFail};
 use delphi_core::client::{Client, ClientError};
 use delphi_core::proto::{code, Scope};
 use serde_json::{json, Value};
@@ -145,8 +145,8 @@ pub struct Link {
 }
 
 impl Daemon for Link {
-    fn resolve(&mut self, approval_id: &str, payload_blake3: &str, allow: bool, channel: &str, sender: &str, totp: Option<&str>) -> Result<(), ResolveFail> {
-        let mut params = json!({"approval_id": approval_id, "payload_blake3": payload_blake3, "decision": if allow { "allow" } else { "deny" }, "channel": channel, "sender": sender});
+    fn resolve(&mut self, card: Bound<'_>, allow: bool, channel: &str, sender: &str, totp: Option<&str>) -> Result<(), ResolveFail> {
+        let mut params = json!({"approval_id": card.approval_id, "workspace": card.workspace, "payload_blake3": card.payload_blake3, "decision": if allow { "allow" } else { "deny" }, "channel": channel, "sender": sender});
         if let Some(t) = totp {
             params["totp"] = json!(t);
         }

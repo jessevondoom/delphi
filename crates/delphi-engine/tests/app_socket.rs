@@ -15,6 +15,8 @@ use std::time::Duration;
 
 struct Fixture {
     dir: tempfile::TempDir,
+    /// The Delphi home whose key record this daemon reads: `dir` itself, unless the daemon was started in another's home.
+    home: PathBuf,
     sock: PathBuf,
     narrator_sock: PathBuf,
     app_sock: PathBuf,
@@ -25,7 +27,13 @@ struct Fixture {
 
 /// An in-process daemon with an app socket, on a short path (macOS limits Unix socket paths to ~100 bytes).
 async fn start(policy: TtyPolicy, tweak: impl FnOnce(&mut DaemonConfig)) -> Fixture {
+    start_in(None, policy, tweak).await
+}
+
+/// As [`start`], with the daemon's home at `home` (another daemon of that home, in a workspace of its own) when one is given.
+async fn start_in(home: Option<&Path>, policy: TtyPolicy, tweak: impl FnOnce(&mut DaemonConfig)) -> Fixture {
     let dir = tempfile::Builder::new().prefix("da").tempdir_in("/tmp").unwrap();
+    let home = home.map(Path::to_path_buf).unwrap_or_else(|| dir.path().to_path_buf());
     let bind = |name: &str| {
         let p = dir.path().join(name);
         (tokio::net::UnixListener::bind(&p).unwrap(), p)
@@ -33,7 +41,7 @@ async fn start(policy: TtyPolicy, tweak: impl FnOnce(&mut DaemonConfig)) -> Fixt
     let (console, sock) = bind("d.sock");
     let (narrator, narrator_sock) = bind("n.sock");
     let (app, app_sock) = bind("a.sock");
-    let mut cfg = DaemonConfig::new(dir.path().to_path_buf(), dir.path().to_path_buf());
+    let mut cfg = DaemonConfig::new(home.clone(), dir.path().to_path_buf());
     cfg.tty_policy = policy;
     cfg.auth_timeout = Duration::from_millis(500);
     // Every test's refusals come from this one process: their waits are kept short unless a test is about the wait.
@@ -45,7 +53,7 @@ async fn start(policy: TtyPolicy, tweak: impl FnOnce(&mut DaemonConfig)) -> Fixt
     let sink = audit.clone();
     daemon.set_app_audit(Arc::new(move |kind: &str, payload: Value| sink.lock().unwrap().push((kind.to_string(), payload))));
     tokio::spawn(daemon.clone().serve_with_app(console, Some(narrator), None, None, Some(app)));
-    Fixture { dir, sock, narrator_sock, app_sock, daemon, audit }
+    Fixture { dir, home, sock, narrator_sock, app_sock, daemon, audit }
 }
 
 impl Fixture {
@@ -57,7 +65,7 @@ impl Fixture {
     }
 
     fn keys(&self) -> Vec<delphi_core::app_keys::AppKey> {
-        KeyStore::at(self.dir.path()).load().unwrap()
+        KeyStore::at(&self.home).load().unwrap()
     }
 
     fn refusals(&self) -> Vec<Value> {
@@ -1064,4 +1072,112 @@ async fn only_a_few_connections_may_wait_unproven_on_the_app_socket() {
     let name = f.pair(&A);
     let _quiet: Vec<Knock> = (0..3).filter_map(|_| f.knock()).collect();
     let _ = name;
+}
+
+/// specs/136 AC-6 (first and second items; §3.5 item 1): one app key per home. A key paired at daemon A opens a signed session at
+/// daemon B, which serves another workspace of the same home, with the same grants: both read the home's one key record. The
+/// signature still names the daemon and socket it was made for, so an exchange recorded at A is no use at B. A daemon of
+/// another home does not know the key.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_136_ac6_a_key_paired_at_one_daemon_opens_a_session_at_every_daemon_of_its_home_and_no_other() {
+    let a = start(TtyPolicy::Disabled, |_| {}).await;
+    let b = start_in(Some(&a.home), TtyPolicy::Disabled, |_| {}).await;
+    let other = start(TtyPolicy::Disabled, |_| {}).await;
+    assert_ne!(a.daemon.instance(), b.daemon.instance());
+    assert_ne!(a.app_sock, b.app_sock);
+
+    let name = a.pair(&A);
+    let at_a = a.knock().unwrap().hello(&A, &name).unwrap();
+    let mut kb = b.knock().unwrap();
+    let at_b = kb.hello(&A, &name).unwrap();
+    assert_eq!((at_b["name"].as_str(), at_b["scope"].as_str()), (Some(name.as_str()), Some("app")));
+    assert_eq!(at_b["grants"], at_a["grants"], "the same grants at every daemon of the home");
+    assert_eq!(at_b["grants"], json!(["read", "request"]));
+    assert_eq!(kb.c.call("session.ping", json!({})).unwrap(), json!("pong"));
+    assert_eq!(kb.c.call("events.subscribe", json!({})).unwrap()["subscribed"], true);
+
+    // A grant changed at A's terminal applies at B's next call: one record.
+    a.console().call("app.grant", json!({"name": name, "grant": "read", "remove": true})).unwrap();
+    match kb.c.call("session.snapshot", json!({})) {
+        Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("`read` grant"), "{message}"),
+        other => panic!("a grant taken at A must hold at B's next call, got {other:?}"),
+    }
+    a.console().call("app.grant", json!({"name": name, "grant": "read"})).unwrap();
+    assert_eq!(b.knock().unwrap().hello(&A, &name).unwrap()["grants"], json!(["request", "read"]));
+
+    // The signature binds the daemon: one made for A's challenge is refused at B.
+    let ka = a.knock().unwrap();
+    let for_a = ka.signature(&A);
+    let mut kb2 = b.knock().unwrap();
+    let r = kb2.hello_with(&name, &for_a);
+    kb2.refused_and_closed(r);
+
+    // Another home's daemon does not know the key: refused and closed, and recorded there as unknown.
+    let mut k = other.knock().unwrap();
+    let r = k.hello(&A, &name);
+    k.refused_and_closed(r);
+    assert!(other.refusals().iter().any(|p| p["reason"] == "unknown_key"), "{:?}", other.refusals());
+    assert!(other.keys().is_empty());
+}
+
+/// specs/136 AC-6 (third item; §3.5 item 2): `delphi app revoke` at daemon A ends the key at daemon B of the same home. B refuses
+/// the key's next call, because it reads the record on each call, and closes the key's open event stream at its next event
+/// delivery, sending that event nothing: the stream is not left open until the app happens to call.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_136_ac6_a_revoke_at_one_daemon_ends_the_key_at_the_next_call_and_the_open_stream_of_another() {
+    let a = start(TtyPolicy::Disabled, |_| {}).await;
+    let b = start_in(Some(&a.home), TtyPolicy::Disabled, |_| {}).await;
+    let (name, kept) = (a.pair(&A), a.pair(&B));
+    let mut stream = b.session(&A, &name);
+    assert_eq!(stream.call("events.subscribe", json!({})).unwrap()["subscribed"], true);
+    let mut caller = b.session(&A, &name);
+    let mut other_key = b.session(&B, &kept);
+    assert_eq!(other_key.call("events.subscribe", json!({})).unwrap()["subscribed"], true);
+
+    // Before the revoke the stream carries B's events.
+    b.daemon.hub.publish_event(&json!({"type": "test.before", "n": 1}));
+    assert_eq!(stream.next_notification().unwrap()["params"]["type"], "test.before");
+    assert_eq!(other_key.next_notification().unwrap()["params"]["type"], "test.before");
+
+    let r = a.console().call("app.revoke", json!({"name": name})).unwrap();
+    assert_eq!(r["sessions_closed"], 0, "A held no session of the key; B's are B's to close");
+
+    // B's next event: the revoked key's stream is closed without it; another key's stream gets it.
+    b.daemon.hub.publish_event(&json!({"type": "test.after", "n": 2}));
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    assert!(matches!(stream.next_notification(), Err(ClientError::Closed)), "the revoked key's open stream at B must be closed at the next event");
+    assert_eq!(other_key.next_notification().unwrap()["params"]["type"], "test.after");
+    assert_eq!(other_key.call("session.ping", json!({})).unwrap(), json!("pong"), "another key's session is untouched");
+
+    // The key's next call at B is refused, and the session then ends.
+    assert_eq!(rpc_code(caller.call("session.ping", json!({}))), Some(code::FORBIDDEN));
+    let _ = caller.set_read_timeout(Some(Duration::from_secs(3)));
+    assert!(matches!(caller.call("session.ping", json!({})), Err(ClientError::Closed) | Err(ClientError::Io(_))));
+    // And no new session opens at B.
+    let mut k = b.knock().unwrap();
+    let r = k.hello(&A, &name);
+    k.refused_and_closed(r);
+    assert!(b.refusals().iter().any(|p| p["reason"] == "unknown_key"));
+}
+
+/// specs/136 AC-20 (a), 136-A1 F3: the app, on the app socket with a paired key, is refused `driver_not_allowed` when its `app.hello`
+/// carries `driver` or `take`, and the connection ends; the same app without them attaches as today.
+#[tokio::test(flavor = "multi_thread")]
+async fn driver_refused_on_app_socket() {
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    let name = f.pair(&A);
+    let driver = json!({"instance": "a".repeat(32), "role": "command", "tty": "ttys001"});
+    for extra in [json!({"driver": driver}), json!({"take": true})] {
+        let mut k = f.knock().unwrap();
+        let mut params = json!({"name": name, "signature": k.signature(&A), "protocol_version": 1});
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        match k.c.call("app.hello", params) {
+            Err(ClientError::Rpc { code: c, data, .. }) => assert_eq!((c, data.unwrap()["reason"].as_str()), (code::DRIVER_NOT_ALLOWED, Some("driver_not_allowed"))),
+            other => panic!("the app may not claim the seat: {other:?}"),
+        }
+        assert!(matches!(k.c.call("session.ping", json!({})), Err(ClientError::Closed) | Err(ClientError::Io(_))), "the connection is closed");
+    }
+    assert!(!f.daemon.seat_held().await);
+    let mut s = f.session(&A, &name);
+    assert_eq!(s.call("session.ping", json!({})).unwrap(), json!("pong"));
 }

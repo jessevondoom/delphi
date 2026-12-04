@@ -22,7 +22,7 @@ pub(super) fn branch(f: &Fixture, name: &str, edit: impl FnOnce(&Path)) -> Strin
 }
 
 /// Move `main` on, so every constituent is behind (a batch accepts that: the rollup tests it against the tip).
-fn advance_main(f: &Fixture) {
+pub(super) fn advance_main(f: &Fixture) {
     std::fs::write(f.work.join("NOTES.md"), "another pull request merged\n").unwrap();
     commit(&f.work, "another pull request merged");
     git(&f.work, &["push", "-q", "origin", "main"]);
@@ -138,7 +138,7 @@ fn a_gate_changing_draft_red_or_unapproved_pull_request_is_never_chosen_and_the_
     for n in 1..=7 {
         ready(&forge, n, &format!("b{n}"), &format!("{n:040x}"), &["README.md"], None);
     }
-    forge.st.borrow_mut().paths.insert(1, vec!["AGENTS.md".into()]);
+    forge.st.borrow_mut().paths.insert(1, vec!["REVIEW.md".into()]);
     forge.edit(2, |p| p.is_draft = true);
     forge.st.borrow_mut().checks.insert(3, vec![Check { name: "test".into(), bucket: "fail".into(), ..Default::default() }]);
     ready(&forge, 4, "b4", &format!("{:040x}", 4), &["src/x.rs"], Some(OTHER_SPEC));
@@ -147,7 +147,7 @@ fn a_gate_changing_draft_red_or_unapproved_pull_request_is_never_chosen_and_the_
     forge.st.borrow_mut().behind.insert(format!("{:040x}", 6), 3);
     let c = choose(&forge, &[1, 2, 3, 4, 5, 6, 7], 1);
     let why = |n: u64| c.skipped.iter().find(|s| s.0 == n).map(|s| s.1.clone()).unwrap_or_default();
-    assert!(why(1).contains("gate") && why(1).contains("AGENTS.md"), "{}", why(1));
+    assert!(why(1).contains("gate") && why(1).contains("REVIEW.md"), "{}", why(1));
     assert!(why(2).contains("draft"));
     assert!(why(3).contains("checks failed"));
     assert!(why(4).contains("not approved"), "{}", why(4));

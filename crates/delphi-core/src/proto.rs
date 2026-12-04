@@ -81,6 +81,11 @@ pub mod code {
     pub const NOT_FOUND: i64 = -32004;
     pub const TTY_REQUIRED: i64 = -32005;
     pub const CONFIRMATION_REQUIRED: i64 = -32006;
+    /// The driver seat (`specs/136` §3.2, 136-A1). `data.reason` names which, as the spec does.
+    pub const DRIVER_SEAT_HELD: i64 = -32010;
+    pub const DRIVER_SEAT_LOST: i64 = -32011;
+    pub const DRIVER_NOT_ALLOWED: i64 = -32012;
+    pub const DRIVER_SEAT_REQUIRED: i64 = -32013;
     pub const INTERNAL: i64 = -32603;
 }
 

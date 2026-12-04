@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://delphi.dev/schemas/forge-preflight.schema.json",
+  "title": "delphi forge preflight --json",
+  "description": "What `delphi forge preflight <PR> --json` prints (specs/135 section 15.2): every check of the table in its order, a verdict, and the next command. Read-only output; it decides nothing. Exit 0 ready, 1 blocked, 3 waiting, 2 usage, 4 gh missing or failing (then `verdict` is `error`, `error` says why and `checks` is empty). Implemented by `crates/delphi/src/forge_preflight.rs`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["pr", "verdict", "checks", "next"],
+  "properties": {
+    "pr": { "type": "integer", "minimum": 1 },
+    "head": { "type": "string", "description": "The head commit judged." },
+    "base": { "type": "string", "description": "The pull request's base branch." },
+    "verdict": { "enum": ["ready", "blocked", "waiting", "error"] },
+    "error": { "type": "string", "description": "Only with `verdict: error`: why nothing was judged." },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "state", "detail", "next"],
+        "properties": {
+          "id": { "enum": ["spec-links", "spec-approved", "base", "gates", "merge-state", "ci-present", "ci-green", "dry-run"] },
+          "state": { "enum": ["ok", "fail", "wait", "note"] },
+          "detail": { "type": "string" },
+          "next": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/next" }], "description": "Present when the check fails or waits." }
+        }
+      }
+    },
+    "next": { "$ref": "#/$defs/next" }
+  },
+  "$defs": {
+    "next": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "say", "who"],
+      "properties": {
+        "run": { "type": ["string", "null"], "description": "One command to run, or null." },
+        "say": { "type": "string", "minLength": 1 },
+        "who": { "enum": ["builder", "operator", "wait"], "description": "Who acts. A `next` that names `delphi merge` is always the operator's." }
+      }
+    }
+  }
+}

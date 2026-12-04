@@ -9,16 +9,17 @@
 #
 # Patterns are repository-relative. `*` stands for any run of characters inside one path segment; `**` for any number of whole
 # segments. Matching ignores case, on purpose. An empty list is refused.
+#
+# Narrowed by spec 094 section 20.4 (operator, 2026-12-03) to the charter, the rubric, CI, this list, the merge command's own
+# source, the dependency policy and the safety ratchet tests (operator: "follow your recommendation on the ratchet that's
+# safer"). AGENTS.md, CONTRIBUTING.md, context/heuristics.md, spawn_sites and skills merge on the operator's words in chat.
 
 paths = [
     ".github/**",
     "deny.toml",
     "GOVERNANCE.md",
     "REVIEW.md",
-    "AGENTS.md",
-    "context/heuristics.md",
     "merge-gates.toml",
-    "crates/delphi/tests/spawn_sites.*",
     "crates/delphi/tests/must_run.rs",
     "crates/delphi/tests/home_isolation.rs",
     "crates/delphi/tests/deny_policy.rs",

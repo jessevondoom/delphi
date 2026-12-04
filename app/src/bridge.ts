@@ -5,9 +5,11 @@ import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
+import type { WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 
-export type Listener = { event(e: Envelope): void; conn(c: Conn): void; resync(): void };
+/** `from`: the hash of the daemon the event came from, when the bridge tags it (spec 136 §3.4 item 7). */
+export type Listener = { event(e: Envelope, from?: string): void; conn(c: Conn): void; resync(): void };
 export interface Bridge {
   /** `fixture` when no daemon is behind it. */
   readonly kind: 'app' | 'fixture';
@@ -50,6 +52,8 @@ export interface Bridge {
    * asked for (the start screen and the switcher are showing), each running one with what `observe.state` says.
    */
   daemons(summaries: boolean): Promise<DaemonList>;
+  /** The workspaces of the home (spec 136 §3.4): the daemons, as `daemons` reads them, merged with the folders of `<home>/workspaces/`. */
+  workspaces(summaries: boolean): Promise<WorkspaceList>;
   /** Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2). Any other hash is refused, with the sentence to show. */
   attach(hash: string): Promise<void>;
   subscribe(l: Listener): () => void;
@@ -185,6 +189,12 @@ export async function fixtureBridge(): Promise<Bridge> {
     print: async () => { globalThis.print?.(); },
     // A browser has no Finder; an address opens in a tab of its own.
     openUrl: async (url: string) => { if (/^https?:\/\//i.test(url)) globalThis.open?.(url, '_blank', 'noopener'); },
+    workspaces: async () => ({
+      home: '~/.delphi',
+      workspaces: listed.map((d) => ({ hash: d.hash, name: d.workspace_name || d.hash, state: d.state === 'older' ? 'older daemon' : d.state === 'stopped' ? 'not running' : !d.summary ? 'not checked' : d.summary.approvals + d.summary.waiting + d.summary.escalated > 0 ? 'needs you' : d.summary.running > 0 ? 'working' : 'idle', path: d.workspace, version: d.version, needs_you: d.summary ? d.summary.approvals + d.summary.waiting + d.summary.escalated : null, started_from: d.state === 'older' ? null : 'launchd', pid: d.state === 'stopped' ? null : d.pid, selector: d.workspace_name ? `--workspace ${d.workspace_name}` : null, command: d.workspace_name ? `delphi --workspace ${d.workspace_name}` : null })),
+      not_shown: 0,
+      overflow: null,
+    }),
     daemons: async (summaries) => ({ held, current, app_version: '0.6.5', daemons: listed.map((d) => (summaries || d.state !== 'running' ? d : { ...d, summary: null })) }),
     attach: async (hash) => {
       const d = listed.find((x) => x.hash === hash);

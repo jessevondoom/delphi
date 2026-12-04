@@ -178,13 +178,14 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         Arc::new(move || n.load(std::sync::atomic::Ordering::SeqCst))
     };
     let pool = Arc::new(crate::pool::Pool::open(Some(ws_dir_for_exec.join("local/pool-state.json")), Default::default(), clock.clone()));
+    let broker = Broker::new_unique(&crate::approval::workspace_id(&ws.dir));
     let engine = Arc::new(Engine {
         research_ask: Default::default(),
         validator: Default::default(),
         ws,
         cfg: cfg_for_connectors.clone(),
         hub,
-        broker: Broker::new_unique(),
+        broker,
         model: model.clone(),
         secrets,
         job_failures: Default::default(),
@@ -215,6 +216,8 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         forge_reads: Default::default(),
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
+        help_reading: Default::default(),
+        help_excerpts: Default::default(),
         readonly_handoffs: Default::default(),
         approver_calls: Default::default(),
         pace: Default::default(),

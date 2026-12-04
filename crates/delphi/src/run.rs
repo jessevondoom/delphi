@@ -518,8 +518,9 @@ pub fn run(home: &Path, ws_dir: &Path, opts: Opts) -> i32 {
     };
     let mut attached = match spawned {
         Ok(a) => a,
-        Err(ClientError::Rpc { code, message, .. }) if code == delphi_core::proto::code::FORBIDDEN => {
-            say_err(&format!("a daemon is already running for this workspace and this process has no terminal, so it cannot be attached to ({}). Stop it with `delphi daemon stop`, or run in another workspace or --home.", message));
+        // A running daemon this process cannot attach to (it has no terminal): the one paragraph of `specs/136` §3.1 item 4.
+        Err(ClientError::Rpc { code, .. }) if code == delphi_core::proto::code::FORBIDDEN || code == delphi_core::proto::code::TTY_REQUIRED => {
+            say_err(&crate::chat::already_running(home, ws_dir));
             return EXIT_INFRA;
         }
         Err(e) => {
@@ -654,7 +655,7 @@ fn drive(attached: &mut delphi_core::spawn::Attached, opts: &Opts, started: Inst
             match decide(&opts.on_card, card) {
                 Some((decision, reason)) => {
                     sum.card(card, decision, &reason);
-                    if let Err(err) = cmd.call("approval.resolve", json!({"approval_id": card["approval_id"], "payload_blake3": card["payload_blake3"], "decision": decision, "reason": reason})) {
+                    if let Err(err) = cmd.call("approval.resolve", json!({"approval_id": card["approval_id"], "workspace": card["workspace"], "payload_blake3": card["payload_blake3"], "decision": decision, "reason": reason})) {
                         // A card that already timed out or was answered elsewhere is not an error for this run.
                         if !matches!(err, ClientError::Rpc { .. }) {
                             lost = true;
