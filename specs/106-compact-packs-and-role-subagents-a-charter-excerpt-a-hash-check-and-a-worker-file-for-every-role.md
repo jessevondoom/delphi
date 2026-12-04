@@ -15,7 +15,7 @@ tags: [spec, hosts, mcp, packs, governance, subagents]
 
 # Spec 106: Compact packs and role subagents
 
-> **Status: approved in advance, 2026-11-13** (see the frontmatter).
+> **Status: approved in advance, 2026-11-13** (see the frontmatter). **§13 (Amendment 106-A6, 2026-12-02) is approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"); its slice G8 may be built now.
 > **Amendment 106-A1 (§14) is approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"). The spec keeps its status and its original `approved_by`; the slices of §14 may be claimed and built now.
 > **Extends:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §4 (the pack), [`specs/086`](086-outside-council-panel-and-host-subagents.md) §5.2 (seat files), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §4 (capabilities and adapters). **Amends** [`specs/025`](025-plugin-skill-and-tool-compatibility.md) §1.1 only in this: Delphi generates a short wrapper file per role for a host; it still does not convert a manifest into a host agent.
 
@@ -212,6 +212,83 @@ The theme is written to the operator's own themes folder, not shipped in the plu
 
 **Seen live (G7, 2026-11-14).** The operator ran `delphi connect claude-code --theme` and answered yes (`theme` went from `auto` to `custom:delphi`, the theme on the `dark` preset). The capture of §9.3 was then repeated in a new session of Claude Code 2.1.325: the line that starts the `color: purple` agent is drawn on `48;2;168;85;247` (`#a855f7`, the orchestrator's) and the `color: orange` one on `48;2;245;158;11` (`#f59e0b`, the builder's). **Not verified:** that a session already running reloads the theme when it is selected, and one of Delphi's own role subagents (the capture used two scratch agents with the same colour names).
 
+## 13. Amendment 106-A6: role-named subagents in Claude Code (operator, 2026-12-02)
+
+**Status: approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"). The spec keeps its own status (`approved`) and its original `approved_by`. Every open question of §13.7 is decided by its recorded recommendation, and slice G8 may be claimed and built now. Drafted by an agent on 2026-12-02 from the operator's question and request in a host session ("when i do please draft the ammendment and add to this workstream"); no review has run on it. The amendment's pull request is text only: it changes no code, skill, gate or authority.
+
+**Why here.** This spec owns the worker files (§4), their colour (§12) and the subagent-start hook (§11 G2). Spec 071 owns `delphi docs ecosystem`, which writes whatever `mcp_hosts::ecosystem_files` returns and checks it for drift; that command and its check do not change, only the files they are handed. Spec 086 §5.2 owns the Panel seat files, whose Claude Code names A6 item 2 changes; it is extended here, not amended in place. Spec 133 §2.3 item 1 asks for a new spec when a spec needs a second amendment or passes about 8 slices; A6 is kept here because it changes two names and one sentence of §4 and adds one slice (G8), and a separate spec would have to restate §4, §11 and §12 to change them.
+
+### 13.1 What the operator asked, and what Claude Code allows
+
+The operator asked whether the label Claude Code shows for a subagent could read like Delphi's agent string (the role's display name with its role ID in brackets), for consistency. What Claude Code documents (code.claude.com/docs/en/sub-agents.md and plugins/components.md, read 2026-12-02; not run):
+
+- A subagent's row reads `<name>(<task description>)`. `<name>` is the `name` in the agent file's front matter; a plugin's agent is shown as `<plugin>:<name>`, so the Delphi plugin's architect would be `delphi:architect`. The task description is the short text the starting agent writes when it starts the subagent.
+- There is no display-name field. Every documented `name` is lower case and hyphenated, `:` is reserved, and the limit is 256 characters. No setting, hook or status-line option changes the label.
+- `color` (one of eight names) sets the row's colour (§9.2, §9.3, §12); `description` is what the host reads to decide when to delegate.
+
+So the label can carry the role ID (in the name) and the display name (in the task description), but not the display name with the role in brackets.
+
+### 13.2 The change (A6)
+
+1. **The Claude Code worker takes the role ID as its name.** §4 item 1 changes for Claude Code only: the worker file is `agents/<role>.md` with `name: <role>`, so the row reads `delphi:<role>(...)`. Names are role IDs, never theme names (`delphi lint`, REV-ARCH-05). Copilot, Antigravity and Codex keep `delphi-<role>-worker` (OD-A6-4).
+2. **The Panel seat files move aside.** Those names are taken today by the four Claude Code seat files of spec 086 §5.2 (`architect`, `red-team`, `strategist`, `builder`). Their Claude Code files become `agents/<role>-seat.md`, `name: <role>-seat`. Their bodies, tools, model and colour do not change. The `delphi-council` skill names no seat file, so its text does not change. The worker is renamed rather than the seat because the operator meets a role's worker far more often than a Panel seat (OD-A6-5).
+3. **Generated, as today.** The files stay generated by `mcp_hosts::role_agent_files` from the release's tables and the manifests, written by `delphi docs ecosystem --write`, and checked by `--check` and by `the_plugin_and_marketplace_files_are_what_the_release_generates`. The drift check already reports a leftover file ("not generated; remove it"), so the old `-worker` and seat files must be deleted in the same pull request. Each Claude Code worker file carries what §4 and §12 already set:
+   - `name`: the role ID;
+   - `description`: §4 item 3, with the role line from the role's manifest (held by the `ROLE_LINES` drift test);
+   - `color`: the role's name in `CLAUDE_COLORS` (§12 G7, unchanged; OD-A6-1): orchestrator purple, strategist cyan, architect blue, scout yellow, red-team red, builder orange, validator green, advocate pink, investigator blue, writer yellow, administrator blue, assistant blue;
+   - `tools` or `disallowedTools` only where the manifest gives the reason (§10 A4: the worktree write globs; spec 116 §8.5: a shell scope; spec 126 §3 and §14: the denylist roles), and no `model` line (§4 item 5: the session's model);
+   - the body of §4 item 2 and §11 G2, which points at the role's pack (`get_agent`, or the subagent-start hook) and never copies it.
+   The set of roles is §4 item 1's, unchanged: every servable role whose locus is `host` or `either` (twelve today; the messenger is not servable). OD-A6-2 decided not to narrow it.
+4. **The hook knows the new name.** `host_hooks::worker_role` matches `delphi:<role>` for a role of `WORKER_ROLES`, and for one release still matches `<role>-worker` and `delphi:<role>-worker`, so a plugin cached from an older release keeps its pack. It does not match a bare `<role>` (an operator's own project agent may be called `architect`) or `delphi:<role>-seat`. An older binary with the new plugin does not match the new name; the worker then follows its file's `get_agent` line (§11 G2 item 1's fallback).
+5. **The display name goes in the task description.** Whoever starts one of these subagents (the host's main agent, usually working as the orchestrator) writes its task description as `<display name>: <task>`. The display name is the role's name in the active workspace theme, as `list_roles`, `delphi_roster` or the session brief gives it. The row then reads `delphi:<role>(<display name>: <task>)`, for example `delphi:architect(<the architect's display name>: review the bundling rule)`. The display name lives only in that text, so another theme changes only the text, never a file or a name. When no display name is known, the description is the task alone, and the row still names the role. This is advice to the starting agent: nothing checks it, and a wrong or missing display name changes no behaviour. The convention is written in:
+   - the `delphi` plugin skill (`mcp_hosts::SKILL_MD`, generated to `ecosystem/claude-code/delphi/skills/delphi/SKILL.md`), beside its existing line on when to use a worker, which also gets the new name;
+   - the prompt hook's routing lines (`host_hooks`, the lines that name `<id>-worker`), which name `delphi:<id>` for Claude Code;
+   - the orchestrator's manifest line on giving a role its own context (`agents/orchestrator/AGENT.md`, which names `<role>-worker` today): the name only, a change to `agents/` reviewed in G8's pull request;
+   - `AGENTS.md`, one line for agents working in this repository. `AGENTS.md` is on the gate-changing list (`merge-gates.toml`, spec 094 §3.4), so the line is not part of this amendment. It ships in G8, as its own commit, and makes G8's pull request gate-changing: it merges only at a terminal, with the diff shown (OD-A6-6).
+   No example in these files may use a theme's name: `delphi lint` fails a theme name outside `themes/` in any `.md` file, generated ones included. They use a placeholder.
+
+### 13.3 Authority
+
+A plugin subagent definition is advice and a convenience. It grants nothing. Delphi's MCP server is read-only advice to the host, and the host's own permissions bind every call a worker makes, whatever its file says. A `tools` list in a definition only narrows what the subagent may use of what the host already allows, and a `disallowedTools` list only removes; neither can add a tool, a permission or an MCP server the session lacks. A6 changes two names and a few lines of guidance; it adds no field, no tool, no hook and no permission, and every file keeps the line "Your host's permissions apply to everything you do. You have no authority beyond them." The task-description convention is display text: the subagent-start hook keys on the agent's type, never on its description, so a description cannot choose or change a role's pack.
+
+### 13.4 Not possible (out of scope)
+
+A label that reads exactly like Delphi's agent string (the display name with the role ID in brackets) needs a display-name field in Claude Code's agent files, separate from `name`. None exists, and `name` cannot carry a theme's name: the plugin is fixed per release while a theme can change, and the lint forbids theme names outside `themes/`. This is out of scope. The operator may ask Anthropic for such a field with `/feedback` in Claude Code; if one ships, a follow-up fills it from the active theme at `delphi connect` or `delphi plugin export` time, on the operator's machine, never in the release-shipped plugin.
+
+### 13.5 Acceptance criteria
+
+| # | Criterion | Test |
+| :-- | :-- | :-- |
+| A6-AC1 | Every role of `WORKER_ROLES` has a Claude Code worker file `agents/<role>.md` with `name: <role>`; every Claude Code seat file is `agents/<role>-seat.md` with `name: <role>-seat`; no two generated Claude Code agent files share a name; other hosts' file names are unchanged. | `mcp_hosts::tests::each_host_gets_a_worker_file_per_role_with_its_documented_name_and_no_widening` (extended) and a new `mcp_hosts::tests::a6_claude_code_workers_take_the_role_id_and_seats_move_aside` |
+| A6-AC2 | Apart from the `name` line and the file path, each renamed Claude Code file is byte for byte what the release generated before A6 (front matter and body), so the rename widens and narrows nothing. | new `mcp_hosts::tests::a6_the_rename_changes_only_the_name` (compares with a fixture of the pre-A6 output) |
+| A6-AC3 | Each worker and seat file carries `color:` from `CLAUDE_COLORS`; no file sets `permissionMode`, `hooks`, `mcpServers` or a model ID. | `mcp_hosts::tests::each_role_maps_to_the_nearest_claude_palette_colour_and_only_claude_files_carry_it` and `mcp_hosts::tests::no_agent_file_pins_a_model_id_or_widens_what_a_seat_may_do`, run on the new names |
+| A6-AC4 | `worker_role` returns the role for `delphi:<role>`, `<role>-worker` and `delphi:<role>-worker`, and `None` for a bare `<role>`, `delphi:<role>-seat`, another plugin's `<plugin>:<role>` and a near miss. The hook ignores the task description. | new `host_hooks::tests::a6_the_subagent_start_hook_matches_the_new_name_and_the_old_for_one_release` |
+| A6-AC5 | The `delphi` skill names the Claude Code worker `delphi:<role>`, states the `<display name>: <task>` convention, says the display name lives only in the description, and contains no theme name. | `mcp_hosts::tests::the_delphi_skill_says_when_to_adopt_a_role_in_place_and_when_to_use_its_worker` (extended) |
+| A6-AC6 | The prompt hook's routing lines name `delphi:<id>` for Claude Code and `delphi-<id>-worker` for the other hosts. | the two `host_hooks` routing tests that assert `strategist-worker` and `scout-worker` today, updated |
+| A6-AC7 | `ecosystem/` is what the release generates: the renamed files are present and no `-worker.md` or old seat file is left. | `crates/delphi/tests/docs.rs` `the_plugin_and_marketplace_files_are_what_the_release_generates` |
+| A6-AC8 | `AGENTS.md` states the convention with a placeholder, and the repository lint passes (no theme name in any generated or hand-written `.md`). | new `crates/delphi/tests/docs.rs` `a6_agents_md_states_the_subagent_description_convention`; `delphi lint --repo .` |
+| A6-AC9 | The command reference that names the worker (`delphi mcp`'s detail in `CMDS`) and the host guide name the new Claude Code name, and `docs/reference/` is regenerated. | `crates/delphi/tests/docs.rs` (the generated-reference test) |
+
+### 13.6 Slice
+
+| Slice | Criteria closed | Files | Lines (est.) | Depends on | Blocked by | Hours |
+| :-- | :-- | :-- | --: | :-- | :-- | --: |
+| G8 | A6-AC1 to A6-AC9 | `crates/delphi-engine/src/mcp_hosts.rs` (Claude Code worker and seat paths and names, `SKILL_MD`, tests); `crates/delphi-engine/src/host_hooks.rs` (`worker_role`, the routing lines, tests); `crates/delphi/src/main.rs` (`mcp`'s detail); `agents/orchestrator/AGENT.md` (one name); `AGENTS.md` (one line, gate-changing, its own commit); `crates/delphi/tests/docs.rs`; `docs/guides/using-delphi-from-other-tools.md` (its worker name); regenerated: `ecosystem/claude-code/delphi/agents/*` (12 workers and 4 seats renamed, the old files deleted), `ecosystem/claude-code/delphi/skills/delphi/SKILL.md`, `docs/reference/cli.md`, `docs/reference/delphi.1`; `missions/2026-10-23-foundational-design/tracker/106/G8.md` | about 250 | this amendment approved (done, 2026-12-04) | none: OD-A6-1 to OD-A6-6 are decided (§13.7) | 3-5 |
+
+**Not verified.** That Claude Code draws a row as `delphi:<role>(<description>)` for a plugin agent: the documentation says so, and §9.3 saw only the announcing line, for project agents. One interactive check, driven through a pseudo-terminal as §9.3 was (at most three `haiku` calls, a scratch home and a scratch folder, never the operator's settings), records in §9 what the row shows. Until it runs, A6 is unproven in the host.
+
+### 13.7 Decisions for the operator
+
+All six are decided. Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"): each takes its recorded recommendation.
+
+| OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
+| :-- | :-- | :-- | :-- | :-- |
+| OD-A6-1 | Which colour does each role's subagent get? Claude Code has eight colour names and twelve roles are served, so some roles must share one. | Decided (operator: "approve 106-A6 and 106-A1"): Keep §12 G7's table unchanged (the six most-met roles on six names; investigator, administrator and assistant share blue, writer shares yellow): it matches the theme Delphi installs, and changing it would redraw §12. | yes | G8, only if changed |
+| OD-A6-2 | Does every servable role get a role-named subagent, or only the roles the orchestrator delegates to? | Decided (operator: "approve 106-A6 and 106-A1"): Every servable role (§4 item 1, twelve): a role the operator addresses by name needs its own context as much as one the orchestrator picks, and a file is cheap. | yes | G8 |
+| OD-A6-3 | Does a definition restrict tools? | Decided (operator: "approve 106-A6 and 106-A1"): Keep today's rule: a restriction only where the manifest gives the reason (A4, specs 116 and 126); the builder, writer and investigator inherit the session's tools. Each restriction only narrows; the host's permissions bind either way. | yes | none |
+| OD-A6-4 | Should Copilot, Antigravity and Codex drop `-worker` too (`delphi-<role>`)? | Decided (operator: "approve 106-A6 and 106-A1"): Not in G8: their labels are not the one asked about, `delphi-<role>` is taken by their seat files, and their worker names were checked live per host (spec 110 §8). A later slice if wanted. | yes | none |
+| OD-A6-5 | Rename the worker to `<role>` and move the seats to `<role>-seat`, or keep `<role>-worker` and ship only the task-description convention (the row then reads `delphi:<role>-worker(<display name>: <task>)`)? | Decided (operator: "approve 106-A6 and 106-A1"): Rename, as §13.2: the row the operator sees most then reads `delphi:<role>(...)`. | yes (a later release can rename back) | G8 |
+| OD-A6-6 | `AGENTS.md` is gate-changing. Ship its line inside G8 (G8 then merges at a terminal with the whole diff shown) or as a separate one-line pull request after G8 (G8 stays an ordinary merge)? | Decided (operator: "approve 106-A6 and 106-A1"): Inside G8, as its own commit: the convention and the names it describes land together, and the terminal merge shows the operator the whole change once. | yes | none |
 
 ## 14. Amendment 106-A1: the builder's context, loaded just in time (2026-12-03)
 
