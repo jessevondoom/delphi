@@ -203,7 +203,7 @@ Start the desktop app and pair it; list, revoke and grant its keys.
 
 ```
   delphi app [--workspace <name>] [--home <dir>]
-  delphi app list | log | opt-out | opt-in
+  delphi app list | log [--stats [--days N]] | opt-out | opt-in
   delphi app approve [--grant request]
   delphi app revoke <name>
   delphi app grant <name> [--remove] <grant> [--auto]

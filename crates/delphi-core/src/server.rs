@@ -1476,13 +1476,15 @@ impl Daemon {
     }
 
     /// An `answer` or `control` method for the key `key` (`specs/138a` §2.1 item 6), as a task of its own as a request is, so a
-    /// revoke that drops the session does not cut a write in half.
-    async fn app_act(&self, req: Request, key: String, _client_id: u64) -> Response {
+    /// revoke that drops the session does not cut a write in half. `app.daemon_stop` (`specs/138a` §2.1 item 6, §2.3 item 2) goes on to
+    /// `dispatch_builtin`, and so to `daemon.shutdown`, only once the extension has read the key's grants again and written `app.request`.
+    async fn app_act(&self, req: Request, key: String, client_id: u64) -> Response {
         let id = req.id.clone();
         let Some(ext) = self.extension.lock().unwrap().clone() else { return Response::err(id, code::METHOD_NOT_FOUND, "unknown method") };
         let (method, params) = (req.method.clone(), req.params.clone());
         let work = tokio::spawn(async move { ext.app_act(&key, &method, params).await });
         match work.await {
+            Ok(Some(Ok(_))) if req.method == "app.daemon_stop" => self.dispatch_builtin(req, Scope::App, client_id),
             Ok(Some(Ok(v))) => Response::ok(id, v),
             Ok(Some(Err(e))) => Response { jsonrpc: "2.0".into(), id, result: None, error: Some(e) },
             Ok(None) => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
@@ -1618,6 +1620,15 @@ impl Daemon {
                 }
                 // The approval broker, budget and ratification land with the agent loop (Step 2, M5).
                 Response::err(id, code::NOT_FOUND, "no such approval or target")
+            }
+            // `specs/138a` §2.3 item 2: the app's stop, the same shutdown as `daemon.shutdown`. Reached only from [`Daemon::app_act`], after
+            // the key's grants were read again and `app.request` written; `dispatch` answers it from no other socket.
+            "app.daemon_stop" => {
+                if scope != Scope::App {
+                    return Response::err(id, code::METHOD_NOT_FOUND, "unknown method");
+                }
+                self.request_shutdown();
+                Response::ok(id, json!({"shutting_down": true}))
             }
             _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
         }

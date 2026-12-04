@@ -384,6 +384,8 @@ impl EngineService {
         let allowed: &[&str] = match method {
             // The answer and its card's ids; never a pattern: `allow_similar` uses the one the daemon built and the card showed (AC-4).
             "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason"],
+            // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace.
+            "app.task_cancel" => &["task_id", "all"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -398,6 +400,13 @@ impl EngineService {
                 let ids = json!({"approval_id": params["approval_id"], "workspace": params["workspace"]});
                 (ids, self.resolve_card(params, by))
             }
+            "app.task_cancel" => match (&params["task_id"], &params["all"]) {
+                (Value::String(t), Value::Null) => (json!({"task_id": t}), self.task_cancel_by(Some(t), by).await),
+                (Value::Null, Value::Bool(true)) => (json!({"all": true}), self.task_cancel_by(None, by).await),
+                _ => bad("`app.task_cancel` takes a `task_id`, or `all: true`"),
+            },
+            // The server shuts down after this answer (`Daemon::app_act`); here the grant is read and the record written, nothing more.
+            "app.daemon_stop" => (json!({}), Ok(json!({"shutting_down": true}))),
             _ => bad("no such method"),
         }
     }

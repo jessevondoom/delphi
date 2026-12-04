@@ -102,8 +102,21 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
                 _ => (Method::ValidationPending, json!({ "confirmed": confirmed, "limit": JOB_VALIDATION_LIMIT })),
             }
         }
+        // Spec 138a §2.3 (the `control` grant): stop one task by its id, or every running task with `all: true`; or stop the daemon,
+        // which takes no parameter. The buttons that send them are L1's and W1's.
+        "task.cancel" => match (&arg["task_id"], &arg["all"]) {
+            (Value::Null, Value::Bool(true)) => (Method::TaskCancel, json!({ "all": true })),
+            (t, Value::Null) => (Method::TaskCancel, json!({ "task_id": task_id(t)? })),
+            _ => return None,
+        },
+        "daemon.stop" => (Method::DaemonStop, json!({})),
         _ => return None,
     })
+}
+
+/// A task's id as the daemon makes one: `t_` and digits.
+fn task_id(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| s.len() > 2 && s.len() <= 24 && s.starts_with("t_") && s[2..].bytes().all(|b| b.is_ascii_digit()))
 }
 
 #[cfg(test)]
@@ -194,6 +207,23 @@ mod tests {
         assert!(all.iter().all(|m| m.asks() && m.grant() == "jobs" && !m.paired_only()));
         for not in ["bridge.preflight", "pages.rebuild", "memory.consolidate", "validation.pending", "job", "job.run"] {
             assert!(request(not, &json!({"job": "pages"})).is_none(), "{not}");
+        }
+    }
+
+    /// Spec 138a §2.3 (C1): the window names a stop of one task by its id, of every running task with `all`, or of the daemon. Nothing
+    /// else it hands over is passed on; a task id of another shape, or both an id and `all`, refuses the request.
+    #[test]
+    fn spec_138a_a_stop_names_a_task_id_or_all_and_the_daemon_stop_carries_nothing() {
+        assert_eq!(request("task.cancel", &json!({"task_id": "t_0004", "mission_id": "m9", "by": "console"})).unwrap(), (Method::TaskCancel, json!({"task_id": "t_0004"})));
+        assert_eq!(request("task.cancel", &json!({"all": true, "note": "x"})).unwrap(), (Method::TaskCancel, json!({"all": true})));
+        assert_eq!(request("daemon.stop", &json!({"now": true, "workspace": "w"})).unwrap(), (Method::DaemonStop, json!({})));
+        for bad in [json!({}), json!({"all": false}), json!({"task_id": "t_0004", "all": true}), json!({"task_id": "../x"}), json!({"task_id": "t_"}), json!({"task_id": 4}), json!({"task_id": "t_1; rm"})] {
+            assert!(request("task.cancel", &bad).is_none(), "{bad}");
+        }
+        assert_eq!((Method::TaskCancel.name(), Method::DaemonStop.name()), ("app.task_cancel", "app.daemon_stop"));
+        assert!(Method::CONTROLS.iter().all(|m| m.asks() && m.grant() == "control" && !m.paired_only()));
+        for not in ["app.task_cancel", "app.daemon_stop", "task.submit", "daemon.shutdown", "approval.resolve"] {
+            assert!(request(not, &json!({"all": true})).is_none(), "{not}");
         }
     }
 

@@ -3637,6 +3637,22 @@ impl EngineService {
             Some(t) => vec![t.to_string()],
             None => self.running.lock().unwrap().keys().cloned().collect(),
         };
+        self.cancel_running(&m, wanted, None).await
+    }
+
+    /// `app.task_cancel` (`specs/138a` §2.3 item 1): the console's `task.cancel`, for one task or every running task of this daemon, with
+    /// `by` on each `task.cancelled`. Unlike the console's, a task id this daemon is not running is refused, not passed over. No seat.
+    pub(crate) async fn task_cancel_by(&self, task: Option<&str>, by: &str) -> RpcOutcome {
+        let m = self.mission(None).await?;
+        let wanted: Vec<String> = match task {
+            Some(t) if !self.running.lock().unwrap().contains_key(t) => return Err(err(code::NOT_FOUND, "no task of that id is running in this daemon")),
+            Some(t) => vec![t.to_string()],
+            None => self.running.lock().unwrap().keys().cloned().collect(),
+        };
+        self.cancel_running(&m, wanted, Some(by)).await
+    }
+
+    async fn cancel_running(&self, m: &Arc<MissionState>, wanted: Vec<String>, by: Option<&str>) -> RpcOutcome {
         let mut done = Vec::new();
         for tid in wanted {
             if self.running.lock().unwrap().remove(&tid).is_none() {
@@ -3645,7 +3661,7 @@ impl EngineService {
             if let Some(h) = self.aborts.lock().unwrap().remove(&tid) {
                 h.abort();
             }
-            self.engine.cancel_task(&m, &tid).await.map_err(engine_err)?;
+            self.engine.cancel_task_by(m, &tid, "the operator stopped it", by).await.map_err(engine_err)?;
             done.push(tid);
         }
         self.aborts.lock().unwrap().retain(|k, _| self.running.lock().unwrap().contains_key(k));
@@ -13754,6 +13770,71 @@ mod tests {
         assert_eq!(recs[1].payload, json!({"name": APP_KEY, "request": done["request"], "method": "app.approval_resolve", "ids": {"approval_id": id, "workspace": ws}, "state": "done"}));
         assert!(recs.iter().all(|r| !r.payload.to_string().contains("SECRET")), "no typed text in the record");
         assert!(svc.app_act(APP_KEY, "app.page_rebuild", json!({})).await.is_none() && svc.app_act("../x", "app.approval_resolve", json!({})).await.is_none());
+    }
+
+    // ── `specs/138a` C1: the `control` grant's stop side ──────────────────────────────────────────────────────────────────────
+
+    /// A task this daemon runs, as `task.submit` enters one.
+    fn running_task(svc: &EngineService, id: &str) {
+        svc.running.lock().unwrap().insert(id.to_string(), Running { target: "builder".into(), prompt: "x".into(), started: Instant::now() });
+    }
+
+    /// AC-7: `app.task_cancel` with a task id cancels that task and writes `task.cancelled` with `by: app:<key name>`; with `all` it cancels
+    /// every running task; a task id this daemon is not running is refused; a key without `control` is refused; no seat is asked for.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_7_app_task_cancel_one_and_all() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let cancel = |p: Value| {
+            let svc = svc.clone();
+            async move { svc.app_act(APP_KEY, "app.task_cancel", p).await.expect("a control method") }
+        };
+        app_key_holds(&f, &["read", "request", "answer"]);
+        running_task(&svc, "t_0001");
+        assert_eq!(cancel(json!({"task_id": "t_0001"})).await.unwrap_err().code, code::FORBIDDEN, "`answer` is not `control`");
+        app_key_holds(&f, &["control"]);
+        running_task(&svc, "t_0002");
+        running_task(&svc, "t_0003");
+        assert_eq!(cancel(json!({"task_id": "t_0009"})).await.unwrap_err().code, code::NOT_FOUND, "a task this daemon does not run");
+        for bad in [json!({}), json!({"task_id": 1}), json!({"all": false}), json!({"task_id": "t_0001", "all": true}), json!({"task_id": "t_0001", "mission_id": "m9"})] {
+            assert_eq!(cancel(bad.clone()).await.unwrap_err().code, code::INVALID_PARAMS, "{bad}");
+        }
+        assert_eq!(cancel(json!({"task_id": "t_0001"})).await.unwrap()["cancelled"], json!(["t_0001"]));
+        let mut all = cancel(json!({"all": true})).await.unwrap()["cancelled"].as_array().unwrap().clone();
+        all.sort_by_key(|v| v.as_str().unwrap_or("").to_string());
+        assert_eq!(all, [json!("t_0002"), json!("t_0003")]);
+        let stopped = events_of(&f, "task.cancelled");
+        assert_eq!(stopped.len(), 3);
+        assert!(stopped.iter().all(|e| e.payload["by"] == "app:app-0a1b2c" && e.payload["reason"] == "the operator stopped it"), "{:?}", stopped.iter().map(|e| e.payload.clone()).collect::<Vec<_>>());
+        assert!(svc.running.lock().unwrap().is_empty());
+        // The console's own cancel is unchanged: no `by`, and an unknown id is passed over, not refused.
+        running_task(&svc, "t_0004");
+        let console = svc.task_cancel(json!({"task_id": "t_0004"}), CallContext { scope: Scope::Console, client_id: 1 }).await.unwrap();
+        assert_eq!(console["cancelled"], json!(["t_0004"]));
+        assert!(events_of(&f, "task.cancelled").last().unwrap().payload.get("by").is_none());
+    }
+
+    /// AC-15 (control): `app.task_cancel` and `app.daemon_stop` each write `app.request` with the key's name, the method, the ids and the
+    /// outcome; `app.daemon_stop` is checked and recorded here and stopped by the server only after this answer.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_15_every_control_call_writes_app_request() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read"]);
+        assert_eq!(svc.app_act(APP_KEY, "app.daemon_stop", json!({})).await.unwrap().unwrap_err().code, code::FORBIDDEN);
+        app_key_holds(&f, &["control"]);
+        running_task(&svc, "t_0001");
+        svc.app_act(APP_KEY, "app.task_cancel", json!({"task_id": "t_0001"})).await.unwrap().unwrap();
+        assert_eq!(svc.app_act(APP_KEY, "app.daemon_stop", json!({"now": true})).await.unwrap().unwrap_err().code, code::INVALID_PARAMS, "it takes nothing");
+        let stop = svc.app_act(APP_KEY, "app.daemon_stop", json!({})).await.unwrap().unwrap();
+        assert_eq!(stop["shutting_down"], true);
+        let recs: Vec<Value> = events_of(&f, "app.request").into_iter().map(|e| e.payload).collect();
+        let states: Vec<(&str, &str)> = recs.iter().map(|r| (r["method"].as_str().unwrap(), r["state"].as_str().unwrap())).collect();
+        assert_eq!(states, [("app.daemon_stop", "refused"), ("app.task_cancel", "done"), ("app.daemon_stop", "refused"), ("app.daemon_stop", "done")]);
+        assert_eq!((recs[1]["ids"].clone(), recs[1]["name"].as_str()), (json!({"task_id": "t_0001"}), Some(APP_KEY)));
+        assert_eq!(recs[3], json!({"name": APP_KEY, "request": stop["request"], "method": "app.daemon_stop", "ids": {}, "state": "done"}));
     }
 
     /// `specs/120` AC-7: `app.research_continue` with a parameter its table does not list is refused and starts nothing; the run it

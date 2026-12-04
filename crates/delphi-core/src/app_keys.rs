@@ -117,9 +117,9 @@ pub const GRANTS: [Grant; 6] = [
 /// The `answer` grant's one method (`specs/138a` §2.2): a card answered as the console answers it, bound by `Broker::resolve_bound`.
 pub const ANSWER_METHODS: [&str; 1] = ["app.approval_resolve"];
 
-/// The `control` grant's methods (`specs/138a` §2.1 item 7): the grant exists from slice A1 so that no default ever names a grant that
-/// does not; C1 and D1 fill it.
-pub const CONTROL_METHODS: [&str; 0] = [];
+/// The `control` grant's methods (`specs/138a` §2.3, slice C1): cancel a task (or every running one) and stop the daemon, neither needing
+/// the driver seat. D1 adds the seat's methods.
+pub const CONTROL_METHODS: [&str; 2] = ["app.task_cancel", "app.daemon_stop"];
 
 /// Is `method` one of the `answer` or `control` grants' methods, answered by [`crate::server::Extension::app_act`]?
 pub fn is_act_method(method: &str) -> bool {
@@ -344,7 +344,7 @@ mod tests {
         // `specs/138a` §2.1: the answer, and the control grant that C1 fills.
         assert_eq!((GRANTS[4].name, GRANTS[4].methods, GRANTS[5].name), ("answer", &["app.approval_resolve"][..], "control"));
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
-        assert_eq!(all_methods().len(), 33, "23 reads, 4 requests, 1 update, 4 jobs and 1 answer; another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 35, "23 reads, 4 requests, 1 update, 4 jobs, 1 answer and 2 controls; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 6, "a seventh grant needs an approved spec (specs/120 §5 item 1)");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
@@ -395,6 +395,22 @@ mod tests {
         for g in ["answer", "control"] {
             assert!(is_grant(g) && !PAIRING_GRANTS.contains(&g) && !CODE_GRANTS.contains(&g), "{g}");
         }
+    }
+
+    /// `specs/138a` AC-7: `app.task_cancel` and `app.daemon_stop` are `control`'s and nobody else's; a key without `control` is refused
+    /// both, whatever else it holds, and `answer` is not `control`.
+    #[test]
+    fn spec_138a_ac_7_control_is_needed() {
+        let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(CONTROL_METHODS, ["app.task_cancel", "app.daemon_stop"]);
+        for m in CONTROL_METHODS {
+            assert!(is_act_method(m), "{m}");
+            assert_eq!(GRANTS.iter().filter(|g| g.methods.contains(&m)).map(|g| g.name).collect::<Vec<_>>(), ["control"], "{m}");
+            assert_eq!(check_call(&GRANTS, &held(&["control"]), m), Ok(()));
+            assert_eq!(check_call(&GRANTS, &held(&["read", "request", "update", "jobs", "answer"]), m), Err(CallRefused::Lacks("control")), "{m}");
+        }
+        assert_eq!(check_call(&GRANTS, &held(&["control"]), "app.approval_resolve"), Err(CallRefused::Lacks("answer")));
+        assert!(!PAIRING_GRANTS.contains(&"control") && !CODE_GRANTS.contains(&"control"));
     }
 
     /// AC-11: a table that grows gives the new grant to no recorded key. The key's grants are the ones written in its record.

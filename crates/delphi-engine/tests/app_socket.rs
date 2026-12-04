@@ -1288,3 +1288,86 @@ async fn spec_138a_ac_2_terminal_pairing_gives_answer_and_control_only_where_the
     let done = f.console().call("app.pair_approve", json!({"request_id": name, "code": shown})).unwrap();
     assert_eq!(done["grants"], json!(["read"]));
 }
+
+/// Has the daemon of `f` stopped serving? Its console socket refuses connections once its accept loop has ended.
+fn stopped(f: &Fixture) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let refused = match Client::connect(&f.sock) {
+            Err(_) => true,
+            Ok(mut c) => {
+                let _ = c.set_read_timeout(Some(Duration::from_millis(500)));
+                c.hello(f.daemon.console_token()).is_err()
+            }
+        };
+        if refused || std::time::Instant::now() > deadline {
+            return refused;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// An engine stand-in that refuses every `answer` and `control` call, as the engine does for a key whose record lost the grant.
+struct Refuser;
+
+impl delphi_core::server::Extension for Refuser {
+    fn call(&self, _method: &str, _params: Value, _ctx: delphi_core::server::CallContext) -> delphi_core::server::RpcFuture {
+        Box::pin(async { None })
+    }
+
+    fn app_act(&self, _key: &str, _method: &str, _params: Value) -> delphi_core::server::RpcFuture {
+        Box::pin(async { Some(Err(delphi_core::proto::RpcError { code: code::FORBIDDEN, message: "this key no longer holds `control`".into(), data: None })) })
+    }
+}
+
+/// `specs/138a` AC-2 for a `control` method, through `server.rs`: a key revoked between two control calls on one open connection is
+/// refused at the second, and `app.daemon_stop` from `dispatch_builtin` is never reached: the daemon keeps running. Without `control` it is
+/// refused by the table; with it the first call reaches the engine.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_2_a_revoke_between_two_control_calls_refuses_the_second_in_server_rs() {
+    let a = start(TtyPolicy::Disabled, |_| {}).await;
+    let b = start_in(Some(&a.home), TtyPolicy::Disabled, |_| {}).await;
+    let acted = actor(&b);
+    let name = a.pair(&A);
+    let mut s = b.session(&A, &name);
+    match s.call("app.daemon_stop", json!({})) {
+        Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("`control` grant"), "{message}"),
+        other => panic!("a key without `control` must be refused, got {other:?}"),
+    }
+    a.console().call("app.grant", json!({"name": name, "grant": "control"})).unwrap();
+    assert_eq!(s.call("app.task_cancel", json!({"all": true})).unwrap()["resolution"], "approved", "the stand-in's answer: the call reached the engine");
+    a.console().call("app.revoke", json!({"name": name})).unwrap();
+    match s.call("app.daemon_stop", json!({})) {
+        Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("no longer paired"), "{message}"),
+        other => panic!("the second control call after a revoke must be refused, got {other:?}"),
+    }
+    assert_eq!(acted.lock().unwrap().clone(), [(name, "app.task_cancel".to_string())], "the refused stop never reached the engine");
+    assert!(!stopped(&b), "the daemon keeps running");
+    assert_eq!(b.console().call("session.ping", json!({})).unwrap(), json!("pong"));
+}
+
+/// `specs/138a` AC-7: `app.daemon_stop` stops the daemon as `delphi daemon stop` (`daemon.shutdown`) does, and needs no seat; no other
+/// socket has it. AC-15: the engine is asked first (where it reads the key's grants again and writes `app.request`), and a refusal there
+/// means no shutdown.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_7_app_daemon_stop_stops_like_the_cli() {
+    // The engine refuses (the key's record lost `control` after the server's look): no shutdown.
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    f.daemon.set_extension(Arc::new(Refuser));
+    let name = f.pair(&A);
+    f.console().call("app.grant", json!({"name": name, "grant": "control"})).unwrap();
+    let mut s = f.session(&A, &name);
+    assert_eq!(rpc_code(s.call("app.daemon_stop", json!({}))), Some(code::FORBIDDEN));
+    assert!(!stopped(&f), "no shutdown before the engine's own read of the key and its record");
+    assert_eq!(rpc_code(f.console().call("app.daemon_stop", json!({}))), Some(code::METHOD_NOT_FOUND), "the console has `daemon.shutdown`, not this");
+
+    // The engine answers: the daemon shuts down, exactly as for `daemon.shutdown`.
+    let g = start(TtyPolicy::Disabled, |_| {}).await;
+    let acted = actor(&g);
+    let name = g.pair(&A);
+    g.console().call("app.grant", json!({"name": name, "grant": "control"})).unwrap();
+    let mut s = g.session(&A, &name);
+    assert_eq!(s.call("app.daemon_stop", json!({})).unwrap(), json!({"shutting_down": true}));
+    assert_eq!(acted.lock().unwrap().clone(), [(name, "app.daemon_stop".to_string())], "the engine was asked, and so recorded the stop, before the shutdown");
+    assert!(stopped(&g), "the daemon stopped");
+}
