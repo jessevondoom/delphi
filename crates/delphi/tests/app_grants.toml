@@ -73,8 +73,8 @@ methods = [
 ]
 
 # The app control plane (spec 138a section 2.1): answering a card, through the same bound check as the console's answer. Given, with
-# `control`, at pairing from a terminal where every unattended seat runs under spec 137 S3's carrier sandbox (section 2.1 item 1); never
-# at pairing by code; otherwise `delphi app grant <name> answer` gives it.
+# `control`, at pairing from a terminal once a run has proved that spec 137 S3's carrier sandbox keeps unattended seats from the app's key
+# (section 2.1 item 1; not yet); never at pairing by code; until then `delphi app grant <name> answer` gives it.
 [[grant]]
 name = "answer"
 methods = [

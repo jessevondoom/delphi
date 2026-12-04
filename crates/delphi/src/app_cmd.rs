@@ -298,11 +298,15 @@ pub(crate) fn render_event(timestamp: &str, kind: &str, p: &Value) -> String {
                 (Some(s), Some(why)) => format!(": {} ({})", s, why.chars().filter(|c| !c.is_control()).take(200).collect::<String>()),
                 // `specs/129` §10.2: a request a revoke cancelled, or one it came too late to stop.
                 (Some(s), None) if p["reason"] == "revoked" => format!(": {} (the key was revoked)", s),
+                // `specs/138a` AC-15: an `answer` or `control` call the server refused before the engine heard of it.
+                (Some(s), None) if p["reason"] == "unpaired" => format!(": {} (the key is no longer paired)", s),
+                (Some(s), None) if p["reason"] == "lacks_grant" => format!(": {} (the key does not hold the grant)", s),
                 (Some(s), None) if p["revoked"] == "after_last_check" => format!(": {} (the key was revoked after its last check; it ran to its end)", s),
                 (Some(s), None) => format!(": {}", s),
                 _ => String::new(),
             };
-            format!("asked {} {}{}", p["method"].as_str().unwrap_or("?"), p["ids"], state)
+            let ids = if p["ids"].is_null() { String::new() } else { format!(" {}", p["ids"]) };
+            format!("asked {}{}{}", p["method"].as_str().unwrap_or("?"), ids, state)
         }
         other => other.to_string(),
     };

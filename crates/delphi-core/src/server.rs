@@ -53,7 +53,10 @@ pub const HOST_METHODS: [&str; 34] = ["session.ping", "host.search_kb", "host.pr
 /// a pending update (§13.2 item 5). All need the console scope; the ones that change what a key may do or approve something (all
 /// but the three lists, `app.keys`, `app.pair_pending` and `app.update_pending`) also need the caller to be attached to a terminal,
 /// as `auth.issue` does.
-pub const APP_ADMIN_METHODS: [&str; 8] = ["auth.pair_ticket", "app.keys", "app.revoke", "app.grant", "app.pair_pending", "app.pair_approve", "app.update_pending", "app.update_approve"];
+/// The record of an `answer` or `control` call (`specs/138a` AC-15). The server reports one only for a call it refused before the engine
+/// heard of it ([`Daemon::app_may_call`]); the engine writes the rest.
+pub const APP_REQUEST_EVENT: &str = "app.request";
+pub const APP_ADMIN_METHODS: [&str; 8] =["auth.pair_ticket", "app.keys", "app.revoke", "app.grant", "app.pair_pending", "app.pair_approve", "app.update_pending", "app.update_approve"];
 /// The two of [`APP_ADMIN_METHODS`] that belong to the extension, which holds the pending update (`Extension::app_update_admin`).
 pub const APP_UPDATE_ADMIN_METHODS: [&str; 2] = ["app.update_pending", "app.update_approve"];
 
@@ -260,6 +263,13 @@ pub trait Extension: Send + Sync {
         Box::pin(async { None })
     }
 
+    /// Does every unattended seat run under 137 S3's carrier sandbox, proved by a run (`specs/138a` §2.1 item 1)? Asked at each pairing
+    /// ticket and each terminal pairing, so the answer follows the configuration as it is now. An extension that cannot say leaves this
+    /// as it is: no, and a key paired from a terminal holds `read` and `request`.
+    fn carrier_sandbox_on(&self) -> bool {
+        false
+    }
+
     /// `app.update_pending` and `app.update_approve` ([`APP_UPDATE_ADMIN_METHODS`], `specs/120` §13.2 item 5). The server has already
     /// checked that the caller is a console client and, for the approval, attached to a terminal. An extension that holds no pending
     /// update leaves this as it is.
@@ -362,9 +372,6 @@ pub struct Daemon {
     uid: u32,
     shutdown: Notify,
     stopped: AtomicBool,
-    /// Does every unattended seat of this daemon run under 137 S3's carrier sandbox (`specs/138a` §2.1 item 1)? Then a key paired from a
-    /// terminal is given `answer` and `control` too ([`app_keys::terminal_pairing_grants`]). Off until the engine says so at boot.
-    carrier_sandbox: AtomicBool,
     extension: Mutex<Option<Arc<dyn Extension>>>,
     /// This daemon process, as 32 hex digits: part of what the app signs, so a signature made for one daemon is no use to another.
     instance: String,
@@ -448,7 +455,6 @@ impl Daemon {
             uid: unsafe { libc::geteuid() },
             shutdown: Notify::new(),
             stopped: AtomicBool::new(false),
-            carrier_sandbox: AtomicBool::new(false),
             extension: Mutex::new(None),
             seat: tokio::sync::RwLock::new(Seat::default()),
             seat_gen: AtomicU64::new(0),
@@ -477,14 +483,12 @@ impl Daemon {
         &self.relay_token
     }
 
-    /// Say whether every unattended seat runs under the carrier sandbox (`specs/138a` §2.1 item 1): it decides what a key paired from a
-    /// terminal from now on is given. Keys already paired keep their records.
-    pub fn set_carrier_sandbox(&self, on: bool) {
-        self.carrier_sandbox.store(on, Ordering::SeqCst);
-    }
-
+    /// What a key paired from a terminal is given now (`specs/138a` §2.1 item 1): the extension is asked at each ticket and each pairing
+    /// whether every unattended seat runs under the carrier sandbox ([`Extension::carrier_sandbox_on`]); with no extension, no. Keys
+    /// already paired keep their records.
     fn terminal_pairing_grants(&self) -> &'static [&'static str] {
-        app_keys::terminal_pairing_grants(self.carrier_sandbox.load(Ordering::SeqCst))
+        let ext = self.extension.lock().unwrap().clone();
+        app_keys::terminal_pairing_grants(ext.is_some_and(|e| e.carrier_sandbox_on()))
     }
 
     pub fn request_shutdown(&self) {
@@ -1533,6 +1537,12 @@ impl Daemon {
         if scope == Scope::App {
             if let Err(why) = self.app_may_call(peer, &req.method) {
                 crate::elog::warn("daemon", "rpc_forbidden", "a method outside the key's grants was refused", json!({"method": req.method, "kind": "app"}));
+                // `specs/138a` AC-15 (red-team P2 item 4): an `answer` or `control` call refused here is recorded too, so every such call
+                // has its `app.request`: the key's name, the method and a fixed reason; no ids, since nothing was looked up.
+                if app_keys::is_act_method(&req.method) {
+                    let reason = if peer.gone.load(Ordering::SeqCst) { "unpaired" } else { "lacks_grant" };
+                    self.audit(APP_REQUEST_EVENT, json!({"name": peer.app.as_deref().unwrap_or(""), "method": req.method, "state": "refused", "reason": reason}));
+                }
                 return Response::err(id, code::FORBIDDEN, &why);
             }
         }

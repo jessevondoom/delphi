@@ -101,6 +101,13 @@ fn spec_138a_ac_6_the_app_key_is_never_exported() {
     }
     assert!(delphi_bundle::export::is_app_key("app/key.json") && delphi_bundle::export::is_app_key("knowledge/app/key.json") && !delphi_bundle::export::is_app_key("app/key.jsonl"));
 
+    // `delphi bundle package` (red-team P2 item 5): the tree a package is written from holds no app key, so neither does the archive.
+    let tree = delphi_bundle::Tree::open(&src);
+    assert!(tree.entries.iter().all(|e| !e.path.ends_with("app/key.json")) && tree.get("bundle.toml").is_some(), "the tree is the bundle without the key");
+    let mut archive = Vec::new();
+    delphi_bundle::archive::write(&tree, &mut archive).unwrap();
+    assert!(!String::from_utf8_lossy(&archive).contains(MARKER), "the package carries the app key");
+
     // `/export all` (the console's `exportAll`) is built from the mission's events alone and reads no file: a static check of its source.
     let session = std::fs::read_to_string(repo().join("ui/src/session.ts")).unwrap();
     let body = &session[session.find("export function exportAll(").expect("exportAll is in session.ts")..];

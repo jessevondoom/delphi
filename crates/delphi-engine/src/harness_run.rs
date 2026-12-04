@@ -431,6 +431,15 @@ impl Engine {
             }
             "Read" | "Grep" | "Glob" | "LS" | "NotebookRead" => {
                 let pattern = p.input["pattern"].as_str().unwrap_or("");
+                // `specs/138a` (red-team P1): the app's key and the daemon's sockets are never read by a seat, whatever the operator
+                // would answer: refused here, before any card, `allow similar` or `allow for the session` can match. A Glob's pattern
+                // names paths; a Grep's is a regular expression and does not.
+                let cwd = wt.as_ref().map(|w| w.path.as_path());
+                let named = ["file_path", "path", "notebook_path"].iter().filter_map(|k| p.input[*k].as_str()).chain((name == "Glob").then_some(pattern));
+                if named.into_iter().any(|t| crate::native_sandbox::reaches_denied(&self.ws.home, cwd, t)) {
+                    sc.m.append(sc.ev("harness.read_refused", json!({"tool": name, "summary": self.secrets.redact(&summarize(name, &p.input)), "reason": "the Delphi home's app key and sockets"}))).await?;
+                    return deny("the Delphi home's `app/` and `run/` (the app's key and the daemon's sockets) are never read by a seat");
+                }
                 let reaches_out = Path::new(pattern).is_absolute() || pattern.starts_with('~') || pattern.split('/').any(|c| c == "..");
                 let path_key_ok = ["file_path", "path", "notebook_path"].iter().all(|k| p.input.get(*k).is_none_or(|v| v.is_string() || v.is_null()));
                 let in_tree = match (wt, target) {

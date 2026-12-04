@@ -6170,6 +6170,11 @@ impl Extension for ServiceExt {
         Box::pin(async move { svc.app_request(&key, &method, params).await })
     }
 
+    /// `specs/138a` §2.1 item 1: read from the configuration as it is now, at each ticket and pairing (red-team P2 item 3).
+    fn carrier_sandbox_on(&self) -> bool {
+        crate::native_sandbox::guards_the_app_key(&self.0.engine.cfg.get())
+    }
+
     /// `specs/138a` §2.1 item 6: the `answer` and `control` methods, for an app session whose key holds the grant.
     fn app_act(&self, key: &str, method: &str, params: Value) -> RpcFuture {
         let (svc, key, method) = (self.0.clone(), key.to_string(), method.to_string());

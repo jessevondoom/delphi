@@ -1224,6 +1224,9 @@ async fn spec_138a_ac_2_a_revoke_between_two_answers_on_one_connection_refuses_t
     let _ = at_a.set_read_timeout(Some(Duration::from_secs(3)));
     assert!(matches!(at_a.call("app.approval_resolve", card()), Err(ClientError::Closed) | Err(ClientError::Io(_))));
     assert_eq!((acted_a.lock().unwrap().len(), acted_b.lock().unwrap().len()), (1, 1), "neither refused answer reached the engine");
+    // AC-15 (red-team P2 item 4): each call refused here has its `app.request` too: the name, the method, a fixed reason, no ids.
+    let recorded: Vec<Value> = b.audit.lock().unwrap().iter().filter(|(k, _)| k == "app.request").map(|(_, p)| p.clone()).collect();
+    assert_eq!(recorded, [json!({"name": name, "method": "app.approval_resolve", "state": "refused", "reason": "lacks_grant"}), json!({"name": name, "method": "app.approval_resolve", "state": "refused", "reason": "unpaired"})]);
 }
 
 /// `specs/138a` AC-2: a key granted `answer` at one daemon answers at a second daemon of the same home; one record, one grant.
@@ -1262,16 +1265,33 @@ async fn driver_refused_on_app_socket() {
     assert_eq!(s.call("session.ping", json!({})).unwrap(), json!("pong"));
 }
 
-/// `specs/138a` AC-2, the daemon's half of §2.1 item 1: where the carrier sandbox is off (the default, until the engine says so at boot)
-/// a key paired from a terminal holds `read` and `request`; where it is on, `answer` and `control` too, and the ticket says so. A key
-/// paired earlier gains nothing by pairing again, and a key paired by code holds `read` only either way.
+/// An engine stand-in whose answer to "is the carrier sandbox on?" the test switches; nothing else.
+struct Carrier(Arc<std::sync::atomic::AtomicBool>);
+
+impl delphi_core::server::Extension for Carrier {
+    fn call(&self, _method: &str, _params: Value, _ctx: delphi_core::server::CallContext) -> delphi_core::server::RpcFuture {
+        Box::pin(async { None })
+    }
+
+    fn carrier_sandbox_on(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// `specs/138a` AC-2, the daemon's half of §2.1 item 1: where the carrier sandbox is off (with no engine, or one that says no) a key
+/// paired from a terminal holds `read` and `request`; where it is on, `answer` and `control` too, and the ticket says so. The engine is
+/// asked at each ticket and pairing, not once (red-team P2 item 3). A key paired earlier gains nothing by pairing again, and a key paired
+/// by code holds `read` only either way.
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_138a_ac_2_terminal_pairing_gives_answer_and_control_only_where_the_carrier_sandbox_is_on() {
     let f = start(TtyPolicy::Disabled, |_| {}).await;
     let earlier = f.pair(&A);
-    assert_eq!(f.keys()[0].grants, ["read", "request"], "the carrier sandbox is off: read and request only");
+    assert_eq!(f.keys()[0].grants, ["read", "request"], "no engine: read and request only");
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    f.daemon.set_extension(Arc::new(Carrier(on.clone())));
+    assert_eq!(f.console().call("auth.pair_ticket", json!({})).unwrap()["grants"], json!(["read", "request"]), "the engine says off");
 
-    f.daemon.set_carrier_sandbox(true);
+    on.store(true, std::sync::atomic::Ordering::SeqCst);
     let ticket = f.console().call("auth.pair_ticket", json!({})).unwrap();
     assert_eq!(ticket["grants"], json!(["read", "request", "answer", "control"]), "the terminal is told what the key will hold");
     let mut k = f.knock().unwrap();

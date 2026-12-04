@@ -126,9 +126,6 @@ pub fn run(args: Vec<String>) -> ! {
         }
         daemon.set_extension(booted.service.extension());
         daemon.set_app_audit(booted.service.app_audit());
-        // `specs/138a` §2.1 item 1: a key paired from a terminal gets `answer` and `control` where every unattended seat runs under 137 S3's
-        // carrier sandbox, read from the configuration at boot.
-        daemon.set_carrier_sandbox(crate::native_sandbox::guards_the_app_key(&booted.engine.cfg.get()));
         booted.service.start_timers();
         // Spec 130 §2: the daemon announces itself for the desktop app. A failure to write it never stops the daemon.
         let presence = delphi_core::presence::Presence::new(&l, daemon.instance(), &daemon_version, &canon, &home);
