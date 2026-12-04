@@ -276,11 +276,11 @@ fn ac60_no_checks_on_a_dirty_head_sends_to_sync_and_on_a_draft_to_ready() {
     assert!(d.detail.contains("it is a draft") && !d.detail.contains(NO_CHECKS_MARK), "{}", d.detail);
     f.pr.borrow_mut().is_draft = false;
     let r = go(&f, &mut script("CLEAN", &one_commit()));
-    assert_eq!(get(&r, "ci-present").next.as_ref().unwrap().run.as_deref(), Some("gh pr checks 7"));
+    assert_eq!(get(&r, "ci-present").next.as_ref().unwrap().run.as_deref(), Some("delphi ci why 7"));
 }
 
 #[test]
-fn ac61_waiting_is_exit_3_and_failing_ci_points_at_the_ci_read() {
+fn ac61_waiting_is_exit_3_and_failing_ci_points_at_ci_why() {
     let mut f = ready();
     f.checks[0].bucket = "pending".into();
     let r = go(&f, &mut script("BLOCKED", &one_commit()));
@@ -290,7 +290,7 @@ fn ac61_waiting_is_exit_3_and_failing_ci_points_at_the_ci_read() {
     f.checks[0].bucket = "fail".into();
     let r = go(&f, &mut script("BLOCKED", &one_commit()));
     assert_eq!(r.code(), 1);
-    assert_eq!(get(&r, "ci-green").next.as_ref().unwrap().run.as_deref(), Some("gh pr checks 7"));
+    assert_eq!(get(&r, "ci-green").next.as_ref().unwrap().run.as_deref(), Some("delphi ci why 7"));
 }
 
 #[test]
@@ -377,7 +377,7 @@ fn usage_is_exit_2_and_unsafe_names_never_reach_gh() {
 }
 
 /// The source of each module of spec 135-A1 that must stay outside the merge flow's authority (§15.2 "Where it runs", §15.10).
-const A1_MODULES: &[(&str, &str)] = &[("forge_preflight.rs", include_str!("forge_preflight.rs")), ("forge_sync.rs", include_str!("forge_sync.rs"))];
+const A1_MODULES: &[(&str, &str)] = &[("forge_preflight.rs", include_str!("forge_preflight.rs")), ("forge_sync.rs", include_str!("forge_sync.rs")), ("ci_why.rs", include_str!("ci_why.rs"))];
 
 /// A module's code with comments and its `#[cfg(test)] mod` (always last) left out.
 fn code_of(src: &str) -> String {
