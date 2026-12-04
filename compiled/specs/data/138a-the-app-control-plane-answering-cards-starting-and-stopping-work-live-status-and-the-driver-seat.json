@@ -1,0 +1,176 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 17,
+      "number": null,
+      "title": "Spec 138a: The app control plane"
+    },
+    {
+      "level": 2,
+      "line": 28,
+      "number": "1",
+      "title": "Scope and objectives"
+    },
+    {
+      "level": 3,
+      "line": 45,
+      "number": "1.1",
+      "title": "Non-goals"
+    },
+    {
+      "level": 3,
+      "line": 53,
+      "number": "1.2",
+      "title": "Simpler alternative considered"
+    },
+    {
+      "level": 3,
+      "line": 58,
+      "number": "1.3",
+      "title": "Options considered"
+    },
+    {
+      "level": 2,
+      "line": 68,
+      "number": "2",
+      "title": "Design"
+    },
+    {
+      "level": 3,
+      "line": 70,
+      "number": "2.1",
+      "title": "Grants"
+    },
+    {
+      "level": 3,
+      "line": 87,
+      "number": "2.2",
+      "title": "Answering a card (slices A1, A2)"
+    },
+    {
+      "level": 3,
+      "line": 111,
+      "number": "2.3",
+      "title": "Stopping work (slice C1; the buttons in L1 and W1)"
+    },
+    {
+      "level": 3,
+      "line": 118,
+      "number": "2.4",
+      "title": "Live status (slice L1)"
+    },
+    {
+      "level": 3,
+      "line": 127,
+      "number": "2.5",
+      "title": "Driving: the app holds the driver seat (slices D1, D2)"
+    },
+    {
+      "level": 3,
+      "line": 148,
+      "number": "2.6",
+      "title": "Starting a workspace (slice W1)"
+    },
+    {
+      "level": 3,
+      "line": 158,
+      "number": "2.7",
+      "title": "Friction counts (part of slice C1)"
+    },
+    {
+      "level": 2,
+      "line": 167,
+      "number": "3",
+      "title": "Authority"
+    },
+    {
+      "level": 2,
+      "line": 197,
+      "number": "4",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 216,
+      "number": "5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 2,
+      "line": 235,
+      "number": "6",
+      "title": "Observed premises and spikes"
+    },
+    {
+      "level": 2,
+      "line": 253,
+      "number": "7",
+      "title": "Verification plan"
+    },
+    {
+      "level": 2,
+      "line": 276,
+      "number": "8",
+      "title": "What is not verified"
+    },
+    {
+      "level": 2,
+      "line": 286,
+      "number": "9",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 2,
+      "line": 299,
+      "number": "10",
+      "title": "Deferred to spec 138b"
+    },
+    {
+      "level": 2,
+      "line": 318,
+      "number": "11",
+      "title": "Review"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
+    "sha256": "1f1cc538e735e32801037afac4b2e6a336a17842b8f738d51b077632f591b0b9"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 299,
+        "end_line": 6,
+        "line": 6,
+        "start": 283
+      },
+      "text": "status: approved"
+    },
+    "sha256": "1f1cc538e735e32801037afac4b2e6a336a17842b8f738d51b077632f591b0b9",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "install-and-lifecycle",
+    "number": "138a",
+    "stem": "138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "138a: The app control plane: answering cards, starting and stopping work, live status, and the driver seat"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 3975,
+      "end_line": 30,
+      "line": 30,
+      "start": 3756
+    },
+    "text": "The operator's goal (2026-11-21): the desktop app becomes Delphi's primary human interface. It answers approval cards, Red ones included; it starts and stops work; it shows what agents are doing. Never a signed Mac app."
+  }
+}

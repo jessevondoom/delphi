@@ -46,6 +46,8 @@ export type Info = {
   forbidden_agents?: string[];
   /** The active theme's name pool (`specs/087` §4): slot id to the name and three-cell face a one-off agent wears. Events carry only the slot; absent from an older `delphi`. */
   pool?: Record<string, { name: string; face: string }>;
+  /** The driver seat (`specs/136` §3.2): `--take` for the first claim, the command the refusal names, and this terminal's name. */
+  take?: boolean; take_command?: string; tty?: string;
 };
 
 /** Convert the standard ANSI 256-colour palette to the display hex used by OpenTUI spans. */

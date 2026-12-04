@@ -276,11 +276,11 @@ fn mode_from(i: u8) -> Mode {
 }
 
 impl Broker {
-    /// A broker whose ids are unique across daemon restarts (`ap_<4 hex>_<n>`), so an id in the log never
+    /// A broker whose ids are unique across daemon restarts (`ap_<8 hex>_<n>`, `specs/136` 136-A1 F5), so an id in the log never
     /// refers to two different cards.
     /// Its cards belong to `workspace` (a [`workspace_id`]).
     pub fn new_unique(workspace: &str) -> Arc<Broker> {
-        let tag = delphi_core::server::random_token().map(|t| t[..4].to_string()).unwrap_or_else(|_| "0000".into());
+        let tag = delphi_core::server::random_token().map(|t| t[..8].to_string()).unwrap_or_else(|_| "00000000".into());
         Arc::new(Broker { state: Mutex::new(State::default()), prefix: format!("ap_{}_", tag), workspace: workspace.to_string() })
     }
 
@@ -648,6 +648,22 @@ mod tests {
             assert_eq!(b.resolve(&w.approval_id, &hash, again, "console-2"), Err(ResolveError::Gone { resolution: Some(Resolution::Denied { reason: "no".into() }), by: Some("console-1".into()) }));
         }
         assert_eq!(w.wait().await, Resolution::Denied { reason: "no".into() });
+    }
+
+    /// `specs/136` 136-A1 F5: card ids are unique across daemon starts, so an answer meant for a card of an earlier daemon is not
+    /// found at a later one, even when the later one has a card of the same number.
+    #[tokio::test]
+    async fn specs_136_f5_a_card_id_from_before_a_restart_is_not_found() {
+        let c = spec_write("x");
+        let hash = payload_blake3(&c.payload);
+        let before = Broker::new_unique("ws_test");
+        let old = before.request(req(&c, "t1", Duration::from_secs(60))).approval_id;
+        let after = Broker::new_unique("ws_test");
+        let new = after.request(req(&c, "t1", Duration::from_secs(60))).approval_id;
+        assert!(old.len() == "ap_".len() + 8 + 1 + 4 && old.ends_with("_0001") && new.ends_with("_0001"), "{old} {new}");
+        assert_ne!(old, new);
+        assert!(matches!(after.resolve_bound("ws_test", &old, &hash, Answer::Allow, "console-1"), Err(ResolveError::Gone { resolution: None, .. })));
+        assert_eq!(after.pending().len(), 1, "the later card is untouched");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

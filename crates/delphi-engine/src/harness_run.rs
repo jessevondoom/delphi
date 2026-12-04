@@ -1031,7 +1031,9 @@ impl Engine {
         let builtin = if builder { "standard" } else if native_for_note.is_empty() { "none" } else { "native" };
         // What the prompt costs in bytes, counted where it is assembled (`specs/131` S1): counts only, never text.
         let counts = prompt_counts(&launch.system_prompt, &launch.user_prompt, &sent);
-        let mut started = json!({"endpoint_id": ep.id, "tools": builtin, "native_tools": native_for_note, "bridge": bridge_defs.iter().map(|d| d.name.clone()).collect::<Vec<_>>(), "gated": gate_rx.is_some(), "approvals": if delegate { "delegate" } else { "delphi" }, "claudeai_connectors": launch.profile.claudeai_connectors, "cap_tokens": self.settings.harness_token_cap, "forge_read": sc.forge.as_ref().map(|f| f.read.clone())});
+        // A span of a help task has a lower cap (`specs/062` §6.5 item 4).
+        let span_cap = self.span_token_cap(sc);
+        let mut started = json!({"endpoint_id": ep.id, "tools": builtin, "native_tools": native_for_note, "bridge": bridge_defs.iter().map(|d| d.name.clone()).collect::<Vec<_>>(), "gated": gate_rx.is_some(), "approvals": if delegate { "delegate" } else { "delphi" }, "claudeai_connectors": launch.profile.claudeai_connectors, "cap_tokens": span_cap, "forge_read": sc.forge.as_ref().map(|f| f.read.clone())});
         if let (Some(o), Some(c)) = (started.as_object_mut(), counts.as_object()) {
             o.extend(c.clone());
             o.insert("budget".into(), json!(budget));
@@ -1291,16 +1293,17 @@ impl Engine {
                     // The CLI's usage is logged once, when the span ends; the window's meter moves from this meanwhile.
                     hub.push_usage(&span_id, metered);
                     // At 80 % and again at 95 % of the cap, once each: an operator hook on `monitor.*` can carry it out of the window.
-                    let cap = self.settings.harness_token_cap.max(1);
+                    let cap = span_cap.max(1);
                     for level in [80u64, 95] {
                         if metered * 100 / cap >= level && !cap_alerted.contains(&level) {
                             cap_alerted.push(level);
                             sc.m.append(sc.ev("monitor.alert", json!({"kind": "cap", "pct": level, "tokens": metered, "cap": cap}))).await?;
                         }
                     }
-                    if metered > self.settings.harness_token_cap {
+                    if metered > span_cap {
                         session.kill().await;
-                        failure = Some((format!("the CLI used {} tokens, over the {} cap for a span; stopped", metered, self.settings.harness_token_cap), false));
+                        self.note_help_capped(sc);
+                        failure = Some((format!("the CLI used {} tokens, over the {} cap for a span; stopped", metered, span_cap), false));
                         break;
                     }
                 }
@@ -1331,8 +1334,9 @@ impl Engine {
                         }
                     }
                     metered = metered.max(usage.metered());
-                    if metered > self.settings.harness_token_cap && failure.is_none() {
-                        failure = Some((format!("the CLI used {} tokens, over the {} cap for a span", metered, self.settings.harness_token_cap), false));
+                    if metered > span_cap && failure.is_none() {
+                        self.note_help_capped(sc);
+                        failure = Some((format!("the CLI used {} tokens, over the {} cap for a span", metered, span_cap), false));
                     }
                     // A schema-validated answer is the span's text, as compact JSON.
                     final_text = Some(structured.as_ref().map(|v| v.to_string()).unwrap_or_else(|| text.clone()));
@@ -1761,6 +1765,26 @@ echo "$a_{t}" >> answers.txt"#, t = tool, i = input);
         assert!(t.elapsed() < Duration::from_secs(10), "the CLI was killed, not waited for");
         let usage = events_of(&f, "agent.usage");
         assert_eq!((usage[0].payload["outcome"].as_str(), usage[0].payload["cost_model"].as_str()), (Some("error"), Some("subscription")));
+    }
+
+    // `specs/062` §6.5 AC-11 (item 4): a help task's harness span is stopped at 200,000 tokens, below the configured 500,000.
+    #[tokio::test]
+    async fn a_help_tasks_harness_span_is_killed_at_two_hundred_thousand_tokens() {
+        let body = format!(
+            "{init}\necho '{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"exploring\"}}],\"usage\":{{\"input_tokens\":210000,\"output_tokens\":300}}}}}}'\nsleep 30",
+            init = INIT
+        );
+        let (f, _s) = fixture(&body, |s| s.harness_token_cap = 500_000);
+        let t = std::time::Instant::now();
+        let (out, reading) = f.engine.run_help_task(&f.m, f.m.next_task_id(), "architect", "Is this plan sound?", Vec::new(), crate::help_reading::BUDGET).await;
+        match &out.unwrap().status {
+            Status::Escalated(r) => assert!(r.contains("over the 200000 cap"), "{}", r),
+            other => panic!("{:?}", other),
+        }
+        assert!(reading.capped, "{reading:?}");
+        assert!(t.elapsed() < Duration::from_secs(10), "the CLI was killed, not waited for");
+        let started = events_of(&f, "harness.started");
+        assert!(started.iter().any(|e| e.payload["cap_tokens"] == 200_000), "{started:?}");
     }
 
     #[test]
