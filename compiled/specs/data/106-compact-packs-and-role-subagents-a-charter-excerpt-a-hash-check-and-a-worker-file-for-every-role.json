@@ -113,92 +113,92 @@
     {
       "level": 2,
       "line": 216,
-      "number": "13",
-      "title": "Amendment 106-A1 (PROPOSED, not approved): the builder's context, loaded just in time (2026-12-03)"
+      "number": "14",
+      "title": "Amendment 106-A1: the builder's context, loaded just in time (2026-12-03)"
     },
     {
       "level": 3,
       "line": 222,
-      "number": "13.1",
+      "number": "14.1",
       "title": "What a builder loads today (main `98f01331`, 2026-12-03)"
     },
     {
       "level": 3,
       "line": 235,
-      "number": "13.2",
+      "number": "14.2",
       "title": "J1: a trigger on a skill, and a body that loads on match"
     },
     {
       "level": 3,
       "line": 242,
-      "number": "13.3",
+      "number": "14.3",
       "title": "J2: the two splits"
     },
     {
       "level": 3,
       "line": 247,
-      "number": "13.4",
+      "number": "14.4",
       "title": "J3: lessons as records looked up by topic"
     },
     {
       "level": 3,
       "line": 253,
-      "number": "13.5",
+      "number": "14.5",
       "title": "J4: the merge, CI and pull request skills around the commands"
     },
     {
       "level": 3,
       "line": 257,
-      "number": "13.6",
+      "number": "14.6",
       "title": "J5: a size budget"
     },
     {
       "level": 3,
       "line": 270,
-      "number": "13.7",
+      "number": "14.7",
       "title": "How we know the builder uses it"
     },
     {
       "level": 3,
       "line": 278,
-      "number": "13.8",
+      "number": "14.8",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
       "line": 288,
-      "number": "13.9",
+      "number": "14.9",
       "title": "Verification plan"
     },
     {
       "level": 3,
       "line": 299,
-      "number": "13.10",
+      "number": "14.10",
       "title": "Slices"
     },
     {
       "level": 3,
       "line": 313,
-      "number": "13.11",
+      "number": "14.11",
       "title": "Authority"
     },
     {
       "level": 3,
       "line": 317,
-      "number": "13.12",
+      "number": "14.12",
       "title": "What is not verified"
     },
     {
       "level": 3,
       "line": 324,
-      "number": "13.13",
+      "number": "14.13",
       "title": "Decisions for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "19712ecc75dd8418641754a497943ee40dc650b0196f5b8ed3b3f5ef49d48090"
+    "sha256": "a455c3eb8de8b26c94a2a37074e511e7c9c394e3ee708c91b0fa7070bc269490"
   },
   "source_status_at_hash": {
     "line": {
@@ -211,7 +211,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "19712ecc75dd8418641754a497943ee40dc650b0196f5b8ed3b3f5ef49d48090",
+    "sha256": "a455c3eb8de8b26c94a2a37074e511e7c9c394e3ee708c91b0fa7070bc269490",
     "word": "approved"
   },
   "spec": {
@@ -226,10 +226,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2569,
+      "end": 2590,
       "end_line": 31,
       "line": 26,
-      "start": 1913
+      "start": 1934
     },
     "text": "| # | Observation (code on `main`, 2026-11-13) |\n| :-- | :-- |\n| E-1 | An orchestrator pack is about 35 KB. 21 KB of it is the whole ratified charter, most of which (§5.9 to §5.12, §6, §7) describes daemon machinery the pack's own header says does not run in a host. |\n| E-2 | The header says \"fetch again only when pack_hash changes\", but `get_agent` takes only `role` and `list_roles` returns no hash: a host cannot learn the hash without fetching the pack. |\n| E-3 | A role adopted in a host runs in the host's main context. Subagent files exist only for four Panel seats. |\n| E-4 | Every pack names the Claude Code adapter whatever the client is. |"
   }
