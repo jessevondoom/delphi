@@ -318,7 +318,7 @@ pub fn tools() -> Value {
         {
             "name": "query_memory",
             "title": "Explore Delphi agent memories, heuristics, and decisions",
-            "description": "Explore the full graph of Delphi agent memories, lessons, heuristics, decisions and reflections. Results are bounded strictly to the active project layer and shared home layer. Never another project's memory.",
+            "description": "Explore the full graph of Delphi agent memories, lessons, heuristics, decisions and reflections. Results are bounded strictly to the active project layer and shared home layer. Never another project's memory. With `role` and a lesson topic as the whole query (a word the role's pack lists under \"More lessons by topic\"), that topic's lessons come first and whole.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1057,7 +1057,17 @@ impl Server {
                 let role = args.get("role").and_then(Value::as_str);
                 let resolved_role = role.map(|r| self.packs().map(|p| p.resolve_role(r)).unwrap_or_else(|_| r.to_string()));
                 let facet = args.get("facet").and_then(Value::as_str);
-                query().and_then(|q| self.project()?.query_memory(&q, resolved_role.as_deref(), facet, limit(10, 20))).inspect(|a| self.report_reads(name, crate::host_shown::reads_of_results(a)))
+                query()
+                    .and_then(|q| {
+                        let out = self.project()?.query_memory(&q, resolved_role.as_deref(), facet, limit(10, 20))?;
+                        // Spec 106 §14.4 item 2: a query equal to a topic returns the role's lessons of that topic first and whole.
+                        let topical = match (resolved_role.as_deref(), facet.unwrap_or("all")) {
+                            (Some(r), "all" | "lessons") => self.packs().ok().and_then(|p| p.topic_lessons(r, &q).ok()).unwrap_or_default(),
+                            _ => vec![],
+                        };
+                        Ok(crate::lesson_topics::with_topic_lessons(out, topical, limit(10, 20)))
+                    })
+                    .inspect(|a| self.report_reads(name, crate::host_shown::reads_of_results(a)))
             }
             "kb_retrieve" => {
                 let status_filter = args.get("status_filter").and_then(Value::as_str).unwrap_or("all");
@@ -2099,6 +2109,41 @@ mod tests {
         let pack_text = pack["result"]["content"][0]["text"].as_str().unwrap();
         assert!(pack_text.ends_with(got["result"]["messages"][0]["content"]["text"].as_str().unwrap()));
         assert_eq!(call(&mut s, json!({"jsonrpc": "2.0", "id": 7, "method": "prompts/get", "params": {"name": "../x"}}))["error"]["code"], -32602);
+    }
+
+    // Spec 106 §14.8 AC-4 (J3): `query_memory` with a role and a topic as the query returns that topic's lessons first and whole; any
+    // other query, no role, or a facet other than lessons answers as before.
+    #[test]
+    fn query_memory_with_a_topic_returns_that_topics_lessons_first_and_whole() {
+        let (t, dir) = real_ws();
+        let lessons = "---\nid: l\nactive_rules: 2\n---\n### [L-1] Plain\n- **T:** t1\n- **D:** quokka plain\n- **F:** f1\n\n### [L-2] Empty checks\n- **T:** A pull request shows no checks.\n- **D:** Look for a conflict first.\n- **Topics:** merge, ci\n- **F:** CI never ran.\n";
+        let op = t.path().join("operator");
+        let rel = "memory/agents/architect/lessons.md";
+        std::fs::create_dir_all(op.join("ratified/memory/agents/architect")).unwrap();
+        std::fs::write(op.join("ratified").join(rel), lessons).unwrap();
+        let mut lock = crate::workspace::read_lock(&op.join("ratified.lock")).unwrap();
+        lock.insert(rel.into(), crate::workspace::hash(lessons.as_bytes()));
+        std::fs::write(op.join("ratified.lock"), json!({"files": lock}).to_string()).unwrap();
+        std::fs::create_dir_all(dir.join("local/memory/agents/architect")).unwrap();
+        std::fs::write(dir.join("local/memory/agents/architect/note.md"), "merge notes\n").unwrap();
+        let mut s = Server::new(&dir);
+        init(&mut s);
+        let ask = |s: &mut Server, args: Value| -> Value { serde_json::from_str(&text_of(&call_tool(s, "query_memory", args))).unwrap() };
+        for facet in ["lessons", "all"] {
+            let v = ask(&mut s, json!({"query": "merge", "role": "architect", "facet": facet}));
+            let first = &v["results"][0];
+            assert_eq!((first["topic"].as_str(), first["path"].as_str(), first["facet"].as_str()), (Some("merge"), Some(rel), Some("lessons")), "{v}");
+            assert_eq!(first["text"], "### [L-2] Empty checks\n- **T:** A pull request shows no checks.\n- **D:** Look for a conflict first.\n- **Topics:** merge, ci\n- **F:** CI never ran.\n", "whole");
+            assert_eq!(v["topic"], "merge");
+        }
+        assert_eq!(ask(&mut s, json!({"query": "CI", "role": "architect"}))["results"][0]["topic"], "ci");
+        for args in [json!({"query": "merge"}), json!({"query": "merge", "role": "architect", "facet": "decisions"}), json!({"query": "merge checks", "role": "architect"}), json!({"query": "deploy", "role": "architect"})] {
+            let v = ask(&mut s, args.clone());
+            assert!(v.get("topic").is_none() && v["results"].as_array().unwrap().iter().all(|r| r.get("topic").is_none()), "{args}: {v}");
+        }
+        let lim = ask(&mut s, json!({"query": "merge", "role": "architect", "limit": 1}));
+        assert_eq!(lim["results"].as_array().unwrap().len(), 1);
+        assert_eq!(lim["results"][0]["topic"], "merge");
     }
 
     // Spec 109 Q4: `task` adds a fenced section after the pack, outside its hash; without it the answer is today's, byte for byte.
