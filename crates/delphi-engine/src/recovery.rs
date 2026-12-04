@@ -85,6 +85,10 @@ pub struct TaskState {
     pub prompt: String,
     pub completed: bool,
     pub root_span: Option<String>,
+    /// The ceiling the task was to start at (`task.created`'s `ceiling`, `specs/137` AC-17); `None` in a log from before it was recorded.
+    pub ceiling: Option<Tier>,
+    /// A host's task: read-only throughout (`readonly`, or `source: "host"` in an older log).
+    pub readonly: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -118,7 +122,7 @@ pub fn rebuild_with(events: &[EventEnvelope], payload: &dyn Fn(&str) -> Option<S
         match e.kind.as_str() {
             "task.created" => {
                 let tid = e.task_id.clone().unwrap_or_default();
-                rec.tasks.insert(tid.clone(), TaskState { task_id: tid, target: p["target"].as_str().unwrap_or("").into(), prompt: p["prompt"].as_str().unwrap_or("").into(), completed: false, root_span: None });
+                rec.tasks.insert(tid.clone(), TaskState { task_id: tid, target: p["target"].as_str().unwrap_or("").into(), prompt: p["prompt"].as_str().unwrap_or("").into(), completed: false, root_span: None, ceiling: tier(&p["ceiling"]), readonly: p["readonly"].as_bool().unwrap_or(false) || p["source"] == "host" });
             }
             // A recorded failure is as final as a completion: recovery never re-runs it (specs/005 §2.5).
             "task.completed" | "task.failed" | "task.cancelled" => {

@@ -85,7 +85,7 @@ fn a_red_batch_is_bisected_across_polls_without_blocking_other_work() {
     let probe = || {
         let opened = forge.st.borrow().opened.len();
         if opened == 1 && !forge.st.borrow().prs.contains_key(&5) {
-            ready(&forge, 5, "b5", "h5", &["AGENTS.md"], Some(SPEC_PATH));
+            ready(&forge, 5, "b5", "h5", &["REVIEW.md"], Some(SPEC_PATH));
         }
         let s = forge.st.borrow();
         if s.labels.iter().any(|l| l.0 == 5 && l.1 == REVIEW_LABEL) && s.prs.range(900..).any(|(_, p)| p.state == "OPEN") {
@@ -143,7 +143,7 @@ fn a_rollup_red_entry_counts_toward_pause_after_errors() {
 #[test]
 fn a_gate_changing_pull_request_is_never_batched() {
     let (f, forge, _) = world(3, green());
-    forge.st.borrow_mut().paths.insert(2, vec!["AGENTS.md".into()]);
+    forge.st.borrow_mut().paths.insert(2, vec!["REVIEW.md".into()]);
     let s = session(&f, &forge, &caps(), &|| {});
     assert_eq!(opened(&forge), vec![vec![1, 3]]);
     assert_eq!((s.merged.clone(), s.left_for_a_human.clone()), (vec![1, 3], vec![2]));

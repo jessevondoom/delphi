@@ -49,6 +49,33 @@ fn rpc_error(e: &ClientError) -> String {
     crate::chat::rpc_error(e)
 }
 
+/// The values of the `env:` names a proposal names and the daemon lacks (`env_names`, `specs/137` §4.1 item 3, 137-A1), taken from this
+/// console's own environment, to hand over once with the ratification; and the names this console does not have either.
+pub fn env_for(p: &Value) -> (serde_json::Map<String, Value>, Vec<String>) {
+    env_from(p, &|k| std::env::var(k).ok())
+}
+
+fn env_from(p: &Value, get: &dyn Fn(&str) -> Option<String>) -> (serde_json::Map<String, Value>, Vec<String>) {
+    let (mut env, mut lacking) = (serde_json::Map::new(), Vec::new());
+    for name in p["env_names"].as_array().into_iter().flatten().filter_map(|n| n.as_str()) {
+        match get(name).filter(|v| !v.is_empty()) {
+            Some(v) => {
+                env.insert(name.to_string(), Value::String(v));
+            }
+            None => lacking.push(name.to_string()),
+        }
+    }
+    (env, lacking)
+}
+
+/// The line that says which named credentials this console could not hand over (names only).
+fn lacking_line(lacking: &[String]) -> String {
+    if lacking.is_empty() {
+        return String::new();
+    }
+    format!("this console does not have {}: the endpoint that names it stays unusable until the variable is set where the daemon starts (or use a `keychain:` reference)\n", lacking.join(", "))
+}
+
 /// `last` holds the list the operator last saw: applying uses exactly that version.
 pub fn handle(cmd: &mut Client, args: &[String], last: &mut Vec<Value>) -> String {
     match parse(args) {
@@ -76,12 +103,17 @@ pub fn handle(cmd: &mut Client, args: &[String], last: &mut Vec<Value>) -> Strin
                     Err(e) => format!("{}\n", rpc_error(&e)),
                 };
             };
-            match cmd.call(method, json!({"id": p["id"], "expected_blake3": expected})) {
+            let mut params = json!({"id": p["id"], "expected_blake3": expected});
+            let (env, lacking) = if method == "ratify.apply" { env_for(&p) } else { (serde_json::Map::new(), vec![]) };
+            if !env.is_empty() {
+                params["env"] = Value::Object(env);
+            }
+            match cmd.call(method, params) {
                 Ok(done) => {
                     last.remove(n - 1);
                     // A ratified change the daemon reads only when it starts: the daemon says a restart is needed.
                     let restart = done["restart"].as_str().map(|r| format!("{}\n", delphi_core::elog::clean_chars(r, 600))).unwrap_or_default();
-                    format!("{} {}\n{}", if method == "ratify.apply" { "ratified" } else { "rejected" }, p["id"].as_str().unwrap_or(""), restart)
+                    format!("{} {}\n{}{}", if method == "ratify.apply" { "ratified" } else { "rejected" }, p["id"].as_str().unwrap_or(""), restart, lacking_line(&lacking))
                 }
                 Err(e) => format!("{}\n", rpc_error(&e)),
             }
@@ -95,6 +127,24 @@ mod tests {
 
     fn a(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// specs/137 AC-7 (137-A1): the console hands over the values of exactly the names the proposal lists, from its own environment, and
+    /// names (never shows) the ones it lacks.
+    #[test]
+    fn specs_137_ac7_the_console_hands_over_only_the_listed_names_and_names_what_it_lacks() {
+        let p = json!({"id": "ws:config.toml#access", "env_names": ["FOO_TOKEN", "GONE_TOKEN"]});
+        let get = |k: &str| match k {
+            "FOO_TOKEN" => Some("x-secret".to_string()),
+            "BAR_TOKEN" => Some("b".to_string()),
+            _ => None,
+        };
+        let (env, lacking) = env_from(&p, &get);
+        assert_eq!(Value::Object(env), json!({"FOO_TOKEN": "x-secret"}));
+        assert_eq!(lacking, ["GONE_TOKEN"]);
+        let line = lacking_line(&lacking);
+        assert!(line.contains("GONE_TOKEN") && !line.contains("x-secret"), "{line}");
+        assert!(env_from(&json!({"id": "x"}), &get).0.is_empty(), "nothing listed, nothing sent");
     }
 
     #[test]

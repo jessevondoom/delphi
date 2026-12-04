@@ -314,7 +314,7 @@ impl Resolver {
 
     /// Real process environment, real subprocesses; `register` receives every resolved secret.
     pub fn system(register: Arc<RegisterFn>) -> Resolver {
-        Resolver::new(Arc::new(SystemRunner), Arc::new(|k| std::env::var(k).ok()), register, Arc::new(unix_now))
+        Resolver::new(Arc::new(SystemRunner), Arc::new(delphi_core::daemon_env::var), register, Arc::new(unix_now))
     }
 
     pub fn now(&self) -> i64 {
@@ -523,6 +523,16 @@ mod tests {
         assert_eq!(reg.lock().unwrap().as_slice(), ["sk-super-secret-value-123"]);
         assert!(!format!("{:?}", got).contains("super-secret"));
         assert!(matches!(r.resolve(&CredentialRef::Env("MISSING".into())), Err(CredentialError::NotFound(_))));
+    }
+
+    /// specs/137 AC-5: an endpoint whose `env:` variable the daemon lacks (a start with no terminal) says which variable, by name.
+    #[test]
+    fn specs_137_ac5_a_missing_env_credential_names_the_variable() {
+        let (r, _) = resolver(Fake::new(vec![]), vec![], Arc::new(AtomicI64::new(0)));
+        match r.resolve(&CredentialRef::Env("FOO_TOKEN".into())) {
+            Err(CredentialError::NotFound(m)) => assert!(m.contains("FOO_TOKEN"), "{m}"),
+            other => panic!("{:?}", other.map(|_| ())),
+        }
     }
 
     #[test]

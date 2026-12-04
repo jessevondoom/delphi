@@ -811,6 +811,54 @@ fn the_plain_console_is_still_there_and_gives_the_same_answers() {
     kill_daemon(pid_in(&out));
 }
 
+/// specs/136 AC-3 and AC-5, the plain console: a second console is refused with §3.2 item 9's words and code 4, without a screen;
+/// `--take` takes the seat over, and the first console's reconnect is refused, names the new terminal and exits 4.
+#[test]
+fn specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one() {
+    let m = mock(vec![reply_text("unused")]);
+    let e = setup(m.port);
+    let a = PtyConsole::start(&e.home, &["chat", "--plain", "--workspace", "e2e"], 30, 140);
+    a.wait_for("/help for commands");
+    let b = PtyConsole::start(&e.home, &["chat", "--plain", "--workspace", "e2e"], 30, 140);
+    b.wait_for("To watch without typing, use the desktop app.");
+    let refused = b.everything();
+    assert!(refused.contains("A console is already open for \"e2e\" on ") && !refused.contains("on another terminal") && refused.contains("take it over here with: delphi --workspace e2e --home "), "{refused}");
+    assert!(!refused.contains("/help for commands"), "nothing is drawn: {refused}");
+    assert_eq!(b.wait_exit(), 4);
+
+    let mut c = PtyConsole::start(&e.home, &["chat", "--plain", "--take", "--workspace", "e2e"], 30, 140);
+    c.wait_for("/help for commands");
+    a.wait_for("This one has stopped.");
+    let old = a.everything();
+    assert!(old.contains("The console for \"e2e\" is now open on ") && !old.contains("on another terminal"), "{old}");
+    assert_eq!(a.wait_exit(), 4);
+    let pid = pid_in(&c.everything());
+    c.type_keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    kill_daemon(pid);
+}
+
+/// specs/136 AC-3, the full-screen console as the holder: a second full-screen console and a plain one beside it are each refused
+/// with the words and code 4, and the second full-screen one does not fall back to the inline console.
+#[test]
+fn specs_136_ac_3_a_second_console_beside_the_full_screen_one_is_refused_without_a_fallback() {
+    let m = mock(vec![reply_text("unused")]);
+    let e = setup(m.port);
+    let Some(wrapper) = ui_launcher(e._t.path()) else { return };
+    let envs = [("DELPHI_UI", wrapper.to_str().unwrap())];
+    let a = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 140, &envs);
+    a.wait_for("← / ? →");
+    for args in [&["chat", "--workspace", "e2e"][..], &["chat", "--plain", "--workspace", "e2e"][..]] {
+        let b = PtyConsole::start_env(&e.home, args, 30, 140, &envs);
+        b.wait_for("To watch without typing, use the desktop app.");
+        let out = b.everything();
+        assert!(out.contains("A console is already open for \"e2e\"") && !out.contains("/help for commands") && !out.contains("← / ? →"), "{args:?}: {out}");
+        assert_eq!(b.wait_exit(), 4, "{args:?}");
+    }
+    assert_eq!(a.ctrl_c_out(), 0);
+    let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
+}
+
 #[test]
 fn a_long_reply_is_cut_to_a_screenful_saved_whole_and_available_with_more() {
     let long: String = (1..=60).map(|i| format!("line {} of the long answer", i)).collect::<Vec<_>>().join("\n");
@@ -2443,7 +2491,7 @@ fn a_real_granted_daemon_runs_the_sweep_for_a_bridge_only_seat_with_all_22_attem
         if e["type"] == "approval.requested" {
             // a card here is a failure of the design; answer it so the run ends and the assertions below say so
             let c = &e["payload"];
-            let _ = at.client.call("approval.resolve", json!({"approval_id": c["approval_id"], "payload_blake3": c["payload_blake3"], "decision": "deny", "reason": "test"}));
+            let _ = at.client.call("approval.resolve", json!({"approval_id": c["approval_id"], "workspace": c["workspace"], "payload_blake3": c["payload_blake3"], "decision": "deny", "reason": "test"}));
         }
         ended = e["task_id"].as_str() == Some(task_id.as_str()) && (e["type"] == "task.completed" || e["type"] == "task.failed");
         seen.push(e);
@@ -2680,4 +2728,42 @@ fn a_launch_with_no_second_factor_configured_refuses_and_a_spent_code_is_refused
     let (_c, second, _) = pty_run(&s, &flags, Code::Text(spent), true);
     assert!(second.contains("step-up failed") && !second.contains("the authorization checks passed"), "{second}");
     assert_eq!(delphi_engine::authorization_grant::ledger_count(&s.home, &s.id).unwrap(), uses, "a refused code burned no use");
+}
+
+/// `specs/136` AC-2: a launcher that finds a running daemon it cannot attach to prints the one paragraph, with the facts of the
+/// presence file, and exits non-zero. `delphi run` with no terminal (its own session, so no controlling terminal), then a grant run.
+#[test]
+fn specs_136_ac_2_a_launcher_that_cannot_attach_prints_the_one_paragraph() {
+    use delphi_core::spawn::{connect_or_spawn, connect_or_spawn_granted, SpawnOptions};
+    use std::os::unix::process::CommandExt;
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    let _reap = common::DaemonReaper::new(&home);
+    run(&["init", "--non-interactive", "--home", home.to_str().unwrap(), "--workspace", "research"]);
+    let ws = home.join("workspaces/research");
+    let opts = SpawnOptions { home: &home, workspace: &ws, daemon_exe: Path::new(DELPHI), extra_args: vec![], prefix_args: vec!["__core".into()], own_version: Some(env!("CARGO_PKG_VERSION")) };
+    let mut at = connect_or_spawn(&opts).expect("the daemon starts");
+    assert!(at.spawned);
+    let pid = at.daemon_pid;
+    let mut cmd = Command::new(DELPHI);
+    cmd.args(["run", "say hello", "--workspace", "research", "--home", home.to_str().unwrap(), "--timeout", "20s"]).env("HOME", t.path()).env_remove("DELPHI_HOME").stdin(Stdio::null());
+    // SAFETY: setsid in the child between fork and exec leaves it with no controlling terminal.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let o = cmd.output().unwrap();
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_ne!(o.status.code(), Some(0), "{err}");
+    let h = home.display();
+    let head = format!("Delphi is already running for workspace \"research\" (pid {pid}, since ");
+    let tail = format!(", started by unknown). Open it with: delphi --workspace research --home {h}. Stop it with: delphi daemon stop --workspace research --home {h}.");
+    assert!(err.contains(&head) && err.contains(&tail), "{err}");
+    // A grant run: its own first clause, then the same paragraph, and no daemon of its own is started.
+    let Err(e) = connect_or_spawn_granted(&opts, b"{}") else { panic!("a grant run attached to a running daemon") };
+    let e = e.to_string();
+    assert!(e.starts_with("an authorized run needs a daemon of its own. Delphi is already running for workspace \"research\" (pid ") && e.contains(&tail), "{e}");
+    let _ = at.client.call("daemon.shutdown", json!({}));
 }

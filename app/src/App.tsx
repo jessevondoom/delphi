@@ -3,7 +3,7 @@ import { Asking, type Asker } from './EncyParts.tsx';
 import { PairCode, pairCodeOf } from './PairCode.tsx';
 import { MARK_ROLES, fillOf } from './avatar.ts';
 import { openBridge, type Bridge } from './bridge.ts';
-import { showStart, switchable, type DaemonList } from './daemons.ts';
+import { showStart, type DaemonList } from './daemons.ts';
 import { load, save, type Prefs, type Screen } from './prefs.ts';
 import { canAsk, connWords, refusalWords, requestStates } from './requests.ts';
 import { canRunJobs } from './jobs.ts';
@@ -14,9 +14,11 @@ import { Knowledge } from './screens/Knowledge.tsx';
 import { Memory } from './screens/Memory.tsx';
 import { Output } from './screens/Output.tsx';
 import { Settings } from './screens/Settings.tsx';
-import { Cards, Start } from './screens/Start.tsx';
+import { Start } from './screens/Start.tsx';
 import { UpdateBanner } from './UpdateBanner.tsx';
 import { Team } from './screens/Team.tsx';
+import { Workspaces } from './screens/Workspaces.tsx';
+import { accepts, dotClass, type WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 import { defaultCouncil, isDecided, phaseNote, tilde, waiting } from './view.ts';
 
@@ -64,6 +66,10 @@ export function App() {
   // The daemons on this machine (spec 130): the start screen and the switcher are drawn from this list.
   const [list, setList] = useState<DaemonList | null>(null);
   const [switcher, setSwitcher] = useState(false);
+  // The workspaces of the home (spec 136 §3.4), read while the list under the title row is open.
+  const [wsList, setWsList] = useState<WorkspaceList | null>(null);
+  // The daemon the window chose: a batch of events tagged with any other is dropped (spec 136 §3.4 item 7).
+  const chosen = useRef<string | null>(null);
   const [chooseError, setChooseError] = useState('');
   const light = useLight(prefs.theme);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -85,7 +91,7 @@ export function App() {
       };
       const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; refetch(); }, REFETCH_MS); };
       off = b.subscribe({
-        event: (e) => { setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
+        event: (e, from) => { if (!accepts(chosen.current, from)) return; setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
         conn: (c) => { setConn(c); if (c.connected) all(); },
         resync: all,
       });
@@ -107,16 +113,26 @@ export function App() {
     return () => { gone = true; clearInterval(every); };
   }, [bridge, listing, conn.connected]);
 
+  useEffect(() => {
+    if (!bridge || !switcher) return;
+    let gone = false;
+    const read = () => { void bridge.workspaces(true).then((l) => { if (!gone) setWsList(l); }).catch(() => {}); };
+    read();
+    const every = setInterval(read, 5000);
+    return () => { gone = true; clearInterval(every); };
+  }, [bridge, switcher]);
+
   // Choosing a daemon points the bridge at it; what the window held of the last one is dropped, and the connection's own
   // notice (it says `connected` again) fetches the new one. A refusal leaves everything as it was.
   const choose = (hash: string) => {
     if (!bridge) return;
-    const kept = { state, events, info };
+    const kept = { state, events, info, chosen: chosen.current };
+    chosen.current = hash;
     setChooseError('');
     setState(null); setEvents([]); setInfo(null);
     bridge.attach(hash).then(
       () => { setSwitcher(false); setList((l) => (l ? { ...l, held: false, current: hash } : l)); },
-      (e: unknown) => { setState(kept.state); setEvents(kept.events); setInfo(kept.info); setChooseError(refusalWords(e)); },
+      (e: unknown) => { chosen.current = kept.chosen; setState(kept.state); setEvents(kept.events); setInfo(kept.info); setChooseError(refusalWords(e)); },
     );
   };
 
@@ -153,21 +169,19 @@ export function App() {
           <span className="mark" role="img" aria-label="Delphi">{MARK_ROLES.map((r) => <span key={r} style={{ background: fillOf(info, r, light) }} />)}</span>
           delphi
         </span>
-        {/* One daemon: the name is text. Several: it is the button that opens the switcher (spec 130 §4 item 6). */}
+        {/* The workspace's name beside the dot is always the button that opens the list, with one workspace too (spec 136 §3.6). */}
         <span className="where">
-          {info?.workspace_name && (switchable(list) > 1
-            ? <button type="button" className="where-btn" aria-haspopup="dialog" aria-expanded={switcher} onClick={() => { setChooseError(''); setSwitcher((o) => !o); }}><b>{info.workspace_name}</b> <span aria-hidden="true">▾</span><span className="sr-only"> switch daemon</span></button>
-            : <b>{info.workspace_name}</b>)}
+          <button type="button" className="where-btn" aria-haspopup="dialog" aria-expanded={switcher} onClick={() => { setChooseError(''); setSwitcher((o) => !o); }}><span className={dotClass(conn)} aria-hidden="true" /><b>{info?.workspace_name || 'Workspaces'}</b> <span aria-hidden="true">▾</span><span className="sr-only"> list the workspaces</span></button>
           {info?.workspace && <span>{tilde(info.workspace)}</span>}
           {info?.version && <span>delphi {info.version}</span>}
         </span>
         <span className="spacer" />
         {/* Spec 120 §6 item 2: read-only or paired, and the grants held; a key that was not accepted says why. */}
-        <span className="conn" role="status"><span className={conn.connected ? 'dot on' : 'dot off'} />{said.text}{said.why && <span className="conn-why">{said.why}</span>}</span>
+        <span className="conn" role="status">{said.text}{said.why && <span className="conn-why">{said.why}</span>}</span>
       </header>
-      {switcher && list && (
-        <div className="switcher" role="dialog" aria-label="Switch daemon" onKeyDown={(e) => { if (e.key === 'Escape') setSwitcher(false); }}>
-          <Cards list={list} now={Date.now()} current={list.current} conn={conn} onChoose={choose} />
+      {switcher && (
+        <div className="switcher" role="dialog" aria-label="Workspaces" onKeyDown={(e) => { if (e.key === 'Escape') setSwitcher(false); }}>
+          {wsList ? <Workspaces list={wsList} current={chosen.current ?? list?.current ?? null} conn={conn} onChoose={choose} /> : <div className="daemon-line" role="status">Reading the workspaces.</div>}
           {chooseError && <div className="empty" role="alert">{chooseError}</div>}
           <button type="button" className="btn small" onClick={() => setSwitcher(false)}>Close</button>
         </div>

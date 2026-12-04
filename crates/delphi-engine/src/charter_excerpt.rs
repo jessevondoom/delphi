@@ -381,7 +381,7 @@ mod tests {
         assert!(!note.contains('\n'), "one paragraph");
         // The short note: what was left out by number, the hash, and that the whole charter governs; no titles, no §5.12 sentence
         // and no way to read the charter, which a call with no tools could not use.
-        assert_eq!(note, "This is an excerpt of Delphi's ratified charter, `GOVERNANCE.md` (hash 0123456789abcdef), selected verbatim by a fixed table in Delphi's code; nothing in it is reworded. Left out here: Overview; §1; §2: the table rows of the other roles and the text after the table; §3; §4 items 1 and 2; §5 items 1, 2 and 4 to 12; §6; §7. The whole charter governs, the parts left out included.");
+        assert_eq!(note, "This is an excerpt of Delphi's ratified charter, `GOVERNANCE.md` (hash 0123456789abcdef), selected verbatim by a fixed table in Delphi's code; nothing in it is reworded. Left out here: Overview; §1; §2: the table rows of the other roles and the text after the table; §3; §4 items 1 and 2; §5 items 1, 2 and 4 to 13; §6; §7. The whole charter governs, the parts left out included.");
         assert!(!ex.starts_with("# Delphi Governance"), "the charter's title is not in the scout's table");
         assert_eq!((runs(&[1, 2]), runs(&[1, 2, 4, 5, 6, 12]), runs(&[3]), runs(&[1, 3, 5])), ("1 and 2".into(), "1, 2, 4 to 6 and 12".into(), "3".into(), "1, 3 and 5".into()));
         // Its size by the measure of the budget of `specs/114` §2 item 3: under 600 tokens.

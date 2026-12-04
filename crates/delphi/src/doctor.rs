@@ -215,6 +215,8 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     check_standing_consent(&ws.dir, &mut r);
     // Forge seats' read tools per carrier version (specs/135 section 14.7): probed, in grace, or bridge-only and why.
     check_forge_tools(&ws.dir, now_unix, &mut r);
+    // 25. The daemon's environment (specs/137 §4.1): its PATH, the recorded harness paths, the named credentials this terminal lacks.
+    crate::doctor_daemon_env::check(&ws.dir, &cfg, &delphi_core::daemon_env::launcher_env(), &mut r);
 
     // 9. Sandbox (D-24): optional. Reported, never a warning unless the config asks for it and it is missing.
     let wanted = toml::from_str::<toml::Value>(&cfg).ok().and_then(|v| v.get("exec").and_then(|e| e.get("sandbox")).and_then(|s| s.as_str().map(String::from))).unwrap_or_else(|| "off".into());

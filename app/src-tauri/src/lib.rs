@@ -28,8 +28,9 @@ impl Sink for Window {
     fn conn(&self, c: &Conn) {
         let _ = self.0.emit("delphi://conn", c);
     }
-    fn events(&self, batch: Vec<Value>) {
-        let _ = self.0.emit("delphi://events", batch);
+    fn events(&self, from: &str, batch: Vec<Value>) {
+        // Tagged with the daemon they came from (spec 136 §3.4 item 7): after a switch the window drops a late batch of the last one.
+        let _ = self.0.emit("delphi://events", serde_json::json!({ "daemon": from, "events": batch }));
     }
     fn frame(&self, frame: Value) {
         let _ = self.0.emit("delphi://frame", frame);

@@ -1731,9 +1731,28 @@ pub fn cli_env() -> BTreeMap<String, String> {
 
 /// [`cli_env`] plus the variable names a ratified `[harness.<cli>] env_allow` lists (`specs/020` §3).
 pub fn cli_env_with(extra: &[String]) -> BTreeMap<String, String> {
-    const KEEP: [&str; 9] = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "XDG_CONFIG_HOME"];
-    std::env::vars().filter(|(k, _)| KEEP.contains(&k.as_str()) || k.starts_with("LC_") || k == "CLAUDE_CONFIG_DIR" || extra.iter().any(|e| e == k)).collect()
+    cli_env_from(&delphi_core::daemon_env::launcher_env(), "", extra)
 }
+
+/// [`cli_env_with`] plus the variable the seat's own endpoint names (`credential = "env:NAME"`, `specs/137` §4.1 item 3): a seat gets the
+/// base, its `env_allow` names and its own endpoint's variable, never another endpoint's.
+pub fn cli_env_for(credential: &str, extra: &[String]) -> BTreeMap<String, String> {
+    // A value a console handed over at ratification (137-A1) counts as the daemon's own; the filter still keeps only this seat's.
+    let mut vars = delphi_core::daemon_env::launcher_env();
+    vars.extend(delphi_core::daemon_env::handed().into_iter().filter(|(k, _)| std::env::var_os(k).is_none()));
+    cli_env_from(&vars, credential, extra)
+}
+
+/// The seat environment taken from `vars` (the daemon's own environment).
+pub fn cli_env_from(vars: &[(String, String)], credential: &str, extra: &[String]) -> BTreeMap<String, String> {
+    const KEEP: [&str; 9] = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "TERM", "TMPDIR", "XDG_CONFIG_HOME"];
+    let own = credential.strip_prefix("env:").map(str::trim).filter(|n| !delphi_core::daemon_env::reserved(n));
+    vars.iter().filter(|(k, _)| KEEP.contains(&k.as_str()) || k.starts_with("LC_") || k == "CLAUDE_CONFIG_DIR" || extra.iter().any(|e| e == k) || own == Some(k.as_str())).cloned().collect()
+}
+
+#[cfg(test)]
+#[path = "harness_env_tests.rs"]
+mod env_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {

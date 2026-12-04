@@ -135,6 +135,72 @@ pub fn selector(name: &str, in_home: bool, home: &Path, default_home: Option<&Pa
     Some(s)
 }
 
+/// The default home every printed command leaves out (`~/.delphi`); a command for any other home names it with `--home`.
+pub fn default_home() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(std::path::PathBuf::from).filter(|h| h.is_absolute()).map(|h| h.join(".delphi"))
+}
+
+/// What the "already running" paragraph says about the daemon, from a presence file that names a live process.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningFacts {
+    pub pid: u32,
+    /// The local clock time it started (`09:14`), with the date in front when that is not today.
+    pub since: String,
+    /// Through [`started_from_shown`].
+    pub started_from: &'static str,
+}
+
+/// The one paragraph a launcher that cannot attach, a grant run and the daemon that loses the workspace lock all print
+/// (`specs/136` §3.1 item 4). `facts` is `None` when the presence file is missing or stale: then the pid, the time and how it was
+/// started are left out ("no details yet"), never shown from a stale file. `selector` is [`selector`]'s; a workspace outside
+/// `<home>/workspaces/` has none and is named by its path, with no command.
+pub fn already_running_text(name: &str, facts: Option<&RunningFacts>, selector: Option<&str>, path: &Path) -> String {
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let details = match facts {
+        Some(f) => format!("pid {}, since {}, started by {}", f.pid, f.since, f.started_from),
+        None => "no details yet".to_string(),
+    };
+    match selector {
+        Some(s) => format!("Delphi is already running for workspace \"{name}\" ({details}). Open it with: delphi {s}. Stop it with: delphi daemon stop {s}."),
+        None => format!("Delphi is already running for workspace \"{name}\" ({details}), at {}.", path.display().to_string().chars().filter(|c| !c.is_control()).collect::<String>()),
+    }
+}
+
+/// `true` when `pid` names a process that exists (a process of another user counts).
+fn alive(pid: u32) -> bool {
+    let Ok(p) = i32::try_from(pid) else { return false };
+    // SAFETY: signal 0 checks for the process and sends nothing.
+    p > 0 && (unsafe { libc::kill(p, 0) } == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
+}
+
+/// `started` (RFC 3339) as a local clock time, with the date when it is not the day of `now` (Unix seconds).
+pub(crate) fn local_since(started: &str, now: i64) -> Option<String> {
+    let at = crate::time::parse_rfc3339(started)?;
+    let local = |t: i64| crate::time::format_unix_millis(t + crate::time::local_offset_secs(t), 0);
+    let (s, today) = (local(at), local(now));
+    Some(if s.get(..10) == today.get(..10) { s.get(11..16)?.to_string() } else { format!("{} {}", s.get(..10)?, s.get(11..16)?) })
+}
+
+/// The facts of a presence file, or `None` when it is unreadable, names another workspace or names a process that is gone.
+pub fn running_facts(p: Option<&Presence>, workspace: &Path, now: i64) -> Option<RunningFacts> {
+    let p = p?;
+    let same = std::fs::canonicalize(workspace).is_ok_and(|w| Path::new(&p.workspace) == w);
+    if !same || !alive(p.pid) {
+        return None;
+    }
+    Some(RunningFacts { pid: p.pid, since: local_since(&p.started, now)?, started_from: started_from_shown(p.started_from.as_deref()) })
+}
+
+/// [`already_running_text`] for `workspace` in `home`, read from its presence file now.
+pub fn already_running(home: &Path, workspace: &Path, default_home: Option<&Path>) -> String {
+    let p = crate::spawn::layout(home, workspace).ok().and_then(|l| read(&l.presence));
+    let now = crate::time::parse_rfc3339(&crate::time::now_rfc3339()).unwrap_or(0);
+    let name = workspace.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let in_home = std::fs::canonicalize(home.join("workspaces").join(&name)).ok().zip(std::fs::canonicalize(workspace).ok()).is_some_and(|(a, b)| a == b);
+    let sel = selector(&name, in_home, home, default_home);
+    already_running_text(&name, running_facts(p.as_ref(), workspace, now).as_ref(), sel.as_deref(), workspace)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -262,5 +328,96 @@ mod tests {
         assert_eq!(read(&other), None);
         assert_eq!(read(&d.path().join("none.json")), None);
         assert_eq!(read(d.path()), None);
+    }
+
+    /// A home with `workspaces/research`, and the presence file a live daemon of it would write (this process stands in for it).
+    fn running_home(started_from: Option<&str>) -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf, Layout) {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let ws = home.join("workspaces/research");
+        std::fs::create_dir_all(&ws).unwrap();
+        let ws = std::fs::canonicalize(&ws).unwrap();
+        let l = crate::spawn::layout(&home, &ws).unwrap();
+        crate::spawn::ensure_run_dir(&l.run_dir).unwrap();
+        let mut p = Presence::new(&l, &"a".repeat(32), "0.6.8", &ws, &home);
+        p.started_from = started_from.map(str::to_string);
+        write(&l, &p).unwrap();
+        (d, home, ws, l)
+    }
+
+    fn reaped_pid() -> u32 {
+        let mut c = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+        let pid = c.id();
+        c.wait().unwrap();
+        pid
+    }
+
+    /// `specs/136` AC-2: the paragraph carries the pid, the start time and `started_from` from a live presence file, and the commands
+    /// use the selector (`--home` for a home that is not the default).
+    #[test]
+    fn specs_136_ac_2_the_paragraph_carries_the_facts_of_a_live_presence_file() {
+        let (_d, home, ws, l) = running_home(Some("launchd"));
+        let p = read(&l.presence).unwrap();
+        let since = local_since(&p.started, crate::time::parse_rfc3339(&p.started).unwrap()).unwrap();
+        assert_eq!(since.len(), 5, "today's start is a clock time: {since}");
+        let h = home.display();
+        assert_eq!(already_running(&home, &ws, None), format!("Delphi is already running for workspace \"research\" (pid {}, since {since}, started by launchd). Open it with: delphi --workspace research --home {h}. Stop it with: delphi daemon stop --workspace research --home {h}.", std::process::id()));
+        // the default home is left out of the commands
+        let text = already_running(&home, &ws, Some(&home));
+        assert!(text.ends_with("Open it with: delphi --workspace research. Stop it with: delphi daemon stop --workspace research."), "{text}");
+        // a start on another day shows its date
+        let day = 86_400 * 3;
+        let older = local_since("2026-12-01T09:14:00Z", crate::time::parse_rfc3339("2026-12-01T09:14:00Z").unwrap() + day).unwrap();
+        assert!(older.len() == 16 && older.starts_with("2026-1") && older.as_bytes()[10] == b' ', "{older}");
+    }
+
+    /// `specs/136` AC-2: a missing or stale presence file gives the "no details yet" form and no stale fact.
+    #[test]
+    fn specs_136_ac_2_a_missing_or_stale_presence_file_gives_no_details() {
+        let (_d, home, ws, l) = running_home(Some("launchd"));
+        let no_details = "Delphi is already running for workspace \"research\" (no details yet). Open it with: delphi --workspace research. Stop it with: delphi daemon stop --workspace research.";
+        // stale: the file names a process that is gone
+        let mut p = read(&l.presence).unwrap();
+        p.pid = reaped_pid();
+        write(&l, &p).unwrap();
+        let text = already_running(&home, &ws, Some(&home));
+        assert_eq!(text, no_details);
+        assert!(!text.contains(&p.pid.to_string()) && !text.contains("launchd"));
+        // stale: the file names another workspace
+        let mut p = read(&l.presence).unwrap();
+        p.pid = std::process::id();
+        p.workspace = "/elsewhere/research".into();
+        write(&l, &p).unwrap();
+        assert_eq!(already_running(&home, &ws, Some(&home)), no_details);
+        // missing (the winner has not written it yet)
+        remove(&l);
+        assert_eq!(already_running(&home, &ws, Some(&home)), no_details);
+    }
+
+    /// `specs/136` AC-10 (a): the message shows `started_from` only from the closed list; anything else is `unknown`.
+    #[test]
+    fn specs_136_ac_10a_the_message_shows_started_from_from_the_closed_list_only() {
+        let long = "launchd".repeat(10);
+        for (raw, shown) in [(Some("launchd"), "launchd"), (Some("systemd"), "systemd"), (Some("setsid"), "setsid"), (Some("direct-authorized"), "direct-authorized"), (None, "unknown"), (Some("cron"), "unknown"), (Some("launchd\u{1b}[2J"), "unknown"), (Some("launchd\n"), "unknown"), (Some(long.as_str()), "unknown"), (Some(""), "unknown")] {
+            let (_d, home, ws, _l) = running_home(raw);
+            let text = already_running(&home, &ws, Some(&home));
+            assert!(text.contains(&format!(", started by {shown})")), "{raw:?}: {text}");
+            assert!(!text.chars().any(char::is_control), "{raw:?}: {text}");
+        }
+    }
+
+    /// `specs/136` §3.3 item 4: a workspace outside `<home>/workspaces/` gets no command, only its path; a shell-hostile name is quoted.
+    #[test]
+    fn specs_136_s1_a_workspace_outside_the_home_gets_its_path_and_a_hostile_name_is_quoted() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let ws = d.path().join("elsewhere/notes");
+        std::fs::create_dir_all(&ws).unwrap();
+        let text = already_running(&home, &ws, None);
+        assert_eq!(text, format!("Delphi is already running for workspace \"notes\" (no details yet), at {}.", ws.display()));
+        let hostile = home.join("workspaces/it's $x");
+        std::fs::create_dir_all(&hostile).unwrap();
+        let text = already_running(&home, &hostile, Some(&home));
+        assert!(text.contains(r"Open it with: delphi --workspace 'it'\''s $x'. Stop it with: delphi daemon stop --workspace 'it'\''s $x'."), "{text}");
     }
 }
