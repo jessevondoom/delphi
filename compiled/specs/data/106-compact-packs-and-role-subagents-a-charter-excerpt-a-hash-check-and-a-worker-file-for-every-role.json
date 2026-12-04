@@ -109,12 +109,60 @@
       "line": 179,
       "number": "12",
       "title": "Follow-up: a role's colour and weight in the host (operator, 2026-11-14)"
+    },
+    {
+      "level": 2,
+      "line": 214,
+      "number": "13",
+      "title": "Amendment 106-A6: role-named subagents in Claude Code (operator, 2026-12-02)"
+    },
+    {
+      "level": 3,
+      "line": 220,
+      "number": "13.1",
+      "title": "What the operator asked, and what Claude Code allows"
+    },
+    {
+      "level": 3,
+      "line": 230,
+      "number": "13.2",
+      "title": "The change (A6)"
+    },
+    {
+      "level": 3,
+      "line": 249,
+      "number": "13.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 253,
+      "number": "13.4",
+      "title": "Not possible (out of scope)"
+    },
+    {
+      "level": 3,
+      "line": 257,
+      "number": "13.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 271,
+      "number": "13.6",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 279,
+      "number": "13.7",
+      "title": "Decisions for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "9b7741a02739f4aecc58d66df27714838327f1d324059270e0791b3320fff359"
+    "sha256": "1985b9ed49b19dce5b873dc6669896f5e76c444e94b469ca8c038fa3c07fb579"
   },
   "source_status_at_hash": {
     "line": {
@@ -127,7 +175,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "9b7741a02739f4aecc58d66df27714838327f1d324059270e0791b3320fff359",
+    "sha256": "1985b9ed49b19dce5b873dc6669896f5e76c444e94b469ca8c038fa3c07fb579",
     "word": "approved"
   },
   "spec": {
@@ -142,10 +190,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2370,
+      "end": 2524,
       "end_line": 30,
       "line": 25,
-      "start": 1714
+      "start": 1868
     },
     "text": "| # | Observation (code on `main`, 2026-11-13) |\n| :-- | :-- |\n| E-1 | An orchestrator pack is about 35 KB. 21 KB of it is the whole ratified charter, most of which (§5.9 to §5.12, §6, §7) describes daemon machinery the pack's own header says does not run in a host. |\n| E-2 | The header says \"fetch again only when pack_hash changes\", but `get_agent` takes only `role` and `list_roles` returns no hash: a host cannot learn the hash without fetching the pack. |\n| E-3 | A role adopted in a host runs in the host's main context. Subagent files exist only for four Panel seats. |\n| E-4 | Every pack names the Claude Code adapter whatever the client is. |"
   }
