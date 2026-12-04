@@ -16,6 +16,7 @@ tags: [spec, hosts, mcp, packs, governance, subagents]
 # Spec 106: Compact packs and role subagents
 
 > **Status: approved in advance, 2026-11-13** (see the frontmatter). **§13 (Amendment 106-A6, 2026-12-02) is approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"); its slice G8 may be built now.
+> **Amendment 106-A1 (§14) is approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"). The spec keeps its status and its original `approved_by`; the slices of §14 may be claimed and built now.
 > **Extends:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §4 (the pack), [`specs/086`](086-outside-council-panel-and-host-subagents.md) §5.2 (seat files), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §4 (capabilities and adapters). **Amends** [`specs/025`](025-plugin-skill-and-tool-compatibility.md) §1.1 only in this: Delphi generates a short wrapper file per role for a host; it still does not convert a manifest into a host agent.
 
 ---
@@ -289,3 +290,121 @@ All six are decided. Approved by the operator on 2026-12-04 ("approve 106-A6 and
 | OD-A6-5 | Rename the worker to `<role>` and move the seats to `<role>-seat`, or keep `<role>-worker` and ship only the task-description convention (the row then reads `delphi:<role>-worker(<display name>: <task>)`)? | Decided (operator: "approve 106-A6 and 106-A1"): Rename, as §13.2: the row the operator sees most then reads `delphi:<role>(...)`. | yes (a later release can rename back) | G8 |
 | OD-A6-6 | `AGENTS.md` is gate-changing. Ship its line inside G8 (G8 then merges at a terminal with the whole diff shown) or as a separate one-line pull request after G8 (G8 stays an ordinary merge)? | Decided (operator: "approve 106-A6 and 106-A1"): Inside G8, as its own commit: the convention and the names it describes land together, and the terminal merge shows the operator the whole change once. | yes | none |
 
+## 14. Amendment 106-A1: the builder's context, loaded just in time (2026-12-03)
+
+**Status: approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"). Spec 106 stays approved, with its original `approved_by`. Every open question of §14.13 is decided by its recorded recommendation, and its slices (J1 to J6) may be claimed and built now, in the order of §14.10. Written by a builder agent on 2026-12-03 from the operator's words of that day; no Council has read it.
+
+**The operator's words (2026-12-03).** After a night in which merging took longer than building, the operator approved moving the deterministic merge and CI checks into Delphi commands and loading context just in time: "yes please"; and asked: "will the builder understand how to operate and use delphi tooling in the merge and CI/CD steps?" The commands are spec 135's amendment 135-A1 (`forge preflight`, `forge sync`, `ci why`), which also owns the words the builder's merge, CI and pull request skills say about them (135 §15.5). This section owns where those words live and how much of them a builder loads. The bounded help request is spec 062's amendment 062-A1.
+
+### 14.1 What a builder loads today (main `98f01331`, 2026-12-03)
+
+| Part | Bytes | How it arrives |
+| :-- | --: | :-- |
+| `agents/builder/AGENT.md` | 3,398 | in the pack |
+| the builder's compact pack (charter excerpt, manifest, heuristics, lessons, names-only skill index) | 17,562 (§9; pinned at +10 percent) | `get_agent`, or the subagent-start hook (§11 G2) |
+| its 10 skills | 59,022 in all | a whole `SKILL.md` per read: `read_file` in a daemon seat (the index of spec 124 §17), `get_skill` in a host |
+| of which `agentic-ci-cd-strategy` | 16,283 | about half is §B, CI for a new project, which no task in this repository needs |
+| of which `tui-design` | 13,463 | relevant only to `ui/` |
+| of which `git-merge-and-conflict-resolution` | 10,387 | |
+
+Nothing forces a skill body into a builder's context: the index is always there and a body is read when the model judges the task matches. The cost is in what a read returns. A merge or CI task matches three skills (`git-pr-packaging`, `git-merge-and-conflict-resolution`, `agentic-ci-cd-strategy`): about 30 KB (some 7,500 tokens) on top of the pack, most of it on situations the task is not in, and the lessons in those skills are repeated in more than one of them. The builder's `request_help` that failed at 526k tokens (over the 500k cap of a span) is a different cost: the help task explored the repository, and reading the pack had no part in it. That is 062-A1's.
+
+### 14.2 J1: a trigger on a skill, and a body that loads on match
+
+1. **`load_when` in a skill's frontmatter** (optional): `paths` (repository-relative globs, the `merge-gates.toml` syntax) and `topics` (lower-case words). `schemas/skill-manifest.schema.json` gains the key; `delphi check skill` and the lint check it. A skill without it behaves as today.
+2. **The index says it.** In a compact pack's names-only index and a daemon seat's index (124 §17), a skill with `load_when` is listed as `<name> (only when <paths or topics>)`, one line, so the model need not open it to learn it does not apply. In a daemon seat whose handoff names its paths (the context pointers, the target paths), the index puts the skills whose `paths` match none of them under one line, "not for this task: <names>"; nothing is hidden, and `read_file` still serves them.
+3. **A body by section.** `get_skill` takes an optional `section` (a heading's number or its exact text, at most 80 characters) and returns that section with the skill's title and its "When to use" section; without `section` it returns the whole file, as today. `list_skills` returns each skill's `load_when` and its section headings. In a daemon seat the same is `read_file` with a `#<heading>` suffix on `skills/<name>/SKILL.md`, resolved by the same code (`crates/delphi-engine/src/skill_index.rs`).
+4. **Who matches.** The model, as today, from the index line; Delphi adds no model call. In a host the subagent-start hook (§11 G2) does not inline any skill body.
+
+### 14.3 J2: the two splits
+
+1. **`tui-design`** gets `load_when: {paths: ["ui/**"]}`. Its text is unchanged.
+2. **`agentic-ci-cd-strategy` §B becomes its own skill, `new-project-ci-strategy`**, with `templates/new-project-ci.md` moved into it and `load_when: {paths: ["specs/external/**"], topics: ["new-project"]}`. §A stays as `agentic-ci-cd-strategy`, now about Delphi's own repository only; its description says so, and each of its sections points at the command that does the work (135 §15.5). The builder's `authorized_skills` gains `new-project-ci-strategy` (a change to `agents/builder/AGENT.md`, reviewed in its pull request); no other role lists `agentic-ci-cd-strategy` today, so no other manifest changes. `skills/CATALOG.md` and `docs/reference/catalog.md` follow.
+
+### 14.4 J3: lessons as records looked up by topic
+
+1. **The record.** A lesson in `memory/agents/builder/lessons.md` may carry a `- **Topics:** <word>, <word>` line after its `D:` line. The format, caps and ratification of spec 004 are unchanged: the file stays at most 25 rules and 6 KB, and a change to it is ratified as any lesson is.
+2. **In the pack.** A lesson without topics is in the compact pack as today (trigger and directive lines). A lesson with topics is not; the pack's lessons block ends with one line: `More lessons by topic: merge (n), ci (n), tracker (n): query_memory with role builder, facet lessons and the topic as the query.` `query_memory` returns, for a query equal to a topic, that topic's lessons first and whole. The full pack (`detail: "full"`) still carries every lesson.
+3. **What moves.** The dated incidents now written into the builder's skills as pitfalls or observations (for example `git-merge-and-conflict-resolution`'s "observed 2026-11-07 on PR #552" and the stale count line of 2026-11-20, and `agentic-ci-cd-strategy`'s repeated warnings about empty check lists and conflicting pull requests) become lessons with topics, written once; each skill keeps the rule and drops the story, and names the topic. A lesson that would push the file past spec 004's caps stays where it is, and the slice says which (OD-4).
+
+### 14.5 J4: the merge, CI and pull request skills around the commands
+
+`git-pr-packaging`, `git-merge-and-conflict-resolution`, `ci-triage` and `agentic-ci-cd-strategy` §A take the text of 135 §15.5 ("run X, act on its `next`"). This section's part is their shape: each opens with the command and what to do with each kind of `next`; the manual procedure follows under one heading, "When the command cannot run", so a builder that loads one section by J1 gets the command first. J4 is built after 135-A1's P4, on its text, and changes structure only.
+
+### 14.6 J5: a size budget
+
+Recorded here and asserted by `crates/delphi/src/pack_size_tests.rs` on the repository's own files:
+
+| Budget | Bound | Today |
+| :-- | --: | --: |
+| the builder's compact pack | its pin, 17,562 bytes plus 10 percent (19,318) | 17,562 |
+| any one skill section returned by `get_skill` with `section` | 8 KiB (8,192) | (no sections served) |
+| a builder skill without `load_when` | 8 KiB | `agentic-ci-cd-strategy` 16,283; `git-merge-and-conflict-resolution` 10,387 |
+| the pack plus the skills a merge, CI or pull request task matches (`git-pr-packaging`, `git-merge-and-conflict-resolution`, `ci-triage`, `agentic-ci-cd-strategy`), whole | 32 KiB (32,768) | 17,562 + 32,059 = 49,621 |
+
+A skill with `load_when` is exempt from the per-skill bound, because it loads only for its paths, but each of its sections is held to 8 KiB. §9 gains a row for each budget when J5 is built.
+
+### 14.7 How we know the builder uses it
+
+1. **`--json` with `next`.** This section adds no command, so it has none of its own; its interface changes are `get_skill`'s `section` and `list_skills`'s `load_when`, whose results are text and data. The commands the builder is taught to run here carry `next` by 135-A1.
+2. **Skill text.** The splits and shapes of J2 and J4 are the skill text; the `delphi` skill gains one line: "A skill marked `only when` is not for other tasks; `get_skill` with `section` returns one part."
+3. **`AGENTS.md` (a gate path, the operator's own pull request at a terminal; its wording decided by OD-5):** "Read a skill's body only when its index line matches your task, and one section at a time (`get_skill` with `section`); `tui-design` is for `ui/` work only. Builder lessons are looked up by topic with `query_memory`."
+4. **Eval cases** in `dev/skill-evals/hard.json` (the existing trigger eval of `dev/skill_trigger_eval.py`), for the builder: a change under `ui/src` loads `tui-design`; a change to `crates/delphi/src/finisher.rs` does not; "set up CI for `specs/external/acme`" loads `new-project-ci-strategy`, not `agentic-ci-cd-strategy`; "CI on this repository's pull request is red" loads `ci-triage`, not `new-project-ci-strategy`; "two pull requests conflict on `compiled/`" loads `git-merge-and-conflict-resolution`. `skill_trigger_eval.py audit` passes with the new skill; the trigger run keeps the builder's accuracy at or above what it is before J2.
+5. **One live run.** A builder session on a real non-`ui/` slice, with `delphi logs` recording each `get_skill` and `query_memory` call: no `tui-design` read, the bytes of skill text read are within J5's bound, and the slice's tracker file records the counts beside those of a session before J1 on a comparable slice.
+
+### 14.8 Acceptance criteria
+
+- **AC-1 (J1):** a skill with `load_when` passes `delphi check skill`; a malformed one (a glob with `..`, an unknown key, a topic with a space) fails it; the compact pack's index line and the daemon index line show the trigger; a daemon seat whose handoff names only `crates/**` paths lists `tui-design` under "not for this task".
+- **AC-2 (J1):** `get_skill` with `section` returns that section, the title and "When to use"; an unknown section is an error that lists the headings; no `section` returns the file byte for byte as today; `read_file` with `#<heading>` returns the same text.
+- **AC-3 (J2):** `new-project-ci-strategy` holds §B's text and its template, unchanged apart from headings; `agentic-ci-cd-strategy` no longer contains §B; the builder's manifest lists both; the catalog matches `delphi docs catalog`.
+- **AC-4 (J3):** a lesson with topics is absent from the compact pack and present in the full pack; the pack's topic line counts each topic; `query_memory` with a topic returns that topic's lessons first; spec 004's caps are still enforced on the file.
+- **AC-5 (J5):** the size test asserts each bound of 14.6 and fails when one is passed.
+- **AC-6 (14.7):** the trigger cases of 14.7 item 4 are in `hard.json`, `audit` passes, and the recorded trigger run meets the bar.
+- **AC-7 (14.7):** the live run of 14.7 item 5 is recorded.
+
+### 14.9 Verification plan
+
+| AC | How |
+| :-- | :-- |
+| 1, 2 | tests in `skill_index.rs`, `mcp_packs.rs` and the `get_skill` tests of `mcp_host.rs`; `delphi check skill` fixtures |
+| 3 | a test comparing §B's text before and after (headings stripped); the docs test |
+| 4 | tests in `mcp_packs.rs` and the `query_memory` tests |
+| 5 | `pack_size_tests.rs` |
+| 6 | `python3 -I dev/skill_trigger_eval.py audit` and a recorded `trigger` run |
+| 7 | live, recorded in J6's tracker file |
+
+### 14.10 Slices
+
+| Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| J0 | (this amendment) | this file, `compiled/`, `missions/2026-10-23-foundational-design/tracker/106/J0.md` | 2 | none | none: approved by the operator on 2026-12-04 |
+| J1 | AC-1, AC-2 | `schemas/skill-manifest.schema.json`, `crates/delphi-engine/src/skill_index.rs`, `crates/delphi-engine/src/mcp_packs.rs`, `crates/delphi-engine/src/mcp_host.rs` (`get_skill`, `list_skills`), the skill check in `crates/delphi/src/`, the host plugin's `delphi` skill (its text in `crates/delphi-engine/src/mcp_hosts.rs`; `ecosystem/` regenerated), `docs/reference/` | 8-10 | J0 | none |
+| J2 | AC-3 | `skills/tui-design/SKILL.md` (frontmatter), `skills/agentic-ci-cd-strategy/`, `skills/new-project-ci-strategy/` (new, with the template), `agents/builder/AGENT.md`, `skills/CATALOG.md`, `docs/reference/catalog.md`, the builder's pack golden | 3-4 | J1 | none |
+| J3 | AC-4 | `memory/agents/builder/lessons.md`, the four skills' pitfall lines, `crates/delphi-engine/src/mcp_packs.rs`, the `query_memory` lookup | 5-7 | J1 | none (OD-4 decided) |
+| J4 | (14.5) | `skills/git-pr-packaging/SKILL.md`, `skills/git-merge-and-conflict-resolution/SKILL.md`, `skills/ci-triage/SKILL.md`, `skills/agentic-ci-cd-strategy/SKILL.md`, the catalog | 3-4 | J2; spec 135-A1 P4 merged | none |
+| J5 | AC-5, AC-6 | `crates/delphi/src/pack_size_tests.rs`, `dev/skill-evals/hard.json`, §9 of this spec | 3-4 | J2, J3, J4 | the operator's yes to spend the trigger run's tokens |
+| J6 | AC-7 | J6's tracker file; `AGENTS.md` line separately (gate-changing, the operator's) | 2 | J5 | none (OD-5 decided) |
+
+Total about 26 to 33 hours.
+
+### 14.11 Authority
+
+A trigger is advice, as a skill is: `load_when` decides what an index line says and what a section read returns, never what a role may do or read. `read_file` and `get_skill` still serve every skill the role holds, whatever its trigger. A lesson moved behind a topic is not removed: it is in the full pack and one `query_memory` call away, and it keeps spec 004's ratification. The one manifest change (J2) adds a skill the builder already had as a section; it adds no permission.
+
+### 14.12 What is not verified
+
+1. That a model honours an `only when` line; the trigger eval (14.7 item 4) measures choice, the live run (item 5) one session.
+2. That 8 KiB sections cut the skills at natural places; J4 may find a section that cannot be split, which the slice reports rather than cutting mid-rule.
+3. The bytes a builder actually read before J1, which no log records today (the live run's comparison session is the first measure).
+4. The hour estimates.
+
+### 14.13 Decisions for the operator
+
+All four are decided. Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"): each takes its recorded recommendation.
+
+| OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
+| :-- | :-- | :-- | :-- | :-- |
+| OD-3 | In a daemon seat, list path-triggered skills that match nothing in the handoff under "not for this task" (still readable), or leave the index unchanged and rely on the `only when` line? | Decided (operator: "approve 106-A6 and 106-A1"): List them under the line. | yes | J1 |
+| OD-4 | Topic lessons count toward spec 004's 25 rules and 6 KB, so some incidents may stay in skills. Raise the caps for topic lessons (an amendment to spec 004) or keep them? | Decided (operator: "approve 106-A6 and 106-A1"): Keep them; move what fits. | yes | J3 |
+| OD-5 | The `AGENTS.md` line of 14.7 item 3: this wording? | Decided (operator: "approve 106-A6 and 106-A1"): Yes; the operator merges it at a terminal. | yes | J6 |
+| OD-6 | The merge/CI/PR task budget of 32 KiB (pack plus the four matched skills, whole): this number? | Decided (operator: "approve 106-A6 and 106-A1"): Yes; it is about two thirds of today's 49.6 KB and leaves room for the command text of 135-A1. | yes | J5 |
