@@ -1653,11 +1653,34 @@ fn read_doc(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     read_document(ctx, path, &req)
 }
 
+/// `skills/<name>/SKILL.md#<heading>` (spec 106 §14.2 item 3): the file part and the section asked for, when `path` has that form.
+fn skill_section_path(path: &str) -> Option<(&str, &str)> {
+    let (file, heading) = path.split_once('#')?;
+    let parts: Vec<&str> = file.split('/').collect();
+    (parts.len() == 3 && parts[0].eq_ignore_ascii_case("skills") && parts[2].eq_ignore_ascii_case("SKILL.md")).then_some((file, heading))
+}
+
+/// One section of a skill, read through the same guard as the whole file and cut by the same code as `get_skill`'s `section`.
+fn read_skill_section(ctx: &mut ToolCtx, file: &str, heading: &str) -> ToolResult {
+    let (bytes, _) = match ctx.guard.read_file(file, MAX_READ_BYTES) {
+        Ok(r) => r,
+        Err(d) => return denied_in(ctx, d),
+    };
+    let tier = observe(ctx, file, &bytes);
+    match crate::skill_index::section(&String::from_utf8_lossy(&bytes), heading) {
+        Ok(text) => ToolResult::ok(format!("[{}#{} · tier {} · one section: its title, \"When to use\" and the section]\n{}\n", file, heading.trim(), tier_note(tier), text)),
+        Err(e) => ToolResult::err(format!("{}: {}", file, e)),
+    }
+}
+
 fn read_file(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     let path = match str_arg(args, "path") {
         Ok(p) => p,
         Err(e) => return ToolResult::err(e.0),
     };
+    if let Some((file, heading)) = skill_section_path(path) {
+        return read_skill_section(ctx, file, heading);
+    }
     let (bytes, truncated) = match ctx.guard.read_file(path, MAX_READ_BYTES) {
         Ok(r) => r,
         Err(d) => return denied_in(ctx, d),
@@ -1919,6 +1942,30 @@ mod tests {
         assert!(r.register_external("slack", ext("slack.search")).is_err());
         assert!(r.register_external("slack", ext("gmail.search")).is_err());
         assert!(r.register_external("slack", ext("slack.")).is_err());
+    }
+
+    // Spec 106 AC-2 in a seat: `read_file` on `skills/<name>/SKILL.md#<heading>` returns the text `get_skill` with `section`
+    // returns, through the same guard; an unknown heading lists the headings; the plain path is the whole file as before.
+    #[test]
+    fn read_file_with_a_heading_suffix_on_a_skill_returns_that_section() {
+        let mut f = fx(&[]);
+        let text = "---\nname: demo\ndescription: d\n---\n# Demo\n\n## When to use\n- Demos.\n\n## A. Ours\n### A1. One\nOne.\n\n## B. Theirs\nB.\n";
+        for zone in ["base", "ratified"] {
+            fs::create_dir_all(f.root.join(zone).join("skills/demo")).unwrap();
+            fs::write(f.root.join(zone).join("skills/demo/SKILL.md"), text).unwrap();
+        }
+        let r = run_tool(&mut f, "read_file", json!({"path": "skills/demo/SKILL.md#A1"}));
+        assert!(!r.is_error, "{}", r.content);
+        let want = crate::skill_index::section(text, "A1").unwrap();
+        assert!(r.content.starts_with("[skills/demo/SKILL.md#A1 · tier ") && r.content.ends_with(&format!("]\n{}\n", want)), "{}", r.content);
+        assert!(!r.content.contains("B. Theirs"));
+        let e = run_tool(&mut f, "read_file", json!({"path": "skills/demo/SKILL.md#Z"}));
+        assert!(e.is_error && e.content.contains("no section `Z`") && e.content.contains("A. Ours\n  A1. One\nB. Theirs"), "{}", e.content);
+        let whole = run_tool(&mut f, "read_file", json!({"path": "skills/demo/SKILL.md"}));
+        assert!(!whole.is_error && whole.content.contains("   14  ## B. Theirs"), "{}", whole.content);
+        // Only a skill's own file takes the suffix; the guard still decides what is readable.
+        assert!(skill_section_path("specs/001.md#3").is_none() && skill_section_path("skills/custom/x/SKILL.md#A").is_none());
+        assert!(run_tool(&mut f, "read_file", json!({"path": "skills/../../etc/SKILL.md#A"})).is_error);
     }
 
     #[test]

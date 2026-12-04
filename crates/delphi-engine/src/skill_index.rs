@@ -8,11 +8,24 @@
 //!
 //! A description is flattened to one line and never shortened. A listed skill whose ratified copy is absent, altered or
 //! without a frontmatter is left out and named in [`Index::skipped`]; the seat still runs.
+//!
+//! Spec 106 §14.2 (J1): a skill may say when it applies (`load_when`: repository path globs and topic words), and its index line
+//! says so, `<name> (only when …)`. A seat whose handoff names paths gets the path-triggered skills that match none of them on one
+//! line, "not for this task: …"; nothing is hidden and `read_file` still serves them. A skill's body can be read one section at
+//! a time ([`section`]), by `get_skill` with `section` in a host and by `read_file` on `skills/<name>/SKILL.md#<heading>` in a
+//! seat, both through this code. A trigger is advice: it decides what a line says and what a read returns, never what a role
+//! may read.
 
 use crate::workspace::{split_frontmatter, WorkspacePaths};
+use serde_yaml::Value as Yaml;
 
-/// The sentence that closes the index (`specs/124` §17.2 item 1).
-pub const HOW_TO_READ: &str = "Read `skills/<name>/SKILL.md` with `read_file` when the task matches; a skill is advice and grants nothing.";
+/// The sentence that closes the index (`specs/124` §17.2 item 1; spec 106 §14.2 item 3 adds the section suffix).
+pub const HOW_TO_READ: &str = "Read `skills/<name>/SKILL.md` with `read_file` when the task matches (add `#<heading>` to read one section); a skill is advice and grants nothing.";
+
+/// The longest `section` argument (a heading's number or its exact text) that is looked up (spec 106 §14.2 item 3).
+pub const MAX_SECTION_ARG: usize = 80;
+/// At most this many globs and this many topics in one `load_when`.
+const MAX_TRIGGERS: usize = 16;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Index {
@@ -20,6 +33,226 @@ pub struct Index {
     pub text: Option<String>,
     /// Listed skills left out, each with the reason, for the error log.
     pub skipped: Vec<(String, String)>,
+}
+
+/// A skill's `load_when` (spec 106 §14.2 item 1): repository-relative globs (the `merge-gates.toml` syntax: `*` inside a
+/// segment, `**` across segments, case-insensitive) and lower-case topic words. Advice for the index line only.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
+pub struct LoadWhen {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub topics: Vec<String>,
+}
+
+fn valid_glob(g: &str) -> bool {
+    !g.is_empty() && g.len() <= 200 && !g.starts_with('/') && !g.contains('\\') && !g.contains('?') && !g.chars().any(char::is_control) && g.split('/').all(|s| !s.is_empty() && s != ".." && s != ".")
+}
+
+fn valid_topic(t: &str) -> bool {
+    !t.is_empty() && t.len() <= 40 && t.split('-').all(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+}
+
+impl LoadWhen {
+    /// Read and check a `load_when` value. Every fault is named; a skill check fails on any of them.
+    pub fn parse(v: &Yaml) -> Result<LoadWhen, Vec<String>> {
+        let Some(map) = v.as_mapping() else {
+            return Err(vec!["load_when must be a mapping with `paths` and/or `topics` (spec 106 §14.2)".into()]);
+        };
+        let mut errs = Vec::new();
+        let mut out = LoadWhen::default();
+        for (k, val) in map {
+            let key = k.as_str().unwrap_or("");
+            let list = |what: &str, errs: &mut Vec<String>| -> Vec<String> {
+                match val.as_sequence() {
+                    Some(seq) if !seq.is_empty() && seq.len() <= MAX_TRIGGERS => seq
+                        .iter()
+                        .filter_map(|x| {
+                            let s = x.as_str().map(str::to_string);
+                            if s.is_none() {
+                                errs.push(format!("load_when.{}: every entry must be a string", what));
+                            }
+                            s
+                        })
+                        .collect(),
+                    _ => {
+                        errs.push(format!("load_when.{} must be a list of 1 to {} strings", what, MAX_TRIGGERS));
+                        vec![]
+                    }
+                }
+            };
+            match key {
+                "paths" => {
+                    for g in list("paths", &mut errs) {
+                        if valid_glob(&g) {
+                            out.paths.push(g);
+                        } else {
+                            errs.push(format!("load_when.paths: `{}` is not a repository-relative glob (no leading `/`, no `..`, `\\` or `?`)", one_line(&g)));
+                        }
+                    }
+                }
+                "topics" => {
+                    for t in list("topics", &mut errs) {
+                        if valid_topic(&t) {
+                            out.topics.push(t);
+                        } else {
+                            errs.push(format!("load_when.topics: `{}` is not a lower-case word (letters, digits and inner hyphens, at most 40)", one_line(&t)));
+                        }
+                    }
+                }
+                other => errs.push(format!("load_when: unknown key `{}` (only `paths` and `topics`)", one_line(other))),
+            }
+        }
+        if errs.is_empty() && out.paths.is_empty() && out.topics.is_empty() {
+            errs.push("load_when must name `paths` or `topics`".into());
+        }
+        if errs.is_empty() {
+            Ok(out)
+        } else {
+            Err(errs)
+        }
+    }
+
+    /// The `load_when` of a parsed frontmatter, when it has a valid one. A malformed one is treated as absent here (the skill
+    /// is then listed as today); `delphi check skill` and the lint refuse it.
+    pub fn of(fm: Option<&Yaml>) -> Option<LoadWhen> {
+        fm?.get("load_when").and_then(|v| LoadWhen::parse(v).ok())
+    }
+
+    /// What the index line says, after the name: `(only when the task touches ui/** or is about new-project)`.
+    pub fn phrase(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.paths.is_empty() {
+            parts.push(format!("touches {}", self.paths.join(", ")));
+        }
+        if !self.topics.is_empty() {
+            parts.push(format!("is about {}", self.topics.join(", ")));
+        }
+        format!("(only when the task {})", parts.join(" or "))
+    }
+
+    /// Does any of `paths` (repository-relative) match one of this trigger's globs?
+    pub fn matches_any(&self, paths: &[String]) -> bool {
+        self.paths.iter().any(|g| paths.iter().any(|p| delphi_core::pathguard::glob_match(&g.to_lowercase(), &p.to_lowercase())))
+    }
+}
+
+/// The repository-relative path a handoff's context pointer names: its `#…` anchor, a leading `@worktree/` and a leading
+/// `@project/<name>/` are taken off.
+pub fn pointer_path(uri: &str) -> String {
+    let p = uri.split('#').next().unwrap_or("").trim().trim_start_matches("./");
+    let p = p.strip_prefix("@worktree/").unwrap_or(p);
+    let p = match p.strip_prefix("@project/") {
+        Some(rest) => rest.split_once('/').map_or("", |(_, r)| r),
+        None => p,
+    };
+    p.to_string()
+}
+
+/// One heading of a skill's body (levels 2 and deeper; the `#` title is the skill's title, not a section).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heading {
+    pub level: usize,
+    /// The heading's text without its `#` marks.
+    pub text: String,
+    /// Its number (`1`, `1.1`, `A`, `A5`), when its first word is one.
+    pub number: Option<String>,
+    /// The line it is on (0-based, in the body).
+    line: usize,
+}
+
+fn heading_of(line: &str) -> Option<(usize, String)> {
+    let level = line.bytes().take_while(|&b| b == b'#').count();
+    if level == 0 || level > 6 || !line[level..].starts_with(' ') {
+        return None;
+    }
+    let text = line[level..].trim().trim_end_matches('#').trim().to_string();
+    (!text.is_empty()).then_some((level, text))
+}
+
+fn number_of(text: &str) -> Option<String> {
+    let first = text.split_whitespace().next()?;
+    let dotted = first.ends_with('.');
+    let n = first.trim_end_matches('.');
+    let ok = !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') && (n.chars().any(|c| c.is_ascii_digit()) && n.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) || (dotted && n.len() == 1 && n.chars().all(|c| c.is_ascii_uppercase())));
+    ok.then(|| n.to_string())
+}
+
+/// The body's lines and its headings, code fences skipped.
+fn outline(body: &str) -> (Vec<&str>, Vec<Heading>, Option<usize>) {
+    let lines: Vec<&str> = body.lines().collect();
+    let mut heads = Vec::new();
+    let mut title = None;
+    let mut fence: Option<&str> = None;
+    for (i, l) in lines.iter().enumerate() {
+        let t = l.trim_start();
+        if let Some(f) = fence {
+            if t.starts_with(f) {
+                fence = None;
+            }
+            continue;
+        }
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = Some(&t[..3]);
+            continue;
+        }
+        if let Some((level, text)) = heading_of(l) {
+            if level == 1 {
+                title.get_or_insert(i);
+            } else {
+                heads.push(Heading { level, number: number_of(&text), text, line: i });
+            }
+        }
+    }
+    (lines, heads, title)
+}
+
+/// The section headings of a skill (`list_skills`, and the error for an unknown section), in order.
+pub fn headings(skill: &str) -> Vec<Heading> {
+    outline(split_frontmatter(skill).1).1
+}
+
+/// A heading as `list_skills` and an error show it: its text, indented one step per level below 2.
+pub fn heading_label(h: &Heading) -> String {
+    format!("{}{}", "  ".repeat(h.level.saturating_sub(2)), h.text)
+}
+
+fn block(lines: &[&str], heads: &[Heading], h: &Heading) -> String {
+    let end = heads.iter().find(|n| n.line > h.line && n.level <= h.level).map_or(lines.len(), |n| n.line);
+    lines[h.line..end].join("\n").trim_end().to_string()
+}
+
+/// One section of a skill (spec 106 §14.2 item 3): the skill's `#` title, its "When to use" section and the section asked for,
+/// with its subsections, each separated by a blank line. `wanted` is a heading's number (`A5`, `1.2`) or its exact text,
+/// with or without the number; the first heading that matches, in that order of kinds, is served. An unknown section is an
+/// error that lists the headings.
+pub fn section(skill: &str, wanted: &str) -> Result<String, String> {
+    let wanted = wanted.trim();
+    if wanted.is_empty() || wanted.chars().count() > MAX_SECTION_ARG {
+        return Err(format!("`section` is a heading's number or its exact text, 1 to {} characters", MAX_SECTION_ARG));
+    }
+    let (lines, heads, title) = outline(split_frontmatter(skill).1);
+    let rest_of = |h: &Heading| h.number.as_ref().map(|_| h.text.split_once(char::is_whitespace).map_or("", |(_, r)| r.trim()).to_string());
+    let found = heads
+        .iter()
+        .find(|h| h.text == wanted)
+        .or_else(|| heads.iter().find(|h| h.number.as_deref() == Some(wanted)))
+        .or_else(|| heads.iter().find(|h| rest_of(h).as_deref() == Some(wanted)));
+    let Some(h) = found else {
+        let list = heads.iter().map(heading_label).collect::<Vec<_>>().join("\n");
+        return Err(format!("no section `{}` in this skill; its headings are:\n{}", one_line(wanted), if list.is_empty() { "(none)".to_string() } else { list }));
+    };
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(t) = title {
+        parts.push(lines[t].trim_end().to_string());
+    }
+    if let Some(w) = heads.iter().find(|x| x.level == 2 && x.text.eq_ignore_ascii_case("when to use")) {
+        if w.line != h.line && !(h.line < w.line && heads.iter().find(|n| n.line > h.line && n.level <= h.level).is_none_or(|n| n.line > w.line)) {
+            parts.push(block(&lines, &heads, w));
+        }
+    }
+    parts.push(block(&lines, &heads, h));
+    Ok(parts.join("\n\n"))
 }
 
 /// A name that can be a directory of `skills/`: what the release lint allows, and nothing that could leave the directory.
@@ -32,16 +265,20 @@ fn one_line(s: &str) -> String {
     s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The index for a role whose manifest lists `skills`.
-pub fn build(ws: &WorkspacePaths, skills: &[String]) -> Index {
+/// The index for a role whose manifest lists `skills`. `task_paths` are the repository-relative paths the seat's handoff names
+/// (its context pointers, through [`pointer_path`]); when there are any, a skill whose `load_when.paths` match none of them is
+/// named on the line "not for this task" instead of on a line of its own (spec 106 §14.2 item 2, OD-3).
+pub fn build(ws: &WorkspacePaths, skills: &[String], task_paths: &[String]) -> Index {
     let mut out = Index::default();
     let mut lines: Vec<String> = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    let mut not_for: Vec<&str> = Vec::new();
     for name in skills {
         if !valid_name(name) {
             out.skipped.push((one_line(name).chars().take(64).collect(), "not a skill name".into()));
             continue;
         }
-        if lines.iter().any(|l| l.split(':').next() == Some(name.as_str())) {
+        if seen.contains(&name.as_str()) {
             continue; // listed twice: one line
         }
         let text = match ws.ratified_workspace(&format!("skills/{}/SKILL.md", name)) {
@@ -55,8 +292,21 @@ pub fn build(ws: &WorkspacePaths, skills: &[String]) -> Index {
             out.skipped.push((name.clone(), "the skill has no frontmatter".into()));
             continue;
         };
+        seen.push(name);
+        let trigger = LoadWhen::of(Some(&fm));
+        if trigger.as_ref().is_some_and(|t| !task_paths.is_empty() && !t.paths.is_empty() && !t.matches_any(task_paths)) {
+            not_for.push(name);
+            continue;
+        }
+        let head = match &trigger {
+            Some(t) => format!("{} {}", name, t.phrase()),
+            None => name.clone(),
+        };
         let description = fm.get("description").and_then(|v| v.as_str()).map(one_line).unwrap_or_default();
-        lines.push(if description.is_empty() { name.clone() } else { format!("{}: {}", name, description) });
+        lines.push(if description.is_empty() { head } else { format!("{}: {}", head, description) });
+    }
+    if !not_for.is_empty() {
+        lines.push(format!("not for this task: {}", not_for.join(", ")));
     }
     if !lines.is_empty() {
         out.text = Some(format!("{}\n\n{}", lines.join("\n"), HOW_TO_READ));
@@ -228,8 +478,8 @@ pub(crate) mod tests {
     fn the_index_is_built_from_ratified_text_only_and_never_shortens_a_description() {
         let t = tempfile::tempdir().unwrap();
         let ws = crate::workspace::make_test_workspace(t.path());
-        assert_eq!(build(&ws, &[]), Index::default());
-        assert_eq!(build(&ws, &["nowhere".to_string()]).text, None, "nothing listed can be read: no section");
+        assert_eq!(build(&ws, &[], &[]), Index::default());
+        assert_eq!(build(&ws, &["nowhere".to_string()], &[]).text, None, "nothing listed can be read: no section");
         let long = "x".repeat(900);
         ratify_skill(&ws, "long-one", &skill("long-one", &long));
         ratify_skill(&ws, "folded", "---\nname: folded\ndescription: >\n  Two lines\n  folded\tinto one.\n---\nbody\n");
@@ -237,14 +487,110 @@ pub(crate) mod tests {
         std::fs::create_dir_all(ws.dir.join("local/ratified/skills/plain")).unwrap();
         ratify_skill(&ws, "plain", "no frontmatter here\n");
         let listed: Vec<String> = ["long-one", "folded", "../../operator/profile", "bare", "plain", "folded", "missing"].iter().map(|s| s.to_string()).collect();
-        let i = build(&ws, &listed);
+        let i = build(&ws, &listed, &[]);
         assert_eq!(i.text.unwrap(), format!("long-one: {}\nfolded: Two lines folded into one.\nbare\n\n{}", long, HOW_TO_READ));
         assert_eq!(i.skipped.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["../../operator/profile", "plain", "missing"]);
         // a live file that was never ratified is not read
         let live = ws.dir.join("base/skills/live-only/SKILL.md");
         std::fs::create_dir_all(live.parent().unwrap()).unwrap();
         std::fs::write(&live, skill("live-only", "Never ratified.")).unwrap();
-        assert_eq!(build(&ws, &["live-only".to_string()]).text, None);
+        assert_eq!(build(&ws, &["live-only".to_string()], &[]).text, None);
+    }
+
+    fn yaml(s: &str) -> Yaml {
+        serde_yaml::from_str(s).unwrap()
+    }
+
+    // Spec 106 §14.2 item 1: the trigger's two keys, checked, and what its index line says.
+    #[test]
+    fn a_load_when_is_checked_and_says_when_it_applies() {
+        let ok = LoadWhen::parse(&yaml("{paths: ['specs/external/**'], topics: [new-project]}")).unwrap();
+        assert_eq!(ok.phrase(), "(only when the task touches specs/external/** or is about new-project)");
+        assert_eq!(LoadWhen::parse(&yaml("{paths: ['ui/**']}")).unwrap().phrase(), "(only when the task touches ui/**)");
+        assert_eq!(LoadWhen::parse(&yaml("{topics: [merge, ci]}")).unwrap().phrase(), "(only when the task is about merge, ci)");
+        for (bad, says) in [("{paths: ['a/../b']}", "glob"), ("{paths: ['./x']}", "glob"), ("{paths: ['a?b']}", "glob"), ("{topics: ['two words']}", "lower-case word"), ("{topics: ['-x']}", "lower-case word"), ("{extra: [x]}", "unknown key `extra`"), ("{paths: 'ui/**'}", "list of 1 to 16"), ("[ui]", "mapping"), ("{}", "must name")] {
+            let e = LoadWhen::parse(&yaml(bad)).unwrap_err();
+            assert!(e.iter().any(|m| m.contains(says)), "{bad}: {e:?}");
+        }
+        // A malformed trigger is treated as absent where the index is built; the check refuses it.
+        assert_eq!(LoadWhen::of(Some(&yaml("{load_when: {paths: ['../x']}}"))), None);
+        // The merge-gates syntax: `*` in a segment, `**` across segments, case-insensitive.
+        let ui = LoadWhen::parse(&yaml("{paths: ['ui/**', 'crates/*/src/tui*.rs']}")).unwrap();
+        assert!(ui.matches_any(&["ui/src/app.tsx".into()]) && ui.matches_any(&["UI/test/x.ts".into()]) && ui.matches_any(&["crates/delphi/src/tui_check.rs".into()]));
+        assert!(!ui.matches_any(&["crates/delphi/src/finisher.rs".into(), "docs/ui/x.md".into()]));
+        assert_eq!((pointer_path("@project/delphi/ui/src/a.ts#L2-L9"), pointer_path("@worktree/crates/x.rs"), pointer_path("./specs/001.md"), pointer_path("@project/x")), ("ui/src/a.ts".into(), "crates/x.rs".into(), "specs/001.md".into(), String::new()));
+    }
+
+    const SECTIONED: &str = "---\nname: demo\ndescription: d\n---\n# Demo skill\n\nIntro.\n\n## When to use\n- For demos.\n\n## A. Delphi's own repository\nA intro.\n\n### A1. One check\nOne.\n\n```sh\n## not a heading\n```\n\n### A2. Two\nTwo.\n\n## B. A new project (`specs/external/`)\nB text.\n\n### 1.2 Numbered\nN.\n\n## Pitfalls\n- P.\n";
+
+    // Spec 106 AC-2: a section by number or exact text, with the title and "When to use"; an unknown one lists the headings.
+    #[test]
+    fn a_section_is_served_with_the_title_and_when_to_use_and_an_unknown_one_lists_the_headings() {
+        let a1 = super::section(SECTIONED, "A1").unwrap();
+        assert_eq!(a1, "# Demo skill\n\n## When to use\n- For demos.\n\n### A1. One check\nOne.\n\n```sh\n## not a heading\n```");
+        assert_eq!(super::section(SECTIONED, "A1. One check").unwrap(), a1, "the exact text");
+        assert_eq!(super::section(SECTIONED, "One check").unwrap(), a1, "the text after the number");
+        let a = super::section(SECTIONED, "A").unwrap();
+        assert!(a.ends_with("## A. Delphi's own repository\nA intro.\n\n### A1. One check\nOne.\n\n```sh\n## not a heading\n```\n\n### A2. Two\nTwo."), "a section keeps its subsections: {a}");
+        let b = super::section(SECTIONED, "B").unwrap();
+        assert!(b.contains("### 1.2 Numbered") && !b.contains("Pitfalls") && !b.contains("A intro"), "{b}");
+        assert_eq!(super::section(SECTIONED, "1.2").unwrap(), "# Demo skill\n\n## When to use\n- For demos.\n\n### 1.2 Numbered\nN.");
+        assert_eq!(super::section(SECTIONED, "When to use").unwrap(), "# Demo skill\n\n## When to use\n- For demos.", "not twice");
+        assert_eq!(super::section(SECTIONED, " Pitfalls ").unwrap(), "# Demo skill\n\n## When to use\n- For demos.\n\n## Pitfalls\n- P.");
+        let e = super::section(SECTIONED, "C").unwrap_err();
+        assert!(e.contains("no section `C`") && e.contains("When to use\nA. Delphi's own repository\n  A1. One check\n  A2. Two\nB. A new project (`specs/external/`)\n  1.2 Numbered\nPitfalls"), "{e}");
+        assert!(!e.contains("not a heading"), "a heading inside a code fence is not one");
+        assert!(super::section(SECTIONED, "pitfalls").is_err(), "exact text: case matters");
+        assert!(super::section(SECTIONED, "").is_err() && super::section(SECTIONED, &"x".repeat(81)).unwrap_err().contains("1 to 80"));
+        assert_eq!(headings(SECTIONED).iter().map(|h| h.number.clone()).collect::<Vec<_>>(), [None, Some("A".into()), Some("A1".into()), Some("A2".into()), Some("B".into()), Some("1.2".into()), None]);
+        // Every shipped skill's headings can each be served alone.
+        for entry in std::fs::read_dir(repo().join("skills")).unwrap().flatten() {
+            let Ok(text) = std::fs::read_to_string(entry.path().join("SKILL.md")) else { continue };
+            for h in headings(&text).iter().filter(|h| h.text.chars().count() <= MAX_SECTION_ARG) {
+                let got = super::section(&text, &h.text).unwrap_or_else(|e| panic!("{}: `{}`: {}", entry.path().display(), h.text, e));
+                assert!(got.contains(&format!("{} {}", "#".repeat(h.level), h.text)), "{}: `{}`", entry.path().display(), h.text);
+            }
+        }
+    }
+
+    // Spec 106 AC-1, OD-3: a trigger shows on the index line; with handoff paths that match none of its globs the skill moves to
+    // one "not for this task" line; with no paths, or a path it matches, it is listed as any other.
+    #[test]
+    fn a_path_triggered_skill_says_so_and_is_not_for_a_task_whose_paths_it_does_not_match() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = crate::workspace::make_test_workspace(t.path());
+        ratify_skill(&ws, "plain", &skill("plain", "Any task."));
+        ratify_skill(&ws, "screens", "---\nname: screens\ndescription: For the console.\nload_when: {paths: ['ui/**']}\n---\n# S\n");
+        ratify_skill(&ws, "topical", "---\nname: topical\ndescription: For new projects.\nload_when: {paths: ['specs/external/**'], topics: [new-project]}\n---\n# T\n");
+        ratify_skill(&ws, "broken", "---\nname: broken\ndescription: Bad trigger.\nload_when: {paths: ['../x']}\n---\n# B\n");
+        let names: Vec<String> = ["plain", "screens", "topical", "broken"].iter().map(|s| s.to_string()).collect();
+        let lines = |paths: &[&str]| build(&ws, &names, &paths.iter().map(|s| s.to_string()).collect::<Vec<_>>()).text.unwrap().split_once("\n\n").unwrap().0.lines().map(String::from).collect::<Vec<_>>();
+        let all = ["plain: Any task.", "screens (only when the task touches ui/**): For the console.", "topical (only when the task touches specs/external/** or is about new-project): For new projects.", "broken: Bad trigger."];
+        assert_eq!(lines(&[]), all, "no paths in the handoff: nothing is set aside");
+        assert_eq!(lines(&["crates/delphi/src/finisher.rs", "crates/delphi-engine/src/x.rs"]), ["plain: Any task.", "broken: Bad trigger.", "not for this task: screens, topical"]);
+        assert_eq!(lines(&["ui/src/app.tsx"]), ["plain: Any task.", "screens (only when the task touches ui/**): For the console.", "broken: Bad trigger.", "not for this task: topical"]);
+        assert!(build(&ws, &names, &["crates/x.rs".into()]).text.unwrap().ends_with(HOW_TO_READ));
+    }
+
+    // Spec 106 AC-1 in a seat: the handoff's paths come from its context pointers (here, the operator's `@` mentions).
+    #[tokio::test]
+    async fn a_seat_whose_handoff_names_only_crates_paths_lists_tui_design_as_not_for_this_task() {
+        let f = setup(vec![Step::text("ok"), Step::text("ok"), Step::text("ok")], 5.0, |_| {});
+        let names = ratify_role_skills(&f.engine.ws, "architect");
+        assert!(names.iter().any(|n| n == "tui-design"), "{names:?}");
+        let tui = shipped_skill("tui-design");
+        if !tui.contains("load_when:") {
+            ratify_skill(&f.engine.ws, "tui-design", &tui.replacen("---\n", "---\nload_when:\n  paths: [\"ui/**\"]\n", 1));
+        }
+        f.engine.run_task(&f.m, "architect", "Review @crates/delphi/src/finisher.rs and @crates/delphi-engine/src/engine.rs").await.unwrap();
+        f.engine.run_task(&f.m, "architect", "Review @ui/src/app.tsx").await.unwrap();
+        f.engine.run_task(&f.m, "architect", "Draft the spec").await.unwrap();
+        let crates = section(&f, 0).unwrap();
+        assert!(crates.contains("\nnot for this task: tui-design\n") && !crates.contains("tui-design (only when"), "{crates}");
+        for i in [1, 2] {
+            let s = section(&f, i).unwrap();
+            assert!(s.contains("\ntui-design (only when the task touches ui/**): ") && !s.contains("not for this task"), "request {i}: {s}");
+        }
     }
 
     // §17.2 item 3, re-measured: what the index adds to each shipped role's prompt, and a bound so that growth is seen. A
@@ -264,7 +610,7 @@ pub(crate) mod tests {
                 let d = description_of(&shipped_skill(n));
                 assert!(d.chars().count() <= 300, "skills/{}: the description is {} characters; the index shows it whole", n, d.chars().count());
             }
-            let i = build(&ws, &names);
+            let i = build(&ws, &names, &[]);
             assert!(i.skipped.is_empty(), "{}: {:?}", role, i.skipped);
             let bytes = i.text.as_ref().map_or(0, |t| t.len());
             assert!(bytes <= 4096, "{}: the index is {} bytes", role, bytes);

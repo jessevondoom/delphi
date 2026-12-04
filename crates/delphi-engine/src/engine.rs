@@ -1335,7 +1335,13 @@ impl Engine {
             }
             // The role's own skills by name and description (`specs/124` §17): core text that grants nothing, and never for a seat
             // with no tools, which cannot read a skill file. A listed skill that cannot be read is left out and logged; the seat runs.
-            let skill_index = if sc.toolless { Default::default() } else { crate::skill_index::build(&self.ws, &sc.manifest.skills) };
+            // Spec 106 §14.2 item 2: the paths the handoff names decide which path-triggered skills are "not for this task".
+            let skill_index = if sc.toolless {
+                Default::default()
+            } else {
+                let task_paths: Vec<String> = handoff.context_pointers.iter().map(|p| crate::skill_index::pointer_path(&p.uri)).filter(|p| !p.is_empty()).collect();
+                crate::skill_index::build(&self.ws, &sc.manifest.skills, &task_paths)
+            };
             if fresh {
                 for (name, why) in &skill_index.skipped {
                     delphi_core::elog::error("engine", "skill_index_skipped", &format!("the role `{}` lists the skill `{}`, which is left out of its prompt: {}", sc.role, name, why), json!({"mission": m.id, "task": sc.task_id, "span": sc.span_id, "role": sc.role, "reason": why}));
