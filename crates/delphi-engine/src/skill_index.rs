@@ -578,10 +578,7 @@ pub(crate) mod tests {
         let f = setup(vec![Step::text("ok"), Step::text("ok"), Step::text("ok")], 5.0, |_| {});
         let names = ratify_role_skills(&f.engine.ws, "architect");
         assert!(names.iter().any(|n| n == "tui-design"), "{names:?}");
-        let tui = shipped_skill("tui-design");
-        if !tui.contains("load_when:") {
-            ratify_skill(&f.engine.ws, "tui-design", &tui.replacen("---\n", "---\nload_when:\n  paths: [\"ui/**\"]\n", 1));
-        }
+        assert!(shipped_skill("tui-design").contains("load_when:\n  paths: [\"ui/**\"]\n"), "J2: the shipped skill carries the trigger");
         f.engine.run_task(&f.m, "architect", "Review @crates/delphi/src/finisher.rs and @crates/delphi-engine/src/engine.rs").await.unwrap();
         f.engine.run_task(&f.m, "architect", "Review @ui/src/app.tsx").await.unwrap();
         f.engine.run_task(&f.m, "architect", "Draft the spec").await.unwrap();
@@ -591,6 +588,42 @@ pub(crate) mod tests {
             let s = section(&f, i).unwrap();
             assert!(s.contains("\ntui-design (only when the task touches ui/**): ") && !s.contains("not for this task"), "request {i}: {s}");
         }
+    }
+
+    /// The body of the `## ` section whose heading starts with `starts`, without heading lines, trimmed (spec 106 AC-3).
+    fn body_without_headings(text: &str, starts: &str) -> String {
+        let lines: Vec<&str> = text.lines().collect();
+        let i = lines.iter().position(|l| l.starts_with(starts)).unwrap_or_else(|| panic!("no heading `{starts}`"));
+        let j = lines.iter().skip(i + 1).position(|l| l.starts_with("## ")).map_or(lines.len(), |k| i + 1 + k);
+        lines[i + 1..j].iter().filter(|l| !l.starts_with('#')).copied().collect::<Vec<_>>().join("\n").trim().to_string()
+    }
+
+    fn sha256(bytes: &[u8]) -> String {
+        use sha2::Digest;
+        sha2::Sha256::digest(bytes).iter().map(|b| format!("{:02x}", b)).collect()
+    }
+
+    // Spec 106 AC-3 (J2): `new-project-ci-strategy` holds `agentic-ci-cd-strategy` §B's text and its template unchanged apart
+    // from headings (the hashes are of both as they were on main 7e869025, before the split); the old skill no longer has §B; the
+    // builder lists both; `tui-design` loads only for `ui/**`.
+    #[test]
+    fn section_b_moved_unchanged_into_new_project_ci_strategy_and_tui_design_is_path_triggered() {
+        const B_TEXT: &str = "e4ee25b13c5c3f945182421c6da609a8dccf6c58c325129f317192f5c1e78043";
+        const TEMPLATE: &str = "ecc3608ab0fbfafd8e543c49e4edf2e24a3ef6f14e25491d7425d4e81a548b9c";
+        let new = shipped_skill("new-project-ci-strategy");
+        assert_eq!(sha256(body_without_headings(&new, "## A new project").as_bytes()), B_TEXT, "§B's text, unchanged");
+        let template = std::fs::read(repo().join("skills/new-project-ci-strategy/templates/new-project-ci.md")).unwrap();
+        assert_eq!(sha256(&template), TEMPLATE, "the template, moved unchanged");
+        assert!(!repo().join("skills/agentic-ci-cd-strategy/templates").exists(), "the template moved");
+        let old = shipped_skill("agentic-ci-cd-strategy");
+        assert!(!old.contains("## B.") && !old.contains("Build once, test in shards") && !old.contains("templates/new-project-ci.md"), "§B is gone");
+        assert!(old.contains("## A. Delphi's own repository") && old.contains("new-project-ci-strategy"));
+        let fm = |t: &str| split_frontmatter(t).0;
+        assert_eq!(LoadWhen::of(fm(&new).as_ref()), Some(LoadWhen { paths: vec!["specs/external/**".into()], topics: vec!["new-project".into()] }));
+        assert_eq!(LoadWhen::of(fm(&shipped_skill("tui-design")).as_ref()), Some(LoadWhen { paths: vec!["ui/**".into()], topics: vec![] }));
+        assert_eq!(LoadWhen::of(fm(&old).as_ref()), None, "§A is for any task in this repository");
+        let builder = AgentManifest::parse(&std::fs::read_to_string(repo().join("agents/builder/AGENT.md")).unwrap()).unwrap().skills;
+        assert!(builder.iter().any(|s| s == "agentic-ci-cd-strategy") && builder.iter().any(|s| s == "new-project-ci-strategy"), "{builder:?}");
     }
 
     // §17.2 item 3, re-measured: what the index adds to each shipped role's prompt, and a bound so that growth is seen. A
