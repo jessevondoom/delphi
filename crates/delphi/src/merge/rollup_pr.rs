@@ -9,7 +9,7 @@
 //! whose constituents are all still at their approved heads. A red rollup is never merged: `bisect` (S21) closes it and splits it.
 //! This module is on the gate list.
 
-use super::check::{evaluate, Verdict, BEHIND_MARK};
+use super::check::{evaluate, Verdict, CONFLICT_MARK};
 use super::errors::{Class, Errors};
 use super::forge::Forge;
 use super::record::{Attestation, Ledger, SpecState};
@@ -121,7 +121,7 @@ pub fn recognise(forge: &dyn Forge, env: Env, v: &Verdict) -> Result<Recognised,
         if cv.pr.head_sha != *head {
             return Err(format!("{STALE}#{k} is at `{}`, not the head `{}` the manifest names; it needs the operator's approval again, or the batch is built again", short(&cv.pr.head_sha), short(head)));
         }
-        let blocking: Vec<String> = wait::reasons(&cv).into_iter().filter(|r| !r.contains(BEHIND_MARK)).collect();
+        let blocking = wait::reasons(&cv);
         if cv.gate_changing() || !blocking.is_empty() || cv.pr.base_ref != m.base_ref {
             let why = if cv.gate_changing() { format!("it changes a gate ({})", cv.gate_hits.join(", ")) } else if blocking.is_empty() { format!("its base is `{}`", cv.pr.base_ref) } else { blocking.join("; ") };
             return Err(refused(format!("#{k} may not be in a batch: {why}")));
@@ -139,9 +139,15 @@ pub fn recognise(forge: &dyn Forge, env: Env, v: &Verdict) -> Result<Recognised,
     }
     let g = env.git;
     let tip = |r: &str| g.git(&g.repo, &["rev-parse", "--verify", "-q", r]).map(|s| s.trim().to_string());
-    // The rebuild fetched the base; the manifest's base must be its tip, or the rollup was built on a base that has moved since.
-    if tip(&format!("refs/remotes/origin/{}", m.base_ref)).unwrap_or_default() != c.base_sha {
-        return Err(format!("{STALE}the manifest's base `{}` is no longer the tip of `{}`; build the batch again", short(&m.base_sha), m.base_ref));
+    // The rebuild fetched the base. Since §20 a rollup that is behind merges on its own green CI, as any pull request does: the
+    // manifest's base must still be in the base branch (an ancestor of its tip), and the rollup must not conflict with it. Either
+    // failing makes it stale, and it is built again on the tip (the batch path's refresh).
+    let base_tip = format!("refs/remotes/origin/{}", m.base_ref);
+    if g.git(&g.repo, &["merge-base", "--is-ancestor", &c.base_sha, &base_tip]).is_err() {
+        return Err(format!("{STALE}the manifest's base `{}` is not in `{}` any more; build the batch again", short(&m.base_sha), m.base_ref));
+    }
+    if v.pr.mergeable == "CONFLICTING" {
+        return Err(format!("{STALE}the rollup {CONFLICT_MARK} `{}`, which moved since it was built; build the batch again", m.base_ref));
     }
     g.git(&g.repo, &["fetch", "-q", "origin", &v.pr.head_ref]).map_err(|e| refused(format!("could not fetch the rollup branch: {e}")))?;
     if tip(&format!("refs/remotes/origin/{}", v.pr.head_ref)).unwrap_or_default() != v.pr.head_sha {

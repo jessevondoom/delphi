@@ -473,7 +473,7 @@ tools = { search = "read", draft_note = "draft", send = "write" }
         let kinds: Vec<String> = f.m.replay().unwrap().into_iter().map(|e| e.kind).filter(|k| k == "action.intent" || k == "action.result").collect();
         assert_eq!(kinds, vec!["action.intent", "action.result", "action.intent", "action.result"]);
         // Red approvals cannot be turned into "allow similar".
-        let req = crate::approval::Request { approval_id: String::new(), task_id: "t".into(), span_id: "s".into(), role: "orchestrator".into(), tier: crate::approval::Tier::Red, tool: "connector".into(), pattern: "docs.send write".into(), worktree: None, summary: "x".into(), payload: json!({}), payload_blake3: String::new(), timeout: std::time::Duration::from_secs(5) };
+        let req = crate::approval::Request { approval_id: String::new(), task_id: "t".into(), span_id: "s".into(), role: "orchestrator".into(), tier: crate::approval::Tier::Red, tool: "connector".into(), pattern: "docs.send write".into(), worktree: None, summary: "x".into(), payload: json!({}), payload_blake3: String::new(), timeout: std::time::Duration::from_secs(5), workspace: String::new() };
         let w = f.engine.broker.request(req);
         let c = f.engine.broker.pending().into_iter().next().unwrap();
         assert!(f.engine.broker.resolve(&c.approval_id, &c.payload_blake3, Answer::AllowSimilar, "test").is_err());

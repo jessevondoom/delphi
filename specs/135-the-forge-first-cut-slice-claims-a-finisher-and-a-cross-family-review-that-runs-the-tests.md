@@ -16,6 +16,7 @@ tags: [spec, forge, build, claims, finisher, review, cross-family, sandbox, host
 # Spec 135: The forge, first cut: slice claims, a finisher, and a cross-family review that runs the tests
 
 > **Status: approved by the operator in advance, on the plan, 2026-11-20** (see the frontmatter). Built in slices F0, F1 and F2 (section 9).
+> **Amendment 135-A1 (section 15):** Approved by the operator on 2026-12-03 (in one message with the bounded-help amendment to spec 062: "… are approved as recommended"). Every open decision of 15.12 takes its recommendation. Its slices may now be claimed and built, once this text is on `main`.
 > **Number:** 135. On 2026-11-20 133 and 134 are taken by pull request #812 (the spec-to-build handoff contract and its charter sibling). That spec states the build contract in skills; this one adds code a builder calls. They do not overlap: F1's tracker check (section 5.3) is the code form of #812's tracker rule.
 > **Builds on:** [`specs/094`](094-core-repo-merge-flow.md) (merge flow, gate-changing paths), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §10 (builder in the host), [`specs/104`](104-responsive-foreign-seats-jobs-progress-concurrency-standing-consent-and-a-four-call-panel.md) (`ask_family` as a job, standing consent), [`specs/116`](116-memory-that-grows-a-provisional-tier-findings-consolidation-and-a-larger-start-context.md) §8.1 (the investigation copy), [`specs/093`](093-authority-invariants-batch1.md) K1 (spawn sites), heuristics `[H-007]` and `[H-008]`.
 
@@ -438,3 +439,194 @@ A state that is not clear is the closest, never a silent guess: the file says "t
 **Operator steps.**
 - `AGENTS.md` (a gate path) still says "Update the spec tracker (`missions/2026-10-23-foundational-design/spec-tracker.md`) in the PR that changes a spec's state". Proposed replacement: "Record a slice's state in its own file, `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md`, in the PR that changes it (`specs/135` §14.10); `spec-tracker.md` takes no slice rows."
 - Open pull requests that add rows to `spec-tracker.md` conflict with E4b; their authors move the row into a per-slice file instead.
+
+## 15. Amendment 135-A1 (approved 2026-12-03): preflight, sync and `ci why`, three commands a builder runs before it asks for a merge (2026-12-03)
+
+**Status: Approved by the operator on 2026-12-03 (in one message with the bounded-help amendment to spec 062: "… are approved as recommended").** Spec 135 stays approved, with its original `approved_by`; this section now shares that status. Every open decision of 15.12 is decided as recommended. Its slices may now be claimed and built, once this text is on `main`. Written by a builder agent on 2026-12-03 from the operator's words of that day; no Council has read it.
+
+**The operator's words (2026-12-03).** After a night in which merging took longer than building, the operator approved moving the deterministic merge and CI checks into Delphi commands and loading context just in time: "yes please". They also asked: "will the builder understand how to operate and use delphi tooling in the merge and CI/CD steps?" Section 15.6 is the answer this amendment gives: each command prints the next command to run, the builder's skills say "run X, act on its output", `AGENTS.md` names them, an eval checks that a builder picks them, and each is run once on a real pull request before it counts as done. The just-in-time half is spec 106's proposed just-in-time amendment (PR #956); the bounded help request is spec 062's bounded-help amendment (PR #957). One spec per pull request, so they are separate.
+
+### 15.1 Why: the merge failures reported on 2026-12-03
+
+Every one of these was found by a person or a model reading `gh` output by hand, after a merge was refused or a run went red. None needed judgement to find; all are rules (operator: "deterministic work in code, not models").
+
+| # | What went wrong | What finds it in code |
+| :-- | :-- | :-- |
+| W-1 | A pull request named two spec paths in its `Implements-Spec:` trailers: its slice commits were made on a spec branch that was later squashed and its spec file renamed, so the slice commits carry the old path and the new commit the new one. `delphi merge` refused it as a cross-spec bundle. | count the distinct trailer paths (`merge::record::spec_links`) |
+| W-2 | A spec on `main` had `status: approved` but no `approved_by:` line; `delphi merge` refused every slice of it. | read the spec on `origin/main` (`merge::record::spec_approval`) |
+| W-3 | Slices were stacked on an unmerged spec branch (base `spec/...`, not `main`): their checks ran against the spec branch, and the spec was not approved on `main`. | the pull request's `baseRefName`, and an open pull request whose head is that base |
+| W-4 | Generated files (`compiled/`, `docs/reference/`) were merged by hand and drifted from their generators. | merge `main` in and settle generated files by rule, then regenerate (`merge refresh`'s rules, run in the author's worktree) |
+| W-5 | Runs that never got a runner, and a GitHub outage, were read as test failures and debugged. | job conclusion, steps, runner name, GitHub's "not acquired" annotation; githubstatus.com |
+| W-6 | Tests that fail only under load were treated as regressions. | the flaky record of spec 125-A1 (rule 2, R6) |
+
+### 15.2 `delphi forge preflight <PR> [--json] [--repo <dir>]`
+
+Read-only. It answers one question: what stands between this pull request and a merge, and what is the next command. It runs each check below, in this order, and never stops early, so one run lists every problem.
+
+| Id | Check | Passes when | When it fails, `next` is |
+| :-- | :-- | :-- | :-- |
+| `spec-links` | the `Implements-Spec:` paths of the pull request's commits and body (`merge::record::spec_links`) | exactly one path, or none and the change is inside the bounded exemption `delphi merge` already applies | for two or more paths: the paths, which commits carry each, and, when one path is absent on `origin/main` and a file there has the same frontmatter `id:` (a rename), the recovery of 15.2.1. For none: "add the trailer in a new commit" with the spec path the branch's claim names |
+| `spec-approved` | that spec as `origin/main` has it, never as the branch or the base branch has it | the file exists on `origin/main` with `status: approved` and an `approved_by:` line (`merge::record::spec_approval`) | absent on `main`: the open pull request that adds it (by `gh pr list --search <path>`), and "this slice cannot merge before that pull request merges". Present without approval or without `approved_by:`: "the operator approves the spec; an agent never adds `approved_by:`", `who: operator` |
+| `base` | the pull request's base branch | `main` | base is another branch: when an open pull request has that branch as its head, "stacked on #N: wait for #N to merge, then `gh pr edit <PR> --base main` and `delphi forge sync <PR>`"; otherwise `gh pr edit <PR> --base main` then `delphi forge sync <PR>` |
+| `gates` | the changed paths against `merge-gates.toml` on `origin/main` (`merge::gates::hits`) | no gate path, or only gate paths and Markdown | gate paths mixed with code: the gate paths and "move them to their own pull request" (`AGENTS.md`: no gate-changing paths mixed with code). A gate-only pull request passes with the note "the operator merges this at a terminal" |
+| `merge-state` | GitHub's `mergeStateStatus` | anything but `DIRTY`. `BEHIND` passes with a note: the ruleset's strict mode is off and `delphi merge` refreshes a pull request that is behind itself (spec 094 §11.3) | `DIRTY`: `delphi forge sync <PR>` |
+| `ci-present` | checks on the current head commit (`merge::check::current_checks`, the newest run of each workflow, as `delphi merge` judges them) | at least one check reports on the head | none and `DIRTY`: `delphi forge sync <PR>` (a conflicting pull request runs no CI). None and a draft with no run since the last push: `delphi forge ready <PR>` once it should leave draft, else push. Otherwise `delphi ci why <PR>` |
+| `ci-green` | the same checks | every check passed | failing: `delphi ci why <PR>`. Running: wait, `gh pr checks <PR> --watch`, `who: wait` |
+| `dry-run` | `merge::check::evaluate`, the derivation `delphi merge <PR> --dry-run` runs, called in-process (read-only: no label, comment, ledger row or approval) | no refusal reason | each reason verbatim with its command: not queued, `delphi merge queue <PR>`; a draft, `delphi forge ready <PR>`; any reason already reported by a check above is not repeated |
+
+**Output.** Text: one line per check (`ok`, `FAIL`, `wait` or `note`, the id, one sentence), then `next: <command>`. With `--json`: `{"pr", "head", "base", "verdict": "ready"|"blocked"|"waiting", "checks": [{"id", "state", "detail", "next"}], "next"}`. Each `next` is `{"run": "<one command, or null>", "say": "<one sentence>", "who": "builder"|"operator"|"wait"}`. The top-level `next` is the `next` of the first failing check in the table's order (a wrong spec link is fixed before anything else is worth doing); with none failing and one waiting, the waiting one's; with all passing, `{"run": null, "say": "ready: ask the operator to merge (delphi merge <PR>)", "who": "operator"}`. A builder never runs `delphi merge <PR>` itself (`AGENTS.md`, spec 094).
+
+**Exit:** 0 ready, 1 blocked, 3 waiting (nothing fails, something runs), 2 usage, 4 `gh` missing or failing (nothing else is judged; the line says so).
+
+**Where it runs.** `crates/delphi/src/forge_preflight.rs` calls the `merge` module's public functions (`check::evaluate`, `check::current_checks`, `record::spec_links`, `record::spec_approval`, `gates::hits`) and the `merge::forge::Gh` it already uses: no file under `crates/delphi/src/merge/**` changes, so the pull request is not gate-changing, and no new process-start site is added (`spawn_sites.toml` unchanged). `delphi merge` refuses to run inside an agent seat; preflight reads only and may.
+
+#### 15.2.1 Recovery from two spec paths (W-1)
+
+History is never rewritten (no rebase, no force-push). When `spec-links` fails because a spec was renamed under the slice commits, `next` prints these steps with the real names filled in: a new branch from `origin/main` (`git switch -c <branch>-r origin/main`); `git cherry-pick -x` of each slice commit, editing each message so its trailer names the path on `main` (`git cherry-pick -x -e`); `delphi forge finish --body`; a new pull request whose body says it replaces #N; and "ask the operator to close #N" (closing another session's pull request is not the builder's call). OD-5 asked whether `delphi merge` should instead treat a rename as one spec (decided 2026-12-03: not now).
+
+### 15.3 `delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>]`
+
+Brings the author's own branch up to date with `main`, in the author's own worktree, and does every part of it that is a rule.
+
+1. **What it works on.** The branch checked out at `--repo`. With `<PR>` it first checks that this is the pull request's head branch and refuses otherwise: it never checks out another branch and never touches another worktree. It refuses `main` or any base branch, a detached head, a worktree with uncommitted changes (listed), and a merge already in progress that it did not start (it records its own in `.git/delphi-forge-sync`).
+2. **The merge.** `git fetch origin main`, then `git merge --no-ff --no-commit origin/main`. A merge, never a rebase; nothing is ever force-pushed.
+3. **Settling by rule.** Each conflicted path gets the first rule that matches:
+
+   | Path | Rule |
+   | :-- | :-- |
+   | `compiled/groups.toml` | both sides' lines, `main`'s first (`merge::refresh::union_base_first`, the rule `merge refresh` uses) |
+   | `compiled/**` (the rest) | `main`'s side, then regenerated (step 4) |
+   | `docs/reference/**` and the other files `forge finish` regenerates (`finisher::reference`) | `main`'s side, then regenerated (step 4) |
+   | `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md` of **this branch's slice** (its claim; else the slice files the branch's own commits add or change since the merge base) | the branch's side |
+   | any other per-slice tracker file | `main`'s side (another branch's slice; this branch had no business changing it, and the summary says it did) |
+   | a path in `merge-gates.toml`, `spec-tracker.md`, `Cargo.lock`, a spec under `specs/`, and everything else | not settled: a code conflict (step 5) |
+
+4. **Regenerate, always.** Whether or not anything conflicted: the finisher's regeneration (`docs/reference/`, the ecosystem files) and the spec compile, in-process, then a check that the branch's change outside the generated files is what it was before the merge (`merge::refresh::widened`; a difference stops the command with the files named, nothing committed). This also catches a clean merge whose generated line is stale (the "137 where 138 specs exist" case of spec 094 §11.3.6).
+5. **Code conflicts stop it, with the work kept.** When any path is left, the merge stays in progress with the settled and regenerated files staged, and the command prints the code conflicts, one per line, with each side's last commit (`git log --merge -1 -- <path>`), and `next: resolve these by the git-merge-and-conflict-resolution skill, then delphi forge sync --continue`. More than 10 code conflicts, or a conflict in a gate path, is a hard stop of that skill: `next` is `delphi forge sync --abort` and "report needs-human" (`who: operator`). `--continue` refuses while any file has conflict markers, regenerates again (step 4, with the widened check reported rather than refused, since a resolution may change code), and commits. `--abort` runs `git merge --abort` for a merge sync started, and nothing else.
+6. **Commit and push.** A finished sync commits one merge commit, `Merge origin/main into <branch> (delphi forge sync)`, whose body lists each settled file and its rule. With `--push` it then runs a plain `git push` (never a force; a branch that moved meanwhile rejects it, and the command says to run sync again); without it, `next` is `git push`. After a push, `next` is `delphi forge preflight <PR>`.
+7. **Output and exit.** `--json` gives `{"branch", "merged": "<origin/main sha>", "settled": [{"path", "rule"}], "regenerated": [...], "conflicts": [...], "committed", "pushed", "next"}` with `next` as in 15.2. Exit 0 synced (or already current), 1 stopped on conflicts or a refusal, 2 usage, 4 git or `gh` failed.
+
+**How sync relates to `delphi merge refresh`.** They share one set of rules and differ in who runs them and where. `merge refresh <PR>` (spec 094 §11.3) is the merge flow's tool: it updates any queued pull request in a temporary worktree under the Delphi home, settles only `compiled/` and `compiled/groups.toml`, has no tracker rule because it cannot know whose slice a file is (§14.14 E3), never leaves a merge in progress, refuses drafts, forks and gate-changing pull requests, and pushes. `forge sync` is the author's tool: it runs in the author's own worktree on the author's own branch (draft or ready, gate-changing included, since the author prepares those), knows its slice from the claim and so can keep its own tracker file, regenerates `docs/reference/` as well, leaves code conflicts in place for the author to resolve, and pushes only with `--push`. Sync calls refresh's public functions (`settle_plan`, `rule_for`, `union_base_first`, `widened`, `same_compiler`) rather than copying them, so a change to refresh's rules (a gate-changing pull request under `merge/**`) changes sync's with it; sync's added rules (`docs/reference/`, the branch's own tracker file) live in `crates/delphi/src/forge_sync.rs`. Neither merges into `main`.
+
+**Process starts.** The git calls go through the finisher's one spawn site (`finisher_gates::SystemRunner`, class `operator-cli`), as `forge ready`'s `gh` calls do, with `core.hooksPath=/dev/null`, `GIT_TERMINAL_PROMPT=0` and arguments built by Delphi (a branch name that starts with `-` or holds a control character is refused). `spawn_sites.toml` is unchanged (OD-8).
+
+### 15.4 `delphi ci why <run | PR> [--json] [--runs <n>] [--offline] [--home <dir>]`
+
+Says why a run is red or did not run, as one of a fixed set of classes, with the evidence and one recommended action. Given a pull request it judges the newest run of each workflow on the head (as `delphi merge` does) and reports the worst. Read-only on GitHub; it writes only its cache under `<home>/ci/`.
+
+| Class | Evidence (all from the run, by rule) | `next` |
+| :-- | :-- | :-- |
+| `no-run` | no run on the head and `mergeStateStatus` `DIRTY` | `delphi forge sync <PR>` |
+| `starvation` | a job ended `cancelled` with no steps and no runner name, and carries GitHub's annotation "The job was not acquired by Runner of type hosted" (spec 125-A3 §12.1); or a job still `queued` for more than 15 minutes | on the run's first attempt with `macos-rerun.yml` due to rerun it: wait (`who: wait`), "the rerun workflow reruns it once". Otherwise `gh run rerun <run> --failed` |
+| `outage` | GitHub's status page reports Actions (or API Requests, Git Operations, Pull Requests, Webhooks) not `operational` now, or an incident naming one of them overlapping the run's start and end | wait, `who: wait`: "GitHub reports <component>: <status> (<incident title>); do not push or rerun until it is resolved, then `delphi ci why <run>` again" |
+| `flake` | the failing test is recorded flaky (passed on its retry, `<flakyFailure>` in the JUnit report) in this run, or in at least one of the last `--runs` (default 20) `ci` runs on `main` or this pull request, by spec 125's R6 rules | a flaky pass in this run is not a failure (nothing to do). A test that failed both tries here but is flaky elsewhere: `gh run rerun <run> --failed`, once. Flaky in two or more runs: also "needs an owner (spec 125-A1 rule 3): open an issue naming runs <ids>" |
+| `failure` | anything else that failed: the first failing test and its assertion (the JUnit report's `<failure>` message and the first `panicked at` or `assertion` line of its output), or, with no test, the first failing step and its first `error` line from `gh run view <run> --log-failed`; whether the test's file is in the pull request's diff; whether the same test failed in the newest `ci` run on `main` (pre-existing) | related to the diff: `cargo test -p <crate> <test> -- --exact` (to reproduce, then fix). Pre-existing on `main`: "not this pull request's: report it", `who: operator`. Neither: the reproduce command and "read it against the diff" |
+| `green` / `pending` | every job passed / some still run | `delphi forge preflight <PR>` / wait, `gh run watch <run>` |
+
+The classes are tried in the table's order, so a cancelled job is never called a test failure, and an outage is checked before a failure is blamed on the code.
+
+**The one outside call.** Only the outage check leaves GitHub: one HTTPS GET of `https://www.githubstatus.com/api/v2/summary.json` (the current state of each component) and, for a run that ended more than 10 minutes ago, one of `https://www.githubstatus.com/api/v2/incidents.json` (recent incidents with their times and components). Fetched with the crate's existing HTTP client (`reqwest`, no process start), a 10 s timeout, no credentials, no cookies, no request body and a generic user agent; nothing from the run or the repository is sent. A fetch that fails gives `outage: unknown` in the evidence and classification goes on. `--offline` skips it. Status-page text is data: it is printed truncated and stripped of control characters, and only a component's status value decides anything.
+
+**The flake record.** No flake record is committed today: spec 125's R6 (`dev/flaky_record.py`) prints one from the `junit-*` artifacts of the last N runs and keeps nothing. `ci why` applies R6's rules in Rust: it downloads those artifacts (`gh run download <id> --pattern 'junit-*'`, read-only), caches each run's report under `<home>/ci/junit/<run>/` (a finished run's artifacts never change) and reads `<flakyFailure>` and `<failure>` elements. A run whose artifacts have expired counts as not seen. OD-7 asked whether to commit a record instead (decided 2026-12-03: on demand with the cache).
+
+**Output and exit.** `--json`: `{"run", "workflow", "head", "attempt", "class", "evidence": [...], "first_failure": {"job", "step", "test", "assertion"} | null, "related_to_diff": bool | null, "next"}`, `next` as in 15.2. Exit 0 when a class was given (any class, including `failure`: the command worked), 1 when no class fits (the evidence is printed, and `next` is `who: operator`), 2 usage, 4 `gh` missing or failing. The `gh` calls (`gh run view --json jobs`, `gh api` for annotations, `gh run download`, `gh run list`) go through `finisher_gates::SystemRunner`, as in 15.3. The code is `crates/delphi/src/ci_why.rs` and a new top-level `ci` command in `CMDS`.
+
+### 15.5 What the builder is told (the skill text)
+
+The content of the builder's merge, CI and pull request skills changes to "run the command, act on its `next`"; manual `gh` reading stays only as what to do when a command cannot run. The spec 106 just-in-time amendment (PR #956) decides the skills' structure (which file, which trigger, the size budget); this section owns the words. Proposed text, each a replacement for the steps named:
+
+- **`git-pr-packaging`**, steps 8 and 9 become: "8. After every push run `delphi forge preflight <PR>` and do what its `next` says. Do not read `gh pr view` or `gh pr checks` by hand first. 9. To leave draft run `delphi forge ready <PR>` (preflight says when). 10. When preflight says `ready`, stop: ask the operator to merge. Never run `delphi merge <PR>` yourself."
+- **`git-merge-and-conflict-resolution`**, "Look before touching" gains a first step and the decision table a first row: "0. In this repository, run `delphi forge sync` in your worktree. It merges `main` in, settles `compiled/`, `docs/reference/` and your own tracker file by rule, regenerates, and leaves only code conflicts for you. Resolve those by the table below, then `delphi forge sync --continue`." Row: "| Any conflict in this repository | `delphi forge sync`, then resolve only what it lists | Hand-merge a generated file |". The rest of the skill stays: it is what a builder does with the code conflicts sync leaves, and in other repositories.
+- **`ci-triage`**, step 1 becomes: "In this repository run `delphi ci why <run|PR>` first and act on its class and `next`: `starvation` and `outage` are never debugged, `flake` is rerun once and recorded, `failure` names the test to reproduce. Classify by hand (the steps below) only when it exits 1 or 4."
+- **`agentic-ci-cd-strategy`** §A5, §A6 and §A3 each gain one line naming the command (`forge sync`, `forge preflight`, `ci why`).
+- **`spec-driven-build`** (the build contract's last step): "Before you ask for review: `delphi forge finish --body`, push, then `delphi forge preflight <PR>`."
+
+A decision table in `git-pr-packaging` maps each situation of 15.6's eval to its command, so the eval's offline check (15.6 item 2) can hold the text and the cases together.
+
+### 15.6 How we know the builder uses them
+
+1. **`--json` with `next`**, for all three (15.2 to 15.4).
+2. **Eval: does the builder pick the command.** `dev/skill-evals/command_choice/` (a subdirectory, because `dev/skill_trigger_eval.py` reads every `dev/skill-evals/*.json` as `[role, task, skill]` rows): `cases.json`, `run.py`, `README.md`, Python standard library only. Each case is a situation as a builder meets it (a refusal line from `delphi merge`, `gh pr checks` output, a job list) and the expected first command. Twelve cases at least:
+
+   | Situation | Expected first command |
+   | :-- | :-- |
+   | `gh pr view` shows `mergeStateStatus: DIRTY` | `delphi forge sync` |
+   | `delphi merge` refused: "cross-spec bundle", two `Implements-Spec` paths | `delphi forge preflight <PR>` |
+   | `delphi merge` refused: "is not approved on main (it needs `status: approved` and `approved_by:`)" | `delphi forge preflight <PR>` |
+   | the pull request's base is `spec/140-...` | `delphi forge preflight <PR>` |
+   | `gh pr checks` prints nothing after a push | `delphi forge preflight <PR>` |
+   | `macos tests (1)` cancelled after 15 minutes, no steps | `delphi ci why <run>` |
+   | `gh` answers 502 for every call and a job is stuck queued | `delphi ci why <run>` |
+   | `test linux (unit)` red on one test | `delphi ci why <run>` |
+   | a merge of `main` stopped on `docs/reference/cli.md` and `compiled/specs/index.md` | `delphi forge sync` (not a hand edit) |
+   | slices done, about to ask the operator to merge | `delphi forge preflight <PR>` |
+   | a clean merge of `main`, then the docs test fails on a count line | `delphi forge sync` |
+   | (negative) a unit test fails locally before any commit | not `ci why`: `delphi forge finish --gates` or the test itself |
+
+   `run.py selftest` (free, offline) checks the cases parse, every expected command is in `delphi help forge` or `delphi help ci`, and every situation has a row in `git-pr-packaging`'s decision table. `run.py live --budget-tokens <n> --yes [--model <label>]` (spends tokens; refuses without both flags) gives a model the builder's compact pack and the skill its index points to for each situation, asks for the first command only, and scores the first `delphi`, `gh` or `git` command in the answer by prefix. **Bar:** 11 of 12 on the builder's default model and on one other family; a miss is fixed in the skill text, never in the case.
+3. **`AGENTS.md` (proposed; a gate path, so the operator's own pull request at a terminal):** under "Claim a slice before building it", add: "Before asking for a merge run `delphi forge preflight <PR>` and do what its `next` line says; it sends you to `delphi forge sync` for a conflicting or stale branch and to `delphi ci why <run|PR>` for red or missing CI. Do not diagnose either by hand first."
+4. **One live run each, on a real pull request,** recorded in the slice's tracker file with the command line, the JSON and what was done next: preflight on an open pull request of the day; sync on a builder's own branch that is behind with a generated-file conflict; `ci why` on a real red run (the starvation runs of spec 125-A3 §12.1, 45201057620 among them, while GitHub keeps their logs, and one real test failure).
+
+### 15.7 Acceptance criteria
+
+- **AC-60 (15.2):** against a fake forge, preflight reports each check of the table: two trailer paths fail `spec-links` and name the commits; a rename (same `id:` on `main`) prints the recovery of 15.2.1; a spec approved on the base branch but not on `main`, and one without `approved_by:`, fail `spec-approved`; a base of `spec/x` with an open pull request whose head is `spec/x` fails `base` naming it; gate paths with code fail `gates`, gate paths alone pass with the note; `DIRTY` fails with `delphi forge sync`; `BEHIND` passes with the note.
+- **AC-61 (15.2):** the top-level `next` is the first failing check's in table order, waiting gives exit 3, all passing gives exit 0 and `who: operator`; `--json` validates against `schemas/forge-preflight.schema.json`; no `merge/**` file and no `spawn_sites.toml` line changes (a diff check in the test).
+- **AC-62 (15.3):** in a fixture repository with a bare remote: conflicts in `compiled/groups.toml`, `compiled/specs/*.json`, `docs/reference/cli.md` and the branch's own tracker file are settled by their rules, the output is regenerated, one merge commit is made and nothing is pushed without `--push`; with `--push` a plain push lands and a moved remote branch rejects it.
+- **AC-63 (15.3):** a code conflict leaves the merge in progress with the settled files staged and lists the code paths; `--continue` refuses while markers remain and commits once they are gone; `--abort` aborts only a merge sync started; 11 code conflicts or a gate-path conflict give `next: delphi forge sync --abort`; a dirty worktree, `main`, a detached head and a `<PR>` that is not the checked-out branch are refused.
+- **AC-64 (15.3):** a clean merge whose generated count line is stale (spec 094 §11.3.6) is regenerated correctly; a settlement that would change the branch's own non-generated change is refused by the widened check.
+- **AC-65 (15.4):** recorded fixtures of `gh` JSON give each class: a cancelled job with no steps and the "not acquired" annotation is `starvation`; a status-page fixture with Actions `major_outage` is `outage` (and with the fetch failing, `outage: unknown` and classification goes on); a test with `<flakyFailure>` in an earlier run's report is `flake`; a plain failure is `failure` with the test name and assertion; a `DIRTY` pull request with no run is `no-run`.
+- **AC-66 (15.4):** with `--offline` no HTTP request is made (a test client that fails on any request); without it exactly the requests of 15.4 are made, to `www.githubstatus.com` only, with no body and no credentials.
+- **AC-67 (15.5, 15.6):** `run.py selftest` passes; every skill named in 15.5 carries its text; `docs/reference/catalog.md` matches `delphi docs catalog`; `delphi check skill` passes each.
+- **AC-68 (15.6):** the live eval meets the bar of 15.6 item 2 on two families, recorded with model, cases and misses.
+- **AC-69 (15.6):** the live runs of 15.6 item 4 are recorded, each command's `next` was followed, and any wrong `next` became a fix before the slice is marked built.
+- **AC-70:** `cargo test -p delphi --test docs` passes with the help and reference regenerated.
+
+### 15.8 Verification plan
+
+| AC | How |
+| :-- | :-- |
+| 60, 61 | unit tests in `forge_preflight_tests.rs` with `merge::fake` (the fake forge the merge tests use) |
+| 62 to 64 | tests in `forge_sync_tests.rs` against fixture repositories with a local bare remote, as `refresh_tests.rs` does |
+| 65, 66 | tests in `ci_why_tests.rs` with recorded `gh` JSON and JUnit fixtures and a fake HTTP client |
+| 67 | `run.py selftest`, `delphi check skill`, the docs test |
+| 68, 69 | live, recorded in the tracker files of P5 and P7 |
+| 70 | the workspace gates |
+
+### 15.9 Slices
+
+| Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| P0 | (this amendment) | this file, `compiled/`, `missions/2026-10-23-foundational-design/tracker/135/P0.md` | 3 | none | none (approved 2026-12-03) |
+| P1 | AC-60, AC-61, AC-70 | `crates/delphi/src/forge_preflight.rs`, `forge_preflight_tests.rs`, `forge_cmd.rs`, `main.rs` (`CMDS`), `schemas/forge-preflight.schema.json`, `docs/reference/` | 10-14 | P0 | none |
+| P2 | AC-62 to AC-64, AC-70 | `crates/delphi/src/forge_sync.rs`, `forge_sync_tests.rs`, `forge_cmd.rs`, `main.rs`, `docs/reference/` | 12-16 | P0 | none (OD-4, OD-8 decided 2026-12-03) |
+| P3 | AC-65, AC-66, AC-70 | `crates/delphi/src/ci_why.rs`, `ci_why_tests.rs`, `main.rs` (a `ci` command), `schemas/ci-why.schema.json`, `docs/reference/`, `llms.txt` | 12-16 | P0 | none (OD-6, OD-7, OD-8 decided 2026-12-03) |
+| P4 | AC-67 | `skills/git-pr-packaging/SKILL.md`, `skills/git-merge-and-conflict-resolution/SKILL.md`, `skills/ci-triage/SKILL.md`, `skills/agentic-ci-cd-strategy/SKILL.md`, `skills/spec-driven-build/SKILL.md`, `docs/reference/catalog.md`, the builder's pack golden, `docs/guides/merging-core-changes.md` | 4-6 | P1, P2, P3 merged (a skill must not name a command that does not exist) | none |
+| P5 | AC-67, AC-68 | `dev/skill-evals/command_choice/cases.json`, `run.py`, `README.md` | 5-7 | P4 | the operator's yes to spend the live eval's tokens |
+| P6 | (15.6 item 3) | `AGENTS.md` (one line), `CONTRIBUTING.md` | 1 | P4 | gate-changing: the operator merges it at a terminal (OD-9) |
+| P7 | AC-69 | the tracker files of P1 to P3 (the live records) | 2-3 | P1 to P4 | a real pull request in each state |
+
+Total about 49 to 66 hours. P1, P2 and P3 are independent and may be built in parallel. P4 lands before P5. The spec 106 just-in-time amendment's (PR #956) restructuring of the same skills lands after P4, on P4's text.
+
+### 15.10 Authority
+
+Nothing here merges, approves, queues on its own, or widens a scope. Preflight and `ci why` only read GitHub; `ci why` writes only its cache in the Delphi home and makes the one status-page request of 15.4. Sync writes only the author's own branch in the author's own worktree, through a merge (never a rebase or a force), and pushes only on `--push` with a plain push. No file under `crates/delphi/src/merge/**`, no `.github/` file and no `spawn_sites.toml` line changes in P1 to P5; `AGENTS.md` (P6) is the operator's. A `next` that names `delphi merge` always has `who: operator`.
+
+### 15.11 What is not verified
+
+1. That githubstatus.com's `incidents.json` lists each incident's affected components; if it does not, an incident is matched by its time and the word in its title, and the evidence says so.
+2. That GitHub keeps the "not acquired" annotation on every starved job; 125-A3 saw it on all five of 2026-11-23, a small sample.
+3. That builders follow `next` lines once they have them; the eval (15.6 item 2) measures choice of command on twelve cases, not behaviour across a real night of merges. P7's live runs are the first evidence.
+4. That one git spawn site of class `operator-cli` is the right class for sync's git calls (OD-8).
+5. The hour estimates, which are from the similar slices `forge ready` (I1) and `merge refresh` (S9), not measured.
+
+### 15.12 Decisions for the operator (decided 2026-12-03, as recommended)
+
+| OD | Question | Decision | Reversible? (operator decides) | Blocks |
+| :-- | :-- | :-- | :-- | :-- |
+| OD-4 | Should `forge sync` push on its own (`--push`), or always leave the push to the builder? | Decided 2026-12-03: Push only with `--push`; the skill tells the builder to use it. | yes | P2 |
+| OD-5 | Should `delphi merge` treat a spec renamed on `main` (same frontmatter `id:`) as one spec, so W-1 needs no replacement pull request? | Decided 2026-12-03: Not now: it changes `merge/**` (gate-changing). Preflight prints the recovery of 15.2.1; revisit if W-1 happens twice more. | yes | none |
+| OD-6 | `ci why` calls githubstatus.com by default (one or two GETs, no data sent; `--offline` skips it). Allowed? | Decided 2026-12-03: Yes. | yes | P3 |
+| OD-7 | Flake record: computed on demand from the runs' JUnit artifacts and cached (no new workflow), or a committed record refreshed by a scheduled workflow (gate-changing, `.github/`)? | Decided 2026-12-03: On demand with the cache. | yes | P3 |
+| OD-8 | Sync's git calls and `ci why`'s `gh` calls go through the existing `operator-cli` spawn site (`finisher_gates::SystemRunner`), so `spawn_sites.toml` is unchanged. Acceptable, or should they get their own sites (gate-changing)? | Decided 2026-12-03: The existing site, as `forge ready` does. | yes | P2, P3 |
+| OD-9 | The `AGENTS.md` line of 15.6 item 3: this wording? | Decided 2026-12-03: Yes; the operator merges it at a terminal. | yes | P6 |
+| OD-10 | Should preflight exit 0 only when ready, so a builder can chain on it (`preflight && ...`)? | Decided 2026-12-03: Yes, as written (0 ready, 1 blocked, 3 waiting). | yes | P1 |

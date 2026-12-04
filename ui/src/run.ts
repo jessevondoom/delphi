@@ -121,9 +121,9 @@ export function renderTimers(v: any): string {
   return lines.join('\n');
 }
 
-/** Answer a card: the daemon checks the payload hash, so what is approved is exactly what was shown. */
+/** Answer a card: the daemon checks the card's workspace and payload hash, so what is approved is exactly what was shown (specs/137 AC-20). */
 export async function resolveCard(cmd: Rpc, card: Approval, decision: 'allow' | 'allow_similar' | 'allow_session' | 'deny'): Promise<string | null> {
-  try { await cmd.call('approval.resolve', { approval_id: card.id, payload_blake3: card.blake3, decision }); return null; }
+  try { await cmd.call('approval.resolve', { approval_id: card.id, workspace: card.workspace ?? '', payload_blake3: card.blake3, decision }); return null; }
   catch (e) { return errText(e); }
 }
 
@@ -479,10 +479,21 @@ async function ratify(ctx: Ctx, args: string[]): Promise<string> {
     if (!p) return `no proposal #${n}`;
     if (act === 'show') return `${p.id} — ${p.summary}${alignmentLines(p)}\n${p.diff || '(no diff for this kind of change)'}`;
     const method = act === 'reject' ? 'ratify.reject' : 'ratify.apply';
-    const done = await ctx.cmd.call(method, { id: p.id, expected_blake3: p.live_blake3 ?? p.ratified_blake3 });
+    // Spec 137 §4.1 item 3 (137-A1): the `env:` credentials the proposal names and the daemon lacks go with the ratification, once,
+    // from this console's own environment; the names it lacks are said, never a value.
+    const env: Record<string, string> = {};
+    const lacking: string[] = [];
+    if (method === 'ratify.apply') {
+      for (const name of Array.isArray(p.env_names) ? p.env_names : []) {
+        const v = typeof name === 'string' ? process.env[name] : undefined;
+        if (typeof name === 'string' && v) env[name] = v; else if (typeof name === 'string') lacking.push(name);
+      }
+    }
+    const done = await ctx.cmd.call(method, { id: p.id, expected_blake3: p.live_blake3 ?? p.ratified_blake3, ...(Object.keys(env).length ? { env } : {}) });
     if (p.live_blake3) lastRatify.splice(n - 1, 1);
     // A ratified change the daemon reads only when it starts: the daemon names it, and says a restart is needed.
     const restart = typeof done?.restart === 'string' ? `\n${sanitize(done.restart)}` : '';
-    return `${method === 'ratify.apply' ? 'ratified' : 'rejected'} ${p.id}${restart}`;
+    const missing = lacking.length ? `\nthis console does not have ${lacking.map(sanitize).join(', ')}: the endpoint that names it stays unusable until the variable is set where the daemon starts (or use a \`keychain:\` reference)` : '';
+    return `${method === 'ratify.apply' ? 'ratified' : 'rejected'} ${p.id}${restart}${missing}`;
   } catch (e) { return errText(e); }
 }

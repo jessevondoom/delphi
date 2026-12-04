@@ -155,7 +155,7 @@ fn a_gate_changing_pull_request_never_enters_a_half() {
     let (f, forge, heads) = world(4, vec![vec![4]]);
     let r = red_rollup(&f, &forge);
     // #2 now changes a gate (as read from the forge): the builder leaves it out of its half, and it goes to the serial path.
-    forge.st.borrow_mut().paths.insert(2, vec!["AGENTS.md".into()]);
+    forge.st.borrow_mut().paths.insert(2, vec!["REVIEW.md".into()]);
     let out = with_ctx(&f, &forge, None, |ctx| bisect(ctx, ctx.rollup.unwrap(), &r, ROLLUP, &approval(&heads, &[1, 2, 3, 4])));
     let line = format!("{out:?}");
     assert!(line.contains("back to the serial path #2") && line.contains("merged #1, #3"), "{line}");

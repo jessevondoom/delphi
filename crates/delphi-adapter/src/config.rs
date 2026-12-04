@@ -288,12 +288,28 @@ pub struct HarnessProfile {
     /// ceiling has not been measured. Over it, the context slices from pointers are shortened (never the system text or the contract).
     #[serde(default)]
     pub max_prompt_bytes: Option<u64>,
+    /// Where this CLI is installed, an absolute path recorded by `delphi doctor` or `delphi init` (`specs/137` §4.1 item 2). With no
+    /// `[daemon] path` ratified, its directory is added to the daemon's `PATH`.
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 impl Default for HarnessProfile {
     fn default() -> Self {
-        HarnessProfile { bridge: true, approvals: ApprovalSource::Delegate, native_tools: default_native_tools(), claudeai_connectors: true, connector_reads: vec![], env_allow: vec![], profile: None, effort: None, json_schema: None, session: None, add_dirs: None, sandbox: None, print_timeout_secs: None, max_turns: None, max_budget_usd: None, fallback_models: None, partial_messages: None, agents: None, settings: None, mode: None, quota_source: None, max_prompt_bytes: None }
+        HarnessProfile { bridge: true, approvals: ApprovalSource::Delegate, native_tools: default_native_tools(), claudeai_connectors: true, connector_reads: vec![], env_allow: vec![], profile: None, effort: None, json_schema: None, session: None, add_dirs: None, sandbox: None, print_timeout_secs: None, max_turns: None, max_budget_usd: None, fallback_models: None, partial_messages: None, agents: None, settings: None, mode: None, quota_source: None, max_prompt_bytes: None, path: None }
     }
+}
+
+/// `[daemon]` (`specs/137` §4.1): the environment every daemon starts with. Ratified (`lock::ACCESS_KEYS`), read when a daemon starts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DaemonConfig {
+    /// The daemon's `PATH`, as absolute directories. Unset: the starting process's `PATH` plus each `[harness.<cli>] path` directory
+    /// (the fixed `/usr/bin:/bin:/usr/sbin:/sbin` plus those when it has none, 137-A1).
+    pub path: Option<Vec<String>>,
+    /// Names of the operator's environment variables a daemon receives besides the base and the `env:` credentials (for example
+    /// `SSH_AUTH_SOCK`, `HTTPS_PROXY`). Names only; a reserved name is an error.
+    pub env_pass: Vec<String>,
 }
 
 /// The shipped family table (`specs/091` SR-2), the one list of family names: a new family is a table entry, never a change to
@@ -904,6 +920,8 @@ pub struct Config {
     pub agents: AgentsConfig,
     /// `[host.models.<host>]`: the model name each council role's subagent file asks for on a host that takes free names (`specs/086` §6.3).
     pub host: HostConfig,
+    /// `[daemon]`: the daemon's `PATH` and the variables it receives by name (`specs/137` §4.1).
+    pub daemon: DaemonConfig,
 }
 
 /// Hosts whose subagent files may name a model freely (the others take fixed aliases or tiers that Delphi chooses).
@@ -1810,6 +1828,12 @@ impl Config {
                 Err(e) => errs.push(format!("[agents]: {}", e)),
             }
         }
+        if let Some(v) = root.get("daemon") {
+            match v.clone().try_into::<DaemonConfig>() {
+                Ok(v) => cfg.daemon = v,
+                Err(e) => errs.push(format!("[daemon]: {}", e)),
+            }
+        }
         // `[harness]` also carries scalar settings of its own (`subscription_budget_tokens`); only its sub-tables are profiles.
         if let Some(h) = root.get("harness").and_then(|h| h.as_table()) {
             for (name, v) in h.iter().filter(|(_, v)| v.is_table()) {
@@ -2115,6 +2139,11 @@ impl Config {
                     errs.push(format!("[harness.{}] env_allow entry `{}` must be an environment variable name (A-Z, 0-9, `_`); give names, never values", name, v));
                 }
             }
+            if let Some(p) = &h.path {
+                if !p.starts_with('/') || p.contains(':') || p.ends_with('/') {
+                    errs.push(format!("[harness.{}] path must be the absolute path of the `{}` program (as `delphi doctor` proposes it)", name, name));
+                }
+            }
             match h.quota_source.as_deref() {
                 None | Some("off") => {}
                 Some("gh") if name == "copilot" => {}
@@ -2124,6 +2153,24 @@ impl Config {
             // span's own `.agents/` instead (`specs/020` §8), so from its block the engine reads `bridge`, `native_tools` (the
             // web tools the gate lets through; Claude names are translated) and `env_allow`. `approvals`, `claudeai_connectors`
             // and `connector_reads` mean nothing to it.
+        }
+        // `[daemon]` (`specs/137` §4.1 items 2-4): absolute directories, names only, and never a reserved name.
+        for d in self.daemon.path.iter().flatten() {
+            if !d.starts_with('/') || d.contains(':') {
+                errs.push(format!("[daemon] path entry `{}` must be an absolute directory (no `:`); `delphi doctor` proposes the list", d));
+            }
+        }
+        for v in &self.daemon.env_pass {
+            if !delphi_core::daemon_env::valid_name(v) {
+                errs.push(format!("[daemon] env_pass entry `{}` must be an environment variable name (letters, digits, `_`); give names, never values", v));
+            } else if delphi_core::daemon_env::reserved(v) {
+                errs.push(format!("[daemon] env_pass lists `{}`, a name Delphi reserves (PATH, DYLD_*, LD_*, DELPHI_AUTHORIZED_RUN, DELPHI_BRIDGE_* and the variables Delphi sets itself); it never reaches a daemon: remove it", v));
+            }
+        }
+        for ep in &self.endpoints {
+            if let Some(n) = ep.credential.strip_prefix("env:").map(str::trim).filter(|n| delphi_core::daemon_env::reserved(n)) {
+                errs.push(format!("endpoint `{}`: credential `env:{}` names a variable Delphi reserves; it never reaches a daemon: name another variable", ep.id, n));
+            }
         }
         for (name, c) in &self.connectors {
             let ok_name = !name.is_empty() && name.len() <= 32 && name.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-') && !name.starts_with('-');
@@ -3121,5 +3168,29 @@ mod bridge_jobs_tests {
         assert!(e.contains("[bridge.jobs] pages must be"), "{e}");
         let e = Config::parse("[bridge.jobs]\nwriting = \"auto\"\n").unwrap_err().join("; ");
         assert!(e.contains("has no key `writing`"), "{e}");
+    }
+
+    /// specs/137 AC-5, AC-6: `[daemon]` takes absolute directories and variable names; a reserved name in `env_pass` (or a reserved
+    /// `env:` credential) is a config error naming it; `[harness.<cli>] path` is an absolute program path.
+    #[test]
+    fn specs_137_ac5_ac6_daemon_env_pass_refuses_a_reserved_name_by_name() {
+        let c = Config::parse(&format!("{}\n[daemon]\npath = [\"/opt/homebrew/bin\", \"/usr/bin\"]\nenv_pass = [\"SSH_AUTH_SOCK\", \"https_proxy\"]\n[harness.claude]\npath = \"/var/op/.local/bin/claude\"\n", super::tests::SAMPLE)).unwrap();
+        assert_eq!((c.daemon.path.as_deref().map(|p| p.len()), c.daemon.env_pass.len(), c.harness["claude"].path.as_deref()), (Some(2), 2, Some("/var/op/.local/bin/claude")));
+        for (bad, want) in [
+            ("[daemon]\nenv_pass = [\"DYLD_INSERT_LIBRARIES\"]\n", "`DYLD_INSERT_LIBRARIES`, a name Delphi reserves"),
+            ("[daemon]\nenv_pass = [\"LD_PRELOAD\"]\n", "`LD_PRELOAD`, a name Delphi reserves"),
+            ("[daemon]\nenv_pass = [\"DELPHI_AUTHORIZED_RUN\"]\n", "`DELPHI_AUTHORIZED_RUN`, a name Delphi reserves"),
+            ("[daemon]\nenv_pass = [\"DELPHI_BRIDGE_TOKEN\"]\n", "`DELPHI_BRIDGE_TOKEN`, a name Delphi reserves"),
+            ("[daemon]\nenv_pass = [\"PATH\"]\n", "`PATH`, a name Delphi reserves"),
+            ("[daemon]\nenv_pass = [\"TOKEN=abc\"]\n", "give names, never values"),
+            ("[daemon]\npath = [\"relative/bin\"]\n", "must be an absolute directory"),
+            ("[daemon]\nshell = true\n", "unknown field `shell`"),
+            ("[harness.claude]\npath = \"claude\"\n", "[harness.claude] path must be the absolute path"),
+        ] {
+            let e = Config::parse(&format!("{}\n{}", super::tests::SAMPLE, bad)).unwrap_err().join("; ");
+            assert!(e.contains(want), "{bad}: {e}");
+        }
+        let e = Config::parse("[[endpoints]]\nid = \"x\"\nfamily = \"claude\"\npath = \"api\"\ncredential = \"env:DYLD_INSERT_LIBRARIES\"\n").unwrap_err().join("; ");
+        assert!(e.contains("endpoint `x`: credential `env:DYLD_INSERT_LIBRARIES` names a variable Delphi reserves"), "{e}");
     }
 }

@@ -996,7 +996,7 @@ fn the_relay_filter_only_withholds_text_and_a_card_it_withheld_is_approved_only_
     let svc = std::fs::read_to_string(root.join("crates/delphi-engine/src/service.rs")).unwrap();
     let at = svc.find("fn approval_relay_resolve").expect("the relay answer exists");
     let body = &svc[at..svc[at..].find("\n    }\n").map(|n| at + n).unwrap_or(svc.len())];
-    let (asks, resolves) = (body.find("private_read::card_withheld(").expect("the relay answer asks whether the card was withheld"), body.find("broker.resolve(").expect("the relay answer resolves"));
+    let (asks, resolves) = (body.find("private_read::card_withheld(").expect("the relay answer asks whether the card was withheld"), body.find("broker.resolve_bound(").expect("the relay answer resolves (bound to card, workspace and action, specs/137 AC-20)"));
     assert!(asks < resolves, "the withheld-card question comes before anything is resolved");
     assert!(body[..asks].rfind("if allow {").is_some_and(|i| asks - i < 200), "only an allow is refused (the question sits inside the nearest `if allow`); a deny stays open");
     let hub = std::fs::read_to_string(root.join("crates/delphi-core/src/hub.rs")).unwrap();

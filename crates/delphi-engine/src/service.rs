@@ -409,6 +409,28 @@ fn empty_help_answer(help_id: &str, role: &str, events: &[EventEnvelope]) -> Val
         "note": format!("the {role} finished without an answer, so there is nothing to pass on; ask again, or ask another family with ask_family")})
 }
 
+/// A help result with what its task read (`specs/062` §6.5 items 4 and 6): the `read` block, `next` when the budget was hit or nothing
+/// was answered, and, when a span was stopped at its token cap and no answer came, `unanswered` with `reason: "budget"` and the reads.
+fn with_reading(mut v: Value, excerpts: &crate::host_rpc::Excerpts, pointers: usize, reading: &crate::help_reading::Reading, redact: impl Fn(&str) -> String) -> Value {
+    use crate::help_reading as hr;
+    if reading.capped && v["status"] != "answered" {
+        v = json!({"status": "unanswered", "help_id": v["help_id"], "reason": "budget", "reads": reading.listed.iter().map(|r| redact(r)).collect::<Vec<_>>(),
+            "note": "a span of the help task reached its token cap before it answered"});
+    }
+    let mut read = reading.json();
+    read["excerpts"] = json!(excerpts.count());
+    read["excerpt_chars"] = json!(excerpts.chars);
+    read["not_read"] = json!(excerpts.not_read.iter().map(|(p, r)| json!({"pointer": p, "reason": r})).collect::<Vec<_>>());
+    v["read"] = read;
+    if reading.hit() || v["status"] == "unanswered" {
+        v["next"] = json!(if excerpts.cut.is_empty() { hr::NEXT.to_string() } else { format!("{}; cut: {}", hr::NEXT, excerpts.cut.join(", ")) });
+    }
+    if pointers == 0 {
+        v["pointers_note"] = json!(hr::NO_POINTERS_NOTE);
+    }
+    v
+}
+
 fn consulted_in(events: &[EventEnvelope], task_id: &str) -> Vec<String> {
     let mut roles: Vec<String> = events.iter().filter(|e| e.kind == "dag.node.added" && e.task_id.as_deref() == Some(task_id)).filter_map(|e| e.payload["role"].as_str().map(String::from)).collect();
     if !roles.is_empty() {
@@ -843,7 +865,9 @@ impl EngineService {
         h::gate(&ws.dir).map_err(host_err)?;
         let mut c = h::Caller::parse(&p).map_err(host_err)?;
         c.projects = self.engine.projects.clone();
-        let (prompt, kind) = h::help_prompt(&c, ws, &p).map_err(host_err)?;
+        let h::HelpBrief { prompt, kind, excerpts, pointers } = h::help_brief(&c, ws, &p).map_err(host_err)?;
+        // `specs/062` §6.5 item 3: the request's reading budget, half the default when it names no pointers (Q-10).
+        let budget = crate::help_reading::budget_of(&p, pointers).map_err(|e| err(code::INVALID_PARAMS, e))?;
         // `specs/062` §6.4: a role the operator named answers itself; otherwise the orchestrator chooses.
         let named = h::help_target(ws, &p).map_err(host_err)?;
         if let Some(r) = named.as_deref().filter(|r| !self.engine.can_work(r)) {
@@ -869,7 +893,7 @@ impl EngineService {
         };
         let (engine, helps, tid, mm) = (self.engine.clone(), self.helps.clone(), task_id.clone(), m.clone());
         let job = tokio::spawn(async move {
-            let run = engine.run_task_for_host(&mm, tid.clone(), &target, &prompt).await;
+            let (run, reading) = engine.run_help_task(&mm, tid.clone(), &target, &prompt, excerpts.slices(), budget).await;
             let result = match run {
                 Ok(out) => {
                     let events = mm.replay().unwrap_or_default();
@@ -893,6 +917,7 @@ impl EngineService {
                 }
                 Err(e) => json!({"status": "failed", "help_id": tid, "reason": engine.secrets.redact(&e.to_string())}),
             };
+            let result = with_reading(result, &excerpts, pointers, &reading, |s| engine.secrets.redact(s));
             if let Some(r) = helps.lock().unwrap().get_mut(&tid) {
                 r.result = Some(result);
                 r.at = Instant::now();
@@ -4604,8 +4629,9 @@ impl EngineService {
 
     fn approval_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
-        let (Some(id), Some(hash)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str()) else {
-            return Err(err(code::INVALID_PARAMS, "`approval_id` and `payload_blake3` are required"));
+        // Bound to the card, its workspace and the exact action shown (`specs/137` AC-20).
+        let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
+            return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
         };
         let answer = match p["decision"].as_str() {
             Some("allow") => Answer::Allow,
@@ -4614,7 +4640,7 @@ impl EngineService {
             Some("deny") => Answer::Deny { reason: p["reason"].as_str().unwrap_or("").chars().take(500).collect() },
             _ => return Err(err(code::INVALID_PARAMS, "`decision` must be allow, allow_similar, allow_session or deny")),
         };
-        match self.engine.broker.resolve(id, hash, answer, &format!("console-{}", ctx.client_id)) {
+        match self.engine.broker.resolve_bound(ws, id, hash, answer, &format!("console-{}", ctx.client_id)) {
             Ok(r) => Ok(r.event_payload(id, &format!("console-{}", ctx.client_id))),
             Err(ResolveError::Gone { resolution, by }) => Err(RpcError { code: code::NOT_FOUND, message: format!("{}", ResolveError::Gone { resolution: resolution.clone(), by: by.clone() }), data: Some(json!({"by": by, "resolution": resolution.map(|r| r.event_payload(id, "")) })) }),
             Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),
@@ -4630,8 +4656,9 @@ impl EngineService {
         if ctx.scope != Scope::Relay {
             return Err(err(code::FORBIDDEN, "this method is for the relay scope; the console uses approval.resolve"));
         }
-        let (Some(id), Some(hash)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str()) else {
-            return Err(err(code::INVALID_PARAMS, "`approval_id` and `payload_blake3` are required"));
+        // Bound like a console answer: card, workspace and exact action (`specs/137` section 2 item 4).
+        let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
+            return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
         };
         let allow = match p["decision"].as_str() {
             Some("allow") => true,
@@ -4674,7 +4701,7 @@ impl EngineService {
         let clean = |v: &Value, max: usize| -> String { v.as_str().unwrap_or("").chars().take(max).map(|c| if c.is_ascii_alphanumeric() || "@._:+-".contains(c) { c } else { '_' }).collect() };
         let by = format!("relay:{}:{}{}", clean(&p["channel"], 24), clean(&p["sender"], 80), if stepped_up { "+totp" } else { "" });
         let answer = if allow { Answer::Allow } else { Answer::Deny { reason: p["reason"].as_str().unwrap_or("").chars().take(500).collect() } };
-        match self.engine.broker.resolve(id, hash, answer, &by) {
+        match self.engine.broker.resolve_bound(ws, id, hash, answer, &by) {
             Ok(r) => Ok(r.event_payload(id, &by)),
             Err(ResolveError::Gone { resolution, by: who }) => Err(RpcError { code: code::NOT_FOUND, message: format!("{}", ResolveError::Gone { resolution: resolution.clone(), by: who.clone() }), data: Some(json!({"by": who, "resolution": resolution.map(|r| r.event_payload(id, "")) })) }),
             Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),
@@ -5485,6 +5512,16 @@ impl EngineService {
             ps.iter()
                 .map(|p| {
                     let mut v = json!({"id": p.id, "kind": p.kind.as_str(), "summary": p.summary, "live_blake3": p.live_blake3, "ratified_blake3": p.ratified_blake3, "diff": p.diff.chars().take(20_000).collect::<String>()});
+                    // Spec 137 §4.1 item 3 (137-A1): the `env:` names the proposed blocks name and this daemon lacks. The console that
+                    // applies the proposal sends their values from its own environment with `ratify.apply`; names only here.
+                    if p.id.ends_with("#access") {
+                        let live = std::fs::read_to_string(self.engine.ws.dir.join("config.toml")).unwrap_or_default();
+                        let blocks: toml::Value = toml::from_str(&delphi_core::lock::access_blocks(&live)).unwrap_or(toml::Value::Table(Default::default()));
+                        let names = crate::boot::missing_env_names(&blocks);
+                        if !names.is_empty() {
+                            v["env_names"] = json!(names);
+                        }
+                    }
                     // A spec the operator is about to approve is checked against the organization's goals and decisions it
                     // cites (`specs/026` §5, §7.2). Advice only: the approval is the operator's act and nothing here gates it.
                     if p.kind == crate::ratify::Kind::SpecApproval {
@@ -5706,7 +5743,11 @@ impl EngineService {
                 }
                 // Newly ratified endpoints are live immediately; no restart. What the daemon reads only when it starts is named.
                 let mut restart = None;
+                let mut handed = Vec::new();
                 if !reject && id.ends_with("#access") {
+                    // Spec 137 §4.1 item 3 (137-A1): a credential the ratified blocks name and this daemon lacks, handed over by the
+                    // ratifying console from its own environment, once. Held in memory only; never written, logged or put in an event.
+                    handed = crate::boot::hand_over_ratified(&self.engine.ws.dir, &p["env"], &|s| self.engine.secrets.register(s));
                     let r = crate::boot::reload(&self.engine).map_err(|e| err(-32000, e))?;
                     restart = r.restart.clone();
                     self.set_notices(r.notices.into_iter().chain(r.restart).collect());
@@ -5714,6 +5755,9 @@ impl EngineService {
                 let mut out = json!({"id": id, "blake3": pin});
                 if let Some(r) = restart {
                     out["restart"] = json!(r);
+                }
+                if !handed.is_empty() {
+                    out["handed"] = json!(handed);
                 }
                 Ok(out)
             }
@@ -8455,6 +8499,83 @@ mod tests {
         assert!(events.iter().any(|e| e.kind == crate::host_rpc::HELP_EVENT && e.payload["role"] == "strategist"));
     }
 
+    /// `specs/062` §6.5 AC-10 to AC-12: a help result reports its reading (`read`, with true counts), says `next` when the budget was
+    /// hit, notes a request with no pointers (Q-10), refuses a `reading_budget` out of range, and a span stopped at its cap answers
+    /// `unanswered` with `reason: "budget"` and what it read.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_help_result_reports_its_reading_and_what_to_ask_next() {
+        use crate::help_reading as hr;
+        let read = |i: usize| Step::tool(&format!("c{i}"), "read_file", json!({"path": format!("@project/app/src/f{i}.rs")}));
+        let steps = vec![Step::text("Plain."), read(1), read(2), read(3), Step::text("From what I read.")];
+        let f = setup(steps, 5.0, |_| {});
+        for i in 1..=3 {
+            std::fs::write(f.root.join(format!("proj/src/f{i}.rs")), format!("{}\n", "r".repeat(99)).repeat(160)).unwrap();
+        }
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            c.hello(&htok).unwrap();
+            let p = |extra: Value| {
+                let mut b = json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "need": "How do retries work?"});
+                for (k, v) in extra.as_object().unwrap() {
+                    b[k] = v.clone();
+                }
+                b
+            };
+            for bad in [json!(9_999), json!(200_001), json!("60000"), json!(1.5)] {
+                assert_eq!(rpc_code(c.call("host.request_help", p(json!({"reading_budget": bad})))), Some(code::INVALID_PARAMS), "{bad}");
+            }
+            // No pointers: half the budget, nothing read, nothing hit, and a note that pointers would have helped.
+            let r = c.call("host.request_help", p(json!({}))).unwrap();
+            assert_eq!(r["status"], "answered", "{r}");
+            assert_eq!(r["read"], json!({"excerpts": 0, "excerpt_chars": 0, "not_read": [], "tool_reads": 0, "tokens_read": 0, "budget": hr::BUDGET_NO_POINTERS, "budget_hit": false}), "{r}");
+            assert_eq!(r["pointers_note"], hr::NO_POINTERS_NOTE);
+            assert!(r.get("next").is_none(), "{r}");
+            // Three reads of 4,000 tokens against a budget of 10,000: hit, and `next` says to narrow; a pointer that names no file is listed.
+            let r = c.call("host.request_help", p(json!({"reading_budget": 10_000, "context_pointers": [{"uri": "nowhere/gone.rs#L1-L9", "reason": "r"}]}))).unwrap();
+            assert_eq!((r["status"].as_str(), r["answer"].as_str()), (Some("answered"), Some("From what I read.")), "{r}");
+            let read = &r["read"];
+            assert_eq!((read["tool_reads"].as_u64(), read["budget"].as_u64(), read["budget_hit"].as_bool(), read["excerpts"].as_u64()), (Some(3), Some(10_000), Some(true), Some(0)), "{r}");
+            assert!(read["tokens_read"].as_u64().unwrap() >= 12_000, "{r}");
+            assert_eq!(read["not_read"][0]["pointer"], "nowhere/gone.rs#L1-L9", "{r}");
+            assert_eq!(r["next"], hr::NEXT, "{r}");
+            assert!(r.get("pointers_note").is_none(), "{r}");
+        })
+        .await;
+        let events = replay_log(&delphi_core::sessions::dir(&f.engine.ws.dir, "host-abcdef0123456789"));
+        let results: Vec<_> = events.iter().filter(|e| e.kind == "tool.result").collect();
+        assert_eq!(results.len(), 3);
+        assert!(results[1].payload["content"].as_str().unwrap().ends_with(hr::NEARLY_SPENT), "the second read reaches 80 percent");
+        assert!(events.iter().any(|e| e.kind == "help.reading" && e.payload["action"] == "nearly_spent"));
+    }
+
+    /// `specs/062` §6.5 AC-11: a help span stopped at its token cap answers `unanswered`, `reason: "budget"`, with the reads it made,
+    /// instead of failing with nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_help_span_stopped_at_its_cap_is_unanswered_for_the_budget_with_its_reads() {
+        let read = |i: usize| Step::tool(&format!("c{i}"), "read_file", json!({"path": format!("@project/app/src/f{i}.rs")}));
+        // Each scripted turn spends 1,100 tokens: a cap of 2,000 lets the first read run and stops the span at its second turn.
+        let f = setup(vec![read(1), read(2), Step::text("never reached")], 5.0, |s| s.harness_token_cap = 2_000);
+        std::fs::write(f.root.join("proj/src/f1.rs"), "fn f1() {}\n").unwrap();
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(60))).unwrap();
+            c.hello(&htok).unwrap();
+            let r = c.call("host.request_help", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "need": "What is f1?"})).unwrap();
+            assert_eq!((r["status"].as_str(), r["reason"].as_str()), (Some("unanswered"), Some("budget")), "{r}");
+            assert_eq!(r["reads"], json!(["read_file @project/app/src/f1.rs"]), "{r}");
+            assert_eq!((r["read"]["tool_reads"].as_u64(), r["read"]["budget_hit"].as_bool()), (Some(1), Some(false)), "{r}");
+            assert_eq!(r["next"], crate::help_reading::NEXT, "{r}");
+        })
+        .await;
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_host_raises_a_council_and_only_its_own_session_reads_it_and_the_switch_holds() {
         let f = setup(vec![], 5.0, |_| {});
@@ -10108,7 +10229,7 @@ mod tests {
                 if e["type"] == "approval.requested" && !answered {
                     answered = true;
                     let p = &e["payload"];
-                    let r = relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "payload_blake3": p["payload_blake3"], "decision": "allow", "channel": "email", "sender": "me@example.com"})).unwrap();
+                    let r = relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "workspace": p["workspace"], "payload_blake3": p["payload_blake3"], "decision": "allow", "channel": "email", "sender": "me@example.com"})).unwrap();
                     assert_eq!(r["resolution"], "approved");
                 }
                 if e["type"] == "task.completed" {
@@ -10160,8 +10281,8 @@ mod tests {
                     assert_eq!((p["summary"].as_str(), p["withheld"].as_bool(), p["tool"].as_str()), (Some(crate::private_read::RELAY_PHRASE), Some(true), Some("write_file")), "the card arrives with its details withheld: {p}");
                     assert!(p["approval_id"].is_string() && p["payload_blake3"].is_string() && p["tier"].is_string(), "the ids the operator needs stay: {p}");
                     listed = relay.call("approval.list", json!({})).unwrap();
-                    allow_code = rpc_code(relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "payload_blake3": p["payload_blake3"], "decision": "allow", "channel": "email", "sender": "me@example.com"})));
-                    denied = relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "payload_blake3": p["payload_blake3"], "decision": "deny", "channel": "email", "sender": "me@example.com"})).is_ok();
+                    allow_code = rpc_code(relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "workspace": p["workspace"], "payload_blake3": p["payload_blake3"], "decision": "allow", "channel": "email", "sender": "me@example.com"})));
+                    denied = relay.call("approval.relay_resolve", json!({"approval_id": p["approval_id"], "workspace": p["workspace"], "payload_blake3": p["payload_blake3"], "decision": "deny", "channel": "email", "sender": "me@example.com"})).is_ok();
                 }
                 if e["type"] == "task.completed" || e["type"] == "task.failed" {
                     break;
@@ -10187,7 +10308,7 @@ mod tests {
         use crate::approval::{Request, Tier};
         let f = setup(vec![Step::text("x")], 5.0, |_| {});
         let s = serve(&f).await;
-        let mk = |task: &str| Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: "write_file".into(), pattern: "write_file".into(), worktree: None, summary: "write the private plan".into(), payload: json!({"tool": "write_file", "note": task}), payload_blake3: String::new(), timeout: Duration::from_secs(60) };
+        let mk = |task: &str| Request { approval_id: String::new(), task_id: task.into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Amber, tool: "write_file".into(), pattern: "write_file".into(), worktree: None, summary: "write the private plan".into(), payload: json!({"tool": "write_file", "note": task}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
         crate::private_read::mark(&f.engine.ws.dir, "t_0001", "entry-1", 100).unwrap();
         let marked = f.engine.broker.request(mk("t_0001"));
         let marked2 = f.engine.broker.request(mk("t_0001"));
@@ -10197,6 +10318,7 @@ mod tests {
         let hashes: Vec<String> = ids.iter().map(|i| hash(i)).collect();
         let (r_sock, r_tok, c_sock, c_tok) = (s.relay_sock.clone(), s.relay.clone(), s.sock.clone(), s.console.clone());
         let (ids_in, ws_dir) = (ids.clone(), f.engine.ws.dir.clone());
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let ids = ids_in;
             let mut r = Client::connect(&r_sock).unwrap();
@@ -10205,7 +10327,7 @@ mod tests {
             let mut c = Client::connect(&c_sock).unwrap();
             c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             c.hello(&c_tok).unwrap();
-            let call = |r: &mut Client, i: usize, decision: &str| r.call("approval.relay_resolve", json!({"approval_id": ids[i], "payload_blake3": hashes[i], "decision": decision, "channel": "email", "sender": "me@example.com"}));
+            let call = |r: &mut Client, i: usize, decision: &str| r.call("approval.relay_resolve", json!({"approval_id": ids[i], "workspace": wsid, "payload_blake3": hashes[i], "decision": decision, "channel": "email", "sender": "me@example.com"}));
             // what each scope is shown
             let summary_of = |list: &Value, id: &str| list.as_array().unwrap().iter().find(|c| c["approval_id"] == id).map(|c| c["summary"].as_str().unwrap().to_string()).unwrap();
             let relay_list = r.call("approval.list", json!({})).unwrap();
@@ -10224,7 +10346,7 @@ mod tests {
             assert_eq!(rpc_code(call(&mut r, 0, "allow")), Some(code::FORBIDDEN), "a card whose details were withheld stays for the console");
             // deny is open for both cards; the console can still allow
             assert!(call(&mut r, 0, "deny").is_ok());
-            let allowed_at_console = c.call("approval.resolve", json!({"approval_id": ids[1], "payload_blake3": hashes[1], "decision": "allow"}));
+            let allowed_at_console = c.call("approval.resolve", json!({"approval_id": ids[1], "workspace": wsid, "payload_blake3": hashes[1], "decision": "allow"}));
             assert!(allowed_at_console.is_ok(), "the console allows what a relay could not: {allowed_at_console:?}");
         })
         .await;
@@ -10238,7 +10360,7 @@ mod tests {
         use crate::approval::{Request, Tier};
         let f = setup(vec![Step::text("x")], 5.0, |_| {});
         let s = serve(&f).await;
-        let mk = |tier: Tier, tool: &str| Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60) };
+        let mk = |tier: Tier, tool: &str| Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() };
         let amber = f.engine.broker.request(mk(Tier::Amber, "write_file"));
         let red = f.engine.broker.request(mk(Tier::Red, "merge"));
         let red2 = f.engine.broker.request(mk(Tier::Red, "pull_request"));
@@ -10248,20 +10370,24 @@ mod tests {
         let hashes: Vec<String> = ids.iter().map(|i| hash(i)).collect();
         let (r_sock, r_tok, c_sock, c_tok) = (s.relay_sock.clone(), s.relay.clone(), s.sock.clone(), s.console.clone());
         let ids_in = ids.clone();
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let ids = ids_in;
             let mut r = Client::connect(&r_sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&r_tok).unwrap();
-            let call = |r: &mut Client, i: usize, decision: &str| r.call("approval.relay_resolve", json!({"approval_id": ids[i], "payload_blake3": hashes[i], "decision": decision, "channel": "email", "sender": "me@example.com"}));
+            let call = |r: &mut Client, i: usize, decision: &str| r.call("approval.relay_resolve", json!({"approval_id": ids[i], "workspace": wsid, "payload_blake3": hashes[i], "decision": decision, "channel": "email", "sender": "me@example.com"}));
             // Red: allow is refused by the daemon, whoever asks; the card is still waiting.
             assert_eq!(rpc_code(call(&mut r, 1, "allow")), Some(code::FORBIDDEN));
             assert_eq!(rpc_code(call(&mut r, 2, "allow")), Some(code::FORBIDDEN));
             // "Allow similar" is not a relay decision at all.
             assert_eq!(rpc_code(call(&mut r, 0, "allow_similar")), Some(code::INVALID_PARAMS));
             // A wrong payload hash approves nothing.
-            let bad = r.call("approval.relay_resolve", json!({"approval_id": ids[0], "payload_blake3": "0000", "decision": "allow", "channel": "email", "sender": "x"}));
+            let bad = r.call("approval.relay_resolve", json!({"approval_id": ids[0], "workspace": wsid, "payload_blake3": "0000", "decision": "allow", "channel": "email", "sender": "x"}));
             assert!(bad.is_err(), "a changed payload is a new approval");
+            // specs/137 section 2 item 4: a relay answer is bound to the card's workspace like a console answer.
+            let other_ws = r.call("approval.relay_resolve", json!({"approval_id": ids[0], "workspace": "ws_0000000000000000", "payload_blake3": hashes[0], "decision": "allow", "channel": "email", "sender": "x"}));
+            assert_eq!(rpc_code(other_ws), Some(code::INVALID_PARAMS), "another workspace's answer is refused");
             // Amber: allowed. Red: denied is fine.
             assert_eq!(call(&mut r, 0, "allow").unwrap()["resolution"], "approved");
             assert!(call(&mut r, 1, "deny").is_ok());
@@ -10655,7 +10781,7 @@ mod tests {
 
     fn red_card(f: &Fx, tool: &str) -> (crate::approval::Waiting, String, String) {
         use crate::approval::{Request, Tier};
-        let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Red, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60) });
+        let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "architect".into(), tier: Tier::Red, tool: tool.into(), pattern: tool.into(), worktree: None, summary: "s".into(), payload: json!({"tool": tool}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
         let id = w.approval_id.clone();
         let hash = f.engine.broker.get(&id).unwrap().payload_blake3;
         (w, id, hash)
@@ -10672,12 +10798,13 @@ mod tests {
         let wrong = if good == "000000" { "000001".to_string() } else { "000000".to_string() };
         let (sock, tok) = (s.relay_sock.clone(), s.relay.clone());
         let good2 = good.clone();
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let mut r = Client::connect(&sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&tok).unwrap();
             let ask = |r: &mut Client, id: &str, hash: &str, decision: &str, totp: Option<&str>| {
-                let mut p = json!({"approval_id": id, "payload_blake3": hash, "decision": decision, "channel": "email", "sender": "me@example.com"});
+                let mut p = json!({"approval_id": id, "workspace": wsid, "payload_blake3": hash, "decision": decision, "channel": "email", "sender": "me@example.com"});
                 if let Some(t) = totp {
                     p["totp"] = json!(t);
                 }
@@ -10714,7 +10841,7 @@ mod tests {
         let cards: Vec<_> = ["merge", "pull_request"].iter().map(|t| red_card(&f, t)).collect();
         let bash = |line: &str| {
             use crate::approval::{Request, Tier};
-            let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "builder".into(), tier: Tier::Red, tool: "harness_bash".into(), pattern: "harness_bash".into(), worktree: None, summary: "s".into(), payload: json!({"tool": "Bash", "command": line}), payload_blake3: String::new(), timeout: Duration::from_secs(60) });
+            let w = f.engine.broker.request(Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "sp1".into(), role: "builder".into(), tier: Tier::Red, tool: "harness_bash".into(), pattern: "harness_bash".into(), worktree: None, summary: "s".into(), payload: json!({"tool": "Bash", "command": line}), payload_blake3: String::new(), timeout: Duration::from_secs(60), workspace: String::new() });
             let id = w.approval_id.clone();
             let hash = f.engine.broker.get(&id).unwrap().payload_blake3;
             (w, id, hash)
@@ -10726,18 +10853,19 @@ mod tests {
         let ids: Vec<(String, String)> = cards.iter().map(|(_, i, h)| (i.clone(), h.clone())).collect();
         let now = (f.engine.clock_unix)() as u64;
         let good = delphi_core::totp::code_at(b"12345678901234567890", now);
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let mut r = Client::connect(&sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&tok).unwrap();
             for (id, hash) in &ids {
-                let e = r.call("approval.relay_resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": good}));
+                let e = r.call("approval.relay_resolve", json!({"approval_id": id, "workspace": wsid, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": good}));
                 match e {
                     Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("only at the console"), "{}", message),
                     other => panic!("{:?}", other),
                 }
             }
-            assert!(r.call("approval.relay_resolve", json!({"approval_id": ids[0].0, "payload_blake3": ids[0].1, "decision": "deny", "channel": "email", "sender": "me@example.com"})).is_ok(), "denying stays open");
+            assert!(r.call("approval.relay_resolve", json!({"approval_id": ids[0].0, "workspace": wsid, "payload_blake3": ids[0].1, "decision": "deny", "channel": "email", "sender": "me@example.com"})).is_ok(), "denying stays open");
         })
         .await;
         assert!(f.engine.broker.get(&cards[1].1).is_some(), "the refused card is still waiting for the console");
@@ -10752,15 +10880,16 @@ mod tests {
         let good = delphi_core::totp::code_at(b"12345678901234567890", now);
         let wrong = if good == "000000" { "000001" } else { "000000" };
         let (sock, tok) = (s.relay_sock.clone(), s.relay.clone());
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let mut r = Client::connect(&sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&tok).unwrap();
             for _ in 0..delphi_core::totp::MAX_FAILURES {
-                let e = r.call("approval.relay_resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": wrong}));
+                let e = r.call("approval.relay_resolve", json!({"approval_id": id, "workspace": wsid, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": wrong}));
                 assert_eq!(rpc_code(e), Some(code::FORBIDDEN));
             }
-            let e = r.call("approval.relay_resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": good}));
+            let e = r.call("approval.relay_resolve", json!({"approval_id": id, "workspace": wsid, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": good}));
             match e {
                 Err(ClientError::Rpc { message, .. }) => assert!(message.contains("locked"), "{}", message),
                 other => panic!("{:?}", other),
@@ -10779,11 +10908,12 @@ mod tests {
         let good = delphi_core::totp::code_at(b"12345678901234567890", (f.engine.clock_unix)() as u64);
         let (sock, tok) = (s.relay_sock.clone(), s.relay.clone());
         let (i2, h2, g2) = (id.clone(), hash.clone(), good.clone());
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let mut r = Client::connect(&sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&tok).unwrap();
-            let e = r.call("approval.relay_resolve", json!({"approval_id": i2, "payload_blake3": h2, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": g2}));
+            let e = r.call("approval.relay_resolve", json!({"approval_id": i2, "workspace": wsid, "payload_blake3": h2, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": g2}));
             match e {
                 Err(ClientError::Rpc { message, .. }) => assert!(message.contains("step-up is not set up"), "{}", message),
                 other => panic!("{:?}", other),
@@ -10795,11 +10925,12 @@ mod tests {
         let s = serve(&f).await;
         let (_w, id, hash) = red_card(&f, "run_command");
         let (sock, tok) = (s.relay_sock.clone(), s.relay.clone());
+        let wsid = f.engine.broker.workspace().to_string();
         blocking(move || {
             let mut r = Client::connect(&sock).unwrap();
             r.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             r.hello(&tok).unwrap();
-            let e = r.call("approval.relay_resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": "123456"}));
+            let e = r.call("approval.relay_resolve", json!({"approval_id": id, "workspace": wsid, "payload_blake3": hash, "decision": "allow", "channel": "email", "sender": "me@example.com", "totp": "123456"}));
             match e {
                 Err(ClientError::Rpc { message, .. }) => assert!(message.contains("not usable"), "{}", message),
                 other => panic!("{:?}", other),
@@ -11523,6 +11654,7 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn approval_cards_are_answered_over_rpc_with_bound_payloads_and_first_answer_wins() {
+        // Also specs/137 AC-20 over the console socket: workspace-bound, action-bound, one answer commits.
         let f = setup(vec![Step::tool("w1", "write_file", json!({"path": "specs/009-new.md", "content": "# New"})), Step::text("Drafted.")], 5.0, |_| {});
         let s = serve(&f).await;
         let (sock, tok) = (s.sock.clone(), s.console.clone());
@@ -11544,9 +11676,14 @@ mod tests {
             };
             let (id, hash) = (card["approval_id"].as_str().unwrap().to_string(), card["payload_blake3"].as_str().unwrap().to_string());
             assert_eq!((card["tier"].as_str(), card["tool"].as_str()), (Some("amber"), Some("write_file")));
-            let wrong = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "payload_blake3": "00ff", "decision": "allow"})));
-            let a = c1.call("approval.resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow"}));
-            let b = c2.call("approval.resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "deny"}));
+            let wrong = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": "00ff", "decision": "allow"})));
+            // specs/137 AC-20: the answer names the card's workspace; none, or another one, is refused and the card waits on.
+            assert!(card["workspace"].as_str().is_some_and(|w| w.starts_with("ws_")), "the card names its workspace: {card}");
+            let no_ws = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "payload_blake3": hash, "decision": "allow"})));
+            let other_ws = rpc_code(c1.call("approval.resolve", json!({"approval_id": id, "workspace": "ws_0000000000000000", "payload_blake3": hash, "decision": "allow"})));
+            assert_eq!((no_ws, other_ws), (Some(code::INVALID_PARAMS), Some(code::INVALID_PARAMS)), "specs/137 AC-20: an answer for no or another workspace is refused");
+            let a = c1.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": hash, "decision": "allow"}));
+            let b = c2.call("approval.resolve", json!({"approval_id": id, "workspace": card["workspace"], "payload_blake3": hash, "decision": "deny"}));
             let final_text = loop {
                 let n = c1.next_notification().unwrap();
                 if n["method"] == "event" && n["params"]["type"] == "task.output" {
@@ -11685,6 +11822,48 @@ mod tests {
         assert_eq!(lines.len(), 2, "the live goal and the live decision are not findings: {:?}", lines);
         assert!(find("013-clean.md").get("alignment").is_none(), "a spec that cites only what stands has nothing to add");
         assert_eq!(f.model.requests().len(), 0, "no model read anything");
+    }
+
+    /// specs/137 AC-7 (137-A1): an endpoint naming a new `env:` variable, ratified at a console while the daemon runs, is usable without
+    /// a restart: the proposal lists the name, the console's value goes with the ratification once, the daemon holds it in memory for
+    /// the endpoint's seat, takes nothing it was not asked for, and the value is in no file under the home.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn specs_137_ac7_a_credential_named_at_ratification_is_handed_over_without_a_restart() {
+        const VALUE: &str = "s137-handed-secret-value-7f3a";
+        let f = setup(vec![Step::text("x")], 5.0, |_| {});
+        let cfg = f.root.join("workspaces/w/config.toml");
+        let old = fs::read_to_string(&cfg).unwrap_or_default();
+        fs::write(&cfg, format!("{}\n[[endpoints]]\nid = \"handed\"\nfamily = \"claude\"\npath = \"api\"\ncredential = \"env:S137_HANDED_TOKEN\"\n", old)).unwrap();
+        let s = serve(&f).await;
+        let (c_sock, c_tok) = (s.sock.clone(), s.console.clone());
+        let (listed, applied) = blocking(move || {
+            let mut c = Client::connect(&c_sock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            c.hello(&c_tok).unwrap();
+            let listed = c.call("ratify.list", json!({})).unwrap();
+            let p = listed.as_array().unwrap().iter().find(|p| p["id"].as_str().unwrap_or("").ends_with("#access")).cloned().expect("the access proposal");
+            let applied = c.call("ratify.apply", json!({"id": p["id"], "expected_blake3": p["live_blake3"], "env": {"S137_HANDED_TOKEN": VALUE, "S137_NOT_NAMED": "nope"}})).unwrap();
+            (p, applied)
+        })
+        .await;
+        assert_eq!(listed["env_names"], json!(["S137_HANDED_TOKEN"]), "names only: {listed}");
+        assert_eq!(applied["handed"], json!(["S137_HANDED_TOKEN"]));
+        assert!(applied.get("restart").is_none_or(|r| !r.as_str().unwrap_or("").contains("env")), "no restart for the credential: {applied}");
+        assert_eq!(delphi_core::daemon_env::var("S137_HANDED_TOKEN").as_deref(), Some(VALUE));
+        assert!(delphi_core::daemon_env::var("S137_NOT_NAMED").is_none(), "a name the ratified blocks do not name is not taken");
+        assert_eq!(crate::harness::cli_env_for("env:S137_HANDED_TOKEN", &[]).get("S137_HANDED_TOKEN").map(String::as_str), Some(VALUE), "the endpoint's seat has it");
+        assert!(!crate::harness::cli_env_for("keychain:other", &[]).contains_key("S137_HANDED_TOKEN"), "no other seat does");
+        let mut stack = vec![f.root.clone()];
+        while let Some(d) = stack.pop() {
+            for e in fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if let Ok(bytes) = fs::read(&p) {
+                    assert!(!bytes.windows(VALUE.len()).any(|w| w == VALUE.as_bytes()), "{} holds the handed-over value", p.display());
+                }
+            }
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

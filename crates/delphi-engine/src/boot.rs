@@ -434,7 +434,8 @@ pub fn follow_ratified(engine: &Engine) -> Option<Result<Reloaded, String>> {
 
 /// The ratified tables a running daemon reads only when it starts (into its settings, its command runner and its hooks). A ratified
 /// change to one is in force from the next start; everything else in the ratified copy takes effect at once.
-pub const RESTART_TABLES: [&str; 4] = ["harness", "exec", "hooks", "seats"];
+/// `[daemon]` is read by the starter, before the daemon exists (`specs/137` §4.1).
+pub const RESTART_TABLES: [&str; 5] = ["harness", "exec", "hooks", "seats", "daemon"];
 /// Keys of a ratified table that is otherwise read live, read only at start: `(table, key)`.
 pub const RESTART_KEYS: [(&str, &str); 1] = [("access", "standing_foreign_tokens")];
 
@@ -446,6 +447,32 @@ pub fn restart_needed(old: &str, new: &str) -> Vec<String> {
     let mut out: Vec<String> = RESTART_TABLES.iter().filter(|t| old.get(**t) != new.get(**t)).map(|t| format!("[{t}]")).collect();
     out.extend(RESTART_KEYS.iter().filter(|(t, k)| old.get(*t).and_then(|x| x.get(*k)) != new.get(*t).and_then(|x| x.get(*k))).map(|(t, k)| format!("[{t}] {k}")));
     out
+}
+
+/// The `env:` names `blocks` name that this daemon has no value for, neither in its own environment nor handed over (`specs/137` §4.1
+/// item 3, 137-A1): what a ratifying console is asked to hand over.
+pub fn missing_env_names(blocks: &toml::Value) -> Vec<String> {
+    let mut out: Vec<String> = delphi_core::daemon_env::credential_names(blocks).into_iter().map(|(n, _)| n).filter(|n| delphi_core::daemon_env::valid_name(n) && !delphi_core::daemon_env::reserved(n) && delphi_core::daemon_env::var(n).is_none()).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// After a ratification of the access blocks: take, from the values the ratifying console sent (`env`, an object of name to value),
+/// those the now-trusted blocks name by `env:` and this daemon lacks, and hold them in memory (`daemon_env::hand_over`). Each value is
+/// registered with the redactors first. Returns the names taken; never a value. Anything else in `env` is ignored.
+pub fn hand_over_ratified(ws_dir: &Path, env: &serde_json::Value, register: &dyn Fn(&str)) -> Vec<String> {
+    let mut taken = Vec::new();
+    for name in missing_env_names(&delphi_core::daemon_env::trusted_blocks(ws_dir)) {
+        if let Some(v) = env.get(&name).and_then(|v| v.as_str()).filter(|v| !v.is_empty()) {
+            register(v);
+            delphi_core::elog::register_secret(v);
+            if delphi_core::daemon_env::hand_over(&name, v) {
+                taken.push(name);
+            }
+        }
+    }
+    taken
 }
 
 /// The sentence `/ratify` (and the attach notices) show when a ratification changed what is read only at start ([`restart_needed`]); `None` otherwise.
@@ -646,7 +673,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         ws: WorkspacePaths { home: home.to_path_buf(), dir: ws_dir.to_path_buf() },
         cfg,
         hub,
-        broker: Broker::new_unique(),
+        broker: Broker::new_unique(&crate::approval::workspace_id(ws_dir)),
         model,
         secrets,
         job_failures: Default::default(),
@@ -685,6 +712,8 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         forge_reads: Default::default(),
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
+        help_reading: Default::default(),
+        help_excerpts: Default::default(),
         readonly_handoffs: Default::default(),
         approver_calls: Default::default(),
         pace: Default::default(),
