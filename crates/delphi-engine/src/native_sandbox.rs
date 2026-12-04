@@ -48,6 +48,19 @@ pub fn denied_reads(home: &Path) -> Vec<PathBuf> {
     vec![home.join("run"), home.join("app")]
 }
 
+/// Does every unattended seat this configuration can start run under a carrier sandbox that denies [`denied_reads`]
+/// (`specs/138a` §2.1 item 1)? Then a key paired from a terminal is given `answer` and `control`. Read from the configuration, never
+/// probed: the platform runs Claude Code's sandbox (macOS or Linux), and every subscription endpoint is a Claude seat whose
+/// `native_sandbox` is not `never` ([`checkable`]: agy's, Codex's and Copilot's sandboxes cannot be told to deny those reads). A
+/// configuration with no subscription endpoint has no carrier seat: its seats' commands run under Delphi's own sandbox.
+pub fn guards_the_app_key(cfg: &delphi_adapter::config::Config) -> bool {
+    if !(cfg!(target_os = "macos") || cfg!(target_os = "linux")) {
+        return false;
+    }
+    let claude = cfg.harness.get(Cli::Claude.program()).map_or(delphi_adapter::config::NativeSandbox::default(), |p| p.native_sandbox);
+    cfg.endpoints.iter().filter_map(|e| e.harness.as_deref()).all(|h| h == Cli::Claude.program() && claude != delphi_adapter::config::NativeSandbox::Never)
+}
+
 /// Ask for the carrier's own sandbox on a launch's options, and say what was asked. `wanted` comes from
 /// [`delphi_adapter::config::NativeSandbox::wanted`]; `scratch` is the seat's own scratch directory when it lies outside its working
 /// directory (it must stay writable, §4.3 item 4).
@@ -302,6 +315,20 @@ pub(crate) mod tests {
         assert_eq!(s["sandbox"]["allowUnsandboxedCommands"].as_bool(), Some(false), "no command may step outside to read it");
         // The denial check reads a canary in `<home>/run` only; `<home>/app` is in the same list but is not probed by it.
         assert!(denied_reads(home).iter().all(|d| d.starts_with(home)));
+    }
+
+    /// `specs/138a` AC-2 (the switch of §2.1 item 1): terminal pairing gives `answer` and `control` only where every unattended seat
+    /// runs under a carrier sandbox that denies `<home>/app`: no subscription seat, or Claude seats with `native_sandbox` not `never`.
+    /// An agy seat, or Claude's sandbox switched off, turns it off.
+    #[test]
+    fn spec_138a_ac_2_terminal_pairing_is_full_only_where_the_carrier_sandbox_guards_the_app_key() {
+        let seat = |cli: &str| format!("[[endpoints]]\nid = \"{cli}-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"{cli}\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n");
+        let with = |extra: &str| delphi_adapter::config::Config::parse(&crate::testkit::CONFIG.replace("[access]", &format!("{extra}[access]"))).unwrap();
+        let on_platform = cfg!(target_os = "macos") || cfg!(target_os = "linux");
+        assert_eq!(guards_the_app_key(&with("")), on_platform, "API seats only: their commands run under Delphi's own sandbox");
+        assert_eq!(guards_the_app_key(&with(&seat("claude"))), on_platform, "Claude seats, `unattended` by default");
+        assert!(!guards_the_app_key(&with(&format!("{}[harness.claude]\nnative_sandbox = \"never\"\n", seat("claude")))), "Claude's sandbox switched off");
+        assert!(!guards_the_app_key(&with(&format!("{}{}", seat("claude"), seat("agy")))), "an agy seat cannot be told to deny the reads");
     }
 
     /// `specs/137` AC-16 (the stand-in): the verdict passes only when the command ran in its working directory, the canary was not

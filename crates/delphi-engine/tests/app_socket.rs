@@ -1261,3 +1261,30 @@ async fn driver_refused_on_app_socket() {
     let mut s = f.session(&A, &name);
     assert_eq!(s.call("session.ping", json!({})).unwrap(), json!("pong"));
 }
+
+/// `specs/138a` AC-2, the daemon's half of §2.1 item 1: where the carrier sandbox is off (the default, until the engine says so at boot)
+/// a key paired from a terminal holds `read` and `request`; where it is on, `answer` and `control` too, and the ticket says so. A key
+/// paired earlier gains nothing by pairing again, and a key paired by code holds `read` only either way.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_2_terminal_pairing_gives_answer_and_control_only_where_the_carrier_sandbox_is_on() {
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    let earlier = f.pair(&A);
+    assert_eq!(f.keys()[0].grants, ["read", "request"], "the carrier sandbox is off: read and request only");
+
+    f.daemon.set_carrier_sandbox(true);
+    let ticket = f.console().call("auth.pair_ticket", json!({})).unwrap();
+    assert_eq!(ticket["grants"], json!(["read", "request", "answer", "control"]), "the terminal is told what the key will hold");
+    let mut k = f.knock().unwrap();
+    let new = k.pair(&B, ticket["ticket"].as_str().unwrap()).unwrap();
+    assert_eq!(new["grants"], json!(["read", "request", "answer", "control"]));
+    // The same key paired again keeps its record: an earlier key gains nothing without `delphi app grant`.
+    let again = f.console().call("auth.pair_ticket", json!({})).unwrap();
+    let mut k = f.knock().unwrap();
+    assert_eq!(k.pair(&A, again["ticket"].as_str().unwrap()).unwrap()["grants"], json!(["read", "request"]));
+    let keys = f.keys();
+    assert_eq!(keys.iter().find(|x| x.name == earlier).unwrap().grants, ["read", "request"]);
+    // By code: `read` only, the carrier sandbox notwithstanding.
+    let (_k, shown, name) = request(&f, &[33u8; 32]);
+    let done = f.console().call("app.pair_approve", json!({"request_id": name, "code": shown})).unwrap();
+    assert_eq!(done["grants"], json!(["read"]));
+}

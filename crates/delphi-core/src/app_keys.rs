@@ -19,10 +19,24 @@ use std::path::{Path, PathBuf};
 
 /// The key record, relative to the Delphi home.
 pub const KEYS_FILE: &str = "operator/app-keys.json";
-/// What a key holds when it is paired (§2 item 5). `specs/138a` §2.1 item 1: pairing from a terminal gives `answer` and `control`
-/// too only once 137 S3's carrier sandbox denies unattended seats the key file and the app socket; the default changes in code, in
-/// whichever of 138a A1 and 137 S3 merges second, with no run-time check. Until then the operator gives them with `delphi app grant`.
+/// What a key holds when it is paired from a terminal (§2 item 5) where the carrier sandbox is off: a setup whose unattended seats
+/// do not all run under 137 S3's carrier profile ([`terminal_pairing_grants`]).
 pub const PAIRING_GRANTS: [&str; 2] = ["read", "request"];
+/// What a key paired from a terminal holds where 137 S3's carrier sandbox denies unattended seats `<home>/app/**` and `<home>/run/**`
+/// (`specs/138a` §2.1 item 1, AC-2): pairing locally is the operator, so `answer` and `control` come with it. The default changed in code
+/// with 138a A1, which merged after 137 S3; nothing at pairing time probes the sandbox.
+pub const TERMINAL_PAIRING_GRANTS: [&str; 4] = ["read", "request", "answer", "control"];
+
+/// The grants a key paired from a terminal is given: [`TERMINAL_PAIRING_GRANTS`] where every unattended seat runs under the carrier
+/// sandbox (`carrier_sandbox_on`, decided by the daemon from its configuration), else [`PAIRING_GRANTS`]. A key paired by code holds
+/// [`CODE_GRANTS`] either way, and a key paired earlier keeps what its record holds.
+pub fn terminal_pairing_grants(carrier_sandbox_on: bool) -> &'static [&'static str] {
+    if carrier_sandbox_on {
+        &TERMINAL_PAIRING_GRANTS
+    } else {
+        &PAIRING_GRANTS
+    }
+}
 /// What a key holds when the operator approves it by a code (`specs/120` §13.1 item 5): `read` only. `request` comes from the
 /// approval's own flag or a later `delphi app grant`.
 pub const CODE_GRANTS: [&str; 1] = ["read"];
@@ -364,11 +378,14 @@ mod tests {
     }
 
     /// `specs/138a` AC-2: `app.approval_resolve` is listed only under `answer`; a key without `answer` is refused it, whatever else it
-    /// holds. Pairing from a terminal gives `read` and `request` until 137 S3's carrier sandbox denies unattended seats the key file
-    /// and the app socket (§2.1 item 1: the default changes in code in whichever of A1 and 137 S3 merges second); pairing by code
-    /// gives `read`. Neither starts with `answer` or `control` before then; `delphi app grant` gives them.
+    /// holds. Pairing from a terminal gives `answer` and `control` with `read` and `request` where 137 S3's carrier sandbox is on, and
+    /// `read` and `request` only where it is off; pairing by code gives `read`. (The daemon's half: `app_socket.rs`.)
     #[test]
-    fn spec_138a_ac_2_terminal_pairing_gives_read_and_request_until_137_s3_and_code_pairing_gives_read() {
+    fn spec_138a_ac_2_terminal_pairing_gives_answer_and_control_and_code_pairing_does_not() {
+        assert_eq!(terminal_pairing_grants(true), ["read", "request", "answer", "control"]);
+        assert_eq!(terminal_pairing_grants(false), ["read", "request"]);
+        assert!(terminal_pairing_grants(true).iter().all(|g| is_grant(g)));
+        assert!(!TERMINAL_PAIRING_GRANTS.contains(&"update") && !TERMINAL_PAIRING_GRANTS.contains(&"jobs"), "never at pairing (`specs/120` §13.2 item 1, `specs/143`)");
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(GRANTS.iter().filter(|g| g.methods.contains(&"app.approval_resolve")).map(|g| g.name).collect::<Vec<_>>(), ["answer"]);
         assert_eq!(check_call(&GRANTS, &held(&["answer"]), "app.approval_resolve"), Ok(()));

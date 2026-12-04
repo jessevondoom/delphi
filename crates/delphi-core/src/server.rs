@@ -362,6 +362,9 @@ pub struct Daemon {
     uid: u32,
     shutdown: Notify,
     stopped: AtomicBool,
+    /// Does every unattended seat of this daemon run under 137 S3's carrier sandbox (`specs/138a` §2.1 item 1)? Then a key paired from a
+    /// terminal is given `answer` and `control` too ([`app_keys::terminal_pairing_grants`]). Off until the engine says so at boot.
+    carrier_sandbox: AtomicBool,
     extension: Mutex<Option<Arc<dyn Extension>>>,
     /// This daemon process, as 32 hex digits: part of what the app signs, so a signature made for one daemon is no use to another.
     instance: String,
@@ -445,6 +448,7 @@ impl Daemon {
             uid: unsafe { libc::geteuid() },
             shutdown: Notify::new(),
             stopped: AtomicBool::new(false),
+            carrier_sandbox: AtomicBool::new(false),
             extension: Mutex::new(None),
             seat: tokio::sync::RwLock::new(Seat::default()),
             seat_gen: AtomicU64::new(0),
@@ -471,6 +475,16 @@ impl Daemon {
 
     pub fn relay_token(&self) -> &str {
         &self.relay_token
+    }
+
+    /// Say whether every unattended seat runs under the carrier sandbox (`specs/138a` §2.1 item 1): it decides what a key paired from a
+    /// terminal from now on is given. Keys already paired keep their records.
+    pub fn set_carrier_sandbox(&self, on: bool) {
+        self.carrier_sandbox.store(on, Ordering::SeqCst);
+    }
+
+    fn terminal_pairing_grants(&self) -> &'static [&'static str] {
+        app_keys::terminal_pairing_grants(self.carrier_sandbox.load(Ordering::SeqCst))
     }
 
     pub fn request_shutdown(&self) {
@@ -1160,7 +1174,7 @@ impl Daemon {
             return Err("key_record_full");
         }
         let at = crate::time::now_rfc3339();
-        let key = AppKey { name: t.name.clone(), public_key: public_key.to_string(), paired_at: at.clone(), last_used: at, app_version: app_keys::clean_version(app_version), grants: app_keys::PAIRING_GRANTS.iter().map(|g| g.to_string()).collect(), update_auto: false };
+        let key = AppKey { name: t.name.clone(), public_key: public_key.to_string(), paired_at: at.clone(), last_used: at, app_version: app_keys::clean_version(app_version), grants: self.terminal_pairing_grants().iter().map(|g| g.to_string()).collect(), update_auto: false };
         keys.push(key.clone());
         self.keys.save(&keys).map_err(|_| "key_record_unwritable")?;
         Ok(json!({"name": key.name, "grants": key.grants, "app_version": key.app_version}))
@@ -1290,7 +1304,7 @@ impl Daemon {
                     return Response::err(id, code::INTERNAL, "the new key's name is taken; ask again");
                 }
                 st.tickets.push(Ticket { secret: secret.clone(), name: key_name.clone(), issued: now });
-                Response::ok(id, json!({"ticket": secret, "name": key_name, "expires_in": self.cfg.ticket_ttl.as_secs(), "grants": app_keys::PAIRING_GRANTS}))
+                Response::ok(id, json!({"ticket": secret, "name": key_name, "expires_in": self.cfg.ticket_ttl.as_secs(), "grants": self.terminal_pairing_grants()}))
             }
             // The requests waiting for a code (`specs/120` §13.1 item 3). Never the codes: a terminal is told what to ask for, not given it.
             "app.pair_pending" => {

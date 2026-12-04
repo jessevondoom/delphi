@@ -72,9 +72,9 @@ methods = [
     "validation.pending",
 ]
 
-# The app control plane (spec 138a section 2.1): answering a card, through the same bound check as the console's answer. Never given at
-# pairing until spec 137 S3's carrier sandbox denies unattended seats the key file and the app socket (section 2.1 item 1);
-# `delphi app grant <name> answer` gives it.
+# The app control plane (spec 138a section 2.1): answering a card, through the same bound check as the console's answer. Given, with
+# `control`, at pairing from a terminal where every unattended seat runs under spec 137 S3's carrier sandbox (section 2.1 item 1); never
+# at pairing by code; otherwise `delphi app grant <name> answer` gives it.
 [[grant]]
 name = "answer"
 methods = [
@@ -82,7 +82,7 @@ methods = [
 ]
 
 # Stopping and, later, driving work (spec 138a section 2.1 item 7): the grant exists from slice A1 so that no default names a grant that
-# does not; slices C1 and D1 add its methods. `delphi app grant <name> control` gives it.
+# does not; slices C1 and D1 add its methods. Given at terminal pairing as `answer` is; otherwise `delphi app grant <name> control`.
 [[grant]]
 name = "control"
 methods = []
