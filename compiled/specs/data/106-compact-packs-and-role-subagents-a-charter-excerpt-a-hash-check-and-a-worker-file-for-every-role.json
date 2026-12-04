@@ -114,7 +114,7 @@
       "level": 2,
       "line": 214,
       "number": "13",
-      "title": "Amendment 106-A6 (proposed): role-named subagents in Claude Code (operator, 2026-12-02)"
+      "title": "Amendment 106-A6: role-named subagents in Claude Code (operator, 2026-12-02)"
     },
     {
       "level": 3,
@@ -162,7 +162,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "be2cba1710c7656aed3560f72e28d42d4c4df44026c179478822a5d372b4ade3"
+    "sha256": "1985b9ed49b19dce5b873dc6669896f5e76c444e94b469ca8c038fa3c07fb579"
   },
   "source_status_at_hash": {
     "line": {
@@ -175,7 +175,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "be2cba1710c7656aed3560f72e28d42d4c4df44026c179478822a5d372b4ade3",
+    "sha256": "1985b9ed49b19dce5b873dc6669896f5e76c444e94b469ca8c038fa3c07fb579",
     "word": "approved"
   },
   "spec": {
@@ -190,10 +190,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2492,
+      "end": 2524,
       "end_line": 30,
       "line": 25,
-      "start": 1836
+      "start": 1868
     },
     "text": "| # | Observation (code on `main`, 2026-11-13) |\n| :-- | :-- |\n| E-1 | An orchestrator pack is about 35 KB. 21 KB of it is the whole ratified charter, most of which (§5.9 to §5.12, §6, §7) describes daemon machinery the pack's own header says does not run in a host. |\n| E-2 | The header says \"fetch again only when pack_hash changes\", but `get_agent` takes only `role` and `list_roles` returns no hash: a host cannot learn the hash without fetching the pack. |\n| E-3 | A role adopted in a host runs in the host's main context. Subagent files exist only for four Panel seats. |\n| E-4 | Every pack names the Claude Code adapter whatever the client is. |"
   }
