@@ -510,13 +510,7 @@ mod engine {
     use crate::testkit::{events_of, setup};
 
     async fn wait_for_card(f: &crate::testkit::Fx) -> crate::approval::Request {
-        for _ in 0..300 {
-            if let Some(r) = f.engine.broker.pending().into_iter().next() {
-                return r;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-        panic!("no approval card appeared");
+        crate::testkit::pending_card_where(f, |_| true).await.expect("no approval card appeared")
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -846,14 +840,8 @@ mod engine_cards {
         let who = Asker { m: &f.m, task_id: "t1", span_id: "s1", role: "builder" };
         let ask = f.engine.ask_as(&who, ApprovalTier::Red, "harness_bash", "harness_bash", "run x", &payload);
         let answer = async {
-            for _ in 0..300 {
-                if let Some(c) = f.engine.broker.pending().into_iter().next() {
-                    f.engine.broker.resolve(&c.approval_id, &c.payload_blake3, Answer::Deny { reason: "no".into() }, "headless").unwrap();
-                    return;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-            panic!("no card");
+            let c = crate::testkit::pending_card_where(&f, |_| true).await.expect("no card");
+            f.engine.broker.resolve(&c.approval_id, &c.payload_blake3, Answer::Deny { reason: "no".into() }, "headless").unwrap();
         };
         let (denied, _) = tokio::join!(ask, answer);
         assert!(denied.unwrap().is_some());

@@ -71,5 +71,7 @@ delphi-core = { path = "../delphi-core", features = ["test-support"] }
 delphi-docs = { path = "../delphi-docs", features = ["test-support"] }
 tempfile = "3.8"
 libc = "0.2"
+# `tokio::time::pause` for the seat-clock tests (spec 125 R10): a stall is waited for on a paused clock, not in real time on a loaded machine.
+tokio = { version = "1", features = ["test-util"] }
 # Writes the WebP fixtures of the picture tests (`specs/118` §4 item 1); delphi-docs decodes with the same crate.
 image-webp = "0.2.4"

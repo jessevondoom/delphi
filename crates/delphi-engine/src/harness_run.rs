@@ -1730,14 +1730,7 @@ esac
         );
         let (f, _s) = fixture(&body, |_| {});
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "builder", "Implement @specs/011-retry.md in @project/app/src/lib.rs").await }) };
-        let mut card = None;
-        for _ in 0..400 {
-            if let Some(c) = f.engine.broker.pending().into_iter().find(|c| c.tool == "harness_bash") {
-                card = Some(c);
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let card = crate::testkit::pending_card_where(&f, |c| c.tool == "harness_bash").await;
         let card = card.expect("a card for the Bash request");
         assert!(card.summary.contains("touch made.txt") && card.summary.contains("not sandboxed"), "{}", card.summary);
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
@@ -2913,14 +2906,7 @@ read never"#
         f.engine.pool.record_exhausted("direct", "opus-x", &delphi_adapter::exhaust::Exhaustion { reason: "quota reached".into(), reset_at: Some(reset), raw: String::new() });
         let (e, m) = (f.engine.clone(), f.m.clone());
         let task = tokio::spawn(async move { e.run_task(&m, "architect", "Plan the change").await });
-        let mut found = None;
-        for _ in 0..300 {
-            if let Some(c) = f.engine.broker.pending().into_iter().next() {
-                found = Some(c);
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let found = crate::testkit::pending_card_where(&f, |_| true).await;
         let card = found.unwrap_or_else(|| panic!("no card appeared; events: {:?}", events_of(&f, "harness.fallback").iter().map(|e| e.payload.to_string()).collect::<Vec<_>>()));
         assert_eq!(card.tool, "model", "the operator is asked before the weaker model runs, not escalated past");
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
@@ -3754,39 +3740,105 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
         assert!(matches!(seat(&f).await, crate::council::Stance::Abstained(r) if r.contains("changed a project checkout")));
         assert_eq!((starts(&count), events_of(&f, "harness.retry").len()), (1, 0), "guard");
 
-        // A timeout.
+        // A timeout. The seat's clock is not left to race the stand-in's start (spec 125 R10: two seconds of real time ran out before a
+        // loaded machine had started it, and the start count read 0): once the stand-in has started and gone quiet, tokio's clock is
+        // paused, and with nothing else to do the runtime jumps it to the seat's deadline. The seat's clock is shorter than the
+        // first-event clock (90 seconds by default), so it is the seat's clock that ends the run, as before.
         let scripts = tempfile::tempdir().unwrap();
         let count = scripts.path().join("count");
-        let prog = fake_cli(scripts.path(), &format!("n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\nsleep 30", c = count.display()));
-        let f = retry_fx(prog, Duration::from_secs(2));
-        assert!(matches!(seat(&f).await, crate::council::Stance::Abstained(r) if r.contains("no answer within 2s")));
+        let quiet = scripts.path().join("quiet");
+        let prog = fake_cli(scripts.path(), &format!("n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\n: > '{q}'\nsleep 600", c = count.display(), q = quiet.display()));
+        let f = retry_fx(prog, Duration::from_secs(60));
+        let pause_once_quiet = async {
+            wait_for_file(&quiet).await;
+            tokio::time::pause();
+        };
+        let (s, ()) = tokio::join!(seat(&f), pause_once_quiet);
+        tokio::time::resume();
+        assert!(matches!(&s, crate::council::Stance::Abstained(r) if r.contains("no answer within 60s")), "{s:?}");
         assert_eq!((starts(&count), events_of(&f, "harness.retry").len()), (1, 0), "timeout");
 
-        // A CLI error with less than the minimum time left on the seat's clock.
+        // A CLI error with less than the minimum time left on the seat's clock. The stand-in holds its error until the test has moved
+        // the seat's deadline to one second from now (spec 125 R10: a five-second seat clock also ran out before a loaded machine
+        // had started the stand-in, and the seat abstained for its time, not for the error).
         let scripts = tempfile::tempdir().unwrap();
         let count = scripts.path().join("count");
-        let f = retry_fx(flaky_agy(scripts.path(), &count, 1, AGY_CLI_ERROR), Duration::from_secs(5));
-        assert!(matches!(seat(&f).await, crate::council::Stance::Abstained(r) if r.contains("internal error")));
+        let gate = scripts.path().join("gate");
+        let held_error = format!("while [ ! -e '{g}' ]; do sleep 0.05; done\n{AGY_CLI_ERROR}", g = gate.display());
+        let f = retry_fx(flaky_agy(scripts.path(), &count, 1, &held_error), Duration::from_secs(600));
+        let little_time_left = async {
+            wait_for_file(&count).await;
+            let soon = std::time::Instant::now() + Duration::from_secs(1);
+            let mut deadlines = f.engine.seat_deadlines.lock().unwrap();
+            assert_eq!(deadlines.len(), 1, "the seat's clock is running");
+            deadlines.values_mut().for_each(|d| *d = soon);
+            drop(deadlines);
+            fs::write(&gate, "").unwrap();
+        };
+        let (s, ()) = tokio::join!(seat(&f), little_time_left);
+        assert!(matches!(&s, crate::council::Stance::Abstained(r) if r.contains("internal error")), "{s:?}");
         assert_eq!((starts(&count), events_of(&f, "harness.retry").len()), (1, 0), "no time left");
+    }
+
+    /// Waits, in real time and up to [`crate::testkit::LIVENESS`], for a stand-in to write `path`.
+    async fn wait_for_file(path: &std::path::Path) {
+        let until = std::time::Instant::now() + crate::testkit::LIVENESS;
+        while !path.exists() {
+            assert!(std::time::Instant::now() < until, "{} was never written", path.display());
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
     }
 
     // ---- a run with no first event: one more try, then the family's next endpoint (`specs/089` §17) ----
 
-    /// A stand-in `agy` that counts its starts and says nothing at all (it sleeps) while the count is at most `stalls`, then answers.
+    /// The first-event clock of the stall tests. Generous, because it bounds how long a stand-in may take to START under load, which
+    /// is not what these tests are about; a stall itself is not waited for in real time ([`seat_driving_silences`]). Before spec 125 R10 it was
+    /// four seconds of real time, and a stand-in that took longer than that to start on a loaded machine was taken for a stall.
+    const STALL_CLOCK: Duration = Duration::from_secs(60);
+
+    /// A stand-in `agy` that counts its starts and says nothing at all while the count is at most `stalls`, then answers. A silent run
+    /// writes `silent-<n>` beside `count` just before it goes quiet, for [`seat_driving_silences`].
     fn silent_agy(dir: &std::path::Path, count: &std::path::Path, stalls: u32) -> String {
         fake_cli(
             dir,
             &format!(
-                "n=$(cat '{c}' 2>/dev/null || echo 0)\nn=$((n+1))\necho $n > '{c}'\nif [ $n -le {stalls} ]; then\nsleep 30\nexit 0\nfi\necho '{{\"event\":\"init\",\"init\":{{}}}}'\necho '{{\"event\":\"result\",\"result\":{{\"status\":\"SUCCESS\",\"response\":\"a good answer\",\"usage\":{{\"input_tokens\":20,\"output_tokens\":4}}}}}}'",
+                "n=$(cat '{c}' 2>/dev/null || echo 0)\nn=$((n+1))\necho $n > '{c}'\nif [ $n -le {stalls} ]; then\n: > '{marks}/silent-'$n\nsleep 600\nexit 0\nfi\necho '{{\"event\":\"init\",\"init\":{{}}}}'\necho '{{\"event\":\"result\",\"result\":{{\"status\":\"SUCCESS\",\"response\":\"a good answer\",\"usage\":{{\"input_tokens\":20,\"output_tokens\":4}}}}}}'",
                 c = count.display(),
+                marks = count.parent().unwrap().display(),
                 stalls = stalls
             ),
         )
     }
 
-    /// A Gemini family of `agy` endpoints in `[access] order` (`second`: a second one after `agy-sub`), a four-second first-event clock (a fake CLI under a loaded machine can take over a second to start).
+    /// Runs `f`'s seat while driving its first-event and idle clocks by what the stand-in says, not by how fast a loaded machine runs
+    /// it (spec 125 R10). Real time runs while a stand-in starts, so a slow start is never a stall. Once the `k`th silent run has
+    /// written `silent-k` (in `marks`) and gone quiet, tokio's clock is paused: with nothing else to do, the runtime jumps it to that
+    /// run's deadline, and the engine kills the run exactly as a real wait would have. The clock moves in steps of a quarter of a
+    /// second while paused and runs again as soon as that run's receipt is written, so the next run's clock is never jumped: it is
+    /// at most a step old when real time resumes. Real time bounds every wait ([`crate::testkit::LIVENESS`]).
+    async fn seat_driving_silences(f: &Fx, marks: &std::path::Path, silences: usize) -> crate::council::Stance {
+        let drive = async {
+            let until = std::time::Instant::now() + crate::testkit::LIVENESS;
+            for k in 1..=silences {
+                let mark = marks.join(format!("silent-{k}"));
+                while !mark.exists() {
+                    assert!(std::time::Instant::now() < until, "the stand-in's run {k} never went quiet");
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                tokio::time::pause();
+                while receipts(f).len() < k {
+                    assert!(std::time::Instant::now() < until, "run {k} was never given up on");
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+                tokio::time::resume();
+            }
+        };
+        tokio::join!(seat(f), drive).0
+    }
+
+    /// A Gemini family of `agy` endpoints in `[access] order` (`second`: a second one after `agy-sub`), with the [`STALL_CLOCK`].
     fn stall_fx(prog: String, second: bool, idle: Duration) -> Fx {
-        let f = setup_with_exec(vec![], 5.0, |s| { s.agy_program = prog; s.harness_first_event = Duration::from_secs(4); s.harness_idle = idle; }, |c| c.sandbox = crate::exec::SandboxMode::Off);
+        let f = setup_with_exec(vec![], 5.0, |s| { s.agy_program = prog; s.harness_first_event = STALL_CLOCK; s.harness_idle = idle; }, |c| c.sandbox = crate::exec::SandboxMode::Off);
         crate::worktree::tests::init_repo(&f.root.join("proj"), &f.root.join("git-home"));
         let ep = |id: &str| format!("[[endpoints]]\nid = \"{id}\"\nfamily = \"gemini\"\npath = \"harness\"\nharness = \"agy\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\nmodels = {{ frontier = \"gemini-3.8-flash-low\", workhorse = \"gemini-3.8-flash-low\" }}\n");
         let (eps, ids) = if second { (format!("{}{}", ep("agy-sub"), ep("agy-b")), "\"agy-sub\", \"agy-b\"") } else { (ep("agy-sub"), "\"agy-sub\"") };
@@ -3807,13 +3859,13 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
         let scripts = tempfile::tempdir().unwrap();
         let count = scripts.path().join("count");
         let f = stall_fx(silent_agy(scripts.path(), &count, 2), true, Duration::from_secs(300));
-        let s = seat(&f).await;
+        let s = seat_driving_silences(&f, scripts.path(), 2).await;
         assert!(matches!(&s, crate::council::Stance::Said(t) if t == "a good answer"), "{s:?}");
         assert_eq!(starts(&count), 3, "the first run, one retry, then the next endpoint");
         let r = events_of(&f, "harness.retry");
         assert_eq!(r.len(), 1);
         assert_eq!((r[0].payload["cause"].as_str(), r[0].payload["endpoint"].as_str(), r[0].payload["attempt"].as_i64()), (Some("no_first_event"), Some("agy-sub"), Some(2)));
-        assert!(r[0].payload["reason"].as_str().unwrap().contains("produced no output in 4s"), "{}", r[0].payload);
+        assert!(r[0].payload["reason"].as_str().unwrap().contains("produced no output in 60s"), "{}", r[0].payload);
         let fb = events_of(&f, "harness.fallback");
         assert_eq!(fb.len(), 1);
         assert_eq!((fb[0].payload["from"].as_str(), fb[0].payload["to"].as_str(), fb[0].payload["cause"].as_str()), (Some("agy-sub"), Some("agy-b"), Some("no_first_event")));
@@ -3828,7 +3880,7 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
         let scripts = tempfile::tempdir().unwrap();
         let count = scripts.path().join("count");
         let f = stall_fx(silent_agy(scripts.path(), &count, 1), true, Duration::from_secs(300));
-        assert!(matches!(seat(&f).await, crate::council::Stance::Said(t) if t == "a good answer"));
+        assert!(matches!(seat_driving_silences(&f, scripts.path(), 1).await, crate::council::Stance::Said(t) if t == "a good answer"));
         assert_eq!((starts(&count), events_of(&f, "harness.retry").len(), events_of(&f, "harness.fallback").len()), (2, 1, 0));
         assert_eq!(f.engine.pool.state("agy-sub", "gemini-3.8-flash-low"), crate::pool::State::Available);
     }
@@ -3838,7 +3890,7 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
         let scripts = tempfile::tempdir().unwrap();
         let count = scripts.path().join("count");
         let f = stall_fx(silent_agy(scripts.path(), &count, 5), false, Duration::from_secs(300));
-        assert!(matches!(seat(&f).await, crate::council::Stance::Abstained(r) if r.contains("produced no output in 4s")));
+        assert!(matches!(seat_driving_silences(&f, scripts.path(), 2).await, crate::council::Stance::Abstained(r) if r.contains("produced no output in 60s")));
         assert_eq!((starts(&count), events_of(&f, "harness.retry").len(), events_of(&f, "harness.fallback").len()), (2, 1, 0));
         assert_eq!(f.engine.pool.state("agy-sub", "gemini-3.8-flash-low"), crate::pool::State::Available, "the only endpoint is not taken away");
     }
@@ -3847,10 +3899,11 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
     async fn a_run_that_produced_an_event_and_then_went_quiet_is_not_retried() {
         let scripts = tempfile::tempdir().unwrap();
         let count = scripts.path().join("count");
-        // It says something, then nothing: the idle clock (here four seconds) kills it, and it is no stall: no retry, no next endpoint.
-        let prog = fake_cli(scripts.path(), &format!("n=$(cat '{c}' 2>/dev/null || echo 0)\necho $((n+1)) > '{c}'\necho '{{\"event\":\"init\",\"init\":{{}}}}'\nsleep 30", c = count.display()));
-        let f = stall_fx(prog, true, Duration::from_secs(4));
-        assert!(matches!(seat(&f).await, crate::council::Stance::Abstained(r) if r.contains("stopped responding")));
+        // It says something, then nothing: the idle clock (here thirty seconds) kills it, and it is no stall: no retry, no next
+        // endpoint. The event is in the pipe before the mark is written, so the engine reads it before the paused clock can jump.
+        let prog = fake_cli(scripts.path(), &format!("n=$(cat '{c}' 2>/dev/null || echo 0)\nn=$((n+1))\necho $n > '{c}'\necho '{{\"event\":\"init\",\"init\":{{}}}}'\n: > '{m}/silent-'$n\nsleep 600", c = count.display(), m = scripts.path().display()));
+        let f = stall_fx(prog, true, Duration::from_secs(30));
+        assert!(matches!(seat_driving_silences(&f, scripts.path(), 1).await, crate::council::Stance::Abstained(r) if r.contains("stopped responding")));
         assert_eq!((starts(&count), events_of(&f, "harness.retry").len(), events_of(&f, "harness.fallback").len()), (1, 0, 0));
         assert_eq!(receipts(&f), vec![("agy-sub".into(), None)]);
     }
@@ -4422,14 +4475,7 @@ echo "$answer" > '{answer_file}'
             let (f, _s) = fixture(&body, |_| {});
             use_harness_profile(&f, &format!("[harness.claude]\nbridge = false\napprovals = \"{}\"\nnative_tools = [\"WebSearch\"]\n", if delegated { "delegate" } else { "delphi" }));
             let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Find the changelog").await }) };
-            let mut card = None;
-            for _ in 0..400 {
-                if let Some(c) = f.engine.broker.pending().into_iter().find(|c| c.tool == "harness_outbound") {
-                    card = Some(c);
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            let card = crate::testkit::pending_card_where(&f, |c| c.tool == "harness_outbound").await;
             let card = card.expect("a card for the web search");
             assert_eq!(card.tier, want, "delegated={}", delegated);
             f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
@@ -4528,13 +4574,9 @@ echo "$answer" > '{answer_file}'
 
     /// Waits for the one pending card of this tool and returns it (or panics: a card that never comes is the failure).
     async fn pending_card(f: &Fx, tool: &str) -> crate::approval::Request {
-        for _ in 0..400 {
-            if let Some(c) = f.engine.broker.pending().into_iter().find(|c| c.tool == tool) {
-                return c;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("no pending `{}` card; pending: {:?}", tool, f.engine.broker.pending().iter().map(|c| c.tool.clone()).collect::<Vec<_>>());
+        crate::testkit::pending_card_where(f, |c| c.tool == tool)
+            .await
+            .unwrap_or_else(|| panic!("no pending `{}` card; pending: {:?}", tool, f.engine.broker.pending().iter().map(|c| c.tool.clone()).collect::<Vec<_>>()))
     }
 
     /// `specs/103` §6 `a_marked_tasks_web_query_is_asked_about_and_an_unmarked_one_is_not` (M2, §7.1 OD-1): a task that read a private entry is
@@ -4784,14 +4826,7 @@ echo "$answer" > '{answer_file}'
         let (f, _s) = fixture(&body, |_| {});
         use_harness_profile(&f, "[harness.claude]\nclaudeai_connectors = true\n");
         let task = { let e = f.engine.clone(); let m = f.m.clone(); tokio::spawn(async move { e.run_task(&m, "architect", "Tell Slack").await }) };
-        let mut card = None;
-        for _ in 0..400 {
-            if let Some(c) = f.engine.broker.pending().into_iter().find(|c| c.tool == "harness_connector") {
-                card = Some(c);
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        let card = crate::testkit::pending_card_where(&f, |c| c.tool == "harness_connector").await;
         let card = card.expect("a Red card for the unlisted connector tool");
         assert_eq!(card.tier, ApprovalTier::Red);
         f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Deny { reason: "no".into() }, "console-1").unwrap();

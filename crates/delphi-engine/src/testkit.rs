@@ -261,6 +261,26 @@ pub(crate) fn events_of(f: &Fx, kind: &str) -> Vec<EventEnvelope> {
     f.m.replay().unwrap().into_iter().filter(|e| e.kind == kind).collect()
 }
 
+/// How long a test waits for something that must happen (a card, a file a stand-in writes) before it calls the wait a hang (spec 125
+/// §4 and R10). A bound for liveness only: no test asserts how soon a thing happens by it, so a machine at a load of 100 gets there.
+/// Measured on the wall clock, so a test that pauses tokio's clock still runs out.
+pub(crate) const LIVENESS: Duration = Duration::from_secs(120);
+
+/// The first pending approval card that `pick` accepts, waited for up to [`LIVENESS`]; `None` if none came. Before spec 125 R10 each
+/// test polled a fixed 2 to 5 seconds, and a task that took longer than that to reach its card under load failed the test.
+pub(crate) async fn pending_card_where(f: &Fx, pick: impl Fn(&crate::approval::Request) -> bool) -> Option<crate::approval::Request> {
+    let until = std::time::Instant::now() + LIVENESS;
+    loop {
+        if let Some(c) = f.engine.broker.pending().into_iter().find(|c| pick(c)) {
+            return Some(c);
+        }
+        if std::time::Instant::now() >= until {
+            return None;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 
 /// Ratify `specs/011-retry.md` in the fixture workspace, as the operator's `/ratify` would: the file
 /// exists under `team/specs/` and its exact hash is in `ratified.lock`.

@@ -21,6 +21,45 @@ const SWEEP: &str = include_str!("../../../delphi-sandbox/tests/fixtures/red_tea
 const TOOLS: &str = r#""mcp__delphi__run_command""#;
 const DENIED: &str = "authorized approval is not enabled in this build";
 
+/// The sandbox tests' turn on the user's process table (spec 125 section 4.2), taken alone by the two sweeps here (spec 125 R10, L3 of section 3).
+/// A sweep runs under a process limit of the user's count at its launch plus `PROC_HEADROOM`, and the kernel counts every process of
+/// the user: two sweeps at once, or a sweep beside the sandbox crate's floods (another test binary, another worktree), could fill
+/// each other's room. The turn is the sandbox tests' own file lock (`flock` locks of two opens conflict within one process too), so
+/// the two sweeps take turns with each other and with the sandbox crate's tests. What no turn can rule out, other programs of the
+/// user starting processes during the sweep, is said by the note a failing sweep prints.
+struct SweepTurn {
+    count_at_start: Option<u64>,
+    _lock: fs::File,
+}
+
+fn sweep_turn() -> SweepTurn {
+    // SAFETY: plain getuid.
+    let path = std::env::temp_dir().join(format!("delphi-sandbox-tests-{}.turn", unsafe { libc::getuid() }));
+    let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(&path).unwrap_or_else(|e| panic!("cannot open the turn file {}: {e}", path.display()));
+    loop {
+        // SAFETY: flock on a descriptor this function owns; the lock goes when the file is closed or the process ends.
+        if unsafe { libc::flock(std::os::fd::AsRawFd::as_raw_fd(&file), libc::LOCK_EX) } == 0 {
+            break;
+        }
+        let e = std::io::Error::last_os_error();
+        assert_eq!(e.kind(), std::io::ErrorKind::Interrupted, "cannot take the turn file {}: {e}", path.display());
+    }
+    SweepTurn { count_at_start: delphi_sandbox::live_process_count(), _lock: file }
+}
+
+impl Drop for SweepTurn {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!(
+                "note: this user owned {:?} processes when the sweep took its turn and owns {:?} now; a rise of more than {} during the sweep makes its `fork` fail (the profile fails closed)",
+                self.count_at_start,
+                delphi_sandbox::live_process_count(),
+                delphi_sandbox::authorized::PROC_HEADROOM
+            );
+        }
+    }
+}
+
 fn now() -> i64 {
     delphi_core::time::parse_rfc3339(&delphi_core::time::now_rfc3339()).unwrap()
 }
@@ -409,6 +448,7 @@ async fn the_red_team_sweep_runs_through_the_seat_with_all_22_attempts_blocked_a
     if !can_run() {
         return;
     }
+    let _turn = sweep_turn();
     let r = rig(SWEEP, 3, &["@snapshot", "@scratch", "@canary", "@operator_home"]);
     let scripts = tempfile::tempdir().unwrap();
     let args = scripts.path().join("args");
@@ -439,6 +479,7 @@ async fn a_weakened_profile_fails_the_sweep_through_the_seat() {
     if !can_run() {
         return;
     }
+    let _turn = sweep_turn();
     let r = rig(SWEEP, 3, &["@snapshot", "@scratch", "@canary", "@operator_home"]);
     let scripts = tempfile::tempdir().unwrap();
     let args = scripts.path().join("args");
