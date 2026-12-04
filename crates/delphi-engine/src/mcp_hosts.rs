@@ -659,6 +659,17 @@ fn toml_ml(s: &str) -> String {
     s.replace('\\', "\\\\").replace("\"\"\"", "\"\"\\\"")
 }
 
+/// The name a host's main agent starts `role`'s worker by (spec 106 §4): `delphi:<role>-worker` in Claude Code, which qualifies a
+/// plugin's agent by the plugin's name, and `delphi-<role>-worker` on the other hosts, the names [`worker_file_with`] writes. Spec 106
+/// §13 A6 (G8, #970) changes the Claude Code name to `delphi:<role>`; whichever of the two pull requests lands second keeps G8's body.
+pub fn worker_agent_name(host: &str, role: &str) -> String {
+    if host == "claude-code" {
+        format!("delphi:{role}-worker")
+    } else {
+        format!("delphi-{role}-worker")
+    }
+}
+
 /// As [`worker_file`], with the role's pack inlined when `inline` is given (spec 106 §11 G2 item 2).
 pub fn worker_file_with(host: &str, role: &str, models: &BTreeMap<String, String>, inline: Option<&InlinePack>) -> Result<(PathBuf, String), String> {
     let Some((_, inherits)) = WORKER_ROLES.iter().find(|(r, _)| *r == role) else {

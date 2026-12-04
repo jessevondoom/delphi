@@ -139,6 +139,13 @@ pub fn worker_of(role: &str, locus: &str, servable: bool) -> Option<String> {
     (servable && matches!(locus, "host" | "either")).then(|| format!("{role}-worker"))
 }
 
+/// The name the briefing gives a role's worker (§2 item 1, §8.3 item 1): the worker of `specs/106` as the calling host starts it
+/// ([`crate::mcp_hosts::worker_agent_name`]), when [`worker_of`] says the role has one. A host Delphi cannot place gets the name the
+/// hosts other than Claude Code share.
+pub fn worker_name(role: &str, locus: &str, servable: bool, host: Option<&str>) -> Option<String> {
+    worker_of(role, locus, servable).map(|_| crate::mcp_hosts::worker_agent_name(host.unwrap_or(""), role))
+}
+
 /// The roster (§2 item 1): the canonical roles at or above the adopt threshold, best first, at most five, with the roles the task
 /// names leading (§8.2 item 4); the orchestrator alone when none reaches it and none is named.
 pub fn roster(routed: &crate::route_any::Routed, roles: &[crate::mcp_packs::RoleInfo]) -> (Vec<Seat>, bool) {
@@ -165,15 +172,17 @@ fn asks_who_or_how(task: &str) -> bool {
 
 /// The suggestion that hands the top role the work (§8.3 item 1): its worker or its pack on the host, or `request_help` with it as the
 /// target when it runs only inside Delphi.
-fn hand_on(top: &Seat) -> Value {
+fn hand_on(top: &Seat, host: Option<&str>) -> Value {
+    let worker = worker_name(&top.role, &top.locus, top.servable, host);
     let who = if top.named {
         format!("the operator named the {}: the {} answers, not the orchestrator", top.role, top.role)
     } else if top.research {
-        return json!({"tool": "get_agent", "role": top.role, "worker": worker_of(&top.role, &top.locus, top.servable), "why": format!("the task asks for research: the {} takes it by default, in this host. Start the {}-worker subagent, or adopt its pack with get_agent; it answers under its own display line", top.role, top.role)});
+        let start = worker.as_ref().map(|w| format!("Start the {w} subagent, or adopt")).unwrap_or_else(|| "Adopt".into());
+        return json!({"tool": "get_agent", "role": top.role, "worker": worker, "why": format!("the task asks for research: the {} takes it by default, in this host. {start} its pack with get_agent; it answers under its own display line", top.role)});
     } else {
         format!("the {} fits this task best: it does the work, not the orchestrator", top.role)
     };
-    match worker_of(&top.role, &top.locus, top.servable) {
+    match worker {
         Some(w) => json!({"tool": "get_agent", "role": top.role, "worker": w, "why": format!("{who}. Start the {w} subagent for its own context (a review, a second opinion, a long task), or adopt its pack with get_agent for a short answer; it answers under its own display line")}),
         None => json!({"tool": "request_help", "role": top.role, "suggested_target": top.role, "why": format!("{who}. It runs only inside Delphi: ask with request_help and suggested_target {}", top.role)}),
     }
@@ -181,10 +190,11 @@ fn hand_on(top: &Seat) -> Value {
 
 /// The fixed-form suggestions (§2 item 9, as amended by §8.3 item 1), at most three, each naming a tool and why. When the roster is not
 /// the orchestrator alone, the first hands the top role the work.
-pub fn next(task: &str, seats: &[Seat], alone: bool, trigger: &str, pointers_above_floor: bool) -> Vec<Value> {
+/// `host` is the calling host's ID (`mcp_hosts::host_of_client`), which names the worker as that host starts it.
+pub fn next(task: &str, seats: &[Seat], alone: bool, trigger: &str, pointers_above_floor: bool, host: Option<&str>) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     if let Some(top) = seats.first().filter(|_| !alone) {
-        out.push(hand_on(top));
+        out.push(hand_on(top, host));
     }
     let named = seats.iter().any(|s| s.named || s.research);
     let tie = !alone && !named && seats.len() >= 2 && seats.windows(2).any(|p| (p[0].confidence - p[1].confidence).abs() <= TIE);
@@ -278,13 +288,13 @@ pub fn fit(out: &mut Value) {
     }
 }
 
-/// The roster as JSON, each seat with its tier (§8.7 item 2).
-pub fn roster_json(seats: &[Seat], alone: bool, ambiguity: &str, blast: &str, trigger: &str) -> Vec<Value> {
+/// The roster as JSON, each seat with its tier (§8.7 item 2) and its worker as `host` starts it.
+pub fn roster_json(seats: &[Seat], alone: bool, ambiguity: &str, blast: &str, trigger: &str, host: Option<&str>) -> Vec<Value> {
     seats
         .iter()
         .map(|s| {
             let (tier, tier_reason) = seat_tier(&s.default_tier, ambiguity, blast, trigger);
-            let mut v = json!({"role": s.role, "why": flat(&s.why, 200), "locus": s.locus, "confidence": ((s.confidence * 100.0).round() / 100.0) as f64, "worker": worker_of(&s.role, &s.locus, s.servable), "tier": tier, "tier_reason": tier_reason});
+            let mut v = json!({"role": s.role, "why": flat(&s.why, 200), "locus": s.locus, "confidence": ((s.confidence * 100.0).round() / 100.0) as f64, "worker": worker_name(&s.role, &s.locus, s.servable, host), "tier": tier, "tier_reason": tier_reason});
             if alone {
                 v["alone"] = json!(true);
             }
@@ -360,24 +370,37 @@ mod tests {
         assert_eq!(worker_of("x", "host", false), None);
         let s = |r: &str, c: f32| Seat { role: r.into(), why: String::new(), locus: "either".into(), confidence: c, servable: true, named: false, research: false, default_tier: "workhorse".into() };
         let tools = |v: Vec<Value>| v.iter().map(|x| x["tool"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-        assert_eq!(tools(next("Tune the cache", &[s("builder", 0.7), s("architect", 0.68)], false, "none", true)), ["get_agent", "request_help"]);
-        assert_eq!(tools(next("Who should own the cache?", &[s("builder", 0.9)], false, "panel", false)), ["get_agent", "request_help", "council_open"]);
-        assert_eq!(tools(next("Tune the cache", &[s("builder", 0.9)], false, "none", true)), ["get_agent"]);
-        assert!(next("Tune the cache", &[s("orchestrator", 0.0)], true, "none", true).is_empty(), "alone: the orchestrator carries it");
-        // §8.3 item 1: the hand-on names the worker; a named role says so and suppresses the tie rule; an inside role goes by request_help.
-        let first = &next("Tune the cache", &[s("builder", 0.9)], false, "none", true)[0];
-        assert_eq!((first["role"].as_str(), first["worker"].as_str()), (Some("builder"), Some("builder-worker")));
+        assert_eq!(tools(next("Tune the cache", &[s("builder", 0.7), s("architect", 0.68)], false, "none", true, None)), ["get_agent", "request_help"]);
+        assert_eq!(tools(next("Who should own the cache?", &[s("builder", 0.9)], false, "panel", false, None)), ["get_agent", "request_help", "council_open"]);
+        assert_eq!(tools(next("Tune the cache", &[s("builder", 0.9)], false, "none", true, None)), ["get_agent"]);
+        assert!(next("Tune the cache", &[s("orchestrator", 0.0)], true, "none", true, None).is_empty(), "alone: the orchestrator carries it");
+        // §8.3 item 1: the hand-on names the worker as the calling host starts it (spec 106 §4, §13 A6), in the field and in `why`;
+        // a named role says so and suppresses the tie rule; an inside role goes by request_help.
+        let name = crate::mcp_hosts::worker_agent_name;
+        for (host, h) in [(Some("claude-code"), "claude-code"), (Some("copilot"), "copilot"), (Some("codex"), "codex"), (None, "")] {
+            let first = &next("Tune the cache", &[s("builder", 0.9)], false, "none", true, host)[0];
+            assert_eq!((first["role"].as_str(), first["worker"].as_str()), (Some("builder"), Some(name(h, "builder").as_str())), "{host:?}");
+            assert!(first["why"].as_str().unwrap().contains(&format!("Start the {} subagent", name(h, "builder"))), "{first}");
+        }
+        assert_eq!(name("claude-code", "builder").split_once(':').map(|p| p.0), Some("delphi"), "Claude Code qualifies a plugin's agent");
+        assert_eq!(name("copilot", "builder"), "delphi-builder-worker");
         let mut named = s("strategist", 0.3);
         named.named = true;
-        let n = next("strategist review", &[named, s("architect", 0.31)], false, "none", true);
+        let n = next("strategist review", &[named, s("architect", 0.31)], false, "none", true, None);
         assert_eq!(tools(n.clone()), ["get_agent"]);
         assert!(n[0]["why"].as_str().unwrap().contains("the operator named the strategist"), "{}", n[0]);
         let inside = Seat { role: "validator".into(), why: String::new(), locus: "inside".into(), confidence: 0.8, servable: true, named: false, research: false, default_tier: "workhorse".into() };
         let mut scout = s("scout", 0.2);
         scout.research = true;
-        let r = &next("research churn benchmarks", &[scout], false, "research", true)[0];
-        assert!(r["worker"] == "scout-worker" && r["why"].as_str().unwrap().contains("asks for research"), "{r}");
-        let v = &next("Check the claims", &[inside], false, "none", true)[0];
+        let r = &next("research churn benchmarks", &[scout], false, "research", true, Some("claude-code"))[0];
+        let w = name("claude-code", "scout");
+        assert!(r["worker"] == w.as_str() && r["why"].as_str().unwrap().contains("asks for research") && r["why"].as_str().unwrap().contains(&format!("Start the {w} subagent")), "{r}");
+        // A research default with no worker (not servable here) names no subagent.
+        let mut scout = s("scout", 0.2);
+        (scout.research, scout.servable) = (true, false);
+        let r = &next("research churn benchmarks", &[scout], false, "research", true, Some("claude-code"))[0];
+        assert!(r["worker"].is_null() && !r["why"].as_str().unwrap().contains("subagent") && r["why"].as_str().unwrap().contains("Adopt its pack"), "{r}");
+        let v = &next("Check the claims", &[inside], false, "none", true, None)[0];
         assert_eq!((v["tool"].as_str(), v["suggested_target"].as_str()), (Some("request_help"), Some("validator")));
         assert_eq!(query_of("Fix the flaky test in the pager and the pager's cache"), "fix flaky test pager cache");
     }
@@ -396,7 +419,9 @@ mod tests {
         assert_eq!(answering(std::slice::from_ref(&seat), false), "strategist: the operator named it");
         seat.named = false;
         assert!(answering(std::slice::from_ref(&seat), false).contains("fits the task best (confidence 0.30)"));
-        let v = roster_json(&[seat], false, "high", "module", "none");
-        assert_eq!((v[0]["tier"].as_str(), v[0]["worker"].as_str()), (Some("frontier"), Some("strategist-worker")));
+        let v = roster_json(std::slice::from_ref(&seat), false, "high", "module", "none", Some("copilot"));
+        assert_eq!((v[0]["tier"].as_str(), v[0]["worker"].as_str()), (Some("frontier"), Some("delphi-strategist-worker")));
+        let v = roster_json(&[seat], false, "high", "module", "none", Some("claude-code"));
+        assert_eq!(v[0]["worker"].as_str(), Some(crate::mcp_hosts::worker_agent_name("claude-code", "strategist").as_str()));
     }
 }
