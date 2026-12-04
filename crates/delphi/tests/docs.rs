@@ -753,6 +753,28 @@ fn the_plugin_and_marketplace_files_are_what_the_release_generates() {
     std::fs::write(scratch.path().join("ecosystem/README.md"), "edited by hand").unwrap();
     let c = Command::new(DELPHI).args(["docs", "ecosystem", "--check", "--repo", scratch.path().to_str().unwrap()]).output().unwrap();
     assert!(!c.status.success(), "a hand edit must fail the check");
+
+    // Spec 106 §13 A6-AC7: the Claude Code workers carry the role ID, the seats moved aside, and no file from before A6 is left.
+    let agents = repo.join("ecosystem/claude-code/delphi/agents");
+    let names: Vec<String> = std::fs::read_dir(&agents).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    for role in ["orchestrator", "architect", "builder", "scout", "investigator", "strategist", "red-team", "writer", "validator", "administrator", "assistant", "advocate"] {
+        let t = std::fs::read_to_string(agents.join(format!("{role}.md"))).unwrap_or_else(|_| panic!("{role}: no worker file"));
+        assert!(t.starts_with(&format!("---\nname: {role}\n")), "{role}");
+    }
+    for seat in ["architect", "red-team", "strategist", "builder"] {
+        assert!(std::fs::read_to_string(agents.join(format!("{seat}-seat.md"))).unwrap().starts_with(&format!("---\nname: {seat}-seat\n")), "{seat}");
+    }
+    assert!(!names.iter().any(|n| n.ends_with("-worker.md")), "a worker file from before A6 is left: {names:?}");
+    assert_eq!(names.len(), 16, "twelve workers and four seats: {names:?}");
+}
+
+/// Spec 106 §13 A6-AC9: the command reference and the host guide name the new Claude Code worker name and not the old one.
+#[test]
+fn a6_the_reference_and_the_guide_name_the_role_named_worker() {
+    let cli = std::fs::read_to_string(root().join("docs/reference/cli.md")).unwrap();
+    assert!(cli.contains("`delphi:<role>` from the plugin") && cli.contains("`delphi:<role>-seat`"), "regenerate docs/reference/cli.md");
+    let guide = std::fs::read_to_string(root().join("docs/guides/using-delphi-from-other-tools.md")).unwrap();
+    assert!(guide.contains("`delphi:<role>` from the plugin") && guide.contains("`<display name>: <task>`") && guide.contains("`delphi:<role>-seat`"));
 }
 
 #[test]
