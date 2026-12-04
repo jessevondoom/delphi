@@ -768,6 +768,16 @@ fn the_plugin_and_marketplace_files_are_what_the_release_generates() {
     assert_eq!(names.len(), 16, "twelve workers and four seats: {names:?}");
 }
 
+/// Spec 106 §13 A6-AC8: `AGENTS.md` states the task-description convention for a role's subagent, with a placeholder and no theme
+/// name (the repository lint fails a theme name in any `.md` outside `themes/`).
+#[test]
+fn a6_agents_md_states_the_subagent_description_convention() {
+    let t = std::fs::read_to_string(root().join("AGENTS.md")).unwrap();
+    let line = t.lines().find(|l| l.contains("delphi:<role>")).expect("AGENTS.md names the Claude Code worker `delphi:<role>`");
+    assert!(line.contains("`<display name>: <task>`") && line.contains("specs/106"), "{line}");
+    assert!(line.contains("never") && line.contains("theme"), "the display name stays out of files and names: {line}");
+}
+
 /// Spec 106 §13 A6-AC9: the command reference and the host guide name the new Claude Code worker name and not the old one.
 #[test]
 fn a6_the_reference_and_the_guide_name_the_role_named_worker() {
