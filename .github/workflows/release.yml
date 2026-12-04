@@ -1,8 +1,8 @@
 name: release
 
 # Push a tag like v0.2.0 (it must match the version in crates/delphi/Cargo.toml and be a commit on main) to build,
-# publish and attest binaries for macOS (arm64, x86_64) and Linux (x86_64, arm64). A separate job then updates the
-# Homebrew formula on main, and another moves the `stable` branch, which host plugin marketplaces follow, to the tag. Actions are pinned to commit SHAs; the Rust toolchain is pinned by rust-toolchain.toml.
+# publish and attest binaries for macOS (arm64, x86_64) and Linux (x86_64, arm64). A separate job then opens a pull
+# request that updates the Homebrew formula on main (main's ruleset refuses a direct push), and another moves the `stable` branch, which host plugin marketplaces follow, to the tag. Actions are pinned to commit SHAs; the Rust toolchain is pinned by rust-toolchain.toml.
 # On the two macOS targets the desktop app (Delphi.app) is checked, built and packed into the same tarball (specs/122 section 2);
 # this workflow is the only place it is built: CI and the dev channel never build it.
 #
@@ -298,13 +298,17 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes
 
   formula:
-    # Its own job: the only one that can write to main, and it runs no third-party action.
+    # Its own job, and it runs no third-party action. It cannot push to main: the `main branch protection` ruleset requires
+    # the `ci-gate` check, so a direct push is refused (GH013; 0.6.7 and 0.6.8 failed that way). It pushes the formula commit
+    # to `release/brew-<version>` and opens a pull request, which it never merges or queues: the operator merges it.
+    # `contents: write` pushes the branch; `pull-requests: write` opens the pull request.
     if: github.event_name == 'push'
     needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -365,10 +369,36 @@ jobs:
           } > Formula/delphi.rb
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="release/brew-$ver"
+          # A rerun after the pull request was opened has nothing left to do.
+          if [ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]; then
+            echo "a pull request from $branch is already open"; exit 0
+          fi
           git add Formula/delphi.rb
-          git commit -m "brew: delphi $ver" || exit 0
-          git pull --rebase origin main
-          git push origin HEAD:main
+          # `delphi merge` takes only a commit with an Implements-Spec trailer; the formula belongs to specs/076.
+          printf '%s\n' "brew: delphi $ver" "" \
+            "Written by the release workflow's formula job from the published" \
+            "$tag release's .sha256 files." "" \
+            "Implements-Spec: specs/076-private-repo-distribution.md" > "$RUNNER_TEMP/msg"
+          git commit -F "$RUNNER_TEMP/msg" || { echo "the formula on main is already $ver"; exit 0; }
+          # Never forced: a branch left by an earlier attempt already holds this formula, so it is used as it is.
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch already exists; opening the pull request from it"
+          else
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          {
+            echo "Updates \`Formula/delphi.rb\` to $ver. The URLs point at the $tag release assets, and the checksums come from"
+            echo "that published release's \`.sha256\` files (the job refuses any that is not 64 hex digits)."
+            echo
+            echo "Opened by the release workflow's formula job, which cannot push to main (the ruleset requires \`ci-gate\`)."
+            echo "It does not merge or queue this pull request: the operator merges it. \`Formula/delphi.rb\` is not on the"
+            echo "docs fast path, so it takes the full CI."
+            echo
+            echo "A pull request opened with the workflow's token starts no workflows, so CI has not run yet: close and"
+            echo "reopen this pull request (or push to its branch) to start it."
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --base main --head "$branch" --title "brew: delphi $ver" --body-file "$RUNNER_TEMP/body.md"
 
   channel:
     # specs/074 section 10.4: `stable` is the branch a host's plugin marketplace follows (`jessevondoom/delphi#stable`), so
