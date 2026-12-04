@@ -24,7 +24,7 @@
 use delphi_core::event::EventEnvelope;
 use delphi_core::log::replay;
 use delphi_engine::customize::{self, Lesson, LessonEntry, Provenance};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub use delphi_engine::teach::{ledger_dir, TAUGHT, UNLEARNED};
 use delphi_engine::teach::open_ledger;

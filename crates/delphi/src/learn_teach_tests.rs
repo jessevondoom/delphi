@@ -316,7 +316,7 @@ fn learn_lessons_lists_what_a_role_carries_with_its_provenance_and_age() {
     assert!(all.contains("\nbuilder: 2 lesson(s), pack_hash "), "{all}");
     let at = |s: &str| all.find(s).unwrap_or_else(|| panic!("{s}: {all}"));
     assert!(at("L-O-001") < at("L-W-001"), "operator scope first, as the pack reads them");
-    assert!(all.contains("goal: the docs test fails in CI otherwise · origin: operator-terminal · since ") && all.contains("(0 day(s)) · from teach/"), "{all}");
+    assert!(all.contains("goal: the docs test fails in CI otherwise · origin: operator-terminal (typed by the operator) · since ") && all.contains("(0 day(s)) · from teach/"), "{all}");
     assert!(all.contains("goal: none given · origin: operator-terminal"), "{all}");
     assert!(all.contains("served: not counted yet"), "{all}");
     assert!(ledger_dir(&f.ws.home, &f.ws.dir, "operator").starts_with(&f.ws.home) && replay(&ledger_dir(&f.ws.home, &f.ws.dir, "operator")).unwrap().len() == 1, "an operator lesson is recorded beside the operator's files");
