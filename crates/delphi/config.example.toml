@@ -641,6 +641,7 @@ default_peer_trust_ceiling = "federated_peer"
 # env_allow = []                       # extra environment variable NAMES passed to the CLI (for example "AWS_PROFILE"); never values
 # max_prompt_bytes = 150000            # (any [harness.*] block) the most bytes of prompt a seat is sent; over it, files given as pointers are shortened (specs/131)
 # path = "/opt/claude/bin/claude"      # (any [harness.*] block) where the CLI is installed; `delphi doctor` proposes it (specs/137)
+# native_sandbox = "unattended"        # (any [harness.*] block) the CLI's own sandbox for every seat but the interactive one; "always" or "never" (specs/137 §4.3)
 # [harness]
 # connector_settle_secs = 10           # how long a span waits for the account's connectors to finish loading before its first turn
 # first_event_secs = 90                # a CLI run with no event at all by then is killed, tried once more, then moved to the family's next
