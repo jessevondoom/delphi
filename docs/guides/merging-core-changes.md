@@ -16,6 +16,19 @@ How a pull request to Delphi's own repository goes from "ready" to "merged and c
 | S12 (§11, this page) | this guide's §11 parts, the builder skill's row and eval fixture, the repository setting as your step |
 | S26, S27 (§16) | "no checks yet" is pending while waiting and never green; a binary whose spec compiler is not the tree's refuses to compile or judge `compiled/specs/` |
 | S30 (§18) | only the newest run of each workflow on the current head is judged; entries of a superseded run or another head are left out and named |
+| S32 to S36 (§20) | no strict mode: a PR that is only behind merges on its own green CI and is refreshed only on a conflict; PR CI runs Linux only, macOS on `main` and rollups; a fast path for spec and docs PRs; the gate-changing list narrowed; the builder's skills |
+
+## Since 2026-12-03: no strict mode (spec 094 §20)
+
+The operator turned GitHub's strict mode off ("yeah i hate strict mode so absolutely let's ditch it"). What that changes, read this before the older sections below:
+
+- **Behind is fine.** A PR merges when its own CI on its own head is green, even if `main` has moved since. `delphi merge` no longer refuses a head that is behind and no longer refreshes it; `merge queue` and `merge status` only say the count. `main`'s own CI after each merge catches a rare clash in meaning, and the fix is a revert. A set of PRs that is risky together goes through a rollup (`--batch`), which is tested as one.
+- **Refresh only on a conflict.** `<PR>`, `--all` and `--auto` refresh a PR only when GitHub says it conflicts (`DIRTY`) and nothing else is wrong with it; everything in "Refresh and wait" below then holds with "behind" read as "conflicts". A rollup that is behind merges; one that conflicts is built again.
+- **PR CI runs Linux only.** macOS runs on every push to `main` and on rollup PRs (`delphi-rollup/*`). `ci-gate` accepts macOS skipped on an ordinary PR, requires it on a ready rollup and on `main`.
+- **The fast path.** A PR that only adds or modifies `specs/**/*.md`, `compiled/**`, `missions/**/*.md`, guides under `docs/` (not `docs/reference/`), `README.md`, `CHANGELOG.md` or `changelog.d/*.md` skips the cargo test jobs, Clippy, the UI and sandbox suites; it runs the repo lint and the spec checks and merges in minutes.
+- **A spec on `main` before its slices.** Branch a slice from `origin/main` after its spec PR has merged. Never stack it on a spec branch.
+- **The terminal-only list** is now `.github/**`, `GOVERNANCE.md`, `REVIEW.md`, `merge-gates.toml`, `crates/delphi/src/merge/**`, `deny.toml`, the ratchet tests (`must_run.rs`, `home_isolation.rs`, `deny_policy.rs`, `app_grants.toml`, `service_gates_tests.rs`). `AGENTS.md`, `CONTRIBUTING.md`, `spawn_sites.toml`, `context/heuristics.md` and skills merge on your words in chat.
+- **Your step:** the ruleset call under "The repository setting" with `"strict_required_status_checks_policy":false`.
 
 **Never run against real GitHub.** Everything from S9 on is proven by tests with a fake forge and by fixture repositories with a local bare remote, and by nothing else. The compare call (`behind_by`), a real refresh push, a real wait on real checks, the base check against the real `main`, and the `gh pr create` of `repair-base` have not run against GitHub. The live rehearsal of spec 094 §11.10 V5 (two scratch spec PRs through `delphi merge --all`, with you present) and the V3 replay of 2026-11-20 have not been done. Treat the first real runs as that rehearsal: watch them, and fall back to the native route if one misbehaves.
 
@@ -34,7 +47,9 @@ delphi merge --all        merge every queued PR, oldest first
 
 The command derives the head commit, base commit, changed paths, the linked spec's blob hash, the checks and mergeability. It refuses unless the PR is queued, not a draft, mergeable, all checks pass, the spec is approved and the head contains the base tip (freshness, below; a behind PR that is otherwise ready is refreshed rather than refused, S11). CI, `delphi lint`, spec linkage and the `REVIEW.md` audit still run; an approval never replaces them.
 
-### Freshness (S9)
+### Freshness (S9; retired by §20)
+
+*Since spec 094 §20 (2026-12-03) a PR that is behind is no longer refused; this section is kept for the history.*
 
 CI tests a PR against the base as it was at the PR's last push, and nothing runs again when the base moves. Two spec PRs that each change the compiled index's count line from 136 to 137 merge with no conflict, and `main` then says 137 where there are 138 specs (this broke `main` on 2026-11-20). So the command also refuses a PR whose head does not contain the base tip: it asks GitHub's compare API how far the head is behind (`behind_by`, not `mergeStateStatus`, which says `BEHIND` only under strict branch protection). The refusal gives the count and says what to do: refresh the branch (`delphi merge refresh <PR>`) and wait for CI on the new head. A failed compare is a failure, never a pass. The rule applies to every PR, gate-changing ones included, and `--dry-run` and `merge status` show it. `merge queue` does not require freshness: the queue is advice, and it says when a PR it queues is behind. In a batch (`--all`, `--auto`), every PR after the first merge is behind; the merge command refreshes it and waits (below, S11).
 
@@ -62,7 +77,7 @@ Any other conflicted file, a gate path, more than 10 conflicted files, a failed 
 
 **It needs no approval of its own.** It never merges a PR and has no path to one. It pushes one ordinary commit that changes nothing the PR did not already change, apart from generated files and the groups file. Anyone who may push to the branch may run it, an agent included, as with `merge fix`. CI then runs on the new head, and the PR merges only through `delphi merge` on your word. Cargo.lock and `docs/reference/` conflicts need a build of the merged code, so they go to `merge fix`.
 
-### Refresh and wait inside `delphi merge` (S11)
+### Refresh and wait inside `delphi merge` (S11; since §20, only for a PR that conflicts)
 
 ```
 delphi merge <PR>... [--wait 40m | --no-wait]
@@ -74,7 +89,7 @@ You no longer have to run `refresh` yourself before a merge. When `<PR>` or `--a
 - **The wait.** `--wait <duration>` bounds it per PR: default 40 minutes, at most 4 hours. `--no-wait` refreshes and stops; run the merge again once CI is green.
 - **Two rounds at most.** If the base moves again during the wait, the command refreshes once more. After two refreshes of one PR in one run it stops and says the base kept moving; run it again when the base is quieter.
 - **What it does not refresh.** A PR that is behind and red, or behind with checks still running, is refused as before (a refresh would waste a CI run on a head about to be replaced). A gate-changing PR is never refreshed by the tool. A `--dry-run` never refreshes; `merge status` says which PRs "will be refreshed at merge".
-- **`--all --no-batch` costs about one CI run per PR.** (Since spec 094 §19, two or more PRs batch by default; see Batches below. This is the serial path.) After the first merge every later PR is behind, so each is refreshed and waited for in turn: N PRs take about N CI runs end to end (10 to 25 minutes each on 2026-11-20). That is the price of testing each merge against the tip it lands on. A PR whose refresh is refused is skipped with its reason, and the batch goes on.
+- **`--all --no-batch` costs about one CI run per PR.** (Since spec 094 §19, two or more PRs batch by default; see Batches below. This is the serial path.) Until spec 094 §20 every later PR was behind after the first merge, so each was refreshed and waited for in turn: N PRs took about N CI runs end to end (10 to 25 minutes each on 2026-11-20). Since §20 each merges at its own green head and only one that conflicts is refreshed, so the serial path is quick but tests no PR against the tip it lands on; a batch does. A PR whose refresh is refused is skipped with its reason, and the batch goes on.
 - **`--auto`** refreshes a behind PR and moves on; the PR merges at a later poll once its checks are green. A refresh that fails counts toward the two-errors pause; one that succeeds does not. `--auto` takes no `--wait`: its polls are the wait.
 - **Your approval across a refresh.** A refresh makes a new head, and a new head needs a new record. The record is derived again; your attestation carries over to it only when the same run (or the same `--auto` session) made the refresh, and the ledger row says `carried_from: <old head>`. A head that moved any other way (someone else's refresh, a `merge fix`, a hand commit) needs you again.
 
@@ -100,7 +115,7 @@ delphi merge <PR> <PR>... [--batch=N | --no-batch] [--operator-said "<words>"] [
 delphi merge --auto --batch[=N] [--max-prs 10] [--for 4h] [--idle 30m] [--pause-after-errors 2] [--poll 60s]
 ```
 
-**Batching is the default** (§19, operator, 2026-12-02): `delphi merge` given two or more PRs (named, or two or more queued under `--all`) builds a rollup without `--batch`. `--no-batch` takes the old serial path; one PR (`delphi merge <PR>`) is unchanged; `--auto` batches only with `--batch`. When batching by default, fewer than two PRs that may be batched all take the serial path; after a rollup, the PRs skipped for a reason (gate-changing, red, a draft) and those the build left out take the serial path one at a time, each with its own approval, and PRs left out only because the batch was full wait for your next run. A behind PR is not refreshed for a rollup (the rollup is built on the base tip), so a merge to `main` no longer sends every other PR round CI; the strict ruleset stays on, so the serial path still refreshes a behind PR. PRs that two rounds of bisection did not isolate go through `delphi merge --all --no-batch`.
+**Batching is the default** (§19, operator, 2026-12-02): `delphi merge` given two or more PRs (named, or two or more queued under `--all`) builds a rollup without `--batch`. `--no-batch` takes the old serial path; one PR (`delphi merge <PR>`) is unchanged; `--auto` batches only with `--batch`. When batching by default, fewer than two PRs that may be batched all take the serial path; after a rollup, the PRs skipped for a reason (gate-changing, red, a draft) and those the build left out take the serial path one at a time, each with its own approval, and PRs left out only because the batch was full wait for your next run. A behind PR is not refreshed for a rollup (the rollup is built on the base tip), and since §20 the serial path does not refresh one either: it refreshes only a PR that conflicts with its base (`DIRTY`). A batch's value is one CI run for N PRs, tested together on the tip before they land. PRs that two rounds of bisection did not isolate go through `delphi merge --all --no-batch`.
 
 The serial path costs one CI run per PR. A batch lands up to N (default 4, at most 8) in one: it chooses, in order, PRs that are ready except perhaps for being behind and change no gate (gate-changing PRs are never batched), shows each with its head and spec, and asks you to approve the batch (type `all`; an agent's quote must name every number, or say all/every/each for `--all`). It builds a candidate from the base tip with one merge commit per PR, pushes it plainly to a new `delphi-rollup/<id>` branch and opens a rollup PR whose body carries a manifest (the base commit, each PR's head and spec). CI runs on it as on any PR. Once its checks are green, `ci-gate` included, and every PR in it is still at its approved head, the command merges the rollup with a merge commit at the head it opened and writes `approved` and `merged` ledger rows for each PR in it (`carried_into` the rollup). GitHub marks each PR merged; one it does not mark whose head is in the base is closed with a comment linking the rollup. `--dry-run` only prints the candidate.
 
@@ -119,7 +134,7 @@ The record (`{pr, head_sha, base_sha, paths_hash, spec_blob, checks, attestation
 
 ## The gate-changing class (S3)
 
-Paths that decide what may merge need a human. The list lives in `merge-gates.toml` at the repository root, read from the base branch, never from the PR. It starts as: `.github/**`, `deny.toml`, `GOVERNANCE.md`, `REVIEW.md`, `AGENTS.md`, `context/heuristics.md`, the ratchet tests (`crates/delphi/tests/{spawn_sites.*,must_run.rs,home_isolation.rs,deny_policy.rs}`, `crates/delphi-engine/src/service_gates_tests.rs`), the merge command's own source, and `merge-gates.toml` itself.
+Paths that decide what may merge need a human. The list lives in `merge-gates.toml` at the repository root, read from the base branch, never from the PR. Since spec 094 §20.4 (2026-12-03) it is: `.github/**`, `GOVERNANCE.md`, `REVIEW.md`, the merge command's own source (`crates/delphi/src/merge/**`), `merge-gates.toml` itself, `deny.toml`, the ratchet tests (`must_run.rs`, `home_isolation.rs`, `deny_policy.rs`, `app_grants.toml`, `service_gates_tests.rs`). (Until then it also held `AGENTS.md`, `context/heuristics.md` and `spawn_sites.*`; those now merge on your words in chat.)
 
 Such a PR is never queueable and never merged by `--all` or `--auto`. `delphi merge <PR>` requires a terminal, shows the whole diff, and you type the PR number back. A `chat-quote` is refused.
 
@@ -147,7 +162,7 @@ The flow cannot stop a merge that does not go through it: the GitHub button, or 
 
 As read on 2026-11-23, the repository has one ruleset, "main branch protection" (active, on the default branch, no bypass actors), with two rules: `deletion` and `non_fast_forward`. No status check is required. Nothing in this slice changes it.
 
-**Require one check: `ci-gate`.** CI has a final job, `ci-gate` (spec 094 §12), that needs every other job and passes only when each passed (macOS may be skipped only on a draft or a docs-only pull request, spec 094 §14). Require it and nothing else. Do not list the individual jobs: their names change (on 2026-11-23 `macos (test + clippy)` became `macos (build + clippy)` and two halves, spec 125 §11, and then `macos build`, `macos clippy` and `macos tests`, spec 125 §12), and a required check that never reports blocks every merge. To switch it on (spec 094 §12.2.1):
+**Require one check: `ci-gate`.** CI has a final job, `ci-gate` (spec 094 §12), that needs every other job and passes only when each passed (which skips it accepts is in `.github/scripts/ci_gate.sh`: since spec 094 §20.3, macOS on an ordinary pull request, the test jobs on the fast path). Require it and nothing else. Do not list the individual jobs: their names change (on 2026-11-23 `macos (test + clippy)` became `macos (build + clippy)` and two halves, spec 125 §11, and then `macos build`, `macos clippy` and `macos tests`, spec 125 §12), and a required check that never reports blocks every merge. To switch it on (spec 094 §12.2.1):
 
 ```
 gh api -X PUT repos/jessevondoom/delphi/rulesets/25768711 --input - <<'EOF'
@@ -163,7 +178,7 @@ EOF
 
 What it costs: `ci-gate`'s name becomes a gate, so renaming or removing that one job (a `.github/` change, gate-changing already) blocks every merge until the rule is edited to match; the other jobs can change freely, because `ci-gate` lists them. A PR can merge only after CI has run on a head that contains the current tip, which is what `delphi merge` already demands. `--all` and `--auto` behave the same with or without it (spec 094 OD-7). GitHub's Merge Queue is not recommended now: it needs a `merge_group` trigger in `ci.yml` and is likely unavailable on a repository owned by a user account. Outside the flow, update a behind PR with `gh pr update-branch <PR>` (or the button); GitHub's update merges the base in but does not recompile, so if the PR touches specs, run `delphi specs compile` on the updated branch and push what it writes.
 
-As of this page the setting is not switched on.
+The strict policy was switched on later and, on 2026-12-03, the operator decided to switch it off (spec 094 §20.2): run the same call with `"strict_required_status_checks_policy":false`, keeping `ci-gate` required. Then GitHub no longer refuses a green PR because it is behind `main`.
 
 ## Vocabulary
 
@@ -208,8 +223,8 @@ If Delphi is unavailable, nothing is lost:
 
 ```sh
 gh pr view <PR> --json isDraft,mergeable,statusCheckRollup
-gh api repos/{owner}/{repo}/compare/main...<head-sha> --jq .behind_by   # must be 0; otherwise:
-gh pr update-branch <PR>                                                # then wait for CI on the new head
+gh pr view <PR> --json mergeStateStatus   # DIRTY (a conflict) only: gh pr update-branch <PR>, then wait for CI
+                                          # behind alone is fine since spec 094 §20
 gh pr merge <PR> --merge --match-head-commit <head-sha>
 git push origin --delete <branch>
 git branch -d <branch>

@@ -95,7 +95,7 @@ fn a_quote_that_does_not_name_every_pull_request_opens_nothing_and_a_gate_changi
     let (f, forge, _, _) = world();
     let e = with_ctx(&f, &forge, Some("batch #1"), |ctx| batch(ctx, &[1, 2], 4, false, ID)).unwrap_err();
     assert!(e.contains("#2"), "{e}");
-    forge.st.borrow_mut().paths.insert(2, vec!["AGENTS.md".into()]);
+    forge.st.borrow_mut().paths.insert(2, vec!["REVIEW.md".into()]);
     forge.st.borrow_mut().paths.insert(1, vec!["crates/delphi/src/merge/mod.rs".into()]);
     let e = with_ctx(&f, &forge, Some("batch #1 and #2"), |ctx| batch(ctx, &[1, 2], 4, false, ID)).unwrap_err();
     assert!(e.contains("no pull request can be batched"), "{e}");
@@ -240,4 +240,24 @@ fn a_rollup_merged_in_a_later_run_needs_the_operator_to_name_every_pull_request_
     let all = super::record::Attestation::ChatQuote("merge all".into());
     let out = with_ctx(&f, &forge, None, |ctx| merge_one(ctx, ROLLUP, Some(&all)));
     assert!(matches!(&out, Outcome::Refused { reasons, .. } if reasons[0].contains("never merged from the queue")), "{out:?}");
+}
+
+#[test]
+fn a_rollup_behind_a_base_that_moved_merges_and_one_that_conflicts_is_stale() {
+    // Spec 094 §20.2 (AC-32c): the batch path refreshes (builds again) only on a conflict, never because the base moved.
+    let (f, forge, _, _) = world();
+    opened(&f, &forge);
+    checks(&forge, "pass");
+    super::rollup_tests::advance_main(&f);
+    let out = with_ctx(&f, &forge, Some("merge #1 and #2 together"), |ctx| merge_one(ctx, ROLLUP, None));
+    assert!(matches!(out, Outcome::Merged { pr: ROLLUP, .. }), "{out:?}");
+    // The same, but GitHub says the rollup now conflicts with the base: stale, built again, never merged.
+    let (f, forge, _, _) = world();
+    opened(&f, &forge);
+    checks(&forge, "pass");
+    super::rollup_tests::advance_main(&f);
+    forge.edit(ROLLUP, |p| p.mergeable = "CONFLICTING".into());
+    let why = refusal(&f, &forge);
+    assert!(why[0].starts_with(STALE) && why[0].contains("conflicts with `main`"), "{why:?}");
+    assert!(forge.st.borrow().merged.is_empty());
 }

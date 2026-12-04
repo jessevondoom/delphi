@@ -366,13 +366,17 @@ pub fn others_on_spec(home: &Path, repo_id: &str, spec_path: &str, branch: &str,
 
 /// The live claim of a branch in this repository, for the finisher (§5.3) and its renewal (§5.4).
 pub fn claim_of_branch(repo: &Path, home: &Path, now: i64) -> Option<Claim> {
-    let facts = git_facts(repo).ok()?;
-    let branch = facts.branch?;
+    claims_of_branch(repo, home, now).into_iter().next()
+}
+
+/// Every live claim of the branch checked out at `repo` (a same-spec bundle holds several), for `forge sync`'s tracker rule
+/// (spec 135 §15.3 step 3).
+pub fn claims_of_branch(repo: &Path, home: &Path, now: i64) -> Vec<Claim> {
+    let Some(facts) = git_facts(repo).ok() else { return Vec::new() };
+    let Some(branch) = facts.branch else { return Vec::new() };
     let repo_id = facts.common.display().to_string();
-    let path = file_path(home);
-    let bytes = std::fs::read(path).ok()?;
-    let f: File = serde_json::from_slice(&bytes).ok()?;
-    f.claims.into_iter().find(|c| c.repo == repo_id && c.branch.as_deref() == Some(branch.as_str()) && c.live(now))
+    let Some(f) = std::fs::read(file_path(home)).ok().and_then(|b| serde_json::from_slice::<File>(&b).ok()) else { return Vec::new() };
+    f.claims.into_iter().filter(|c| c.repo == repo_id && c.branch.as_deref() == Some(branch.as_str()) && c.live(now)).collect()
 }
 
 #[cfg(test)]

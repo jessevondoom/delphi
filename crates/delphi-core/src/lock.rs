@@ -35,7 +35,13 @@ pub fn is_protected(logical: &str) -> bool {
 /// The `config.toml` tables the daemon trusts only from the ratified copy. `[search]` is here because it names who receives the operator's research queries (`specs/028` §10.8 Q2): a local edit must not be able to add an engine. `[update]` is here so that `require_signed = true` cannot be taken out by
 /// editing a file (`specs/036`): the setting counts if either the live file or the ratified copy has it. `[hooks]` is here because it names commands that run on the operator's machine. `[relay]` is here because it names who may
 /// answer an approval card from outside the terminal: a local edit must not be able to add an address. `[library]` is here because its acquisition job fetches from the outside on a schedule and spends the operator's tokens. `[grades]` is here because it moves which class of model serves a role (`specs/056` §4): a local edit, or an agent's, must not promote or nerf one.
-pub const ACCESS_KEYS: [&str; 12] = ["endpoints", "access", "auth", "harness", "connectors", "exec", "relay", "hooks", "update", "search", "library", "grades"];
+/// `[daemon]` is here because it decides which of the operator's environment variables and which `PATH` every daemon starts with
+/// (`specs/137` §4.1): a local edit, or an agent's, must not pass a key to the daemon or put a directory ahead of the operator's tools.
+pub const ACCESS_KEYS: [&str; 13] = ["endpoints", "access", "auth", "harness", "connectors", "exec", "relay", "hooks", "update", "search", "library", "grades", "daemon"];
+
+/// The key of the ratified `config.toml` blocks in `local/ratified.lock`, and the file name of their ratified copy in `local/ratified/`.
+pub const CONFIG_KEY: &str = "config.toml#access";
+pub const CONFIG_COPY: &str = "config.access.toml";
 
 /// Single keys of an otherwise live table that are trusted only from the ratified copy, like the blocks above. `[seats] spread` is
 /// here because it decides how many model families a Council seats (`specs/132` §5.4 item 2): a local edit, or an agent's, must not

@@ -129,7 +129,7 @@ fn a_quote_that_does_not_name_the_pull_request_is_declined_and_so_is_having_no_a
 fn a_gate_changing_pull_request_needs_a_person_and_is_shown_its_diff() {
     // AC-3. It is not queued (a gate-changing pull request never is) and it still merges when a human confirms.
     let w = world();
-    w.forge.with_ready_pr(7, "head7", &["AGENTS.md", "docs/x.md"]);
+    w.forge.with_ready_pr(7, "head7", &["REVIEW.md", "docs/x.md"]);
     w.forge.edit(7, |p| p.labels.clear());
     // A chat quote without a terminal is refused.
     let q = with_ctx(&w, &mut FakeTerminal::new(false, &[]), Some("merge #7"), false, |c| merge_one(c, 7, None));
@@ -139,11 +139,11 @@ fn a_gate_changing_pull_request_needs_a_person_and_is_shown_its_diff() {
     let mut term = FakeTerminal::new(true, &["7"]);
     let no_repo = with_ctx(&w, &mut term, None, false, |c| merge_one(c, 7, None));
     assert!(matches!(&no_repo, Outcome::Failed { detail, .. } if detail.contains("could not build the diff")), "{no_repo:?}");
-    assert!(term.shown.join("\n").contains("AGENTS.md"), "the gate paths are named first");
+    assert!(term.shown.join("\n").contains("REVIEW.md"), "the gate paths are named first");
     assert!(merged(&w).is_empty() && kinds(&w).is_empty());
     // Without a terminal it cannot be merged at all.
     let w2 = world();
-    w2.forge.with_ready_pr(7, "head7", &["AGENTS.md"]);
+    w2.forge.with_ready_pr(7, "head7", &["REVIEW.md"]);
     let no_tty = with_ctx(&w2, &mut FakeTerminal::new(false, &[]), None, false, |c| merge_one(c, 7, None));
     assert!(matches!(&no_tty, Outcome::Declined { why, .. } if why.contains("needs a person")), "{no_tty:?}");
 }
@@ -216,17 +216,17 @@ fn no_merge_happens_when_the_record_cannot_be_written() {
 #[test]
 fn the_gate_list_is_read_from_the_base_branch_and_never_from_the_pull_request() {
     let w = world();
-    w.forge.with_ready_pr(7, "h7", &["AGENTS.md", "merge-gates.toml", "docs/x.md"]);
-    // The base's list guards AGENTS.md; the pull request's own copy of the file would empty the list.
-    w.forge.st.borrow_mut().files.insert(("main".into(), "merge-gates.toml".into()), "paths = [\"AGENTS.md\", \"merge-gates.toml\"]".into());
+    w.forge.with_ready_pr(7, "h7", &["REVIEW.md", "merge-gates.toml", "docs/x.md"]);
+    // The base's list guards REVIEW.md; the pull request's own copy of the file would empty the list.
+    w.forge.st.borrow_mut().files.insert(("main".into(), "merge-gates.toml".into()), "paths = [\"REVIEW.md\", \"merge-gates.toml\"]".into());
     w.forge.st.borrow_mut().files.insert(("h7".into(), "merge-gates.toml".into()), "paths = [\"docs/**\"]".into());
     let v = evaluate(&w.forge, 7).unwrap();
-    assert_eq!((v.gates_source, v.gate_hits), (Source::BaseBranch, vec!["AGENTS.md".to_string(), "merge-gates.toml".to_string()]));
+    assert_eq!((v.gates_source, v.gate_hits), (Source::BaseBranch, vec!["REVIEW.md".to_string(), "merge-gates.toml".to_string()]));
     // No list on the base yet: the built-in one is used, and the verdict says so.
     let w2 = world();
-    w2.forge.with_ready_pr(7, "h7", &["AGENTS.md"]);
+    w2.forge.with_ready_pr(7, "h7", &["REVIEW.md"]);
     let v2 = evaluate(&w2.forge, 7).unwrap();
-    assert_eq!((v2.gates_source, v2.gate_hits), (Source::BuiltIn, vec!["AGENTS.md".to_string()]));
+    assert_eq!((v2.gates_source, v2.gate_hits), (Source::BuiltIn, vec!["REVIEW.md".to_string()]));
     // A damaged list on the base refuses everything instead of waving it through.
     let w3 = world();
     w3.forge.with_ready_pr(7, "h7", &["a.rs"]);
@@ -396,7 +396,7 @@ fn queueing_checks_readiness_and_sends_a_gate_changing_pull_request_to_a_human()
     w.forge.edit(2, |p| p.is_draft = true);
     assert!(queue_one(&w.forge, 2).unwrap_err().contains("draft"));
     // A gate-changing one is not queueable; it is labelled for a human.
-    w.forge.with_ready_pr(3, "h3", &["deny.toml"]);
+    w.forge.with_ready_pr(3, "h3", &["GOVERNANCE.md"]);
     w.forge.edit(3, |p| p.labels.clear());
     let e = queue_one(&w.forge, 3).unwrap_err();
     assert!(e.contains("not queueable") && e.contains("delphi merge 3"), "{e}");
@@ -409,7 +409,7 @@ fn status_says_what_each_queued_pull_request_would_do() {
     let w = world();
     assert!(status_lines(&w.forge).unwrap()[0].contains("nothing is queued"));
     w.forge.with_ready_pr(1, "h1", &["a.rs"]);
-    w.forge.with_ready_pr(2, "h2", &["AGENTS.md"]);
+    w.forge.with_ready_pr(2, "h2", &["REVIEW.md"]);
     w.forge.with_ready_pr(3, "h3", &["c.rs"]);
     w.forge.edit(3, |p| p.is_draft = true);
     let lines = status_lines(&w.forge).unwrap();
@@ -493,30 +493,20 @@ fn the_log_view_filters_by_open_and_by_pull_request() {
     assert_eq!(open[0].pr, 7);
 }
 
-// ---- freshness (spec 094 §11.3.1, AC-9) ----------------------------------------------------------------------------------
+// ---- freshness (spec 094 §11.3.1, AC-9, as §20.2 changes it: behind is said, never refused) ---------------------------------
 
 #[test]
-fn a_pull_request_behind_the_base_is_refused_with_class_behind_and_its_count_and_nothing_merges() {
+fn a_pull_request_behind_the_base_is_not_refused_it_merges_on_its_own_green_checks() {
     let w = world();
     w.forge.with_ready_pr(7, "head7", &["a.rs"]);
     w.forge.st.borrow_mut().behind.insert("head7".into(), 2);
     let v = evaluate(&w.forge, 7).unwrap();
-    assert_eq!(v.behind_by, 2);
-    assert!(!v.ready() && v.ready_but_maybe_behind(), "{:?}", v.refusals);
-    let out = with_ctx(&w, &mut FakeTerminal::new(false, &[]), Some("merge #7"), false, |c| merge_one(c, 7, None));
-    match &out {
-        Outcome::Refused { reasons, .. } => {
-            let r = reasons.iter().find(|r| r.contains("behind")).expect("a freshness reason");
-            assert!(r.contains("2 commit(s) behind `main`") && r.contains("delphi merge refresh 7") && r.contains("wait for CI"), "{r}");
-        }
-        other => panic!("{other:?}"),
-    }
-    assert!(merged(&w).is_empty() && kinds(&w).is_empty(), "nothing merged, nothing recorded");
-    assert_eq!(error_classes(&w), vec![(7, "behind".to_string(), "open".to_string(), 1)]);
-    // Current again (the branch was refreshed and is green on its new head): it merges.
-    w.forge.st.borrow_mut().behind.clear();
+    assert_eq!(v.behind_by, 2, "the count is still read");
+    assert!(v.ready(), "behind is no refusal with strict mode off: {:?}", v.refusals);
     let out = with_ctx(&w, &mut FakeTerminal::new(false, &[]), Some("merge #7"), false, |c| merge_one(c, 7, None));
     assert!(matches!(out, Outcome::Merged { .. }), "{out:?}");
+    assert_eq!(merged(&w), vec![(7, "head7".to_string())]);
+    assert!(error_classes(&w).is_empty(), "no `behind` entry is written any more");
 }
 
 #[test]
@@ -531,52 +521,61 @@ fn a_failed_compare_is_a_forge_failure_never_a_pass() {
 }
 
 #[test]
-fn freshness_is_required_of_a_gate_changing_pull_request_too_and_a_dry_run_shows_it() {
+fn a_gate_changing_pull_request_that_is_behind_merges_at_the_terminal_and_a_conflicting_one_is_refused_not_refreshed() {
     let w = world();
-    w.forge.with_ready_pr(7, "head7", &["AGENTS.md"]);
+    w.forge.with_ready_pr(7, "head7", &["REVIEW.md"]);
     w.forge.st.borrow_mut().behind.insert("head7".into(), 1);
-    let out = with_ctx(&w, &mut FakeTerminal::new(true, &["7"]), None, false, |c| merge_one(c, 7, None));
-    assert!(matches!(&out, Outcome::Refused { reasons, .. } if reasons.iter().any(|r| r.contains("1 commit(s) behind"))), "{out:?}");
-    assert!(merged(&w).is_empty());
+    // Ready (the terminal and the diff are still required: `show_diff_tests` covers that path with a real repository).
+    let v = evaluate(&w.forge, 7).unwrap();
+    assert!(v.ready() && v.gate_changing(), "{:?}", v.refusals);
     let w2 = world();
-    w2.forge.with_ready_pr(8, "head8", &["a.rs"]);
-    w2.forge.st.borrow_mut().behind.insert("head8".into(), 3);
-    let out = with_ctx(&w2, &mut FakeTerminal::new(false, &[]), None, true, |c| merge_one(c, 8, None));
-    assert!(matches!(&out, Outcome::Refused { reasons, .. } if reasons.iter().any(|r| r.contains("3 commit(s) behind"))), "{out:?}");
-    assert!(out.line().contains("refresh"), "{}", out.line());
-    assert!(error_classes(&w2).is_empty(), "a dry run logs nothing");
+    w2.forge.with_ready_pr(8, "head8", &["REVIEW.md"]);
+    w2.forge.edit(8, |p| p.mergeable = "CONFLICTING".into());
+    let out = with_ctx(&w2, &mut FakeTerminal::new(true, &["8"]), None, false, |c| merge_one(c, 8, None));
+    assert!(matches!(&out, Outcome::Refused { reasons, .. } if reasons.iter().any(|r| r.contains("conflicts with `main`"))), "{out:?}");
+    assert!(merged(&w2).is_empty());
 }
 
 #[test]
-fn after_one_merge_of_a_batch_the_next_pull_request_is_behind_and_is_refused_not_merged_on_stale_checks() {
-    // The failure of 2026-11-20: two green pull requests, each tested against the base before the other merged.
+fn after_one_merge_of_a_batch_the_next_pull_request_that_is_only_behind_still_merges() {
+    // The 2026-11-20 case is now accepted on purpose (§20.1): `main`'s CI after the merge catches a semantic clash.
     let w = world();
     w.forge.with_ready_pr(1, "h1", &["a.rs"]);
     w.forge.with_ready_pr(2, "h2", &["b.rs"]);
     w.forge.st.borrow_mut().behind_others_on_merge = true;
     let att = Attestation::ChatQuote("merge all".into());
     let outs = with_ctx(&w, &mut FakeTerminal::new(false, &[]), None, false, |c| merge_many(c, &[1, 2], Some(&att)));
-    assert!(matches!(outs[0], Outcome::Merged { .. }), "{outs:?}");
-    assert!(matches!(&outs[1], Outcome::Refused { reasons, .. } if reasons.iter().any(|r| r.contains("behind `main`"))), "{outs:?}");
-    assert_eq!(merged(&w), vec![(1, "h1".to_string())]);
+    assert!(outs.iter().all(|o| matches!(o, Outcome::Merged { .. })), "{outs:?}");
+    assert_eq!(merged(&w), vec![(1, "h1".to_string()), (2, "h2".to_string())]);
 }
 
 #[test]
-fn a_behind_pull_request_can_still_be_queued_and_status_names_it_as_behind() {
+fn a_behind_pull_request_is_queued_with_its_count_said_and_status_calls_it_ready() {
     let w = world();
     w.forge.with_ready_pr(1, "h1", &["a.rs"]);
     w.forge.edit(1, |p| p.labels.clear());
     w.forge.st.borrow_mut().behind.insert("h1".into(), 4);
     let msg = queue_one(&w.forge, 1).unwrap();
-    assert!(msg.contains("queued") && msg.contains("4 commit(s) behind") && msg.contains("delphi merge refresh 1"), "{msg}");
+    assert!(msg.contains("queued") && msg.contains("4 commit(s) behind") && msg.contains("does not stop it"), "{msg}");
     let lines = status_lines(&w.forge).unwrap();
-    assert!(lines[0].contains("will be refreshed at merge") && lines[0].contains("4 commit(s) behind `main`"), "{lines:?}");
+    assert!(lines[0].contains("ready (head h1)"), "{lines:?}");
     // Behind and red: queueing still refuses on the red check.
     w.forge.with_ready_pr(2, "h2", &["a.rs"]);
     w.forge.edit(2, |p| p.labels.clear());
     w.forge.st.borrow_mut().behind.insert("h2".into(), 1);
     w.forge.st.borrow_mut().checks.insert(2, vec![Check { name: "ui".into(), bucket: "fail".into(), ..Default::default() }]);
     assert!(queue_one(&w.forge, 2).unwrap_err().contains("checks failed"));
+}
+
+#[test]
+fn a_pull_request_ci_with_the_macos_jobs_skipped_and_ci_gate_green_is_green() {
+    // §20.3: an ordinary pull request's CI runs Linux only; the macOS jobs report `skipping` and `ci-gate` passes.
+    let w = world();
+    w.forge.with_ready_pr(7, "head7", &["a.rs"]);
+    let c = |name: &str, bucket: &str| Check { name: name.into(), bucket: bucket.into(), ..Default::default() };
+    w.forge.st.borrow_mut().checks.insert(7, vec![c("test linux (unit)", "pass"), c("macos build", "skipping"), c("macos clippy", "skipping"), c("macos tests", "skipping"), c("ci-gate", "pass")]);
+    let v = evaluate(&w.forge, 7).unwrap();
+    assert!(v.ready(), "{:?}", v.refusals);
 }
 
 // ---- spec 135 F0b: a merge releases the merged branch's slice claims; another holder's claim is a note, never a refusal ----

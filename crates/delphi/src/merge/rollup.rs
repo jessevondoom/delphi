@@ -9,7 +9,7 @@
 //! This module pushes nothing, opens nothing and merges nothing; `rollup_pr` opens a candidate as a pull request (S19), recognises
 //! it again by `rebuild` (§13.3) and merges it (S20). This module is on the gate list.
 
-use super::check::{evaluate, BEHIND_MARK};
+use super::check::evaluate;
 use super::forge::{Forge, ForgeError};
 use super::gates::{self, GATES_FILE};
 use super::record::SpecState;
@@ -68,7 +68,8 @@ pub fn choose(forge: &dyn Forge, numbers: &[u64], max: usize) -> Choice {
             c.skipped.push((n, format!("it changes a gate ({}); a gate-changing pull request is never batched", v.gate_hits.join(", "))));
             continue;
         }
-        let blocking: Vec<String> = wait::reasons(&v).into_iter().filter(|r| !r.contains(BEHIND_MARK)).collect();
+        // Behind is no obstacle (§20.2); a conflicting one stays on the serial path, where it is refreshed.
+        let blocking = wait::reasons(&v);
         if !blocking.is_empty() {
             c.skipped.push((n, blocking.join("; ")));
             continue;

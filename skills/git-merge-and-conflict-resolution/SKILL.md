@@ -1,6 +1,6 @@
 ---
 name: git-merge-and-conflict-resolution
-description: "Update a PR branch by merging the base in and resolve conflicts without rewriting pushed history. Use when a PR is behind its base, conflicts, or breaks after a merge."
+description: "Update a PR branch by merging the base in and resolve conflicts without rewriting pushed history. Use when a PR conflicts with its base or breaks after a merge; behind alone needs nothing."
 authorized_agents:
   - builder
 input_schema:
@@ -32,8 +32,9 @@ This skill is advice. It grants no permission: the builder still cannot merge to
 Sources: git 2.40.0 manual pages read on the machine that wrote this (`git-merge-tree`, `git-revert`, `git-branch`, `git-worktree`, and `merge.conflictStyle` in `git-config`); two behaviours tested in a scratch repository on git 2.40.0 on 2026-11-07 (marked "tested" below); one observation from this repository's own history (marked "observed"). The Pro Git book and GitHub's merge-queue documentation were not fetched. See Unverified.
 
 ## First principles
-- This repository merges pull requests with **merge commits** ("Merge pull request #N"). Do not rebase a branch that has been pushed or has a PR; do not force-push.
-- A branch that is behind its base is updated by merging the base **into** it: `git fetch origin`, then `git merge origin/<base>`. Push the result as an ordinary commit.
+- This repository merges pull requests with **merge commits** ("Merge pull request #N"). Do not rebase a branch that has been pushed or has a PR; do not force-push. Why (observed 2026-12-02): a pushed branch that was rewritten had already been built on by other branches; its old commits stayed in their history, and four pull requests were refused as two-spec bundles.
+- **Update a branch only when it conflicts with its base** (`gh pr view <PR> --json mergeStateStatus` reads `DIRTY`) **or breaks after a merge.** Behind alone means do nothing: GitHub's strict mode is off (`specs/094` §20.2), so a pull request merges on its own green CI, and a needless update only spends a CI run.
+- When you do update, merge the base **into** the branch: `git fetch origin`, then `git merge origin/<base>`. Push the result as an ordinary commit.
 - One worktree, one branch. Work only in your own worktree; never touch another.
 
 ## Look before touching
@@ -53,8 +54,8 @@ Conflicts this repository has actually had. Resolve, then run the gates (below) 
 | `Cargo.lock` | Take the base's version (`git checkout --theirs Cargo.lock` during a merge of the base into your branch; `--theirs` is the side being merged in; tested on git 2.40.0: merging `main` into a feature branch, `--theirs` gave `main`'s content and `--ours` the feature's). If a manifest changed on your branch, let cargo re-resolve (`cargo metadata` or a build), then check the lock diff is only what you meant. Build with `--locked`. | Hand-edit the lock, or run `cargo update`. |
 | Text merges cleanly but a test or the build then fails | Treat it as a conflict. Real case: another change added a one-line `#[cfg(test)] const` early in a file and a source-scanning test then found zero items. Read the failure, fix the cause, add nothing else. | Push because git said "clean". |
 | A semantic conflict: both sides changed meaning (same function, same rule, same name, different intent) | Stop. Read both intents (`git log --merge`, the specs). Write the combined behaviour by hand, with a test. If the intents cannot both hold, mark needs-human. | Pick a side by file (`-X ours`, `-X theirs`, `checkout --ours` on code). |
-| Branch is only behind, no conflict | `git merge origin/<base>`, run the gates, push. | Rebase. |
-| A pull request is behind and the conflict is only in `compiled/` or `compiled/groups.toml` | Run `delphi merge refresh <PR>` in the repository: it merges the base in, settles those two by rule, reruns the spec compile and pushes one plain commit. Resolve by hand only what it refused (its `refresh-refused` entry names the paths; `delphi merge fix <PR>` hands that to you). | Hand-merge `compiled/specs/`; force-push. |
+| Branch is only behind, no conflict, nothing broken | Nothing. It merges as it is (`specs/094` §20.2). | Merge the base in "to be safe"; rebase. |
+| A pull request conflicts and the conflict is only in `compiled/` or `compiled/groups.toml` | Run `delphi merge refresh <PR>` in the repository: it merges the base in, settles those two by rule, reruns the spec compile and pushes one plain commit. Resolve by hand only what it refused (its `refresh-refused` entry names the paths; `delphi merge fix <PR>` hands that to you). | Hand-merge `compiled/specs/`; force-push. |
 | Two branches each added a spec (or any input of a generated file); the merge is clean, but a generated line both changed the same way is now stale (observed 2026-11-20: both sides changed a count from 136 to 137, the merge said 137 with 138 specs) | Always rerun the generator after merging the base in, conflict or not (`delphi specs compile`, then `delphi specs compile --check`; `refresh` does this), and commit its output. | Trust "clean" for a generated file. |
 | A file deleted on one side and edited on the other, or a rename | Decide with the owning commit's message in hand; if unsure, needs-human. | Re-add the file to make the conflict go away. |
 | Your pull request was in a rollup (`delphi merge` on two or more, batching by default, or `--auto --batch`) and has a `rollup-red` or `rollup-refused` entry | `delphi merge fix <PR>` hands it to you: reproduce on your own branch with the current base merged in (for "red together, green apart", also with the other pull requests the entry names), fix it there with ordinary commits, run the gates, push, then `delphi merge fix <PR> --done`. The next batch takes it again. | Push to a `delphi-rollup/*` branch, edit or reopen a rollup, or queue one. |
@@ -67,7 +68,7 @@ Conflicts this repository has actually had. Resolve, then run the gates (below) 
 Say which stop applied, the files, and what you tried. Leave the merge uncommitted or abort with `git merge --abort`; abort only a merge you started.
 
 ## Safety rules
-- Never `git push --force` or `--force-with-lease` to a shared branch, or to any pushed branch.
+- Never `git push --force` or `--force-with-lease` to a shared branch, or to any pushed branch. Other branches may already be built on it, and a rewrite leaves its old commits in theirs (2026-12-02: four pull requests refused as two-spec bundles).
 - Never `git reset --hard` or `git checkout .` in a worktree holding uncommitted work you did not make.
 - Never delete a branch whose commits are not in the base.
 - Never touch another worktree.

@@ -28,8 +28,9 @@ impl Sink for Window {
     fn conn(&self, c: &Conn) {
         let _ = self.0.emit("delphi://conn", c);
     }
-    fn events(&self, batch: Vec<Value>) {
-        let _ = self.0.emit("delphi://events", batch);
+    fn events(&self, from: &str, batch: Vec<Value>) {
+        // Tagged with the daemon they came from (spec 136 §3.4 item 7): after a switch the window drops a late batch of the last one.
+        let _ = self.0.emit("delphi://events", serde_json::json!({ "daemon": from, "events": batch }));
     }
     fn frame(&self, frame: Value) {
         let _ = self.0.emit("delphi://frame", frame);
@@ -124,6 +125,15 @@ struct Daemons {
 fn daemons(app: tauri::AppHandle, bridge: State<'_, Arc<Bridge>>, summaries: Option<bool>) -> Result<Daemons, String> {
     let daemons = bridge.daemons(&home()?, summaries.unwrap_or(false));
     Ok(Daemons { held: bridge.held(), current: bridge.current(), app_version: app.package_info().version.to_string(), daemons, program: locate::program() })
+}
+
+/// Every workspace of the home, running or not (spec 136 §3.4): the daemons `daemons` finds, merged with the folders of
+/// `<home>/workspaces/` (at most 64, names and file types only). The same list `delphi workspaces` prints. A running daemon past the
+/// summary limit, or one that did not answer in time, is `not checked`; a list a limit cut says so in `overflow`. It reads files and
+/// sockets of the Delphi home and starts nothing.
+#[tauri::command(async)]
+fn workspaces(bridge: State<'_, Arc<Bridge>>, summaries: Option<bool>) -> Result<locate::WorkspaceList, String> {
+    Ok(bridge.workspaces(&home()?, summaries.unwrap_or(false)))
 }
 
 /// Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2): the bridge attaches to it again. Any other
@@ -264,7 +274,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, attach, kb, encyclopedia, request, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, attach, kb, encyclopedia, request, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

@@ -31,6 +31,14 @@
   "then": { "required": ["agent", "span_id", "task_id", "endpoint_id", "access_path", "model_tier", "model_id", "attempt"] },
   "allOf": [
     {
+      "$comment": "specs/137 AC-17: a task carries the ceiling it starts at and its read-only mark, so one the daemon dies before starting resumes at its inputs' taint. Older logs have neither and resume at the lowest trust (L0); `source: host` alone still means read-only.",
+      "if": { "properties": { "type": { "const": "task.created" } }, "required": ["type"] },
+      "then": { "properties": { "payload": { "properties": {
+        "source": { "enum": ["operator", "host", "timer"], "description": "Who started the task. Build and Council tasks write a `flow` instead." },
+        "ceiling": { "enum": ["L0", "L1", "L2", "L3", "L4", "L5"], "description": "The taint ceiling the task's root span starts at (specs/001 §5.1)." },
+        "readonly": { "type": "boolean", "description": "A host agent's task: it reads and advises and writes nothing (specs/062 §6)." } } } } }
+    },
+    {
       "$comment": "specs/083 S3a: a staged note may carry the digest a later dismissal is matched against. Older logs have none.",
       "if": { "properties": { "type": { "const": "learn.staged" } }, "required": ["type"] },
       "then": { "properties": { "payload": { "properties": { "source_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "SHA-256 (hex) of the note's normalized claim, its evidence (host notes) and its tier. A learn.dropped note is not staged again while this is unchanged, for 90 days (specs/083 §5)." },

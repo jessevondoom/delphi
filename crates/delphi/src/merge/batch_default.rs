@@ -45,8 +45,8 @@ pub fn route(choice: &Choice, numbers: &[u64]) -> Route {
 }
 
 /// The serial remainder once the rollup ran: `serial` and then what the build left out (`dropped`, a conflict outside the closed
-/// list or a moved head), in the order the pull requests were given, each once. The serial path refreshes a behind one, so a pull
-/// request is refreshed only when it could not join the rollup (§19.2 (b)).
+/// list or a moved head), in the order the pull requests were given, each once. The serial path merges a behind one as it is and
+/// refreshes only one that conflicts with its base (§19.2 (b) read with §20.2); nothing is refreshed to join the rollup.
 pub fn after_rollup(numbers: &[u64], serial: &[u64], dropped: &[u64]) -> Vec<u64> {
     numbers.iter().copied().filter(|n| serial.contains(n) || dropped.contains(n)).collect()
 }
@@ -97,5 +97,25 @@ mod tests {
     fn a_pull_request_the_build_left_out_joins_the_serial_path_in_order() {
         assert_eq!(after_rollup(&[1, 2, 3, 4], &[2], &[4, 1]), vec![1, 2, 4]);
         assert_eq!(after_rollup(&[1, 2], &[], &[]), Vec::<u64>::new());
+    }
+
+    /// §19.2 (b) read with §20.2: a pull request that is only behind joins the default rollup (nothing is refreshed to join it),
+    /// and one that conflicts with its base is not chosen and takes the serial path, the only place it is refreshed.
+    #[test]
+    fn behind_ones_join_the_default_rollup_and_a_conflicting_one_takes_the_serial_path() {
+        use crate::merge::fake::FakeForge;
+        let forge = FakeForge::default();
+        for n in 1..=4 {
+            forge.with_ready_pr(n, &format!("{n:040x}"), &["README.md"]);
+        }
+        forge.st.borrow_mut().behind.insert(format!("{:040x}", 1), 3);
+        forge.st.borrow_mut().behind.insert(format!("{:040x}", 2), 1);
+        forge.edit(3, |p| p.mergeable = "CONFLICTING".into());
+        forge.st.borrow_mut().paths.insert(4, vec!["REVIEW.md".into()]);
+        let numbers = [1, 2, 3, 4];
+        let max = size(None, false, numbers.len()).expect("two or more batch by default");
+        let c = crate::merge::rollup::choose(&forge, &numbers, max);
+        assert_eq!(route(&c, &numbers), Route { rollup: true, serial: vec![3, 4], waiting: Vec::new() });
+        assert!(forge.st.borrow().merged.is_empty() && forge.st.borrow().labels.is_empty(), "choosing writes nothing");
     }
 }

@@ -533,7 +533,16 @@
         "consolidate_tokens": { "type": "integer", "minimum": 0, "maximum": 1000000, "default": 30000, "description": "The model pass's share of a day, in tokens (specs/116 section 6 item 1)." }
       }
     },
-    "hooks": { "type": "object", "description": "`[[hooks.observe]]` and `[[hooks.deny]]` (specs/018): commands that can only watch or refuse." }
+    "hooks": { "type": "object", "description": "`[[hooks.observe]]` and `[[hooks.deny]]` (specs/018): commands that can only watch or refuse." },
+    "daemon": {
+      "type": "object",
+      "description": "The environment every daemon starts with (spec 137 §4.1). Ratified like [access]; read when a daemon starts. A daemon never inherits the launcher's whole environment: it gets the base variables, its PATH, the variables named by `env:` credentials and `[harness.<cli>] env_allow`, Delphi's own DELPHI_* settings, and the names listed here (amendment 137-A1).",
+      "properties": {
+        "path": { "type": "array", "items": { "type": "string", "pattern": "^/[^:]*$" }, "description": "The daemon's PATH, as absolute directories (`delphi doctor` proposes it from your terminal's). Unset: the PATH of whatever starts the daemon plus each `[harness.<cli>] path` directory, or /usr/bin:/bin:/usr/sbin:/sbin plus those when the start has no PATH." },
+        "env_pass": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "description": "Names of environment variables a daemon receives besides the base and the `env:` credentials (for example SSH_AUTH_SOCK, HTTPS_PROXY). Names only. PATH, DYLD_*, LD_*, DELPHI_AUTHORIZED_RUN, DELPHI_BRIDGE_* and the other variables Delphi sets itself are refused." }
+      },
+      "additionalProperties": false
+    }
   },
   "additionalProperties": true,
   "$defs": {
@@ -651,7 +660,8 @@
         "effort": {}, "json_schema": {}, "session": {}, "add_dirs": {}, "sandbox": {}, "print_timeout_secs": {},
         "max_turns": {}, "max_budget_usd": {}, "fallback_models": {}, "partial_messages": {}, "agents": {}, "settings": {}, "mode": {},
         "quota_source": { "enum": ["gh", "off"] },
-        "max_prompt_bytes": { "type": "integer", "minimum": 1, "description": "The most bytes of prompt a seat on this CLI is sent (spec 131 S2); 150000 when unset. Over it, pointer slices are shortened." }
+        "max_prompt_bytes": { "type": "integer", "minimum": 1, "description": "The most bytes of prompt a seat on this CLI is sent (spec 131 S2); 150000 when unset. Over it, pointer slices are shortened." },
+        "path": { "type": "string", "pattern": "^/", "description": "Where this CLI is installed, an absolute program path that `delphi doctor` and `delphi init` propose (spec 137 §4.1 item 2). With no `[daemon] path` ratified, its directory is added to the daemon's PATH." }
       },
       "additionalProperties": false
     }

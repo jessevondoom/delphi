@@ -1,5 +1,6 @@
-//! The merge commands refreshing a behind pull request themselves (spec 094 §11.3.3, AC-11, V1): a fake forge, a fake refresh
-//! that pushes a new head with checks pending, and a fake clock on which CI finishes while the command waits. No network.
+//! The merge commands refreshing a conflicting pull request themselves (spec 094 §11.3.3 as §20.2 narrows it, AC-11, AC-32): a
+//! fake forge, a fake refresh that pushes a new head with checks pending, and a fake clock on which CI finishes while the command
+//! waits. No network. A pull request that is only behind is never refreshed: it merges on its own green CI.
 
 use super::approve::FakeTerminal;
 use super::auto::{self, Caps, Clock};
@@ -19,7 +20,7 @@ use std::time::Duration;
 enum Ci {
     /// Every pending check passes.
     Passes,
-    /// Every pending check passes, and the base moves under every open pull request.
+    /// Every pending check passes, and the base moves under every open pull request, which then conflicts with it again.
     PassesAndTheBaseMoves,
     /// Nothing finishes.
     Hangs,
@@ -52,7 +53,7 @@ impl<'a> World<'a> {
 }
 
 impl Refresher for World<'_> {
-    /// As `refresh::refresh` does on GitHub: a new head (a merge commit of the base), current, with its checks not yet run.
+    /// As `refresh::refresh` does on GitHub: a new head (a merge commit of the base), current and mergeable, its checks not yet run.
     fn refresh(&self, n: u64) -> Result<Done, Stop> {
         self.refreshed.borrow_mut().push(n);
         if self.refuse.borrow().contains(&n) {
@@ -63,6 +64,7 @@ impl Refresher for World<'_> {
         let old = p.head_sha.clone();
         let new = format!("{old}-r");
         p.head_sha = new.clone();
+        p.mergeable = "MERGEABLE".into();
         let checks = if matches!(self.ci.get(), Ci::RegistersLate | Ci::NeverRegisters) { vec![] } else { vec![Check { name: "test".into(), bucket: "pending".into(), ..Default::default() }] };
         s.checks.insert(n, checks);
         s.files.insert((new.clone(), SPEC_PATH.into()), APPROVED_SPEC.into());
@@ -97,10 +99,7 @@ impl Clock for World<'_> {
             s.prs.values_mut().filter(|p| p.state == "OPEN").for_each(|p| p.head_sha = "theirs".into());
         }
         if ci == Ci::PassesAndTheBaseMoves {
-            let heads: Vec<String> = s.prs.values().filter(|p| p.state == "OPEN").map(|p| p.head_sha.clone()).collect();
-            for h in heads {
-                *s.behind.entry(h).or_insert(0) += 1;
-            }
+            s.prs.values_mut().filter(|p| p.state == "OPEN").for_each(|p| p.mergeable = "CONFLICTING".into());
         }
     }
 }
@@ -132,15 +131,48 @@ fn with<R>(w: &World, wait: Option<Duration>, f: impl FnOnce(&mut Ctx) -> R) -> 
 
 const WAIT: Option<Duration> = Some(Duration::from_secs(40 * 60));
 
-fn behind_pr(forge: &FakeForge, n: u64, by: u64) {
+/// A pull request green on its own head that now conflicts with its base (GitHub's `DIRTY`), and so is behind it too.
+fn conflicting_pr(forge: &FakeForge, n: u64) {
     forge.with_ready_pr(n, &format!("head{n}"), &["a.rs"]);
-    forge.st.borrow_mut().behind.insert(format!("head{n}"), by);
+    forge.edit(n, |p| p.mergeable = "CONFLICTING".into());
+    forge.st.borrow_mut().behind.insert(format!("head{n}"), 2);
 }
 
 #[test]
-fn a_behind_pull_request_is_refreshed_waited_for_and_its_new_head_merged_with_the_approval_carried_over() {
+fn a_pull_request_that_is_only_behind_merges_its_own_green_head_and_is_never_refreshed() {
+    // Spec 094 §20.2 (AC-32a): strict mode is off, so behind alone is no refusal and no reason to refresh.
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 2);
+    forge.with_ready_pr(7, "head7", &["a.rs"]);
+    forge.st.borrow_mut().behind.insert("head7".into(), 5);
+    let w = World::new(&forge);
+    let (out, run) = with(&w, WAIT, |c| merge_one(c, 7, None));
+    assert_eq!(out, Outcome::Merged { pr: 7, head: "head7".into() });
+    assert!(w.refreshed.borrow().is_empty(), "behind is not a conflict");
+    assert!(run.open_classes().is_empty());
+    // `--all` after a merge that leaves the others behind (not conflicting): each merges its own head, no refresh, no new CI run.
+    let forge = FakeForge::default();
+    for n in 1..=3 {
+        forge.with_ready_pr(n, &format!("h{n}"), &[&format!("f{n}.rs")]);
+    }
+    forge.st.borrow_mut().behind_others_on_merge = true;
+    let w = World::new(&forge);
+    let att = Attestation::ChatQuote("merge all of them".into());
+    let (outs, _) = with(&w, WAIT, |c| merge_many(c, &[1, 2, 3], Some(&att)));
+    assert!(outs.iter().all(|o| matches!(o, Outcome::Merged { .. })), "{outs:?}");
+    assert_eq!(forge.st.borrow().merged, vec![(1, "h1".into()), (2, "h2".into()), (3, "h3".into())]);
+    assert!(w.refreshed.borrow().is_empty());
+    // `status` says ready, not "will be refreshed".
+    let forge = FakeForge::default();
+    forge.with_ready_pr(7, "head7", &["a.rs"]);
+    forge.st.borrow_mut().behind.insert("head7".into(), 3);
+    let lines = status_lines(&forge).unwrap();
+    assert!(lines[0].contains("ready (head head7)"), "{lines:?}");
+}
+
+#[test]
+fn a_conflicting_pull_request_is_refreshed_waited_for_and_its_new_head_merged_with_the_approval_carried_over() {
+    let forge = FakeForge::default();
+    conflicting_pr(&forge, 7);
     let w = World::new(&forge);
     let (out, run) = with(&w, WAIT, |c| merge_one(c, 7, None));
     assert_eq!(out, Outcome::Merged { pr: 7, head: "head7-r".into() });
@@ -157,14 +189,14 @@ fn a_behind_pull_request_is_refreshed_waited_for_and_its_new_head_merged_with_th
 #[test]
 fn a_base_that_keeps_moving_gets_a_second_round_and_then_a_stop() {
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
+    conflicting_pr(&forge, 7);
     let w = World::new(&forge);
     w.ci.set(Ci::PassesAndTheBaseMoves);
     let (out, run) = with(&w, WAIT, |c| merge_one(c, 7, None));
     assert_eq!(w.refreshed.borrow().len(), MAX_ROUNDS as usize);
     assert!(matches!(&out, Outcome::Refused { reasons, head, .. } if reasons[0].contains("the base kept moving") && head == "head7-r-r"), "{out:?}");
     assert!(forge.st.borrow().merged.is_empty());
-    assert_eq!(run.open_classes(), vec!["behind"]);
+    assert_eq!(run.open_classes(), vec!["conflict"]);
 }
 
 #[test]
@@ -173,12 +205,12 @@ fn all_merges_each_pull_request_against_the_tip_it_lands_on() {
     for n in 1..=3 {
         forge.with_ready_pr(n, &format!("h{n}"), &[&format!("f{n}.rs")]);
     }
-    forge.st.borrow_mut().behind_others_on_merge = true;
+    forge.st.borrow_mut().conflict_others_on_merge = true;
     let w = World::new(&forge);
     let att = Attestation::ChatQuote("merge all of them".into());
     let (outs, run) = with(&w, WAIT, |c| merge_many(c, &[1, 2, 3], Some(&att)));
     assert!(outs.iter().all(|o| matches!(o, Outcome::Merged { .. })), "{outs:?}");
-    // The first was current; each later one was behind after the merge before it, so it was refreshed and re-tested.
+    // The first was mergeable; each later one conflicted after the merge before it, so it was refreshed and re-tested.
     assert_eq!(forge.st.borrow().merged, vec![(1, "h1".into()), (2, "h2-r".into()), (3, "h3-r".into())]);
     let carried: Vec<Option<String>> = run.rows().iter().filter(|r| r["kind"] == "merged").map(|r| r["carried_from"].as_str().map(String::from)).collect();
     assert_eq!(carried, vec![None, Some("h2".into()), Some("h3".into())]);
@@ -187,8 +219,8 @@ fn all_merges_each_pull_request_against_the_tip_it_lands_on() {
 #[test]
 fn a_refresh_that_is_handed_over_is_skipped_with_its_reason_and_the_batch_carries_on() {
     let forge = FakeForge::default();
-    behind_pr(&forge, 1, 1);
-    behind_pr(&forge, 2, 1);
+    conflicting_pr(&forge, 1);
+    conflicting_pr(&forge, 2);
     let w = World::new(&forge);
     w.refuse.borrow_mut().push(1);
     let att = Attestation::ChatQuote("merge all".into());
@@ -198,26 +230,26 @@ fn a_refresh_that_is_handed_over_is_skipped_with_its_reason_and_the_batch_carrie
 }
 
 #[test]
-fn behind_and_red_or_behind_and_pending_is_refused_as_before_and_not_refreshed() {
+fn conflicting_and_red_or_conflicting_and_pending_is_refused_as_before_and_not_refreshed() {
     for bucket in ["fail", "pending"] {
         let forge = FakeForge::default();
-        behind_pr(&forge, 7, 1);
+        conflicting_pr(&forge, 7);
         forge.st.borrow_mut().checks.insert(7, vec![Check { name: "test".into(), bucket: bucket.into(), ..Default::default() }]);
         let w = World::new(&forge);
         let (out, _) = with(&w, WAIT, |c| merge_one(c, 7, None));
-        assert!(matches!(&out, Outcome::Refused { reasons, .. } if reasons.iter().any(|r| r.contains("behind"))), "{bucket}: {out:?}");
+        assert!(matches!(&out, Outcome::Refused { reasons, .. } if reasons.iter().any(|r| r.contains("conflicts with"))), "{bucket}: {out:?}");
         assert!(w.refreshed.borrow().is_empty(), "{bucket}: a CI run on a head that will be replaced is wasted");
     }
     // A dry run and a gate-changing pull request are never refreshed either.
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
+    conflicting_pr(&forge, 7);
     let w = World::new(&forge);
     let (out, _) = with(&w, WAIT, |c| {
         c.dry_run = true;
         merge_one(c, 7, None)
     });
     assert!(matches!(out, Outcome::Refused { .. }) && w.refreshed.borrow().is_empty(), "{out:?}");
-    forge.st.borrow_mut().paths.insert(7, vec!["AGENTS.md".into()]);
+    forge.st.borrow_mut().paths.insert(7, vec!["REVIEW.md".into()]);
     let (out, _) = with(&w, WAIT, |c| merge_one(c, 7, None));
     assert!(matches!(out, Outcome::Refused { .. }) && w.refreshed.borrow().is_empty(), "{out:?}");
 }
@@ -225,14 +257,14 @@ fn behind_and_red_or_behind_and_pending_is_refused_as_before_and_not_refreshed()
 #[test]
 fn no_wait_refreshes_and_stops_and_a_wait_that_runs_out_leaves_it_refreshed() {
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
+    conflicting_pr(&forge, 7);
     let w = World::new(&forge);
     let (out, _) = with(&w, None, |c| merge_one(c, 7, None));
     assert_eq!(out, Outcome::Refreshed { pr: 7, head: "head7-r".into(), waited: false });
     assert!(out.ok() && out.line().contains("refreshed") && forge.st.borrow().merged.is_empty());
 
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
+    conflicting_pr(&forge, 7);
     let w = World::new(&forge);
     w.ci.set(Ci::Hangs);
     let start = w.t.get();
@@ -245,7 +277,7 @@ fn no_wait_refreshes_and_stops_and_a_wait_that_runs_out_leaves_it_refreshed() {
 #[test]
 fn a_new_head_that_goes_red_or_that_somebody_else_moves_is_refused_and_not_merged() {
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
+    conflicting_pr(&forge, 7);
     let w = World::new(&forge);
     w.ci.set(Ci::Fails);
     let (out, run) = with(&w, WAIT, |c| merge_one(c, 7, None));
@@ -254,7 +286,7 @@ fn a_new_head_that_goes_red_or_that_somebody_else_moves_is_refused_and_not_merge
 
     // A push by somebody else while it waits: that head was not made by this run, so the approval does not cover it.
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
+    conflicting_pr(&forge, 7);
     let w = World::new(&forge);
     w.ci.set(Ci::SomebodyPushes);
     let (out, _) = with(&w, WAIT, |c| merge_one(c, 7, None));
@@ -265,7 +297,7 @@ fn a_new_head_that_goes_red_or_that_somebody_else_moves_is_refused_and_not_merge
 #[test]
 fn an_auto_session_refreshes_and_moves_on_then_merges_the_new_head_at_a_later_poll() {
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
+    conflicting_pr(&forge, 7);
     forge.with_ready_pr(8, "head8", &["b.rs"]);
     let w = World::new(&forge);
     let caps = Caps { max_prs: 10, run_for: Duration::from_secs(4 * 3600), pause_after_errors: 2, idle: Duration::from_secs(1800), poll: Duration::from_secs(60), batch: None };
@@ -279,8 +311,8 @@ fn an_auto_session_refreshes_and_moves_on_then_merges_the_new_head_at_a_later_po
 
     // A refresh that fails counts toward the pause, and the pull request is parked.
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
-    behind_pr(&forge, 8, 1);
+    conflicting_pr(&forge, 7);
+    conflicting_pr(&forge, 8);
     let w = World::new(&forge);
     w.refuse.borrow_mut().extend([7, 8]);
     let (s, run) = with(&w, None, |c| auto::run(c, &caps, &Attestation::ChatQuote("auto".into()), &w, &|| false, &mut |_| {}));
@@ -293,7 +325,7 @@ fn an_auto_session_refreshes_and_moves_on_then_merges_the_new_head_at_a_later_po
 fn no_checks_yet_on_a_refreshed_head_is_waited_for_then_merged_once_green() {
     // `<PR> --wait`: polls through "no checks yet" and "running", and merges only once green (§16.2).
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
+    conflicting_pr(&forge, 7);
     let w = World::new(&forge);
     w.ci.set(Ci::RegistersLate);
     w.quiet.set(2);
@@ -304,7 +336,7 @@ fn no_checks_yet_on_a_refreshed_head_is_waited_for_then_merged_once_green() {
 
     // Never green: a wait that runs out with no checks at all leaves it refreshed and merges nothing.
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
+    conflicting_pr(&forge, 7);
     let w = World::new(&forge);
     w.ci.set(Ci::NeverRegisters);
     let (out, _) = with(&w, WAIT, |c| merge_one(c, 7, None));
@@ -313,7 +345,7 @@ fn no_checks_yet_on_a_refreshed_head_is_waited_for_then_merged_once_green() {
 
     // `--auto`: a refreshed head with no checks yet is neither an error nor parked; a later poll merges it.
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 1);
+    conflicting_pr(&forge, 7);
     let w = World::new(&forge);
     w.ci.set(Ci::RegistersLate);
     w.quiet.set(2);
@@ -335,9 +367,21 @@ fn no_checks_at_decision_time_refuses_with_the_new_words_and_merges_nothing() {
 }
 
 #[test]
-fn status_says_a_behind_pull_request_will_be_refreshed_at_merge() {
+fn status_says_a_conflicting_pull_request_will_be_refreshed_at_merge() {
     let forge = FakeForge::default();
-    behind_pr(&forge, 7, 3);
+    conflicting_pr(&forge, 7);
     let lines = status_lines(&forge).unwrap();
-    assert!(lines[0].contains("3 commit(s) behind `main`") && lines[0].contains("will be refreshed at merge"), "{lines:?}");
+    assert!(lines[0].contains("conflicts with `main`") && lines[0].contains("will be refreshed at merge"), "{lines:?}");
+}
+
+#[test]
+fn a_conflicting_pull_request_with_no_checks_is_refreshed_since_github_runs_no_ci_on_it() {
+    // AC-32b: a conflict at push time leaves the head with no checks at all; that is no obstacle to the refresh.
+    let forge = FakeForge::default();
+    conflicting_pr(&forge, 7);
+    forge.st.borrow_mut().checks.insert(7, vec![]);
+    let w = World::new(&forge);
+    let (out, _) = with(&w, WAIT, |c| merge_one(c, 7, None));
+    assert_eq!(out, Outcome::Merged { pr: 7, head: "head7-r".into() });
+    assert_eq!(w.refreshed.borrow().as_slice(), &[7]);
 }
