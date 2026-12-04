@@ -10,111 +10,243 @@
     },
     {
       "level": 2,
-      "line": 23,
+      "line": 24,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 34,
+      "line": 35,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 40,
+      "line": 41,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 46,
+      "line": 47,
       "number": "2",
       "title": "P1: the charter excerpt"
     },
     {
       "level": 2,
-      "line": 54,
+      "line": 55,
       "number": "3",
       "title": "P2: the compact pack, the hash and the check"
     },
     {
       "level": 2,
-      "line": 64,
+      "line": 65,
       "number": "4",
       "title": "P3: a worker file for every servable role"
     },
     {
       "level": 2,
-      "line": 74,
+      "line": 75,
       "number": "5",
       "title": "Slices (one per pull request)"
     },
     {
       "level": 2,
-      "line": 83,
+      "line": 84,
       "number": "6",
       "title": "Authority and trust"
     },
     {
       "level": 2,
-      "line": 89,
+      "line": 90,
       "number": "7",
       "title": "Decisions (taken as recommended, 2026-11-13)"
     },
     {
       "level": 2,
-      "line": 96,
+      "line": 97,
       "number": "8",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 100,
+      "line": 101,
       "number": "9",
       "title": "Measured sizes"
     },
     {
       "level": 3,
-      "line": 124,
+      "line": 125,
       "number": "9.1",
       "title": "G2: the subagent-start hook, established and run (2026-11-14)"
     },
     {
       "level": 3,
-      "line": 132,
+      "line": 133,
       "number": "9.2",
       "title": "G6: a role's colour in the host (2026-11-14)"
     },
     {
       "level": 3,
-      "line": 142,
+      "line": 143,
       "number": "9.3",
       "title": "The subagent line, seen live (2026-11-14)"
     },
     {
       "level": 2,
-      "line": 146,
+      "line": 147,
       "number": "10",
       "title": "Amendments from review (2026-11-13)"
     },
     {
       "level": 2,
-      "line": 158,
+      "line": 159,
       "number": "11",
       "title": "Follow-up: a worker that always has its pack, and an orchestrator pack inside its bound (operator, 2026-11-14)"
     },
     {
       "level": 2,
-      "line": 179,
+      "line": 180,
       "number": "12",
       "title": "Follow-up: a role's colour and weight in the host (operator, 2026-11-14)"
+    },
+    {
+      "level": 2,
+      "line": 215,
+      "number": "13",
+      "title": "Amendment 106-A6: role-named subagents in Claude Code (operator, 2026-12-02)"
+    },
+    {
+      "level": 3,
+      "line": 221,
+      "number": "13.1",
+      "title": "What the operator asked, and what Claude Code allows"
+    },
+    {
+      "level": 3,
+      "line": 231,
+      "number": "13.2",
+      "title": "The change (A6)"
+    },
+    {
+      "level": 3,
+      "line": 250,
+      "number": "13.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 254,
+      "number": "13.4",
+      "title": "Not possible (out of scope)"
+    },
+    {
+      "level": 3,
+      "line": 258,
+      "number": "13.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 272,
+      "number": "13.6",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 280,
+      "number": "13.7",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 2,
+      "line": 293,
+      "number": "14",
+      "title": "Amendment 106-A1: the builder's context, loaded just in time (2026-12-03)"
+    },
+    {
+      "level": 3,
+      "line": 299,
+      "number": "14.1",
+      "title": "What a builder loads today (main `98f01331`, 2026-12-03)"
+    },
+    {
+      "level": 3,
+      "line": 312,
+      "number": "14.2",
+      "title": "J1: a trigger on a skill, and a body that loads on match"
+    },
+    {
+      "level": 3,
+      "line": 319,
+      "number": "14.3",
+      "title": "J2: the two splits"
+    },
+    {
+      "level": 3,
+      "line": 324,
+      "number": "14.4",
+      "title": "J3: lessons as records looked up by topic"
+    },
+    {
+      "level": 3,
+      "line": 330,
+      "number": "14.5",
+      "title": "J4: the merge, CI and pull request skills around the commands"
+    },
+    {
+      "level": 3,
+      "line": 334,
+      "number": "14.6",
+      "title": "J5: a size budget"
+    },
+    {
+      "level": 3,
+      "line": 347,
+      "number": "14.7",
+      "title": "How we know the builder uses it"
+    },
+    {
+      "level": 3,
+      "line": 355,
+      "number": "14.8",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 365,
+      "number": "14.9",
+      "title": "Verification plan"
+    },
+    {
+      "level": 3,
+      "line": 376,
+      "number": "14.10",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 390,
+      "number": "14.11",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 394,
+      "number": "14.12",
+      "title": "What is not verified"
+    },
+    {
+      "level": 3,
+      "line": 401,
+      "number": "14.13",
+      "title": "Decisions for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "9b7741a02739f4aecc58d66df27714838327f1d324059270e0791b3320fff359"
+    "sha256": "7b3e1fe6c14d3253bc33d6a71dadc863d9f92051f75407a09c1ceb0f82b3ef0f"
   },
   "source_status_at_hash": {
     "line": {
@@ -127,7 +259,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "9b7741a02739f4aecc58d66df27714838327f1d324059270e0791b3320fff359",
+    "sha256": "7b3e1fe6c14d3253bc33d6a71dadc863d9f92051f75407a09c1ceb0f82b3ef0f",
     "word": "approved"
   },
   "spec": {
@@ -142,10 +274,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2370,
-      "end_line": 30,
-      "line": 25,
-      "start": 1714
+      "end": 2744,
+      "end_line": 31,
+      "line": 26,
+      "start": 2088
     },
     "text": "| # | Observation (code on `main`, 2026-11-13) |\n| :-- | :-- |\n| E-1 | An orchestrator pack is about 35 KB. 21 KB of it is the whole ratified charter, most of which (§5.9 to §5.12, §6, §7) describes daemon machinery the pack's own header says does not run in a host. |\n| E-2 | The header says \"fetch again only when pack_hash changes\", but `get_agent` takes only `role` and `list_roles` returns no hash: a host cannot learn the hash without fetching the pack. |\n| E-3 | A role adopted in a host runs in the host's main context. Subagent files exist only for four Panel seats. |\n| E-4 | Every pack names the Claude Code adapter whatever the client is. |"
   }

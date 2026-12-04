@@ -209,6 +209,9 @@ pub struct Settings {
     /// what-leaves table since slice B (the operator ratified slice G on 2026-11-29, #915). No configuration key sets it; only the
     /// daemon's own tests set it, to keep testing the old ratified table.
     pub taint_table: delphi_core::provenance::TaintTable,
+    /// Run the denial check of a carrier's sandbox before an unattended seat (`specs/137` §4.3 item 3). The daemon's settings turn it on
+    /// (`boot::settings_from`); off in the default, because the check is a real carrier launch and the engine's tests use stand-ins.
+    pub native_sandbox_check: bool,
 }
 
 impl Default for Settings {
@@ -285,6 +288,7 @@ impl Default for Settings {
             hooks: Default::default(),
             relay_totp_credential: None,
             taint_table: delphi_core::provenance::TAINT_TABLE,
+            native_sandbox_check: false,
         }
     }
 }
@@ -432,6 +436,12 @@ pub struct Engine {
     /// Tasks raised by a host agent (`specs/062` §6.3, §7), by `<mission id>/<task id>`: every span of one, dispatched or not, runs
     /// narrowed to read-only. Task ids repeat across missions (`t_0003`), so a host task must not narrow another mission's task.
     pub(crate) readonly_tasks: Mutex<HashSet<String>>,
+    /// Tasks the operator started at an interactive console, by `<mission id>/<task id>` (`specs/137` §4.3): only their own depth-0 seat
+    /// is the interactive session's turn-by-turn seat. Every other seat is unattended, and a resumed task never is in this set.
+    pub(crate) attended_tasks: Mutex<HashSet<String>>,
+    /// Denial checks of the carrier's sandbox already run by this daemon (`specs/137` §4.3 item 3), by CLI, model and settings: the
+    /// verdict, so a check is a model call once per daemon and sandbox configuration, never once per seat.
+    pub(crate) sandbox_checks: Mutex<HashMap<String, Result<(), String>>>,
     /// What each help task has read against its budget (`specs/062` §6.5), by `<mission id>/<task id>`, while it runs.
     pub(crate) help_reading: Mutex<HashMap<String, crate::help_reading::Reading>>,
     /// The excerpts a help request's brief preloaded (`specs/062` §6.5 item 2), by `<mission id>/<root handoff id>` while the task runs:
@@ -896,6 +906,13 @@ impl Engine {
     /// to the console before the task finishes).
     pub async fn run_task_with_id(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str) -> Result<TaskOutcome, EngineError> {
         self.start_task(m, task_id, target, prompt, true, None).await
+    }
+
+    /// As [`Engine::run_task_with_id`] for a prompt typed at an interactive console (`specs/137` §4.3): the task's own depth-0 seat is the
+    /// interactive session's seat, which `native_sandbox = "unattended"` leaves as it is. A dispatched child of it is not.
+    pub async fn run_task_attended(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str) -> Result<TaskOutcome, EngineError> {
+        let _mark = crate::council::SetMark::new(&self.attended_tasks, readonly_key(&m.id, &task_id));
+        self.run_task_with_id(m, task_id, target, prompt).await
     }
 
     /// The conversation of the mission's current session, fitted to `[session] conversation_tokens`, with a few lines on
