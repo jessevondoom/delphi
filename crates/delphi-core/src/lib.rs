@@ -31,6 +31,7 @@ pub mod provenance_record;
 pub mod proto;
 pub mod redact;
 pub mod research;
+pub mod seat;
 pub mod server;
 pub mod sessions;
 pub mod spawn;

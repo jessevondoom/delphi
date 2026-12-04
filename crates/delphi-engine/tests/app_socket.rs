@@ -1159,3 +1159,25 @@ async fn spec_136_ac6_a_revoke_at_one_daemon_ends_the_key_at_the_next_call_and_t
     k.refused_and_closed(r);
     assert!(b.refusals().iter().any(|p| p["reason"] == "unknown_key"));
 }
+
+/// specs/136 AC-20 (a), 136-A1 F3: the app, on the app socket with a paired key, is refused `driver_not_allowed` when its `app.hello`
+/// carries `driver` or `take`, and the connection ends; the same app without them attaches as today.
+#[tokio::test(flavor = "multi_thread")]
+async fn driver_refused_on_app_socket() {
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    let name = f.pair(&A);
+    let driver = json!({"instance": "a".repeat(32), "role": "command", "tty": "ttys001"});
+    for extra in [json!({"driver": driver}), json!({"take": true})] {
+        let mut k = f.knock().unwrap();
+        let mut params = json!({"name": name, "signature": k.signature(&A), "protocol_version": 1});
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        match k.c.call("app.hello", params) {
+            Err(ClientError::Rpc { code: c, data, .. }) => assert_eq!((c, data.unwrap()["reason"].as_str()), (code::DRIVER_NOT_ALLOWED, Some("driver_not_allowed"))),
+            other => panic!("the app may not claim the seat: {other:?}"),
+        }
+        assert!(matches!(k.c.call("session.ping", json!({})), Err(ClientError::Closed) | Err(ClientError::Io(_))), "the connection is closed");
+    }
+    assert!(!f.daemon.seat_held().await);
+    let mut s = f.session(&A, &name);
+    assert_eq!(s.call("session.ping", json!({})).unwrap(), json!("pong"));
+}

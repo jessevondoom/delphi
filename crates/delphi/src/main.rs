@@ -138,8 +138,8 @@ struct Cmd {
 
 /// The one table behind `delphi --help`, `delphi help <command>` and the unknown-command message.
 const CMDS: &[Cmd] = &[
-    Cmd { group: "Start", name: "", about: "set up whatever is missing, then open the console", synopsis: "  delphi [--no-onboard] [--plain] [--workspace <name>] [--home <dir>]", detail: "" },
-    Cmd { group: "Start", name: "chat", about: "the console, on today's mission or one you name", synopsis: "  delphi chat [--plain] [--inline] [--no-mouse] [--workspace <name>] [--mission <id>] [--home <dir>]", detail: "`delphi missions` lists the missions you can reopen." },
+    Cmd { group: "Start", name: "", about: "set up whatever is missing, then open the console", synopsis: "  delphi [--no-onboard] [--plain] [--take] [--workspace <name>] [--home <dir>]", detail: "`--take` takes the console over from another terminal that has it open." },
+    Cmd { group: "Start", name: "chat", about: "the console, on today's mission or one you name", synopsis: "  delphi chat [--plain] [--inline] [--no-mouse] [--take] [--workspace <name>] [--mission <id>] [--home <dir>]", detail: "`delphi missions` lists missions to reopen. `--take` takes the console over from another terminal." },
     Cmd { group: "Start", name: "run", about: "one task without a terminal, then a summary", synopsis: "  delphi run \"<task>\" [--on-card deny|policy:<file>|authorization:<id> --auth-run <run>]\n    [--permissions <mode>] [--budget <usd>] [--timeout <dur>]\n    [--json|--jsonl] [--mission <id>] [--keep-daemon] [--workspace <name>] [--home <dir>]", detail: "Exit codes: 0 ok · 1 gates failed · 2 a card was denied · 3 budget · 4 infrastructure ·\n5 an optimistic build awaits decision review.\n`--on-card authorization:<id> --auth-run <run>` (spec 092): approves only a Red `run_command` that\nexactly matches the record's entry, as `/bin/bash <pinned script>` in the sandbox, network off (macOS);\nevery other card is denied. A fresh authenticator code is asked at launch." },
     Cmd { group: "Set up", name: "setup", about: "find the model tools you have and connect them", synopsis: "  delphi setup [--yes] [--check] [--workspace <name>] [--home <dir>]", detail: "" },
     Cmd { group: "Set up", name: "init", about: "create a workspace for a project", synopsis: "  delphi init [--non-interactive] [--workspace <name>] [--project <path>]... [--theme <name>] [--home <dir>]", detail: "" },
@@ -878,6 +878,8 @@ fn cmd_chat(args: &[String]) -> i32 {
         eprintln!("{line}");
     }
     let names = theme_names(&ws);
+    // One console drives a workspace; `--take` takes the seat over on this process's first claim (`specs/136` §3.2 item 5).
+    chat::set_take(args.iter().any(|a| a == "--take"));
     if args.iter().any(|a| a == "--no-mouse") {
         // SAFETY: set before any thread exists; the full-screen console reads it at start.
         unsafe { std::env::set_var("DELPHI_NO_MOUSE", "1") };
