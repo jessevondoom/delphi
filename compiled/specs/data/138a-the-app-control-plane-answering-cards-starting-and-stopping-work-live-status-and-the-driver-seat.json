@@ -106,31 +106,31 @@
     },
     {
       "level": 2,
-      "line": 253,
+      "line": 270,
       "number": "7",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 276,
+      "line": 293,
       "number": "8",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 286,
+      "line": 303,
       "number": "9",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 299,
+      "line": 316,
       "number": "10",
       "title": "Deferred to spec 138b"
     },
     {
       "level": 2,
-      "line": 318,
+      "line": 335,
       "number": "11",
       "title": "Review"
     }
@@ -138,7 +138,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "1f1cc538e735e32801037afac4b2e6a336a17842b8f738d51b077632f591b0b9"
+    "sha256": "54451da6b6afb6239af3405169d7a9b2e2cb3e0c9a60e92028684f8bb7a41747"
   },
   "source_status_at_hash": {
     "line": {
@@ -151,7 +151,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "1f1cc538e735e32801037afac4b2e6a336a17842b8f738d51b077632f591b0b9",
+    "sha256": "54451da6b6afb6239af3405169d7a9b2e2cb3e0c9a60e92028684f8bb7a41747",
     "word": "approved"
   },
   "spec": {
@@ -166,10 +166,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3975,
+      "end": 4062,
       "end_line": 30,
       "line": 30,
-      "start": 3756
+      "start": 3843
     },
     "text": "The operator's goal (2026-11-21): the desktop app becomes Delphi's primary human interface. It answers approval cards, Red ones included; it starts and stops work; it shows what agents are doing. Never a signed Mac app."
   }

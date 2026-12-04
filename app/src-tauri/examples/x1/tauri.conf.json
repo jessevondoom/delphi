@@ -1,0 +1,19 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Delphi X1 probe",
+  "version": "0.0.0",
+  "identifier": "dev.delphi.x1probe",
+  "build": {
+    "frontendDist": "page"
+  },
+  "bundle": {
+    "icon": ["../../icons/icon.png"]
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  }
+}
