@@ -54,7 +54,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/008-ambient-watch-and-rewind.md",
-    "sha256": "d3941b88273f4bae6d4abad90d84e9be1bd7ae5d250795e7f9f7145056b8908f"
+    "sha256": "e3a912f503bd7051023f4e2a504c95b56b21a444043c6097c9abf7a4368a0d23"
   },
   "source_status_at_hash": {
     "line": {
@@ -67,7 +67,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-24 (\"ratify all\"); whole document"
     },
-    "sha256": "d3941b88273f4bae6d4abad90d84e9be1bd7ae5d250795e7f9f7145056b8908f",
+    "sha256": "e3a912f503bd7051023f4e2a504c95b56b21a444043c6097c9abf7a4368a0d23",
     "word": "approved"
   },
   "spec": {

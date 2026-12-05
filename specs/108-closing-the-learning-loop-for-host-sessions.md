@@ -107,7 +107,7 @@ A new read-only MCP tool, through the daemon: `recall_sessions {limit?: 1..5 (de
 ## 8. Authority and trust
 
 - Recall returns unratified text to a host on request, fenced and labelled, scoped to one project, excluding dropped and marked material. It feeds no always-loaded prompt. A host that treats it as instructions is doing what it could already do with a handoff; the label and the fence are the defence, and they are the same ones noted KB entries use.
-- `learn keep` is the operator's ratification, typed at a terminal, of text the operator has been shown. No agent, host or hook can call it or supply its `yes`.
+- `learn keep` is the operator's ratification, typed at a terminal, of text the operator has been shown. No agent, host or hook can call it or supply its `yes`. *Note (`specs/137` §2, slice W):* this holds through Delphi's tools and MCP calls (a **broker boundary**, kept: no tool reaches `learn keep`). A host agent with the operator's own reach can run the command at a terminal and type `yes` as the operator does; against it the typed `yes` is a **confirmation** of intent, not a defence (GOVERNANCE §5.13).
 - Ingest reads a file the host named. The path check, the opt-in and the size cap bound it; what it stages is L0.
 
 ## 9. Beyond the approved plan (waits for the operator)

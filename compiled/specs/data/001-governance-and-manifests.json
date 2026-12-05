@@ -52,109 +52,109 @@
     },
     {
       "level": 3,
-      "line": 86,
+      "line": 87,
       "number": "2.3",
       "title": "Overrides & Ratification"
     },
     {
       "level": 2,
-      "line": 94,
+      "line": 95,
       "number": "3",
       "title": "Progressive-Disclosure Skill Package Schema (`skills/<skill-name>/`)"
     },
     {
       "level": 3,
-      "line": 108,
+      "line": 109,
       "number": "3.1",
       "title": "`SKILL.md` Frontmatter Schema"
     },
     {
       "level": 2,
-      "line": 134,
+      "line": 135,
       "number": "4",
       "title": "Structured Handoff Envelope (`HandoffEnvelope`)"
     },
     {
       "level": 2,
-      "line": 188,
+      "line": 189,
       "number": "5",
       "title": "Provenance & Information Flow Control (IFC) Frontmatter Schema"
     },
     {
       "level": 3,
-      "line": 211,
+      "line": 212,
       "number": "5.1",
       "title": "Provenance Model (`[H-004]` / `[REV-SEC-01]`)"
     },
     {
       "level": 3,
-      "line": 232,
+      "line": 233,
       "number": "5.2",
       "title": "Taint-Gated Tools (`[H-004]` applied to actions)"
     },
     {
       "level": 2,
-      "line": 245,
+      "line": 246,
       "number": "6",
       "title": "Canonical Roles & Theme Packs (D-17)"
     },
     {
       "level": 3,
-      "line": 247,
+      "line": 248,
       "number": "6.1",
       "title": "Canonical Roles"
     },
     {
       "level": 3,
-      "line": 250,
+      "line": 251,
       "number": "6.2",
       "title": "Theme Pack Format"
     },
     {
       "level": 3,
-      "line": 259,
+      "line": 260,
       "number": "6.3",
       "title": "Where Themes Appear"
     },
     {
       "level": 3,
-      "line": 263,
+      "line": 264,
       "number": "6.4",
       "title": "Safety Rules (themes are prompt input)"
     },
     {
       "level": 3,
-      "line": 268,
+      "line": 269,
       "number": "6.5",
       "title": "Creating a Theme (`delphi theme new <name>`)"
     },
     {
       "level": 2,
-      "line": 274,
+      "line": 275,
       "number": null,
       "title": "6A. Amendment 001-A1: Operator Scope (D-20; approved by the operator 2026-10-23 after Council 003)"
     },
     {
       "level": 2,
-      "line": 280,
+      "line": 281,
       "number": null,
       "title": "6B. Amendment 001-A2: Project Read Root & Per-Scope Heuristics (Council 004; approved under the operator's pre-authorization 2026-10-23)"
     },
     {
       "level": 2,
-      "line": 286,
+      "line": 287,
       "number": null,
       "title": "6C. Amendment 001-A4: Taint Containment Across Missions (council 013 D8; approved by the operator 2026-10-30)"
     },
     {
       "level": 2,
-      "line": 293,
+      "line": 294,
       "number": null,
       "title": "6D. Amendment 001-A5: Rename Canonical Role ID `integrator` to `messenger` (approved by the operator 2026-11-01)"
     },
     {
       "level": 2,
-      "line": 298,
+      "line": 299,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -162,7 +162,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "97afb381f59f489028e50c8875de3976a3e52f1f3c2754ed5c162c1cea27d1f5"
+    "sha256": "04a971e5973eb9dd7fd18d71ef3973372dd6c5ab55934dcd3a9751471d5a28f9"
   },
   "source_status_at_hash": {
     "line": {
@@ -175,7 +175,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "97afb381f59f489028e50c8875de3976a3e52f1f3c2754ed5c162c1cea27d1f5",
+    "sha256": "04a971e5973eb9dd7fd18d71ef3973372dd6c5ab55934dcd3a9751471d5a28f9",
     "word": "approved"
   },
   "spec": {

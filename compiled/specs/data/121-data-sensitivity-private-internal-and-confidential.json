@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/121-data-sensitivity-private-internal-and-confidential.md",
-    "sha256": "462c1014c74b4ceb776002ed503897b7ebbddf48d6d9e520b5530fce6de985bd"
+    "sha256": "0830313f8331ef07bec20efd3e5d21a1a77e7eb3819a97235a5ef32595608f2f"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-15, in a host session: \"approve spec 121 and merge 740 when ready\", after the draft, its slices and its five open questions were shown. The open questions of the last section stay open: until the operator answers each, the provisional behaviour the draft names for it is what is built. Written from the operator's words of that day (quoted in section 1) and the ruling of a Panel (council t_0001, PROCEED-WITH-CHANGES) as relayed to the author. Section 17 (2026-11-16) is an amendment written from the operator's words of that day (\"4: yes\", on the two choices the S1 builder reported); it takes effect when the operator merges its pull request."
     },
-    "sha256": "462c1014c74b4ceb776002ed503897b7ebbddf48d6d9e520b5530fce6de985bd",
+    "sha256": "0830313f8331ef07bec20efd3e5d21a1a77e7eb3819a97235a5ef32595608f2f",
     "word": "approved"
   },
   "spec": {

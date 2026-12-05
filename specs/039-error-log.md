@@ -63,6 +63,7 @@ the drops recorded in the file, and warns when the directory is unwritable or re
 **Where agents cannot go.** The log holds text echoed from tools, stores and CLIs: a prompt-injection and leak channel. `pathguard`
 denies the logical path `logs/` under any spelling (case, `./`, `//`, symlinks, `..`), for reading and writing, in policy, not only
 because no zone maps it. No RPC method returns log contents; the operator and their own tools read the file.
+*Note (`specs/137` §2, slice W):* the `pathguard` denials here are a **broker boundary**: they hold for an agent with only Delphi's tools and stay enforced. A process with the operator's own reach (a host agent, or a seat whose carrier's own shell or file tools run on this machine) can read and write `logs/` and `operator/` as the operator can (GOVERNANCE §5.13).
 
 ## 3. Capture points
 

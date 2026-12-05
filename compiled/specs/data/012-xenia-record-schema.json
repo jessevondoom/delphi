@@ -120,7 +120,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/012-xenia-record-schema.md",
-    "sha256": "7c34cb51f2642d0dd4f76bf29dfc8021ea241d790a871e6a1a373170545f5618"
+    "sha256": "ac1ea4a6ba236f28878d06b6cc8e997de2ca1ab69655072df019f34a7ea74a89"
   },
   "source_status_at_hash": {
     "line": {
@@ -133,7 +133,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-24 (\"ratify all\"); whole document"
     },
-    "sha256": "7c34cb51f2642d0dd4f76bf29dfc8021ea241d790a871e6a1a373170545f5618",
+    "sha256": "ac1ea4a6ba236f28878d06b6cc8e997de2ca1ab69655072df019f34a7ea74a89",
     "word": "approved"
   },
   "spec": {

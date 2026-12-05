@@ -317,6 +317,8 @@ The Builder pack (host or inside) states the precondition: no approved spec, no 
 
 S9 writes each *enforced* row into `context/invariant-enforcement.md`, and each *prompt only* row there as prompt-only.
 
+*Note (`specs/137` §2, slice W):* the *enforced* rows are a **broker boundary**: they bind what a host or seat does through Delphi's tools, ingress and receipts, and they stay enforced. They do not bind what a host agent does with the operator's own reach outside Delphi's mediation (its own shell and file tools on this machine), which is the *not enforced* row widened to everything, and which Delphi does not defend against (GOVERNANCE §5.13). Taint at ingress stays a boundary: a host's input is not the operator's (`specs/137` §2 item 5.3).
+
 ## 13. Slices (one pull request each; none starts before approval)
 
 | # | Slice | Depends |

@@ -90,7 +90,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/005d-full-screen-console.md",
-    "sha256": "104856b7434d17ee9d9c64875309290b5061f4535a400429f2e4378b4a678a73"
+    "sha256": "e802023515daeaa2c3fb6775626a3febd3439c703616a35d4957dfae0197d9d0"
   },
   "source_status_at_hash": {
     "line": {
@@ -103,7 +103,7 @@
       },
       "text": "status: approved   # footer wording follows Amendment 005b-A2; §3 and §7 amended by 005d-A1 (005e), approved by the operator, 2026-10-25"
     },
-    "sha256": "104856b7434d17ee9d9c64875309290b5061f4535a400429f2e4378b4a678a73",
+    "sha256": "e802023515daeaa2c3fb6775626a3febd3439c703616a35d4957dfae0197d9d0",
     "word": "approved"
   },
   "spec": {

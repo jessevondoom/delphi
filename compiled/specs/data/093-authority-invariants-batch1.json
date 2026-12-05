@@ -108,7 +108,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/093-authority-invariants-batch1.md",
-    "sha256": "d3afd52cf3c2d513a3a2742f6152488385fa546078022c2610c933d0a6bc556d"
+    "sha256": "1296207f3068bd1ab17b6c57a6901c8d11f8eaf4ec813763557e14c256140ccc"
   },
   "source_status_at_hash": {
     "line": {
@@ -121,7 +121,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-07 (\"the spec is approved. start building batch one\"); OD-1 to OD-5 take the recommendations"
     },
-    "sha256": "d3afd52cf3c2d513a3a2742f6152488385fa546078022c2610c933d0a6bc556d",
+    "sha256": "1296207f3068bd1ab17b6c57a6901c8d11f8eaf4ec813763557e14c256140ccc",
     "word": "approved"
   },
   "spec": {

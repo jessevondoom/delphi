@@ -82,7 +82,7 @@
     },
     {
       "level": 2,
-      "line": 272,
+      "line": 273,
       "number": "6",
       "title": "Verification Plan"
     }
@@ -90,7 +90,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/002-adapter-and-routing.md",
-    "sha256": "7da34480fa15e6feb593f545792b54062895c291e1abd4c2d38303a17273487f"
+    "sha256": "0de889a33ee14d1f7154ba3ab80515b8b94c8a3f11ee08e14aae80c700f0bce2"
   },
   "source_status_at_hash": {
     "line": {
@@ -103,7 +103,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-24 (\"ratify all\"); whole document"
     },
-    "sha256": "7da34480fa15e6feb593f545792b54062895c291e1abd4c2d38303a17273487f",
+    "sha256": "0de889a33ee14d1f7154ba3ab80515b8b94c8a3f11ee08e14aae80c700f0bce2",
     "word": "approved"
   },
   "spec": {

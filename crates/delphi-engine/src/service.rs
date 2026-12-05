@@ -2974,6 +2974,16 @@ impl EngineService {
         Ok(json!({"enabled": enabled, "host_lessons": waiting, "standing_consent": standing}))
     }
 
+    /// `learn.teach` (`specs/137` §5.2 trim 1, the console's `/teach <role> <text>`): the operator's typed lesson, stored as typed and
+    /// accepted on creation in the workspace scope. Console scope only: a host, a relay or the narrator cannot reach it.
+    async fn learn_teach(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        need_console(&ctx)?;
+        let (Some(role), Some(text)) = (p["role"].as_str(), p["text"].as_str()) else { return Err(err(code::INVALID_PARAMS, "`role` and `text` are strings")) };
+        let ws = &self.engine.ws;
+        let t = crate::teach::teach_typed(&ws.home, &ws.dir, role, text, "console").map_err(|e| err(code::INVALID_PARAMS, e))?;
+        Ok(json!({"role": t.role, "id": t.id, "file": t.file, "text": t.text, "scope": "workspace", "origin": crate::customize::ORIGIN_TERMINAL}))
+    }
+
     /// `handoff.resume` (`specs/062` S10): the operator carries a host session's handoff into this Delphi mission as a task. Only
     /// a handoff of this mission's own project scope is read, and the task runs as any task does, under its role's tier and cards.
     async fn handoff_resume(&self, p: Value, ctx: CallContext) -> RpcOutcome {
@@ -6228,6 +6238,7 @@ impl Extension for ServiceExt {
                 "handoff.resume" => svc.handoff_resume(params, ctx).await,
                 "mcp.get" => svc.mcp_switch(params, ctx, false).await,
                 "mcp.set" => svc.mcp_switch(params, ctx, true).await,
+                "learn.teach" => svc.learn_teach(params, ctx).await,
                 "recovery.pause" => (|| {
                     need_console(&ctx)?;
                     Ok(json!({"paused": true}))
@@ -9261,6 +9272,29 @@ mod tests {
         .await;
     }
 
+    /// `specs/137` AC-19: `/teach` at the console stores the typed bytes as a workspace lesson, accepted at once; a host cannot.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_137_ac_19_the_console_teaches_a_typed_lesson_and_a_host_cannot() {
+        let f = setup(vec![], 5.0, |_| {});
+        let (home, dir) = (f.engine.ws.home.clone(), f.engine.ws.dir.clone());
+        let s = serve(&f).await;
+        let (hsock, htok, csock, ctok) = (s.host_sock.clone(), s.host.clone(), s.sock.clone(), s.console.clone());
+        let typed = "T: a test is flaky under load D: rerun it alone before calling it broken";
+        blocking(move || {
+            let mut h = Client::connect(&hsock).unwrap();
+            h.hello(&htok).unwrap();
+            assert!(rpc_code(h.call("learn.teach", json!({"role": "builder", "text": typed}))).is_some(), "no host call creates an accepted lesson");
+            let mut c = Client::connect(&csock).unwrap();
+            c.hello(&ctok).unwrap();
+            let r = c.call("learn.teach", json!({"role": "builder", "text": typed})).unwrap();
+            assert_eq!((r["text"].as_str(), r["scope"].as_str()), (Some(typed), Some("workspace")));
+            assert_eq!(rpc_code(c.call("learn.teach", json!({"role": "builder", "text": "just remember this"}))), Some(code::INVALID_PARAMS));
+        })
+        .await;
+        let carried = crate::customize::lessons(&home, &dir, "builder");
+        assert_eq!(carried.iter().map(|e| e.lesson.text()).collect::<Vec<_>>(), vec![typed.to_string()], "exactly one lesson, as typed");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn a_console_submits_a_task_streams_its_events_and_reads_usage_and_budget() {
         let f = setup(vec![Step::text("Three attempts, then escalate.")], 5.0, |_| {});
@@ -10109,7 +10143,7 @@ mod tests {
             let mut c = Client::connect(&sock).unwrap();
             c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             c.hello(&tok).unwrap();
-            let every_mutating_method_the_daemon_has = ["handoff.resume", "mcp.get", "mcp.set", "task.submit", "build.start", "council.start", "bundle.distill", "kb.index", "kb.open", "research.start", "projects.list", "history.view", "history.notice", "pending.pass", "pending.list", "pending.ratify", "pending.discard", "research.status", "research.cancel", "xenia.quarantine", "xenia.status", "xenia.attest.prepare", "xenia.attest.decide", "xenia.help", "xenia.explain", "xenia.sync", "xenia.admin.prepare", "xenia.admin.decide", "xenia.admin.sign", "xenia.accept_rewritten_head", "org.action", "org.view","approval.resolve", "budget.set", "permissions.set", "mission.open", "session.new", "session.context", "council.follow", "settings.get", "settings.set", "settings.accept", "settings.dismiss", "recovery.resume", "recovery.pause", "ratify.apply", "ratify.reject", "retro.list", "retro.stale", "retro.recurring", "learn.health", "retro.accept", "retro.reject", "retro.promotions", "retro.promote", "retro.withdraw", "mission.rewind", "daemon.shutdown", "auth.issue", "hello", "events.replay", "shell.run", "anything.else"];
+            let every_mutating_method_the_daemon_has = ["handoff.resume", "learn.teach", "mcp.get", "mcp.set", "task.submit", "build.start", "council.start", "bundle.distill", "kb.index", "kb.open", "research.start", "projects.list", "history.view", "history.notice", "pending.pass", "pending.list", "pending.ratify", "pending.discard", "research.status", "research.cancel", "xenia.quarantine", "xenia.status", "xenia.attest.prepare", "xenia.attest.decide", "xenia.help", "xenia.explain", "xenia.sync", "xenia.admin.prepare", "xenia.admin.decide", "xenia.admin.sign", "xenia.accept_rewritten_head", "org.action", "org.view","approval.resolve", "budget.set", "permissions.set", "mission.open", "session.new", "session.context", "council.follow", "settings.get", "settings.set", "settings.accept", "settings.dismiss", "recovery.resume", "recovery.pause", "ratify.apply", "ratify.reject", "retro.list", "retro.stale", "retro.recurring", "learn.health", "retro.accept", "retro.reject", "retro.promotions", "retro.promote", "retro.withdraw", "mission.rewind", "daemon.shutdown", "auth.issue", "hello", "events.replay", "shell.run", "anything.else"];
             for m in every_mutating_method_the_daemon_has {
                 assert_eq!(rpc_code(c.call(m, json!({"prompt": "x", "mission_id": "m1"}))), Some(code::FORBIDDEN), "{}", m);
             }
@@ -10166,7 +10200,7 @@ mod tests {
             let mut c = Client::connect(&sock).unwrap();
             c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             c.hello(&tok).unwrap();
-            let everything_a_relay_must_not_reach = ["handoff.resume", "mcp.get", "mcp.set", "task.submit", "build.start", "council.start", "bundle.distill", "kb.index", "kb.open", "research.start", "projects.list", "history.view", "history.notice", "pending.pass", "pending.list", "pending.ratify", "pending.discard", "research.status", "research.cancel", "xenia.quarantine", "xenia.status", "xenia.attest.prepare", "xenia.attest.decide", "xenia.help", "xenia.explain", "xenia.sync", "xenia.admin.prepare", "xenia.admin.decide", "xenia.admin.sign", "xenia.accept_rewritten_head", "org.action", "org.view","kb.search", "kb.get", "kb.allows", "approval.resolve", "budget.set", "permissions.set", "permissions.get", "mission.open", "session.new", "session.context", "council.follow", "settings.get", "settings.set", "settings.accept", "settings.dismiss", "recovery.resume", "ratify.apply", "ratify.reject", "ratify.list", "mission.rewind", "daemon.shutdown", "usage.get", "session.snapshot", "observe.snapshot", "observe.state", "models.get", "anything.else"];
+            let everything_a_relay_must_not_reach = ["handoff.resume", "learn.teach", "mcp.get", "mcp.set", "task.submit", "build.start", "council.start", "bundle.distill", "kb.index", "kb.open", "research.start", "projects.list", "history.view", "history.notice", "pending.pass", "pending.list", "pending.ratify", "pending.discard", "research.status", "research.cancel", "xenia.quarantine", "xenia.status", "xenia.attest.prepare", "xenia.attest.decide", "xenia.help", "xenia.explain", "xenia.sync", "xenia.admin.prepare", "xenia.admin.decide", "xenia.admin.sign", "xenia.accept_rewritten_head", "org.action", "org.view","kb.search", "kb.get", "kb.allows", "approval.resolve", "budget.set", "permissions.set", "permissions.get", "mission.open", "session.new", "session.context", "council.follow", "settings.get", "settings.set", "settings.accept", "settings.dismiss", "recovery.resume", "ratify.apply", "ratify.reject", "ratify.list", "mission.rewind", "daemon.shutdown", "usage.get", "session.snapshot", "observe.snapshot", "observe.state", "models.get", "anything.else"];
             for m in everything_a_relay_must_not_reach {
                 assert_eq!(rpc_code(c.call(m, json!({"prompt": "x", "mission_id": "m1"}))), Some(code::FORBIDDEN), "{}", m);
             }
