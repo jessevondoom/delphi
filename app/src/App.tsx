@@ -18,6 +18,8 @@ import { Settings } from './screens/Settings.tsx';
 import { Start } from './screens/Start.tsx';
 import { UpdateBanner } from './UpdateBanner.tsx';
 import { Team } from './screens/Team.tsx';
+import { Work } from './screens/Work.tsx';
+import { cardsOf, needsLine, titleFor, type CardRef, type Needs } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
 import { accepts, dotClass, type WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
@@ -27,6 +29,7 @@ const MAX_EVENTS = 4000;
 const REFETCH_MS = 300;
 const ITEMS: { key: Screen; label: string }[] = [
   { key: 'activity', label: 'Activity' },
+  { key: 'work', label: 'Work' },
   { key: 'council', label: 'Councils' },
   { key: 'encyclopedia', label: 'Encyclopedia' },
   { key: 'knowledge', label: 'Knowledge base' },
@@ -59,6 +62,11 @@ export function App() {
   const [state, setState] = useState<OState | null>(null);
   const [events, setEvents] = useState<Envelope[]>([]);
   const [conn, setConn] = useState<Conn>({ connected: false, detail: 'looking for the daemon' });
+  // The attached daemon's waiting cards (`approval.list`) and the needs-you total of every workspace (spec 138a §2.4).
+  const [cards, setCards] = useState<CardRef[]>([]);
+  const [needs, setNeeds] = useState<Needs | null>(null);
+  // When the state was last read: the Work view's elapsed times count to it. Set by a read, never by a clock of its own.
+  const [readAt, setReadAt] = useState(() => Date.now());
   const [councilPick, setCouncilPick] = useState<number | null>(null);
   // Counts the times a menu item was chosen: a screen showing a document goes back to its start when its item is chosen again.
   const [visit, setVisit] = useState(0);
@@ -88,18 +96,29 @@ export function App() {
       if (gone) return;
       setBridge(b);
       // The daemon folds the state; the window asks for it again, at most every 300 ms, when something happened (spec 111 §3.3).
-      const refetch = () => { void b.state().then((s) => { if (!gone) setState(s); }).catch(() => {}); };
+      const refetch = () => { void b.state().then((s) => { if (!gone) { setState(s); setReadAt(Date.now()); } }).catch(() => {}); };
+      const cardsNow = () => { void b.approvals().then((l) => { if (!gone) setCards(cardsOf(l)); }).catch(() => {}); };
+      const needsNow = () => { void b.needs().then((n) => { if (!gone) setNeeds(n); }).catch(() => {}); };
+      // A reconnect, a resync and focus rebuild the view from `observe.state` and `approval.list`, never from the old fold alone
+      // (spec 138a §2.4 item 2).
       const all = () => {
         void b.info().then((i) => { if (!gone) setInfo(i); }).catch(() => {});
         void b.snapshot().then((ev) => { if (!gone) setEvents(ev.slice(-MAX_EVENTS)); }).catch(() => {});
         refetch();
+        cardsNow();
       };
-      const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; refetch(); }, REFETCH_MS); };
+      // A card raised or answered reads `approval.list` again too, so a task is never left waiting on a card that is gone.
+      let cardsToo = false;
+      const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; refetch(); if (cardsToo) { cardsToo = false; cardsNow(); } }, REFETCH_MS); };
       off = b.subscribe({
-        event: (e, from) => { if (!accepts(chosen.current, from)) return; setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
-        conn: (c) => { setConn(c); if (c.connected) all(); },
+        event: (e, from) => { if (!accepts(chosen.current, from)) return; if (e.type.startsWith('approval.')) cardsToo = true; setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
+        conn: (c) => { setConn(c); if (c.connected) all(); else setCards([]); },
         resync: all,
+        focus: () => { all(); needsNow(); },
+        needs: (n) => { if (!gone) setNeeds(n); },
+        approvals: (l) => { if (!gone) setCards(cardsOf(l)); },
       });
+      needsNow();
     });
     return () => { gone = true; off(); if (timer.current) clearTimeout(timer.current); };
   }, []);
@@ -142,6 +161,8 @@ export function App() {
     );
   };
 
+  // In a browser the page's own title carries the count the app puts in the window's title (§2.4 item 4): a number only.
+  useEffect(() => { if (bridge?.kind === 'fixture' && typeof document !== 'undefined') document.title = titleFor(needs); }, [bridge, needs]);
   // A daemon that went away may come back updated: whether it answers cards is learned again from its reply.
   useEffect(() => { if (!conn.connected) setOldDaemon(false); }, [conn.connected]);
 
@@ -185,6 +206,8 @@ export function App() {
           {info?.version && <span>delphi {info.version}</span>}
         </span>
         <span className="spacer" />
+        {/* Spec 138a §2.4 item 3: cards waiting in every running workspace of the home; a workspace not summarized is `not checked`. */}
+        {needsLine(needs) && <span className="needs" role="status">{needsLine(needs)}</span>}
         {/* Spec 120 §6 item 2: read-only or paired, and the grants held; a key that was not accepted says why. */}
         <span className="conn" role="status">{said.text}{said.why && <span className="conn-why">{said.why}</span>}</span>
       </header>
@@ -234,6 +257,8 @@ export function App() {
           <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} />
+        ) : prefs.screen === 'work' ? (
+          <Work bridge={bridge} state={state} cards={cards} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} openCard={(id) => setCard(id)} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
         ) : prefs.screen === 'council' ? (
           <Council key={council} info={info} state={state} events={events} light={light} pick={council} />
         ) : prefs.screen === 'knowledge' ? (
