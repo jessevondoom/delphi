@@ -1,0 +1,11 @@
+{
+ "page": {"id": "kctbh9vrtdwd", "name": "GitHub", "url": "https://www.githubstatus.com"},
+ "status": {"indicator": "major", "description": "Partial System Outage"},
+ "components": [
+  {"name": "Git Operations", "status": "operational", "group": false},
+  {"name": "Actions", "status": "major_outage", "group": false},
+  {"name": "Copilot", "status": "degraded_performance", "group": false},
+  {"name": "Pull Requests", "status": "operational", "group": false}
+ ],
+ "incidents": [{"name": "Disruption with some GitHub services\u001b[31m", "status": "investigating", "created_at": "2026-11-23T15:00:00Z", "resolved_at": null, "components": [{"name": "Actions"}]}]
+}
