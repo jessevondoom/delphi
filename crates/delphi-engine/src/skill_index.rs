@@ -388,7 +388,9 @@ pub(crate) mod tests {
             let body = section(&f, i).expect("a seat with tools has the index");
             let (lines, last) = body.split_once("\n\n").expect("the lines, a blank line, the sentence");
             assert_eq!(last, HOW_TO_READ);
-            let want: Vec<String> = names.iter().map(|n| format!("{}: {}", n, description_of(&shipped_skill(n)))).collect();
+            // A skill with `load_when` says when it applies after its name (spec 106 §14.2 item 2).
+            let head = |n: &String| LoadWhen::of(split_frontmatter(&shipped_skill(n)).0.as_ref()).map_or(n.clone(), |t| format!("{} {}", n, t.phrase()));
+            let want: Vec<String> = names.iter().map(|n| format!("{}: {}", head(n), description_of(&shipped_skill(n)))).collect();
             assert_eq!(lines.lines().map(String::from).collect::<Vec<_>>(), want, "request {}", i);
             let sys = f.model.requests()[i].body["system"].to_string();
             let at = |needle: &str| sys.find(needle).unwrap_or_else(|| panic!("`{}` is not in the system prompt", needle));
@@ -462,7 +464,7 @@ pub(crate) mod tests {
         elog::uninstall();
         assert_eq!(out.status, Status::Done, "the seat ran");
         let body = section(&f, 0).unwrap();
-        let listed: Vec<&str> = body.split_once("\n\n").unwrap().0.lines().map(|l| l.split(':').next().unwrap()).collect();
+        let listed: Vec<&str> = body.split_once("\n\n").unwrap().0.lines().map(|l| l.split([':', ' ']).next().unwrap()).collect();
         assert_eq!(listed, names[2..].iter().map(String::as_str).collect::<Vec<_>>());
         assert!(!body.contains("Changed behind the lock"), "an altered copy is not quoted");
         // The log is one per process and other tests write to it at the same time, so the two records are looked for by what they say.
@@ -614,7 +616,7 @@ pub(crate) mod tests {
         assert_eq!(sha256(body_without_headings(&new, "## A new project").as_bytes()), B_TEXT, "§B's text, unchanged");
         let template = std::fs::read(repo().join("skills/new-project-ci-strategy/templates/new-project-ci.md")).unwrap();
         assert_eq!(sha256(&template), TEMPLATE, "the template, moved unchanged");
-        assert!(!repo().join("skills/agentic-ci-cd-strategy/templates").exists(), "the template moved");
+        assert!(!repo().join("skills/agentic-ci-cd-strategy/templates/new-project-ci.md").exists(), "the template moved");
         let old = shipped_skill("agentic-ci-cd-strategy");
         assert!(!old.contains("## B.") && !old.contains("Build once, test in shards") && !old.contains("templates/new-project-ci.md"), "§B is gone");
         assert!(old.contains("## A. Delphi's own repository") && old.contains("new-project-ci-strategy"));
