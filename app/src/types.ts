@@ -39,7 +39,8 @@ export type Node = {
   id: string; role: string; parent: string | null; depth: number; task_id: string; state: string; waiting?: string;
   endpoint?: string; model?: string; pool_slot?: string; label?: string; started_ms: number; ended_ms: number | null; after: string[];
 };
-export type Task = { id: string; flow: string; prompt: string; status: string; output?: string; session?: string };
+/** `started_ms`, `ended_ms` and `tokens` come from a daemon with spec 138a L1's fields; an older one leaves them out. */
+export type Task = { id: string; flow: string; prompt: string; status: string; output?: string; session?: string; tokens?: Tokens; started_ms?: number; ended_ms?: number | null };
 export type Change = { session: string; at_ms: number; role: string; task: string; summary: string; files: string[] };
 export type Council = {
   task_id: string; proposition: string; seats: { role: string; family: string }[]; homogeneous: boolean; phase: string;
@@ -58,7 +59,7 @@ export type OState = {
   councils: Council[];
   builds?: { task_id: string; branch: string; sha: string; merge: string }[];
   changes?: Change[];
-  approvals?: Record<string, { role: string; summary: string; since_ms: number }>;
+  approvals?: Record<string, { role: string; summary: string; since_ms: number; task_id?: string }>;
   since_you?: { since_ms: number; changes: number; done: number; failed: number; approvals: number };
   sessions?: { id: string; reason: string; started_ms: number; turns: number }[];
   providers?: { endpoint: string; family: string; models: number; cooling: number; out: number; back_ms: number | null }[];

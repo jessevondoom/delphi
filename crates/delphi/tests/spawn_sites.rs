@@ -159,27 +159,45 @@ fn the_scan_finds_the_sites_that_matter_and_only_those() {
     assert!(!found.keys().any(|f| f.contains("/tests/")), "integration tests are not scanned");
 }
 
-/// specs/136 AC-12: the spawn-site gate scans `app/src-tauri/`, and `spawn_sites.toml` lists exactly its four sites (`delphi daemon
-/// where` in `locate.rs`; `/usr/bin/open -R` twice and `open` or `xdg-open` once in `lib.rs`). Adding a fifth fails the test.
+/// specs/136 AC-12: the spawn-site gate scans `app/src-tauri/`, and `spawn_sites.toml` lists exactly its sites (`delphi daemon
+/// where` in `locate.rs`; `/usr/bin/open -R` twice and `open` or `xdg-open` once in `lib.rs`; and, since spec 138a §2.6, Start's
+/// `delphi daemon start` in `start.rs`). Adding another fails the test.
 #[test]
-fn specs_136_ac_12_the_gate_scans_the_app_and_lists_exactly_its_four_sites() {
+fn specs_136_ac_12_the_gate_scans_the_app_and_lists_exactly_its_five_sites() {
     let root = root();
     let found = scan_all(&root);
     let app: BTreeMap<String, usize> = found.iter().filter(|(f, _)| f.starts_with("app/src-tauri/")).map(|(f, n)| (f.clone(), *n)).collect();
-    let want: BTreeMap<String, usize> = [("app/src-tauri/src/lib.rs".to_string(), 3usize), ("app/src-tauri/src/locate.rs".to_string(), 1)].into();
-    assert_eq!(app, want, "the app starts `delphi daemon where` and the system's `open` or `xdg-open`, and nothing else");
+    let want: BTreeMap<String, usize> = [("app/src-tauri/src/lib.rs".to_string(), 3usize), ("app/src-tauri/src/locate.rs".to_string(), 1), ("app/src-tauri/src/start.rs".to_string(), 1)].into();
+    assert_eq!(app, want, "the app starts `delphi daemon where`, the system's `open` or `xdg-open` and Start's `delphi daemon start`, and nothing else");
     let (list, bad) = listed(&std::fs::read_to_string(root.join(LIST)).unwrap());
     assert!(bad.is_empty(), "{bad:?}");
     let listed_app: BTreeMap<String, usize> = list.iter().filter(|(f, _)| f.starts_with("app/src-tauri/")).map(|(f, n)| (f.clone(), *n)).collect();
-    assert_eq!(listed_app, want, "spawn_sites.toml lists exactly the app's four sites");
-    assert_eq!(listed_app.values().sum::<usize>(), 4);
-    // A fifth site, in a listed file or in a new one, fails the gate.
+    assert_eq!(listed_app, want, "spawn_sites.toml lists exactly the app's five sites");
+    assert_eq!(listed_app.values().sum::<usize>(), 5);
+    // A sixth site, in a listed file or in a new one, fails the gate.
     let mut fifth = found.clone();
     *fifth.get_mut("app/src-tauri/src/lib.rs").unwrap() += 1;
     assert!(compare(&fifth, &list).iter().any(|p| p.starts_with("app/src-tauri/src/lib.rs") && p.contains("Add the new site")));
     let mut fifth = found;
     fifth.insert("app/src-tauri/src/bridge.rs".into(), 1);
     assert!(compare(&fifth, &list).iter().any(|p| p.starts_with("app/src-tauri/src/bridge.rs") && p.contains("no entry")));
+}
+
+/// Spec 138a AC-13: the app's Start is one listed site, class `self`, whose clause is `daemon start --workspace=<name>` with the home
+/// only off the default; `start.rs` holds the clause equal to what its code builds (`spec_138a_ac_13_the_gate_file_names_this_start_and_its_arguments`).
+#[test]
+fn spec_138a_ac_13_the_apps_start_is_one_listed_site_with_its_clause() {
+    let v: toml::Value = toml::from_str(&std::fs::read_to_string(root().join(LIST)).unwrap()).unwrap();
+    let sites: Vec<&toml::Value> = v.get("site").and_then(|s| s.as_array()).unwrap().iter().filter(|s| s.get("file").and_then(|f| f.as_str()) == Some("app/src-tauri/src/start.rs")).collect();
+    assert_eq!(sites.len(), 1, "one entry");
+    let site = sites[0];
+    assert_eq!((site.get("count").and_then(|c| c.as_integer()), site.get("class").and_then(|c| c.as_str())), (Some(1), Some("self")));
+    assert_eq!(site.get("clause_start").and_then(|c| c.as_str()), Some("daemon start --workspace=<name> [--home=<home>]"));
+    // The code passes each value as one `--flag=value` argument and never through a shell.
+    let src = std::fs::read_to_string(root().join("app/src-tauri/src/start.rs")).unwrap();
+    let code = &src[..src.find("#[cfg(test)]").unwrap()];
+    assert!(code.contains("format!(\"--workspace={name}\")") && code.contains("\"--home=\""));
+    assert!(!code.contains("\"/bin/sh\"") && !code.contains("\"-c\""), "no shell");
 }
 
 #[test]

@@ -366,7 +366,7 @@ pub enum AppCommand {
 
 /// Every command the app's window can invoke, by name. The registry test fails on a command that is not here, and on a row whose
 /// command is gone.
-pub const APP_COMMANDS: [(&str, AppCommand); 20] = [
+pub const APP_COMMANDS: [(&str, AppCommand); 22] = [
     ("info", AppCommand::NotASink { why: "where the daemon's sockets are, to the window" }),
     ("conn", AppCommand::NotASink { why: "the connection's state, to the window" }),
     ("state", AppCommand::NotASink { why: "a daemon read shown in the window on this machine: the operator's own view (§2.4 item 1)" }),
@@ -375,10 +375,12 @@ pub const APP_COMMANDS: [(&str, AppCommand); 20] = [
     ("daemons", AppCommand::NotASink { why: "the daemons of this machine, read from its run folder" }),
     ("workspaces", AppCommand::NotASink { why: "the workspaces of this machine's Delphi home, read from its run folder and the names of its workspace folders (specs/136 §3.4)" }),
     ("attach", AppCommand::NotASink { why: "points the bridge at a daemon of this machine; sends nothing" }),
+    ("start_workspace", AppCommand::NotASink { why: "starts this machine's own daemon for a workspace of the list (specs/138a §2.6), named by its hash; sends no entry text" }),
     ("kb", AppCommand::NotASink { why: "a knowledge base read shown in the window on this machine: the operator's own view" }),
     ("encyclopedia", AppCommand::NotASink { why: "the encyclopedia's reads shown in the window on this machine: the operator's own view" }),
     ("request", AppCommand::NotASink { why: "asks the daemon on this machine to start a run; ids and the operator's typed words only" }),
-    ("approvals", AppCommand::NotASink { why: "`approval.list`: the waiting cards, shown in the window on this machine (specs/138a §2.2)" }),
+    ("needs", AppCommand::NotASink { why: "counts of waiting cards across this machine's workspaces, to the window, the Dock badge and the window title: numbers only, no entry text (specs/138a §2.4 item 4)" }),
+    ("approvals", AppCommand::NotASink { why: "`approval.list`: the waiting cards, shown in the window on this machine (specs/138a §2.2, §2.4 item 2)" }),
     ("answer", AppCommand::NotASink { why: "answers a card on the daemon of this machine: the card's ids, the answer and a typed reason only (specs/138a §2.2)" }),
     ("marks_load", AppCommand::NotASink { why: "the operator's own marks, read from the app's folder" }),
     ("marks_save", AppCommand::NotASink { why: "the operator's own marks, kept in the app's folder of the Delphi home and never sent" }),

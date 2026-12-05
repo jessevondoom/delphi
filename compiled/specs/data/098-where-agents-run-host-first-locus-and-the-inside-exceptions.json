@@ -10,243 +10,309 @@
     },
     {
       "level": 2,
-      "line": 20,
+      "line": 22,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 42,
+      "line": 44,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 50,
+      "line": 52,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 54,
+      "line": 56,
       "number": "2",
       "title": "Principles"
     },
     {
       "level": 2,
-      "line": 63,
+      "line": 65,
       "number": "3",
       "title": "The rule and the locus table"
     },
     {
       "level": 3,
-      "line": 65,
+      "line": 67,
       "number": "3.1",
       "title": "The table"
     },
     {
       "level": 3,
-      "line": 77,
+      "line": 79,
       "number": "3.2",
       "title": "The `locus` declaration"
     },
     {
       "level": 2,
-      "line": 87,
+      "line": 89,
       "number": "4",
       "title": "Host-portable definitions"
     },
     {
       "level": 2,
-      "line": 94,
+      "line": 96,
       "number": "5",
       "title": "Councils run inside only"
     },
     {
       "level": 2,
-      "line": 109,
+      "line": 111,
       "number": "6",
       "title": "Panels and red team"
     },
     {
       "level": 3,
-      "line": 111,
+      "line": 113,
       "number": "6.1",
       "title": "Panels"
     },
     {
       "level": 3,
-      "line": 115,
+      "line": 117,
       "number": "6.2",
       "title": "Red team"
     },
     {
       "level": 3,
-      "line": 124,
+      "line": 126,
       "number": "6.3",
       "title": "Family honesty"
     },
     {
       "level": 2,
-      "line": 128,
+      "line": 130,
       "number": "7",
       "title": "Research and investigation"
     },
     {
       "level": 3,
-      "line": 130,
+      "line": 132,
       "number": "7.1",
       "title": "The source ladder"
     },
     {
       "level": 3,
-      "line": 145,
+      "line": 147,
       "number": "7.2",
       "title": "Host sources are the host's to approve"
     },
     {
       "level": 3,
-      "line": 160,
+      "line": 162,
       "number": "7.3",
       "title": "The reflex and the offer"
     },
     {
       "level": 3,
-      "line": 168,
+      "line": 170,
       "number": "7.4",
       "title": "No false limitations"
     },
     {
       "level": 3,
-      "line": 177,
+      "line": 179,
       "number": "7.5",
       "title": "Research grows Delphi: everything found is kept, labeled by how well it is supported"
     },
     {
       "level": 3,
-      "line": 198,
+      "line": 200,
       "number": "7.6",
       "title": "Corroboration: due diligence, not proof"
     },
     {
       "level": 2,
-      "line": 225,
+      "line": 227,
       "number": "8",
       "title": "`route` for any query"
     },
     {
       "level": 2,
-      "line": 238,
+      "line": 240,
       "number": "9",
       "title": "Generated task-scoped agents"
     },
     {
       "level": 2,
-      "line": 247,
+      "line": 249,
       "number": "10",
       "title": "Builder in the host, and the spec lifecycle"
     },
     {
       "level": 2,
-      "line": 268,
+      "line": 270,
       "number": "11",
       "title": "Records and summaries"
     },
     {
       "level": 2,
-      "line": 274,
+      "line": 276,
       "number": "12",
       "title": "Authority invariants and the stated limit"
     },
     {
       "level": 3,
-      "line": 299,
+      "line": 301,
       "number": "12.1",
       "title": "What is enforced, and what is not"
     },
     {
       "level": 2,
-      "line": 322,
+      "line": 324,
       "number": "13",
       "title": "Slices (one pull request each; none starts before approval)"
     },
     {
       "level": 3,
-      "line": 340,
+      "line": 342,
       "number": "13.1",
       "title": "Order, exit criteria and flags"
     },
     {
       "level": 3,
-      "line": 361,
+      "line": 363,
       "number": "13.2",
       "title": "Flags pulled, and the roll-back plan (operator decision, 2026-11-11)"
     },
     {
       "level": 2,
-      "line": 383,
+      "line": 385,
       "number": "14",
       "title": "Decisions"
     },
     {
       "level": 2,
-      "line": 416,
+      "line": 418,
       "number": "15",
       "title": "Council review"
     },
     {
       "level": 3,
-      "line": 435,
+      "line": 437,
       "number": "15.1",
       "title": "Council `t_0002` (2026-11-10, on this draft)"
     },
     {
       "level": 3,
-      "line": 451,
+      "line": 453,
       "number": "15.2",
       "title": "Councils `t_0004` and `t_0005` (2026-11-10, on the full text)"
     },
     {
       "level": 3,
-      "line": 474,
+      "line": 476,
       "number": "15.3",
       "title": "Council `t_0006` (2026-11-10, on the confidence-ladder proposal)"
     },
     {
       "level": 2,
-      "line": 490,
+      "line": 492,
       "number": "16",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 508,
+      "line": 510,
       "number": "16.1",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 530,
+      "line": 532,
       "number": "17",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 548,
+      "line": 550,
       "number": "18",
       "title": "Pinned items (proposed values; the slices calibrate them)"
     },
     {
       "level": 2,
-      "line": 564,
+      "line": 566,
       "number": "19",
       "title": "Progress you can see, and cancel"
+    },
+    {
+      "level": 2,
+      "line": 582,
+      "number": "20",
+      "title": "Amendment 098-A1: source triage by the operator, and failed fetches that cost less (APPROVED)"
+    },
+    {
+      "level": 3,
+      "line": 590,
+      "number": "20.1",
+      "title": "What is true on `main` today (df113871)"
+    },
+    {
+      "level": 3,
+      "line": 607,
+      "number": "20.2",
+      "title": "Why the observed-set rule stays"
+    },
+    {
+      "level": 3,
+      "line": 613,
+      "number": "20.3",
+      "title": "Rules"
+    },
+    {
+      "level": 3,
+      "line": 660,
+      "number": "20.4",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 673,
+      "number": "20.5",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 685,
+      "number": "20.6",
+      "title": "Slices (one pull request each; none before approval)"
+    },
+    {
+      "level": 3,
+      "line": 701,
+      "number": "20.7",
+      "title": "Acceptance criteria and measures"
+    },
+    {
+      "level": 3,
+      "line": 724,
+      "number": "20.8",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 747,
+      "number": "20.9",
+      "title": "Review"
+    },
+    {
+      "level": 3,
+      "line": 815,
+      "number": "20.10",
+      "title": "Scope added: D1 and D2 (operator, 2026-12-05)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "84c2c7e6255e1cee1c225afe337b2a56a7b787e2804837b4ec36329c6c4f7427"
+    "sha256": "124129aff223d2237ded06e7fcf56a81400e481f004ff9704fac3ac30dd639db"
   },
   "source_status_at_hash": {
     "line": {
@@ -259,7 +325,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "84c2c7e6255e1cee1c225afe337b2a56a7b787e2804837b4ec36329c6c4f7427",
+    "sha256": "124129aff223d2237ded06e7fcf56a81400e481f004ff9704fac3ac30dd639db",
     "word": "approved"
   },
   "spec": {
@@ -274,10 +340,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2498,
-      "end_line": 22,
-      "line": 22,
-      "start": 2117
+      "end": 2773,
+      "end_line": 24,
+      "line": 24,
+      "start": 2392
     },
     "text": "When an operator works in a host (Claude Code, Copilot CLI, Codex, `agy`) and calls Delphi, the work should happen **in the host**, with the host's full tools and skills, and Delphi should supply the persona, method, specs, knowledge, memory and the checks the host cannot do for itself. Delphi runs a role **inside** only where its audit trail or its model families are the point."
   }

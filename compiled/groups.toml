@@ -203,3 +203,4 @@ order = 9
 "143-a-single-turn-harness-bridge-one-prompt-one-answer-through-an-allowed-harness" = "runtime-models-and-tools"
 "144-pages-built-from-evidence-citable-text-evidence-packs-and-a-trial" = "knowledge-and-memory"
 "145-taint-gates-what-leaves-local-writes-after-untrusted-text-proceed-marked" = "governance-and-safety"
+"146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal" = "console"
