@@ -244,67 +244,67 @@
     },
     {
       "level": 3,
-      "line": 366,
+      "line": 377,
       "number": "23.2",
-      "title": "Rules (hard; from the Council, each with its criteria)"
+      "title": "Rules (hard; each with its criteria)"
     },
     {
       "level": 3,
-      "line": 415,
+      "line": 457,
       "number": "23.3",
       "title": "Design of the cut"
     },
     {
       "level": 4,
-      "line": 417,
+      "line": 459,
       "number": "23.3.1",
       "title": "`placement` and the held state (slice A11-S1)"
     },
     {
       "level": 4,
-      "line": 438,
+      "line": 481,
       "number": "23.3.2",
       "title": "The guarded relink and `delphi relink` (slice A11-S2)"
     },
     {
       "level": 4,
-      "line": 459,
+      "line": 514,
       "number": "23.3.3",
       "title": "One missing-root diagnostic (slice A11-S3)"
     },
     {
       "level": 3,
-      "line": 470,
+      "line": 525,
       "number": "23.4",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 485,
+      "line": 543,
       "number": "23.5",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 509,
+      "line": 571,
       "number": "23.6",
       "title": "Deferred design notes"
     },
     {
       "level": 3,
-      "line": 520,
+      "line": 583,
       "number": "23.7",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 565,
+      "line": 650,
       "number": "23.8",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 574,
+      "line": 661,
       "number": "23.9",
       "title": "Review"
     }
@@ -312,7 +312,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "959e416298fe12402551586eba94779735254b309c458342b9306cc3f845f9b4"
+    "sha256": "7be4505775b4251e0d1892e91fdd52d2810707e9c1f28bfc0328335d40949b4b"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +325,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "959e416298fe12402551586eba94779735254b309c458342b9306cc3f845f9b4",
+    "sha256": "7be4505775b4251e0d1892e91fdd52d2810707e9c1f28bfc0328335d40949b4b",
     "word": "approved"
   },
   "spec": {

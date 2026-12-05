@@ -18,7 +18,7 @@ tags: [spec, project, scopes, memory, context, index, promotion, onboarding]
 
 > Approved and ratified by the operator on 2026-10-30. This spec refines workspace resolution and the project clean-repo rule in [`specs/006`](006-installer-and-updater.md), extends the scope routing in [`specs/004`](004-memory-and-coaching.md), and defines project-to-home promotion alongside [`specs/031`](031-layered-learning-and-training-mode.md), [`specs/052`](052-knowledge-status-capture-on-contact-and-the-digest.md) and [`specs/055`](055-the-central-library-sources-claims-and-pages.md). It does not change approval tiers, taint, source status, or the rule that content cannot grant itself authority.
 
-> **Amendment 058-A11 (§23) is approved** by the operator on 2026-12-05 ("yes please run a council. i approve the spec/concept. let's see what the crew thinks."; "merge 983"; "yeah go with B — i'll see you in the morning"). It covers a project whose folder was moved. A `.delphi-project` marker becomes a hint that can hold the folder at home scope and never select a workspace or project. One guarded `delphi relink` re-points it. The first cut is Council `t_0012`'s Option B (§23.9). A red-team read of the revised text follows before merge.
+> **Amendment 058-A11 (§23) is approved** by the operator on 2026-12-05 ("yes please run a council. i approve the spec/concept. let's see what the crew thinks."; "merge 983"; "yeah go with B — i'll see you in the morning"). It covers a project whose folder was moved. A `.delphi-project` marker becomes a hint that can hold the folder at home scope and never select a workspace or project. One guarded `delphi relink` re-points it. The first cut is Council `t_0012`'s Option B, with the red-team read's edits folded in (§23.9).
 
 ## 1. Goal
 
@@ -340,145 +340,203 @@ Research the operator asks for (the expand job, `specs/028` §10) is written whe
 2. "merge 983"
 3. "yeah go with B — i'll see you in the morning"
 
-Option B is the Council's narrower revision (`t_0012`, §23.9). This section is that revision. Spec 058 stays approved, with its original `approved_by`. A red-team read of this revised text follows before the pull request merges; its findings, if any, are applied as edits marked **058-A11 (red-team)**.
+Option B is the Council's narrower revision (`t_0012`, §23.9). This section is that revision, with the red-team read's P1, P2 and P3 edits folded in (§23.9). Spec 058 stays approved, with its original `approved_by`.
 
-**Provenance.** Written by a builder agent on 2026-12-04 from the operator's request below. The operator answered OD-1 to OD-4 the same day (§23.8). It was revised on 2026-12-05 after Council `t_0012`.
+**Provenance.** Written by a builder agent on 2026-12-04 from the operator's request below. The operator answered OD-1 to OD-4 the same day (§23.8). It was revised on 2026-12-05 after Council `t_0012`, and again after the red-team read of head `abfc1f01`.
 
 **The operator's request (2026-12-04, verbatim):** "yes please plan 1&2 for now, and simplify the relink command. if you're in a registered workspace created with delphi project init it should be simple to type "delphi relink" in that folder after it's been moved"
 
 ### 23.1 What is true on `main` today (7e869025)
 
-1. **Both ways of making a project write the marker.** `delphi project register` and `delphi project init` both call `register` in `crates/delphi/src/project.rs`, which calls `home::register_project` in `crates/delphi/src/home.rs`.
-   - That call writes `.delphi-project` (`{"schema": 1, "project_id": …}`) at the root, adds the record to `<ws>/local/projects.json`, and adds the path to `config.toml` `[workspace] projects`.
-   - A marker that cannot be written fails the registration, so every project registered by either command has a marker. Only entries made before markers existed, or paths added to `config.toml` by hand, have none.
-   - `project init` in a folder whose scaffold is already complete returns before `register`.
-2. **A move goes silent.** With the root moved, every lookup misses and nothing says why:
-   - Workspace selection (`home::resolve_workspace`) and `scope::resolve` (`crates/delphi-engine/src/scope.rs`) match by path prefix only. The folder therefore opens the `default` workspace and the `default` project, and durable learning from it lands in the default project's layer (§3.3).
-   - `mcp_project::Project` keeps no root, so `search_project` and the specs tools return nothing, and `describe()` says "no registered project contains this folder (home layer only)".
+1. **Registration is two unguarded steps.**
+   - `home::register_project` (`crates/delphi/src/home.rs`) writes `.delphi-project` and the record in `<ws>/local/projects.json`. It does not touch `config.toml`.
+   - `project::register` (`crates/delphi/src/project.rs`) then calls `home::add_project_path` to add the path to `config.toml` `[workspace] projects`. That second step is not rolled back when it fails: the same partial-write problem the relink has.
+   - `project init` calls the same `register` (and returns before it when the scaffold is already complete).
+   - No writer of either file takes a lock: `set_project_private`, `register_project`, `relink_project`, `clone_project` and `add_project_path` all read, change and write.
+2. **Not every registration has a marker.**
+   - A new registration writes one, and a marker that cannot be written fails it.
+   - Registering a root that already has a record but no marker returns that record early, without writing a marker.
+   - Entries made before markers existed, and paths added to `config.toml` by hand, have none.
+   - So the marker-only resolution of §3.1 ("path-based resolution still works for that registration") remains the rule for markerless projects.
+3. **Marker reads and writes follow links.**
+   - `register_project` checks `marker.exists()` and writes with `fs::write`, which follows a symbolic link: a dangling `.delphi-project` link is written through.
+   - `clone_project` rewrites the marker in place with `fs::write`, so a hardlinked marker also changes the original project's marker.
+4. **A move goes silent.**
+   - Workspace selection (`home::resolve_workspace`) and `scope::resolve` (`crates/delphi-engine/src/scope.rs`) match by path prefix only. The folder therefore opens the `default` workspace and the `default` project, and durable learning lands in the default project's layer (§3.3).
+   - `mcp_project::Project::describe()` prints a scope diagnostic as "no project scope: …", or "no registered project contains this folder (home layer only)".
    - `boot::project_roots` drops the path without a word.
-   - Doctor check 8 reads `config.toml` only.
-3. **The long relink trusts path text.** `delphi project relink <project-id> <new-path>` requires the marker at the new path to name the id.
-   - It does not check whether the old root still holds that marker, so it would relink a copy.
-   - `update_project_path` compares canonicalized `config.toml` entries with the recorded root. An entry written as `~/…` or through a symbolic link can match nothing, and the file is then rewritten unchanged with no error.
-   - It writes `projects.json` and `config.toml` in two steps, with no record of a half-done write.
-   - It runs without a terminal.
+   - Doctor check 8 (`crates/delphi/src/doctor.rs`) already warns "registered project path does not exist" for a missing `config.toml` path. It does not read `projects.json`, and it names no fix.
+5. **A mission's stamp outranks its folder.**
+   - `host_noted::host_scope` returns the mission's stamped scope (`scope::mission_scope`) whenever the mission directory exists, so a session stamped with project X before a move keeps reading and writing X's layer from anywhere.
+   - `mission_scope` parses the stamp with `ProjectId::parse` and returns `None` for anything it cannot parse or that is not registered. A `None` scope's host notes are projected under the shared `staged/host-`.
+6. **The long relink trusts path text.**
+   - `delphi project relink <project-id> <new-path>` does not check whether the old root still holds the marker, so it would relink a copy.
+   - `update_project_path` canonicalizes `config.toml` entries and compares them with the old root; an entry written as `~/…`, or one whose path no longer exists, can match nothing and is written back unchanged.
+   - It writes the two files in two steps with no journal, and it runs without a terminal.
 
-### 23.2 Rules (hard; from the Council, each with its criteria)
+### 23.2 Rules (hard; each with its criteria)
 
-Each rule binds every slice, deferred ones included.
+They come from Council `t_0012` and the red-team read. Each binds every slice, deferred ones included.
 
 - **R1 (P0): a marker is only a hint.** A `.delphi-project` marker never selects a workspace, and it never activates or substitutes a project.
   - Explicit selection (`--workspace`, `DELPHI_WORKSPACE`) and registered-path precedence (§3.2) stay exactly as they are.
   - A marker may do two things and nothing more: produce a diagnostic, or drop the project layer the path rule chose to home-only (the held state, R4).
   - This covers a deeper marker under a registered parent: the parent's layer is dropped, and the claimed project is not substituted.
   - (AC-1, AC-2.)
-- **R2 (P0): one guarded relink commit path.** One function, `relink_commit`, is the only code that changes a record's root, whichever command calls it.
-  - **Operator only.** No MCP tool, seat tool, daemon method or relay route reaches it in this cut. The deferred console `/relink` (§23.6 D4) would add one console-only caller, after its own red-team read.
-  - **Revalidated at commit.** It takes a binding (the workspace, the id, the canonical old root as recorded, and the canonical new root with its directory identity). Under the workspace's registry lock, it checks every part again before it writes, and it refuses a destination conflict.
-  - **Terminal, no prompt.** The typed `delphi relink` stays prompt-free (OD-3) but requires a terminal on stdin and stdout. A terminal is not proof of the operator's intent: a same-user process can allocate one (the parity posture of `specs/137` §2). What is guaranteed is that no Delphi tool reaches the commit.
+- **R2 (P0): one guarded relink commit path.** One function, `relink_commit`, is the only code that changes a record's root. That includes a spelling-only rewrite and finishing a journal (R6), and it stores canonical paths only.
+  - **Operator only.** No MCP tool, seat tool, daemon method or relay route reaches it in this cut. The deferred console `/relink` (D4) would add one console-only caller, after its own red-team read.
+  - **Revalidated at commit.** It takes a binding (the workspace, the id, the canonical old root as recorded, and the canonical new root with its directory identity, device and inode). Under the locks of R6, it checks every part again before it writes, and it refuses destination conflicts (R9).
+  - **Terminal, no prompt.** The typed `delphi relink` stays prompt-free (OD-3) but requires a terminal on stdin and stdout.
   - **Host wording.** Host-facing text says "ask the operator to run `delphi relink`", never "run".
   - (AC-9 to AC-12.)
-- **R3: copy versus move by identity, not path text.** Roots are compared by directory identity (device and inode), never by the spelling of a path. A case-only rename or a symbolic link left at the old path is the same folder.
+- **R3: copy versus move by identity, not path text.** Roots are compared by directory identity, never by spelling. A case-only rename, or a symbolic link left at the old path to the same folder, is the same folder.
   - **Copy.** A live root holding a marker with the same id, in any workspace of the home, at a different identity: refused. `--workspace` cannot override it.
-  - **Ambiguous.** An old root that cannot be judged: refused, saying why. This covers a root that is unreadable, one whose parent is missing (an unmounted volume looks like this), and one that is present with its marker missing or naming another id.
+  - **Ambiguous.** An old root that cannot be judged: refused, saying why. That is a root that:
+    - is unreadable;
+    - has a missing parent;
+    - is itself a mount location that is absent (an unmounted `/Volumes/Ext`, or the same under `/mnt` and `/media`);
+    - is present with its marker missing or naming another id.
   - **One workspace.** Only one named workspace is ever changed.
   - (AC-7, AC-8, AC-13.)
-- **R4: a typed held state.** `placement` returns `Held { kind: Moved | Copy | Ambiguous, id, workspace }`, not `project: None`.
-  - **Refused in a held folder:** project-derived writes, notes going to shared staging, research falling to the default or shared scope, and missions left unstamped.
-  - **Allowed reads:** the home layer and the shared knowledge base, exactly as a home-only session reads them. Never the held project's layer or any project's private research.
-  - **Checked by S1:** the investigator's check of the note and research paths is part of the first slice. Its file and line pointers go into that pull request:
-    - `crates/delphi-engine/src/host_noted.rs` (`host_scope`, the `staged/host-` projection);
+- **R4: a typed held state, read-only by allowlist.** `placement` returns `Held { kind: Moved | Copy | Ambiguous, id, workspace }`, carried in its own field (R10), never `project: None`.
+  - **The folder wins over the mission stamp.** The folder's held state outranks any mission stamp. A session stamped with X before the move and continued from the held folder gets no X layer, for reads or writes. `host_scope`, `mission_scope`'s callers and the daemon's project-layer reads in `crates/delphi-engine/src/service.rs` ask `placement` for the mission's folder first.
+  - **Held missions stay held.** A mission opened in a held folder is stamped `held:<id>`. A `held:` stamp is its own scope value (`Scope::Held`), never parsed into `None`. It refuses writes for as long as the mission lives. Only a new session, after the operator's relink, gets a project scope; missions are never re-stamped in place.
+  - **Read-only allowlist.** In a held folder the host and seat tools are allowed only if they read:
+    - `search_kb`, `list_roles`, `delphi_roster`, `session_brief`, `get_agent`, `list_skills`, `get_skill`;
+    - `specs_status`, `specs_show`, `specs_list`, `scaffold_status`, `search_project` (these answer with the held line);
+    - `search_memory`, `query_memory`, `kb_retrieve` (home layer only);
+    - `recall_sessions` (home only), `handoff_get`;
+    - and the read-backs `help_result`, `council_status`, `council_result`, `research_status`, `research_result`, `ask_result`.
+  - **Everything else is refused** with the held line. That includes `propose_note`, `record_session_summary`, `record_finding`, `flag_wrong`, `handoff_put`, `propose_kb_entry`, `propose_council_record`, `request_council`, `request_review`, `request_research`, `record_research`, `capture_source` and every other write, plus home `memory/agents/` and `sessions/` writes, project memory and context writes, notes to shared staging, and research falling to the default or shared scope. A tool added later is refused until it is added to the allowlist.
+  - **Allowed reads:** the home layer and the shared knowledge base as a home-only session reads them. Never the held project's layer or any project's private research.
+  - **An accident guard, not a defence.** It keeps a moved project's work out of the wrong layer. It does not stop an agent with a shell from writing files, which is consistent with the parity posture (`specs/137` §2).
+  - **Checked by S1:** the investigator's check of note, research and mission routing is part of the first slice, and its file and line pointers go into that pull request. The files:
+    - `crates/delphi-engine/src/host_noted.rs` (`host_scope`, `staged/host-`);
     - `crates/delphi-engine/src/shared_research.rs` (`host_hits_in`);
-    - the research routing in `crates/delphi-engine/src/research.rs`, and `research.start` and `mission_at` in `crates/delphi-engine/src/service.rs` (§16 item 2).
+    - `crates/delphi-engine/src/scope.rs` (`mission_scope`);
+    - `crates/delphi-engine/src/research.rs`;
+    - `crates/delphi-engine/src/service.rs` (`research.start`, `mission_at`, the project-layer reads).
   - (AC-3 to AC-5.)
-- **R5: a bounded marker walk.** The walk climbs from the canonical working directory, at most 32 levels.
-  - **Where it stops.** It stops before `/`, before the user's home directory and anything above it (a marker there is never read), and it does not run at all inside the Delphi home.
-  - **What it reads.** A marker is read only as a regular file, opened without following links (`O_NOFOLLOW`), owned by the current user, at most 4 KiB, with `schema` 1 and a 32-hex-character id.
-  - **A bad marker is reported.** The nearest marker that fails any check is reported as malformed (its path and what is wrong). It is never skipped in favour of a marker further up.
-  - **Nested markers.** A marker found above the working directory whose folder lies inside another registered project root (of any workspace) is relinked only when its folder is named: `delphi relink <folder>`.
-  - (AC-6.)
-- **R6: relink verifies both registries.**
-  - It matches `config.toml` entries by identity after expanding `~/` and resolving links, rewrites the matching entry, and adds the new path when none matched.
-  - It writes through a journal (`<ws>/local/relink.journal.json`: id, old root, new root, step) with atomic renames for both files.
-  - It re-reads both files afterwards and fails, keeping the journal, if they disagree.
-  - The next `delphi relink` or `delphi project relink` in that workspace finishes or rolls back a journal it finds, and says which.
-  - (AC-14, AC-15.)
-- **R7: markerless registrations keep working.** A record or `config.toml` path with no marker keeps resolving at its current path, by the path rule. Nothing writes a marker behind the operator's back.
-  - Explicit recovery after a move: `delphi project relink <id> <new path> --write-marker`.
-  - That writes the marker for that id at the new path, through `relink_commit` with every check of R2 and R3 (the old root must be gone, and no live root may hold the id).
-  - (AC-16.)
-- **R8 (P2): host text names no private project and no path.** Anything a host model sees omits private projects (`specs/115` §2) and absolute paths. The held line for the session's own folder names the project and no path.
-  - Applies to the future `missing_projects` field (§23.6 D2) and to every held diagnostic.
-  - Operator-facing text (the CLI, the console) shows full paths.
-  - (AC-17.)
+- **R5: a bounded walk, and one marker reader.**
+  - **The walk** climbs from the canonical working directory. It stops at 32 levels, before `/`, and before the user's home directory and anything above it. It does not run inside the Delphi home.
+  - **Any marker holds the folder.** Every marker on the walk is classified (§23.3.1). The folder is held if **any** of them is Moved, Copy, Ambiguous or malformed, not only the nearest. A nested foreign marker (a vendored repository, an archive, an agent's `echo`) therefore cannot drop a subtree back to the `default` path rule.
+  - **One reader.** `project_marker::read` in `delphi_core` is the only code that reads a marker:
+    - the walk, both relink forms, `relink_commit`'s re-read, register, clone and `--write-marker` all use it;
+    - it opens without following links (`O_NOFOLLOW`), and requires a regular file with one link, owned by the current user, at most 4 KiB, with `schema` 1 and a 32-hex-character id;
+    - anything else is malformed and reported, never skipped.
+  - **One writer.** `project_marker::write` writes a temporary file in the same folder, created exclusively and without following links, and renames it over `.delphi-project`. A link or a hardlinked marker is replaced, never written through.
+  - (AC-6, AC-20.)
+- **R6: relink verifies both registries, under locks, through a checked journal.**
+  - **Workspace lock.** Every writer of `projects.json` or `config.toml` takes `<ws>/local/projects.lock`. That covers `register_project`, `add_project_path`, `set_project_private` (`private on|off`), `clone_project` and `relink_commit`.
+  - **Cross-workspace lock.** The copy check and the commit also take a home-level lock (`<home>/workspaces/.projects.lock`) first, always in that order, so no workspace's registry changes during the check.
+  - **Matching `config.toml` for a move.** Identity cannot be used, since the old path is gone. Each entry is normalized: expand `~/`, canonicalize the deepest existing ancestor, append the remaining components, then compare the text with the recorded old root. A matching entry is rewritten to the new root. When none matched, the new root is added. An entry that matches no record is left as it is, and the output names it as stale.
+  - **The journal.** The commit writes a journal (`<ws>/local/relink.journal.json`) holding the full binding, directory identity included, and the step reached. Both files are replaced by atomic rename. Afterwards both are re-read; if they disagree, the commit fails and keeps the journal.
+  - **Finishing a journal.** Only a relink of the same id finishes one, and only by re-running every `relink_commit` check against the journal's binding. If any check fails, it rolls the `projects.json` step back to the old root. While a journal is pending, every other registry writer refuses, naming it.
+  - (AC-14, AC-15, AC-21.)
+- **R7: markerless registrations keep working.** A record or `config.toml` path with no marker keeps resolving at its current path by the path rule. Nothing writes a marker behind the operator's back. Recovery after a move is the deferred `delphi project relink <id> <new path> --write-marker` (D5). Until it exists, the operator moves the folder back or registers the new path as a new project. (AC-16.)
+- **R8 (P2): host text names no private project, no foreign project and no path.**
+  - Anything a host model sees omits absolute paths and private projects (`specs/115` §2).
+  - A Copy line to a host says "a copy of a project registered elsewhere" and never names it.
+  - The Moved line for the session's own folder names the project only when it is in this workspace and not private.
+  - Operator-facing text (the CLI, the console) shows full paths and names.
+  - (AC-17, AC-18.)
+- **R9: destination bounds.** A new root is refused when it is:
+  - `/`;
+  - the user's home directory or one of its ancestors;
+  - the Delphi home, one of its ancestors, or anything inside it;
+  - a root registered in another workspace;
+  - another project's root in this workspace.
+
+  The deferred `--write-marker` obeys the same bounds. (AC-12.)
+- **R10: held and malformed travel in their own fields.** `Active` gains `held` and `marker_problem`. `Active.diagnostic` stays for registry errors. `describe()` prints the held line from `held` (never "no project scope: …"), and a malformed marker as "a .delphi-project file here is malformed; Delphi uses home scope: ask the operator". Neither carries an absolute path to a host. (AC-17.)
+- **R11: seats cannot write a marker, and the boundary is stated.**
+  - `.delphi-project`, as any path's last component, joins `never_writable` in `crates/delphi-core/src/pathguard.rs`.
+  - **The real boundary against a seat** is the carrier's sandbox (`specs/137` §4.3) plus pathguard on the workspace's `local/` and `config.toml`, not the terminal check. A sandboxed seat that runs `script -q /dev/null delphi relink` gets a terminal and still writes nothing.
+  - (AC-22, AC-23.)
 
 ### 23.3 Design of the cut
 
 #### 23.3.1 `placement` and the held state (slice A11-S1)
 
-`scope::placement(home, ws_dir, cwd)` in `crates/delphi-engine/src/scope.rs` runs the walk of R5. It classifies the nearest marker against every workspace registry of the home:
+`scope::placement(home, ws_dir, cwd)` in `crates/delphi-engine/src/scope.rs` walks as R5 says, reading each marker with the one reader. It classifies each marker by these rows, **in this order**; the first row that applies decides that marker:
 
-| Nearest marker | Result |
-| :-- | :-- |
-| none, or an id registered nowhere (a marker from someone else's home) | the path rule, unchanged |
-| names the project the path rule chose | the path rule, unchanged |
-| malformed (R5) | the path rule, with the malformed marker named in the diagnostic |
-| names a registered id whose recorded root is gone (its parent is a readable directory and the root is absent) | `Held { Moved }` |
-| names a registered id with a live root of another identity holding the same marker, in any workspace | `Held { Copy }` |
-| names a registered id whose old root cannot be judged (R3) | `Held { Ambiguous }` |
+| # | Marker | Classification |
+| --: | :-- | :-- |
+| 1 | malformed (R5) | malformed: holds the folder (Ambiguous, `marker_problem` set) |
+| 2 | names an id registered nowhere in this home | ignored |
+| 3 | names a project whose recorded root **is** this marker's folder (same identity) | consistent ("leaves" that project); a marker at a parent P's root naming P leaves P before any Copy check |
+| 4 | as row 3, but the path rule did not choose that project for the working directory (spelling differs) | Ambiguous, diagnostic "registered spelling differs: ask the operator to run `delphi relink` here" |
+| 5 | names an id with a live root of another identity holding the same marker, in any workspace | Copy |
+| 6 | names an id whose recorded root is gone (its parent is a readable directory, and the root is not an absent mount location) | Moved |
+| 7 | anything else (R3's Ambiguous cases) | Ambiguous |
 
-`scope::resolve` keeps the path rule and then asks `placement`. A held result drops the project layer the path rule chose (the `default` project included) to home-only and carries the held state. Nothing in `placement` selects a workspace (R1). `home::resolve_workspace` is unchanged.
+**The folder.** It is held if any marker on the walk is malformed, Copy, Moved or Ambiguous. The held kind shown is the nearest such marker's. Otherwise the path rule decides, unchanged.
 
-In a held folder (R4):
-- A host note is refused with the held line; it is not projected to `local/staged/`.
-- `research.start` and `request_research` are refused with the held line, instead of taking the default scope (§16 item 2) or the shared base.
-- A mission opened there is stamped `held:<id>` in its `scope` file, never left unstamped. After a relink, the next session resolves to the project; the held mission stays home-only.
-- Project memory and context writes are refused.
+**`scope::resolve`.** It keeps the path rule and then asks `placement`. A held result drops the chosen layer (the `default` project included) to home-only and sets `held`. Nothing in `placement` selects a workspace (R1); `home::resolve_workspace` is unchanged.
+
+**The held allowlist and the mission rules of R4** are enforced in `crates/delphi-engine/src/mcp_host.rs` (tool dispatch), `crates/delphi-engine/src/service.rs` (`mission_at`, `research.start`, the host and seat write methods) and `crates/delphi-engine/src/host_noted.rs`. `ProjectId` stays as it is; a held stamp is read through a new `scope::MissionScope { Project(id), Held(id), None }`.
+
+**pathguard.** `.delphi-project` is added to `never_writable` in this slice (R11).
 
 #### 23.3.2 The guarded relink and `delphi relink` (slice A11-S2)
 
 ```
 delphi relink [folder] [--workspace <name>] [--home <dir>]
-delphi project relink <project-id> <new-path> [--write-marker] [--home <dir>]
+delphi project relink <project-id> <new-path> [--home <dir>]
 ```
 
 `delphi relink`:
 
 1. Refuses without a terminal on stdin and stdout: "run `delphi relink` yourself, at a terminal".
-2. Finds the nearest marker from `folder` (default: the working directory) by R5. With no marker it says ``no .delphi-project marker here or in any folder above (`delphi project register` registers a folder)``. A malformed marker is named, with what is wrong.
-3. Finds the workspaces whose registry holds the id. With none it says `project <id> is not registered in any workspace of <home>`. With several and no `--workspace`, it lists them; `--workspace` picks one to update and never bypasses the copy check.
-4. Already registered at this folder (same identity): it says so and exits 0. A case-only or link spelling difference rewrites the recorded spelling.
-5. Copy, Ambiguous, or a destination conflict (another project at the folder in that workspace, or a folder inside the Delphi home): refused with the reason. A copy is pointed to `delphi project clone`. An ambiguous root is named with what could not be seen, and pointed to the long form.
-6. Otherwise it calls `relink_commit` with the binding and prints `relinked project <name> (<id>) in workspace <ws>: <old path> -> <new path>`. When that workspace's daemon is running (from its presence file), a second line says its `@project/<name>` zone appears at the next start.
+2. Reads the marker **in the working folder itself**, or in `folder` when it is named. It never uses a marker found above the folder.
+   - No marker there: ``no .delphi-project marker in <folder>``. If the walk found one above, the message names that folder: ``the marker is in <that folder>: run `delphi relink <that folder>` ``.
+   - A malformed marker: named, with what is wrong.
+3. Finds the workspaces whose registry holds the id.
+   - None: `project <id> is not registered in any workspace of <home>`.
+   - Several and no `--workspace`: lists them. `--workspace` picks the one to update and never bypasses the copy check.
+4. Same identity as the recorded root: nothing to do, exit 0. A spelling difference is rewritten to the canonical path through `relink_commit`.
+5. Refuses with the reason when the folder is:
+   - a Copy: pointed to `delphi project clone`;
+   - Ambiguous: what could not be seen is named, with the long form as the explicit recovery;
+   - outside the destination bounds of R9.
+6. Otherwise calls `relink_commit` and prints `relinked project <name> (<id>) in workspace <ws>: <old path> -> <new path>`.
+   - When the folder is a git repository, a second line shows its `origin` remote. It is read as text from `.git/config`; git is not run.
+   - When that workspace's daemon is running (from its presence file), a further line says its `@project/<name>` zone appears at the next start.
+   - Stale `config.toml` entries (R6) are listed.
 7. Exit 0 when relinked or there is nothing to do; exit 2 when refused (as `delphi project`).
 
-The long form runs through the same `relink_commit`, with the same terminal rule and the same copy refusal. Naming the id is its explicit act for an Ambiguous root, which the short form refuses. `--write-marker` is R7's recovery. Both forms cover projects made by `project init` and by `project register`.
+The long form runs through the same `relink_commit`, with the same terminal rule, reader, bounds and copy refusal. Naming the id is its explicit act for an Ambiguous old root (a missing parent, an absent mount, or a changed marker), which the short form refuses. Both forms cover projects made by `project init` and by `project register`.
 
-`relink_commit` takes the registry lock and re-reads the record, the marker at the new root (id and identity), and every workspace's live roots for the id. It refuses with "changed since you ran it; run it again" when any part of the binding differs, and only then writes, through the journal of R6.
+`relink_commit` takes the locks of R6, re-reads the record, the marker at the new root (through the one reader) and every workspace's live roots for the id. It refuses with "changed since you ran it; run it again" when any part of the binding differs. Only then does it write, through the journal.
+
+This slice also moves `register_project`, `add_project_path`, `set_project_private` and `clone_project` onto the lock, the one reader and the one writer. `project::register` then does both of its steps under one lock, and a failed second step undoes the first.
 
 #### 23.3.3 One missing-root diagnostic (slice A11-S3)
 
-One line, from the held state, wherever the scope diagnostic already flows: `delphi project scope`, the CLI start notes, and `describe()`.
+One line, from `held`, wherever the scope diagnostic already flows: `delphi project scope`, the CLI start notes, and `describe()`.
 
-| For | Wording |
-| :-- | :-- |
-| the operator (CLI) | ``project <name> isn't at <old path>: run `delphi relink` in its new folder`` (Moved); the clone line for a Copy; what could not be seen for an Ambiguous root |
-| a host (`describe()`) | ``project <name> was moved from its registered folder; Delphi uses home scope here: ask the operator to run `delphi relink` in this folder`` (no path, R8) |
+| For | Moved | Copy | Ambiguous |
+| :-- | :-- | :-- | :-- |
+| the operator (CLI) | ``project <name> isn't at <old path>: run `delphi relink` in its new folder`` | ``this folder is a copy of project <name> (still at <path>): run `delphi project clone` here`` | what could not be seen, and the long form |
+| a host (`describe()`) | ``project <name> was moved from its registered folder; Delphi uses home scope here: ask the operator to run `delphi relink` in this folder`` (the name only under R8) | ``this folder is a copy of a project registered elsewhere; Delphi uses home scope here: ask the operator`` | ``Delphi cannot tell whether this folder's project moved; it uses home scope here: ask the operator`` |
 
-S1 ships the held state with a neutral line ("project <name> isn't at its registered folder; Delphi uses home scope here"). S3 names the command only after S2 has merged, so nothing advertises `delphi relink` before it exists and is guarded.
+**Ordering.** S1 ships the held state with neutral lines that name no command. S3 names `delphi relink` only after S2 has merged, so nothing advertises the command before it exists and is guarded.
 
 ### 23.4 Authority
 
-058-A11 adds no authority. It narrows two things:
+058-A11 adds no authority. It narrows three things:
 - **A marker narrows scope; it never widens it.** It can drop a project layer to home-only and print a diagnostic. It never selects a workspace or grants a project's layer (R1).
-- **Writes are refused in the held state.** Project-derived writes that today fall into the default project or shared staging are refused there (R4).
+- **A held folder is read-only by allowlist,** whatever its mission's stamp (R4).
+- **Seats cannot write a marker** (R11).
 
 **`relink_commit`.** It has CLI callers only. It requires a terminal, revalidates at commit, refuses a copy in every workspace, and changes one workspace (R2, R3). No agent tool reaches it.
 
+**The terminal.** A terminal is not proof of the operator's intent: a same-user process can allocate one. The boundary against seats is the sandbox and pathguard (R11), and against a same-user process there is none, by the parity posture (`specs/137` §2).
+
 **Accepted risks**, stated plainly:
-- A planted marker can suppress a project layer (home-only) in the folder it sits in.
+- A planted or vendored marker can hold a subtree at home scope (R5).
 - A missing old root does not prove the new folder is the real one. A relink is the operator's assertion, not proof of continuity.
-- A same-user process with a pseudo-terminal can run `delphi relink`, as it can any operator command (`specs/137` §2).
+- R4 guards against accidents, not against an agent with a shell.
 
 **Marker contents.** They are read as data and shown only as the cleaned id.
 
@@ -489,33 +547,38 @@ S1 ships the held state with a neutral line ("project <name> isn't at its regist
 | Slice | Criteria closed | Files | Lines (est.) | Hours (est.) | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | --: | :-- | :-- |
 | A11-S0 | (this amendment, the Council record) | this file, `compiled/`, `missions/2026-12-04-moved-projects-058-a11/councils/` | (docs) | done | none | none |
-| A11-S1 | AC-1 to AC-6, AC-17 (held line), AC-19 | `crates/delphi-engine/src/scope.rs` (`placement`, the walk, `Held`), `crates/delphi-engine/src/mcp_project.rs` (`describe`), `crates/delphi-engine/src/host_noted.rs`, `crates/delphi-engine/src/shared_research.rs`, `crates/delphi-engine/src/research.rs`, `crates/delphi-engine/src/service.rs` (`research.start`, `mission_at`), `crates/delphi/src/project.rs` (`scope`); the investigator's pointers in the pull request | 260-330 | 3.5 | A11-S0 | none |
-| A11-S2 | AC-7 to AC-16 | `crates/delphi-engine/src/scope.rs` or `crates/delphi/src/home.rs` (`relink_commit`, the journal, the lock), `crates/delphi/src/project.rs` (both forms), `crates/delphi/src/main.rs` (`CMDS`), `docs/reference/cli.md`, `docs/reference/delphi.1`, `crates/delphi/tests/cli.rs` | 280-360 | 4 | A11-S1 | none |
-| A11-S3 | AC-18 | `crates/delphi-engine/src/scope.rs` (the line), `crates/delphi/src/project.rs`, `crates/delphi/src/start.rs` (start notes) | 30-60 | 0.5 | A11-S2 | none |
+| A11-S1 | AC-1 to AC-6, AC-17, AC-18, AC-19, AC-22 | `crates/delphi-core/src/project_marker.rs` (new: the one reader and writer), `crates/delphi-core/src/pathguard.rs`, `crates/delphi-engine/src/scope.rs` (`placement`, `Held`, `MissionScope`), `crates/delphi-engine/src/mcp_project.rs`, `crates/delphi-engine/src/mcp_host.rs` (allowlist), `crates/delphi-engine/src/host_noted.rs`, `crates/delphi-engine/src/shared_research.rs`, `crates/delphi-engine/src/research.rs`, `crates/delphi-engine/src/service.rs`, `crates/delphi/src/project.rs` (`scope`); the investigator's pointers in the pull request | 420-520 | 5 | A11-S0 | none |
+| A11-S2 | AC-7 to AC-16, AC-20, AC-21, AC-23 | `crates/delphi/src/home.rs` (`relink_commit`, the locks, the journal, every registry writer), `crates/delphi/src/project.rs` (both forms, register under one lock), `crates/delphi/src/main.rs` (`CMDS`), `docs/reference/cli.md`, `docs/reference/delphi.1`, `crates/delphi/tests/cli.rs`, `crates/delphi/tests/home_isolation.rs` | 450-550 | 5 | A11-S1 | none |
+| A11-S3 | AC-24 | `crates/delphi-engine/src/scope.rs` (the lines), `crates/delphi/src/project.rs`, `crates/delphi/src/start.rs` | 40-70 | 1 | A11-S2 | none |
 
-**In-cut total: about 8 hours** (S1 to S3; S0 is this text). That is the cap, not a margin. Honestly, S2 carries the most risk of running over: the journal, the lock and identity checks are new. The Council's architect estimated 10 to 11 hours for the fuller version. If S2 runs past 4 hours, the builder stops and reports rather than cutting a rule. Nothing in R1 to R8 is cut to fit.
+**In-cut total: about 11 hours. The 8-hour cap is raised to 11, stated here.** The red-team's P1s add work that cannot be deferred, because each is a safety rule: the allowlist, mission precedence, any-marker holding, the one reader and writer, locks on every writer, and the checked journal. To make room, two non-safety items moved out of the cut: `--write-marker` (D5) and the git exclusion (D6). The relink's git-remote line stayed, as the smaller of the two git items.
 
-**Deferred** (written so they can start without a new amendment once the operator calls them in; not in the 8 hours):
+S1 and S2 are each about 5 hours and carry the risk (the architect seat estimated 10 to 11 hours before these edits). If either runs a full hour past its estimate, the builder stops and reports rather than cutting a rule. A11-S2 is a candidate for splitting into S2a (locks, the one writer, every registry writer) and S2b (`relink_commit`, the commands) if it runs long.
+
+**Deferred** (written so they can start without a new amendment once the operator calls them in; not in the 11 hours):
 
 | Slice | What | Hours (est.) | Depends on |
 | :-- | :-- | --: | :-- |
-| D1 | the startup "relink? [y/N]" prompt (OD-1: ask once at a terminal; y goes through `relink_commit` with the binding shown; N remembered per id and folder identity; never without a terminal; never for a copy; says when the old root cannot be seen) | 1.5 | A11-S3 |
-| D2 | the diagnostic fan-out: the held line in every host tool's `project` field, `missing_projects` under R8, `boot::project_roots` reporting and logging a missing root, doctor check 8 reading both registries and naming the fix, `project init` and `project register` saying the line | 2.5 | A11-S3 |
+| D1 | the startup "relink? [y/N]" prompt (OD-1) | 1.5 | A11-S3 |
+| D2 | the diagnostic fan-out: the held line in every host tool, `missing_projects` under R8, `boot::project_roots` reporting and logging a missing root, doctor check 8 reading both registries and naming the fix, `project init` and `project register` saying the line | 2.5 | A11-S3 |
 | D3 | the app's workspace list and the `/projects` picker marking a missing project | 1.5 | D2 |
-| D4 | the console `/relink` through a console-only daemon method `projects.relink` (OD-4, deferred by the operator): refused on every other scope, never an MCP or seat tool, the same `relink_commit`, restarts into the project as `/projects` does (§15), no clock (`stillMotion`, `ui/test/reduce-motion.test.ts`); **needs its own red-team read first** | 2.5 | A11-S2 |
+| D4 | the console `/relink` through a console-only daemon method `projects.relink` (OD-4): refused on every other scope, never an MCP or seat tool, the same `relink_commit`, restarts into the project as `/projects` does (§15), no clock (`stillMotion`, `ui/test/reduce-motion.test.ts`); **needs its own red-team read first** | 2.5 | A11-S2 |
+| D5 | `delphi project relink <id> <new path> --write-marker`: R7's recovery for a markerless project, through `relink_commit`, the one writer and the bounds of R9, only when the old root is gone and no live root holds the id | 1 | A11-S2 |
+| D6 | the git exclusion: `project init` and `project register` add `.delphi-project` to `.git/info/exclude` when the folder is a git repository, so a committed marker does not spread the id. Deferred because the in-cut git-remote line already shows which repository was relinked, and the exclusion writes inside the repository's `.git/`, which needs its own check against the clean-repo rule (§9) | 0.5 | A11-S2 |
 
-**Deferred total: about 8 hours.** Same-spec slices; each is its own commit, trailer and tracker file (`missions/2026-10-23-foundational-design/tracker/058/A11-S<n>.md`), written when its state changes. No gate-changing path.
+**Deferred total: about 9.5 hours.** Same-spec slices; each is its own commit, trailer and tracker file (`missions/2026-10-23-foundational-design/tracker/058/A11-S<n>.md`), written when its state changes. No gate-changing path.
 
 ### 23.6 Deferred design notes
 
 - **D1, startup prompt.** When `delphi` or `delphi chat` starts in a `Held { Moved }` folder with a terminal, it prints one line naming the workspace, id, old path and new path: `Project <name> was at <old path>; it is now here (<new path>, workspace <ws>). Relink it? [y/N]`.
+  - It is offered only when the marker is in the working folder itself.
   - If the old root could not be seen, the prompt says so instead of offering y.
   - y calls `relink_commit` with the binding the line showed; a binding that changed is refused (stale consent).
-  - N is recorded in `<ws>/local/relink-declined.json` by id and folder identity and is not asked again; the held line still shows.
-  - Without a terminal it neither asks nor writes.
-- **D2, fan-out.** As listed in the slice table, each surface uses the one line of §23.3.3 and obeys R8.
+  - N is recorded in `<ws>/local/relink-declined.json` by id and folder identity and is not asked again.
+  - Without a terminal it neither asks nor writes. A copy is never offered y.
+- **D2, fan-out.** Each surface uses the lines of §23.3.3 and obeys R8 and R10.
 - **D3, app and picker.** The app reads each workspace's `local/projects.json` with a bounded read (1 MiB) and one identity check per record; an unreadable registry adds nothing.
-- **D4, console `/relink`.** As listed in the slice table. Until it is built, the console shows only the line naming `delphi relink`.
+- **D4, D5, D6.** As listed in the slice table. Until D4 is built, the console shows only the line naming `delphi relink`.
 
 ### 23.7 Acceptance criteria
 
@@ -524,43 +587,65 @@ In this cut:
 1. **AC-1 (R1).** From a Moved, Copy, planted or malformed-marker folder, `home::resolve_workspace` returns exactly what it returns with the marker removed (explicit, environment, path, default).
 2. **AC-2 (R1, nested).** `scope::resolve` never returns a project id the path rule did not choose.
    - A Moved or Copy marker under a registered parent P drops to home-only: not P, and not the claimed project.
-   - A marker naming P itself leaves P.
+   - A marker at P's root naming P leaves P.
    - A marker naming an id registered nowhere leaves the path rule.
-3. **AC-3 (R4).** From a Moved folder and its subfolders, `resolve` returns `Held { Moved }` and never the `default` project; from a copy, `Held { Copy }`; from an unreadable or marker-changed old root, `Held { Ambiguous }`.
-4. **AC-4 (R4).** In a held folder:
-   - a host note is refused and nothing is written under `local/staged/`;
-   - `research.start` and `request_research` are refused and nothing is written under `knowledge/web/`, `local/pending/web/` or any project's `research/`;
-   - a mission opened there is stamped `held:<id>`;
-   - project memory writes are refused.
-5. **AC-5 (R4, private).** A moved **private** project writes nothing shared. Running a note, a research request and a session end from its held folder leaves `local/staged/`, `knowledge/`, `local/pending/` and every other project's folders byte-identical.
+3. **AC-3 (R4, R5).** From a Moved folder and its subfolders, `resolve` returns `Held { Moved }` and never the `default` project. A copy returns `Held { Copy }`. An unreadable, absent-mount (`/Volumes/Ext`) or marker-changed old root returns `Held { Ambiguous }`. A folder below a **nested foreign marker** (a vendored or archived tree holding another registered project's marker) is held, even when the nearest marker is consistent or unknown.
+4. **AC-4 (R4, mission precedence).**
+   - A mission stamped with project X **before** the move, continued from X's moved folder, gets no X layer: X's memory and context are neither read nor written, and its notes are refused.
+   - A mission opened in a held folder is stamped `held:<id>`, and `mission_scope` returns `Held`, never `None`.
+   - Notes from a `held:` mission continued **after** a relink write nothing to `local/staged/` or any shared place.
+   - Project memory and context writes are refused.
+5. **AC-5 (R4, allowlist, private, nested).** For every tool in the `mcp_host` tool list, a call from a held folder either is on the allowlist and writes nothing, or is refused with the held line. The test iterates the whole list, so a new tool fails it until classified.
+   - A moved **private** project, and a folder below a nested foreign marker, each running a note, a finding, a session summary, a handoff, a KB proposal, a Council request, a review request and a research request, leave `local/staged/`, `knowledge/`, `local/pending/`, `memory/agents/`, `sessions/` and every project's folders byte-identical.
 6. **AC-6 (R5).** The walk:
-   - stops before `/` and the user's home, and does not run inside the Delphi home;
-   - stops after 32 levels;
-   - reports, and does not skip, a nearest marker that is a symbolic link, not a regular file, owned by another user, over 4 KiB, or malformed;
-   - refuses a nested marker inside another registered root unless its folder is named.
-7. **AC-7 (R3, copied).** A live root holding the same id at another identity, in this workspace or another, makes `delphi relink` and the long form refuse as a copy, with or without `--workspace`. A case-only rename and a link at the old path pointing to the same folder are not copies.
-8. **AC-8 (R3, ambiguous).** An unreadable old root, a missing parent (unmounted volume), and an old root with a missing or changed marker make `delphi relink` refuse and say which. The long form with the id relinks the missing-parent and marker-changed cases and still refuses a copy.
-9. **AC-9 (R2).** `relink_commit` is the only writer of a record's root: a source test lists its call sites, which are the two CLI forms only. The MCP tool list and the daemon's method lists contain no relink entry.
+   - stops at 32 levels, before `/` and the user's home, and does not run inside the Delphi home;
+   - reports, never skips, a marker that is a symbolic link, not a regular file, hardlinked, owned by another user, over 4 KiB, or malformed;
+   - holds the folder for a malformed marker anywhere on the walk.
+7. **AC-7 (R3, copied).** A live root holding the same id at another identity, in this workspace or another, makes `delphi relink` and the long form refuse as a copy, with or without `--workspace`. A case-only rename, and a link at the old path to the same folder, are not copies.
+8. **AC-8 (R3, ambiguous).** An unreadable old root, a missing parent, an absent mount location and a changed marker make `delphi relink` refuse and say which. The long form with the id relinks the missing-parent, absent-mount and changed-marker cases, and still refuses a copy.
+9. **AC-9 (R2).** `relink_commit` is the only writer of a record's root: a source test lists its call sites, which are the two CLI forms only. No relay route, MCP tool, seat tool or daemon method names relink, and the method lists and tool list are asserted.
 10. **AC-10 (R2, headless).** Without a terminal on stdin or stdout, both forms refuse with exit 2 and write nothing. With one, `delphi relink` does not prompt. `delphi`, `delphi chat` and `delphi mcp` started headless in a held folder write nothing to either registry.
-11. **AC-11 (R2, stale consent).** Changing the record's root, the marker's id, the new root's identity, or adding a destination conflict between the binding and the commit makes `relink_commit` refuse with "changed since you ran it", with no write (tested with a hook between bind and commit).
-12. **AC-12 (R2, destination).** Another project at the new root in that workspace, or a new root inside the Delphi home, is refused.
+11. **AC-11 (R2, stale consent).** Changing the record's root, the marker's id, the new root's identity, or adding a destination conflict between the binding and the commit makes `relink_commit` refuse with "changed since you ran it", with no write. It is tested with a hook between bind and commit.
+12. **AC-12 (R9, destination).** A new root that is `/`, the user's home or an ancestor, the Delphi home, an ancestor or a descendant of it, a root registered in another workspace, or another project's root in this workspace is refused.
 13. **AC-13 (R3, duplicate id).** An id in two workspaces is refused without `--workspace`. With it, only the named workspace's `projects.json` and `config.toml` change; the other workspace's files are byte-identical.
-14. **AC-14 (R6).** `config.toml` entries written as `~/…` and through a symbolic link are matched and rewritten; a missing entry is added; after the commit both registries name the new root.
-15. **AC-15 (R6, partial write).** A crash injected after the `projects.json` step leaves a journal. The next relink in that workspace finishes it, says so, and leaves both registries agreeing. A journal whose first step never landed is rolled back.
-16. **AC-16 (R7, markerless).** A markerless registration keeps resolving at its current path. `delphi relink` there says there is no marker. The long form with `--write-marker` writes the marker and relinks only when the old root is gone and no live root holds the id. Nothing else writes a marker.
-17. **AC-17 (R8).** The host-facing held line names the project and no absolute path, and says "ask the operator to run".
-18. **AC-18 (diagnostic).** In a held folder, `delphi project scope`, the start notes and `describe()` show the §23.3.3 line for Moved, Copy and Ambiguous; operator text carries the paths.
+14. **AC-14 (R6, both registries).**
+    - `config.toml` entries written as `~/…`, through a symbolic link, and with a missing tail are matched by normalized text and rewritten.
+    - A missing entry is added, and a stale unmatched entry is left and named.
+    - Both files are re-read after the commit. If they are made to disagree (a fault hook), the commit fails and keeps the journal.
+15. **AC-15 (R6, partial write).**
+    - A crash injected after the `projects.json` step leaves a journal holding the full binding.
+    - The next relink of the same id re-runs every check and finishes it, saying so, with both registries agreeing.
+    - A journal whose first step never landed is rolled back.
+    - Other registry writers refuse while a journal is pending.
+16. **AC-16 (R7, markerless).** A markerless registration keeps resolving at its current path. `delphi relink` there says there is no marker, and nothing writes one.
+17. **AC-17 (R8, R10).** The host-facing held lines carry no absolute path and say "ask the operator". `describe()` prints them from `held` and never as "no project scope: …". The malformed-marker host line follows the same rules.
+18. **AC-18 (R8, Copy).** The Copy line a host sees says "a project registered elsewhere" and never names the project, whether it is private, in another workspace, or neither.
 19. **AC-19 (planted).** A planted marker naming a registered id:
-    - if the project's root is present, it is a Copy, and resolve is home-only;
-    - if the root is gone, it is Moved, resolve is home-only, and only a typed relink at a terminal re-points it.
+    - if the root is present, it is a Copy, and the folder is home-only;
+    - if the root is gone, it is Moved, the folder is home-only, and only a typed relink at a terminal re-points it.
     - In neither case is a workspace switched or a project's layer read.
+20. **AC-20 (R5, one reader and writer).**
+    - A dangling `.delphi-project` symbolic link makes `project register` refuse and write nothing through it.
+    - A marker hardlinked to another project's marker makes the reader report it. `project clone` replaces it by rename and leaves the original project's marker byte-identical.
+    - The long form, `relink_commit`'s re-read, register and clone all use the one reader (a source test).
+21. **AC-21 (R6, locks).** A concurrent `delphi project private <name> on`, run during a relink of another project in the same workspace, keeps its private flag. A concurrent register keeps both records, and the copy check sees a consistent view across workspaces.
+22. **AC-22 (R11, pathguard).** A seat's write to `.delphi-project`, at any depth, is refused by `never_writable`.
+23. **AC-23 (R11, seat boundary).** A sandboxed seat that runs `script -q /dev/null delphi relink` in a moved folder changes neither registry nor the marker. Run on macOS; on a machine without the sandbox it is recorded as not run, not pass.
+24. **AC-24 (diagnostic).** In a held folder, `delphi project scope`, the start notes and `describe()` show the §23.3.3 line for Moved, Copy and Ambiguous. Operator text carries the paths. The relink output shows the `origin` remote of a git folder, read without running git.
 
 Deferred, binding when their slice is built:
 
-20. **AC-20 (D1, decline).** The prompt is asked only with a terminal and shows the binding. y relinks through `relink_commit`, and a changed binding is refused. N is recorded and not asked again for that id and folder. Headless, nothing is asked or written. A copy is never offered y.
-21. **AC-21 (D2).** Every host tool's `project` field carries the held line. `missing_projects` omits private projects and paths. Boot logs `project.missing`. Doctor check 8 reads both registries and names the fix.
-22. **AC-22 (D3).** The app list and `/projects` mark a missing project, bounded and without failing the listing.
-23. **AC-23 (D4).** `projects.relink` is refused on the narrator, relay, host and app scopes and is absent from the MCP tool list. It gives the CLI's results and refusals through `relink_commit`. `/relink` adds no clock.
+25. **AC-25 (D1, decline).** The prompt is asked only with a terminal, for a marker in the working folder, and shows the binding.
+    - y relinks through `relink_commit`, and a changed binding is refused.
+    - N is recorded and not asked again for that id and folder.
+    - Headless, nothing is asked or written. A copy is never offered y.
+26. **AC-26 (D2).** Every host tool's `project` field carries the held line. `missing_projects` omits private projects and paths. Boot logs `project.missing`. Doctor check 8 reads both registries and names the fix.
+27. **AC-27 (D3).** The app list and `/projects` mark a missing project, bounded, and without failing the listing.
+28. **AC-28 (D4).** `projects.relink` is refused on the narrator, relay, host and app scopes and is absent from the MCP tool list. It gives the CLI's results and refusals through `relink_commit`. `/relink` adds no clock.
+29. **AC-29 (D5).** `--write-marker` writes through the one writer, inside the bounds of R9, only when the old root is gone and no live root holds the id.
+30. **AC-30 (D6).** `init` and `register` in a git folder add `.delphi-project` to `.git/info/exclude` once, and write nothing else in `.git/`.
+
+Every test names its criterion (`specs/058 A11 AC-n`, per `specs/133` §2.1), and every CLI test runs with `--home <tmpdir>`.
 
 ### 23.8 Decisions for the operator
 
@@ -570,6 +655,8 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 - **OD-2: fail closed.** Home scope only until relinked. Built in S1 as the held state (R4).
 - **OD-3: a typed `delphi relink` just does it.** No prompt. Council `t_0012` adds, within that answer, that it requires a terminal (R2). It still never asks.
 - **OD-4: yes in principle, deferred.** The console `/relink` is D4.
+
+**Raised for the operator to note, not to decide:** the cut's cap rose from 8 to 11 hours (§23.5).
 
 ### 23.9 Review
 
@@ -585,9 +672,34 @@ None open. The operator answered on 2026-12-04, verbatim: "1. yes please. 2. 2. 
 - **Where they differed.** In severity (the strategist rated two items P0) and in scope (the architect estimated 10 to 11 hours; the strategist set 8 as a cap).
 - **The verdict.** It escalated the choice to the operator. Both seats read incomplete excerpts; nothing was run.
 
-**The operator's choice:** "yeah go with B — i'll see you in the morning". R1 to R8 take every safety change the two seats share. §23.5 takes Option B's narrower cut. The architect's estimate is kept as the stated risk on S2.
+**The operator's choice:** "yeah go with B — i'll see you in the morning". R1 to R8 take every safety change the two seats share, and §23.5 takes Option B's narrower cut.
 
-**Still to come.**
-- A red-team read of this revised text runs before the pull request merges. It covers planted, copied, duplicate-id, stale-consent and partial-write cases, and the red-team seat abstained in `t_0012`.
-- D4 needs its own red-team read before it is built.
-- The investigator's check of note and research routing is part of S1 (R4).
+**Red-team read** (2026-12-05, of head `abfc1f01`; run by the coordinating session; the record is in that session, not committed here).
+- **Verdict:** "approve with these P1 edits"; no P0.
+- **All nine P1s are folded in:**
+  1. the folder outranks the mission stamp (R4, AC-4);
+  2. a `held:` stamp never falls to `None` (R4, AC-4);
+  3. any marker on the walk holds the folder (R5, AC-3, AC-5);
+  4. held is a read-only allowlist (R4, AC-5);
+  5. finishing a journal re-runs the checks (R6, AC-15);
+  6. every registry writer takes the lock (R6, AC-21);
+  7. `config.toml` is matched by normalized text (R6, AC-14);
+  8. one marker reader and writer (R5, AC-20);
+  9. held and malformed get their own fields (R10, AC-17).
+- **The P2s taken:**
+  - the Copy line names no project (R8, AC-18);
+  - the placement row for a folder that is its own recorded root, and the row order (§23.3.1);
+  - the short form reads only the working folder's marker (§23.3.2);
+  - destination bounds (R9, AC-12);
+  - pathguard on `.delphi-project` (R11, AC-22);
+  - the stated seat boundary (R11, AC-23);
+  - the spelling rewrite through `relink_commit` (R2);
+  - git: the remote line is in the cut and the exclusion is D6.
+- **The P3s taken:**
+  - the missing criteria (AC-9, AC-14, AC-4);
+  - the 32-level cap;
+  - an absent mount at the old root is Ambiguous;
+  - R4 guards accidents, not an agent with a shell.
+- **§23.1 corrections:** three statements about today's code were corrected (items 1, 2 and 4).
+
+**Still to come.** D4 needs its own red-team read before it is built. The investigator's check of note, research and mission routing is part of S1 (R4).
