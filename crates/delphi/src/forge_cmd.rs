@@ -27,7 +27,7 @@ fn has(args: &[String], f: &str) -> bool {
 }
 
 pub fn usage() -> &'static str {
-    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]"
+    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]"
 }
 
 fn now() -> i64 {
@@ -111,6 +111,7 @@ pub fn exec(args: &[String]) -> Out {
             };
             crate::forge_sync::cli(&crate::forge_sync::Req { repo: &repo, home: &home, pr, mode, push: has(rest, "--push"), now: now() }, has(rest, "--json"))
         }
+        Some("stops") if pos.is_empty() => crate::stop_check::list(&repo, &home, has(rest, "--all"), has(rest, "--json")),
         _ => usage_err("name a subcommand"),
     }
 }

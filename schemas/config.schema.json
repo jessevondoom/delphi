@@ -113,11 +113,12 @@
     },
     "forge": {
       "type": "object",
-      "description": "A cross-family review of a host's branch, request_review (specs/135 section 6).",
+      "description": "A cross-family review of a host's branch, request_review (specs/135 section 6), and the stop check for builders (section 16.4).",
       "properties": {
         "review_commands": { "type": "array", "maxItems": 8, "items": { "oneOf": [ { "type": "array", "minItems": 1, "items": { "type": "string" } }, { "type": "object", "required": ["argv"], "additionalProperties": false, "properties": { "argv": { "type": "array", "minItems": 1, "items": { "type": "string" } }, "result": { "type": "string", "minLength": 1, "maxLength": 200, "description": "A regular expression the test runner's result matches in the command's output; a named group `failed` gives the failing count (specs/135 section 14.9)." } } } ] }, "description": "The commands a review runs, each an argv (or a table with `argv` and a `result` pattern), in the OS sandbox with no network in a copy of the branch. Unset: the [exec] test_command and check_command, when set. An empty list runs none. A command counts as having run the tests only when its output shows the runner's result: `cargo test` by its `test result:` lines, another runner by its `result` pattern, any other command by its exit status." },
         "review_diff_chars": { "type": "integer", "minimum": 1000, "maximum": 200000, "description": "The most diff the reviewer is shown (default 40000); whole files past it are left out and named." },
         "review_context_chars": { "type": "integer", "minimum": 0, "maximum": 100000, "description": "The most characters of call sites and Round 0 excerpts, found in the copy, the reviewer is shown (default 12000; specs/135 section 14.3). 0 turns both off." },
+        "stop_check": { "type": "boolean", "description": "The session hooks' stop check (specs/135 section 16.4): a builder subagent, or one on a branch with a live claim, that stops with its slice unfinished is refused once, then always let through. Default true; false turns it off. Read at each stop." },
         "tools": {
           "type": "object",
           "description": "The reviewer's own read tools on the review copy, per CLI (specs/135 section 14.7). Each call is checked by Delphi's gate before it runs; a CLI version gets them once a background probe passed, or for 5 days after an update. codex and copilot get none for now.",

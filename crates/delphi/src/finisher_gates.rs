@@ -563,8 +563,7 @@ pub fn write_receipt(home: &Path, r: &Receipt) -> Result<PathBuf, String> {
     Ok(p)
 }
 
-/// The receipt of a branch, when there is one that reads; at most 64 KiB, never through a symlink. Read by the stop check (T2).
-#[cfg_attr(not(test), allow(dead_code))]
+/// The receipt of a branch, when there is one that reads; at most 64 KiB, never through a symlink. Read by the stop check (`stop_check.rs`).
 pub fn read_receipt(home: &Path, repo_id: &str, branch: &str) -> Option<Receipt> {
     let p = receipt_path(home, repo_id, branch)?;
     let m = std::fs::symlink_metadata(&p).ok()?;

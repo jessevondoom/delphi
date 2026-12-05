@@ -100,13 +100,34 @@ pub struct Input {
     pub reason: Option<String>,
     /// SubagentStart (spec 106 §11 G2): the starting subagent's type, as Claude Code names it (`<plugin>:<name>` for a plugin's agent).
     pub agent_type: Option<String>,
+    /// SubagentStart and SubagentStop: the host's id for the subagent. Checked by [`session_id`]'s rule before any use.
+    pub agent_id: Option<String>,
+    /// SubagentStop (spec 135 §16.4): a stop hook is already active for this stop.
+    pub stop_hook_active: Option<bool>,
+    /// SubagentStop: the subagent's last message, read only for a line starting `Blocked:` (agent text).
+    pub last_assistant_message: Option<String>,
+    /// SubagentStop: the subagent's own transcript.
+    pub agent_transcript_path: Option<PathBuf>,
 }
 
 impl Input {
     pub fn parse(v: &Value) -> Input {
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
         let abs = |k: &str| s(k).map(PathBuf::from).filter(|p| p.is_absolute());
-        Input { session_id: s("session_id"), transcript_path: abs("transcript_path"), cwd: abs("cwd"), event: s("hook_event_name"), source: s("source"), prompt: s("prompt"), reason: s("reason"), agent_type: s("agent_type") }
+        Input {
+            session_id: s("session_id"),
+            transcript_path: abs("transcript_path"),
+            cwd: abs("cwd"),
+            event: s("hook_event_name"),
+            source: s("source"),
+            prompt: s("prompt"),
+            reason: s("reason"),
+            agent_type: s("agent_type"),
+            agent_id: s("agent_id"),
+            stop_hook_active: v.get("stop_hook_active").and_then(Value::as_bool),
+            last_assistant_message: s("last_assistant_message"),
+            agent_transcript_path: abs("agent_transcript_path"),
+        }
     }
 }
 
@@ -1518,7 +1539,7 @@ mod tests {
     }
 
     fn input(id: &str, transcript: Option<&Path>, cwd: &Path) -> Input {
-        Input { session_id: Some(id.into()), transcript_path: transcript.map(Path::to_path_buf), cwd: Some(cwd.to_path_buf()), event: None, source: None, prompt: None, reason: Some("logout".into()), agent_type: None }
+        Input { session_id: Some(id.into()), transcript_path: transcript.map(Path::to_path_buf), cwd: Some(cwd.to_path_buf()), event: None, source: None, prompt: None, reason: Some("logout".into()), agent_type: None, ..Default::default() }
     }
 
     // specs/108 M3: the session-end hook asks for an ingest only for a project that opted in and a transcript A3 accepts, as the
