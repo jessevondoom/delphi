@@ -1,6 +1,6 @@
 # Every place non-test Rust starts a process, by file and class (spec 093 K1).
 #
-# `spawn_sites.rs` scans `crates/` and fails when a file starts more processes than listed here, when an unlisted
+# `spawn_sites.rs` scans `crates/` and the desktop app's `app/src-tauri/` (spec 136 S6a) and fails when a file starts more processes than listed here, when an unlisted
 # file starts one, or when a listed file starts fewer (a stale entry). Add or change an entry in the same pull request
 # as the code, and choose the class that is true. A site that fits no class is a design question for the reviewer,
 # not a reason to add a class.
@@ -20,6 +20,30 @@
 #   operator-cli     runs only after an explicit operator command in a terminal
 #   train            the training harness (a source checkout; spends the operator's tokens on purpose)
 #   test-support     a helper module used only by tests
+
+# The desktop app (spec 136 S6a, AC-12). It starts `delphi daemon where` and the system's `open` or `xdg-open`, and nothing else
+# (specs 111 section 2 item 6 and 130 section 1.1). It never starts a daemon.
+#
+# `locate.rs` (`ask`): `<delphi> daemon where --workspace <name> [--home <home>]`, to read the daemon's socket paths and the
+# roles' look. `<delphi>` is the first file found among `DELPHI_EXE`, `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`;
+# `<name>` is `DELPHI_WORKSPACE` or `default` and `<home>` is `DELPHI_HOME`, all from the operator's own environment. No terminal,
+# no input, run in `/`; its output is parsed as data and nothing in it is run. Read-only, no model input.
+[[site]]
+file = "app/src-tauri/src/locate.rs"
+count = 1
+class = "probe"
+
+# `lib.rs`: three hand-offs to the system opener, each started by the operator's click in the window.
+#   `export_page`  `/usr/bin/open -R <file>` shows the export the app just wrote under `<home>/app/exports/` in the Finder.
+#   `reveal`       `/usr/bin/open -R <file>` shows a file inside the workspace or a registered project in the Finder (spec 111
+#                  section 2 item 6); elsewhere its folder goes through `system_open`.
+#   `system_open`  `/usr/bin/open <target>` or `xdg-open <target>`: an `http` or `https` address, a file of a kind in
+#                  `locate::OPENABLE` inside the workspace or a registered project, or (off macOS) the folder `reveal` shows.
+# The target is one argument; a revealed file is shown, never opened or run.
+[[site]]
+file = "app/src-tauri/src/lib.rs"
+count = 3
+class = "opener"
 
 [[site]]
 file = "crates/delphi-adapter/src/credential.rs"

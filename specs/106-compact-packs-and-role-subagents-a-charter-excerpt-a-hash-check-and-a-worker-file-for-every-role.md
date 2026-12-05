@@ -15,7 +15,8 @@ tags: [spec, hosts, mcp, packs, governance, subagents]
 
 # Spec 106: Compact packs and role subagents
 
-> **Status: approved in advance, 2026-11-13** (see the frontmatter).
+> **Status: approved in advance, 2026-11-13** (see the frontmatter). **§13 (Amendment 106-A6, 2026-12-02) is approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"); its slice G8 may be built now.
+> **Amendment 106-A1 (§14) is approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"). The spec keeps its status and its original `approved_by`; the slices of §14 may be claimed and built now.
 > **Extends:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §4 (the pack), [`specs/086`](086-outside-council-panel-and-host-subagents.md) §5.2 (seat files), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §4 (capabilities and adapters). **Amends** [`specs/025`](025-plugin-skill-and-tool-compatibility.md) §1.1 only in this: Delphi generates a short wrapper file per role for a host; it still does not convert a manifest into a host agent.
 
 ---
@@ -211,3 +212,199 @@ The theme is written to the operator's own themes folder, not shipped in the plu
 
 **Seen live (G7, 2026-11-14).** The operator ran `delphi connect claude-code --theme` and answered yes (`theme` went from `auto` to `custom:delphi`, the theme on the `dark` preset). The capture of §9.3 was then repeated in a new session of Claude Code 2.1.325: the line that starts the `color: purple` agent is drawn on `48;2;168;85;247` (`#a855f7`, the orchestrator's) and the `color: orange` one on `48;2;245;158;11` (`#f59e0b`, the builder's). **Not verified:** that a session already running reloads the theme when it is selected, and one of Delphi's own role subagents (the capture used two scratch agents with the same colour names).
 
+## 13. Amendment 106-A6: role-named subagents in Claude Code (operator, 2026-12-02)
+
+**Status: approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"). The spec keeps its own status (`approved`) and its original `approved_by`. Every open question of §13.7 is decided by its recorded recommendation, and slice G8 may be claimed and built now. Drafted by an agent on 2026-12-02 from the operator's question and request in a host session ("when i do please draft the ammendment and add to this workstream"); no review has run on it. The amendment's pull request is text only: it changes no code, skill, gate or authority.
+
+**Why here.** This spec owns the worker files (§4), their colour (§12) and the subagent-start hook (§11 G2). Spec 071 owns `delphi docs ecosystem`, which writes whatever `mcp_hosts::ecosystem_files` returns and checks it for drift; that command and its check do not change, only the files they are handed. Spec 086 §5.2 owns the Panel seat files, whose Claude Code names A6 item 2 changes; it is extended here, not amended in place. Spec 133 §2.3 item 1 asks for a new spec when a spec needs a second amendment or passes about 8 slices; A6 is kept here because it changes two names and one sentence of §4 and adds one slice (G8), and a separate spec would have to restate §4, §11 and §12 to change them.
+
+### 13.1 What the operator asked, and what Claude Code allows
+
+The operator asked whether the label Claude Code shows for a subagent could read like Delphi's agent string (the role's display name with its role ID in brackets), for consistency. What Claude Code documents (code.claude.com/docs/en/sub-agents.md and plugins/components.md, read 2026-12-02; not run):
+
+- A subagent's row reads `<name>(<task description>)`. `<name>` is the `name` in the agent file's front matter; a plugin's agent is shown as `<plugin>:<name>`, so the Delphi plugin's architect would be `delphi:architect`. The task description is the short text the starting agent writes when it starts the subagent.
+- There is no display-name field. Every documented `name` is lower case and hyphenated, `:` is reserved, and the limit is 256 characters. No setting, hook or status-line option changes the label.
+- `color` (one of eight names) sets the row's colour (§9.2, §9.3, §12); `description` is what the host reads to decide when to delegate.
+
+So the label can carry the role ID (in the name) and the display name (in the task description), but not the display name with the role in brackets.
+
+### 13.2 The change (A6)
+
+1. **The Claude Code worker takes the role ID as its name.** §4 item 1 changes for Claude Code only: the worker file is `agents/<role>.md` with `name: <role>`, so the row reads `delphi:<role>(...)`. Names are role IDs, never theme names (`delphi lint`, REV-ARCH-05). Copilot, Antigravity and Codex keep `delphi-<role>-worker` (OD-A6-4).
+2. **The Panel seat files move aside.** Those names are taken today by the four Claude Code seat files of spec 086 §5.2 (`architect`, `red-team`, `strategist`, `builder`). Their Claude Code files become `agents/<role>-seat.md`, `name: <role>-seat`. Their bodies, tools, model and colour do not change. The `delphi-council` skill names no seat file, so its text does not change. The worker is renamed rather than the seat because the operator meets a role's worker far more often than a Panel seat (OD-A6-5).
+3. **Generated, as today.** The files stay generated by `mcp_hosts::role_agent_files` from the release's tables and the manifests, written by `delphi docs ecosystem --write`, and checked by `--check` and by `the_plugin_and_marketplace_files_are_what_the_release_generates`. The drift check already reports a leftover file ("not generated; remove it"), so the old `-worker` and seat files must be deleted in the same pull request. Each Claude Code worker file carries what §4 and §12 already set:
+   - `name`: the role ID;
+   - `description`: §4 item 3, with the role line from the role's manifest (held by the `ROLE_LINES` drift test);
+   - `color`: the role's name in `CLAUDE_COLORS` (§12 G7, unchanged; OD-A6-1): orchestrator purple, strategist cyan, architect blue, scout yellow, red-team red, builder orange, validator green, advocate pink, investigator blue, writer yellow, administrator blue, assistant blue;
+   - `tools` or `disallowedTools` only where the manifest gives the reason (§10 A4: the worktree write globs; spec 116 §8.5: a shell scope; spec 126 §3 and §14: the denylist roles), and no `model` line (§4 item 5: the session's model);
+   - the body of §4 item 2 and §11 G2, which points at the role's pack (`get_agent`, or the subagent-start hook) and never copies it.
+   The set of roles is §4 item 1's, unchanged: every servable role whose locus is `host` or `either` (twelve today; the messenger is not servable). OD-A6-2 decided not to narrow it.
+4. **The hook knows the new name.** `host_hooks::worker_role` matches `delphi:<role>` for a role of `WORKER_ROLES`, and for one release still matches `<role>-worker` and `delphi:<role>-worker`, so a plugin cached from an older release keeps its pack. It does not match a bare `<role>` (an operator's own project agent may be called `architect`) or `delphi:<role>-seat`. An older binary with the new plugin does not match the new name; the worker then follows its file's `get_agent` line (§11 G2 item 1's fallback).
+5. **The display name goes in the task description.** Whoever starts one of these subagents (the host's main agent, usually working as the orchestrator) writes its task description as `<display name>: <task>`. The display name is the role's name in the active workspace theme, as `list_roles`, `delphi_roster` or the session brief gives it. The row then reads `delphi:<role>(<display name>: <task>)`, for example `delphi:architect(<the architect's display name>: review the bundling rule)`. The display name lives only in that text, so another theme changes only the text, never a file or a name. When no display name is known, the description is the task alone, and the row still names the role. This is advice to the starting agent: nothing checks it, and a wrong or missing display name changes no behaviour. The convention is written in:
+   - the `delphi` plugin skill (`mcp_hosts::SKILL_MD`, generated to `ecosystem/claude-code/delphi/skills/delphi/SKILL.md`), beside its existing line on when to use a worker, which also gets the new name;
+   - the prompt hook's routing lines (`host_hooks`, the lines that name `<id>-worker`), which name `delphi:<id>` for Claude Code;
+   - the orchestrator's manifest line on giving a role its own context (`agents/orchestrator/AGENT.md`, which names `<role>-worker` today): the name only, a change to `agents/` reviewed in G8's pull request;
+   - `AGENTS.md`, one line for agents working in this repository. `AGENTS.md` is on the gate-changing list (`merge-gates.toml`, spec 094 §3.4), so the line is not part of this amendment. It ships in G8, as its own commit, and makes G8's pull request gate-changing: it merges only at a terminal, with the diff shown (OD-A6-6).
+   No example in these files may use a theme's name: `delphi lint` fails a theme name outside `themes/` in any `.md` file, generated ones included. They use a placeholder.
+
+### 13.3 Authority
+
+A plugin subagent definition is advice and a convenience. It grants nothing. Delphi's MCP server is read-only advice to the host, and the host's own permissions bind every call a worker makes, whatever its file says. A `tools` list in a definition only narrows what the subagent may use of what the host already allows, and a `disallowedTools` list only removes; neither can add a tool, a permission or an MCP server the session lacks. A6 changes two names and a few lines of guidance; it adds no field, no tool, no hook and no permission, and every file keeps the line "Your host's permissions apply to everything you do. You have no authority beyond them." The task-description convention is display text: the subagent-start hook keys on the agent's type, never on its description, so a description cannot choose or change a role's pack.
+
+### 13.4 Not possible (out of scope)
+
+A label that reads exactly like Delphi's agent string (the display name with the role ID in brackets) needs a display-name field in Claude Code's agent files, separate from `name`. None exists, and `name` cannot carry a theme's name: the plugin is fixed per release while a theme can change, and the lint forbids theme names outside `themes/`. This is out of scope. The operator may ask Anthropic for such a field with `/feedback` in Claude Code; if one ships, a follow-up fills it from the active theme at `delphi connect` or `delphi plugin export` time, on the operator's machine, never in the release-shipped plugin.
+
+### 13.5 Acceptance criteria
+
+| # | Criterion | Test |
+| :-- | :-- | :-- |
+| A6-AC1 | Every role of `WORKER_ROLES` has a Claude Code worker file `agents/<role>.md` with `name: <role>`; every Claude Code seat file is `agents/<role>-seat.md` with `name: <role>-seat`; no two generated Claude Code agent files share a name; other hosts' file names are unchanged. | `mcp_hosts::tests::each_host_gets_a_worker_file_per_role_with_its_documented_name_and_no_widening` (extended) and a new `mcp_hosts::tests::a6_claude_code_workers_take_the_role_id_and_seats_move_aside` |
+| A6-AC2 | Apart from the `name` line and the file path, each renamed Claude Code file is byte for byte what the release generated before A6 (front matter and body), so the rename widens and narrows nothing. | new `mcp_hosts::tests::a6_the_rename_changes_only_the_name` (compares with a fixture of the pre-A6 output) |
+| A6-AC3 | Each worker and seat file carries `color:` from `CLAUDE_COLORS`; no file sets `permissionMode`, `hooks`, `mcpServers` or a model ID. | `mcp_hosts::tests::each_role_maps_to_the_nearest_claude_palette_colour_and_only_claude_files_carry_it` and `mcp_hosts::tests::no_agent_file_pins_a_model_id_or_widens_what_a_seat_may_do`, run on the new names |
+| A6-AC4 | `worker_role` returns the role for `delphi:<role>`, `<role>-worker` and `delphi:<role>-worker`, and `None` for a bare `<role>`, `delphi:<role>-seat`, another plugin's `<plugin>:<role>` and a near miss. The hook ignores the task description. | new `host_hooks::tests::a6_the_subagent_start_hook_matches_the_new_name_and_the_old_for_one_release` |
+| A6-AC5 | The `delphi` skill names the Claude Code worker `delphi:<role>`, states the `<display name>: <task>` convention, says the display name lives only in the description, and contains no theme name. | `mcp_hosts::tests::the_delphi_skill_says_when_to_adopt_a_role_in_place_and_when_to_use_its_worker` (extended) |
+| A6-AC6 | The prompt hook's routing lines name `delphi:<id>` for Claude Code and `delphi-<id>-worker` for the other hosts. | the two `host_hooks` routing tests that assert `strategist-worker` and `scout-worker` today, updated |
+| A6-AC7 | `ecosystem/` is what the release generates: the renamed files are present and no `-worker.md` or old seat file is left. | `crates/delphi/tests/docs.rs` `the_plugin_and_marketplace_files_are_what_the_release_generates` |
+| A6-AC8 | `AGENTS.md` states the convention with a placeholder, and the repository lint passes (no theme name in any generated or hand-written `.md`). | new `crates/delphi/tests/docs.rs` `a6_agents_md_states_the_subagent_description_convention`; `delphi lint --repo .` |
+| A6-AC9 | The command reference that names the worker (`delphi mcp`'s detail in `CMDS`) and the host guide name the new Claude Code name, and `docs/reference/` is regenerated. | `crates/delphi/tests/docs.rs` (the generated-reference test) |
+
+### 13.6 Slice
+
+| Slice | Criteria closed | Files | Lines (est.) | Depends on | Blocked by | Hours |
+| :-- | :-- | :-- | --: | :-- | :-- | --: |
+| G8 | A6-AC1 to A6-AC9 | `crates/delphi-engine/src/mcp_hosts.rs` (Claude Code worker and seat paths and names, `SKILL_MD`, tests); `crates/delphi-engine/src/host_hooks.rs` (`worker_role`, the routing lines, tests); `crates/delphi/src/main.rs` (`mcp`'s detail); `agents/orchestrator/AGENT.md` (one name); `AGENTS.md` (one line, gate-changing, its own commit); `crates/delphi/tests/docs.rs`; `docs/guides/using-delphi-from-other-tools.md` (its worker name); regenerated: `ecosystem/claude-code/delphi/agents/*` (12 workers and 4 seats renamed, the old files deleted), `ecosystem/claude-code/delphi/skills/delphi/SKILL.md`, `docs/reference/cli.md`, `docs/reference/delphi.1`; `missions/2026-10-23-foundational-design/tracker/106/G8.md` | about 250 | this amendment approved (done, 2026-12-04) | none: OD-A6-1 to OD-A6-6 are decided (§13.7) | 3-5 |
+
+**Not verified.** That Claude Code draws a row as `delphi:<role>(<description>)` for a plugin agent: the documentation says so, and §9.3 saw only the announcing line, for project agents. One interactive check, driven through a pseudo-terminal as §9.3 was (at most three `haiku` calls, a scratch home and a scratch folder, never the operator's settings), records in §9 what the row shows. Until it runs, A6 is unproven in the host.
+
+### 13.7 Decisions for the operator
+
+All six are decided. Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"): each takes its recorded recommendation.
+
+| OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
+| :-- | :-- | :-- | :-- | :-- |
+| OD-A6-1 | Which colour does each role's subagent get? Claude Code has eight colour names and twelve roles are served, so some roles must share one. | Decided (operator: "approve 106-A6 and 106-A1"): Keep §12 G7's table unchanged (the six most-met roles on six names; investigator, administrator and assistant share blue, writer shares yellow): it matches the theme Delphi installs, and changing it would redraw §12. | yes | G8, only if changed |
+| OD-A6-2 | Does every servable role get a role-named subagent, or only the roles the orchestrator delegates to? | Decided (operator: "approve 106-A6 and 106-A1"): Every servable role (§4 item 1, twelve): a role the operator addresses by name needs its own context as much as one the orchestrator picks, and a file is cheap. | yes | G8 |
+| OD-A6-3 | Does a definition restrict tools? | Decided (operator: "approve 106-A6 and 106-A1"): Keep today's rule: a restriction only where the manifest gives the reason (A4, specs 116 and 126); the builder, writer and investigator inherit the session's tools. Each restriction only narrows; the host's permissions bind either way. | yes | none |
+| OD-A6-4 | Should Copilot, Antigravity and Codex drop `-worker` too (`delphi-<role>`)? | Decided (operator: "approve 106-A6 and 106-A1"): Not in G8: their labels are not the one asked about, `delphi-<role>` is taken by their seat files, and their worker names were checked live per host (spec 110 §8). A later slice if wanted. | yes | none |
+| OD-A6-5 | Rename the worker to `<role>` and move the seats to `<role>-seat`, or keep `<role>-worker` and ship only the task-description convention (the row then reads `delphi:<role>-worker(<display name>: <task>)`)? | Decided (operator: "approve 106-A6 and 106-A1"): Rename, as §13.2: the row the operator sees most then reads `delphi:<role>(...)`. | yes (a later release can rename back) | G8 |
+| OD-A6-6 | `AGENTS.md` is gate-changing. Ship its line inside G8 (G8 then merges at a terminal with the whole diff shown) or as a separate one-line pull request after G8 (G8 stays an ordinary merge)? | Decided (operator: "approve 106-A6 and 106-A1"): Inside G8, as its own commit: the convention and the names it describes land together, and the terminal merge shows the operator the whole change once. | yes | none |
+
+## 14. Amendment 106-A1: the builder's context, loaded just in time (2026-12-03)
+
+**Status: approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"). Spec 106 stays approved, with its original `approved_by`. Every open question of §14.13 is decided by its recorded recommendation, and its slices (J1 to J6) may be claimed and built now, in the order of §14.10. Written by a builder agent on 2026-12-03 from the operator's words of that day; no Council has read it.
+
+**The operator's words (2026-12-03).** After a night in which merging took longer than building, the operator approved moving the deterministic merge and CI checks into Delphi commands and loading context just in time: "yes please"; and asked: "will the builder understand how to operate and use delphi tooling in the merge and CI/CD steps?" The commands are spec 135's amendment 135-A1 (`forge preflight`, `forge sync`, `ci why`), which also owns the words the builder's merge, CI and pull request skills say about them (135 §15.5). This section owns where those words live and how much of them a builder loads. The bounded help request is spec 062's amendment 062-A1.
+
+### 14.1 What a builder loads today (main `98f01331`, 2026-12-03)
+
+| Part | Bytes | How it arrives |
+| :-- | --: | :-- |
+| `agents/builder/AGENT.md` | 3,398 | in the pack |
+| the builder's compact pack (charter excerpt, manifest, heuristics, lessons, names-only skill index) | 17,562 (§9; pinned at +10 percent) | `get_agent`, or the subagent-start hook (§11 G2) |
+| its 10 skills | 59,022 in all | a whole `SKILL.md` per read: `read_file` in a daemon seat (the index of spec 124 §17), `get_skill` in a host |
+| of which `agentic-ci-cd-strategy` | 16,283 | about half is §B, CI for a new project, which no task in this repository needs |
+| of which `tui-design` | 13,463 | relevant only to `ui/` |
+| of which `git-merge-and-conflict-resolution` | 10,387 | |
+
+Nothing forces a skill body into a builder's context: the index is always there and a body is read when the model judges the task matches. The cost is in what a read returns. A merge or CI task matches three skills (`git-pr-packaging`, `git-merge-and-conflict-resolution`, `agentic-ci-cd-strategy`): about 30 KB (some 7,500 tokens) on top of the pack, most of it on situations the task is not in, and the lessons in those skills are repeated in more than one of them. The builder's `request_help` that failed at 526k tokens (over the 500k cap of a span) is a different cost: the help task explored the repository, and reading the pack had no part in it. That is 062-A1's.
+
+### 14.2 J1: a trigger on a skill, and a body that loads on match
+
+1. **`load_when` in a skill's frontmatter** (optional): `paths` (repository-relative globs, the `merge-gates.toml` syntax) and `topics` (lower-case words). `schemas/skill-manifest.schema.json` gains the key; `delphi check skill` and the lint check it. A skill without it behaves as today.
+2. **The index says it.** In a compact pack's names-only index and a daemon seat's index (124 §17), a skill with `load_when` is listed as `<name> (only when <paths or topics>)`, one line, so the model need not open it to learn it does not apply. In a daemon seat whose handoff names its paths (the context pointers, the target paths), the index puts the skills whose `paths` match none of them under one line, "not for this task: <names>"; nothing is hidden, and `read_file` still serves them.
+3. **A body by section.** `get_skill` takes an optional `section` (a heading's number or its exact text, at most 80 characters) and returns that section with the skill's title and its "When to use" section; without `section` it returns the whole file, as today. `list_skills` returns each skill's `load_when` and its section headings. In a daemon seat the same is `read_file` with a `#<heading>` suffix on `skills/<name>/SKILL.md`, resolved by the same code (`crates/delphi-engine/src/skill_index.rs`).
+4. **Who matches.** The model, as today, from the index line; Delphi adds no model call. In a host the subagent-start hook (§11 G2) does not inline any skill body.
+
+### 14.3 J2: the two splits
+
+1. **`tui-design`** gets `load_when: {paths: ["ui/**"]}`. Its text is unchanged.
+2. **`agentic-ci-cd-strategy` §B becomes its own skill, `new-project-ci-strategy`**, with `templates/new-project-ci.md` moved into it and `load_when: {paths: ["specs/external/**"], topics: ["new-project"]}`. §A stays as `agentic-ci-cd-strategy`, now about Delphi's own repository only; its description says so, and each of its sections points at the command that does the work (135 §15.5). The builder's `authorized_skills` gains `new-project-ci-strategy` (a change to `agents/builder/AGENT.md`, reviewed in its pull request); no other role lists `agentic-ci-cd-strategy` today, so no other manifest changes. `skills/CATALOG.md` and `docs/reference/catalog.md` follow.
+
+### 14.4 J3: lessons as records looked up by topic
+
+1. **The record.** A lesson in `memory/agents/builder/lessons.md` may carry a `- **Topics:** <word>, <word>` line after its `D:` line. The format, caps and ratification of spec 004 are unchanged: the file stays at most 25 rules and 6 KB, and a change to it is ratified as any lesson is.
+2. **In the pack.** A lesson without topics is in the compact pack as today (trigger and directive lines). A lesson with topics is not; the pack's lessons block ends with one line: `More lessons by topic: merge (n), ci (n), tracker (n): query_memory with role builder, facet lessons and the topic as the query.` `query_memory` returns, for a query equal to a topic, that topic's lessons first and whole. The full pack (`detail: "full"`) still carries every lesson.
+3. **What moves.** The dated incidents now written into the builder's skills as pitfalls or observations (for example `git-merge-and-conflict-resolution`'s "observed 2026-11-07 on PR #552" and the stale count line of 2026-11-20, and `agentic-ci-cd-strategy`'s repeated warnings about empty check lists and conflicting pull requests) become lessons with topics, written once; each skill keeps the rule and drops the story, and names the topic. A lesson that would push the file past spec 004's caps stays where it is, and the slice says which (OD-4).
+
+### 14.5 J4: the merge, CI and pull request skills around the commands
+
+`git-pr-packaging`, `git-merge-and-conflict-resolution`, `ci-triage` and `agentic-ci-cd-strategy` §A take the text of 135 §15.5 ("run X, act on its `next`"). This section's part is their shape: each opens with the command and what to do with each kind of `next`; the manual procedure follows under one heading, "When the command cannot run", so a builder that loads one section by J1 gets the command first. J4 is built after 135-A1's P4, on its text, and changes structure only.
+
+### 14.6 J5: a size budget
+
+Recorded here and asserted by `crates/delphi/src/pack_size_tests.rs` on the repository's own files:
+
+| Budget | Bound | Today |
+| :-- | --: | --: |
+| the builder's compact pack | its pin, 17,562 bytes plus 10 percent (19,318) | 17,562 |
+| any one skill section returned by `get_skill` with `section` | 8 KiB (8,192) | (no sections served) |
+| a builder skill without `load_when` | 8 KiB | `agentic-ci-cd-strategy` 16,283; `git-merge-and-conflict-resolution` 10,387 |
+| the pack plus the skills a merge, CI or pull request task matches (`git-pr-packaging`, `git-merge-and-conflict-resolution`, `ci-triage`, `agentic-ci-cd-strategy`), whole | 32 KiB (32,768) | 17,562 + 32,059 = 49,621 |
+
+A skill with `load_when` is exempt from the per-skill bound, because it loads only for its paths, but each of its sections is held to 8 KiB. §9 gains a row for each budget when J5 is built.
+
+### 14.7 How we know the builder uses it
+
+1. **`--json` with `next`.** This section adds no command, so it has none of its own; its interface changes are `get_skill`'s `section` and `list_skills`'s `load_when`, whose results are text and data. The commands the builder is taught to run here carry `next` by 135-A1.
+2. **Skill text.** The splits and shapes of J2 and J4 are the skill text; the `delphi` skill gains one line: "A skill marked `only when` is not for other tasks; `get_skill` with `section` returns one part."
+3. **`AGENTS.md` (a gate path, the operator's own pull request at a terminal; its wording decided by OD-5):** "Read a skill's body only when its index line matches your task, and one section at a time (`get_skill` with `section`); `tui-design` is for `ui/` work only. Builder lessons are looked up by topic with `query_memory`."
+4. **Eval cases** in `dev/skill-evals/hard.json` (the existing trigger eval of `dev/skill_trigger_eval.py`), for the builder: a change under `ui/src` loads `tui-design`; a change to `crates/delphi/src/finisher.rs` does not; "set up CI for `specs/external/acme`" loads `new-project-ci-strategy`, not `agentic-ci-cd-strategy`; "CI on this repository's pull request is red" loads `ci-triage`, not `new-project-ci-strategy`; "two pull requests conflict on `compiled/`" loads `git-merge-and-conflict-resolution`. `skill_trigger_eval.py audit` passes with the new skill; the trigger run keeps the builder's accuracy at or above what it is before J2.
+5. **One live run.** A builder session on a real non-`ui/` slice, with `delphi logs` recording each `get_skill` and `query_memory` call: no `tui-design` read, the bytes of skill text read are within J5's bound, and the slice's tracker file records the counts beside those of a session before J1 on a comparable slice.
+
+### 14.8 Acceptance criteria
+
+- **AC-1 (J1):** a skill with `load_when` passes `delphi check skill`; a malformed one (a glob with `..`, an unknown key, a topic with a space) fails it; the compact pack's index line and the daemon index line show the trigger; a daemon seat whose handoff names only `crates/**` paths lists `tui-design` under "not for this task".
+- **AC-2 (J1):** `get_skill` with `section` returns that section, the title and "When to use"; an unknown section is an error that lists the headings; no `section` returns the file byte for byte as today; `read_file` with `#<heading>` returns the same text.
+- **AC-3 (J2):** `new-project-ci-strategy` holds §B's text and its template, unchanged apart from headings; `agentic-ci-cd-strategy` no longer contains §B; the builder's manifest lists both; the catalog matches `delphi docs catalog`.
+- **AC-4 (J3):** a lesson with topics is absent from the compact pack and present in the full pack; the pack's topic line counts each topic; `query_memory` with a topic returns that topic's lessons first; spec 004's caps are still enforced on the file.
+- **AC-5 (J5):** the size test asserts each bound of 14.6 and fails when one is passed.
+- **AC-6 (14.7):** the trigger cases of 14.7 item 4 are in `hard.json`, `audit` passes, and the recorded trigger run meets the bar.
+- **AC-7 (14.7):** the live run of 14.7 item 5 is recorded.
+
+### 14.9 Verification plan
+
+| AC | How |
+| :-- | :-- |
+| 1, 2 | tests in `skill_index.rs`, `mcp_packs.rs` and the `get_skill` tests of `mcp_host.rs`; `delphi check skill` fixtures |
+| 3 | a test comparing §B's text before and after (headings stripped); the docs test |
+| 4 | tests in `mcp_packs.rs` and the `query_memory` tests |
+| 5 | `pack_size_tests.rs` |
+| 6 | `python3 -I dev/skill_trigger_eval.py audit` and a recorded `trigger` run |
+| 7 | live, recorded in J6's tracker file |
+
+### 14.10 Slices
+
+| Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| J0 | (this amendment) | this file, `compiled/`, `missions/2026-10-23-foundational-design/tracker/106/J0.md` | 2 | none | none: approved by the operator on 2026-12-04 |
+| J1 | AC-1, AC-2 | `schemas/skill-manifest.schema.json`, `crates/delphi-engine/src/skill_index.rs`, `crates/delphi-engine/src/mcp_packs.rs`, `crates/delphi-engine/src/mcp_host.rs` (`get_skill`, `list_skills`), the skill check in `crates/delphi/src/`, the host plugin's `delphi` skill (its text in `crates/delphi-engine/src/mcp_hosts.rs`; `ecosystem/` regenerated), `docs/reference/` | 8-10 | J0 | none |
+| J2 | AC-3 | `skills/tui-design/SKILL.md` (frontmatter), `skills/agentic-ci-cd-strategy/`, `skills/new-project-ci-strategy/` (new, with the template), `agents/builder/AGENT.md`, `skills/CATALOG.md`, `docs/reference/catalog.md`, the builder's pack golden | 3-4 | J1 | none |
+| J3 | AC-4 | `memory/agents/builder/lessons.md`, the four skills' pitfall lines, `crates/delphi-engine/src/mcp_packs.rs`, the `query_memory` lookup | 5-7 | J1 | none (OD-4 decided) |
+| J4 | (14.5) | `skills/git-pr-packaging/SKILL.md`, `skills/git-merge-and-conflict-resolution/SKILL.md`, `skills/ci-triage/SKILL.md`, `skills/agentic-ci-cd-strategy/SKILL.md`, the catalog | 3-4 | J2; spec 135-A1 P4 merged | none |
+| J5 | AC-5, AC-6 | `crates/delphi/src/pack_size_tests.rs`, `dev/skill-evals/hard.json`, §9 of this spec | 3-4 | J2, J3, J4 | the operator's yes to spend the trigger run's tokens |
+| J6 | AC-7 | J6's tracker file; `AGENTS.md` line separately (gate-changing, the operator's) | 2 | J5 | none (OD-5 decided) |
+
+Total about 26 to 33 hours.
+
+### 14.11 Authority
+
+A trigger is advice, as a skill is: `load_when` decides what an index line says and what a section read returns, never what a role may do or read. `read_file` and `get_skill` still serve every skill the role holds, whatever its trigger. A lesson moved behind a topic is not removed: it is in the full pack and one `query_memory` call away, and it keeps spec 004's ratification. The one manifest change (J2) adds a skill the builder already had as a section; it adds no permission.
+
+### 14.12 What is not verified
+
+1. That a model honours an `only when` line; the trigger eval (14.7 item 4) measures choice, the live run (item 5) one session.
+2. That 8 KiB sections cut the skills at natural places; J4 may find a section that cannot be split, which the slice reports rather than cutting mid-rule.
+3. The bytes a builder actually read before J1, which no log records today (the live run's comparison session is the first measure).
+4. The hour estimates.
+
+### 14.13 Decisions for the operator
+
+All four are decided. Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"): each takes its recorded recommendation.
+
+| OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
+| :-- | :-- | :-- | :-- | :-- |
+| OD-3 | In a daemon seat, list path-triggered skills that match nothing in the handoff under "not for this task" (still readable), or leave the index unchanged and rely on the `only when` line? | Decided (operator: "approve 106-A6 and 106-A1"): List them under the line. | yes | J1 |
+| OD-4 | Topic lessons count toward spec 004's 25 rules and 6 KB, so some incidents may stay in skills. Raise the caps for topic lessons (an amendment to spec 004) or keep them? | Decided (operator: "approve 106-A6 and 106-A1"): Keep them; move what fits. | yes | J3 |
+| OD-5 | The `AGENTS.md` line of 14.7 item 3: this wording? | Decided (operator: "approve 106-A6 and 106-A1"): Yes; the operator merges it at a terminal. | yes | J6 |
+| OD-6 | The merge/CI/PR task budget of 32 KiB (pack plus the four matched skills, whole): this number? | Decided (operator: "approve 106-A6 and 106-A1"): Yes; it is about two thirds of today's 49.6 KB and leaves room for the command text of 135-A1. | yes | J5 |

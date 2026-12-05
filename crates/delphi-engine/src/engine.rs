@@ -209,6 +209,9 @@ pub struct Settings {
     /// what-leaves table since slice B (the operator ratified slice G on 2026-11-29, #915). No configuration key sets it; only the
     /// daemon's own tests set it, to keep testing the old ratified table.
     pub taint_table: delphi_core::provenance::TaintTable,
+    /// Run the denial check of a carrier's sandbox before an unattended seat (`specs/137` §4.3 item 3). The daemon's settings turn it on
+    /// (`boot::settings_from`); off in the default, because the check is a real carrier launch and the engine's tests use stand-ins.
+    pub native_sandbox_check: bool,
 }
 
 impl Default for Settings {
@@ -285,6 +288,7 @@ impl Default for Settings {
             hooks: Default::default(),
             relay_totp_credential: None,
             taint_table: delphi_core::provenance::TAINT_TABLE,
+            native_sandbox_check: false,
         }
     }
 }
@@ -432,6 +436,17 @@ pub struct Engine {
     /// Tasks raised by a host agent (`specs/062` §6.3, §7), by `<mission id>/<task id>`: every span of one, dispatched or not, runs
     /// narrowed to read-only. Task ids repeat across missions (`t_0003`), so a host task must not narrow another mission's task.
     pub(crate) readonly_tasks: Mutex<HashSet<String>>,
+    /// Tasks the operator started at an interactive console, by `<mission id>/<task id>` (`specs/137` §4.3): only their own depth-0 seat
+    /// is the interactive session's turn-by-turn seat. Every other seat is unattended, and a resumed task never is in this set.
+    pub(crate) attended_tasks: Mutex<HashSet<String>>,
+    /// Denial checks of the carrier's sandbox already run by this daemon (`specs/137` §4.3 item 3), by CLI, model and settings: the
+    /// verdict, so a check is a model call once per daemon and sandbox configuration, never once per seat.
+    pub(crate) sandbox_checks: Mutex<HashMap<String, Result<(), String>>>,
+    /// What each help task has read against its budget (`specs/062` §6.5), by `<mission id>/<task id>`, while it runs.
+    pub(crate) help_reading: Mutex<HashMap<String, crate::help_reading::Reading>>,
+    /// The excerpts a help request's brief preloaded (`specs/062` §6.5 item 2), by `<mission id>/<root handoff id>` while the task runs:
+    /// only the task's first span, the one the host's request starts, is handed them.
+    pub(crate) help_excerpts: Mutex<HashMap<String, Vec<ContextSlice>>>,
     /// Single spans narrowed to read-only, by `<mission id>/<handoff id>` (`specs/086` §6.4, `specs/062` §6): a host Panel's foreign
     /// seat opened with tools. Its task is the host's Panel, not a host-raised task, so `readonly_tasks` does not reach it.
     pub(crate) readonly_handoffs: Mutex<HashSet<String>>,
@@ -628,6 +643,28 @@ pub(crate) fn outbound_withheld(readonly: bool, ceiling: delphi_core::provenance
 /// (`t_0003`, `ho_t_0003_red-team_r1`), so the mission is part of it.
 pub(crate) fn readonly_key(mission: &str, id: &str) -> String {
     format!("{mission}/{id}")
+}
+
+/// A help task's entry in `help_reading` or `help_excerpts`, removed when the task ends, is cancelled or fails, so nothing outlives it.
+struct HelpMark<'a, T: Clone + Default>(&'a Mutex<HashMap<String, T>>, String);
+
+impl<'a, T: Clone + Default> HelpMark<'a, T> {
+    fn new(map: &'a Mutex<HashMap<String, T>>, key: String, value: T) -> Self {
+        map.lock().unwrap().insert(key.clone(), value);
+        HelpMark(map, key)
+    }
+
+    fn take(self) -> T {
+        self.0.lock().unwrap().get(&self.1).cloned().unwrap_or_default()
+    }
+}
+
+impl<T: Clone + Default> Drop for HelpMark<'_, T> {
+    fn drop(&mut self) {
+        if let Ok(mut m) = self.0.lock() {
+            m.remove(&self.1);
+        }
+    }
 }
 
 /// `specs/145` 145-A1 item 1: under the `specs/145` table a span that has read untrusted text runs code only in the OS sandbox,
@@ -871,6 +908,13 @@ impl Engine {
         self.start_task(m, task_id, target, prompt, true, None).await
     }
 
+    /// As [`Engine::run_task_with_id`] for a prompt typed at an interactive console (`specs/137` §4.3): the task's own depth-0 seat is the
+    /// interactive session's seat, which `native_sandbox = "unattended"` leaves as it is. A dispatched child of it is not.
+    pub async fn run_task_attended(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str) -> Result<TaskOutcome, EngineError> {
+        let _mark = crate::council::SetMark::new(&self.attended_tasks, readonly_key(&m.id, &task_id));
+        self.run_task_with_id(m, task_id, target, prompt).await
+    }
+
     /// The conversation of the mission's current session, fitted to `[session] conversation_tokens`, with a few lines on
     /// its earlier sessions from the central log. Reading the log can fail; then the task simply runs without it.
     pub(crate) fn conversation_for(&self, m: &Arc<MissionState>) -> Option<crate::session::Preamble> {
@@ -892,8 +936,35 @@ impl Engine {
     /// A task a host agent asked for (`specs/062` §6): read-only throughout, and below full trust from its first turn, since
     /// the request is content from outside. The caller allocated `task_id` so it can say which task is answering.
     pub async fn run_task_for_host(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str) -> Result<TaskOutcome, EngineError> {
-        let _mark = crate::council::SetMark::new(&self.readonly_tasks, readonly_key(&m.id, &task_id));
-        self.start_task(m, task_id, target, prompt, true, Some(Span::with_ceiling("host", delphi_core::provenance::Tier::L0))).await
+        self.run_help_task(m, task_id, target, prompt, Vec::new(), crate::help_reading::BUDGET).await.0
+    }
+
+    /// A host's help task under a reading budget (`specs/062` §6.5): every span of it, dispatched or not, counts its reading results
+    /// against `budget` tokens and is capped at [`crate::help_reading::span_cap`]. Returns what the task read, whatever its outcome.
+    pub async fn run_help_task(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str, excerpts: Vec<ContextSlice>, budget: u64) -> (Result<TaskOutcome, EngineError>, crate::help_reading::Reading) {
+        let key = readonly_key(&m.id, &task_id);
+        let _mark = crate::council::SetMark::new(&self.readonly_tasks, key.clone());
+        let _excerpts = HelpMark::new(&self.help_excerpts, readonly_key(&m.id, &format!("ho_{task_id}")), excerpts);
+        let reading = HelpMark::new(&self.help_reading, key, crate::help_reading::Reading::new(budget));
+        let out = self.start_task(m, task_id, target, prompt, true, Some(Span::with_ceiling("host", delphi_core::provenance::Tier::L0))).await;
+        (out, reading.take())
+    }
+
+    /// The token cap of a span: the configured span cap, or less for a span of a help task (`specs/062` §6.5 item 4).
+    pub(crate) fn span_token_cap(&self, sc: &SpanCtx) -> u64 {
+        let cap = self.settings.harness_token_cap;
+        if self.help_reading.lock().unwrap().contains_key(&readonly_key(&sc.m.id, &sc.task_id)) {
+            crate::help_reading::span_cap(cap)
+        } else {
+            cap
+        }
+    }
+
+    /// A span of a help task was stopped at its token cap: its answer says so (`specs/062` §6.5 item 4).
+    pub(crate) fn note_help_capped(&self, sc: &SpanCtx) {
+        if let Some(r) = self.help_reading.lock().unwrap().get_mut(&readonly_key(&sc.m.id, &sc.task_id)) {
+            r.capped = true;
+        }
     }
 
     async fn start_task(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str, announce: bool, parent: Option<Span>) -> Result<TaskOutcome, EngineError> {
@@ -1187,6 +1258,10 @@ impl Engine {
                 injected.contains_key(&handoff.handoff_id)
             };
             sc.council_seat = council_seat;
+            // `specs/062` §6.5 item 2: a help task's preloaded excerpts, for its root span only; a span it dispatches is not handed them.
+            if let Some(extra) = self.help_excerpts.lock().unwrap().get(&readonly_key(&m.id, &handoff.handoff_id)) {
+                slices.extend(extra.iter().cloned());
+            }
             // Span-start retrieval (`specs/064` §4.2, `specs/116` §4.1): one deterministic query, for a root span and for a child span's
             // first turn, whether or not the handoff already carries pointers (a claim pulled from the library used to remove the
             // passages). Never for a Council seat (Round 1 stays blind), a distill span or a span without tools. The slice goes in the
@@ -1357,6 +1432,10 @@ impl Engine {
                     Err(f) => harness_result = Some(Err(Escalate(f.reason))),
                 }
             }
+            // A help task's span is capped in tokens on the API path too (`specs/062` §6.5 item 4); other spans keep their turn budget.
+            let is_help = self.help_reading.lock().unwrap().contains_key(&readonly_key(&m.id, task_id));
+            let help_cap = is_help.then(|| self.span_token_cap(&sc));
+            let mut api_tokens = 0u64;
             let outcome = if let Some(r) = harness_result { r } else { loop {
                 if let Some(e) = setup_error.take() {
                     break Err(Escalate(e));
@@ -1457,6 +1536,14 @@ impl Engine {
                     let hash = crate::seat::prompt_hash(&ipr.system_sections().join("\n\n"), &ipr.first_user_text());
                     let u = &done.usage;
                     sc.seats.lock().unwrap().note_api(&ep.id, &model_id, done.served_model.as_deref(), delphi_adapter::provider_for(&ep), &names, &hash, u.input_tokens + u.cache_read_tokens + u.cache_write_tokens, u.output_tokens + u.thinking_tokens);
+                }
+                if let Some(cap) = help_cap {
+                    let u = &done.usage;
+                    api_tokens += u.input_tokens + u.cache_read_tokens + u.cache_write_tokens + u.output_tokens + u.thinking_tokens;
+                    if api_tokens > cap {
+                        self.note_help_capped(&sc);
+                        break Err(Escalate(format!("the span used {api_tokens} tokens, over the {cap} cap for a span; stopped")));
+                    }
                 }
                 history.push(Turn::assistant(turn_index, delphi_adapter::provider_for(&ep), &ep.id, &model_id, done.blocks.clone()));
                 let calls: Vec<Call> = done.blocks.iter().filter_map(|b| if let ContentBlock::ToolCall { id, name, arguments } = b { Some(Call { id: id.clone(), name: name.clone(), args: arguments.clone() }) } else { None }).collect();
@@ -2392,7 +2479,23 @@ impl Engine {
         if sc.read_noted {
             return Ok(tool_result_error(crate::host_noted::READ_REFUSAL));
         }
-        let result = self.exec_tool_inner(sc, call_id, name, args, rec).await?;
+        // `specs/062` §6.5 item 3: a help task's reading budget. The refusal is code, not left to the model.
+        let budget_key = crate::help_reading::counts(name).then(|| readonly_key(&sc.m.id, &sc.task_id));
+        if let Some(k) = &budget_key {
+            let refused = self.help_reading.lock().unwrap().get_mut(k).and_then(|r| r.refuse());
+            if let Some(why) = refused {
+                sc.m.append(sc.ev("help.reading", json!({"action": "refused", "tool": crate::observe::tool_name(name)}))).await?;
+                return Ok(tool_result_error(why));
+            }
+        }
+        let mut result = self.exec_tool_inner(sc, call_id, name, args, rec).await?;
+        if let Some(k) = &budget_key {
+            let note = self.help_reading.lock().unwrap().get_mut(k).map(|r| (r.charge(name, args, &result.content), r.tokens, r.budget));
+            if let Some((Some(line), tokens, budget)) = note {
+                result.content.push_str(&format!("\n\n{line}"));
+                sc.m.append(sc.ev("help.reading", json!({"action": "nearly_spent", "tokens": tokens, "budget": budget}))).await?;
+            }
+        }
         if sc.council_seat && crate::host_noted::marks_noted(&result.content) {
             sc.read_noted = true;
             sc.m.append(sc.ev("seat.tools_withdrawn", json!({"reason": "read_noted_entry", "tool": crate::observe::tool_name(name)}))).await?;
@@ -3478,6 +3581,97 @@ mod tests {
         f.engine.run_task(&f.m, "orchestrator", "Again").await.unwrap();
         let tools2 = f.model.requests()[1].body["tools"].to_string();
         assert!(tools2.contains("write_file"));
+    }
+
+    // `specs/062` §6.5 AC-13 (§6.3, §14 item 5): a help task whose brief carries preloaded excerpts is as read-only as before, the
+    // excerpt is read once (in the brief, not again as a pointer of the handoff), and it reaches no span outside the task.
+    #[tokio::test]
+    async fn a_help_task_with_excerpts_stays_read_only_and_its_excerpts_reach_no_other_task() {
+        let f = setup(vec![Step::text("From the excerpt: needle does nothing."), Step::text("Other.")], 5.0, |_| {});
+        let root = std::fs::canonicalize(f.root.join("proj")).unwrap();
+        std::fs::write(root.join("src/lib.rs"), "pub fn needle() {} // EXCERPT-MARKER\n").unwrap();
+        let c = crate::host_rpc::Caller { session: "abcdef0123456789".into(), tool: "claude-code".into(), cwd: f.root.clone(), projects: vec![("app".into(), root)] };
+        let b = crate::host_rpc::help_brief(&c, &f.engine.ws, &json!({"need": "What does needle do?", "context_pointers": [{"uri": "src/lib.rs#L1-L1", "reason": "it"}]})).unwrap();
+        assert_eq!(b.excerpts.count(), 1, "{:?}", b.excerpts);
+        let out = f.engine.run_help_task(&f.m, "t-host".into(), "orchestrator", &b.prompt, b.excerpts.slices(), crate::help_reading::BUDGET).await.0.unwrap();
+        assert!(out.text.contains("needle"));
+        let first = f.model.requests()[0].body.to_string();
+        assert_eq!(first.matches("EXCERPT-MARKER").count(), 1, "read once, in the brief: {first}");
+        let offered = offered_tools(&f, 0);
+        for banned in ["write_file", "run_command", "shell", "timer", "settings", "record_change", "raise_decision", "request_research", "ratify_fact"] {
+            assert!(!offered.contains(&banned.to_string()), "{banned} offered: {offered:?}");
+        }
+        assert!(offered.iter().all(|t| !t.contains("__")), "no connector tool: {offered:?}");
+        f.engine.run_task(&f.m, "orchestrator", "Another question").await.unwrap();
+        assert!(!f.model.requests()[1].body.to_string().contains("EXCERPT-MARKER"), "the excerpt stays in its task");
+    }
+
+    fn costly_read(id: &str, input_tokens: u64) -> Step {
+        let blocks = vec![ContentBlock::ToolCall { id: id.into(), name: "read_file".into(), arguments: json!({"path": "@project/app/src/lib.rs"}) }];
+        Step::Reply { blocks, usage: Usage { input_tokens, ..Default::default() }, stop_reason: "tool_use" }
+    }
+
+    // `specs/062` §6.5 AC-11 (item 4): a help task's span is stopped at 200,000 tokens although the span cap is 500,000, and the
+    // task's reading says so with what it read; an ordinary task with the same turns is not stopped.
+    #[tokio::test]
+    async fn a_help_span_is_capped_at_two_hundred_thousand_tokens_and_an_ordinary_span_is_not() {
+        let steps = || vec![costly_read("a", 150_000), costly_read("b", 150_000), Step::text("Done.")];
+        let f = setup(steps(), 1000.0, |s| s.harness_token_cap = 500_000);
+        let (out, reading) = f.engine.run_help_task(&f.m, "t-help".into(), "orchestrator", "How do retries work?", Vec::new(), crate::help_reading::BUDGET).await;
+        match out.unwrap().status {
+            Status::Escalated(r) => assert!(r.contains("over the 200000 cap"), "{r}"),
+            other => panic!("{other:?}"),
+        }
+        assert!(reading.capped && reading.reads == 1 && !reading.hit(), "{reading:?}");
+        assert_eq!(reading.listed, ["read_file @project/app/src/lib.rs"]);
+        assert!(f.engine.help_reading.lock().unwrap().is_empty(), "no budget outlives its task");
+        let f = setup(steps(), 1000.0, |s| s.harness_token_cap = 500_000);
+        let out = f.engine.run_task(&f.m, "orchestrator", "How do retries work?").await.unwrap();
+        assert!(matches!(out.status, Status::Done), "{:?}", out.status);
+    }
+
+    // `specs/062` §6.5 AC-10 (item 3): a scripted seat that keeps reading is told at 80 percent, refused every read from 100 percent
+    // with the fixed sentence, and a dispatch is not a read. The refusal is in `exec_tool`, whatever the model does.
+    #[tokio::test]
+    async fn a_help_task_that_keeps_reading_is_warned_then_refused_by_code() {
+        let line = format!("{}\n", "r".repeat(99));
+        let mut steps = Vec::new();
+        for i in 1..=5 {
+            steps.push(Step::tool(&format!("c{i}"), "read_file", json!({"path": format!("@project/app/src/f{i}.rs")})));
+        }
+        steps.push(Step::text("From what I read."));
+        let f = setup(steps, 5.0, |_| {});
+        for i in 1..=5 {
+            fs::write(f.root.join(format!("proj/src/f{i}.rs")), line.repeat(120)).unwrap();
+        }
+        // The brief carries an excerpt of f1 (12,000 characters): it does not count toward the budget.
+        let root = std::fs::canonicalize(f.root.join("proj")).unwrap();
+        let c = crate::host_rpc::Caller { session: "abcdef0123456789".into(), tool: "claude-code".into(), cwd: f.root.clone(), projects: vec![("app".into(), root)] };
+        let b = crate::host_rpc::help_brief(&c, &f.engine.ws, &json!({"need": "Read everything", "context_pointers": [{"uri": "src/f1.rs", "reason": "it"}]})).unwrap();
+        assert_eq!(b.excerpts.chars, 12_000);
+        let (out, reading) = f.engine.run_help_task(&f.m, "t-help".into(), "orchestrator", &b.prompt, b.excerpts.slices(), 10_000).await;
+        assert_eq!(out.unwrap().text, "From what I read.");
+        let results = events_of(&f, "tool.result");
+        let content = |i: usize| results[i].payload["content"].as_str().unwrap().to_string();
+        assert_eq!(results.len(), 5);
+        for i in [0, 1] {
+            assert!(!content(i).contains(crate::help_reading::NEARLY_SPENT), "{i}");
+        }
+        assert!(content(2).ends_with(crate::help_reading::NEARLY_SPENT), "the read past 80 percent carries the line");
+        assert!(!content(3).contains(crate::help_reading::NEARLY_SPENT), "said once");
+        assert_eq!((results[4].payload["is_error"].as_bool(), content(4).as_str()), (Some(true), crate::help_reading::SPENT));
+        assert!(reading.hit() && reading.reads == 4 && reading.refused == 1 && reading.tokens >= 12_000, "{reading:?}");
+        let logged: u64 = (0..4).map(|i| crate::help_reading::est_tokens(&content(i))).sum();
+        assert!(reading.tokens <= logged && logged - reading.tokens < 100, "only the tool results count, not the excerpt: {} of {logged}", reading.tokens);
+        // An ordinary task reads the same files with no budget.
+        let mut steps: Vec<Step> = (1..=5).map(|i| Step::tool(&format!("d{i}"), "read_file", json!({"path": format!("@project/app/src/f{i}.rs")}))).collect();
+        steps.push(Step::text("ok"));
+        let g = setup(steps, 5.0, |_| {});
+        for i in 1..=5 {
+            fs::write(g.root.join(format!("proj/src/f{i}.rs")), line.repeat(120)).unwrap();
+        }
+        g.engine.run_task(&g.m, "orchestrator", "Read everything").await.unwrap();
+        assert!(events_of(&g, "tool.result").iter().all(|r| r.payload["is_error"] != true && !r.payload["content"].as_str().unwrap().contains("reading budget")));
     }
 
     // `specs/062` §6.3: the host mark is keyed by mission and task. Task ids repeat across missions (`t_0001`), so before the fix a

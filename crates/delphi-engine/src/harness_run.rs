@@ -863,6 +863,12 @@ impl Engine {
         let persist = opts.session != SessionMode::Ephemeral;
         // `[harness.<cli>]` (ratified): how this CLI is equipped and who answers its permission questions (`specs/020`).
         let profile: HarnessProfile = self.cfg.get().harness.get(cli.program()).cloned().unwrap_or_default();
+        // `specs/137` §4.3: the carrier's own sandbox for every seat but the interactive session's own turn-by-turn seat (a console task's
+        // depth-0 span). Whether a client is attached is not consulted. The scratch stays writable when it is outside the working directory.
+        let attended = sc.depth == 0 && !sc.council_seat && self.attended_tasks.lock().unwrap().contains(&crate::engine::readonly_key(&sc.m.id, &sc.task_id));
+        let operator_settings = opts.settings_json.clone();
+        let seat_scratch = if tools == Tools::Standard { Some(self.exec.scratch_for(&sc.task_id)) } else { opts.scratch.clone() };
+        let mut sandbox = crate::native_sandbox::request(cli, profile.native_sandbox.wanted(attended), &mut opts, &self.ws.home, seat_scratch.as_deref());
         // A forge reader (`specs/135` §14.7): its CLI's own read tools on the review copy, when the carrier can be gated before a read
         // runs and this CLI version is probed or inside its grace. Otherwise it stays tool-less, as every review seat was before F2e.
         sc.forge = None;
@@ -1025,13 +1031,33 @@ impl Engine {
         };
         let user_prompt = format!("{}{}", sent.first_user_text(), retry_note);
         let launch = Launch { cli, program, model, system_prompt, user_prompt, cwd, tools, env: cli_env_for(&ep.credential, &profile.env_allow), profile: lp, opts };
+        // `on` only after the denial check passed for this sandbox configuration (`specs/137` §4.3 item 3); run once per daemon and kept.
+        if sandbox == crate::native_sandbox::State::Requested && self.settings.native_sandbox_check && crate::native_sandbox::checkable(cli) {
+            let key = format!("{}|{}|{}", launch.program, launch.model, operator_settings.as_deref().unwrap_or(""));
+            let known = self.sandbox_checks.lock().unwrap().get(&key).cloned();
+            let verdict = match known {
+                Some(v) => v,
+                None => {
+                    let v = crate::native_sandbox::check(&launch, &self.ws.home, std::time::Duration::from_secs(180)).await;
+                    sc.m.append(sc.ev("native_sandbox.check", json!({"carrier": cli.program(), "passed": v.is_ok(), "reason": v.as_ref().err()}))).await?;
+                    self.sandbox_checks.lock().unwrap().insert(key, v.clone());
+                    v
+                }
+            };
+            if verdict.is_ok() {
+                sandbox = crate::native_sandbox::State::On;
+            }
+        }
+        let native_sandbox = json!({"state": sandbox.as_str(), "setting": profile.native_sandbox.as_str(), "attended": attended});
         let ctl = Ctl { bridge_on, delegate, refuse_outside_reads: cli == Cli::Copilot, profile: &profile };
         let guard = builder.then(|| GitGuard::snapshot(&wt.as_ref().expect("builder has a worktree").git_internals()));
         let before = builder.then(|| exec::snapshot(&wt.as_ref().expect("builder has a worktree").path));
         let builtin = if builder { "standard" } else if native_for_note.is_empty() { "none" } else { "native" };
         // What the prompt costs in bytes, counted where it is assembled (`specs/131` S1): counts only, never text.
         let counts = prompt_counts(&launch.system_prompt, &launch.user_prompt, &sent);
-        let mut started = json!({"endpoint_id": ep.id, "tools": builtin, "native_tools": native_for_note, "bridge": bridge_defs.iter().map(|d| d.name.clone()).collect::<Vec<_>>(), "gated": gate_rx.is_some(), "approvals": if delegate { "delegate" } else { "delphi" }, "claudeai_connectors": launch.profile.claudeai_connectors, "cap_tokens": self.settings.harness_token_cap, "forge_read": sc.forge.as_ref().map(|f| f.read.clone())});
+        // A span of a help task has a lower cap (`specs/062` §6.5 item 4).
+        let span_cap = self.span_token_cap(sc);
+        let mut started = json!({"native_sandbox": native_sandbox, "endpoint_id": ep.id, "tools": builtin, "native_tools": native_for_note, "bridge": bridge_defs.iter().map(|d| d.name.clone()).collect::<Vec<_>>(), "gated": gate_rx.is_some(), "approvals": if delegate { "delegate" } else { "delphi" }, "claudeai_connectors": launch.profile.claudeai_connectors, "cap_tokens": span_cap, "forge_read": sc.forge.as_ref().map(|f| f.read.clone())});
         if let (Some(o), Some(c)) = (started.as_object_mut(), counts.as_object()) {
             o.extend(c.clone());
             o.insert("budget".into(), json!(budget));
@@ -1291,16 +1317,17 @@ impl Engine {
                     // The CLI's usage is logged once, when the span ends; the window's meter moves from this meanwhile.
                     hub.push_usage(&span_id, metered);
                     // At 80 % and again at 95 % of the cap, once each: an operator hook on `monitor.*` can carry it out of the window.
-                    let cap = self.settings.harness_token_cap.max(1);
+                    let cap = span_cap.max(1);
                     for level in [80u64, 95] {
                         if metered * 100 / cap >= level && !cap_alerted.contains(&level) {
                             cap_alerted.push(level);
                             sc.m.append(sc.ev("monitor.alert", json!({"kind": "cap", "pct": level, "tokens": metered, "cap": cap}))).await?;
                         }
                     }
-                    if metered > self.settings.harness_token_cap {
+                    if metered > span_cap {
                         session.kill().await;
-                        failure = Some((format!("the CLI used {} tokens, over the {} cap for a span; stopped", metered, self.settings.harness_token_cap), false));
+                        self.note_help_capped(sc);
+                        failure = Some((format!("the CLI used {} tokens, over the {} cap for a span; stopped", metered, span_cap), false));
                         break;
                     }
                 }
@@ -1331,8 +1358,9 @@ impl Engine {
                         }
                     }
                     metered = metered.max(usage.metered());
-                    if metered > self.settings.harness_token_cap && failure.is_none() {
-                        failure = Some((format!("the CLI used {} tokens, over the {} cap for a span", metered, self.settings.harness_token_cap), false));
+                    if metered > span_cap && failure.is_none() {
+                        self.note_help_capped(sc);
+                        failure = Some((format!("the CLI used {} tokens, over the {} cap for a span", metered, span_cap), false));
                     }
                     // A schema-validated answer is the span's text, as compact JSON.
                     final_text = Some(structured.as_ref().map(|v| v.to_string()).unwrap_or_else(|| text.clone()));
@@ -1461,6 +1489,7 @@ impl Engine {
                 outcome: if mismatch { "model_mismatch" } else if failure.is_some() { "error" } else { "ok" }.into(),
             };
             let mut value = receipt.to_value();
+            value["native_sandbox"] = native_sandbox.clone();
             if stalled {
                 value["failure"] = json!("no_first_event");
             }
@@ -1761,6 +1790,26 @@ echo "$a_{t}" >> answers.txt"#, t = tool, i = input);
         assert!(t.elapsed() < Duration::from_secs(10), "the CLI was killed, not waited for");
         let usage = events_of(&f, "agent.usage");
         assert_eq!((usage[0].payload["outcome"].as_str(), usage[0].payload["cost_model"].as_str()), (Some("error"), Some("subscription")));
+    }
+
+    // `specs/062` §6.5 AC-11 (item 4): a help task's harness span is stopped at 200,000 tokens, below the configured 500,000.
+    #[tokio::test]
+    async fn a_help_tasks_harness_span_is_killed_at_two_hundred_thousand_tokens() {
+        let body = format!(
+            "{init}\necho '{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"exploring\"}}],\"usage\":{{\"input_tokens\":210000,\"output_tokens\":300}}}}}}'\nsleep 30",
+            init = INIT
+        );
+        let (f, _s) = fixture(&body, |s| s.harness_token_cap = 500_000);
+        let t = std::time::Instant::now();
+        let (out, reading) = f.engine.run_help_task(&f.m, f.m.next_task_id(), "architect", "Is this plan sound?", Vec::new(), crate::help_reading::BUDGET).await;
+        match &out.unwrap().status {
+            Status::Escalated(r) => assert!(r.contains("over the 200000 cap"), "{}", r),
+            other => panic!("{:?}", other),
+        }
+        assert!(reading.capped, "{reading:?}");
+        assert!(t.elapsed() < Duration::from_secs(10), "the CLI was killed, not waited for");
+        let started = events_of(&f, "harness.started");
+        assert!(started.iter().any(|e| e.payload["cap_tokens"] == 200_000), "{started:?}");
     }
 
     #[test]

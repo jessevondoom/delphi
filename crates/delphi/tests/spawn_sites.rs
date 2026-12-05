@@ -1,5 +1,5 @@
 //! Spawn-site ratchet (spec 093 K1): every place non-test Rust starts a process is listed, with a class, in
-//! `spawn_sites.toml`. A new site, an unlisted file, a higher count or a stale entry fails the build, so a process start
+//! `spawn_sites.toml`. The scan reads the workspace's crates and the desktop app's Rust (`app/src-tauri/`, spec 136 S6a). A new site, an unlisted file, a higher count or a stale entry fails the build, so a process start
 //! cannot appear without a reviewer choosing its class. The scan reads source text; it is a net for the habit of
 //! reaching for `Command::new`, not a proof about every way a process can start.
 
@@ -8,6 +8,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const LIST: &str = "crates/delphi/tests/spawn_sites.toml";
+
+/// The folders scanned: the workspace's crates, and the desktop app's bridge, which is a separate Cargo project (spec 136 §3.8).
+const SCANNED: &[&str] = &["crates", "app/src-tauri"];
 
 const CLASSES: &[&str] = &["sandbox", "seat", "self", "git", "probe", "opener", "operator-config", "operator-cli", "train", "test-support"];
 
@@ -89,6 +92,15 @@ fn scan(dir: &Path, root: &Path, out: &mut BTreeMap<String, usize>) {
     }
 }
 
+/// Every process-start site under the scanned folders.
+fn scan_all(root: &Path) -> BTreeMap<String, usize> {
+    let mut found = BTreeMap::new();
+    for dir in SCANNED {
+        scan(&root.join(dir), root, &mut found);
+    }
+    found
+}
+
 /// The listed sites per file, plus the problems with the list itself (an unknown class, a zero count).
 fn listed(text: &str) -> (BTreeMap<String, usize>, Vec<String>) {
     let v: toml::Value = toml::from_str(text).expect("spawn_sites.toml is TOML");
@@ -131,8 +143,7 @@ fn compare(found: &BTreeMap<String, usize>, list: &BTreeMap<String, usize>) -> V
 #[test]
 fn every_process_start_is_listed_and_classified() {
     let root = root();
-    let mut found = BTreeMap::new();
-    scan(&root.join("crates"), &root, &mut found);
+    let found = scan_all(&root);
     let (list, mut problems) = listed(&std::fs::read_to_string(root.join(LIST)).expect("spawn_sites.toml exists"));
     problems.extend(compare(&found, &list));
     assert!(problems.is_empty(), "the process-start sites no longer match {LIST}:\n  {}", problems.join("\n  "));
@@ -142,11 +153,33 @@ fn every_process_start_is_listed_and_classified() {
 fn the_scan_finds_the_sites_that_matter_and_only_those() {
     // Spec 093 AC-K1a: the seat launcher is a site, and it is listed as one.
     let root = root();
-    let mut found = BTreeMap::new();
-    scan(&root.join("crates"), &root, &mut found);
+    let found = scan_all(&root);
     assert_eq!(found.get("crates/delphi-engine/src/harness.rs"), Some(&1), "the harness seat start (`Command::from`) must be seen");
     assert!(found.contains_key("crates/delphi-sandbox/src/lib.rs"));
     assert!(!found.keys().any(|f| f.contains("/tests/")), "integration tests are not scanned");
+}
+
+/// specs/136 AC-12: the spawn-site gate scans `app/src-tauri/`, and `spawn_sites.toml` lists exactly its four sites (`delphi daemon
+/// where` in `locate.rs`; `/usr/bin/open -R` twice and `open` or `xdg-open` once in `lib.rs`). Adding a fifth fails the test.
+#[test]
+fn specs_136_ac_12_the_gate_scans_the_app_and_lists_exactly_its_four_sites() {
+    let root = root();
+    let found = scan_all(&root);
+    let app: BTreeMap<String, usize> = found.iter().filter(|(f, _)| f.starts_with("app/src-tauri/")).map(|(f, n)| (f.clone(), *n)).collect();
+    let want: BTreeMap<String, usize> = [("app/src-tauri/src/lib.rs".to_string(), 3usize), ("app/src-tauri/src/locate.rs".to_string(), 1)].into();
+    assert_eq!(app, want, "the app starts `delphi daemon where` and the system's `open` or `xdg-open`, and nothing else");
+    let (list, bad) = listed(&std::fs::read_to_string(root.join(LIST)).unwrap());
+    assert!(bad.is_empty(), "{bad:?}");
+    let listed_app: BTreeMap<String, usize> = list.iter().filter(|(f, _)| f.starts_with("app/src-tauri/")).map(|(f, n)| (f.clone(), *n)).collect();
+    assert_eq!(listed_app, want, "spawn_sites.toml lists exactly the app's four sites");
+    assert_eq!(listed_app.values().sum::<usize>(), 4);
+    // A fifth site, in a listed file or in a new one, fails the gate.
+    let mut fifth = found.clone();
+    *fifth.get_mut("app/src-tauri/src/lib.rs").unwrap() += 1;
+    assert!(compare(&fifth, &list).iter().any(|p| p.starts_with("app/src-tauri/src/lib.rs") && p.contains("Add the new site")));
+    let mut fifth = found;
+    fifth.insert("app/src-tauri/src/bridge.rs".into(), 1);
+    assert!(compare(&fifth, &list).iter().any(|p| p.starts_with("app/src-tauri/src/bridge.rs") && p.contains("no entry")));
 }
 
 #[test]

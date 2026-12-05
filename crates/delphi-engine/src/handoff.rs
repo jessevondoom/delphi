@@ -218,8 +218,20 @@ pub const MAX_AGENTS_MD: usize = 3;
 /// `@path` references in a console prompt become pointers (`@project/app/src/lib.rs`, `@specs/009.md`).
 pub fn pointers_from_prompt(prompt: &str) -> Vec<ContextPointer> {
     let mut out: Vec<ContextPointer> = Vec::new();
+    // A host's help request (`specs/062` §6.5) is the host's content: no word in it makes the span read anything more. Its pointers
+    // reach the span as the excerpts the daemon preloaded, within their caps.
+    let mut scan = String::new();
+    let mut rest = prompt;
+    loop {
+        let Some((before, after)) = rest.split_once("--- BEGIN HOST REQUEST ---") else {
+            scan.push_str(rest);
+            break;
+        };
+        scan.push_str(before);
+        rest = after.split_once("--- END HOST REQUEST ---").map(|(_, a)| a).unwrap_or("");
+    }
     // A brief's "Projects here:" line is a hint to the reader, never a pointer.
-    let mentions = prompt.lines().filter(|l| !l.trim_start().starts_with("Projects here:")).flat_map(|l| l.split_whitespace());
+    let mentions = scan.lines().filter(|l| !l.trim_start().starts_with("Projects here:")).flat_map(|l| l.split_whitespace());
     for word in mentions {
         let Some(path) = word.strip_prefix('@') else { continue };
         let path = path.trim_end_matches([',', '.', ';', ':', ')', '?']);
