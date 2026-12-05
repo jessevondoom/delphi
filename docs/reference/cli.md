@@ -823,6 +823,8 @@ The background process: status, start, stop, restart.
 Every start goes through it: on macOS a launchd job (its file in <home>/run/, never ~/Library/LaunchAgents),
 on Linux a unit of your user systemd, else `setsid`; a home under the temporary folders, or a start with no
 service manager (over SSH), uses `setsid`. DELPHI_DAEMON_BACKEND=setsid chooses it. `status` says how it started.
+`--workspace=<name>` and `--home=<dir>` are taken as one argument each; the desktop app's Start runs
+`delphi daemon start --workspace=<name>` that way, so a name that begins with `-` is never read as a flag.
 
 ### `delphi workspaces`
 
@@ -885,10 +887,10 @@ Compile the specs into one JSON file each, and read them.
   delphi specs show <spec> [--section <n>] [--json] [--for <label>]
   delphi specs list [--group <g>] [--status <s>] [--json]
   delphi specs report [--json]
-  delphi specs view [<group>] [--repo <path>]
+  delphi specs view [index|<group>] [--repo <path>]
 ```
 
-show prints a compiled spec and refuses one whose source has changed since; --section prints that section of the source spec itself, with its hash; --for labels the read (a slice or a branch) for the counter. list shows every spec and whether its compiled file is current. report prints the read counter: reads made through these commands and the Delphi tools, never a host that opens the files directly. A lookup never creates the Delphi home; --home names it. compile: Reads specs/*.md and compiled/groups.toml and writes compiled/specs/data/<spec>.json, each a quotation of its source with a hash (spec 088), then an index beside them, rendered from those files for people to review. It never edits a spec and never decides anything: the source spec stays the authority. --check compares instead of writing and fails when a file is stale, missing or has no source, or when a page differs from a fresh render of the JSON beside it. A failed compile writes nothing. Run it from the repository root or pass --repo. view: prints one group's page, rendered from the committed JSON and the groups file by the same renderer (spec 088 section 14: the group pages are not committed); with no group, lists the group ids and titles. It writes nothing and is only as current as the committed JSON.
+show prints a compiled spec and refuses one whose source has changed since; --section prints that section of the source spec itself, with its hash; --for labels the read (a slice or a branch) for the counter. list shows every spec and whether its compiled file is current. report prints the read counter: reads made through these commands and the Delphi tools, never a host that opens the files directly. A lookup never creates the Delphi home; --home names it. compile: Reads specs/*.md and compiled/groups.toml and writes compiled/specs/data/<spec>.json, each a quotation of its source with a hash (spec 088), and nothing else: the pages for people to review are printed by view. It never edits a spec and never decides anything: the source spec stays the authority. --check compares instead of writing and fails when a file is stale, missing or has no source, or when a file the compile does not write (a left-over page such as an old index) is there. A failed compile writes nothing. Run it from the repository root or pass --repo. view: prints the index of every spec (view index) or one group's page, rendered from the committed JSON and the groups file by the same renderer (spec 088 sections 14 and 15: no page is committed); with no argument, lists index and the group ids and titles. It writes nothing and is only as current as the committed JSON.
 
 ### `delphi check`
 

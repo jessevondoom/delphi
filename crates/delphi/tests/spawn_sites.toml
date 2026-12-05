@@ -21,8 +21,8 @@
 #   train            the training harness (a source checkout; spends the operator's tokens on purpose)
 #   test-support     a helper module used only by tests
 
-# The desktop app (spec 136 S6a, AC-12). It starts `delphi daemon where` and the system's `open` or `xdg-open`, and nothing else
-# (specs 111 section 2 item 6 and 130 section 1.1). It never starts a daemon.
+# The desktop app (spec 136 S6a, AC-12). It starts `delphi daemon where`, the system's `open` or `xdg-open`, and, from Start only,
+# `delphi daemon start` (spec 138a §2.6, which amends 111 section 2 item 6 and 130 section 1.1 for that one site); nothing else.
 #
 # `locate.rs` (`ask`): `<delphi> daemon where --workspace <name> [--home <home>]`, to read the daemon's socket paths and the
 # roles' look. `<delphi>` is the first file found among `DELPHI_EXE`, `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`;
@@ -44,6 +44,19 @@ class = "probe"
 file = "app/src-tauri/src/lib.rs"
 count = 3
 class = "opener"
+
+# `start.rs` (spec 138a §2.6, slice W1): Start, on a card of the list with no running daemon, in a home the app holds a paired key
+# for. It runs the installed `delphi` (the first runnable file of the places `locate.rs` looks for it) with the clause below: each
+# value one `--flag=value` argument, no shell, so a name that begins with `-` is never a flag. The window names a row of the list
+# by its hash; the name and the home are read from the home's files, never from the window. `--home=<home>` only when the home
+# is not `~/.delphi`. No terminal, a closed standard input, `/` as its folder, and the app's own environment with nothing added:
+# no app key, key path or key material (AC-13). Started only by the operator's click. `delphi daemon start` does the rest (spec 137
+# §4.2). `start.rs` holds the clause equal to the arguments its code builds.
+[[site]]
+file = "app/src-tauri/src/start.rs"
+count = 1
+class = "self"
+clause_start = "daemon start --workspace=<name> [--home=<home>]"
 
 [[site]]
 file = "crates/delphi-adapter/src/credential.rs"

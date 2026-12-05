@@ -5,6 +5,7 @@ import type { Bridge, KbReply, Listener } from './bridge.ts';
 import type { DaemonList } from './daemons.ts';
 import type { Asked } from './requests.ts';
 import type { WorkspaceList } from './workspaces.ts';
+import { needsOf } from './work.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 
 /** A command the bridge refused says why in a sentence; the window shows it. */
@@ -17,6 +18,7 @@ export function appBridge(): Bridge {
     state: () => invoke<OState>('state'),
     snapshot: async () => (await invoke<{ events?: Envelope[] }>('snapshot')).events ?? [],
     session: () => invoke<Record<string, unknown>>('session'),
+    needs: async () => needsOf(await invoke<unknown>('needs')),
     kb: (target: string) => invoke<KbReply>('kb', { target }),
     // The bridge names the daemon's method from `read` and builds its parameters from `arg` (`src-tauri/src/ency.rs`).
     ency: (read, arg) => invoke<unknown>('encyclopedia', { read, arg: arg ?? {} }).catch(said),
@@ -37,12 +39,18 @@ export function appBridge(): Bridge {
     daemons: (summaries) => invoke<DaemonList>('daemons', { summaries }).catch(said),
     workspaces: (summaries) => invoke<WorkspaceList>('workspaces', { summaries }).catch(said),
     attach: (hash) => invoke<void>('attach', { hash }).catch(said),
+    // Spec 138a §2.6: a hash from the last list and nothing else; the name, the home and the program are the bridge's (`src-tauri/src/start.rs`).
+    startWorkspace: (hash) => invoke<string>('start_workspace', { hash }).catch(said),
     subscribe(l: Listener) {
       const offs = [
         // Each batch is tagged with the daemon it came from (spec 136 §3.4 item 7).
         listen<{ daemon: string; events: Envelope[] }>('delphi://events', (m) => m.payload.events.forEach((e) => l.event(e, m.payload.daemon))),
         listen<Conn>('delphi://conn', (m) => l.conn(m.payload)),
         listen('delphi://resync', () => l.resync()),
+        // Spec 138a §2.4: the window came to the front; the 30-second needs-you total; the cards read while it was out of sight.
+        listen('delphi://focus', () => l.focus?.()),
+        listen<unknown>('delphi://needs', (m) => l.needs?.(needsOf(m.payload))),
+        listen<unknown>('delphi://approvals', (m) => l.approvals?.(m.payload)),
       ];
       // The bridge may have attached before the window listened: ask where it stands.
       void invoke<Conn>('conn').then((c) => l.conn(c)).catch(() => {});

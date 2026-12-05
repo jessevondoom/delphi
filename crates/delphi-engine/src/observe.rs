@@ -166,6 +166,10 @@ pub struct Task {
     /// Everything its agents used, counted as the mission's total is (so the tasks add up to it): the epic pane sums
     /// these by thread.
     pub tokens: Tokens,
+    /// When it was created and when it ended (done, failed or cancelled), Unix ms: the app's Work view shows the elapsed time
+    /// (`specs/138a` §2.4 item 1). A read of the events, nothing more.
+    pub started_ms: u64,
+    pub ended_ms: Option<u64>,
 }
 
 /// A console session as the narrator groups work by it: how it began, when, and how many requests it has held.
@@ -222,6 +226,8 @@ pub struct Waiting {
     pub role: String,
     pub summary: String,
     pub since_ms: u64,
+    /// The task the card holds up, so the app's Work view can show a task as waiting on a card (`specs/138a` §2.4 item 1).
+    pub task_id: String,
 }
 
 /// What has happened since the operator last did something (asked, or answered an approval): the digest for coming back.
@@ -691,7 +697,7 @@ impl ObserverState {
                 if let Some(s) = self.sessions.last_mut() {
                     s.turns += 1;
                 }
-                self.tasks.insert(task.clone(), Task { id: task, flow, prompt, status: "running".into(), output: String::new(), session, tokens: Tokens::default() });
+                self.tasks.insert(task.clone(), Task { id: task, flow, prompt, status: "running".into(), output: String::new(), session, tokens: Tokens::default(), started_ms: ts_ms(e), ended_ms: None });
             }
             "session.started" => {
                 let clip = |v: &Value, n: usize| -> String { sanitize(v.as_str().unwrap_or("")).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(n).collect() };
@@ -804,6 +810,7 @@ impl ObserverState {
                 let st = s(&p["status"]);
                 if let Some(t) = self.tasks.get_mut(&task) {
                     t.status = if st.is_empty() { "done".into() } else { st.clone() };
+                    t.ended_ms = Some(ts_ms(e));
                 }
                 self.say(format!("{} {}", task, if st == "escalated" { "needs you".to_string() } else { "finished".to_string() }));
             }
@@ -811,12 +818,14 @@ impl ObserverState {
                 self.since_you.failed += 1;
                 if let Some(t) = self.tasks.get_mut(&task) {
                     t.status = "failed".into();
+                    t.ended_ms = Some(ts_ms(e));
                 }
                 self.say(format!("{} failed", task));
             }
             "task.cancelled" => {
                 if let Some(t) = self.tasks.get_mut(&task) {
                     t.status = "cancelled".into();
+                    t.ended_ms = Some(ts_ms(e));
                 }
                 self.say(format!("{} stopped by the operator", task));
             }
@@ -939,7 +948,7 @@ impl ObserverState {
                     n.waiting = "waiting on you".into();
                 }
                 self.since_you.approvals += 1;
-                self.approvals.insert(id.clone(), Waiting { role: s(&p["role"]), summary: sanitize(p["summary"].as_str().unwrap_or("")).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect(), since_ms: ts_ms(e) });
+                self.approvals.insert(id.clone(), Waiting { role: s(&p["role"]), summary: sanitize(p["summary"].as_str().unwrap_or("")).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(120).collect(), since_ms: ts_ms(e), task_id: task.clone() });
                 self.pending_approvals.insert(id, s(&p["summary"]));
                 if let Some(a) = self.agents.get_mut(&s(&p["role"])) {
                     a.state = "waiting on you".into();
@@ -1545,7 +1554,7 @@ mod tests {
         st.apply(&at_s(3, ev(0, "change.recorded", "t_1", "builder", json!({"summary": "b", "role": "builder"})), "2026-10-26T10:11:00Z"));
         st.apply(&at_s(4, ev(0, "task.failed", "t_2", "builder", json!({"error": "x"})), "2026-10-26T10:12:00Z"));
         st.apply(&at_s(5, ev(0, "approval.requested", "t_1", "builder", json!({"approval_id": "ap_1", "role": "builder", "summary": "run\n  cargo test\x1b[31m"})), "2026-10-26T10:13:00Z"));
-        assert_eq!(st.approvals["ap_1"], Waiting { role: "builder".into(), summary: "run cargo test".into(), since_ms: 1_793_009_580_000 });
+        assert_eq!(st.approvals["ap_1"], Waiting { role: "builder".into(), summary: "run cargo test".into(), since_ms: 1_793_009_580_000, task_id: "t_1".into() });
         assert_eq!(st.since_you, SinceYou { since_ms: 1_793_008_800_000, changes: 2, done: 0, failed: 1, approvals: 1 });
         // Answering the card is the operator acting: the digest starts over, and the card is no longer waiting.
         st.apply(&at_s(6, ev(0, "approval.resolved", "t_1", "", json!({"approval_id": "ap_1", "decision": "approved"})), "2026-10-26T10:20:00Z"));
@@ -1554,6 +1563,25 @@ mod tests {
         // A build or council task is not the operator asking.
         st.apply(&at_s(7, ev(0, "task.created", "t_9", "", json!({"prompt": "build it", "flow": "build"})), "2026-10-26T10:30:00Z"));
         assert_eq!(st.since_you.since_ms, 1_793_010_000_000);
+    }
+
+    // Spec 138a §2.4 item 1 (L1): the app's Work view shows each task's elapsed time and which card holds it up, read from here.
+    #[test]
+    fn spec_138a_ac_8_tasks_carry_when_they_started_and_ended_and_a_card_names_its_task() {
+        let mut st = ObserverState::new(&roles());
+        let at = |seq: u64, mut e: Value, ts: &str| { e["seq"] = json!(seq); e["timestamp"] = json!(ts); e };
+        st.apply(&at(1, ev(0, "task.created", "t_1", "", json!({"prompt": "a", "target": "builder"})), "2026-10-26T10:00:00Z"));
+        st.apply(&at(2, ev(0, "task.created", "t_2", "", json!({"prompt": "b", "target": "scout"})), "2026-10-26T10:01:00Z"));
+        st.apply(&at(3, ev(0, "task.created", "t_3", "", json!({"prompt": "c", "target": "scout"})), "2026-10-26T10:02:00Z"));
+        st.apply(&at(4, ev(0, "approval.requested", "t_1", "builder", json!({"approval_id": "ap_1", "role": "builder", "summary": "run"})), "2026-10-26T10:03:00Z"));
+        st.apply(&at(5, ev(0, "task.completed", "t_2", "scout", json!({})), "2026-10-26T10:04:00Z"));
+        st.apply(&at(6, ev(0, "task.cancelled", "t_3", "", json!({})), "2026-10-26T10:05:00Z"));
+        assert_eq!((st.tasks["t_1"].started_ms, st.tasks["t_1"].ended_ms), (1_793_008_800_000, None));
+        assert_eq!((st.tasks["t_2"].status.as_str(), st.tasks["t_2"].ended_ms), ("done", Some(1_793_009_040_000)));
+        assert_eq!((st.tasks["t_3"].status.as_str(), st.tasks["t_3"].ended_ms), ("cancelled", Some(1_793_009_100_000)));
+        assert_eq!(st.approvals["ap_1"].task_id, "t_1");
+        let v = serde_json::to_value(&st).unwrap();
+        assert_eq!((v["tasks"]["t_1"]["started_ms"].as_u64(), v["approvals"]["ap_1"]["task_id"].as_str()), (Some(1_793_008_800_000), Some("t_1")));
     }
 
     #[test]

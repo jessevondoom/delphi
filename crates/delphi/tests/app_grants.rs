@@ -48,9 +48,9 @@ const EXPECTED: [(&str, &[&str]); 6] = [
     ("update", &["app.update_apply"]),
     // `specs/143` §2.8 item 2 (slice F part 3): the jobs behind the app's buttons.
     ("jobs", &["bridge.preflight", "pages.rebuild", "memory.consolidate", "validation.pending"]),
-    // `specs/138a` §2.1: answering a card; and `control` (C1): stopping a task or the daemon.
+    // `specs/138a` §2.1: answering a card; and `control`: stopping a task or the daemon (C1), sending a turn and releasing the seat (D1).
     ("answer", &["app.approval_resolve"]),
-    ("control", &["app.task_cancel", "app.daemon_stop"]),
+    ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release"]),
 ];
 
 fn root() -> PathBuf {
@@ -106,7 +106,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (35, 35));
+    assert_eq!((all.len(), once.len()), (37, 37));
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

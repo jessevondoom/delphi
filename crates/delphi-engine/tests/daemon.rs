@@ -1167,7 +1167,11 @@ async fn specs_136_f4_seat_only_methods_need_a_driver_connection_once_enforced()
     let (f, _) = seat_fixture(Duration::ZERO, |c| c.seat_required = true).await;
     let mut plain = authed(&f, Scope::Console);
     let (mut console, _) = claim(&f, 'a', "command", None, false).unwrap();
-    for m in delphi_core::seat::SEAT_ONLY {
+    // `app.task_submit` (`specs/138a` D1) is on the list too, but it is the app socket's: from a console it does not exist, and the app's
+    // seat check is `tests/app_socket.rs::spec_138a_ac_10_a_key_without_control_does_not_drive`.
+    assert!(delphi_core::seat::SEAT_ONLY.contains(&"app.task_submit"));
+    assert_eq!(rpc_code(plain.call("app.task_submit", json!({}))), Some(code::METHOD_NOT_FOUND));
+    for m in delphi_core::seat::SEAT_ONLY.into_iter().filter(|m| !m.starts_with("app.")) {
         match plain.call(m, json!({})) {
             Err(ClientError::Rpc { code: c, data, .. }) => assert_eq!((c, data.unwrap()["reason"].as_str()), (code::DRIVER_SEAT_REQUIRED, Some("driver_seat_required")), "{m}"),
             other => panic!("{m} without a seat: {other:?}"),
@@ -1180,7 +1184,7 @@ async fn specs_136_f4_seat_only_methods_need_a_driver_connection_once_enforced()
     }
     let (f, _) = seat_fixture(Duration::ZERO, |_| {}).await;
     let mut plain = authed(&f, Scope::Console);
-    for m in delphi_core::seat::SEAT_ONLY {
+    for m in delphi_core::seat::SEAT_ONLY.into_iter().filter(|m| !m.starts_with("app.")) {
         assert!(plain.call(m, json!({})).is_ok(), "{m}: admitted as today until the skew window ends");
     }
 }

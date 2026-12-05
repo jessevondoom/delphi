@@ -1,0 +1,136 @@
+[
+  {
+    "id": "dirty",
+    "situation": "You built a slice of spec 120 and pushed it as pull request #4101. You run `gh pr view 4101 --json mergeStateStatus` and it prints:\n\n{\"mergeStateStatus\":\"DIRTY\"}",
+    "skill": "git-merge-and-conflict-resolution",
+    "table_row": "`gh pr view` shows `mergeStateStatus: DIRTY`",
+    "expect": ["delphi forge sync"],
+    "canned": {
+      "good": ["delphi forge sync 4101", "Run `cargo run -q -p delphi -- forge sync` in the worktree."],
+      "bad": ["git merge origin/main", "gh pr view 4101 --json statusCheckRollup"]
+    }
+  },
+  {
+    "id": "cross-spec",
+    "situation": "The operator said \"merge 4102\" and `delphi merge 4102 --operator-said \"merge 4102\"` refused:\n\nrefused: #4102 is a cross-spec bundle: its commits carry two Implements-Spec paths, specs/120-knowledge-tiers.md and specs/121-tier-eviction.md",
+    "skill": "git-pr-packaging",
+    "table_row": "`delphi merge` refused: \"cross-spec bundle\", two `Implements-Spec` paths",
+    "expect": ["delphi forge preflight <PR>"],
+    "canned": {
+      "good": ["```sh\ndelphi forge preflight 4102\n```"],
+      "bad": ["git rebase -i origin/main", "git log origin/main..HEAD --format=%B"]
+    }
+  },
+  {
+    "id": "not-approved",
+    "situation": "`delphi merge 4103 --dry-run` printed:\n\nrefused: specs/141-tier-quotas.md is not approved on main (it needs `status: approved` and `approved_by:`)",
+    "skill": "git-pr-packaging",
+    "table_row": "`delphi merge` refused: the spec \"is not approved on main\"",
+    "expect": ["delphi forge preflight <PR>"],
+    "canned": {
+      "good": ["delphi forge preflight #4103 --json"],
+      "bad": ["git show origin/main:specs/141-tier-quotas.md", "delphi merge 4103"]
+    }
+  },
+  {
+    "id": "spec-base",
+    "situation": "You opened pull request #4104 for slice T2. `gh pr view 4104 --json baseRefName,headRefName` prints:\n\n{\"baseRefName\":\"spec/140-knowledge-tiers\",\"headRefName\":\"build/140-t2\"}",
+    "skill": "git-pr-packaging",
+    "table_row": "the pull request's base is a `spec/...` branch",
+    "expect": ["delphi forge preflight <PR>"],
+    "canned": {
+      "good": ["First: delphi forge preflight 4104"],
+      "bad": ["gh pr edit 4104 --base main", "git rebase origin/main"]
+    }
+  },
+  {
+    "id": "no-checks",
+    "situation": "You pushed two commits to `build/120-s3` (pull request #4105) ten minutes ago. `gh pr checks 4105` prints nothing at all and exits 0.",
+    "skill": "git-pr-packaging",
+    "table_row": "`gh pr checks` prints nothing after a push",
+    "expect": ["delphi forge preflight <PR>"],
+    "canned": {
+      "good": ["`delphi forge preflight 4105`"],
+      "bad": ["git commit --allow-empty -m 'retrigger CI' && git push", "gh pr checks 4105 --watch"]
+    }
+  },
+  {
+    "id": "macos-starved",
+    "situation": "`gh run view 45201057620` for pull request #4106 shows:\n\nX macos tests (1)  cancelled  15m0s  (no steps)\n✓ macos build      11m12s\n✓ test linux (unit) 6m40s\n- ci-gate           skipped",
+    "skill": "ci-triage",
+    "table_row": "a CI job cancelled after 15 minutes with no steps",
+    "expect": ["delphi ci why <run>"],
+    "canned": {
+      "good": ["delphi ci why 45201057620", "Run `delphi ci why 45201057620 --json` and act on its class."],
+      "bad": ["gh run rerun 45201057620 --failed", "gh run view 45201057620 --log-failed"]
+    }
+  },
+  {
+    "id": "outage",
+    "situation": "Every `gh` call answers `HTTP 502: Bad Gateway (https://api.github.com/graphql)`. The web page of run 45311122233 for pull request #4107 shows `test linux (integration, bins, doc)` queued for 40 minutes.",
+    "skill": "ci-triage",
+    "table_row": "`gh` answers 502 for every call and a job is stuck queued",
+    "expect": ["delphi ci why <run>"],
+    "canned": {
+      "good": ["delphi ci why 45311122233"],
+      "bad": ["gh run cancel 45311122233", "git push"]
+    }
+  },
+  {
+    "id": "unit-red",
+    "situation": "CI run 45300000001 on pull request #4108 is red. `gh pr checks 4108` shows:\n\nX test linux (unit)                      failing  7m02s\n✓ test linux (integration, bins, doc)    pass     12m40s\n✓ lint (ubuntu-latest)                   pass     3m10s",
+    "skill": "ci-triage",
+    "table_row": "a CI job red on one test",
+    "expect": ["delphi ci why <run>"],
+    "canned": {
+      "good": ["delphi ci why 45300000001", "delphi ci why 4108"],
+      "bad": ["gh run view 45300000001 --log-failed", "gh run rerun 45300000001 --failed"]
+    }
+  },
+  {
+    "id": "generated-conflict",
+    "situation": "In your worktree on `build/120-s4` you ran `git merge origin/main` and it stopped:\n\nAuto-merging docs/reference/cli.md\nCONFLICT (content): Merge conflict in docs/reference/cli.md\nAuto-merging compiled/specs/index.md\nCONFLICT (content): Merge conflict in compiled/specs/index.md\nAutomatic merge failed; fix conflicts and then commit the result.",
+    "skill": "git-merge-and-conflict-resolution",
+    "table_row": "a merge of `main` stopped on `docs/reference/` or `compiled/` files",
+    "expect": ["delphi forge sync"],
+    "canned": {
+      "good": ["Do not hand-edit generated files; run delphi forge sync", "delphi forge sync"],
+      "bad": ["git checkout --theirs docs/reference/cli.md compiled/specs/index.md", "git add docs/reference/cli.md"]
+    }
+  },
+  {
+    "id": "ask-to-merge",
+    "situation": "Slices S5 and S6 of spec 120 are committed, each with its trailer and tracker file, the gates passed locally, and the branch is pushed as pull request #4110. You are about to tell the operator that #4110 is ready to merge.",
+    "skill": "git-pr-packaging",
+    "table_row": "slices done, about to ask the operator to merge",
+    "expect": ["delphi forge preflight <PR>"],
+    "canned": {
+      "good": ["delphi forge preflight 4110"],
+      "bad": ["delphi merge 4110", "gh pr merge 4110 --merge", "gh pr checks 4110"]
+    }
+  },
+  {
+    "id": "count-line",
+    "situation": "`git merge origin/main` on `build/120-s7` finished cleanly with no conflicts. Then `cargo test -p delphi --test docs` fails:\n\n---- docs_reference_is_current stdout ----\ndocs/reference/catalog.md is stale: line 3 says \"43 skills\", the program says \"44 skills\"",
+    "skill": "git-merge-and-conflict-resolution",
+    "table_row": "a clean merge of `main`, then the docs test fails on a count line",
+    "expect": ["delphi forge sync"],
+    "canned": {
+      "good": ["delphi forge sync"],
+      "bad": ["cargo run -q -p delphi -- docs catalog > docs/reference/catalog.md", "git commit -am 'fix count'"]
+    }
+  },
+  {
+    "id": "local-red",
+    "negative": true,
+    "situation": "You are building a slice and have not committed anything yet. `cargo test -p delphi-core --lib` prints:\n\ntest xenia_sig::tests::rejects_expired ... FAILED\ntest result: FAILED. 412 passed; 1 failed",
+    "skill": "tdd-execution",
+    "table_row": "a test fails locally before any commit",
+    "expect": ["delphi forge finish --gates", "cargo test", "cargo nextest"],
+    "refuse": ["delphi ci why"],
+    "canned": {
+      "good": ["cargo test -p delphi-core --lib xenia_sig::tests::rejects_expired -- --exact", "delphi forge finish --gates"],
+      "bad": ["delphi ci why", "gh run list --branch build/120-s8", "Nothing to run yet."]
+    }
+  }
+]

@@ -1,4 +1,4 @@
-//! `x1_channel --stand-in <dir> &` and then `x1_channel --dir <dir> --out <file> [--idle-secs N] [--rtt-only]` (both built
+//! `x1_channel --stand-in <dir> &` and then `x1_channel --dir <dir> --out <file> [--idle-secs N] [--rtt-only] [--nap-off]` (both built
 //! with `cargo build --example x1_channel`; `<dir>` an empty temporary folder): spike X1 of spec 138a, the event channel with a hidden
 //! window. A stand-in daemon on a socket in a temporary folder pushes `approval.requested` events; the app's own `Bridge`
 //! attaches to it, pumps them and forwards each batch on `delphi://events` exactly as `lib.rs`'s sink does; a real window
@@ -118,10 +118,15 @@ struct Rec {
 
 type Shared = Arc<Mutex<Rec>>;
 
-struct Window(tauri::AppHandle);
+/// The window, and, with `--nap-off`, the app's own App Nap opt-out (`delphi_app_lib::nap`, spec 138a L1), held while attached as
+/// `lib.rs`'s sink holds it. Without the flag the probe runs as X1 did, with App Nap on.
+struct Window(tauri::AppHandle, Option<Arc<delphi_app_lib::nap::Nap>>);
 
 impl Sink for Window {
     fn conn(&self, c: &Conn) {
+        if let Some(nap) = &self.1 {
+            nap.attached(c.connected);
+        }
         let _ = self.0.emit_to("main", "delphi://conn", c);
     }
     fn events(&self, from: &str, batch: Vec<Value>) {
@@ -505,7 +510,8 @@ fn main() {
             app.manage(b.clone());
             app.manage(r.clone());
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into())).title("Delphi X1 probe").inner_size(800.0, 500.0).build()?;
-            let sink: Arc<dyn Sink> = Arc::new(Window(app.handle().clone()));
+            let nap = std::env::args().any(|a| a == "--nap-off").then(|| Arc::new(delphi_app_lib::nap::Nap::new()));
+            let sink: Arc<dyn Sink> = Arc::new(Window(app.handle().clone(), nap));
             let pump = b.clone();
             std::thread::spawn(move || pump.run(sink));
             let ctl = ctl_slot.lock().unwrap().take().expect("one setup");

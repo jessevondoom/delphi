@@ -1,6 +1,7 @@
 // The list of workspaces in the title row (spec 136 §3.6): what the bridge's `workspaces` read returned in (S4,
 // `src-tauri/src/locate.rs`), rows to draw out. Pure. Every field is text from files on disk: a name, a path or a command is
-// shown and copied, never run, and a row offers nothing that answers a card or starts a process.
+// shown and copied, never run, and a row offers nothing that answers a card. A row with no daemon may offer Start (spec 138a §2.6),
+// which names the row by its hash only; the bridge builds the command.
 import { tilde } from './view.ts';
 import type { Conn } from './types.ts';
 
@@ -20,7 +21,8 @@ export type WorkspaceEntry = {
   command: string | null;
 };
 
-export type WorkspaceList = { home: string; workspaces: WorkspaceEntry[]; not_shown: number; overflow: string | null };
+/** `paired_key`: the app holds a paired key for this home, which shows Start on a row with no daemon (spec 138a §2.6 item 5). */
+export type WorkspaceList = { home: string; workspaces: WorkspaceEntry[]; not_shown: number; overflow: string | null; paired_key?: boolean };
 
 /** `needs you` first; a daemon that was not checked before any that was (spec 136 §3.4 item 6), `not running` last. */
 export const WORKSPACE_ORDER = ['needs you', 'not checked', 'working', 'idle', 'stopped', 'older daemon', 'not running'];
@@ -46,7 +48,12 @@ export type Row = {
   command: string | null;
   attachable: boolean;
   current: boolean;
+  /** Start is offered (spec 138a §2.6 item 5): no running daemon, inside `<home>/workspaces/`, and the app holds a paired key for the home. */
+  startable: boolean;
 };
+
+/** The rows with no running daemon: a folder nothing runs in, and a daemon that left its presence file behind (`src-tauri/src/start.rs`). */
+export const STARTABLE = ['not running', 'stopped'];
 
 export const ANSWER_IN_CONSOLE = 'Answer it in the console.';
 
@@ -73,6 +80,7 @@ export function rows(list: WorkspaceList, current: string | null): Row[] {
       command: running ? null : w.command,
       attachable: running,
       current: w.hash === current,
+      startable: !running && STARTABLE.includes(w.state) && w.selector !== null && list.paired_key === true,
     };
   });
 }

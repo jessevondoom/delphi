@@ -713,6 +713,7 @@ pub fn build_with_model(home: &Path, ws_dir: &Path, hub: Hub, model: Option<Arc<
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
         attended_tasks: Default::default(),
+        task_by: Default::default(),
         sandbox_checks: Default::default(),
         help_reading: Default::default(),
         help_excerpts: Default::default(),
