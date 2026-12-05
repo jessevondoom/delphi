@@ -5,7 +5,9 @@
 //! 2. The repository's own specs compile, and the committed files are exactly what a fresh compile writes.
 //! 3. Every committed file's quotations are the source cut at their recorded spans, and none carries an approval field.
 //! 4. The release seed ships only what it lists, and it does not list the compiled directory.
-//! 5. Two branches that each add a spec merge cleanly into a current tree (no whole-set line, spec 088 §13).
+//! 5. Two branches that each add a spec merge cleanly into a current tree (no whole-set line, spec 088 §13), and two that each
+//!    edit or add a spec in one group conflict at most in the groups file (no committed index, spec 094 §21.3).
+//! 6. No file outside `specs/`, `compiled/` and `missions/` links the index, which is printed, not committed (spec 094 §21.3).
 //!
 //! The indexer and the project-files tool have their own tests beside their code (`kb.rs`, `mcp_project.rs`).
 
@@ -108,8 +110,10 @@ fn every_committed_quotation_is_the_source_cut_at_its_span() {
     assert!(checked > 100, "only {} quotations checked", checked);
 }
 
+/// Spec 094 §21.7 AC-37e: the index is printed on demand (`delphi specs view index`), not committed; the corpus checks run on the
+/// printed one.
 #[test]
-fn the_committed_views_are_banner_first_inert_and_list_every_spec_once() {
+fn the_printed_views_are_banner_first_inert_and_list_every_spec_once() {
     let root = root();
     let tree = root.join("compiled").join("specs");
     let stems: Vec<String> = std::fs::read_dir(tree.join("data")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().trim_end_matches(".json").to_string()).collect();
@@ -120,12 +124,13 @@ fn the_committed_views_are_banner_first_inert_and_list_every_spec_once() {
             pages.push((name, std::fs::read_to_string(e.path()).unwrap()));
         }
     }
-    // Spec 088 §14: the index is the one committed page; each group's page is printed on demand by `delphi specs view <group>`.
-    assert_eq!(pages.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), vec!["index.md"], "only the index is committed");
+    // Spec 088 §14 and §15, spec 094 §21.3: no page is committed; the index and each group's page are printed on demand.
+    assert!(pages.is_empty(), "no page is committed under compiled/specs/: {:?}", pages.iter().map(|p| &p.0).collect::<Vec<_>>());
     let list = Command::new(DELPHI).args(["specs", "view", "--repo"]).arg(&root).output().unwrap();
     assert!(list.status.success(), "{}", String::from_utf8_lossy(&list.stderr));
     let ids: Vec<String> = String::from_utf8_lossy(&list.stdout).lines().map(|l| l.split('\t').next().unwrap().to_string()).collect();
-    assert!(ids.len() >= 9, "the groups: {:?}", ids);
+    assert_eq!(ids.first().map(String::as_str), Some("index"), "the listing names the index first: {:?}", ids);
+    assert!(ids.len() >= 10, "the index and the groups: {:?}", ids);
     for id in &ids {
         let page = Command::new(DELPHI).args(["specs", "view", id, "--repo"]).arg(&root).output().unwrap();
         assert!(page.status.success(), "{}: {}", id, String::from_utf8_lossy(&page.stderr));
@@ -233,10 +238,114 @@ fn two_specs_added_on_two_branches_merge_without_conflict_and_the_result_is_curr
     // The merged tree is current as it stands: no recompile.
     let check = Command::new(DELPHI).args(["specs", "compile", "--check", "--repo"]).arg(dir).output().unwrap();
     assert!(check.status.success(), "the merge result is current without a recompile:\n{}", String::from_utf8_lossy(&check.stderr));
-    let index = std::fs::read_to_string(dir.join("compiled/specs/index.md")).unwrap();
+    let index = view_index(dir);
     for stem in ["001-a", "002-b", "003-c", "004-d", "005-e", "006-f"] {
         assert_eq!(index.matches(&format!("| [{}](../../specs/", stem)).count(), 1, "{} is in the merged index once", stem);
     }
+}
+
+/// `delphi specs view index` in `dir`.
+fn view_index(dir: &Path) -> String {
+    let out = Command::new(DELPHI).args(["specs", "view", "index", "--repo"]).arg(dir).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// A repository on branch `base` with four specs in one group, compiled and committed.
+fn one_group_repo(dir: &Path) {
+    std::fs::create_dir_all(dir.join("specs")).unwrap();
+    std::fs::create_dir_all(dir.join("compiled")).unwrap();
+    let mut groups = "[[group]]\nid = \"one\"\ntitle = \"Group one\"\norder = 1\n\n[specs]\n".to_string();
+    for stem in ["001-a", "002-b", "003-c", "004-d"] {
+        std::fs::write(dir.join(format!("specs/{}.md", stem)), fixture_spec(stem)).unwrap();
+        groups.push_str(&format!("\"{}\" = \"one\"\n", stem));
+    }
+    std::fs::write(dir.join("compiled/groups.toml"), groups).unwrap();
+    git_ok(dir, &["init", "-q"]);
+    git_ok(dir, &["checkout", "-q", "-b", "base"]);
+    compile(dir);
+    git_ok(dir, &["add", "-A"]);
+    git_ok(dir, &["commit", "-qm", "base"]);
+}
+
+fn compile(dir: &Path) {
+    let c = Command::new(DELPHI).args(["specs", "compile", "--repo"]).arg(dir).output().unwrap();
+    assert!(c.status.success(), "{}", String::from_utf8_lossy(&c.stderr));
+}
+
+/// Edits one spec's scope text on a new branch from `base`, compiles and commits.
+fn edit_spec_on_branch(dir: &Path, branch: &str, stem: &str) {
+    git_ok(dir, &["checkout", "-q", "-b", branch, "base"]);
+    let p = dir.join(format!("specs/{}.md", stem));
+    let text = std::fs::read_to_string(&p).unwrap().replace(&format!("The summary of {}.", stem), &format!("The summary of {}, edited on {}.", stem, branch));
+    std::fs::write(&p, text).unwrap();
+    compile(dir);
+    git_ok(dir, &["add", "-A"]);
+    git_ok(dir, &["commit", "-qm", &format!("edit {}", stem)]);
+}
+
+/// The paths a merge of `other` into the checked-out branch left conflicted (the merge is left in progress).
+fn merge_conflicts(dir: &Path, other: &str) -> Vec<String> {
+    let _ = git(dir, &["merge", "--no-edit", "-q", other]);
+    git_ok(dir, &["diff", "--name-only", "--diff-filter=U"]).lines().map(String::from).collect()
+}
+
+/// Spec 094 §21.7 AC-37d: with no committed index, two branches that each edit a different spec of one group merge under plain
+/// `git merge` with no conflict, and two that each add a spec to one group conflict only in the groups file; after a compile the
+/// tree is current either way.
+#[test]
+fn two_branches_editing_or_adding_specs_in_one_group_conflict_at_most_in_the_groups_file() {
+    // Edits of neighbouring specs: their index rows used to be neighbours; now no file conflicts.
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path();
+    one_group_repo(dir);
+    edit_spec_on_branch(dir, "edit-b", "002-b");
+    edit_spec_on_branch(dir, "edit-c", "003-c");
+    assert_eq!(merge_conflicts(dir, "edit-b"), Vec::<String>::new(), "edits of two specs in one group do not conflict");
+    assert_eq!(git_ok(dir, &["status", "--porcelain"]), "", "the merge committed everything");
+    let check = Command::new(DELPHI).args(["specs", "compile", "--check", "--repo"]).arg(dir).output().unwrap();
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    assert!(view_index(dir).contains("| [002-b](") && !dir.join("compiled/specs/index.md").exists());
+
+    // Two new specs appended at the same end of the groups file: that file conflicts, nothing under `compiled/specs/` does.
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path();
+    one_group_repo(dir);
+    git_ok(dir, &["checkout", "-q", "-b", "add-e", "base"]);
+    add_spec_on_branch(dir, "005-e", "one", "\"004-d\" = \"one\"\n");
+    git_ok(dir, &["checkout", "-q", "-b", "add-f", "base"]);
+    add_spec_on_branch(dir, "006-f", "one", "\"004-d\" = \"one\"\n");
+    assert_eq!(merge_conflicts(dir, "add-e"), vec!["compiled/groups.toml".to_string()]);
+    // Settle the groups file by hand as the refresh's union does (both lines), then compile: the tree is current.
+    let groups = std::fs::read_to_string(dir.join("compiled/groups.toml")).unwrap();
+    let settled: String = groups.lines().filter(|l| !l.starts_with("<<<<<<<") && !l.starts_with("=======") && !l.starts_with(">>>>>>>")).map(|l| format!("{}\n", l)).collect();
+    std::fs::write(dir.join("compiled/groups.toml"), settled).unwrap();
+    compile(dir);
+    git_ok(dir, &["add", "-A"]);
+    git_ok(dir, &["commit", "-qm", "merge add-e"]);
+    let check = Command::new(DELPHI).args(["specs", "compile", "--check", "--repo"]).arg(dir).output().unwrap();
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    let index = view_index(dir);
+    assert!(index.contains("| [005-e](") && index.contains("| [006-f]("), "{}", index);
+}
+
+/// Spec 094 §21.7 AC-37e: the index is not committed, so no file outside `specs/`, `compiled/` and `missions/` links it (a spec,
+/// the compiled tree and the mission notes may keep their history).
+#[test]
+fn no_file_outside_specs_compiled_and_missions_links_the_index() {
+    let root = root();
+    let files = git_ok(&root, &["ls-files", "-z"]);
+    let mut bad = Vec::new();
+    for p in files.split('\0').filter(|p| !p.is_empty()) {
+        if ["specs/", "compiled/", "missions/"].iter().any(|d| p.starts_with(d)) || p == "crates/delphi/tests/compiled_specs.rs" {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(root.join(p)) else { continue };
+        if text.contains("](compiled/specs/index.md)") || text.contains("/compiled/specs/index.md)") {
+            bad.push(p.to_string());
+        }
+    }
+    assert!(bad.is_empty(), "these link compiled/specs/index.md, which is printed by `delphi specs view index`: {:?}", bad);
 }
 
 #[test]
