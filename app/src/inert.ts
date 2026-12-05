@@ -4,18 +4,39 @@
 // are shown escaped (`\u{202E}`), and on a card, where what is drawn must be what the hash covers, every run of whitespace and
 // every line end is drawn as a mark (`␠×N`, `⏎`), and a field cut for length says how much is hidden.
 
-/** Characters that reorder text or control the terminal, and the line and paragraph separators: shown escaped in every view. */
-const BIDI_OR_CONTROL = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029]|(?![\n\t])\p{Cc}/gu;
+/**
+ * Shown escaped in every view: characters that reorder text or control the terminal, the line and paragraph separators, and
+ * (spec 138b H1) the characters that take no space and hide or smuggle text: zero-width spaces and joiners other than the two
+ * that written languages and emoji need (U+200C, U+200D), the word joiner and invisible operators, the byte-order mark, the
+ * soft hyphen, the Mongolian vowel separator, the Hangul fillers, the combining grapheme joiner, the blank Braille pattern, the
+ * variation selectors other than the two that choose text or emoji (U+FE0E, U+FE0F), and the tag characters.
+ */
+const HIDDEN_ANYWHERE = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029\u200B\u2060-\u2064\u206A-\u206F\uFEFF\u00AD\u180E\u115F\u1160\u3164\uFFA0\u034F\u2800\uFE00-\uFE0D\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]|(?![\n\t])\p{Cc}/gu;
+/** A run of combining marks: escaped whole in every view when it encloses, stacks more than [`MARKS_MAX`] or has no letter under it. */
+const MARK_RUN = /[\p{Mn}\p{Me}]+/gu;
 
 /** `\u{202E}`: how an escaped character is written. */
 export const escaped = (ch: string): string => `\\u{${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`;
 
 /**
- * Text for any view, with its bidirectional and control characters escaped. A line end is kept (Windows line ends become one),
- * and so is a tab. Used by the Markdown renderer (`Rich.tsx`) for documents, pages, memory and diagrams alike.
+ * Text for any view, with its bidirectional, control and hidden characters escaped, and combining marks that enclose, stack
+ * or stand alone escaped too. A line end is kept (Windows line ends become one), and so is a tab. Used by the Markdown renderer
+ * (`Rich.tsx`) for documents, pages, memory and diagrams alike, and by `inertBridge` for everything the daemon sends.
  */
 export function escapeHidden(s: string): string {
-  return s.replace(/\r\n/g, '\n').replace(BIDI_OR_CONTROL, escaped);
+  return s.replace(/\r\n/g, '\n').replace(HIDDEN_ANYWHERE, escaped).replace(MARK_RUN, (run, at: number, all: string) => {
+    const marks = Array.from(run);
+    const bare = at === 0 || /\s/u.test(all[at - 1]!);
+    return marks.length > MARKS_MAX || bare || marks.some((m) => ENCLOSING.test(m)) ? marks.map(escaped).join('') : run;
+  });
+}
+
+/**
+ * An address as a view may show it beside a link (spec 138b H1): hidden characters escaped ([`escapeHidden`]) and every letter
+ * or digit outside ASCII written as its code point after it (`g\u0456[U+0456]thub.com`), so a look-alike host cannot pass for another.
+ */
+export function addressShown(s: string): string {
+  return Array.from(escapeHidden(s)).map((c) => (c.codePointAt(0)! > 0x7f && NOT_ASCII_LETTER.test(c) ? `${c}[${codeOf(c)}]` : c)).join('');
 }
 
 /** Every string in a value the daemon sent, with its bidirectional and control characters escaped ([`escapeHidden`]): the one

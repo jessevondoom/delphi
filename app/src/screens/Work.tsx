@@ -151,8 +151,8 @@ export function Work({ bridge, state, cards, conn, now, send, openCard, onStoppe
             </div>
             {r.prompt && <div className="doing">{r.prompt}</div>}
             {r.card && (openCard
-              ? <div className="row"><button type="button" className="btn small" onClick={() => openCard(r.card!)}>Open the card</button><span className="time mono">{r.card}</span></div>
-              : <div className="time">Waiting on card <span className="mono">{r.card}</span></div>)}
+              ? <div className="row"><button type="button" className="btn small" onClick={() => openCard(r.card!)}>Open the card</button><span className="time mono">{escapeHidden(r.card)}</span></div>
+              : <div className="time">Waiting on card <span className="mono">{escapeHidden(r.card)}</span></div>)}
           </article>
         ))}
       </div>

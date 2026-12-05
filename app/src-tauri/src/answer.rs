@@ -209,6 +209,38 @@ mod tests {
         assert!(!conf()["app"]["security"].as_object().unwrap().contains_key("dangerousDisableAssetCspModification"));
     }
 
+    /// Spec 138b AC-16 (H1 item 1, A2 red-team #13): the policy holds the added directives, each alone, and loosens nothing 138a set.
+    #[test]
+    fn spec_138b_ac_16_the_policy_has_the_added_directives() {
+        let csp = conf()["app"]["security"]["csp"].as_str().expect("a content security policy is set").to_string();
+        let directives: Vec<(String, Vec<String>)> = csp
+            .split(';')
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .map(|d| {
+                let mut words = d.split_whitespace().map(String::from);
+                (words.next().unwrap_or_default(), words.collect())
+            })
+            .collect();
+        let get = |name: &str| directives.iter().find(|(n, _)| n == name).map(|(_, v)| v.join(" "));
+        for (name, value) in [("script-src", "'self'"), ("object-src", "'none'"), ("base-uri", "'none'"), ("form-action", "'none'"), ("frame-src", "'none'"), ("frame-ancestors", "'none'")] {
+            assert_eq!(get(name).as_deref(), Some(value), "{name}: {csp}");
+        }
+        // Nothing else loosens: the directives 138a set are as they were, and no directive is named twice.
+        assert_eq!(get("default-src").as_deref(), Some("'self'"));
+        assert_eq!(get("style-src").as_deref(), Some("'self' 'unsafe-inline'"));
+        assert_eq!(get("img-src").as_deref(), Some("'self' data:"));
+        assert_eq!(get("connect-src").as_deref(), Some("ipc: http://ipc.localhost"));
+        let mut names: Vec<&str> = directives.iter().map(|(n, _)| n.as_str()).collect();
+        names.sort_unstable();
+        let all = names.len();
+        names.dedup();
+        assert_eq!((names.len(), all), (10, 10), "{csp}");
+        let security = conf()["app"]["security"].as_object().unwrap().clone();
+        // No second, looser policy for a development run, and Tauri's hashes for its own scripts are kept.
+        assert!(!security.contains_key("devCsp") && !security.contains_key("dangerousDisableAssetCspModification"), "{security:?}");
+    }
+
     /// Spec 138a AC-5: the answer and control commands reach the `main` window only. The app declares one window, the one capability
     /// is for it alone and grants no framework command beyond listening for events, and the commands check the caller's label.
     #[test]

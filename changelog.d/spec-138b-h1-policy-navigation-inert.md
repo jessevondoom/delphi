@@ -1,0 +1,4 @@
+---
+section: Security
+---
+- **The desktop app's window is locked to itself** (spec 138b H1): its content security policy adds `script-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'none'`, `frame-src 'none'` and `frame-ancestors 'none'`, and the window refuses to navigate away from the app's own origin or to open a new window; an outside page opens only in the system's browser. Every view now shows zero-width and other invisible characters, tag characters, stacked or enclosing combining marks escaped (`\u{200B}`), as the card view already did; a link whose address holds a letter outside ASCII shows the address with that letter's code point (`gі[U+0456]thub.com`); a card id in the Work view is shown escaped; a long reply in Activity is folded by character. Not yet checked by hand in the bundled app.
