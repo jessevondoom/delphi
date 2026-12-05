@@ -312,7 +312,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "2ba75e1ef70cbb975a28a8c8cf3be4167a3ca9d8ad66f00e806c68e4a479bf9a"
+    "sha256": "abad41df90833f676efaf670967a9710c4d5af9776c6994c8c1d9d7964d2f85a"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +325,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "2ba75e1ef70cbb975a28a8c8cf3be4167a3ca9d8ad66f00e806c68e4a479bf9a",
+    "sha256": "abad41df90833f676efaf670967a9710c4d5af9776c6994c8c1d9d7964d2f85a",
     "word": "approved"
   },
   "spec": {

@@ -829,6 +829,11 @@ This reverses OD-6 and the deferral of D2. D3 stays deferred. The red-team read 
 **D1b. Operator-approved URLs (S6).**
 - **The card.** At the end of a run, the URLs the scout asked for that no search returned (today listed as `not_observed`) are offered on one card of kind `fetch_request`, at most 10 URLs. Each URL is shown in full and in ASCII. Any URL with a query string, a fragment, or a path over 120 characters is marked and unticked by default. The card carries no page text.
 - **Approving.** The operator ticks the URLs to fetch. Answering follows R7: an operator keystroke only, bound to the card and to the exact URL list, single-use.
+- **The answer is typed, not free text.**
+  - Its shape is `{"choice": "approve", "selected": [<index>, …]}`: the indices of the ticked URLs in the card's snapshot list, in ascending order. `{"choice": "decline"}` declines.
+  - It goes through the app's existing `app.approval_resolve` path, bound to the card's payload hash (`resolve_bound`).
+  - The daemon checks three things: the hash matches the snapshot, every index is in range, and no index repeats. A selection that fails a check is refused whole.
+  - The card's payload carries both forms of each URL's host, raw and punycode, so the app's inert rendering (138a A2) can show both.
 - **The continuation.** Approval starts a continuation of the run (`topic_id`) whose observed set gains exactly the ticked URLs, each with provenance `operator:<card id>`. Each approved URL is fetched once, by the §20.9 P1 1 network check. A redirect is followed only to the same host.
 - **The rest.** Nothing is remembered beyond that continuation. A URL that was not ticked is never fetched.
 
