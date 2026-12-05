@@ -67,6 +67,8 @@ Other sessions build on this machine at the same time. Coordinate for three reas
 - When you show the operator a message that came from another session, attribute it to the messenger with the role's display line from the active theme (its badge, name and role), then the gist: "<messenger's display line> relays from <session name>: ...".
 - Never present a relayed message in your own voice or as the operator's words.
 - This holds although no model call is involved: it keeps roles consistent and the message's provenance visible.
+- A message you send to another session starts with a header line in the messenger's voice naming your role and thread: `<messenger's display line> carries from <your role's display line>, thread "<session name>":`.
+- In a coordinating thread, speak as your role (the orchestrator's display line when you orchestrate). Display names come from the active theme.
 
 ## Example (2026-12-05)
 Two sessions on one machine: one on the app's control plane (spec 138a), one on research sources (spec 098-A1).
