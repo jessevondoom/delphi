@@ -7,7 +7,7 @@ use delphi_core::client::{Client, ClientError};
 use delphi_core::proto::code;
 use delphi_core::server::{Daemon, DaemonConfig, TtyPolicy};
 use serde_json::{json, Value};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -1243,26 +1243,31 @@ async fn spec_138a_ac_2_a_granted_key_answers_at_a_second_daemon_of_the_home() {
     assert_eq!(acted.lock().unwrap().clone(), [(name, "app.approval_resolve".to_string())]);
 }
 
-/// specs/136 AC-20 (a), 136-A1 F3: the app, on the app socket with a paired key, is refused `driver_not_allowed` when its `app.hello`
-/// carries `driver` or `take`, and the connection ends; the same app without them attaches as today.
+/// specs/136 AC-20 (a), 136-A1 F3, as `specs/138a` §2.5 item 2 amends it: on the app socket, `driver` or `take` in `app.hello` from a key
+/// without `control` is refused `driver_not_allowed` and the connection ends; the same key without them attaches as a reader, as today.
+/// A key holding `control` is admitted with the seat.
 #[tokio::test(flavor = "multi_thread")]
 async fn driver_refused_on_app_socket() {
-    let f = start(TtyPolicy::Disabled, |_| {}).await;
-    let name = f.pair(&A);
-    let driver = json!({"instance": "a".repeat(32), "role": "command", "tty": "ttys001"});
-    for extra in [json!({"driver": driver}), json!({"take": true})] {
+    let (f, _, name) = driving(Duration::ZERO, &[]).await;
+    let d = app_driver(f.daemon.instance(), 'a', None, false);
+    for extra in [json!({"driver": d}), json!({"take": true})] {
         let mut k = f.knock().unwrap();
         let mut params = json!({"name": name, "signature": k.signature(&A), "protocol_version": 1});
         params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
         match k.c.call("app.hello", params) {
             Err(ClientError::Rpc { code: c, data, .. }) => assert_eq!((c, data.unwrap()["reason"].as_str()), (code::DRIVER_NOT_ALLOWED, Some("driver_not_allowed"))),
-            other => panic!("the app may not claim the seat: {other:?}"),
+            other => panic!("a key without `control` may not claim the seat: {other:?}"),
         }
-        assert!(matches!(k.c.call("session.ping", json!({})), Err(ClientError::Closed) | Err(ClientError::Io(_))), "the connection is closed");
+        assert!(closed(&mut k.c), "the connection is closed");
     }
     assert!(!f.daemon.seat_held().await);
     let mut s = f.session(&A, &name);
     assert_eq!(s.call("session.ping", json!({})).unwrap(), json!("pong"));
+    f.console().call("app.grant", json!({"name": name, "grant": "control"})).unwrap();
+    let (mut app, generation) = app_claim(&f, &A, &name, &d).unwrap();
+    assert_eq!(generation, 1);
+    assert!(f.daemon.seat_held().await);
+    assert_eq!(app.call("session.ping", json!({})).unwrap(), json!("pong"));
 }
 
 /// An engine stand-in whose answer to "is the carrier sandbox on?" the test switches; nothing else.
@@ -1390,4 +1395,373 @@ async fn spec_138a_ac_7_app_daemon_stop_stops_like_the_cli() {
     assert_eq!(s.call("app.daemon_stop", json!({})).unwrap(), json!({"shutting_down": true}));
     assert_eq!(acted.lock().unwrap().clone(), [(name, "app.daemon_stop".to_string())], "the engine was asked, and so recorded the stop, before the shutdown");
     assert!(stopped(&g), "the daemon stopped");
+}
+
+// ── `specs/138a` D1: the app holds the driver seat (§2.5). In-process daemons; a stand-in engine records each act with the seat's
+// generation at its commit, as `tests/daemon.rs`'s `Committer` does for the console.
+
+/// A stand-in engine: answers every method it is offered (so a refusal on the app socket is the server's) and records it, and records
+/// each `answer` or `control` act with the seat generation it saw at its write. `app.task_submit` stalls between the fence's check and
+/// that write, and says when it got there.
+#[derive(Clone)]
+struct Driver {
+    daemon: Arc<Daemon>,
+    calls: Arc<Mutex<Vec<String>>>,
+    acts: Arc<Mutex<Vec<(String, u64)>>>,
+    entered: Arc<Mutex<Option<std::sync::mpsc::Sender<()>>>>,
+    stall: Duration,
+}
+
+impl delphi_core::server::Extension for Driver {
+    fn call(&self, method: &str, _params: Value, _ctx: delphi_core::server::CallContext) -> delphi_core::server::RpcFuture {
+        self.calls.lock().unwrap().push(method.to_string());
+        let m = method.to_string();
+        Box::pin(async move { Some(Ok(json!({"committed": m}))) })
+    }
+
+    fn app_act(&self, _key: &str, method: &str, _params: Value) -> delphi_core::server::RpcFuture {
+        let (me, method) = (self.clone(), method.to_string());
+        Box::pin(async move {
+            if method == "app.task_submit" {
+                if let Some(tx) = me.entered.lock().unwrap().as_ref() {
+                    let _ = tx.send(());
+                }
+                tokio::time::sleep(me.stall).await;
+            }
+            me.acts.lock().unwrap().push((method.clone(), me.daemon.seat_generation()));
+            Some(Ok(json!({"committed": method})))
+        })
+    }
+}
+
+/// A daemon with the stand-in engine, and the key of `A` paired and given `grants` besides what pairing gave it.
+async fn driving(stall: Duration, grants: &[&str]) -> (Fixture, Driver, String) {
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    let ext = Driver { daemon: f.daemon.clone(), calls: Default::default(), acts: Default::default(), entered: Default::default(), stall };
+    f.daemon.set_extension(Arc::new(ext.clone()));
+    let name = f.pair(&A);
+    for g in grants {
+        f.console().call("app.grant", json!({"name": name, "grant": g})).unwrap();
+    }
+    (f, ext, name)
+}
+
+/// The `driver` object the app sends (`specs/138a` §2.5 item 1): its per-process instance (`inst` repeated), and the generation it last
+/// held with the daemon it last saw. No `tty`: the daemon names the holder `app:<key name>`.
+fn app_driver(daemon: &str, inst: char, generation: Option<u64>, take: bool) -> Value {
+    let mut d = json!({"instance": inst.to_string().repeat(32)});
+    if let Some(g) = generation {
+        d["generation"] = json!(g);
+        d["daemon"] = json!(daemon);
+    }
+    if take {
+        d["take"] = json!(true);
+    }
+    d
+}
+
+/// An app connection that claims the seat with `d`: the connection and the generation granted.
+fn app_claim(f: &Fixture, seed: &[u8; 32], name: &str, d: &Value) -> Result<(Client, u64), ClientError> {
+    let mut k = f.knock().expect("a challenge");
+    let signature = k.signature(seed);
+    let r = k.c.call("app.hello", json!({"name": name, "signature": signature, "protocol_version": 1, "driver": d}))?;
+    assert_eq!((r["seat"]["instance"].as_str(), r["instance"].as_str()), (d["instance"].as_str(), Some(f.daemon.instance())), "{r}");
+    Ok((k.c, r["seat"]["generation"].as_u64().expect("a granted claim names its generation")))
+}
+
+/// The same claim on a raw connection, so a test can queue requests without waiting for their answers.
+fn raw_app_claim(f: &Fixture, name: &str, d: &Value) -> (UnixStream, std::io::Lines<BufReader<UnixStream>>, u64) {
+    let mut s = UnixStream::connect(&f.app_sock).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut lines = BufReader::new(s.try_clone().unwrap()).lines();
+    let ch: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    let (_, signature) = test_sign(&A, ch["params"]["nonce"].as_str().unwrap(), ch["params"]["instance"].as_str().unwrap(), 1, &f.app_sock.to_string_lossy());
+    writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 1, "method": "app.hello", "params": {"name": name, "signature": signature, "protocol_version": 1, "driver": d}})).unwrap();
+    let r: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    let generation = r["result"]["seat"]["generation"].as_u64().unwrap_or_else(|| panic!("the claim was not granted: {r}"));
+    (s, lines, generation)
+}
+
+/// A console's claim (the `command` role) on the console socket at `sock`.
+fn console_claim_at(sock: &Path, token: &str, inst: char, take: bool) -> Result<(Client, u64), ClientError> {
+    let mut c = Client::connect(sock).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut d = json!({"instance": inst.to_string().repeat(32), "role": "command", "tty": format!("ttys00{inst}")});
+    if take {
+        d["take"] = json!(true);
+    }
+    let r = c.hello_driving(token, Some(&d))?;
+    Ok((c, r["seat"]["generation"].as_u64().expect("a granted claim names its generation")))
+}
+
+fn console_claim(f: &Fixture, inst: char, take: bool) -> Result<(Client, u64), ClientError> {
+    console_claim_at(&f.sock, f.daemon.console_token(), inst, take)
+}
+
+/// A seat refusal's code, `data.reason` and `data.tty`.
+fn seat_refusal<T>(r: Result<T, ClientError>) -> (i64, String, String) {
+    match r {
+        Err(ClientError::Rpc { code: c, data, .. }) => {
+            let d = data.unwrap_or(Value::Null);
+            (c, d["reason"].as_str().unwrap_or("").to_string(), d["tty"].as_str().unwrap_or("").to_string())
+        }
+        Err(other) => panic!("a seat refusal was expected: {other:?}"),
+        Ok(_) => panic!("a seat refusal was expected; it was granted"),
+    }
+}
+
+fn closed(c: &mut Client) -> bool {
+    let _ = c.set_read_timeout(Some(Duration::from_secs(3)));
+    matches!(c.call("session.ping", json!({})), Err(ClientError::Closed) | Err(ClientError::Io(_)))
+}
+
+/// Wait until the daemon has seen the seat's last connection close.
+async fn until_free(f: &Fixture) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while f.daemon.seat_held().await {
+        assert!(std::time::Instant::now() < deadline, "the seat was never freed");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn turn() -> Value {
+    json!({"target": "orchestrator", "prompt": "Draft a spec"})
+}
+
+/// `specs/138a` AC-10: the app claims the seat through the console's admission, a console started while it holds it is refused
+/// `driver_seat_held` naming `app:<key name>`, which the console prints as §2.5 item 4's words; a console without `driver` attaches beside
+/// it; the app's turn commits under its generation.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_10_the_app_holds_the_seat_and_a_console_is_refused() {
+    let (f, ext, name) = driving(Duration::ZERO, &["control"]).await;
+    let (mut app, generation) = app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'a', None, false)).unwrap();
+    assert_eq!(generation, 1);
+    let refused = console_claim(&f, 'c', false);
+    let data = match &refused {
+        Err(ClientError::Rpc { data, .. }) => data.clone(),
+        _ => None,
+    };
+    assert_eq!(seat_refusal(refused), (code::DRIVER_SEAT_HELD, "driver_seat_held".to_string(), format!("app:{name}")));
+    let (tty, since) = delphi_core::seat::holder_of(data.as_ref());
+    let words = delphi_core::seat::held_at_start_text("research", &tty, &since, Some("--workspace research"));
+    assert!(words.starts_with(&format!("The desktop app ({name}) is driving \"research\" (since ")) && words.ends_with("Use the app, or take it over here with: delphi --workspace research --take."), "{words}");
+    assert_eq!(f.console().call("session.ping", json!({})).unwrap(), json!("pong"), "a console without `driver` attaches beside the seat");
+    assert_eq!(app.call("app.task_submit", turn()).unwrap()["committed"], "app.task_submit");
+    assert_eq!(*ext.acts.lock().unwrap(), [("app.task_submit".to_string(), 1)]);
+    assert!(!closed(&mut app));
+}
+
+/// `specs/138a` AC-10: a console's `--take` takes the seat from the app. A turn already committing finishes first under the app's
+/// generation (the take waits for it); the turn the app queued behind it is refused `driver_seat_lost` and never reaches the engine;
+/// the app's connection is closed, and the new driver's generation is the next one.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_10_a_console_take_fences_the_apps_queued_submit() {
+    let (f, ext, name) = driving(Duration::from_millis(300), &["control"]).await;
+    let (tx, rx) = std::sync::mpsc::channel();
+    *ext.entered.lock().unwrap() = Some(tx);
+    let (mut s, lines, generation) = raw_app_claim(&f, &name, &app_driver(f.daemon.instance(), 'a', None, false));
+    assert_eq!(generation, 1);
+    writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 2, "method": "app.task_submit", "params": turn()})).unwrap();
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let (sock, token) = (f.sock.clone(), f.daemon.console_token().to_string());
+    let take = std::thread::spawn(move || console_claim_at(&sock, &token, 'c', true));
+    std::thread::sleep(Duration::from_millis(50));
+    writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 3, "method": "app.task_submit", "params": turn()})).unwrap();
+    let answers: Vec<Value> = lines.map_while(Result::ok).map(|l| serde_json::from_str(&l).unwrap()).collect();
+    assert_eq!((answers[0]["id"].as_u64(), answers[0]["result"]["committed"].as_str()), (Some(2), Some("app.task_submit")), "the turn in flight committed before the take: {answers:?}");
+    assert_eq!((answers[1]["id"].as_u64(), answers[1]["error"]["code"].as_i64(), answers[1]["error"]["data"]["reason"].as_str()), (Some(3), Some(code::DRIVER_SEAT_LOST), Some("driver_seat_lost")), "{answers:?}");
+    let (_console, g) = take.join().unwrap().unwrap();
+    assert_eq!(g, 2);
+    assert_eq!(*ext.acts.lock().unwrap(), [("app.task_submit".to_string(), 1)], "the queued turn never reached the engine");
+    // The app reconnecting with its old generation is refused while the console holds the seat, naming the console's terminal.
+    assert_eq!(seat_refusal(app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'a', Some(1), false))), (code::DRIVER_SEAT_HELD, "driver_seat_held".to_string(), "ttys00c".to_string()));
+}
+
+/// `specs/138a` AC-10 (OD-3): there is no separate `drive` grant. A key without `control` is refused `driver_not_allowed` for `driver`
+/// or a take inside it, and `app.task_submit` and `app.seat_release` for want of the grant; with `control` and no seat, `app.task_submit`
+/// is refused `driver_seat_required`, or `driver_seat_held` naming the holder. Each refusal is recorded, and none reaches the engine.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_10_a_key_without_control_does_not_drive() {
+    let (f, ext, name) = driving(Duration::ZERO, &["answer"]).await;
+    for d in [app_driver(f.daemon.instance(), 'a', None, false), app_driver(f.daemon.instance(), 'a', None, true)] {
+        let r = app_claim(&f, &A, &name, &d);
+        assert_eq!(seat_refusal(r).0, code::DRIVER_NOT_ALLOWED);
+    }
+    assert!(!f.daemon.seat_held().await);
+    let mut s = f.session(&A, &name);
+    for m in ["app.task_submit", "app.seat_release"] {
+        match s.call(m, if m == "app.task_submit" { turn() } else { json!({}) }) {
+            Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("`control` grant"), "{m}: {message}"),
+            other => panic!("{m} without `control`: {other:?}"),
+        }
+    }
+    f.console().call("app.grant", json!({"name": name, "grant": "control"})).unwrap();
+    assert_eq!(seat_refusal(s.call("app.task_submit", turn())), (code::DRIVER_SEAT_REQUIRED, "driver_seat_required".to_string(), String::new()));
+    let (_console, _) = console_claim(&f, 'c', false).unwrap();
+    assert_eq!(seat_refusal(s.call("app.task_submit", turn())), (code::DRIVER_SEAT_HELD, "driver_seat_held".to_string(), "ttys00c".to_string()));
+    assert!(ext.acts.lock().unwrap().is_empty(), "nothing refused reached the engine");
+    let reasons: Vec<String> = f.audit.lock().unwrap().iter().filter(|(k, _)| k == "app.request").map(|(_, p)| format!("{} {}", p["method"].as_str().unwrap(), p["reason"].as_str().unwrap())).collect();
+    assert_eq!(reasons, ["app.task_submit lacks_grant", "app.seat_release lacks_grant", "app.task_submit no_seat", "app.task_submit no_seat"]);
+}
+
+/// `specs/138a` AC-10, §2.5 item 6: `app.seat_release` frees the seat and keeps the connection, which goes on as a reader; its turns
+/// then need the seat again; a console attaches without `--take`. Releasing a seat it no longer holds changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_10_seat_release_frees_the_seat() {
+    let (f, ext, name) = driving(Duration::ZERO, &["control"]).await;
+    let (mut app, _) = app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'a', None, false)).unwrap();
+    assert!(f.daemon.seat_held().await);
+    assert_eq!(app.call("app.seat_release", json!({})).unwrap()["released"], true);
+    assert!(!f.daemon.seat_held().await, "freed at once");
+    assert_eq!(app.call("session.ping", json!({})).unwrap(), json!("pong"), "the connection stays open");
+    assert_eq!(seat_refusal(app.call("app.task_submit", turn())).1, "driver_seat_required");
+    assert_eq!(app.call("app.seat_release", json!({})).unwrap()["released"], false);
+    let (_console, g) = console_claim(&f, 'c', false).expect("a console attaches without --take");
+    assert_eq!(g, 2);
+    assert!(!closed(&mut app), "the app's reader connection is not closed by the console's claim");
+    let acts: Vec<String> = ext.acts.lock().unwrap().iter().map(|(m, _)| m.clone()).collect();
+    assert_eq!(acts, ["app.seat_release", "app.seat_release"]);
+}
+
+/// `specs/138a` AC-10: two processes holding the same key are two holders, since each makes its own instance id: the second is
+/// refused `driver_seat_held` naming `app:<key name>`, or takes the seat with `take` (the app's "Take over"), which closes the first.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_10_a_second_process_with_the_same_key_is_another_holder() {
+    let (f, _, name) = driving(Duration::ZERO, &["control"]).await;
+    let (mut first, g1) = app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'a', None, false)).unwrap();
+    assert_eq!(seat_refusal(app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'b', None, false))), (code::DRIVER_SEAT_HELD, "driver_seat_held".to_string(), format!("app:{name}")));
+    assert!(!closed(&mut first), "a refused claim changes nothing for the holder");
+    let (mut second, g2) = app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'b', None, true)).unwrap();
+    assert_eq!((g1, g2), (1, 2));
+    assert!(closed(&mut first), "a take closes the old holder's connection");
+    assert_eq!(second.call("session.ping", json!({})).unwrap(), json!("pong"));
+}
+
+/// `specs/138a` AC-10, the daemon's half of §2.5 item 3 (the app's half, sending no `driver` after a sleep or a restart until the
+/// operator sends a turn, is D2's): a reconnect of the same instance reclaims the seat at its generation while no one else held it
+/// (136-A1 F1); once a console held it since, the app's old generation is refused `driver_seat_lost`; a restarted app (a new instance,
+/// no generation) is a fresh claim, and a generation from another daemon is no generation and implies no take.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_10_no_reclaim_after_sleep_or_restart() {
+    let (f, _, name) = driving(Duration::ZERO, &["control"]).await;
+    let me = f.daemon.instance().to_string();
+    let (app, g1) = app_claim(&f, &A, &name, &app_driver(&me, 'a', None, false)).unwrap();
+    drop(app);
+    until_free(&f).await;
+    let (app, g) = app_claim(&f, &A, &name, &app_driver(&me, 'a', Some(g1), false)).expect("a reconnect reclaims while no one else held it");
+    assert_eq!(g, g1);
+    drop(app);
+    until_free(&f).await;
+    let (console, g2) = console_claim(&f, 'c', false).unwrap();
+    assert_eq!(g2, g1 + 1);
+    drop(console);
+    until_free(&f).await;
+    assert_eq!(seat_refusal(app_claim(&f, &A, &name, &app_driver(&me, 'a', Some(g1), false))).1, "driver_seat_lost");
+    let (holder, _) = console_claim(&f, 'c', false).unwrap();
+    let mut elsewhere = app_driver(&me, 'b', Some(g2), false);
+    elsewhere["daemon"] = json!("e".repeat(32));
+    assert_eq!(seat_refusal(app_claim(&f, &A, &name, &elsewhere)).1, "driver_seat_held", "another daemon's generation does not take");
+    drop(holder);
+    until_free(&f).await;
+    let (_app, g3) = app_claim(&f, &A, &name, &app_driver(&me, 'b', None, false)).expect("a restarted app is a fresh claim");
+    assert_eq!(g3, g2 + 1);
+}
+
+/// `specs/138a` AC-10, §2.1 item 4: `delphi app revoke` closes a connection holding the seat and the seat is free afterwards; taking
+/// `control` away does the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_10_revoke_frees_the_seat() {
+    let (f, _, name) = driving(Duration::ZERO, &["control"]).await;
+    let (mut app, _) = app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'a', None, false)).unwrap();
+    f.console().call("app.revoke", json!({"name": name})).unwrap();
+    assert!(closed(&mut app));
+    until_free(&f).await;
+    let other = f.pair(&B);
+    f.console().call("app.grant", json!({"name": other, "grant": "control"})).unwrap();
+    let (mut app, _) = app_claim(&f, &B, &other, &app_driver(f.daemon.instance(), 'b', None, false)).unwrap();
+    f.console().call("app.grant", json!({"name": other, "grant": "control", "remove": true})).unwrap();
+    assert!(closed(&mut app));
+    until_free(&f).await;
+    console_claim(&f, 'c', false).expect("the seat is free for a console");
+}
+
+/// `specs/138a` AC-10, 136-A1 F2 for the app: a turn stalled between its generation check and its write while a console takes the seat
+/// either commits before the take (which waits for it) or is refused after it; it never commits under the console's generation. 100 runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_10_app_submit_fenced_across_take() {
+    let (f, ext, name) = driving(Duration::from_millis(20), &["control"]).await;
+    for run in 0..100u64 {
+        ext.acts.lock().unwrap().clear();
+        let (tx, rx) = std::sync::mpsc::channel();
+        *ext.entered.lock().unwrap() = Some(tx);
+        let (mut a, g1) = app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'a', None, false)).unwrap();
+        let commit = std::thread::spawn(move || a.call("app.task_submit", turn()));
+        let stalled = run % 2 == 0;
+        if stalled {
+            rx.recv_timeout(Duration::from_secs(5)).expect("the turn reached its stall");
+        } else {
+            std::thread::sleep(Duration::from_micros(run * 37 % 3000));
+        }
+        let (sock, token) = (f.sock.clone(), f.daemon.console_token().to_string());
+        let (console, g2) = std::thread::spawn(move || console_claim_at(&sock, &token, 'c', true)).join().unwrap().unwrap();
+        let r = commit.join().unwrap();
+        let acts = ext.acts.lock().unwrap().clone();
+        assert!(acts.iter().all(|(_, g)| *g == g1), "run {run}: a turn committed under the console's generation {g2}: {acts:?}");
+        match r {
+            Ok(_) => assert_eq!(acts, vec![("app.task_submit".to_string(), g1)], "run {run}"),
+            Err(ClientError::Rpc { code: c, .. }) => assert_eq!((c, acts.len()), (code::DRIVER_SEAT_LOST, 0), "run {run}"),
+            Err(_) => assert!(acts.is_empty(), "run {run}: closed before it was read, and never committed"),
+        }
+        if stalled {
+            assert_eq!(acts.len(), 1, "run {run}: a turn already past its check finishes first, and the take waits for it");
+        }
+        assert_eq!(f.daemon.seat_generation(), g2);
+        drop(console);
+        until_free(&f).await;
+    }
+}
+
+/// `specs/138a` AC-12: with both grants, with and without the seat, the app socket refuses every console method that changes the
+/// workspace or the keys: none reaches the engine, which would answer any of them.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_12_the_seat_and_both_grants_reach_no_console_method() {
+    let (f, ext, name) = driving(Duration::ZERO, &["answer", "control"]).await;
+    let mut methods = vec!["ratify.apply", "settings.set", "budget.set", "permissions.set", "mission.rewind", "approval.resolve", "task.submit", "auth.issue", "daemon.shutdown"];
+    methods.extend(delphi_core::server::APP_ADMIN_METHODS);
+    let mut reader = f.session(&A, &name);
+    let (mut driver, _) = app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'a', None, false)).unwrap();
+    for (who, c) in [("without the seat", &mut reader), ("with the seat", &mut driver)] {
+        for m in &methods {
+            let r = c.call(m, json!({"name": name, "grant": "control", "target": "orchestrator", "prompt": "x"}));
+            assert!(matches!(rpc_code(r), Some(code::FORBIDDEN | code::METHOD_NOT_FOUND)), "{m} {who}");
+        }
+        assert_eq!(c.call("session.ping", json!({})).unwrap(), json!("pong"), "{who}");
+    }
+    assert!(ext.calls.lock().unwrap().is_empty() && ext.acts.lock().unwrap().is_empty(), "no console method reached the engine");
+    assert!(f.daemon.seat_held().await);
+    assert_eq!(f.keys()[0].grants, ["read", "request", "answer", "control"], "no grant changed");
+}
+
+/// `specs/138a` AC-10, red-team P2 on D1: a revoke, or `control` taken away, while an `app.task_submit` is committing ends the session,
+/// but the turn's fence goes with the work: the seat is freed, and a console's take gets the next generation, only once the turn has
+/// committed, so the turn never commits under that generation or later.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_10_a_revoke_during_a_submit_keeps_the_fence() {
+    for revoke in [true, false] {
+        let (f, ext, name) = driving(Duration::from_millis(300), &["control"]).await;
+        let (tx, rx) = std::sync::mpsc::channel();
+        *ext.entered.lock().unwrap() = Some(tx);
+        let (mut s, _lines, generation) = raw_app_claim(&f, &name, &app_driver(f.daemon.instance(), 'a', None, false));
+        writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 2, "method": "app.task_submit", "params": turn()})).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        if revoke {
+            f.console().call("app.revoke", json!({"name": name})).unwrap();
+        } else {
+            f.console().call("app.grant", json!({"name": name, "grant": "control", "remove": true})).unwrap();
+        }
+        let (sock, token) = (f.sock.clone(), f.daemon.console_token().to_string());
+        let (_console, g) = tokio::task::spawn_blocking(move || console_claim_at(&sock, &token, 'c', true)).await.unwrap().unwrap();
+        assert_eq!(g, generation + 1, "revoke {revoke}");
+        assert_eq!(*ext.acts.lock().unwrap(), [("app.task_submit".to_string(), generation)], "revoke {revoke}: the turn committed under its own generation, before the take");
+    }
 }

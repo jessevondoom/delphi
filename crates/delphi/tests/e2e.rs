@@ -838,6 +838,44 @@ fn specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old
     kill_daemon(pid);
 }
 
+/// specs/138a AC-10 (pty): while the desktop app holds the driver seat, a console started for the workspace is refused with §2.5
+/// item 4's words, naming the app's key and the take command, and exit code 4. The key is put on record as pairing leaves one, with
+/// `control`; the app's side is a raw connection that proves it and claims the seat in `app.hello`, as slice D2's bridge will.
+#[test]
+fn spec_138a_ac_10_console_refused_while_app_drives() {
+    use delphi_core::app_keys::{test_sign, AppKey, KeyStore};
+    use delphi_core::client::Client;
+    let m = mock(vec![reply_text("unused")]);
+    let e = setup(m.port);
+    // A console starts the daemon; when it quits, the daemon runs on and the seat is free.
+    let mut a = PtyConsole::start(&e.home, &["chat", "--plain", "--workspace", "e2e"], 30, 140);
+    a.wait_for("/help for commands");
+    let pid = pid_in(&a.everything());
+    a.type_keys("/quit\r");
+    assert_eq!(a.wait_exit(), 0);
+    let seed = [7u8; 32];
+    let now = delphi_core::time::now_rfc3339();
+    let key = AppKey { name: "app-7f3a2c".into(), public_key: test_sign(&seed, &"0".repeat(64), &"0".repeat(32), 1, "/s").0, paired_at: now.clone(), last_used: now, app_version: "0.0.0".into(), grants: vec!["read".into(), "request".into(), "control".into()], update_auto: false };
+    KeyStore::at(&e.home).save(&[key]).unwrap();
+    let app_sock = delphi_core::spawn::layout(&e.home, &e.ws).unwrap().app_sock;
+    let mut app = Client::connect(&app_sock).unwrap();
+    app.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let ch = app.next_notification().unwrap();
+    let (_, signature) = test_sign(&seed, ch["params"]["nonce"].as_str().unwrap(), ch["params"]["instance"].as_str().unwrap(), 1, &app_sock.to_string_lossy());
+    let hello = app.call("app.hello", json!({"name": "app-7f3a2c", "signature": signature, "protocol_version": 1, "driver": {"instance": "a".repeat(32)}})).unwrap();
+    assert!(hello["seat"]["generation"].as_u64().is_some(), "{hello}");
+
+    let b = PtyConsole::start(&e.home, &["chat", "--plain", "--workspace", "e2e"], 30, 140);
+    b.wait_for("Use the app, or take it over here with");
+    let out = b.everything();
+    assert!(out.contains("The desktop app (app-7f3a2c) is driving \"e2e\" (since ") && out.contains("take it over here with: delphi --workspace e2e --home "), "{out}");
+    assert!(!out.contains("/help for commands"), "nothing is drawn: {out}");
+    assert_eq!(b.wait_exit(), 4);
+    assert_eq!(app.call("session.ping", json!({})).unwrap(), json!("pong"), "the app still holds its connection");
+    drop(app);
+    kill_daemon(pid);
+}
+
 /// specs/136 AC-3, the full-screen console as the holder: a second full-screen console and a plain one beside it are each refused
 /// with the words and code 4, and the second full-screen one does not fall back to the inline console.
 #[test]
