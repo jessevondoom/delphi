@@ -29,10 +29,10 @@ required_permissions:
 
 This skill is advice. It grants no permission: the builder still cannot merge to the base branch or run `gh pr merge`.
 
-Sources: git 2.40.0 manual pages read on the machine that wrote this (`git-merge-tree`, `git-revert`, `git-branch`, `git-worktree`, and `merge.conflictStyle` in `git-config`); two behaviours tested in a scratch repository on git 2.40.0 on 2026-11-07 (marked "tested" below); one observation from this repository's own history (marked "observed"). The Pro Git book and GitHub's merge-queue documentation were not fetched. See Unverified.
+Sources: git 2.40.0 manual pages read on the machine that wrote this (`git-merge-tree`, `git-revert`, `git-branch`, `git-worktree`, and `merge.conflictStyle` in `git-config`); two behaviours tested in a scratch repository on git 2.40.0 on 2026-11-07 (marked "tested" below). What happened in this repository's own history is in the builder's lessons, looked up by topic: `query_memory` with role `builder`, facet `lessons` and the query `merge` (`specs/106` §14.4). The Pro Git book and GitHub's merge-queue documentation were not fetched. See Unverified.
 
 ## First principles
-- This repository merges pull requests with **merge commits** ("Merge pull request #N"). Do not rebase a branch that has been pushed or has a PR; do not force-push. Why (observed 2026-12-02): a pushed branch that was rewritten had already been built on by other branches; its old commits stayed in their history, and four pull requests were refused as two-spec bundles.
+- This repository merges pull requests with **merge commits** ("Merge pull request #N"). Do not rebase a branch that has been pushed or has a PR; do not force-push: other branches may already be built on it (lesson topic `merge`).
 - **Update a branch only when it conflicts with its base** (`gh pr view <PR> --json mergeStateStatus` reads `DIRTY`) **or breaks after a merge.** Behind alone means do nothing: GitHub's strict mode is off (`specs/094` §20.2), so a pull request merges on its own green CI, and a needless update only spends a CI run.
 - When you do update, merge the base **into** the branch: `git fetch origin`, then `git merge origin/<base>`. Push the result as an ordinary commit.
 - One worktree, one branch. Work only in your own worktree; never touch another.
@@ -41,14 +41,14 @@ Sources: git 2.40.0 manual pages read on the machine that wrote this (`git-merge
 1. `git fetch origin`, then dry-run: `git merge-tree --write-tree HEAD origin/<base>`. It changes neither work tree nor index. Exit 0 is clean, 1 is conflicted, anything else is an error. Do not read an empty file list as clean; read the exit status (git-merge-tree(1), OUTPUT; tested on git 2.40.0: a conflicting pair exited 1, a clean pair exited 0). Add `--name-only` for just the paths.
 2. Merge for real: `git merge origin/<base>`. List the unmerged paths with `git diff --name-only --diff-filter=U`; see each side's commits with `git log --merge -p -- <path>`.
 3. Optional: `git config merge.conflictStyle zdiff3` (this worktree only) shows the original text between `|||||||` and `=======`, which makes it clear what each side changed (git-config(1) `merge.conflictStyle`; `zdiff3` needs git 2.35 or later).
-4. `gh pr checks` printing nothing on a PR usually means GitHub could not build the merge ref because the PR conflicts, so no checks ran. Fix the conflict and push; the checks start by themselves. (Observed 2026-11-07 on PR #552: `gh pr checks` printed "no checks reported" while `gh pr view` showed `mergeStateStatus: DIRTY` and `mergeable: CONFLICTING`; after the base was merged into the branch and pushed, all five jobs started. GitHub's documentation was not consulted, so treat the cause as the likely one, not a proven one.) Check `gh pr view <PR> --json mergeable,mergeStateStatus` before concluding that CI is simply not configured.
+4. `gh pr checks` printing nothing on a PR usually means GitHub could not build the merge ref because the PR conflicts, so no checks ran. Fix the conflict and push; the checks start by themselves (lesson topic `merge`; GitHub's documentation was not consulted, so treat the cause as the likely one, not a proven one). Check `gh pr view <PR> --json mergeable,mergeStateStatus` before concluding that CI is simply not configured.
 
 ## Decision table
 Conflicts this repository has actually had. Resolve, then run the gates (below) every time.
 
 | Situation | Do | Never |
 | :-- | :-- | :-- |
-| Two branches both appended to the end of one file, e.g. a ledger or a list (slices are not one: each is its own file under `missions/2026-10-23-foundational-design/tracker/<spec>/`, and `spec-tracker.md` takes no slice rows since `specs/135` §14.14) | Keep both additions, in order. A table row stays directly under its own table, with no blank line or text between rows. | Keep one side; leave a row stranded below prose. |
+| Two branches both appended to the end of one file, e.g. a ledger or a list (slices are not one: each is its own tracker file, lesson topic `tracker`) | Keep both additions, in order. A table row stays directly under its own table, with no blank line or text between rows. | Keep one side; leave a row stranded below prose. |
 | A module or import list, e.g. `crates/delphi-engine/src/lib.rs` | Keep both `mod` / `use` lines (sorted as the file sorts them), then build. | Keep one side, or leave markers in. |
 | A generated file: `docs/reference/*` and anything else AGENTS.md lists as generated | Take either side to clear the markers, then regenerate with the AGENTS.md commands (`docs cli`, `docs man`, `docs catalog`) and commit the regenerated output. | Hand-merge the text. |
 | `Cargo.lock` | Take the base's version (`git checkout --theirs Cargo.lock` during a merge of the base into your branch; `--theirs` is the side being merged in; tested on git 2.40.0: merging `main` into a feature branch, `--theirs` gave `main`'s content and `--ours` the feature's). If a manifest changed on your branch, let cargo re-resolve (`cargo metadata` or a build), then check the lock diff is only what you meant. Build with `--locked`. | Hand-edit the lock, or run `cargo update`. |
@@ -56,7 +56,7 @@ Conflicts this repository has actually had. Resolve, then run the gates (below) 
 | A semantic conflict: both sides changed meaning (same function, same rule, same name, different intent) | Stop. Read both intents (`git log --merge`, the specs). Write the combined behaviour by hand, with a test. If the intents cannot both hold, mark needs-human. | Pick a side by file (`-X ours`, `-X theirs`, `checkout --ours` on code). |
 | Branch is only behind, no conflict, nothing broken | Nothing. It merges as it is (`specs/094` §20.2). | Merge the base in "to be safe"; rebase. |
 | A pull request conflicts and the conflict is only in `compiled/` or `compiled/groups.toml` | Run `delphi merge refresh <PR>` in the repository: it merges the base in, settles those two by rule, reruns the spec compile and pushes one plain commit. Resolve by hand only what it refused (its `refresh-refused` entry names the paths; `delphi merge fix <PR>` hands that to you). | Hand-merge `compiled/specs/`; force-push. |
-| Two branches each added a spec (or any input of a generated file); the merge is clean, but a generated line both changed the same way is now stale (observed 2026-11-20: both sides changed a count from 136 to 137, the merge said 137 with 138 specs) | Always rerun the generator after merging the base in, conflict or not (`delphi specs compile`, then `delphi specs compile --check`; `refresh` does this), and commit its output. | Trust "clean" for a generated file. |
+| Two branches each added a spec (or any input of a generated file); the merge is clean, but a generated line both changed the same way is now stale (lesson topic `merge`) | Always rerun the generator after merging the base in, conflict or not (`delphi specs compile`, then `delphi specs compile --check`; `refresh` does this), and commit its output. | Trust "clean" for a generated file. |
 | A file deleted on one side and edited on the other, or a rename | Decide with the owning commit's message in hand; if unsure, needs-human. | Re-add the file to make the conflict go away. |
 | Your pull request was in a rollup (`delphi merge` on two or more, batching by default, or `--auto --batch`) and has a `rollup-red` or `rollup-refused` entry | `delphi merge fix <PR>` hands it to you: reproduce on your own branch with the current base merged in (for "red together, green apart", also with the other pull requests the entry names), fix it there with ordinary commits, run the gates, push, then `delphi merge fix <PR> --done`. The next batch takes it again. | Push to a `delphi-rollup/*` branch, edit or reopen a rollup, or queue one. |
 
@@ -68,7 +68,7 @@ Conflicts this repository has actually had. Resolve, then run the gates (below) 
 Say which stop applied, the files, and what you tried. Leave the merge uncommitted or abort with `git merge --abort`; abort only a merge you started.
 
 ## Safety rules
-- Never `git push --force` or `--force-with-lease` to a shared branch, or to any pushed branch. Other branches may already be built on it, and a rewrite leaves its old commits in theirs (2026-12-02: four pull requests refused as two-spec bundles).
+- Never `git push --force` or `--force-with-lease` to a shared branch, or to any pushed branch. Other branches may already be built on it, and a rewrite leaves its old commits in theirs (lesson topic `merge`).
 - Never `git reset --hard` or `git checkout .` in a worktree holding uncommitted work you did not make.
 - Never delete a branch whose commits are not in the base.
 - Never touch another worktree.
@@ -101,5 +101,5 @@ The branch contains the base, the gates pass with output read, the push was an o
 Written from general knowledge, not checked against the manual pages or a live test while writing this; confirm before relying on any of it:
 - the `git rerere`, `git rebase` and `git reflog` advice (those manual pages were not read);
 - `zdiff3` needing git 2.35 or later;
-- GitHub merge-queue behaviour, and the cause of an empty `gh pr checks` beyond the one observation above;
+- GitHub merge-queue behaviour, and the cause of an empty `gh pr checks` beyond the one observation in the lessons;
 - anything on a git older than 2.38 (`git merge-tree --write-tree` does not exist before then).
