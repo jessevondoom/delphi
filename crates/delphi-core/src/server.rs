@@ -392,7 +392,8 @@ pub struct Daemon {
     app_audit: Mutex<Option<AppAudit>>,
     /// The driver seat (`specs/136` §3.2). Claims and takes hold it for writing; a fenced commit holds it for reading for the whole
     /// call, so every commit is ordered before or after each take (136-A1 F2).
-    seat: tokio::sync::RwLock<Seat>,
+    /// Shared, so a fence can be held as an owned guard by work spawned apart from its session (`app_act`).
+    seat: Arc<tokio::sync::RwLock<Seat>>,
     /// The seat's generation, readable without the lock (by a commit that already holds it for reading).
     seat_gen: AtomicU64,
 }
@@ -467,7 +468,7 @@ impl Daemon {
             shutdown: Notify::new(),
             stopped: AtomicBool::new(false),
             extension: Mutex::new(None),
-            seat: tokio::sync::RwLock::new(Seat::default()),
+            seat: Arc::new(tokio::sync::RwLock::new(Seat::default())),
             seat_gen: AtomicU64::new(0),
         }))
     }
@@ -892,8 +893,8 @@ impl Daemon {
                 }
                 Ok(g.generation)
             }
-            Err(Refusal::Held(h)) => Err(refused(code::DRIVER_SEAT_HELD, "driver_seat_held", "another console holds the driver seat", json!({"pid": h.pid, "tty": h.tty, "since": h.since}))),
-            Err(Refusal::Lost) => Err(refused(code::DRIVER_SEAT_LOST, "driver_seat_lost", "another console held the driver seat since", json!({}))),
+            Err(Refusal::Held(h)) => Err(refused(code::DRIVER_SEAT_HELD, "driver_seat_held", "another client holds the driver seat", json!({"pid": h.pid, "tty": h.tty, "since": h.since}))),
+            Err(Refusal::Lost) => Err(refused(code::DRIVER_SEAT_LOST, "driver_seat_lost", "another client held the driver seat since", json!({}))),
         }
     }
 
@@ -1512,19 +1513,35 @@ impl Daemon {
     /// revoke that drops the session does not cut a write in half. `app.daemon_stop` (`specs/138a` §2.1 item 6, §2.3 item 2) goes on to
     /// `dispatch_builtin`, and so to `daemon.shutdown`, only once the extension has read the key's grants again and written `app.request`.
     /// `app.seat_release` (`specs/138a` §2.5 item 6) frees the seat here, after the same check and record, and keeps the connection.
-    async fn app_act(&self, req: Request, key: String, client_id: u64, peer: &Peer) -> Response {
+    /// `fence` is the seat's read guard for a fenced method (`app.task_submit`): it moves into the spawned work, so a revoke that drops
+    /// the session cannot let the seat be freed or taken (both need the write lock) while the act is still committing.
+    async fn app_act(&self, req: Request, key: String, client_id: u64, peer: &Peer, fence: Option<tokio::sync::OwnedRwLockReadGuard<Seat>>) -> Response {
         let id = req.id.clone();
         let Some(ext) = self.extension.lock().unwrap().clone() else { return Response::err(id, code::METHOD_NOT_FOUND, "unknown method") };
         let (method, params) = (req.method.clone(), req.params.clone());
-        let work = tokio::spawn(async move { ext.app_act(&key, &method, params).await });
+        let work = tokio::spawn(async move {
+            let out = ext.app_act(&key, &method, params).await;
+            drop(fence);
+            out
+        });
         match work.await {
             Ok(Some(Ok(_))) if req.method == "app.daemon_stop" => self.dispatch_builtin(req, Scope::App, client_id),
             Ok(Some(Ok(mut v))) if req.method == "app.seat_release" => {
+                // Rechecked under the write lock: a take that ran since the fence's check has already unbound this connection, and
+                // then nothing was released here (red-team P3).
                 let held = peer.driver.lock().unwrap().take();
-                if held.is_some() {
-                    self.seat.write().await.release(client_id);
-                }
-                v["released"] = json!(held.is_some());
+                let released = match held {
+                    Some(generation) => {
+                        let mut seat = self.seat.write().await;
+                        let current = seat.current(client_id, generation);
+                        if current {
+                            seat.release(client_id);
+                        }
+                        current
+                    }
+                    None => false,
+                };
+                v["released"] = json!(released);
                 Response::ok(id, v)
             }
             Ok(Some(Ok(v))) => Response::ok(id, v),
@@ -1558,11 +1575,11 @@ impl Daemon {
         // reading from its generation check to the end of its commit, so a take waits for it, or it is refused after the take.
         // A driver connection that is no longer bound at the seat's generation is answered nothing else.
         let driving = *peer.driver.lock().unwrap();
-        let _fence = match driving {
+        let mut fence = match driving {
             Some(generation) => {
-                let seat = self.seat.read().await;
+                let seat = self.seat.clone().read_owned().await;
                 if !seat.current(client_id, generation) {
-                    return seat_error(id, code::DRIVER_SEAT_LOST, "driver_seat_lost", "another console holds the driver seat now", json!({}));
+                    return seat_error(id, code::DRIVER_SEAT_LOST, "driver_seat_lost", "another client holds the driver seat now", json!({}));
                 }
                 seat::FENCED.contains(&req.method.as_str()).then_some(seat)
             }
@@ -1585,7 +1602,10 @@ impl Daemon {
                 }
                 return Response::err(id, code::FORBIDDEN, &why);
             }
-            // `app.task_submit` needs the seat from its first release (`specs/138a` §2.5 item 5): without it, refused naming who holds it.
+            // `app.task_submit` needs the seat from its first release (`specs/138a` §2.5 item 5): without it, refused naming who holds it
+            // (`driver_seat_held`). A connection that never claimed it, with the seat free, gets `driver_seat_required`, the F4 list's
+            // refusal: §2.5 item 5 names only `held` and `lost`, and `lost` would say someone took it (a spec-wording follow-up). The app
+            // never answers `driver_seat_required` by sending `driver` on its own: it claims only on the operator's action (OD-6, D2).
             if driving.is_none() && seat::seat_required_now(&req.method, self.cfg.seat_required) {
                 self.audit(APP_REQUEST_EVENT, json!({"name": peer.app.as_deref().unwrap_or(""), "method": req.method, "state": "refused", "reason": "no_seat"}));
                 return match self.seat.read().await.holder() {
@@ -1606,7 +1626,7 @@ impl Daemon {
         // extension's own entry that skips only the rate tally. From any other socket they do not exist.
         if app_keys::is_act_method(&req.method) {
             return match (scope, peer.app.as_deref()) {
-                (Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id, peer).await,
+                (Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id, peer, fence.take()).await,
                 _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
             };
         }

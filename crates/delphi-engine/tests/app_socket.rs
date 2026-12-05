@@ -1741,3 +1741,27 @@ async fn spec_138a_ac_12_the_seat_and_both_grants_reach_no_console_method() {
     assert!(f.daemon.seat_held().await);
     assert_eq!(f.keys()[0].grants, ["read", "request", "answer", "control"], "no grant changed");
 }
+
+/// `specs/138a` AC-10, red-team P2 on D1: a revoke, or `control` taken away, while an `app.task_submit` is committing ends the session,
+/// but the turn's fence goes with the work: the seat is freed, and a console's take gets the next generation, only once the turn has
+/// committed, so the turn never commits under that generation or later.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_10_a_revoke_during_a_submit_keeps_the_fence() {
+    for revoke in [true, false] {
+        let (f, ext, name) = driving(Duration::from_millis(300), &["control"]).await;
+        let (tx, rx) = std::sync::mpsc::channel();
+        *ext.entered.lock().unwrap() = Some(tx);
+        let (mut s, _lines, generation) = raw_app_claim(&f, &name, &app_driver(f.daemon.instance(), 'a', None, false));
+        writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 2, "method": "app.task_submit", "params": turn()})).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        if revoke {
+            f.console().call("app.revoke", json!({"name": name})).unwrap();
+        } else {
+            f.console().call("app.grant", json!({"name": name, "grant": "control", "remove": true})).unwrap();
+        }
+        let (sock, token) = (f.sock.clone(), f.daemon.console_token().to_string());
+        let (_console, g) = tokio::task::spawn_blocking(move || console_claim_at(&sock, &token, 'c', true)).await.unwrap().unwrap();
+        assert_eq!(g, generation + 1, "revoke {revoke}");
+        assert_eq!(*ext.acts.lock().unwrap(), [("app.task_submit".to_string(), generation)], "revoke {revoke}: the turn committed under its own generation, before the take");
+    }
+}

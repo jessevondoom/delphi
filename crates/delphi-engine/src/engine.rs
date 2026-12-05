@@ -971,6 +971,8 @@ impl Engine {
     }
 
     async fn start_task(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str, announce: bool, parent: Option<Span>) -> Result<TaskOutcome, EngineError> {
+        // Taken out first, so a task that fails before its `task.created` leaves nothing behind in the map.
+        let by = self.task_by.lock().unwrap().remove(&readonly_key(&m.id, &task_id));
         self.reconcile_bundles(m).await?;
         self.reconcile_xenia(m).await?;
         let operator_task = parent.is_none();
@@ -1055,7 +1057,7 @@ impl Engine {
             let readonly = self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id));
             let ceiling = parent.as_ref().map(|p| p.ceiling()).unwrap_or(delphi_core::provenance::Tier::L5);
             let mut created = EventEnvelope::new(&m.id, "task.created", json!({"prompt": prompt, "target": target, "bundle_agent": bundle_agent, "source": if operator_task { "operator" } else if readonly { "host" } else { "timer" }, "ceiling": ceiling.as_str(), "readonly": readonly}));
-            if let Some(by) = self.task_by.lock().unwrap().remove(&readonly_key(&m.id, &task_id)) {
+            if let Some(by) = &by {
                 created.payload["by"] = json!(by);
             }
             created.task_id = Some(task_id.clone());

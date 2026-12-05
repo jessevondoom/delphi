@@ -412,7 +412,8 @@ impl EngineService {
             // `specs/138a` §2.5 item 5: the console's `task.submit`, with its checks, `by` the key. The server has already checked the
             // seat and holds its fence until this returns. The record names the role, never the prompt.
             "app.task_submit" => match (&params["target"], &params["prompt"]) {
-                (Value::String(target), Value::String(_)) => (json!({"target": target}), self.task_submit_by(&json!({"target": target, "prompt": params["prompt"]}), Some(by)).await),
+                // The record keeps at most 64 characters of the role's name: it is an id, and a long one is refused by the checks anyway.
+                (Value::String(target), Value::String(_)) => (json!({"target": target.chars().take(64).collect::<String>()}), self.task_submit_by(&json!({"target": target, "prompt": params["prompt"]}), Some(by)).await),
                 _ => bad("`app.task_submit` takes a `target` role and a `prompt`, both strings"),
             },
             // §2.5 item 6: the server frees the seat after this answer; here the grant is read and the record written.
