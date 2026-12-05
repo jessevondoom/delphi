@@ -148,59 +148,42 @@ pub(crate) fn write_registry(ws_dir: &Path, registry: &ProjectRegistry) -> Resul
     delphi_core::lock::write_atomic(&path, &bytes).with_context(|| format!("installing {}", path.display()))
 }
 
-/// How long a registry writer waits for another one before it gives up (`specs/058` §23.2 R6).
-const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// The home-level registry lock, `<home>/workspaces/.projects.lock` (`specs/058` §23.2 R6).
-pub(crate) fn home_lock_path(ws_dir: &Path) -> PathBuf {
-    ws_dir.parent().unwrap_or(ws_dir).join(".projects.lock")
-}
-
-/// Both registry locks, held until dropped (`specs/058` §23.2 R6). Every writer of `projects.json` or of `config.toml`'s project
-/// list takes them, the home-level lock first and always in that order, so the copy check of a relink sees no workspace's registry
-/// change under it. A process takes them once per write: the `*_locked` functions below never lock again.
-pub struct RegistryLock {
-    _home: fs::File,
-    _ws: fs::File,
-}
-
-fn flock_file(path: &Path) -> Result<fs::File> {
-    use std::os::fd::AsRawFd;
-    use std::os::unix::fs::OpenOptionsExt;
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    }
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(path)
-        .with_context(|| format!("opening the lock {}", path.display()))?;
-    let start = std::time::Instant::now();
-    loop {
-        // SAFETY: flock on a descriptor this function owns.
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Ok(file);
-        }
-        let e = std::io::Error::last_os_error();
-        if e.raw_os_error() != Some(libc::EWOULDBLOCK) {
-            return Err(e).with_context(|| format!("locking {}", path.display()));
-        }
-        if start.elapsed() > LOCK_WAIT {
-            bail!("another Delphi command has held {} for {}s; try again when it has finished", path.display(), LOCK_WAIT.as_secs());
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
-}
+/// Both registry locks (`specs/058` §23.2 R6), from `delphi_core::registry_lock`: the home-level lock first, then the workspace's.
+/// Every writer of `projects.json` or `config.toml` takes them; the `*_locked` functions below never lock again.
+pub use delphi_core::registry_lock::RegistryLock;
 
 /// Take the home-level lock, then the workspace's `<ws>/local/projects.lock` (`specs/058` §23.2 R6).
 pub fn lock_registries(ws_dir: &Path) -> Result<RegistryLock> {
-    let home = flock_file(&home_lock_path(ws_dir))?;
-    let ws = flock_file(&ws_dir.join("local/projects.lock"))?;
-    Ok(RegistryLock { _home: home, _ws: ws })
+    delphi_core::registry_lock::lock_registries(ws_dir).map_err(|e| anyhow::anyhow!(e))
+}
+
+/// The largest relink journal read; a larger file is not a journal.
+pub(crate) const JOURNAL_MAX: u64 = 64 * 1024;
+
+/// A small file read without following a link or blocking on a pipe: a regular file of at most `max` bytes (red-team P3 #6).
+/// `None` when there is no entry at that name.
+pub(crate) fn read_small(path: &Path, max: u64) -> Result<Option<Vec<u8>>> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = match fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.raw_os_error() == Some(libc::ELOOP) => bail!("{} is a symbolic link", path.display()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let meta = file.metadata().with_context(|| format!("reading {}", path.display()))?;
+    if !meta.is_file() {
+        bail!("{} is not a regular file", path.display());
+    }
+    if meta.len() > max {
+        bail!("{} is larger than {max} bytes", path.display());
+    }
+    let mut bytes = Vec::new();
+    file.take(max + 1).read_to_end(&mut bytes).with_context(|| format!("reading {}", path.display()))?;
+    if bytes.len() as u64 > max {
+        bail!("{} is larger than {max} bytes", path.display());
+    }
+    Ok(Some(bytes))
 }
 
 /// The journal of a relink that has not finished (`specs/058` §23.2 R6).
@@ -215,10 +198,12 @@ pub(crate) fn pending_journal_id(ws_dir: &Path) -> Result<Option<String>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("checking {}", path.display())),
         Ok(_) => {
-            let id = fs::read(&path)
+            // Any entry at the name counts as pending; its id is read only from a small regular file.
+            let id = read_small(&path, JOURNAL_MAX)
                 .ok()
+                .flatten()
                 .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-                .and_then(|v| v.pointer("/binding/id").and_then(|i| i.as_str()).map(String::from));
+                .and_then(|v| v.pointer("/binding/id").and_then(|i| i.as_str()).filter(|i| i.len() == 32 && i.bytes().all(|c| c.is_ascii_hexdigit())).map(String::from));
             Ok(Some(id.unwrap_or_else(|| "(unreadable journal)".into())))
         }
     }
@@ -382,12 +367,26 @@ pub fn clone_project(ws_dir: &Path, root: &Path) -> Result<ProjectRecord> {
     }
     let new_id = new_project_id()?;
     let new_name = root.file_name().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| "project".into());
-    let new_record = ProjectRecord { project_id: new_id.clone(), root: root.clone(), display_name: new_name, created_unix: unix_now(), private: false };
+    // A copy of a private project is private too (`specs/115` §2 item 2): its research is the same research (red-team P2-3).
+    let new_record = ProjectRecord { project_id: new_id.clone(), root: root.clone(), display_name: new_name, created_unix: unix_now(), private: source.private };
     // `specs/058` §23.2 R5: replaced by rename, so a marker hardlinked to the original project's is never written through.
     delphi_core::project_marker::write(&root, &new_id).with_context(|| format!("writing project marker {}", marker.display()))?;
     registry.projects.insert(new_record.project_id.clone(), new_record.clone());
-    if let Err(e) = add_project_path_locked(ws_dir, &root).and_then(|()| write_registry(ws_dir, &registry)) {
+    let mut listed = false;
+    let done = add_project_path_locked(ws_dir, &root).and_then(|added| {
+        listed = added;
+        #[cfg(test)]
+        if CLONE_REGISTRY_FAULT.with(|f| f.get()) {
+            bail!("injected fault before the registry write");
+        }
+        write_registry(ws_dir, &registry)
+    });
+    if let Err(e) = done {
+        // Undo both: the marker goes back to the original id, and an entry this call added to `config.toml` is removed (P3 #10).
         let _ = delphi_core::project_marker::write(&root, old_id);
+        if listed {
+            let _ = remove_project_path_locked(ws_dir, &root);
+        }
         return Err(e);
     }
     Ok(new_record)
@@ -398,14 +397,36 @@ pub fn clone_project(ws_dir: &Path, root: &Path) -> Result<ProjectRecord> {
 #[cfg(test)]
 pub fn add_project_path(ws_dir: &Path, root: &Path) -> Result<()> {
     let _lock = writer_lock(ws_dir)?;
-    add_project_path_locked(ws_dir, root)
+    add_project_path_locked(ws_dir, root).map(|_| ())
 }
 
-/// [`add_project_path`] for a caller that holds the locks. `config.toml` is replaced by atomic rename.
-fn add_project_path_locked(ws_dir: &Path, root: &Path) -> Result<()> {
+#[cfg(test)]
+thread_local! {
+    /// Test hook: fail `clone_project` after it listed the path and before it wrote the registry.
+    pub(crate) static CLONE_REGISTRY_FAULT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Remove the entries naming `root` exactly from `config.toml`'s project list; the caller holds the locks.
+fn remove_project_path_locked(ws_dir: &Path, root: &Path) -> Result<()> {
+    let config = ws_dir.join("config.toml");
+    let text = delphi_core::registry_lock::read_config(&config).map_err(|e| anyhow::anyhow!(e))?;
+    let mut doc: toml_edit::DocumentMut = text.parse().with_context(|| format!("parsing {}", config.display()))?;
+    let wanted = root.to_string_lossy().into_owned();
+    if let Some(array) = doc.get_mut("workspace").and_then(|w| w.get_mut("projects")).and_then(|p| p.as_array_mut()) {
+        array.retain(|v| v.as_str() != Some(wanted.as_str()));
+    }
+    let new = doc.to_string();
+    if new != text {
+        delphi_core::registry_lock::write_config(&config, &new).map_err(|e| anyhow::anyhow!(e))?;
+    }
+    Ok(())
+}
+
+/// [`add_project_path`] for a caller that holds the locks; whether it added an entry. `config.toml` is replaced by atomic rename.
+fn add_project_path_locked(ws_dir: &Path, root: &Path) -> Result<bool> {
     let path = root.to_string_lossy().into_owned();
     let config = ws_dir.join("config.toml");
-    let text = fs::read_to_string(&config).with_context(|| format!("reading {}", config.display()))?;
+    let text = delphi_core::registry_lock::read_config(&config).map_err(|e| anyhow::anyhow!(e))?;
     let mut doc: toml_edit::DocumentMut = text.parse().with_context(|| format!("parsing {}", config.display()))?;
     if doc["workspace"].is_none() {
         doc["workspace"] = toml_edit::table();
@@ -417,9 +438,9 @@ fn add_project_path_locked(ws_dir: &Path, root: &Path) -> Result<()> {
     let already_present = array.iter().filter_map(|v| v.as_str()).any(|v| fs::canonicalize(v).unwrap_or_else(|_| PathBuf::from(v)) == root);
     if !already_present {
         array.push(path);
-        delphi_core::lock::write_atomic(&config, doc.to_string().as_bytes()).with_context(|| format!("updating {}", config.display()))?;
+        delphi_core::registry_lock::write_config(&config, &doc.to_string()).map_err(|e| anyhow::anyhow!(e))?;
     }
-    Ok(())
+    Ok(!already_present)
 }
 
 /// A `config.toml` project entry as a path to compare by text (`specs/058` §23.2 R6): `~/` expanded, the deepest existing ancestor
@@ -444,6 +465,46 @@ pub(crate) fn normalize_entry(entry: &str) -> PathBuf {
             _ => return p,
         }
     }
+}
+
+/// Write a command's own change to `config.toml` without undoing anyone else's (`specs/058` §23.2 R6, red-team P2-1). A command
+/// that asked questions first (`bridge setup`, `research setup`) edits `working`, a copy it read minutes ago; this takes the
+/// registry locks only now, re-reads the file, copies just `items` from `working` into the fresh document (a whole top-level table
+/// for `(table, None)`, one key for `(table, Some(key))`, removed when `working` has none), runs `check` on the result and writes it.
+/// Nothing else of the fresh file changes, so a relink in between keeps its project list.
+pub fn merge_config(ws_dir: &Path, working: &toml_edit::DocumentMut, items: &[(&str, Option<&str>)], check: impl FnOnce(&str) -> std::result::Result<(), String>) -> Result<()> {
+    delphi_core::registry_lock::update_config(ws_dir, |fresh| {
+        let mut doc: toml_edit::DocumentMut = fresh.parse().map_err(|e| format!("config.toml is not valid TOML: {e}"))?;
+        for (table, key) in items {
+            match key {
+                None => match working.get(table) {
+                    Some(item) => doc[*table] = item.clone(),
+                    None => {
+                        doc.remove(table);
+                    }
+                },
+                Some(key) => match working.get(table).and_then(|t| t.get(key)) {
+                    Some(item) => {
+                        if !doc.get(table).is_some_and(|t| t.is_table_like()) {
+                            let mut t = toml_edit::Table::new();
+                            t.set_implicit(true);
+                            doc[*table] = toml_edit::Item::Table(t);
+                        }
+                        doc[*table][*key] = item.clone();
+                    }
+                    None => {
+                        if let Some(t) = doc.get_mut(table).and_then(|t| t.as_table_like_mut()) {
+                            t.remove(key);
+                        }
+                    }
+                },
+            }
+        }
+        let text = doc.to_string();
+        check(&text)?;
+        Ok(text)
+    })
+    .map_err(|e| anyhow::anyhow!(e))
 }
 
 pub(crate) fn expand_home(p: &str) -> PathBuf {

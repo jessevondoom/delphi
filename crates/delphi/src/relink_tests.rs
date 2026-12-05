@@ -478,6 +478,117 @@ fn the_git_origin_is_read_from_the_config_text_without_credentials() {
     fs::create_dir(root.join(".git")).unwrap();
     fs::write(root.join(".git/config"), "[core]\n\turl = nope\n[remote \"upstream\"]\n\turl = https://u/x\n[remote \"origin\"]\n\turl = https://me:tok3n@github.com/acme/app.git\n").unwrap();
     assert_eq!(git_origin(&root).as_deref(), Some("https://github.com/acme/app.git"));
-    fs::write(root.join(".git/config"), "[remote \"origin\"]\n  url = git@github.com:acme/app.git\n").unwrap();
-    assert_eq!(git_origin(&root).as_deref(), Some("git@github.com:acme/app.git"));
+    // Red-team P3 #9: no userinfo of any form, no query, no fragment.
+    for (url, shown) in [
+        ("git@github.com:acme/app.git", "github.com:acme/app.git"),
+        ("https://x-access-token@github.com/acme/app.git?token=abc#frag", "https://github.com/acme/app.git"),
+        ("ssh://me@host:22/acme/app", "ssh://host:22/acme/app"),
+        ("https://host?secret=1", "https://host"),
+    ] {
+        fs::write(root.join(".git/config"), format!("[remote \"origin\"]\n  url = {url}\n")).unwrap();
+        assert_eq!(git_origin(&root).as_deref(), Some(shown), "{url}");
+    }
+    // `.git/config` as a link, and `.git` as a link, are not followed.
+    fs::rename(root.join(".git/config"), f.base.join("elsewhere-config")).unwrap();
+    std::os::unix::fs::symlink(f.base.join("elsewhere-config"), root.join(".git/config")).unwrap();
+    assert_eq!(git_origin(&root), None);
+    let other = f.dir("other-repo");
+    fs::create_dir(other.join(".git")).unwrap();
+    fs::write(other.join(".git/config"), "[remote \"origin\"]\n  url = https://h/p\n").unwrap();
+    let linked = f.dir("linked");
+    std::os::unix::fs::symlink(other.join(".git"), linked.join(".git")).unwrap();
+    assert_eq!(git_origin(&linked), None);
+}
+
+/// specs/058 A11 S2 (red-team P2-1): when `config.toml` lost the new root after a relink (a whole-document writer raced it), a
+/// relink in the folder repairs it under the locks, though the record is already right, and both registries agree again.
+#[test]
+fn a_relink_with_nothing_to_do_repairs_a_project_list_that_disagrees() {
+    let f = fx();
+    let ws = f.ws("w");
+    let (rec, new) = f.moved(&ws, "p", "p-new");
+    short(&f.home, &new, None).unwrap();
+    let old_text = rec.root.to_string_lossy().into_owned();
+    write_config_entries(&ws, |a| {
+        a.clear();
+        a.push(old_text.clone());
+    })
+    .unwrap();
+    assert!(agree(&ws, &rec.project_id, &new).is_err(), "the two disagree");
+    let lines = short(&f.home, &new, None).unwrap();
+    assert!(lines[0].contains("it does now, so both registries agree") && lines[1].contains(&old_text) && lines[2].contains("nothing to do"), "{lines:?}");
+    agree(&ws, &rec.project_id, &new).unwrap();
+    assert_eq!(config_entries(&ws).unwrap(), vec![old_text.clone(), new.to_string_lossy().into_owned()], "the new root is added; the stale entry is named and left");
+    // Run again: nothing to repair, nothing written.
+    let before = files(&ws);
+    let lines = short(&f.home, &new, None).unwrap();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(files(&ws), before);
+}
+
+/// specs/058 A11 S2 (red-team P2-3, P3 #10): a clone of a private project is private; a clone that fails after listing its path
+/// removes that `config.toml` entry again and puts the original marker back.
+#[test]
+fn a_clone_keeps_the_private_flag_and_its_undo_removes_the_entry_it_added() {
+    let f = fx();
+    let ws = f.ws("w");
+    let rec = register_and_list(&ws, &f.dir("p")).unwrap();
+    set_project_private(&ws, "p", true).unwrap();
+    let copy = f.dir("copy");
+    fs::copy(rec.root.join(".delphi-project"), copy.join(".delphi-project")).unwrap();
+    let cloned = home::clone_project(&ws, &copy).unwrap();
+    assert!(cloned.private && project_records(&ws).unwrap().iter().find(|r| r.project_id == cloned.project_id).unwrap().private);
+
+    let copy2 = f.dir("copy2");
+    fs::copy(rec.root.join(".delphi-project"), copy2.join(".delphi-project")).unwrap();
+    let (before, entries) = (files(&ws), config_entries(&ws).unwrap());
+    home::CLONE_REGISTRY_FAULT.with(|x| x.set(true));
+    let e = home::clone_project(&ws, &copy2);
+    home::CLONE_REGISTRY_FAULT.with(|x| x.set(false));
+    assert!(e.is_err());
+    assert_eq!(files(&ws).0, before.0, "the registry is unchanged");
+    assert_eq!(config_entries(&ws).unwrap(), entries, "the entry it added is removed");
+    assert_eq!(delphi_core::project_marker::read(&copy2), delphi_core::project_marker::Marker::Id(rec.project_id.clone()));
+}
+
+/// specs/058 A11 S2 (red-team P3 #7): a malformed marker at a live old root is refused by both forms, as a copy is.
+#[test]
+fn a_malformed_marker_at_the_old_root_is_refused_by_both_forms() {
+    let f = fx();
+    let ws = f.ws("w");
+    let rec = register_and_list(&ws, &f.dir("p")).unwrap();
+    let new = f.dir("p-new");
+    fs::copy(rec.root.join(".delphi-project"), new.join(".delphi-project")).unwrap();
+    fs::write(rec.root.join(".delphi-project"), "{oops").unwrap();
+    let before = files(&ws);
+    for e in [err(short(&f.home, &new, None)), err(long(&f.home, None, &rec.project_id, &new))] {
+        assert!(e.contains("cannot judge the registered root") && e.contains("malformed"), "{e}");
+    }
+    assert_eq!(files(&ws), before);
+}
+
+/// specs/058 A11 S2 (red-team P3 #6): a journal is read without following a link and only from a small regular file, and one that
+/// names another workspace finishes nothing here; either way it still holds the writers, named.
+#[test]
+fn a_journal_that_is_a_link_or_names_another_workspace_is_refused() {
+    let f = fx();
+    let ws = f.ws("w");
+    let (_, new) = f.moved(&ws, "p", "p-new");
+    FAULT.with(|x| x.set(Some(Fault::AfterRegistry)));
+    assert!(short(&f.home, &new, None).is_err());
+    FAULT.with(|x| x.set(None));
+    let journal = ws.join("local/relink.journal.json");
+    let text = fs::read_to_string(&journal).unwrap();
+    assert!(text.contains("\"workspace\": \"w\""), "{text}");
+    fs::write(&journal, text.replace("\"workspace\": \"w\"", "\"workspace\": \"x\"")).unwrap();
+    let e = err(short(&f.home, &new, None));
+    assert!(e.contains("names workspace `x`, not `w`"), "{e}");
+    let elsewhere = f.base.join("journal-elsewhere.json");
+    fs::write(&elsewhere, &text).unwrap();
+    fs::remove_file(&journal).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &journal).unwrap();
+    let e = err(short(&f.home, &new, None));
+    assert!(e.contains("cannot be read"), "{e}");
+    let e = format!("{:#}", set_project_private(&ws, "p", true).unwrap_err());
+    assert!(e.contains("unreadable journal"), "a link still holds the writers: {e}");
 }

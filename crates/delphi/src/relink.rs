@@ -131,6 +131,7 @@ enum Judged {
     Gone,
     Same,
     Copy,
+    Malformed(String),
     Ambiguous(String),
     Unreadable(String),
 }
@@ -159,7 +160,8 @@ fn judge_old(old_root: &Path, id: &str, new_ident: (u64, u64)) -> Judged {
                 Marker::Id(other) => Judged::Ambiguous(format!("{} is still there and its marker names another project ({other})", old_root.display())),
                 Marker::Absent => Judged::Ambiguous(format!("{} is still there and holds no .delphi-project marker", old_root.display())),
                 Marker::Bad(Problem::Unreadable(why)) => Judged::Unreadable(format!("the marker in {} cannot be read ({why})", old_root.display())),
-                Marker::Bad(p) => Judged::Ambiguous(format!("{} is still there and its marker cannot be used: {p}", old_root.display())),
+                // Red-team P3 #7: a malformed marker at a live old root is refused by both forms, as a copy is.
+                Marker::Bad(p) => Judged::Malformed(format!("{} is still there and its .delphi-project marker cannot be used: {p}", old_root.display())),
             },
             None => Judged::Ambiguous(format!("{} is still there and is not a folder", old_root.display())),
         },
@@ -231,6 +233,7 @@ fn evaluate(home: &Path, ws_name: &str, id: &str, new_root: &Path, explicit: boo
         Judged::Gone => OldRoot::Gone,
         Judged::Same => OldRoot::Same,
         Judged::Copy => bail!("{} is a copy: project {id} is still at {}. To give this folder its own identity, run `delphi project clone {}`", new_root.display(), old_root.display(), new_root.display()),
+        Judged::Malformed(why) => bail!("Delphi cannot judge the registered root of project {id}: {why}. Repair or remove that marker by hand, and run this again"),
         Judged::Unreadable(why) => bail!("Delphi cannot see the registered root of project {id}: {why}. Make it readable, or check it by hand, and run this again"),
         Judged::Ambiguous(why) if !explicit => bail!(
             "Delphi cannot tell whether project {id} moved: {why}. If {} is that project, say so with `delphi project relink {id} {}`",
@@ -249,11 +252,16 @@ pub fn bind(home: &Path, ws_name: &str, id: &str, new_root: &Path, explicit: boo
 
 fn read_journal(ws_dir: &Path) -> Result<Option<Journal>> {
     let path = home::journal_path(ws_dir);
-    match fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes).map(Some).with_context(|| format!("the relink journal {} cannot be read; move it aside by hand once both registries are checked", path.display())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    let unreadable = || format!("the relink journal {} cannot be read; move it aside by hand once both registries are checked", path.display());
+    // Red-team P3 #6: no link followed, no pipe blocked on, a small regular file only.
+    let Some(bytes) = home::read_small(&path, home::JOURNAL_MAX).with_context(unreadable)? else { return Ok(None) };
+    let j: Journal = serde_json::from_slice(&bytes).with_context(unreadable)?;
+    // A journal belongs to the workspace it sits in: one copied from another workspace finishes nothing here.
+    let here = ws_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if j.binding.workspace != here {
+        bail!("the relink journal {} names workspace `{}`, not `{here}`; move it aside by hand once both registries are checked", path.display(), j.binding.workspace);
     }
+    Ok(Some(j))
 }
 
 fn write_journal(ws_dir: &Path, j: &Journal) -> Result<()> {
@@ -277,7 +285,7 @@ fn remove_journal(ws_dir: &Path) -> Result<()> {
 
 fn config_doc(ws_dir: &Path) -> Result<toml_edit::DocumentMut> {
     let config = ws_dir.join("config.toml");
-    let text = fs::read_to_string(&config).with_context(|| format!("reading {}", config.display()))?;
+    let text = delphi_core::registry_lock::read_config(&config).map_err(|e| anyhow!(e))?;
     text.parse().with_context(|| format!("parsing {}", config.display()))
 }
 
@@ -298,7 +306,7 @@ fn write_config_entries(ws_dir: &Path, entries: impl FnOnce(&mut toml_edit::Arra
     }
     let array = doc["workspace"]["projects"].as_array_mut().ok_or_else(|| anyhow!("workspace.projects in {} is not an array", config.display()))?;
     entries(array);
-    delphi_core::lock::write_atomic(&config, doc.to_string().as_bytes()).with_context(|| format!("updating {}", config.display()))
+    delphi_core::registry_lock::write_config(&config, &doc.to_string()).map_err(|e| anyhow!(e))
 }
 
 /// `specs/058` §23.2 R6: an entry matching the recorded old root by normalized text is rewritten to the new root; when none matched
@@ -336,12 +344,17 @@ fn stale_entries(ws_dir: &Path) -> Result<Vec<String>> {
 
 /// Re-read both registries after a commit: the record holds the new root and `config.toml` lists it.
 fn verify(ws_dir: &Path, b: &Binding) -> Result<()> {
-    let record = home::read_registry(ws_dir)?.projects.get(&b.id).cloned().ok_or_else(|| anyhow!("projects.json no longer holds project {}", b.id))?;
-    if record.root != b.new_root {
-        bail!("projects.json holds {} for project {}, not {}", record.root.display(), b.id, b.new_root.display());
+    agree(ws_dir, &b.id, &b.new_root)
+}
+
+/// Both registries name `root` for `id`.
+fn agree(ws_dir: &Path, id: &str, root: &Path) -> Result<()> {
+    let record = home::read_registry(ws_dir)?.projects.get(id).cloned().ok_or_else(|| anyhow!("projects.json no longer holds project {id}"))?;
+    if record.root != root {
+        bail!("projects.json holds {} for project {id}, not {}", record.root.display(), root.display());
     }
-    if !config_entries(ws_dir)?.iter().any(|e| home::normalize_entry(e) == b.new_root) {
-        bail!("config.toml does not list {}", b.new_root.display());
+    if !config_entries(ws_dir)?.iter().any(|e| home::normalize_entry(e) == root) {
+        bail!("config.toml does not list {}", root.display());
     }
     Ok(())
 }
@@ -588,12 +601,25 @@ fn relink_to(home: &Path, ws_flag: Option<String>, id: &str, new_root: &Path, ex
     let (_, _, records) = every.iter().find(|(w, _, _)| *w == ws_name).expect("the workspace was just found");
     let record = records.iter().find(|r| r.project_id == id).expect("the id was just found");
     if record.root == new_root {
+        // The record is right; `config.toml` may not be (a whole-document writer that raced an earlier relink, red-team P2-1). Under
+        // the locks, the list is brought into line, idempotently, and both are checked; the record's root is not touched.
+        let _lock = home::lock_registries(&ws_dir)?;
         // An interrupted relink of this id that wrote nothing would otherwise keep every registry writer refusing.
-        if pending.as_ref().is_some_and(|j| j.binding.id == id) {
-            let _lock = home::lock_registries(&ws_dir)?;
-            if let Some(j) = read_journal(&ws_dir)?.filter(|j| j.binding.id == id && landed_step(&ws_dir, j) == Step::Begun) {
-                remove_journal(&ws_dir)?;
-                lines.push(format!("An interrupted relink of project {id} that had written nothing ({} -> {}) was discarded.", j.binding.old_root.display(), j.binding.new_root.display()));
+        if let Some(j) = read_journal(&ws_dir)?.filter(|j| j.binding.id == id && landed_step(&ws_dir, j) == Step::Begun) {
+            remove_journal(&ws_dir)?;
+            lines.push(format!("An interrupted relink of project {id} that had written nothing ({} -> {}) was discarded.", j.binding.old_root.display(), j.binding.new_root.display()));
+        }
+        if home::read_registry(&ws_dir)?.projects.get(id).map(|r| r.root.as_path()) != Some(new_root) {
+            bail!("changed since you ran it; run it again (project {id} is no longer recorded at {})", new_root.display());
+        }
+        let before = config_entries(&ws_dir)?;
+        rewrite_config(&ws_dir, new_root, new_root)?;
+        agree(&ws_dir, id, new_root)?;
+        if config_entries(&ws_dir)? != before {
+            lines.push(format!("config.toml did not list {}; it does now, so both registries agree.", new_root.display()));
+            let stale = stale_entries(&ws_dir)?;
+            if !stale.is_empty() {
+                lines.push(format!("config.toml entries that match no registered project (left as they are): {}", stale.join(", ")));
             }
         }
         lines.push(format!("Project {} ({id}) in workspace {ws_name} is already at {}: nothing to do.", record.display_name, new_root.display()));
@@ -633,15 +659,28 @@ fn daemon_running(home: &Path, ws_dir: &Path) -> bool {
     delphi_core::presence::running_facts(delphi_core::presence::read(&layout.presence).as_ref(), ws_dir, now).is_some()
 }
 
-/// The `origin` remote of a git folder, read as text from `.git/config` without running git (`specs/058` §23.3.2 step 6). Bounded,
-/// no link followed, a regular file only; credentials in the URL are not shown.
+/// The `origin` remote of a git folder, read as text from `.git/config` without running git (`specs/058` §23.3.2 step 6).
+/// `.git` is opened as a directory without following a link, and `config` is opened inside it the same way, once: a regular file,
+/// bounded. Credentials (any userinfo) and any query or fragment are not shown (red-team P3 #9).
 pub(crate) fn git_origin(root: &Path) -> Option<String> {
     use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
-    if !fs::symlink_metadata(root.join(".git")).ok()?.is_dir() {
+    use std::os::fd::FromRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    let git = std::ffi::CString::new(root.join(".git").as_os_str().as_bytes()).ok()?;
+    // SAFETY: a valid C path; the descriptor is owned and closed below.
+    let dir = unsafe { libc::open(git.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+    if dir < 0 {
         return None;
     }
-    let file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(root.join(".git/config")).ok()?;
+    // SAFETY: `dir` is an open directory descriptor; the name is a literal C string.
+    let fd = unsafe { libc::openat(dir, c"config".as_ptr(), libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC) };
+    // SAFETY: `dir` is ours and no longer needed.
+    unsafe { libc::close(dir) };
+    if fd < 0 {
+        return None;
+    }
+    // SAFETY: `fd` is a fresh descriptor this function owns.
+    let file = unsafe { std::fs::File::from_raw_fd(fd) };
     if !file.metadata().ok()?.is_file() {
         return None;
     }
@@ -660,17 +699,32 @@ pub(crate) fn git_origin(root: &Path) -> Option<String> {
         if let Some((key, value)) = line.split_once('=') {
             if key.trim() == "url" {
                 let url: String = value.trim().chars().filter(|c| !c.is_control()).take(300).collect();
-                return Some(match url.split_once("://") {
-                    Some((scheme, rest)) => match rest.split_once('/').map(|(host, path)| (host.rsplit_once('@').map(|(_, h)| h).unwrap_or(host), path)) {
-                        Some((host, path)) => format!("{scheme}://{host}/{path}"),
-                        None => format!("{scheme}://{}", rest.rsplit_once('@').map(|(_, h)| h).unwrap_or(rest)),
-                    },
-                    None => url,
-                });
+                return Some(clean_remote(&url));
             }
         }
     }
     None
+}
+
+/// A remote URL with no userinfo, query or fragment: `https://u:t@host/p?x#y` is `https://host/p`; `me@host:p` is `host:p`.
+fn clean_remote(url: &str) -> String {
+    let url = url.split(['?', '#']).next().unwrap_or("");
+    let (scheme, rest) = match url.split_once("://") {
+        Some((s, r)) => (Some(s), r),
+        None => (None, url),
+    };
+    let (authority, path) = match scheme {
+        Some(_) => rest.split_once('/').map(|(a, p)| (a, Some(p))).unwrap_or((rest, None)),
+        // scp-like `user@host:path`: the authority ends at the first `:`.
+        None => rest.split_once(':').map(|(a, p)| (a, Some(p))).unwrap_or((rest, None)),
+    };
+    let host = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority);
+    match (scheme, path) {
+        (Some(s), Some(p)) => format!("{s}://{host}/{p}"),
+        (Some(s), None) => format!("{s}://{host}"),
+        (None, Some(p)) => format!("{host}:{p}"),
+        (None, None) => host.to_string(),
+    }
 }
 
 #[cfg(test)]

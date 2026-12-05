@@ -16,7 +16,7 @@ const DELPHI: &str = env!("CARGO_BIN_EXE_delphi");
 
 fn delphi(home: &Path, cwd: &Path, args: &[&str]) -> Command {
     let mut c = Command::new(DELPHI);
-    c.args(args).arg("--home").arg(home).env_remove("DELPHI_WORKSPACE").env_remove("DELPHI_HOME").env_remove("DELPHI_BRIDGE_SOCKET").env_remove("DELPHI_BRIDGE_TOKEN").current_dir(cwd);
+    c.args(args).arg("--home").arg(home).env_remove("DELPHI_WORKSPACE").env_remove("DELPHI_HOME").env_remove("DELPHI_BRIDGE_SOCKET").env_remove("DELPHI_BRIDGE_TOKEN").env_remove("DELPHI_SEAT").current_dir(cwd);
     c
 }
 
@@ -141,6 +141,22 @@ fn ac_10_delphi_chat_and_mcp_started_headless_in_a_held_folder_write_no_registry
         let now = m.state();
         assert_eq!((&now.0, &now.1, &now.2, now.3), (&before.0, &before.1, &before.2, before.3), "`delphi {}` wrote to a registry", args.join(" "));
     }
+}
+
+/// specs/058 A11 S2 (red-team P2-2): with a terminal but `DELPHI_SEAT=1`, the marker every command of Delphi's own seats carries,
+/// both forms refuse and write nothing. A confirmation, not the boundary: a command can unset it.
+#[test]
+fn a_seat_with_a_terminal_is_refused_by_its_marker() {
+    let m = moved();
+    let before = m.state();
+    for args in [&["relink"][..], &["project", "relink", m.id.as_str(), m.new.to_str().unwrap()]] {
+        let mut c = delphi(&m.home, &m.new, args);
+        c.env("DELPHI_SEAT", "1");
+        let (_, err, code) = at_terminal(c);
+        assert_eq!(code, Some(2), "{err}");
+        assert!(err.contains("run `delphi relink` yourself, at a terminal"), "{err}");
+    }
+    assert_eq!(m.state(), before);
 }
 
 fn at_terminal_stdin_only(mut cmd: Command) -> (String, String, Option<i32>) {

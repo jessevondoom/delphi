@@ -415,6 +415,9 @@ pub fn add_connector(ws_dir: &Path, name: &str, entry: &toml::value::Table) -> R
         }
         let taken = |text: &str| toml::from_str::<toml::Value>(text).ok().and_then(|v| v.get("connectors").and_then(|c| c.get(name)).cloned()).is_some();
         let live_path = ws_dir.join("config.toml");
+        // The registry locks from the read of the live file to its write, so this cannot undo a relink's change to the project
+        // list (`specs/058` §23.2 R6). Ratify's own lock is taken first; nothing takes them the other way round.
+        let _registries = delphi_core::registry_lock::lock_registries(ws_dir)?;
         let live = read_text(&live_path);
         if taken(&old) || taken(&live) {
             return Err(format!("a connector named `{}` already exists; remove it from config.toml and ratify that first", name));
@@ -435,7 +438,7 @@ pub fn add_connector(ws_dir: &Path, name: &str, entry: &toml::value::Table) -> R
         bt.entry("connectors").or_insert_with(|| toml::Value::Table(Default::default())).as_table_mut().ok_or("[connectors] is not a table in the ratified copy")?.insert(name.to_string(), toml::Value::Table(entry.clone()));
         let new_blocks = access_blocks(&toml::to_string(&blocks).map_err(|e| e.to_string())?);
         // Live first: an unratified entry has no effect, so a failure after this line leaves only a pending proposal.
-        lock::write_atomic(&live_path, new_live.as_bytes()).map_err(|e| format!("config.toml: {}", e))?;
+        delphi_core::registry_lock::write_config(&live_path, &new_live).map_err(|e| format!("config.toml: {}", e))?;
         lock::write_atomic(&ratified, new_blocks.as_bytes()).map_err(|e| format!("{}: {}", ratified.display(), e))?;
         lockfile.files.insert(CONFIG_KEY.into(), hash(new_blocks.as_bytes()));
         lock::write(&lock_path, &lockfile).map_err(|e| format!("{}: {}", lock_path.display(), e))
