@@ -217,6 +217,7 @@ fn assemble(t: tempfile::TempDir, root: PathBuf, steps: Vec<Step>, budget_usd: f
         operator_prompts: Default::default(),
         readonly_tasks: Default::default(),
         attended_tasks: Default::default(),
+        task_by: Default::default(),
         sandbox_checks: Default::default(),
         help_reading: Default::default(),
         help_excerpts: Default::default(),

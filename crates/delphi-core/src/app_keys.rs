@@ -74,7 +74,7 @@ pub struct Grant {
 ///   with `confirmed` (the app's typed dialog) and never past the ceiling. Never given at pairing; `delphi app grant <name> jobs` gives it.
 /// * `answer` (`specs/138a` §2.1, §2.2): one method, `app.approval_resolve`, the console's answer to a card through the same bound check
 ///   ([`ANSWER_METHODS`]).
-/// * `control` (`specs/138a` §2.1, §2.3): stopping and, later, driving work ([`CONTROL_METHODS`]). `answer` and `control` are answered by
+/// * `control` (`specs/138a` §2.1, §2.3, §2.5): stopping and driving work ([`CONTROL_METHODS`]), and the driver seat. `answer` and `control` are answered by
 ///   [`crate::server::Extension::app_act`], which keeps the per-call read of the key's grants and the `app.request` record and skips only
 ///   the request grant's rate tally (§2.1 item 6).
 pub const GRANTS: [Grant; 6] = [
@@ -118,8 +118,9 @@ pub const GRANTS: [Grant; 6] = [
 pub const ANSWER_METHODS: [&str; 1] = ["app.approval_resolve"];
 
 /// The `control` grant's methods (`specs/138a` §2.3, slice C1): cancel a task (or every running one) and stop the daemon, neither needing
-/// the driver seat. D1 adds the seat's methods.
-pub const CONTROL_METHODS: [&str; 2] = ["app.task_cancel", "app.daemon_stop"];
+/// the driver seat; and the seat's (§2.5, slice D1): send a turn, which needs the seat, and give the seat back. A key holding `control`
+/// may also claim the seat in its `app.hello` ([`crate::seat::may_drive`]); there is no separate `drive` grant (OD-3).
+pub const CONTROL_METHODS: [&str; 4] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release"];
 
 /// Is `method` one of the `answer` or `control` grants' methods, answered by [`crate::server::Extension::app_act`]?
 pub fn is_act_method(method: &str) -> bool {
@@ -344,7 +345,7 @@ mod tests {
         // `specs/138a` §2.1: the answer, and the control grant that C1 fills.
         assert_eq!((GRANTS[4].name, GRANTS[4].methods, GRANTS[5].name), ("answer", &["app.approval_resolve"][..], "control"));
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
-        assert_eq!(all_methods().len(), 35, "23 reads, 4 requests, 1 update, 4 jobs, 1 answer and 2 controls; another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 37, "23 reads, 4 requests, 1 update, 4 jobs, 1 answer and 4 controls; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 6, "a seventh grant needs an approved spec (specs/120 §5 item 1)");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
@@ -398,11 +399,11 @@ mod tests {
     }
 
     /// `specs/138a` AC-7: `app.task_cancel` and `app.daemon_stop` are `control`'s and nobody else's; a key without `control` is refused
-    /// both, whatever else it holds, and `answer` is not `control`.
+    /// both, whatever else it holds, and `answer` is not `control`. D1's `app.task_submit` and `app.seat_release` are `control`'s too.
     #[test]
     fn spec_138a_ac_7_control_is_needed() {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(CONTROL_METHODS, ["app.task_cancel", "app.daemon_stop"]);
+        assert_eq!(CONTROL_METHODS, ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release"]);
         for m in CONTROL_METHODS {
             assert!(is_act_method(m), "{m}");
             assert_eq!(GRANTS.iter().filter(|g| g.methods.contains(&m)).map(|g| g.name).collect::<Vec<_>>(), ["control"], "{m}");

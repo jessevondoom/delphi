@@ -881,8 +881,8 @@ mod tests {
         // of the daemon's `read` grant; and, since spec 120 K5, the four requests of the daemon's `request` grant, which
         // are the only methods here that are not reads.
         // Spec 143 §2.8 item 2 adds the four methods of the daemon's `jobs` grant, sent as requests are.
-        // Spec 138a §2.3 (C1) adds the two methods of the daemon's `control` grant, sent as requests are.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ALL.len()), (9, 11, 4, 4, 2, 31));
+        // Spec 138a §2.3 (C1) adds the two methods of the daemon's `control` grant, sent as requests are, and §2.5 (D1) its other two.
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ALL.len()), (9, 11, 4, 4, 4, 33));
         assert_eq!(reads.len(), 20);
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");

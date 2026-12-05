@@ -72,6 +72,10 @@ pub enum Method {
     /// connection whose key holds `control`. The buttons that send them are slices L1 and W1.
     TaskCancel,
     DaemonStop,
+    /// The same grant's driving side (spec 138a §2.5, slice D1): send a turn, which needs the driver seat, and give the seat back.
+    /// The composer that sends them, and the claim in `app.hello`, are slice D2.
+    TaskSubmit,
+    SeatRelease,
 }
 
 impl Method {
@@ -82,7 +86,7 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 2] = [Method::TaskCancel, Method::DaemonStop];
+    pub const CONTROLS: [Method; 4] = [Method::TaskCancel, Method::DaemonStop, Method::TaskSubmit, Method::SeatRelease];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -99,7 +103,7 @@ impl Method {
         Method::MemoryRole,
         Method::ChangesSince,
     ];
-    pub const ALL: [Method; 31] = [
+    pub const ALL: [Method; 33] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -131,6 +135,8 @@ impl Method {
         Method::ValidationPending,
         Method::TaskCancel,
         Method::DaemonStop,
+        Method::TaskSubmit,
+        Method::SeatRelease,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -191,6 +197,8 @@ impl Method {
             Method::ValidationPending => "validation.pending",
             Method::TaskCancel => "app.task_cancel",
             Method::DaemonStop => "app.daemon_stop",
+            Method::TaskSubmit => "app.task_submit",
+            Method::SeatRelease => "app.seat_release",
         }
     }
 }

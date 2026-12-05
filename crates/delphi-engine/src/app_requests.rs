@@ -386,6 +386,8 @@ impl EngineService {
             "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason"],
             // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace.
             "app.task_cancel" => &["task_id", "all"],
+            // `specs/138a` §2.5 item 5: the role and the operator's typed text, and nothing else (AC-11).
+            "app.task_submit" => &["target", "prompt"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -407,6 +409,14 @@ impl EngineService {
             },
             // The server shuts down after this answer (`Daemon::app_act`); here the grant is read and the record written, nothing more.
             "app.daemon_stop" => (json!({}), Ok(json!({"shutting_down": true}))),
+            // `specs/138a` §2.5 item 5: the console's `task.submit`, with its checks, `by` the key. The server has already checked the
+            // seat and holds its fence until this returns. The record names the role, never the prompt.
+            "app.task_submit" => match (&params["target"], &params["prompt"]) {
+                (Value::String(target), Value::String(_)) => (json!({"target": target}), self.task_submit_by(&json!({"target": target, "prompt": params["prompt"]}), Some(by)).await),
+                _ => bad("`app.task_submit` takes a `target` role and a `prompt`, both strings"),
+            },
+            // §2.5 item 6: the server frees the seat after this answer; here the grant is read and the record written.
+            "app.seat_release" => (json!({}), Ok(json!({}))),
             _ => bad("no such method"),
         }
     }

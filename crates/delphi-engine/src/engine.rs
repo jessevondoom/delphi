@@ -439,6 +439,9 @@ pub struct Engine {
     /// Tasks the operator started at an interactive console, by `<mission id>/<task id>` (`specs/137` §4.3): only their own depth-0 seat
     /// is the interactive session's turn-by-turn seat. Every other seat is unattended, and a resumed task never is in this set.
     pub(crate) attended_tasks: Mutex<HashSet<String>>,
+    /// Who sent an operator task that a client other than the console sent, by `<mission id>/<task id>` (`specs/138a` §2.1 item 3: the
+    /// app's turn is `app:<key name>`): written as `by` on its `task.created`, and taken out of the map then.
+    pub(crate) task_by: Mutex<HashMap<String, String>>,
     /// Denial checks of the carrier's sandbox already run by this daemon (`specs/137` §4.3 item 3), by CLI, model and settings: the
     /// verdict, so a check is a model call once per daemon and sandbox configuration, never once per seat.
     pub(crate) sandbox_checks: Mutex<HashMap<String, Result<(), String>>>,
@@ -1052,6 +1055,9 @@ impl Engine {
             let readonly = self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id));
             let ceiling = parent.as_ref().map(|p| p.ceiling()).unwrap_or(delphi_core::provenance::Tier::L5);
             let mut created = EventEnvelope::new(&m.id, "task.created", json!({"prompt": prompt, "target": target, "bundle_agent": bundle_agent, "source": if operator_task { "operator" } else if readonly { "host" } else { "timer" }, "ceiling": ceiling.as_str(), "readonly": readonly}));
+            if let Some(by) = self.task_by.lock().unwrap().remove(&readonly_key(&m.id, &task_id)) {
+                created.payload["by"] = json!(by);
+            }
             created.task_id = Some(task_id.clone());
             m.append(created).await?;
         }
