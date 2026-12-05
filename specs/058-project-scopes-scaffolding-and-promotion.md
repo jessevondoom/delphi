@@ -451,7 +451,8 @@ They come from Council `t_0012` and the red-team read. Each binds every slice, d
 - **R10: held and malformed travel in their own fields.** `Active` gains `held` and `marker_problem`. `Active.diagnostic` stays for registry errors. `describe()` prints the held line from `held` (never "no project scope: …"), and a malformed marker as "a .delphi-project file here is malformed; Delphi uses home scope: ask the operator". Neither carries an absolute path to a host. (AC-17.)
 - **R11: seats cannot write a marker, and the boundary is stated.**
   - `.delphi-project`, as any path's last component, joins `never_writable` in `crates/delphi-core/src/pathguard.rs`.
-  - **The real boundary against a seat** is the carrier's sandbox (`specs/137` §4.3) plus pathguard on the workspace's `local/` and `config.toml`, not the terminal check. A sandboxed seat that runs `script -q /dev/null delphi relink` gets a terminal and still writes nothing.
+  - **The real boundary against a seat** is not the terminal check. With `[exec] sandbox` on, it is the carrier's sandbox (`specs/137` §4.3) plus pathguard on the workspace's `local/` and `config.toml`: a sandboxed seat that runs `script -q /dev/null delphi relink` gets a terminal and still writes nothing. With it off (the default), it is the approval card each unsandboxed command needs.
+  - **The seat marker** (red-team read of #1004, P2-2). Every command Delphi's own seats run, and every harness CLI it starts, carries `DELPHI_SEAT=1`, set after `[exec] env`; `delphi relink` refuses with it set. A command can unset it, so it is a confirmation under the parity posture, not a boundary.
   - (AC-22, AC-23.)
 
 ### 23.3 Design of the cut
@@ -531,7 +532,7 @@ One line, from `held`, wherever the scope diagnostic already flows: `delphi proj
 
 **`relink_commit`.** It has CLI callers only. It requires a terminal, revalidates at commit, refuses a copy in every workspace, and changes one workspace (R2, R3). No agent tool reaches it.
 
-**The terminal.** A terminal is not proof of the operator's intent: a same-user process can allocate one. The boundary against seats is the sandbox and pathguard (R11), and against a same-user process there is none, by the parity posture (`specs/137` §2).
+**The terminal.** A terminal is not proof of the operator's intent: a same-user process can allocate one. The boundary against seats is the sandbox and pathguard when `[exec] sandbox` is on, and the approval card when it is off (the default) (R11); against a same-user process there is none, by the parity posture (`specs/137` §2).
 
 **Accepted risks**, stated plainly:
 - A planted or vendored marker can hold a subtree at home scope (R5).
