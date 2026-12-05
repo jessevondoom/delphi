@@ -10,6 +10,7 @@ pub mod approve;
 pub mod auto;
 pub mod auto_batch;
 pub mod base;
+pub mod batch_default;
 pub mod bisect;
 pub mod check;
 pub mod cleanup;
@@ -464,6 +465,8 @@ struct Parsed {
     base: Option<String>,
     /// `--batch[=N]` (spec 094 §13): build a rollup of up to N pull requests and open it (with `--dry-run`, only print it).
     batch: Option<usize>,
+    /// `--no-batch` (§19): two or more pull requests merge one at a time, as before batching became the default.
+    no_batch: bool,
 }
 
 /// `--batch` (the default size) or `--batch=N`, N from 2 to the ceiling (§13.9).
@@ -492,6 +495,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
     let (mut wait, mut wait_given) = (Some(wait::DEFAULT_WAIT), false);
     let mut base = None;
     let mut batch = None;
+    let mut no_batch = false;
     let mut words: Vec<&str> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -537,6 +541,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
             "--base" => base = Some(it.next().cloned().ok_or("--base needs a branch name")?),
             "--merged" => merged = true,
             "--yes" => yes = true,
+            "--no-batch" => no_batch = true,
             f if f == "--batch" || f.starts_with("--batch=") => batch = batch_size(f)?,
             f if f.starts_with("--") => return Err(format!("unknown option `{f}` (see `delphi help merge`)")),
             w => words.push(w),
@@ -575,6 +580,12 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
     if batch.is_some() && !matches!(sub, Sub::Merge(_) | Sub::All | Sub::Auto) {
         return Err("--batch belongs to `delphi merge <PR>...`, `--all` and `--auto` (spec 094 §13.9)".into());
     }
+    if no_batch && batch.is_some() {
+        return Err("--batch and --no-batch contradict each other; pick one".into());
+    }
+    if no_batch && !matches!(sub, Sub::Merge(_) | Sub::All) {
+        return Err("--no-batch belongs to `delphi merge <PR>...` and `--all` (spec 094 §19); a session batches only with --batch".into());
+    }
     if sub == Sub::Auto && batch.is_some() && dry_run {
         return Err("a session has no dry run; see a batch with `delphi merge --all --batch --dry-run`".into());
     }
@@ -582,7 +593,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
         caps.batch = batch;
         caps.validate()?;
     }
-    Ok(Parsed { sub, home, quote, dry_run, open, json, pr, done, needs_human, merged, yes, caps, caps_given, wait, wait_given, base, batch })
+    Ok(Parsed { sub, home, quote, dry_run, open, json, pr, done, needs_human, merged, yes, caps, caps_given, wait, wait_given, base, batch, no_batch })
 }
 
 pub fn cli(args: &[String]) -> i32 {
@@ -632,15 +643,20 @@ pub fn cli(args: &[String]) -> i32 {
         Sub::RepairBase => repair_cmd(&p, &forge),
         Sub::Cleanup(ref numbers) => cleanup::run(&forge, numbers, p.merged, p.dry_run, p.yes),
         Sub::Auto => auto_cmd(&p, &forge),
-        Sub::Merge(ref numbers) if p.batch.is_some() => batch_cmd(&p, &forge, numbers, false),
-        Sub::Merge(ref numbers) => run_merges(&p, &forge, numbers.clone(), false),
+        // Two or more batch by default (§19); `--no-batch` and a single pull request take the serial path.
+        Sub::Merge(ref numbers) => match batch_default::size(p.batch, p.no_batch, numbers.len()) {
+            Some(max) => batch_cmd(&p, &forge, numbers, false, max),
+            None => run_merges(&p, &forge, numbers.clone(), false),
+        },
         Sub::All => match forge.queued(QUEUE_LABEL) {
             Ok(list) if list.is_empty() => {
                 println!("nothing is queued");
                 0
             }
-            Ok(list) if p.batch.is_some() => batch_cmd(&p, &forge, &list, true),
-            Ok(list) => run_merges(&p, &forge, list, true),
+            Ok(list) => match batch_default::size(p.batch, p.no_batch, list.len()) {
+                Some(max) => batch_cmd(&p, &forge, &list, true, max),
+                None => run_merges(&p, &forge, list, true),
+            },
             Err(e) => {
                 eprintln!("delphi merge: {e}");
                 4
@@ -758,11 +774,16 @@ fn refresh_cmd(p: &Parsed, forge: &Gh, n: u64) -> i32 {
 
 /// `--batch` (spec 094 §13): with `--dry-run` (S18), choose, build the candidate in a temporary worktree, check its invariants and
 /// print it, writing nothing; without, the operator approves the batch, the rollup is opened (S19) and merged once green (S20).
-fn batch_cmd(p: &Parsed, forge: &Gh, numbers: &[u64], from_all: bool) -> i32 {
+///
+/// Batching by default (§19, no `--batch` given): fewer than two that may be batched take the serial path instead; after the
+/// rollup, the pull requests skipped for a reason and those the build left out take the serial path, and those left out only
+/// because the batch was full wait for the next run.
+fn batch_cmd(p: &Parsed, forge: &Gh, numbers: &[u64], from_all: bool, max: usize) -> i32 {
     if crate::xenia_terminal::inside_an_agent_seat() && !p.dry_run {
         eprintln!("delphi merge: refused; merging is the operator's, and this process was started by an agent seat");
         return 2;
     }
+    let implicit = p.batch.is_none();
     let home = crate::home::delphi_home(p.home.as_deref());
     let repo = match std::env::current_dir() {
         Ok(r) => r,
@@ -772,8 +793,13 @@ fn batch_cmd(p: &Parsed, forge: &Gh, numbers: &[u64], from_all: bool) -> i32 {
         }
     };
     let id = delphi_core::time::now_rfc3339().chars().filter(|c| c.is_ascii_digit()).take(14).collect::<String>();
-    let max = p.batch.unwrap_or(rollup::DEFAULT_BATCH);
     let runner = refresh::Runner::new(&repo);
+    let choice = rollup::choose(forge, numbers, max);
+    let route = batch_default::route(&choice, numbers);
+    if implicit && !route.rollup {
+        println!("batching by default (spec 094 §19): fewer than two of these may be batched, so each takes the serial path");
+        return run_merges(p, forge, numbers.to_vec(), from_all);
+    }
     if !p.dry_run {
         let (ledger, errors, mut term, git) = (Ledger::at(&home), Errors::at(&home), StdTerminal, cleanup::Git::here());
         let made = std::cell::RefCell::new(std::collections::HashMap::new());
@@ -783,24 +809,36 @@ fn batch_cmd(p: &Parsed, forge: &Gh, numbers: &[u64], from_all: bool) -> i32 {
         let here = claims_here(&home);
         let claims = here.as_ref().map(|(h, r)| Claims { home: h, repo: r, now: unix_now });
         let mut ctx = Ctx { forge, ledger: &ledger, errors: &errors, term: &mut term, quote: p.quote.clone(), dry_run: false, git: Some(&git), session: None, settle: Duration::from_secs(3), now: delphi_core::time::now_rfc3339, refresh: Some(refresh), claims, rollup: Some(rollup_pr::Env { git: &runner, home: &home }) };
-        return match rollup_pr::batch(&mut ctx, numbers, max, from_all, &id) {
-            Ok(out) => {
+        let (code, dropped) = match rollup_pr::batch_chosen(&mut ctx, &choice, from_all, &id) {
+            Ok((out, dropped)) => {
                 println!("{}", out.line());
-                i32::from(!out.ok())
+                (i32::from(!out.ok()), dropped)
             }
             Err(e) => {
                 eprintln!("delphi merge --batch: no rollup: {e}");
-                1
+                return 1;
             }
         };
+        if !implicit {
+            return code;
+        }
+        route.waiting.iter().for_each(|n| println!("#{n}: waits for the next batch (this one was full)"));
+        let serial = batch_default::after_rollup(numbers, &route.serial, &dropped);
+        if serial.is_empty() {
+            return code;
+        }
+        println!("on the serial path, one at a time: {}", serial.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(", "));
+        return code.max(run_merges(p, forge, serial, from_all));
     }
-    let choice = rollup::choose(forge, numbers, max);
     for (n, why) in &choice.skipped {
         println!("#{n}: not in the batch: {why}");
     }
     match rollup::build(forge, &runner, &home, &choice, &id) {
         Ok(c) => {
             c.lines().iter().for_each(|l| println!("{l}"));
+            if implicit && !route.serial.is_empty() {
+                println!("after the rollup, the serial path would take: {}", route.serial.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(", "));
+            }
             println!("dry run: nothing was pushed, opened or merged");
             0
         }
@@ -1007,6 +1045,27 @@ mod parse_tests {
     fn batch_size_is_bounded_and_belongs_to_pr_numbers_and_all() {
         assert_eq!(parse(&a("merge --all --batch")).unwrap().batch, Some(rollup::DEFAULT_BATCH));
         for bad in ["merge --all --batch=1 --dry-run", "merge --all --batch=9 --dry-run", "merge --all --batch=x --dry-run", "merge --all --batchy --dry-run", "merge --auto --batch --dry-run", "merge status --batch --dry-run"] {
+            assert!(parse(&a(bad)).is_err(), "{bad}");
+        }
+    }
+
+    /// Spec 094 §19 (AC-31a to AC-31c): two or more batch by default, `--no-batch` keeps the serial path, one is unchanged.
+    #[test]
+    fn no_batch_and_the_default() {
+        let size = |s: &str, count: usize| {
+            let p = parse(&a(s)).unwrap();
+            batch_default::size(p.batch, p.no_batch, count)
+        };
+        assert_eq!(size("merge 5 6", 2), Some(rollup::DEFAULT_BATCH));
+        assert_eq!(size("merge 5 6 --dry-run", 2), Some(rollup::DEFAULT_BATCH));
+        assert_eq!(size("merge --all", 3), Some(rollup::DEFAULT_BATCH));
+        assert_eq!(size("merge 5 6 --no-batch", 2), None);
+        assert_eq!(size("merge --all --no-batch", 5), None);
+        assert_eq!(size("merge 5", 1), None);
+        assert_eq!(size("merge --all", 1), None);
+        assert_eq!(size("merge 5 6 7 --batch=3", 3), Some(3));
+        assert!(parse(&a("merge 5 6")).unwrap().batch.is_none(), "the default is not an explicit --batch");
+        for bad in ["merge 5 6 --batch --no-batch", "merge --all --no-batch --batch=3", "merge --auto --no-batch", "merge status --no-batch", "merge refresh 5 --no-batch"] {
             assert!(parse(&a(bad)).is_err(), "{bad}");
         }
     }
