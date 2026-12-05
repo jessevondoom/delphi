@@ -4,75 +4,77 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: draft
-reviewed_by: []   # no Council and no Panel has read this text yet; a cross-family Panel was requested 2026-12-05 (OD-10, decided) and approval follows the operator's reading of its result
+reviewed_by: []   # Council t_0013 (2026-12-05; architect on claude, strategist on openai, red-team abstained) read the first draft; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md and its changes are folded in (section 11). Its record predates the independence line, so it is not cited here. A red-team read of this amended text follows before the operator approves it.
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
-confidence: medium   # the methods named here were read from the code on main at 94a21b53 (section 6) and from `ui/src`, not run against the app; the hours are guesses; spec 098's card shapes are its own and not yet built
+confidence: medium   # the methods named here were read from the code on main at 94a21b53 (section 6) and from `ui/src`, not run against the app; four engine facts are left to build-time checks (section 6, B1-B5); the hours are provisional and re-estimated after the first parity slice
 source_mission: 2026-11-22-app-control-plane
 tags: [spec, app, control-plane, parity, console-retirement, grants, cards, hardening]
 ---
 
 # Spec 138b: The app control plane, cut 2
 
-> **Status: PROPOSED.** A draft for the operator to read, not approved, and nothing in it may be built until it is (AGENTS.md: "a draft spec is a proposal, not permission"). The operator asked for it on 2026-12-05: "merge 1010 and 1011, and draft the 138b spec". The operator decided its open questions on 2026-12-05, each as recommended ("for 138b and 1015 follow the current recommendations"; section 9). That includes OD-10, a cross-family Panel before approval, so it stays PROPOSED: **Panel review requested 2026-12-05; approval follows the operator's reading of its result.**
-> **Builds on (on main):** spec 138a, every slice built: A1 and C1 (the `answer` and `control` grants, #972), A2 (the card view and inert text, #990), L1 (the Work view, live status, App Nap off while attached, #991), W1 (Start and Stop workspace, #992), D1 (the app holds the driver seat, #989). **Open as this is written**, both named in the operator's words above: D2 (the composer, the claim on the operator's act, Take over, #1011) and the carrier-sandbox proof (#1010: terminal pairing gives `answer` and `control` where the carrier guards the key). Spec 146 (retire the Ink console; its parity checklist, section 5) and spec 098 amendment A1 (source triage and operator-approved URLs, §20).
-> **Waits on (not on main):** spec 098 A1-S2 and A1-S3 (the `source` card, the answer channel and the per-kind answer check; 098's prioritized order is S1, then S2 and S3 together) for slice K1; 098 A1-S6 (the `fetch_request` card, into which 098's S5, recall queries, is folded) for K2. The shapes K1 and K2 draw and send are settled by 098's owner in PR #1013 (merged; section 9, OD-8).
-> **Amends, on approval:** spec 120 §5 (two new grants, `settings` and `review`, named with their methods, as its item 1 requires; OD-3); spec 138a §2.5 item 5 (a connection that never claimed the seat is refused `driver_seat_required`, as D1 built and its red-team read asked to be written down); spec 138a §10 (replaced by this spec and by spec 138c, section 10); spec 146 §5.1 (each `138b` row now names the slice that closes it, and row 27 becomes a `terminal` row, OD-6 as decided); spec 102 §5.1 (the operator's own read-only history view may also be drawn by the app, under the same rules as the console's); spec 129 OD-8 (the operator's typed lesson may come from the app, as 138a §10 foresaw).
-> **Leaves for spec 138c:** section 10 (notifications, the activity feed and undo, batch answers, the execute preview, the merge classifier), written later, after 138a §2.7's counts (OD-1 and OD-2, decided).
+> **Status: PROPOSED.** A draft, not approved; nothing in it may be built until it is (AGENTS.md: "a draft spec is a proposal, not permission"). The operator asked for it on 2026-12-05 ("merge 1010 and 1011, and draft the 138b spec") and decided its open questions as recommended the same day ("for 138b and 1015 follow the current recommendations"; section 9). Council t_0013 then read it (both answering seats: approve with named changes); the operator reopened OD-4 and asked for the Council's changes to be folded in: "reopen OD-4 with a private-read grant, fold in the Council's changes" but if it introduces undue friction we'll roll back this change too". They are folded in (section 11). **A red-team read of this full amended text follows; approval follows the operator's reading of it.**
+> **Builds on (on main):** spec 138a, every slice built and merged: A1 and C1 (#972), A2 (#990), L1 (#991), W1 (#992), D1 (#989), D2 (the composer and Take over, #1011), and the carrier-sandbox proof (#1010: terminal pairing gives `answer` and `control` where the carrier guards the key). Spec 146 (retire the Ink console; its parity checklist, section 5). Spec 098 amendment A1 (§20), with the card shapes settled by its owner in #1013 (merged).
+> **Waits on (not on main):** spec 098 A1-S2 and A1-S3 (built together, after S1) for slice K1; 098 A1-S6 (into which S5, recall queries, is folded) for K2. **A spec 146 amendment** (section 2.6), as its own spec pull request: chat gains `/settings`, `/pace` and `/attest`, and 146 R1's gate gains per-row evidence and an operator rehearsal.
+> **Amends, on approval:** spec 120 §5 (three new grants, `settings`, `review` and `private-read`, named with their methods, as its item 1 requires; OD-3, OD-4); spec 138a §2.5 item 5 (a connection that never claimed the seat is refused `driver_seat_required`, as D1 built); spec 138a §2.2 A2 item 7 (one non-typed string may reach the composer: a checked pointer the operator chose, P4b); spec 138a §10 (replaced by this spec and by spec 138c, section 10); spec 102 §5.1 (the operator's own read-only history view may also be drawn by the app, under `private-read`); spec 129 OD-8 (the operator's typed lesson may come from the app, as 138a §10 foresaw).
+> **Leaves for spec 138c:** section 10 (notifications, the activity feed and undo, batch answers, the execute preview, the merge classifier), written after 138a §2.7's counts (OD-1, OD-2).
 
 ---
 
 ## 1. Scope and objectives
 
-The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 then decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to "138b's listed items" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4).
+The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to "138b's listed items" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4).
 
-This spec holds four groups, in this order:
+This spec holds four groups:
 
-1. **P: parity with the console** (section 2.2). The 18 gap rows of 146 §5.4, as seven slices. The six rows with no fallback once `ui/` is gone (146 §5.2: rows 19, 33, 36, 39, 46, 51) come first.
-2. **C: the rows 146 already assigned to 138b** (section 2.3): settings (rows 10, 41, 43), lessons and the typed lesson (rows 29, 30), held research and provisional decisions (rows 22, 28). Row 27 (`/attest`) is proposed to stay at a terminal (OD-6). Together with P, these close every row of 146 §5 that names 138b, so 146's slice R1 can start once they merge (146 §2.1).
-3. **K: two new card kinds for spec 098** (section 2.4): `source` and `fetch_request`, drawn and answered in the app. The daemon side is 098's; this spec only draws the card and sends the answer.
-4. **H: hardening and live checks left by 138a's reviews** (section 2.5): the content security policy and a navigation guard, a per-card nonce for the answer call, three card and list fixes, Stop on a workspace the app is not attached to, Linux, and the live checks on the bundled app that 138a's tracker rows still owe.
+1. **P: parity with the console** (section 2.2). The 18 gap rows of 146 §5.4, in eight slices. The six rows with no fallback once `ui/` is gone (146 §5.2: rows 19, 33, 36, 39, 46, 51) are built first, after the security prerequisites.
+2. **C: the rows 146 already assigned to 138b** (section 2.3): settings (rows 10, 41, 43), lessons and the typed lesson (rows 29, 30), provisional decisions (row 22) and held research (row 28). Row 27 (`/attest`) stays at a terminal, through a chat command the 146 amendment adds (section 2.6; OD-6).
+3. **K: two new card kinds for spec 098** (section 2.4): `source` and `fetch_request`, drawn and answered in the app. The daemon side is 098's.
+4. **H: hardening and live checks** (section 2.5): the content security policy, a navigation guard and inert-rendering regressions (first, before any new view); a per-card nonce for every bound act; card and list fixes; Stop on a workspace the app is not attached to; Linux; the live checks and the operator's rehearsal on the bundled app.
 
-138a §10's other items (OS notifications and their spike X2, the activity feed with undo, batch answers, the execute preview, trust profiles and the merge classifier) are not in this spec. They wait for 138a §2.7's counts, as 138a §10 said, and go to a spec 138c (section 10, OD-1).
+**The retirement's critical path** is H1, H2, the parity group, C, H3 and H6's rehearsal, plus the 146 amendment. K1, K2, H4, H5 and spec 138c are off it: none of them blocks 146 R1.
 
 ### 1.1 Non-goals
 
 - **No local defence beyond the host agent's** (137 §2 item 1, unchanged): no arming, no daemon dialog, no typed code before an answer.
 - **No new remote channel.** Everything here is the app talking to a daemon on this machine over the app socket (spec 120 §3).
-- **No console token for the app, and no generic pass-through.** Each act is its own `app.*` method in the gate file, as in 138a (section 1.3).
-- **No console method reachable that 138a AC-12 refuses.** `ratify.apply`, `settings.set`, `budget.set`, `permissions.set`, `mission.rewind`, `approval.resolve`, `task.submit`, `auth.issue` and the app admin methods stay refused on the app socket. Where this spec gives the app a narrower twin (`app.settings_set` for a fixed list), the console method itself stays refused (AC-3).
-- **No daemon logic for spec 098's cards.** The card's payload, its answer schema and the check in `resolve_bound` are 098 A1-S2, S3 and S6.
-- **No Linux release.** Spec 122 keeps the app macOS-only; H5 measures and fixes the app on Linux from source (OD-9).
-- **No Apple code signing or notarization**, and none proposed.
+- **No console token for the app, and no generic pass-through.** Each act is its own `app.*` method in the gate file (section 1.3).
+- **No console method reachable that 138a AC-12 refuses.** Where this spec gives the app a narrower twin (`app.settings_set` for a fixed list), the console method itself stays refused (AC-3).
+- **No claim that an act came from a human.** Nothing here proves that the operator typed a string or clicked a button: the static call-site test and H2's nonce raise the cost of a scripted act in the main window, and do not authenticate one (section 3).
+- **No daemon logic for spec 098's cards** (098 A1-S2, S3, S6).
+- **No Linux release** (spec 122; OD-9). **No Apple code signing.**
 
 ### 1.2 Simpler alternative considered
 
 - **Alternative:** close the 18 gap rows by amending spec 146 to class each as `terminal`, pointing at `delphi chat` or a CLI command, and build nothing.
-- **Why rejected:** six rows have no terminal fallback once `ui/` is deleted (146 §5.2), so they would be lost, not moved. For the other twelve, a terminal fallback keeps the terminal as the interface for that act, which is the friction the operator named for 138a. It is taken for one row only, `/attest`, where the act is a Xenia attestation with its own code and the steward's signing stays at a terminal already (146 row 25; OD-6).
+- **Why rejected:** six rows have no terminal fallback once `ui/` is deleted (146 §5.2), so they would be lost, not moved, and a terminal fallback keeps the terminal as the interface for the rest. It is taken for `/attest` only (OD-6), and for the settings the app may not change (section 2.3), each with a chat command the 146 amendment adds.
 
 ### 1.3 Options considered
 
 | Option | Method | What it is | How it would be tested |
 | :-- | :-- | :-- | :-- |
 | A | conventional, as 138a | one `app.*` twin per console act, each listed under one grant in the gate file, each calling the console method's engine path, through 138a §2.1 item 6's dispatch | the criteria of section 5 and the gate-file test |
-| B | constraint removed: "one method per act" | one `app.console_call {method, params}` with an allowlist of console methods in code | a test per allowed method; rejected: the gate file would list one row for many acts, so a widening would be a code change the gate file does not show, and a console method's parameters (paths, `cwd`, free text) would reach the app unreviewed |
-| C | inversion: the app drives `delphi chat` | the app runs `delphi chat` in a hidden pseudo-terminal and types slash commands into it | rejected: a new process-start site per act, text parsing as the interface, and every chat answer would come from a "terminal" the operator never saw |
+| B | constraint removed: "one method per act" | one `app.console_call {method, params}` with an allowlist in code | rejected: the gate file would list one row for many acts, and a console method's parameters (paths, `cwd`, free text) would reach the app unreviewed |
+| C | inversion: the app drives `delphi chat` | the app runs `delphi chat` in a hidden pseudo-terminal and types slash commands | rejected: a process-start site per act, text parsing as the interface, answers from a terminal nobody saw |
 
-Chosen: A. It keeps spec 120 §5's rule (one grant, one listed method, one test), and each method takes ids and the operator's typed text only. Flagged by the guard: none.
+Chosen: A. Flagged by the guard: none.
 
 ## 2. Design
 
 ### 2.1 Rules every new method follows
 
-1. **A twin of a console act.** Each `app.*` method calls the same engine path as its console twin, with `by: "app:<key name>"` on the engine's own event, and takes only ids, fixed words and the operator's typed text (spec 120 §4.2 rule 1). Where the console method takes a path or a working folder (`handoff.resume`'s `cwd`, `/save`'s file), the app's twin does not: the daemon uses the mission's own folder, or the operator's drop of a file (P4).
-2. **One grant each, through 138a's dispatch.** Each method is listed under exactly one grant in `GRANTS` and `crates/delphi/tests/app_grants.toml`, and goes through the dispatch of 138a §2.1 item 6: the key's grants are read again at every call, and `app.request` is written with the key's name, the method, the ids and the outcome, never text (AC-1).
-3. **The seat rule.** A method that starts work, or changes the session, the mission or a setting, is on `seat::SEAT_ONLY` and `seat::FENCED` from its first release, as `app.task_submit` is (138a §2.5 item 5): refused `driver_seat_required`, `driver_seat_held` or `driver_seat_lost` without the seat. A method that stops or narrows work, answers a card or a decision, or reads, needs no seat (136 §3.2 item 11a; 138a §2.3 item 1). Section 3's table gives each method's class (AC-2).
-4. **Reads added to `read` start nothing.** A read the app gains never starts a model call, a job or a write. Where the console's read does (on main, `decision.list` starts a brief for each plain card decision, section 6 P2), the app gets its own read built from the same records without that side effect.
-5. **Inert text, in every new view.** Every string not typed by the operator is drawn through `inertBridge` and as text nodes, under 138a §2.2 A2 item 7 and AC-5; no such string becomes markup, a link that calls a command, or the text of an answer, a turn or a setting.
-6. **Named call sites.** Every new acting command is called only from its named button, and `app/test/call-sites.test.ts` lists each one (138a AC-5's static test, extended).
-7. **Reduce motion.** Nothing in a new view animates under `prefers-reduced-motion`, `DELPHI_REDUCE_MOTION=1` or `NO_COLOR` (138a AC-9).
-8. **An older daemon.** A method the attached daemon does not offer shows "this daemon must be updated for this" and no button, never a grant hint (H3 makes the app know which methods the daemon offers before the first call).
+1. **A twin of a console act.** Each `app.*` method calls its console twin's engine path, with `by: "app:<key name>"` on the engine's event, and takes only ids, content hashes, fixed words and text typed into an app form (spec 120 §4.2 rule 1). It never takes a path, a folder, Markdown or a label from the webview. Where the console method takes a path (`handoff.resume`'s `cwd`, `/save`'s file), the daemon uses the mission's own folder, or the bridge supplies a path from a native drop (P4b).
+2. **One grant each, through 138a's dispatch.** Each method is listed under exactly one grant in `GRANTS` and `crates/delphi/tests/app_grants.toml`, and goes through 138a §2.1 item 6's dispatch: the key's grants are read again at every call, and `app.request` is written with the key's name, the method, the ids and the outcome, never text (AC-1).
+3. **The seat rule.** A method that starts or queues work, or changes the session, the mission or a setting, is on `seat::SEAT_ONLY` and `seat::FENCED` from its first release, as `app.task_submit` is (138a §2.5 item 5): refused without the seat, and its generation is checked at commit under the seat's lock, including work that runs later (a timer firing, a validator pass) (AC-2). A method that stops or narrows work, answers a card or a decision, or reads, needs no seat (136 §3.2 item 11a).
+4. **Reads start nothing.** A read the app gains never starts a model call, a job or a write. Where the console's read does (on main, `decision.list` starts a brief for each plain card decision, section 6 P2), the app gets its own read without that side effect.
+5. **Bind what was shown.** An act that turns agent, host or page content into a rule, an index entry, a setting, a task or a notebook entry carries a content hash of the item as the view drew it, and the daemon refuses it when the item changed: `app.retro_accept`, `app.pending_ratify`, `app.settings_accept`, `app.handoff_resume`, `app.notes_pin` (for a reply or a passage), `app.kb_save` (for a reply) and `app.decisions_review`. Where the engine already binds content, the app's hash is checked against the same bytes (section 6, B2).
+6. **Provenance is kept** (AC-23). Pin, save, a resumed handoff and anything later ingested from them carry the source's **lowest taint** and its **attribution** (the role, host or page that wrote it). The operator's choosing it is recorded separately, as `selected_by: app:<key name>` with the time, and never as authorship: a reply pinned to the notebook is still the agent's reply, and a page saved is still the page.
+7. **Nonce and guard.** Every bound act (answers, decisions, reviews, rules, settings, the typed lesson, a handoff resume) needs H2's per-item nonce, issued at least 500 ms before the act (AC-17).
+8. **Inert text, in every new view.** Every string not typed by the operator is drawn through `inertBridge` and as text nodes (138a AC-5); no such string becomes markup, a link that calls a command, or the text of an answer, a turn or a setting.
+9. **Named call sites.** Every acting command is called only from its named button (`app/test/call-sites.test.ts`, extended).
+10. **Reduce motion** (138a AC-9) and **an older daemon** (a method it lacks shows "this daemon must be updated for this" and no button; H3).
 
 ### 2.2 Group P: parity with the console (slices P1-P7)
 
@@ -80,357 +82,387 @@ The 18 rows of 146 §5.4, by slice. "No fallback" marks the six rows that have n
 
 | Row (146 §5.1) | What | Slice | App method (grant; seat) | Console path reused |
 | --: | :-- | :-- | :-- | :-- |
-| 19 | Everything the operator owes, not only cards: proposals, lesson cards, Council choices (no fallback) | P1 | `app.owed_list` (`read`) | `ratify.list`, `retro.list`, `learn.health`, the decision records behind `decision.list` |
-| 39 | `/history`, read-only (no fallback) | P1 | `history.view` (`read`) | `history.view` (102 §5.1, S5) |
-| 51 | the mission notebook: read (no fallback) | P1 | `app.notes_get` (`read`) | the notebook file `/notes` reads |
+| 19 | Everything the operator owes, not only cards (no fallback) | P1 | `app.owed_list` (`read`: kinds, ids, ages and daemon-built labels only) | `ratify.list`, `retro.list`, `learn.health`, the decision records |
+| 39 | `/history`, read-only (no fallback) | P1 | `history.view` (`private-read`) | `history.view` (102 §5.1, S5) |
+| 51 | the mission notebook: read (no fallback) | P1 | `app.notes_get` (`private-read`) | the file `/notes` reads |
 | 31 | Start a Council | P2 | `app.council_start` (`control`; seat) | `council.start` |
-| 33 | `/follow`, and Choose when a Council asks the operator (no fallback) | P2 | `app.council_follow` (`control`; seat); `app.decision_resolve` (`answer`; no seat) | `council.follow`; `decision.resolve` (bound by hash) |
+| 33 | `/follow`, and Choose when a Council asks (no fallback) | P2 | `app.council_follow` (`control`; seat); `app.decision_resolve` (`answer`; no seat) | `council.follow`; `decision.resolve` |
+| 36 | `/export`, `/export all` (no fallback) | P4a | `app.export` (`control`; no seat), daemon-built | the console's `exportAll` |
+| 51 | the mission notebook: pin (no fallback) | P4a | `app.notes_pin` (`control`; no seat) | the write `/pin` makes |
+| 46 | `/resume-host` (no fallback) | P3 | `app.handoff_list` (`read`); `app.handoff_resume` (`control`; seat) | `handoff.resume` |
 | 34 | `/new` | P3 | `app.session_new` (`control`; seat) | `session.new` |
-| 35 | `/context [full]` | P3 | `app.session_context` (`read`) | `session.context` |
-| 37 | reopen an earlier mission | P3 | `app.missions_list` (`read`); `app.mission_open` (`control`; seat) | the list `delphi chat` prints (`missions::list`); `mission.open` |
-| 46 | `/resume-host` (no fallback) | P3 | `app.handoff_resume` (`control`; seat) | `handoff.resume` |
-| 51 | the mission notebook: pin (no fallback) | P4 | `app.notes_pin` (`control`; no seat) | the notebook write `/pin` makes |
-| 52 | `/save` a reply or a file into the knowledge base | P4 | `app.kb_save` (`control`; no seat) | `delphi kb import` (spec 068) |
-| 36 | `/export`, `/export all` (no fallback) | P4 | the bridge's `export_session` command (a registered sink) over `events.subscribe` reads | the console's `exportAll` |
-| 49 | cite a document into the prompt | P4 | none: the app inserts a pointer into D2's composer | `@path` |
+| 35 | `/context [full]` | P3 | `app.session_context` (`private-read`) | `session.context` |
+| 37 | reopen an earlier mission | P3 | `app.missions_list` (`read`); `app.mission_open` (`control`; seat) | `missions::list`; `mission.open` |
+| 52 | `/save` a reply or a file into the knowledge base | P4b | `app.kb_save` (`control`; no seat) | `delphi kb import` (spec 068) |
+| 49 | cite a document into the prompt | P4b | none: a checked pointer into D2's composer | `@path` |
 | 7 | `/build [--optimistic]` | P5 | `app.build_start` (`control`; seat) | `build.start` |
 | 11 | `/quarantine` (unquarantine stays at a terminal) | P5 | `app.agent_quarantine` (`control`; no seat) | `agents.quarantine` |
 | 8 | `/resume`, `/pause` after a restart | P6 | `app.recovery_resume` (`control`; seat); `app.recovery_pause` (`control`; no seat) | `recovery.resume`, `recovery.pause` |
-| 9 | `/timer` set, list, cancel | P6 | `app.timer_set` (`control`; seat); `timer.list` (`read`); `app.timer_cancel` (`control`; no seat) | `timer.set`, `timer.list`, `timer.cancel` |
+| 9 | `/timer` set, list, cancel | P6 | `app.timer_set` (`control`; seat); `timer.list` (`read`); `app.timer_cancel` (`control`; no seat) | `timer.*` |
 | 3 | a reply as it is written | P7 | none: `delta.frame` from `events.subscribe` (`read`) | the chat deck |
 | 26 | `/org`: the read view | P7 | `org.view` (`read`) | `org.view` (026 §7.1) |
 
-**P1: what the operator owes, the history, the notebook (rows 19, 39, 51 read).**
+**P1: what the operator owes, the history, the notebook (rows 19, 39, 51 read).** P1 also adds the `private-read` grant (section 3, OD-4).
 
-1. **Owed, in L1's needs-you.** Beside the waiting cards, needs-you lists, read-only, the proposals waiting for `/ratify`, the lesson cards and proposed rules waiting for `/retro`, the staged learn notes `learn.health` counts, and decisions a Council left for the operator. Each row says what it is, since when, and **where to act**: a button where this spec gives one (a Council choice, after P2; a lesson, after C2), else the exact `delphi chat` command or CLI line, as copyable text. `app.owed_list` builds the list from the same records as the console's reads and starts no brief (section 2.1 item 4). The counts join the title row's total only as a separate "owed" number; the Dock badge and the window title keep counting cards only (138a AC-16 unchanged).
-2. **History**, a read-only view of the open mission's exchange records (102 §5.1's operator view): the records as `history.view` returns them, cleaned and cut at read time by the daemon, drawn as inert text. When history is off it says so and how to turn it on (`delphi history`), and nothing else. History is `private` (102 §7 item 2): no view of it offers export, copy-to-page or save, and P4's export leaves it out (AC-6).
-3. **The notebook, read**: `app.notes_get {mission_id}` returns the notebook's text without its front matter, as `/notes` shows it; drawn inert.
+1. **Owed, in L1's needs-you.** Beside the waiting cards, needs-you lists, read-only, the proposals waiting for `/ratify`, the proposed rules waiting for `/retro`, the staged learn notes, and decisions a Council left for the operator. **Audit result (Council t_0013):** a proposal's or a rule's body, a note's text and a decision's question may quote the operator's words or history, so `app.owed_list` under `read` returns only each item's kind, id, age, count and a daemon-built fixed label ("proposed rule for builder", "Council choice"); the body is read in the view that acts on it, under that act's grant. Each row says **where to act**: a button where this spec gives one, else the exact `delphi chat` command or CLI line, as copyable text. It starts no brief. The Dock badge and the window title keep counting cards only (138a AC-16).
+2. **History** (102 §5.1's operator view), under `private-read`: the records as `history.view` returns them, cleaned and cut by the daemon, drawn inert. With history off it says so and how to turn it on. No view of it offers export, copy-to-page, pin or save, and P4a's export excludes it (AC-6).
+3. **The notebook, read**, under `private-read`: `app.notes_get {mission_id}` returns its text without front matter, each entry with its attribution and taint (item 6 of section 2.1), drawn inert.
+4. **Without `private-read`**, the History and Notebook views say what the grant is and the command that gives it (`delphi app grant <name> private-read`), and show nothing else.
 
-**P2: Councils from the app (rows 31, 33).**
+**P2: Councils from the app (rows 31, 33).** Depends on H2.
 
-1. **Start:** a "Start a Council" form on the Council screen: a proposition the operator types (1 to 4,000 characters) and the console's tier choice; `app.council_start {proposition, tier?}` calls `council.start`. Needs the seat.
-2. **Follow:** after a verdict with next steps, "Follow" calls `app.council_follow {option?, again?}` (003 §4.2's `council.follow`). A Council that escalated shows its options; the operator picks one; the call carries its number. Needs the seat.
-3. **Choose:** a Council that asks the operator to choose raises a decision (spec 044). The app draws it as a card: the daemon-built question, each option, and the hash. **Options are agent-written text**: each is drawn inert under its number, the buttons are labelled by number and by a daemon-built short label only, and the click sends `app.decision_resolve {id, choice_id, payload_blake3, conditions?}` (`conditions` the operator's typed text, at most 500 characters). The daemon checks it as `decision.resolve` does: the hash, the decision still open, exactly one answer between console and app. It is an answer, so it needs no seat (138a §2.2 item 4) and goes under `answer`. A2's guard applies (500 ms after drawing or a layout change; no focus on a choice).
+1. **Start:** a form on the Council screen: a typed proposition (1 to 4,000 characters) and the console's tier choice; `app.council_start {proposition, tier?}`. Needs the seat.
+2. **Follow:** after a verdict with next steps, "Follow" calls `app.council_follow {option?, again?}` (003 §4.2). Needs the seat.
+3. **Choose:** a Council that asks the operator to choose raises a decision (spec 044). The app draws it as a card: the daemon-built question, each option, the hash. **Options are agent-written**: each is drawn inert under its number; the buttons carry the number and a daemon-built short label only. The click sends `app.decision_resolve {id, choice_id, payload_blake3, nonce, conditions?}` (`conditions` typed, at most 500 characters), checked as `decision.resolve` is: the hash, still open, exactly one answer between console and app. An answer: `answer` grant, no seat.
 
-**P3: sessions, missions, the handoff (rows 34, 35, 37, 46).**
+**P4a: export and pin (rows 36, 51 pin).** The two remaining no-fallback acts.
 
-1. **New session:** "New session" in the Work view calls `app.session_new {}`; the view clears only when the daemon's `session.started` arrives (as 146 AC-7 asks of chat). Needs the seat.
-2. **Context:** "What the next turn is told" opens `app.session_context {full?}`'s report, drawn inert.
-3. **Missions:** a Missions list (`app.missions_list`: id, title, last active, open or closed; read) with "Reopen" calling `app.mission_open {mission_id}`. The daemon refuses a held mission as `mission.open` does (058 §23.2 R4). Needs the seat.
-4. **Resume a host handoff:** when the daemon reports a coding tool's handoff waiting for this mission's project, a "Resume" row calls `app.handoff_resume {session?}`; `session` is the handoff's id from the daemon's list. The daemon uses the mission's own project folder, never a folder from the app (section 2.1 item 1). Needs the seat.
+1. **Export, built by the daemon** (Council t_0013, P0). "Export session" and "Export mission" call `app.export {mission_id, scope: "session" | "mission", session?}`, ids only. The daemon builds the Markdown from its own records of **every session of the mission**, including sessions before a reconnect or a restart, passes each item through the label gate at the sink (spec 141), and **excludes** history records, anything labelled `private`, anything with no label, and the app key; the document ends with what was left out, by count and reason. The bridge writes the daemon's reply, unchanged, into the operator's Downloads folder, named for the mission and the time, and shows it with `reveal` (OD-7). No Markdown or label comes from the webview. The bridge's write is registered in `egress::APP_COMMANDS` as a sink.
+2. **Pin:** "Pin" on a finished reply, on a document or a passage in Knowledge, or a page in the Encyclopedia calls `app.notes_pin {mission_id, from, content_blake3?, nonce?}`: `from` is `{task_id}`, `{pointer, range?}` (the daemon writes the pointer and a hash of what it said, 029 §6), or `{text}` (typed). For a reply or a passage, the hash and the nonce bind what the view drew. The daemon appends to the notebook in the console's `/pin` format with control characters removed, plus the source's attribution, its lowest taint and `selected_by` (section 2.1 item 6). The notebook file's frontmatter no longer claims the operator as author of what it quotes. No seat.
 
-**P4: pin, save, export, cite (rows 51 pin, 52, 36, 49).**
+**P3: the handoff, sessions, missions (rows 46, 34, 35, 37).**
 
-1. **Pin:** "Pin" on a finished reply in the Work view, on a document or a passage in Knowledge, and on a page in the Encyclopedia, calls `app.notes_pin {mission_id, from}`, where `from` is `{task_id}` (the daemon finds the reply), `{pointer, range?}` (the daemon reads the document and writes its pointer and a hash of what it said, 029 §6), or `{text}` (the operator's typed note). The daemon appends to the same notebook file in the same format as the console's `/pin`, with control and escape characters removed. No seat: it does not drive.
-2. **Save:** "Save to knowledge base" on a finished reply calls `app.kb_save {task_id}`; the daemon finds the reply and imports it through `delphi kb import`'s own path, labelled `operator-imported summary · not yet checked` (spec 068). A Markdown file dropped on the Knowledge screen calls `app.kb_save {dropped}` with the dropped file's path as core Tauri's drop event gives it; the daemon reads only a regular `.md` file the operator's user owns, under the size limit `kb import` uses. Saving never raises a trust or validation level (AC-9).
-3. **Export:** "Export session" and "Export mission" in the Work view build Markdown from the events the window already reads, as the console's `exportAll` does, and write it through a new bridge command `export_session`, registered in `egress::APP_COMMANDS` as a sink and passed through the same label gate as the Encyclopedia's `export_page` (spec 141's check at the sink), into the operator's Downloads folder with a name that says the mission and the time, then shown with the existing `reveal` command (OD-7). It leaves out history records, the app key and anything labelled `private` that the gate refuses.
-4. **Cite:** "Cite in prompt" on a document or a passage inserts a pointer chip into D2's composer, not text: the daemon-given pointer, checked against the pointer form (`kb/…` or a path in the knowledge base, no whitespace or control characters) before it is drawn. The composer sends it as `@<pointer>` in the turn. This is the only way a non-typed string reaches the composer, and it is a pointer the operator chose by clicking, never page text (138a §2.2 A2 item 7 amended to say so).
+1. **Resume a host handoff** (no fallback): `app.handoff_list` (`read`) lists the handoffs waiting for the mission's project: their ids, host, time and size, no body. The operator opens one; the view draws its content inert, with its host and its taint. **There is no default session**: "Resume" is shown only on an opened handoff and calls `app.handoff_resume {handoff_id, content_blake3, nonce}`. The daemon uses the mission's own project folder, never a folder from the app; the task it starts carries the handoff's taint and the host as author (section 2.1 item 6; section 6, B3). Needs the seat.
+2. **New session:** `app.session_new {}`; the view clears only on `session.started`. Needs the seat.
+3. **Context:** `app.session_context {full?}` under `private-read`: the report quotes the operator's prompts and the replies, which is the same disclosure as history (the audit the Council asked for).
+4. **Missions:** `app.missions_list` (`read`: id, last active, open or closed; the title only if it is not operator text, section 6 B5) with "Reopen" calling `app.mission_open {mission_id}`; a held mission is refused (058 §23.2 R4). Needs the seat.
 
-**P5: build and quarantine (rows 7, 11).**
+**P4b: save and cite (rows 52, 49).** Cite uses D2's composer (merged, #1011).
 
-1. **Build:** a "Build" choice in the composer sends `app.build_start {target?, prompt, optimistic}`: `prompt` typed, `optimistic` a checkbox the operator ticks (off by default), as `/build [--optimistic]`. It is the console's `build.start`, with its checks and its merge card at the end, answered as any card. Needs the seat.
-2. **Quarantine:** "Quarantine" on a role in the Team screen calls `app.agent_quarantine {role}` (063 §3.2). It narrows dispatch, so it needs no seat. **Unquarantine stays at a terminal** (146 row 11), and `agents.unquarantine` stays refused on the app socket (AC-3).
+1. **Save a reply:** `app.kb_save {task_id, content_blake3, nonce}`; the daemon imports the reply through `kb import`'s path with its source's attribution and lowest taint, labelled `operator-imported summary · not yet checked`, and `selected_by` recorded apart. It never raises a trust, validation or taint level (section 6, B1, checks the tier `kb import` assigns today).
+2. **Save a dropped file, taken in Rust:** a file dropped on the window is received by the bridge from the native drop event (`WindowEvent::DragDrop`), never from the webview. The bridge keeps the path and gives the window an opaque drop token with the file's name and size; "Save" sends `app.kb_save {drop_token}` through the bridge, which resolves the token itself (single use, 2 minutes) and passes the path to the daemon. The daemon reads only a regular `.md` file the operator's user owns, not a link, under `kb import`'s size limit, attributed to "a file the operator dropped".
+3. **Cite:** "Cite in prompt" inserts a pointer chip into D2's composer, not text: the daemon-given pointer, checked against the pointer form (`kb/…` or a knowledge-base path; no whitespace, control or bidirectional characters). It is sent as `@<pointer>`. This is the only non-typed string that reaches the composer (138a §2.2 A2 item 7 amended).
 
-**P6: after a restart, and timers (rows 8, 9).**
+**P5: build and quarantine (rows 7, 11).** `app.build_start {target?, prompt, optimistic}` (`optimistic` an unticked-by-default checkbox; needs the seat). "Quarantine" on a role calls `app.agent_quarantine {role}` (063 §3.2; narrows, no seat). Unquarantine stays at a terminal, and `agents.unquarantine` stays refused (AC-3).
 
-1. **The restart banner:** when `mission.open`'s `recovery` (or `observe.state`) reports tasks a restart interrupted, the Work view shows one banner: how many, which roles, and "Resume" (`app.recovery_resume {task_ids?}`, all by default; needs the seat) and "Leave paused" (`app.recovery_pause {}`; no seat). The banner never acts on its own and never reorders.
-2. **Timers:** a Timers panel in the Work view lists `timer.list` (role, when, what), "Cancel" on each (`app.timer_cancel {id}`, no seat), and a form to set one: a role, a time or a delay, and a typed prompt (`app.timer_set`, needs the seat, the console's checks).
+**P6: after a restart, and timers (rows 8, 9).** A restart banner with "Resume" (`app.recovery_resume {task_ids?}`, seat) and "Leave paused" (`app.recovery_pause {}`, no seat), never acting on its own. Timers: `timer.list`, "Cancel" (`app.timer_cancel {id}`, no seat) and a form (`app.timer_set`, seat). **A timer set from the app carries the seat's generation, and when it fires it starts its turn only if that generation still holds the seat or the seat is free with no other holder since; otherwise it is refused and recorded** (AC-2; section 6, B4 for how timers fire today).
 
-**P7: live reply text and the org view (rows 3, 26).**
-
-1. **Live text:** the Work view draws a running task's `delta.frame` text under its row as it streams: appended only, coalesced to at most one draw per animation frame (or per 100 ms under reduce motion, with no caret or cursor animation), bounded to the last 20,000 characters with "N earlier characters" above, replaced by the finished reply when it arrives. Drawn inert (138a AC-5).
-2. **Org:** a read-only Org view (`org.view`): the added bundles, their goals, perspectives and open items, and each bundle's trust as the daemon reports it. Changing any of it stays `delphi bundle` at a terminal (146 row 26).
+**P7: live reply text and the org view (rows 3, 26).** A running task's `delta.frame` text under its row: appended only, at most one draw per animation frame (per 100 ms, no caret animation, under reduce motion), bounded to 20,000 characters, replaced by the finished reply, inert. A read-only Org view (`org.view`); changes stay `delphi bundle`.
 
 ### 2.3 Group C: the rows 146 already gave to 138b (slices C1-C3)
 
-**C1: settings from the app (rows 10, 41, 43).** A new grant, `settings` (spec 120 §5 named it: "change config keys from a fixed list; never keys that widen an agent's authority"; OD-3).
+**C1: settings that only narrow (rows 10, 41, 43).** A new grant, `settings` (spec 120 §5: "never keys that widen an agent's authority"; OD-3). Council t_0013 found the first list widened; it is cut to what only narrows:
 
-1. `app.settings_set {key, value}` accepts only keys on a fixed list in code, `SETTINGS_FROM_APP`: `pace` (`sprint`, `balanced`, `frugal`), `reduce_motion`, and `role_tier.<role>` for a listed role. Anything else is refused, whatever the console allows. `/solo` is `app.session_solo {solo}`, the console's `session.solo`, which narrows dispatch.
-2. `app.settings_accept {id}` and `app.settings_dismiss {id}` act on a proposed setting only when its key is on the list; any other proposal shows "accept or dismiss at a terminal: `delphi chat`, `/settings accept <id>`".
-3. **What the list may never hold**, tested by name: permissions and approval mode, budgets and caps, sandbox and egress keys, trusted sources, connectors and MCP servers, harness or seat options, history and private-read switches, and any key `settings.set` marks as widening. A test enumerates `settings.set`'s keys and fails when a key on the list is not one of the three named above (AC-12).
-4. All three are on the seat lists, as their console twins are (`settings.*`, `session.solo`).
+1. `app.settings_set {key, value, nonce}` accepts, from a fixed list in code (`SETTINGS_FROM_APP`): `reduce_motion` (either value); `pace` = `balanced` or `frugal` only (not `sprint`, which raises spend and concurrency). `app.session_solo {solo: true}` only: turning solo mode on narrows dispatch; turning it off restores dispatch and stays at a terminal (`delphi chat`, `/solo off`, on main). **`role_tier.<role>` is not settable from the app**: a tier change can raise spend or reduce model diversity, so it is classed as widening.
+2. **Effective permissions do not widen**, tested: after each allowed change, the effective permissions, budgets and caps, provider restrictions and Council and review diversity rules read back unchanged (AC-12).
+3. `app.settings_accept {id, proposal_blake3, nonce}` and `app.settings_dismiss {id}` act on a proposed setting only when its key and value are allowed by item 1; any other proposal shows where to act: `delphi chat`, `/settings accept <id>` (added by the 146 amendment, section 2.6).
+4. Everything else that `/settings` and `/pace` do (other keys, `pace sprint`, `role_tier`, `reset`) stays at a terminal through the chat commands the 146 amendment adds. All of C1's methods are on the seat lists, as their console twins are.
 
-**C2: lessons and proposed rules (rows 29, 30).** A new grant, `review` (spec 120 §5: "writes memory the operator alone may write today; needs its own red-team pass"; OD-3).
+**C2: lessons and proposed rules (rows 29, 30).** A new grant, `review` (spec 120 §5; OD-3). Depends on H2.
 
-1. The proposed rules of `/retro` in their own view (the list from P1), each with "Accept" (`app.retro_accept {ref, scope?}`, `scope` `workspace` or `operator`) and "Reject" (`app.retro_reject {ref}`). Accepted lessons have "Unteach" (`app.lesson_unteach {role, id}`, the path of `delphi learn unteach`), with the lesson's history (accepted when, by whom, unteached when).
-2. **The typed lesson** (138a §10; 137 §5.2 trim 1): a form with a role and the lesson's fields (T, D, and optionally F and G), sent as `app.lesson_teach {role, text}`: the console's `learn.teach`, accepted at once in the workspace scope, `by: app:<key name>`. This is the operator's typed text only; the form is never pre-filled from a proposed rule or an agent's text.
-3. `retro.accept` and `retro.reject` are seat-only for the console, so their app twins need the seat. Unteach and teach do not drive, and need none.
+1. Proposed rules in their own view, each drawn inert with its source and taint: "Accept" (`app.retro_accept {ref, content_blake3, nonce, scope?}`) and "Reject" (`app.retro_reject {ref}`). The daemon refuses an accept whose rule changed since it was drawn (section 6, B2). Accepted lessons have "Unteach" (`app.lesson_unteach {role, id}`) with their history.
+2. **The typed lesson** (138a §10; 137 §5.2 trim 1): a form (role; T, D, and optionally F and G), never pre-filled, sent as `app.lesson_teach {role, text, nonce}`: `learn.teach`, accepted at once in the workspace scope, `by: app:<key name>`. As section 1.1 says, the daemon cannot prove the text was typed by the operator; the form, the nonce and the call-site test are what stand behind "typed".
+3. `retro.accept` and `retro.reject` need the seat (their console twins are seat-only); unteach and teach do not.
 
-**C3: held research and provisional decisions (rows 22, 28).** Under `review`.
+**C3: provisional decisions (row 22) and held research (row 28).** Under `review`; depends on C2.
 
-1. **Held research** (`/validate`, 058 §14): the list of `pending.list`, with "Promote by the validator's pass" (`app.pending_pass {project?}`), "Ratify" (`app.pending_ratify {rel, project?}`) and "Discard" (`app.pending_discard {rel, project?}`). Ratifying puts the entry in the index as **noted, not validated**, as the console's does. Seat-required, as their console twins are.
-2. **Provisional decisions of an optimistic build** (`/decisions`, spec 015): each decision with its payload hash, and "Keep" or "Revert" with an optional typed note, sent as `app.decisions_review {decision_id, payload_blake3, resolution, note?}`, bound by the hash as `decisions.review` is. An answer, so no seat.
-3. **`/attest` (row 27) is not built here** (OD-6): it is a Xenia attestation with its own code (`xenia.attest.prepare`, `xenia.attest.decide`), and the steward's signing already stays at a terminal (146 row 25).
+1. **Row 22, provisional decisions of an optimistic build** (`/decisions`, spec 015): each with its payload hash, "Keep" or "Revert" with an optional typed note, sent as `app.decisions_review {decision_id, payload_blake3, resolution, nonce, note?}`, bound as `decisions.review` is. **Under `review` only** (one grant per method), hash-bound, no seat.
+2. **Row 28, held research** (`/validate`, 058 §14): `pending.list`'s entries, each drawn inert with source and taint, with "Ratify" (`app.pending_ratify {rel, content_blake3, nonce, project?}`), "Discard" (`app.pending_discard {rel, project?}`) and "Run the validator's pass" (`app.pending_pass {project?}`). Ratifying makes the entry **noted, not validated**. Seat-required, as their console twins are; if `pending.pass` queues work (section 6, B4), it is fenced at commit by the seat's generation as timers are.
+3. **Row 27, `/attest`, is not built here** (OD-6): it stays at a terminal through `delphi chat`'s `/attest`, which the 146 amendment adds (section 2.6). Today no terminal command reaches it: `delphi chat` has no `/attest` and `delphi xenia` has no attest subcommand (section 6, P9).
 
 ### 2.4 Group K: card kinds for spec 098 (slices K1, K2)
 
-098 §20.10 makes `app.approval_resolve` accept an answer schema per card kind, checked in `resolve_bound`, and says "the app's 138a slice only draws the card and sends the answer". Those two slices are here. Both draw through A2's card view (`Card.tsx`, `card.ts`, `inert.ts`) and send through the bridge's `answer` command, bound by the card's payload hash.
+Off the retirement's critical path. 098 §20.10 makes `app.approval_resolve` accept an answer schema per card kind, checked in `resolve_bound`; this spec draws the card and sends the answer through A2's card view and the bridge's `answer` command, bound by the payload hash and H2's nonce.
 
-**K1: the `source` card** (098 R4-R8; daemon and answer check 098 A1-S2 and A1-S3, built together).
+**K1: the `source` card** (098 R4-R8; daemon and answer check 098 A1-S2 and A1-S3). **Requires H2.**
 
-1. **Drawn from daemon fields, counts only**: the host in ASCII; for an IDN, its punycode and its Unicode form side by side, the Unicode form marked as such; pages kept, claims kept, quotes verified, claims contested or disproved, runs the host appeared in. **No page text** (no title, snippet or quote) is drawn on the card; "Show claims" opens them in a separate view labelled "untrusted text", drawn inert (098 R4).
-2. **Three buttons**: Trust this source, Reject, Not now. The bridge's `answer` command gains a typed answer for this kind: `{"choice": "trust", "kind": "<kind>"}`, `{"choice": "reject"}` or `{"choice": "not_now"}` (settled by 098's owner in #1013; OD-8). The bridge refuses any other shape for a `source` card before anything is sent. The card shows 098's closed list of kinds (028 §10.3) with **no default**, and Trust stays disabled until one is picked; the daemon checks the kind against the same closed list.
-3. A2's guard holds (500 ms; nothing focused). Trust and Reject are never the default and never answer on Enter.
-4. The relay may not answer it (098 OD-3), and the card says nothing about that; the app is not the relay.
+1. **Counts only**: the host in ASCII; for an IDN, its punycode and Unicode forms side by side, the Unicode form marked; pages kept, claims kept, quotes verified, claims contested or disproved, runs. **No page text**; "Show claims" opens them in a separate view labelled "untrusted text", inert.
+2. **Three buttons**: Trust this source, Reject, Not now. The answer is `{"choice": "trust", "kind": "<kind>"}`, `{"choice": "reject"}` or `{"choice": "not_now"}` (settled by 098's owner, #1013; OD-8); the bridge refuses any other shape for this kind. The card shows 098's closed list of kinds (028 §10.3) with **no default**; Trust is disabled until one is picked.
+3. A2's guard holds; no button is the default or answers on Enter.
 
-**K2: the `fetch_request` card** (098 D1b, with D1a's recall queries folded in; daemon 098 A1-S6, which now carries S5).
+**K2: the `fetch_request` card** (098 D1b with D1a's recall queries; daemon 098 A1-S6, which carries S5).
 
-1. **Up to 10 items in all, of two types**, each marked by type in words ("web address" or "search query"), never by colour alone:
-   - **a URL**, in full and in ASCII, with the host's raw and punycode forms from the card's payload; a URL with a query string, a fragment or a path over 120 characters is also marked as such;
-   - **a recall query the scout proposed**: the exact query string the continuation would send (as 098 builds it, `"<title>" site:<host>`), and the search provider it would go to, both as the payload gives them.
-   Every string is drawn as inert text with A2's marks (whitespace, control and look-alike characters marked), and a query string is never shortened silently (A2's head, tail and count rule).
-2. **Every item starts unticked** (settled by 098, #1013). The operator ticks the items to send.
-3. **The answer**: `{"choice": "approve", "selected": [<index>, …]}`, the ticked indices in ascending order over the card's one list of items, or `{"choice": "decline"}`. The bridge builds it from the ticks, never from a URL or a query string, and refuses an empty selection with "approve" (the button is disabled with no tick). The daemon checks the hash, the range and repeats (098 §20.10). An approved URL is fetched once and an approved query is sent once, by the continuation, with no redirect followed (098's; the card says "fetched once" and "sent once" beside the button, and nothing else about it).
-4. A tick changes the layout, so the guard re-arms after each tick (500 ms before Approve accepts input).
+1. **Up to 10 items, of two types**, each marked in words ("web address" or "search query"): a URL, in full and in ASCII, with its host's raw and punycode forms, marked when it has a query string, a fragment or a path over 120 characters; or a recall query the scout proposed, its exact query string (`"<title>" site:<host>`) never shortened silently, and its search provider. All inert with A2's marks.
+2. **Every item starts unticked** (#1013).
+3. **The answer**: `{"choice": "approve", "selected": [<index>, …]}` (ascending, over the one list) or `{"choice": "decline"}`, built from the ticks, never from a string; "approve" with no tick cannot be sent. An approved item is fetched or sent once, with no redirect followed (098's).
+4. Each tick re-arms the 500 ms guard.
 
 ### 2.5 Group H: hardening and live checks (slices H1-H6)
 
-**H1: the content security policy and navigation** (A2 red-team #13).
+**H1: the policy, navigation, and inert regressions** (A2 red-team #13). **First, before any new view.**
 
-1. `app/src-tauri/tauri.conf.json`'s policy gains `script-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'none'`, `frame-src 'none'`, and `frame-ancestors 'none'` where the webview honours it in the policy Tauri injects. `default-src 'self'`, no remote source and no `unsafe-inline` or `unsafe-eval` in a script source stay as they are.
-2. **A navigation guard:** the main window's builder gets an `on_navigation` handler that allows only the app's own origin and refuses every other navigation (a link in agent text, a `location` change, a form); external pages open only through the existing `open_url` command, in the browser. New windows from the webview are refused.
+1. The policy in `app/src-tauri/tauri.conf.json` gains `script-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'none'`, `frame-src 'none'`, and `frame-ancestors 'none'` where the injected policy honours it; nothing else loosens.
+2. An `on_navigation` guard allows only the app's own origin; new windows are refused; external pages open only through `open_url`.
+3. **An inert-rendering regression suite** over every existing view (card, Work, list, Activity, Encyclopedia, DocView, Memory, Mermaid, Council, Team, Settings), with one shared fixture of hostile strings (markup, script, `javascript:` links, bidirectional and control characters, look-alikes), which every later slice's new view joins (AC-22).
 
-**H2: a per-card nonce for the answer call** (A2 red-team #14; 138a §2.2 A2 item 7 called it optional hardening, P2).
+**H2: a per-item nonce for every bound act** (A2 red-team #14). Second; P2, C1, C2, C3, P3's handoff and K1 depend on it.
 
-1. When the card view draws a card, it asks the bridge for a nonce for that card (`card_nonce {approval_id}`); the bridge makes 128 random bits, keeps them in memory with the card id, the payload hash and the time, and never writes or logs them.
-2. The `answer` command (and `decision_answer` for P2's choices and C3's reviews) requires the nonce. The bridge refuses an answer whose nonce is unknown, used, for another card or hash, older than the card's deadline, or **issued less than 500 ms before the answer** (the guard, enforced in Rust as well as in the view). A nonce is used once.
-3. This does not stop code running in the main window from asking for a nonce; it makes an answer need a drawn card and a wait, and moves the 500 ms guard out of the view's reach. The static call-site test stays.
+1. When a view draws an item that can be acted on (a card, a decision, a proposed rule, a held entry, a proposed setting, a handoff, a reply or passage to pin or save) or opens the typed-lesson or settings form, it asks the bridge for a nonce bound to the item's id and content hash (or to the form). The bridge keeps 128 random bits in memory with the id, the hash and the time; never on disk or in a log.
+2. The bridge refuses the act when the nonce is unknown, used, for another item or hash, past the item's deadline, or **issued less than 500 ms before**. A nonce is used once.
+3. **What it is not:** code running in the main window can ask for a nonce and wait. The nonce makes an act need a drawn item and a wait, and moves the 500 ms guard out of the view's reach; it does not prove a human clicked, and the daemon cannot tell (section 1.1).
 
 **H3: card and list fixes.**
 
-1. **The older-daemon wording** (A2 red-team #11): the app learns which methods the attached daemon offers this key before the first call. `app.hello`'s reply gains `methods`: the `app.*` methods this daemon serves that the key's grants list (a read of the gate table; no grant changes). A card on a daemon without `app.approval_resolve` says "update this daemon" whatever the key holds; a key without `answer` on a daemon that has it says how to grant it.
-2. **Rows that shift under the cursor** (A2 red-team #9): needs-you, the owed list (P1) and the Work view never move a row while the pointer is over the list or within 1 s of a click. New rows are held behind one line, "3 new: show", and join the list when the pointer leaves or the operator clicks it. A row that ends is drawn ended in place until the pointer leaves.
-3. **Names that fail to open after escaping** (A2 re-check P3-1, as reported to this draft; its text was not found in the repository or the pull requests, so the builder confirms the case first): every string the bridge sends to a view goes through `inertBridge`, ids included, so an id or a name holding a character it escapes comes back escaped and no longer names the item. Each item a view can open carries its raw id beside its display form, the raw id is sent back unchanged, and only the display form is escaped. A test opens a page, a document and a workspace whose names hold a bidirectional mark, a control character and a look-alike letter.
+1. **Older-daemon wording** (#11): `app.hello`'s reply gains `methods`, the `app.*` methods this daemon serves that the key's grants list; a card on a daemon without `app.approval_resolve` says "update this daemon" whatever the key holds.
+2. **Rows that shift** (#9): needs-you, the owed list and the Work view never move a row while the pointer is over the list or within 1 s of a click; new rows wait behind "3 new: show".
+3. **Escaped names that fail to open** (A2 re-check P3-1, as reported; its text was not found, so the builder confirms the case first): each openable item carries its raw id beside its escaped display form, and the raw id is what is sent back.
 
-**H4: Stop on a workspace the app is not attached to** (W1's tracker row: "Other running rows have no Stop").
+**H4: Stop on a workspace the app is not attached to.** Off the critical path. A running row gets Stop for a key holding `control`; the bridge opens a short-lived connection with the home's key, sends `app.daemon_stop {}` only, claims no seat, and closes. One confirmation naming the count when that workspace's summary shows running tasks (OD-5).
 
-1. A running row of the list gets Stop when the app holds the home's key and the key holds `control` (one key per home works at every daemon, 136 S3).
-2. The bridge opens a second, short-lived app-socket connection to that daemon with the same key, sends `app.daemon_stop {}`, and closes it. It sends no `driver`, so no seat is claimed. Nothing else is sent on that connection.
-3. **Confirmation** (OD-5): when that workspace's summary says tasks are running, one confirmation naming the count, as Stop all has (138a OD-7); none when none run, or for the attached workspace (unchanged).
+**H5: Linux** (measure and fix from source; OD-9). Off the critical path. X1 on Linux recorded in section 6 with 138a's kill criterion; `nap.rs` a no-op off macOS; no Dock badge call off macOS; the app's tests in Linux CI.
 
-**H5: Linux.** The app is built and run from source on Linux (WebKitGTK), not released (spec 122 and OD-9).
+**H6: the live checks and the operator's rehearsal.** On a release carrying 138a and this spec's critical-path slices, the builder writes `docs/guides/app-live-checks.md`, and the operator runs it on the bundled `Delphi.app`:
 
-1. Spike X1 runs on Linux with `app/src-tauri/examples/x1_channel.rs`, and section 6 records it, with 138a's kill criterion: if the 95th percentile from `approval.requested` to the card exceeds 2 s in any hidden state, the bridge's hidden-window refresh (138a §2.4 item 6) is confirmed to run on Linux too.
-2. The App Nap opt-out (`nap.rs`) is a no-op off macOS, and says so in a test. The window-title count works; the Dock badge has no Linux counterpart and is skipped without an error.
-3. The app's `npm test` and `cargo test` in `app/src-tauri` run in Linux CI (they may already; the slice confirms and adds them if not).
+1. 138a's owed live checks: pairing by `delphi app` gives `answer` and `control` (and offers `private-read`); a real Red card answered from the app; cancel, Stop all, stop and start a workspace; a real Start through launchd; drive, a console `--take`, Take over; App Nap held while attached; the Dock badge and title as drawn.
+2. **A rehearsal of the six no-fallback workflows**, end to end, in the app only: the owed list (19), a Council choice and Follow (33), a mission export across a reconnect (36), History (39), a host handoff resumed (46), the notebook read and pinned (51).
 
-**H6: the live checks on the bundled app.** 138a's tracker rows owe these, each "not verified". They need the operator, a built `Delphi.app` from a release, a real daemon and a real Red card. The builder writes `docs/guides/app-live-checks.md`, a checklist with the commands, and records each result in the named tracker row:
+Each result goes in the named tracker row, with the date, `delphi --version` and the app's version. This is the evidence 146 R1 needs (section 2.6).
 
-1. pairing by `delphi app` gives `answer` and `control` where the carrier guards the key (#1010's "not verified"; A1's row);
-2. one real Red card answered from the app (138a §2.7 item 5; A2's row);
-3. Cut 2's check: cancel a running task, Stop all, stop and start a workspace (138a §7 "Live"; L1's row);
-4. one real Start through launchd from the bundled app (W1's row);
-5. the driver seat live: drive, a console `--take`, the lost line, Take over (D2's row);
-6. App Nap held in the bundle while attached and released when not, and the Dock badge and title as macOS draws them (L1's row).
+### 2.6 What spec 146 needs (a separate amendment, one spec per pull request)
+
+This spec depends on an amendment to spec 146, drafted as its own spec pull request (this spec does not edit 146). Its content:
+
+1. **Chat gains three commands**, in a new 146 chat slice (it owns them): `/settings` (show, `set <key> <value>`, `accept <id>`, `dismiss <id>`, `reset <role>`), `/pace sprint|balanced|frugal`, and `/attest` (the console's `xenia.attest.prepare` and `xenia.attest.decide`, with its code). On main none exists in `delphi chat` and no CLI command covers them (section 6, P9).
+2. **Rows reclassed:** row 27 `/attest` becomes `terminal` (chat `/attest`); row 41 is covered by C1 for what narrows and by chat `/settings` for the rest; row 43 by C1 for `balanced` and `frugal` and chat `/pace` for `sprint`; row 10 by C1 for solo on and chat `/solo off` (on main). Rows 22 and 28 keep their terminal fallbacks (`delphi decisions`, `delphi validation`, both on main) and gain C3; this spec's first draft paired them the wrong way round, now fixed.
+3. **Row 36:** the multi-session export (every session of the mission, across reconnects) is the app's, P4a, and its test is AC-9's.
+4. **R1's gate gains:** for every row, evidence (the merged slice, its test and its tracker row), the chat and pty test migration done (146 T1), and H6's operator rehearsal of the six no-fallback workflows on the bundled app. 146's one-day app-only trial stays a hard gate. Merged slices alone do not close a row.
 
 ## 3. Authority
 
 What changes:
 
-- **`read` gains reads only**: `app.owed_list`, `history.view`, `app.notes_get`, `app.session_context`, `app.missions_list`, `timer.list`, `org.view`. None starts a model call, a job or a write (section 2.1 item 4). Two of them return the operator's private records to the app (history, the notebook); OD-4.
-- **`answer` gains two answers**: `app.decision_resolve` (a Council's choice and other operator decisions, bound by hash) and `app.decisions_review` (an optimistic build's provisional decisions, bound by hash). The answers for spec 098's card kinds go through the existing `app.approval_resolve`.
-- **`control` gains** `app.council_start`, `app.council_follow`, `app.session_new`, `app.mission_open`, `app.handoff_resume`, `app.notes_pin`, `app.kb_save`, `app.build_start`, `app.agent_quarantine`, `app.recovery_resume`, `app.recovery_pause`, `app.timer_set`, `app.timer_cancel`.
-- **Two new grants, a widening beyond `read`, `request`, `answer` and `control`, said here** (OD-3): `settings` (`app.settings_set` for a fixed list, `app.settings_accept`, `app.settings_dismiss`, `app.session_solo`) and `review` (`app.retro_accept`, `app.retro_reject`, `app.lesson_unteach`, `app.lesson_teach`, `app.pending_pass`, `app.pending_ratify`, `app.pending_discard`). Neither is given at pairing by code; both are given at terminal pairing on the same condition as `answer` and `control` (138a §2.1 item 1: where the carrier sandbox guards the key), else by `delphi app grant <name> settings|review`. A key paired before this spec gains neither by an upgrade (spec 120 §5 item 2).
-- **One new sink in the app**: `export_session`, through the label gate at the sink.
-- **No new process-start site.** H4 opens a socket connection, not a process.
+- **Three new grants, a widening beyond `read`, `request`, `answer` and `control`, said here plainly** (OD-3, OD-4):
+  - `private-read`: `history.view`, `app.notes_get`, `app.session_context`. The operator's private records (102 §7 item 2) and the same disclosure in the context report.
+  - `settings`: `app.settings_set` (narrowing list only), `app.settings_accept`, `app.settings_dismiss`, `app.session_solo` (on only).
+  - `review`: `app.retro_accept`, `app.retro_reject`, `app.lesson_unteach`, `app.lesson_teach`, `app.pending_pass`, `app.pending_ratify`, `app.pending_discard`, `app.decisions_review`.
+- **Who gets them:** none is given at pairing by code, and **no existing key gains any of them by an upgrade** (spec 120 §5 item 2). `settings` and `review` are given at terminal pairing where the carrier guards the key (138a §2.1 item 1), else by `delphi app grant <name> settings|review`. **`private-read` is never given by default**: terminal pairing on a proven setup **offers** it with an explicit question (default no), and `delphi app grant <name> private-read` gives it to any key.
+- **`read` gains** `app.owed_list` (no bodies), `app.handoff_list` (no bodies), `app.missions_list`, `timer.list`, `org.view`. None starts anything.
+- **`answer` gains** `app.decision_resolve`.
+- **`control` gains** `app.council_start`, `app.council_follow`, `app.export`, `app.notes_pin`, `app.handoff_resume`, `app.session_new`, `app.mission_open`, `app.kb_save`, `app.build_start`, `app.agent_quarantine`, `app.recovery_resume`, `app.recovery_pause`, `app.timer_set`, `app.timer_cancel`.
+- **What existing keys inherit** (Council t_0013 asked for it to be stated): a key that already holds `read` gains the five reads above on upgrade; one that holds `answer` gains Council choices; one that holds `control` gains every `control` method above, including starting a Council, a build, a mission and a handoff, exporting, pinning and saving. These are the console's acts on work the key could already drive with `app.task_submit`. A key gains none of the three new grants.
+- **One new sink in the app** (the bridge's write of the daemon-built export). **No new process-start site.**
 
 Each new method, by class:
 
-| Method | Grant | Seat | Class |
-| :-- | :-- | :-- | :-- |
-| `app.owed_list`, `history.view`, `app.notes_get`, `app.session_context`, `app.missions_list`, `timer.list`, `org.view` | `read` | no | read |
-| `app.decision_resolve`, `app.decisions_review` | `answer` | no | answer, bound by hash (138a §2.2 item 4) |
-| `app.council_start`, `app.council_follow`, `app.session_new`, `app.mission_open`, `app.handoff_resume`, `app.build_start`, `app.recovery_resume`, `app.timer_set` | `control` | yes, from the first release | starts work or changes the session or mission |
-| `app.agent_quarantine`, `app.recovery_pause`, `app.timer_cancel` | `control` | no | stops or narrows (138a §2.3 item 1) |
-| `app.notes_pin`, `app.kb_save` | `control` | no | the operator's own write, labelled, raising no trust (OD-5) |
-| `app.settings_set` (fixed list), `app.settings_accept`, `app.settings_dismiss`, `app.session_solo` | `settings` | yes | changes a setting |
-| `app.retro_accept`, `app.retro_reject`, `app.pending_pass`, `app.pending_ratify`, `app.pending_discard` | `review` | yes | writes rules or the index, as the console's twin |
-| `app.lesson_unteach`, `app.lesson_teach` | `review` | no | the operator's own lesson, as `delphi learn` |
+| Method | Grant | Seat | Nonce | Class |
+| :-- | :-- | :-- | :-- | :-- |
+| `app.owed_list`, `app.handoff_list`, `app.missions_list`, `timer.list`, `org.view` | `read` | no | no | read, no bodies of private records |
+| `history.view`, `app.notes_get`, `app.session_context` | `private-read` | no | no | private read |
+| `app.decision_resolve` | `answer` | no | yes | answer, bound by hash |
+| `app.council_start`, `app.council_follow`, `app.session_new`, `app.mission_open`, `app.build_start`, `app.recovery_resume`, `app.timer_set` | `control` | yes, from the first release; checked at commit | no | starts or queues work |
+| `app.handoff_resume` | `control` | yes | yes | starts work from host content, bound by hash, taint kept |
+| `app.agent_quarantine`, `app.recovery_pause`, `app.timer_cancel` | `control` | no | no | stops or narrows |
+| `app.notes_pin`, `app.kb_save` | `control` | no | yes (reply, passage) | the operator's selection, attribution and taint kept |
+| `app.export` | `control` | no | no | a daemon-built export through the label gate |
+| `app.settings_set`, `app.settings_accept`, `app.settings_dismiss`, `app.session_solo` | `settings` | yes | yes (set, accept) | narrows a setting |
+| `app.retro_accept`, `app.retro_reject`, `app.pending_pass`, `app.pending_ratify`, `app.pending_discard` | `review` | yes | yes (accept, ratify) | writes rules or the index, bound by hash |
+| `app.lesson_unteach`, `app.lesson_teach`, `app.decisions_review` | `review` | no | yes (teach, review) | a lesson, or an answer bound by hash |
 
-How each limit is classed under 137 §2 (rows of 138a §3 that do not change are not repeated):
+How each limit is classed under 137 §2 (138a §3's rows that do not change are not repeated):
 
 | Check | Faces | Class | Test |
 | :-- | :-- | :-- | :-- |
 | a method's grant on the app socket | a process with the operator's reach | a confirmation, as in 138a | AC-1 |
-| the grants, the gate file, the key file | an agent with only Delphi's tools, or a seat in either sandbox | **a broker boundary**, kept: no Delphi tool, bridge method or token reaches any method of this spec | AC-1 (extends 138a AC-6) |
-| `SETTINGS_FROM_APP` | the app | **a boundary**: no key that widens an agent's authority is settable from the app | AC-12 |
-| the decision and review binding (id, hash, still open, one commit) | every client | kept, as the console's | AC-7, AC-13 |
-| the nonce and the 500 ms wait in the bridge | script in the main window | hardening, not a boundary: it raises the cost of an answer without a drawn card | AC-17 |
+| the grants, the gate file, the key file | an agent with only Delphi's tools, or a seat in either sandbox | **a broker boundary**: no Delphi tool, bridge method or token reaches any method of this spec | AC-1 |
+| `SETTINGS_FROM_APP` and solo-on-only | the app | **a boundary**: nothing settable from the app widens effective permissions, spend, providers or diversity | AC-12 |
+| the content hash of what was shown | an item changed between drawing and the act | **a boundary**, in the daemon | AC-7, AC-8, AC-13, AC-23 |
+| provenance through pin, save, handoff, ingestion | agent, host or page text becoming "the operator's" | **a boundary**: taint and attribution are kept; selection is not authorship | AC-23 |
+| the export's build and label gate | private or unlabeled content leaving through Downloads | **a boundary**, in the daemon and at the sink | AC-9 |
+| file drops through the native event | a webview naming a path | **a boundary**, in the bridge | AC-9 |
+| the nonce and the 500 ms wait, the static call-site test | script in the main window | **hardening, not a boundary**: neither proves operator typing or a human click | AC-17 |
 | the navigation guard and the policy | text not typed by the operator | **a boundary**, with 138a AC-5 | AC-16 |
-| the export's label gate | a mission's `private` content | **a boundary** at the sink (spec 141) | AC-9 |
 
 What it may never do:
 
-1. **Raise trust or taint by an app act.** Saving, pinning, ratifying held research and accepting a rule leave each item's trust and validation level as the console's twin leaves it: saved and ratified items are "noted, not validated"; nothing becomes validated, trusted or a rule except by the act the console already uses. A `source` card's Trust is 098 R5's act, the operator's keystroke in the app, as 098 R7 allows.
-2. **Turn text not typed by the operator into an act.** Council options, proposed rules, held research, URLs and hosts are drawn inert; every act sends ids, indices, fixed words and the operator's typed text. P4's cite inserts a checked pointer, not text.
-3. **Reach a console method that 138a AC-12 refuses**, or `agents.unquarantine`, `org.action`, `org.trust`, `bundle.distill`, `shell.run`, `xenia.*`, `ratify.reject`, `permissions.revoke` or `decision.confirm` (AC-3).
-4. **Answer from off the machine.** Unchanged from 138a §3 item 3.
+1. **Raise trust or taint, or launder authorship.** Saved and ratified items are "noted, not validated"; nothing pinned, saved, resumed or ingested is attributed to the operator or loses its source's taint. A `source` card's Trust is 098 R5's act, as 098 R7 allows.
+2. **Turn text not typed into an app form into an act.** Options, rules, held entries, proposals, handoffs, URLs and hosts are drawn inert; acts send ids, hashes, indices and fixed words.
+3. **Reach a console method that 138a AC-12 refuses**, or `agents.unquarantine`, `org.action`, `org.trust`, `bundle.distill`, `shell.run`, `xenia.*`, `ratify.reject`, `permissions.revoke`, `decision.confirm` or `settings.set` (AC-3).
+4. **Answer from off the machine** (138a §3 item 3).
 
-**Gate paths.** Every slice that changes `crates/delphi/tests/app_grants.toml` (P1-P6, C1-C3, and P7 for `org.view`) is merged by the operator at a terminal (spec 094; CONTRIBUTING lists `app_grants.toml`). K1, K2, H1-H6 change no gate path. A same-spec bundle may carry up to five of them, so the operator can merge them at one sitting (OD-2).
+**Gate paths.** Every slice that changes `crates/delphi/tests/app_grants.toml` (P1-P7, C1-C3) is merged by the operator at a terminal (spec 094). A same-spec bundle may carry up to five (OD-2), serialized because most edit `service.rs`, `app_grants.toml` and `Work.tsx`.
 
 ## 4. Slices
 
 | Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | --: | :-- | :-- |
-| S0 | (the spec) | this file, `compiled/`, tracker | (docs) | — | none | the operator's approval |
-| P1 | AC-1, AC-2, AC-5, AC-6 (rows 19, 39, 51 read) | `crates/delphi-engine/src/service.rs` (`app.owed_list` from the decision, retro, learn and ratify records with no brief started; `history.view` and `app.notes_get` for the app scope), `crates/delphi-engine/src/app_requests.rs`, `crates/delphi-core/src/app_keys.rs`, `crates/delphi/tests/app_grants.toml`, `app_grants.rs`, `app/src/screens/Work.tsx` (owed in needs-you), `app/src/screens/History.tsx` (new), `app/src/screens/Notes.tsx` (new), `app/src/view.ts`, `app/src-tauri/src/client.rs`, `app/test/` | 280-330 | 5-7 | S0; 138a D2 merged | gate file |
-| P2 | AC-1, AC-2, AC-7 (rows 31, 33) | `service.rs` (`app.council_start`, `app.council_follow`, `app.decision_resolve` through `decision.resolve`'s check), `app_requests.rs`, `crates/delphi-core/src/seat.rs` (lists), `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/src/screens/Council.tsx` (start, follow, choose), `app/src/card.ts` (the decision card), `app/src-tauri/src/answer.rs` (`decision_answer`), `app/test/` | 300-350 | 5-7 | P1 | gate file; red-team read |
-| P3 | AC-1, AC-2, AC-8 (rows 34, 35, 37, 46) | `service.rs` (`app.session_new`, `app.session_context`, `app.missions_list`, `app.mission_open`, `app.handoff_resume` without `cwd`), `app_requests.rs`, `seat.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/src/screens/Work.tsx`, `app/src/screens/Missions.tsx` (new), `app/test/` | 280-340 | 5-8 | P1 | gate file |
-| P4 | AC-1, AC-2, AC-9 (rows 36, 49, 51 pin, 52) | `service.rs` (`app.notes_pin`, `app.kb_save`), `app_requests.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/src-tauri/src/export.rs` (new: `export_session`, the label gate, Downloads, `reveal`), `crates/delphi-engine/src/egress.rs` (`APP_COMMANDS`: the sink), `app/src/screens/Work.tsx`, `app/src/screens/Knowledge.tsx`, `app/src/compose.ts` (the pointer chip), `app/test/` | 300-360 | 5-8 | P1 | gate file; red-team read |
-| P5 | AC-1, AC-2, AC-10 (rows 7, 11) | `service.rs` (`app.build_start`, `app.agent_quarantine`), `app_requests.rs`, `seat.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/src/screens/Work.tsx` (Build), `app/src/screens/Team.tsx` (Quarantine), `app/test/` | 220-280 | 4-6 | P1 | gate file |
-| P6 | AC-1, AC-2, AC-10 (rows 8, 9) | `service.rs` (`app.recovery_resume`, `app.recovery_pause`, `app.timer_set`, `app.timer_cancel`; `timer.list` for the app scope), `app_requests.rs`, `seat.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/src/screens/Work.tsx` (banner, timers), `app/test/` | 220-280 | 4-5 | P1 | gate file |
-| P7 | AC-4, AC-11 (rows 3, 26) | `app/src/screens/Work.tsx`, `app/src/work.ts` (delta frames), `app/src/screens/Org.tsx` (new), `app_keys.rs`, `app_grants.toml`, `app_grants.rs` (`org.view` into `read`), `app/test/` | 200-260 | 4-5 | S0 | gate file |
-| C1 | AC-1, AC-2, AC-12 (rows 10, 41, 43) | `app_keys.rs` (the `settings` grant), `service.rs` (`app.settings_*`, `app.session_solo`, `SETTINGS_FROM_APP`), `app_requests.rs`, `seat.rs`, `app_grants.toml`, `app_grants.rs`, `crates/delphi/src/main.rs` (`app grant` names; terminal pairing), `app/src/screens/Settings.tsx`, `app/test/`, `docs/reference/` regenerated | 280-340 | 6-8 | P1 | gate file; red-team read |
-| C2 | AC-1, AC-2, AC-13 (rows 29, 30) | `app_keys.rs` (the `review` grant), `service.rs` (`app.retro_*`, `app.lesson_*`), `app_requests.rs`, `seat.rs`, `app_grants.toml`, `app_grants.rs`, `crates/delphi/src/main.rs`, `app/src/screens/Lessons.tsx` (new), `app/test/`, `docs/reference/` regenerated | 280-340 | 6-8 | C1 (the grant pattern) | gate file; red-team read |
-| C3 | AC-1, AC-2, AC-13 (rows 22, 28) | `service.rs` (`app.pending_*`, `app.decisions_review`), `app_requests.rs`, `seat.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/src/screens/Review.tsx` (new), `app/test/` | 260-320 | 5-7 | C2 | gate file; red-team read (with C2's, if bundled) |
-| K1 | AC-14 | `app/src/card.ts`, `app/src/screens/Card.tsx` (the kind list), `app/src/inert.ts` (IDN forms), `app/src-tauri/src/answer.rs` (the `source` answer shape with `kind`), `app/test/` | 200-260 | 2-3 | H2 if merged first (else K1 adds the nonce for its kind when H2 lands) | 098 A1-S2 and A1-S3 merged (shapes per #1013); red-team read |
-| K2 | AC-15 | `app/src/card.ts`, `app/src/screens/Card.tsx` (URL and query items), `app/src-tauri/src/answer.rs` (the `fetch_request` shape), `app/test/` | 240-300 | 4-5 | K1 | 098 A1-S6 merged (with S5 folded in; shapes per #1013); red-team read |
-| H1 | AC-16 | `app/src-tauri/tauri.conf.json`, `app/src-tauri/src/lib.rs` (`on_navigation`, new windows refused), `app/src-tauri` tests | 80-140 | 2-3 | S0 | none |
-| H2 | AC-17 | `app/src-tauri/src/answer.rs`, `app/src-tauri/src/lib.rs` (`card_nonce`), `crates/delphi-engine/src/egress.rs` (`APP_COMMANDS`), `app/src/screens/Card.tsx`, `app/test/`, `app/src-tauri` tests | 180-240 | 3-4 | S0 | red-team read (with H1's diff) |
-| H3 | AC-18 | `crates/delphi-core/src/server.rs` (`methods` in the `app.hello` reply), `app/src-tauri/src/bridge.rs`, `app/src/card.ts`, `app/src/inert.ts` (raw id beside the display form), `app/src/screens/Work.tsx`, `app/src/screens/Activity.tsx`, `app/test/` | 220-280 | 3-4 | S0 | none |
-| H4 | AC-19 | `app/src-tauri/src/bridge.rs` (a short-lived keyed connection, `app.daemon_stop` only), `app/src-tauri/src/lib.rs`, `app/src/screens/Workspaces.tsx`, `app/test/workspaces.test.tsx` | 140-200 | 2-3 | S0 | none |
-| H5 | AC-20 | section 6 of this file (X1 on Linux), `app/src-tauri/src/nap.rs` (no-op test), `app/src-tauri/src/lib.rs` (no badge off macOS), `.github/workflows/ci.yml` only if the app's tests are not already in Linux CI (a gate path: then its own pull request) | 80-160 | 3-5 | S0 | a Linux machine with a display |
-| H6 | AC-21 | `docs/guides/app-live-checks.md` (new), the 138a tracker rows A1, A2, L1, W1, D2 | (docs) | 2-3, plus the operator's time | a release carrying 138a | the operator |
-| | **Total** | | | **70-99, plus about 1 h for each of 8 red-team reads** | | |
+| S0 | (the spec) | this file, `compiled/`, tracker | (docs) | — | none | the red-team read; the operator's approval |
+| H1 | AC-16, AC-22 (suite) | `app/src-tauri/tauri.conf.json`, `app/src-tauri/src/lib.rs` (`on_navigation`), `app/test/inert.test.ts` (new shared fixture over every existing view), `app/src-tauri` tests | 200-260 | 3-4 | S0 | none |
+| H2 | AC-17 | `app/src-tauri/src/answer.rs`, `app/src-tauri/src/nonce.rs` (new), `app/src-tauri/src/lib.rs`, `crates/delphi-engine/src/egress.rs`, `app/src/screens/Card.tsx`, `app/test/`, `app/src-tauri` tests | 220-280 | 4-5 | H1 | red-team read |
+| P1 | AC-1, AC-2, AC-5, AC-6 (rows 19, 39, 51 read); the `private-read` grant | `service.rs` (`app.owed_list` with no bodies and no brief; `history.view`, `app.notes_get` for the app scope), `app_requests.rs`, `app_keys.rs` (`private-read`), `app_grants.toml`, `app_grants.rs`, `crates/delphi/src/main.rs` (`app grant` name; the offer at terminal pairing), `app/src/screens/Work.tsx`, `History.tsx` and `Notes.tsx` (new), `app/test/`, `docs/reference/` regenerated | 320-380 | 6-8 | H1 | gate file; red-team read |
+| P2 | AC-1, AC-2, AC-7 (rows 31, 33) | `service.rs`, `app_requests.rs`, `seat.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/src/screens/Council.tsx`, `app/src/card.ts`, `answer.rs` (`decision_answer`), `app/test/` | 300-350 | 5-7 | H2, P1 | gate file; red-team read |
+| P4a | AC-1, AC-9 (export, pin), AC-23 (pin) (rows 36, 51 pin) | `service.rs` (`app.export` built from records across sessions, the label gate; `app.notes_pin` with attribution, taint, `selected_by`), `crates/delphi-engine/src/export.rs` (new), `app_requests.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/src-tauri/src/export.rs` (the write), `egress.rs`, `app/src/screens/Work.tsx`, `Knowledge.tsx`, `app/test/` | 320-380 | 6-8 | H2, P1 | gate file; red-team read |
+| P3 | AC-1, AC-2, AC-8, AC-23 (handoff) (rows 46, 34, 35, 37) | `service.rs` (`app.handoff_list`, `app.handoff_resume` bound and taint-kept, `app.session_new`, `app.session_context`, `app.missions_list`, `app.mission_open`), `app_requests.rs`, `seat.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/src/screens/Work.tsx`, `Missions.tsx` and `Handoff.tsx` (new), `app/test/` | 320-380 | 6-8 | H2, P1 | gate file; red-team read |
+| P4b | AC-1, AC-9 (save, drop, cite), AC-23 (save) (rows 52, 49) | `service.rs` (`app.kb_save`), `app_requests.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/src-tauri/src/drop.rs` (new: the native drop, tokens), `app/src/screens/Knowledge.tsx`, `app/src/compose.ts` (the pointer chip), `app/test/` | 260-320 | 5-6 | P4a; D2 (merged, #1011) | gate file; red-team read |
+| P5 | AC-1, AC-2, AC-10 (rows 7, 11) | `service.rs`, `app_requests.rs`, `seat.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `Work.tsx`, `Team.tsx`, `app/test/` | 220-280 | 4-6 | P1 | gate file |
+| P6 | AC-1, AC-2, AC-10 (rows 8, 9) | `service.rs` (recovery; timers with the seat generation, fenced when they fire), `crates/delphi-engine/src/timers.rs` (or where timers fire), `app_requests.rs`, `seat.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `Work.tsx`, `app/test/` | 240-300 | 5-6 | P1 | gate file |
+| P7 | AC-4, AC-11 (rows 3, 26) | `Work.tsx`, `work.ts`, `Org.tsx` (new), `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `app/test/` | 200-260 | 4-5 | H1 | gate file |
+| C1 | AC-1, AC-2, AC-12 (rows 10, 41, 43, narrowing part) | `app_keys.rs` (`settings`), `service.rs` (`SETTINGS_FROM_APP`, solo on only, the effective-permissions test), `app_requests.rs`, `seat.rs`, `app_grants.toml`, `app_grants.rs`, `crates/delphi/src/main.rs`, `Settings.tsx`, `app/test/`, `docs/reference/` regenerated | 280-340 | 6-8 | H2, P1 | gate file; red-team read |
+| C2 | AC-1, AC-2, AC-13 (rows 29, 30) | `app_keys.rs` (`review`), `service.rs` (`app.retro_*` bound, `app.lesson_*`), `app_requests.rs`, `seat.rs`, `app_grants.toml`, `app_grants.rs`, `main.rs`, `Lessons.tsx` (new), `app/test/`, `docs/reference/` | 300-360 | 6-8 | H2, C1 | gate file; red-team read |
+| C3 | AC-1, AC-2, AC-13 (rows 22, 28) | `service.rs` (`app.decisions_review`, `app.pending_*` bound; `pending_pass` fenced if it queues), `app_requests.rs`, `seat.rs`, `app_keys.rs`, `app_grants.toml`, `app_grants.rs`, `Review.tsx` (new), `app/test/` | 280-340 | 5-7 | C2 | gate file; red-team read (one with C2's if bundled) |
+| H3 | AC-18 | `crates/delphi-core/src/server.rs` (`methods` in the hello reply), `app/src-tauri/src/bridge.rs`, `card.ts`, `inert.ts`, `Work.tsx`, `Activity.tsx`, `app/test/` | 220-280 | 3-4 | H1 | none |
+| H6 | AC-21 | `docs/guides/app-live-checks.md` (new), 138a and 138b tracker rows | (docs) | 3-4, plus the operator's time | the critical-path slices on a release | the operator |
+| K1 | AC-14 | `card.ts`, `Card.tsx`, `inert.ts`, `answer.rs`, `app/test/` | 200-260 | 2-3 | H2 (required) | 098 A1-S2 and A1-S3 merged; red-team read |
+| K2 | AC-15 | `card.ts`, `Card.tsx`, `answer.rs`, `app/test/` | 240-300 | 4-5 | K1 | 098 A1-S6 merged; red-team read |
+| H4 | AC-19 | `app/src-tauri/src/bridge.rs`, `lib.rs`, `Workspaces.tsx`, `app/test/workspaces.test.tsx` | 140-200 | 2-3 | H1 | none |
+| H5 | AC-20 | section 6 (X1 on Linux), `nap.rs`, `lib.rs`, `.github/workflows/ci.yml` only if needed (then its own pull request: a gate path) | 80-160 | 3-5 | H1 | a Linux machine with a display |
+| | **Total (provisional)** | | | **82-110, plus about 1 h for each of 11 red-team reads** | | |
 
-Eighteen build slices, more than spec 133 §2.3's guidance of about eight. Why it is one spec: spec 146 OD-8 asked for the app's remaining parity work to be "one spec and one decision about its order", and groups P and C together are that gate (146 §2.1). K and H are small and edit the same files as A2 (`Card.tsx`, `answer.rs`), so a separate spec would put two specs on one file. OD-1 offers the split instead.
+**The total is provisional** (Council t_0013): 70-99 h in the first draft, now 82-110 h after the split of P4, the larger P1, P3, P6 and C2, the inert suite in H1 and the rehearsal in H6. It is re-estimated after the first parity slice (P1) merges, counting the serialized merges of the gate-file slices, the reads and the rehearsal, and the new figure is written into section 4 by an amendment.
 
-**Order.**
+**Order** (nineteen build slices; why one spec: section 9, OD-1):
 
-1. **P1, then P2, P4 and P3**: the six rows with no fallback (19, 39 and 51 in P1; 33 in P2; 36 and 51 in P4; 46 in P3).
-2. **P5, P6, P7, then C1, C2, C3.** When all of P and C have merged, every row of 146 §5 that names 138b is closed, and 146's R1 may start (146 §2.1; R1 still waits for every other row).
-3. **H1-H4 may run beside P and C** at any time; H2 before K1 if possible.
-4. **K1** after 098 A1-S2 and A1-S3 (098 builds S1 first, then S2 and S3 together); **K2** after 098 A1-S6.
-5. **H5** when a Linux machine is free; **H6** when a release carries 138a, with the operator.
+1. **Security first:** H1, then H2.
+2. **The six no-fallback workflows:** P1 (19, 39, 51 read), P2 (33), P4a (36, 51 pin), P3 (46).
+3. **The rest of parity:** P4b, P5, P6, P7, then C1, C2, C3, and H3 beside them.
+4. **The rehearsal:** H6, when a release carries the above. With the 146 amendment merged and every row's evidence in place, 146 R1 may start.
+5. **Off the critical path, any time after their dependencies:** K1 (after H2 and 098 A1-S2 and S3), K2 (after 098 A1-S6), H4, H5. Spec 138c is written after 138a §2.7's counts.
 
-**Red-team reads** (about 1 h each, outside the slice hours, before merge): **P2** (a new answer path; agent-written options next to choice buttons), **P4** (two writes and a new sink), **C1** (a new grant; the fixed list must hold nothing that widens authority), **C2** and **C3** (the `review` grant writes rules and the index, which spec 120 §5 says needs its own red-team pass; one read covers both when they are bundled), **K1** (a trust-raising answer; IDN and look-alike hosts), **K2** (an egress approval; URL and query spoofing; a query item passed off as a URL or the reverse; the ticks to indices mapping), **H2** (the answer path's nonce, read with H1's policy). Fixtures: a Council option, a proposed rule, a held entry, a host and a URL that each try to become an answer or markup; an agent span calling each new method; a replayed answer and a replayed nonce; a settings key that widens authority.
+**Red-team reads** (about 1 h each, before merge): H2, P1, P2, P4a, P3, P4b, C1, C2, C3 (with C2's if bundled), K1, K2. Fixtures: a Council option, a proposed rule, a held entry, a proposal, a handoff, a host and a URL that each try to become an answer, markup or a setting; an item changed between drawing and the act; an agent span calling each new method; a replayed answer and a replayed nonce; a settings key or value that widens; a webview naming a dropped path; a private or unlabeled item in an export.
 
 ## 5. Acceptance criteria
 
-1. **AC-1 (grants):** each method of section 3 is listed under the grant section 3 names, and only there, in `GRANTS` and `app_grants.toml`; a key without that grant is refused, and gains it at the next call after `delphi app grant`; a key revoked between two calls of each new acting method on one open connection is refused at the second; each call writes `app.request` with the key's name, method, ids and outcome and no text; an agent with only Delphi's tools reaches none of them through any tool, the bridge or the host socket (138a AC-6's test extended); `settings` and `review` are given at terminal pairing only where the carrier guards the key, never at pairing by code, and no upgrade gives them.
-2. **AC-2 (the seat):** every method section 3 marks "yes" is in `seat::SEAT_ONLY` and `seat::FENCED` and is refused without the seat from its first release; its generation check and its commit share the seat's lock; every method marked "no" is answered without the seat.
-3. **AC-3 (nothing else):** with every grant of this spec and the seat, the app socket refuses every method 138a AC-12 lists, and `agents.unquarantine`, `org.action`, `org.trust`, `bundle.distill`, `shell.run`, `xenia.attest.prepare`, `xenia.attest.decide`, `xenia.quarantine`, `ratify.reject`, `permissions.revoke`, `decision.confirm` and `settings.set`.
-4. **AC-4 (live text):** a running task's `delta.frame` text is drawn under its row, appended only, at most once per animation frame (once per 100 ms and with no caret animation under reduce motion), bounded to its last 20,000 characters with the count of earlier ones, inert, and replaced by the finished reply.
-5. **AC-5 (owed):** needs-you lists waiting proposals, proposed rules, staged learn notes and open operator decisions read-only, each with where to act; `app.owed_list` starts no brief, job or model call; the badge and the window title count cards only.
-6. **AC-6 (history and notebook):** the History view shows `history.view`'s records inert and offers no export, copy-to-page or save; with history off it says so and shows nothing else; the notebook view shows the notebook's text without its front matter, inert.
-7. **AC-7 (Councils):** `app.council_start` starts the console's Council with the typed proposition and tier; `app.council_follow` starts the verdict's steps, with `option` for an escalated Council, and not twice without `again`; a Council's choice is answered with `app.decision_resolve` bound by its hash, refused when expired, already answered (by the console or the app), or its hash changed; of a console and an app answer at once, exactly one commits; options render inert and a click sends ids only; the choice buttons ignore input for 500 ms after drawing and a layout change.
-8. **AC-8 (sessions, missions, handoff):** `app.session_new` begins a new session and the view clears only on `session.started`; `app.session_context` returns the console's report; `app.mission_open` reopens a listed mission and refuses a held one; `app.handoff_resume` takes no folder and resumes the handoff of the mission's own project; each sets `by: app:<key name>`.
-9. **AC-9 (pin, save, export, cite):** `app.notes_pin` appends to the same notebook file in the console's format, with a pointer and a hash for a document pin and control characters removed; `app.kb_save` imports a reply found by task id, or a dropped regular `.md` file the user owns under the size limit, labelled `operator-imported summary · not yet checked`, and raises no trust or validation level; a dropped file of another type, a link, or one over the limit is refused; `export_session` is a registered sink that passes the label gate, writes into Downloads only, and never includes history records or the app key; "Cite in prompt" inserts only a pointer that passes the pointer check, and a pointer holding whitespace, control or bidirectional characters is refused.
-10. **AC-10 (work controls):** `app.build_start` starts the console's build with `optimistic` only when ticked; `app.agent_quarantine` quarantines a role as the console does, and the app has no unquarantine; after a restart the banner offers Resume and Leave paused and never acts on its own; timers are listed, set (with the seat) and cancelled (without it) through the console's paths.
-11. **AC-11 (org):** the Org view shows `org.view`'s bundles, goals, perspectives, open items and trust, inert, and offers no change.
-12. **AC-12 (settings):** `app.settings_set` accepts `pace`, `reduce_motion` and `role_tier.<role>` only, and refuses every other key; a test enumerates `settings.set`'s keys and fails if any key on the app's list widens authority (permissions, approval mode, budgets, sandbox, egress, trusted sources, connectors, MCP, harness, history, private-read); a proposed setting whose key is off the list cannot be accepted or dismissed from the app and says where to do it; `app.session_solo` narrows as `/solo` does.
-13. **AC-13 (review):** proposed rules are accepted (with scope) and rejected through the console's paths; a lesson is unteached through `delphi learn unteach`'s path and its history shown; a typed lesson is accepted at once in the workspace scope with `by: app:<key name>` and the form is never pre-filled; held research is passed, ratified (noted, not validated) or discarded through the console's paths; a provisional decision is kept or reverted bound by its hash, and refused when the hash changed.
-14. **AC-14 (`source` card):** the card shows the host in ASCII, and for an IDN its punycode and Unicode forms side by side, with counts and no page text; claims open only in a separate view labelled untrusted; the bridge sends only `{"choice": "trust", "kind": "<kind>"}` with a kind from the closed list, `{"choice": "reject"}` or `{"choice": "not_now"}`, and refuses another shape for this kind; no kind is preselected and Trust cannot be sent without one; no button is focused or answers on Enter.
-15. **AC-15 (`fetch_request` card):** at most 10 items in all are shown, each marked in words as a web address or a search query; a URL is shown in full and in ASCII with marks, and one with a query string, a fragment or a path over 120 characters is marked; a query item shows its exact query string, never shortened silently, and its provider; every item starts unticked; the answer is the ticked indices in ascending order over the one list, or `decline`, built from the ticks, never from a URL or query string; "approve" with no tick cannot be sent; each tick re-arms the 500 ms guard.
-16. **AC-16 (policy and navigation):** the policy holds `script-src 'self'`, `object-src 'none'`, `base-uri 'none'`, `form-action 'none'` and `frame-src 'none'`, still no `unsafe-inline` or `unsafe-eval` in a script source and no remote source; the main window refuses navigation to any origin but its own and refuses new windows; an external link opens only through `open_url`.
-17. **AC-17 (nonce):** `answer` and `decision_answer` are refused without a nonce issued for that card and hash, with a used, unknown or other card's nonce, and with one issued less than 500 ms before; a nonce works once; nonces are never written to disk or a log.
-18. **AC-18 (wording, rows, ids):** with a daemon whose `app.hello` lacks `app.approval_resolve`, the card says to update the daemon whatever the key holds; with a daemon that has it and a key without `answer`, it says how to grant it; no list row moves while the pointer is over the list or within 1 s of a click, and new rows wait behind one line; a page, a document and a workspace whose names hold a bidirectional mark, a control character and a look-alike letter each open.
-19. **AC-19 (Stop elsewhere):** a running row of the list not attached shows Stop for a key holding `control`; Stop opens one connection with the home's key, sends `app.daemon_stop` and nothing else, claims no seat and closes; it confirms once, naming the count, only when that workspace's summary shows running tasks.
-20. **AC-20 (Linux):** section 6 holds X1's Linux result with the kill criterion applied; `nap.rs` is a no-op off macOS; no badge call fails off macOS; the app's tests run in Linux CI.
-21. **AC-21 (live):** each of H6's six checks is recorded in its tracker row with the date, `delphi --version`, the app's version and the outcome, or "not run" with why.
-22. **AC-22 (every new view):** every view of this spec passes 138a AC-5 (text not typed by the operator renders inert; acting commands only from their named buttons, the static test extended) and AC-9 (nothing moves under reduce motion).
+1. **AC-1 (grants):** each method of section 3 is listed under the grant section 3 names, only there, in `GRANTS` and `app_grants.toml`; a key without that grant is refused; **behaviourally**: a key record written before this spec holds none of `private-read`, `settings` or `review` after an upgrade; a key revoked, or with the grant removed, between two calls of each new acting method on one open connection is refused at the second; each call writes `app.request` with name, method, ids and outcome and no text; an agent with only Delphi's tools reaches none of them through any tool, the bridge or the host socket; pairing by code gives none of the three new grants; terminal pairing gives `settings` and `review` only where the carrier guards the key, and gives `private-read` only when the operator answers yes to its explicit offer.
+2. **AC-2 (the seat):** every method section 3 marks "yes" is in `seat::SEAT_ONLY` and `seat::FENCED` and is refused without the seat from its first release; **behaviourally**, for each: a console `--take` between the app's call and its commit makes the commit fail with `driver_seat_lost`; a timer set from the app does not start its turn when it fires after another holder took the seat; if `pending.pass` queues work, that work is fenced the same way; every method marked "no" is answered without the seat.
+3. **AC-3 (nothing else):** with every grant and the seat, the app socket refuses every method 138a AC-12 lists, and `agents.unquarantine`, `org.action`, `org.trust`, `bundle.distill`, `shell.run`, `xenia.attest.prepare`, `xenia.attest.decide`, `xenia.quarantine`, `ratify.reject`, `permissions.revoke`, `decision.confirm` and `settings.set`.
+4. **AC-4 (live text):** `delta.frame` text is appended only, at most once per animation frame (per 100 ms, no caret animation, under reduce motion), bounded to its last 20,000 characters with the count of earlier ones, inert, replaced by the finished reply.
+5. **AC-5 (owed):** needs-you lists waiting proposals, proposed rules, staged notes and open operator decisions read-only, each with where to act; `app.owed_list` returns kinds, ids, ages, counts and fixed labels only (a fixture whose bodies hold marker text: the marker is absent from the reply) and starts no brief, job or model call; the badge and the title count cards only.
+6. **AC-6 (private reads):** History, the notebook and the context report are refused to a key without `private-read` and the views say how to grant it; with it, they render inert, History offers no export, copy, pin or save; with history off the view says so and nothing else; the notebook shows each entry's attribution and taint.
+7. **AC-7 (Councils):** start and follow are the console's; a choice is answered with `app.decision_resolve` bound by hash and nonce, refused when expired, already answered, changed or without a fresh nonce; of a console and an app answer at once exactly one commits; options render inert and a click sends ids only.
+8. **AC-8 (handoff, sessions, missions):** `app.handoff_list` returns no handoff body; Resume is offered only on an opened handoff, sends its id, hash and nonce, is refused when the handoff changed, takes no folder, and starts a task carrying the handoff's taint with the host as author; `app.session_new` clears the view only on `session.started`; `app.mission_open` refuses a held mission; `app.missions_list` carries no operator text.
+9. **AC-9 (export, pin, save, drop, cite):** `app.export` takes ids only, is built by the daemon from every session of the mission (a fixture with a reconnect and a restart between sessions: all sessions present), passes the label gate, and excludes history, `private` and unlabeled items and the app key, ending with what it left out; the bridge writes only the daemon's reply, into Downloads; `app.notes_pin` and `app.kb_save` bind the reply or passage shown and refuse a changed one; a dropped file reaches the daemon only through the bridge's native drop token (a webview-supplied path is refused), and only a regular, user-owned `.md` file under the size limit, not a link, is read; cite inserts only a pointer that passes the pointer check.
+10. **AC-10 (work controls):** build with `optimistic` only when ticked; quarantine as the console's, with no unquarantine; the restart banner never acts on its own; timers listed, set (seat) and cancelled (no seat).
+11. **AC-11 (org):** the Org view is `org.view`'s, inert, with no change offered.
+12. **AC-12 (settings narrow only):** `app.settings_set` accepts `reduce_motion` and `pace` `balanced` or `frugal` and nothing else (`pace sprint` and every `role_tier.*` refused); `app.session_solo` accepts `true` only; after each accepted change, effective permissions, budgets and caps, provider restrictions and Council and review diversity read back unchanged; a proposal off the list cannot be accepted or dismissed from the app and says where to act; accept is bound by the proposal's hash and a nonce.
+13. **AC-13 (review):** a rule is accepted only with the hash of the rule drawn and a fresh nonce, and refused when it changed; reject, unteach and teach go through the console's paths; the typed-lesson form is never pre-filled; held research is ratified (noted, not validated) only with its hash and nonce, or discarded or passed through the console's paths; a provisional decision is kept or reverted bound by its hash, under `review` only.
+14. **AC-14 (`source` card):** counts and the host's forms, no page text; only `{"choice": "trust", "kind": "<kind>"}` from the closed list, `reject` or `not_now`; no kind preselected; Trust cannot be sent without one; no button focused or answering on Enter; refused without H2's nonce.
+15. **AC-15 (`fetch_request` card):** at most 10 items, each marked in words as a web address or a search query; URLs in full and ASCII with marks; queries exact and with their provider; every item unticked at first; the answer is ascending indices or `decline`, built from ticks; approve with no tick cannot be sent; each tick re-arms the guard.
+16. **AC-16 (policy and navigation):** the policy holds the added directives and loosens nothing; navigation away from the app's origin and new windows are refused; external links open only through `open_url`.
+17. **AC-17 (nonce):** every act section 3 marks "yes" in the nonce column is refused without a nonce issued for that item and hash, with a used, unknown or other item's nonce, and with one issued under 500 ms before; a nonce works once and is never written to disk or a log.
+18. **AC-18 (wording, rows, ids):** an older daemon's card says "update" whatever the key holds; no row moves under the pointer or within 1 s of a click; items whose names hold a bidirectional mark, a control character and a look-alike open.
+19. **AC-19 (Stop elsewhere):** Stop on a non-attached running row sends `app.daemon_stop` only on a short-lived connection, claims no seat, and confirms once with the count only when tasks run.
+20. **AC-20 (Linux):** X1 on Linux recorded with the kill criterion applied; no macOS-only call fails off macOS; the app's tests run in Linux CI.
+21. **AC-21 (live and rehearsal):** each of H6's live checks and each of the six rehearsed workflows is recorded in its tracker row with date, versions and outcome, or "not run" with why.
+22. **AC-22 (every view):** H1's shared hostile fixture renders inert in every existing view and in every view this spec adds; acting commands are called only from their named buttons; nothing moves under reduce motion.
+23. **AC-23 (provenance):** an item pinned, saved or resumed keeps its source's lowest taint and its author (role, host, page or "a file the operator dropped"), and records `selected_by: app:<key name>` separately; a later ingestion of the notebook or the saved entry (a pack, a retrieval, a consolidation) sees the source's taint and author, never the operator as author (a fixture of a fetched page pinned and then retrieved).
 
-## 6. Observed premises
+## 6. Observed premises and build-time checks
 
 **Read from the code on main (94a21b53), not run:**
 
 | # | Premise | Where |
 | :-- | :-- | :-- |
-| P1 | every console method a gap row needs exists and needs the console scope: `council.start`, `council.follow`, `decision.resolve`, `session.new`, `session.context`, `mission.open`, `handoff.resume`, `build.start`, `agents.quarantine`, `recovery.resume`, `recovery.pause`, `timer.set`, `timer.list`, `timer.cancel`, `history.view`, `org.view` | `crates/delphi-engine/src/service.rs` (the dispatch match) |
-| P2 | `decision.list` starts a brief for each plain card decision when it is read, so it cannot join `read` as it is | `service.rs` (`decision_list`, `spawn_brief`) |
-| P3 | the console's notebook (`/pin`, `/notes`) and `/save` are not daemon methods: the console writes the notebook file itself and runs `delphi kb import` | `ui/src/research.ts` (`pin`, `readNotes`), `ui/src/save.ts`, `ui/src/app.tsx` |
-| P4 | `handoff.resume` takes the console's `cwd`; `pending.ratify` and `pending.discard` take a `rel`; `decisions.review` is bound by `payload_blake3` | `ui/src/run.ts`, `ui/src/decisions.ts` |
-| P5 | the seat lists: `session.new`, `session.solo`, `settings.*`, `retro.accept`, `retro.reject` and `pending.*` are seat-only for a console; `timer.set` and `timer.cancel` are fenced, not seat-only | `crates/delphi-core/src/seat.rs` (`FENCED`, `SEAT_ONLY`) |
-| P6 | the app's policy is `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost`, and no `on_navigation` handler exists | `app/src-tauri/tauri.conf.json`, `app/src-tauri/src/` |
-| P7 | the app already has one sink, `export_page` and `print_page`, through `page_gate` | `crates/delphi-engine/src/egress.rs` (`APP_COMMANDS`) |
-| P8 | spec 098's per-kind answers are not built: `app.approval_resolve` takes the four fixed answers | 098 §20.10; 138a A2's tracker row |
+| P1 | every console method a gap row needs exists and needs the console scope | `crates/delphi-engine/src/service.rs` (the dispatch match) |
+| P2 | `decision.list` starts a brief for each plain card decision when read | `service.rs` (`decision_list`, `spawn_brief`) |
+| P3 | the console writes the notebook itself and runs `delphi kb import` for `/save` | `ui/src/research.ts`, `ui/src/save.ts`, `ui/src/app.tsx` |
+| P4 | `handoff.resume` takes the console's `cwd`; `pending.ratify` takes a `rel`; `decisions.review` is bound by `payload_blake3` | `ui/src/run.ts`, `ui/src/decisions.ts` |
+| P5 | `session.new`, `session.solo`, `settings.*`, `retro.*` and `pending.*` are seat-only for a console; `timer.set` and `timer.cancel` are fenced, not seat-only | `crates/delphi-core/src/seat.rs` |
+| P6 | the app's policy has no `script-src`, `object-src`, `base-uri` or `form-action`, and there is no `on_navigation` handler | `app/src-tauri/tauri.conf.json`, `app/src-tauri/src/` |
+| P7 | the app's one sink is `export_page`/`print_page` through `page_gate` | `crates/delphi-engine/src/egress.rs` |
+| P8 | `app.approval_resolve` takes the four fixed answers; 098's per-kind answers are not built | 098 §20.10; 138a A2's tracker row |
+| P9 | `delphi chat` has `/solo` and `/decisions` but no `/settings`, `/pace` or `/attest`; there is no `delphi settings`, and `delphi xenia` has no attest subcommand; `delphi decisions`, `delphi validation`, `delphi retro` exist | `crates/delphi/src/chat.rs`; `delphi help` with a scratch home |
 
-**No spike gates this spec's first slices.** H5 runs X1 on Linux (138a §6's probe, unchanged) and records it here; nothing else depends on its result. The X2 spike (notifications) moved to spec 138c with its item (section 10).
+**Build-time checks** (Council t_0013's investigator items; each is done and written into the named slice's tracker row before that slice's code):
+
+- **B1 (P4b; also P4a):** the trust tier and taint `delphi kb import` gives an imported reply today, and whether the notebook's tier (`author: operator`, the default tier) lets a pinned reply be read later as the operator's. AC-23 is written to the answer.
+- **B2 (C2, C3):** whether `retro.accept` and `pending.ratify` already bind the content they accept inside the engine; if not, C2 and C3 add the binding, not only the app's hash.
+- **B3 (P3):** the taint and the author a task started by `handoff.resume` carries today.
+- **B4 (C3, P6):** whether `pending.pass` queues work that runs later, and how a timer's turn is started when it fires (which seat check, if any).
+- **B5 (P1, P3):** whether a mission's title or a proposal's label is operator text; if so, it moves under `private-read` or is shown as an id.
 
 ## 7. Verification plan
 
 | Criterion | Test or check |
 | :-- | :-- |
-| AC-1 | `crates/delphi/tests/app_grants.rs` (the table equals the file); `app_keys::tests::spec_138b_ac_1_each_method_is_under_its_grant_only`; `app_keys::tests::spec_138b_ac_1_settings_and_review_follow_the_terminal_pairing_rule`; `crates/delphi-engine/tests/app_socket.rs::spec_138b_ac_1_a_revoke_between_two_calls_refuses_the_second` (one case per new acting method); `service::tests::spec_138b_ac_1_every_new_act_writes_app_request_without_text`; `daemon.rs::spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method` (extended to every method of this spec) |
-| AC-2 | `seat::tests::spec_138b_ac_2_new_app_methods_are_on_the_seat_lists`; `app_socket.rs::spec_138b_ac_2_seat_methods_are_refused_without_the_seat_and_others_are_not` |
+| AC-1 | `crates/delphi/tests/app_grants.rs`; `app_keys::tests::spec_138b_ac_1_each_method_is_under_its_grant_only`; `app_keys::tests::spec_138b_ac_1_an_old_key_record_gains_no_new_grant_on_upgrade`; `app_keys::tests::spec_138b_ac_1_pairing_gives_private_read_only_on_an_explicit_yes`; `crates/delphi-engine/tests/app_socket.rs::spec_138b_ac_1_a_revoke_between_two_calls_refuses_the_second` (each new acting method); `service::tests::spec_138b_ac_1_every_new_act_writes_app_request_without_text`; `daemon.rs::spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method` (extended) |
+| AC-2 | `seat::tests::spec_138b_ac_2_new_app_methods_are_on_the_seat_lists`; `app_socket.rs::spec_138b_ac_2_a_take_between_call_and_commit_fails_each_seat_method`; `service::tests::spec_138b_ac_2_a_timer_set_from_the_app_does_not_fire_for_a_lost_seat`; `service::tests::spec_138b_ac_2_pending_pass_work_is_fenced` (if B4 finds it queues) |
 | AC-3 | `app_socket.rs::spec_138b_ac_3_every_grant_and_the_seat_reach_no_other_console_method` |
-| AC-4 | `app/test/work.test.ts::spec 138b AC-4 live text is appended, bounded, inert and replaced by the reply`; `app/test/motion.test.tsx::spec 138b AC-4 live text under reduce motion` |
-| AC-5 | `service::tests::spec_138b_ac_5_owed_list_starts_no_brief`; `app/test/work.test.ts::spec 138b AC-5 owed items are listed read-only with where to act and the badge counts cards only` |
-| AC-6 | `app/test/history.test.tsx::spec 138b AC-6 history is inert, read-only and never exported`; `app/test/notes.test.tsx::spec 138b AC-6 the notebook is shown without front matter` |
-| AC-7 | `service::tests::spec_138b_ac_7_app_council_start_and_follow_are_the_consoles`; `service::tests::spec_138b_ac_7_an_app_decision_answer_is_bound_like_the_consoles` (expired, answered, changed hash); `service::tests::spec_138b_ac_7_of_a_console_and_an_app_choice_exactly_one_commits` (20 rounds); `app/test/council.test.tsx::spec 138b AC-7 options render inert and a choice sends ids only` |
-| AC-8 | `service::tests::spec_138b_ac_8_session_mission_and_handoff_twins` (a held mission refused; no folder taken); `app/test/work.test.ts::spec 138b AC-8 the view clears only on session.started` |
-| AC-9 | `service::tests::spec_138b_ac_9_notes_pin_writes_the_consoles_format`; `service::tests::spec_138b_ac_9_kb_save_is_labelled_and_raises_nothing`; `service::tests::spec_138b_ac_9_kb_save_refuses_a_link_another_type_or_a_large_file`; `app/src-tauri` `export::tests::spec_138b_ac_9_export_passes_the_label_gate_and_leaves_out_history_and_the_key`; `egress::tests::every_command_that_hands_text_out_is_registered` (existing, gains `export_session`); `app/test/compose.test.ts::spec 138b AC-9 cite inserts a checked pointer only` |
-| AC-10 | `service::tests::spec_138b_ac_10_build_quarantine_recovery_and_timers_are_the_consoles`; `app/test/work.test.ts::spec 138b AC-10 the restart banner never acts on its own` |
-| AC-11 | `app/test/org.test.tsx::spec 138b AC-11 the org view is read-only and inert` |
-| AC-12 | `service::tests::spec_138b_ac_12_settings_from_the_app_is_a_fixed_list`; `service::tests::spec_138b_ac_12_no_key_on_the_list_widens_authority` (enumerates `settings.set`'s keys); `app/test/settings.test.tsx::spec 138b AC-12 a proposal off the list says where to act` |
-| AC-13 | `service::tests::spec_138b_ac_13_review_twins_are_the_consoles` (retro, unteach, teach, pending, decisions review); `app/test/lessons.test.tsx::spec 138b AC-13 the typed lesson form is never pre-filled` |
-| AC-14 | `app/test/card.test.ts::spec 138b AC-14 a source card shows counts and the host forms and no page text`; `app/src-tauri` `answer::tests::spec_138b_ac_14_a_source_answer_has_only_its_shape_and_trust_needs_a_kind` |
-| AC-15 | `app/test/card.test.ts::spec 138b AC-15 every item starts unticked and urls and queries are marked as such`; `app/test/card.test.ts::spec 138b AC-15 a query item shows its exact string and its provider inert`; `answer::tests::spec_138b_ac_15_a_fetch_request_answer_is_ascending_indices_or_decline` |
-| AC-16 | `app/src-tauri` `answer::tests::spec_138b_ac_16_the_policy_has_the_added_directives` (beside 138a's `spec_138a_ac_5_the_csp_allows_no_inline_or_remote_script`); `tests::spec_138b_ac_16_navigation_away_and_new_windows_are_refused` |
-| AC-17 | `answer::tests::spec_138b_ac_17_an_answer_needs_a_fresh_nonce_for_its_card_used_once`; `answer::tests::spec_138b_ac_17_a_nonce_under_500_ms_is_refused` |
-| AC-18 | `app_socket.rs::spec_138b_ac_18_hello_lists_the_methods_the_key_may_call_here`; `app/test/card.test.ts::spec 138b AC-18 an older daemon says update whatever the key holds`; `app/test/rows.test.tsx::spec 138b AC-18 rows do not move under the pointer`; `app/test/open.test.tsx::spec 138b AC-18 escaped names open` |
-| AC-19 | `app/src-tauri` `bridge::tests::spec_138b_ac_19_stop_elsewhere_sends_daemon_stop_only_and_claims_no_seat`; `app/test/workspaces.test.tsx::spec 138b AC-19 stop elsewhere confirms only when tasks run` |
-| AC-20 | section 6 read in H5's pull request; `nap::tests::spec_138b_ac_20_nap_is_a_no_op_off_macos`; the Linux CI job's log |
-| AC-21 | the tracker rows A1, A2, L1, W1 and D2 of 138a, as H6 records them |
-| AC-22 | `app/test/call-sites.test.ts` (every new acting command at its named buttons only); `app/test/motion.test.tsx::spec 138b AC-22 no new view moves under reduce motion`; `app/test/inert.test.ts::spec 138b AC-22 hostile text is inert in every new view` |
+| AC-4 | `app/test/work.test.ts::spec 138b AC-4 …`; `app/test/motion.test.tsx::spec 138b AC-4 …` |
+| AC-5 | `service::tests::spec_138b_ac_5_owed_list_carries_no_body_and_starts_no_brief`; `app/test/work.test.ts::spec 138b AC-5 …` |
+| AC-6 | `app_socket.rs::spec_138b_ac_6_private_reads_need_private_read`; `app/test/history.test.tsx::spec 138b AC-6 …`; `app/test/notes.test.tsx::spec 138b AC-6 …` |
+| AC-7 | `service::tests::spec_138b_ac_7_*` (start and follow; bound answer; one of two commits, 20 rounds); `app/test/council.test.tsx::spec 138b AC-7 …` |
+| AC-8 | `service::tests::spec_138b_ac_8_handoff_resume_is_bound_takes_no_folder_and_keeps_taint`; `service::tests::spec_138b_ac_8_session_and_mission_twins`; `app/test/handoff.test.tsx::spec 138b AC-8 resume only on an opened handoff` |
+| AC-9 | `crates/delphi-engine` `export::tests::spec_138b_ac_9_every_session_across_a_reconnect_and_a_restart`; `export::tests::spec_138b_ac_9_private_unlabeled_history_and_key_are_excluded`; `service::tests::spec_138b_ac_9_pin_and_save_refuse_a_changed_item`; `app/src-tauri` `drop::tests::spec_138b_ac_9_a_path_from_the_webview_is_refused`; `drop::tests::spec_138b_ac_9_only_a_regular_owned_md_file_under_the_limit`; `app/test/compose.test.ts::spec 138b AC-9 cite inserts a checked pointer only` |
+| AC-10 | `service::tests::spec_138b_ac_10_*`; `app/test/work.test.ts::spec 138b AC-10 the restart banner never acts on its own` |
+| AC-11 | `app/test/org.test.tsx::spec 138b AC-11 …` |
+| AC-12 | `service::tests::spec_138b_ac_12_settings_from_the_app_narrow_only` (sprint, role_tier and solo off refused); `service::tests::spec_138b_ac_12_effective_permissions_budgets_providers_and_diversity_do_not_change`; `app/test/settings.test.tsx::spec 138b AC-12 …` |
+| AC-13 | `service::tests::spec_138b_ac_13_a_changed_rule_or_held_entry_is_refused`; `service::tests::spec_138b_ac_13_review_twins_are_the_consoles`; `app/test/lessons.test.tsx::spec 138b AC-13 the form is never pre-filled` |
+| AC-14 | `app/test/card.test.ts::spec 138b AC-14 …`; `answer::tests::spec_138b_ac_14_a_source_answer_has_only_its_shape_and_trust_needs_a_kind` |
+| AC-15 | `app/test/card.test.ts::spec 138b AC-15 every item starts unticked and urls and queries are marked as such`; `…AC-15 a query item shows its exact string and its provider inert`; `answer::tests::spec_138b_ac_15_a_fetch_request_answer_is_ascending_indices_or_decline` |
+| AC-16 | `answer::tests::spec_138b_ac_16_the_policy_has_the_added_directives`; `tests::spec_138b_ac_16_navigation_away_and_new_windows_are_refused` |
+| AC-17 | `nonce::tests::spec_138b_ac_17_an_act_needs_a_fresh_nonce_for_its_item_used_once`; `nonce::tests::spec_138b_ac_17_a_nonce_under_500_ms_is_refused`; `nonce::tests::spec_138b_ac_17_nonces_never_reach_disk_or_a_log` |
+| AC-18 | `app_socket.rs::spec_138b_ac_18_hello_lists_the_methods_the_key_may_call_here`; `app/test/card.test.ts::spec 138b AC-18 …`; `app/test/rows.test.tsx::spec 138b AC-18 …`; `app/test/open.test.tsx::spec 138b AC-18 …` |
+| AC-19 | `bridge::tests::spec_138b_ac_19_stop_elsewhere_sends_daemon_stop_only_and_claims_no_seat`; `app/test/workspaces.test.tsx::spec 138b AC-19 …` |
+| AC-20 | section 6 read in H5's pull request; `nap::tests::spec_138b_ac_20_nap_is_a_no_op_off_macos`; the Linux CI log |
+| AC-21 | the tracker rows of 138a (A1, A2, L1, W1, D2) and of this spec's H6 |
+| AC-22 | `app/test/inert.test.ts::spec 138b AC-22 the shared hostile fixture is inert in every view`; `app/test/call-sites.test.ts`; `app/test/motion.test.tsx::spec 138b AC-22 …` |
+| AC-23 | `service::tests::spec_138b_ac_23_pin_save_and_resume_keep_source_taint_and_author`; `service::tests::spec_138b_ac_23_a_pinned_fetched_page_is_retrieved_with_its_taint_not_as_the_operators` |
 | Gates | `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo test --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo run -q --locked -p delphi -- lint --repo .`, the app's `npm test` and `cargo test` in `app/src-tauri` |
 
 ## 8. What is not verified
 
-1. **The methods and parameters of section 2** were read from `service.rs` and `ui/src`, not called from the app. A builder confirms each before its slice, and a parameter the console passes that is not an id or typed text (as `handoff.resume`'s `cwd`) is replaced as section 2.1 item 1 says.
-2. **The A2 re-check's P3-1** (escaped names that fail to open) reached this draft as a one-line summary; its text was not found in the repository or in the pull requests' bodies and comments. H3 states the likeliest cause, and its builder confirms the case before fixing it.
-3. **Spec 098's card payloads** are not built (098 A1-S2, S3, S6), and the shapes this spec draws come from 098's owner's PR #1013 (merged). K1 and K2 follow whatever those slices write; a difference is a 098 question first.
-4. **Whether `frame-ancestors` holds** in the policy Tauri injects, on macOS and Linux.
-5. **The hours** are guesses for a builder who knows the code. The 146 §5.1 guesses for the 18 rows add to 29-44 h; this spec's P group is 32-46 h, the difference being P2's decision answer and the shared plumbing of section 2.1.
-6. **That the app is the interface in use.** 138a §2.7's counts measure it; this spec adds no measure.
-7. **#1010 and #1011** were open pull requests when this was written; the operator had asked for both to merge.
+1. **The methods and parameters of section 2** were read from `service.rs` and `ui/src`, not called. The five engine facts of section 6 (B1-B5) are checked at build time, not here.
+2. **The A2 re-check's P3-1** reached this draft as a one-line summary; its text was not found. H3's builder confirms the case first.
+3. **Spec 098's payloads** are not built (A1-S2, S3, S6); K1 and K2 follow 098's settled shapes (#1013).
+4. **Whether `frame-ancestors` holds** in the injected policy, on macOS and Linux.
+5. **The hours** are provisional (section 4).
+6. **That `private-read` adds little friction.** OD-4's revisit line says what would show otherwise.
+7. **That the app is the interface in use** (138a §2.7's counts).
 
 ## 9. Decisions for the operator
 
-**Decided 2026-12-05.** The operator's words, verbatim: "for 138b and 1015 follow the current recommendations". Each open question below is decided as its recommendation:
+**Decided 2026-12-05.** The operator's words, verbatim: "for 138b and 1015 follow the current recommendations". OD-1 to OD-3, OD-5 to OD-7, OD-9 and OD-10 take their recommendations. **OD-4 was reopened and re-decided the same day**, after Council t_0013: "reopen OD-4 with a private-read grant, fold in the Council's changes" but if it introduces undue friction we'll roll back this change too". OD-8 was settled by spec 098's owner (#1013, merged).
 
-- **OD-1, decided:** split by readiness. 138b holds P, C, K and H (18 slices, 70-99 h); the rest of 138a §10 goes to a later spec 138c (section 10).
-- **OD-2, decided:** P, C, K and H do not wait for 138a §2.7's counts; 138c does, with 138a §2.7 item 4's tripwire. Gate-file slices merge as same-spec bundles of up to five.
-- **OD-3, decided:** two new grants, `settings` and `review`, each with its own red-team read; given at terminal pairing on the same carrier condition as `answer` and `control`, else by `delphi app grant`; never at pairing by code. No `curate`.
-- **OD-4, decided:** history and the notebook are read under `read`; history stays out of every export.
-- **OD-5, decided:** Stop on a non-attached workspace confirms once, naming the count, only when its summary shows tasks running; pin and save are under `control`.
-- **OD-6, decided:** `/attest` stays at a terminal; 146 §5.1 row 27 becomes a `terminal` row by an amendment to 146.
-- **OD-7, decided:** Export writes to Downloads, shown with `reveal`; no plugin.
-- **OD-8, settled by spec 098's owner** (PR #1013, merged), not an operator decision: see its row.
-- **OD-9, decided:** Linux is measured and fixed only (H5); no Linux release.
-- **OD-10, decided:** a cross-family Panel with Strategist and Red-Team seats reads this spec before approval. **Panel review requested 2026-12-05; approval follows the operator's reading of its result.** Until then the spec stays PROPOSED (`status: draft`).
+- **OD-1, decided:** split by readiness: 138b holds P, C, K and H; the rest of 138a §10 goes to spec 138c (section 10). Nineteen slices exceed spec 133 §2.3's guidance of about eight; one spec because 146 OD-8 asked for the remaining parity work as "one spec and one decision about its order", and K and H edit A2's files.
+- **OD-2, decided:** P, C, K and H do not wait for 138a §2.7's counts; 138c does, with its tripwire. Gate-file slices merge as same-spec bundles of up to five.
+- **OD-3, decided:** new grants `settings` and `review`, each with a red-team read, given at terminal pairing where the carrier guards the key, never by code, and never by upgrade. No `curate`.
+- **OD-4, re-decided:** history, the notebook and the context report need a new explicit `private-read` grant. No existing key and no key paired by code gets it; terminal pairing on a proven setup offers it with an explicit question (default no); `delphi app grant <name> private-read` gives it. The owed list and the handoff list carry no bodies and stay under `read`. **Revisit if friction:** if the operator has to re-pair or re-grant to read History or the notebook more than about once a week, or `delphi app log --stats` shows the app's private-read refusals recurring (more than about five a week), the operator rolls `private-read` back into `read` by an amendment, as their words allow.
+- **OD-5, decided:** Stop on a non-attached workspace confirms once with the count only when tasks run; pin and save are under `control`.
+- **OD-6, decided:** `/attest` stays at a terminal, through chat `/attest`, which the 146 amendment adds (section 2.6).
+- **OD-7, decided:** the export is written to Downloads and shown with `reveal`; no plugin. (Its content is now built by the daemon, section 2.2 P4a.)
+- **OD-8, settled by spec 098's owner** (PR #1013, merged): the trust answer carries `kind`, checked against a closed list with no default; every `fetch_request` item starts unticked; S6 follows no redirects.
+- **OD-9, decided:** Linux is measured and fixed only (H5).
+- **OD-10, decided:** a review before approval. Council t_0013 read the first draft (section 11); **a red-team read of this full amended text follows, and approval follows the operator's reading of it.** Until then the spec stays PROPOSED (`status: draft`).
 
-The original questions, with the recommendations as they were proposed:
+The original questions, with the recommendations as first proposed:
 
-| OD | Question | Recommendation (decided as written, 2026-12-05, except OD-8) | Reversible? (operator decides) | Blocks |
+| OD | Question | Recommendation (as first proposed) | Reversible? (operator decides) | Blocks |
 | :-- | :-- | :-- | :-- | :-- |
-| OD-1 | 138a §10 listed about 45-65 h of richer controls for 138b, and spec 146 added 18 gap rows. Keep all of it in one spec, or split? | **Split by readiness.** 138b holds parity (P, C), the 098 cards (K) and hardening (H): 18 slices, 70-99 h. Notifications and their spike X2, the activity feed with undo, batch answers, the execute preview, trust profiles and the merge classifier go to a spec 138c, written after 138a §2.7's counts as 138a §10 said (section 10). Alternative, closer to spec 133 §2.3: 138b holds only P and C (10 slices) and K and H become 138c's first groups. | proposed: yes | none |
-| OD-2 | 138a §10 said 138b is written after Cut 2 and two weeks of 138a §2.7's counts, with a tripwire if the app answers under a quarter of cards. Build 138b before the counts? | **Yes for P, C, K and H; no for 138c.** P and C gate the console's retirement (146 OD-8), K is 098's need, H is hardening; none is a bet on the app being used. The tripwire applies to 138c. Merge the gate-file slices as same-spec bundles of up to five, so the operator merges them at few terminal sittings. | proposed: yes | P1-C3 |
-| OD-3 | Settings and the review acts (rules, lessons, held research, provisional decisions) need authority the four grants do not give. Two new grants as spec 120 §5 foresaw, or fold them into `control`? | **Two new grants, `settings` and `review`**, each with its own red-team read, given at terminal pairing on the same carrier condition as `answer` and `control`, and by `delphi app grant` otherwise; never at pairing by code. They write what the operator alone writes today, so the operator should be able to keep a key that drives work without them. (`curate` is not needed by any row and is not added.) | proposed: yes | C1, C2, C3 |
-| OD-4 | History records and the mission notebook are the operator's private records. Under `read` (which pairing by code also gives) or only for a key holding `control`? | **Under `read`.** The app runs on this machine as the operator, already reads private knowledge-base entries under `read`, and draws everything inert; history stays out of every export (AC-6). | proposed: yes | P1, P3 |
-| OD-5 | Stop on a workspace the app is not attached to: confirm or not? And pin and save: under `control`, or the `review` grant? | **Confirm once, naming the count, only when its summary shows tasks running** (the rule of Stop all; the operator cannot see those tasks from the list). **Pin and save under `control`:** they write the operator's own notebook and a "not yet checked" entry and raise no trust. | proposed: yes | H4, P4 |
-| OD-6 | `/attest` (146 row 27) is a Xenia attestation with its own code. Build it in the app, or keep it at a terminal? | **Keep it at a terminal**, as the steward's signing already is (146 row 25), by an amendment to 146 §5.1 that classes row 27 `terminal` (146 §2.1 item 4's rule for a changed row). | proposed: yes | 146 R1 |
-| OD-7 | Where does Export write: Downloads with no plugin, or a save dialog (the Tauri dialog plugin, which amends spec 111 §2 and passes the dependency gate)? | **Downloads**, named for the mission and the time, then shown with `reveal`. No plugin. | proposed: yes | P4 |
-| OD-8 | Spec 098's shapes: the `kind` in a trust answer, and whether any `fetch_request` item starts ticked. | **Settled by spec 098's owner, not an operator decision** (PR #1013, merged): the trust answer is `{"choice": "trust", "kind": "<kind>"}`, checked against a closed list with no default; every item starts unticked; S6 follows no redirects. K1 and K2 are written to it (section 2.4). Not an open question here; a change belongs in 098. | — | none |
-| OD-9 | Linux: measure and fix only, or release the app on Linux? | **Measure and fix only** (H5). A Linux release amends spec 122 and is its own spec. | proposed: yes | H5 |
-| OD-10 | Approve this spec, and with what review? | **A cross-family Panel with Strategist and Red-Team seats** before approval (spec 133 §2.3 rule 5: it has an Authority section and two new grants), its record committed under `missions/`; then the operator's approval. | — | all |
+| OD-1 | 138a §10 listed about 45-65 h of richer controls for 138b, and spec 146 added 18 gap rows. Keep all of it in one spec, or split? | Split by readiness: P, C, K and H here; 138a §10's enrichments to a spec 138c after the counts. | proposed: yes | none |
+| OD-2 | 138a §10 said 138b is written after Cut 2 and two weeks of 138a §2.7's counts. Build 138b before the counts? | Yes for P, C, K and H; no for 138c. Bundle gate-file slices. | proposed: yes | P, C |
+| OD-3 | Settings and the review acts need authority the four grants do not give. Two new grants as spec 120 §5 foresaw, or fold them into `control`? | Two new grants, `settings` and `review`, at terminal pairing on the carrier condition, never by code. | proposed: yes | C1-C3 |
+| OD-4 | History records and the mission notebook are the operator's private records. Under `read` (which pairing by code also gives) or only for a key holding `control`? | First proposed: under `read`. Re-decided after Council t_0013: a new `private-read` grant (above). | proposed: yes | P1, P3 |
+| OD-5 | Stop on a workspace the app is not attached to: confirm or not? And pin and save: under `control`, or the `review` grant? | Confirm once with the count only when tasks run; pin and save under `control`. | proposed: yes | H4, P4a, P4b |
+| OD-6 | `/attest` (146 row 27): build it in the app, or keep it at a terminal? | Keep it at a terminal, by a 146 amendment (now with chat `/attest`, which does not exist yet). | proposed: yes | 146 R1 |
+| OD-7 | Where does Export write: Downloads with no plugin, or a save dialog? | Downloads, then `reveal`. | proposed: yes | P4a |
+| OD-8 | Spec 098's shapes: the `kind` in a trust answer, and whether any `fetch_request` item starts ticked. | Settled by spec 098's owner (#1013, merged). | — | none |
+| OD-9 | Linux: measure and fix only, or release the app on Linux? | Measure and fix only. | proposed: yes | H5 |
+| OD-10 | Approve this spec, and with what review? | A cross-family review before approval, then the operator's approval. | — | all |
 
 ## 10. Deferred to spec 138c
 
-Spec 138c is written after 138a §2.7's counts (the forecast is checked on 2027-01-15), and 138a §2.7 item 4's tripwire applies to it. None is built or approved by this spec. The hours are 138a §10's.
+Written after 138a §2.7's counts (the forecast is checked on 2027-01-15), with 138a §2.7 item 4's tripwire. Off the retirement's critical path. None is built or approved here.
 
 | Item | From | Hours (guess) |
 | :-- | :-- | --: |
-| Spike X2: OS notifications from the unsigned app (the prompt, the permission across an app update, a click focusing the window; `org.freedesktop.Notifications` on Linux), with 138a §10's kill criterion | 138a §10 | 2-3 |
+| Spike X2: OS notifications from the unsigned app, with 138a §10's kill criterion | 138a §10 | 2-3 |
 | Notifications for a waiting card (the Tauri plugin amends spec 111 §2), shaped by X2 | 138a §10; 136 §3.7 item 4 | 6-9 |
-| An activity feed of what agents did since the operator last looked, with one-click undo where an act has an undo | 138a §10 (plan E1) | 8-12 |
-| Batch answers: one tier, one origin, never Red, each item in daemon-built text | 138a §10 (plan E2) | 5-7 |
+| An activity feed of what agents did since the operator last looked, with undo where an act has one | 138a §10 (plan E1) | 8-12 |
+| Batch answers: one tier, one origin, never Red | 138a §10 (plan E2) | 5-7 |
 | "What this will execute" on merge and run cards | 138a §10 (plan E4) | 5-7 |
 | Per-project trust profiles and the merge classifier, if the counts show merge cards are the friction | 138a §10 (plan 4.3, 4.7, E3) | 4-6 |
 | **Subtotal** | | **30-44** |
 
-138a §10's other three items are in this spec: settings (C1), curation and review (C2, C3), and the typed-lesson composer (C2).
-
 ## 11. Review
 
-None yet; a cross-family Panel was requested on 2026-12-05 (OD-10, decided), and its record will be committed under `missions/` and cited here. This is a draft by the architect seat in a Claude Code session, 2026-12-05, from: spec 138a (all of it, and §10), spec 146 §2.1 and §5, spec 098 §20.3 and §20.10 and `missions/2026-12-05-098-a1-build/build-plan.md` (which counts the app's half of 098 here, "~3-5" h), the tracker rows `missions/2026-10-23-foundational-design/tracker/138a/*.md`, and the bodies of pull requests #989, #990, #991, #992, #1010 and #1011. Spec 136 §3.7 item 4 (notifications) and spec 137 §5.2 trim 1 (the typed lesson, via 138a §10) are the only items those specs left to 138b; both are placed (138c and C2). OD-10 asks for a Panel before approval.
+**First draft, 2026-12-05**, by the architect seat in a Claude Code session, from spec 138a, spec 146 §2.1 and §5, spec 098 §20.3 and §20.10 and its build plan, the 138a tracker rows, and pull requests #989-#992, #1010 and #1011.
+
+**Council t_0013, 2026-12-05** (record: `missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md`). Seats: architect (claude) and strategist (openai); the red-team seat (gemini) abstained with an empty finish. Both answering seats: **approve with named changes** (option B); the verdict escalated three P0 findings to the operator. Both seats read a truncated copy of the draft (the slice table and criteria were not reviewed in full). The operator: "reopen OD-4 with a private-read grant, fold in the Council's changes" but if it introduces undue friction we'll roll back this change too". Folded in:
+
+- **P0, private reads:** a `private-read` grant for History, the notebook and the context report; the owed and handoff lists carry no bodies; no upgrade or code pairing gives it (OD-4, section 3, AC-1, AC-5, AC-6).
+- **P0, export:** built by the daemon from records across every session, by ids, label-gated, excluding private and unlabeled data; no webview Markdown or labels (P4a, AC-9).
+- **P0, curation and provenance:** pin, save, handoff and later ingestion keep the source's lowest taint and author; selection recorded apart (section 2.1 item 6, AC-23).
+- **Native file drops** in the Rust bridge (P4b, AC-9).
+- **Bind what was shown:** content hashes, nonces and the 500 ms guard on rule accepts, ratifications, setting accepts and handoff resumes; the handoff shown first, with no default (section 2.1 item 5, AC-8, AC-13).
+- **`app.decisions_review` under `review` only** (section 3).
+- **Settings narrow only:** solo on only; `pace` `balanced` and `frugal` only; `role_tier` not settable; an effective-permissions test (C1, AC-12).
+- **H2's nonce on settings, review and the typed lesson**, and the statement that neither the nonce nor the call-site test proves operator typing or a human click (section 1.1, H2, section 3).
+- **Behavioural grant and seat tests:** no upgrade grants, per-call revocation, the seat's generation at commit including timers and `pending_pass` (AC-1, AC-2).
+- **Reorder:** H1 (with an inert regression suite), then H2, then the six no-fallback workflows; P4 split into export and pin (P4a) and save and cite (P4b); cite on D2 (merged) (section 4).
+- **146 parity:** rows 22 and 28 paired correctly; rows 27, 41, 43 and off-list settings given a terminal fallback in chat and an owning 146 slice; R1 needs per-row evidence and an operator rehearsal (section 2.6; H6).
+- **K1, K2, H4, H5 and 138c off the retirement path; K1 requires H2** (section 1, section 4).
+- **Re-estimate:** provisional, 82-110 h, revisited after P1 (section 4).
+- **Investigator checks** as build-time items B1-B5 (section 6).
+
+**Not folded in:** the architect's alternative of History and the notebook under `control` (the operator chose `private-read`); the strategist's "complete chat and test migration" before R1 is 146's own (T1), named in section 2.6 rather than added here. The 146 amendment itself is not drafted in this pull request (one spec per pull request); section 2.6 states its content as a dependency.
+
+**Next:** a red-team read of this full amended text, then the operator's reading and decision on approval.
