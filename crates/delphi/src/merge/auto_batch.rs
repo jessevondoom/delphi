@@ -234,7 +234,7 @@ impl Batching {
         }
         // Those beyond this batch wait for the next one too: merged serially now, they would make it behind at once.
         let waiting: Vec<u64> = eligible.iter().map(|c| c.pr).collect();
-        let pick = Choice { base_ref: all.base_ref, chosen: eligible.into_iter().take(size).collect(), skipped: Vec::new() };
+        let pick = Choice { base_ref: all.base_ref, chosen: eligible.into_iter().take(size).collect(), skipped: Vec::new(), full: Vec::new() };
         self.seq += 1;
         let id = format!("{}-{}", ctx.session.as_deref().unwrap_or("auto"), self.seq);
         self.approval.pairs.extend(pick.chosen.iter().map(|c| (c.pr, c.head_sha.clone())));

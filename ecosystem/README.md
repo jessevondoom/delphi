@@ -12,14 +12,14 @@ claude plugin install delphi@delphi
 
 `#stable` is the release channel (spec 074 §10.4): a branch the release workflow moves to each release. Without it the host follows `main`, which moves between releases.
 
-The plugin declares the MCP server (`delphi mcp`), two skills (one that says when to consult Delphi, and `delphi-council`, which runs a Panel of your own subagents or a formal Council, spec 086) and four seat subagents (`delphi:architect`, `delphi:red-team`, `delphi:strategist`, `delphi:builder`; each a short wrapper that fetches its brief from Delphi), and a worker subagent for every role served to hosts (`delphi:<role>-worker`, spec 106: a wrapper that adopts the role with `get_agent` in its own context; only the builder's and the writer's inherit the session's tools, the others are read-only). It carries no binary: install `delphi` with
+The plugin declares the MCP server (`delphi mcp`), two skills (one that says when to consult Delphi, and `delphi-council`, which runs a Panel of your own subagents or a formal Council, spec 086) and four seat subagents (`delphi:architect-seat`, `delphi:red-team-seat`, `delphi:strategist-seat`, `delphi:builder-seat`; each a short wrapper that fetches its brief from Delphi), and a worker subagent for every role served to hosts, named by its role ID (`delphi:<role>`, spec 106 §4 and §13: a wrapper that adopts the role with `get_agent` in its own context; only the builder's and the writer's inherit the session's tools, the others are read-only). It carries no binary: install `delphi` with
 `install.sh` or Homebrew first. The declaration and the hooks run `~/.local/bin/delphi` (written `${HOME}/.local/bin/delphi`), not a `delphi` from the host's `PATH`
 (spec 074 §10.1). An `install.sh` install is that file. A Homebrew or custom-directory install needs a link there: `delphi connect claude-code` offers to make it,
 and `delphi mcp --check claude-code` prints the command (`launchable:`).
 Installing the plugin grants Delphi nothing: it is not an approval.
 
 It also declares four session hooks (`hooks/hooks.json`, spec 105 and spec 106 §11): at session start, at each prompt, at session end and when a subagent starts Claude Code runs
-`delphi mcp --hook <event> --host claude-code` (the subagent-start hook prints a role's pack only for Delphi's own `<role>-worker` subagents). They are on by default once the plugin is installed (spec 105 §13); `delphi mcp --hooks off` turns them off, and `delphi mcp --hooks on` at a terminal turns them back on.
+`delphi mcp --hook <event> --host claude-code` (the subagent-start hook prints a role's pack only for Delphi's own worker subagents, `delphi:<role>`, and for one release the older `<role>-worker` names). They are on by default once the plugin is installed (spec 105 §13); `delphi mcp --hooks off` turns them off, and `delphi mcp --hooks on` at a terminal turns them back on.
 
 Update with the host's own plugin update (`claude plugin update delphi@delphi`, or `delphi connect claude-code --update`). Remove with `claude plugin uninstall delphi@delphi` and `claude plugin marketplace remove delphi`.
 To turn Delphi off without removing it, set `[mcp] enabled = false` in `config.toml` or use `/mcp off`.

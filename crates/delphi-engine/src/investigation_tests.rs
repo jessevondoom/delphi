@@ -77,13 +77,7 @@ fn copies(f: &Fx) -> Vec<String> {
 }
 
 async fn wait_for_card(f: &Fx) -> crate::approval::Request {
-    for _ in 0..500 {
-        if let Some(r) = f.engine.broker.pending().into_iter().next() {
-            return r;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("no approval card appeared");
+    crate::testkit::pending_card_where(f, |_| true).await.expect("no approval card appeared")
 }
 
 /// AC-10: an investigator span runs `git bisect` over a fixture repository and names the commit; afterwards the project's

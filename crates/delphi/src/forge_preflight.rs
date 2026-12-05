@@ -435,11 +435,10 @@ pub fn preflight(ctx: &mut Ctx, n: u64) -> Result<Report, GhFailed> {
     Ok(Report { pr: n, head: pr.head_sha.clone(), base: pr.base_ref.clone(), rows })
 }
 
-/// For red or missing CI. §15.2 names `delphi ci why <PR>` (§15.4, slice P3); until P3 is built that command does not exist, and
-/// a `next` must never name a command that does not exist, so this names the read that `ci why` will replace. P3 changes only
-/// this function.
+/// For red or missing CI (§15.2 `ci-present`, `ci-green`): `delphi ci why <PR>` (§15.4, P3) says which job failed or never
+/// started and why, as a class with its own next command.
 pub fn ci_next(p: &str, say: &str) -> Next {
-    Next::builder(Some(format!("gh pr checks {p}")), format!("{say}: read which job failed or never started (`delphi ci why`, spec 135 P3, is not built yet); a cancelled job with no steps is runner starvation, not a test failure"))
+    Next::builder(Some(format!("delphi ci why {p}")), format!("{say}: act on its class and next (starvation and outage are never debugged; a flake is rerun once)"))
 }
 
 /// `spec-links` with two or more paths (W-1): which commits carry each, and when one is absent on `main` while a spec there has
