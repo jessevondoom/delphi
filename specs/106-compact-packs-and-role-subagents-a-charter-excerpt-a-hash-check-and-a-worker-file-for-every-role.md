@@ -17,7 +17,7 @@ tags: [spec, hosts, mcp, packs, governance, subagents]
 
 > **Status: approved in advance, 2026-11-13** (see the frontmatter). **§13 (Amendment 106-A6, 2026-12-02) is approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"); its slice G8 may be built now.
 > **Amendment 106-A1 (§14) is approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"). The spec keeps its status and its original `approved_by`; the slices of §14 may be claimed and built now.
-> **Amendment 106-A7 (§15) is approved.** Approved by the operator on 2026-12-05, in advance, on the lesson ("yes let's adopt 1-3 and i'll track the projcet, generally"): skills and lessons delivered when a matching command is about to run. Its open questions take their recommendations unless the operator says otherwise; its slices may be claimed and built once this text is on `main`.
+> **Amendment 106-A7 (§15) is approved.** Approved by the operator on 2026-12-05, in advance, on the lesson ("yes let's adopt 1-3 and i'll track the projcet, generally"): skills and lessons delivered when a matching command is about to run. Its open questions OD-A7-1 to OD-A7-5 were decided by the operator on 2026-12-05, as recommended ("1006 and 1007 decisions as recommended, merge both"; §15.10); its slices may be claimed and built once this text is on `main`.
 > **Extends:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §4 (the pack), [`specs/086`](086-outside-council-panel-and-host-subagents.md) §5.2 (seat files), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §4 (capabilities and adapters). **Amends** [`specs/025`](025-plugin-skill-and-tool-compatibility.md) §1.1 only in this: Delphi generates a short wrapper file per role for a host; it still does not convert a manifest into a host agent.
 
 ---
@@ -412,7 +412,7 @@ All four are decided. Approved by the operator on 2026-12-04 ("approve 106-A6 an
 
 ## 15. Amendment 106-A7: skills and lessons delivered when a matching command is about to run (2026-12-05)
 
-**Status: approved.** Approved by the operator on 2026-12-05, in a host session, in advance and on the lesson, not on this text. After a comparison of PostHog's Coherence with Delphi listed five lessons, the operator said: "yes let's adopt 1-3 and i'll track the projcet, generally". Lesson 2 (a skill or lesson delivered just as a matching command is about to run) is this section; lessons 1 and 3 (a briefing at session start, a stop check for builders) are an amendment to spec 135, in its own pull request. Spec 106 stays approved, with its original `approved_by`. Written by a builder agent on 2026-12-05; the operator has not read it line by line and no Council has read it. Every open question of §15.10 takes its recommendation unless the operator says otherwise.
+**Status: approved.** Approved by the operator on 2026-12-05, in a host session, in advance and on the lesson, not on this text. After a comparison of PostHog's Coherence with Delphi listed five lessons, the operator said: "yes let's adopt 1-3 and i'll track the projcet, generally". Lesson 2 (a skill or lesson delivered just as a matching command is about to run) is this section; lessons 1 and 3 (a briefing at session start, a stop check for builders) are an amendment to spec 135, in its own pull request. Spec 106 stays approved, with its original `approved_by`. Written by a builder agent on 2026-12-05; the operator has not read it line by line and no Council has read it. The operator decided every open question of §15.10 on 2026-12-05, as recommended: "1006 and 1007 decisions as recommended, merge both".
 
 ### 15.1 Why
 
@@ -427,9 +427,9 @@ J1 (§14.2) keys a skill on paths and topics, and the model decides from an inde
 ### 15.3 C2: the match
 
 1. **What is matched.** Only the command the host is about to run through its shell tool: for Claude Code the `tool_input.command` of a `PreToolUse` event whose `tool_name` is `Bash`. The prompt, the model's text, file contents and tool results are never matched.
-2. **First words only.** The command line is cut into simple commands at unquoted `&&`, `||`, `;`, `|` and line ends, by a small tokenizer that honours single quotes, double quotes and backslashes. From each simple command it takes the first words, after removing: leading `NAME=value` assignments; a closed list of wrappers (`env`, `nice` with `-n <n>`, `time`, `command`, `nohup`); a path before the program name (`/usr/bin/git` is `git`); and, for this repository's form, `cargo run [its options] -p delphi --`, which reads as `delphi`. `git -C <dir>` drops the `-C <dir>` pair (OD-A7-3). Nothing after the trigger's own length is looked at, so `git commit -m "delphi merge now"` matches `git commit` and never `delphi merge`.
+2. **First words only.** The command line is cut into simple commands at unquoted `&&`, `||`, `;`, `|` and line ends, by a small tokenizer that honours single quotes, double quotes and backslashes. From each simple command it takes the first words, after removing: leading `NAME=value` assignments; a closed list of wrappers (`env`, `nice` with `-n <n>`, `time`, `command`, `nohup`); a path before the program name (`/usr/bin/git` is `git`); and, for this repository's form, `cargo run [its options] -p delphi --`, which reads as `delphi`. `git -C <dir>` drops the `-C <dir>` pair (OD-A7-3, decided 2026-12-05). Nothing after the trigger's own length is looked at, so `git commit -m "delphi merge now"` matches `git commit` and never `delphi merge`.
 3. **What stops a match.** A heredoc body (the lines after a `<<` up to its delimiter) is text, not a command, and is not cut or matched. A part whose first word starts with `$(`, a backtick, `(` or `{`, or that has an unbalanced quote, matches nothing. A command line over 16 KiB matches nothing. In doubt, nothing is delivered.
-4. **The first words a trigger may start with, a closed list:** `git`, `gh`, `delphi`, `cargo`, `npm`, `npx`, `node`, `python3`, `make`. A trigger on any other program is refused by `delphi check skill` (OD-A7-2).
+4. **The first words a trigger may start with, a closed list:** `git`, `gh`, `delphi`, `cargo`, `npm`, `npx`, `node`, `python3`, `make`. A trigger on any other program is refused by `delphi check skill` (OD-A7-2, decided 2026-12-05).
 5. **Equal, not similar.** An entry matches when its words equal the command's first words, in order, case-sensitive. No prefix, no fuzzy match, no model.
 
 ### 15.4 C2: what is delivered
@@ -459,7 +459,7 @@ A heading that changes before C3 is built is named as it then stands; `delphi ch
 
 - **`.claude/settings.json`** of this repository is not tracked in git and is not changed. The hook arrives through the Claude Code plugin.
 - **`ecosystem/claude-code/delphi/hooks/hooks.json`** is generated from `delphi_engine::host_hooks::CLAUDE_EVENTS` and drift-tested (105 §6). C2 adds `("PreToolUse", "pre-tool")` to that table and `pre-tool` to `host_hooks::EVENTS`. Today's generator writes no `matcher`; C2 gives a row an optional matcher (`Bash` for this one) and writes it, and `delphi mcp --check claude-code` compares it. The file is regenerated (`delphi docs ecosystem --write`, or `forge finish`), never edited.
-- **Other hosts.** Hosts whose hook formats Delphi generates (spec 110) get the event when their format has a pre-tool hook with a context field; until a host's slice says so, they get none. A daemon seat's `shell` tool (spec 061) is OD-A7-4.
+- **Other hosts.** Hosts whose hook formats Delphi generates (spec 110) get the event when their format has a pre-tool hook with a context field; until a host's slice says so, they get none. A daemon seat's `shell` tool (spec 061) gets none in this cut (OD-A7-4, decided 2026-12-05).
 - **Gate paths: none.** No file the slices change is in `merge-gates.toml`. No process is started by the hook, so `spawn_sites.toml` does not change. The `AGENTS.md` line of 15.9 merges on the operator's words in chat (094 §20.4).
 
 ### 15.7 Acceptance criteria (each mapped to its test, spec 133)
@@ -497,9 +497,19 @@ Total about 19 to 25 hours. C1 to C3 fit one same-spec bundle (C2 is the riskies
 - The trigger for `delphi merge` delivers the rule that only the operator's words in this session start a merge (spec 094); it does not and cannot make a merge allowed.
 - **Proposed `AGENTS.md` line** (merges on the operator's words in chat, 094 §20.4): "Before some commands (`git commit`, `gh pr create`, `delphi merge`, ...) a hook adds the section of a skill that applies; it is advice and grants nothing."
 
-### 15.10 Open questions (each takes its recommendation unless the operator says otherwise)
+### 15.10 Decisions (decided 2026-12-05, as recommended)
 
-| OD | Question | Recommendation | Reversible? | Blocks |
+All five are decided. The operator, on 2026-12-05, in a host session: "1006 and 1007 decisions as recommended, merge both" (pull request #1007 carries this amendment). Each takes its recorded recommendation, and no slice is blocked by a decision any more.
+
+- **OD-A7-1, decided:** a section or lesson is delivered once per session, and once more after a compaction (15.4 item 4).
+- **OD-A7-2, decided:** triggers start with a program from the closed list `git`, `gh`, `delphi`, `cargo`, `npm`, `npx`, `node`, `python3`, `make` (15.3 item 4).
+- **OD-A7-3, decided:** of the global options before a subcommand, only `git -C <dir>` is normalised; every other command is matched by its literal first words (15.3 item 2).
+- **OD-A7-4, decided:** a daemon seat's `shell` tool gets no command advice in this cut; a later engine slice may add it with the same table (15.6).
+- **OD-A7-5, decided:** a Delphi worker subagent receives every ratified skill with a trigger, not only its role's `authorized_skills` (15.4 item 3).
+
+The questions as they were put, with the recommendation each now takes:
+
+| OD | Question | Recommendation (decided 2026-12-05) | Reversible? | Blocked |
 | :-- | :-- | :-- | :-- | :-- |
 | OD-A7-1 | Deliver the section once per session (as written), or every time the command runs? | Once per session, again once after a compaction. Every time would repeat up to 8 KiB on each `git commit`. | yes | C2 |
 | OD-A7-2 | Limit triggers to a closed list of programs (`git`, `gh`, `delphi`, `cargo`, `npm`, `npx`, `node`, `python3`, `make`), or allow any first word? | The closed list. It keeps the vocabulary reviewable and stops a skill from triggering on `cd` or `echo`; widening it is a one-line change. | yes | C1 |

@@ -306,17 +306,17 @@
       "level": 3,
       "line": 500,
       "number": "15.10",
-      "title": "Open questions (each takes its recommendation unless the operator says otherwise)"
+      "title": "Decisions (decided 2026-12-05, as recommended)"
     },
     {
       "level": 3,
-      "line": 510,
+      "line": 520,
       "number": "15.11",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 517,
+      "line": 527,
       "number": "15.12",
       "title": "Prior art"
     }
@@ -324,7 +324,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "41c4921b2b42e2d2d2d41d47dd49e60f073a7974667f2822a6b5f72daffd02f2"
+    "sha256": "745a4b138af8099ef6423aa22b860a300d2910507b0f77454f8ca33f0ecdd44d"
   },
   "source_status_at_hash": {
     "line": {
@@ -337,7 +337,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "41c4921b2b42e2d2d2d41d47dd49e60f073a7974667f2822a6b5f72daffd02f2",
+    "sha256": "745a4b138af8099ef6423aa22b860a300d2910507b0f77454f8ca33f0ecdd44d",
     "word": "approved"
   },
   "spec": {
@@ -352,10 +352,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3133,
+      "end": 3213,
       "end_line": 32,
       "line": 27,
-      "start": 2477
+      "start": 2557
     },
     "text": "| # | Observation (code on `main`, 2026-11-13) |\n| :-- | :-- |\n| E-1 | An orchestrator pack is about 35 KB. 21 KB of it is the whole ratified charter, most of which (§5.9 to §5.12, §6, §7) describes daemon machinery the pack's own header says does not run in a host. |\n| E-2 | The header says \"fetch again only when pack_hash changes\", but `get_agent` takes only `role` and `list_roles` returns no hash: a host cannot learn the hash without fetching the pack. |\n| E-3 | A role adopted in a host runs in the host's main context. Subagent files exist only for four Panel seats. |\n| E-4 | Every pack names the Claude Code adapter whatever the client is. |"
   }
