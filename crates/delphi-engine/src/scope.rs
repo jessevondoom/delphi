@@ -89,11 +89,15 @@ pub struct Held {
     pub marker_dir: PathBuf,
     /// What was seen, for the operator (it may carry paths).
     pub why: String,
+    /// The root the registry records for the id (operator text only, `specs/058` §23.3.3); `None` for a malformed marker.
+    pub recorded: Option<PathBuf>,
+    /// Row 4 of §23.3.1: the recorded root is this folder under another spelling, which `delphi relink` here rewrites.
+    pub spelling: bool,
 }
 
-/// The host-facing line for a held folder (`specs/058` §23.2 R8, R10; §23.3.3, with S1's neutral wording that names no command).
-/// It carries no path; a Moved project is named only when it is registered in this workspace and is not private; a Copy never names
-/// its project.
+/// The host-facing line for a held folder (`specs/058` §23.2 R8, R10; §23.3.3). It carries no path; a Moved project is named only
+/// when it is registered in this workspace and is not private; a Copy never names its project. Since A11-S3, after `delphi relink`
+/// exists and is guarded, the Moved and spelling lines name the command the operator runs.
 pub fn held_line(ws_dir: &Path, held: &Held) -> String {
     match held.kind {
         HeldKind::Moved => {
@@ -104,14 +108,36 @@ pub fn held_line(ws_dir: &Path, held: &Held) -> String {
                 .filter(|_| held.workspace.as_deref().is_some() && held.workspace.as_deref() == here)
                 .and_then(|id| project_entries(ws_dir).into_iter().find(|e| e.id.as_str() == id && !e.private))
                 .map(|e| clean_name(&e.name));
-            match name {
-                Some(n) => format!("project {n} was moved from its registered folder; Delphi uses home scope here: ask the operator"),
-                None => "a project was moved from its registered folder; Delphi uses home scope here: ask the operator".into(),
-            }
+            let which = name.map_or_else(|| "a project".to_string(), |n| format!("project {n}"));
+            format!("{which} was moved from its registered folder; Delphi uses home scope here: ask the operator to run `delphi relink` in this folder")
         }
         HeldKind::Copy => "this folder is a copy of a project registered elsewhere; Delphi uses home scope here: ask the operator".into(),
         HeldKind::Ambiguous if held.id.is_none() => MALFORMED_LINE.into(),
+        HeldKind::Ambiguous if held.spelling => "this folder's registered spelling differs; Delphi uses home scope here: ask the operator to run `delphi relink` here".into(),
         HeldKind::Ambiguous => "Delphi cannot tell whether this folder's project moved; it uses home scope here: ask the operator".into(),
+    }
+}
+
+/// The operator's line for a held folder (`specs/058` §23.3.3, the CLI row): full paths and names, and the command that fixes it.
+/// `delphi project scope` and the start notes show it; a host never does (it gets [`held_line`]).
+pub fn operator_line(ws_dir: &Path, held: &Held) -> String {
+    let ws_of = |w: &str| if ws_dir.file_name().and_then(|n| n.to_str()) == Some(w) { ws_dir.to_path_buf() } else { ws_dir.with_file_name(w) };
+    let id = held.id.as_deref().unwrap_or_default();
+    let name = held
+        .workspace
+        .as_deref()
+        .and_then(|w| project_entries(&ws_of(w)).into_iter().find(|e| e.id.as_str() == id))
+        .map_or_else(|| id.to_string(), |e| clean_name(&e.name));
+    let recorded = held.recorded.as_deref().map_or_else(|| "its registered folder".to_string(), |p| p.display().to_string());
+    match held.kind {
+        HeldKind::Moved => format!("project {name} isn't at {recorded}: run `delphi relink` in its new folder"),
+        HeldKind::Copy => format!("this folder is a copy of project {name} (still at {recorded}): run `delphi project clone` here"),
+        HeldKind::Ambiguous if held.id.is_none() => format!("{}: fix or remove that file", held.why),
+        HeldKind::Ambiguous if held.spelling => format!("project {name} is registered as {recorded}, another spelling of this folder: run `delphi relink` here"),
+        HeldKind::Ambiguous => {
+            let ws = held.workspace.as_deref().map(|w| format!(" --workspace {w}")).unwrap_or_default();
+            format!("{}. If this folder is project {name}, run `delphi project relink {id} {}{ws}`", held.why, held.marker_dir.display())
+        }
     }
 }
 
@@ -192,11 +218,13 @@ pub fn mount_location(root: &Path) -> bool {
 /// How one marker on the walk is classified (`specs/058` §23.3.1, rows in order). `None` is "leaves the path rule" (rows 2 and 3).
 fn classify(dir: &Path, cwd: &Path, this_ws: &str, every: &BTreeMap<String, Vec<(String, PathBuf)>>) -> Option<Held> {
     use delphi_core::project_marker::{Marker, read};
-    let held = |kind, id: Option<&str>, workspace: Option<&str>, why: String| Some(Held { kind, id: id.map(String::from), workspace: workspace.map(String::from), marker_dir: dir.to_path_buf(), why });
+    let held = |kind, id: Option<&str>, workspace: Option<&str>, recorded: Option<&Path>, why: String| {
+        Some(Held { kind, id: id.map(String::from), workspace: workspace.map(String::from), marker_dir: dir.to_path_buf(), why, recorded: recorded.map(Path::to_path_buf), spelling: false })
+    };
     let id = match read(dir) {
         Marker::Absent => return None,
         // Row 1: malformed holds the folder.
-        Marker::Bad(p) => return held(HeldKind::Ambiguous, None, None, format!("the .delphi-project file in {} cannot be used: {p}", dir.display())),
+        Marker::Bad(p) => return held(HeldKind::Ambiguous, None, None, None, format!("the .delphi-project file in {} cannot be used: {p}", dir.display())),
         Marker::Id(id) => id,
     };
     // Row 2: an id registered nowhere in this home.
@@ -206,13 +234,13 @@ fn classify(dir: &Path, cwd: &Path, this_ws: &str, every: &BTreeMap<String, Vec<
     // Rows 3 and 4: the recorded root is this folder.
     if let Some((w, root)) = records.iter().find(|(_, root)| here.is_some() && identity(root) == here) {
         if w == this_ws && !cwd.starts_with(root) {
-            return held(HeldKind::Ambiguous, Some(&id), Some(w), format!("the registered spelling of {} differs from {}", root.display(), dir.display()));
+            return held(HeldKind::Ambiguous, Some(&id), Some(w), Some(root), format!("the registered spelling of {} differs from {}", root.display(), dir.display())).map(|h| Held { spelling: true, ..h });
         }
         return None;
     }
     // Row 5: a live root of another identity holding the same marker, in any workspace.
     if let Some((w, root)) = records.iter().find(|(_, root)| identity(root).is_some() && read(root) == Marker::Id(id.clone())) {
-        return held(HeldKind::Copy, Some(&id), Some(w), format!("{} is a copy of the project registered at {} (workspace {w})", dir.display(), root.display()));
+        return held(HeldKind::Copy, Some(&id), Some(w), Some(root), format!("{} is a copy of the project registered at {} (workspace {w})", dir.display(), root.display()));
     }
     // Row 6: every recorded root is gone, its parent is a readable directory and it is not an absent mount location.
     let gone = |root: &Path| {
@@ -222,11 +250,12 @@ fn classify(dir: &Path, cwd: &Path, this_ws: &str, every: &BTreeMap<String, Vec<
     };
     if records.iter().all(|(_, root)| gone(root)) {
         let (w, root) = &records[0];
-        return held(HeldKind::Moved, Some(&id), Some(w), format!("project {id} is registered at {} (workspace {w}), which is gone", root.display()));
+        return held(HeldKind::Moved, Some(&id), Some(w), Some(root), format!("project {id} is registered at {} (workspace {w}), which is gone", root.display()));
     }
     // Row 7: anything else.
     let seen: Vec<String> = records.iter().map(|(w, root)| format!("{} (workspace {w})", root.display())).collect();
-    held(HeldKind::Ambiguous, Some(&id), workspace, format!("the registered root {} cannot be judged: unreadable, a missing parent, an absent mount, or a marker that is missing or names another id", seen.join(", ")))
+    let recorded = records.iter().find(|(w, _)| Some(w.as_str()) == workspace).map(|(_, r)| r.as_path());
+    held(HeldKind::Ambiguous, Some(&id), workspace, recorded, format!("the registered root {} cannot be judged: unreadable, a missing parent, an absent mount, or a marker that is missing or names another id", seen.join(", ")))
 }
 
 /// `specs/058` §23.3.1: whether the canonical `cwd` is held. Every marker on the walk is classified; the folder is held if any is,
@@ -1125,21 +1154,25 @@ mod tests {
             serde_json::json!({"schema": 1, "projects": {A: {"project_id": A, "root": a, "display_name": "alpha"}}}).to_string(),
         )
         .unwrap();
-        let held = |kind, ws: Option<&str>| Held { kind, id: Some(A.into()), workspace: ws.map(String::from), marker_dir: a.clone(), why: format!("at {}", a.display()) };
+        let held = |kind, ws: Option<&str>| Held { kind, id: Some(A.into()), workspace: ws.map(String::from), marker_dir: a.clone(), why: format!("at {}", a.display()), recorded: Some(a.clone()), spelling: false };
         let lines = [
             held_line(&h.w1, &held(HeldKind::Moved, Some("w1"))),
             held_line(&h.w1, &held(HeldKind::Moved, Some("w2"))),
             held_line(&h.w1, &held(HeldKind::Copy, Some("w1"))),
             held_line(&h.w1, &held(HeldKind::Copy, Some("w2"))),
             held_line(&h.w1, &held(HeldKind::Ambiguous, Some("w1"))),
-            held_line(&h.w1, &Held { kind: HeldKind::Ambiguous, id: None, workspace: None, marker_dir: a.clone(), why: String::new() }),
+            held_line(&h.w1, &Held { kind: HeldKind::Ambiguous, id: None, workspace: None, marker_dir: a.clone(), why: String::new(), recorded: None, spelling: false }),
+            held_line(&h.w1, &Held { spelling: true, ..held(HeldKind::Ambiguous, Some("w1")) }),
         ];
-        assert_eq!(lines[0], "project alpha was moved from its registered folder; Delphi uses home scope here: ask the operator");
-        assert!(!lines[1].contains("alpha"), "a project of another workspace is not named");
+        // specs/058 A11 AC-24 (§23.3.3): S3 names `delphi relink` in the Moved and spelling lines, now that the command exists.
+        assert_eq!(lines[0], "project alpha was moved from its registered folder; Delphi uses home scope here: ask the operator to run `delphi relink` in this folder");
+        assert_eq!(lines[1], "a project was moved from its registered folder; Delphi uses home scope here: ask the operator to run `delphi relink` in this folder", "a project of another workspace is not named");
         for l in &lines[2..4] {
             assert_eq!(l, "this folder is a copy of a project registered elsewhere; Delphi uses home scope here: ask the operator");
         }
+        assert_eq!(lines[4], "Delphi cannot tell whether this folder's project moved; it uses home scope here: ask the operator");
         assert_eq!(lines[5], MALFORMED_LINE);
+        assert_eq!(lines[6], "this folder's registered spelling differs; Delphi uses home scope here: ask the operator to run `delphi relink` here");
         fs::write(
             h.w1.join("local/projects.json"),
             serde_json::json!({"schema": 1, "projects": {A: {"project_id": A, "root": a, "display_name": "alpha", "private": true}}}).to_string(),
@@ -1148,11 +1181,59 @@ mod tests {
         let private = held_line(&h.w1, &held(HeldKind::Moved, Some("w1")));
         assert!(!private.contains("alpha"), "a private project is not named: {private}");
         for l in lines.iter().chain([&private]) {
-            assert!(l.ends_with("ask the operator"), "{l}");
-            assert!(!l.contains('/') || l.contains("project alpha") && !l.contains(&h.base.display().to_string()), "{l}");
+            assert!(l.contains("ask the operator"), "{l}");
+            assert!(!l.contains('/'), "{l}");
             assert!(!l.contains(&h.base.display().to_string()) && !l.contains("secret") && !l.contains(A), "{l}");
-            assert!(!l.contains("relink") && !l.contains("no project scope"), "S1 names no command, and held is not a diagnostic: {l}");
+            assert!(!l.contains("no project scope"), "held is not a diagnostic: {l}");
+            assert!(!l.contains("relink") || l.contains("ask the operator to run `delphi relink`"), "the command is the operator's to run: {l}");
         }
+    }
+
+    /// specs/058 A11 AC-24 (§23.3.3): the operator's line, from a real held folder, carries the paths and names and the command that
+    /// fixes it: `delphi relink` for a move or a spelling, `delphi project clone` for a copy, the long form for an old root that
+    /// cannot be judged; and `describe()`'s host line for the same folder carries none of the paths.
+    #[test]
+    fn the_operator_lines_name_the_paths_and_the_fix() {
+        let h = home();
+        let a = dir(h.base.join("a"));
+        reg(&h.w1, &[(A, &a)]);
+        let line = |cwd: &Path| {
+            let held = resolve(&h.w1, cwd).held.expect("held");
+            (operator_line(&h.w1, &held), held_line(&h.w1, &held))
+        };
+        let copy = dir(h.base.join("copy"));
+        delphi_core::project_marker::write(&copy, A).unwrap();
+        let (op, host) = line(&copy);
+        assert_eq!(op, format!("this folder is a copy of project {A} (still at {}): run `delphi project clone` here", a.display()));
+        assert!(!host.contains('/') && !host.contains(A), "{host}");
+
+        let moved = h.base.join("moved");
+        fs::rename(&a, &moved).unwrap();
+        let (op, host) = line(&moved);
+        assert_eq!(op, format!("project {A} isn't at {}: run `delphi relink` in its new folder", a.display()));
+        assert!(host.ends_with("ask the operator to run `delphi relink` in this folder") && !host.contains('/'), "{host}");
+
+        // An old root that cannot be judged (a missing parent): what was seen, and the long form with this folder.
+        register(&h.w1, &[(A, &h.base.join("gone/deeper/a"))]);
+        let (op, host) = line(&moved);
+        assert!(op.contains(&h.base.join("gone/deeper/a").display().to_string()), "{op}");
+        assert!(op.ends_with(&format!("run `delphi project relink {A} {} --workspace w1`", moved.display())), "{op}");
+        assert!(!host.contains('/') && !host.contains("relink"), "{host}");
+
+        // A spelling of this folder the path rule cannot match.
+        let link = h.base.join("link-to-moved");
+        std::os::unix::fs::symlink(&moved, &link).unwrap();
+        register(&h.w1, &[(A, &link)]);
+        let (op, host) = line(&moved);
+        assert_eq!(op, format!("project {A} is registered as {}, another spelling of this folder: run `delphi relink` here", link.display()));
+        assert!(host.ends_with("ask the operator to run `delphi relink` here") && !host.contains('/'), "{host}");
+
+        // A malformed marker: what is wrong, and where.
+        let bad = dir(h.base.join("bad"));
+        fs::write(bad.join(".delphi-project"), "not an id\n").unwrap();
+        let (op, host) = line(&bad);
+        assert!(op.contains(&bad.display().to_string()) && op.ends_with("fix or remove that file"), "{op}");
+        assert_eq!(host, MALFORMED_LINE);
     }
 
     /// specs/058 A11 AC-4 (R4): a mission opened in a held folder is stamped `held:<id>`, which `mission_scope_of` returns as `Held`,

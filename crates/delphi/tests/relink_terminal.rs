@@ -234,3 +234,30 @@ fn ac_23_a_sandboxed_seat_with_a_terminal_writes_nothing() {
     assert!(!err.contains("at a terminal") && err.contains("lock"), "{err}");
     eprintln!("specs/058 A11 AC-23: run; the terminal case refused with: {}", err.trim());
 }
+
+/// specs/058 A11 AC-24 (§23.3.3): `delphi project scope` in a moved project's folder shows the operator's line, with the old path and
+/// `delphi relink`, even though the folder's own workspace (the default one) was never initialized; after the relink it shows the
+/// project again. A copy is pointed to `delphi project clone`.
+#[test]
+fn ac_24_project_scope_shows_the_held_line_and_the_fix() {
+    let m = moved();
+    let o = delphi(&m.home, &m.new, &["project", "scope"]).stdin(Stdio::null()).output().unwrap();
+    let out = text(&o.stdout);
+    assert!(o.status.success(), "{out}{}", text(&o.stderr));
+    assert!(out.contains("Project: none (held: moved)"), "{out}");
+    assert!(out.contains(&format!("project p isn't at {}: run `delphi relink` in its new folder", m.old.display())), "{out}");
+    let o = delphi(&m.home, &m.new, &["project", "scope", "--workspace", "w"]).stdin(Stdio::null()).output().unwrap();
+    assert!(text(&o.stdout).contains("run `delphi relink` in its new folder"), "{}", text(&o.stdout));
+
+    // A copy of the relinked project.
+    let (shown, err, code) = at_terminal(delphi(&m.home, &m.new, &["relink"]));
+    assert_eq!(code, Some(0), "{shown}{err}");
+    let o = delphi(&m.home, &m.new, &["project", "scope", "--workspace", "w"]).stdin(Stdio::null()).output().unwrap();
+    assert!(text(&o.stdout).contains(&format!("Root: {}", m.new.display())), "{}", text(&o.stdout));
+    let copy = m.base.join("p-copy");
+    std::fs::create_dir(&copy).unwrap();
+    std::fs::copy(m.new.join(".delphi-project"), copy.join(".delphi-project")).unwrap();
+    let o = delphi(&m.home, &copy, &["project", "scope", "--workspace", "w"]).stdin(Stdio::null()).output().unwrap();
+    let out = text(&o.stdout);
+    assert!(out.contains(&format!("this folder is a copy of project p (still at {}): run `delphi project clone` here", m.new.display())), "{out}");
+}

@@ -8046,7 +8046,9 @@ mod tests {
                 continue;
             }
             assert_eq!(*code, Some(code::FORBIDDEN), "{session} {method}: {message}");
-            assert!(message.ends_with("ask the operator") && !message.contains('/') && !message.contains("nalpha") && !message.contains("relink"), "{session} {method}: {message}");
+            // specs/058 A11 AC-24: since S3 the Moved line names `delphi relink` as the operator's to run; still no path, no private name.
+            let ask = message.ends_with("ask the operator") || message.ends_with("ask the operator to run `delphi relink` in this folder");
+            assert!(ask && !message.contains('/') && !message.contains("nalpha"), "{session} {method}: {message}");
         }
         assert!(refused.iter().any(|(s, _, _, m)| *s == "a11nested0000001" && m.contains("a copy of a project registered elsewhere")));
         let after = tree(&watched);

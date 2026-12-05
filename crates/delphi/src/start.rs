@@ -32,6 +32,10 @@ pub fn ensure_workspace(home: &Path, cwd: &Path, explicit: Option<String>) -> Re
         Resolve::Ambiguous(v) => return Err(anyhow!("several workspaces register this project ({}); pass --workspace or set DELPHI_WORKSPACE", v.join(", "))),
         Resolve::NoSuchWorkspace(n) => return Err(anyhow!("no workspace named `{}` in {}", n, home.display())),
     };
+    // `specs/058` §23.3.3: a held folder gets the operator's line (paths and the fix) among the start notes.
+    if let Some(held) = delphi_engine::scope::resolve(&ws_dir(&name), cwd).held {
+        notes.push(delphi_engine::scope::operator_line(&ws_dir(&name), &held));
+    }
     Ok((Workspace { dir: ws_dir(&name), name }, notes))
 }
 
@@ -295,6 +299,28 @@ mod tests {
         assert!(ws.dir.join("local/memory/agents").is_dir());
         let (_, notes) = ensure_workspace(&home, &plain, None).unwrap();
         assert!(notes[0].contains("Using"));
+    }
+
+    /// specs/058 A11 AC-24 (§23.3.3): in a moved project's folder the start notes carry the operator's line, with the old path and
+    /// `delphi relink`; the marker selects no workspace (R1), so the folder still starts in the default workspace.
+    #[test]
+    fn a_moved_project_folder_gets_the_operators_held_line_among_the_start_notes() {
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let home = base.join("home");
+        let w = home::init(&InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap();
+        let old = base.join("alpha");
+        std::fs::create_dir_all(&old).unwrap();
+        let rec = home::register_and_list(&w.dir, &old).unwrap();
+        let new = base.join("alpha-new");
+        std::fs::rename(&old, &new).unwrap();
+        let (ws, notes) = ensure_workspace(&home, &new, None).unwrap();
+        assert_eq!(ws.name, DEFAULT_WORKSPACE);
+        let line = format!("project {} isn't at {}: run `delphi relink` in its new folder", rec.display_name, old.display());
+        assert!(notes.contains(&line), "{notes:?}");
+        // A folder that is not held gets no such note.
+        let (_, notes) = ensure_workspace(&home, &base, None).unwrap();
+        assert!(!notes.iter().any(|n| n.contains("relink")), "{notes:?}");
     }
 
     #[test]

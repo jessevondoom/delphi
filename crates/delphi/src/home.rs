@@ -507,6 +507,46 @@ pub fn merge_config(ws_dir: &Path, working: &toml_edit::DocumentMut, items: &[(&
     .map_err(|e| anyhow::anyhow!(e))
 }
 
+/// The items of `config.toml` that a command changed in `working` against `base`, the text it read before asking its questions, as
+/// [`merge_config`] takes them: one key of a top-level table that both sides hold as a table, else the whole top-level item. A key
+/// removed in `working` is listed too (the merge removes it). Unchanged items are not listed, so the merge leaves them as they are now.
+pub fn changed_items(base: &toml_edit::DocumentMut, working: &toml_edit::DocumentMut) -> Vec<(String, Option<String>)> {
+    let shown = |i: Option<&toml_edit::Item>| i.map(|i| i.to_string());
+    let mut tops: Vec<&str> = base.iter().map(|(k, _)| k).chain(working.iter().map(|(k, _)| k)).collect();
+    tops.sort_unstable();
+    tops.dedup();
+    let mut out = Vec::new();
+    for top in tops {
+        let (b, w) = (base.get(top), working.get(top));
+        match (b.and_then(|i| i.as_table()), w.and_then(|i| i.as_table())) {
+            (bt, Some(wt)) if b.is_none() || bt.is_some() => {
+                let mut keys: Vec<&str> = bt.into_iter().flat_map(|t| t.iter().map(|(k, _)| k)).chain(wt.iter().map(|(k, _)| k)).collect();
+                keys.sort_unstable();
+                keys.dedup();
+                for key in keys {
+                    if shown(bt.and_then(|t| t.get(key))) != shown(wt.get(key)) {
+                        out.push((top.to_string(), Some(key.to_string())));
+                    }
+                }
+            }
+            _ if shown(b) != shown(w) => out.push((top.to_string(), None)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// [`merge_config`] with what `working` changed against `base` ([`changed_items`]): a command that read `config.toml`, asked its
+/// questions and ran its logins writes only its own changes, under the locks taken now, into the file as it is now.
+pub fn merge_changes(ws_dir: &Path, base: &toml_edit::DocumentMut, working: &toml_edit::DocumentMut) -> Result<()> {
+    let items = changed_items(base, working);
+    if items.is_empty() {
+        return Ok(());
+    }
+    let items: Vec<(&str, Option<&str>)> = items.iter().map(|(t, k)| (t.as_str(), k.as_deref())).collect();
+    merge_config(ws_dir, working, &items, |text| text.parse::<toml_edit::DocumentMut>().map(|_| ()).map_err(|e| format!("the merged config.toml is not valid TOML: {e}")))
+}
+
 pub(crate) fn expand_home(p: &str) -> PathBuf {
     match p.strip_prefix("~/") {
         Some(rest) => PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(rest),
