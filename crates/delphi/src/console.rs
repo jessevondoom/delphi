@@ -528,7 +528,7 @@ fn event_loop(term: &mut ratatui::DefaultTerminal, session: &mut Session, rx: &m
         }
         if dirty {
             let obs = session.shared.obs.lock().unwrap().clone();
-            let waiting = session.shared.card.lock().unwrap().as_ref().map(|c| c.tier.clone()).map(|t| if t == "red" { "red-tier; /y /n /d".to_string() } else { "/y /a /n /d".to_string() });
+            let waiting = session.shared.current_card().map(|c| c.tier).map(|t| if t == "red" { "red-tier; /y /n /d".to_string() } else { "/y /a /n /d".to_string() });
             let running = session.shared.running.load(Ordering::SeqCst);
             let note = notice.as_ref().filter(|(_, t)| t.elapsed() < Duration::from_secs(4)).map(|(n, _)| n.as_str());
             let view = View { editor: &editor, live: if live.is_empty() { asm.tail() } else { &live }, obs: &obs, names, mission: &session.mission_id, cwd: &cwd, waiting: waiting.as_deref(), running, mode: &mode, pal, notice: note };
