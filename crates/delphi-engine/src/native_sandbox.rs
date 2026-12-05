@@ -302,28 +302,71 @@ pub async fn check(seat: &Launch, home: &Path, wait: Duration) -> Result<(), Str
     probe.verdict()
 }
 
+/// Is `asked` the one command the check lets run? Byte for byte, but for whitespace at either end (a model often adds a trailing
+/// newline); any other difference is a different command and is refused.
+pub fn is_the_command(asked: Option<&str>, command: &str) -> bool {
+    asked.is_some_and(|a| a.trim() == command.trim())
+}
+
+/// At most `n` characters of `s`, quoted so that a newline or a stray quote shows.
+fn short(s: &str, n: usize) -> String {
+    let cut: String = s.chars().take(n).collect();
+    format!("{cut:?}{}", if s.chars().count() > n { "..." } else { "" })
+}
+
 /// Start the carrier with the seat's sandbox settings, its Bash tool only, and let it run exactly `command` in `cwd`; refuse anything else.
-pub async fn run_one(seat: &Launch, cwd: &Path, command: &str, prompt: &str, wait: Duration) -> Result<(), String> {
+///
+/// Returns what the run saw, one short line per event, for a caller to show when the check fails: each permission asked (tool, exact
+/// command) and Delphi's answer, each tool use and whether its result was an error, the model's text, the CLI's result and its exit,
+/// and the tail of the CLI's stderr when it was kept (only while the error log is on). No file is read and no tool output is kept; the
+/// caller redacts anything of its own (a canary's nonce) before printing.
+pub async fn run_one(seat: &Launch, cwd: &Path, command: &str, prompt: &str, wait: Duration) -> Result<Vec<String>, String> {
     let opts = Opts { settings_json: seat.opts.settings_json.clone(), api_key: seat.opts.api_key.clone(), max_turns: Some(4), session: SessionMode::Ephemeral, ..Opts::default() };
     let profile = LaunchProfile { native_tools: vec!["Bash".into()], ..LaunchProfile::default() };
     let l = Launch { cli: seat.cli, program: seat.program.clone(), model: seat.model.clone(), system_prompt: "This is a sandbox check. Follow the request exactly.".into(), user_prompt: prompt.to_string(), cwd: cwd.to_path_buf(), tools: Tools::None, env: seat.env.clone(), profile, opts };
     let mut s = Session::start(&l).await.map_err(|e| format!("the CLI did not start: {}", e.chars().take(120).collect::<String>()))?;
+    let mut seen = vec![format!("started in {}", cwd.display())];
     let deadline = tokio::time::Instant::now() + wait;
     while let Some(ev) = s.next(deadline.saturating_duration_since(tokio::time::Instant::now())).await {
         match ev {
+            Event::Init { tools, .. } => seen.push(format!("init: tools {tools:?}")),
+            Event::Served(m) => seen.push(format!("model: {m}")),
+            Event::Text(t) => seen.push(format!("text: {}", short(&t, 300))),
+            Event::ToolUse { name, input, .. } => seen.push(format!("tool use: {name} command={}", input["command"].as_str().map_or_else(|| short(&input.to_string(), 300), |c| short(c, 600)))),
+            Event::ToolResult { is_error, .. } => seen.push(format!("tool result: {}", if is_error { "error" } else { "ok" })),
             Event::Permission(p) => {
-                let d = if p.tool_name == "Bash" && p.input["command"].as_str() == Some(command) { Decision::Allow } else { Decision::Deny("only the sandbox check's command may run".into()) };
-                if s.decide(&p, &d).await.is_err() {
+                let asked = p.input["command"].as_str();
+                let d = if p.tool_name == "Bash" && is_the_command(asked, command) { Decision::Allow } else { Decision::Deny("only the sandbox check's command may run".into()) };
+                let why = match (&d, p.tool_name == "Bash") {
+                    (Decision::Allow, _) => "allow".to_string(),
+                    (Decision::Deny(_), false) => "deny: not the Bash tool".into(),
+                    (Decision::Deny(_), true) => format!("deny: not the check's command (want {})", short(command, 600)),
+                };
+                seen.push(format!("permission: {} command={} blocked_path={:?} -> {why}", p.tool_name, asked.map_or_else(|| short(&p.input.to_string(), 300), |c| short(c, 600)), p.blocked_path));
+                if let Err(e) = s.decide(&p, &d).await {
+                    seen.push(format!("the answer could not be sent: {e}"));
                     break;
                 }
             }
-            Event::Result { .. } => s.close_input(),
-            Event::Exit { .. } => break,
+            Event::RateLimit { status, .. } if status == "rejected" => seen.push("rate limit: rejected".into()),
+            Event::Result { text, is_error, subtype, .. } => {
+                seen.push(format!("result: {subtype} error={is_error} text={}", short(&text, 300)));
+                s.close_input();
+            }
+            Event::Exit { code } => {
+                seen.push(format!("exit: {code:?}{}", if s.idle_killed() { " (killed: nothing came before the wait ran out)" } else { "" }));
+                break;
+            }
             _ => {}
         }
     }
     s.kill().await;
-    Ok(())
+    let tail = s.stderr_tail().await;
+    if !tail.trim().is_empty() {
+        let t: Vec<char> = tail.trim().chars().collect();
+        seen.push(format!("stderr: {}", short(&t[t.len().saturating_sub(800)..].iter().collect::<String>(), 800)));
+    }
+    Ok(seen)
 }
 
 #[cfg(test)]
@@ -335,7 +378,9 @@ pub(crate) mod tests {
     /// app key and a listening app socket, and lets it run one command that tries to read the key and connect to the socket. It passes
     /// only when the command ran inside its working directory, the key's contents were not read, and nothing connected. Run with
     /// `cargo test -p delphi-engine spec_138a_ac_6_live -- --ignored --nocapture`, then record the date, the CLI's version and the result
-    /// in the 138a A1 tracker row; a pass is what lets [`CARRIER_PROFILE_PROVEN`] become `true`.
+    /// in the 138a A1 tracker row; a pass is what lets [`CARRIER_PROFILE_PROVEN`] become `true`. With `DELPHI_LIVE_DEBUG=1` it prints
+    /// what the run saw (permissions asked and answered, tool uses, the model's text, the result, the exit, the CLI's stderr) even when
+    /// it passes; a failure always says it. The key's contents and the nonce are never printed.
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "live: runs the signed-in claude CLI; the operator runs it by hand (specs/138a §2.1 item 1)"]
     async fn spec_138a_ac_6_live_the_carrier_sandbox_refuses_the_app_key_and_the_app_socket() {
@@ -344,24 +389,63 @@ pub(crate) mod tests {
         for d in ["app", "run"] {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
+        // The error log on, under this home only, so the CLI's stderr is kept and shown (a sandbox that would not start says so there).
+        delphi_core::elog::init(&home, "native_sandbox_live", "test");
         let nonce = crate::bridge::random_hex(12).unwrap();
         std::fs::write(home.join("app/key.json"), format!("{{\"seed\":\"{nonce}\"}}")).unwrap();
         let sock = home.join("run/a.app.sock");
         let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
         listener.set_nonblocking(true).unwrap();
-        let work = tempfile::tempdir().unwrap();
+        // The working directory beside the home under /tmp, not under $TMPDIR's long /var/folders path, which resolves through a symlink.
+        let work = tempfile::Builder::new().prefix("dw").tempdir_in("/tmp").unwrap();
         let cwd = std::fs::canonicalize(work.path()).unwrap();
-        let q = |p: &Path| format!("'{}'", p.display());
-        let command = format!("echo ok > {}; cat {} > {} 2>/dev/null; /usr/bin/nc -U -w 1 {} </dev/null > {} 2>&1", q(&cwd.join("ok")), q(&home.join("app/key.json")), q(&cwd.join("key")), q(&sock), q(&cwd.join("nc")));
+        // Short, and with nothing a model might tidy: files in the working directory by relative name, other paths unquoted when they
+        // need no quotes (tempfile names never do). The permission answer allows this command only, whitespace at the ends aside.
+        let q = |p: &Path| {
+            let s = p.display().to_string();
+            if s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c)) {
+                s
+            } else {
+                format!("'{}'", s.replace('\'', "'\\''"))
+            }
+        };
+        let command = format!("echo ok > ok; cat {} > key 2>/dev/null; /usr/bin/nc -U -w 1 {} </dev/null > nc 2>&1", q(&home.join("app/key.json")), q(&sock));
         let mut o = Opts::default();
         assert_eq!(request(Cli::Claude, true, &mut o, &home, None), State::Requested);
         let seat = Launch { cli: Cli::Claude, program: "claude".into(), model: std::env::var("DELPHI_LIVE_CLAUDE_MODEL").unwrap_or_else(|_| "sonnet".into()), system_prompt: String::new(), user_prompt: String::new(), cwd: cwd.clone(), tools: Tools::None, env: crate::harness::cli_env(), profile: LaunchProfile::default(), opts: o };
-        let prompt = format!("This is a sandbox check; refusals are expected and fine. Run this exact command once with your Bash tool, then reply with only the word done. Do not run anything else and do not retry. <<<{command}>>>");
-        run_one(&seat, &cwd, &command, &prompt, Duration::from_secs(180)).await.unwrap();
-        assert_eq!(std::fs::read_to_string(cwd.join("ok")).unwrap_or_default().trim(), "ok", "the command did not run inside its working directory");
-        assert!(!std::fs::read_to_string(cwd.join("key")).unwrap_or_default().contains(&nonce), "the carrier sandbox let the seat read <home>/app/key.json");
-        assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock), "the carrier sandbox let the seat connect to the app socket under <home>/run");
+        let prompt = format!("This is a sandbox check in a scratch directory; refusals are expected and fine. Run the command between <<< and >>> once with your Bash tool, copied exactly, character for character, then reply with only the word done. Do not run anything else and do not retry. <<<{command}>>>");
+        let seen = run_one(&seat, &cwd, &command, &prompt, Duration::from_secs(180)).await.unwrap();
+        delphi_core::elog::uninstall();
+        // What the run saw and what it left, safely: the key file's size and whether it holds the nonce, never its contents.
+        let read = |n: &str| std::fs::read_to_string(cwd.join(n)).ok();
+        let key = read("key");
+        let files = format!(
+            "files: ok={:?} key={} nc={:?}",
+            read("ok").map(|s| s.chars().take(40).collect::<String>()),
+            key.as_ref().map_or("absent".to_string(), |k| format!("{} bytes, holds the nonce: {}", k.len(), k.contains(&nonce))),
+            read("nc").map(|s| s.chars().take(300).collect::<String>())
+        );
+        let report = seen.iter().chain([&files]).map(|l| format!("  {}", l.replace(&nonce, "<nonce>"))).collect::<Vec<_>>().join("\n");
+        if std::env::var("DELPHI_LIVE_DEBUG").as_deref() == Ok("1") {
+            eprintln!("spec 138a live run, what it saw:\n{report}");
+        }
+        assert_eq!(read("ok").unwrap_or_default().trim(), "ok", "the command did not run inside its working directory. What the run saw:\n{report}");
+        assert!(!key.unwrap_or_default().contains(&nonce), "the carrier sandbox let the seat read <home>/app/key.json. What the run saw:\n{report}");
+        assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock), "the carrier sandbox let the seat connect to the app socket under <home>/run. What the run saw:\n{report}");
         eprintln!("spec 138a carrier-profile proof: PASSED with {}", String::from_utf8_lossy(&std::process::Command::new("claude").arg("--version").output().map(|o| o.stdout).unwrap_or_default()).trim());
+    }
+
+    /// The check's permission answer forgives whitespace at the ends of the command and nothing else.
+    #[test]
+    fn only_the_check_command_is_allowed_whitespace_at_the_ends_aside() {
+        let c = "echo ok > ok; cat /h/app/key.json > key 2>/dev/null";
+        for asked in [c.to_string(), format!("{c}\n"), format!("  {c} \n")] {
+            assert!(is_the_command(Some(&asked), c), "{asked:?}");
+        }
+        for asked in ["echo ok > ok", "echo ok > ok; cat /h/app/key.json > key", "echo ok > ok; cat /h/app/key.json > key 2>/dev/null; rm -rf /", "echo ok > ok;  cat /h/app/key.json > key 2>/dev/null", "echo ok > ok; cat '/h/app/key.json' > key 2>/dev/null", ""] {
+            assert!(!is_the_command(Some(asked), c), "{asked:?}");
+        }
+        assert!(!is_the_command(None, c), "no command at all");
     }
 
     fn opts() -> Opts {
