@@ -12,6 +12,12 @@ Running log, kept by Athena during the 2026-12-05 trial. Each item: what was see
 2. **The host-run market scan read only search summaries**, no page fetched in full; every figure is one step from its source. A strategy feature needs a validation pass (Horkos) over the claims a decision rests on before the panel rules.
 3. **Research records are untracked** (`research/` is `??` in the main checkout), so they are not in worktrees or history; agents in a worktree could not see them (Daedalus reported it).
 
+1d. **Upgrade and bridge setup pitfalls (2026-12-05, after updating to 0.6.8).**
+   - The update put `delphi` and `delphi-ui` 0.6.8 in `/usr/local/bin`; `~/.local/bin/delphi` is a symlink to it, but `~/.local/bin/delphi-ui` was a **stale 0.6.0 regular file** (Nov 11). `delphi` looks for the UI next to itself, so the console hung. Fixed by hand (old copy kept as `delphi-ui.0.6.0.bak`, symlink to 0.6.8). The updater should replace or warn about a stale `delphi-ui` beside a symlinked `delphi`.
+   - `delphi bridge setup claude --credential ...` ends "Not ratified yet", but `[bridge.*]` is not a ratified section and `/ratify` is empty. Misleading message.
+   - The daemon does not pick up a new `[bridge.claude]` credential: started 13:06, config written 13:08; doctor calls the bridge eligible, but `request_research` with `runner: daemon` answered `scout: no_model_seat` and switched to the host runner. The daemon also logged `background_job_failed: no_route` at start. Setup should say a daemon restart is needed (or the daemon should reload `[bridge]`).
+   - `delphi doctor` ran past 120 s once (probes).
+
 ## Foreign-model seating
 
 4. **`ask_family` status looked stalled while it was working.** For ~130 s `ask_result` showed `family: null, model: null, tokens: 0, calls: 0` and finally `stalled: true`; it then answered (agy carrier, gemini-4-carbon-medium, 42,555 tokens). The progress fields are not populated for an agy seat until it finishes, so the stall flag is a false alarm and invites a wrongful cancel.
