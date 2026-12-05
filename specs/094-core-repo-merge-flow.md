@@ -26,6 +26,7 @@ tags: [spec, merge, pull-requests, workflow, approvals, authority, builder, git,
 > **Amendment §17 (operator, 2026-11-24):** `delphi merge` builds the diff it shows before a gate-changing merge locally with git, from the derived base and head, instead of asking GitHub (which refuses a large one), and folds generated paths in a large diff; the CI skill names the macOS jobs as they are.
 > **Amendment §18 (operator, 2026-11-24):** `delphi merge` judges only the checks of the newest run of each workflow on the pull request's current head, as GitHub's required check does; entries from a superseded run or another head are left out and named.
 > **Amendment §20 (operator, 2026-12-03):** GitHub's strict mode is off: a pull request merges on its own green CI on its own head even when `main` has moved, and `delphi merge` refreshes only a pull request that conflicts; pull request CI runs Linux only, macOS runs on pushes to `main` and on rollups; a pull request of specs, compiled views and plain docs takes a fast path; nothing is built on an unmerged spec branch; the gate-changing list narrows to the charter, the rubric, `.github/`, the list itself and the merge command; and the builder's skills take the lessons of 2026-12-02/03.
+> **Amendment §21 (operator, 2026-12-05):** `compiled/specs/index.md` is no longer committed; `delphi specs view index` prints it from the committed JSON, so two pull requests that edit or add specs in one group stop conflicting on neighbouring index rows. No merge driver and no bot commit. Approved as recommended (OQ-37-1 to OQ-37-4).
 > **Amends, when approved:** `specs/003` §3.1.2 and `specs/006` §3.1 (the hash pin of an approved spec in `ratified.lock` and the daemon's "blocks Builder unless the hash is ratified" govern work run through a Delphi daemon on specs inside a workspace's tree; Delphi's own repository is built from host-agent sessions as well, and there a spec is approved by its frontmatter and the operator's recorded instruction, with no pin) and `GOVERNANCE.md` §1.1 (how a core-repo merge is approved). Both edits are in this pull request. The `GOVERNANCE.md` edit is a constitutional change (§5.7) and is a gate-changing change under §3.4: the operator reviews it line by line.
 
 ---
@@ -815,7 +816,7 @@ Nothing here widens an agent's authority. Every merge still needs the operator's
 | S34 | §20.4: `merge-gates.toml` and `DEFAULT_GATES` | 0.5 |
 | S35 | §20.5 and the rest: `CONTRIBUTING.md`, `AGENTS.md`, the merge guide, the `agentic-ci-cd-strategy` skill, the command's help and `docs/reference/` | 1 |
 | S36 | §20.7: the builder's skills and `AGENT.md` | 1 |
-| S37 | §20.6: generated files at merge time; **not built**, next | 6-10 |
+| S37 | §20.6, designed in §21 (approved 2026-12-05): generated files stop conflicting; **not built**, next | 6-10 |
 
 ### 20.10 Acceptance criteria (each mapped to its test, spec 133)
 
@@ -828,9 +829,9 @@ Nothing here widens an agent's authority. Every merge still needs the operator's
 - **AC-35, AC-36 (S35, S36).** `delphi lint --repo .` and `cargo test -p delphi --test docs` pass with the rules, the guide, the skills, the catalog and `docs/reference/` regenerated.
 - **V-20 (after the merge; cannot run in this pull request's own CI).** A workflow change runs from the pull request's own `ci.yml`, but this pull request's branch is not a rollup and changes `.github/`, so its run shows only the ordinary case: `changes` `fast=false`, macOS skipped, `ci-gate` green on Linux. Unverified until they happen: the first push to `main` after the merge (macOS runs, `ci-gate` requires it); the first rollup pull request (macOS runs); the first spec-only pull request (`fast=true`, the test jobs skipped, `ci-gate` green in minutes); and the first ordinary pull request merged while behind, once the operator has switched strict mode off. The workflow was parsed as YAML before the push; `actionlint` was not run.
 
-## 21. Amendment (PROPOSED, 2026-12-04): committed generated files stop conflicting (S37)
+## 21. Amendment (operator, 2026-12-05): committed generated files stop conflicting (S37)
 
-**Status: PROPOSED, not approved.** §20.6 recorded S37 as the next slice and said its design is "to be written as an amendment first". The operator's "adopt all your suggestions" (2026-12-03) adopted the item, not a design. This section is that design, drafted by a builder session on 2026-12-04. **Nothing in it may be built until the operator approves it.** No Council or Panel has reviewed it. It keeps spec 088's intent that the compiled machine files are committed and checked. It proposes taking the step 088 OD-14a already names (stop committing the index) and nothing more of 088.
+**Approval, stated plainly.** The operator's words, in a host session on 2026-12-05: "s37 is approved". The design of this section is approved as recommended; the operator approved S37 without separate answers, so each of OQ-37-1 to OQ-37-4 takes its recommendation (§21.8, Decided). No Council or Panel has reviewed it. §20.6 recorded S37 as the next slice and said its design is "to be written as an amendment first"; the operator's "adopt all your suggestions" (2026-12-03) adopted the item, and this section, drafted by a builder session on 2026-12-04, is the design now approved. It keeps spec 088's intent that the compiled machine files are committed and checked. It takes the step 088 OD-14a already names (stop committing the index) and nothing more of 088. Approval is permission to build S37a to S37c (§21.6) in order: S37b before S37a, and S37c only after OQ-37-3's probe.
 
 ### 21.1 The problem, measured
 
@@ -894,7 +895,17 @@ About 5 to 6 hours, inside §20.6's estimate of 6 to 10. The S37 row of §20.9 s
 - **AC-37e.** The corpus test in `compiled_specs.rs` checks the on-demand index (every stem once) instead of the committed file; no file outside `specs/`, `compiled/` and `missions/` links `compiled/specs/index.md` (a test); `delphi lint --repo .` and `cargo test -p delphi --test docs` pass with the pointers and the reference regenerated.
 - **V-37 (after the merge).** Over the two weeks after S37a merges, the query of §21.1 shows no sync merge whose only paths are under `compiled/`, other than `groups.toml` and the JSON of a spec both sides edited.
 
-### 21.8 Open questions for the operator
+### 21.8 Decisions
+
+**Decided** by the operator on 2026-12-05 ("s37 is approved"): approved as recommended; the operator approved S37 without separate answers, so each open question below takes its recommendation.
+
+- **OQ-37-1. Decided: a one-paragraph 088 amendment** in its own spec pull request, merged before S37a (S37b).
+- **OQ-37-2. Decided: yes**, losing the committed index on GitHub is acceptable; `delphi specs view index` prints it.
+- **OQ-37-3. Decided: probe first.** S37c is built only if GitHub reports the second pull request of the probe mergeable.
+- **OQ-37-4. Decided: no change** to `docs/reference/`.
+
+The questions as they were put:
+
 
 - **OQ-37-1. Where 088's change is written.** Recommend: a one-paragraph 088 amendment ("OD-14a answered: the index is printed on demand by `delphi specs view index`") in its own spec pull request, merged before S37a, so each pull request names one spec. The alternative is to let this section amend 088 §4.1 and §14.2 by reference, which is shorter but leaves 088's own text out of date.
 - **OQ-37-2. Is losing the index on GitHub acceptable?** Recommend yes: `delphi specs list` and `delphi specs show` are what agents are told to use (`AGENTS.md`), and the group pages went the same way on 2026-11-22 with no complaint recorded. If a browsable page matters, a release step could publish it outside the repository; that is not proposed here.
