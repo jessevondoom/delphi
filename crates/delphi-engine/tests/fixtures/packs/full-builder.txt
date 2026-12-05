@@ -1,5 +1,5 @@
 # Delphi agent pack: builder
-- pack_hash: 3c37d8022f545f5a52fe313548087f58
+- pack_hash: b0036ff8d0a3d482c50e741dc688df35
 - delphi_version: {version}
 - locus: either
 - search_use: explore (the default `use` of search_kb and kb_retrieve while this role is adopted; a call's own `use` wins)
@@ -83,6 +83,7 @@ Use your host's own tool for each. If your host has none, say so and go on witho
 - git-merge-and-conflict-resolution
 - ci-triage
 - agentic-ci-cd-strategy
+- new-project-ci-strategy
 - spec-driven-build
 - tui-design
 - systems-pattern-catalog

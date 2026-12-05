@@ -1,6 +1,6 @@
 ---
 name: agentic-ci-cd-strategy
-description: "CI and merge strategy for many agents building in parallel: Delphi's own rules and a checklist with templates for a new project. Use when planning CI, gates, merges or a new repo."
+description: "CI and merge rules for Delphi's own repository, where many agents build in parallel: the gate, drafts, flaky tests, conflicts, merging, claims, local gates, bundles. Use when planning CI or merges."
 authorized_agents:
   - builder
 input_schema:
@@ -9,10 +9,10 @@ input_schema:
   properties:
     question:
       type: string
-      description: "What to decide or set up: a step in Delphi's own flow, or CI for a new project"
+      description: "What to decide or set up: a step in Delphi's own CI or merge flow"
     project:
       type: string
-      description: "`delphi` for this repository, or the new project's path (for example `specs/external/<project>/`)"
+      description: "`delphi` (this repository; a new project's CI is the skill `new-project-ci-strategy`)"
 output_schema:
   type: object
   required: ["answer"]
@@ -27,7 +27,7 @@ required_permissions:
 ---
 # Agentic CI/CD Strategy
 
-Many agents push to one repository at once. CI then becomes the bottleneck, and the main risks are that a missing check looks green and that shared files conflict. This skill gives the rules that keep CI and merges working at that pace. Part A is Delphi's own repository. Part B is a checklist for a new project, with templates in `templates/new-project-ci.md`.
+Many agents push to one repository at once. CI then becomes the bottleneck, and the main risks are that a missing check looks green and that shared files conflict. This skill gives the rules that keep CI and merges working at that pace in Delphi's own repository (part A). CI for a new project, its checklist and templates, is the skill `new-project-ci-strategy` (spec 106 §14.3).
 
 This skill is advice and grants no permission. Agents never merge on their own, and paths that decide what may merge need the operator (`specs/094` §3.4, §3.8).
 
@@ -35,8 +35,8 @@ Related skills, not repeated here: `git-pr-packaging` (commits, the PR body, che
 
 ## When to use
 - Before you push, mark ready, queue or prepare a pull request in this repository and are unsure of the step.
-- When you plan CI, merge rules or parallel-agent conventions for a new project or repository.
 - When you propose a change to `.github/`, the gates or the merge flow (that change is gate-changing and goes to the operator).
+- Not for a new project or repository: read `new-project-ci-strategy` instead.
 
 ## A. Delphi's own repository
 
@@ -93,30 +93,8 @@ Related skills, not repeated here: `git-pr-packaging` (commits, the PR body, che
 - CI's `commits` job runs `cargo check` and the lint on each slice commit before the head, but not the tests. Every slice must build on its own; run the tests at each commit locally (`git rebase --exec`).
 - Measured: bundles needed 0.95 CI runs per slice, single-slice PRs 1.66. Most bundles stretched the size guideline (37 of 86 stayed within it).
 
-## B. A new project (`specs/external/<project>/`, a new repository)
-
-Start from `templates/new-project-ci.md`. It has a checklist and short templates written in generic terms (no Delphi job or path names). The principles, each marked **measured** (Delphi has numbers for it) or **recommended** (reasoned, not measured here):
-
-1. **One aggregate required check** that needs every job and judges skips itself. *Recommended.* It removes the rename and skip traps (A1).
-2. **Expensive jobs only on ready PRs**, with the cheap full test run on drafts. *Measured:* with this and related changes, PR CI p50 fell from 31.5 to 19.5 min, p95 from 68.6 to 26.8 min, and the macOS queue p95 from 39.4 to 2.5 min. Several changes landed together, so their effects are not separated.
-3. **Build once, test in shards** on the scarce platform. *Measured:* the macOS critical path fell from 21.0 to 16.3 min (one run) for about 9% more macOS minutes.
-4. **A docs-only "changes" job that fails closed**, with a short allow list, and a fast path for spec and docs PRs that skips the build and test jobs. *Recommended* (no measurement yet).
-4a. **Optimistic merging** when CI is the bottleneck: no "branch must be up to date" rule, the scarce platform only after the merge and on batches, a revert when the main branch goes red. *Recommended* (Delphi adopted it on 2026-12-03, unmeasured).
-5. **Retry a failing test once, record the flaky ones, and give repeat offenders an owner.** *Measured:* `main` was red on 20.7% of its runs over ten days, and about two thirds of the failures that could be classified were flakes.
-6. **Outside events on a schedule**, not on every PR. *Measured:* they caused 9 of 40 red `main` runs.
-7. **One file per entry** for every shared ledger (changelog, tracker, generated indexes). *Measured:* in ten days, 288 of 804 commits edited the one tracker file, 76 edited the changelog and 162 edited a group page.
-8. **Generated files:** commit them and verify them in CI when reviewers need the diff, or build them on demand when they conflict often. Never resolve a generated file by hand. *Recommended.*
-9. **A conflict label**, because a conflicting PR runs no CI and shows no red. *Recommended.*
-10. **Batch merges:** use GitHub's merge queue if the repository is owned by an organization (it is not offered on a user-owned repository), otherwise rollup PRs. *Measured:* bundled slices needed 0.95 runs per slice against 1.66 for single slices. Rollup throughput is not measured yet.
-11. **Stacked PRs** need retargeting and a rerun after their base merges. *Recommended.*
-12. **Claims with leases** for parallel agents, so that two sessions do not build the same thing or take the same number. *Recommended*: the mechanism is Delphi's design, and it is too new to have measurements.
-13. **The authority rule:** agents open PRs and never merge them, and changes to gate paths (CI config, ruleset, review rules) need a human. *Charter rule*, not a measurement.
-
-Write the project's version of these into its own spec before building (No Spec, No Build applies to `specs/external/<project>/`). Mark each choice as measured or recommended there too.
-
 ## Done when
 - For Delphi: the step you took matches A1 to A9, with the source section named, and anything gate-changing was left to the operator.
-- For a new project: each item of the checklist in `templates/new-project-ci.md` is either adopted, with its template adapted, or rejected with a reason, and the project's spec records which.
 
 ## Pitfalls
 - Reading an empty check list, or a skipped required check, as green.
@@ -127,7 +105,6 @@ Write the project's version of these into its own spec before building (No Spec,
 - Merging `main` into a PR that is only behind (`specs/094` §20.2): it spends a CI run and changes nothing.
 - Stacking a slice on an unmerged spec branch: it lands on that branch, not `main` (the #915 miss).
 - Sharing a build directory across worktrees, or running more builds than the machine can take.
-- Copying Delphi's names into a new project's CI.
 
 ## Not verified
 - The ready-too-early miss is an observation from 2026-11-23 (two cases), not a reproduced test.

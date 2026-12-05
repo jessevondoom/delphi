@@ -682,7 +682,7 @@ mod tests {
     /// Every production file that can reach the network, and what it is. A file that appears here must be one that does; a file that can reach
     /// the network and is not here fails the test, so a new sender has to be read and classified on purpose. (The first column is relative to
     /// the `crates/` directory.)
-    const NETWORK_FILES: [(&str, &str); 24] = [
+    const NETWORK_FILES: [(&str, &str); 25] = [
         ("delphi-adapter/src/http.rs", "model API calls (prompts are guarded by check_for_seat and [library] private_to_models)"),
         ("delphi-adapter/src/mcp_rmcp.rs", "connector sessions (channel Connector)"),
         ("delphi-adapter/src/oauth2.rs", "sign-in and token refresh"),
@@ -704,6 +704,7 @@ mod tests {
         ("delphi-engine/src/research_plan.rs", "the research planner"),
         ("delphi-engine/src/research_run.rs", "the research runner"),
         ("delphi-sandbox/src/egress.rs", "the egress proxy for sandboxed harnesses (policy for what a sandboxed command may reach)"),
+        ("delphi/src/ci_why.rs", "`delphi ci why` (spec 135 §15.4): two GETs of githubstatus.com's summary and incident list, no credentials, nothing about the run or the repository sent; it reports nothing"),
         ("delphi/src/relay/net.rs", "the relay mailbox: SMTP out, IMAP in (channel Mail)"),
         ("delphi/src/relay/telegram.rs", "the relay Telegram channel (channel Relay)"),
         ("delphi/src/selfupdate.rs", "`delphi update`: the release download"),

@@ -52,7 +52,7 @@ pub const SPAWN_PROMPT: &str = "To give work to a Delphi role in its own context
 pub const REFLEX: &str ="## Research sources (Delphi, spec 098 section 7)
 
 - **Explicit invocation** means an `@delphi` or `@<role>` mention, the `delphi` skill triggering, or the user saying \"ask Delphi\". Then run the role in your host on the source ladder (its pack lists the rungs) and make no offer.
-- **Research goes to the Scout by default** (`specs/107` §8.2 item 8). When the request asks for research and names no other role, the Scout does it in your host: start its worker subagent (`scout-worker`; `delphi-scout-worker` outside Claude Code), or adopt its pack with `get_agent` and work as the Scout yourself. It works the ladder and prints its display line first.
+- **Research goes to the Scout by default** (`specs/107` §8.2 item 8). When the request asks for research and names no other role, the Scout does it in your host: start its worker subagent (`delphi:scout`; `delphi-scout-worker` outside Claude Code), or adopt its pack with `get_agent` and work as the Scout yourself. It works the ladder and prints its display line first.
 - **Not explicit.** When the request is investigation (a bug, a slowdown, a cause) or research and Delphi was not invoked explicitly, give it to the Scout (or the Investigator): call `route` with the task to see which role fits, work the ladder, and make **one** offer to run the same question through Delphi (`request_research`) for sourced, kept results. Carry on in your host unless the user accepts.
 - This is best effort. Delphi cannot enforce it, and it grants you nothing.
 - **Host sources are the operator's to approve, in this host**, in its own settings and permissions (team chat, meeting transcripts, email, shared documents, issue trackers). Delphi does not read, grant or widen them. Use the ones your host has approved, in rung order. A source your host does not have is skipped, not an error: say which rung you could not use and why.
@@ -84,7 +84,7 @@ mod tests {
         let t = claude_md_template();
         assert!(t.contains("## Research sources") && t.contains("one** offer") && t.contains("best effort") && t.contains("## When this project has a repo"));
         assert!(t.contains("Explicit invocation") && t.contains("make no offer"));
-        assert!(t.contains("Research goes to the Scout by default") && t.contains("scout-worker") && t.contains("adopt its pack with `get_agent`"));
+        assert!(t.contains("Research goes to the Scout by default") && t.contains("(`delphi:scout`; `delphi-scout-worker` outside Claude Code)") && t.contains("adopt its pack with `get_agent`"));
     }
 
     #[test]

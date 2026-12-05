@@ -276,11 +276,11 @@ fn ac60_no_checks_on_a_dirty_head_sends_to_sync_and_on_a_draft_to_ready() {
     assert!(d.detail.contains("it is a draft") && !d.detail.contains(NO_CHECKS_MARK), "{}", d.detail);
     f.pr.borrow_mut().is_draft = false;
     let r = go(&f, &mut script("CLEAN", &one_commit()));
-    assert_eq!(get(&r, "ci-present").next.as_ref().unwrap().run.as_deref(), Some("gh pr checks 7"));
+    assert_eq!(get(&r, "ci-present").next.as_ref().unwrap().run.as_deref(), Some("delphi ci why 7"));
 }
 
 #[test]
-fn ac61_waiting_is_exit_3_and_failing_ci_points_at_the_ci_read() {
+fn ac61_waiting_is_exit_3_and_failing_ci_points_at_ci_why() {
     let mut f = ready();
     f.checks[0].bucket = "pending".into();
     let r = go(&f, &mut script("BLOCKED", &one_commit()));
@@ -290,7 +290,7 @@ fn ac61_waiting_is_exit_3_and_failing_ci_points_at_the_ci_read() {
     f.checks[0].bucket = "fail".into();
     let r = go(&f, &mut script("BLOCKED", &one_commit()));
     assert_eq!(r.code(), 1);
-    assert_eq!(get(&r, "ci-green").next.as_ref().unwrap().run.as_deref(), Some("gh pr checks 7"));
+    assert_eq!(get(&r, "ci-green").next.as_ref().unwrap().run.as_deref(), Some("delphi ci why 7"));
 }
 
 #[test]
@@ -376,16 +376,40 @@ fn usage_is_exit_2_and_unsafe_names_never_reach_gh() {
     assert_eq!(front_id("# no frontmatter\nid: x\n"), None);
 }
 
+/// The source of each module of spec 135-A1 that must stay outside the merge flow's authority (§15.2 "Where it runs", §15.10).
+const A1_MODULES: &[(&str, &str)] = &[("forge_preflight.rs", include_str!("forge_preflight.rs")), ("forge_sync.rs", include_str!("forge_sync.rs")), ("ci_why.rs", include_str!("ci_why.rs"))];
+
+/// A module's code with comments and its `#[cfg(test)] mod` (always last) left out.
+fn code_of(src: &str) -> String {
+    let body = src.split("#[cfg(test)]\n#[path").next().unwrap_or(src);
+    body.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n")
+}
+
 #[test]
-fn ac61_no_merge_file_and_no_spawn_site_changes() {
-    // A diff check against origin/main, run where this checkout has one (a shallow CI checkout without it skips, and says so).
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let out = std::process::Command::new("git").arg("-C").arg(&root).args(["diff", "--name-only", "origin/main...HEAD", "--", "crates/delphi/src/merge", "crates/delphi/tests/spawn_sites.toml"]).output();
-    match out {
-        Ok(o) if o.status.success() => assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "", "preflight must not change merge/** or spawn_sites.toml"),
-        _ => eprintln!("skipped: no origin/main to compare with"),
+fn ac61_the_a1_modules_start_no_process_and_call_no_merge_write() {
+    // AC-61's property, judged from the source so that it holds the same on any branch and in any checkout (an earlier diff
+    // against origin/main passed only where that ref was missing, and failed every branch that rightly changes the list).
+    // Each module lives outside `merge/**`, starts no process of its own (only `GateCmd`s through `finisher_gates`' one
+    // `operator-cli` site), is not a site in `spawn_sites.toml`, and reaches into `merge` only through its read-only parts.
+    let sites = include_str!("../tests/spawn_sites.toml");
+    let spawn = regex::Regex::new(r"Command::new\(|Command::from\(|CommandBuilder::new\(|\bopenpty\(|\bnative_pty_system\(|\bforkpty\(").unwrap();
+    let merge_use = regex::Regex::new(r"merge::([a-z_]+)(?:::\{?([A-Za-z_]+))?").unwrap();
+    // Modules of `merge` whose public items only read or compute; `refresh` only for its pure rules, never `refresh::refresh`.
+    let read_only = ["check", "forge", "gates", "record", "refresh", "wait"];
+    let writes = [".merge(", ".comment(", ".set_label(", ".open_pr(", ".close(", "refresh::refresh(", "refresh(&"];
+    for (file, src) in A1_MODULES {
+        let code = code_of(src);
+        assert!(spawn.find(&code).is_none(), "{file} starts a process of its own");
+        assert!(!sites.contains(&format!("\"crates/delphi/src/{file}\"")), "{file} is listed as a spawn site");
+        for c in merge_use.captures_iter(&code) {
+            assert!(read_only.contains(&&c[1]), "{file} uses merge::{}", &c[1]);
+            assert_ne!(c.get(2).map(|m| m.as_str()), Some("refresh"), "{file} calls merge::refresh::refresh");
+        }
+        for w in writes {
+            assert!(!code.contains(w), "{file} calls `{w}`");
+        }
     }
-    // And this module starts no process of its own: only `GateCmd`s through the runner.
-    let src = include_str!("forge_preflight.rs");
-    assert!(!src.contains(concat!("Command", "::new(")));
+    // The scan sees what it looks for.
+    assert!(spawn.is_match(concat!("std::process::", "Command::new(\"gh\")")));
+    assert!(code_of("let a = 1; // Command::new(\n#[cfg(test)]\n#[path = \"x\"]\nmod t;\nCommand::new(").find("Command").is_none());
 }

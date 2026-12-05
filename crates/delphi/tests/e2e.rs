@@ -2797,7 +2797,8 @@ fn specs_136_ac_2_a_launcher_that_cannot_attach_prints_the_one_paragraph() {
     assert_ne!(o.status.code(), Some(0), "{err}");
     let h = home.display();
     let head = format!("Delphi is already running for workspace \"research\" (pid {pid}, since ");
-    let tail = format!(", started by unknown). Open it with: delphi --workspace research --home {h}. Stop it with: delphi daemon stop --workspace research --home {h}.");
+    // The daemon came from the one starter on a scratch home (`specs/137` §4.2), so its presence file says `setsid`.
+    let tail = format!(", started by setsid). Open it with: delphi --workspace research --home {h}. Stop it with: delphi daemon stop --workspace research --home {h}.");
     assert!(err.contains(&head) && err.contains(&tail), "{err}");
     // A grant run: its own first clause, then the same paragraph, and no daemon of its own is started.
     let Err(e) = connect_or_spawn_granted(&opts, b"{}") else { panic!("a grant run attached to a running daemon") };

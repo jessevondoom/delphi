@@ -344,6 +344,11 @@ pub struct DaemonConfig {
     pub max_unauth: usize,
     /// Of those, how many one peer may hold, with its connections waiting out a refusal ([`MAX_UNAUTH_PER_PEER`]).
     pub max_unauth_per_peer: usize,
+    /// The start attempt this daemon belongs to (`specs/137` §4.2 item 4): its public id, answered to a scope-less `ping` and in
+    /// `hello`, and its secret, which the one `hello` that presents it within [`DaemonConfig::attempt_window`] trades for a console token.
+    pub attempt: Option<(String, String)>,
+    /// How long the attempt secret is good for, from the daemon's construction (the starter's start timeout).
+    pub attempt_window: Duration,
     /// Refuse a seat-only method ([`crate::seat::SEAT_ONLY`]) from a connection without `driver` (`specs/136` 136-A1 §12.2 item 1).
     /// Off until the version-skew window of §3.2 item 11 ends, when every console that may attach sends `driver`.
     pub seat_required: bool,
@@ -366,6 +371,8 @@ impl DaemonConfig {
             pair_poll: Duration::from_millis(150),
             max_unauth: MAX_UNAUTH,
             max_unauth_per_peer: MAX_UNAUTH_PER_PEER,
+            attempt: None,
+            attempt_window: crate::spawn::START_TIMEOUT,
             seat_required: false,
         }
     }
@@ -390,6 +397,8 @@ pub struct Daemon {
     /// Tickets, refusals and open app sessions. Also the lock under which the key record is read and written.
     app: Mutex<AppState>,
     app_audit: Mutex<Option<AppAudit>>,
+    /// The attempt secret and when it stops being good; taken (set to `None`) by the one `hello` that presents it.
+    attempt_secret: Mutex<Option<(String, Instant)>>,
     /// The driver seat (`specs/136` §3.2). Claims and takes hold it for writing; a fenced commit holds it for reading for the whole
     /// call, so every commit is ordered before or after each take (136-A1 F2).
     /// Shared, so a fence can be held as an owned guard by work spawned apart from its session (`app_act`).
@@ -452,6 +461,7 @@ impl Daemon {
 
     /// A daemon that fans out through `hub`: the engine publishes to the same hub the clients attach to.
     pub fn with_hub(cfg: DaemonConfig, hub: Hub) -> io::Result<Arc<Daemon>> {
+        let cfg_attempt_secret = cfg.attempt.as_ref().map(|(_, s)| (s.clone(), Instant::now() + cfg.attempt_window));
         Ok(Arc::new(Daemon {
             instance: random_token()?[..32].to_string(),
             keys: KeyStore::at(&cfg.home),
@@ -468,6 +478,7 @@ impl Daemon {
             shutdown: Notify::new(),
             stopped: AtomicBool::new(false),
             extension: Mutex::new(None),
+            attempt_secret: Mutex::new(cfg_attempt_secret),
             seat: Arc::new(tokio::sync::RwLock::new(Seat::default())),
             seat_gen: AtomicU64::new(0),
         }))
@@ -493,6 +504,28 @@ impl Daemon {
 
     pub fn relay_token(&self) -> &str {
         &self.relay_token
+    }
+
+    /// The start attempt's public id, when this daemon was started by the starter (`specs/137` §4.2 item 5).
+    pub fn attempt_id(&self) -> Option<&str> {
+        self.cfg.attempt.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    /// Whether `secret` is this attempt's secret, presented in time and for the first time. A right secret is used up; a wrong one,
+    /// or one after the window, is refused and changes nothing (`specs/137` AC-18).
+    fn claim_attempt(&self, secret: &str) -> bool {
+        let mut slot = self.attempt_secret.lock().unwrap_or_else(|e| e.into_inner());
+        match slot.as_ref() {
+            Some((s, until)) if Instant::now() <= *until && ct_eq(secret, s) => {
+                *slot = None;
+                true
+            }
+            Some((_, until)) if Instant::now() > *until => {
+                *slot = None;
+                false
+            }
+            _ => false,
+        }
     }
 
     /// What a key paired from a terminal is given now (`specs/138a` §2.1 item 1): the extension is asked at each ticket and each pairing
@@ -668,8 +701,19 @@ impl Daemon {
                     let resp = self.auth_issue(&req, peer_pid, socket_scope);
                     write_line(&mut wr, &resp).await?;
                 }
+                // A scope-less readiness check (`specs/137` §4.2 item 4): the attempt id and the process, nothing that authorizes.
+                "ping" => {
+                    write_line(&mut wr, &Response::ok(req.id.clone(), json!({"attempt": self.attempt_id(), "pid": std::process::id()}))).await?;
+                }
                 "hello" => {
-                    let token = req.params["token"].as_str().unwrap_or("");
+                    // The starter's own hello: the attempt secret instead of a token, on the console socket only, once (`specs/137` §4.2
+                    // item 4). The answer carries the console token, as the readiness pipe did.
+                    let by_attempt = match req.params["attempt_secret"].as_str() {
+                        Some(secret) if socket_scope == Scope::Console && self.claim_attempt(secret) => true,
+                        Some(_) => return Ok(()),
+                        None => false,
+                    };
+                    let token = if by_attempt { self.console_token.as_str() } else { req.params["token"].as_str().unwrap_or("") };
                     // The token must be the one for the socket it came in on.
                     let Some(scope) = self.scope_for(token).filter(|s| *s == socket_scope) else { return Ok(()) };
                     let major = req.params["protocol_version"].as_u64();
@@ -686,7 +730,11 @@ impl Daemon {
                     }
                     match Claim::from_params(&req.params) {
                         Ok(claim) => {
-                            let result = json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": self.cfg.binary_version, "scope": scope.as_str(), "pid": std::process::id()});
+                            let mut result = json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": self.cfg.binary_version, "scope": scope.as_str(), "pid": std::process::id(), "attempt": self.attempt_id()});
+                            // The starter's hello (`specs/137` §4.2 item 4) is answered with the console token, as the readiness pipe did.
+                            if by_attempt {
+                                result["token"] = json!(self.console_token);
+                            }
                             break (scope, Some((req.id.clone(), claim, result)));
                         }
                         Err(why) => {

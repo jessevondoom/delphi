@@ -330,15 +330,7 @@ async fn ac17_approving_a_card_does_not_raise_the_taint_of_the_inputs_behind_it(
         let (e, m) = (f.engine.clone(), f.m.clone());
         tokio::spawn(async move { e.run_task(&m, "architect", "Turn the vendor notes into a spec").await })
     };
-    let mut card = None;
-    for _ in 0..500 {
-        if let Some(c) = f.engine.broker.pending().into_iter().next() {
-            card = Some(c);
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let card = card.expect("the spec write asks the operator");
+    let card = crate::testkit::pending_card_where(&f, |_| true).await.expect("the spec write asks the operator");
     f.engine.broker.resolve(&card.approval_id, &card.payload_blake3, Answer::Allow, "console-1").unwrap();
     assert_eq!(task.await.unwrap().unwrap().status, Status::Done);
     assert!(f.root.join("workspaces/w/team/specs/009-from-vendor.md").exists(), "the approved write landed");

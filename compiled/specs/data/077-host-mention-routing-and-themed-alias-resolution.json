@@ -102,7 +102,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/077-host-mention-routing-and-themed-alias-resolution.md",
-    "sha256": "e6638b3e0bb3506b5936665411bddc921b30c8c1368eab3c0c991c3499479e23"
+    "sha256": "f87371e7634922177f7a9aac327c0d65456af5141842ec8b0c8546b46bd43a6b"
   },
   "source_status_at_hash": {
     "line": {
@@ -115,7 +115,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "e6638b3e0bb3506b5936665411bddc921b30c8c1368eab3c0c991c3499479e23",
+    "sha256": "f87371e7634922177f7a9aac327c0d65456af5141842ec8b0c8546b46bd43a6b",
     "word": "approved"
   },
   "spec": {

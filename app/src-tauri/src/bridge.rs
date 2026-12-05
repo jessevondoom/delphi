@@ -761,6 +761,28 @@ mod tests {
         bridge.stop();
     }
 
+    /// Spec 138a §6, spike X1: a burst of 1,000 events reaches the window's sink whole, once each, in the daemon's order, in
+    /// batches of at most `BATCH_MAX`, with no resync; a `resync_required` sent after it arrives after the last of them.
+    /// (`examples/x1_channel.rs` measures the same path through a real window.)
+    #[test]
+    fn spec_138a_x1_a_burst_of_1000_events_arrives_whole_in_order_and_without_a_resync() {
+        let t = tempfile::tempdir().unwrap();
+        let sock = t.path().join("a1b2c3d4e5f6.narrator.sock");
+        let mut push: Vec<Value> = (1..=1000u64).map(|seq| json!({"jsonrpc": "2.0", "method": "event", "params": {"type": "approval.requested", "seq": seq}})).collect();
+        push.push(json!({"jsonrpc": "2.0", "method": "resync_required", "params": {}}));
+        daemon(&sock, Arc::default(), push, false);
+        let (bridge, rx) = start(sock);
+        let mut seqs = Vec::new();
+        let mut biggest = 0;
+        while let Got::Events(b) = wait_for(&rx, |g| matches!(g, Got::Events(_) | Got::Resync)) {
+            biggest = biggest.max(b.len());
+            seqs.extend(b.iter().map(|e| e["seq"].as_u64().unwrap()));
+        }
+        assert_eq!(seqs, (1..=1000).collect::<Vec<u64>>(), "every event once, in order, before the resync");
+        assert!(biggest <= BATCH_MAX, "a batch of {biggest}");
+        bridge.stop();
+    }
+
     #[test]
     fn with_no_daemon_it_says_so_and_attaches_when_one_appears_and_again_after_it_goes() {
         let t = tempfile::tempdir().unwrap();

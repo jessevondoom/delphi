@@ -30,6 +30,8 @@ output_schema:
 required_permissions:
   - read:all
   - write:worktree
+load_when:
+  paths: ["ui/**"]
 ---
 
 # TUI Design Skill (`skills/tui-design/SKILL.md`)

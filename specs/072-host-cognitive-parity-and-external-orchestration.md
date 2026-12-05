@@ -35,7 +35,7 @@ An operator works inside Delphi's TUI and also across external host harnesses (C
 
 - **Widening Authority:** A Delphi role running in an external host possesses **instructions, not authority** (062 §4.4). The host harness remains bound by its own OS and user-approval permissions. Delphi agents outside the Delphi harness do not inherit Delphi's merge gates, sandbox worktrees, or autonomous spend authority.
 - **Silent Project Scaffolding:** No MCP call may create directories, write files, or register project markers without explicit operator intent. Clean directories trigger advice, not mutation.
-- **Cross-Project Memory Bleed:** Host agents in Project A cannot read private lessons or memory from Project B.
+- **Cross-Project Memory Bleed:** Host agents in Project A cannot read private lessons or memory from Project B. *Note (`specs/137` §2, slice W):* this holds for what Delphi serves through its MCP tools (a **broker boundary**, kept). A host agent with the operator's own reach can read Project B's files directly as the operator can; Delphi does not defend against that (GOVERNANCE §5.13).
 
 ### 1.2 Simpler Alternative Considered
 
@@ -215,6 +215,8 @@ Allows host agents to query the complete memory graph across roles, heuristics, 
 1. **Active Project Constraint:** Results are strictly bounded to the active project layer (resolved via working directory) plus the shared home layer (`$DELPHI_HOME/operator/`).
 2. **Cross-Project Fail-Closed:** Any query attempting to specify a project ID differing from the resolved working directory is refused with `error: forbidden_cross_project_query`.
 3. **Private File Exclusions:** Credentials, event logs, and unratified L0 proposals from other sessions are strictly excluded.
+
+*Note (`specs/137` §2, slice W):* these rules bound what `query_memory` returns, a **broker boundary** for any caller that has only Delphi's tools. They do not stop a host agent with the operator's own reach from reading the files on disk (GOVERNANCE §5.13).
 
 ---
 

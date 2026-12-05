@@ -294,7 +294,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/024-bundle-trust-adoption-and-precedence.md",
-    "sha256": "d527a323e1de6a8ec314480dc87d7c6f127fb31b95defc94310d66c2608ec0c1"
+    "sha256": "fe8ba42c4ef67042762483e83aa0eab81ea3fce2ad747e3b69275a3613e652bc"
   },
   "source_status_at_hash": {
     "line": {
@@ -307,7 +307,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-25: decisions OD-1..OD-9 and the recommendations of the set (relayed by the parent session); the text as written is approved when this pull request merges. Ratified in full by the operator 2026-10-28: every proposed decision and open question of the set (B-1..B-17, D-P1..D-P14) follows its recommendation"
     },
-    "sha256": "d527a323e1de6a8ec314480dc87d7c6f127fb31b95defc94310d66c2608ec0c1",
+    "sha256": "fe8ba42c4ef67042762483e83aa0eab81ea3fce2ad747e3b69275a3613e652bc",
     "word": "approved"
   },
   "spec": {

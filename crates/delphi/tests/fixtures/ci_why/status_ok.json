@@ -1,0 +1,10 @@
+{
+ "page": {"id": "kctbh9vrtdwd", "name": "GitHub", "url": "https://www.githubstatus.com"},
+ "status": {"indicator": "none", "description": "All Systems Operational"},
+ "components": [
+  {"name": "Git Operations", "status": "operational", "group": false},
+  {"name": "Actions", "status": "operational", "group": false},
+  {"name": "Copilot", "status": "degraded_performance", "group": false}
+ ],
+ "incidents": []
+}

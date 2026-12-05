@@ -40,67 +40,67 @@
     },
     {
       "level": 3,
-      "line": 90,
+      "line": 91,
       "number": "2.2",
       "title": "Canonical `EventEnvelope` Wire Schema"
     },
     {
       "level": 3,
-      "line": 124,
+      "line": 125,
       "number": "2.3",
       "title": "Durability & Single Source of Truth"
     },
     {
       "level": 3,
-      "line": 136,
+      "line": 137,
       "number": "2.4",
       "title": "Usage Ledger (D-18)"
     },
     {
       "level": 3,
-      "line": 178,
+      "line": 179,
       "number": "2.5",
       "title": "Crash Recovery & Mission Resumption"
     },
     {
       "level": 2,
-      "line": 224,
+      "line": 225,
       "number": "3",
       "title": "Window 1: `Console` (`delphi` / `delphi chat`) — The Operator Deck"
     },
     {
       "level": 3,
-      "line": 228,
+      "line": 229,
       "number": "3.1",
       "title": "Core Operator Capabilities"
     },
     {
       "level": 2,
-      "line": 255,
+      "line": 256,
       "number": "4",
       "title": "Window 2: `Narrator` (`delphi narrator`) — Live Narration & Telemetry Window"
     },
     {
       "level": 3,
-      "line": 261,
+      "line": 262,
       "number": "4.1",
       "title": "Agents Pane (always visible; D-18)"
     },
     {
       "level": 3,
-      "line": 276,
+      "line": 277,
       "number": "4.2",
       "title": "Views"
     },
     {
       "level": 2,
-      "line": 297,
+      "line": 298,
       "number": "5",
       "title": "Dual-Window Spawning & Single-Screen Fallback"
     },
     {
       "level": 2,
-      "line": 309,
+      "line": 310,
       "number": "6",
       "title": "Verification Plan"
     }
@@ -108,7 +108,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/005-console-and-narrator-tui.md",
-    "sha256": "a7e4ad229cff7a7836e071eec533c1e83187f011f22b2fa4921af378ea097a9b"
+    "sha256": "3b89e7c63601d2961aaf0ff32b5c17da8c3d5aefcf533d546b16cc2dcd7f7f1b"
   },
   "source_status_at_hash": {
     "line": {
@@ -121,7 +121,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-24 (\"ratify all\"); whole document"
     },
-    "sha256": "a7e4ad229cff7a7836e071eec533c1e83187f011f22b2fa4921af378ea097a9b",
+    "sha256": "3b89e7c63601d2961aaf0ff32b5c17da8c3d5aefcf533d546b16cc2dcd7f7f1b",
     "word": "approved"
   },
   "spec": {

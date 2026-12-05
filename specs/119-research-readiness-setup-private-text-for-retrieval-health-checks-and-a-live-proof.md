@@ -186,7 +186,7 @@ Hours are build hours for one builder with tests, as in earlier specs' slice tab
 
 ## 11. Authority and trust
 
-- Setup writes config and a keychain entry at a terminal, as model setup does. No agent can run it.
+- Setup writes config and a keychain entry at a terminal, as model setup does. No agent can run it. *Note (`specs/137` §2, slice W):* "no agent can run it" holds for an agent with only Delphi's tools (a **broker boundary**, kept); a process with the operator's own reach can run setup at a terminal as the operator does, so against it the terminal is a **confirmation**, not a defence (GOVERNANCE §5.13).
 - §3 keeps text on the operator's machine that was not kept before: quoted passages by default, full text only when the operator sets `private_text`. It sends nothing anywhere and widens no agent's actions; it widens what the operator's own agents can read back. The 300-character rule, the scan test and purge are its limits.
 - §2.1 lets a host hand the daemon search results. It cannot make the daemon fetch an address off the trusted list: such a result is a lead, as a host-declared search is today. What the host reads with its own tools it reads under its own permissions.
 - The defaults of §4 make network calls and spend tokens that are not made today; each is named and asked about at setup.

@@ -1343,7 +1343,13 @@ impl Engine {
             }
             // The role's own skills by name and description (`specs/124` §17): core text that grants nothing, and never for a seat
             // with no tools, which cannot read a skill file. A listed skill that cannot be read is left out and logged; the seat runs.
-            let skill_index = if sc.toolless { Default::default() } else { crate::skill_index::build(&self.ws, &sc.manifest.skills) };
+            // Spec 106 §14.2 item 2: the paths the handoff names decide which path-triggered skills are "not for this task".
+            let skill_index = if sc.toolless {
+                Default::default()
+            } else {
+                let task_paths: Vec<String> = handoff.context_pointers.iter().map(|p| crate::skill_index::pointer_path(&p.uri)).filter(|p| !p.is_empty()).collect();
+                crate::skill_index::build(&self.ws, &sc.manifest.skills, &task_paths)
+            };
             if fresh {
                 for (name, why) in &skill_index.skipped {
                     delphi_core::elog::error("engine", "skill_index_skipped", &format!("the role `{}` lists the skill `{}`, which is left out of its prompt: {}", sc.role, name, why), json!({"mission": m.id, "task": sc.task_id, "span": sc.span_id, "role": sc.role, "reason": why}));
@@ -5027,13 +5033,7 @@ mod tests {
     }
 
     async fn wait_for_card(f: &Fx) -> Request {
-        for _ in 0..200 {
-            if let Some(r) = f.engine.broker.pending().into_iter().next() {
-                return r;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("no approval card appeared");
+        crate::testkit::pending_card_where(f, |_| true).await.expect("no approval card appeared")
     }
 
     #[tokio::test]
@@ -5075,13 +5075,7 @@ mod tests {
 
     /// The next pending card whose id is not `not`.
     async fn next_card_after(f: &Fx, not: &str) -> Request {
-        for _ in 0..400 {
-            if let Some(r) = f.engine.broker.pending().into_iter().find(|r| r.approval_id != not) {
-                return r;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("no second approval card appeared");
+        crate::testkit::pending_card_where(f, |r| r.approval_id != not).await.expect("no second approval card appeared")
     }
 
     #[tokio::test]
