@@ -259,7 +259,8 @@ fn assert_lines_only(raw: &str) {
     assert!(!raw.replace("\r\n", "\n").contains('\r'), "a bare carriage return was written:\n{}", raw.escape_debug());
 }
 
-const AMBER_PROMPT: &str = "allow? [y/N]  a = similar, s = this session, d = details";
+/// The prompt under the architect's card: it names the tool and the card (`allow write_file (ap_…)? [y/N] …`).
+const AMBER_PROMPT: &str = "allow write_file (";
 
 #[test]
 fn spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor() {
@@ -326,7 +327,10 @@ fn spec_146_ac_3_a_card_is_answered_inline_bound_to_its_payload() {
     assert_eq!(c.wait_exit(), 0);
     let spec = std::fs::read_to_string(e.ws.join("team/specs/009-line.md")).unwrap();
     assert!(spec.contains("# Line spec"), "the action allowed is the one the card showed: {spec}");
-    assert_eq!(c.out().matches(AMBER_PROMPT).count(), 3, "no prompt after the answer:\n{}", c.out());
+    let out = c.out();
+    let after = out.rsplit(": approved").next().unwrap_or("");
+    assert!(!after.contains(AMBER_PROMPT), "no prompt after the answer:\n{out}");
+    assert!(out.contains("? [y/N]  a = all \""), "the prompt shows the pattern `a` would allow:\n{out}");
 }
 
 #[test]
@@ -373,7 +377,7 @@ fn spec_146_ac_4_no_card_is_answered_from_a_pipe() {
     let status = child.wait().unwrap();
     let all = out.lock().unwrap().clone();
     assert!(status.success(), "{all}");
-    assert!(!all.contains(": approved") && !all.contains("allow? [y/N]"), "{all}");
+    assert!(!all.contains(": approved") && !all.contains("? [y/N]"), "{all}");
     assert_eq!(all.matches("no card is answered from a pipe").count(), 4, "{all}");
     assert!(!e.ws.join("team/specs/009-line.md").exists());
 }
