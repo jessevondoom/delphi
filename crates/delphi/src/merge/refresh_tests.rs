@@ -4,7 +4,7 @@ use super::errors::Errors;
 use super::fake::FakeForge;
 use super::record::Ledger;
 use super::refresh::{refresh, Done, Env, Report, Runner, Stop, TRACKER};
-use crate::spec_compile::{self, GROUPS_FILE, TREE_DIR};
+use crate::spec_compile::{self, DATA_DIR, GROUPS_FILE, TREE_DIR};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -155,8 +155,9 @@ fn both_sides_added_a_spec_with_no_conflict_and_the_refresh_recompiles_and_check
     let (out, log) = run(&f, &forge, None);
     let r = refreshed(out);
     assert!(r.settled.is_empty(), "nothing conflicted: {r:?}");
-    let index = at_pr(&f, &format!("{TREE_DIR}/index.md"));
-    assert!(index.contains("| [002-a2]") && index.contains("| [010-b10]"), "{index}");
+    for stem in ["002-a2", "010-b10"] {
+        assert!(at_pr(&f, &format!("{DATA_DIR}/{stem}.json")).contains(&format!("\"stem\": \"{stem}\"")), "{stem} is compiled");
+    }
     // The pushed commit is a merge commit whose first parent is the old head and second the base tip.
     assert_eq!(origin_pr(&f), r.new_head);
     assert_eq!(git(&f.origin, &["rev-parse", "refs/heads/pr^1"]), head);
@@ -196,10 +197,49 @@ fn the_groups_file_is_settled_by_union_with_the_base_lines_first_and_slice_files
     // Spec 135 E3: two slices are two files, which merge with no conflict and no rule.
     assert!(at_pr(&f, &slice_file("002-a2", "S1")).starts_with("---\nstate: built") && at_pr(&f, &slice_file("010-b10", "S1")).starts_with("---\nstate: built"));
     assert!(!groups.contains("<<<<<<<") && !groups.contains("======="));
-    let index = at_pr(&f, &format!("{TREE_DIR}/index.md"));
-    assert!(index.contains("| [002-a2]") && index.contains("| [010-b10]") && !index.contains("<<<<<<<"), "{index}");
+    // Spec 094 §21.3: with no committed index, nothing under `TREE_DIR` conflicts when two specs are added.
+    assert!(!r.settled.iter().any(|p| p.starts_with(TREE_DIR)), "{r:?}");
+    for stem in ["002-a2", "010-b10"] {
+        assert!(!at_pr(&f, &format!("{DATA_DIR}/{stem}.json")).contains("<<<<<<<"), "{stem} is compiled");
+    }
     assert_no_force_or_rebase(&log);
     assert_eq!(errors.entries()[0].state, "fixed-pending-ci");
+}
+
+/// Spec 094 §21.7 AC-37c, with `refresh.rs` unchanged: a pull request made while the index was committed edits it (its compile
+/// rewrote the index), and the base has since deleted it (S37a). `Rule::TakeBase` settles the modify/delete conflict by removing
+/// the file, and the pushed result is current.
+#[test]
+fn an_index_the_pull_request_edited_and_the_base_deleted_is_removed_by_take_base() {
+    let f = fixture();
+    let index = format!("{TREE_DIR}/index.md");
+    let old_index = |d: &Path| std::fs::write(d.join(&index), spec_compile::view_in(d, Some("index")).unwrap()).unwrap();
+    old_index(&f.work);
+    commit(&f.work, "main while the index was committed");
+    git(&f.work, &["push", "-q", "origin", "HEAD:main"]);
+    let head = diverge(
+        &f,
+        |d| {
+            add_spec(d, "002-a2", "a", Some("001-a1"), None);
+            old_index(d);
+        },
+        |d| {
+            std::fs::remove_file(d.join(&index)).unwrap();
+            add_spec(d, "010-b10", "b", None, None);
+        },
+    );
+    let forge = forge_for(&head, &["specs/002-a2.md", &index]);
+    let (out, log) = run(&f, &forge, None);
+    let r = refreshed(out);
+    assert!(r.settled.contains(&index), "{r:?}");
+    assert!(git(&f.origin, &["ls-tree", "-r", "--name-only", "refs/heads/pr", TREE_DIR]).lines().all(|p| p.starts_with(&format!("{DATA_DIR}/"))), "the index is gone");
+    let check = f.work.join("..").join("check");
+    git(&f.work, &["worktree", "add", "-q", "--detach", check.to_str().unwrap(), &r.new_head]);
+    assert!(spec_compile::compile_in(&check, true).is_ok());
+    let printed = spec_compile::view_in(&check, Some("index")).unwrap();
+    assert!(printed.contains("| [002-a2]") && printed.contains("| [010-b10]"), "{printed}");
+    assert_no_force_or_rebase(&log);
+    assert!(forge.st.borrow().merged.is_empty());
 }
 
 #[test]
