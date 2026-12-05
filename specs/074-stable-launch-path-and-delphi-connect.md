@@ -69,6 +69,8 @@ Requirements (071 §12 plus Council round 1):
 
 Tier: Red. The action writes another program's configuration and fetches skill text that steers the host model from the network. The consent gate plus requirements 1 to 9 are the controls; the Council decides whether they suffice.
 
+*Note (`specs/137` §2, slice W):* requirement 1's structural refusal is a **broker boundary**: no Delphi tool, MCP call or daemon path can run `connect`, and that stays enforced. The TTY confirmation of requirement 2 is a **confirmation** against a process with the operator's own reach (a host agent can open `/dev/tty` and type the plan-bound phrase as the operator does): it prevents an accidental or stale-plan run and records intent, and is not a defence against such a process (GOVERNANCE §5.13).
+
 ## 4. Slices (one per pull request; none starts before approval)
 
 | Slice | Content | Depends on |

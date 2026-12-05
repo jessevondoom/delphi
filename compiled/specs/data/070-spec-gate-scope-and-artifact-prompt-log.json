@@ -72,7 +72,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/070-spec-gate-scope-and-artifact-prompt-log.md",
-    "sha256": "3ec78b5e6c94cdbb70e09e16d5632998c376c4c48a54d2e4ffe629606c45708e"
+    "sha256": "da16a9fe5a4e1093b1bda4f8be18fc32f759c467aac470b2e68144357142e32b"
   },
   "source_status_at_hash": {
     "line": {
@@ -85,7 +85,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-03 (\"approve it and build\"); Council t_0001 unanimous approve-with-amendments, applied below; GOVERNANCE §1.3 ratified by the operator 2026-11-03"
     },
-    "sha256": "3ec78b5e6c94cdbb70e09e16d5632998c376c4c48a54d2e4ffe629606c45708e",
+    "sha256": "da16a9fe5a4e1093b1bda4f8be18fc32f759c467aac470b2e68144357142e32b",
     "word": "approved"
   },
   "spec": {

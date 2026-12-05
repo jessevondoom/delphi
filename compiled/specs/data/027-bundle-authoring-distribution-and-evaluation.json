@@ -258,7 +258,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/027-bundle-authoring-distribution-and-evaluation.md",
-    "sha256": "be33ebc4bde1cf92465edeb05558be1734bb22859789fcac2385e36ca9c4e388"
+    "sha256": "f630b0d1be42c19571a8c604e6ea13a303167b986cb31bfec30597b59ec7a529"
   },
   "source_status_at_hash": {
     "line": {
@@ -271,7 +271,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-25: decisions OD-1..OD-9 and the recommendations of the set (relayed by the parent session); the text as written is approved when this pull request merges. Ratified in full by the operator 2026-10-28: every proposed decision and open question of the set (B-1..B-17, D-P1..D-P14) follows its recommendation"
     },
-    "sha256": "be33ebc4bde1cf92465edeb05558be1734bb22859789fcac2385e36ca9c4e388",
+    "sha256": "f630b0d1be42c19571a8c604e6ea13a303167b986cb31bfec30597b59ec7a529",
     "word": "approved"
   },
   "spec": {

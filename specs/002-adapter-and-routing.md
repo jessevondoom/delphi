@@ -265,6 +265,7 @@ Promotion prefers a model whose reasoning is replayable from the failed one (sam
 When configured, **Builder** (or **Investigator**) can delegate execution to an installed CLI harness (`claude`, `gemini`, `codex`) inside an isolated Git worktree (`.delphi/worktrees/<task-id>/`):
 1. **Invocation:** Spawns subprocess in headless JSONL mode (`claude -p ... --output-format stream-json` or `gemini -p ... --output-format stream-json` or `codex app-server`).
 2. **Permission Bridging to the operator:** Binds Delphi's local MCP server (`--mcp-config .delphi/run/mcp.json` and `--permission-prompt-tool mcp__delphi__request_approval`) so any destructive command attempted by the CLI harness pauses and triggers an approval modal in the **console**.
+   *Corrected by `specs/137` §5.1 item 4 (slice W):* the flag named above is stale. The `claude` driver passes `--permission-prompt-tool stdio` and answers each `can_use_tool` control request on the CLI's own stdin (`crates/delphi-engine/src/harness.rs`, spec 009 §7B); there is no `mcp__delphi__request_approval` tool. `agy` has no permission bridge. A harness seat's own shell runs outside Delphi's sandbox (`specs/137` §4.4).
 3. **Telemetry Normalization:** Parses stdout JSONL lines into Delphi `EventEnvelope` items (`agent.thinking.delta`, `agent.tool.start`, `agent.cost.update`) so the **Narrator** narrator window visualizes external CLI harnesses identically to native API calls.
 
 ---

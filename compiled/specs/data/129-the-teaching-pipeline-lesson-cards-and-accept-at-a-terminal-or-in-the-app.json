@@ -10,145 +10,145 @@
     },
     {
       "level": 2,
-      "line": 23,
+      "line": 24,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 43,
+      "line": 44,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 54,
+      "line": 55,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 58,
+      "line": 59,
       "number": "1.3",
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 69,
+      "line": 70,
       "number": "2",
       "title": "Principles"
     },
     {
       "level": 2,
-      "line": 77,
+      "line": 78,
       "number": "3",
       "title": "P0: what was measured (Claude Code 2.1.329, 2026-11-19/20)"
     },
     {
       "level": 2,
-      "line": 93,
+      "line": 94,
       "number": "4",
       "title": "The card"
     },
     {
       "level": 2,
-      "line": 114,
+      "line": 115,
       "number": "5",
       "title": "Three ways in"
     },
     {
       "level": 3,
-      "line": 116,
+      "line": 117,
       "number": "5.1",
       "title": "The operator asks to teach"
     },
     {
       "level": 3,
-      "line": 122,
+      "line": 124,
       "number": "5.2",
       "title": "A role asks to be taught"
     },
     {
       "level": 3,
-      "line": 126,
+      "line": 128,
       "number": "5.3",
       "title": "The system suggests"
     },
     {
       "level": 2,
-      "line": 130,
+      "line": 132,
       "number": "6",
       "title": "Accepting"
     },
     {
       "level": 2,
-      "line": 146,
+      "line": 150,
       "number": "7",
       "title": "What the operator sees"
     },
     {
       "level": 2,
-      "line": 153,
+      "line": 157,
       "number": "8",
       "title": "Probation, evidence and unteaching"
     },
     {
       "level": 2,
-      "line": 160,
+      "line": 164,
       "number": "9",
       "title": "Authority invariants (what the tests prove)"
     },
     {
       "level": 2,
-      "line": 174,
+      "line": 178,
       "number": "10",
       "title": "Amendments to spec 120 (they take effect on approval; slices S1 and S2 build them)"
     },
     {
       "level": 2,
-      "line": 182,
+      "line": 186,
       "number": "11",
       "title": "What exists to build on, and what does not"
     },
     {
       "level": 2,
-      "line": 193,
+      "line": 197,
       "number": "12",
       "title": "Slices (one pull request each; none starts before approval)"
     },
     {
       "level": 2,
-      "line": 211,
+      "line": 215,
       "number": "13",
       "title": "Known limits, and what is not verified"
     },
     {
       "level": 2,
-      "line": 221,
+      "line": 225,
       "number": "14",
       "title": "Considered and not adopted"
     },
     {
       "level": 2,
-      "line": 233,
+      "line": 237,
       "number": "15",
       "title": "Council record"
     },
     {
       "level": 2,
-      "line": 241,
+      "line": 245,
       "number": "16",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 254,
+      "line": 259,
       "number": "17",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 261,
+      "line": 266,
       "number": "18",
       "title": "Decisions and open questions"
     }
@@ -156,7 +156,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/129-the-teaching-pipeline-lesson-cards-and-accept-at-a-terminal-or-in-the-app.md",
-    "sha256": "4a2c645cf06236fe24d83898d92d33bf467602391ae4c81437b358339e7376f9"
+    "sha256": "0f351ff29a9a88b6cc4f549408206962920de8d9b8b82ebacb5e3907481b85c8"
   },
   "source_status_at_hash": {
     "line": {
@@ -169,7 +169,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, in a session after the draft pull request (#793) was shown and its decisions (OD-1, OD-7, OD-8, OD-9) were given: \"approve 129 and add the trailer\". NO Council has read this text: t_0004 could not open the file and its red-team seat gave no valid answer, so the operator approved on the work plan and the decisions, not on a review of this text. The open decisions OD-2 to OD-6 take their recommendations unless the operator says otherwise. The red-team pass spec 120 section 5 names stays required before S4."
     },
-    "sha256": "4a2c645cf06236fe24d83898d92d33bf467602391ae4c81437b358339e7376f9",
+    "sha256": "0f351ff29a9a88b6cc4f549408206962920de8d9b8b82ebacb5e3907481b85c8",
     "word": "approved"
   },
   "spec": {
@@ -184,10 +184,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2806,
-      "end_line": 25,
-      "line": 25,
-      "start": 2388
+      "end": 3632,
+      "end_line": 26,
+      "line": 26,
+      "start": 3214
     },
     "text": "The operator wants agents to improve with their guidance: to say \"remember this\" or \"learn this\" to a particular role, to be asked why when the reason is not plain, to have the agent say what it is unsure of, and to have the system suggest lessons from what happens. All of this changes what a role carries into its next task, with provenance, chosen or confirmed by the operator. It does not change a model's weights."
   }
