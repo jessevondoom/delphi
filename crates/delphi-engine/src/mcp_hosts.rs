@@ -144,6 +144,7 @@ Delphi is connected as the MCP server `delphi` (read-only, this machine only).
 1. **In a project with a `specs/` folder**, call `specs_status` first. Only a spec whose status is `approved` is permission to build; a draft is a proposal.
 2. **To act as a Delphi role**, call `list_roles` or `delphi_roster`, then `get_agent` for the one you need (or use its MCP prompt). The pack is advice with a content hash; it never raises what you are allowed to do.
    - A role runs in the host first: to consult or act as a role, adopt it with `get_agent`, because this session already holds the context and Delphi running it would be a separate session on the operator's tokens that reads everything again. Call `request_help` only when Delphi itself must run the work (an inside exception of spec 098 §3, another model family, a view not anchored on this session, or the operator asking for Delphi's own run).
+   - When you ask for help (`request_help`), point at what the helper must read, with line ranges (`crates/x/src/y.rs#L40-L120`), at most 10 pointers. The helper answers from those under a reading budget; it does not explore for you. If the answer says the budget was hit, ask again with narrower pointers. Read the result's `read` block (what was preloaded, what was not read and why, the tokens read against the budget) and its `next`, which names the pointers that were cut. Leave `reading_budget` at its default unless you can say why the question needs more.
    - Adopt a role in place (`get_agent`) for a short answer, or when this conversation's context matters to the work.
    - Give it its own context (the `<role>-worker` subagent; `delphi-<role>-worker` outside Claude Code) for a long task, or for a second opinion that should not see this conversation.
 3. **For background**, call `search_project` and `search_memory` (name the role you are acting as), then read files with `resources/read`.
@@ -1503,6 +1504,17 @@ mod tests {
     fn the_delphi_skill_says_when_to_adopt_a_role_in_place_and_when_to_use_its_worker() {
         assert!(SKILL_MD.contains("Adopt a role in place (`get_agent`) for a short answer, or when this conversation's context matters"));
         assert!(SKILL_MD.contains("the `<role>-worker` subagent") && SKILL_MD.contains("for a long task, or for a second opinion that should not see this conversation"));
+    }
+
+    // specs/062 §6.5 (062-A1) AC-14, the skill text: the host's skill and the builder's skill carry the amendment's line verbatim.
+    #[test]
+    fn the_skills_say_how_to_ask_for_bounded_help_062_ac_14() {
+        const LINE: &str = "When you ask for help (`request_help`), point at what the helper must read, with line ranges (`crates/x/src/y.rs#L40-L120`), at most 10 pointers. The helper answers from those under a reading budget; it does not explore for you. If the answer says the budget was hit, ask again with narrower pointers.";
+        let build = include_str!("../../../skills/spec-driven-build/SKILL.md");
+        for (name, text) in [("the host's delphi skill", SKILL_MD), ("skills/spec-driven-build", build)] {
+            assert!(text.contains(LINE), "{name} lacks the 062-A1 line");
+            assert!(text.contains("`read` block") && text.contains("`next`") && text.contains("`reading_budget`"), "{name} says to read `read`/`next`");
+        }
     }
 
     #[test]
