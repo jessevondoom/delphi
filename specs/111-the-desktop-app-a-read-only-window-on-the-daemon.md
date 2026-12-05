@@ -60,6 +60,7 @@ Objective: a desktop window that shows, and changes nothing. An operator opens i
    - *Open* such a file in the system's browser or viewer, only when it is a page or deck (`.html`), a document (`.pdf`, `.md`, `.txt`), a picture or a recording. Never a program, a script or an archive: the list is fixed in the bridge.
    - *Open a web address* in the system's browser: `http` or `https` only.
    The window itself still loads nothing from the network, and a page it opens runs in the browser, not in the app.
+   The processes the app starts are these hand-offs (`/usr/bin/open -R`, and `open` or `xdg-open`) and `delphi daemon where` (§3.2 item 1), and nothing else; each is listed in `crates/delphi/tests/spawn_sites.toml`, which scans the app (corrected in words by spec 136 S6a, 2026-12-01).
 
 ## 3. How it is put together
 
