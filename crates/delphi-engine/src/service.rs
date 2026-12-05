@@ -858,13 +858,11 @@ impl EngineService {
         // (`specs/098` §7.2: searchable at once). A projection of the log, like `status.md`; a failure here is ignored, the log is the truth.
         let projected = self.engine.ws.dir.clone();
         let _ = tokio::task::spawn_blocking(move || crate::learn::project_staged(&projected)).await;
-        let trusted = |h: &str| trusted_hosts.iter().any(|t| t == h);
-        for (host, at) in n::candidates(&verdicts, &trusted) {
-            let cited: Vec<&n::Claim> = at.iter().filter_map(|i| parsed.claims.get(*i)).collect();
-            let mut card = EventEnvelope::new(&m.id, "decision.raised", n::source_card(&host, &cited));
-            card.agent = Some("orchestrator".into());
-            m.append(card).await.map_err(engine_err)?;
-        }
+        // Source triage (`specs/098` §20.3 R4): what the daemon verified counts toward the same counts-only card a research run raises.
+        let picked = n::verified_public(&parsed.claims, &verdicts);
+        let kept: Vec<crate::source_triage::KeptClaim<'_>> = picked.iter().map(|(urls, quotes)| crate::source_triage::KeptClaim { urls, quotes, contested: false, disproved: false }).collect();
+        let untrusted = |h: &str| !trusted_hosts.iter().any(|t| t == h);
+        raise_source_cards(&m, &self.engine.ws.dir, &reference, &crate::source_triage::count(&kept), &self.engine.settings.triage, &untrusted).await;
         Ok(json!({"noted": true, "ref": reference, "status": "noted", "taint": "external_untrusted", "private": private, "searchable": true,
             "claims": verdicts.iter().map(|v| json!({"private": v.private, "reason": v.reason})).collect::<Vec<_>>(),
             "note": "stored at once, labelled noted and not validated. An entry is public only when Delphi itself fetched your source_url and found your quote in the page. The daemon fetches trusted-list hosts and, when the operator has turned the wider fetch on, a URL that one of this session's research searches returned; anything else stays private to this install."}))
@@ -1242,6 +1240,11 @@ impl EngineService {
                 Ok(crate::research_jobs::Finish::Done(v) | crate::research_jobs::Finish::Partial(v)) => v.as_object_mut().and_then(|o| o.remove(crate::research_run::RUN_NOTE)),
                 _ => None,
             };
+            // The run's counts by host, for source triage (`specs/098` §20.3 R4): removed here too, before any reader sees the result.
+            let triage = match &mut out {
+                Ok(crate::research_jobs::Finish::Done(v) | crate::research_jobs::Finish::Partial(v)) => v.as_object_mut().and_then(|o| o.remove(crate::source_triage::TRIAGE)),
+                _ => None,
+            };
             if let Some(m) = &mission {
                 let urls: Vec<Value> = web.observed.snapshot().into_iter().map(|(url, via)| json!({"url": url, "via": via})).collect();
                 if !urls.is_empty() {
@@ -1251,6 +1254,12 @@ impl EngineService {
                 // provisional tier keeps it (`research_note`). A failure to stage it is not the run's.
                 if let Some(note) = teaches.as_ref().and_then(|t| crate::research_note::staged(&m.id, &rid, t)) {
                     let _ = m.append(note).await;
+                }
+                // Source triage (`specs/098` §20.3 R4): a card for each untrusted host whose pages the run kept, in the run's mission.
+                if let Some(t) = &triage {
+                    let list = web.list.clone();
+                    let untrusted = move |h: &str| list.lookup(h).is_none() && !list.blocks(h);
+                    raise_source_cards(m, &wsd, &rid, &crate::source_triage::from_json(t), &engine.settings.triage, &untrusted).await;
                 }
             }
             // Spec 101 §3: the search log is kept with the result so `delphi research log <id>` can print it after the job is gone. Since
@@ -3907,12 +3916,26 @@ impl EngineService {
         if !rec.raise.choices.iter().any(|(i, _, _)| i == choice) {
             return Err(err(code::INVALID_PARAMS, "`choice_id` is not one of this decision's choices"));
         }
+        // `specs/098` §20.3 R7: trusting or rejecting a source is an operator keystroke in the app's card view or `delphi sources` at a
+        // terminal. A console call cannot be told apart from `delphi run`, a timer or a tool call inside `delphi chat`, so here a
+        // `source` card takes `not now` only, which writes nothing but the snooze.
+        if rec.raise.kind == "source" && choice != "not_now" {
+            return Err(err(code::INVALID_PARAMS, crate::source_triage::KEYSTROKE_ONLY));
+        }
         let conditions: Vec<String> = p["conditions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
         let (note, conditions) = crate::decision_raised::clean_answer(p["note"].as_str().unwrap_or(""), &conditions);
         let by = format!("console-{}", ctx.client_id);
         m.append(EventEnvelope::new(&m.id, "decision.resolved", json!({"id": source_id, "choice_id": choice, "note": note, "conditions": conditions, "by": by, "surface": "console", "payload_blake3": hash})))
             .await
             .map_err(|e| err(-32000, e.to_string()))?;
+        if rec.raise.kind == "source" {
+            if let Some(host) = crate::source_triage::host_of(&format!("https://{}/", rec.raise.related)) {
+                let _g = SOURCE_TRIAGE.lock().unwrap_or_else(|e| e.into_inner());
+                let mut state = crate::source_triage::State::load(&self.engine.ws.dir);
+                state.snooze(&host, &delphi_core::time::now_rfc3339(), &self.engine.settings.triage);
+                let _ = state.save(&self.engine.ws.dir);
+            }
+        }
         Ok(json!({"ok": true, "id": id, "choice_id": choice}))
     }
 
@@ -6242,6 +6265,47 @@ pub struct ServiceExt(pub Arc<EngineService>);
 /// A test's stand-in for `~/.claude/projects` (the daemon reads `HOME` otherwise, which a test must not change for the process).
 #[cfg(test)]
 pub(crate) static TRANSCRIPT_ROOT: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
+/// The workspace's source triage state is read, changed and written by one writer at a time.
+static SOURCE_TRIAGE: Mutex<()> = Mutex::new(());
+
+/// Source triage at the end of a run (`specs/098` §20.3 R4, R8): count each untrusted host the run kept pages from as seen, and raise
+/// a `source` card for each host due one, in the mission the run belongs to. Counts and fixed words only; the raise goes through the
+/// same admission as any raised decision (its id, an update of the open card for the same host, the cap on open decisions). A failure
+/// here is not the run's.
+pub(crate) async fn raise_source_cards(m: &Arc<MissionState>, ws_dir: &std::path::Path, run_id: &str, counts: &std::collections::BTreeMap<String, crate::source_triage::HostCount>, t: &crate::source_triage::Thresholds, untrusted: &(dyn Fn(&str) -> bool + Sync)) {
+    use crate::source_triage as st;
+    let now = delphi_core::time::now_rfc3339();
+    let offers = {
+        let _g = SOURCE_TRIAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = st::State::load(ws_dir);
+        let offers = st::after_run(&mut state, run_id, counts, &now, t, untrusted);
+        let _ = state.save(ws_dir);
+        offers
+    };
+    let mut raised: Vec<(String, String)> = Vec::new();
+    for o in &offers {
+        let Ok(events) = m.replay() else { break };
+        let Ok(raise) = crate::decision_raised::parse(&st::card(o)) else { continue };
+        let Ok((id, mut payload)) = crate::decision_raised::admit(&events, &raise) else { break };
+        payload["evidence"] = st::evidence(o);
+        let mut ev = EventEnvelope::new(&m.id, "decision.raised", payload);
+        ev.agent = Some("scout".into());
+        if m.append(ev).await.is_ok() {
+            raised.push((o.host.clone(), id));
+        }
+    }
+    if !raised.is_empty() {
+        let _g = SOURCE_TRIAGE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut state = st::State::load(ws_dir);
+        for (host, id) in raised {
+            if let Some(e) = state.hosts.get_mut(&host) {
+                e.card = Some((id, m.id.clone(), now.clone()));
+            }
+        }
+        let _ = state.save(ws_dir);
+    }
+}
 
 /// The host's transcript root for `host.ingest_transcript`.
 fn transcript_root() -> Option<std::path::PathBuf> {
@@ -11087,6 +11151,46 @@ mod tests {
         assert_eq!(events_of(&f, "decision.delivered").len(), 1);
         f.engine.run_task(&f.m, "orchestrator", "and now?").await.unwrap();
         assert!(!f.model.requests()[5].body.to_string().contains("runtime/decision-answers"), "told once");
+    }
+
+    // specs/098 §20.3 R4, R7, R8: a run's counts raise a source card with its counts as fields; the console may answer `not now`
+    // only, which snoozes the host; trust and reject are refused there and change nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_run_raises_a_counts_only_source_card_and_the_console_may_answer_not_now_only() {
+        use crate::source_triage::{HostCount, State, Thresholds};
+        let f = setup(vec![Step::text("Nothing.")], 5.0, |_| {});
+        let ws = f.engine.ws.dir.clone();
+        let counts = std::collections::BTreeMap::from([
+            ("pub.example".to_string(), HostCount { pages: 2, claims: 4, quotes_found: 4, contested: 1, disproved: 0 }),
+            ("trusted.example".to_string(), HostCount { pages: 1, claims: 9, ..Default::default() }),
+        ]);
+        let untrusted = |h: &str| h != "trusted.example";
+        raise_source_cards(&f.m, &ws, "r-t_0001", &counts, &Thresholds::default(), &untrusted).await;
+        raise_source_cards(&f.m, &ws, "r-t_0001", &counts, &Thresholds::default(), &untrusted).await;
+        let raised = events_of(&f, "decision.raised");
+        assert_eq!(raised.len(), 1, "one card, for the untrusted host only, and not again while it is open");
+        assert_eq!(State::load(&ws).hosts["pub.example"].card.as_ref().map(|c| c.0.as_str()), Some("rd_001"));
+        let s = serve(&f).await;
+        let (sock, tok) = (s.sock.clone(), s.console.clone());
+        blocking(move || {
+            let mut c = Client::connect(&sock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            c.hello(&tok).unwrap();
+            let l = c.call("decision.list", json!({})).unwrap();
+            let d = &l["decisions"][0];
+            assert_eq!((d["kind"].as_str(), d["evidence"]["host"].as_str(), d["evidence"]["claims"].as_u64(), d["evidence"]["contested"].as_u64()), (Some("source"), Some("pub.example"), Some(4), Some(1)), "{l}");
+            let hash = d["payload_blake3"].as_str().unwrap().to_string();
+            let id = d["id"].as_str().unwrap().to_string();
+            for choice in ["trust", "reject"] {
+                assert_eq!(rpc_code(c.call("decision.resolve", json!({"id": id, "choice_id": choice, "payload_blake3": hash}))), Some(code::INVALID_PARAMS), "{choice} is the operator's keystroke, not a console call");
+            }
+            assert_eq!(c.call("decision.list", json!({})).unwrap()["count"], 1, "nothing was decided");
+            c.call("decision.resolve", json!({"id": id, "choice_id": "not_now", "payload_blake3": hash})).unwrap();
+            assert_eq!(c.call("decision.list", json!({})).unwrap()["count"], 0);
+        })
+        .await;
+        let st = State::load(&ws);
+        assert!(st.hosts["pub.example"].snoozed_until.is_some() && st.hosts["pub.example"].card.is_none(), "{st:?}");
     }
 
     // specs/058 §22: research an agent asked for is reported to it, once, in the log's own counts.

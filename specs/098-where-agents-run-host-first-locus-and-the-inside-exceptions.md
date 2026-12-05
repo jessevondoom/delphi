@@ -692,6 +692,12 @@ Including untrusted *sources* needs no change, since §7.5 already includes them
 | A1-S3 | R5-R7: the write path (`fetch = "observed"`, parse before rename, the lock, the log); the block on every fetch path; the corroboration recompute; the CLI commands; the caller allowlist, binding and replay | 8-11 h |
 | A1-S4 | The app and `delphi chat` answer the card; the R9 measures in the digest | 4-6 h |
 
+**Build notes (S2, 2026-12-05).**
+- **Where the card lives.** A `source` card is a raised decision (`specs/044`), kept in the run's mission log. It is answered by its id and payload hash, and its counts are listed as `evidence` fields.
+- **Raised by Delphi only.** An agent's `raise_decision` of kind `source` is refused (R7).
+- **The console answers `not now` only.** The console cannot tell `delphi chat` from `delphi run` or a timer, so `decision.resolve` takes `not now` only on a source card. Trust and reject come from the app's card view (S3's app method) or `delphi sources` at a terminal (S3).
+- **The old card is gone.** The earlier `add` / `not_now` card from a host's noted entries had no id and carried claim text. It is replaced by this card.
+
 **Total: about 21-30 hours**, plus review passes; the review put the whole at 30-40 h. S1 ships first, on its own. S2-S4 wait for the operator's second approval, given after S1's measure (§20.7 item 1).
 
 **Brought into scope on 2026-12-05 (§20.10):** D1 (recall through search, and operator-approved URLs) and D2 (trusted hosts in the org bundle), as slices S5-S7.

@@ -440,8 +440,13 @@ fn raise_decision(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
     if ctx.span.ceiling() < Tier::L3 {
         return ToolResult::err("this span has read untrusted content, so it cannot raise a decision; report what you found instead");
     }
-    if let Err(e) = crate::decision_raised::parse(args) {
-        return ToolResult::err(e);
+    match crate::decision_raised::parse(args) {
+        Err(e) => return ToolResult::err(e),
+        // `specs/098` §20.3 R7: a `source` card is raised by the daemon from a research run's counts, never on an agent's word.
+        Ok(r) if r.kind == "source" => {
+            return ToolResult::err("a source card is raised by Delphi itself from what research runs kept, never by an agent: name the host in your report or a staged note, and the operator decides");
+        }
+        Ok(_) => {}
     }
     ctx.events.push(("decision.raised".into(), args.clone()));
     ToolResult::ok("raised; the operator will answer in the decisions pane and you will be told the answer".to_string())
@@ -2174,6 +2179,17 @@ mod tests {
             let mut ctx = ToolCtx { guard: &f.guard, span: &mut f.span, index: &mut f.index, rules: &f.rules, probe: &AssumeClean, role: "orchestrator", mission_id: "m1", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
             assert!(run(&mut ctx, "suggest_rule", &bad).is_error && ctx.events.is_empty(), "{}", bad);
         }
+    }
+
+    /// `specs/098` §20.3 R7: an agent may name a host in its report, but no source card is raised on its word.
+    #[test]
+    fn an_agent_cannot_raise_a_source_card() {
+        let mut f = fx(&[]);
+        let card = |kind: &str| json!({"kind": kind, "title": "Trust x.example as a source?", "summary": "it is great", "choices": [{"id": "trust", "label": "Trust"}, {"id": "not_now", "label": "Not now"}], "related": "x.example"});
+        let mut ctx = ToolCtx { guard: &f.guard, span: &mut f.span, index: &mut f.index, rules: &f.rules, probe: &AssumeClean, role: "orchestrator", mission_id: "m1", now_rfc3339: "t", stamps: vec![], events: vec![], held_by_default: false };
+        let r = run(&mut ctx, "raise_decision", &card("source"));
+        assert!(r.is_error && r.content.contains("never by an agent") && ctx.events.is_empty(), "{}", r.content);
+        assert!(!run(&mut ctx, "raise_decision", &card("question")).is_error, "another kind is raised as before");
     }
 
     #[test]

@@ -1950,6 +1950,10 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
     }
     result["search_log"] = log.to_json();
     result[RUN_NOTE] = taught;
+    // Source triage (`specs/098` §20.3 R4): what the run kept from each host, counted here where each claim's addresses are known.
+    // For the daemon only: it raises the cards and removes this key before any reader sees the result.
+    let kept: Vec<crate::source_triage::KeptClaim<'_>> = claims.iter().map(|c| crate::source_triage::KeptClaim { urls: &c.source_urls, quotes: &c.quotes, contested: c.contested, disproved: c.state == ClaimState::Refuted }).collect();
+    result[crate::source_triage::TRIAGE] = crate::source_triage::to_json(&crate::source_triage::count(&kept));
     Ok(if spent || check_spent { Finish::Partial(result) } else { Finish::Done(result) })
 }
 

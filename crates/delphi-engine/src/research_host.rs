@@ -1167,12 +1167,16 @@ mod tests {
         let verdicts: Vec<n::Verdict> = claims.iter().map(|c| n::decide(c, Some(1), &fetch)).collect();
         assert_eq!((verdicts[0].private, verdicts[0].reason), (false, "verified"), "{:?}", verdicts[0]);
         assert_eq!((verdicts[1].private, verdicts[1].reason), (true, "unfetchable"), "{:?}", verdicts[1]);
-        let cards = n::candidates(&verdicts, &|h| w.is_trusted(&format!("https://{h}/")));
-        assert_eq!(cards.len(), 1);
-        assert_eq!(cards[0].0, "card-s1d.example");
-        let card = n::source_card(&cards[0].0, &[&claims[0]]);
-        assert_eq!(card["kind"], "source");
-        assert_eq!(card["related"], "card-s1d.example");
+        let picked = n::verified_public(&claims, &verdicts);
+        let kept: Vec<crate::source_triage::KeptClaim<'_>> = picked.iter().map(|(urls, quotes)| crate::source_triage::KeptClaim { urls, quotes, contested: false, disproved: false }).collect();
+        let counts = crate::source_triage::count(&kept);
+        assert_eq!(counts.keys().collect::<Vec<_>>(), ["card-s1d.example"], "only the verified, public claim counts");
+        let mut st = crate::source_triage::State::default();
+        let three = crate::source_triage::Thresholds { min_claims: 1, ..Default::default() };
+        let offers = crate::source_triage::after_run(&mut st, "n1", &counts, "2026-12-05T00:00:00Z", &three, &|h| !w.is_trusted(&format!("https://{h}/")));
+        let card = crate::source_triage::card(&offers[0]);
+        assert_eq!((card["kind"].as_str(), card["related"].as_str()), (Some("source"), Some("card-s1d.example")));
+        assert!(!card.to_string().contains("Keys rotate"), "no claim text on the card: {card}");
     }
 
     // ---- `specs/112` R3: search results are remembered, one fetch per page, the check reads what was read ----

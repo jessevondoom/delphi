@@ -120,6 +120,18 @@ pub struct Rec {
     pub resolved: Option<Resolved>,
     /// The roles that have been told the answer.
     pub delivered: Vec<String>,
+    /// A `source` card's counts (`specs/098` §20.3 R4), read back as numbers and the host only; `Null` for every other kind.
+    pub evidence: Value,
+}
+
+/// A `source` card's counts as stored, rebuilt from numbers and the host the card names; nothing else in the stored object is kept.
+fn evidence_of(raise: &Raise, stored: &Value) -> Value {
+    if raise.kind != "source" || !stored.is_object() {
+        return Value::Null;
+    }
+    let n = |k: &str| stored[k].as_u64().unwrap_or(0).min(1_000_000);
+    let unicode = stored["host_unicode"].as_str().filter(|u| u.chars().count() <= 253 && !u.chars().any(|c| c.is_control() || c.is_whitespace())).map(|u| json!(u)).unwrap_or(Value::Null);
+    json!({"host": raise.related, "host_unicode": unicode, "runs": n("runs"), "pages": n("pages"), "claims": n("claims"), "quotes_found": n("quotes_found"), "contested": n("contested"), "disproved": n("disproved")})
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -150,11 +162,13 @@ pub fn fold(events: &[EventEnvelope]) -> Vec<Rec> {
                 let hash = payload_hash(&raise);
                 let requester = e.agent.clone().unwrap_or_default();
                 let task = e.task_id.clone().unwrap_or_default();
+                let evidence = evidence_of(&raise, &e.payload["evidence"]);
                 if let Some(open) = out.iter_mut().find(|r| r.key == k && r.resolved.is_none()) {
                     open.raise = raise;
                     open.payload_blake3 = hash;
+                    open.evidence = evidence;
                 } else {
-                    out.push(Rec { id: id.to_string(), key: k, raise, payload_blake3: hash, requester, task, at: e.timestamp.clone(), resolved: None, delivered: Vec::new() });
+                    out.push(Rec { id: id.to_string(), key: k, raise, payload_blake3: hash, requester, task, at: e.timestamp.clone(), resolved: None, delivered: Vec::new(), evidence });
                 }
             }
             "decision.resolved" => {
@@ -217,6 +231,7 @@ pub fn to_decision(r: &Rec) -> Value {
         },
         "choices": r.raise.choices.iter().map(|(i, l, rv)| json!({"id": i, "label": l, "effect": "record", "reversible": rv})).collect::<Vec<_>>(),
         "tickable": tickable,
+        "evidence": r.evidence,
         "tickable_reason": if tickable { "a reversible recommendation on an open question" } else if tier_of(&r.raise.kind) == "red" { "a Red decision is decided one at a time" } else if rec.is_none() { "no recommendation" } else { "the recommended choice is not reversible, or this kind is not batch-accepted" },
     })
 }

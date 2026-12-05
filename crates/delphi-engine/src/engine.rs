@@ -139,6 +139,9 @@ pub struct Settings {
     /// `[research] thin_below` (`specs/098` §7.5 item 4): fewer kept, cited claims than this from the knowledge base and the trusted
     /// sources together make a research answer `coverage: thin`. Default 3.
     pub thin_below: usize,
+    /// `[research] triage_min_runs`, `triage_min_claims` and `triage_snooze_days` (`specs/098` §20.3 R8): when a host the research
+    /// runs keep pages from is first offered to the operator as a source, and how long `not now` silences it. Defaults 2, 3 and 30.
+    pub triage: crate::source_triage::Thresholds,
     /// `[research] continue_overlap` and `continue_score` (`specs/114` §3 item 3): when a new question is the same research as a
     /// topic Delphi has, so the run continues that topic. Defaults: half of the question's content words, a retrieval score of 0.003.
     pub continue_bar: crate::research_method::ContinueBar,
@@ -264,6 +267,7 @@ impl Default for Settings {
             review_context_chars: crate::review_job::DEFAULT_CONTEXT_CHARS,
             forge_tools: Default::default(),
             thin_below: 3,
+            triage: Default::default(),
             continue_bar: Default::default(),
             archive: Default::default(),
             chain: Default::default(),
