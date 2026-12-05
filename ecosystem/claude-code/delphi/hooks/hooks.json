@@ -11,6 +11,9 @@
     ],
     "SubagentStart": [
       { "hooks": [ { "type": "command", "command": "\"$HOME/.local/bin/delphi\" mcp --hook subagent-start --host claude-code" } ] }
+    ],
+    "SubagentStop": [
+      { "hooks": [ { "type": "command", "command": "\"$HOME/.local/bin/delphi\" mcp --hook subagent-stop --host claude-code" } ] }
     ]
   }
 }

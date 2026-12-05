@@ -59,6 +59,14 @@ pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io
         // prints nothing. Claude Code is the one host whose subagent start can add context, so no other host is answered.
         "subagent-start" if host == "claude-code" => host_hooks::subagent_pack(&ws, input.agent_type.as_deref()?, host)?,
         "subagent-start" => return None,
+        // Spec 135 §16.4: a stopping builder, or a subagent on a claimed branch, is refused once while its slice is unfinished.
+        // Its answer is Claude Code's block, not added context, so it is returned as it is.
+        "subagent-stop" if host == "claude-code" => {
+            let home = home::delphi_home(flag(args, "--home").as_deref());
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+            return crate::stop_check::check(&home, &ws, &input, &cwd, root.as_deref(), &mut crate::finisher_gates::SystemRunner, now);
+        }
+        "subagent-stop" => return None,
         _ => {
             let marker = host_hooks::session_end(&ws, &input, host, &cwd, root.as_deref());
             // Spec 108 M3: one bounded call (2 s) to stage the transcript's notes when the project opted in; silent on any failure.

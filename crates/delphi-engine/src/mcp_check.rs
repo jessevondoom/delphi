@@ -267,10 +267,22 @@ pub fn check_claude_hooks(home: &Path, expected_json: &str) -> Option<(bool, Str
     let path = install.join("hooks").join("hooks.json");
     match safe_read(&path) {
         Ok(Some(bytes)) if bytes == expected_json.as_bytes() => Some((true, format!("installed at {} (the hooks this binary declares)", path.display()))),
-        Ok(Some(_)) => Some((false, format!("{} differs from the hooks this binary declares; update the plugin (`claude plugin update {PLUGIN_KEY}`)", path.display()))),
+        Ok(Some(bytes)) => {
+            let lacks = lacking_hook_events(&bytes, expected_json);
+            let lacks = if lacks.is_empty() { String::new() } else { format!(" (it lacks {})", lacks.join(", ")) };
+            Some((false, format!("{} differs from the hooks this binary declares{lacks}; update the plugin (`claude plugin update {PLUGIN_KEY}`)", path.display())))
+        }
         Ok(None) if install.is_dir() => Some((false, format!("the installed plugin has no hooks file (it predates spec 105; expected at {})", path.display()))),
         _ => None,
     }
+}
+
+/// The host events this binary's hooks file declares that an installed one does not (spec 135 §16.6: a plugin from before
+/// `SubagentStop` lacks it). Only the event names of `expected` are printed, never a value read from the installed file.
+fn lacking_hook_events(installed: &[u8], expected: &str) -> Vec<String> {
+    let names = |v: &serde_json::Value| v["hooks"].as_object().map(|m| m.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+    let have = serde_json::from_slice::<serde_json::Value>(installed).map(|v| names(&v)).unwrap_or_default();
+    serde_json::from_str::<serde_json::Value>(expected).map(|v| names(&v)).unwrap_or_default().into_iter().filter(|e| !have.contains(e)).collect()
 }
 
 /// The command a Claude Code status line runs to name the adopted role (spec 106 §12 G6 item 2). Delphi never writes it for you.
@@ -645,6 +657,12 @@ mod tests {
         assert!(ok && why.contains("hooks/hooks.json"), "{why}");
         std::fs::write(install.join("hooks/hooks.json"), want.replace("session-end", "x")).unwrap();
         assert!(!check_claude_hooks(t.path(), &want).unwrap().0);
+        // A plugin from before spec 135 §16.6 lacks SubagentStop, and the check says so.
+        let mut old: serde_json::Value = serde_json::from_str(&want).unwrap();
+        old["hooks"].as_object_mut().unwrap().remove("SubagentStop");
+        std::fs::write(install.join("hooks/hooks.json"), old.to_string()).unwrap();
+        let (ok, why) = check_claude_hooks(t.path(), &want).unwrap();
+        assert!(!ok && why.contains("(it lacks SubagentStop)"), "{why}");
         std::fs::remove_file(install.join("hooks/hooks.json")).unwrap();
         let elsewhere = t.path().join("h.json");
         std::fs::write(&elsewhere, &want).unwrap();
