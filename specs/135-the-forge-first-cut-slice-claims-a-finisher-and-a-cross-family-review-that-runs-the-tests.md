@@ -17,7 +17,7 @@ tags: [spec, forge, build, claims, finisher, review, cross-family, sandbox, host
 
 > **Status: approved by the operator in advance, on the plan, 2026-11-20** (see the frontmatter). Built in slices F0, F1 and F2 (section 9).
 > **Amendment 135-A1 (section 15):** Approved by the operator on 2026-12-03 (in one message with the bounded-help amendment to spec 062: "… are approved as recommended"). Every open decision of 15.12 takes its recommendation. Its slices may now be claimed and built, once this text is on `main`.
-> **Amendment 135-A2 (section 16):** Approved by the operator on 2026-12-05, in advance, on the lessons ("yes let's adopt 1-3 and i'll track the projcet, generally"): a forge briefing at session start and a stop check for builders. Every open question of 16.10 takes its recommendation unless the operator says otherwise. Its slices may be claimed and built once this text is on `main`.
+> **Amendment 135-A2 (section 16):** Approved by the operator on 2026-12-05, in advance, on the lessons ("yes let's adopt 1-3 and i'll track the projcet, generally"): a forge briefing at session start and a stop check for builders. Its open questions OD-11 to OD-16 were decided by the operator on 2026-12-05, as recommended ("1006 and 1007 decisions as recommended, merge both"; 16.10). Its slices may be claimed and built once this text is on `main`.
 > **Number:** 135. On 2026-11-20 133 and 134 are taken by pull request #812 (the spec-to-build handoff contract and its charter sibling). That spec states the build contract in skills; this one adds code a builder calls. They do not overlap: F1's tracker check (section 5.3) is the code form of #812's tracker rule.
 > **Builds on:** [`specs/094`](094-core-repo-merge-flow.md) (merge flow, gate-changing paths), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §10 (builder in the host), [`specs/104`](104-responsive-foreign-seats-jobs-progress-concurrency-standing-consent-and-a-four-call-panel.md) (`ask_family` as a job, standing consent), [`specs/116`](116-memory-that-grows-a-provisional-tier-findings-consolidation-and-a-larger-start-context.md) §8.1 (the investigation copy), [`specs/093`](093-authority-invariants-batch1.md) K1 (spawn sites), heuristics `[H-007]` and `[H-008]`.
 
@@ -634,7 +634,7 @@ Nothing here merges, approves, queues on its own, or widens a scope. Preflight a
 
 ## 16. Amendment 135-A2 (approved 2026-12-05): a forge briefing at session start, and a stop check for builders
 
-**Status: approved.** Approved by the operator on 2026-12-05, in a host session, in advance and on the lessons, not on this text. After a comparison of PostHog's Coherence with Delphi listed five lessons, the operator said: "yes let's adopt 1-3 and i'll track the projcet, generally". Lesson 1 (a briefing pushed to every session) and lesson 3 (a stop check for builders) are this section; lesson 2 (skills triggered by a command) is an amendment to spec 106, in its own pull request. Spec 135 stays approved, with its original `approved_by`. Written by a builder agent on 2026-12-05; the operator has not read it line by line and no Council has read it. Every open question of 16.10 takes its recommendation unless the operator says otherwise.
+**Status: approved.** Approved by the operator on 2026-12-05, in a host session, in advance and on the lessons, not on this text. After a comparison of PostHog's Coherence with Delphi listed five lessons, the operator said: "yes let's adopt 1-3 and i'll track the projcet, generally". Lesson 1 (a briefing pushed to every session) and lesson 3 (a stop check for builders) are this section; lesson 2 (skills triggered by a command) is an amendment to spec 106, in its own pull request. Spec 135 stays approved, with its original `approved_by`. Written by a builder agent on 2026-12-05; the operator has not read it line by line and no Council has read it. The operator decided every open question of 16.10 on 2026-12-05, as recommended: "1006 and 1007 decisions as recommended, merge both".
 
 **Why spec 135 owns the briefing.** Four specs touch it. Spec 105 owns the session-start hook and its brief (the mechanism and its injection rules); spec 107 owns a briefing the orchestrator asks for with one call (pull, not push, for one role); spec 044 owns the operator's decisions (one of the briefing's four inputs). What the briefing says is forge state: who holds which slice (§4, §14.11), what merged (spec 094's merge ledger), which decisions were answered, and what sessions announced to each other. The forge's commands read and write all of it, so this spec is the single owner. The briefing is delivered through spec 105's hook as a second block after 105's brief; 105's text, order and 1,500-character limit are unchanged, and its rule that no text another session wrote is printed (105 §12, its review amendment A1) binds this block too.
 
@@ -687,11 +687,11 @@ delphi forge notes [--all] [--json] [--repo <dir>] [--home <dir>]
 1. **Kinds, a closed list.** `touching` (1 to 3 `--path` globs: "I am changing these paths"), `heavy-build` ("a long cargo build runs here until `--until`"; the machine is shared), `waiting-on` (`--pr`: "my work waits on this pull request"), `renumbering` (`--spec`: "I am renumbering or renaming this spec"). A kind states a fact about the writer's own work. No kind asks another session to do or stop anything, so no note can read as an instruction to its reader.
 2. **Storage.** `$DELPHI_HOME/forge/notes.json`, with the lock and atomic write of §4.3; each note `{id, repo, kind, paths, spec, pr, by, machine, at, until, text}`. Default lifetime 8 h (a claim's, §4.2), at most 24 h. `--by` defaults to the branch, as in §4.1. At most 20 live notes per repository; the oldest is dropped. `--clear` removes a note of the same holder, or any expired one.
 3. **`--text`.** Optional free words (at most 200 characters), kept for `forge notes`, never printed by the brief (16.2 item 5). `forge notes` prints it fenced, flattened and labelled `agent text (unverified)`.
-4. **Local only** in this cut: notes bind sessions on this machine, where the shared builds and worktrees are (OD-15).
+4. **Local only** in this cut: notes bind sessions on this machine, where the shared builds and worktrees are (OD-15, decided 2026-12-05).
 
 ### 16.4 T: the stop check for builders
 
-1. **When.** A further Claude Code event, `SubagentStop`, runs `delphi mcp --hook subagent-stop --host claude-code`. The check applies to a stopping subagent when (a) its type is the release's builder worker (`delphi:builder`, or its legacy name for one release, 106 §13), or (b) its `cwd` is a checkout whose branch holds a live claim (§4) on this machine. Any other subagent stops as today. A main session's `Stop` is not checked (OD-13).
+1. **When.** A further Claude Code event, `SubagentStop`, runs `delphi mcp --hook subagent-stop --host claude-code`. The check applies to a stopping subagent when (a) its type is the release's builder worker (`delphi:builder`, or its legacy name for one release, 106 §13), or (b) its `cwd` is a checkout whose branch holds a live claim (§4) on this machine. Any other subagent stops as today. A main session's `Stop` is not checked (OD-13, decided 2026-12-05).
 2. **What it checks.** The rules `forge finish` applies (§5.3, §14.4), run by the same functions, for the spec and slice of the branch's live claim:
    1. **Tracker:** the slice's tracker file (§14.10) exists and its `state` is past `not-built` and `approved`.
    2. **Trailer:** at least one commit on the branch since its merge base with `origin/main` carries `Implements-Spec: specs/<the claimed spec's file>`. Read with one `git log` through the finisher's existing `operator-cli` runner (`finisher_gates::SystemRunner`, as 135-A1's OD-8 decided for sync), within 105 §2's 2 s deadline.
@@ -756,9 +756,20 @@ Total about 27 to 37 hours. B1 and T1 are independent. Same-spec bundles fit: on
 - The stop check refuses a stop once, says what is missing, and then always yields. It writes only its own files in the Delphi home and the host-session folder. It cannot approve, merge or change what a tool may do, and it reads `git` through the existing operator site.
 - **Proposed `AGENTS.md` line** (merges on the operator's words in chat, 094 §20.4): under "Claim a slice before building it", add "A builder subagent that stops with its slice unfinished is asked once to finish; if it cannot, it stops with a line starting `Blocked:` that says why."
 
-### 16.10 Open questions (each takes its recommendation unless the operator says otherwise)
+### 16.10 Decisions (decided 2026-12-05, as recommended)
 
-| OD | Question | Recommendation | Reversible? | Blocks |
+All six are decided. The operator, on 2026-12-05, in a host session: "1006 and 1007 decisions as recommended, merge both" (pull request #1006 carries this amendment). Each takes its recorded recommendation, and no slice is blocked by a decision any more.
+
+- **OD-11, decided:** the brief prints no free text; only identifiers, fixed words and a pointer to the command that shows the text (16.2 item 5, 16.3 item 3). Revisit if the live run (AC-93) shows the pointers are not followed.
+- **OD-12, decided:** only decisions answered in the last 48 h, and unreviewed provisional ones (16.2 item 2.4).
+- **OD-13, decided:** only `SubagentStop` is checked, never a main session's `Stop` (16.4 item 1). Revisit for headless `delphi run` sessions.
+- **OD-14, decided:** builder workers and branches with a live claim are checked, not every subagent in a worktree (16.4 item 1).
+- **OD-15, decided:** notes stay local to the machine in this cut (16.3 item 4).
+- **OD-16, decided:** a fast-tier receipt never satisfies the stop check; only a full or docs receipt for `HEAD` does (16.4 item 2.3, 16.5).
+
+The questions as they were put, with the recommendation each now takes:
+
+| OD | Question | Recommendation (decided 2026-12-05) | Reversible? | Blocked |
 | :-- | :-- | :-- | :-- | :-- |
 | OD-11 | Should the brief print short free text (a note's `--text`, a pull request title) fenced and labelled as agent text, instead of only identifiers and a pointer? | No. Keep 105's rule that no text another session wrote enters an always-loaded brief; the kinds carry the coordination and the text is one command away. Revisit if the live run (AC-93) shows the pointers are not followed. | yes | B2 |
 | OD-12 | Show only decisions answered in the last 48 h, or unanswered decisions as well? | Answered ones (and unreviewed provisional ones) only. Unanswered decisions are the operator's queue, which the decisions pane shows; a session cannot answer them. | yes | B2 |
