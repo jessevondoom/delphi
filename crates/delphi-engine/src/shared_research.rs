@@ -450,12 +450,19 @@ pub fn with_research_group(text: &str, answer: Option<&str>, pointer: &str) -> S
 /// A folder in no registered project reads every non-private project's research ([`view_all`], the operator, 2026-11-15), and
 /// with [`Reach::Project`] nothing.
 pub fn host_hits_in(ws_dir: &Path, home: &Path, db: &Path, cwd: &Path, query: &str, limit: usize, reach: Reach) -> (Vec<Hit>, usize) {
-    let own = scope::resolve(ws_dir, cwd).project.filter(|p| p.as_str() != scope::DEFAULT_PROJECT && scope::project_root(ws_dir, p).is_some());
+    let active = scope::resolve(ws_dir, cwd);
+    let own = active.project.filter(|p| p.as_str() != scope::DEFAULT_PROJECT && scope::project_root(ws_dir, p).is_some());
+    // `specs/058` §23.2 R4: a held folder reads as a home-only session does, and never the held project's research.
+    let held_id = active.held.as_ref().and_then(|h| h.id.clone());
     let others = match (&own, reach) {
         (_, Reach::Project) => None,
         (Some(own), Reach::Workspace) => view(ws_dir, own),
-        (None, Reach::Workspace) => view_all(ws_dir),
+        (None, Reach::Workspace) => view_all(ws_dir).map(|mut v| {
+            v.projects.retain(|(id, _)| Some(id) != held_id.as_ref());
+            v
+        }),
     };
+    let others = others.filter(|v| !v.projects.is_empty());
     if own.is_none() && others.is_none() {
         return Default::default();
     }

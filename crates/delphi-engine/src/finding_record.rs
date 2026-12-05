@@ -400,9 +400,19 @@ pub fn scope_of_dir(mission_dir: &Path) -> String {
 }
 
 /// [`scope_of_dir`] for a project id already in hand (a host session's resolved project).
+///
+/// `specs/058` §23.2 R4: a `held:` stamp is [`HELD_SCOPE`], which is neither home nor any project's id, so a held mission's finding
+/// (none is written: every write from one is refused) would be shown to no project and not as a home finding.
 pub fn scope_word(id: Option<&str>) -> String {
-    id.map(str::trim).filter(|s| is_hex(s, 32, 32) && !s.bytes().any(|b| b.is_ascii_uppercase())).unwrap_or("").to_string()
+    let id = id.map(str::trim);
+    if id.is_some_and(|s| s.starts_with(crate::scope::HELD_STAMP)) {
+        return HELD_SCOPE.to_string();
+    }
+    id.filter(|s| is_hex(s, 32, 32) && !s.bytes().any(|b| b.is_ascii_uppercase())).unwrap_or("").to_string()
 }
+
+/// The finding scope of a held mission: not empty (home) and not a project id.
+pub const HELD_SCOPE: &str = "held";
 
 fn scope_of(ws_dir: &Path, mission: &str) -> String {
     scope_of_dir(&delphi_core::sessions::dir(ws_dir, mission))
