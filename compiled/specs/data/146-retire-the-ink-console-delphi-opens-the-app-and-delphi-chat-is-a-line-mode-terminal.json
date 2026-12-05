@@ -154,69 +154,75 @@
     },
     {
       "level": 3,
-      "line": 443,
+      "line": 452,
       "number": "12.1",
       "title": "What is true on main today (8913ed0c)"
     },
     {
       "level": 3,
-      "line": 453,
+      "line": 480,
       "number": "12.2",
       "title": "Row corrections"
     },
     {
       "level": 3,
-      "line": 476,
+      "line": 550,
       "number": "12.3",
       "title": "The gate for R1, with evidence"
     },
     {
       "level": 3,
-      "line": 493,
+      "line": 590,
       "number": "12.4",
       "title": "A halt at 138b's checkpoint"
     },
     {
       "level": 3,
-      "line": 519,
+      "line": 618,
       "number": "12.5",
-      "title": "Slice A1-C3: `/settings`, `/pace`, `/attest` and `/validate` in `delphi chat`"
+      "title": "Slice A1-C3: `/settings`, `/pace`, `/attest`, `/validate`, and one pipe rule in `delphi chat`"
     },
     {
       "level": 3,
-      "line": 539,
+      "line": 666,
       "number": "12.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 551,
+      "line": 680,
       "number": "12.7",
       "title": "Notes on spec 138b's text (not edited here: one spec per pull request)"
     },
     {
       "level": 3,
-      "line": 558,
+      "line": 693,
       "number": "12.8",
       "title": "Acceptance criteria (146-A1)"
     },
     {
       "level": 3,
-      "line": 573,
+      "line": 770,
       "number": "12.9",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 597,
+      "line": 794,
       "number": "12.10",
       "title": "What is not verified"
+    },
+    {
+      "level": 3,
+      "line": 803,
+      "number": "12.11",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "906072e1464841d03960be8c26014cc4fd2db84593bcd974ced86ac0d4fe3df0"
+    "sha256": "329e6090892dd22f90022910c63be9587b02d2f1b52c1a9e62d00a4d4f9da432"
   },
   "source_status_at_hash": {
     "line": {
@@ -229,7 +235,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "906072e1464841d03960be8c26014cc4fd2db84593bcd974ced86ac0d4fe3df0",
+    "sha256": "329e6090892dd22f90022910c63be9587b02d2f1b52c1a9e62d00a4d4f9da432",
     "word": "approved"
   },
   "spec": {
@@ -244,10 +250,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3670,
+      "end": 3838,
       "end_line": 29,
       "line": 29,
-      "start": 3371
+      "start": 3539
     },
     "text": "The operator's words (2026-12-05): \"when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the \"delphi\" command to launch the app, with \"delphi chat\" still as a terminal interface.\""
   }

@@ -20,7 +20,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Takes effect in two steps.** When this spec merges, the full-screen console in `ui/` is **frozen**: bug fixes only, no new features (section 2.4). It is **deleted** in one later pull request (slice R1), and only once the parity checklist of section 5 has no open row (the gate, section 2.1).
 > **Builds on:** spec 138a (the app answers cards, stops work, shows live status and holds the driver seat), spec 136 §3.2 (the driver seat), spec 120 (the app key and its grants), spec 122 (the app in the release, macOS only), spec 111 §10 (the narrator's retirement, the precedent for this one), spec 005 §3 and `crates/delphi/src/chat.rs` (the plain line console, which becomes `delphi chat`).
 > **Supersedes or amends, at R1:** section 7 lists every section, rule and file.
-> **Amendment 146-A1 (§12) is PROPOSED, not approved.** It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` (§12.5). Edits elsewhere in this text are marked **146-A1 (proposed)** and bind nothing until the operator approves the amendment. The spec keeps its approval; A1-C3 may not be claimed until then. The operator decided the amendment's OQ-1 to OQ-7 as recommended on 2026-12-05 ("1020 decisions as recommended"; §12.9). A red-team read was requested on 2026-12-05, and approval follows it.
+> **Amendment 146-A1 (§12) is PROPOSED, not approved.** It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 and adds row 66 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` and one pipe rule over chat's widening acts (§12.5). Edits elsewhere in this text are marked **146-A1 (proposed)** and bind nothing until the operator approves the amendment. The spec keeps its approval; A1-C3 may not be claimed until then. The operator decided the amendment's OQ-1 to OQ-7 as recommended on 2026-12-05 ("1020 decisions as recommended"; §12.9). A red-team read was requested on 2026-12-05, and approval follows it. The read of fecf9d58 found no P0 ("approve with these P1 edits"), and its findings are folded in (§12.11).
 
 ---
 
@@ -90,7 +90,7 @@ Chosen: A. B leaves Linux and SSH with no way to answer a card. C keeps much of 
 2. A row marked `gap` stays open until its "closes it" column is built. A gap may be closed by a different means than the one proposed, if R1's pull request names it.
 3. R1's pull request carries section 5 as a table with a link per row to the merge that closed it. The operator checks it when merging at the terminal (R1 touches `.github/**`).
 4. A row found after this spec merges (something the console does that section 5 missed) is added to section 5 by an amendment, as `gap` until closed.
-5. **146-A1 (proposed):** item 1's rule ("closed when its covering work is merged") is replaced by §12.3: a row closes only with evidence (the merged work, a named test or a recorded check, and its tracker row); the six no-fallback rows also need a pass in 138b H6's rehearsal on the bundled app; T1's test migration and the one-day trial of section 8 are hard gates. Merged slices alone close no row.
+5. **146-A1 (proposed):** item 1's rule ("closed when its covering work is merged") is replaced by §12.3: a row closes only with evidence of its kind (§12.3 item 1). For a slice's row, that is the merged pull request, a named test and its tracker row. For an `app (main)` or `terminal` row, it is a named test or a recorded check. The six no-fallback rows also need a pass in 138b H6's rehearsal on the bundled app, with the operator's words. The 138a rows need H6's live checks. T1's test migration and the one-day trial of section 8 are hard gates. `delphi lint` checks the parity ledger. Merged slices alone close no row.
 
 ### 2.2 `delphi chat`: the line-mode terminal interface
 
@@ -187,7 +187,7 @@ What it may never do:
 
 The operator's plan grouped C1 and C2 as one `delphi chat` slice of 12-18 hours; they are split here to keep each pull request near 300 lines. Much of `delphi chat` exists already (the plain console answers cards, routes `@role`, holds the seat and reattaches), so the low end of each range is the likelier one. The hours above are the retirement's own; closing the gap rows of section 5 is app work, counted in section 5.3, not here.
 
-**146-A1 (proposed)** adds one slice and widens two (§12.6): **A1-C3** (`delphi chat`'s `/settings`, `/pace`, `/attest` and `/validate`; 4-6 h; after C1, before T1), **T1** gains the parity ledger and its form tests (+1-2 h), and **R1** gains the test that no ledger row is open (+0.5 h). With them and the amendment's own text (A1-S0, 2-3 h), the retirement's own total is about 33-48 h.
+**146-A1 (proposed)** adds one slice and widens two (§12.6): **A1-C3** (`delphi chat`'s `/settings`, `/pace`, `/attest` and `/validate`, plus one pipe rule over chat's existing widening acts; 6-8 h; after C1, before T1). **T1** gains the parity ledger and its lint check (+2-3 h). **R1** turns the lint's open-row failure on by deleting `ui/` (+0.5 h). With them and the amendment's own text (A1-S0, 2-3 h), the retirement's own total is about 36-51 h.
 
 Order: C1, then C2 and O1 (in either order), then T1. R1 waits for the gate. C1 to T1 may be one same-spec bundle (CONTRIBUTING's rules); R1 travels alone because it changes gate paths.
 
@@ -428,159 +428,356 @@ The questions as they were put:
 
 ## 12. Amendment 146-A1: the parity gate takes evidence, and `delphi chat` gains `/settings`, `/pace`, `/attest` and `/validate` (PROPOSED)
 
-**Status: proposed, not approved.** The spec keeps its approval of 2026-12-05. Until the operator approves this amendment, its marked edits bind nothing and slice A1-C3 may not be claimed or built. The operator asked for a draft, not an approval: "merge 1012 and draft the 146 amendment" (2026-12-05, verbatim). The operator then decided OQ-1 to OQ-7 as recommended: "1020 decisions as recommended" (2026-12-05, verbatim; §12.9). Under OQ-7, one red-team read comes before approval: **red-team read requested 2026-12-05; approval follows.**
+**Status: proposed, not approved.** The spec keeps its approval of 2026-12-05. Until the operator approves this amendment, its marked edits bind nothing, and slice A1-C3 may not be claimed or built. The history so far:
+- The operator asked for a draft, not an approval: "merge 1012 and draft the 146 amendment" (2026-12-05, verbatim).
+- The operator then decided OQ-1 to OQ-7 as recommended: "1020 decisions as recommended" (2026-12-05, verbatim; §12.9).
+- Under OQ-7, one red-team read comes before approval. **Red-team read requested 2026-12-05; approval follows.**
+- The read of fecf9d58 found no P0 and gave the verdict "approve with these P1 edits". Its findings are folded in (§12.11).
 
 **Provenance.** Drafted by the architect seat in a Claude Code session on 2026-12-05, from:
-- spec 138b §2.6 (approved and merged in #1012), which states what this amendment must carry, and 138b §2.2, §2.3, §2.5 H6, §4 (its order and the P4b checkpoint) and §6 (P9-P11);
-- Council t_0013's record (`missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md`): the architect's P1 (rows 41 and 27 need a verified terminal command and an owning slice), the red-team's retirement paragraph (reconcile rows 22 and 28, name a working `/attest` path, require per-row evidence, the test migration and a bundled-app rehearsal), and the risk "premature R1: rows get marked closed while only partly covered";
+- spec 138b §2.6 (approved and merged in #1012), which states what this amendment must carry, together with 138b §2.2, §2.3, §2.5 H6, §4 (its order and the P4b checkpoint) and §6 (P9-P11);
+- Council t_0013's record (`missions/2026-12-03-app-control-plane-138a/councils/002-council-review-of-spec-138b.md`):
+  - the architect's P1: rows 41 and 27 need a verified terminal command and an owning slice;
+  - the red-team's retirement paragraph: reconcile rows 22 and 28, name a working `/attest` path, require per-row evidence, the test migration and a bundled-app rehearsal;
+  - the risk "premature R1: rows get marked closed while only partly covered";
 - the red-team read of 138b at ded0c990 and its re-check, as 138b §11 records them (P0: raised and digest decisions would lose their only answer surface at R1);
 - the code on main at 8913ed0c, read and not run (§12.1).
 
-No Council, Panel or red-team seat has read this amendment (§12.9).
-
-**What it does not change.** No new grant, daemon method, app method or process-start site. Sections 2.2 to 2.5 stand as written. The OD-1 to OD-8 decisions stand. The 18 gap rows stay assigned to 138b (OD-8); this amendment only names the owning slice of each.
+**What it does not change.**
+- No new grant, daemon method, app method or process-start site, and no change to `.github/`.
+- Sections 2.2 to 2.5 stand, except for the chat pipe rule of §12.5 item 6, which is marked as a change to existing behaviour.
+- The OD-1 to OD-8 decisions stand.
+- The 18 gap rows stay assigned to 138b (OD-8); this amendment only names the owning slice of each.
 
 ### 12.1 What is true on main today (8913ed0c)
 
-1. **`delphi chat` has no `/settings`, `/pace`, `/attest` or `/validate`.** Its parsed inputs are `Agents`, `Answer`, `Budget`, `Build`, `Council`, `Decisions`, `Distill`, `Help`, `Merge`, `Mission`, `Missions`, `Models`, `More`, `Pause`, `Permissions`, `Prompt`, `Quarantine`, `Quit`, `Ratify`, `ReduceMotion`, `Resume`, `Solo`, `Stop`, `Timer`, `Unquarantine` and `Usage` (`crates/delphi/src/chat.rs`). There is no `delphi settings` command (138b §6 P9).
-2. **The console's `/settings` and `/pace`** call the daemon's console-scope `settings.get`, `settings.set`, `settings.accept` and `settings.dismiss`. `/pace <word>` is `settings.set {key: "pace"}`. `/settings reset <role>` is `settings.set {key: "role_tier.<role>", value: "default"}` (`ui/src/run.ts`). `settings.set`, `settings.accept` and `settings.dismiss` are on the seat lists (`crates/delphi-core/src/seat.rs`).
-3. **The console's `/attest` is `delphi kb attest`.** `attestCommand` in `ui/src/save.ts` runs `delphi kb attest --list [<page-id>]` or `delphi kb attest --yes|--no <claim-id>`. These reach `kb_extract::attest_cmd` (`crates/delphi-engine/src/kb_extract.rs`), which lists open key-fact cards and calls the library's `attest_claim` or `reject_claim`. `delphi kb attest` is on main and listed in the CLI reference. `cmd_kb` refuses it inside an agent seat. **It is not `xenia.attest.prepare` and `xenia.attest.decide`**: those are the steward's signing card, reached by the console's `/xenia` (row 25, `terminal: delphi xenia`). 138b §2.6 item 1 and §6 P9 say otherwise (§12.7).
-4. **The console's `/validate` (row 28)** calls `pending.list`, `pending.pass`, `pending.ratify` and `pending.discard` (`ui/src/run.ts`, `validate`). **No terminal command reaches them.** `delphi validation`'s subcommands are `score`, `audit`, `report`, `latch`, `retract`, `unquarantine`, `more`, `queue`, the `tier` set and `accept-all` (`docs/reference/cli.md`). They work on validated facts and the claim queue, not on held research. Row 28's "terminal meanwhile: `delphi validation`" names no working fallback, and 138b §2.6 item 3 repeats it.
-5. **Row 22's acts exist at a terminal.** `delphi decisions [list|show|ratify|reject]` and chat `/decisions` are on main. So are row 29's `delphi retro accept|reject` and row 30's `delphi teach`.
-6. **Raised decisions and digest items are answered only by the console's decisions pane** (`ui/src/inbox.ts`, through `decision.resolve` and `digest.act`; 138b §6 P10, P11). Row 19 as written lists proposals, lesson cards and Council choices read-only and misses them.
-7. **Every 138a slice is built** (tracker: A1, A2, C1, D1, D2, L1, W1, X). The 138a slices that rows 1, 2, 4, 5, 6, 14, 18, 42 and 57 name are on main. Under §12.3 those rows still need their evidence.
+1. **`delphi chat` has no `/settings`, `/pace`, `/attest` or `/validate`.**
+   - Its parsed inputs are `Agents`, `Answer`, `Budget`, `Build`, `Council`, `Decisions`, `Distill`, `Help`, `Merge`, `Mission`, `Missions`, `Models`, `More`, `Pause`, `Permissions`, `Prompt`, `Quarantine`, `Quit`, `Ratify`, `ReduceMotion`, `Resume`, `Solo`, `Stop`, `Timer`, `Unquarantine` and `Usage` (`crates/delphi/src/chat.rs`).
+   - There is no `delphi settings` command (138b §6 P9).
+   - Chat sends these acts today whatever its standard input is: `budget.set`, `permissions.set`, `ratify.apply` (`ratify_console::handle`), `agents.unquarantine`, `session.solo` (a bare `/solo` sends `{}` and flips it), `build.merge`, and `decisions.review` (`/decisions ratify`).
+2. **The console's `/settings` and `/pace`** call the daemon's console-scope `settings.get`, `settings.set`, `settings.accept` and `settings.dismiss` (`ui/src/run.ts`).
+   - `/pace <word>` is `settings.set {key: "pace"}`.
+   - `/settings reset <role>` is `settings.set {key: "role_tier.<role>", value: "default"}`.
+   - `settings.set`, `settings.accept` and `settings.dismiss` are on the seat lists (`crates/delphi-core/src/seat.rs`).
+   - `settings.get` returns the current `pace` (`service.rs`, `settings_get`).
+3. **The console's `/attest` is `delphi kb attest`.**
+   - `attestCommand` in `ui/src/save.ts` runs `delphi kb attest --list [<page-id>]` or `delphi kb attest --yes|--no <claim-id>`.
+   - These reach `kb_extract::attest_cmd` (`crates/delphi-engine/src/kb_extract.rs`), which lists open key-fact cards and calls the library's `attest_claim` or `reject_claim`.
+   - `delphi kb attest` is on main and in the CLI reference. `cmd_kb` refuses it inside an agent seat.
+   - **It is not `xenia.attest.prepare` and `xenia.attest.decide`.** Those are the steward's signing card, reached by the console's `/xenia` (row 25, `terminal: delphi xenia`). 138b §2.6 item 1 and §6 P9 say otherwise (§12.7).
+4. **The console's `/validate` (row 28)** calls `pending.list`, `pending.pass`, `pending.ratify` and `pending.discard` (`ui/src/run.ts`, `validate`).
+   - `pending.ratify` and `pending.discard` take the entry's `rel` (`service.rs`, `pending_decide`).
+   - **No terminal command reaches them.** `delphi validation`'s subcommands (`score`, `audit`, `report`, `latch`, `retract`, `unquarantine`, `more`, `queue`, the `tier` set and `accept-all`) work on validated facts and the claim queue, not on held research.
+   - So row 28's "terminal meanwhile: `delphi validation`" names no working fallback, and 138b §2.6 item 3 repeats it.
+5. **Row 22's acts exist at a terminal:** `delphi decisions [list|show|ratify|reject]` and chat `/decisions` are on main. So are row 29's `delphi retro accept|reject` and row 30's `delphi teach`.
+6. **Raised decisions and digest items are answered only by the console's decisions pane** (`ui/src/inbox.ts` and `ui/src/app.tsx`, through `decision.resolve` and `digest.act`; 138b §6 P10, P11). Row 19 as written lists proposals, lesson cards and Council choices read-only, and misses them.
+   - The same pane also calls `decision.retry_brief`, `decision.reply` and `decision.confirm`, and answers ticked recommendations in bulk (`ui/src/app.tsx`, the `retry`, `reply` and `accept` actions; spec 044).
+   - Section 5 has no row for these (§12.2, row 66).
+7. **Every 138a slice is built** (tracker: A1, A2, C1, D1, D2, L1, W1, X). The 138a slices that rows 1, 2, 4, 5, 6, 14, 18, 42 and 57 name are on main; under §12.3 those rows still need their evidence.
+8. **`xenia_terminal::inside_an_agent_seat`** is true when `DELPHI_BRIDGE_SOCKET`, `DELPHI_BRIDGE_TOKEN` or `DELPHI_SEAT` is set. Its own comment says a command can unset them: "a confirmation under the parity posture, not a boundary".
+9. **Mission notes and tracker files take CI's fast path** (`.github/scripts/docs_only.sh`: `missions/*.md` runs the lint and spec checks, no cargo test). A cargo test over the ledger would never run on a pull request that edits only the ledger. `delphi lint` does run on that path.
 
 ### 12.2 Row corrections
 
-These replace the status column of section 5.1 for the rows named. Rows 19, 22, 27, 28, 41 and 43 carry a **146-A1 (proposed)** mark in section 5.1. Rows 10, 29, 30 and 36 are only made precise here (their owning slice and fallback).
+These replace the status column of section 5.1 for the rows named.
+- Rows 19, 22, 27, 28, 41 and 43 carry a **146-A1 (proposed)** mark in section 5.1.
+- Rows 10, 29, 30 and 36 are only made precise here (their owning slice and fallback).
+- Row 66 is new (section 2.1 item 4).
 
 | Row | What | Was | Now: closed by | Terminal fallback after R1 |
 | --: | :-- | :-- | :-- | :-- |
-| 19 | Everything the operator owes. Now also **answering** every decision an agent raises (`raise_decision`: `spec`, `question`, `council`, `release`, `budget`) and every digest item (claim reviews, staged notes, provisional notes, acquisitions, consolidation proposals, the `accept-all-…` card) | gap: a read-only list | 138b P1 (the owed list) and P2 (the generic decision card: `app.decision_get`, `app.decision_resolve`, `app.digest_answer`, `app.digest_review`) | none (no fallback; rehearsal required, §12.3) |
+| 19 | Everything the operator owes. Now also **answering** every decision an agent raises (`raise_decision`: `spec`, `question`, `council`, `release`, `budget`) and every digest item (claim reviews, staged notes, provisional notes, acquisitions, consolidation proposals, the `accept-all-…` card) | gap: a read-only list | 138b P1 (the owed list) and P2 (the generic decision card: `app.decision_get`, `app.decision_resolve`, `app.digest_answer`, `app.digest_review`) | none: no fallback, rehearsal required (§12.3) |
 | 22 | `/decisions`: an optimistic build's provisional decisions (015) | 138b; terminal meanwhile | 138b C3 (`app.decisions_review`) | `delphi decisions`, chat `/decisions` (both on main) |
 | 27 | `/attest`: check key facts taken from a saved summary | 138b | **`terminal`** (138b OD-6): `delphi kb attest` (on main), plus chat `/attest` (A1-C3) | the same |
-| 28 | `/validate`: held research, list, pass, ratify, discard (058 §14) | 138b; terminal meanwhile `delphi validation` | 138b C3 (`app.pending_*`) | chat `/validate` (A1-C3). Until A1-C3 merges there is none (§12.1 item 4) |
+| 28 | `/validate`: held research: list, pass, ratify, discard (058 §14) | 138b; terminal meanwhile `delphi validation` | 138b C3 (`app.pending_*`) | chat `/validate` (A1-C3); none until A1-C3 merges (§12.1 item 4) |
 | 10 | `/solo` | 138b | 138b C1 (solo on, `app.session_solo`) | chat `/solo` (on main) |
-| 41 | `/settings`: change one, or accept a proposed one | 138b | 138b C1 for the moves `SETTINGS_FROM_APP` allows | chat `/settings` (A1-C3) for everything else: `role_tier.<role>`, `reset <role>`, accepting or dismissing an off-list proposal, `mission_budget_usd` |
-| 43 | `/pace sprint|frugal` | 138b | 138b C1 for moves toward `frugal` | chat `/pace` (A1-C3) for every other move |
+| 41 | `/settings`: change one, or accept a proposed one | 138b | 138b C1, for the moves `settings_narrow::allowed` permits | chat `/settings` (A1-C3) for everything else: `role_tier.<role>`, `reset <role>`, an off-list proposal accepted or dismissed, `mission_budget_usd` |
+| 43 | `/pace sprint|frugal` | 138b | 138b C1, for moves toward `frugal` | chat `/pace` (A1-C3) for every other move |
 | 29 | `/retro` | 138b; terminal meanwhile | 138b C2 | `delphi retro` (on main) |
 | 30 | `/teach` | 138b; terminal meanwhile | 138b C2 | `delphi teach` (on main) |
-| 36 | `/export`, `/export all` | gap | 138b P4a (`app.export`, under `private`, every session of the mission) | none (no fallback; rehearsal required) |
+| 36 | `/export`, `/export all` | gap ("`delphi sessions --export` at a terminal (1-2 h) or an Export button") | 138b P4a (`app.export`, under `private`, every session of the mission). **The `delphi sessions --export` option of section 5.1 is not taken** (below) | none: no fallback, rehearsal required |
+| 66 (new) | The decisions pane's other acts (044): `decision.confirm` (an answer with conditions), `decision.retry_brief` (ask a model for a brief again), `decision.reply` (a typed reply a model reads), and answering ticked recommendations in bulk | (missing) | `decision.confirm`'s answer with conditions: 138b P2 (`app.decision_resolve`'s `conditions`). The other three: **dropped** (below), taking effect when the operator approves this amendment | none needed for the dropped three |
 
-**Rows 22 and 28, re-paired.** Each row now pairs its app slice with a terminal command that does the same acts: row 22 with `delphi decisions`, row 28 with chat `/validate`. Before this amendment both rows had a "meanwhile" fallback, and row 28's (`delphi validation`) did not reach the acts it names. The fallback stays after C3 merges. It is what a reclass would name on a halt (§12.4).
+**Rows 22 and 28, re-paired.**
+- Each row now pairs its app slice with a terminal command that does the same acts: row 22 with `delphi decisions`, row 28 with chat `/validate`.
+- Before this amendment both rows had a "meanwhile" fallback, and row 28's (`delphi validation`) did not reach the acts it names.
+- The fallback stays after C3 merges, and it is what a reclass would name on a halt (§12.4).
 
-**The 18 gap rows, by owning 138b slice** (OD-8 assigned them to 138b; 138b §2.2 named the slices): 3 P7; 7 P5; 8 P6; 9 P6; 11 P5; 19 P1, P2; 26 P7; 31 P2; 33 P2; 34 P3; 35 P3; 36 P4a; 37 P3; 39 P1; 46 P3; 49 P4b; 51 P1 (read), P4a (pin); 52 P4b. Each row's "closes it" is its owning slice's merge plus §12.3's evidence.
+**Row 36: why `delphi sessions --export` is not taken.**
+- It would take row 36 out of the no-fallback six.
+- But it adds a second export sink beside 138b P4a's. That sink would need its own label gate at the sink, its own exclusion of history, private-scope and unlabeled items, and its own every-session test (138b AC-9).
+- And it would be built before the one it duplicates.
+- The recommendation is to prove P4a's export in the rehearsal. A terminal twin over P4a's daemon-built export can follow by its own amendment if the day trial shows the need.
 
-**Off-list settings.** These are what `SETTINGS_FROM_APP` refuses (138b §2.3 C1 item 1, AC-12): `pace` away from `frugal`; `role_tier.<role>`; `reset <role>`; `solo` off; accepting or dismissing a proposal whose move is not on the list; `mission_budget_usd` (which `/settings set` also takes). They have no app path by design. Their owning slice is A1-C3 (chat `/settings`, `/pace`), plus chat `/solo` and `/budget` on main. Their verified fallback is the A1-C3 tests of AC-14, which change each at a terminal and read it back. Until A1-C3 merges, rows 41 and 43 have no terminal fallback.
+**Row 66: what is dropped, and why.**
+- **The bulk answer** is 138c's "batch answers" (138b §10), deferred until 138a §2.7's counts.
+- **`decision.retry_brief`** starts a model call, which no app read may do (138b §2.1 item 5). The generic card shows the raised record itself.
+- **`decision.reply`** hands typed text to a model to read. At a terminal, the same is a prompt to the orchestrator in `delphi chat`.
+
+Each drop loses only a convenience, never an answer. Every decision stays answerable by P2's card.
+
+**The 18 gap rows, by owning 138b slice.** OD-8 assigned them to 138b, and 138b §2.2 named the slices:
+- 3: P7
+- 7: P5
+- 8: P6
+- 9: P6
+- 11: P5
+- 19: P1, P2
+- 26: P7
+- 31: P2
+- 33: P2
+- 34: P3
+- 35: P3
+- 36: P4a
+- 37: P3
+- 39: P1
+- 46: P3
+- 49: P4b
+- 51: P1 (read), P4a (pin)
+- 52: P4b
+
+Each row's "closes it" is its owning slice's merge plus §12.3's evidence.
+
+**Off-list settings.** These are the moves `settings_narrow::allowed` refuses (138b §2.3 C1 item 1, AC-12):
+- `pace` away from `frugal`;
+- `role_tier.<role>` and `reset <role>`;
+- `solo` off;
+- accepting or dismissing a proposal whose move is off the list;
+- `mission_budget_usd`.
+
+They have no app path, by design. Their owning slice is A1-C3 (chat `/settings`, `/pace`), along with chat `/solo` and `/budget` on main. Their verified fallback is AC-14's test, which changes each one at a terminal and reads it back. Until A1-C3 merges, rows 41 and 43 have no terminal fallback.
 
 ### 12.3 The gate for R1, with evidence
 
 This replaces section 2.1 item 1's rule that a row is "closed when its covering work is merged". Items 2 to 4 of section 2.1 stand.
 
-1. **A row is closed only with evidence of its kind.** Each closed row's ledger line (item 4) names:
-   - **`app (main)`, a 138a slice, a 138b slice, or `chat`:** the merged pull request; one named test that exercises the row's act (a test the slice's criteria name, or one added for the row); and the slice's tracker row, with state `built` or `merged`.
-   - **`terminal`:** the command as it is on main, and either a named test that runs it or a recorded check (the date, `delphi --version`, the command run and what it did, on a scratch home).
-   - **`dropped`:** OD-5 (rows 59-63, 65), or a later amendment that drops the row.
+1. **A row is closed only with evidence of its kind**, written on its ledger line (item 4). The kinds are:
+   - **A slice's row** (a 138a, 138b or 146 slice): the merged pull request; one named test that exercises the row's act (a test the slice's own criteria name, or one added for the row); and the slice's tracker row, with state `built` or `merged`. **For most rows the slice's own test is the whole evidence.** Only the six no-fallback rows (item 2), the 138a rows (item 3) and the day trial (item 6) add anything.
+   - **`app (main)` or `terminal`** (the 22 rows covered on main, row 27 included): the feature or command as it is on main, and either a named test that exercises it or a recorded check (OQ-5): the date, `delphi --version`, what was run on a scratch home, and what it did.
+   - **`dropped`:** OD-5 (rows 59-63, 65), or this amendment (row 66's dropped acts), or a later amendment that drops the row.
    - **`gap`, `owed`, or any row whose evidence is missing, fails or was "not run"** stays open.
-2. **The six no-fallback rows** (19, 33, 36, 39, 46, 51) also need **a pass in 138b H6's rehearsal** on the bundled `Delphi.app` of a release carrying the slices: each workflow end to end, in the app only. Each rehearsal line records the date, `delphi --version`, the app's version, the outcome (`pass`, `fail` or `not run`), and **whether the key held `private` and how it got it** (the pairing offer or `delphi app grant <name> private`). Row 19's rehearsal answers a non-Council raised decision (a `question` or `release` decision) from the generic card. Five of the six need `private` (138b §1). A rehearsal run without it records `private: no`. Those five rows then stay open until they are rehearsed again with it.
-3. **The test migration is done** (T1): every test in section 2.5's first column has its named replacement on `main`, or is listed as deleted with its reason (AC-11).
-4. **The parity ledger.** T1 creates `missions/2026-12-03-app-control-plane-138a/146-parity-ledger.md`: one line per row of section 5.1 (every row added later included), with the row, its status, what closed it, its evidence and its tracker row, plus a rehearsal column for the six rows. It also holds a `day-trial:` line (date, versions, `pass` or `fail`, the rows it added) and, if the operator halts at 138b's checkpoint, a `halt:` line (§12.4). Any pull request may add evidence to it. The ledger is a mission note: no spec changes when it does.
-5. **The one-day trial of section 8 is a hard gate.** The operator drives a working day from the app and `delphi chat` alone, with no `delphi-ui`. It is recorded as `pass` in the ledger. Each row it adds (section 2.1 item 4) is closed before R1.
-6. **Merged slices alone close no row.** R1 starts only when items 1 to 5 hold. R1's pull request carries the ledger, and its test `spec_146_ac_20_*` fails if any row is open. The operator checks the ledger at the terminal when merging R1 (section 2.1 item 3).
 
-**138b's dependencies, as they bear on R1.** R1 waits on the slices that close rows: 138b H1, H2 and H3 (prerequisites); P1, P2, P4a and P3 (the six no-fallback rows); P4b, P5, P6, P7, C1, C2 and C3; and H6 (the live checks and the rehearsal). It also waits on 146's own C2, O1, T1 and A1-C3. **R1 does not wait on** 138b K1, K2, H4, H5 or spec 138c (138b §1, §4).
+   A named test must exist as a function under `crates/`, `app/test` or `ui/test`, and must not be `#[ignore]`d (or skipped). The lint checks both (AC-18).
+2. **The six no-fallback rows** (19, 33, 36, 39, 46, 51) also need **a pass in 138b H6's rehearsal** on the bundled `Delphi.app` of a release carrying the slices: each workflow end to end, in the app only.
+   - **Each rehearsal line records:** the date; `delphi --version`; the app's version; the outcome (`pass`, `fail` or `not run`); **whether the key held `private`, and how it got it** (the pairing offer or `delphi app grant <name> private`); and **`operator-said:`**, the operator's own words accepting the result, verbatim.
+   - **All six need `private`.** Row 33's Choose opens the Council's decision through `app.decision_get`, which is under `private`; 138b §1's "five of six" leaves it out (§12.7). A run with `private: no` leaves the row open until it is rehearsed again with `private`.
+   - **Row 19's rehearsal answers three things:** a non-Council raised decision (a `question` or `release` decision) from the generic card; one digest item through `app.digest_answer` (a claim review or a staged note); and one through `app.digest_review` (an acquisition, a consolidation proposal, a provisional note or the accept-all card). It also records **whether the key held `review`**, which `app.digest_review` needs.
+   - **Row 33's rehearsal** answers a Council's request to choose, not only Follow.
+3. **The 138a rows** (1, 2, 4, 5, 6, 14, 18, 42, 57) also need their part of **138b H6 item 1's live checks** to be recorded as passed on the bundled app: drive, Take over, cancel and Stop all, the Work view, reconnect, reduce motion, and the title and Dock badge, each as its row needs.
+4. **The parity ledger.** T1 creates `missions/2026-12-03-app-control-plane-138a/146-parity-ledger.md` (the folder of the mission that holds 138a and 138b; §12.10 item 6).
+   - It has one line per row of section 5.1, every row added later included. Each line holds the row, its status, what closed it, its evidence and its tracker row.
+   - It has a rehearsal column for the six rows and a live-check column for the 138a rows.
+   - It holds **T1's AC-11 table**: each console-only test of section 2.5 with its replacement and result.
+   - It holds a `day-trial:` line, and a `halt:` line if the operator halts at 138b's checkpoint (§12.4).
+   - Any pull request may add evidence to it. The ledger is a mission note: no spec changes when it does.
+   - Its head says, and the lint enforces, that **an agent never writes an `operator-said:` field**: only the operator does, or a session copying the operator's words from the operator's own turn, verbatim, as for `--operator-said` (AGENTS.md).
+5. **The ledger is checked by `delphi lint`**, not by a cargo test. Ledger edits take CI's fast path, which runs the lint and no cargo test (§12.1 item 9). T1 adds `check_parity_ledger` to `crates/delphi/src/lint.rs`, with its unit tests (AC-18 to AC-21). **No change to `.github/`.**
+6. **The one-day trial of section 8 is a hard gate.** The operator drives a working day from the app and `delphi chat` alone, with no `delphi-ui`. The ledger's `day-trial:` line records the date, the versions, `pass` or `fail`, the rows the day added, and `operator-said:`. Each row the day adds (section 2.1 item 4) is closed before R1.
+7. **Merged slices alone close no row.** R1 starts only when items 1 to 6 hold.
+   - R1's pull request carries the ledger.
+   - Once `ui/` is gone, `check_parity_ledger` fails on any open row, a missing AC-11 table, or a missing or failed day trial (AC-20). So R1's own CI enforces the gate.
+   - The operator checks the ledger at the terminal when merging R1 (section 2.1 item 3).
+
+**138b's dependencies, as they bear on R1.**
+- R1 waits on the slices that close rows:
+  - 138b H1, H2 and H3 (prerequisites);
+  - P1, P2, P4a and P3 (the six no-fallback rows, and rows 34, 35 and 37);
+  - P4b, P5, P6, P7, C1, C2 and C3;
+  - H6 (the live checks and the rehearsal).
+- It also waits on 146's own C2, O1, T1 and A1-C3.
+- **R1 does not wait on** 138b K1, K2, H4, H5 or spec 138c (138b §1, §4).
 
 ### 12.4 A halt at 138b's checkpoint
 
-138b §4 puts a checkpoint, not a stop, before P4b. There 138a §2.7's counts go to the operator. If 138a §2.7 item 4's tripwire has fired, the operator decides whether the rest of 138b proceeds.
+138b §4 puts a checkpoint, not a stop, before P4b. There, 138a §2.7's counts go to the operator. If 138a §2.7 item 4's tripwire has fired, the operator decides whether the rest of 138b proceeds.
 
-1. **If the operator halts there**, P1, P2, P4a and P3 are built (they come before the checkpoint). The rows the remaining slices would close stay open: 3, 7, 8, 9, 11, 26, 34, 35, 37, 49 and 52, and C's rows 10, 22, 28, 29, 30, 41 and 43. **R1 stays blocked** unless a later amendment to this spec reclasses each such row as `terminal`, naming a command with a recorded check, or as `dropped`, with the operator's acceptance. A halt reclasses nothing by itself. The ledger's `halt:` line records the date and the operator's words.
-2. **For that amendment's use, not as a reclass now**, the command each row would name, and what is verified:
+1. **If the operator halts there**, P1, P2, P4a and P3 are already built (they come before the checkpoint), so rows 19, 31, 33, 34, 35, 36, 37, 39, 46 and 51 can close.
+   - The rows the remaining slices would close stay open: 3, 7, 8, 9, 11, 26, 49 and 52, and C's rows 10, 22, 28, 29, 30, 41 and 43.
+   - **R1 stays blocked** unless a later amendment to this spec reclasses each such row: as `terminal`, naming a command with a recorded check, or as `dropped`, with the operator's acceptance.
+   - A halt reclasses nothing by itself. The ledger's `halt:` line records the date and the operator's words.
+   - 138b §4 item 3 lists rows 34, 35 and 37 among those left open; P3 closes them before the checkpoint (§12.7).
+2. **The command each row would name, for that later amendment's use** (not a reclass now), and what is verified:
 
 | Row | Command a reclass would name | Verified? |
 | --: | :-- | :-- |
-| 3 | chat streams `delta.frame` (C1) | yes, C1's `spec_146_ac_5_deltas_are_coalesced_and_appended` |
+| 3 | chat streams `delta.frame` (C1) | yes: C1's `spec_146_ac_5_deltas_are_coalesced_and_appended` |
 | 7 | chat `/build [--optimistic]` | on main (`Input::Build`); no test named yet |
 | 8 | chat `/resume`, `/pause` | on main; no test named yet |
 | 9 | chat `/timer`; `delphi timers` | on main; no test named yet |
 | 11 | chat `/quarantine` | on main; no test named yet |
-| 26 | `delphi bundle list` | on main, but it lists bundles only. Goals and perspectives (`org.view`) have no terminal read. **Not a full fallback** |
-| 34, 35 | chat `/new`, `/context` | 146 C2, not built |
-| 37 | chat `/mission`, `/missions`; `delphi missions` | on main; no test named yet |
+| 26 | `delphi bundle list` | on main, but it lists bundles only; goals and perspectives (`org.view`) have no terminal read. **Not a full fallback** |
 | 49 | none verified: chat sends `@<path>` as prompt text, and whether the daemon resolves it as the console's cite does is unchecked | **no** (A1-C3's build check C-B3) |
 | 52 | `delphi kb import` | on main; no test named yet |
-| 10, 41, 43 | chat `/solo`; chat `/settings`, `/pace` | `/solo` on main; the others A1-C3 |
+| 10, 41, 43 | chat `/solo`; chat `/settings`, `/pace` | `/solo` on main; the others in A1-C3 |
 | 22 | `delphi decisions`; chat `/decisions` | on main; no test named yet |
 | 28 | chat `/validate` | A1-C3 |
 | 29, 30 | `delphi retro`; `delphi teach` | on main; no test named yet |
 
-3. **The six no-fallback rows have no command to name.** A halt before P1, P2, P4a and P3 merge (138b orders them before the checkpoint, so this happens only if the operator stops 138b earlier) leaves R1 blocked unless the operator drops the row by amendment. Dropping a row loses its act.
+3. **The six no-fallback rows have no command to name.** 138b orders P1, P2, P4a and P3 before the checkpoint, so a halt there leaves them built. A halt before they merge (the operator stopping 138b earlier) leaves R1 blocked unless the operator drops a row by amendment. Dropping a row loses its act.
 
-### 12.5 Slice A1-C3: `/settings`, `/pace`, `/attest` and `/validate` in `delphi chat`
+### 12.5 Slice A1-C3: `/settings`, `/pace`, `/attest`, `/validate`, and one pipe rule in `delphi chat`
 
-Built on C1's line mode (`Shared::say`, the waiting-card prompt, `chat::answer_refusal`'s check of standard input). Each command is the console's twin: the same daemon method and parameters, or the same library call as the terminal command. It is listed in `/help` from `chat.rs` (`CHAT_ONLY`), not from the frozen `ui/src/commands.json`. It is removed from the "not in delphi chat" answers of section 2.2 item 10.
+A1-C3 is built on C1's line mode (`Shared::say`, the waiting-card prompt, and `chat::answer_refusal`'s check of standard input). Each new command is the console's twin: the same daemon method and parameters, or the same library call as the terminal command. Each is listed in `/help` from `chat.rs` (`CHAT_ONLY`), not from the frozen `ui/src/commands.json`, and is removed from the "not in delphi chat" answers of section 2.2 item 10.
 
-1. **`/settings`**: with no argument, `settings.get`, printed as lines (each role's tier, `pace`, `reduce_motion`, the budget, and the waiting proposals with their ids). `set <key> <value>`, `accept <id>`, `dismiss <id>` and `reset <role>` send what the console sends (§12.1 item 2). A change is printed once, from the daemon's event, as in the console.
-2. **`/pace`**: with no argument, the current pace and the three words. `sprint`, `balanced` or `frugal` sends `settings.set {key: "pace", value}`. It is held by the daemon and lasts until the daemon stops, as today.
-3. **Narrowing from a pipe** (the rule of 138b C1, applied where OD-4 applies). When standard input is not a terminal:
-   - `/settings set` and `/pace` send only the moves 138b C1 allows: `reduce_motion` (either value), and `pace` toward `frugal` from the current value (read with `settings.get` first). The same goes for chat `/solo`, which sends only `on`.
-   - Every other change is refused with one line naming where to act: a terminal, or the app for what C1 allows. That covers `role_tier.*`, `reset`, `accept`, `dismiss`, `pace` away from `frugal`, `/solo off` and `mission_budget_usd`. Nothing is sent.
-   - The move check is **one pure function**, `settings_narrow::allowed(current, key, value)`, in `crates/delphi-core`. 138b C1's `SETTINGS_FROM_APP` uses the same function. Whichever slice lands first writes it, and the other uses it (AC-15).
+1. **`/settings`.**
+   - With no argument: `settings.get`, printed as lines. These are each role's tier, `pace`, `reduce_motion`, the budget, and the waiting proposals with their ids.
+   - **Every proposal's text, reason and value is drawn through `chat::flat`**, since a proposal's reason can be agent text.
+   - `set <key> <value>`, `accept <id>`, `dismiss <id>` and `reset <role>` send what the console sends (§12.1 item 2).
+   - A change is printed once, from the daemon's event, as in the console.
+2. **`/pace`.**
+   - With no argument: the current pace and the three words.
+   - `sprint`, `balanced` or `frugal` sends `settings.set {key: "pace", value}`.
+   - The pace is held by the daemon and lasts until the daemon stops, as today.
+3. **One function decides which settings move narrows:** `settings_narrow::allowed(current, key, value)`, in `crates/delphi-core`.
+   - It allows `reduce_motion` (either value), `pace` toward `frugal` from the current value, and `solo` on.
+   - It refuses every other move, and any key it does not list.
+   - 138b C1's `SETTINGS_FROM_APP` is this function. Whichever slice lands first writes it, and the other uses it (AC-15). 138b's text does not yet name it (§12.7).
+4. **`/attest`.**
+   - `/attest [<page-id>]` lists the open key-fact cards exactly as `delphi kb attest --list [<page-id>]` does, through `chat::flat`.
+   - `/attest y <claim-id>` and `/attest n <claim-id>` confirm or reject one, as `delphi kb attest --yes|--no` does.
+   - It calls the same library functions **in process**. There is no new process-start site (`crates/delphi/tests/spawn_sites.toml` unchanged) and no daemon method.
+   - `y` and `n` are refused from a pipe (item 6) and inside an agent seat (item 7).
+   - **The pipe refusal adds little under parity:** a script can run `delphi kb attest --yes <claim-id>` itself. It is kept so that chat's rule is uniform.
+5. **`/validate`** takes `[list | pass | ratify <n…> | discard <n…>] [project=<name>]`, as the console does.
+   - `pending.list` numbers the held entries.
+   - `ratify` and `discard` take numbers from the last list of the same project and send each entry's `rel`, as the console does. A number not in that list is refused.
+   - `pass` runs `pending.pass`.
+   - Ratified entries are noted, not validated (058 §14). Every title and URL is drawn through `chat::flat`.
+6. **One pipe rule for every seat-only act that widens** (a **change to existing chat behaviour**, marked; it extends OD-4). When standard input is not a terminal, `delphi chat` refuses each of these with one line naming where to act, and sends nothing:
+   - `/budget <usd>` above the current cap (`budget.set` raises; a lower cap is sent);
+   - `/permissions <mode>` (`permissions.set`; `/permissions revoke` is sent);
+   - `/ratify` apply (`ratify.apply`; reject is sent);
+   - `/unquarantine` (`agents.unquarantine`);
+   - `/solo off`, and a **bare `/solo`**: from a pipe it is refused with "from a pipe, say /solo on" (it would flip, possibly off); `/solo on` is sent;
+   - `/merge` (`build.merge`);
+   - `/decisions ratify` (`decisions.review` keeping a provisional decision; revert is sent);
+   - every `/settings` and `/pace` move `settings_narrow::allowed` refuses, including `/settings accept` and `dismiss` of an off-list proposal;
+   - `/attest y|n`, and `/validate pass|ratify|discard`.
 
-   At a terminal, the console's full set is sent, as today. That is the point of the fallback: off-list settings have no app path (§12.2).
-4. **`/attest`**: `/attest [<page-id>]` lists the open key-fact cards exactly as `delphi kb attest --list [<page-id>]` does. `/attest y <claim-id>` and `/attest n <claim-id>` confirm or reject one, as `delphi kb attest --yes|--no`. It calls the same library functions **in process**: no new process-start site (`crates/delphi/tests/spawn_sites.toml` unchanged) and no daemon method. A confirmed claim's status rises, so `y` and `n` are refused from a pipe and inside an agent seat (`xenia_terminal::inside_an_agent_seat`, as `cmd_kb` does). The list is drawn through `chat::flat`, since claim and quote text is agent and page content.
-5. **`/validate`**: `[list | pass | ratify <n…> | discard <n…>] [project=<name>]`, as the console: `pending.list` numbers the held entries; `ratify` and `discard` take numbers from the last list of the same project and send what the console sends; a number not in that list is refused. `pass` runs `pending.pass`. Ratified entries are noted, not validated (058 §14). `pass`, `ratify` and `discard` are refused from a pipe. Every title and URL is drawn through `chat::flat`.
-6. **The seat.** `settings.set`, `settings.accept`, `settings.dismiss` and the `pending.*` acts are seat-only for a console. `delphi chat` holds the seat; without it they are refused with spec 136's words, as every seat-only method is in chat.
-7. **Build-time checks** (written into A1-C3's tracker row before its code):
-   - **C-B1:** that `pending.ratify` and `pending.discard` take what the console sends (`rel`) and no more.
-   - **C-B2:** that `settings.get` returns the current `pace` the narrowing check needs.
-   - **C-B3:** whether a chat prompt containing `@<kb pointer>` is resolved by the daemon as the console's cite is (row 49; §12.4). The answer is recorded, not built.
+   Reading forms are always sent. At a terminal, every act is sent as today. **"A terminal" is any standard input that is a terminal, a pseudo-terminal included**, so a process that opens a pty passes the check. This is hardening, not a boundary (Authority, below).
+7. **The agent-seat check** (`xenia_terminal::inside_an_agent_seat`: `DELPHI_BRIDGE_SOCKET`, `DELPHI_BRIDGE_TOKEN` or `DELPHI_SEAT`) refuses the `/attest` and `/validate` acts, and every `/settings` or `/pace` move that `settings_narrow::allowed` refuses, when `delphi chat` runs inside an agent seat. It is **a confirmation, not a boundary**: a command can unset the variables (§12.1 item 8).
+8. **The seat.** `settings.set`, `settings.accept`, `settings.dismiss` and the `pending.*` acts are seat-only for a console. `delphi chat` holds the seat; without it they are refused with spec 136's words, as every seat-only method is in chat.
+9. **Build-time checks**, each written into A1-C3's tracker row before its code:
+   - **C-B1 (answered on main):** `pending.ratify` and `pending.discard` take `rel` (§12.1 item 4).
+   - **C-B2 (answered on main):** `settings.get` returns `pace` (§12.1 item 2).
+   - **C-B3 (open):** whether a chat prompt containing `@<kb pointer>` is resolved by the daemon as the console's cite is (row 49; §12.4). The answer is recorded, not built.
+   - **C-B4 (open):** how chat reads the current mission budget for the `/budget` comparison (`session.snapshot` or `settings.get`'s budget). If it cannot read the budget, a piped `/budget` is refused.
 
 ### 12.6 Slices
 
 | Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | --: | :-- | :-- |
 | A1-S0 | (this amendment) | this file, `compiled/`, the tracker (`146/A1-S0.md`, `146/A1-C3.md`) | (docs) | 2-3 | none | the operator's approval |
-| A1-C3 | AC-14, AC-15, AC-16, AC-17 | `crates/delphi/src/chat.rs` (the four commands, the pipe rule, `CHAT_ONLY`), `crates/delphi-core/src/settings_narrow.rs` (new, unless 138b C1 wrote it), `crates/delphi/tests/chat_line.rs`, `docs/reference/` regenerated if the help text is listed | 250-330 | 4-6 (3-5 for `/settings`, `/pace` and `/attest`, as 138b §2.6 estimated; about 1 for `/validate`, OQ-2 decided) | C1 (built) | approval of 146-A1 |
-| T1 (widened) | AC-11, **AC-18, AC-19, AC-21** | as section 4, plus the ledger file (§12.3 item 4) and `crates/delphi/tests/parity_ledger.rs` (new: the form tests) | +120-180 | +1-2 (T1 becomes 4-6) | C2, O1, A1-C3 | approval of 146-A1 |
-| R1 (widened) | AC-12, AC-13, **AC-20** | as section 4, plus `spec_146_ac_20_*` in `parity_ledger.rs` | +30-50 | +0.5 (R1 becomes 5.5-7.5) | T1, the gate (§12.3) | the gate; gate paths: the operator merges at a terminal |
-| | **Added by 146-A1** | | | **7.5-11.5** (A1-S0 included); section 4's 25-36 h becomes about 33-48 h | | |
+| A1-C3 | AC-14, AC-15, AC-16, AC-17, AC-22 | `crates/delphi/src/chat.rs` (the four commands, the pipe rule over existing commands, the agent-seat check, `CHAT_ONLY`), `crates/delphi-core/src/settings_narrow.rs` (new, unless 138b C1 wrote it), `crates/delphi/tests/chat_line.rs`, `docs/reference/` regenerated if the help text is listed | 380-480 | **6-8** (3-5 for `/settings`, `/pace` and `/attest`, as 138b §2.6 estimated; about 1 for `/validate`, OQ-2 decided; about 2 for the pipe rule over existing commands and its tests) | C1 (built) | approval of 146-A1 |
+| T1 (widened) | AC-11, **AC-18, AC-19, AC-21** | as section 4, plus the ledger file (§12.3 item 4) and `check_parity_ledger` in `crates/delphi/src/lint.rs`, with its unit tests | +180-240 | +2-3 (T1 becomes 5-7) | C2, O1, A1-C3 | approval of 146-A1 |
+| R1 (widened) | AC-12, AC-13, **AC-20** | as section 4; the lint's open-row failure takes effect when `ui/` is deleted | +20-40 | +0.5 (R1 becomes 5.5-7.5) | T1, the gate (§12.3) | the gate; gate paths: the operator merges at a terminal |
+| | **Added by 146-A1** | | | **10.5-14.5** (A1-S0 included); section 4's 25-36 h becomes about 36-51 h | | |
 
-The rehearsal itself is 138b H6's (3-4 h plus the operator's time), counted in 138b. Writing the evidence lines for the rows already covered (about 34: 22 on main, row 27 among them, and 12 by 138a slices) is about 2-4 h of a builder's time (OQ-5, decided: a recorded check suffices for the 22 rows on main where no test exists). It is not in the figures above; it falls in T1 or in whichever pull request adds the lines. A1-C3 may travel with C2, O1 and T1 as one same-spec bundle (CONTRIBUTING's rules). R1 still travels alone.
+- The rehearsal and the live checks are 138b H6's (3-4 h plus the operator's time), counted in 138b.
+- Writing the evidence lines for the rows already covered is about 2-4 h of a builder's time (about 34 rows: 22 on main, row 27 among them, and 12 by 138a slices; OQ-5 decided: a recorded check is enough for the 22 rows on main where no test exists). It is not in the figures above. It falls in T1, or in whichever pull request adds the lines.
+- A1-C3 may travel with C2, O1 and T1 as one same-spec bundle (CONTRIBUTING's rules). R1 still travels alone.
 
 ### 12.7 Notes on spec 138b's text (not edited here: one spec per pull request)
 
-1. **138b §2.6 item 1 and §6 P9** describe chat `/attest` as "the console's `xenia.attest.prepare` and `xenia.attest.decide`, with its code", and say no CLI command covers it. The console's `/attest` is `delphi kb attest`, on main (§12.1 item 3). The `xenia.attest.*` card is `/xenia`'s, row 25. This amendment follows the console: chat `/attest` is the key-fact check. 138b's build is unaffected (it builds nothing for row 27; OD-6).
-2. **138b §2.6 item 3** names `delphi validation` as row 28's terminal fallback. It does not reach held research (§12.1 item 4). This amendment names chat `/validate` instead.
+Decided (OQ-6, "1020 decisions as recommended", 2026-12-05): these are corrected in 138b by an erratum, sent as its own pull request on 138b after this amendment.
 
-Decided (OQ-6, "1020 decisions as recommended", 2026-12-05): both are corrected in 138b by a one-line erratum, sent as its own pull request on 138b after this amendment.
+1. **138b §2.6 item 1 and §6 P9** describe chat `/attest` as "the console's `xenia.attest.prepare` and `xenia.attest.decide`, with its code", and say no CLI command covers it.
+   - The console's `/attest` is `delphi kb attest`, on main (§12.1 item 3). The `xenia.attest.*` card is `/xenia`'s, row 25.
+   - This amendment follows the console: chat `/attest` is the key-fact check.
+   - 138b's build is unaffected: it builds nothing for row 27 (OD-6).
+2. **138b §2.6 item 3** names `delphi validation` as row 28's terminal fallback. It does not reach held research (§12.1 item 4). This amendment names chat `/validate` instead.
+3. **138b §4 item 3** lists rows 34, 35 and 37 among the rows a halt at the checkpoint leaves open. P3, which closes them, comes before the checkpoint (§12.4 item 1).
+4. **138b §1 and H6** say `private` is needed for five of the six no-fallback rows. Row 33's Choose opens the Council's decision through `app.decision_get`, under `private`, so it is six of six (§12.3 item 2).
+5. **138b §2.3 C1** should name `settings_narrow::allowed` as the one function behind `SETTINGS_FROM_APP`, shared with chat (§12.5 item 3).
 
 ### 12.8 Acceptance criteria (146-A1)
 
-14. **AC-14 (`/settings` and `/pace` at a terminal):** each form sends the console's method and parameters (§12.1 item 2); a change is printed once, from the daemon's event; `reset <role>` sends `role_tier.<role>` = `default`; without the seat each change is refused with spec 136's words. For each off-list setting of §12.2, a change made at a terminal reads back through `settings.get`. Tests: `chat::tests::spec_146_ac_14_settings_and_pace_send_the_consoles_calls` (a table of forms), `chat_line.rs::spec_146_ac_14_each_off_list_setting_changed_at_a_terminal_reads_back`.
-15. **AC-15 (narrowing from a pipe):** with standard input not a terminal, only `reduce_motion`, `pace` toward `frugal` from the current value, and `/solo on` are sent. `frugal` → `balanced`, `balanced` → `sprint`, `role_tier.*`, `reset`, `accept`, `dismiss`, `mission_budget_usd` and `/solo off` are refused with one line, and nothing changes. Chat and 138b C1 decide through the one function `settings_narrow::allowed`. Tests: `settings_narrow::tests::spec_146_ac_15_only_moves_toward_frugal_and_the_listed_keys`, `chat::tests::spec_146_ac_15_from_a_pipe_only_narrowing_moves_are_sent`, `chat_line.rs::spec_146_ac_15_a_piped_pace_sprint_is_refused_and_nothing_changes`.
-16. **AC-16 (`/attest`):** `/attest [<page-id>]` prints the cards `delphi kb attest --list` prints for the same library. `y` and `n` confirm or reject through the same library calls. Both are refused from a pipe and inside an agent seat. Card text passes `chat::flat`. No process is started (`spawn_sites.toml` unchanged) and no daemon method is called. Tests: `chat::tests::spec_146_ac_16_attest_lists_what_kb_attest_lists`, `chat::tests::spec_146_ac_16_attest_answers_are_refused_from_a_pipe_and_inside_an_agent_seat`, and the existing `crates/delphi/tests/spawn_sites.rs`.
-17. **AC-17 (`/validate`):** `list`, `pass`, `ratify <n…>` and `discard <n…>`, with `project=<name>`, send the console's calls. A number not in the last list of the same project is refused. The acts are refused from a pipe. Titles and URLs pass `chat::flat`. Tests: `chat::tests::spec_146_ac_17_validate_sends_the_consoles_calls`, `chat_line.rs::spec_146_ac_17_a_held_entry_is_ratified_by_its_number_and_is_noted_not_validated`.
-18. **AC-18 (the ledger's form):** the ledger has a line for every row of section 5.1. Each line's status is one that row's section 5.1 entry (as amended) allows. A closed line names evidence of its kind (§12.3 item 1): a pull request and a test name for a slice, or a command and a test or recorded check for `terminal`. Test: `parity_ledger.rs::spec_146_ac_18_the_ledger_has_every_row_and_evidence_of_its_kind`.
-19. **AC-19 (the six rows need a rehearsal pass):** rows 19, 33, 36, 39, 46 and 51 are closed only with a rehearsal line holding `pass`, the date, `delphi --version`, the app's version, `private: yes|no` and how `private` was given. A `fail`, a `not run`, or `private: no` on any of the five rows that need it keeps the row open. Row 19's line names a non-Council raised decision. Test: `parity_ledger.rs::spec_146_ac_19_a_no_fallback_row_closes_only_on_a_rehearsal_pass_with_private_recorded`.
-20. **AC-20 (R1 refuses an open gate):** R1's pull request adds a test that fails when any ledger row is open, when T1's AC-11 table is missing, or when the `day-trial:` line is absent or not `pass`. Test: `parity_ledger.rs::spec_146_ac_20_no_row_is_open_and_the_day_trial_passed`, in R1's CI, then checked by the operator at the terminal.
-21. **AC-21 (a halt reclasses nothing):** a ledger with a `halt:` line keeps §12.4's rows open. A ledger line may say `terminal` or `dropped` only where section 5.1, as amended, does. Test: `parity_ledger.rs::spec_146_ac_21_a_row_is_terminal_or_dropped_only_where_the_spec_says_so`.
+14. **AC-14 (`/settings` and `/pace` at a terminal):**
+    - Each form sends the console's method and parameters (§12.1 item 2).
+    - A change is printed once, from the daemon's event.
+    - `reset <role>` sends `role_tier.<role>` = `default`.
+    - Without the seat, each change is refused with spec 136's words.
+    - For each off-list setting of §12.2, a change made at a terminal reads back through `settings.get`.
+    - Proposal text is drawn through `chat::flat`.
 
-Verification: each criterion by the tests named, run by CI's Linux integration job (`chat_line.rs` is a pty test) and the workspace tests. AC-19 and AC-20 also take the operator's check at R1.
+    Tests: `chat::tests::spec_146_ac_14_settings_and_pace_send_the_consoles_calls` (a table of forms), `chat::tests::spec_146_ac_14_a_proposal_reason_cannot_draw_a_fake_prompt`, `chat_line.rs::spec_146_ac_14_each_off_list_setting_changed_at_a_terminal_reads_back`.
+15. **AC-15 (one narrowing function):**
+    - `settings_narrow::allowed` permits `reduce_motion`, `pace` toward `frugal` from the current value, and `solo` on, and refuses every other move: `frugal` → `balanced`, `balanced` → `sprint`, `role_tier.*`, `reset`, `mission_budget_usd`, `solo` off, and any unlisted key.
+    - Chat and 138b C1 decide through it.
 
-**Authority (146-A1).** No widening. A1-C3's commands call console-scope methods the console calls today, from the operator's terminal holding the seat, or the library calls `delphi kb attest` makes at a terminal. Two narrowings are added, both of the OD-4 kind: settings and pace changes from a pipe are cut to 138b C1's list, and `/attest` and `/validate` acts are refused from a pipe. This is **hardening, not a boundary**: a script can still reach the daemon's console scope with a console token. No new process-start site, daemon method, app method or grant. The gate changes (§12.3) only add conditions to R1.
+    Tests: `settings_narrow::tests::spec_146_ac_15_only_moves_toward_frugal_and_the_listed_keys`, `chat_line.rs::spec_146_ac_15_a_piped_pace_sprint_is_refused_and_nothing_changes`.
+16. **AC-16 (`/attest`):**
+    - `/attest [<page-id>]` prints the cards `delphi kb attest --list` prints for the same library.
+    - `y` and `n` confirm or reject through the same library calls, and are refused from a pipe and inside an agent seat.
+    - Card text passes `chat::flat`.
+    - No process is started (`spawn_sites.toml` unchanged) and no daemon method is called.
+
+    Tests: `chat::tests::spec_146_ac_16_attest_lists_what_kb_attest_lists`, `chat::tests::spec_146_ac_16_attest_answers_are_refused_from_a_pipe_and_inside_an_agent_seat`, and the existing `crates/delphi/tests/spawn_sites.rs`.
+17. **AC-17 (`/validate`):**
+    - `list`, `pass`, `ratify <n…>` and `discard <n…>`, with `project=<name>`, send the console's calls.
+    - A number not in the last list of the same project is refused.
+    - The acts are refused from a pipe and inside an agent seat.
+    - Titles and URLs pass `chat::flat`.
+
+    Tests: `chat::tests::spec_146_ac_17_validate_sends_the_consoles_calls`, `chat::tests::spec_146_ac_17_validate_acts_are_refused_inside_an_agent_seat`, `chat_line.rs::spec_146_ac_17_a_held_entry_is_ratified_by_its_number_and_is_noted_not_validated`.
+18. **AC-18 (the ledger's form, in the lint):** `delphi lint` (`check_parity_ledger`) fails when any of these holds:
+    - a row of section 5.1 has no ledger line;
+    - a line's status is not one that row's section 5.1 entry, as amended, allows;
+    - a closed line lacks evidence of its kind (§12.3 item 1);
+    - a named test is not found as a function under `crates/`, `app/test` or `ui/test`, or is `#[ignore]`d or skipped;
+    - a cited tracker row's state is not `built` or `merged`;
+    - T1's AC-11 table is not in the ledger.
+
+    Tests: `lint::tests::spec_146_ac_18_the_ledger_has_every_row_and_evidence_of_its_kind`, `lint::tests::spec_146_ac_18_a_missing_or_ignored_test_or_an_unbuilt_tracker_row_fails`. The check runs on CI's fast path for every ledger edit.
+19. **AC-19 (the rehearsal):**
+    - Rows 19, 33, 36, 39, 46 and 51 are closed only with a rehearsal line holding `pass`, the date, `delphi --version`, the app's version, `private: yes` and how it was given, and a non-empty `operator-said:`.
+    - Row 19's line also records a non-Council raised decision, one `app.digest_answer` item, one `app.digest_review` item, and `review: yes|no`. Row 33's line records a Choose.
+    - The 138a rows need their H6 item-1 live check recorded as passed.
+    - A `fail`, a `not run`, `private: no`, or a missing `operator-said:` keeps the row open.
+
+    Tests: `lint::tests::spec_146_ac_19_a_no_fallback_row_closes_only_on_a_rehearsal_pass_with_the_operators_words`, `lint::tests::spec_146_ac_19_a_138a_row_needs_its_live_check`.
+20. **AC-20 (R1 refuses an open gate):**
+    - When `ui/` no longer exists, `check_parity_ledger` fails on any open row, a missing AC-11 table, or a `day-trial:` line that is absent, not `pass`, or without `operator-said:`.
+    - R1's own CI therefore fails on an open gate, and the operator checks it at the terminal.
+
+    Tests: `lint::tests::spec_146_ac_20_without_ui_an_open_row_or_a_missing_day_trial_fails`, then R1's CI.
+21. **AC-21 (a halt reclasses nothing):**
+    - The statuses each row may take are read from `specs/146` itself (section 5.1 and §12.2), not from a list in code.
+    - A ledger with a `halt:` line keeps §12.4's rows open.
+    - A line may say `terminal` or `dropped` only where the spec does.
+
+    Test: `lint::tests::spec_146_ac_21_a_row_is_terminal_or_dropped_only_where_the_spec_says_so`.
+22. **AC-22 (the pipe rule over existing commands):**
+    - With standard input not a terminal, each act of §12.5 item 6 is refused with one line, and nothing is sent.
+    - A lower `/budget`, `/permissions revoke`, a `/ratify` reject, `/solo on`, a `/decisions` revert and every reading form are sent.
+    - At a terminal or a pty, all are sent as before.
+
+    Tests: `chat::tests::spec_146_ac_22_from_a_pipe_each_widening_act_is_refused_and_nothing_is_sent` (a table, bare `/solo` included), `chat_line.rs::spec_146_ac_22_a_piped_permissions_set_is_refused_and_the_mode_is_unchanged`.
+
+**Verification.** AC-14 to AC-17 and AC-22 are verified by the tests named, run by CI's Linux integration job (`chat_line.rs` is a pty test) and the workspace tests. AC-18 to AC-21 are verified by `delphi lint`'s unit tests in the workspace run, and by the lint itself on every pull request, fast path included. AC-19 and AC-20 also take the operator's check at R1.
+
+**Authority (146-A1).** No widening.
+- A1-C3's new commands call console-scope methods the console calls today, from the operator's terminal holding the seat, or the library calls `delphi kb attest` makes at a terminal.
+- It adds narrowings, all of the OD-4 kind. From a pipe, every seat-only act that widens is refused (§12.5 item 6), and the same moves are refused inside an agent seat (§12.5 item 7).
+- **These are hardening, not a boundary:**
+  - the pipe check passes for any process whose standard input is a terminal, a pseudo-terminal included;
+  - the agent-seat check is a confirmation that a command can unset;
+  - a script can reach the daemon's console scope with a console token directly.
+- No new process-start site, daemon method, app method or grant, and no change to `.github/`.
+- The `operator-said:` field is the operator's words, verbatim, and an agent never writes one. Like `--operator-said`, it is a record of attribution and not proof of it: the lint checks that it is present, not who wrote it.
+- The gate changes (§12.3) only add conditions to R1.
 
 ### 12.9 Decisions for the operator
 
-**Decided** by the operator on 2026-12-05, all seven as recommended: "1020 decisions as recommended". The amendment itself stays **PROPOSED**: OQ-7 puts one red-team read before approval.
+**Decided** by the operator on 2026-12-05, all seven as recommended: "1020 decisions as recommended". The amendment itself stays **PROPOSED**: OQ-7 puts one red-team read before approval, and that read's findings are folded in (§12.11).
 
-- **OQ-1, decided:** chat `/settings` and `/pace` apply 138b C1's narrowing only from a pipe (where OD-4 applies). At a terminal they send the console's full set (§12.5 item 3).
-- **OQ-2, decided:** `/validate` is in A1-C3 (about 1 h). Row 28's terminal fallback is chat `/validate` (§12.2, §12.5 item 5).
-- **OQ-3, decided:** chat `/attest` is built in A1-C3 (under 1 h). Row 27 is `terminal` through both `delphi kb attest` and chat `/attest` (§12.5 item 4).
-- **OQ-4, decided:** the evidence is kept in the parity ledger with form tests (§12.3 item 4, AC-18 to AC-21). It is not only a table in R1's pull request.
-- **OQ-5, decided:** for the 22 rows covered on main (`app (main)`, `terminal` and chat as it exists, row 27 included), a recorded check (date, `delphi --version`, command, outcome) is enough evidence where no test exists. Rows closed by a slice (138a, 138b, 146) need a named test (§12.3 item 1).
-- **OQ-6, decided:** 138b §2.6 items 1 and 3 and §6 P9 are corrected by a one-line erratum, sent as its own pull request on 138b after this amendment (§12.7).
-- **OQ-7, decided:** one red-team read of this amendment before the operator's approval. **Red-team read requested 2026-12-05; approval follows.**
+- **OQ-1, decided:** chat `/settings` and `/pace` apply 138b C1's narrowing only from a pipe (and, as a confirmation, inside an agent seat). At a terminal they send the console's full set (§12.5 items 3, 6, 7).
+- **OQ-2, decided:** `/validate` is in A1-C3. Row 28's terminal fallback is chat `/validate` (§12.2, §12.5 item 5).
+- **OQ-3, decided:** chat `/attest` is built in A1-C3. Row 27 is `terminal` through both `delphi kb attest` and chat `/attest` (§12.5 item 4).
+- **OQ-4, decided:** the evidence is kept in the parity ledger and checked. After the red-team read, the checks are in `delphi lint` rather than a cargo test (§12.3 item 5).
+- **OQ-5, decided:** for the 22 rows covered on main (`app (main)`, `terminal` and chat as it exists, row 27 included), a recorded check is enough evidence where no test exists. Rows closed by a slice (138a, 138b, 146) need a named test (§12.3 item 1).
+- **OQ-6, decided:** 138b is corrected by an erratum, sent as its own pull request on 138b after this amendment (§12.7, now five items).
+- **OQ-7, decided:** one red-team read of this amendment before the operator's approval. **Red-team read requested 2026-12-05; approval follows.** The read is done (§12.11), and the operator's approval is next.
 
 The questions as they were put:
 
@@ -596,8 +793,42 @@ The questions as they were put:
 
 ### 12.10 What is not verified
 
-1. The facts of §12.1 were read from the code on main at 8913ed0c and not run. `delphi kb attest`'s list output was read from `kb_extract::attest_cmd`, not printed.
-2. Whether `pending.ratify` needs more than the console sends, and whether `settings.get` carries `pace` (C-B1, C-B2).
-3. Row 49's terminal path (C-B3).
-4. The hours, which follow 138b §2.6's 3-5 h for the three commands and are not measured.
-5. That about 34 rows' evidence can be written in 2-4 h (OQ-5, decided: recorded checks for the 22 rows covered on main).
+1. The facts of §12.1 were read from the code on main at 8913ed0c, not run. `delphi kb attest`'s list output was read from `kb_extract::attest_cmd`, not printed.
+2. Row 49's terminal path (C-B3), and how chat reads the budget for the pipe rule (C-B4).
+3. The hours. The three commands follow 138b §2.6's 3-5 h; the pipe rule and the lint check are estimates, not measured.
+4. That about 34 rows' evidence can be written in 2-4 h (OQ-5, decided: recorded checks for the 22 rows covered on main).
+5. That the lint can find a named test in `app/test` and `ui/test` (TypeScript test titles) as reliably as a Rust function name. T1 writes the matcher and states its limits.
+6. **The ledger's folder.** 146's front matter names `source_mission: 2026-11-22-app-control-plane`, and no such folder exists on main. The ledger goes in `missions/2026-12-03-app-control-plane-138a/`, the mission folder that holds 138a's and 138b's Council records. The front matter is not changed here.
+
+### 12.11 Review
+
+**Red-team read of fecf9d58, 2026-12-05.** A single red-team seat read §12. Verdict: no P0, "approve with these P1 edits". All findings below were folded in.
+
+- **P1:**
+  1. Ledger edits take the fast path, so a cargo test would never run on them: the checks moved into `delphi lint` (§12.3 item 5, AC-18 to AC-21), with no `.github/` change.
+  2. An `operator-said:` field is required on every rehearsal `pass` and on `day-trial:`; agents never write it (§12.3 items 2, 4, 6; AC-19, AC-20).
+  3. AC-18 checks that each named test exists and is not ignored, and that each cited tracker row is `built` or `merged`.
+  4. One pipe rule covers every seat-only act that widens, marked as a change to existing chat behaviour; A1-C3's hours rose from 4-6 to 6-8 (§12.5 item 6, AC-22).
+  5. The agent-seat check (with `DELPHI_SEAT`) covers the `/validate` acts and the refused settings and pace moves, called a confirmation (§12.5 item 7).
+  6. Row 19's rehearsal answers one `app.digest_answer` item and one `app.digest_review` item, and records `review` (§12.3 item 2).
+- **P2:**
+  - Slice rows' evidence is the slice's own test.
+  - The 138a rows need H6 item 1's live checks.
+  - Row 33 needs a Choose, so six of six rows need `private`.
+  - The halt list for rows 34, 35 and 37 is fixed, and the 138b error is listed for the erratum.
+  - T1's AC-11 table goes in the ledger.
+  - AC-21 reads the allowed statuses from the spec.
+  - The Authority text names the pty case.
+  - `/settings` proposals go through `chat::flat`.
+  - A bare `/solo` from a pipe is refused and tested.
+  - The decisions pane's other acts are row 66: `decision.confirm` is covered, and the other three are dropped by name.
+- **P3:**
+  - §2.1 item 5 now follows §12.3's wording.
+  - Row 36's `delphi sessions --export` option is marked and weighed: not taken, with the reason given.
+  - The `/solo` change is marked.
+  - `settings_narrow::allowed` is added to the erratum list.
+  - The `/attest` pipe refusal is noted to add little.
+  - C-B1 and C-B2 are answered.
+  - The ledger's folder is checked against `source_mission`.
+
+Nothing from the read was left out.
