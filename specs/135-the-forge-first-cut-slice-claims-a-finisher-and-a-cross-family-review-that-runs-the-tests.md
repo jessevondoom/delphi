@@ -801,7 +801,7 @@ The operator's words, 2026-12-05: "we should add a small skill reminding agents 
 
 ### 17.2 The skill
 
-`skills/cross-session-coordination/SKILL.md`, text only, on the lists of the roles that build, run cargo or merge: `builder`, `orchestrator`, `investigator`. It says when to use it (before a heavy build, before touching another session's files or specs, on finding another session, when a change is needed in another workstream) and gives, as defaults the two sides may change by agreement:
+`skills/cross-session-coordination/SKILL.md`, text only, complementing the forge block and coordination notes of §16 (135-A2), which make the same facts visible to every session once built (B1, B2); the skill names no `forge note` command until B1 merges, as a skill must not name a command that does not exist (§15.9, P4). It is on the lists of the roles that build, run cargo or merge: `builder`, `orchestrator`, `investigator`. It says when to use it (before a heavy build, before touching another session's files or specs, on finding another session, when a change is needed in another workstream) and gives, as defaults the two sides may change by agreement:
 
 1. **Resources:** the load protocol of 17.1.
 2. **Conflicts:** claim the slice (`delphi forge claim`), check claims and open pull requests first, announce the specs and files owned, keep off the other's, one `delphi merge` at a time.
@@ -815,7 +815,7 @@ The operator's words, 2026-12-05: "we should add a small skill reminding agents 
 | Option | For | Against | Chosen |
 | :-- | :-- | :-- | :-- |
 | A skill (this) | cheap, reaches every role that builds, no new authority | advice only: nothing enforces it | yes |
-| A Delphi tool or command for messages between sessions | could record agreements | new code and a new channel whose messages must never carry authority; the hosts already have one | no, not now |
+| A Delphi tool or command for messages between sessions | could record agreements | that is §16's notes (B1, fixed kinds about one's own work, by design never a request); the requests and agreements of this skill go over the host's own channel between sessions | no: §16 covers the facts, this skill the conduct |
 | A line in `AGENTS.md` only | read by every agent in this repository | a gate-adjacent file, too short for the protocol, and absent outside this repository | no |
 
 ### 17.4 Authority
@@ -824,14 +824,14 @@ Text only. No tool, command, permission or role scope changes; the three roles g
 
 ### 17.5 Acceptance criteria
 
-- **AC-71:** `delphi check skill skills/cross-session-coordination` passes; `delphi lint --repo .` reports no finding for it (`skill-roles`, `skill-done-when`).
-- **AC-72:** `docs/reference/catalog.md` matches `delphi docs catalog`, the worker files match `delphi docs ecosystem`, and the full-pack goldens of the changed roles are regenerated (`DELPHI_BLESS_PACKS=1`).
+- **AC-94:** `delphi check skill skills/cross-session-coordination` passes; `delphi lint --repo .` reports no finding for it (`skill-roles`, `skill-done-when`).
+- **AC-95:** `docs/reference/catalog.md` matches `delphi docs catalog`, the worker files match `delphi docs ecosystem`, and the full-pack goldens of the changed roles are regenerated (`DELPHI_BLESS_PACKS=1`).
 
 ### 17.6 Slices
 
 | Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | :-- | :-- |
-| C1 | AC-71, AC-72 | this section, `compiled/`, `skills/cross-session-coordination/SKILL.md`, `skills/CATALOG.md`, `agents/{builder,orchestrator,investigator}/AGENT.md`, `docs/reference/catalog.md`, the worker files, the pack goldens, `missions/2026-10-23-foundational-design/tracker/135/C1.md` | 1-2 | none | none (approved 2026-12-05) |
+| C1 | AC-94, AC-95 | this section, `compiled/`, `skills/cross-session-coordination/SKILL.md`, `skills/CATALOG.md`, `agents/{builder,orchestrator,investigator}/AGENT.md`, `docs/reference/catalog.md`, the worker files, the pack goldens, `missions/2026-10-23-foundational-design/tracker/135/C1.md` | 1-2 | none | none (approved 2026-12-05) |
 
 ### 17.7 What is not verified
 
