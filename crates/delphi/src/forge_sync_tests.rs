@@ -255,6 +255,36 @@ fn ac63_a_code_conflict_stays_in_progress_with_the_settled_files_staged_and_cont
     assert_eq!(git(&f.work, &["rev-list", "--count", "HEAD^2..HEAD^1"]), "1");
 }
 
+/// Seen live on #965, #969, #985 and #987: `origin/main` moved between the start and `--continue`, and `--continue` compared
+/// the result against the new `origin/main`, so files only main had changed since were reported as the resolution's.
+#[test]
+fn ac63_continue_compares_against_the_parent_it_merged_not_a_main_that_moved_since() {
+    let f = fixture();
+    diverge(&f, |d| write(d, "README.md", "the branch's readme\n"), |d| write(d, "README.md", "main's readme\n"));
+    let (res, _) = run(&f, None, Mode::Start, false, None);
+    assert_eq!(res.code, 1, "{:?}", res.error);
+    let merged = res.merged.clone();
+    assert!(merging(&f));
+    // Another pull request merges into main meanwhile, and this worktree fetches it.
+    let other = f._t.path().join("other");
+    git(f._t.path(), &["clone", "-q", f.origin.to_str().unwrap(), other.to_str().unwrap()]);
+    for (k, v) in [("user.name", "t"), ("user.email", "t@t"), ("commit.gpgsign", "false")] {
+        git(&other, &["config", k, v]);
+    }
+    write(&other, "NOTES.md", "only main changed this\n");
+    commit(&other, "a later pull request merged");
+    git(&other, &["push", "-q", "origin", "HEAD:main"]);
+    git(&f.work, &["fetch", "-q", "origin"]);
+    assert_ne!(git(&f.work, &["rev-parse", "origin/main"]), merged, "the fake main moved mid-sync");
+    write(&f.work, "README.md", "the branch's readme, merged with main's\n");
+    let (c, _) = run(&f, None, Mode::Continue, false, None);
+    assert_eq!(c.code, 0, "{:?}", c.error);
+    assert!(c.committed);
+    assert!(!c.notes.iter().any(|n| n.contains("NOTES.md")), "a file only main changed is not the resolution's: {:?}", c.notes);
+    assert!(c.notes.iter().any(|n| n.contains("README.md")), "the real resolution is still said: {:?}", c.notes);
+    assert_eq!(git(&f.work, &["rev-parse", "HEAD^2"]), merged, "the merge commit's second parent is the commit sync fetched");
+}
+
 #[test]
 fn ac63_abort_undoes_only_a_merge_sync_started() {
     let f = fixture();

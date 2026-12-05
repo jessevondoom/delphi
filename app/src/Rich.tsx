@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from './bridge.ts';
 import { drawDiagram, isMermaid, type Drawn } from './diagram.ts';
 import { anchorOf, pieces } from './ency.ts';
+import { escapeHidden } from './inert.ts';
 import { isWeb, parse, plain, resolvePath, type Block, type Inline } from './md.ts';
 
 /** Where a piece of Markdown came from, so its links and pictures can be followed. Without it they are shown, not followed. */
@@ -262,7 +263,9 @@ function Blocks({ blocks, ctx, top = false }: { blocks: Block[]; ctx: RichContex
   );
 }
 
-/** Markdown drawn as elements made from data. Every piece of the text ends in a text node; none of it is parsed as HTML. */
+/** Markdown drawn as elements made from data. Every piece of the text ends in a text node; none of it is parsed as HTML. Its
+ * bidirectional and control characters are shown escaped before it is parsed, so a diagram, a link or a heading cannot hide or
+ * reorder text either (spec 138a AC-5). */
 export function Rich({ text, ctx = {} }: { text: string; ctx?: RichContext }) {
-  return <div className="rich"><Blocks blocks={parse(text)} ctx={ctx} top /></div>;
+  return <div className="rich"><Blocks blocks={parse(escapeHidden(text))} ctx={ctx} top /></div>;
 }

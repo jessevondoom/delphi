@@ -38,6 +38,7 @@ Sources: git 2.40.0 manual pages read on the machine that wrote this (`git-merge
 - One worktree, one branch. Work only in your own worktree; never touch another.
 
 ## Look before touching
+0. In this repository, run `delphi forge sync` in your worktree. It merges `main` in, settles `compiled/`, `docs/reference/` and your own tracker file by rule, regenerates, and leaves only code conflicts for you. Resolve those by the table below, then `delphi forge sync --continue` (`--abort` undoes a merge it started; `--push` pushes the merge commit; `specs/135` §15.3). The steps below are for other repositories, or for when sync cannot run.
 1. `git fetch origin`, then dry-run: `git merge-tree --write-tree HEAD origin/<base>`. It changes neither work tree nor index. Exit 0 is clean, 1 is conflicted, anything else is an error. Do not read an empty file list as clean; read the exit status (git-merge-tree(1), OUTPUT; tested on git 2.40.0: a conflicting pair exited 1, a clean pair exited 0). Add `--name-only` for just the paths.
 2. Merge for real: `git merge origin/<base>`. List the unmerged paths with `git diff --name-only --diff-filter=U`; see each side's commits with `git log --merge -p -- <path>`.
 3. Optional: `git config merge.conflictStyle zdiff3` (this worktree only) shows the original text between `|||||||` and `=======`, which makes it clear what each side changed (git-config(1) `merge.conflictStyle`; `zdiff3` needs git 2.35 or later).
@@ -48,6 +49,7 @@ Conflicts this repository has actually had. Resolve, then run the gates (below) 
 
 | Situation | Do | Never |
 | :-- | :-- | :-- |
+| Any conflict in this repository | `delphi forge sync`, then resolve only what it lists | Hand-merge a generated file |
 | Two branches both appended to the end of one file, e.g. a ledger or a list (slices are not one: each is its own tracker file, lesson topic `tracker`) | Keep both additions, in order. A table row stays directly under its own table, with no blank line or text between rows. | Keep one side; leave a row stranded below prose. |
 | A module or import list, e.g. `crates/delphi-engine/src/lib.rs` | Keep both `mod` / `use` lines (sorted as the file sorts them), then build. | Keep one side, or leave markers in. |
 | A generated file: `docs/reference/*` and anything else AGENTS.md lists as generated | Take either side to clear the markers, then regenerate with the AGENTS.md commands (`docs cli`, `docs man`, `docs catalog`) and commit the regenerated output. | Hand-merge the text. |

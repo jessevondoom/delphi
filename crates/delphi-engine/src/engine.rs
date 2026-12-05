@@ -2502,6 +2502,10 @@ impl Engine {
         if sc.read_noted {
             return Ok(tool_result_error(crate::host_noted::READ_REFUSAL));
         }
+        // `specs/058` §23.2 R4: a mission opened in a held folder is read-only for its seats too: only the reading tools answer.
+        if !tools::SEAT_READING_TOOLS.contains(&name) && matches!(crate::scope::mission_scope_of(&self.ws.dir, &sc.m.dir), crate::scope::MissionScope::Held(_)) {
+            return Ok(tool_result_error(crate::scope::HELD_MISSION_LINE));
+        }
         // `specs/062` §6.5 item 3: a help task's reading budget. The refusal is code, not left to the model.
         let budget_key = crate::help_reading::counts(name).then(|| readonly_key(&sc.m.id, &sc.task_id));
         if let Some(k) = &budget_key {
@@ -5555,7 +5559,8 @@ mod tests {
         const PA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let f = setup(vec![Step::text("ok"), Step::text("ok")], 5.0, |_| {});
         let ws = f.engine.ws.dir.clone();
-        std::fs::write(ws.join("local/projects.json"), json!({"schema": 1, "projects": {PA: {"project_id": PA, "root": "/nowhere"}}}).to_string()).unwrap();
+        // specs/058 A11 (R4): the root exists; a stamped project whose root is gone (it moved) loads no layer.
+        std::fs::write(ws.join("local/projects.json"), json!({"schema": 1, "projects": {PA: {"project_id": PA, "root": f.root}}}).to_string()).unwrap();
         let ctx = ws.join("local/projects").join(PA).join("context");
         std::fs::create_dir_all(&ctx).unwrap();
         std::fs::write(ctx.join("conv.md"), "Use tabs in this project.").unwrap();

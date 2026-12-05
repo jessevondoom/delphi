@@ -525,7 +525,14 @@ fn row_findings(ws: &Path, sessions: &BTreeSet<String>, mask: &dyn Fn(&str) -> S
     let mut out = Vec::new();
     for m in missions {
         let dir = delphi_core::sessions::dir(ws, &m);
-        if crate::scope::mission_scope(ws, &dir).is_some_and(|p| private.contains(p.as_str())) {
+        // `specs/058` §23.2 R4 (red-team P0-1): the typed stamp, so a private project whose root is gone stays private, and a held
+        // mission's findings are seeded nowhere.
+        let skip = match crate::scope::mission_scope_of(ws, &dir) {
+            crate::scope::MissionScope::Project(p) => private.contains(p.as_str()),
+            crate::scope::MissionScope::Held(_) => true,
+            crate::scope::MissionScope::None => false,
+        };
+        if skip {
             continue;
         }
         let mut files: Vec<String> = std::fs::read_dir(dir.join("findings")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| n.ends_with(".md")).collect();
@@ -1403,5 +1410,28 @@ mod tests {
         // Today's predicate holds nothing, and changes nothing.
         let today = seed_page("Tides", &seed, &NoHeldText).unwrap();
         assert!(today.body.contains(&quote_a) && !today.body.contains(SHORTENED));
+    }
+
+    /// specs/058 A11 (red-team P0-1): a private project whose root is gone stays private, and a held mission's findings are seeded
+    /// nowhere; a home-only mission's finding still is.
+    #[test]
+    fn a_private_project_whose_root_is_gone_and_a_held_mission_seed_no_findings() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("ws");
+        const X: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        std::fs::write(ws.join("local/projects.json"), serde_json::json!({"schema": 1, "projects": {X: {"project_id": X, "root": t.path().join("gone"), "display_name": "x", "private": true}}}).to_string()).unwrap();
+        for (m, stamp, word) in [("mx", Some(X.to_string()), "privatequoll"), ("mh", Some(format!("held:{X}")), "heldquoll"), ("mo", None, "homequoll")] {
+            let dir = delphi_core::sessions::dir(&ws, m);
+            std::fs::create_dir_all(dir.join("findings")).unwrap();
+            if let Some(s) = stamp {
+                std::fs::write(dir.join("scope"), s).unwrap();
+            }
+            std::fs::write(dir.join("findings/f.md"), format!("---\ntitle: F\nstatus: active\n---\n# F\n\nThe {word} finding.\n")).unwrap();
+        }
+        let sessions: BTreeSet<String> = ["mx", "mh", "mo"].iter().map(|s| s.to_string()).collect();
+        let text: String = row_findings(&ws, &sessions, &|s: &str| s.to_string()).iter().map(|s| s.text.clone()).collect();
+        assert!(text.contains("homequoll"), "{text}");
+        assert!(!text.contains("privatequoll") && !text.contains("heldquoll"), "{text}");
     }
 }

@@ -522,6 +522,16 @@ fn need_console(ctx: &CallContext) -> Result<(), RpcError> {
     }
 }
 
+/// `specs/058` §23.2 R4: the `host.*` methods that answer from a held folder (or a mission opened in one): the daemon side of the read
+/// allowlist in `mcp_host::HELD_ALLOWED`. Every other `host.*` method, one added later included, is refused with the held line.
+/// `host.search_kb` reads the home layer and the shared knowledge base as a home-only session does (`host_noted::host_scope` gives no
+/// project there); the others read a job or record this session already owns.
+pub(crate) const HOST_HELD_READS: [&str; 9] = ["host.search_kb", "host.handoff_get", "host.recall_sessions", "host.help_result", "host.council_status", "host.council_result", "host.research_status", "host.research_result", "host.ask_result"];
+/// `host.*` methods that take no caller and write nothing, so the held check neither can nor needs to run: `host.council_frame`
+/// computes a Council's frame from its arguments and the carriers alone (no mission, no file). The MCP server still refuses its tool in
+/// a held folder (`mcp_host::HELD_ALLOWED`). Every other method whose caller cannot be parsed is refused before it runs.
+pub(crate) const HOST_NO_CALLER: [&str; 1] = ["host.council_frame"];
+
 fn result_msg(id: &str) -> String {
     format!("`{}` changed after you reviewed it; review it again", id)
 }
@@ -599,10 +609,14 @@ impl EngineService {
         let mission_dir = delphi_core::sessions::dir(&e.ws.dir, id);
         if !mission_dir.exists() {
             if let Some(cwd) = cwd.map(std::path::Path::new).filter(|c| c.is_absolute()) {
-                if let Some(project) = crate::scope::resolve(&e.ws.dir, cwd).project {
-                    // A failed stamp leaves the mission home-only.
-                    if std::fs::create_dir_all(&mission_dir).is_ok() {
-                        let _ = std::fs::write(mission_dir.join("scope"), project.as_str());
+                // `specs/058` §23.2 R4: a mission opened in a held folder is stamped `held:<id>`, never left home-only.
+                if let Some(stamp) = crate::scope::stamp_for(&e.ws.dir, cwd) {
+                    let held = stamp.starts_with(crate::scope::HELD_STAMP);
+                    match std::fs::create_dir_all(&mission_dir).and_then(|()| std::fs::write(mission_dir.join("scope"), &stamp)) {
+                        Ok(()) => {}
+                        // A failed project stamp leaves the mission home-only; a failed held stamp opens nothing.
+                        Err(why) if held => return Err(err(code::FORBIDDEN, format!("this folder is held and its session could not be marked read-only: {why}"))),
+                        Err(_) => {}
                     }
                 }
             }
@@ -1443,6 +1457,24 @@ impl EngineService {
             let _ = tokio::task::spawn_blocking(move || refresh_kb(&w, &hm)).await;
         }
         Ok(reply)
+    }
+
+    /// `specs/058` §23.2 R4: the held line when a `host.*` call that is not a read comes from a held folder or from a mission opened in
+    /// one; `None` otherwise. The folder is asked first, then the mission's stamp, so neither a stamp from before a move nor a relink
+    /// after a held session opened lets that session write. A call whose caller cannot be parsed is left to its method, which refuses it.
+    ///
+    /// Red-team P2: a method that is not a read and whose caller cannot be parsed is refused here (the held check cannot run), so the
+    /// default for a method added later stays deny. Its own parse error is the answer, with the code the method would have given.
+    fn host_held(&self, method: &str, p: &Value) -> Option<RpcError> {
+        if HOST_HELD_READS.contains(&method) || HOST_NO_CALLER.contains(&method) {
+            return None;
+        }
+        let c = match crate::host_rpc::Caller::parse(p) {
+            Ok(c) => c,
+            Err(e) => return Some(host_err(e)),
+        };
+        let ws = &self.engine.ws.dir;
+        crate::scope::held_call(ws, &delphi_core::sessions::dir(ws, &c.mission()), &c.cwd).map(|line| err(code::FORBIDDEN, line))
     }
 
     fn host_project(&self, cwd: &std::path::Path) -> Option<(String, std::path::PathBuf)> {
@@ -2637,6 +2669,9 @@ impl EngineService {
         let (mark_key, mark_cwd) = (c.mission(), c.cwd.to_string_lossy().to_string());
         let mission_id = mark_key.clone();
         let searcher = c.label(p["model"].as_str());
+        // `specs/058` §23.2 R4: from a held folder (or a held or moved session) the search is a read and nothing more: no miss is
+        // logged and no mission is opened to count facts. A private-read mark is still made: it narrows what the session may send.
+        let held = crate::scope::held_call(&ws.dir, &delphi_core::sessions::dir(&ws.dir, &mission_id), &c.cwd).is_some();
         let out = tokio::task::spawn_blocking(move || -> Result<(Value, Vec<String>), String> {
             // Spec 103 M1 (observe only): the entries of this answer that the daemon stored private. They change nothing in the answer.
             let mut private_seen: Vec<String> = Vec::new();
@@ -2762,8 +2797,10 @@ impl EngineService {
             // Only records of missions in the caller's own project (`specs/115`): a record of another project is never returned.
             let council_records: Vec<Value> = if db.is_file() && use_ == crate::host_labels::Use::Explore {
                 let opts = crate::kb::SearchOpts { role: None, limit: limit * 3, zones: Some(vec!["missions"]), include_untrusted: true, ..Default::default() };
-                let own_scope = crate::host_noted::host_scope(&ws.dir, &mission_id, &c.cwd);
-                let same_project = |rel: &str| rel.strip_prefix("missions/").and_then(|r| r.split('/').next()).is_some_and(|mid| crate::council_earlier::visible_to(crate::scope::mission_scope(&ws.dir, &delphi_core::sessions::dir(&ws.dir, mid)).as_ref(), own_scope.as_ref()));
+                // `specs/058` §23.2 R4 (red-team P0-1): visibility by typed stamps, never the layer accessor, so a project whose root is
+                // gone keeps its own scope and a held mission's records are shown to no one.
+                let own_scope = crate::scope::host_visibility(&ws.dir, &delphi_core::sessions::dir(&ws.dir, &mission_id), &c.cwd);
+                let same_project = |rel: &str| rel.strip_prefix("missions/").and_then(|r| r.split('/').next()).is_some_and(|mid| crate::council_earlier::visible_to(&crate::scope::mission_scope_of(&ws.dir, &delphi_core::sessions::dir(&ws.dir, mid)), &own_scope));
                 crate::retrieval::search(&ws.home, &db, &query, opts).map(|r| r.hits).unwrap_or_default().into_iter().filter(|h| same_project(&h.rel_path)).filter_map(|h| crate::council_earlier::record_label(&ws.dir, &h.rel_path).map(|label| (h, label))).take(limit.min(3)).map(|(h, label)| {
                     json!({"layer": "council_records", "pointer": h.pointer, "path": h.rel_path, "heading": h.heading_path, "label": label, "source_type": "external_untrusted", "preview": crate::host_noted::fence(&label, &h.preview)})
                 }).collect()
@@ -2784,7 +2821,9 @@ impl EngineService {
             } else if ["core", "release", "findings", "noted", "kept", "project_results", "project_research", "third_party", "council_records"].iter().all(|g| out[*g].as_array().is_none_or(|a| a.is_empty())) {
                 out["hint"] = json!("nothing found: request_research asks Delphi's scout to look it up in trusted sources and keep what it finds");
                 // `specs/114` §6 item 2: logged with the console's misses, marked with the host that searched. Nothing is researched from it.
-                crate::kb::log_miss(&ws.dir, &query, crate::kb::Searcher::Host(&searcher), 0);
+                if !held {
+                    crate::kb::log_miss(&ws.dir, &query, crate::kb::Searcher::Host(&searcher), 0);
+                }
             }
             Ok((out, private_seen))
         })
@@ -2799,7 +2838,7 @@ impl EngineService {
         // `specs/080` W1.2 (`specs/116` §7 item 1): the facts this answer carried, for the read-count report, by id with the answer's
         // hit count and never the query. A search that carried no fact has nothing to count and opens no mission for it.
         let facts = crate::use_signals::fact_ids(["core", "release", "third_party"].iter().flat_map(|g| out[*g].as_array().into_iter().flatten()).filter_map(|r| r["path"].as_str()));
-        if !facts.is_empty() {
+        if !facts.is_empty() && !held {
             let hits: usize = ["core", "release", "findings", "noted", "kept", "project_results", "project_research", "third_party"].iter().map(|g| out[*g].as_array().map_or(0, |a| a.len())).sum();
             if let Ok(m) = self.mission_at(Some(&mark_key), Some(&mark_cwd)).await {
                 let _ = m.append(EventEnvelope::new(&m.id, crate::use_signals::HOST_READ, json!({"facts": facts, "hits": hits}))).await;
@@ -2904,7 +2943,12 @@ impl EngineService {
         let ask = crate::host_recall::parse(&p).map_err(host_err)?;
         let project = crate::scope::resolve(&ws_dir, &c.cwd).project.map(|id| id.as_str().to_string());
         let (c2, ask2) = (c.clone(), ask.clone());
+        // `specs/058` §23.2 R4: from a held folder (or a held or moved session) the recall reads home only and opens no mission.
+        let held = crate::scope::held_call(&ws_dir, &delphi_core::sessions::dir(&ws_dir, &c.mission()), &c.cwd).is_some();
         let (out, ids) = tokio::task::spawn_blocking(move || crate::host_recall::recall(&ws_dir, &c2, project.as_deref(), &ask2)).await.map_err(|e| err(-32000, e.to_string()))?;
+        if held {
+            return Ok(out);
+        }
         let _gate = self.host_gate.lock().await;
         let m = self.mission_at(Some(&c.mission()), c.cwd.to_str()).await?;
         crate::host_recall::stamp_cwd(&m.dir, &c.cwd);
@@ -2992,8 +3036,13 @@ impl EngineService {
         let m = self.mission(p["mission_id"].as_str()).await?;
         let ws = &self.engine.ws;
         // The project is the one the console's folder belongs to (`cwd`), else the one the mission was stamped with.
-        let from_cwd = p["cwd"].as_str().map(std::path::Path::new).filter(|c| c.is_absolute()).and_then(|c| crate::scope::resolve(&ws.dir, c).project);
-        let project = from_cwd.or_else(|| crate::scope::mission_scope(&ws.dir, &m.dir)).map(|id| id.as_str().to_string());
+        // `specs/058` §23.2 R4: a held folder, or a mission opened in one, carries no project's handoff in, and falls to no other scope.
+        let cwd = p["cwd"].as_str().map(std::path::Path::new).filter(|c| c.is_absolute());
+        if let Some(line) = crate::scope::held_call(&ws.dir, &m.dir, cwd.unwrap_or(std::path::Path::new(""))) {
+            return Err(err(code::FORBIDDEN, line));
+        }
+        let from_cwd = cwd.and_then(|c| crate::scope::resolve(&ws.dir, c).project);
+        let project = from_cwd.or_else(|| match crate::scope::mission_scope_of(&ws.dir, &m.dir) { crate::scope::MissionScope::Project(id) => Some(id), _ => None }).map(|id| id.as_str().to_string());
         let Some((session, env)) = h::read_handoff(&ws.dir, project.as_deref(), p["session"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "no host handoff for this project: a coding tool leaves one with `handoff_put`"));
         };
@@ -5186,8 +5235,11 @@ impl EngineService {
         }
         // A registered project's name sends the research into that project (`specs/058` §13); none means the default scope.
         // With no name, the console's directory decides: inside a registered project the research stays in it.
+        // `specs/058` §23.2 R4: from a held folder, research named to no project does not fall to the default or shared scope.
+        let held = p["cwd"].as_str().map(std::path::Path::new).filter(|c| c.is_absolute()).and_then(|c| crate::scope::held_here(&self.engine.ws.dir, c));
         let named = match self.named_project(&p)? {
             Some(root) => Some(root),
+            None if held.is_some() => return Err(err(code::FORBIDDEN, format!("{} (name a project for the research, or run it from another folder)", held.unwrap_or_default()))),
             None => p["cwd"].as_str().map(std::path::Path::new).filter(|c| c.is_absolute()).and_then(|cwd| {
                 let id = crate::scope::resolve(&self.engine.ws.dir, cwd).project?;
                 crate::scope::project_root(&self.engine.ws.dir, &id)
@@ -5235,8 +5287,23 @@ impl EngineService {
     /// The outcome is written to the requesting mission, with the role that asked, so that role is told at its next span (`specs/058` §22).
     async fn agent_research(&self, mission: &str, topic: &str, by: &str) {
         let ws = &self.engine.ws.dir;
-        let root = crate::scope::mission_scope(ws, &ws.join("local/missions").join(mission)).and_then(|id| crate::scope::project_root(ws, &id));
-        let outcome = self.launch_research(topic.to_string(), root, Some((mission.to_string(), by.to_string())), None, false).await;
+        // The mission's folder in either root (`sessions::dir`; `local/missions/` alone missed a mission under `local/sessions/`).
+        let mission_dir = delphi_core::sessions::dir(ws, mission);
+        // `specs/058` §23.2 R4 (red-team P0-1): routed by the typed stamp. A held mission's research is refused, and so is a project's
+        // whose recorded root is gone: it keeps its own scope and never falls to the shared workspace scope, but there is no folder to
+        // keep its record in. Only a home-only mission (or the default project) runs in the shared scope, as before.
+        let route = match crate::scope::mission_scope_of(ws, &mission_dir) {
+            crate::scope::MissionScope::Held(_) => Err(crate::scope::HELD_MISSION_LINE),
+            crate::scope::MissionScope::Project(id) if id.as_str() != crate::scope::DEFAULT_PROJECT => match crate::scope::project_root(ws, &id).filter(|r| r.is_dir()) {
+                Some(root) => Ok(Some(root)),
+                None => Err(crate::scope::MOVED_STAMP_LINE),
+            },
+            _ => Ok(None),
+        };
+        let outcome = match route {
+            Err(line) => Err(err(code::FORBIDDEN, line)),
+            Ok(root) => self.launch_research(topic.to_string(), root, Some((mission.to_string(), by.to_string())), None, false).await,
+        };
         if let Ok(m) = self.mission_at(Some(mission), None).await {
             let (kind, payload) = match outcome {
                 Ok(_) => ("research.started", json!({"topic": topic, "by": by})),
@@ -6047,6 +6114,9 @@ impl EngineService {
             "interactive_agents": self.engine.active_interactive(),
             "forbidden_agents": self.engine.settings.forbidden_agents,
             "solo_mode": self.engine.is_solo(),
+            // The workspace's `/reduce-motion` (`[display] reduce_motion`): a window started from the Dock never sees the shell's
+            // `DELPHI_REDUCE_MOTION`, so it reads the setting here (`specs/138a` AC-9). One boolean of the operator's own setting.
+            "reduce_motion": crate::settings_store::load(&self.engine.ws.dir).reduce_motion,
         }))
     }
 }
@@ -6243,6 +6313,10 @@ impl Extension for ServiceExt {
             // host with no hooks installed its tool calls are the only sign of a session the daemon gets.
             if method.starts_with("host.") {
                 svc.engine.bridge.active((svc.engine.clock_unix)());
+                // `specs/058` §23.2 R4: from a held folder, or a mission opened in one, only the read methods answer.
+                if let Some(refused) = svc.host_held(&method, &params) {
+                    return Some(Err(refused));
+                }
             }
             Some(match method.as_str() {
                 "mission.open" => match need_console(&ctx) {
@@ -7439,6 +7513,51 @@ mod tests {
         .await;
     }
 
+    /// specs/058 A11 (red-team P0-1): a PRIVATE project whose root is gone keeps its own scope for who sees its records and where its
+    /// work goes, and a held mission's are seen by no one: a host's Council-record search, `council_earlier::pick` and an agent's
+    /// approved research neither expose them nor route to the shared scope.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_private_project_whose_root_is_gone_is_never_shared_and_a_held_mission_is_seen_by_no_one() {
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        let gone = tempfile::tempdir().unwrap();
+        let root = gone.path().canonicalize().unwrap().join("x");
+        fs::write(ws.join("local/projects.json"), json!({"schema": 1, "projects": {PROJ_A: {"project_id": PROJ_A, "root": root, "display_name": "x", "created_unix": 1, "private": true}}}).to_string()).unwrap();
+        let record = |n: u32| format!("---\nid: council-00{n}-quollfence\ntimestamp: 2026-11-0{n}T10:00:00Z\nsource_type: internal_generated\nstatus: active\nvenue: daemon\n---\n\n# Council 00{n}\n\n**Proposition:** Quollfence or table?\n\n## Verdict\n\n**No deterministic escalation:** fine.\n\n## Accepted Risks & Minority Report (Red-Team / Dissent)\n\n- [P1] red-team: the quollfence leaks\n");
+        for (m, stamp, n) in [("m-private", PROJ_A.to_string(), 1), ("m-held", format!("held:{PROJ_A}"), 2)] {
+            let dir = delphi_core::sessions::dir(&ws, m);
+            fs::create_dir_all(dir.join("councils")).unwrap();
+            fs::write(dir.join("scope"), stamp).unwrap();
+            fs::write(dir.join(format!("councils/00{n}-quollfence.md")), record(n)).unwrap();
+        }
+        refresh_kb(&ws, &home).unwrap();
+        // A home-only session's search returns neither record.
+        let (hsock, htok, cwd) = (s.host_sock.clone(), s.host.clone(), f.root.to_string_lossy().to_string());
+        let found = blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+            c.hello(&htok).unwrap();
+            c.call("host.search_kb", json!({"session": "abcdef0123456789", "tool": "claude-code", "cwd": cwd, "query": "quollfence"})).unwrap()
+        })
+        .await;
+        assert!(found["council_records"].as_array().unwrap().is_empty(), "{found}");
+        // Nor does `pick`, for a home-only mission or for a held one.
+        for own in ["m-home", "m-held"] {
+            let dir = delphi_core::sessions::dir(&ws, own);
+            fs::create_dir_all(&dir).unwrap();
+            assert!(crate::council_earlier::pick(&ws, &dir, "Quollfence or table?").is_empty(), "{own}");
+        }
+        // An approved research request of either mission is refused, not run in the shared scope.
+        for m in ["m-private", "m-held"] {
+            s.svc.agent_research(m, "quollfence history", "scout").await;
+            let events = s.svc.mission_at(Some(m), None).await.unwrap().replay().unwrap();
+            let last = events.iter().rev().find(|e| e.kind.starts_with("research.")).unwrap();
+            assert_eq!(last.kind, "research.refused", "{m}: {:?}", last.payload);
+        }
+        assert!(!s.svc.console_run_going(), "no research job was started");
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn what_a_host_session_stages_is_stamped_with_what_the_daemon_showed_it_and_the_host_cannot_set_the_stamp() {
         let f = setup(vec![], 5.0, |_| {});
@@ -7837,6 +7956,133 @@ mod tests {
 
     const PROJ_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const PROJ_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    /// Every file under `dirs`, by path, with a hash of its bytes.
+    fn tree(dirs: &[PathBuf]) -> std::collections::BTreeMap<PathBuf, String> {
+        let mut out = std::collections::BTreeMap::new();
+        for d in dirs {
+            for e in walkdir::WalkDir::new(d).into_iter().flatten().filter(|e| e.file_type().is_file()) {
+                out.insert(e.path().to_path_buf(), blake3::hash(&fs::read(e.path()).unwrap_or_default()).to_hex().to_string());
+            }
+        }
+        out
+    }
+
+    /// specs/058 A11 AC-4, AC-5 (R4): from a moved private project's folder, and from a folder below a nested foreign marker, every
+    /// `host.*` method that writes is refused by the daemon with the held line, and the workspace's staged notes, knowledge, pending,
+    /// memory, sessions and missions, and every project's folders, are byte-identical. A read (`host.search_kb`) still answers. A
+    /// mission opened in a held folder stays refused after the operator relinks, and a new session gets the project.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_folder_writes_nothing_through_the_daemon() {
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let ws_dir = f.engine.ws.dir.clone();
+        // Outside the Delphi home: the walk does not run inside it.
+        let outside = tempfile::tempdir().unwrap();
+        let base = outside.path().canonicalize().unwrap().join("a11");
+        let (a, p, other) = (base.join("alpha"), base.join("parent"), base.join("other"));
+        for d in [&a, &p, &other] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let projects: serde_json::Map<String, Value> = [(PROJ_A, &a, true), (PROJ_B, &p, false), ("cccccccccccccccccccccccccccccccc", &other, false)]
+            .iter()
+            .map(|(id, root, private)| (id.to_string(), json!({"project_id": id, "root": root, "display_name": format!("n{}", &id[..1]), "created_unix": 1, "private": private})))
+            .collect();
+        fs::write(ws_dir.join("local/projects.json"), json!({"schema": 1, "projects": projects}).to_string()).unwrap();
+        for (id, root) in [(PROJ_A, &a), (PROJ_B, &p), ("cccccccccccccccccccccccccccccccc", &other)] {
+            delphi_core::project_marker::write(root, id).unwrap();
+        }
+        // A moved private project, and a vendored copy of `other` inside `parent`.
+        let moved = base.join("alpha-moved");
+        fs::rename(&a, &moved).unwrap();
+        let vendored = base.join("parent/vendor/other-copy");
+        fs::create_dir_all(vendored.join("src")).unwrap();
+        delphi_core::project_marker::write(&vendored, "cccccccccccccccccccccccccccccccc").unwrap();
+        let watched = [ws_dir.join("local"), ws_dir.join("knowledge"), ws_dir.join("sessions"), base.clone()];
+        let before = tree(&watched);
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        let (moved_s, vendored_s) = (moved.to_string_lossy().to_string(), vendored.join("src").to_string_lossy().to_string());
+        let refused = blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            c.hello(&htok).unwrap();
+            let mut refused = Vec::new();
+            for (session, cwd) in [("a11held00000001", &moved_s), ("a11nested0000001", &vendored_s)] {
+                let base = json!({"session": session, "tool": "claude-code", "cwd": cwd});
+                let with = |extra: Value| {
+                    let mut b = base.clone();
+                    for (k, v) in extra.as_object().unwrap() {
+                        b[k] = v.clone();
+                    }
+                    b
+                };
+                for (method, args) in [
+                    ("host.propose_note", json!({"role": "builder", "text": "a lesson", "evidence": "e"})),
+                    ("host.record_finding", json!({"role": "investigator", "question": "q", "answer": "a", "files": []})),
+                    ("host.record_session_summary", json!({"summary": "did things"})),
+                    ("host.handoff_put", json!({"objective": "o", "role": "builder"})),
+                    ("host.propose_kb_entry", json!({"title": "t", "body": "b", "sources": ["https://example.com/x"]})),
+                    ("host.request_council", json!({"question": "q"})),
+                    ("host.review", json!({"question": "q"})),
+                    ("host.request_research", json!({"topic": "quokkas"})),
+                    ("host.record_research", json!({"topic": "quokkas"})),
+                    ("host.capture_source", json!({"url": "https://example.com/x"})),
+                    ("host.flag_wrong", json!({"id": "x", "why": "y"})),
+                    ("host.ingest_transcript", json!({})),
+                ] {
+                    let (code, message) = rpc_error(c.call(method, with(args)));
+                    refused.push((session, method, code, message.unwrap_or_default()));
+                }
+                // A read still answers (whatever it finds), and is not refused as held.
+                let read = c.call("host.search_kb", with(json!({"query": "quokkas"})));
+                refused.push((session, "host.search_kb", rpc_code(read), String::new()));
+            }
+            refused
+        })
+        .await;
+        for (session, method, code, message) in &refused {
+            if *method == "host.search_kb" {
+                assert_ne!(*code, Some(code::FORBIDDEN), "{session} {method}");
+                continue;
+            }
+            assert_eq!(*code, Some(code::FORBIDDEN), "{session} {method}: {message}");
+            assert!(message.ends_with("ask the operator") && !message.contains('/') && !message.contains("nalpha") && !message.contains("relink"), "{session} {method}: {message}");
+        }
+        assert!(refused.iter().any(|(s, _, _, m)| *s == "a11nested0000001" && m.contains("a copy of a project registered elsewhere")));
+        let after = tree(&watched);
+        let changed: Vec<_> = after.iter().filter(|(k, v)| before.get(*k) != Some(v)).map(|(k, _)| k.clone()).chain(before.keys().filter(|k| !after.contains_key(*k)).cloned()).collect();
+        assert!(changed.iter().all(|p| p.starts_with(ws_dir.join("local/logs"))), "a held folder wrote: {changed:?}");
+        assert!(!delphi_core::sessions::dir(&ws_dir, "host-a11nested0000001").exists(), "a read from a held folder opens no mission");
+        // Red-team P2: a method that is not a read and whose caller cannot be parsed is refused before it runs (default deny for a
+        // method added later); `host.council_frame` takes no caller and writes nothing.
+        for method in ["host.propose_note", "host.some_method_added_later"] {
+            assert!(s.svc.host_held(method, &json!({"cwd": moved.to_string_lossy()})).is_some(), "{method}");
+        }
+        assert!(s.svc.host_held("host.council_frame", &json!({})).is_none());
+        assert!(s.svc.host_held("host.search_kb", &json!({})).is_none());
+        assert!(!delphi_core::sessions::dir(&ws_dir, "host-a11held00000001").exists(), "no mission is opened for a refused write");
+
+        // A mission opened in the held folder (a console `mission.open`, or any host read that opens one) is stamped held...
+        let m = s.svc.mission_at(Some("host-a11held00000002"), Some(&moved.to_string_lossy())).await.unwrap();
+        assert_eq!(fs::read_to_string(m.dir.join("scope")).unwrap(), format!("held:{PROJ_A}"));
+        assert_eq!(crate::scope::mission_scope_of(&ws_dir, &m.dir), crate::scope::MissionScope::Held(PROJ_A.into()));
+        // ...and after the operator relinks, it still writes nothing, while a new session in the folder gets the project.
+        let relinked: serde_json::Map<String, Value> = [(PROJ_A, &moved)].iter().map(|(id, root)| (id.to_string(), json!({"project_id": id, "root": root, "display_name": "na", "created_unix": 1}))).collect();
+        fs::write(ws_dir.join("local/projects.json"), json!({"schema": 1, "projects": relinked}).to_string()).unwrap();
+        let (hsock, htok, moved_s) = (s.host_sock.clone(), s.host.clone(), moved.to_string_lossy().to_string());
+        let role = crate::mcp_packs::Packs::new(f.engine.ws.clone()).roles().unwrap().into_iter().find(|r| r.servable).unwrap().id;
+        let (old, new) = blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.hello(&htok).unwrap();
+            let note = |session: &str| json!({"session": session, "tool": "claude-code", "cwd": moved_s, "role": role, "text": "after the relink", "evidence": "e"});
+            (rpc_error(c.call("host.propose_note", note("a11held00000002"))), c.call("host.propose_note", note("a11fresh0000001")).is_ok())
+        })
+        .await;
+        assert_eq!(old.0, Some(code::FORBIDDEN), "{old:?}");
+        assert_eq!(old.1.as_deref(), Some(crate::scope::HELD_MISSION_LINE));
+        assert!(new, "a new session after the relink gets the project scope");
+        assert!(!ws_dir.join("local/staged/host-a11held00000002").exists(), "nothing of the held mission reaches the shared staging");
+    }
 
     /// `specs/109` §13.3 (the experiment's defects 2 and 3): a library page says what its fixed `federated_verified` tier means beside
     /// `source_type`, its fence and fields agree with its label, and a source added from a file under a home directory has a pointer that
@@ -10112,6 +10358,23 @@ mod tests {
         })
         .await;
         assert_eq!(f.model.requests().len(), 0, "the narrator started nothing");
+    }
+
+    /// `specs/138a` AC-9: the workspace's reduce-motion setting reaches a reader (the app) through `session.snapshot`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_9_the_snapshot_carries_the_workspaces_reduce_motion() {
+        let f = setup(vec![Step::text("x")], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (sock, tok, dir) = (s.narrator_sock.clone(), s.narrator.clone(), f.engine.ws.dir.clone());
+        blocking(move || {
+            let mut c = Client::connect(&sock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            c.hello(&tok).unwrap();
+            assert_eq!(c.call("session.snapshot", json!({})).unwrap()["reduce_motion"], json!(false));
+            crate::settings_store::save(&dir, &crate::settings_store::Overrides { reduce_motion: true, ..Default::default() }).unwrap();
+            assert_eq!(c.call("session.snapshot", json!({})).unwrap()["reduce_motion"], json!(true), "read at each snapshot");
+        })
+        .await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
