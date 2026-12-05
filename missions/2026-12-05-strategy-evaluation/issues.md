@@ -18,6 +18,8 @@ Running log, kept by Athena during the 2026-12-05 trial. Each item: what was see
    - The daemon does not pick up a new `[bridge.claude]` credential: started 13:06, config written 13:08; doctor calls the bridge eligible, but `request_research` with `runner: daemon` answered `scout: no_model_seat` and switched to the host runner. The daemon also logged `background_job_failed: no_route` at start. Setup should say a daemon restart is needed (or the daemon should reload `[bridge]`).
    - `delphi doctor` ran past 120 s once (probes).
 
+1e. **Day-1 check after the restart (`day1-check.md`): 0 → 18 claims** on a previously failed strategy topic; the zero-claims cause is gone. New bottleneck: **9 of 15 scout steps were fetches the gate refused** (addresses from model memory, not from search results or the trusted list), so the run stopped on `step_budget` with 2 of 4 sub-questions covered, no citation check, 0 claims validated. Fix: the scout's brief or the planner should fetch only search results and trusted hosts (and a refused fetch should not cost a full step), plus a deeper default for multi-part strategy questions.
+
 ## Foreign-model seating
 
 4. **`ask_family` status looked stalled while it was working.** For ~130 s `ask_result` showed `family: null, model: null, tokens: 0, calls: 0` and finally `stalled: true`; it then answered (agy carrier, gemini-4-carbon-medium, 42,555 tokens). The progress fields are not populated for an agy seat until it finishes, so the stall flag is a false alarm and invites a wrongful cancel.
