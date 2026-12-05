@@ -73,3 +73,119 @@ fn every_release_roles_compact_pack_is_smaller_than_its_full_pack_and_within_its
     assert!(full.contains("- task-decomposition: ") && !full.contains("`list_skills` gives each"));
     assert!(orchestrator.len() <= 24_576, "the orchestrator's compact pack is {} bytes, over 24,576 (spec 106 §11 G1)", orchestrator.len());
 }
+
+// Spec 106 §14.6 (J5, AC-5): the builder's context budgets, on the repository's own files as `delphi init` seeds them.
+
+/// The builder's compact pack: its pin plus 10 percent. §14.6 wrote 19,318 (the pin of 17,562 then); the pin is `MEASURED`'s,
+/// 19,089 since `specs/134` grew the charter, so the bound is 20,997.
+fn builder_pack_bound() -> usize {
+    let pin = MEASURED.iter().find(|(r, _)| *r == "builder").and_then(|(_, m)| *m).unwrap();
+    pin + pin / 10
+}
+/// Any one section `get_skill` returns with `section` (the title, "When to use" and the section), of any builder skill.
+const SECTION_BOUND: usize = 8_192;
+/// A builder skill without `load_when`, whole.
+const SKILL_BOUND: usize = 8_192;
+/// The builder's compact pack plus the skills a merge, CI or pull request task matches, whole.
+const TASK_BOUND: usize = 32_768;
+const TASK_SKILLS: [&str; 4] = ["git-pr-packaging", "git-merge-and-conflict-resolution", "ci-triage", "agentic-ci-cd-strategy"];
+
+/// Over its bound when J5 was built (2026-12-05, spec 106 §9), each held at a ceiling: its size then rounded up to the next
+/// KiB (the task, which carries the pack and three skills that 106-A7 C3 gives frontmatter, to the next 2 KiB), so that
+/// frontmatter-only changes fit and the text does not grow. An entry goes (with §9's row) once it is within its bound; the test
+/// fails on an entry that already is, so the list only shrinks. Bringing these within the bounds is a skill rewrite that §14.12
+/// item 2 leaves to a slice that can cut at natural places; J5 asserts and records, it does not cut.
+const OVER_AT_J5: &[(&str, usize)] = &[
+    ("skill git-merge-and-conflict-resolution", 13_312),                // 12,505 measured
+    ("skill agentic-ci-cd-strategy", 16_384),                           // 15,291 measured
+    ("section agentic-ci-cd-strategy#A. Delphi's own repository", 13_312), // 12,387 measured (A0 to A9 under one heading)
+    ("the merge, CI and pull request task", 59_392),                    // 58,135 measured
+];
+
+/// One measured budget: what, its bytes, its bound.
+type Measure = (String, usize, usize);
+
+/// Every fault of `measures` against their bounds and the recorded overruns (AC-5: a passed bound fails the test).
+fn budget_faults(measures: &[Measure], over: &[(&str, usize)]) -> Vec<String> {
+    let mut faults = Vec::new();
+    for (what, bytes, bound) in measures {
+        match over.iter().find(|(k, _)| k == what) {
+            Some((_, held)) if bytes > bound && bytes > held => faults.push(format!("{what}: {bytes} bytes, over its bound {bound} and past its size at J5, {held}")),
+            Some(_) if bytes <= bound => faults.push(format!("{what}: {bytes} bytes is within its bound {bound}; take it out of OVER_AT_J5 and update spec 106 §9")),
+            Some(_) => {}
+            None if bytes > bound => faults.push(format!("{what}: {bytes} bytes, over its bound {bound} (spec 106 §14.6)")),
+            None => {}
+        }
+    }
+    for (what, _) in over {
+        if !measures.iter().any(|(m, _, _)| m == what) {
+            faults.push(format!("{what}: in OVER_AT_J5 but no longer measured"));
+        }
+    }
+    faults
+}
+
+#[test]
+fn the_size_check_fails_when_a_budget_is_passed() {
+    let m = |what: &str, bytes: usize, bound: usize| (what.to_string(), bytes, bound);
+    assert!(budget_faults(&[m("a", 10, 10), m("b", 1, 8)], &[]).is_empty());
+    assert_eq!(budget_faults(&[m("a", 11, 10)], &[]).len(), 1, "one byte over a bound is a fault");
+    assert!(budget_faults(&[m("a", 12, 10)], &[("a", 12)]).is_empty(), "a recorded overrun at its size is held, not failed");
+    assert_eq!(budget_faults(&[m("a", 13, 10)], &[("a", 12)]).len(), 1, "a recorded overrun may not grow");
+    assert_eq!(budget_faults(&[m("a", 10, 10)], &[("a", 12)]).len(), 1, "an overrun now within its bound must leave the list");
+    assert_eq!(budget_faults(&[], &[("a", 12)]).len(), 1, "a recorded overrun that is no longer measured is stale");
+}
+
+#[test]
+fn the_builders_context_stays_within_the_budgets_of_spec_106_section_14_6() {
+    use delphi_engine::skill_index;
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    init(&InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap();
+    let packs = Packs::new(WorkspacePaths::new(&home, "w"));
+    let pack = packs.pack_for("builder", false, Detail::Compact, Some("claude-code")).unwrap();
+    let manifest = std::fs::read_to_string(home.join("workspaces/w/local/ratified/agents/builder/AGENT.md")).unwrap();
+    let fm: serde_yaml::Value = serde_yaml::from_str(manifest.strip_prefix("---\n").unwrap().split("\n---\n").next().unwrap()).unwrap();
+    let skills: Vec<String> = fm["authorized_skills"].as_sequence().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect();
+    for name in TASK_SKILLS {
+        assert!(skills.iter().any(|s| s == name), "the builder no longer lists {name}; spec 106 §14.6's task budget names it");
+    }
+    let mut measures: Vec<Measure> = vec![("the builder's compact pack".into(), pack.len(), builder_pack_bound())];
+    let mut report = vec![format!("builder compact pack {} (bound {})", pack.len(), builder_pack_bound())];
+    let mut task = pack.len();
+    let mut sections = 0;
+    let mut unservable = Vec::new();
+    for name in &skills {
+        let text = std::fs::read_to_string(home.join("workspaces/w/local/ratified/skills").join(name).join("SKILL.md")).unwrap();
+        // Exempt only when it loads for some paths or topics (§14.6); a trigger on commands alone (106-A7) narrows nothing.
+        let fm = delphi_engine::workspace::split_frontmatter(&text).0;
+        let triggered = fm.as_ref().and_then(|f| f.get("load_when")).is_some_and(|w| w.get("paths").is_some() || w.get("topics").is_some());
+        if !triggered {
+            measures.push((format!("skill {name}"), text.len(), SKILL_BOUND));
+        }
+        if TASK_SKILLS.contains(&name.as_str()) {
+            task += text.len();
+        }
+        let mut largest = (0, String::new());
+        for h in skill_index::headings(&text) {
+            // A heading longer than `section` takes is asked for by its number; one with neither cannot be asked for alone.
+            let key = if h.text.chars().count() <= skill_index::MAX_SECTION_ARG { Some(h.text.as_str()) } else { h.number.as_deref() };
+            let Some(key) = key else {
+                unservable.push(format!("{name}#{}", h.text));
+                continue;
+            };
+            let served = skill_index::section(&text, key).unwrap();
+            sections += 1;
+            if served.len() > largest.0 {
+                largest = (served.len(), h.text.clone());
+            }
+            measures.push((format!("section {name}#{}", h.text), served.len(), SECTION_BOUND));
+        }
+        report.push(format!("{name}: {} bytes{}, largest section {} ({:?})", text.len(), if triggered { " (load_when)" } else { "" }, largest.0, largest.1));
+    }
+    measures.push(("the merge, CI and pull request task".into(), task, TASK_BOUND));
+    report.push(format!("merge/CI/PR task: pack + {} = {task} (bound {TASK_BOUND}); {sections} sections measured; headings get_skill cannot serve alone: {unservable:?}", TASK_SKILLS.join(" + ")));
+    eprintln!("{}", report.join("\n"));
+    let faults = budget_faults(&measures, OVER_AT_J5);
+    assert!(faults.is_empty(), "{} (spec 106 §14.6; §9 records the sizes)", faults.join("; "));
+}

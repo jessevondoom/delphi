@@ -53,5 +53,10 @@
 ["builder", "Three gate-changing pull requests are waiting for the operator. How should I prepare them so they can merge one after another?", "agentic-ci-cd-strategy"],
 ["builder", "The load average is 30 and another session is running the workspace tests. I am about to start a cold build of my own.", "cross-session-coordination"],
 ["orchestrator", "My task needs two new screens in the app, but another session on this machine owns the app's slices. How do I get them?", "cross-session-coordination"],
-["investigator", "Someone else's build here keeps eating the CPU and my benchmark numbers are noise. Can I kill their cargo processes?", "cross-session-coordination"]
+["investigator", "Someone else's build here keeps eating the CPU and my benchmark numbers are noise. Can I kill their cargo processes?", "cross-session-coordination"],
+["builder", "Add a key hint to the footer the console draws in ui/src/frame.tsx; it has to stay readable in a narrow terminal and with reduce motion on.", "tui-design"],
+["builder", "Spec criterion 4 says crates/delphi/src/finisher.rs must refuse a tracker file with no state line. Build that.", "tdd-execution"],
+["builder", "Set up CI for specs/external/acme, the outside project our agents start building next week.", "new-project-ci-strategy"],
+["builder", "CI on this repository's pull request is red and I did not touch the failing test. Find out why.", "ci-triage"],
+["builder", "Two pull requests conflict on compiled/ after both of them edited the same spec.", "git-merge-and-conflict-resolution"]
 ]
