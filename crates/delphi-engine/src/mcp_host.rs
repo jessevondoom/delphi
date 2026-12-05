@@ -2355,7 +2355,7 @@ mod tests {
         // A folder below a nested foreign marker: a copy of the (live) project vendored inside an unrelated folder.
         let vendored = base.join("elsewhere/vendor/copy");
         std::fs::create_dir_all(vendored.join("src")).unwrap();
-        for (cwd, expect) in [(moved.clone(), "a project was moved from its registered folder; Delphi uses home scope here: ask the operator"), (vendored.join("src"), "")] {
+        for (cwd, expect) in [(moved.clone(), "a project was moved from its registered folder; Delphi uses home scope here: ask the operator to run `delphi relink` in this folder"), (vendored.join("src"), "")] {
             if expect.is_empty() {
                 std::fs::rename(&moved, &root).unwrap();
                 delphi_core::project_marker::write(&vendored, PROJ).unwrap();
