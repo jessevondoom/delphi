@@ -150,15 +150,21 @@ fn cmd(program: &str, args: &[&str]) -> GateCmd {
 }
 
 /// Asks git and cargo, through `runner`, what changed and what the crates are, and selects. Any failure selects every crate.
+#[cfg(test)]
 pub fn selection(repo: &Path, runner: &mut dyn Runner) -> Selection {
-    let all = |why: String| Selection::All { why };
+    let changed = changed_files(repo, runner);
+    selection_of(changed, repo, runner)
+}
+
+/// The files changed against the merge base with `origin/main`: committed, staged, unstaged and untracked, each once.
+pub fn changed_files(repo: &Path, runner: &mut dyn Runner) -> Result<Vec<String>, String> {
     let base = runner.run(repo, &cmd("git", &["merge-base", "HEAD", "origin/main"]));
     let sha = base.output.lines().map(str::trim).find(|l| (l.len() == 40 || l.len() == 64) && l.chars().all(|c| c.is_ascii_hexdigit())).map(String::from);
-    let Some(sha) = sha.filter(|_| base.started && base.ok) else { return all("no merge base with origin/main (fetch it?)".into()) };
+    let Some(sha) = sha.filter(|_| base.started && base.ok) else { return Err("no merge base with origin/main (fetch it?)".into()) };
     let diff = runner.run(repo, &cmd("git", &["-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", &sha]));
     let untracked = runner.run(repo, &cmd("git", &["-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard"]));
     if !(diff.started && diff.ok && untracked.started && untracked.ok) {
-        return all("git could not list the changed files".into());
+        return Err("git could not list the changed files".into());
     }
     let mut changed: Vec<String> = Vec::new();
     for l in diff.output.lines().chain(untracked.output.lines()).map(str::trim).filter(|l| !l.is_empty()) {
@@ -166,6 +172,16 @@ pub fn selection(repo: &Path, runner: &mut dyn Runner) -> Selection {
             changed.push(l.to_string());
         }
     }
+    Ok(changed)
+}
+
+/// [`selection`] from the changed files already listed (or the reason they could not be).
+pub fn selection_of(changed: Result<Vec<String>, String>, repo: &Path, runner: &mut dyn Runner) -> Selection {
+    let all = |why: String| Selection::All { why };
+    let changed = match changed {
+        Ok(c) => c,
+        Err(e) => return all(e),
+    };
     let meta = runner.run(repo, &cmd("cargo", &["metadata", "--no-deps", "--format-version", "1"]));
     if !(meta.started && meta.ok) {
         return all("cargo metadata failed".into());

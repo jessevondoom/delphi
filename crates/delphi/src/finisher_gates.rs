@@ -282,9 +282,12 @@ pub struct Tiered {
     pub selection: Selection,
     /// The fast tier's results; empty when every crate is selected (the full gates are then the only tier).
     pub fast: Vec<GateResult>,
-    /// The full gates; `None` when the fast tier failed or `--fast-only` stopped after it.
+    /// The full gates; `None` when the fast tier failed or `--fast-only` stopped after it. For a change on the documentation
+    /// fast path (`docs`), the lint and the spec checks.
     pub full: Option<Vec<GateResult>>,
     pub fast_only: bool,
+    /// The change is inside the documentation fast path (spec 094 §20.3; spec 135 §16.5): only [`docs_commands`] ran.
+    pub docs: bool,
 }
 
 impl Tiered {
@@ -296,13 +299,54 @@ impl Tiered {
             None => self.fast_only && !self.fast.is_empty(),
         }
     }
+
+    /// The receipt's tier (spec 135 §16.5): `docs` for the documentation fast path, `fast` when `--fast-only` stopped after the
+    /// fast tier, else `full` (also when the fast tier failed and the full gates never ran: the receipt then shows a failure).
+    pub fn tier(&self) -> &'static str {
+        if self.docs {
+            "docs"
+        } else if self.full.is_none() && self.fast_only {
+            "fast"
+        } else {
+            "full"
+        }
+    }
 }
 
+/// Is every changed file on the documentation fast path's allow list (spec 094 §20.3, `.github/scripts/docs_only.sh`), and still
+/// a file in the checkout (a deleted or renamed one is not: CI's fast path takes only added and modified files)? Fails closed:
+/// an empty list is `false`.
+pub fn docs_only(repo: &Path, changed: &[String]) -> bool {
+    let allowed = |p: &str| {
+        if p.starts_with("docs/reference/") || p.contains("..") {
+            return false;
+        }
+        matches!(p, "README.md" | "CHANGELOG.md") || p.starts_with("compiled/") || (p.ends_with(".md") && ["changelog.d/", "docs/", "missions/", "specs/"].iter().any(|d| p.starts_with(d)))
+    };
+    !changed.is_empty() && changed.iter().all(|p| allowed(p) && repo.join(p).is_file())
+}
+
+/// The gates of a change on the documentation fast path (spec 135 §16.5): the spec checks and the generated-reference test
+/// (`spec_refs`, `compiled_specs`, `docs`), then the lint, as CI's fast path runs them.
+pub fn docs_commands(exe: &Path, repo: &Path) -> Vec<GateCmd> {
+    let [_, _, lint] = commands(exe, repo);
+    vec![GateCmd { program: "cargo".into(), args: strs(&["test", "--locked", "-p", "delphi", "--test", "spec_refs", "--test", "compiled_specs", "--test", "docs"]), env: LEAN.to_vec() }, lint]
+}
+
+/// What `run_tiered` says when the change is on the documentation fast path.
+const DOCS_WHY: &str = "every changed file is documentation, a spec or a compiled view (spec 094 §20.3)";
+
 /// The fast tier, then (unless `fast_only`) the full gates; a failing fast tier stops there. When the change reaches every
-/// crate there is no fast tier and the full gates run, `--fast-only` or not.
+/// crate there is no fast tier and the full gates run, `--fast-only` or not. A change on the documentation fast path runs
+/// [`docs_commands`] only.
 pub fn run_tiered(repo: &Path, exe: &Path, runner: &mut dyn Runner, fast_only: bool) -> Tiered {
     let nextest = runner.has_nextest(repo);
-    let selection = crate::finisher_fast::selection(repo, runner);
+    let changed = crate::finisher_fast::changed_files(repo, runner);
+    if changed.as_ref().is_ok_and(|c| docs_only(repo, c)) {
+        let full = run_cmds(repo, runner, docs_commands(exe, repo), false, &Scope::Packages(vec!["delphi".into()]));
+        return Tiered { selection: Selection::All { why: DOCS_WHY.into() }, fast: Vec::new(), full: Some(full), fast_only, docs: true };
+    }
+    let selection = crate::finisher_fast::selection_of(changed, repo, runner);
     let (fast, run_full) = match &selection {
         Selection::All { .. } => (Vec::new(), true),
         Selection::Crates { crates, .. } => {
@@ -312,7 +356,7 @@ pub fn run_tiered(repo: &Path, exe: &Path, runner: &mut dyn Runner, fast_only: b
         }
     };
     let full = run_full.then(|| run_cmds(repo, runner, full_commands(exe, repo, nextest), nextest, &Scope::Workspace));
-    Tiered { selection, fast, full, fast_only }
+    Tiered { selection, fast, full, fast_only, docs: false }
 }
 
 /// Printed when `--fast-only` skipped the full gates.
@@ -321,6 +365,11 @@ pub const FAST_ONLY_NOTE: &str = "full gates: not run (--fast-only). The fast ti
 /// The finisher's printed report of a tiered run.
 pub fn report_tiered(t: &Tiered) -> String {
     let mut s = String::new();
+    if t.docs {
+        s.push_str(&format!("documentation fast path: {}; the lint and the spec checks run\n", DOCS_WHY));
+        s.push_str(&report(t.full.as_deref().unwrap_or_default()).replacen("gates:", "docs gates:", 1));
+        return s;
+    }
     match &t.selection {
         Selection::All { why } => s.push_str(&format!("fast tier: skipped, every crate is selected ({}); the full gates run\n", why)),
         Selection::Crates { crates, why } => {
@@ -416,6 +465,114 @@ pub fn checked_lines(results: &[GateResult]) -> String {
         s.push('\n');
     }
     s
+}
+
+// ── The gate receipt (spec 135 §16.5, T1) ───────────────────────────────────────────────────────────────────────────────
+
+/// One gate of a receipt: the command as shown, whether it passed, and the tests that passed only on a rerun.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ReceiptGate {
+    pub name: String,
+    pub ok: bool,
+    #[serde(default)]
+    pub flaky: Vec<String>,
+}
+
+/// `$DELPHI_HOME/forge/gates/<repo id>/<branch>.json`: what `forge finish --gates` ran on which commit. A note to the stop check
+/// (§16.4 item 2.3), not evidence for anyone else: CI runs the gates again and no merge reads it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Receipt {
+    pub version: u32,
+    /// The repository, as the claims name it: its common git directory.
+    pub repo: String,
+    pub branch: String,
+    /// The commit the gates ran on.
+    pub head: String,
+    /// Whether the worktree had no uncommitted change (untracked files included) when the gates started.
+    pub tree_clean: bool,
+    pub at: String,
+    /// `full`, `docs` or `fast`.
+    pub tier: String,
+    pub gates: Vec<ReceiptGate>,
+}
+
+impl Receipt {
+    /// Whether this receipt shows the gates passed on `head` (§16.4 item 2.3): the same commit, a clean tree, the `full` or
+    /// `docs` tier (a `fast` one never counts, OD-16), and at least one gate, every one passed.
+    pub fn counts_for(&self, head: &str) -> bool {
+        self.version == 1 && self.head == head && self.tree_clean && matches!(self.tier.as_str(), "full" | "docs") && !self.gates.is_empty() && self.gates.iter().all(|g| g.ok)
+    }
+}
+
+/// A branch name a receipt may be filed under: `[A-Za-z0-9._/-]{1,80}`, no empty, `.` or `..` component.
+pub fn receipt_branch(b: &str) -> bool {
+    (1..=80).contains(&b.len()) && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"._/-".contains(&c)) && b.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
+}
+
+/// The receipt's file: under a short hash of the repository id, then the branch (whose `/` make folders). `None` for a branch
+/// [`receipt_branch`] refuses.
+pub fn receipt_path(home: &Path, repo_id: &str, branch: &str) -> Option<PathBuf> {
+    if !receipt_branch(branch) {
+        return None;
+    }
+    let key = &blake3::hash(repo_id.as_bytes()).to_hex()[..16];
+    Some(crate::slice_claims::dir(home).join("gates").join(key).join(format!("{}.json", branch)))
+}
+
+/// The commit at `HEAD` and whether the worktree is clean, asked through `runner`; `None` when git cannot say.
+pub fn head_state(repo: &Path, runner: &mut dyn Runner) -> Option<(String, bool)> {
+    let git = |args: &[&str]| GateCmd { program: "git".into(), args: strs(args), env: Vec::new() };
+    let head = runner.run(repo, &git(&["rev-parse", "HEAD"]));
+    let sha = head.output.lines().map(str::trim).find(|l| (l.len() == 40 || l.len() == 64) && l.chars().all(|c| c.is_ascii_hexdigit()))?.to_string();
+    if !(head.started && head.ok) {
+        return None;
+    }
+    let status = runner.run(repo, &git(&["status", "--porcelain"]));
+    (status.started && status.ok).then(|| (sha, status.output.trim().is_empty()))
+}
+
+/// The receipt of a tiered run: the fast tier's gates (labelled), then the full or docs gates; a gate not run is not `ok`.
+pub fn receipt_of(t: &Tiered, repo_id: &str, branch: &str, head: &str, tree_clean: bool, at: &str) -> Receipt {
+    let gate = |prefix: &str, g: &GateResult| ReceiptGate { name: format!("{}{}", prefix, g.shown), ok: g.state == State::Passed, flaky: g.flaky.clone() };
+    let mut gates: Vec<ReceiptGate> = t.fast.iter().map(|g| gate("fast tier: ", g)).collect();
+    gates.extend(t.full.iter().flatten().map(|g| gate("", g)));
+    Receipt { version: 1, repo: repo_id.into(), branch: branch.into(), head: head.into(), tree_clean, at: at.into(), tier: t.tier().into(), gates }
+}
+
+/// Write the receipt, 0600, atomically, its folders 0700.
+pub fn write_receipt(home: &Path, r: &Receipt) -> Result<PathBuf, String> {
+    let p = receipt_path(home, &r.repo, &r.branch).ok_or_else(|| format!("the branch {:?} cannot name a receipt", r.branch))?;
+    let dir = p.parent().ok_or("no folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {}", dir.display(), e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut d = Some(dir);
+        while let Some(x) = d.filter(|x| x.starts_with(crate::slice_claims::dir(home))) {
+            let _ = std::fs::set_permissions(x, std::fs::Permissions::from_mode(0o700));
+            d = x.parent();
+        }
+    }
+    let bytes = serde_json::to_vec_pretty(r).map_err(|e| e.to_string())?;
+    delphi_core::lock::write_atomic(&p, &bytes).map_err(|e| format!("cannot write {}: {}", p.display(), e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(p)
+}
+
+/// The receipt of a branch, when there is one that reads; at most 64 KiB, never through a symlink. Read by the stop check (T2).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn read_receipt(home: &Path, repo_id: &str, branch: &str) -> Option<Receipt> {
+    let p = receipt_path(home, repo_id, branch)?;
+    let m = std::fs::symlink_metadata(&p).ok()?;
+    if !m.is_file() || m.len() > 64 * 1024 {
+        return None;
+    }
+    let r: Receipt = serde_json::from_slice(&std::fs::read(&p).ok()?).ok()?;
+    (r.repo == repo_id && r.branch == branch).then_some(r)
 }
 
 #[cfg(test)]
@@ -621,6 +778,83 @@ mod tests {
         let c = fast_commands(Path::new("/bin/delphi"), &r, &["a".into()], true);
         assert_eq!(c[0].args, strs(&["nextest", "run", "-p", "a", "--locked", "--profile", "ci"]));
         assert_eq!(c.len(), 3);
+    }
+
+    const HEAD: &str = "3f9a01c2d4e5f60718293a4b5c6d7e8f90a1b2c3";
+
+    /// `head_state`'s answers: `HEAD`, then `git status --porcelain`.
+    fn head_answers(status: &str) -> Vec<(bool, String)> {
+        vec![(true, format!("{HEAD}\n")), (true, status.into())]
+    }
+
+    /// Runs what `forge finish --gates` runs (the head, then the tiers) and files the receipt in `home`.
+    fn receipt_run(home: &Path, r: &Path, mut answers: Vec<(bool, String)>, gates: Vec<(bool, &str)>, status: &str, fast_only: bool) -> (Receipt, Fake) {
+        let mut a = head_answers(status);
+        a.append(&mut answers);
+        let mut f = scripted(a, gates);
+        let (head, clean) = head_state(r, &mut f).unwrap();
+        let t = run_tiered(r, Path::new("/bin/delphi"), &mut f, fast_only);
+        let rec = receipt_of(&t, "/repo/.git", "build/135-t1", &head, clean, "2026-12-05T10:00:00.000Z");
+        let p = write_receipt(home, &rec).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert!(p.ends_with("build/135-t1.json") && p.starts_with(home.join("forge/gates")), "{}", p.display());
+        assert_eq!(read_receipt(home, "/repo/.git", "build/135-t1").as_ref(), Some(&rec), "the receipt reads back");
+        (rec, f)
+    }
+
+    /// AC-87 (spec 135 §16.5): `forge finish --gates` leaves a receipt with the head, the tier and each gate; `--fast-only`
+    /// writes `tier: "fast"`; a docs-only change runs the lint and the spec checks and writes `tier: "docs"`.
+    #[test]
+    fn a_gate_run_leaves_a_receipt_for_its_head() {
+        let home = tempfile::tempdir().unwrap();
+        let (_t, r) = root();
+        // The full run: the fast tier on a and b, then the full gates. It counts for HEAD, and for no other commit.
+        let (rec, _) = receipt_run(home.path(), &r, asked(&r, "crates/a/src/lib.rs\n"), vec![(true, ""); 6], "", false);
+        assert_eq!((rec.version, rec.head.as_str(), rec.tier.as_str(), rec.tree_clean, rec.gates.len()), (1, HEAD, "full", true, 6));
+        assert!(rec.gates[0].name.starts_with("fast tier: CARGO_INCREMENTAL=0") && rec.gates[3].name.contains("cargo test --workspace"), "{:?}", rec.gates);
+        assert!(rec.counts_for(HEAD) && !rec.counts_for("0000000000000000000000000000000000000000"));
+        // --fast-only: the fast tier passed and the receipt says so, but it never counts (OD-16).
+        let (rec, _) = receipt_run(home.path(), &r, asked(&r, "crates/c/src/lib.rs\n"), vec![(true, ""); 3], "", true);
+        assert_eq!((rec.tier.as_str(), rec.gates.len()), ("fast", 3));
+        assert!(rec.gates.iter().all(|g| g.ok) && !rec.counts_for(HEAD));
+        // A docs-only change: the spec checks and the lint, no cargo metadata, no Clippy.
+        std::fs::create_dir_all(r.join("specs")).unwrap();
+        std::fs::write(r.join("specs/135-x.md"), "x").unwrap();
+        let docs = vec![(true, "0123456789abcdef0123456789abcdef01234567\n".to_string()), (true, "specs/135-x.md\n".into()), (true, String::new())];
+        let (rec, f) = receipt_run(home.path(), &r, docs, vec![(true, ""); 2], "", false);
+        assert_eq!(f.ran.len(), 7, "head, status, merge base, diff, untracked, then two gates");
+        assert_eq!(f.ran[5].args, strs(&["test", "--locked", "-p", "delphi", "--test", "spec_refs", "--test", "compiled_specs", "--test", "docs"]));
+        assert_eq!(f.ran[6].args, strs(&["lint", "--repo", &r.display().to_string()]));
+        assert_eq!(rec.tier, "docs");
+        assert!(rec.counts_for(HEAD));
+        // A dirty tree or a failed gate is written as it was, and does not count.
+        let (rec, _) = receipt_run(home.path(), &r, asked(&r, "crates/a/src/lib.rs\n"), vec![(true, ""); 6], " M crates/a/src/lib.rs\n", false);
+        assert!(!rec.tree_clean && !rec.counts_for(HEAD));
+        let (rec, _) = receipt_run(home.path(), &r, asked(&r, "crates/c/src/lib.rs\n"), vec![(true, ""), (false, "error: clippy")], "", false);
+        assert_eq!(rec.tier, "full");
+        assert!(!rec.gates[1].ok && !rec.counts_for(HEAD), "{:?}", rec.gates);
+        // A branch that cannot name a file has no receipt.
+        assert!(receipt_path(home.path(), "/repo/.git", "../escape").is_none() && receipt_path(home.path(), "/repo/.git", "a//b").is_none());
+        assert!(read_receipt(home.path(), "/other/.git", "build/135-t1").is_none(), "another repository's receipt is another file");
+    }
+
+    #[test]
+    fn the_documentation_fast_path_is_the_ci_allow_list_and_fails_closed() {
+        let (_t, r) = root();
+        for f in ["README.md", "docs/guides/a.md", "specs/001-a.md", "compiled/index.md", "missions/m/n.md", "changelog.d/x.md", "docs/reference/cli.md", "AGENTS.md", "crates/x/README.md", "docs/guides/a.txt"] {
+            std::fs::create_dir_all(r.join(f).parent().unwrap()).unwrap();
+            std::fs::write(r.join(f), "x").unwrap();
+        }
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(docs_only(&r, &v(&["README.md", "docs/guides/a.md", "specs/001-a.md", "compiled/index.md", "missions/m/n.md", "changelog.d/x.md"])));
+        for bad in ["docs/reference/cli.md", "AGENTS.md", "crates/x/README.md", "docs/guides/a.txt", "specs/gone.md"] {
+            assert!(!docs_only(&r, &v(&["specs/001-a.md", bad])), "{bad}");
+        }
+        assert!(!docs_only(&r, &[]), "nothing changed is not the fast path");
     }
 
     #[test]
