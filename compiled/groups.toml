@@ -196,6 +196,7 @@ order = 9
 "136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app" = "install-and-lifecycle"
 "137-parity-with-the-host-agent-no-local-defence-beyond-it-a-clean-daemon-environment-and-a-service-manager-start" = "governance-and-safety"
 "138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat" = "install-and-lifecycle"
+"138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening" = "install-and-lifecycle"
 "139-pages-seeded-from-research-a-seed-that-is-never-empty-a-long-depth-and-concept-titles" = "knowledge-and-memory"
 "140-a-golden-set-for-retrieval-recall-ndcg-a-baseline-and-a-gate-on-every-retrieval-change" = "learning-and-evals"
 "141-labels-enforced-at-the-sinks-max-label-inheritance-and-private-research-on-local-pages" = "governance-and-safety"
