@@ -190,7 +190,7 @@ export function App() {
       </header>
       {switcher && (
         <div className="switcher" role="dialog" aria-label="Workspaces" onKeyDown={(e) => { if (e.key === 'Escape') setSwitcher(false); }}>
-          {wsList ? <Workspaces list={wsList} current={chosen.current ?? list?.current ?? null} conn={conn} onChoose={choose} /> : <div className="daemon-line" role="status">Reading the workspaces.</div>}
+          {wsList ? <Workspaces list={wsList} current={chosen.current ?? list?.current ?? null} conn={conn} onChoose={choose} bridge={bridge} /> : <div className="daemon-line" role="status">Reading the workspaces.</div>}
           {chooseError && <div className="empty" role="alert">{chooseError}</div>}
           <button type="button" className="btn small" onClick={() => setSwitcher(false)}>Close</button>
         </div>

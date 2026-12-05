@@ -18,9 +18,10 @@ function files(dir: URL, base = ''): { name: string; text: string }[] {
 }
 
 /** Where each command may be called from. The control places are slice L1's Stop and Stop all (the Work view), W1's Stop workspace
- * (the list's cards) and the composer (D2): none is built yet, so no file of the window sends a control today. */
+ * (the list's cards, `StopWorkspaceButton` in `screens/Start.tsx`) and the composer (D2). `requests.ts` names the controls in the
+ * `AskWhat` type only and sends nothing. */
 const ANSWER_SITES = ['screens/Card.tsx'];
-const CONTROL_SITES: string[] = [];
+const CONTROL_SITES: string[] = ['requests.ts', 'screens/Start.tsx'];
 /** The bridge's own plumbing: the interface, the sample bridge and the app's `invoke` of the command. */
 const PLUMBING = ['bridge.ts', 'bridge-app.ts'];
 
@@ -46,6 +47,12 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   assert.deepEqual(answers.filter((n) => !PLUMBING.includes(n)).sort(), ANSWER_SITES, 'the answer is sent from the card view alone');
   assert.ok(answers.includes('bridge-app.ts'), 'the app\'s bridge invokes the command');
   assert.deepEqual(controls.sort(), CONTROL_SITES);
+  // `requests.ts` names them in a type, never in a call; Start.tsx sends `daemon.stop` once, from Stop workspace's click handler.
+  const req = all.find((f) => f.name === 'requests.ts')!.text;
+  assert.ok(!/\(\s*['"`](task\.cancel|daemon\.stop)['"`]/.test(req), 'requests.ts sends no control');
+  const start = all.find((f) => f.name === 'screens/Start.tsx')!.text;
+  assert.equal([...start.matchAll(/['"`]daemon\.stop['"`]/g)].length, 1);
+  assert.match(start, /export function StopWorkspaceButton[\s\S]*?const stop = \(\) => \{[\s\S]{0,120}bridge\.request\('daemon\.stop', \{\}\)/);
   // In the card view, the one call is in the click handler that the guard opens.
   const card = all.find((f) => f.name === 'screens/Card.tsx')!.text;
   assert.equal([...card.matchAll(/\bbridge\.answer\(/g)].length, 1);
