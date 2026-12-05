@@ -22,6 +22,7 @@ pub mod hub;
 pub mod ledger;
 pub mod lock;
 pub mod presence;
+pub mod project_marker;
 pub mod workspaces;
 pub mod log;
 pub mod pathguard;

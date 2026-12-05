@@ -32,7 +32,7 @@ Red does not mean broken. Classify it before acting.
 - A CI job or local test run failed and the cause is not obvious.
 
 ## In this repository: run `delphi ci why`, act on its class and `next`
-Run `delphi ci why <run|PR>` first. It names one class, the evidence and one `next`:
+Run `delphi ci why <run|PR>` first and act on its class and `next`: `starvation` and `outage` are never debugged, `flake` is rerun once and recorded, `failure` names the test to reproduce (`specs/135` §15.4). For each class:
 
 | Class | Do |
 | :-- | :-- |

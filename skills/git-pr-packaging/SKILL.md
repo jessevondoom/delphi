@@ -34,15 +34,31 @@ A reviewer should be able to understand the change from the commits and the desc
 - Pushing, opening a PR and merging are outward-facing: do them only when the task or the operator authorizes it.
 
 ## In this repository: run the command, act on its `next`
-Before you open the pull request run `delphi forge finish --body` (it regenerates, checks your tracker file and prints the body). After every push run `delphi forge preflight <PR>` and do what its `next` says. Do not read `gh pr view` or `gh pr checks` by hand first. Preflight prints one line per check and `next`; with `--json`, `next` is `{run, say, who}`:
+Before you open the pull request run `delphi forge finish --body` (it regenerates, checks your tracker file and prints the body). After every push run `delphi forge preflight <PR>` and do what its `next` says. Do not read `gh pr view` or `gh pr checks` by hand first. It checks, in order, the `Implements-Spec` paths (exactly one), the spec's approval on `main`, the base branch, gate paths mixed with code, `mergeStateStatus`, whether checks exist on the head and passed, and `delphi merge <PR> --dry-run`'s refusals; it exits 0 ready, 1 blocked, 3 waiting (`specs/135` §15.2). With `--json`, `next` is `{run, say, who}`:
 
 | `who` (exit) | Do |
 | :-- | :-- |
 | `builder` (1, blocked) | Run `run` (for example `delphi forge sync <PR>`, `delphi ci why <PR>`, `delphi forge ready <PR>`), or do what `say` says when `run` is empty; push; run preflight again. |
 | `wait` (3, waiting) | Wait (`gh pr checks <PR> --watch`), then run preflight again. Do not push to hurry it. |
-| `operator` (0 ready, or 1) | Stop. Ready: ask the operator to merge; never run `delphi merge <PR>` yourself. Otherwise give the operator `say` (an unapproved spec, a recovery that closes another pull request). |
+| `operator` (0 ready, or 1) | Stop. When preflight says `ready`, ask the operator to merge. Never run `delphi merge <PR>` yourself. Otherwise give the operator `say` (an unapproved spec, a recovery that closes another pull request). |
 
-To leave draft run `delphi forge ready <PR>` (preflight says when). Exit 4 means `gh` is missing or failing: use "When the command cannot run" below.
+To leave draft run `delphi forge ready <PR>` (preflight says when), not a bare `gh pr ready`: it waits until the CI run of your latest push has registered, then confirms that the ready event started the full run (`specs/135` §14.13). Exit 4 means `gh` is missing or failing: use "When the command cannot run" below.
+
+## Which command first (`specs/135` §15.6)
+| Situation | First command |
+| :-- | :-- |
+| `gh pr view` shows `mergeStateStatus: DIRTY` | `delphi forge sync` |
+| `delphi merge` refused: "cross-spec bundle", two `Implements-Spec` paths | `delphi forge preflight <PR>` |
+| `delphi merge` refused: the spec "is not approved on main" | `delphi forge preflight <PR>` |
+| the pull request's base is a `spec/...` branch | `delphi forge preflight <PR>` |
+| `gh pr checks` prints nothing after a push | `delphi forge preflight <PR>` |
+| a CI job cancelled after 15 minutes with no steps | `delphi ci why <run>` |
+| `gh` answers 502 for every call and a job is stuck queued | `delphi ci why <run>` |
+| a CI job red on one test | `delphi ci why <run>` |
+| a merge of `main` stopped on `docs/reference/` or `compiled/` files | `delphi forge sync` (never a hand edit) |
+| slices done, about to ask the operator to merge | `delphi forge preflight <PR>` |
+| a clean merge of `main`, then the docs test fails on a count line | `delphi forge sync` |
+| a test fails locally before any commit | not `ci why`: `delphi forge finish --gates`, or the test itself |
 
 ## Steps
 0. Before any work: branch from `origin/main`, and only once the spec you build is approved **on `main`** (its spec pull request merged). Never stack a slice on a spec branch: it lands on that branch, not on `main` (lesson topic `merge`), and `delphi merge` reads the spec's approval from the base (`specs/094` §20.5).
@@ -59,10 +75,7 @@ To leave draft run `delphi forge ready <PR>` (preflight says when). Exit 4 means
 8. Push, then follow "In this repository: run the command, act on its `next`" above.
 
 ## When the command cannot run
-When preflight exits 4, or in another repository, check by hand what it would have:
-1. After every push, confirm that checks exist on the new head and that `mergeStateStatus` is not `DIRTY` (`gh pr view <PR> --json statusCheckRollup,mergeStateStatus`). An empty check list means untested, not green: a pull request that conflicts with its base runs no CI at all, and the `conflict` label marks it (`specs/094` §12.2.2; lesson topic `merge`). Merge the base in, then check again. `BEHIND` alone needs nothing (`specs/094` §20.2).
-2. Before queueing: check that the pull request names exactly one spec path across all its `Implements-Spec` trailers (`git log origin/main..HEAD --format=%B | grep '^Implements-Spec:' | sort -u` prints one line), and run `delphi merge <n> --dry-run` to see any refusal early.
-3. Mark a draft ready with `delphi forge ready <PR>`, not a bare `gh pr ready`: it waits until the CI run of your latest push has registered, then confirms that the ready event started the full run (macOS included), toggling draft and ready once if it did not (`specs/135` §14.13).
+Only when preflight cannot run (exit 4: `gh` missing or failing, or another repository): read `gh pr view <PR> --json statusCheckRollup,mergeStateStatus` yourself. An empty check list means untested, not green (a pull request that conflicts runs no CI); `DIRTY` needs the base merged in; `BEHIND` alone needs nothing (`specs/094` §20.2).
 
 ## Done when
 The diff contains only intended changes, each commit stands alone, and the description's verification claims are all true.

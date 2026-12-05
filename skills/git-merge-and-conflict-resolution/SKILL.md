@@ -33,7 +33,7 @@ This skill is advice. It grants no permission: the builder still cannot merge to
 - A pull request conflicts with its base (`DIRTY`), or breaks after the base was merged in. Behind alone needs nothing.
 
 ## In this repository: run `delphi forge sync`, act on its `next`
-Run `delphi forge sync` in your own worktree (add `<PR>` to check the branch is that pull request's head). It merges `main` in, settles `compiled/`, `docs/reference/` and your own tracker file by rule, regenerates, and leaves only code conflicts for you. Then act on its `next`:
+Run `delphi forge sync` in your worktree (add `<PR>` to check the branch is that pull request's head). It merges `main` in, settles `compiled/`, `docs/reference/` and your own tracker file by rule, regenerates, and leaves only code conflicts for you. Resolve those by the decision table below, then `delphi forge sync --continue` (`--abort` undoes a merge it started; `--push` pushes the merge commit; `specs/135` §15.3). Act on its `next`:
 
 | Sync says (exit) | Do |
 | :-- | :-- |
@@ -51,7 +51,7 @@ Run `delphi forge sync` in your own worktree (add `<PR>` to check the branch is 
 - One worktree, one branch. Work only in your own worktree; never touch another.
 
 ## When the command cannot run
-When sync exits 4 and cannot be made to run, or in another repository, merge by hand. Look before touching:
+The steps below are for other repositories, or for when sync cannot run (it exits 4 and cannot be made to run). Look before touching:
 1. `git fetch origin`, then dry-run: `git merge-tree --write-tree HEAD origin/<base>`. It changes neither work tree nor index. Exit 0 is clean, 1 is conflicted, anything else is an error. Do not read an empty file list as clean; read the exit status (git-merge-tree(1), OUTPUT; tested on git 2.40.0: a conflicting pair exited 1, a clean pair exited 0). Add `--name-only` for just the paths.
 2. Merge for real: `git merge origin/<base>`. List the unmerged paths with `git diff --name-only --diff-filter=U`; see each side's commits with `git log --merge -p -- <path>`.
 3. Optional: `git config merge.conflictStyle zdiff3` (this worktree only) shows the original text between `|||||||` and `=======`, which makes it clear what each side changed (git-config(1) `merge.conflictStyle`; `zdiff3` needs git 2.35 or later).

@@ -348,7 +348,12 @@ pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> S
     }
     let project_id = project.active_project_id();
     // Spec 113 §4 item 4: research the last session left as files and did not hand over is said once, in fixed words and a number.
-    if let Some(n) = research_note(ws_dir, project_id.as_deref(), current) {
+    // `specs/058` §23.2 R4: a held folder is said, and the brief marks nothing under `sessions/`.
+    let held = crate::scope::held_here(ws_dir, cwd);
+    if let Some(line) = &held {
+        plain.push(line.clone());
+    }
+    if let Some(n) = held.is_none().then(|| research_note(ws_dir, project_id.as_deref(), current)).flatten() {
         plain.push(research_note_line(n));
     }
     let pointer = last_session(ws_dir, project_id.as_deref(), current).map(|p| p.line());
@@ -947,7 +952,12 @@ fn now_ms() -> i64 {
 pub fn session_end(ws_dir: &Path, input: &Input, host: &str, cwd: &Path, root: Option<&Path>) -> Option<PathBuf> {
     let id = session_id(input.session_id.as_deref()?)?;
     let tool = tool_name(host)?;
-    let project = crate::scope::resolve(ws_dir, cwd).project.map(|p| p.as_str().to_string());
+    let active = crate::scope::resolve(ws_dir, cwd);
+    // `specs/058` §23.2 R4: a held folder writes nothing under `sessions/`.
+    if active.held.is_some() {
+        return None;
+    }
+    let project = active.project.map(|p| p.as_str().to_string());
     let reason = input.reason.as_deref().filter(|r| r.len() <= 40 && r.bytes().all(|b| b.is_ascii_lowercase() || b == b'_' || b == b'-')).unwrap_or("other");
     let mut m = json!({"schema": 1, "tool": tool, "host_session": id, "cwd": cwd.to_string_lossy(), "project": project, "ended_ms": now_ms(), "reason": reason, "source": "external_untrusted"});
     if let Some(path) = input.transcript_path.as_deref().and_then(|p| accepted_transcript(p, cwd, root)) {
@@ -1059,6 +1069,10 @@ fn research_note(ws_dir: &Path, project: Option<&str>, current: Option<&str>) ->
 pub fn count_prompt(ws_dir: &Path, input: &Input, host: &str, cwd: &Path, root: Option<&Path>) -> Option<&'static str> {
     let id = session_id(input.session_id.as_deref()?)?;
     let tool = tool_name(host)?;
+    // `specs/058` §23.2 R4: a held folder writes nothing under `sessions/`.
+    if crate::scope::held_here(ws_dir, cwd).is_some() {
+        return None;
+    }
     let path = sessions_dir(ws_dir).join(format!("{tool}-{id}.count"));
     let n = read_small(&path, 64).and_then(|b| String::from_utf8(b).ok()).and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0) + 1;
     write_private(&path, n.to_string().as_bytes()).ok()?;
