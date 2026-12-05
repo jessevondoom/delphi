@@ -54,6 +54,12 @@ export interface Bridge {
   daemons(summaries: boolean): Promise<DaemonList>;
   /** The workspaces of the home (spec 136 §3.4): the daemons, as `daemons` reads them, merged with the folders of `<home>/workspaces/`. */
   workspaces(summaries: boolean): Promise<WorkspaceList>;
+  /**
+   * Start, on a row of the last `workspaces` list with no running daemon (spec 138a §2.6): the bridge looks the row up by its hash and
+   * runs `delphi daemon start --workspace=<name>`, which returns once the daemon is ready. Rejected with the starter's own message
+   * when the start was refused or failed. Only the app has it; a browser starts nothing.
+   */
+  startWorkspace?(hash: string): Promise<string>;
   /** Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2). Any other hash is refused, with the sentence to show. */
   attach(hash: string): Promise<void>;
   subscribe(l: Listener): () => void;

@@ -812,6 +812,8 @@ The background process: status, start, stop, restart.
 Every start goes through it: on macOS a launchd job (its file in <home>/run/, never ~/Library/LaunchAgents),
 on Linux a unit of your user systemd, else `setsid`; a home under the temporary folders, or a start with no
 service manager (over SSH), uses `setsid`. DELPHI_DAEMON_BACKEND=setsid chooses it. `status` says how it started.
+`--workspace=<name>` and `--home=<dir>` are taken as one argument each; the desktop app's Start runs
+`delphi daemon start --workspace=<name>` that way, so a name that begins with `-` is never read as a flag.
 
 ### `delphi workspaces`
 
