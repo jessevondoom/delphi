@@ -17,6 +17,8 @@ tags: [spec, hosts, locus, council, panel, red-team, routing, research, builder,
 
 > **Status: approved by the operator, 2026-11-10** (OD-7: 7a yes, 7b off, section 14). It amends and consolidates [`062`](062-delphi-as-host-agent-mcp-server.md), [`066`](066-mcp-research-endpoint-and-role-identity.md), [`072`](072-host-cognitive-parity-and-external-orchestration.md), [`077`](077-host-mention-routing-and-themed-alias-resolution.md), [`086`](086-outside-council-panel-and-host-subagents.md), [`091`](091-seats-families-and-outside-launch.md) and [`041`](041-agent-registry-routing-and-role-extensions.md), and amends [`052`](052-knowledge-status-capture-on-contact-and-the-digest.md) §3.1, [`040`](040-validator-role-and-fact-ratification.md) §18.2 and [`066`](066-mcp-research-endpoint-and-role-identity.md) §5 and §9.3 (a `corroborated` status and a `trusted_sources` flag). One spec, ten slices (§13; S1 ships as four pull requests).
 
+> **Amendment 098-A1 (§20) is PROPOSED, not approved:** source triage by the operator (trust once, trust this source, reject) and recall through search. Nothing in §20 may be built until the operator approves it.
+
 ## 1. Scope and objectives
 
 When an operator works in a host (Claude Code, Copilot CLI, Codex, `agy`) and calls Delphi, the work should happen **in the host**, with the host's full tools and skills, and Delphi should supply the persona, method, specs, knowledge, memory and the checks the host cannot do for itself. Delphi runs a role **inside** only where its audit trail or its model families are the point.
@@ -576,3 +578,116 @@ The gates before each commit are those of `AGENTS.md`: `cargo test --workspace -
 7. **The TUI shows the same tail** for the operator.
 
 **Exit.** A fixture with a hostile tool name and page title leaves both out of the tail; a stalled fixture is flagged; `cancel_job` stops a running fixture job and refuses another session's.
+
+## 20. Amendment 098-A1: source triage by the operator, and recall through search (PROPOSED)
+
+**Status: proposed, not approved.** Nothing here may be built until the operator approves it. Review so far: §20.9.
+
+**Provenance.** Drafted by the orchestrator (Athena) in a Claude Code session on 2026-12-05, from a live research run and the operator's request below. The evidence is in `missions/2026-12-05-strategy-evaluation/day1-check.md` and `source-trust-evaluation.md` (branch `worktree-strategy-eval-2026-12-05`).
+
+**The operator's request (2026-12-05, verbatim):** "keep the bridge in auto mode and increase available steps. evaluate if it's actually worth blocking untrusted sites — i'd actually lean towards including them, and asking an operator to evaluate each as: "trust once", "trust this source", or "reject" to ensure the most usable research without source taint. also grows trusted sources for a continuous improvement loop". Then, on the evaluation: "draft it and go".
+
+### 20.1 What is true on `main` today (df113871)
+
+1. **Untrusted sources from a search are already read and kept.** §7.5 item 1 and 7a: a page whose URL a search returned is fetched and its claims are kept as **noted**, on the trusted list or not. In run `r-t_0004` (2026-12-05, daemon runner, survey depth) two of the three kept sources were on no list.
+2. **What is refused is a URL no search returned.** The fetch reaches only the per-run observed set (`crates/delphi-engine/src/research_observed.rs`; `research_host.rs:170` answers `not_observed`). In `r-t_0004`, 9 of 13 fetches were refused: McKinsey (4), Emerald (3), INFORMS and openinnovation.eu, all recalled by the scout from model memory.
+3. **A refused fetch costs a full step.** `r-t_0004` spent its whole survey budget of 15 steps on 2 searches and 13 fetches. It stopped on `step_budget` with 2 of 4 sub-questions covered, the citation check not run and nothing validated. `[research.limits]` raises the budget (the operator raised it on 2026-12-05), but refusals still eat it.
+4. **The operator's trusted list is read but never written.** `crates/delphi-adapter/src/research/trusted.rs` unions the shipped `context/sources/trusted.toml` (28 entries) with `$DELPHI_HOME/operator/trusted-sources.toml` when that file exists. `block = true` is honoured there, but only to take a host off the *trusted* list. No code writes the operator file; `delphi sources add <host>` (028 §10.3) was "a later slice" and was not built.
+5. **Source cards exist only on the host path.** §7.5 item 6 raises a decision card of kind `source` (`host_noted.rs::source_card`, raised in `service.rs` around line 862) when a host's `propose_kb_entry` cites a verified off-list source. It has two choices, `add` and `not_now`, and choosing `add` writes nothing. The daemon's own research runs raise no source card.
+6. **Cards can be answered in the app** (138a A2, merged 2026-12-05) and in the console. The Ink console is to be retired (operator, 2026-12-05); new surfaces go to the app and `delphi chat`.
+
+### 20.2 Why the observed-set rule stays
+
+The 7a rule guards **what leaves the machine**, not the quality of what comes in. A URL the model writes is an outbound message the model controls: its path and query can carry anything the scout has read. The scout reads the knowledge base, private entries included (operator, 2026-11-25: every configured model route may see the whole knowledge base). Under an injection from a page read earlier, or a plain confusion, a made-up URL is the cheapest exfiltration channel. A search-result URL is chosen by the engine, which is why it passes. Including untrusted *sources* needs no change, since §7.5 already includes them. Letting the model *name* URLs would widen egress, and this amendment does not.
+
+### 20.3 Rules
+
+- **R1. Recall through search.** When the scout wants a page it remembers, it asks for it through search: a query built from the remembered title and host (for example `"the perils of bad strategy" site:mckinsey.com`). A result that comes back enters the observed set like any other, and only then may it be fetched. The query follows every rule a research query already follows: a private claim never enters a query (§7.5 item 5), and the query is logged in the search log (101 §3). No URL from model text is ever fetched, as before.
+- **R2. A refused fetch costs no step.** A fetch refused before any network request (`not_observed`, a private address, a blocked host) is recorded in `refused` and counted in a new `refused_fetches` field. It does not count against `steps`. To stop loops, a run that reaches `refused_fetches` = `steps` for its depth stops with `stopped: "refused_fetches"`. The scout's brief states the rule in one sentence: fetch only what a search returned or a trusted host serves; to reach a remembered page, search for it.
+- **R3. A triage card at the end of every research run.** This covers daemon runs and host runs alike, and extends §7.5 item 6. The run raises one decision card of kind `source` per **untrusted host whose pages it kept**, at most 5 per run. The host name is taken from the parsed URL, never from page text. The card's evidence is computed by code: pages kept, claims kept, quotes the daemon verified, claims contested or disproved, and runs in which the host has appeared. The card has four choices: **trust once**, **trust this source**, **reject** and **not now**. An unanswered card means `not now`.
+- **R4. Trust once.** The host's sources *in this run* are marked `operator_vetted` (operator, date, card id). In corroboration (§7.6) their claims count as from a trusted source. This does not change a claim's status: a claim is validated only by the validator or the operator. The host is not added to any list.
+- **R5. Trust this source.** The daemon appends an entry for the host to `$DELPHI_HOME/operator/trusted-sources.toml`.
+  - The operator picks `kind` from the closed list (028 §10.3).
+  - `licence` is `unknown` and `reuse` is `summary-only` unless the operator chooses otherwise.
+  - The file is written atomically, and the change is recorded in an append-only log `operator/trusted-sources.log.jsonl` (host, choice, card id, date).
+  - The next job reads the new entry (028 §10.3 already reads the union at each job).
+  - `delphi sources untrust <host>` removes the entry, at a terminal.
+- **R6. Reject.** The daemon appends `block = true` for the host to the operator file. Rejecting has three effects, the last two new:
+  1. The host is not trusted (as today).
+  2. **It leaves the observed set.** A search result from a blocked host is not fetched (it is refused before the network, under R2).
+  3. **Its existing claims stop counting as independent origins.** This works as a retracted source does (101). The claims are not deleted, and a claim only that host supports reads `contested` with the reason `rejected source`.
+  
+  `delphi sources unblock <host>` reverses it.
+- **R7. Only the operator answers, and only locally.** The three trust choices are accepted from the app and `delphi chat` (a console caller), and from `delphi sources trust|trust-once|reject|untrust|unblock <host>` at a terminal. They are refused from an agent seat, a host MCP call, `delphi run`, a timer and the relay. Raising trust is a ratification, and ratification is local. An agent may *suggest* a host, with its evidence, as a staged note. It may never write the file, and nothing it suggests appears on a card that code did not raise.
+- **R8. Against fatigue.** A host is offered only after it has appeared in at least `[research] triage_min_runs` runs (default 2) or kept at least `[research] triage_min_claims` claims (default 3). `not now` silences the host for `[research] triage_snooze_days` (default 30). At most 5 cards per run, as today. Unanswered cards expire after 14 days, and the host stays noted.
+- **R9. A tripwire on trusted hosts.** A host on the operator list with 2 or more claims disproved in 30 days raises a `source_review` card with three choices: keep, untrust, reject.
+- **R10. Measures, in the weekly digest (052).**
+  - The share of kept claims from trusted hosts, by week.
+  - The triage answers, by kind.
+  - Hosts trusted and rejected.
+  - Claims disproved, by host.
+  
+  These show whether the loop improves research or only grows a list.
+
+### 20.4 Authority
+
+- **Egress does not widen.**
+  - R1 adds search queries of the kind research already sends, under the same rules.
+  - R2 and R6 only refuse more.
+  - The observed set, 7a's rules and 7b (off) are unchanged.
+- **Trust rises only by the operator's act.** This is the act 028 §10.3 already names: "Adding a source is the operator's act of validating it." Content read from outside still cannot raise its own trust (001 §5), because the card's title and evidence are written by code and carry no page text beyond quoted claims.
+- **Accepted risks.**
+  - **Rubber-stamping.** An operator who trusts every host turns the list into a label, the thesis's own falsifier. R8, the evidence counts and R10 make this visible but cannot prevent it.
+  - **A host on the list goes bad** (domain sold, content farm). R9 and the existing 30-day recheck catch some of it.
+  - **The operator file is local to one install.** A host one person trusts is not trusted by teammates until an org bundle carries it (D2).
+
+### 20.5 Options considered
+
+| Option | What | Verdict |
+| :-- | :-- | :-- |
+| A. Drop the observed set | Fetch any https URL the scout names | **Rejected:** a model-written URL is an exfiltration channel (§20.2) |
+| B. Host-level observed set | Any path on a host that appeared in a search result | **Rejected:** the path and query are still model-written |
+| C. Recall through search (R1) + refusals cost no step (R2) | Remembered pages are reached through the engine | **Chosen:** no new egress; fixes the budget loss |
+| D. Operator-approved URLs | At the end of a run, list the exact URLs the scout wanted; the operator approves a batch for a continuation | **Deferred (D1):** safe because the operator sees each URL, but it adds a card kind and needs its own red-team read |
+| E. Raise the step limits only | Done on the operator's install, 2026-12-05 | **Not enough:** refusals still eat the larger budget |
+| Simpler alternative: the existing two-choice card | Raise today's `add` / `not now` card on daemon runs too, and make `add` write the file | **Considered:** it is S3 and S4 without trust once or reject. The operator asked for all three choices, so it was rejected. |
+
+### 20.6 Slices (one pull request each; none before approval)
+
+| Slice | What | Estimate |
+| :-- | :-- | :-- |
+| A1-S1 | R2: refused fetches cost no step; `refused_fetches`; the stop rule; the brief sentence | 2-3 h |
+| A1-S2 | R1: recall through search (the planner and the scout's search tool accept a title-plus-host query; the search log marks it `purpose: recall`) | 3-4 h |
+| A1-S3 | R3, R8: the triage card on daemon and host runs, the evidence computed by code, the four choices, snooze and expiry | 5-7 h |
+| A1-S4 | R4-R7: the write path (`operator_vetted`, the operator file and its log, the block effect on fetch and corroboration), the CLI commands, the refusals by caller | 6-8 h |
+| A1-S5 | The app and `delphi chat` answer the card (138a's card answering, extended with the kind picker for "trust this source") | 3-5 h |
+| A1-S6 | R9, R10: the tripwire and the digest measures | 3-4 h |
+
+**Total: about 22-31 hours.** S1 and S2 can ship first and alone: they fix the day-1 bottleneck without any trust change.
+
+**Deferred:** D1, operator-approved URLs (Option D), with its own red-team read. D2, the operator's trusted hosts proposed into the team's org bundle, so Xenia carries them to teammates (023/027 authoring; the operator chooses what to publish).
+
+### 20.7 Acceptance criteria
+
+1. A fixture run whose scout asks for 5 unobserved URLs and 2 searches spends 2 steps, reports `refused_fetches: 5`, and still reads the search results.
+2. A run whose `refused_fetches` reaches the step budget stops with `stopped: "refused_fetches"`.
+3. A remembered page reached through R1 is fetched only after its URL appears in a search result, and the search log shows the recall query. A URL appearing only in model text is never fetched, in any slice.
+4. A daemon run that kept pages from an untrusted host seen in two runs raises one `source` card with the four choices and code-computed counts. A page title containing instructions does not appear in the card.
+5. **Trust this source**, answered in the app, adds exactly one entry to `operator/trusted-sources.toml` and one log line, and the next research job treats the host as trusted. The same choice from an agent seat, a host MCP call, `delphi run` or the relay is refused and writes nothing.
+6. **Reject** blocks the host. A later search result from it is refused before the network, and a claim supported only by it reads `contested` (`rejected source`).
+7. **Trust once** changes corroboration for that run's claims only. No list changes, and no claim's status changes.
+8. `not now` silences the host for 30 days, and an unanswered card expires after 14 days.
+9. A trusted host with 2 disproved claims in 30 days raises a `source_review` card.
+10. The digest shows the R10 measures.
+
+### 20.8 Decisions for the operator
+
+- **OD-1. What "trust once" does.** Recommended: R4 (this run's claims count as from a trusted source; nothing else changes). Alternative: it only dismisses the card for this run, with no effect on claims.
+- **OD-2. When a host is offered.** Recommended: two runs or three kept claims (R8). Alternative: every untrusted host kept, every run.
+- **OD-3. May the relay answer trust cards?** Recommended: no (R7), since raising trust is a ratification. Alternative: yes, with the relay's step-up.
+- **OD-4. What "reject" does to claims already kept.** Recommended: they stop counting as independent origins, and a claim only that host supports reads `contested` (R6). Alternative: retire them.
+- **OD-5. Defaults for a host trusted by triage.** Recommended: `reuse = "summary-only"` and `licence = "unknown"` unless the operator sets them. Alternative: ask for the licence on the card.
+
+### 20.9 Review
+
+To come before approval: a red-team read on another model family (the egress half, §20.2, R1, R2 and R6), then the operator's decisions on OD-1 to OD-5.
