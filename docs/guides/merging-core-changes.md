@@ -34,6 +34,14 @@ The operator turned GitHub's strict mode off ("yeah i hate strict mode so absolu
 
 Delphi stays optional. The label, the PR comment and the merge commit are visible in plain GitHub, and a native merge always works.
 
+## Before a merge: preflight, sync and `ci why` (spec 135-A1)
+
+Three commands do the deterministic checks a builder used to do by reading `gh` output ([specs/135](../../specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md) §15). Each prints one `next` command; the builder's skills (`git-pr-packaging`, `git-merge-and-conflict-resolution`, `ci-triage`, `agentic-ci-cd-strategy`, `spec-driven-build`) say "run it and do what `next` says".
+
+- **`delphi forge preflight <PR>`** reads what stands between a PR and `delphi merge`: one spec path in the trailers, that spec approved on `main`, a base of `main`, no gate paths mixed with code, not `DIRTY`, checks present and green on the head, and the `--dry-run` refusals. Exit 0 ready, 1 blocked, 3 waiting. When it says `ready`, the builder asks you to merge; it never merges.
+- **`delphi forge sync [<PR>]`** brings the builder's own branch up to date in its own worktree when the PR conflicts: a merge of `origin/main` (never a rebase or a force), `compiled/`, `docs/reference/` and the slice's own tracker file settled by rule, everything regenerated, code conflicts left for the builder (`--continue`, `--abort`), a push only with `--push`. It is the author's counterpart of `delphi merge refresh`, which the merge flow runs on a queued PR.
+- **`delphi ci why <run | PR>`** classifies a red or missing run as `no-run`, `starvation`, `outage`, `flake`, `failure`, `green` or `pending`, with the evidence and one next step, so a starved runner or a GitHub outage is not debugged as a test failure.
+
 ## The queue (S3)
 
 A PR is queued by the label `merge-queue`. An agent queues a PR when it is ready: not a draft, every check on the head commit passes, no conflicts, and an `Implements-Spec:` trailer naming an approved spec. A PR that bundles several slices may name one spec only (several trailers of the same spec are fine; the same spec in a commit and in the PR body is one spec). Trailers naming more than one distinct spec are refused, with every spec named, and the PR must be split. `delphi merge queue <PR>` checks that and adds the label; adding it by hand also works. The queue is advice. The merge command re-derives everything and trusts nothing the label implies.
