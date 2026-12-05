@@ -790,8 +790,19 @@ fn reason<T>(r: Result<T, ClientError>) -> Option<String> {
     }
 }
 
+/// Is this connection closed, or, for a driver connection that was displaced, being closed? A displaced driver connection is
+/// closed once it has nothing more to read (§3.2 item 5), and what it sent before the daemon got to the close is answered
+/// `driver_seat_lost` (item 6): under load a ping can be in its buffer by then. Such an answer is the daemon saying the connection
+/// is not the holder, so ask again until the connection closes; a holder's ping is answered.
 fn closed(c: &mut Client) -> bool {
-    matches!(c.call("session.ping", json!({})), Err(ClientError::Closed) | Err(ClientError::Io(_)))
+    for _ in 0..100 {
+        match c.call("session.ping", json!({})) {
+            Err(ClientError::Closed) | Err(ClientError::Io(_)) => return true,
+            Err(ClientError::Rpc { data: Some(d), .. }) if d["reason"] == "driver_seat_lost" => continue,
+            _ => return false,
+        }
+    }
+    panic!("a displaced connection was answered driver_seat_lost 100 times and never closed");
 }
 
 /// Wait until the daemon has seen the seat's last connection close.
@@ -964,16 +975,50 @@ async fn specs_136_ac_14_fencing_a_late_answer_a_late_close_and_concurrent_claim
             // Both takes commit, one after the other: the first one's connection is closed by the second.
             let gens: Vec<u64> = results.iter().map(|r| r.as_ref().unwrap().1).collect();
             assert_eq!({ let mut g = gens.clone(); g.sort(); g }, vec![2, 3], "round {round}");
-            let mut open: Vec<bool> = results.iter_mut().map(|r| !closed(&mut r.as_mut().unwrap().0)).collect();
-            open.sort();
-            assert_eq!(open, vec![false, true], "round {round}: exactly one holder");
+            // Who holds is asked of the daemon: only the bound connection's ping is answered; the other is refused, then closed.
+            let open: Vec<bool> = results.iter_mut().map(|r| !closed(&mut r.as_mut().unwrap().0)).collect();
+            assert_eq!(open.iter().filter(|o| **o).count(), 1, "round {round}: exactly one holder: {open:?} at {gens:?}");
+            let holder = open.iter().position(|o| *o).unwrap();
+            assert_eq!((gens[holder], f.daemon.seat_generation()), (3, 3), "round {round}: the holder is the later take");
+            assert!(f.daemon.seat_held().await);
         } else {
             let shown: Vec<String> = results.iter().map(|r| match r { Ok((_, g)) => format!("granted {g}"), Err(e) => format!("{e}") }).collect();
             let granted = results.iter().filter(|r| r.is_ok()).count();
             let held = results.into_iter().filter_map(reason).filter(|r| r == "driver_seat_held").count();
             assert_eq!((granted, held), (1, 1), "round {round}: {shown:?}");
+            assert_eq!(f.daemon.seat_generation(), 1, "round {round}");
         }
     }
+}
+
+// specs/136 AC-14, the interleaving behind a loop failure seen under load ("round 61: exactly one holder", `[true, true]`): a ping
+// already in a displaced connection's buffer when the take closes it is read first and answered `driver_seat_lost` (§3.2 item 6),
+// and only then is the connection closed (item 5). The daemon never had two holders; a test that took any answer to a ping for
+// "still the holder" saw two. Forced here: the ping waits behind a stalled commit while the take queues behind that commit.
+#[tokio::test(flavor = "multi_thread")]
+async fn specs_136_ac_14_a_displaced_connection_answers_what_it_read_then_closes() {
+    let (f, ext) = seat_fixture(Duration::from_millis(300), |_| {}).await;
+    let (tx, rx) = std::sync::mpsc::channel();
+    *ext.entered.lock().unwrap() = Some(tx);
+    let mut s = UnixStream::connect(&f.sock).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut lines = BufReader::new(s.try_clone().unwrap()).lines();
+    writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 1, "method": "hello", "params": {"protocol_version": 1, "token": f.daemon.console_token(), "driver": driver(f.daemon.instance(), 'e', "command", None, false)}})).unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap()["result"]["seat"]["generation"], 1);
+    writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 2, "method": "settings.set", "params": {}})).unwrap();
+    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let (sock, token, inst) = (f.sock.clone(), f.daemon.console_token().to_string(), f.daemon.instance().to_string());
+    let take = std::thread::spawn(move || claim_at(&sock, &token, &driver(&inst, 'f', "command", None, true)));
+    std::thread::sleep(Duration::from_millis(50));
+    // Not a state change, and still checked against the seat: a driver connection no longer bound is answered nothing else.
+    writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 3, "method": "session.ping", "params": {}})).unwrap();
+    let answers: Vec<Value> = lines.map_while(Result::ok).map(|l| serde_json::from_str(&l).unwrap()).collect();
+    assert_eq!(answers.len(), 2, "both answered, then the connection closed: {answers:?}");
+    assert!(answers[0]["result"].is_object(), "{answers:?}");
+    assert_eq!((answers[1]["id"].as_u64(), answers[1]["error"]["data"]["reason"].as_str()), (Some(3), Some("driver_seat_lost")), "{answers:?}");
+    let (mut b, g) = take.join().unwrap().unwrap();
+    assert_eq!((g, f.daemon.seat_generation()), (2, 2));
+    assert!(!closed(&mut b), "the take's connection is the one holder");
 }
 
 // specs/136 AC-19 (F2): a commit stalled between its generation check and its write while a take runs either commits before the take
