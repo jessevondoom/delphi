@@ -204,11 +204,11 @@
       "level": 3,
       "line": 573,
       "number": "12.9",
-      "title": "Open questions for the operator"
+      "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 587,
+      "line": 597,
       "number": "12.10",
       "title": "What is not verified"
     }
@@ -216,7 +216,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "ded9663d83bd0bc29f316545087ef14e1bb46142364265d0d3cec45d88658272"
+    "sha256": "906072e1464841d03960be8c26014cc4fd2db84593bcd974ced86ac0d4fe3df0"
   },
   "source_status_at_hash": {
     "line": {
@@ -229,7 +229,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "ded9663d83bd0bc29f316545087ef14e1bb46142364265d0d3cec45d88658272",
+    "sha256": "906072e1464841d03960be8c26014cc4fd2db84593bcd974ced86ac0d4fe3df0",
     "word": "approved"
   },
   "spec": {
@@ -244,10 +244,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3478,
+      "end": 3670,
       "end_line": 29,
       "line": 29,
-      "start": 3179
+      "start": 3371
     },
     "text": "The operator's words (2026-12-05): \"when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the \"delphi\" command to launch the app, with \"delphi chat\" still as a terminal interface.\""
   }

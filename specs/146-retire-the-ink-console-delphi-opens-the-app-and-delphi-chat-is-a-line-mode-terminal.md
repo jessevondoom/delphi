@@ -20,7 +20,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Takes effect in two steps.** When this spec merges, the full-screen console in `ui/` is **frozen**: bug fixes only, no new features (section 2.4). It is **deleted** in one later pull request (slice R1), and only once the parity checklist of section 5 has no open row (the gate, section 2.1).
 > **Builds on:** spec 138a (the app answers cards, stops work, shows live status and holds the driver seat), spec 136 §3.2 (the driver seat), spec 120 (the app key and its grants), spec 122 (the app in the release, macOS only), spec 111 §10 (the narrator's retirement, the precedent for this one), spec 005 §3 and `crates/delphi/src/chat.rs` (the plain line console, which becomes `delphi chat`).
 > **Supersedes or amends, at R1:** section 7 lists every section, rule and file.
-> **Amendment 146-A1 (§12) is PROPOSED, not approved.** It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` (§12.5). Edits elsewhere in this text are marked **146-A1 (proposed)** and bind nothing until the operator approves the amendment. The spec keeps its approval; A1-C3 may not be claimed until then.
+> **Amendment 146-A1 (§12) is PROPOSED, not approved.** It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` (§12.5). Edits elsewhere in this text are marked **146-A1 (proposed)** and bind nothing until the operator approves the amendment. The spec keeps its approval; A1-C3 may not be claimed until then. The operator decided the amendment's OQ-1 to OQ-7 as recommended on 2026-12-05 ("1020 decisions as recommended"; §12.9). A red-team read was requested on 2026-12-05, and approval follows it.
 
 ---
 
@@ -428,7 +428,7 @@ The questions as they were put:
 
 ## 12. Amendment 146-A1: the parity gate takes evidence, and `delphi chat` gains `/settings`, `/pace`, `/attest` and `/validate` (PROPOSED)
 
-**Status: proposed, not approved.** The spec keeps its approval of 2026-12-05. Until the operator approves this amendment, its marked edits bind nothing and slice A1-C3 may not be claimed or built. The operator asked for a draft, not an approval: "merge 1012 and draft the 146 amendment" (2026-12-05, verbatim).
+**Status: proposed, not approved.** The spec keeps its approval of 2026-12-05. Until the operator approves this amendment, its marked edits bind nothing and slice A1-C3 may not be claimed or built. The operator asked for a draft, not an approval: "merge 1012 and draft the 146 amendment" (2026-12-05, verbatim). The operator then decided OQ-1 to OQ-7 as recommended: "1020 decisions as recommended" (2026-12-05, verbatim; §12.9). Under OQ-7, one red-team read comes before approval: **red-team read requested 2026-12-05; approval follows.**
 
 **Provenance.** Drafted by the architect seat in a Claude Code session on 2026-12-05, from:
 - spec 138b §2.6 (approved and merged in #1012), which states what this amendment must carry, and 138b §2.2, §2.3, §2.5 H6, §4 (its order and the P4b checkpoint) and §6 (P9-P11);
@@ -541,19 +541,19 @@ Built on C1's line mode (`Shared::say`, the waiting-card prompt, `chat::answer_r
 | Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | --: | :-- | :-- |
 | A1-S0 | (this amendment) | this file, `compiled/`, the tracker (`146/A1-S0.md`, `146/A1-C3.md`) | (docs) | 2-3 | none | the operator's approval |
-| A1-C3 | AC-14, AC-15, AC-16, AC-17 | `crates/delphi/src/chat.rs` (the four commands, the pipe rule, `CHAT_ONLY`), `crates/delphi-core/src/settings_narrow.rs` (new, unless 138b C1 wrote it), `crates/delphi/tests/chat_line.rs`, `docs/reference/` regenerated if the help text is listed | 250-330 | 4-6 (3-5 for `/settings`, `/pace` and `/attest`, as 138b §2.6 estimated; about 1 for `/validate`, OQ-2) | C1 (built) | approval of 146-A1 |
+| A1-C3 | AC-14, AC-15, AC-16, AC-17 | `crates/delphi/src/chat.rs` (the four commands, the pipe rule, `CHAT_ONLY`), `crates/delphi-core/src/settings_narrow.rs` (new, unless 138b C1 wrote it), `crates/delphi/tests/chat_line.rs`, `docs/reference/` regenerated if the help text is listed | 250-330 | 4-6 (3-5 for `/settings`, `/pace` and `/attest`, as 138b §2.6 estimated; about 1 for `/validate`, OQ-2 decided) | C1 (built) | approval of 146-A1 |
 | T1 (widened) | AC-11, **AC-18, AC-19, AC-21** | as section 4, plus the ledger file (§12.3 item 4) and `crates/delphi/tests/parity_ledger.rs` (new: the form tests) | +120-180 | +1-2 (T1 becomes 4-6) | C2, O1, A1-C3 | approval of 146-A1 |
 | R1 (widened) | AC-12, AC-13, **AC-20** | as section 4, plus `spec_146_ac_20_*` in `parity_ledger.rs` | +30-50 | +0.5 (R1 becomes 5.5-7.5) | T1, the gate (§12.3) | the gate; gate paths: the operator merges at a terminal |
 | | **Added by 146-A1** | | | **7.5-11.5** (A1-S0 included); section 4's 25-36 h becomes about 33-48 h | | |
 
-The rehearsal itself is 138b H6's (3-4 h plus the operator's time), counted in 138b. Writing the evidence lines for the rows already covered (about 34: 22 on main, row 27 among them, and 12 by 138a slices) is about 2-4 h of a builder's time (OQ-5). It is not in the figures above; it falls in T1 or in whichever pull request adds the lines. A1-C3 may travel with C2, O1 and T1 as one same-spec bundle (CONTRIBUTING's rules). R1 still travels alone.
+The rehearsal itself is 138b H6's (3-4 h plus the operator's time), counted in 138b. Writing the evidence lines for the rows already covered (about 34: 22 on main, row 27 among them, and 12 by 138a slices) is about 2-4 h of a builder's time (OQ-5, decided: a recorded check suffices for the 22 rows on main where no test exists). It is not in the figures above; it falls in T1 or in whichever pull request adds the lines. A1-C3 may travel with C2, O1 and T1 as one same-spec bundle (CONTRIBUTING's rules). R1 still travels alone.
 
 ### 12.7 Notes on spec 138b's text (not edited here: one spec per pull request)
 
 1. **138b §2.6 item 1 and §6 P9** describe chat `/attest` as "the console's `xenia.attest.prepare` and `xenia.attest.decide`, with its code", and say no CLI command covers it. The console's `/attest` is `delphi kb attest`, on main (§12.1 item 3). The `xenia.attest.*` card is `/xenia`'s, row 25. This amendment follows the console: chat `/attest` is the key-fact check. 138b's build is unaffected (it builds nothing for row 27; OD-6).
 2. **138b §2.6 item 3** names `delphi validation` as row 28's terminal fallback. It does not reach held research (§12.1 item 4). This amendment names chat `/validate` instead.
 
-OQ-6 asks whether to correct both in 138b by an erratum.
+Decided (OQ-6, "1020 decisions as recommended", 2026-12-05): both are corrected in 138b by a one-line erratum, sent as its own pull request on 138b after this amendment.
 
 ### 12.8 Acceptance criteria (146-A1)
 
@@ -570,19 +570,29 @@ Verification: each criterion by the tests named, run by CI's Linux integration j
 
 **Authority (146-A1).** No widening. A1-C3's commands call console-scope methods the console calls today, from the operator's terminal holding the seat, or the library calls `delphi kb attest` makes at a terminal. Two narrowings are added, both of the OD-4 kind: settings and pace changes from a pipe are cut to 138b C1's list, and `/attest` and `/validate` acts are refused from a pipe. This is **hardening, not a boundary**: a script can still reach the daemon's console scope with a console token. No new process-start site, daemon method, app method or grant. The gate changes (§12.3) only add conditions to R1.
 
-### 12.9 Open questions for the operator
+### 12.9 Decisions for the operator
 
-None is decided. Each has a recommendation.
+**Decided** by the operator on 2026-12-05, all seven as recommended: "1020 decisions as recommended". The amendment itself stays **PROPOSED**: OQ-7 puts one red-team read before approval.
+
+- **OQ-1, decided:** chat `/settings` and `/pace` apply 138b C1's narrowing only from a pipe (where OD-4 applies). At a terminal they send the console's full set (§12.5 item 3).
+- **OQ-2, decided:** `/validate` is in A1-C3 (about 1 h). Row 28's terminal fallback is chat `/validate` (§12.2, §12.5 item 5).
+- **OQ-3, decided:** chat `/attest` is built in A1-C3 (under 1 h). Row 27 is `terminal` through both `delphi kb attest` and chat `/attest` (§12.5 item 4).
+- **OQ-4, decided:** the evidence is kept in the parity ledger with form tests (§12.3 item 4, AC-18 to AC-21). It is not only a table in R1's pull request.
+- **OQ-5, decided:** for the 22 rows covered on main (`app (main)`, `terminal` and chat as it exists, row 27 included), a recorded check (date, `delphi --version`, command, outcome) is enough evidence where no test exists. Rows closed by a slice (138a, 138b, 146) need a named test (§12.3 item 1).
+- **OQ-6, decided:** 138b §2.6 items 1 and 3 and §6 P9 are corrected by a one-line erratum, sent as its own pull request on 138b after this amendment (§12.7).
+- **OQ-7, decided:** one red-team read of this amendment before the operator's approval. **Red-team read requested 2026-12-05; approval follows.**
+
+The questions as they were put:
 
 | OQ | Question | Recommendation | Reversible? (operator decides) | Blocks |
 | :-- | :-- | :-- | :-- | :-- |
-| OQ-1 | Should chat `/settings` and `/pace` apply 138b C1's narrowing rules everywhere, or only where OD-4 applies (a pipe), with the console's full set at a terminal? | **Only from a pipe.** At a terminal, the console's full set. Off-list settings (`role_tier`, `pace` away from `frugal`, off-list proposals) have no app path by design and no CLI command (138b §6 P9). Narrowing chat too would leave them with no place after R1, which is the parity leak the Council's architect seat found. From a pipe, the narrowing matches OD-4. | proposed: yes | A1-C3 |
-| OQ-2 | Add `/validate` to A1-C3 (about 1 h)? Without it, row 28 has no terminal fallback (§12.1 item 4), and 138b C3 becomes a no-fallback slice that needs a rehearsal pass. | **Add it.** The console's twin calls exist; it keeps row 28 closable by a terminal command if 138b halts at the checkpoint. | proposed: yes | A1-C3, row 28 |
-| OQ-3 | `delphi kb attest` already covers row 27 at a terminal. Build chat `/attest` anyway, as 138b §2.6 and OD-6 say? | **Build it** (under 1 h): 138b, as approved, names it, and it keeps the key-fact check in the one terminal interface. If the operator prefers, drop it: row 27 still closes by `delphi kb attest` with a recorded check. | proposed: yes | A1-C3 |
-| OQ-4 | Keep the evidence in a ledger file with form tests (§12.3 item 4, AC-18 to AC-21), or only as a table in R1's pull request (section 2.1 item 3)? | **The ledger with tests.** Rows are closed over weeks by different sessions; a file that CI checks keeps "merged" from passing for "closed", the Council's "premature R1" risk. | proposed: yes | T1, R1 |
-| OQ-5 | For the 22 rows covered on main (`app (main)`, `terminal` and chat as it exists, row 27 included), is a recorded check (date, version, command, outcome) enough evidence where no test exists, or must each have an automated test? | **A recorded check is enough for those rows**; a slice's rows (138a, 138b, 146) need a named test. Writing a test for each old row is about 6-10 h more and protects little that the day trial does not. | proposed: yes | T1 |
-| OQ-6 | Correct 138b §2.6 items 1 and 3 and §6 P9 (the `/attest` and `delphi validation` errors, §12.7) by a one-line erratum pull request on 138b? | **Yes, after this amendment is decided.** The errors misdirect a builder but change no 138b slice. | proposed: yes | none |
-| OQ-7 | Review before approval: a single red-team read of this amendment, or the operator's approval directly, as for 146 itself? | **One red-team read (about 1 h).** It changes the retirement's gate and adds pipe rules. The 138b reads did not see this text. | proposed: yes | approval |
+| OQ-1 | Should chat `/settings` and `/pace` apply 138b C1's narrowing rules everywhere, or only where OD-4 applies (a pipe), with the console's full set at a terminal? | **Only from a pipe.** At a terminal, the console's full set. Off-list settings (`role_tier`, `pace` away from `frugal`, off-list proposals) have no app path by design and no CLI command (138b §6 P9). Narrowing chat too would leave them with no place after R1, which is the parity leak the Council's architect seat found. From a pipe, the narrowing matches OD-4. | proposed: yes; **decided as recommended, 2026-12-05** | A1-C3 |
+| OQ-2 | Add `/validate` to A1-C3 (about 1 h)? Without it, row 28 has no terminal fallback (§12.1 item 4), and 138b C3 becomes a no-fallback slice that needs a rehearsal pass. | **Add it.** The console's twin calls exist; it keeps row 28 closable by a terminal command if 138b halts at the checkpoint. | proposed: yes; **decided as recommended, 2026-12-05** | A1-C3, row 28 |
+| OQ-3 | `delphi kb attest` already covers row 27 at a terminal. Build chat `/attest` anyway, as 138b §2.6 and OD-6 say? | **Build it** (under 1 h): 138b, as approved, names it, and it keeps the key-fact check in the one terminal interface. If the operator prefers, drop it: row 27 still closes by `delphi kb attest` with a recorded check. | proposed: yes; **decided as recommended, 2026-12-05** | A1-C3 |
+| OQ-4 | Keep the evidence in a ledger file with form tests (§12.3 item 4, AC-18 to AC-21), or only as a table in R1's pull request (section 2.1 item 3)? | **The ledger with tests.** Rows are closed over weeks by different sessions; a file that CI checks keeps "merged" from passing for "closed", the Council's "premature R1" risk. | proposed: yes; **decided as recommended, 2026-12-05** | T1, R1 |
+| OQ-5 | For the 22 rows covered on main (`app (main)`, `terminal` and chat as it exists, row 27 included), is a recorded check (date, version, command, outcome) enough evidence where no test exists, or must each have an automated test? | **A recorded check is enough for those rows**; a slice's rows (138a, 138b, 146) need a named test. Writing a test for each old row is about 6-10 h more and protects little that the day trial does not. | proposed: yes; **decided as recommended, 2026-12-05** | T1 |
+| OQ-6 | Correct 138b §2.6 items 1 and 3 and §6 P9 (the `/attest` and `delphi validation` errors, §12.7) by a one-line erratum pull request on 138b? | **Yes, after this amendment is decided.** The errors misdirect a builder but change no 138b slice. | proposed: yes; **decided as recommended, 2026-12-05** | none |
+| OQ-7 | Review before approval: a single red-team read of this amendment, or the operator's approval directly, as for 146 itself? | **One red-team read (about 1 h).** It changes the retirement's gate and adds pipe rules. The 138b reads did not see this text. | proposed: yes; **decided as recommended, 2026-12-05** | approval |
 
 ### 12.10 What is not verified
 
@@ -590,4 +600,4 @@ None is decided. Each has a recommendation.
 2. Whether `pending.ratify` needs more than the console sends, and whether `settings.get` carries `pace` (C-B1, C-B2).
 3. Row 49's terminal path (C-B3).
 4. The hours, which follow 138b §2.6's 3-5 h for the three commands and are not measured.
-5. That about 34 rows' evidence can be written in 2-4 h (OQ-5).
+5. That about 34 rows' evidence can be written in 2-4 h (OQ-5, decided: recorded checks for the 22 rows covered on main).
