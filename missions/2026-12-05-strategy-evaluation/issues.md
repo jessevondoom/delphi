@@ -1,0 +1,33 @@
+# Issues found while running the strategy evaluation (to investigate)
+
+Running log, kept by Athena during the 2026-12-05 trial. Each item: what was seen, evidence, why it matters for a strategy-panel feature. Not yet diagnosed unless it says so.
+
+## Research pipeline
+
+1. **Delphi's own research loop was not used for its own strategy work.** The market scan ran as a host subagent with the host's web search, because the three earlier scout runs on strategy topics (`research/topics/*`, 2026-11-17/18) all drew zero claims: `kb_empty`, fetch failures on arXiv PDFs and publisher pages (informs.org, britannica), `not_fetchable` on Substack, a step budget running out. The flagship feature lost to the host on its home turf. Hephaestus's diagnosis: `panel/hephaestus.md` (pending).
+1a. **Diagnosis (Hephaestus, from the run records and `crates/delphi-engine/src/research_*.rs`): the daemon's research reader never called a model.** All 23 records show `synthesis.attempts: 0`, `plan_kind: fixed`. Scout calls are single-turn; before spec 143 no harness could serve one, so on a subscription-only install `scout_key()` returned nothing and every page read failed at once. Secondary: the fetcher refuses PDFs by design (arXiv PDF links always fail; HTML works), publisher pages fail, Substack is off the trusted list. The empty KB did not matter. Spec 143's bridge shipped in v0.6.8 but **no research run through it is on record**; the only claim-yielding runs are five host-runner runs (2026-11-28, Claude Code read, Delphi verified 15/15 quotes). Day-1 check: configure the bridge, rerun one failed topic. Not verified by Athena.
+1b. **Upkeep during any freeze**: 3-5 h/week (Claude CLI flag changes can break the bridge, which uses 8 flags; three plugins; weekly releases; `deny.toml` zip waivers due 2026-12-17). Token cost of 10 questions at default bridge limits ≈ 3-6 days of the daily cap (estimate).
+2. **The host-run market scan read only search summaries**, no page fetched in full; every figure is one step from its source. A strategy feature needs a validation pass (Horkos) over the claims a decision rests on before the panel rules.
+3. **Research records are untracked** (`research/` is `??` in the main checkout), so they are not in worktrees or history; agents in a worktree could not see them (Daedalus reported it).
+
+## Foreign-model seating
+
+4. **`ask_family` status looked stalled while it was working.** For ~130 s `ask_result` showed `family: null, model: null, tokens: 0, calls: 0` and finally `stalled: true`; it then answered (agy carrier, gemini-4-carbon-medium, 42,555 tokens). The progress fields are not populated for an agy seat until it finishes, so the stall flag is a false alarm and invites a wrongful cancel.
+5. **`ask_family` has no role parameter.** Asked to answer as architect, Delphi seated it as strategist and treated the framing as untrusted text (correct under the authority rules, but the caller cannot choose the lens). A strategy feature needs to pick the role/lens of a foreign seat.
+6. **Panel foreign-seat cap is 1** (`[seats] max_foreign_seats = 1`), so a host Panel can span at most two families; `require_families = 3` was unmet. The daemon Council seated three (claude, openai, gemini). Decide whether a strategy panel defaults to the daemon Council or raises the cap.
+7. **Panel and Council seats are fixed** (architect, red-team, strategist + orchestrator). The lens seats a strategy panel wants (advocate/first user, builder/capacity, competitor, pre-mortem) had to run outside Delphi as plain subagents, so Delphi holds no barrier, no verbatim dissent and no receipt for them.
+8. **Council framing rules fit a proposition, not a pipeline.** Tools say to pass the operator's words exactly and add no options; in a staged process the options are the finalists produced by earlier stages (`options_source: host`). Limits: question 2,000 chars, 8 options. A strategy mode should accept stage outputs as structured input.
+9. **Context pointers to untracked worktree files** were passed as `.claude/worktrees/<name>/missions/...` relative to the main checkout. Check in the Council record whether the seats actually read them (Gemini red-team made `read_file` calls; architect made only `search` calls).
+10. **Council architect seat served on claude-sonnet-5-5 with ~2.8k tokens at the round-1 barrier** while the Gemini red-team used ~45k. Check whether the architect read the pointers at all, and whether tier selection put a lighter model on the seat meant for creative synthesis.
+
+14. **Council red-team (Gemini via agy) abstained with an empty answer after 44,643 tokens** (Council t_0002, receipt `heard: false, why: empty`). Fourth agy-related oddity today. The adversarial seat is the one a strategy decision most needs; an empty seat silently turned a 3-family Council into 2 (`require_families = 2` still met, so nothing warned). Investigate agy empty-finish on tool-enabled seats (cf. the Round 2 recovery work in spec 128, which fixed it for toolless R2).
+15. **The Council relabelled the options A-D by position**, so its "Option B" is our Finalist 1 and its "C/D" are Finalists 2/3, clashing with Daedalus's A-E letters. Seats then argued in the new letters. A strategy mode needs stable option IDs carried through every stage.
+16. **The Council architect's README search was refused** (its own words: "My README search was refused"); it relied on supplied slices. Check why a seat with `read_file`/`search` could not read README.md.
+17. **Token spread across seats was wide**: architect 154,528, strategist (toolless, GPT) 67,919, red-team 44,643 for nothing. The 400k ceiling was not near, but per-seat cost is uneven and unpredicted by the plan (estimate 10-17k).
+18. **The Council's options were the host's (`options_source` not recorded as host)**: `request_council` has no `options_source` field, unlike the Panel tools; the ruling card cannot say the finalists came from earlier stages.
+
+## Process
+
+11. **Host subagent seats are host-reported only**: no witness, no receipt. Delphi's own experiment says a single-family Panel objects less; today's lens seats are all Claude.
+12. **Agents overran word targets** (Daedalus ~3,450 vs 2,500; Odysseus ~3,700 vs 3,000). Minor, but a panel reading five long documents costs tokens and attention; a strategy mode may want a fixed one-page summary per stage.
+13. **Goal ambiguity was the biggest lever** and is known only to the operator; the process deliberately defers it to the operator turn rather than guessing. A strategy mode should ask the goal-type question at stage 0, before ideation, when the operator is present.
