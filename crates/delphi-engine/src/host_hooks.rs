@@ -21,8 +21,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// The events `delphi mcp --hook` answers (§2).
-/// `subagent-start` is spec 106 §11 G2: Claude Code's `SubagentStart`, which prints a Delphi worker's pack.
-pub const EVENTS: [&str; 4] = ["session-start", "prompt", "session-end", "subagent-start"];
+/// `subagent-start` is spec 106 §11 G2: Claude Code's `SubagentStart`, which prints a Delphi worker's pack. `subagent-stop` is spec 135
+/// §16.4: Claude Code's `SubagentStop`, the stop check for builders (`crates/delphi/src/stop_check.rs`).
+pub const EVENTS: [&str; 5] = ["session-start", "prompt", "session-end", "subagent-start", "subagent-stop"];
 /// At most this much of the host's hook JSON is read; a larger payload is ignored whole (§2).
 pub const MAX_INPUT: usize = 256 * 1024;
 /// The brief's length limit, in characters (§3).
@@ -1110,7 +1111,7 @@ pub fn count_prompt(ws_dir: &Path, input: &Input, host: &str, cwd: &Path, root: 
 // ---- The plugin's hooks file (§6) ----
 
 /// Claude Code's hook events and the `delphi mcp --hook` event each runs.
-pub const CLAUDE_EVENTS: [(&str, &str); 4] = [("SessionStart", "session-start"), ("UserPromptSubmit", "prompt"), ("SessionEnd", "session-end"), ("SubagentStart", "subagent-start")];
+pub const CLAUDE_EVENTS: [(&str, &str); 5] = [("SessionStart", "session-start"), ("UserPromptSubmit", "prompt"), ("SessionEnd", "session-end"), ("SubagentStart", "subagent-start"), ("SubagentStop", "subagent-stop")];
 
 /// The program a hook runs: the stable path the plugin's `.mcp.json` launches (`specs/074` §10.1), written for the host's shell
 /// and quoted so a home directory with a space in it stays one word.
@@ -1743,14 +1744,19 @@ mod tests {
     }
 
     #[test]
-    fn the_hooks_file_declares_the_four_events_with_the_fixed_command() {
+    fn the_hooks_file_declares_every_event_with_the_fixed_command() {
         let v: Value = serde_json::from_str(&claude_hooks_json()).unwrap();
         for (host_event, ours) in CLAUDE_EVENTS {
             let h = &v["hooks"][host_event][0]["hooks"][0];
             assert_eq!((h["type"].as_str(), h["command"].as_str()), (Some("command"), Some(format!("\"$HOME/.local/bin/delphi\" mcp --hook {ours} --host claude-code").as_str())));
         }
-        assert_eq!(v["hooks"].as_object().unwrap().len(), 4);
+        assert_eq!(v["hooks"].as_object().unwrap().len(), 5);
         assert!(v["hooks"]["SubagentStart"].is_array(), "spec 106 §11 G2");
+        assert!(v["hooks"]["SubagentStop"].is_array(), "spec 135 §16.6");
+        assert!(v["hooks"]["Stop"].is_null(), "a main session's Stop is not checked (spec 135 OD-13)");
+        for (_, ours) in CLAUDE_EVENTS {
+            assert!(EVENTS.contains(&ours), "{ours} is declared but not answered");
+        }
     }
 
     /// Spec 106 §11 G2 item 2: an export on the operator's machine inlines the pack, with its hash first, only for a host without a
