@@ -24,6 +24,8 @@ export function appBridge(): Bridge {
     ency: (read, arg) => invoke<unknown>('encyclopedia', { read, arg: arg ?? {} }).catch(said),
     // The bridge names the daemon's method from `what` and builds its parameters from `arg`'s known fields (`src-tauri/src/ask.rs`).
     request: (what, arg) => invoke<Asked>('request', { what, arg }).catch(said),
+    // Spec 138a §2.5 (D2): the claim of the driver seat, `take` only for "Take over"; the instance id and the hello are the bridge's (`src-tauri/src/bridge.rs`).
+    drive: (take) => invoke<Conn>('drive', { take }).catch(said),
     approvals: () => invoke<unknown>('approvals').catch(said),
     // The card's ids, the answer and a typed reason; the bridge checks each field's shape (`src-tauri/src/answer.rs`).
     answer: (arg) => invoke<unknown>('answer', { arg }).catch(said),

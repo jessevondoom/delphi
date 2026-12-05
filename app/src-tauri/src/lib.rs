@@ -153,6 +153,17 @@ fn request(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, what: S
     bridge.request(method, params)
 }
 
+/// Claim the driver seat (spec 138a §2.5, slice D2), from the composer's buttons on the operator's act alone: "Drive here" and
+/// sending a turn without the seat (`take: false`), or "Take over" (`take: true`). One call sends one `app.hello`; the bridge never
+/// claims on its own. The `main` window's only, as the control commands are.
+#[tauri::command(async)]
+fn drive(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, take: Option<bool>) -> Result<Conn, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("the driver seat is claimed from the main window only".into());
+    }
+    bridge.drive(take == Some(true))
+}
+
 /// What the start screen is drawn from (spec 130 §4): the daemons found in the run folder of the Delphi home, whether the
 /// bridge is waiting for one to be chosen, and which one it is attached to.
 #[derive(serde::Serialize)]
@@ -429,7 +440,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, needs, approvals, answer, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, drive, needs, approvals, answer, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

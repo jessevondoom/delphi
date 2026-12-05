@@ -73,7 +73,7 @@ pub enum Method {
     TaskCancel,
     DaemonStop,
     /// The same grant's driving side (spec 138a §2.5, slice D1): send a turn, which needs the driver seat, and give the seat back.
-    /// The composer that sends them, and the claim in `app.hello`, are slice D2.
+    /// The composer sends them (slice D2); the seat itself is claimed in `app.hello` ([`Client::prove_driving`]), never by a method.
     TaskSubmit,
     SeatRelease,
     /// The one method of the daemon's `answer` grant (spec 138a §2.2): the console's answer to a card, bound to the card's id, its
@@ -218,8 +218,9 @@ pub const NOT_PAIRED: &str = "the encyclopedia is read with a paired key: run `d
 #[derive(Debug)]
 pub enum Error {
     Io(io::Error),
-    /// The daemon answered with an error: its code and its words.
-    Rpc { code: i64, message: String },
+    /// The daemon answered with an error: its code, its words, and its `data` (`Null` when it sent none). A seat refusal names
+    /// the holder there (`driver_seat_held`: `{pid, tty, since}`, spec 138a §2.5).
+    Rpc { code: i64, message: String, data: Value },
     /// The daemon closed the connection (a restart, a refused token).
     Closed,
     /// Something on the wire was not the protocol.
@@ -232,7 +233,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Io(e) => write!(f, "{e}"),
-            Error::Rpc { code, message } => write!(f, "the daemon refused ({code}): {message}"),
+            Error::Rpc { code, message, .. } => write!(f, "the daemon refused ({code}): {message}"),
             Error::Closed => write!(f, "the daemon closed the connection"),
             Error::Protocol(m) => write!(f, "{m}"),
             Error::NotPaired => write!(f, "{NOT_PAIRED}"),
@@ -362,6 +363,48 @@ impl Client {
         Ok(hello["grants"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default())
     }
 
+    /// `app.hello` carrying `driver` (spec 138a §2.5 item 1, slice D2): the same signed hello, claiming the driver seat for this
+    /// connection with the app's per-process `instance`, and with `take` only when the operator pressed "Take over". Called by
+    /// [`crate::bridge::Bridge::drive`] alone, which runs on the operator's act alone (OD-6): never on opening, on a reconnect or
+    /// in reply to a refusal. Returns the grants and the seat the daemon answered with (`{instance, generation}`).
+    pub fn prove_driving(&mut self, key: &crate::key::AppKey, challenge: &Challenge, socket: &Path, version: &str, instance: &str, take: bool) -> Result<(Vec<String>, Value), Error> {
+        let signature = socket.to_str().and_then(|s| crate::key::sign_challenge(key.seed(), &challenge.nonce, &challenge.instance, PROTOCOL_MAJOR, s)).ok_or_else(|| Error::Protocol("what the daemon sent is not a challenge this app signs".into()))?;
+        let mut driver = json!({ "instance": instance, "role": "command" });
+        if take {
+            driver["take"] = json!(true);
+        }
+        let hello = self.raw("app.hello", json!({ "name": key.name, "signature": signature, "protocol_version": PROTOCOL_MAJOR, "binary_version": format!("delphi-app {version}"), "driver": driver }))?;
+        if hello["scope"].as_str() != Some("app") || hello["name"].as_str() != Some(key.name.as_str()) {
+            return Err(Error::Protocol("attached as something other than this app's key; closing".into()));
+        }
+        if hello["seat"]["instance"].as_str() != Some(instance) {
+            return Err(Error::Protocol("the daemon did not give this app the driver seat".into()));
+        }
+        self.proved = true;
+        let grants = hello["grants"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        Ok((grants, hello["seat"].clone()))
+    }
+
+    /// Whether the daemon has closed this connection, looked at without waiting: a connection bound to the driver seat is closed
+    /// by the daemon when a console takes the seat (spec 138a §2.5 item 3), and nothing else arrives on it between calls. Anything
+    /// that did arrive is kept for the next read. Leaves a read timeout of `after`.
+    pub fn gone(&mut self, after: Duration) -> bool {
+        if !self.pending.is_empty() {
+            return false;
+        }
+        self.set_read_timeout(Some(Duration::from_millis(1)));
+        let gone = match self.next_notification() {
+            Ok(Some(n)) => {
+                self.pending.push_back(n);
+                false
+            }
+            Ok(None) => false,
+            Err(_) => true,
+        };
+        self.set_read_timeout(Some(after));
+        gone
+    }
+
     /// Connect to the app socket and open a session with a paired key: the challenge, then the signature.
     pub fn attach_app(path: &Path, version: &str, key: &crate::key::AppKey) -> Result<(Client, Vec<String>), Error> {
         let (mut c, challenge) = Client::knock(path)?;
@@ -404,7 +447,7 @@ impl Client {
                 continue;
             }
             if let Some(err) = msg.get("error").filter(|e| !e.is_null()) {
-                return Err(Error::Rpc { code: err["code"].as_i64().unwrap_or(0), message: err["message"].as_str().unwrap_or("").to_string() });
+                return Err(Error::Rpc { code: err["code"].as_i64().unwrap_or(0), message: err["message"].as_str().unwrap_or("").to_string(), data: err.get("data").cloned().unwrap_or(Value::Null) });
             }
             return Ok(msg.get("result").cloned().unwrap_or(Value::Null));
         }
