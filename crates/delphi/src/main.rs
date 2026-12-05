@@ -140,7 +140,7 @@ struct Cmd {
 /// The one table behind `delphi --help`, `delphi help <command>` and the unknown-command message.
 const CMDS: &[Cmd] = &[
     Cmd { group: "Start", name: "", about: "set up whatever is missing, then open the console", synopsis: "  delphi [--no-onboard] [--plain] [--take] [--workspace <name>] [--home <dir>]", detail: "`--take` takes the console over from another terminal that has it open." },
-    Cmd { group: "Start", name: "chat", about: "the console, on today's mission or one you name", synopsis: "  delphi chat [--plain] [--inline] [--no-mouse] [--take] [--workspace <name>] [--mission <id>] [--home <dir>]", detail: "`delphi missions` lists missions to reopen. `--take` takes the console over from another terminal." },
+    Cmd { group: "Start", name: "chat", about: "the line-mode terminal console, on today's mission or one you name", synopsis: "  delphi chat [--take] [--workspace <name>] [--mission <id>] [--home <dir>]\n      [--full-screen | --inline | --plain] [--no-mouse]", detail: "Whole lines, no colour or animation; a card is answered inline, never from a pipe. /stop or Ctrl+C stops tasks." },
     Cmd { group: "Start", name: "run", about: "one task without a terminal, then a summary", synopsis: "  delphi run \"<task>\" [--on-card deny|policy:<file>|authorization:<id> --auth-run <run>]\n    [--permissions <mode>] [--budget <usd>] [--timeout <dur>]\n    [--json|--jsonl] [--mission <id>] [--keep-daemon] [--workspace <name>] [--home <dir>]", detail: "Exit codes: 0 ok · 1 gates failed · 2 a card was denied · 3 budget · 4 infrastructure ·\n5 an optimistic build awaits decision review.\n`--on-card authorization:<id> --auth-run <run>` (spec 092): approves only a Red `run_command` that\nexactly matches the record's entry, as `/bin/bash <pinned script>` in the sandbox, network off (macOS);\nevery other card is denied. A fresh authenticator code is asked at launch." },
     Cmd { group: "Set up", name: "setup", about: "find the model tools you have and connect them", synopsis: "  delphi setup [--yes] [--check] [--workspace <name>] [--home <dir>]", detail: "" },
     Cmd { group: "Set up", name: "init", about: "create a workspace for a project", synopsis: "  delphi init [--non-interactive] [--workspace <name>] [--project <path>]... [--theme <name>] [--home <dir>]", detail: "" },
@@ -887,24 +887,46 @@ fn cmd_chat(args: &[String]) -> i32 {
         // SAFETY: set before any thread exists; the full-screen console reads it at start.
         unsafe { std::env::set_var("DELPHI_NO_MOUSE", "1") };
     }
-    // The inline console on a terminal; the plain line console when piped, or when asked for with --plain.
     let on_terminal = unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 };
-    if on_terminal && !args.iter().any(|a| a == "--plain" || a == "--inline") {
-        if let Some(ui) = ui_executable() {
-            // Exit code 3: the console is not the same release as this program; the inline console takes over.
-            let code = chat::launch_ui(&ui, &home, &ws.dir, flag(args, "--mission"), &names);
-            if code != 3 {
-                return code;
+    match chat_mode(on_terminal, args) {
+        ChatMode::Line => chat::run(&home, &ws.dir, flag(args, "--mission"), names),
+        ChatMode::Inline => console::run(&home, &ws.dir, flag(args, "--mission"), names, None),
+        ChatMode::FullScreen => {
+            if let Some(ui) = ui_executable() {
+                // Exit code 3: the console is not the same release as this program; the inline console takes over.
+                let code = chat::launch_ui(&ui, &home, &ws.dir, flag(args, "--mission"), &names);
+                if code != 3 {
+                    return code;
+                }
             }
+            // An older `delphi self-update` replaced only this program: say what is missing and how to get it.
+            let notice = ui_executable().is_none().then_some("(the full-screen console, delphi-ui, is not installed next to this program, so this is the inline console. Install both: curl -fsSL https://github.com/jessevondoom/delphi/releases/latest/download/install.sh | sh)");
+            console::run(&home, &ws.dir, flag(args, "--mission"), names, notice)
         }
     }
-    // An older `delphi self-update` replaced only this program: say what is missing and how to get it.
-    let notice = (!args.iter().any(|a| a == "--inline") && ui_executable().is_none())
-        .then_some("(the full-screen console, delphi-ui, is not installed next to this program, so this is the inline console. Install both: curl -fsSL https://github.com/jessevondoom/delphi/releases/latest/download/install.sh | sh)");
-    if on_terminal && !args.iter().any(|a| a == "--plain") {
-        console::run(&home, &ws.dir, flag(args, "--mission"), names, notice)
+}
+
+/// Which console `delphi chat` runs (`specs/146` §2.2 items 1, 2 and 11).
+#[derive(Debug, PartialEq, Eq)]
+enum ChatMode {
+    /// The line console (`chat.rs`): the default, on a terminal and off one alike. It starts no program to draw.
+    Line,
+    /// The inline console (`console.rs`), with `--inline`, until R1 retires it (OD-2).
+    Inline,
+    /// The frozen full-screen console (`delphi-ui`), with `--full-screen`, until R1 removes it; bare `delphi` asks for it until O1.
+    FullScreen,
+}
+
+fn chat_mode(on_terminal: bool, args: &[String]) -> ChatMode {
+    let has = |f: &str| args.iter().any(|a| a == f);
+    if !on_terminal || has("--plain") {
+        ChatMode::Line
+    } else if has("--full-screen") {
+        ChatMode::FullScreen
+    } else if has("--inline") {
+        ChatMode::Inline
     } else {
-        chat::run(&home, &ws.dir, flag(args, "--mission"), names)
+        ChatMode::Line
     }
 }
 
@@ -1718,6 +1740,10 @@ fn cmd_start(args: &[String]) -> i32 {
     if flag(&rest, "--workspace").is_none() {
         rest.extend(["--workspace".into(), ws.name]);
     }
+    // Bare `delphi` keeps the full-screen console (or the inline one without it) until spec 146's slice O1 makes it open the app.
+    if !rest.iter().any(|a| a == "--plain" || a == "--inline") {
+        rest.push("--full-screen".into());
+    }
     cmd_chat(&rest)
 }
 
@@ -1892,6 +1918,24 @@ mod init_setup_tests {
         assert!(!wants_setup(true, true, "No"));
         assert!(!wants_setup(false, true, "y"));
         assert!(!wants_setup(true, false, "y"));
+    }
+}
+
+#[cfg(test)]
+mod chat_mode_tests {
+    use super::{chat_mode, ChatMode};
+
+    /// Spec 146 AC-2: `delphi chat` is line mode on a terminal and off one, whatever console is installed; only `--full-screen`
+    /// (until R1) starts another program to draw, and `--inline` keeps the inline console until R1 retires it.
+    #[test]
+    fn spec_146_ac_2_chat_mode_is_line_unless_full_screen_is_asked_for() {
+        let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert_eq!(chat_mode(true, &s(&["--workspace", "w"])), ChatMode::Line);
+        assert_eq!(chat_mode(true, &s(&["--full-screen"])), ChatMode::FullScreen);
+        assert_eq!(chat_mode(true, &s(&["--inline"])), ChatMode::Inline);
+        assert_eq!(chat_mode(true, &s(&["--full-screen", "--plain"])), ChatMode::Line, "--plain wins");
+        assert_eq!(chat_mode(false, &s(&["--full-screen"])), ChatMode::Line, "no terminal, no screen to take");
+        assert_eq!(chat_mode(false, &s(&["--inline"])), ChatMode::Line);
     }
 }
 

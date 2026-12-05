@@ -18,13 +18,14 @@ Set up whatever is missing, then open the console.
 
 ### `delphi chat`
 
-The console, on today's mission or one you name.
+The line-mode terminal console, on today's mission or one you name.
 
 ```
-  delphi chat [--plain] [--inline] [--no-mouse] [--take] [--workspace <name>] [--mission <id>] [--home <dir>]
+  delphi chat [--take] [--workspace <name>] [--mission <id>] [--home <dir>]
+      [--full-screen | --inline | --plain] [--no-mouse]
 ```
 
-`delphi missions` lists missions to reopen. `--take` takes the console over from another terminal.
+Whole lines, no colour or animation; a card is answered inline, never from a pipe. /stop or Ctrl+C stops tasks.
 
 ### `delphi run`
 
