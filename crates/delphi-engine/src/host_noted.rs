@@ -177,16 +177,21 @@ pub const READ_REFUSAL: &str = "you read a noted entry (text a host or the web l
 /// `service::mission_at`), or, for a host that has not created its mission yet, the one it would stamp for `cwd`. `None` for a mission
 /// with no scope (home-only: its notes are projected to `local/staged/`, which the shared index holds) and for a scope that is neither the
 /// default project nor registered here. Read-only: it creates nothing, so a search never makes a mission.
+///
+/// `specs/058` §23.2 R4: the folder is asked first. A held folder gives `None` whatever the mission was stamped with, so a session
+/// stamped with a project before it moved, continued from the moved folder, reads none of that project's layer; a `held:` mission gives
+/// `None` too. Here `None` only narrows reads: every write from a held folder or a held mission is refused before it gets here
+/// (`scope::held_call`, checked by the daemon for each `host.*` method that is not on the read allowlist).
 pub fn host_scope(ws_dir: &std::path::Path, mission: &str, cwd: &std::path::Path) -> Option<crate::scope::ProjectId> {
+    let here = cwd.is_absolute().then(|| crate::scope::resolve(ws_dir, cwd));
+    if here.as_ref().is_some_and(|a| a.held.is_some()) {
+        return None;
+    }
     let dir = delphi_core::sessions::dir(ws_dir, mission);
     if dir.exists() {
         return crate::scope::mission_scope(ws_dir, &dir);
     }
-    if cwd.is_absolute() {
-        crate::scope::resolve(ws_dir, cwd).project
-    } else {
-        None
-    }
+    here.and_then(|a| a.project)
 }
 
 /// The opening tag of a fenced entry, and the directory noted entries are indexed under.

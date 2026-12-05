@@ -522,6 +522,12 @@ fn need_console(ctx: &CallContext) -> Result<(), RpcError> {
     }
 }
 
+/// `specs/058` §23.2 R4: the `host.*` methods that answer from a held folder (or a mission opened in one): the daemon side of the read
+/// allowlist in `mcp_host::HELD_ALLOWED`. Every other `host.*` method, one added later included, is refused with the held line.
+/// `host.search_kb` reads the home layer and the shared knowledge base as a home-only session does (`host_noted::host_scope` gives no
+/// project there); the others read a job or record this session already owns.
+pub(crate) const HOST_HELD_READS: [&str; 9] = ["host.search_kb", "host.handoff_get", "host.recall_sessions", "host.help_result", "host.council_status", "host.council_result", "host.research_status", "host.research_result", "host.ask_result"];
+
 fn result_msg(id: &str) -> String {
     format!("`{}` changed after you reviewed it; review it again", id)
 }
@@ -599,10 +605,14 @@ impl EngineService {
         let mission_dir = delphi_core::sessions::dir(&e.ws.dir, id);
         if !mission_dir.exists() {
             if let Some(cwd) = cwd.map(std::path::Path::new).filter(|c| c.is_absolute()) {
-                if let Some(project) = crate::scope::resolve(&e.ws.dir, cwd).project {
-                    // A failed stamp leaves the mission home-only.
-                    if std::fs::create_dir_all(&mission_dir).is_ok() {
-                        let _ = std::fs::write(mission_dir.join("scope"), project.as_str());
+                // `specs/058` §23.2 R4: a mission opened in a held folder is stamped `held:<id>`, never left home-only.
+                if let Some(stamp) = crate::scope::stamp_for(&e.ws.dir, cwd) {
+                    let held = stamp.starts_with(crate::scope::HELD_STAMP);
+                    match std::fs::create_dir_all(&mission_dir).and_then(|()| std::fs::write(mission_dir.join("scope"), &stamp)) {
+                        Ok(()) => {}
+                        // A failed project stamp leaves the mission home-only; a failed held stamp opens nothing.
+                        Err(why) if held => return Err(err(code::FORBIDDEN, format!("this folder is held and its session could not be marked read-only: {why}"))),
+                        Err(_) => {}
                     }
                 }
             }
@@ -1443,6 +1453,18 @@ impl EngineService {
             let _ = tokio::task::spawn_blocking(move || refresh_kb(&w, &hm)).await;
         }
         Ok(reply)
+    }
+
+    /// `specs/058` §23.2 R4: the held line when a `host.*` call that is not a read comes from a held folder or from a mission opened in
+    /// one; `None` otherwise. The folder is asked first, then the mission's stamp, so neither a stamp from before a move nor a relink
+    /// after a held session opened lets that session write. A call whose caller cannot be parsed is left to its method, which refuses it.
+    fn host_held(&self, method: &str, p: &Value) -> Option<String> {
+        if HOST_HELD_READS.contains(&method) {
+            return None;
+        }
+        let c = crate::host_rpc::Caller::parse(p).ok()?;
+        let ws = &self.engine.ws.dir;
+        crate::scope::held_call(ws, &delphi_core::sessions::dir(ws, &c.mission()), &c.cwd)
     }
 
     fn host_project(&self, cwd: &std::path::Path) -> Option<(String, std::path::PathBuf)> {
@@ -2992,7 +3014,12 @@ impl EngineService {
         let m = self.mission(p["mission_id"].as_str()).await?;
         let ws = &self.engine.ws;
         // The project is the one the console's folder belongs to (`cwd`), else the one the mission was stamped with.
-        let from_cwd = p["cwd"].as_str().map(std::path::Path::new).filter(|c| c.is_absolute()).and_then(|c| crate::scope::resolve(&ws.dir, c).project);
+        // `specs/058` §23.2 R4: a held folder, or a mission opened in one, carries no project's handoff in, and falls to no other scope.
+        let cwd = p["cwd"].as_str().map(std::path::Path::new).filter(|c| c.is_absolute());
+        if let Some(line) = crate::scope::held_call(&ws.dir, &m.dir, cwd.unwrap_or(std::path::Path::new(""))) {
+            return Err(err(code::FORBIDDEN, line));
+        }
+        let from_cwd = cwd.and_then(|c| crate::scope::resolve(&ws.dir, c).project);
         let project = from_cwd.or_else(|| crate::scope::mission_scope(&ws.dir, &m.dir)).map(|id| id.as_str().to_string());
         let Some((session, env)) = h::read_handoff(&ws.dir, project.as_deref(), p["session"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "no host handoff for this project: a coding tool leaves one with `handoff_put`"));
@@ -5171,8 +5198,11 @@ impl EngineService {
         }
         // A registered project's name sends the research into that project (`specs/058` §13); none means the default scope.
         // With no name, the console's directory decides: inside a registered project the research stays in it.
+        // `specs/058` §23.2 R4: from a held folder, research named to no project does not fall to the default or shared scope.
+        let held = p["cwd"].as_str().map(std::path::Path::new).filter(|c| c.is_absolute()).and_then(|c| crate::scope::held_here(&self.engine.ws.dir, c));
         let named = match self.named_project(&p)? {
             Some(root) => Some(root),
+            None if held.is_some() => return Err(err(code::FORBIDDEN, format!("{} (name a project for the research, or run it from another folder)", held.unwrap_or_default()))),
             None => p["cwd"].as_str().map(std::path::Path::new).filter(|c| c.is_absolute()).and_then(|cwd| {
                 let id = crate::scope::resolve(&self.engine.ws.dir, cwd).project?;
                 crate::scope::project_root(&self.engine.ws.dir, &id)
@@ -5220,8 +5250,14 @@ impl EngineService {
     /// The outcome is written to the requesting mission, with the role that asked, so that role is told at its next span (`specs/058` §22).
     async fn agent_research(&self, mission: &str, topic: &str, by: &str) {
         let ws = &self.engine.ws.dir;
-        let root = crate::scope::mission_scope(ws, &ws.join("local/missions").join(mission)).and_then(|id| crate::scope::project_root(ws, &id));
-        let outcome = self.launch_research(topic.to_string(), root, Some((mission.to_string(), by.to_string())), None, false).await;
+        let mission_dir = ws.join("local/missions").join(mission);
+        let root = crate::scope::mission_scope(ws, &mission_dir).and_then(|id| crate::scope::project_root(ws, &id));
+        // `specs/058` §23.2 R4: a mission opened in a held folder does not fall to the default or shared scope.
+        let outcome = if matches!(crate::scope::mission_scope_of(ws, &mission_dir), crate::scope::MissionScope::Held(_)) {
+            Err(err(code::FORBIDDEN, crate::scope::HELD_MISSION_LINE))
+        } else {
+            self.launch_research(topic.to_string(), root, Some((mission.to_string(), by.to_string())), None, false).await
+        };
         if let Ok(m) = self.mission_at(Some(mission), None).await {
             let (kind, payload) = match outcome {
                 Ok(_) => ("research.started", json!({"topic": topic, "by": by})),
@@ -6217,6 +6253,10 @@ impl Extension for ServiceExt {
                 // Spec 098 §9: a generated pack is task work only and is refused as a Council, Panel or red-team seat.
                 if let Err(why) = crate::host_rpc::refuse_pack_seats(&method, &params) {
                     return Some(Err(err(code::INVALID_PARAMS, why)));
+                }
+                // `specs/058` §23.2 R4: from a held folder, or a mission opened in one, only the read methods answer.
+                if let Some(line) = svc.host_held(&method, &params) {
+                    return Some(Err(err(code::FORBIDDEN, line)));
                 }
             }
             // A console that only polls (a snapshot, a list, a status) is not the operator at work; any other console call is.
@@ -7822,6 +7862,126 @@ mod tests {
 
     const PROJ_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const PROJ_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    /// Every file under `dirs`, by path, with a hash of its bytes.
+    fn tree(dirs: &[PathBuf]) -> std::collections::BTreeMap<PathBuf, String> {
+        let mut out = std::collections::BTreeMap::new();
+        for d in dirs {
+            for e in walkdir::WalkDir::new(d).into_iter().flatten().filter(|e| e.file_type().is_file()) {
+                out.insert(e.path().to_path_buf(), blake3::hash(&fs::read(e.path()).unwrap_or_default()).to_hex().to_string());
+            }
+        }
+        out
+    }
+
+    /// specs/058 A11 AC-4, AC-5 (R4): from a moved private project's folder, and from a folder below a nested foreign marker, every
+    /// `host.*` method that writes is refused by the daemon with the held line, and the workspace's staged notes, knowledge, pending,
+    /// memory, sessions and missions, and every project's folders, are byte-identical. A read (`host.search_kb`) still answers. A
+    /// mission opened in a held folder stays refused after the operator relinks, and a new session gets the project.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_held_folder_writes_nothing_through_the_daemon() {
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve(&f).await;
+        let ws_dir = f.engine.ws.dir.clone();
+        // Outside the Delphi home: the walk does not run inside it.
+        let outside = tempfile::tempdir().unwrap();
+        let base = outside.path().canonicalize().unwrap().join("a11");
+        let (a, p, other) = (base.join("alpha"), base.join("parent"), base.join("other"));
+        for d in [&a, &p, &other] {
+            fs::create_dir_all(d).unwrap();
+        }
+        let projects: serde_json::Map<String, Value> = [(PROJ_A, &a, true), (PROJ_B, &p, false), ("cccccccccccccccccccccccccccccccc", &other, false)]
+            .iter()
+            .map(|(id, root, private)| (id.to_string(), json!({"project_id": id, "root": root, "display_name": format!("n{}", &id[..1]), "created_unix": 1, "private": private})))
+            .collect();
+        fs::write(ws_dir.join("local/projects.json"), json!({"schema": 1, "projects": projects}).to_string()).unwrap();
+        for (id, root) in [(PROJ_A, &a), (PROJ_B, &p), ("cccccccccccccccccccccccccccccccc", &other)] {
+            delphi_core::project_marker::write(root, id).unwrap();
+        }
+        // A moved private project, and a vendored copy of `other` inside `parent`.
+        let moved = base.join("alpha-moved");
+        fs::rename(&a, &moved).unwrap();
+        let vendored = base.join("parent/vendor/other-copy");
+        fs::create_dir_all(vendored.join("src")).unwrap();
+        delphi_core::project_marker::write(&vendored, "cccccccccccccccccccccccccccccccc").unwrap();
+        let watched = [ws_dir.join("local"), ws_dir.join("knowledge"), ws_dir.join("sessions"), base.clone()];
+        let before = tree(&watched);
+        let (hsock, htok) = (s.host_sock.clone(), s.host.clone());
+        let (moved_s, vendored_s) = (moved.to_string_lossy().to_string(), vendored.join("src").to_string_lossy().to_string());
+        let refused = blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            c.hello(&htok).unwrap();
+            let mut refused = Vec::new();
+            for (session, cwd) in [("a11held00000001", &moved_s), ("a11nested0000001", &vendored_s)] {
+                let base = json!({"session": session, "tool": "claude-code", "cwd": cwd});
+                let with = |extra: Value| {
+                    let mut b = base.clone();
+                    for (k, v) in extra.as_object().unwrap() {
+                        b[k] = v.clone();
+                    }
+                    b
+                };
+                for (method, args) in [
+                    ("host.propose_note", json!({"role": "builder", "text": "a lesson", "evidence": "e"})),
+                    ("host.record_finding", json!({"role": "investigator", "question": "q", "answer": "a", "files": []})),
+                    ("host.record_session_summary", json!({"summary": "did things"})),
+                    ("host.handoff_put", json!({"objective": "o", "role": "builder"})),
+                    ("host.propose_kb_entry", json!({"title": "t", "body": "b", "sources": ["https://example.com/x"]})),
+                    ("host.request_council", json!({"question": "q"})),
+                    ("host.review", json!({"question": "q"})),
+                    ("host.request_research", json!({"topic": "quokkas"})),
+                    ("host.record_research", json!({"topic": "quokkas"})),
+                    ("host.capture_source", json!({"url": "https://example.com/x"})),
+                    ("host.flag_wrong", json!({"id": "x", "why": "y"})),
+                    ("host.ingest_transcript", json!({})),
+                ] {
+                    let (code, message) = rpc_error(c.call(method, with(args)));
+                    refused.push((session, method, code, message.unwrap_or_default()));
+                }
+                // A read still answers (whatever it finds), and is not refused as held.
+                let read = c.call("host.search_kb", with(json!({"query": "quokkas"})));
+                refused.push((session, "host.search_kb", rpc_code(read), String::new()));
+            }
+            refused
+        })
+        .await;
+        for (session, method, code, message) in &refused {
+            if *method == "host.search_kb" {
+                assert_ne!(*code, Some(code::FORBIDDEN), "{session} {method}");
+                continue;
+            }
+            assert_eq!(*code, Some(code::FORBIDDEN), "{session} {method}: {message}");
+            assert!(message.ends_with("ask the operator") && !message.contains('/') && !message.contains("nalpha") && !message.contains("relink"), "{session} {method}: {message}");
+        }
+        assert!(refused.iter().any(|(s, _, _, m)| *s == "a11nested0000001" && m.contains("a copy of a project registered elsewhere")));
+        let after = tree(&watched);
+        let changed: Vec<_> = after.iter().filter(|(k, v)| before.get(*k) != Some(v)).map(|(k, _)| k.clone()).chain(before.keys().filter(|k| !after.contains_key(*k)).cloned()).collect();
+        // The search miss log is the read (`host.search_kb`, on the allowlist) counting what it did not find, not a write to a layer.
+        assert!(changed.iter().all(|p| p.starts_with(ws_dir.join("local/logs")) || *p == ws_dir.join("local/kb-misses.jsonl")), "a held folder wrote: {changed:?}");
+        assert!(!delphi_core::sessions::dir(&ws_dir, "host-a11held00000001").exists(), "no mission is opened for a refused write");
+
+        // A mission opened in the held folder (a console `mission.open`, or any host read that opens one) is stamped held...
+        let m = s.svc.mission_at(Some("host-a11held00000002"), Some(&moved.to_string_lossy())).await.unwrap();
+        assert_eq!(fs::read_to_string(m.dir.join("scope")).unwrap(), format!("held:{PROJ_A}"));
+        assert_eq!(crate::scope::mission_scope_of(&ws_dir, &m.dir), crate::scope::MissionScope::Held(PROJ_A.into()));
+        // ...and after the operator relinks, it still writes nothing, while a new session in the folder gets the project.
+        let relinked: serde_json::Map<String, Value> = [(PROJ_A, &moved)].iter().map(|(id, root)| (id.to_string(), json!({"project_id": id, "root": root, "display_name": "na", "created_unix": 1}))).collect();
+        fs::write(ws_dir.join("local/projects.json"), json!({"schema": 1, "projects": relinked}).to_string()).unwrap();
+        let (hsock, htok, moved_s) = (s.host_sock.clone(), s.host.clone(), moved.to_string_lossy().to_string());
+        let role = crate::mcp_packs::Packs::new(f.engine.ws.clone()).roles().unwrap().into_iter().find(|r| r.servable).unwrap().id;
+        let (old, new) = blocking(move || {
+            let mut c = Client::connect(&hsock).unwrap();
+            c.hello(&htok).unwrap();
+            let note = |session: &str| json!({"session": session, "tool": "claude-code", "cwd": moved_s, "role": role, "text": "after the relink", "evidence": "e"});
+            (rpc_error(c.call("host.propose_note", note("a11held00000002"))), c.call("host.propose_note", note("a11fresh0000001")).is_ok())
+        })
+        .await;
+        assert_eq!(old.0, Some(code::FORBIDDEN), "{old:?}");
+        assert_eq!(old.1.as_deref(), Some(crate::scope::HELD_MISSION_LINE));
+        assert!(new, "a new session after the relink gets the project scope");
+        assert!(!ws_dir.join("local/staged/host-a11held00000002").exists(), "nothing of the held mission reaches the shared staging");
+    }
 
     /// `specs/109` §13.3 (the experiment's defects 2 and 3): a library page says what its fixed `federated_verified` tier means beside
     /// `source_type`, its fence and fields agree with its label, and a source added from a file under a home directory has a pointer that
