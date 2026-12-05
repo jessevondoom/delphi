@@ -616,6 +616,25 @@ pub struct WorkspaceList {
     pub overflow: Option<String>,
 }
 
+/// What waits on the operator across every running workspace of the home (spec 138a §2.4 items 3 and 4): the cards waiting in
+/// each running daemon that was summarized, and how many workspaces were not checked (past the summary limit, a daemon that did
+/// not answer in time, a folder past the run folder's limit). Counts only: no name, role, task or text, so the Dock badge and the
+/// window title built from it can never show any.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct NeedsYou {
+    pub cards: u32,
+    pub not_checked: u32,
+}
+
+/// The total of [`NeedsYou`] from what [`add_summaries`] read and the list [`workspaces_from`] made of it. A workspace counted
+/// `not checked` adds nothing to `cards` (never 0 in its place: it is counted in `not_checked`). Cards, not agents: an agent
+/// waiting on a card is the same card, so `waiting` is not added again.
+pub fn needs_you_total(found: &[Found], list: &WorkspaceList) -> NeedsYou {
+    let cards = found.iter().filter(|f| f.state == State::Running).filter_map(|f| f.summary.as_ref()).map(|s| s.approvals).sum();
+    let not_checked = list.workspaces.iter().filter(|w| w.state == "not checked").count() as u32;
+    NeedsYou { cards, not_checked }
+}
+
 /// The last line of a list a limit cut, as `delphi_core::workspaces::overflow_line` words it.
 pub fn overflow_line(not_shown: usize) -> Option<String> {
     (not_shown > 0).then(|| format!("{not_shown} more not shown: the list stops at its limit. `delphi workspaces` reads up to 1,024."))
@@ -1312,6 +1331,33 @@ mod workspaces_tests {
         assert_eq!(selector("research", false, default, Some(default)), None);
         assert_eq!(selector("", true, default, Some(default)), None);
         assert_eq!(selector("r", true, default, None).unwrap(), "--workspace r --home /srv/o/.delphi");
+    }
+
+    // Spec 138a §2.4 item 3, AC-8: the total counts the cards of every summarized running workspace; one past the summary limit is
+    // `not checked`, never 0, and adds nothing; a stopped one adds nothing; an agent waiting on a card is not a second card.
+    #[test]
+    fn spec_138a_ac_8_an_unsummarized_workspace_is_not_checked() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        let root = home.join("workspaces");
+        let dirs: Vec<PathBuf> = (0..12).map(|i| workspace(&root, &format!("ws-{i:02}"))).collect();
+        let waiting = json!({
+            "agents": {"builder": {"state": "waiting on you"}, "scout": {"state": "running"}},
+            "approvals": {"ap_1": {"role": "builder", "summary": "x", "since_ms": 1}, "ap_2": {"role": "builder", "summary": "y", "since_ms": 2}},
+        });
+        for (i, d) in dirs.iter().take(10).enumerate() {
+            daemon(&home, d, 44_000 + i as u64, Some(waiting.clone()), None);
+        }
+        // Two stopped daemons: a presence file and no socket.
+        for (i, d) in dirs.iter().skip(10).enumerate() {
+            daemon(&home, d, 44_100 + i as u64, None, None);
+        }
+        let mut found = discover_as(&home, uid());
+        add_summaries(&mut found, &mut SummaryCache::new());
+        let list = workspaces_from(&home, None, uid(), &found);
+        let total = needs_you_total(&found, &list);
+        assert_eq!(total, NeedsYou { cards: 2 * SUMMARIES_MAX as u32, not_checked: 10 - SUMMARIES_MAX as u32 });
+        assert_eq!(needs_you_total(&[], &WorkspaceList { home: String::new(), workspaces: Vec::new(), not_shown: 0, overflow: None }), NeedsYou::default());
     }
 
     #[test]

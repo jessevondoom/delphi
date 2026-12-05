@@ -12,20 +12,25 @@ pub mod ency;
 pub mod key;
 pub mod locate;
 pub mod marks;
+pub mod nap;
 pub mod sink;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::{Emitter, Manager, State};
 
 use bridge::{Bridge, Conn, Sink};
 use client::Method;
+use locate::NeedsYou;
 
-struct Window(tauri::AppHandle);
+struct Window(tauri::AppHandle, Arc<nap::Nap>);
 
 impl Sink for Window {
     fn conn(&self, c: &Conn) {
+        // Out of App Nap while attached, back in when not (spec 138a §2.4 item 6; `nap`).
+        self.1.attached(c.connected);
         let _ = self.0.emit("delphi://conn", c);
     }
     fn events(&self, from: &str, batch: Vec<Value>) {
@@ -143,6 +148,82 @@ fn attach(bridge: State<'_, Arc<Bridge>>, hash: String) -> Result<(), String> {
     bridge.attach_to(&hash, locate::info_for)
 }
 
+/// How often the bridge reads the needs-you total of every workspace, and, while the window is not visible, the attached daemon's
+/// waiting cards (spec 138a §2.4 items 3 and 6). Spec 130's summary limits apply to each read.
+pub const REFRESH: Duration = Duration::from_secs(30);
+/// The window's title with no card waiting (`tauri.conf.json`).
+pub const TITLE: &str = "Delphi";
+
+/// The window's title for a needs-you total (spec 138a §2.4 item 4, AC-16): `Delphi (3)`, or `Delphi` with no card waiting. A
+/// number only: it is built from counts and nothing else, since a title is visible in screen sharing and Mission Control.
+pub fn title_for(n: NeedsYou) -> String {
+    if n.cards == 0 {
+        TITLE.to_string()
+    } else {
+        format!("{TITLE} ({})", n.cards)
+    }
+}
+
+/// The Dock badge for a needs-you total: the count, or none (the badge is cleared) with no card waiting.
+pub fn badge_for(n: NeedsYou) -> Option<i64> {
+    (n.cards > 0).then_some(i64::from(n.cards))
+}
+
+/// The needs-you total of every workspace of the home (spec 138a §2.4 item 3): the daemons with their summaries, within spec
+/// 130's limits (`locate::SUMMARIES_MAX`, `SUMMARY_TIMEOUT`, `SUMMARY_EVERY`), and the list made of them.
+fn needs_now(bridge: &Bridge) -> Result<NeedsYou, String> {
+    let home = home()?;
+    let found = bridge.daemons(&home, true);
+    let uid = locate::operator_uid(&home).ok_or("the Delphi home could not be read")?;
+    let list = locate::workspaces_from(&home, locate::default_home().as_deref(), uid, &found);
+    Ok(locate::needs_you_total(&found, &list))
+}
+
+/// Put a total on the Dock badge and in the main window's title, through core Tauri (no plugin, no notification).
+fn show_needs(app: &tauri::AppHandle, n: NeedsYou) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_title(&title_for(n));
+        let _ = w.set_badge_count(badge_for(n));
+    }
+}
+
+/// Whether the main window cannot be seen: hidden, minimized, or not the window in front (on another Space or behind another).
+fn out_of_sight(app: &tauri::AppHandle) -> bool {
+    app.get_webview_window("main").is_none_or(|w| !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false) || !w.is_focused().unwrap_or(true))
+}
+
+/// Every [`REFRESH`]: the needs-you total onto the badge, the title and the window's title row; and while the window is out of
+/// sight, the attached daemon's waiting cards (`approval.list`, a read) into the window's state, so a card whose event was not
+/// handled while hidden is there when the window is shown (spec 138a §2.4 item 6).
+fn refresh_loop(app: tauri::AppHandle, bridge: Arc<Bridge>) {
+    loop {
+        std::thread::sleep(REFRESH);
+        if let Ok(n) = needs_now(&bridge) {
+            show_needs(&app, n);
+            let _ = app.emit("delphi://needs", n);
+        }
+        if out_of_sight(&app) && bridge.conn().connected {
+            if let Ok(cards) = bridge.call(Method::ApprovalList, json!({})) {
+                let _ = app.emit("delphi://approvals", cards);
+            }
+        }
+    }
+}
+
+/// The needs-you total now, for the title row; it also sets the badge and the title. The window asks on opening and on focus.
+#[tauri::command(async)]
+fn needs(app: tauri::AppHandle, bridge: State<'_, Arc<Bridge>>) -> Result<NeedsYou, String> {
+    let n = needs_now(&bridge)?;
+    show_needs(&app, n);
+    Ok(n)
+}
+
+/// `approval.list`: the attached daemon's waiting cards. The Work view is rebuilt from it and `observe.state` (spec 138a §2.4 item 2).
+#[tauri::command(async)]
+fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
+    bridge.call(Method::ApprovalList, json!({}))
+}
+
 fn home() -> Result<std::path::PathBuf, String> {
     locate::delphi_home().ok_or_else(|| "no Delphi home was found on this machine".to_string())
 }
@@ -252,7 +333,9 @@ pub fn run() {
                 None => Bridge::new(env!("CARGO_PKG_VERSION"), locator),
             };
             app.manage(bridge.clone());
-            let sink: Arc<dyn Sink> = Arc::new(Window(app.handle().clone()));
+            let sink: Arc<dyn Sink> = Arc::new(Window(app.handle().clone(), Arc::new(nap::Nap::new())));
+            let (handle, refreshed) = (app.handle().clone(), bridge.clone());
+            std::thread::spawn(move || refresh_loop(handle, refreshed));
             std::thread::spawn(move || {
                 // Which daemon to show (spec 130 §3.2): the one that runs, or the one `DELPHI_WORKSPACE` names, as before; with
                 // several and no name, none until the start screen's choice.
@@ -274,14 +357,54 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, attach, kb, encyclopedia, request, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        // Focus rebuilds the window's view (spec 138a §2.4 item 2): the window is told, and reads again.
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                let _ = window.emit("delphi://focus", ());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, attach, kb, encyclopedia, request, needs, approvals, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::web_address;
+    use super::{badge_for, title_for, web_address};
+    use crate::locate::{self, Found, NeedsYou, State, WorkspaceList};
+    use serde_json::json;
+
+    // Spec 138a AC-16: a waiting card whose role, task and summary hold marker text puts a number on the badge and in the title,
+    // and nothing else; with no card waiting the badge is cleared and the title has no count.
+    #[test]
+    fn spec_138a_ac_16_badge_and_title_show_a_number_only() {
+        let marker = "MARKER-ROLE-TASK-SUMMARY";
+        let state = json!({
+            "agents": {marker: {"state": "waiting on you", "task_id": marker}},
+            "tasks": {marker: {"id": marker, "flow": marker, "prompt": marker}},
+            "approvals": {"ap_1": {"role": marker, "summary": marker, "since_ms": 1, "task_id": marker}, "ap_2": {"role": marker, "summary": "<b>x</b>", "since_ms": 2, "task_id": marker}},
+            "mission_id": marker,
+        });
+        let found = |hash: &str, summary: Option<locate::Summary>| Found {
+            hash: hash.into(), state: State::Running, answers: true, workspace_name: marker.into(), workspace: marker.into(), home: String::new(), version: String::new(),
+            pid: 1, started: String::new(), narrator_socket: Default::default(), app_socket: Default::default(), summary, update_available: None, restart_pending: false, started_from: "launchd".into(),
+        };
+        let all = [found("a", Some(locate::summarize_state(&state))), found("b", Some(locate::summarize_state(&state))), found("c", None)];
+        let list = WorkspaceList { home: String::new(), workspaces: Vec::new(), not_shown: 0, overflow: None };
+        let n = locate::needs_you_total(&all, &list);
+        assert_eq!(n.cards, 4);
+        let (title, badge) = (title_for(n), badge_for(n));
+        assert_eq!((title.as_str(), badge), ("Delphi (4)", Some(4)));
+        assert!(!title.contains("MARKER") && !title.contains('<'));
+        assert!(title.trim_start_matches("Delphi").chars().all(|c| c.is_ascii_digit() || matches!(c, ' ' | '(' | ')')), "{title}");
+        // What the window is sent is counts and nothing else.
+        let sent = serde_json::to_value(n).unwrap();
+        assert_eq!(sent.as_object().unwrap().keys().cloned().collect::<Vec<_>>(), vec!["cards", "not_checked"]);
+        assert!(sent.as_object().unwrap().values().all(|v| v.is_u64()));
+        // No waiting card: no count in the title, and the badge is cleared. A workspace not checked adds nothing.
+        let none = NeedsYou { cards: 0, not_checked: 3 };
+        assert_eq!((title_for(none).as_str(), badge_for(none)), ("Delphi", None));
+    }
 
     #[test]
     fn only_a_plain_web_address_is_handed_to_the_browser() {

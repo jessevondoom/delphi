@@ -6,10 +6,15 @@ import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkspaceList } from './workspaces.ts';
+import { needsFromDaemons, type Needs } from './work.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 
-/** `from`: the hash of the daemon the event came from, when the bridge tags it (spec 136 §3.4 item 7). */
-export type Listener = { event(e: Envelope, from?: string): void; conn(c: Conn): void; resync(): void };
+/**
+ * `from`: the hash of the daemon the event came from, when the bridge tags it (spec 136 §3.4 item 7). `focus`: the window came to
+ * the front, so the view is read again (spec 138a §2.4 item 2). `needs`: the needs-you total the bridge read on its 30-second
+ * timer; `approvals`: the waiting cards it read while the window was out of sight (§2.4 item 6).
+ */
+export type Listener = { event(e: Envelope, from?: string): void; conn(c: Conn): void; resync(): void; focus?(): void; needs?(n: Needs): void; approvals?(list: unknown): void };
 export interface Bridge {
   /** `fixture` when no daemon is behind it. */
   readonly kind: 'app' | 'fixture';
@@ -17,6 +22,10 @@ export interface Bridge {
   state(): Promise<OState>;
   /** The newest persisted events of the kinds the daemon folds, oldest first. */
   snapshot(): Promise<Envelope[]>;
+  /** `approval.list`: the attached daemon's waiting cards (spec 138a §2.4 item 2). */
+  approvals(): Promise<unknown>;
+  /** The needs-you total of every running workspace of the home (spec 138a §2.4 item 3); the app also puts it on the Dock badge and in the title. */
+  needs(): Promise<Needs>;
   /** `session.snapshot`: the daemon's mode, budget and which agents are on. */
   session(): Promise<Record<string, unknown>>;
   /** One knowledge base read: `/v1/search`, `/v1/documents`, `/v1/doc`, `/v1/image`, `/v1/kinds`, `/v1/collections` or `/v1/eval/history`, with its query. */
@@ -179,6 +188,8 @@ export async function fixtureBridge(): Promise<Bridge> {
     info: async () => (sim.info?.roles && Object.keys(sim.info.roles).length ? sim.info : fixtureInfo()),
     state: async () => sim.state,
     snapshot: async () => sim.events,
+    approvals: async () => Object.entries(sim.state.approvals ?? {}).map(([id, w]) => ({ approval_id: id, task_id: w.task_id ?? '', role: w.role, summary: w.summary })),
+    needs: async () => needsFromDaemons({ held, current, app_version: '0.6.5', daemons: listed }),
     session: async () => ({ mission_id: sim.state.mission_id, mode: 'default', budget: { cap_usd: 25, spent_usd: 3.4, reserved_usd: 0.5, available_usd: 21.1 }, solo_mode: false, running_tasks: [{}], pending_approvals: [{}], interactive_agents: ['orchestrator'], forbidden_agents: [] }),
     kb: fixtureKb,
     ency: fixtureEncy,
@@ -206,8 +217,11 @@ export async function fixtureBridge(): Promise<Bridge> {
     },
     subscribe(l) {
       listeners.add(l);
+      // A browser has no bridge to say the window came to the front: its own focus event does.
+      const focus = () => l.focus?.();
+      globalThis.addEventListener?.('focus', focus);
       l.conn(held ? { connected: false, detail: 'Choose a daemon to show' } : mode === 'none' ? { connected: false, detail: 'No daemon is running' } : { connected: true, detail: 'sample data, no daemon' });
-      return () => { listeners.delete(l); };
+      return () => { listeners.delete(l); globalThis.removeEventListener?.('focus', focus); };
     },
   };
 }

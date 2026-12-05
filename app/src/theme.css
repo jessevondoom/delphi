@@ -290,6 +290,12 @@ details.card > summary { cursor: pointer; }
 .ws-footer { font-size: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { .start *, .switcher *, .where-btn, .where-btn *, .ws-list * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
+/* The Work view and the title row's needs-you total (spec 138a §2.4, L1). Nothing here moves: a state is a word, never a spinner
+   or a pulse, and a count changes without a transition. */
+.needs { font-size: 12px; font-weight: 600; color: var(--warn-fg); }
+.work-row .doing { font-size: 13px; color: var(--text2); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .work-row, .work-row *, .needs { animation: none !important; transition: none !important; } }
+
 @media print {
   .titlebar, .menu, .aside, .no-print, .passage-notes { display: none !important; }
   html, body, #root { height: auto; }
