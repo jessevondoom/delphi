@@ -772,6 +772,8 @@ impl ExecEnv {
         let sub = |s: &str| s.replace("{scratch}", &scratch.display().to_string()).replace("{worktree}", &wt.display().to_string());
         env.extend(self.cfg.env.iter().map(|(k, v)| (k.clone(), sub(v))));
         env.entry("PATH".into()).or_insert_with(|| "/usr/bin:/bin:/usr/sbin:/sbin".into());
+        // Every seat command carries the seat marker, after `[exec] env`, so configuration cannot clear it (`specs/058` A11 S2).
+        env.insert(delphi_core::registry_lock::SEAT_MARKER.into(), "1".into());
         env
     }
 
@@ -792,6 +794,7 @@ impl ExecEnv {
             spec.env.entry(k.to_string()).or_insert_with(|| v.display().to_string());
         }
         spec.env.entry("CARGO_TARGET_DIR".into()).or_insert_with(|| scratch.join("target").display().to_string());
+        spec.env.insert(delphi_core::registry_lock::SEAT_MARKER.into(), "1".into());
         Ok(spec)
     }
 
@@ -1177,6 +1180,25 @@ pub(crate) mod tests {
         let pid: i32 = r.outcome.stdout.trim().parse().unwrap();
         std::thread::sleep(Duration::from_millis(200));
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the leftover process must be killed");
+    }
+
+    /// specs/058 A11 S2 (red-team P2-2): every command a seat runs carries `DELPHI_SEAT=1`, unsandboxed and sandboxed, and `[exec]
+    /// env` cannot clear it. `delphi relink` refuses with it set (`tests/relink_terminal.rs`).
+    #[test]
+    fn a_seat_command_carries_the_seat_marker_that_configuration_cannot_clear() {
+        let mut f = off();
+        f.env.cfg.env.insert(delphi_core::registry_lock::SEAT_MARKER.into(), "".into());
+        let wt = f.env.worktree_for("t_seat", &f.project).unwrap();
+        let r = f.env.run(&wt, &argv(&["/usr/bin/env"]), None).unwrap();
+        assert!(r.outcome.stdout.lines().any(|l| l == "DELPHI_SEAT=1"), "{}", r.outcome.stdout);
+        let mut f = fx();
+        if f.env.sandbox.is_none() {
+            return;
+        }
+        f.env.cfg.env.insert(delphi_core::registry_lock::SEAT_MARKER.into(), "".into());
+        let wt = f.env.worktree_for("t_seat2", &f.project).unwrap();
+        let r = f.env.run(&wt, &argv(&["/usr/bin/env"]), None).unwrap();
+        assert!(r.sandboxed && r.outcome.stdout.lines().any(|l| l == "DELPHI_SEAT=1"), "{}", r.outcome.stdout);
     }
 
     #[test]

@@ -1462,6 +1462,9 @@ impl Session {
             // `--output-schema` takes a file: it goes in the span's own scratch directory.
             std::fs::write(l.cwd.join(CODEX_SCHEMA_FILE), schema).map_err(|e| format!("cannot write the output schema: {}", e))?;
         }
+        // The seat marker reaches the CLI and every tool it runs (`specs/058` A11 S2): `delphi relink` and the operator's signing
+        // commands refuse inside a seat. A confirmation, not a boundary: a command can unset it.
+        env.insert(delphi_core::registry_lock::SEAT_MARKER.into(), "1".into());
         let std_cmd = plain_command(Limits { cpu_secs: None, max_file_bytes: None, max_open_files: Some(4096), proc_headroom: None }, &env, &l.program, args(l));
         let mut cmd = tokio::process::Command::from(std_cmd);
         cmd.current_dir(&l.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if l.profile.single_call || delphi_core::elog::enabled(delphi_core::elog::Level::Error) { Stdio::piped() } else { Stdio::null() }).kill_on_drop(true);

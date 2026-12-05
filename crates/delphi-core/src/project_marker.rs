@@ -62,6 +62,17 @@ fn valid_id(s: &str) -> bool {
 
 /// The marker in `dir`. The only code that reads a marker (`specs/058` §23.2 R5).
 pub fn read(dir: &Path) -> Marker {
+    read_with(dir, false)
+}
+
+/// The same reader for `delphi project clone` alone, which replaces the marker by rename ([`write`]) and so never writes through a
+/// hardlink: a marker hardlinked to another project's is accepted here, and only that. A link, a FIFO, a device, another owner, a
+/// large or a malformed marker is refused as in [`read`] (`specs/058` §23.2 R5, AC-20).
+pub fn read_for_replacing(dir: &Path) -> Marker {
+    read_with(dir, true)
+}
+
+fn read_with(dir: &Path, hardlink_ok: bool) -> Marker {
     let path = dir.join(NAME);
     match std::fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Marker::Absent,
@@ -84,7 +95,7 @@ pub fn read(dir: &Path) -> Marker {
     if !meta.file_type().is_file() {
         return Marker::Bad(Problem::NotRegular);
     }
-    if meta.nlink() != 1 {
+    if meta.nlink() != 1 && !hardlink_ok {
         return Marker::Bad(Problem::Hardlinked);
     }
     // SAFETY: geteuid has no preconditions and cannot fail.
@@ -192,6 +203,31 @@ mod tests {
         // The owner check: a file owned by another user cannot be made without privileges, so the comparison is checked by its parts.
         // SAFETY: geteuid has no preconditions.
         assert_eq!(fs::metadata(other.join(NAME)).unwrap().uid(), unsafe { libc::geteuid() });
+    }
+
+    /// specs/058 A11 AC-20: the clone's reader accepts a hardlinked marker (clone replaces it by rename) and nothing else the reader
+    /// refuses: a link, a FIFO (without blocking on it) and a malformed marker stay refused.
+    #[test]
+    fn the_clone_reader_accepts_only_a_hardlink_beyond_the_one_reader() {
+        let d = tempfile::tempdir().unwrap();
+        let (dir, other) = (d.path().join("dir"), d.path().join("other"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        write(&other, B).unwrap();
+        fs::hard_link(other.join(NAME), dir.join(NAME)).unwrap();
+        assert_eq!(read(&dir), Marker::Bad(Problem::Hardlinked));
+        assert_eq!(read_for_replacing(&dir), Marker::Id(B.into()));
+        fs::remove_file(dir.join(NAME)).unwrap();
+        std::os::unix::fs::symlink(other.join(NAME), dir.join(NAME)).unwrap();
+        assert_eq!(read_for_replacing(&dir), Marker::Bad(Problem::Symlink));
+        fs::remove_file(dir.join(NAME)).unwrap();
+        let path = std::ffi::CString::new(dir.join(NAME).to_string_lossy().as_bytes()).unwrap();
+        // SAFETY: a valid C path; mkfifo has no other preconditions.
+        assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o644) }, 0);
+        assert_eq!(read_for_replacing(&dir), Marker::Bad(Problem::NotRegular));
+        fs::remove_file(dir.join(NAME)).unwrap();
+        fs::write(dir.join(NAME), "{oops").unwrap();
+        assert!(matches!(read_for_replacing(&dir), Marker::Bad(Problem::Malformed(_))));
     }
 
     /// specs/058 A11 AC-20: the writer replaces a link or a hardlinked marker by rename and never writes through it.

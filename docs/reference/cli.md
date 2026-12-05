@@ -60,6 +60,16 @@ Create a workspace for a project.
   delphi init [--non-interactive] [--workspace <name>] [--project <path>]... [--theme <name>] [--home <dir>]
 ```
 
+### `delphi relink`
+
+Point a moved project's registration at its new folder.
+
+```
+  delphi relink [folder] [--workspace <name>] [--home <dir>]
+```
+
+Run it yourself, at a terminal, in the project's new folder (or name the folder). It reads only that folder's own `.delphi-project` marker, finds the workspace that registered the project, and checks that the old folder is gone rather than copied before it writes; it does not ask. It refuses a copy (use `delphi project clone`), an old folder it cannot judge (use `delphi project relink <id> <new-path>`), and a folder that is `/`, your home, the Delphi home or another project's. It prints the workspace, the old and new paths and the git `origin` remote. `--workspace` chooses among several workspaces that registered the same project. Exits 0 when relinked or there was nothing to do, 2 when refused. Without a terminal it writes nothing. A terminal is not proof that you typed it: commands of Delphi's own seats carry `DELPHI_SEAT=1` and are refused, but a command can unset that, so the boundary against a seat is its sandbox when `[exec] sandbox` is on, and otherwise the approval card each of its commands needs.
+
 ### `delphi project`
 
 Register, scaffold, and inspect directory project scopes.
@@ -70,11 +80,11 @@ Register, scaffold, and inspect directory project scopes.
   delphi project list | scope [--workspace <name>] [--home <dir>]
   delphi project index [path] [--refresh] [--workspace <name>] [--home <dir>]
   delphi project private <name> on|off [--workspace <name>] [--home <dir>]
-  delphi project relink <project-id> <new-path> [--home <dir>]
+  delphi project relink <project-id> <new-path> [--workspace <name>] [--home <dir>]
   delphi project clone [path] [--home <dir>]
 ```
 
-A project is a directory scope; Git is optional. `register` writes the identity marker and central project record. `private <name> on` marks a project private (specs/115): it shares none of its research with the workspace's other projects, while its own sessions still read what the others share; `off` clears the flag. The name is the project's display name or its id (`project list` shows both, and `private` beside a private one). Nothing is copied or deleted; the next search follows the flag, and `delphi doctor` prints the setting and the private projects. `init` lists paths first, asks for confirmation, and creates only missing project folders and `_index.md`; in non-interactive use, pass `--yes`. Existing files are preserved. `index` reports whether `_index.md` is current; `index --refresh` regenerates it (and `.delphi-index/` category indexes for large projects) from the files allowed by `.gitignore`, `.delphiignore` and the default exclusions (credentials, hidden files, caches, build and dependency trees, files over 2 MiB; symlinks are not followed). A hand-edited `_index.md` is never overwritten: a proposed replacement goes to `.delphi-index/proposed-index.md` and the command exits 3.
+A project is a directory scope; Git is optional. `relink <id> <new-path>` is the long form of `delphi relink`, with the same checks; naming the id is how to relink a project whose old folder cannot be judged (a missing parent folder, an unmounted volume, or a marker there that changed). `register` writes the identity marker and central project record. `private <name> on` marks a project private (specs/115): it shares none of its research with the workspace's other projects, while its own sessions still read what the others share; `off` clears the flag. The name is the project's display name or its id (`project list` shows both, and `private` beside a private one). Nothing is copied or deleted; the next search follows the flag, and `delphi doctor` prints the setting and the private projects. `init` lists paths first, asks for confirmation, and creates only missing project folders and `_index.md`; in non-interactive use, pass `--yes`. Existing files are preserved. `index` reports whether `_index.md` is current; `index --refresh` regenerates it (and `.delphi-index/` category indexes for large projects) from the files allowed by `.gitignore`, `.delphiignore` and the default exclusions (credentials, hidden files, caches, build and dependency trees, files over 2 MiB; symlinks are not followed). A hand-edited `_index.md` is never overwritten: a proposed replacement goes to `.delphi-index/proposed-index.md` and the command exits 3.
 
 ### `delphi auth`
 

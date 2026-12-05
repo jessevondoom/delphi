@@ -230,10 +230,13 @@ pub fn run_for(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str
     }
 
     // 4. The reference in config.toml, checked by the daemon's own parser before it is saved.
+    // Written under the registry locks into a fresh read of the file: only `[bridge.<cli>]` comes from the copy read before the
+    // questions, so a relink or another writer in the meantime keeps its change (`specs/058` §23.2 R6, red-team P2-1).
     write_reference(&mut doc, t.cli, &reference, out.probed.as_deref());
-    let written = doc.to_string();
-    delphi_adapter::config::Config::parse(&written).map_err(|e| anyhow!("the change would not parse: {}", e.join("; ")))?;
-    std::fs::write(&cfg_path, written)?;
+    delphi_adapter::config::Config::parse(&doc.to_string()).map_err(|e| anyhow!("the change would not parse: {}", e.join("; ")))?;
+    crate::home::merge_config(&o.ws_dir, &doc, &[("bridge", Some(t.cli))], |text| {
+        delphi_adapter::config::Config::parse(text).map(|_| ()).map_err(|e| format!("the change would not parse: {}", e.join("; ")))
+    })?;
     ui.say(&format!("  [bridge.{}] credential = \"{reference}\"", t.cli));
     if let Some(f) = &out.probed {
         ui.say(&format!("  [bridge.copilot] probed = \"{f}\" (the program whose probe passed)"));
@@ -888,6 +891,35 @@ mod tests {
         let parsed = delphi_adapter::config::Config::parse(&cfg).unwrap();
         assert_eq!(parsed.bridge.claude_credential.as_deref(), Some(REFERENCE));
         assert!(!cfg.contains(TOKEN) && !ui.said.join("\n").contains(TOKEN), "the token is in no file and on no screen");
+    }
+
+    /// specs/058 A11 S2 (red-team P2-1): a relink that lands between setup's read of `config.toml` and its write keeps its project
+    /// list: setup merges only `[bridge.<cli>]` into a fresh read, under the registry locks, so the two registries still agree.
+    #[test]
+    fn a_relink_between_setups_read_and_its_write_keeps_the_project_list() {
+        let d = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(d.path()).unwrap();
+        let home = base.join("home");
+        let ws = crate::home::init(&crate::home::InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap().dir;
+        std::fs::create_dir_all(base.join("p")).unwrap();
+        let rec = crate::home::register_and_list(&ws, &base.join("p")).unwrap();
+        let new = base.join("p-new");
+        std::fs::rename(&rec.root, &new).unwrap();
+        let o = Opts { home: home.clone(), ws_dir: ws.clone(), credential: None, from_flags: false };
+        let kc = Keychain::default();
+        let mut ui = Script { secret: TOKEN.into(), ..Default::default() };
+        // The test call runs after setup read the file and before it writes: the operator relinks in another terminal then.
+        let test = |_: &Secret| {
+            crate::relink::short(&home, &new, None).expect("the relink in between");
+            Ok(passed())
+        };
+        let out = run(&mut ui, &kc, &no_resolve, Some(&test), &o).unwrap();
+        assert_eq!(out.reference.as_deref(), Some(REFERENCE));
+        assert!(crate::home::projects(&ws).contains(&new), "config.toml still lists the new root");
+        assert!(!crate::home::projects(&ws).contains(&rec.root), "and not the old one");
+        assert_eq!(crate::home::project_records(&ws).unwrap()[0].root, new);
+        let cfg = std::fs::read_to_string(ws.join("config.toml")).unwrap();
+        assert_eq!(delphi_adapter::config::Config::parse(&cfg).unwrap().bridge.claude_credential.as_deref(), Some(REFERENCE));
     }
 
     // A token the test call refuses is not stored and nothing is written; something that is not a token is not even tested.

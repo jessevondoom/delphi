@@ -996,7 +996,7 @@ pub(crate) mod tests {
             assert_eq!(env.get(var).map(|v| std::fs::canonicalize(v).unwrap_or_default()), Some(home_dir.clone()), "{var}");
         }
         assert_eq!(env.get(TOKEN_VAR).map(String::as_str), Some("sk-fixture-bridge-token-0001"));
-        let allowed = |k: &str| KEEP.contains(&k) || HOME_VARS.contains(&k) || k == TOKEN_VAR || k.starts_with("LC_") || ["PWD", "OLDPWD", "SHLVL", "_"].contains(&k);
+        let allowed = |k: &str| KEEP.contains(&k) || HOME_VARS.contains(&k) || k == TOKEN_VAR || k.starts_with("LC_") || ["PWD", "OLDPWD", "SHLVL", "_", delphi_core::registry_lock::SEAT_MARKER].contains(&k);
         assert!(env.keys().all(|k| allowed(k)), "only the keep-list, the home and the token: {:?}", env.keys().collect::<Vec<_>>());
         assert!(!env.contains_key("ANTHROPIC_API_KEY"), "an API key never reaches a bridged call, even one the launch options carry");
         assert_eq!(read(&f, "cwd.txt").trim(), work_dir.display().to_string());
@@ -1194,7 +1194,7 @@ pub(crate) mod tests {
         assert_eq!(env.get("COPILOT_GITHUB_TOKEN").map(String::as_str), Some("github_pat_fixture_bridge_0001"));
         assert!(!read(&f, "env.txt").contains("planted"), "no other token, key or provider switch: {env:?}");
         let fixed: Vec<&str> = COPILOT_FIXED_ENV.iter().map(|(k, _)| *k).collect();
-        let allowed = |k: &str| KEEP.contains(&k) || HOME_VARS.contains(&k) || fixed.contains(&k) || k == "COPILOT_GITHUB_TOKEN" || k.starts_with("LC_") || ["PWD", "OLDPWD", "SHLVL", "_"].contains(&k);
+        let allowed = |k: &str| KEEP.contains(&k) || HOME_VARS.contains(&k) || fixed.contains(&k) || k == "COPILOT_GITHUB_TOKEN" || k.starts_with("LC_") || ["PWD", "OLDPWD", "SHLVL", "_", delphi_core::registry_lock::SEAT_MARKER].contains(&k);
         assert!(env.keys().all(|k| allowed(k)), "only the keep-list, the home, the fixed settings and the token: {:?}", env.keys().collect::<Vec<_>>());
         let args = read(&f, "args.txt");
         let lines: Vec<&str> = args.lines().collect();
