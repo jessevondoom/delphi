@@ -53,7 +53,10 @@ pub const HOST_METHODS: [&str; 34] = ["session.ping", "host.search_kb", "host.pr
 /// a pending update (§13.2 item 5). All need the console scope; the ones that change what a key may do or approve something (all
 /// but the three lists, `app.keys`, `app.pair_pending` and `app.update_pending`) also need the caller to be attached to a terminal,
 /// as `auth.issue` does.
-pub const APP_ADMIN_METHODS: [&str; 8] = ["auth.pair_ticket", "app.keys", "app.revoke", "app.grant", "app.pair_pending", "app.pair_approve", "app.update_pending", "app.update_approve"];
+/// The record of an `answer` or `control` call (`specs/138a` AC-15). The server reports one only for a call it refused before the engine
+/// heard of it ([`Daemon::app_may_call`]); the engine writes the rest.
+pub const APP_REQUEST_EVENT: &str = "app.request";
+pub const APP_ADMIN_METHODS: [&str; 8] =["auth.pair_ticket", "app.keys", "app.revoke", "app.grant", "app.pair_pending", "app.pair_approve", "app.update_pending", "app.update_approve"];
 /// The two of [`APP_ADMIN_METHODS`] that belong to the extension, which holds the pending update (`Extension::app_update_admin`).
 pub const APP_UPDATE_ADMIN_METHODS: [&str; 2] = ["app.update_pending", "app.update_approve"];
 
@@ -249,6 +252,22 @@ pub trait Extension: Send + Sync {
     fn app_request(&self, key: &str, method: &str, params: Value) -> RpcFuture {
         let _ = (key, method, params);
         Box::pin(async { None })
+    }
+
+    /// One of the `answer` or `control` grants' methods ([`crate::app_keys::is_act_method`], `specs/138a` §2.1 item 6), asked on the
+    /// app socket by the key named `key`. The server calls this only for an app session whose key holds the grant at this call, and
+    /// calls nothing else for these methods. The extension reads the key's grants again, acts with no rate tally, and writes
+    /// `app.request`. For `app.daemon_stop` it only checks and records: the server shuts down after an `Ok` answer.
+    fn app_act(&self, key: &str, method: &str, params: Value) -> RpcFuture {
+        let _ = (key, method, params);
+        Box::pin(async { None })
+    }
+
+    /// Does every unattended seat run under 137 S3's carrier sandbox, proved by a run (`specs/138a` §2.1 item 1)? Asked at each pairing
+    /// ticket and each terminal pairing, so the answer follows the configuration as it is now. An extension that cannot say leaves this
+    /// as it is: no, and a key paired from a terminal holds `read` and `request`.
+    fn carrier_sandbox_on(&self) -> bool {
+        false
     }
 
     /// `app.update_pending` and `app.update_approve` ([`APP_UPDATE_ADMIN_METHODS`], `specs/120` §13.2 item 5). The server has already
@@ -495,6 +514,14 @@ impl Daemon {
             }
             _ => false,
         }
+    }
+
+    /// What a key paired from a terminal is given now (`specs/138a` §2.1 item 1): the extension is asked at each ticket and each pairing
+    /// whether every unattended seat runs under the carrier sandbox ([`Extension::carrier_sandbox_on`]); with no extension, no. Keys
+    /// already paired keep their records.
+    fn terminal_pairing_grants(&self) -> &'static [&'static str] {
+        let ext = self.extension.lock().unwrap().clone();
+        app_keys::terminal_pairing_grants(ext.is_some_and(|e| e.carrier_sandbox_on()))
     }
 
     pub fn request_shutdown(&self) {
@@ -1199,7 +1226,7 @@ impl Daemon {
             return Err("key_record_full");
         }
         let at = crate::time::now_rfc3339();
-        let key = AppKey { name: t.name.clone(), public_key: public_key.to_string(), paired_at: at.clone(), last_used: at, app_version: app_keys::clean_version(app_version), grants: app_keys::PAIRING_GRANTS.iter().map(|g| g.to_string()).collect(), update_auto: false };
+        let key = AppKey { name: t.name.clone(), public_key: public_key.to_string(), paired_at: at.clone(), last_used: at, app_version: app_keys::clean_version(app_version), grants: self.terminal_pairing_grants().iter().map(|g| g.to_string()).collect(), update_auto: false };
         keys.push(key.clone());
         self.keys.save(&keys).map_err(|_| "key_record_unwritable")?;
         Ok(json!({"name": key.name, "grants": key.grants, "app_version": key.app_version}))
@@ -1329,7 +1356,7 @@ impl Daemon {
                     return Response::err(id, code::INTERNAL, "the new key's name is taken; ask again");
                 }
                 st.tickets.push(Ticket { secret: secret.clone(), name: key_name.clone(), issued: now });
-                Response::ok(id, json!({"ticket": secret, "name": key_name, "expires_in": self.cfg.ticket_ttl.as_secs(), "grants": app_keys::PAIRING_GRANTS}))
+                Response::ok(id, json!({"ticket": secret, "name": key_name, "expires_in": self.cfg.ticket_ttl.as_secs(), "grants": self.terminal_pairing_grants()}))
             }
             // The requests waiting for a code (`specs/120` §13.1 item 3). Never the codes: a terminal is told what to ask for, not given it.
             "app.pair_pending" => {
@@ -1500,6 +1527,23 @@ impl Daemon {
         }
     }
 
+    /// An `answer` or `control` method for the key `key` (`specs/138a` §2.1 item 6), as a task of its own as a request is, so a
+    /// revoke that drops the session does not cut a write in half. `app.daemon_stop` (`specs/138a` §2.1 item 6, §2.3 item 2) goes on to
+    /// `dispatch_builtin`, and so to `daemon.shutdown`, only once the extension has read the key's grants again and written `app.request`.
+    async fn app_act(&self, req: Request, key: String, client_id: u64) -> Response {
+        let id = req.id.clone();
+        let Some(ext) = self.extension.lock().unwrap().clone() else { return Response::err(id, code::METHOD_NOT_FOUND, "unknown method") };
+        let (method, params) = (req.method.clone(), req.params.clone());
+        let work = tokio::spawn(async move { ext.app_act(&key, &method, params).await });
+        match work.await {
+            Ok(Some(Ok(_))) if req.method == "app.daemon_stop" => self.dispatch_builtin(req, Scope::App, client_id),
+            Ok(Some(Ok(v))) => Response::ok(id, v),
+            Ok(Some(Err(e))) => Response { jsonrpc: "2.0".into(), id, result: None, error: Some(e) },
+            Ok(None) => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
+            Err(_) => Response::err(id, code::INTERNAL, "the request could not be answered"),
+        }
+    }
+
     /// `app.update_pending` (a list, console scope) and `app.update_approve` (console scope and a terminal, as a key's grant is):
     /// checked here, answered by the extension that holds the pending request.
     async fn app_update_admin(&self, req: Request, scope: Scope, peer: &Peer) -> Response {
@@ -1541,6 +1585,12 @@ impl Daemon {
         if scope == Scope::App {
             if let Err(why) = self.app_may_call(peer, &req.method) {
                 crate::elog::warn("daemon", "rpc_forbidden", "a method outside the key's grants was refused", json!({"method": req.method, "kind": "app"}));
+                // `specs/138a` AC-15 (red-team P2 item 4): an `answer` or `control` call refused here is recorded too, so every such call
+                // has its `app.request`: the key's name, the method and a fixed reason; no ids, since nothing was looked up.
+                if app_keys::is_act_method(&req.method) {
+                    let reason = if peer.gone.load(Ordering::SeqCst) { "unpaired" } else { "lacks_grant" };
+                    self.audit(APP_REQUEST_EVENT, json!({"name": peer.app.as_deref().unwrap_or(""), "method": req.method, "state": "refused", "reason": reason}));
+                }
                 return Response::err(id, code::FORBIDDEN, &why);
             }
         }
@@ -1549,6 +1599,14 @@ impl Daemon {
         if app_keys::REQUEST_METHODS.contains(&req.method.as_str()) || app_keys::UPDATE_METHODS.contains(&req.method.as_str()) {
             return match (scope, peer.app.as_deref()) {
                 (Scope::App, Some(key)) => self.app_request(req, key.to_string()).await,
+                _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
+            };
+        }
+        // `answer` and `control` (`specs/138a` §2.1 item 6): the app socket's alone, past the per-call grant read above, through the
+        // extension's own entry that skips only the rate tally. From any other socket they do not exist.
+        if app_keys::is_act_method(&req.method) {
+            return match (scope, peer.app.as_deref()) {
+                (Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id).await,
                 _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
             };
         }
@@ -1620,6 +1678,15 @@ impl Daemon {
                 }
                 // The approval broker, budget and ratification land with the agent loop (Step 2, M5).
                 Response::err(id, code::NOT_FOUND, "no such approval or target")
+            }
+            // `specs/138a` §2.3 item 2: the app's stop, the same shutdown as `daemon.shutdown`. Reached only from [`Daemon::app_act`], after
+            // the key's grants were read again and `app.request` written; `dispatch` answers it from no other socket.
+            "app.daemon_stop" => {
+                if scope != Scope::App {
+                    return Response::err(id, code::METHOD_NOT_FOUND, "unknown method");
+                }
+                self.request_shutdown();
+                Response::ok(id, json!({"shutting_down": true}))
             }
             _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
         }

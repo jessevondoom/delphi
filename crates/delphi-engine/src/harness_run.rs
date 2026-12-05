@@ -431,6 +431,15 @@ impl Engine {
             }
             "Read" | "Grep" | "Glob" | "LS" | "NotebookRead" => {
                 let pattern = p.input["pattern"].as_str().unwrap_or("");
+                // `specs/138a` (red-team P1): the app's key and the daemon's sockets are never read by a seat, whatever the operator
+                // would answer: refused here, before any card, `allow similar` or `allow for the session` can match. A Glob's pattern
+                // names paths; a Grep's is a regular expression and does not.
+                let cwd = wt.as_ref().map(|w| w.path.as_path());
+                let named = ["file_path", "path", "notebook_path"].iter().filter_map(|k| p.input[*k].as_str()).chain((name == "Glob").then_some(pattern));
+                if named.into_iter().any(|t| crate::native_sandbox::reaches_denied(&self.ws.home, cwd, t)) {
+                    sc.m.append(sc.ev("harness.read_refused", json!({"tool": name, "summary": self.secrets.redact(&summarize(name, &p.input)), "reason": "the Delphi home's app key and sockets"}))).await?;
+                    return deny("the Delphi home's `app/` and `run/` (the app's key and the daemon's sockets) are never read by a seat");
+                }
                 let reaches_out = Path::new(pattern).is_absolute() || pattern.starts_with('~') || pattern.split('/').any(|c| c == "..");
                 let path_key_ok = ["file_path", "path", "notebook_path"].iter().all(|k| p.input.get(*k).is_none_or(|v| v.is_string() || v.is_null()));
                 let in_tree = match (wt, target) {
@@ -3688,6 +3697,21 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
         let out = help_task(&f).await;
         assert!(matches!(&out.status, crate::engine::Status::Escalated(r) if r.contains(EMPTY_FINISH)), "{:?}", out.status);
         assert_eq!((starts(&count), events_of(&f, "harness.retry").len(), events_of(&f, "harness.no_answer").len()), (2, 1, 2));
+    }
+
+    /// The 2026-12-03 `t_0010` shape in agy 1.5.23's own step format (`tests/fixtures/agy`): two bridge tools, a step that only
+    /// thinks, `SUCCESS` with an empty `response`. Twice in a row it ends the help task with the empty finish, never `Done`.
+    #[tokio::test]
+    async fn agy_1_5_23_bridge_tools_then_no_words_is_an_empty_finish_never_done() {
+        let scripts = tempfile::tempdir().unwrap();
+        let count = scripts.path().join("count");
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agy/agy-1.5.23-bridge-tools-then-no-words.derived.jsonl");
+        let f = retry_fx(flaky_agy(scripts.path(), &count, 5, &format!("cat '{}'", fixture.display())), Duration::from_secs(600));
+        let out = help_task(&f).await;
+        assert!(matches!(&out.status, crate::engine::Status::Escalated(r) if r.contains(EMPTY_FINISH)), "{:?} {:?}", out.status, out.text);
+        assert_eq!((starts(&count), events_of(&f, "harness.retry").len()), (2, 1));
+        let n = events_of(&f, "harness.no_answer");
+        assert_eq!((n.len(), n[0].payload["tool_calls"].as_u64(), n[0].payload["text_events"].as_u64(), n[0].payload["output_tokens"].as_u64()), (2, Some(2), Some(0), Some(1255)), "{n:?}");
     }
 
     #[tokio::test]

@@ -625,7 +625,7 @@ async fn a_session_calls_only_the_methods_of_the_grants_its_key_holds_now() {
 
     // `grant` and `--remove`: only names the table defines, only keys that exist.
     let mut con = f.console();
-    for bad in ["answer", "settings", "", "*", "read,request"] {
+    for bad in ["drive", "settings", "", "*", "read,request"] {
         assert_eq!(rpc_code(con.call("app.grant", json!({"name": name, "grant": bad}))), Some(code::INVALID_PARAMS), "{bad:?}");
     }
     assert_eq!(rpc_code(con.call("app.grant", json!({"name": "app-000000", "grant": "read"}))), Some(code::NOT_FOUND));
@@ -1160,6 +1160,89 @@ async fn spec_136_ac6_a_revoke_at_one_daemon_ends_the_key_at_the_next_call_and_t
     assert!(b.refusals().iter().any(|p| p["reason"] == "unknown_key"));
 }
 
+/// An engine stand-in for `specs/138a`'s `answer` and `control` methods: it records each call the server hands to `app_act` and
+/// answers it. Every other entry is the default.
+struct Actor {
+    acted: Arc<Mutex<Vec<(String, String)>>>,
+}
+
+impl delphi_core::server::Extension for Actor {
+    fn call(&self, _method: &str, _params: Value, _ctx: delphi_core::server::CallContext) -> delphi_core::server::RpcFuture {
+        Box::pin(async { None })
+    }
+
+    fn app_act(&self, key: &str, method: &str, _params: Value) -> delphi_core::server::RpcFuture {
+        self.acted.lock().unwrap().push((key.to_string(), method.to_string()));
+        Box::pin(async { Some(Ok(json!({"resolution": "approved"}))) })
+    }
+}
+
+fn actor(f: &Fixture) -> Arc<Mutex<Vec<(String, String)>>> {
+    let acted = Arc::new(Mutex::new(Vec::new()));
+    f.daemon.set_extension(Arc::new(Actor { acted: acted.clone() }));
+    acted
+}
+
+fn card() -> Value {
+    json!({"approval_id": "ap_0001", "workspace": "ws_0000000000000000", "payload_blake3": "00", "decision": "allow"})
+}
+
+/// `specs/138a` AC-2: `app.approval_resolve` reaches the engine only from a key holding `answer` at that call. A key without it is
+/// refused by the table; given it with `delphi app grant`, the same connection may call it at its next call. A key revoked between two
+/// answers on one open connection is refused at the second, before the engine hears of it: at another daemon of the home by the
+/// per-call read of the record (the connection stays open, the dispatch skips only the rate tally), and at the daemon that revoked it
+/// by the closed session. No other socket has the method.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_2_a_revoke_between_two_answers_on_one_connection_refuses_the_second() {
+    let a = start(TtyPolicy::Disabled, |_| {}).await;
+    let b = start_in(Some(&a.home), TtyPolicy::Disabled, |_| {}).await;
+    let (acted_a, acted_b) = (actor(&a), actor(&b));
+    let name = a.pair(&A);
+    let mut at_b = b.session(&A, &name);
+    match at_b.call("app.approval_resolve", card()) {
+        Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("`answer` grant"), "{message}"),
+        other => panic!("a key without `answer` must be refused, got {other:?}"),
+    }
+    a.console().call("app.grant", json!({"name": name, "grant": "answer"})).unwrap();
+    assert_eq!(at_b.call("app.approval_resolve", card()).unwrap()["resolution"], "approved", "the grant applies at the next call, at every daemon of the home");
+    let mut at_a = a.session(&A, &name);
+    assert_eq!(at_a.call("app.approval_resolve", card()).unwrap()["resolution"], "approved");
+    assert_eq!((acted_a.lock().unwrap().clone(), acted_b.lock().unwrap().clone()), (vec![(name.clone(), "app.approval_resolve".to_string())], vec![(name.clone(), "app.approval_resolve".to_string())]));
+
+    // No other socket has it: the console and the narrator are told there is no such method, and the engine is not asked.
+    let mut nar = Client::connect(&a.narrator_sock).unwrap();
+    nar.hello(a.daemon.narrator_token()).unwrap();
+    assert_eq!(rpc_code(a.console().call("app.approval_resolve", card())), Some(code::METHOD_NOT_FOUND));
+    assert!(matches!(rpc_code(nar.call("app.approval_resolve", card())), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)));
+
+    // Revoked at A between two answers: B's open connection is refused at its next call; A's session is closed.
+    a.console().call("app.revoke", json!({"name": name})).unwrap();
+    match at_b.call("app.approval_resolve", card()) {
+        Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("no longer paired"), "{message}"),
+        other => panic!("the second answer after a revoke must be refused, got {other:?}"),
+    }
+    let _ = at_a.set_read_timeout(Some(Duration::from_secs(3)));
+    assert!(matches!(at_a.call("app.approval_resolve", card()), Err(ClientError::Closed) | Err(ClientError::Io(_))));
+    assert_eq!((acted_a.lock().unwrap().len(), acted_b.lock().unwrap().len()), (1, 1), "neither refused answer reached the engine");
+    // AC-15 (red-team P2 item 4): each call refused here has its `app.request` too: the name, the method, a fixed reason, no ids.
+    let recorded: Vec<Value> = b.audit.lock().unwrap().iter().filter(|(k, _)| k == "app.request").map(|(_, p)| p.clone()).collect();
+    assert_eq!(recorded, [json!({"name": name, "method": "app.approval_resolve", "state": "refused", "reason": "lacks_grant"}), json!({"name": name, "method": "app.approval_resolve", "state": "refused", "reason": "unpaired"})]);
+}
+
+/// `specs/138a` AC-2: a key granted `answer` at one daemon answers at a second daemon of the same home; one record, one grant.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_2_a_granted_key_answers_at_a_second_daemon_of_the_home() {
+    let a = start(TtyPolicy::Disabled, |_| {}).await;
+    let b = start_in(Some(&a.home), TtyPolicy::Disabled, |_| {}).await;
+    let acted = actor(&b);
+    let name = a.pair(&A);
+    a.console().call("app.grant", json!({"name": name, "grant": "answer"})).unwrap();
+    let mut k = b.knock().unwrap();
+    assert_eq!(k.hello(&A, &name).unwrap()["grants"], json!(["read", "request", "answer"]));
+    assert_eq!(k.c.call("app.approval_resolve", card()).unwrap()["resolution"], "approved");
+    assert_eq!(acted.lock().unwrap().clone(), [(name, "app.approval_resolve".to_string())]);
+}
+
 /// specs/136 AC-20 (a), 136-A1 F3: the app, on the app socket with a paired key, is refused `driver_not_allowed` when its `app.hello`
 /// carries `driver` or `take`, and the connection ends; the same app without them attaches as today.
 #[tokio::test(flavor = "multi_thread")]
@@ -1180,4 +1263,131 @@ async fn driver_refused_on_app_socket() {
     assert!(!f.daemon.seat_held().await);
     let mut s = f.session(&A, &name);
     assert_eq!(s.call("session.ping", json!({})).unwrap(), json!("pong"));
+}
+
+/// An engine stand-in whose answer to "is the carrier sandbox on?" the test switches; nothing else.
+struct Carrier(Arc<std::sync::atomic::AtomicBool>);
+
+impl delphi_core::server::Extension for Carrier {
+    fn call(&self, _method: &str, _params: Value, _ctx: delphi_core::server::CallContext) -> delphi_core::server::RpcFuture {
+        Box::pin(async { None })
+    }
+
+    fn carrier_sandbox_on(&self) -> bool {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// `specs/138a` AC-2, the daemon's half of §2.1 item 1: where the carrier sandbox is off (with no engine, or one that says no) a key
+/// paired from a terminal holds `read` and `request`; where it is on, `answer` and `control` too, and the ticket says so. The engine is
+/// asked at each ticket and pairing, not once (red-team P2 item 3). A key paired earlier gains nothing by pairing again, and a key paired
+/// by code holds `read` only either way.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_2_terminal_pairing_gives_answer_and_control_only_where_the_carrier_sandbox_is_on() {
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    let earlier = f.pair(&A);
+    assert_eq!(f.keys()[0].grants, ["read", "request"], "no engine: read and request only");
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    f.daemon.set_extension(Arc::new(Carrier(on.clone())));
+    assert_eq!(f.console().call("auth.pair_ticket", json!({})).unwrap()["grants"], json!(["read", "request"]), "the engine says off");
+
+    on.store(true, std::sync::atomic::Ordering::SeqCst);
+    let ticket = f.console().call("auth.pair_ticket", json!({})).unwrap();
+    assert_eq!(ticket["grants"], json!(["read", "request", "answer", "control"]), "the terminal is told what the key will hold");
+    let mut k = f.knock().unwrap();
+    let new = k.pair(&B, ticket["ticket"].as_str().unwrap()).unwrap();
+    assert_eq!(new["grants"], json!(["read", "request", "answer", "control"]));
+    // The same key paired again keeps its record: an earlier key gains nothing without `delphi app grant`.
+    let again = f.console().call("auth.pair_ticket", json!({})).unwrap();
+    let mut k = f.knock().unwrap();
+    assert_eq!(k.pair(&A, again["ticket"].as_str().unwrap()).unwrap()["grants"], json!(["read", "request"]));
+    let keys = f.keys();
+    assert_eq!(keys.iter().find(|x| x.name == earlier).unwrap().grants, ["read", "request"]);
+    // By code: `read` only, the carrier sandbox notwithstanding.
+    let (_k, shown, name) = request(&f, &[33u8; 32]);
+    let done = f.console().call("app.pair_approve", json!({"request_id": name, "code": shown})).unwrap();
+    assert_eq!(done["grants"], json!(["read"]));
+}
+
+/// Has the daemon of `f` stopped serving? Its console socket refuses connections once its accept loop has ended.
+fn stopped(f: &Fixture) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let refused = match Client::connect(&f.sock) {
+            Err(_) => true,
+            Ok(mut c) => {
+                let _ = c.set_read_timeout(Some(Duration::from_millis(500)));
+                c.hello(f.daemon.console_token()).is_err()
+            }
+        };
+        if refused || std::time::Instant::now() > deadline {
+            return refused;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// An engine stand-in that refuses every `answer` and `control` call, as the engine does for a key whose record lost the grant.
+struct Refuser;
+
+impl delphi_core::server::Extension for Refuser {
+    fn call(&self, _method: &str, _params: Value, _ctx: delphi_core::server::CallContext) -> delphi_core::server::RpcFuture {
+        Box::pin(async { None })
+    }
+
+    fn app_act(&self, _key: &str, _method: &str, _params: Value) -> delphi_core::server::RpcFuture {
+        Box::pin(async { Some(Err(delphi_core::proto::RpcError { code: code::FORBIDDEN, message: "this key no longer holds `control`".into(), data: None })) })
+    }
+}
+
+/// `specs/138a` AC-2 for a `control` method, through `server.rs`: a key revoked between two control calls on one open connection is
+/// refused at the second, and `app.daemon_stop` from `dispatch_builtin` is never reached: the daemon keeps running. Without `control` it is
+/// refused by the table; with it the first call reaches the engine.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_2_a_revoke_between_two_control_calls_refuses_the_second_in_server_rs() {
+    let a = start(TtyPolicy::Disabled, |_| {}).await;
+    let b = start_in(Some(&a.home), TtyPolicy::Disabled, |_| {}).await;
+    let acted = actor(&b);
+    let name = a.pair(&A);
+    let mut s = b.session(&A, &name);
+    match s.call("app.daemon_stop", json!({})) {
+        Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("`control` grant"), "{message}"),
+        other => panic!("a key without `control` must be refused, got {other:?}"),
+    }
+    a.console().call("app.grant", json!({"name": name, "grant": "control"})).unwrap();
+    assert_eq!(s.call("app.task_cancel", json!({"all": true})).unwrap()["resolution"], "approved", "the stand-in's answer: the call reached the engine");
+    a.console().call("app.revoke", json!({"name": name})).unwrap();
+    match s.call("app.daemon_stop", json!({})) {
+        Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("no longer paired"), "{message}"),
+        other => panic!("the second control call after a revoke must be refused, got {other:?}"),
+    }
+    assert_eq!(acted.lock().unwrap().clone(), [(name, "app.task_cancel".to_string())], "the refused stop never reached the engine");
+    assert!(!stopped(&b), "the daemon keeps running");
+    assert_eq!(b.console().call("session.ping", json!({})).unwrap(), json!("pong"));
+}
+
+/// `specs/138a` AC-7: `app.daemon_stop` stops the daemon as `delphi daemon stop` (`daemon.shutdown`) does, and needs no seat; no other
+/// socket has it. AC-15: the engine is asked first (where it reads the key's grants again and writes `app.request`), and a refusal there
+/// means no shutdown.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138a_ac_7_app_daemon_stop_stops_like_the_cli() {
+    // The engine refuses (the key's record lost `control` after the server's look): no shutdown.
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    f.daemon.set_extension(Arc::new(Refuser));
+    let name = f.pair(&A);
+    f.console().call("app.grant", json!({"name": name, "grant": "control"})).unwrap();
+    let mut s = f.session(&A, &name);
+    assert_eq!(rpc_code(s.call("app.daemon_stop", json!({}))), Some(code::FORBIDDEN));
+    assert!(!stopped(&f), "no shutdown before the engine's own read of the key and its record");
+    assert_eq!(rpc_code(f.console().call("app.daemon_stop", json!({}))), Some(code::METHOD_NOT_FOUND), "the console has `daemon.shutdown`, not this");
+
+    // The engine answers: the daemon shuts down, exactly as for `daemon.shutdown`.
+    let g = start(TtyPolicy::Disabled, |_| {}).await;
+    let acted = actor(&g);
+    let name = g.pair(&A);
+    g.console().call("app.grant", json!({"name": name, "grant": "control"})).unwrap();
+    let mut s = g.session(&A, &name);
+    assert_eq!(s.call("app.daemon_stop", json!({})).unwrap(), json!({"shutting_down": true}));
+    assert_eq!(acted.lock().unwrap().clone(), [(name, "app.daemon_stop".to_string())], "the engine was asked, and so recorded the stop, before the shutdown");
+    assert!(stopped(&g), "the daemon stopped");
 }

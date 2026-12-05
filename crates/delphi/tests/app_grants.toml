@@ -71,3 +71,22 @@ methods = [
     "memory.consolidate",
     "validation.pending",
 ]
+
+# The app control plane (spec 138a section 2.1): answering a card, through the same bound check as the console's answer. Given, with
+# `control`, at pairing from a terminal once a run has proved that spec 137 S3's carrier sandbox keeps unattended seats from the app's key
+# (section 2.1 item 1; not yet); never at pairing by code; until then `delphi app grant <name> answer` gives it.
+[[grant]]
+name = "answer"
+methods = [
+    "app.approval_resolve",
+]
+
+# Stopping and, later, driving work (spec 138a sections 2.1 and 2.3): cancel one task or every running task, and stop the daemon as
+# `delphi daemon stop` does; neither needs the driver seat. Slice D1 adds the seat's methods. Given at terminal pairing as `answer` is;
+# otherwise `delphi app grant <name> control` gives it.
+[[grant]]
+name = "control"
+methods = [
+    "app.task_cancel",
+    "app.daemon_stop",
+]

@@ -19,8 +19,24 @@ use std::path::{Path, PathBuf};
 
 /// The key record, relative to the Delphi home.
 pub const KEYS_FILE: &str = "operator/app-keys.json";
-/// What a key holds when it is paired (§2 item 5).
+/// What a key holds when it is paired from a terminal (§2 item 5) where the carrier sandbox is off: a setup whose unattended seats
+/// do not all run under 137 S3's carrier profile ([`terminal_pairing_grants`]).
 pub const PAIRING_GRANTS: [&str; 2] = ["read", "request"];
+/// What a key paired from a terminal holds where 137 S3's carrier sandbox denies unattended seats `<home>/app/**` and `<home>/run/**`
+/// (`specs/138a` §2.1 item 1, AC-2): pairing locally is the operator, so `answer` and `control` come with it. The default changed in code
+/// with 138a A1, which merged after 137 S3; nothing at pairing time probes the sandbox.
+pub const TERMINAL_PAIRING_GRANTS: [&str; 4] = ["read", "request", "answer", "control"];
+
+/// The grants a key paired from a terminal is given: [`TERMINAL_PAIRING_GRANTS`] where every unattended seat runs under the carrier
+/// sandbox (`carrier_sandbox_on`, decided by the daemon from its configuration), else [`PAIRING_GRANTS`]. A key paired by code holds
+/// [`CODE_GRANTS`] either way, and a key paired earlier keeps what its record holds.
+pub fn terminal_pairing_grants(carrier_sandbox_on: bool) -> &'static [&'static str] {
+    if carrier_sandbox_on {
+        &TERMINAL_PAIRING_GRANTS
+    } else {
+        &PAIRING_GRANTS
+    }
+}
 /// What a key holds when the operator approves it by a code (`specs/120` §13.1 item 5): `read` only. `request` comes from the
 /// approval's own flag or a later `delphi app grant`.
 pub const CODE_GRANTS: [&str; 1] = ["read"];
@@ -56,7 +72,12 @@ pub struct Grant {
 ///   serve ([`JOB_METHODS`]): what a job would meet now, and the three jobs the operator can start (the due topic pages, a consolidation
 ///   pass, the claims waiting for the validator), each as the operator's command, held to the bridge's limits, past the daily cap only
 ///   with `confirmed` (the app's typed dialog) and never past the ceiling. Never given at pairing; `delphi app grant <name> jobs` gives it.
-pub const GRANTS: [Grant; 4] = [
+/// * `answer` (`specs/138a` §2.1, §2.2): one method, `app.approval_resolve`, the console's answer to a card through the same bound check
+///   ([`ANSWER_METHODS`]).
+/// * `control` (`specs/138a` §2.1, §2.3): stopping and, later, driving work ([`CONTROL_METHODS`]). `answer` and `control` are answered by
+///   [`crate::server::Extension::app_act`], which keeps the per-call read of the key's grants and the `app.request` record and skips only
+///   the request grant's rate tally (§2.1 item 6).
+pub const GRANTS: [Grant; 6] = [
     Grant {
         name: "read",
         methods: &[
@@ -89,7 +110,21 @@ pub const GRANTS: [Grant; 4] = [
     Grant { name: "request", methods: &REQUEST_METHODS },
     Grant { name: "update", methods: &UPDATE_METHODS },
     Grant { name: "jobs", methods: &JOB_METHODS },
+    Grant { name: "answer", methods: &ANSWER_METHODS },
+    Grant { name: "control", methods: &CONTROL_METHODS },
 ];
+
+/// The `answer` grant's one method (`specs/138a` §2.2): a card answered as the console answers it, bound by `Broker::resolve_bound`.
+pub const ANSWER_METHODS: [&str; 1] = ["app.approval_resolve"];
+
+/// The `control` grant's methods (`specs/138a` §2.3, slice C1): cancel a task (or every running one) and stop the daemon, neither needing
+/// the driver seat. D1 adds the seat's methods.
+pub const CONTROL_METHODS: [&str; 2] = ["app.task_cancel", "app.daemon_stop"];
+
+/// Is `method` one of the `answer` or `control` grants' methods, answered by [`crate::server::Extension::app_act`]?
+pub fn is_act_method(method: &str) -> bool {
+    ANSWER_METHODS.contains(&method) || CONTROL_METHODS.contains(&method)
+}
 
 /// The `jobs` grant's methods (`specs/143` §2.8 item 2): the bridge's preflight and the three jobs the app has a button for. The daemon
 /// answers them for the console and for an app key that holds `jobs`, and for no other client. Never given at pairing ([`PAIRING_GRANTS`],
@@ -306,8 +341,11 @@ mod tests {
             assert!(!crate::server::NARRATOR_METHODS.contains(&m) && !ENCYCLOPEDIA_READS.contains(&m) && !REQUEST_METHODS.contains(&m), "{m}");
             assert!(!["approval", "settings", "budget", "permissions", "grant", "revoke", "pair", "key"].iter().any(|w| m.contains(w)), "{m}");
         }
-        assert_eq!(all_methods().len(), 32, "23 reads, 4 requests, 1 update and 4 jobs; a 33rd method needs an approved spec and the gate file");
-        assert_eq!(GRANTS.len(), 4, "a fifth grant needs an approved spec (specs/120 §5 item 1)");
+        // `specs/138a` §2.1: the answer, and the control grant that C1 fills.
+        assert_eq!((GRANTS[4].name, GRANTS[4].methods, GRANTS[5].name), ("answer", &["app.approval_resolve"][..], "control"));
+        assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
+        assert_eq!(all_methods().len(), 35, "23 reads, 4 requests, 1 update, 4 jobs, 1 answer and 2 controls; another method needs an approved spec and the gate file");
+        assert_eq!(GRANTS.len(), 6, "a seventh grant needs an approved spec (specs/120 §5 item 1)");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
         let mut once = all.clone();
@@ -317,7 +355,7 @@ mod tests {
         for g in PAIRING_GRANTS {
             assert!(is_grant(g));
         }
-        assert!(!is_grant("answer") && !is_grant("") && !is_grant("Read"));
+        assert!(is_grant("answer") && is_grant("control") && !is_grant("drive") && !is_grant("") && !is_grant("Read"));
     }
 
     /// AC-6 as a rule: a method under no grant is refused for every key, and one under a grant the key lacks is refused.
@@ -335,8 +373,44 @@ mod tests {
             assert_eq!(check_call(&GRANTS, &held(&["read"]), m), Err(CallRefused::Lacks("request")), "{m}: reading is not asking");
         }
         for m in ["approval.resolve", "budget.set", "settings.set", "task.submit", "daemon.shutdown", "auth.pair_ticket", "app.revoke", "app.grant", "app.keys", "app.pair", "hello", "auth.issue", ""] {
-            assert_eq!(check_call(&GRANTS, &held(&["read", "request", "answer", "*"]), m), Err(CallRefused::NoGrant), "{m}");
+            assert_eq!(check_call(&GRANTS, &held(&["read", "request", "answer", "control", "*"]), m), Err(CallRefused::NoGrant), "{m}");
         }
+    }
+
+    /// `specs/138a` AC-2: `app.approval_resolve` is listed only under `answer`; a key without `answer` is refused it, whatever else it
+    /// holds. Pairing from a terminal gives `answer` and `control` with `read` and `request` where 137 S3's carrier sandbox is on, and
+    /// `read` and `request` only where it is off; pairing by code gives `read`. (The daemon's half: `app_socket.rs`.)
+    #[test]
+    fn spec_138a_ac_2_terminal_pairing_gives_answer_and_control_and_code_pairing_does_not() {
+        assert_eq!(terminal_pairing_grants(true), ["read", "request", "answer", "control"]);
+        assert_eq!(terminal_pairing_grants(false), ["read", "request"]);
+        assert!(terminal_pairing_grants(true).iter().all(|g| is_grant(g)));
+        assert!(!TERMINAL_PAIRING_GRANTS.contains(&"update") && !TERMINAL_PAIRING_GRANTS.contains(&"jobs"), "never at pairing (`specs/120` §13.2 item 1, `specs/143`)");
+        let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(GRANTS.iter().filter(|g| g.methods.contains(&"app.approval_resolve")).map(|g| g.name).collect::<Vec<_>>(), ["answer"]);
+        assert_eq!(check_call(&GRANTS, &held(&["answer"]), "app.approval_resolve"), Ok(()));
+        assert_eq!(check_call(&GRANTS, &held(&["read", "request", "update", "jobs", "control"]), "app.approval_resolve"), Err(CallRefused::Lacks("answer")));
+        assert!(is_act_method("app.approval_resolve") && !is_act_method("approval.resolve") && !is_act_method("app.page_rebuild"));
+        assert_eq!((PAIRING_GRANTS, CODE_GRANTS), (["read", "request"], ["read"]));
+        for g in ["answer", "control"] {
+            assert!(is_grant(g) && !PAIRING_GRANTS.contains(&g) && !CODE_GRANTS.contains(&g), "{g}");
+        }
+    }
+
+    /// `specs/138a` AC-7: `app.task_cancel` and `app.daemon_stop` are `control`'s and nobody else's; a key without `control` is refused
+    /// both, whatever else it holds, and `answer` is not `control`.
+    #[test]
+    fn spec_138a_ac_7_control_is_needed() {
+        let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(CONTROL_METHODS, ["app.task_cancel", "app.daemon_stop"]);
+        for m in CONTROL_METHODS {
+            assert!(is_act_method(m), "{m}");
+            assert_eq!(GRANTS.iter().filter(|g| g.methods.contains(&m)).map(|g| g.name).collect::<Vec<_>>(), ["control"], "{m}");
+            assert_eq!(check_call(&GRANTS, &held(&["control"]), m), Ok(()));
+            assert_eq!(check_call(&GRANTS, &held(&["read", "request", "update", "jobs", "answer"]), m), Err(CallRefused::Lacks("control")), "{m}");
+        }
+        assert_eq!(check_call(&GRANTS, &held(&["control"]), "app.approval_resolve"), Err(CallRefused::Lacks("answer")));
+        assert!(!PAIRING_GRANTS.contains(&"control") && !CODE_GRANTS.contains(&"control"));
     }
 
     /// AC-11: a table that grows gives the new grant to no recorded key. The key's grants are the ones written in its record.

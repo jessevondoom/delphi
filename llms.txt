@@ -48,6 +48,7 @@ Start with the README, then the guides. The specs are the design and say, in a `
 - [authorization-record.schema.json](schemas/authorization-record.schema.json): `operator/authorizations.json`, the operator's test authorizations (spec 092)
 - [xenia-record.schema.json](schemas/xenia-record.schema.json) and [xenia-sidecar.schema.json](schemas/xenia-sidecar.schema.json): signed org memory records
 - [tracker-slice.schema.json](schemas/tracker-slice.schema.json): a per-slice spec tracker file (spec 135)
+- [ci-why.schema.json](schemas/ci-why.schema.json): what `delphi ci why <run | PR> --json` prints, the class of a red or missing CI run and the next command (spec 135 §15.4)
 - [agent-manifest.schema.json](schemas/agent-manifest.schema.json) and [skill-manifest.schema.json](schemas/skill-manifest.schema.json): `AGENT.md` and `SKILL.md` frontmatter
 
 ## Design

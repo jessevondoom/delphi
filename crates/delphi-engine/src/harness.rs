@@ -346,7 +346,17 @@ fn names_of(v: &Value) -> Vec<String> {
 /// `agy` output. Events: `init`, `step_update` (user input, agent response deltas, tool steps) and `result`.
 pub fn parse_agy_line(line: &str) -> Vec<Event> {
     let Ok(m) = serde_json::from_str::<Value>(line) else { return vec![] };
-    let usage_of = |u: &Value| Tokens { input: u["input_tokens"].as_u64().unwrap_or(0), cache_read: u["cache_read_tokens"].as_u64().unwrap_or(0), cache_write: 0, output: u["output_tokens"].as_u64().unwrap_or(0) + u["thinking_tokens"].as_u64().unwrap_or(0) };
+    // Output includes the thinking. agy 1.5.23 already counts it in `output_tokens` (`total_tokens` = input + output, recorded
+    // 2026-12-04 in tests/fixtures/agy); the first agy Delphi read (2026-10-23) gave it apart and no total. So the total decides
+    // when there is one, and adding the two is only the fallback; adding them on 1.5.23 counted the thinking twice.
+    let usage_of = |u: &Value| {
+        let input = u["input_tokens"].as_u64().unwrap_or(0);
+        let output = match u["total_tokens"].as_u64() {
+            Some(total) if total >= input => total - input,
+            _ => u["output_tokens"].as_u64().unwrap_or(0) + u["thinking_tokens"].as_u64().unwrap_or(0),
+        };
+        Tokens { input, cache_read: u["cache_read_tokens"].as_u64().unwrap_or(0), cache_write: 0, output }
+    };
     let mut out = Vec::new();
     match m["event"].as_str() {
         Some("init") => {
@@ -1844,6 +1854,55 @@ pub(crate) mod tests {
         let a = args(&l);
         assert_eq!(a, ["--input-format", "stream-json", "--output-format", "stream-json", "--print=", "--disable-slash-commands", "--model", "gemini-3.8-flash-low"]);
         assert!(!a.iter().any(|x| x.contains("dangerously")), "never the bypass flag");
+    }
+
+    /// Every event of a recorded stream, in order.
+    fn agy_stream(s: &str) -> Vec<Event> {
+        s.lines().flat_map(parse_agy_line).collect()
+    }
+
+    fn texts(ev: &[Event]) -> String {
+        ev.iter().filter_map(|e| if let Event::Text(t) = e { Some(t.as_str()) } else { None }).collect()
+    }
+
+    /// agy 1.5.23's real stream (recorded 2026-12-04 with `gemini-4-carbon-medium`, ids and paths redacted): the answer is in the
+    /// `agent_response` deltas and again in `result.response`, so an empty help answer from a Gemini seat is not a lost parse.
+    #[test]
+    fn agy_1_5_23_real_stream_gives_its_answer_in_deltas_and_in_the_result() {
+        let ev = agy_stream(include_str!("../tests/fixtures/agy/agy-1.5.23-plain.jsonl"));
+        assert!(ev.contains(&Event::Served("gemini-4-carbon-medium".into())), "{ev:?}");
+        assert_eq!(texts(&ev), "pong\n");
+        let Some(Event::Result { text, is_error: false, usage, subtype, .. }) = ev.last() else { panic!("{ev:?}") };
+        assert_eq!((text.as_str(), subtype.as_str()), ("pong\n", "success"));
+        // `total_tokens` 9,914 = 9,891 in + 23 out, and the 18 thinking tokens are inside the 23: never counted twice.
+        assert_eq!((usage.input, usage.output, usage.metered()), (9891, 23, 9914));
+        assert!(matches!(&ev[ev.len() - 2], Event::Usage(t) if t.output == 23), "{ev:?}");
+    }
+
+    /// The same, with a native tool call between a thinking-only step and the answer: the text after the tool is the answer.
+    #[test]
+    fn agy_1_5_23_real_stream_with_a_tool_call_keeps_the_answer_after_it() {
+        let ev = agy_stream(include_str!("../tests/fixtures/agy/agy-1.5.23-tool-then-answer.jsonl"));
+        let want = "I do not have a `list_dir` tool so I checked with `ls`, and the current directory holds 6 files.\n";
+        assert_eq!(texts(&ev), want);
+        assert!(ev.iter().any(|e| matches!(e, Event::ToolUse { id, name, .. } if id == "2" && name == "run_command")), "{ev:?}");
+        assert!(ev.contains(&Event::ToolResult { id: "2".into(), is_error: false }), "{ev:?}");
+        let usage: Vec<u64> = ev.iter().filter_map(|e| if let Event::Usage(t) = e { Some(t.output) } else { None }).collect();
+        assert_eq!(usage, vec![470, 152], "per step, thinking included once");
+        let Some(Event::Result { text, is_error: false, usage, .. }) = ev.last() else { panic!("{ev:?}") };
+        assert_eq!((text.as_str(), usage.output, usage.cache_read), (want, 622, 7868));
+    }
+
+    /// The 2026-12-03 `t_0010` shape (built from the recorded 1.5.23 step shapes; that run's raw stream was not kept): two bridge
+    /// tools, then a step that only thinks, and a `SUCCESS` result with an empty `response`. There are no words anywhere to find.
+    #[test]
+    fn agy_bridge_tools_then_thinking_only_has_no_words_to_find() {
+        let ev = agy_stream(include_str!("../tests/fixtures/agy/agy-1.5.23-bridge-tools-then-no-words.derived.jsonl"));
+        assert_eq!(texts(&ev), "");
+        assert_eq!(ev.iter().filter(|e| matches!(e, Event::ToolUse { .. })).count(), 2);
+        let Some(Event::Result { text, is_error: false, usage, .. }) = ev.last() else { panic!("{ev:?}") };
+        assert!(text.is_empty());
+        assert_eq!((usage.input, usage.output), (26071, 1255));
     }
 
     #[test]
