@@ -6022,6 +6022,9 @@ impl EngineService {
             "interactive_agents": self.engine.active_interactive(),
             "forbidden_agents": self.engine.settings.forbidden_agents,
             "solo_mode": self.engine.is_solo(),
+            // The workspace's `/reduce-motion` (`[display] reduce_motion`): a window started from the Dock never sees the shell's
+            // `DELPHI_REDUCE_MOTION`, so it reads the setting here (`specs/138a` AC-9). One boolean of the operator's own setting.
+            "reduce_motion": crate::settings_store::load(&self.engine.ws.dir).reduce_motion,
         }))
     }
 }
@@ -10063,6 +10066,23 @@ mod tests {
         })
         .await;
         assert_eq!(f.model.requests().len(), 0, "the narrator started nothing");
+    }
+
+    /// `specs/138a` AC-9: the workspace's reduce-motion setting reaches a reader (the app) through `session.snapshot`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_9_the_snapshot_carries_the_workspaces_reduce_motion() {
+        let f = setup(vec![Step::text("x")], 5.0, |_| {});
+        let s = serve(&f).await;
+        let (sock, tok, dir) = (s.narrator_sock.clone(), s.narrator.clone(), f.engine.ws.dir.clone());
+        blocking(move || {
+            let mut c = Client::connect(&sock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            c.hello(&tok).unwrap();
+            assert_eq!(c.call("session.snapshot", json!({})).unwrap()["reduce_motion"], json!(false));
+            crate::settings_store::save(&dir, &crate::settings_store::Overrides { reduce_motion: true, ..Default::default() }).unwrap();
+            assert_eq!(c.call("session.snapshot", json!({})).unwrap()["reduce_motion"], json!(true), "read at each snapshot");
+        })
+        .await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
