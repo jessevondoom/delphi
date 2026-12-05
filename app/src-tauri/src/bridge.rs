@@ -37,13 +37,49 @@ pub struct Conn {
     /// shows it; it is never sent anywhere.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pair_code: Option<String>,
+    /// Where this window stands with the workspace's driver seat (spec 138a §2.5, slice D2). `None`: it reads and has not claimed
+    /// the seat since it attached (it never claims on attaching, on a reconnect or on a refusal; only on the operator's act).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seat: Option<Seat>,
 }
 
 impl Conn {
     fn off(detail: &str) -> Conn {
-        Conn { connected: false, detail: detail.to_string(), paired: None, grants: Vec::new(), unpaired_because: String::new(), pair_code: None }
+        Conn { connected: false, detail: detail.to_string(), paired: None, grants: Vec::new(), unpaired_because: String::new(), pair_code: None, seat: None }
     }
 }
+
+/// The driver seat as the composer shows it (spec 138a §2.5 App items 1-3).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Seat {
+    /// `driving`: this window holds it. `held`: a claim was refused because someone else holds it. `lost`: this window held it and
+    /// a console (or another copy of this app) took it.
+    pub state: &'static str,
+    /// The holder as the daemon named it (a console's terminal, or `app:<key name>`); empty when it was not named.
+    pub holder: String,
+    /// When the holder claimed it (RFC 3339), as the daemon said; empty when it was not said.
+    pub since: String,
+}
+
+impl Seat {
+    fn driving() -> Seat {
+        Seat { state: "driving", holder: String::new(), since: String::new() }
+    }
+    fn held(data: &Value) -> Seat {
+        Seat { state: "held", holder: data["tty"].as_str().unwrap_or("").chars().take(64).collect(), since: data["since"].as_str().unwrap_or("").chars().take(40).collect() }
+    }
+    fn lost() -> Seat {
+        Seat { state: "lost", holder: String::new(), since: String::new() }
+    }
+}
+
+/// The daemon's seat refusals (`delphi_core::proto::code`).
+pub const DRIVER_SEAT_HELD: i64 = -32010;
+pub const DRIVER_SEAT_LOST: i64 = -32011;
+pub const DRIVER_NOT_ALLOWED: i64 = -32012;
+pub const DRIVER_SEAT_REQUIRED: i64 = -32013;
+/// A method outside the key's grants, read again at the call (`delphi_core::proto::code::FORBIDDEN`).
+const FORBIDDEN: i64 = -32001;
 
 /// What the bridge found out about the key, once: the key, none, or why it could not be read.
 type Loaded = Result<Option<AppKey>, String>;
@@ -194,6 +230,28 @@ pub struct Bridge {
     /// What the last `daemons` call returned: the only daemons `attach_to` will name.
     listed: Mutex<Vec<Found>>,
     summaries: Mutex<SummaryCache>,
+    /// This process's id as a driver (spec 138a §2.5 item 1): random, made once when the app starts, never derived from the key or
+    /// its name, so two copies of the app holding the same key are two holders.
+    instance: String,
+    /// The app socket the paired session is on, while it is: where a claim of the seat is made, and a reading connection reopened.
+    app_path: Mutex<Option<PathBuf>>,
+    /// Where the window is told what changed, once [`Bridge::run`] has it: a claim, a refusal and a lost seat change the connection's state.
+    sink: Mutex<Option<Arc<dyn Sink>>>,
+    /// The calls connection could not be reopened: the pump drops the session and the bridge attaches again, as a reader.
+    redo: AtomicBool,
+}
+
+/// A fresh driver instance id: 16 random bytes as 32 hex digits. Should the system's generator fail, the time and the pid stand
+/// in: still never derived from the key.
+fn new_instance() -> String {
+    let bytes: Vec<u8> = match key::new_seed() {
+        Ok(seed) => seed[..16].to_vec(),
+        Err(_) => {
+            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            ((t as u64).to_le_bytes().into_iter().chain((std::process::id() as u64).to_le_bytes())).collect()
+        }
+    };
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 impl Bridge {
@@ -228,6 +286,10 @@ impl Bridge {
             switch: AtomicBool::new(false),
             listed: Mutex::new(Vec::new()),
             summaries: Mutex::new(SummaryCache::new()),
+            instance: new_instance(),
+            app_path: Mutex::new(None),
+            sink: Mutex::new(None),
+            redo: AtomicBool::new(false),
         })
     }
 
@@ -295,6 +357,7 @@ impl Bridge {
         // A key paired with one daemon is refused by another (spec 130 §3.2): what was learned about it is not carried over.
         *self.key.lock().unwrap() = None;
         *self.calls.lock().unwrap() = None;
+        *self.app_path.lock().unwrap() = None;
         *self.pairing.lock().unwrap() = None;
         self.pair_note.lock().unwrap().clear();
         self.pair_tried.store(false, Ordering::SeqCst);
@@ -310,16 +373,20 @@ impl Bridge {
     /// One allowed read. A refusal from the daemon is an error the window shows; a lost connection also drops the call
     /// connection, and the event loop notices the same loss and re-attaches.
     pub fn call(&self, method: Method, params: Value) -> Result<Value, String> {
+        self.call_err(method, params).map_err(|e| e.to_string())
+    }
+
+    /// [`Bridge::call`], keeping the daemon's error whole (its code and data), for the seat's refusals.
+    fn call_err(&self, method: Method, params: Value) -> Result<Value, Error> {
         let mut guard = self.calls.lock().unwrap();
-        let client = guard.as_mut().ok_or_else(|| "not connected to the daemon".to_string())?;
+        let client = guard.as_mut().ok_or_else(|| Error::Protocol("not connected to the daemon".to_string()))?;
         match client.call(method, params) {
             Ok(v) => Ok(v),
             Err(e) => {
-                let text = e.to_string();
                 if e.is_disconnect() {
                     *guard = None;
                 }
-                Err(text)
+                Err(e)
             }
         }
     }
@@ -337,11 +404,161 @@ impl Bridge {
             Some(name) if !conn.grants.iter().any(|g| g == method.grant()) => return Err(format!("this app's key does not hold `{g}`: `delphi app grant {name} {g}` in a terminal gives it", g = method.grant())),
             Some(_) => {}
         }
-        self.call(method, params)
+        match method {
+            Method::TaskSubmit => self.submit(params),
+            Method::SeatRelease => self.release(),
+            _ => self.call(method, params),
+        }
+    }
+
+    /// Claim the driver seat (spec 138a §2.5, slice D2): a new connection to the app socket whose signed `app.hello` carries
+    /// `driver` with this process's instance id, and `take` when `take` is set. Called from the window on the operator's act
+    /// alone (OD-6): "Drive here", sending a turn without the seat, or "Take over" (the only call with `take`). The bridge never
+    /// calls it itself: not on attaching, not on a reconnect, not in reply to `driver_seat_required` or any other refusal. One
+    /// call sends one `app.hello` and is never retried. With the seat, the new connection replaces the calls connection, so the
+    /// seat lasts until the app quits, the operator releases it, or a console takes it.
+    pub fn drive(&self, take: bool) -> Result<Conn, String> {
+        let conn = self.conn();
+        let Some(name) = conn.paired.clone().filter(|_| conn.connected) else { return Err(NOT_PAIRED_TO_ASK.into()) };
+        if !conn.grants.iter().any(|g| g == "control") {
+            return Err(format!("this app's key does not hold `control`: `delphi app grant {name} control` in a terminal gives it"));
+        }
+        if !take && conn.seat.as_ref().is_some_and(|s| s.state == "driving") {
+            return Ok(conn);
+        }
+        let app = self.app_path.lock().unwrap().clone().ok_or("this window is not attached on the daemon's app socket")?;
+        let key = match self.key.lock().unwrap().clone() {
+            Some(Ok(Some(k))) => k,
+            _ => return Err(NOT_PAIRED_TO_ASK.into()),
+        };
+        let claimed = Client::knock(&app).and_then(|(mut c, challenge)| c.prove_driving(&key, &challenge, &app, &self.version, &self.instance, take).map(|(grants, _)| (c, grants)));
+        match claimed {
+            Ok((calls, grants)) => {
+                calls.set_read_timeout(Some(CALL_TIMEOUT));
+                *self.calls.lock().unwrap() = Some(calls);
+                self.set_seat(Some(Seat::driving()), Some(grants));
+                Ok(self.conn())
+            }
+            Err(Error::Rpc { code: DRIVER_SEAT_HELD, data, .. }) => {
+                self.set_seat(Some(Seat::held(&data)), None);
+                Err("someone else holds the driver seat".into())
+            }
+            Err(Error::Rpc { code: DRIVER_SEAT_LOST, .. }) => {
+                self.set_seat(Some(Seat::lost()), None);
+                Err("someone else took the driver seat".into())
+            }
+            Err(Error::Rpc { code: DRIVER_NOT_ALLOWED, .. }) => Err(format!("this app's key does not hold `control`: `delphi app grant {name} control` in a terminal gives it")),
+            Err(e) => Err(format!("the driver seat could not be claimed: {e}")),
+        }
+    }
+
+    /// Send a turn (`app.task_submit`, spec 138a §2.5 item 5) on the connection that holds the seat. Without the seat it is not sent:
+    /// the window claims it first, on the operator's act. A refusal changes the seat's state and claims nothing: `driver_seat_lost`
+    /// or a closed connection is a seat a console took; `driver_seat_held` names the holder; `driver_seat_required` leaves the window
+    /// reading (never a cue to claim, OD-6). A refusal for want of `control` (P3-5: the grant was taken at another daemon of the home)
+    /// gives the seat back by closing the connection that holds it.
+    fn submit(&self, params: Value) -> Result<Value, String> {
+        if !self.conn().seat.as_ref().is_some_and(|s| s.state == "driving") {
+            return Err("this app does not hold the driver seat: press Drive here, or send the turn from the composer".into());
+        }
+        match self.call_err(Method::TaskSubmit, params) {
+            Ok(v) => Ok(v),
+            Err(e) => {
+                let text = e.to_string();
+                match &e {
+                    Error::Rpc { code: DRIVER_SEAT_LOST, .. } => self.drop_seat(Some(Seat::lost())),
+                    Error::Rpc { code: DRIVER_SEAT_HELD, data, .. } => self.drop_seat(Some(Seat::held(data))),
+                    Error::Rpc { code: DRIVER_SEAT_REQUIRED, .. } => self.drop_seat(None),
+                    Error::Rpc { code: FORBIDDEN, .. } => self.drop_seat(None),
+                    e if e.is_disconnect() => self.drop_seat(Some(Seat::lost())),
+                    _ => {}
+                }
+                Err(text)
+            }
+        }
+    }
+
+    /// Give the seat back (`app.seat_release`, spec 138a §2.5 item 6): the connection stays open as a reader.
+    fn release(&self) -> Result<Value, String> {
+        if self.conn().seat.as_ref().is_none_or(|s| s.state != "driving") {
+            self.set_seat(None, None);
+            return Ok(json!({ "released": false }));
+        }
+        let r = self.call_err(Method::SeatRelease, json!({}));
+        match r {
+            Ok(v) => {
+                self.set_seat(None, None);
+                Ok(v)
+            }
+            Err(e) => {
+                // Whatever the daemon said, this window no longer counts on the seat: the connection that held it is closed.
+                self.drop_seat(None);
+                Err(e.to_string())
+            }
+        }
+    }
+
+    /// The seat is gone from this window: close the connection that held it, open a reading one in its place, and say so.
+    fn drop_seat(&self, seat: Option<Seat>) {
+        let reader = self.reader();
+        let failed = reader.is_none();
+        *self.calls.lock().unwrap() = reader;
+        if failed {
+            self.redo.store(true, Ordering::SeqCst);
+        }
+        self.set_seat(seat, None);
+    }
+
+    /// A new reading connection on the app socket, with the paired key and no `driver`.
+    fn reader(&self) -> Option<Client> {
+        let app = self.app_path.lock().unwrap().clone()?;
+        let key = match self.key.lock().unwrap().clone() {
+            Some(Ok(Some(k))) => k,
+            _ => return None,
+        };
+        let (c, _) = Client::attach_app(&app, &self.version, &key).ok()?;
+        c.set_read_timeout(Some(CALL_TIMEOUT));
+        Some(c)
+    }
+
+    /// Change the seat on the connection's state (and the grants, when a claim read them), and tell the window.
+    fn set_seat(&self, seat: Option<Seat>, grants: Option<Vec<String>>) {
+        let mut c = self.conn();
+        if !c.connected || c.paired.is_none() {
+            return;
+        }
+        c.seat = seat;
+        if let Some(g) = grants {
+            c.grants = g;
+        }
+        let sink = self.sink.lock().unwrap().clone();
+        match sink {
+            Some(sink) => self.say(sink.as_ref(), c),
+            None => *self.conn.lock().unwrap() = c,
+        }
+    }
+
+    /// While this window holds the seat, whether the daemon closed the connection that holds it (a console took it): then the
+    /// seat is lost, and a reading connection takes its place. Looked at by the pump between notifications; a call in progress
+    /// holds the connection, and is left alone.
+    fn watch_seat(&self) {
+        if !self.conn().seat.as_ref().is_some_and(|s| s.state == "driving") {
+            return;
+        }
+        let gone = match self.calls.try_lock() {
+            Ok(mut g) => match g.as_mut() {
+                Some(c) => c.gone(CALL_TIMEOUT),
+                None => true,
+            },
+            Err(_) => false,
+        };
+        if gone {
+            self.drop_seat(Some(Seat::lost()));
+        }
     }
 
     fn set_conn(&self, sink: &dyn Sink, connected: bool, detail: &str) {
-        self.say(sink, Conn { connected, detail: detail.to_string(), paired: None, grants: Vec::new(), unpaired_because: String::new(), pair_code: None });
+        self.say(sink, Conn { connected, detail: detail.to_string(), paired: None, grants: Vec::new(), unpaired_because: String::new(), pair_code: None, seat: None });
     }
 
     fn say(&self, sink: &dyn Sink, mut c: Conn) {
@@ -367,11 +584,12 @@ impl Bridge {
     /// that does not open a session, on the narrator socket to read. Returns the event connection and what to tell the window.
     fn attach(&self, narrator: &Path, app: Option<&Path>) -> Result<(Client, Conn), Error> {
         let mut why_not_paired = String::new();
+        *self.app_path.lock().unwrap() = None;
         if let (Some(app), Some(keys)) = (app, self.keys.as_deref()) {
             match self.attach_paired(app, keys) {
                 Ok(Some((events, name, grants))) => {
                     let detail = format!("Connected to the daemon, paired as {name}");
-                    return Ok((events, Conn { connected: true, detail, paired: Some(name), grants, unpaired_because: String::new(), pair_code: None }));
+                    return Ok((events, Conn { connected: true, detail, paired: Some(name), grants, unpaired_because: String::new(), pair_code: None, seat: None }));
                 }
                 Ok(None) => {}
                 Err(why) => why_not_paired = why,
@@ -383,7 +601,7 @@ impl Bridge {
         events.call(Method::Subscribe, json!({}))?;
         *self.calls.lock().unwrap() = Some(calls);
         let detail = if why_not_paired.is_empty() { "Connected to the daemon, read-only".to_string() } else { format!("Connected to the daemon, read-only ({why_not_paired})") };
-        Ok((events, Conn { connected: true, detail, paired: None, grants: Vec::new(), unpaired_because: why_not_paired, pair_code: None }))
+        Ok((events, Conn { connected: true, detail, paired: None, grants: Vec::new(), unpaired_because: why_not_paired, pair_code: None, seat: None }))
     }
 
     /// With no key, no ticket and an app socket to ask on, ask the daemon's operator to approve this app by a code (spec 120
@@ -508,6 +726,8 @@ impl Bridge {
             other => refused(other),
         })?;
         *self.calls.lock().unwrap() = Some(calls);
+        // A session opens as a reader: no `driver`, here or on any reconnect (spec 138a §2.5 item 3, OD-6).
+        *self.app_path.lock().unwrap() = Some(app.to_path_buf());
         Ok(Some((events, key.name, grants)))
     }
 
@@ -518,9 +738,10 @@ impl Bridge {
         // after it switched away (spec 136 §3.4 item 7).
         let from = self.current().unwrap_or_default();
         loop {
-            if self.stop.load(Ordering::SeqCst) || self.switch.load(Ordering::SeqCst) || self.reattach.load(Ordering::SeqCst) {
+            if self.stop.load(Ordering::SeqCst) || self.switch.load(Ordering::SeqCst) || self.reattach.load(Ordering::SeqCst) || self.redo.swap(false, Ordering::SeqCst) {
                 return Error::Closed;
             }
+            self.watch_seat();
             // With nothing waiting to be sent, wait for the next notification; with a batch open, wait only briefly for more.
             events.set_read_timeout(Some(if batch.is_empty() { Duration::from_millis(500) } else { BATCH_WAIT }));
             let next = match events.next_notification() {
@@ -565,6 +786,7 @@ impl Bridge {
     /// Find the daemon, attach, forward, and when the connection is lost say so and try again, waiting a little longer each
     /// time up to five seconds. Returns only after [`Bridge::stop`].
     pub fn run(self: &Arc<Self>, sink: Arc<dyn Sink>) {
+        *self.sink.lock().unwrap() = Some(sink.clone());
         let mut wait = Duration::from_millis(500);
         while !self.stop.load(Ordering::SeqCst) {
             // A choice made from now on is seen by the pump; one made before this line is in `target`.
@@ -1384,5 +1606,262 @@ mod tests {
         assert!(seen_d.lock().unwrap().iter().any(|r| r["method"] == "session.ping"));
         assert_eq!(seen_b.lock().unwrap().len(), on_b);
         bridge.stop();
+    }
+
+    // ── Spec 138a D2: the driver seat from the app's side. ─────────────────────────────────────────────────────────────
+
+    /// The seat as a test daemon keeps it, after D1's server: who holds it (a connection of this socket, or a console's terminal),
+    /// every connection's stream (so a take can close the holder's), and switches for the refusals a test wants.
+    #[derive(Default)]
+    struct SeatState {
+        /// `(connection, holder's tty)`; a console's connection is `usize::MAX`.
+        holder: Option<(usize, String)>,
+        streams: Vec<(usize, UnixStream)>,
+        /// Every `app.task_submit` is refused for want of `control` (P3-5: the grant was taken at another daemon of the home).
+        no_control: bool,
+    }
+
+    struct SeatSocket {
+        seen: Seen,
+        state: Arc<Mutex<SeatState>>,
+    }
+
+    impl SeatSocket {
+        /// A console takes the seat (`delphi --take`): the daemon closes the connection that held it (spec 138a §2.5 item 3).
+        fn console_takes(&self) {
+            let mut st = self.state.lock().unwrap();
+            let was = st.holder.replace((usize::MAX, "ttys009".into())).map(|(n, _)| n);
+            if let Some(n) = was {
+                st.streams.iter().filter(|(m, _)| *m == n).for_each(|(_, s)| { let _ = s.shutdown(std::net::Shutdown::Both); });
+            }
+        }
+        /// The seat is free and nobody was told: the next submit from a connection that held it is `driver_seat_required`.
+        fn forget(&self) {
+            self.state.lock().unwrap().holder = None;
+        }
+        /// Every connection closes, as when the daemon restarts or the machine wakes from sleep: the seat is freed.
+        fn close_all(&self) {
+            let mut st = self.state.lock().unwrap();
+            st.holder = None;
+            st.streams.iter().for_each(|(_, s)| { let _ = s.shutdown(std::net::Shutdown::Both); });
+        }
+        fn hellos(&self) -> Vec<Value> {
+            self.seen.lock().unwrap().iter().filter(|r| r["method"] == "app.hello").map(|r| r["params"].clone()).collect()
+        }
+        fn claims(&self) -> Vec<Value> {
+            self.hellos().into_iter().filter_map(|p| p.get("driver").cloned()).collect()
+        }
+        fn count(&self, method: &str) -> usize {
+            self.seen.lock().unwrap().iter().filter(|r| r["method"] == method).count()
+        }
+    }
+
+    /// The daemon's app socket as D1 serves it, for the seat: a challenge, then `app.hello` from the paired key (a reader, or with
+    /// `driver` a claim that is admitted, refused `driver_seat_held` naming the holder, or with `take` admitted whoever holds it,
+    /// closing the holder's connection); `app.task_submit` from the holder's connection, else `driver_seat_held` or
+    /// `driver_seat_required`; `app.seat_release`. The key's signature is not checked here: `app_socket` above does that.
+    fn seat_socket(path: &Path) -> SeatSocket {
+        let listener = UnixListener::bind(path).unwrap();
+        let (seen, state): (Seen, Arc<Mutex<SeatState>>) = (Arc::default(), Arc::default());
+        let out = SeatSocket { seen: seen.clone(), state: state.clone() };
+        std::thread::spawn(move || {
+            for (n, stream) in listener.incoming().flatten().enumerate() {
+                let (seen, state) = (seen.clone(), state.clone());
+                state.lock().unwrap().streams.push((n, stream.try_clone().unwrap()));
+                std::thread::spawn(move || {
+                    let mut out = stream.try_clone().unwrap();
+                    writeln!(out, "{}", json!({"jsonrpc": "2.0", "method": "app.challenge", "params": {"nonce": format!("{:064x}", n + 1), "instance": INSTANCE, "protocol_version": 1}})).unwrap();
+                    let mut proved = false;
+                    for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                        let req: Value = serde_json::from_str(&line).unwrap();
+                        seen.lock().unwrap().push(req.clone());
+                        let (id, p) = (req["id"].clone(), &req["params"]);
+                        let err = |code: i64, reason: &str, data: Value| json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": reason, "data": data}});
+                        let reply = match req["method"].as_str().unwrap() {
+                            "app.hello" if !proved && p["name"] == PAIRED_NAME => {
+                                let mut result = json!({"protocol_version": 1, "binary_version": "test", "scope": "app", "pid": 1, "name": PAIRED_NAME, "grants": ["read", "request", "control"]});
+                                if let Some(d) = p.get("driver") {
+                                    let mut st = state.lock().unwrap();
+                                    match st.holder.clone() {
+                                        Some((_, tty)) if d["take"] != true => {
+                                            let _ = writeln!(out, "{}", err(-32010, "driver_seat_held", json!({"pid": 77, "tty": tty, "since": "2026-12-05T09:14:00Z"})));
+                                            return;
+                                        }
+                                        was => {
+                                            if let Some((m, _)) = was {
+                                                st.streams.iter().filter(|(k, _)| *k == m).for_each(|(_, s)| { let _ = s.shutdown(std::net::Shutdown::Both); });
+                                            }
+                                            st.holder = Some((n, format!("app:{PAIRED_NAME}")));
+                                            result["seat"] = json!({"instance": d["instance"], "generation": n});
+                                        }
+                                    }
+                                }
+                                proved = true;
+                                json!({"jsonrpc": "2.0", "id": id, "result": result})
+                            }
+                            _ if !proved => return,
+                            "app.task_submit" => {
+                                let st = state.lock().unwrap();
+                                match st.holder.clone() {
+                                    _ if st.no_control => err(-32001, "the key does not hold `control`", Value::Null),
+                                    Some((m, _)) if m == n => json!({"jsonrpc": "2.0", "id": id, "result": {"task_id": "t_1"}}),
+                                    Some((_, tty)) => err(-32010, "driver_seat_held", json!({"pid": 77, "tty": tty, "since": "2026-12-05T09:14:00Z"})),
+                                    None => err(-32013, "driver_seat_required", json!({})),
+                                }
+                            }
+                            "app.seat_release" => {
+                                let mut st = state.lock().unwrap();
+                                let mine = st.holder.as_ref().is_some_and(|(m, _)| *m == n);
+                                if mine {
+                                    st.holder = None;
+                                }
+                                json!({"jsonrpc": "2.0", "id": id, "result": {"released": mine}})
+                            }
+                            m => json!({"jsonrpc": "2.0", "id": id, "result": {"echo": m}}),
+                        };
+                        if writeln!(out, "{reply}").is_err() {
+                            return;
+                        }
+                    }
+                    // The connection closed: a seat it held is free (136 §3.2 item 4).
+                    let mut st = state.lock().unwrap();
+                    if st.holder.as_ref().is_some_and(|(m, _)| *m == n) {
+                        st.holder = None;
+                    }
+                });
+            }
+        });
+        out
+    }
+
+    fn until(what: impl Fn() -> bool) {
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        while !what() {
+            assert!(std::time::Instant::now() < end, "not within ten seconds");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn seat_of(b: &Bridge) -> Option<(&'static str, String, String)> {
+        b.conn().seat.map(|s| (s.state, s.holder, s.since))
+    }
+
+    /// A paired bridge with `control`, attached to a [`seat_socket`].
+    fn seat_bridge(t: &Path, name: &str) -> (Arc<Bridge>, mpsc::Receiver<Got>, SeatSocket) {
+        let (home, nsock, asock) = (t.join(format!("{name}-home")), t.join(format!("{name}-n.sock")), t.join(format!("{name}-a.sock")));
+        key::FileStore::under(&home).save(&AppKey::new(PAIRED_NAME, [9u8; 32]).unwrap()).unwrap();
+        daemon(&nsock, Arc::default(), vec![], false);
+        let app = seat_socket(&asock);
+        let (bridge, rx) = start_with_keys(&home, nsock, &asock, None);
+        wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        (bridge, rx, app)
+    }
+
+    /// Spec 138a AC-10 (the app's half, D2): the bridge sends no `driver` on opening or on a reconnect; the operator's "Drive here"
+    /// claims with this process's instance id and no `take`; a console's take closes the app's connection and the seat is shown lost,
+    /// with no claim sent in reply; "Take over" sends `take` once; after the daemon goes away and comes back (as after sleep or a
+    /// restart) nothing is claimed until the operator acts again; `app.seat_release` gives the seat back.
+    #[test]
+    fn spec_138a_ac_10_the_app_claims_only_on_the_operators_act_and_take_over_sends_take_once() {
+        let t = tempfile::tempdir().unwrap();
+        let (bridge, rx, app) = seat_bridge(t.path(), "a");
+        // Opening: two signed hellos (calls and events), neither carrying `driver`; the window reads.
+        assert_eq!(app.hellos().len(), 2);
+        assert!(app.claims().is_empty(), "{:?}", app.hellos());
+        assert_eq!(seat_of(&bridge), None);
+        // A turn without the seat is not sent: the window claims first, on the operator's act.
+        assert!(bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "x"})).unwrap_err().contains("does not hold the driver seat"));
+        assert_eq!(app.count("app.task_submit"), 0);
+        assert!(app.claims().is_empty());
+
+        // "Drive here": one claim, with a 32-hex instance and no `take`; the turn then goes on the connection that holds the seat.
+        let c = bridge.drive(false).unwrap();
+        assert_eq!(c.seat.as_ref().map(|s| s.state), Some("driving"));
+        let claims = app.claims();
+        assert_eq!(claims.len(), 1);
+        let instance = claims[0]["instance"].as_str().unwrap().to_string();
+        assert!(instance.len() == 32 && instance.bytes().all(|b| b.is_ascii_hexdigit()) && claims[0].get("take").is_none(), "{claims:?}");
+        assert!(!instance.contains(PAIRED_NAME));
+        assert_eq!(bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "look"})).unwrap(), json!({"task_id": "t_1"}));
+        // Drive here again while driving claims nothing more.
+        bridge.drive(false).unwrap();
+        assert_eq!(app.claims().len(), 1);
+
+        // A console takes it: the daemon closes the app's connection; the bridge sees it, shows the seat lost and claims nothing.
+        app.console_takes();
+        until(|| seat_of(&bridge).is_some_and(|s| s.0 == "lost"));
+        assert_eq!(app.claims().len(), 1, "a lost seat is never claimed back by the bridge");
+        assert!(bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "again"})).is_err());
+        assert_eq!(app.count("app.task_submit"), 1);
+        // The window still reads, on a new reading connection.
+        assert_eq!(bridge.call(Method::Ping, json!({})).unwrap(), json!({"echo": "session.ping"}));
+
+        // "Take over": exactly one hello with `take`, the same instance; the seat is the app's again.
+        assert_eq!(bridge.drive(true).unwrap().seat.map(|s| s.state), Some("driving"));
+        let claims = app.claims();
+        assert_eq!(claims.iter().filter(|d| d["take"] == true).count(), 1, "{claims:?}");
+        assert_eq!(claims.len(), 2);
+        assert!(claims.iter().all(|d| d["instance"] == instance.as_str()));
+
+        // Release: `app.seat_release` on the holding connection; the window reads on.
+        assert_eq!(bridge.request(Method::SeatRelease, json!({})).unwrap(), json!({"released": true}));
+        assert_eq!(seat_of(&bridge), None);
+        assert!(app.state.lock().unwrap().holder.is_none());
+
+        // Drive again, then the daemon closes every connection (a restart, or the machine slept): the bridge attaches again as a
+        // reader and sends no `driver` until the operator acts.
+        bridge.drive(false).unwrap();
+        let before = app.claims().len();
+        app.close_all();
+        wait_for(&rx, |g| matches!(g, Got::Conn(false, _)));
+        wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(app.claims().len(), before, "no claim on a reconnect");
+        assert!(app.hellos().len() >= 2 + 2 + 2, "{:?}", app.hellos());
+        assert_eq!(seat_of(&bridge), None);
+        bridge.stop();
+    }
+
+    /// Spec 138a §2.5 App item 2 and D1's notes: a claim refused `driver_seat_held` shows the holder and since, from the refusal,
+    /// and is not retried; a turn refused `driver_seat_required` leaves the window reading with no claim sent (OD-6); a turn refused
+    /// for want of `control` (P3-5) gives the seat back by closing the connection that held it. Two bridges (two processes) holding the
+    /// same key have different instance ids.
+    #[test]
+    fn spec_138a_ac_10_refusals_are_shown_and_never_answered_with_a_claim() {
+        let t = tempfile::tempdir().unwrap();
+        let (bridge, _rx, app) = seat_bridge(t.path(), "b");
+        app.console_takes();
+        assert!(bridge.drive(false).is_err());
+        assert_eq!(seat_of(&bridge), Some(("held", "ttys009".to_string(), "2026-12-05T09:14:00Z".to_string())));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(app.claims().len(), 1, "a refused claim is not retried");
+        assert_eq!(app.count("app.task_submit"), 0);
+
+        // The seat is the app's, then the daemon forgets it: the turn is refused `driver_seat_required`, and nothing is claimed.
+        app.forget();
+        bridge.drive(false).unwrap();
+        app.forget();
+        let said = bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "x"})).unwrap_err();
+        assert!(said.contains("-32013"), "{said}");
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(app.claims().len(), 2);
+        assert_eq!(seat_of(&bridge), None);
+
+        // P3-5: `control` taken away at another daemon of the home: the turn is refused, and the connection holding the seat is closed.
+        bridge.drive(false).unwrap();
+        app.state.lock().unwrap().no_control = true;
+        assert!(bridge.request(Method::TaskSubmit, json!({"target": "scout", "prompt": "x"})).is_err());
+        until(|| app.state.lock().unwrap().holder.is_none());
+        assert_eq!(seat_of(&bridge), None);
+        assert_eq!(app.claims().len(), 3);
+        assert_eq!(bridge.call(Method::Ping, json!({})).unwrap(), json!({"echo": "session.ping"}));
+        bridge.stop();
+
+        // A second process with the same key is another holder: its instance is its own.
+        let (other, _rx2, app2) = seat_bridge(t.path(), "c");
+        other.drive(false).unwrap();
+        assert_ne!(app2.claims()[0]["instance"], app.claims()[0]["instance"]);
+        assert_ne!(other.instance, bridge.instance);
+        other.stop();
     }
 }

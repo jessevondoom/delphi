@@ -6,8 +6,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { inertBridge, type Bridge, type Listener } from '../src/bridge.ts';
 import type { DaemonList, Summary } from '../src/daemons.ts';
 import { Work } from '../src/screens/Work.tsx';
-import type { Conn, OState } from '../src/types.ts';
-import { badgeFor, canControl, cardsOf, elapsedWords, liveCount, needsFromDaemons, needsLine, needsOf, stopAllConfirm, stopOne, titleFor, workRows } from '../src/work.ts';
+import type { Conn, Envelope, OState } from '../src/types.ts';
+import { badgeFor, canControl, cardsOf, composer, composerMode, elapsedWords, holderWords, interactiveRoles, liveCount, needsFromDaemons, needsLine, needsOf, PROMPT_MAX, seatLine, sinceWords, stopAllConfirm, stopOne, takenBy, titleFor, turnArg, workRows, type SeatActs } from '../src/work.ts';
 
 const NOW = Date.parse('2026-12-04T12:00:00Z');
 const tokens = { input: 100, cache_read: 0, cache_write: 0, output: 20, thinking: 3 };
@@ -137,4 +137,142 @@ test('spec 138a AC-16 no waiting card clears the badge and the title count', () 
     assert.deepEqual([titleFor(none), badgeFor(none)], ['Delphi', null], JSON.stringify(none));
   }
   assert.equal(needsLine({ cards: 0, not_checked: 0 }), '', 'the title row says nothing when nothing waits');
+});
+
+// ---- Spec 138a D2: the composer and the driver seat (AC-10 and AC-11, the app's halves) ----
+
+type Call = ['claim', boolean] | ['submit', unknown] | ['release'];
+/** Acts that record what the composer asked for; `hold` keeps each one pending until it is let go. */
+function spyActs(opts: { submit?: () => Promise<unknown> } = {}) {
+  const calls: Call[] = [];
+  const pending: (() => void)[] = [];
+  const later = <T,>(v: T) => new Promise<T>((ok) => pending.push(() => ok(v)));
+  const acts: SeatActs = {
+    claim: (take) => { calls.push(['claim', take]); return later({}); },
+    submit: (arg) => { calls.push(['submit', arg]); return opts.submit ? opts.submit() : later({ task_id: 't_9' }); },
+    release: () => { calls.push(['release']); return later({ released: true }); },
+  };
+  const flush = async () => { for (let i = 0; i < 10; i++) { while (pending.length) pending.shift()!(); await new Promise((r) => setTimeout(r, 0)); } };
+  return { calls, acts, flush };
+}
+
+test('spec 138a AC-10 the app claims only on the operator act: no claim on opening, and Take over sends take once', async () => {
+  // Opening the Work view, with a key that holds `control`, claims nothing: drawing it calls no act and no `drive`.
+  let drives = 0;
+  const bridge = { kind: 'app', drive: async () => { drives++; return controlled; }, session: async () => ({ interactive_agents: ['scout'] }) } as unknown as Bridge;
+  renderToStaticMarkup(createElement(Work, { bridge, state: state([]), cards: [], conn: controlled, now: NOW, send }));
+  assert.equal(drives, 0);
+  // What runs when the composer is shown is a read of the roles, and nothing else.
+  const src = readFileSync(new URL('../src/screens/Work.tsx', import.meta.url), 'utf8');
+  const effect = src.slice(src.indexOf('useEffect(() => {'), src.indexOf('}, [app, bridge, conn.connected]);'));
+  assert.ok(effect.includes('bridge.session()') && !/drive|claim|send\(|submit|ctl\./.test(effect.replace('bridge.session()', '')), effect);
+
+  // "Take over": one claim with `take` per press; a second press while the first is in flight sends nothing.
+  const s = spyActs();
+  const ctl = composer(() => s.acts);
+  const one = ctl.takeOver('lost');
+  const twice = ctl.takeOver('lost');
+  assert.deepEqual(s.calls, [['claim', true]]);
+  await s.flush();
+  assert.equal(await twice, null);
+  await one;
+  // From `held` as well; never from `reader` or `driving`, where it is not offered.
+  void ctl.takeOver('held');
+  await s.flush();
+  for (const m of ['reader', 'driving', 'none'] as const) assert.equal(await ctl.takeOver(m), null);
+  assert.deepEqual(s.calls, [['claim', true], ['claim', true]]);
+
+  // "Drive here" claims without `take`, from `reader` only.
+  const d = spyActs();
+  const c2 = composer(() => d.acts);
+  void c2.driveHere('reader');
+  await d.flush();
+  for (const m of ['driving', 'held', 'lost', 'none'] as const) assert.equal(await c2.driveHere(m), null);
+  assert.deepEqual(d.calls, [['claim', false]]);
+});
+
+test('spec 138a AC-11 sending a turn claims first only on the operator send, and a refusal is never answered with a claim', async () => {
+  const typed = '  Look at the tides.\n\n\tThen   write ‮ it up.  ';
+  // Reading: the seat is claimed (without `take`), then the turn goes with the prompt exactly as typed.
+  const r = spyActs();
+  const p = composer(() => r.acts).send('reader', 'scout', typed);
+  await r.flush();
+  assert.deepEqual(await p, { task_id: 't_9' });
+  assert.deepEqual(r.calls, [['claim', false], ['submit', { target: 'scout', prompt: typed }]]);
+  // Driving: the turn alone.
+  const d = spyActs();
+  const q = composer(() => d.acts).send('driving', 'scout', 'next');
+  await d.flush();
+  await q;
+  assert.deepEqual(d.calls, [['submit', { target: 'scout', prompt: 'next' }]]);
+  // Held, lost, or no `control`: nothing is sent and nothing is claimed.
+  const h = spyActs();
+  for (const m of ['held', 'lost', 'none'] as const) assert.equal(await composer(() => h.acts).send(m, 'scout', 'x'), null);
+  assert.deepEqual(h.calls, []);
+  // A turn refused `driver_seat_required` (or `lost`) is shown; the composer does not claim in reply (OD-6, D1's red-team note).
+  for (const refusal of ['the daemon refused (-32013): driver_seat_required', 'the daemon refused (-32011): driver_seat_lost']) {
+    const f = spyActs({ submit: () => Promise.reject(new Error(refusal)) });
+    const ctl = composer(() => f.acts);
+    await assert.rejects(ctl.send('driving', 'scout', 'x'), (e: Error) => e.message === refusal);
+    await f.flush();
+    assert.deepEqual(f.calls, [['submit', { target: 'scout', prompt: 'x' }]]);
+    assert.equal(ctl.busy, false);
+  }
+  // The prompt is the operator's own text, unchanged; a role is one the daemon could have listed; blank or too long is not sent.
+  assert.deepEqual(turnArg('red-team', typed), { target: 'red-team', prompt: typed });
+  assert.equal(turnArg('scout', 'x'.repeat(PROMPT_MAX))!.prompt.length, PROMPT_MAX);
+  for (const [role, text] of [['scout', ''], ['scout', ' \n\t'], ['scout', 'é'.repeat(PROMPT_MAX + 1)], ['Scout', 'x'], ['../scout', 'x'], ['', 'x']] as const) assert.equal(turnArg(role, text), null, `${role}:${text.slice(0, 5)}`);
+  assert.deepEqual(interactiveRoles({ interactive_agents: ['orchestrator', 'scout', '<b>x</b>', 7, 'red-team'] }), ['orchestrator', 'scout', 'red-team']);
+  assert.deepEqual(interactiveRoles(null), []);
+});
+
+const seatConn = (seat?: Conn['seat']): Conn => ({ ...controlled, seat });
+const drawSeat = (c: Conn, events: Envelope[] = [], s: OState = state([task('t_1', 'scout', 'running', NOW - 1000)])) =>
+  renderToStaticMarkup(createElement(Work, { bridge: appBridge(), state: s, cards: [], conn: c, now: NOW, send, events }));
+const composerOf = (html: string) => html.slice(html.indexOf('aria-label="Send a turn"'), html.indexOf('</section>'));
+
+test('spec 138a AC-10 the composer says who holds the seat, and offers Take over when held or lost', () => {
+  // Reading: Drive here, no Take over; the box is empty, never filled from a task's prompt.
+  const reader = composerOf(drawSeat(seatConn()));
+  assert.ok(reader.includes('>Drive here</button>') && !reader.includes('Take over'), reader);
+  assert.ok(reader.includes('Nothing is claimed until you do'));
+  assert.match(reader, /<textarea[^>]*><\/textarea>/);
+  assert.ok(!reader.includes('do t_1'));
+  // Driving: Release, no Take over.
+  const driving = composerOf(drawSeat(seatConn({ state: 'driving', holder: '', since: '' })));
+  assert.ok(driving.includes('>Release the seat</button>') && !driving.includes('Take over') && !driving.includes('Drive here'));
+  // Held by a console: its terminal and since, from the refusal, and Take over; the box can still be read but sends nothing.
+  const held = composerOf(drawSeat(seatConn({ state: 'held', holder: 'ttys003', since: '2026-12-05T09:14:00Z' })));
+  assert.ok(held.includes('The console on ttys003 is driving this workspace (since 09:14). Take over to send from here.'), held);
+  assert.equal((held.match(/>Take over<\/button>/g) ?? []).length, 1);
+  assert.match(held, /<button type="button" class="btn" disabled="">Send<\/button>/);
+  // P3-4: held under this window's own key is another copy of this app; under another key, the desktop app by its key.
+  assert.equal(holderWords('app:laptop', 'laptop'), 'another copy of this app');
+  assert.equal(holderWords('app:app-7f3k2q', 'laptop'), 'the desktop app (app-7f3k2q)');
+  assert.equal(holderWords('', 'laptop'), 'another client');
+  assert.ok(composerOf(drawSeat(seatConn({ state: 'held', holder: 'app:laptop', since: '' }))).includes('Another copy of this app is driving this workspace. Take over'));
+  // Lost: the box is disabled, one line names the console's terminal (from the `driver.taken` event when the bridge could not), Take over.
+  const taken: Envelope = { type: 'driver.taken', timestamp: '2026-12-05T09:20:00Z', payload: { from_tty: 'app:laptop', by_tty: 'ttys009', from_generation: 1, generation: 2 } };
+  const lost = composerOf(drawSeat(seatConn({ state: 'lost', holder: '', since: '' }), [taken]));
+  assert.ok(lost.includes('The console on ttys009 took the driver seat. Take over to drive from here again.'), lost);
+  assert.match(lost, /<textarea[^>]*disabled=""/);
+  assert.equal((lost.match(/>Take over<\/button>/g) ?? []).length, 1);
+  assert.equal(takenBy([taken], 'other-key'), '', 'a take from another key is not this window\'s');
+  assert.equal(sinceWords('not a time'), '');
+  // Without `control`, or with sample data, there is no composer to claim with: it says how to get one.
+  assert.ok(composerOf(drawSeat({ ...controlled, grants: ['read'] })).includes('delphi app grant laptop control'));
+  assert.equal(composerMode({ ...controlled, grants: ['read'] }), 'none');
+  assert.equal(composerMode(seatConn({ state: 'driving', holder: '', since: '' })), 'driving');
+  assert.equal(seatLine(seatConn()), 'Sending a turn claims the driver seat for this app; Drive here claims it now. Nothing is claimed until you do.');
+});
+
+test('spec 138a AC-5 the seat holder the daemon names renders inert in the composer', async () => {
+  const hostile = '<script>alert(1)</script>‮[x](javascript:alert(2))';
+  const html = composerOf(drawSeat(seatConn({ state: 'held', holder: hostile, since: hostile })));
+  assert.ok(!html.includes('<script') && html.includes('&lt;script&gt;'), html);
+  assert.deepEqual([...html.matchAll(/<(a|form|iframe)\b/g)], []);
+  // What the bridge's claim answers is escaped by the inert bridge, as every other reply is.
+  const raw = { kind: 'app', drive: async () => ({ ...controlled, seat: { state: 'held', holder: hostile, since: '' } }) } as unknown as Bridge;
+  const got = await inertBridge(raw).drive(false);
+  assert.ok(!got.seat!.holder.includes('‮') && got.seat!.holder.includes('\\u{202E}'), got.seat!.holder);
 });

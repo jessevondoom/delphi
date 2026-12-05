@@ -1,21 +1,99 @@
 // The Work view (spec 138a §2.4, slice L1): every task of the attached workspace's mission, its role, state, elapsed time, tokens
 // and the card it waits on, with Stop on a live task and Stop all. Nothing here moves: no spinner, no pulse, no counter that
 // animates (§2.4 item 5), so reduce motion has nothing to still. Every string drawn here came from the daemon or an agent and
-// is drawn as plain text; the only things sent are a Stop for a task id the daemon made, and Stop all.
-import { useState } from 'react';
+// is drawn as plain text; the only things sent are a Stop for a task id the daemon made, Stop all, and from the composer (D2) a
+// turn the operator typed, the seat's claim on the operator's act ("Take over" the only one with `take`) and its release.
+import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
+import { escapeHidden } from '../inert.ts';
 import type { Asked, Request } from '../requests.ts';
-import type { Conn, OState } from '../types.ts';
-import { canControl, liveCount, LIVE, noControlWords, stopAllConfirm, stopOne, workRows, type CardRef } from '../work.ts';
+import type { Conn, Envelope, OState } from '../types.ts';
+import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, noControlWords, PROMPT_MAX, seatLine, stopAllConfirm, stopOne, takenBy, turnArg, workRows, type CardRef, type SeatActs } from '../work.ts';
 
-/** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop goes through; absent where nothing can be sent.
- * `openCard`: opens a waiting task's card in the card view (spec 138a §2.2), on the operator's click only; it answers nothing. */
-type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; onStopped?: () => void };
+/** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
+ * sent. `openCard`: opens a waiting task's card in the card view (spec 138a §2.2), on the operator's click only; it answers nothing.
+ * `events`: the daemon's events, for the composer to name who took the seat (`driver.taken`). */
+type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; onStopped?: () => void; events?: Envelope[] };
+
+const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
+
+/**
+ * The composer (spec 138a §2.5 App, slice D2): choose one of the daemon's interactive roles, type, send. It starts empty and only
+ * the operator's typing fills it. It claims the driver seat only on the operator's act: sending a turn, or "Drive here"; never on
+ * opening the app or this view. When someone else holds the seat it names them and offers "Take over", which claims with `take` once
+ * per press; when a console took the seat it is disabled with one line and "Take over". The turn's output comes into the Work view
+ * from the events the window already reads; Stop on it is the row's Stop. Nothing here moves.
+ */
+export function Composer({ bridge, conn, send, events, onSent }: { bridge: Bridge | null; conn: Conn; send?: (r: Request) => Promise<Asked>; events?: Envelope[]; onSent?: () => void }) {
+  const [roles, setRoles] = useState<string[]>([]);
+  const [role, setRole] = useState('');
+  // What the operator typed: never set from anything else.
+  const [typed, setTyped] = useState('');
+  const [line, setLine] = useState('');
+  const [busy, setBusy] = useState(false);
+  const app = !!bridge && bridge.kind === 'app' && !!send;
+  // The acts the buttons run, read at the moment they run (the frame's `send` changes as events arrive).
+  const acts = useRef<SeatActs | null>(null);
+  acts.current = bridge && send ? {
+    claim: (take) => bridge.drive(take),
+    submit: (arg) => send({ what: 'task.submit', arg }),
+    release: () => send({ what: 'seat.release', arg: {} }),
+  } : null;
+  const ctl = useRef(composer(() => acts.current ?? { claim: () => Promise.reject(new Error('not attached')), submit: () => Promise.reject(new Error('not attached')), release: () => Promise.reject(new Error('not attached')) }));
+  const mode = app ? composerMode(conn) : 'none';
+
+  // The roles are a read of the daemon's session, made when the composer is shown; reading claims nothing.
+  useEffect(() => {
+    if (!app || !bridge) return;
+    let gone = false;
+    void bridge.session().then((s) => { if (gone) return; const r = interactiveRoles(s); setRoles(r); setRole((cur) => (r.includes(cur) ? cur : r[0] ?? '')); }).catch(() => {});
+    return () => { gone = true; };
+  }, [app, bridge, conn.connected]);
+
+  if (!app) return <section className="card composer" aria-label="Send a turn"><div className="time">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to send a turn to.' : noControlWords(conn)}</div></section>;
+  if (mode === 'none') return <section className="card composer" aria-label="Send a turn"><div className="time">{noControlWords(conn)}</div></section>;
+
+  const run = (p: Promise<unknown>, done?: (v: unknown) => void) => {
+    setBusy(true);
+    setLine('');
+    p.then((v) => { if (v !== null) done?.(v); }, (e: unknown) => setLine(errorWords(e))).finally(() => setBusy(false));
+  };
+  // Send: in `reader` the seat is claimed first; a refusal of the turn is shown, never answered with a claim.
+  const sendTurn = () => run(ctl.current.send(mode, role, typed), (v) => { setTyped(''); const id = (v as { task_id?: unknown } | null)?.task_id; setLine(typeof id === 'string' ? `Sent to ${role}: ${id}.` : `Sent to ${role}.`); onSent?.(); });
+  const driveHere = () => run(ctl.current.driveHere(mode));
+  const takeOver = () => run(ctl.current.takeOver(mode));
+  const release = () => run(ctl.current.release(mode), () => setLine('The driver seat is free: a console can attach without `--take`.'));
+  const blocked = mode === 'held' || mode === 'lost';
+  const ready = !busy && !blocked && !!turnArg(role, typed);
+
+  return (
+    <section className="card composer" aria-label="Send a turn" data-seat={mode}>
+      <div className="row">
+        <label className="time" htmlFor="composer-role">To</label>
+        <select id="composer-role" className="field small" value={role} disabled={blocked || roles.length === 0} onChange={(e) => setRole(e.target.value)}>
+          {roles.length === 0 && <option value="">no interactive role</option>}
+          {roles.map((r) => <option key={r} value={r}>{r}</option>)}
+        </select>
+        <span className="push" />
+        {mode === 'reader' && <button type="button" className="btn small" disabled={busy} onClick={driveHere}>Drive here</button>}
+        {mode === 'driving' && <button type="button" className="btn small" disabled={busy} onClick={release}>Release the seat</button>}
+        {blocked && <button type="button" className="btn small" disabled={busy} onClick={takeOver}>Take over</button>}
+      </div>
+      <textarea className="field note-field" aria-label="Your turn" value={typed} disabled={blocked} maxLength={PROMPT_MAX} onChange={(e) => setTyped(e.target.value)} />
+      <div className="row">
+        <span className="time" role="status">{seatLine(conn, takenBy(events ?? [], conn.paired))}</span>
+        <span className="push" />
+        <button type="button" className="btn" disabled={!ready} onClick={sendTurn}>Send</button>
+      </div>
+      {line && <div className="daemon-line" role="status">{line}</div>}
+    </section>
+  );
+}
 
 /** Words only: the state is never told by a colour or a motion alone. */
 const STATE_CLASS: Record<string, string> = { 'waiting on a card': 'chip warn', running: 'chip strong', queued: 'chip line', blocked: 'chip warn' };
 
-export function Work({ bridge, state, cards, conn, now, send, openCard, onStopped }: Props) {
+export function Work({ bridge, state, cards, conn, now, send, openCard, onStopped, events }: Props) {
   // Stop all's one confirmation is open; what the last Stop came back with.
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState('');
@@ -57,6 +135,7 @@ export function Work({ bridge, state, cards, conn, now, send, openCard, onStoppe
       )}
       {!may && running > 0 && <div className="empty">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to stop.' : noControlWords(conn)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
+      <Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />
       <div className="stack">
         {rows.length === 0 && <div className="empty">No task in this mission yet.</div>}
         {rows.map((r) => (

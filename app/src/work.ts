@@ -1,8 +1,10 @@
 // The Work view and the needs-you total (spec 138a §2.4, slice L1): what the daemon's `observe.state` and `approval.list` say,
 // made into rows. Pure: state in, rows out. Every string here came from the daemon or an agent, never from the operator: it is
-// shown as text and never sent anywhere. What a Stop sends is built from a task id the daemon made and nothing else.
+// shown as text and never sent anywhere. What a Stop sends is built from a task id the daemon made and nothing else. The composer's
+// part (slice D2) is the one exception: a turn's prompt is what the operator typed, sent as typed, to a role the daemon listed.
 import type { DaemonList } from './daemons.ts';
-import type { Conn, OState, Tokens } from './types.ts';
+import type { Conn, Envelope, OState, Tokens } from './types.ts';
+import { clock } from './view.ts';
 
 /** A task's state as the view words it (§2.4 item 1). */
 export type WorkState = 'queued' | 'running' | 'waiting on a card' | 'blocked' | 'done' | 'failed' | 'cancelled';
@@ -99,6 +101,121 @@ export function noControlWords(conn: Conn | null): string {
 
 /** A Stop for one task: its id, as the daemon made it, and nothing else. `null` for anything that is not a task id. */
 export const stopOne = (taskId: string): { task_id: string } | null => (TASK_ID.test(taskId) ? { task_id: taskId } : null);
+
+// ---- The composer and the driver seat (§2.5, slice D2) ----
+
+/** Where the composer stands: no `control` (or no daemon), reading (never claimed since it attached), or the seat's own state. */
+export type ComposerMode = 'none' | 'reader' | 'driving' | 'held' | 'lost';
+
+export function composerMode(conn: Conn | null): ComposerMode {
+  if (!canControl(conn)) return 'none';
+  const s = conn?.seat?.state;
+  return s === 'driving' || s === 'held' || s === 'lost' ? s : 'reader';
+}
+
+/**
+ * Who holds the seat, in words, from the name the daemon gave (a console's terminal, or `app:<key name>`). P3-4 of D1's read: the
+ * daemon tells two copies of the app apart by their instance only, and names both `app:<key name>`; a holder named with this
+ * window's own key is another copy of this app.
+ */
+export function holderWords(holder: string, paired: string | null | undefined): string {
+  if (!holder) return 'another client';
+  if (holder.startsWith('app:')) {
+    const key = holder.slice(4);
+    return paired && key === paired ? 'another copy of this app' : `the desktop app (${key})`;
+  }
+  return `the console on ${holder}`;
+}
+
+/** `since 09:14` from the daemon's RFC 3339 time; empty when it gave none or none that reads. */
+export function sinceWords(since: string, timeZone?: string): string {
+  const ms = Date.parse(since);
+  return since && Number.isFinite(ms) ? `since ${clock(ms, timeZone)}` : '';
+}
+
+/** The newest `driver.taken` event that took the seat from this app's key: who took it (`by_tty`). Empty when none says. */
+export function takenBy(events: Envelope[], paired: string | null | undefined): string {
+  if (!paired) return '';
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === 'driver.taken' && e.payload?.from_tty === `app:${paired}`) return typeof e.payload.by_tty === 'string' ? e.payload.by_tty : '';
+  }
+  return '';
+}
+
+const cap = (s: string): string => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
+
+/** The composer's one line about the seat (§2.5 App items 1-3). */
+export function seatLine(conn: Conn | null, taker = '', timeZone?: string): string {
+  const seat = conn?.seat;
+  switch (composerMode(conn)) {
+    case 'none': return noControlWords(conn);
+    case 'driving': return 'This app is driving this workspace. A console attaches with `--take`, or once you release the seat.';
+    case 'held': {
+      const since = sinceWords(seat?.since ?? '', timeZone);
+      return `${cap(holderWords(seat?.holder ?? '', conn?.paired))} is driving this workspace${since ? ` (${since})` : ''}. Take over to send from here.`;
+    }
+    case 'lost': return `${cap(holderWords(seat?.holder || taker, conn?.paired))} took the driver seat. Take over to drive from here again.`;
+    default: return 'Sending a turn claims the driver seat for this app; Drive here claims it now. Nothing is claimed until you do.';
+  }
+}
+
+/** A role id as the daemon names one. */
+const ROLE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** The most a turn's prompt holds, in characters: the daemon's bound (`src-tauri/src/ask.rs`, `PROMPT_MAX`). */
+export const PROMPT_MAX = 20_000;
+
+/** The roles a turn may go to: the daemon's interactive roles, from `session.snapshot`, and nothing else. */
+export function interactiveRoles(session: unknown): string[] {
+  const list = (session as { interactive_agents?: unknown } | null)?.interactive_agents;
+  return Array.isArray(list) ? list.filter((r): r is string => typeof r === 'string' && r.length <= 64 && ROLE.test(r)) : [];
+}
+
+/**
+ * A turn: the role and the prompt exactly as the operator typed it (it is the operator's own text, as a console prompt is, and is
+ * never trimmed, joined or re-spaced). `null` for a role of another shape, or a prompt that is empty, blank or too long.
+ */
+export function turnArg(role: string, typed: string): { target: string; prompt: string } | null {
+  if (!ROLE.test(role) || role.length > 64) return null;
+  if (!typed.trim() || Array.from(typed).length > PROMPT_MAX) return null;
+  return { target: role, prompt: typed };
+}
+
+/** What the composer's buttons do, given to it by the view: claim the seat (`take` only for "Take over"), send a turn, give the seat back. */
+export type SeatActs = { claim(take: boolean): Promise<unknown>; submit(arg: { target: string; prompt: string }): Promise<unknown>; release(): Promise<unknown> };
+
+/**
+ * The composer's acts, one at a time (OD-6). Each runs only from a button the operator pressed, and only in the mode that offers it.
+ * Nothing here claims on its own: sending a turn without the seat claims it first (the operator sending is the act); a refusal of
+ * the turn (`driver_seat_required`, `driver_seat_lost`, `held`) is shown and never answered with a claim; "Take over" claims with
+ * `take` once per press, and a press while any act is in flight does nothing.
+ */
+export function composer(acts: () => SeatActs) {
+  let busy = false;
+  const one = async <T,>(f: () => Promise<T>): Promise<T | null> => {
+    if (busy) return null;
+    busy = true;
+    try { return await f(); } finally { busy = false; }
+  };
+  return {
+    get busy() { return busy; },
+    /** Send a turn. In `reader` the seat is claimed first, without `take`; in `held`, `lost` or `none` nothing is sent. */
+    send: (mode: ComposerMode, role: string, typed: string) => {
+      const arg = turnArg(role, typed);
+      if (!arg || (mode !== 'reader' && mode !== 'driving')) return Promise.resolve(null);
+      return one(async () => {
+        if (mode === 'reader') await acts().claim(false);
+        return acts().submit(arg);
+      });
+    },
+    /** "Drive here": claim the seat without `take`, from `reader` only. */
+    driveHere: (mode: ComposerMode) => (mode === 'reader' ? one(() => acts().claim(false)) : Promise.resolve(null)),
+    /** "Take over": the one claim with `take`, from `held` or `lost` only. */
+    takeOver: (mode: ComposerMode) => (mode === 'held' || mode === 'lost' ? one(() => acts().claim(true)) : Promise.resolve(null)),
+    /** Give the seat back, from `driving` only. */
+    release: (mode: ComposerMode) => (mode === 'driving' ? one(() => acts().release()) : Promise.resolve(null)),
+  };
+}
 
 // ---- Needs you, across workspaces (§2.4 items 3 and 4) ----
 
