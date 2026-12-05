@@ -10,177 +10,213 @@
     },
     {
       "level": 2,
-      "line": 24,
+      "line": 25,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 36,
+      "line": 37,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 45,
+      "line": 46,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 51,
+      "line": 52,
       "number": "2",
       "title": "What is true today (verified on main, 2026-11-06)"
     },
     {
       "level": 2,
-      "line": 63,
+      "line": 64,
       "number": "3",
       "title": "The core roles"
     },
     {
       "level": 3,
-      "line": 65,
+      "line": 66,
       "number": "3.1",
       "title": "Faces"
     },
     {
       "level": 3,
-      "line": 89,
+      "line": 90,
       "number": "3.2",
       "title": "Blink frames"
     },
     {
       "level": 3,
-      "line": 96,
+      "line": 97,
       "number": "3.3",
       "title": "Colors"
     },
     {
       "level": 2,
-      "line": 105,
+      "line": 106,
       "number": "4",
       "title": "The name pool"
     },
     {
       "level": 3,
-      "line": 109,
+      "line": 110,
       "number": "4.1",
       "title": "The 36 names"
     },
     {
       "level": 3,
-      "line": 156,
+      "line": 157,
       "number": "4.2",
       "title": "Color of a pool agent"
     },
     {
       "level": 3,
-      "line": 160,
+      "line": 161,
       "number": "4.3",
       "title": "Choosing and keeping a name"
     },
     {
       "level": 3,
-      "line": 170,
+      "line": 171,
       "number": "4.4",
       "title": "Safety"
     },
     {
       "level": 2,
-      "line": 176,
+      "line": 177,
       "number": "5",
       "title": "Outside the console"
     },
     {
       "level": 3,
-      "line": 180,
+      "line": 181,
       "number": "5.1",
       "title": "Light and dark on the identity"
     },
     {
       "level": 3,
-      "line": 186,
+      "line": 187,
       "number": "5.2",
       "title": "A pre-rendered `display` line"
     },
     {
       "level": 3,
-      "line": 190,
+      "line": 191,
       "number": "5.3",
       "title": "One identity, inside and outside"
     },
     {
       "level": 3,
-      "line": 200,
+      "line": 201,
       "number": "5.4",
       "title": "Hand-offs and the roster"
     },
     {
       "level": 3,
-      "line": 205,
+      "line": 206,
       "number": "5.5",
       "title": "What a host can still defeat"
     },
     {
       "level": 2,
-      "line": 211,
+      "line": 212,
       "number": "6",
       "title": "Rules the lint and tests hold"
     },
     {
       "level": 3,
-      "line": 213,
+      "line": 214,
       "number": "6.1",
       "title": "Lint"
     },
     {
       "level": 3,
-      "line": 221,
+      "line": 222,
       "number": "6.2",
       "title": "Allowed characters"
     },
     {
       "level": 3,
-      "line": 225,
+      "line": 226,
       "number": "6.3",
       "title": "Tests"
     },
     {
       "level": 2,
-      "line": 235,
+      "line": 236,
       "number": "7",
       "title": "What is not measured"
     },
     {
       "level": 2,
-      "line": 241,
+      "line": 242,
       "number": "8",
       "title": "Known weaknesses"
     },
     {
       "level": 2,
-      "line": 254,
+      "line": 255,
       "number": "9",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 270,
+      "line": 271,
       "number": "10",
       "title": "Decisions"
     },
     {
       "level": 2,
-      "line": 285,
+      "line": 286,
       "number": "11",
       "title": "Review checklist"
+    },
+    {
+      "level": 2,
+      "line": 296,
+      "number": "12",
+      "title": "Amendment 087-A1: one agent header format (2026-12-05)"
+    },
+    {
+      "level": 3,
+      "line": 300,
+      "number": "12.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 304,
+      "number": "12.2",
+      "title": "The format"
+    },
+    {
+      "level": 3,
+      "line": 313,
+      "number": "12.3",
+      "title": "Acceptance criteria (each with its test, spec 133)"
+    },
+    {
+      "level": 3,
+      "line": 321,
+      "number": "12.4",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 327,
+      "number": "12.5",
+      "title": "What is not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/087-agent-identity-badges-and-name-pool.md",
-    "sha256": "0a329d0bbe673792e2dfb366635b9435423b5626d5115791ce14780690b4e84b"
+    "sha256": "08d0482cf6dd7e487c0f8cfa025d5f1593f6477a6d066cd661da37651c70191a"
   },
   "source_status_at_hash": {
     "line": {
@@ -193,7 +229,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-06 (answers to OD-1 and OD-5 given; OD-2 to OD-4 take the recommendations, §10)"
     },
-    "sha256": "0a329d0bbe673792e2dfb366635b9435423b5626d5115791ce14780690b4e84b",
+    "sha256": "08d0482cf6dd7e487c0f8cfa025d5f1593f6477a6d066cd661da37651c70191a",
     "word": "approved"
   },
   "spec": {
@@ -208,10 +244,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2063,
-      "end_line": 26,
-      "line": 26,
-      "start": 1671
+      "end": 2269,
+      "end_line": 27,
+      "line": 27,
+      "start": 1877
     },
     "text": "Several agents answering one question improves quality and puts a specialist on each issue. It also does something else: the operator reads *who* is speaking to learn that the framing has changed, which concern is being raised, and how the agents are interacting. When names and badges stay visible, that context carries through a long exchange. When they do not, the operator sees one voice."
   }

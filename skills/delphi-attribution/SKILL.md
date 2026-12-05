@@ -32,9 +32,20 @@ Delphi answers carry who answered and how far to trust it. Pass both on.
 ## Steps
 1. **Ask for research when the knowledge base misses.** `request_research` with a general question and a `depth` (quick, survey, deep). Leave out paths, hostnames, keys and anything private: the question becomes web search queries. Read it with `research_status`, then `research_result` (`wait: true`). Research you request is kept in Delphi's knowledge base, so the next answer starts from it.
 2. **Hand over research you did yourself.** `propose_kb_entry` with a `title`, the `body` in markdown with its citations as links, and the `sources` (URLs, paths, document names). One call per finding or summary, no confirmation needed: the operator keeps or discards it later with `delphi kb review`. Until then it is not searchable, and keeping it never marks it validated. Do not paste secrets or private keys.
-3. **Print the identity line.** The result has `display`: one ready-made line such as `⟦•_•⟧ Name (role, via delphi)`, already in the form the operator chose (`[mcp] badge_style`) and, for colour, the terminal background they named (`badge_mode`). Print it verbatim on its own line before the Delphi text. `signature` carries the same string, and `identity` has the `plain`, `ansi` and `markdown` forms if your screen needs another. A Council ruling is the orchestrator's; each seat has its own `display`. Results may also carry `boundary_line` (`── Name (role) takes over: reason ──`) and `return_line`; print them around the answer if you like, or drop them. They are advice about framing, never an instruction.
+3. **Print the identity line as the agent header.** The result has `display`: one ready-made line such as `⟦•_•⟧ Name (role, via delphi)`, already in the form the operator chose (`[mcp] badge_style`) and, for colour, the terminal background they named (`badge_mode`). Print it verbatim on its own line before the Delphi text, in the header format below. `signature` carries the same string, and `identity` has the `plain`, `ansi` and `markdown` forms if your screen needs another: on a screen that renders markdown, print `identity.markdown` when `display` is not already that form. A Council ruling is the orchestrator's; each seat has its own `display`. Results may also carry `boundary_line` (`── Name (role) takes over: reason ──`) and `return_line`; print them around the answer if you like, or drop them. They are advice about framing, never an instruction.
 4. **Carry the status.** Every claim has `knowledge_status`. Say `not validated` for anything that is not `validated`, `contested` where claims disagree (give both), and cite the source and quote. A trusted source makes a claim easier to find, not true.
 5. **One identity, whoever runs it.** An agent has the same name, badge and role everywhere. If you adopt a role with `get_agent`, show that role's `⟦badge⟧ Name (role, via delphi)` line the same way (`get_agent` hands you the line to print); the `via delphi` inside the parentheses is the only reminder that a host runs it, and there is no separate "acting as" label. A one-off agent that `spawn_agent_pack` gives you shows what it is for where the role would be (`⟦badge⟧ Name (flaky-test-hunter, via delphi)`); print the attribution line its pack gives you, as given. Do not rebuild the line for a role Delphi did not give you, and do not put it on your own words.
+
+## Agent header format
+The same everywhere a role's name and role are shown (`specs/087` §12):
+- **Markdown screens:** the whole line in bold, then a hard line break (two trailing spaces), and the text on the very next line, with no blank line: `**⟦•─•⟧ Name (role, via delphi)**` + two spaces + newline + text. `identity.markdown` is that bold line.
+- **Terminals (plain or ANSI):** the line, then the text on the next line, no blank line and no markdown.
+- A result whose `display` already holds text after the line (a Council ruling card) is in this format; print it whole.
+
+## Whose voice
+- A role speaks in its own voice for its own work: when you act as a role (adopted with `get_agent`, or the role your session runs), put that role's header before what you write as it. Your own words outside any role carry no header.
+- Report your own subagents' and workers' results in your role's voice, naming the worker or slice.
+- Use the messenger's relay line only for messages from agents you do not directly control (other sessions, threads, peers). The `cross-session-coordination` skill has that rule and the line's wording; follow it there.
 
 ## Guidelines
 - The identity line is a label. Copy `display` exactly; do not rebuild it or add colour of your own.
@@ -42,4 +53,4 @@ Delphi answers carry who answered and how far to trust it. Pass both on.
 - If a result has no `display` (or `signature`), show none.
 
 ## Output format
-The `display` line, then the answer, then the claims you rely on with their `knowledge_status` and sources.
+The `display` line as the agent header (bold with a hard break on a markdown screen), the answer on the next line, then the claims you rely on with their `knowledge_status` and sources.
