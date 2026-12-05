@@ -73,6 +73,7 @@ The seven kinds that judge one document (`dag`, `handoff`, `provenance`, `rules`
 | `new-project-ci-strategy` | CI and merge strategy for a new project built by parallel agents: a checklist and templates, each item marked measured or recommended. Loads only for `specs/external/**` or the topic `new-project` (`load_when`, spec 106 §14.3). | instructions, `templates/new-project-ci.md` |
 | `spec-driven-build` | Reads a project's specs through their compiled form (`delphi specs show`/`list`, `specs_show`/`specs_list`), opens the source section relied on, and cites it with path and hash. Also usable by the validator and red-team. | `delphi specs show`, `delphi specs list` |
 | `systems-pattern-catalog` | Applies proven systems, concurrency, protocol, and edge patterns. | instructions |
+| `cross-session-coordination` | Coordinates with other sessions on the same machine: shares CPU and merges, keeps off each other's files, and sends changes needed in another workstream to its owner as a request (`specs/135` §16). Also on the orchestrator's and investigator's lists. | instructions |
 
 ### 3. **Architect** (Systems Architect, Creative Designer & Spec Author)
 | Skill | Purpose | Backing |

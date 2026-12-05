@@ -50,5 +50,8 @@
 ["builder", "Main and my spec PR both added a spec; merging main in was clean, but the generated index now counts one spec too few.", "git-merge-and-conflict-resolution"],
 ["builder", "We are starting a new repository for an outside project that several agents will push to at once. Set up its CI so it stays fast and nothing merges untested.", "new-project-ci-strategy"],
 ["builder", "I marked my pull request ready but the macOS jobs never ran on the last push. What is the right order of steps?", "agentic-ci-cd-strategy"],
-["builder", "Three gate-changing pull requests are waiting for the operator. How should I prepare them so they can merge one after another?", "agentic-ci-cd-strategy"]
+["builder", "Three gate-changing pull requests are waiting for the operator. How should I prepare them so they can merge one after another?", "agentic-ci-cd-strategy"],
+["builder", "The load average is 30 and another session is running the workspace tests. I am about to start a cold build of my own.", "cross-session-coordination"],
+["orchestrator", "My task needs two new screens in the app, but another session on this machine owns the app's slices. How do I get them?", "cross-session-coordination"],
+["investigator", "Someone else's build here keeps eating the CPU and my benchmark numbers are noise. Can I kill their cargo processes?", "cross-session-coordination"]
 ]
