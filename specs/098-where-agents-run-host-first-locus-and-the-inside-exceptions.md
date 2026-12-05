@@ -818,7 +818,17 @@ Including untrusted *sources* needs no change, since §7.5 already includes them
 
 This reverses OD-6 and the deferral of D2. D3 stays deferred. The red-team read that §20.6 required for D1 is now a **gate on S5 and S6**: their design is read by another model family, with the full text, before either is built.
 
-**D1a. Recall through search (S5). HELD (2026-12-05) after the second-family read `t_0008`, which found a P0. Not to be built as written; see the review below.**
+**D1a. Recall through search: FOLDED INTO S6 (operator, 2026-12-05: "fold s5 into s6").** The second-family read `t_0008` found a P0 in the autonomous design below: the recall query is egress the model controls. So **the scout never sends a recall query on its own.**
+
+- **Proposals go on the card.** The scout *proposes* recall queries (a title and a host, built by the daemon as described below) on the same `fetch_request` card as its proposed URLs.
+- **One combined list.** Up to 10 items in total, URLs and queries together, each marked as which it is.
+- **What a query item shows.** The exact query string the daemon would send, and the search provider it would go to.
+- **Opt-in.** Every item starts unticked, as for URLs.
+- **What approval does.** An approved query is sent **once**, by the continuation, to the provider shown. Its results enter **that continuation's** observed set only, with provenance `operator-query:<card id>`.
+- **One more step.** A recall result is fetched only if it also passes the S6 rules. Its URLs go on the next card for the operator, unless the host is trusted.
+- **S5 is removed as a separate slice.**
+
+The autonomous design below is kept as the record of what the review rejected.
 - **The scout names a page; the daemon writes the query.** The scout may ask for a page it remembers by naming a **title and a host**, never a URL. The daemon builds the query:
   - the title, capped at 120 characters, letters, digits, spaces and basic punctuation only, inside quotes;
   - plus `site:<host>`, with the host canonicalised and refused if it is a public suffix or an IP address.
@@ -863,7 +873,7 @@ This reverses OD-6 and the deferral of D2. D3 stays deferred. The red-team read 
 | A1-S6 | D1b: the `fetch_request` card, the continuation with an observed set the operator approved; the app part through 138a | 8-11 h |
 | A1-S7 | D2: `sources/trusted-hosts.toml` in the bundle (schema, validate, authoring), the org tier in `trusted.rs`, precedence and display | 10-14 h |
 
-**Order.** S5 and S6 come after S1. Each waits for its red-team read, and S6 also waits for S3's answer channel. S7 comes after S3, since it reuses R5's host rules and the observed-only fetch. The whole plan, with hours, gates and the machine-load rule, is in `missions/2026-12-05-098-a1-build/build-plan.md`.
+**Order (revised 2026-12-05: S5 folded into S6).** A1-S5 is withdrawn; S6 carries recall queries as card items, adding about 3-4 h (11-15 h in all). Originally: S5 and S6 come after S1. Each waits for its red-team read, and S6 also waits for S3's answer channel. S7 comes after S3, since it reuses R5's host rules and the observed-only fetch. The whole plan, with hours, gates and the machine-load rule, is in `missions/2026-12-05-098-a1-build/build-plan.md`.
 
 **Second-family read of §20.10 (`ask_family` `t_0008`, 2026-12-05, gpt-6.2-sol, full §20.2 and §20.10 text).**
 
@@ -872,7 +882,7 @@ This reverses OD-6 and the deferral of D2. D3 stays deferred. The red-team read 
     - recall runs in a public-only stage that never sees private text; or
     - the operator approves the exact query and provider before anything is sent.
   - **Acceptance criterion 13 needs a no-egress test:** synthetic private markers, and a provider that records every query it receives.
-  - **Status:** S5 is **held**. The operator decides between folding recall into S6 (the scout proposes a query or a URL, and the operator ticks it) and redesigning S5 on its own.
+  - **Status:** resolved. The operator folded S5 into S6, so a recall query is sent only after the operator approves that exact query. The no-egress test becomes S6's: the recording provider receives nothing before approval, and exactly the approved query after it.
 - **S6: no P0**, provided an operator-only gate fails closed before any network activity. Its P1s are build requirements for S6:
   - **Every URL is opt-in.** It starts unticked, as written above.
   - **The real destination is shown.** The full request target is shown inertly, with the registrable domain prominent, and the card says the list was influenced by the model and the pages. Ambiguous URLs are refused.
