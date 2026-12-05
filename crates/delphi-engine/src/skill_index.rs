@@ -628,6 +628,34 @@ pub(crate) mod tests {
         assert!(builder.iter().any(|s| s == "agentic-ci-cd-strategy") && builder.iter().any(|s| s == "new-project-ci-strategy"), "{builder:?}");
     }
 
+    // Spec 106 §14.5 (J4): the merge, CI and pull request skills open with the command and what to do with its `next`; the
+    // manual procedure follows under one heading, "When the command cannot run", and a section read of it serves it.
+    #[test]
+    fn the_merge_ci_and_pr_skills_open_with_the_command_and_keep_the_manual_way_under_one_heading() {
+        for (name, command) in [("git-pr-packaging", "delphi forge preflight <PR>"), ("git-merge-and-conflict-resolution", "delphi forge sync"), ("ci-triage", "delphi ci why <run|PR>")] {
+            let skill = shipped_skill(name);
+            let heads = headings(&skill);
+            let level2: Vec<&str> = heads.iter().filter(|h| h.level == 2).map(|h| h.text.as_str()).collect();
+            assert_eq!(level2.first(), Some(&"When to use"), "{name}: {level2:?}");
+            let first = level2.get(1).copied().unwrap_or_default();
+            assert!(first.starts_with("In this repository") && first.contains("`next`"), "{name} opens with the command: {level2:?}");
+            let opening = super::section(&skill, first).unwrap();
+            assert!(opening.contains(command) && opening.contains("| :-- |"), "{name}: the opening names `{command}` and a table of what to do");
+            assert_eq!(level2.iter().filter(|h| **h == "When the command cannot run").count(), 1, "{name}: {level2:?}");
+            let manual = super::section(&skill, "When the command cannot run").unwrap();
+            assert!(manual.contains("When to use") && manual.lines().count() > 4, "{name}: the manual way is served as one section");
+        }
+        let ci = shipped_skill("agentic-ci-cd-strategy");
+        let a: Vec<String> = headings(&ci).into_iter().filter(|h| h.level == 3).map(|h| h.text).collect();
+        assert!(a.first().is_some_and(|h| h.starts_with("A0.")), "§A opens with the commands: {a:?}");
+        let a0 = super::section(&ci, "A0").unwrap();
+        for c in ["delphi forge finish --body", "delphi forge preflight <PR>", "delphi forge sync", "delphi ci why <run|PR>", "delphi forge ready <PR>"] {
+            assert!(a0.contains(c), "A0 names `{c}`");
+        }
+        let pitfalls = super::section(&ci, "Pitfalls").unwrap();
+        assert!(!pitfalls.contains("empty check list") && !pitfalls.contains("#915"), "the pitfalls no longer repeat A1 to A9's warnings");
+    }
+
     // §17.2 item 3, re-measured: what the index adds to each shipped role's prompt, and a bound so that growth is seen. A
     // description over 300 characters is not cut; this test is where it is noticed.
     #[test]

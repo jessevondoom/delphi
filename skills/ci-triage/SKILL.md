@@ -31,7 +31,21 @@ Red does not mean broken. Classify it before acting.
 ## When to use
 - A CI job or local test run failed and the cause is not obvious.
 
-## Steps
+## In this repository: run `delphi ci why`, act on its class and `next`
+Run `delphi ci why <run|PR>` first. It names one class, the evidence and one `next`:
+
+| Class | Do |
+| :-- | :-- |
+| `starvation` | Never debug it: it is the runner, not the code. Wait when `next` says the rerun workflow will rerun it; otherwise `gh run rerun <run> --failed`. |
+| `outage` | Never debug it. Wait, do not push or rerun, and run `delphi ci why` again once GitHub reports it resolved. |
+| `flake` | Rerun once (`gh run rerun <run> --failed`) and record it in your report. Flaky in two runs also needs an owner: give the operator the runs it names. |
+| `failure` | Run the `cargo test ... -- --exact` it names to reproduce, then fix. Pre-existing on `main` (`who: operator`): not yours, report it. |
+| `no-run` | The pull request conflicts: `delphi forge sync <PR>`. |
+| `green` / `pending` | `delphi forge preflight <PR>` / wait (`gh run watch <run>`). |
+
+Classify by hand (below) only when it exits 1 (no class fits) or 4 (`gh` missing or failing), for a local test run, or outside this repository.
+
+## When the command cannot run
 1. Find the first failure, not the last. Strip the noise (colour codes, progress output) and keep the failing test name, the assertion, and the stack frames in the project's code.
 2. Ask whether the failure relates to the change. Does the failing code path touch files in the diff?
 3. Rerun the failing test alone, then the job. Record the result of each run.
