@@ -75,14 +75,16 @@ test('the screens make a request only from ids and the field\'s own words, and o
         for (const a of m[2]!.split(',').map((x) => x.trim()).filter(Boolean)) assert.ok(allowed.has(a), `${name}: ${m[0]} is given \`${a}\``);
       }
     }
-    // The bridge's `request` is called in one place, the frame that knows whether this window may ask.
+    // The bridge's `request` is called in one place, the frame that knows whether this window may ask; and a control (spec 138a
+    // §2.2 item 7, AC-5) from its own named button only: Stop workspace, `daemon.stop` with nothing in it.
     const sent = [...src.matchAll(/\bbridge\??\.request\(/g)].length;
-    if (sent) { sends += sent; assert.equal(name, 'App.tsx', `${name} sends a request`); }
+    const stops = [...src.matchAll(/\bbridge\.request\('daemon\.stop', \{\}\)/g)].length;
+    if (sent) { sends += sent; assert.equal(name === 'screens/Start.tsx' && sent === stops ? 'App.tsx' : name, 'App.tsx', `${name} sends a request`); }
     // And the bridge is never handed a method name of the daemon's: the window names one of four requests.
     assert.ok(!/['"`]app\.(research_continue|research_ask|page_rebuild|page_dispute)['"`]/.test(src) || name === 'requests.ts', `${name} names a daemon method`);
   }
   assert.ok(calls >= 6, `the screens' requests were found (${calls})`);
-  assert.equal(sends, 1);
+  assert.equal(sends, 2, 'the frame, and Stop workspace');
 });
 
 test('only a connected window whose proved key holds `request` may ask', () => {

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import type { Bridge } from '../bridge.ts';
+import { refusalWords } from '../requests.ts';
 import { INSTALL_COMMAND, START_COMMAND, cards, selfInstallCommand, switchable, type Card, type DaemonList } from '../daemons.ts';
 import type { Conn } from '../types.ts';
 import { UpdateBanner } from '../UpdateBanner.tsx';
@@ -18,6 +20,55 @@ export function CopyButton({ command, label = 'Copy command' }: { command: strin
       <code className="mono">{command}</code>
       <button type="button" className="btn small" onClick={() => { void toClipboard(command).then(setDone); }}>{label}</button>
       {done !== null && <span className="muted" role="status">{done ? 'Copied. Run it in a terminal; this window does not start it.' : 'The clipboard was not available; copy the command above by hand.'}</span>}
+    </span>
+  );
+}
+
+/**
+ * Start, on a card with no running daemon (spec 138a §2.6, slice W1): one click runs `delphi daemon start` for that workspace through
+ * the bridge, which looks the workspace up by `hash` (the window sends nothing else). The card says `starting` until the starter
+ * returns, which it does once the daemon is ready; then the window attaches to it as a pick in the list does (`onStarted`). A refused
+ * or failed start shows the starter's own message, as text.
+ */
+export function StartButton({ bridge, hash, onStarted }: { bridge: Bridge; hash: string; onStarted: (hash: string) => void }) {
+  const [state, setState] = useState<{ busy: boolean; said: string }>({ busy: false, said: '' });
+  const start = bridge.startWorkspace;
+  if (!start) return null;
+  const go = () => {
+    setState({ busy: true, said: '' });
+    start(hash).then(
+      () => { setState({ busy: false, said: '' }); onStarted(hash); },
+      (e: unknown) => setState({ busy: false, said: e instanceof Error ? e.message : String(e) }),
+    );
+  };
+  return (
+    <span className="copy-line">
+      <button type="button" className="btn small" disabled={state.busy} onClick={go}>Start</button>
+      {state.busy && <span className="daemon-state" data-state="starting" role="status">starting</span>}
+      {state.said && <span className="daemon-line start-failed" role="alert">{state.said}</span>}
+    </span>
+  );
+}
+
+/**
+ * Stop workspace, on the card of the running workspace this window is attached to (spec 138a §2.3 item 3): `app.daemon_stop`, as
+ * `delphi daemon stop` stops it. One click, no confirmation (OD-7). The daemon refuses it to a key without `control`.
+ */
+export function StopWorkspaceButton({ bridge }: { bridge: Bridge }) {
+  const [said, setSaid] = useState('');
+  const [busy, setBusy] = useState(false);
+  const stop = () => {
+    setBusy(true);
+    setSaid('');
+    bridge.request('daemon.stop', {}).then(
+      () => setSaid('Stopping.'),
+      (e: unknown) => { setBusy(false); setSaid(refusalWords(e)); },
+    );
+  };
+  return (
+    <span className="copy-line">
+      <button type="button" className="btn small" disabled={busy} onClick={stop}>Stop workspace</button>
+      {said && <span className="muted" role="status">{said}</span>}
     </span>
   );
 }

@@ -39,6 +39,8 @@ export function appBridge(): Bridge {
     daemons: (summaries) => invoke<DaemonList>('daemons', { summaries }).catch(said),
     workspaces: (summaries) => invoke<WorkspaceList>('workspaces', { summaries }).catch(said),
     attach: (hash) => invoke<void>('attach', { hash }).catch(said),
+    // Spec 138a §2.6: a hash from the last list and nothing else; the name, the home and the program are the bridge's (`src-tauri/src/start.rs`).
+    startWorkspace: (hash) => invoke<string>('start_workspace', { hash }).catch(said),
     subscribe(l: Listener) {
       const offs = [
         // Each batch is tagged with the daemon it came from (spec 136 §3.4 item 7).

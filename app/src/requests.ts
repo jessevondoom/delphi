@@ -8,7 +8,7 @@
 import { NOTE_MAX } from './ency.ts';
 import type { Conn, Envelope } from './types.ts';
 
-export type AskWhat = 'research.continue' | 'research.ask' | 'page.rebuild' | 'page.dispute' | 'update.apply' | 'job.preflight' | 'job.start' | 'task.cancel';
+export type AskWhat = 'research.continue' | 'research.ask' | 'page.rebuild' | 'page.dispute' | 'update.apply' | 'job.preflight' | 'job.start' | 'task.cancel' | 'daemon.stop';
 /** The fields a request may carry; the bridge passes on only the ones its request takes (`src-tauri/src/ask.rs`). */
 export type AskArg = { topic_id?: string; section?: string; note?: string; question?: string; follows?: string; slug?: string; claim?: string; /** A job the app has a button for (spec 143 §2.8 item 2, `jobs.ts`). */ job?: string; /** The operator passed the app's typed dialog. */ confirmed?: boolean; /** A Stop (spec 138a §2.3, `control`): one task by the daemon's id, or every running task. */ task_id?: string; all?: true };
 export type Request = { what: AskWhat; arg: AskArg };

@@ -36,11 +36,58 @@ test('specs 136 AC-13: a not running row offers its command with a copy button a
   assert.ok(html.includes('Start it in a terminal.') && html.includes('/elsewhere/x'));
   // a running row offers no start command
   assert.equal(rows(of([ws('calm', 'idle')]), null)[0]!.command, null);
-  // Nothing in the list's source, or the bridges', starts anything.
+  // Spec 138a §2.6 amends this: the window's one start is Start, through the bridge's `start_workspace` with a hash; nothing else in
+  // the list's source, or the bridges', starts anything.
   for (const file of ['../src/screens/Workspaces.tsx', '../src/workspaces.ts', '../src/bridge-app.ts']) {
     const src = readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.ok(!/\b(start_daemon|spawn|startDaemon|exec|launch)\b/.test(src), file);
   }
+  const app = readFileSync(new URL('../src/bridge-app.ts', import.meta.url), 'utf8');
+  assert.deepEqual([...app.matchAll(/invoke<[^>]*>\('(start_[a-z_]+)'/g)].map((m) => m[1]), ['start_workspace']);
+  assert.match(app, /startWorkspace: \(hash\) => invoke<string>\('start_workspace', \{ hash \}\)/, 'Start sends the row\'s hash and nothing else');
+});
+
+/** A bridge with Start, for drawing; nothing is called while drawing. */
+const appLike = async () => ({ ...(await fixtureBridge()), kind: 'app' as const, startWorkspace: async () => '' });
+const drawWith = (l: WorkspaceList, bridge: Awaited<ReturnType<typeof appLike>>, conn: Conn | null = null, current: string | null = null) =>
+  renderToStaticMarkup(<Workspaces list={l} current={current} conn={conn} onChoose={() => {}} bridge={bridge} />);
+
+test('spec 138a AC-13: Start shows on every paired workspace with no running daemon, whatever the grants, and nowhere else', async () => {
+  const b = await appLike();
+  const l = { ...of([ws('notes', 'not running'), ws('old', 'stopped'), ws('calm', 'idle'), ws('busy', 'working'), ws('far', 'not running', { selector: null, command: null, path: '/elsewhere/far' }), ws('cut', 'not checked', { pid: null })]), paired_key: true };
+  for (const conn of [null, { connected: true, detail: '', paired: 'app-7f3k2q', grants: ['read'] }, { connected: true, detail: '', paired: 'app-7f3k2q', grants: ['read', 'request', 'answer', 'control'] }, { connected: true, detail: '' }] as (Conn | null)[]) {
+    const html = drawWith(l, b, conn);
+    assert.equal(buttons(html).filter((x) => x === 'Start').length, 2, `one Start on each of notes and old (${JSON.stringify(conn)})`);
+  }
+  assert.deepEqual(rows(l, null).filter((r) => r.startable).map((r) => r.name), ['old', 'notes'], 'not a running one, not one outside the home, not one not checked');
+  // A home this app holds no paired key for keeps the copy button only.
+  const unpaired = drawWith({ ...l, paired_key: false }, b);
+  assert.ok(!buttons(unpaired).includes('Start') && buttons(unpaired).includes('Copy command'));
+  assert.ok(!buttons(drawWith(of([ws('notes', 'not running')]), b)).includes('Start'), 'an older bridge that says nothing of a key shows none');
+  // A browser (the fixture) has no Start, whatever the list says.
+  assert.ok(!buttons(draw(l)).includes('Start'));
+  // The command to copy stays beside Start.
+  assert.ok(drawWith(l, b).includes('delphi --workspace notes'));
+});
+
+test('spec 138a AC-7: Stop workspace is on the attached workspace only, for a key holding control, and never confirms', async () => {
+  const b = await appLike();
+  const l = of([ws('calm', 'idle'), ws('busy', 'working'), ws('notes', 'not running')]);
+  const control: Conn = { connected: true, detail: '', paired: 'app-7f3k2q', grants: ['read', 'control'] };
+  const stops = (html: string) => buttons(html).filter((x) => x === 'Stop workspace').length;
+  assert.equal(stops(drawWith(l, b, control, 'h-calm-idle')), 1);
+  assert.equal(stops(drawWith(l, b, control, null)), 0, 'not on a workspace the window is not attached to');
+  assert.equal(stops(drawWith(l, b, { ...control, grants: ['read', 'request'] }, 'h-calm-idle')), 0, 'not without control');
+  assert.equal(stops(drawWith(l, b, { connected: true, detail: '' }, 'h-calm-idle')), 0, 'not read-only');
+  // One click sends `daemon.stop` with nothing in it: no confirmation, no dialog (OD-7).
+  const src = readFileSync(new URL('../src/screens/Start.tsx', import.meta.url), 'utf8');
+  const stop = src.slice(src.indexOf('export function StopWorkspaceButton'), src.indexOf('/** What a card says about'));
+  assert.match(stop, /bridge\.request\('daemon\.stop', \{\}\)/);
+  assert.ok(!/confirm|dialog|prompt\(/i.test(stop.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')), stop);
+  // And Start names nothing but the row's hash; its failure is shown as text.
+  const start = src.slice(src.indexOf('export function StartButton'), src.indexOf('export function StopWorkspaceButton'));
+  assert.match(start, /start\(hash\)/);
+  assert.ok(!/dangerouslySetInnerHTML/.test(src));
 });
 
 test('specs 136 AC-13: a shared name shows the path, a unique one does not', () => {
@@ -106,4 +153,15 @@ test('the sample bridge serves the workspace list for a browser', async () => {
   const l = await (await fixtureBridge()).workspaces(true);
   assert.equal(l.workspaces.length, 1);
   assert.equal(l.workspaces[0]!.state, 'needs you');
+});
+
+test('spec 138a AC-13: the inert bridge passes the list\'s paired_key and Start through', async () => {
+  const { inertBridge } = await import('../src/bridge.ts');
+  const base = await fixtureBridge();
+  const list = { ...of([ws('notes', 'not running')]), paired_key: true };
+  const b = inertBridge({ ...base, workspaces: async () => list, startWorkspace: async (h: string) => `started ${h}` });
+  const got = await b.workspaces(true);
+  assert.equal(got.paired_key, true);
+  assert.equal(got.workspaces[0]!.hash, 'h-notes-not running');
+  assert.equal(await b.startWorkspace!('h-notes-not running'), 'started h-notes-not running');
 });

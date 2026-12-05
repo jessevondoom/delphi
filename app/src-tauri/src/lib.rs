@@ -5,6 +5,8 @@
 //! A paired window whose key holds `request` may also ask for four things to be started (spec 120 §4.2; `ask`), and one whose key
 //! holds `answer` may answer a card from the card view (spec 138a §2.2; `answer`).
 //! The operator's own marks on the encyclopedia (spec 117 §5; `marks`) are kept in the app's folder and never sent anywhere.
+//! In a home it holds a paired key for, a workspace with no running daemon has Start (spec 138a §2.6; `start`): the one place the
+//! app starts a daemon, through `delphi daemon start`.
 
 pub mod answer;
 pub mod ask;
@@ -16,6 +18,7 @@ pub mod locate;
 pub mod marks;
 pub mod nap;
 pub mod sink;
+pub mod start;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -177,8 +180,36 @@ fn daemons(app: tauri::AppHandle, bridge: State<'_, Arc<Bridge>>, summaries: Opt
 /// summary limit, or one that did not answer in time, is `not checked`; a list a limit cut says so in `overflow`. It reads files and
 /// sockets of the Delphi home and starts nothing.
 #[tauri::command(async)]
-fn workspaces(bridge: State<'_, Arc<Bridge>>, summaries: Option<bool>) -> Result<locate::WorkspaceList, String> {
-    Ok(bridge.workspaces(&home()?, summaries.unwrap_or(false)))
+fn workspaces(bridge: State<'_, Arc<Bridge>>, summaries: Option<bool>) -> Result<Workspaces, String> {
+    let home = home()?;
+    Ok(Workspaces { list: bridge.workspaces(&home, summaries.unwrap_or(false)), paired_key: start::paired(&home) })
+}
+
+/// The list, and whether this app holds a paired key for the home: what shows Start on a row with no daemon (spec 138a §2.6 item 5).
+#[derive(serde::Serialize)]
+struct Workspaces {
+    #[serde(flatten)]
+    list: locate::WorkspaceList,
+    paired_key: bool,
+}
+
+/// Start, on a row of the list with no running daemon (spec 138a §2.6): the window names the row by its hash; the name, the home
+/// and the program are looked up here, and `start` runs `delphi daemon start --workspace=<name> [--home=<home>]`, which returns
+/// once the daemon is ready or the attempt was rolled back. The list is read again afterwards, so the window can attach to the new
+/// daemon as a pick in the list does. Refused for a home this app holds no paired key for.
+#[tauri::command(async)]
+fn start_workspace(bridge: State<'_, Arc<Bridge>>, hash: String) -> Result<String, String> {
+    let home = home()?;
+    if !start::paired(&home) {
+        return Err("this app holds no paired key for this home; start the workspace in a terminal".into());
+    }
+    let list = bridge.workspaces(&home, false);
+    let w = start::startable(&list, &hash)?;
+    let exe = start::program().ok_or("no installed delphi was found; install it, or start the workspace in a terminal")?;
+    let said = start::run(start::command(&exe, &start::argv(&w.name, &home, locate::default_home().as_deref())), start::WAIT);
+    // The daemon just started is in the list `attach` is held to only once the list is read again.
+    bridge.workspaces(&home, false);
+    said
 }
 
 /// Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2): the bridge attaches to it again. Any other
@@ -398,7 +429,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, attach, kb, encyclopedia, request, needs, approvals, answer, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, needs, approvals, answer, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }
