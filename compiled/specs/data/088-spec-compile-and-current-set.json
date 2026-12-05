@@ -10,319 +10,325 @@
     },
     {
       "level": 2,
-      "line": 26,
+      "line": 27,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 38,
+      "line": 39,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 48,
+      "line": 49,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 2,
-      "line": 54,
+      "line": 55,
       "number": "2",
       "title": "Invariants"
     },
     {
       "level": 2,
-      "line": 69,
+      "line": 70,
       "number": "3",
       "title": "Two tiers and two stages"
     },
     {
       "level": 2,
-      "line": 82,
+      "line": 83,
       "number": "4",
       "title": "The machine files"
     },
     {
       "level": 3,
-      "line": 84,
+      "line": 85,
       "number": "4.1",
       "title": "Layout"
     },
     {
       "level": 3,
-      "line": 103,
+      "line": 104,
       "number": "4.2",
       "title": "Contents of `data/<stem>.json`"
     },
     {
       "level": 3,
-      "line": 119,
+      "line": 120,
       "number": "4.3",
       "title": "What the compiler refuses"
     },
     {
       "level": 3,
-      "line": 123,
+      "line": 124,
       "number": "4.4",
       "title": "Identity: stems, and the three shared numbers"
     },
     {
       "level": 2,
-      "line": 131,
+      "line": 132,
       "number": "5",
       "title": "The human views"
     },
     {
       "level": 2,
-      "line": 145,
+      "line": 146,
       "number": "6",
       "title": "Requirement IDs (stage 2)"
     },
     {
       "level": 3,
-      "line": 149,
+      "line": 150,
       "number": "6.1",
       "title": "Form"
     },
     {
       "level": 3,
-      "line": 159,
+      "line": 160,
       "number": "6.2",
       "title": "Revisions"
     },
     {
       "level": 3,
-      "line": 163,
+      "line": 164,
       "number": "6.3",
       "title": "Registry and tombstones"
     },
     {
       "level": 3,
-      "line": 173,
+      "line": 174,
       "number": "6.4",
       "title": "Seeding"
     },
     {
       "level": 3,
-      "line": 177,
+      "line": 178,
       "number": "6.5",
       "title": "Parallel branches"
     },
     {
       "level": 2,
-      "line": 188,
+      "line": 189,
       "number": "7",
       "title": "Amendments and supersession (stage 2)"
     },
     {
       "level": 3,
-      "line": 190,
+      "line": 191,
       "number": "7.1",
       "title": "Amendment records"
     },
     {
       "level": 3,
-      "line": 200,
+      "line": 201,
       "number": "7.2",
       "title": "Supersession"
     },
     {
       "level": 2,
-      "line": 209,
+      "line": 210,
       "number": "8",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 242,
+      "line": 243,
       "number": "9",
       "title": "Prior art (surveyed 2026-11-06)"
     },
     {
       "level": 3,
-      "line": 264,
+      "line": 265,
       "number": "9.1",
       "title": "What the repository already has"
     },
     {
       "level": 2,
-      "line": 274,
+      "line": 275,
       "number": "10",
       "title": "Skills and surfaces"
     },
     {
       "level": 3,
-      "line": 276,
+      "line": 277,
       "number": "10.1",
       "title": "Authors (Architect), stage 2"
     },
     {
       "level": 3,
-      "line": 280,
+      "line": 281,
       "number": "10.2",
       "title": "Consumers (Builder, Validator, Red-Team), stage 1"
     },
     {
       "level": 3,
-      "line": 291,
+      "line": 292,
       "number": "10.3",
       "title": "Surfaces"
     },
     {
       "level": 3,
-      "line": 295,
+      "line": 296,
       "number": "10.4",
       "title": "Commit trailer"
     },
     {
       "level": 2,
-      "line": 301,
+      "line": 302,
       "number": "11",
       "title": "Slices (one pull request each) and decisions"
     },
     {
       "level": 3,
-      "line": 303,
+      "line": 304,
       "number": "11.1",
       "title": "Hours and review burden"
     },
     {
       "level": 3,
-      "line": 323,
+      "line": 324,
       "number": "11.2",
       "title": "Deferred decision: moving the sources and renumbering the shared numbers"
     },
     {
       "level": 3,
-      "line": 337,
+      "line": 338,
       "number": null,
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 351,
+      "line": 352,
       "number": "12",
       "title": "Reviews (2026-11-07)"
     },
     {
       "level": 3,
-      "line": 353,
+      "line": 354,
       "number": "12.1",
       "title": "Council (Delphi daemon)"
     },
     {
       "level": 3,
-      "line": 374,
+      "line": 375,
       "number": "12.2",
       "title": "Panel (host subagents)"
     },
     {
       "level": 2,
-      "line": 388,
+      "line": 389,
       "number": "13",
       "title": "Amendment (operator, 2026-11-21): no whole-set aggregate in a committed view"
     },
     {
       "level": 3,
-      "line": 392,
+      "line": 393,
       "number": "13.1",
       "title": "The problem, as found on 2026-11-20"
     },
     {
       "level": 3,
-      "line": 402,
+      "line": 403,
       "number": "13.2",
       "title": "Consumers of the count (searched, 2026-11-21)"
     },
     {
       "level": 3,
-      "line": 412,
+      "line": 413,
       "number": "13.3",
       "title": "The rule (a new invariant, extends §2)"
     },
     {
       "level": 3,
-      "line": 421,
+      "line": 422,
       "number": "13.4",
       "title": "The change (slice S3c)"
     },
     {
       "level": 3,
-      "line": 431,
+      "line": 432,
       "number": "13.5",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 436,
+      "line": 437,
       "number": "13.6",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 443,
+      "line": 444,
       "number": "13.7",
       "title": "Acceptance criteria, tests and Verification Plan (extends §8)"
     },
     {
       "level": 3,
-      "line": 468,
+      "line": 469,
       "number": "13.8",
       "title": "Honest limits"
     },
     {
       "level": 3,
-      "line": 476,
+      "line": 477,
       "number": "13.9",
       "title": "Slice, hours and decisions"
     },
     {
       "level": 2,
-      "line": 493,
+      "line": 494,
       "number": "14",
       "title": "Amendment (operator, 2026-11-22): the group pages are built on demand, not committed"
     },
     {
       "level": 3,
-      "line": 497,
+      "line": 498,
       "number": "14.1",
       "title": "The problem, measured"
     },
     {
       "level": 3,
-      "line": 501,
+      "line": 502,
       "number": "14.2",
       "title": "What changes, and why the index stays"
     },
     {
       "level": 3,
-      "line": 509,
+      "line": 510,
       "number": "14.3",
       "title": "Consumers (searched, 2026-11-22)"
     },
     {
       "level": 3,
-      "line": 513,
+      "line": 514,
       "number": "14.4",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 520,
+      "line": 521,
       "number": "14.5",
       "title": "Honest limits"
     },
     {
       "level": 3,
-      "line": 526,
+      "line": 527,
       "number": "14.6",
       "title": "Slice and decisions"
     },
     {
       "level": 2,
-      "line": 536,
+      "line": 537,
+      "number": "15",
+      "title": "Amendment (operator, 2026-12-05): the index is printed on demand, not committed"
+    },
+    {
+      "level": 2,
+      "line": 545,
       "number": null,
       "title": "Appendix A. Groups (approved by the operator, 2026-11-07, OD-4)"
     }
@@ -330,7 +336,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/088-spec-compile-and-current-set.md",
-    "sha256": "f69de71bba083e777968919cfee42629052d6821c8b30b8bc6b6943c5ebe0b53"
+    "sha256": "0c5c3f4609d25fca81bed5a87e3c5d03f60787546479195b5287012ef5b36a79"
   },
   "source_status_at_hash": {
     "line": {
@@ -343,7 +349,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-07 (\"confirmed ... approved\"): S0 to S3 only; stage 2 (S4 to S6) is NOT approved and needs a fresh decision after the OD-5 measurement"
     },
-    "sha256": "f69de71bba083e777968919cfee42629052d6821c8b30b8bc6b6943c5ebe0b53",
+    "sha256": "0c5c3f4609d25fca81bed5a87e3c5d03f60787546479195b5287012ef5b36a79",
     "word": "approved"
   },
   "spec": {
@@ -358,10 +364,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3528,
-      "end_line": 28,
-      "line": 28,
-      "start": 2843
+      "end": 3713,
+      "end_line": 29,
+      "line": 29,
+      "start": 3028
     },
     "text": "Development is fast and specs are corrected as it goes. An agent or a validator that asks \"what is currently required?\" has to read the specs themselves, and they do not fit in a context: on 2026-11-07 `specs/` held 99 markdown files (98 specs and the interface blueprints) and about 331,000 words, and 68 of them mention superseding or amending something. Today the current state is kept readable by **folding by hand**: when a spec's amendments are folded into its body, the removed text moves verbatim to `specs/history/` and every section number survives as a stub. That works, but it is manual, it rewrites approved files, it is done spec by spec, and nothing checks across specs."
   }
