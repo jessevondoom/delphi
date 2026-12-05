@@ -3117,6 +3117,12 @@ impl EngineService {
 
     async fn task_submit(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
+        self.task_submit_by(&p, None).await
+    }
+
+    /// `task.submit`'s checks and start, for the console (`by` is `None`) or for `app.task_submit` (`specs/138a` §2.5 item 5: `by` is
+    /// `app:<key name>`, written on `task.created`). The prompt is the operator's typed text either way, an attended turn.
+    pub(crate) async fn task_submit_by(&self, p: &Value, by: Option<&str>) -> RpcOutcome {
         let m = self.mission(p["mission_id"].as_str()).await?;
         let target = p["target"].as_str().unwrap_or("orchestrator").to_string();
         let prompt = p["prompt"].as_str().unwrap_or("").trim().to_string();
@@ -3134,7 +3140,7 @@ impl EngineService {
             if !self.engine.is_interactive(&target) && !self.engine.is_interactive(&a.host_role) {
                 return Err(err(code::INVALID_PARAMS, format!("`{}` runs as {}, which is not an interactive role for the operator", target, a.host_role)));
             }
-            let task_id = self.spawn_task(&m, &target, &prompt, None, None, attended);
+            let task_id = self.spawn_task_by(&m, &target, &prompt, None, None, attended, by);
             return Ok(json!({"task_id": task_id, "mission_id": m.id, "bundle_agent": a.id, "role": a.host_role}));
         }
         if self.engine.is_forbidden(&target) {
@@ -3143,7 +3149,7 @@ impl EngineService {
         if !self.engine.is_interactive(&target) {
             return Err(err(code::INVALID_PARAMS, format!("`{}` is not an interactive role for the operator (interactive: {})", target, self.engine.settings.interactive_agents.join(", "))));
         }
-        let task_id = self.spawn_task(&m, &target, &prompt, None, None, attended);
+        let task_id = self.spawn_task_by(&m, &target, &prompt, None, None, attended, by);
         Ok(json!({"task_id": task_id, "mission_id": m.id}))
     }
 
@@ -3151,7 +3157,16 @@ impl EngineService {
     /// below full trust (a timer's wake carries its setter's). `timer` names the timer whose wake this is: the task is linked to the task
     /// that set the timer BEFORE it starts, so it is held by what its parent holds from its first send (`specs/103` §7.1 OD-5).
     fn spawn_task(&self, m: &Arc<MissionState>, target: &str, prompt: &str, ceiling: Option<Tier>, timer: Option<&str>, attended: bool) -> String {
+        self.spawn_task_by(m, target, prompt, ceiling, timer, attended, None)
+    }
+
+    /// [`Self::spawn_task`], naming who sent it (`by`, on its `task.created`).
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_task_by(&self, m: &Arc<MissionState>, target: &str, prompt: &str, ceiling: Option<Tier>, timer: Option<&str>, attended: bool, by: Option<&str>) -> String {
         let task_id = m.next_task_id();
+        if let Some(by) = by {
+            self.engine.task_by.lock().unwrap().insert(crate::engine::readonly_key(&m.id, &task_id), by.to_string());
+        }
         if let Some(timer_id) = timer {
             let _ = crate::private_read::link_woken_task(&self.engine.ws.dir, timer_id, &crate::private_read::task_key(&m.id, &task_id));
         }
@@ -14137,6 +14152,61 @@ mod tests {
         assert_eq!(states, [("app.daemon_stop", "refused"), ("app.task_cancel", "done"), ("app.daemon_stop", "refused"), ("app.daemon_stop", "done")]);
         assert_eq!((recs[1]["ids"].clone(), recs[1]["name"].as_str()), (json!({"task_id": "t_0001"}), Some(APP_KEY)));
         assert_eq!(recs[3], json!({"name": APP_KEY, "request": stop["request"], "method": "app.daemon_stop", "ids": {}, "state": "done"}));
+    }
+
+    // ── `specs/138a` D1: the `control` grant's driving side ─────────────────────────────────────────────────────────────────────
+
+    /// AC-11: `app.task_submit` starts the same task as the console's `task.submit`, with the same checks (an interactive role, not
+    /// quarantined, 1 to 20,000 characters) and `by: app:<key name>` on its `task.created`; it takes `target` and `prompt` and nothing
+    /// else, needs `control`, and its `app.request` names the role, never the prompt. The fence (no seat, a lost seat, a take racing the
+    /// commit) is the server's, before and around this call: `tests/app_socket.rs::spec_138a_ac_10_*`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_11_app_task_submit_has_the_console_checks_and_is_fenced() {
+        let f = setup(vec![], 5.0, |s| {
+            s.interactive_agents = vec!["orchestrator".into()];
+            s.forbidden_agents = vec!["builder".into()];
+        });
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let submit = |p: Value| {
+            let svc = svc.clone();
+            async move { svc.app_act(APP_KEY, "app.task_submit", p).await.expect("a control method") }
+        };
+        app_key_holds(&f, &["read", "request", "answer"]);
+        assert_eq!(submit(json!({"target": "orchestrator", "prompt": "Hello"})).await.unwrap_err().code, code::FORBIDDEN, "`answer` is not `control`");
+        app_key_holds(&f, &["control"]);
+        let long = "x".repeat(20_001);
+        for (target, prompt, why) in [("scout", "Hello", "not an interactive role"), ("builder", "Hello", "is quarantined"), ("orchestrator", "   ", "1 to 20,000"), ("orchestrator", long.as_str(), "1 to 20,000")] {
+            let e = submit(json!({"target": target, "prompt": prompt})).await.unwrap_err();
+            assert!(e.code == code::INVALID_PARAMS && e.message.contains(why), "{target}: {}", e.message);
+        }
+        for bad in [json!({"target": "orchestrator"}), json!({"prompt": "Hello"}), json!({"target": 1, "prompt": "Hello"}), json!({"target": "orchestrator", "prompt": "Hello", "mission_id": "m9"}), json!({"target": "orchestrator", "prompt": "Hello", "unattended": true})] {
+            assert_eq!(submit(bad.clone()).await.unwrap_err().code, code::INVALID_PARAMS, "{bad}");
+        }
+        assert!(events_of(&f, "task.created").is_empty(), "nothing refused started a task");
+        let ok = submit(json!({"target": "orchestrator", "prompt": "SECRET-TYPED-PROMPT"})).await.unwrap();
+        let task = ok["task_id"].as_str().unwrap().to_string();
+        let console = svc.task_submit(json!({"target": "orchestrator", "prompt": "Hello from the console"}), CallContext { scope: Scope::Console, client_id: 1 }).await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let created = loop {
+            let created = events_of(&f, "task.created");
+            if created.len() >= 2 {
+                break created;
+            }
+            assert!(Instant::now() < deadline, "the tasks never started: {created:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        let of = |id: &str| created.iter().find(|e| e.task_id.as_deref() == Some(id)).unwrap().payload.clone();
+        let app = of(&task);
+        assert_eq!((app["by"].as_str(), app["source"].as_str(), app["prompt"].as_str(), app["target"].as_str()), (Some("app:app-0a1b2c"), Some("operator"), Some("SECRET-TYPED-PROMPT"), Some("orchestrator")));
+        assert!(of(console["task_id"].as_str().unwrap()).get("by").is_none(), "the console's turn is unchanged");
+        assert!(f.engine.task_by.lock().unwrap().is_empty(), "the mark does not outlive the task's start");
+        let recs: Vec<Value> = events_of(&f, "app.request").into_iter().map(|e| e.payload).collect();
+        assert_eq!(recs.last().unwrap(), &json!({"name": APP_KEY, "request": ok["request"], "method": "app.task_submit", "ids": {"target": "orchestrator"}, "state": "done"}));
+        assert!(recs.iter().all(|r| !r.to_string().contains("SECRET")), "no typed text in the record");
+        // `app.seat_release` is checked and recorded here; the server frees the seat after this answer.
+        assert!(svc.app_act(APP_KEY, "app.seat_release", json!({})).await.unwrap().is_ok());
+        assert_eq!(svc.app_act(APP_KEY, "app.seat_release", json!({"all": true})).await.unwrap().unwrap_err().code, code::INVALID_PARAMS, "it takes nothing");
     }
 
     /// `specs/120` AC-7: `app.research_continue` with a parameter its table does not list is refused and starts nothing; the run it

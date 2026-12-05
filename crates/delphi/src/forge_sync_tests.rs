@@ -161,7 +161,8 @@ fn ac62_generated_files_and_the_branchs_own_tracker_file_settle_by_rule_and_noth
     let settled: Vec<(&str, &str)> = res.settled.iter().map(|(p, r)| (p.as_str(), *r)).collect();
     assert!(settled.contains(&(GROUPS_FILE, UNION)), "{settled:?}");
     assert!(settled.contains(&(CLI, MAIN_REGEN)), "{settled:?}");
-    assert!(settled.iter().any(|(p, r)| p.starts_with(TREE_DIR) && *r == MAIN_REGEN), "{settled:?}");
+    // Spec 094 §21.3: with no committed index, two specs added to one group no longer conflict under `TREE_DIR`.
+    assert!(!settled.iter().any(|(p, _)| p.starts_with(TREE_DIR)), "{settled:?}");
     let own = slice("009", "S1");
     assert!(settled.contains(&(own.as_str(), OWN_TRACKER)), "{settled:?}");
     // The results: both groups lines (main's first), the reference this binary generates, the branch's tracker text, a current compile.
@@ -371,9 +372,42 @@ fn ac64_a_clean_merge_whose_compiled_views_are_stale_is_regenerated() {
     let (res, _) = run(&f, None, Mode::Start, false, None);
     assert_eq!(res.code, 0, "{:?}", res.error);
     assert!(res.settled.is_empty(), "{:?}", res.settled);
-    let index = read(&f.work, &format!("{TREE_DIR}/index.md"));
+    let index = spec_compile::view_in(&f.work, Some("index")).unwrap();
     assert!(index.contains("[002-a2]") && index.contains("[010-b10]"), "{index}");
     assert!(spec_compile::compile_in(&f.work, true).is_ok());
+}
+
+/// Spec 094 §21.7 AC-37c: a branch made while the index was committed edits it (its compile rewrote the index), and `main` has
+/// since deleted it (S37a). The modify/delete conflict is settled by `TakeBase`: the file is removed, and the compile is current.
+#[test]
+fn ac37c_an_index_the_branch_edited_and_main_deleted_is_removed_and_the_compile_is_current() {
+    let f = fixture();
+    let index = format!("{TREE_DIR}/index.md");
+    let old_index = |d: &Path| write(d, &index, &spec_compile::view_in(d, Some("index")).unwrap());
+    old_index(&f.work);
+    commit(&f.work, "main while the index was committed");
+    git(&f.work, &["push", "-q", "origin", "HEAD:main"]);
+    diverge(
+        &f,
+        |d| {
+            add_spec(d, "010-b10", "b");
+            old_index(d);
+        },
+        |d| {
+            std::fs::remove_file(d.join(&index)).unwrap();
+            add_spec(d, "002-a2", "a");
+        },
+    );
+    let (res, ran) = run(&f, None, Mode::Start, false, None);
+    assert_eq!(res.code, 0, "{}{:?}", res.text(), res.error);
+    let settled: Vec<(&str, &str)> = res.settled.iter().map(|(p, r)| (p.as_str(), *r)).collect();
+    assert!(settled.contains(&(index.as_str(), MAIN_REGEN)), "{settled:?}");
+    assert!(!f.work.join(&index).exists(), "the settlement removes the index");
+    assert!(spec_compile::compile_in(&f.work, true).is_ok());
+    let printed = spec_compile::view_in(&f.work, Some("index")).unwrap();
+    assert!(printed.contains("[002-a2]") && printed.contains("[010-b10]"), "{printed}");
+    assert!(res.committed && !merging(&f) && git(&f.work, &["status", "--porcelain", "--untracked-files=no"]).is_empty());
+    no_force_or_rebase(&ran);
 }
 
 #[test]

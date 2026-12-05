@@ -81,12 +81,15 @@ methods = [
     "app.approval_resolve",
 ]
 
-# Stopping and, later, driving work (spec 138a sections 2.1 and 2.3): cancel one task or every running task, and stop the daemon as
-# `delphi daemon stop` does; neither needs the driver seat. Slice D1 adds the seat's methods. Given at terminal pairing as `answer` is;
-# otherwise `delphi app grant <name> control` gives it.
+# Stopping and driving work (spec 138a sections 2.1, 2.3 and 2.5): cancel one task or every running task, and stop the daemon as
+# `delphi daemon stop` does, neither needing the driver seat (C1); send a turn, which needs the seat from its first release, and give the
+# seat back without closing the connection (D1). A key holding `control` may claim the seat in its `app.hello`; there is no separate
+# `drive` grant (OD-3). Given at terminal pairing as `answer` is; otherwise `delphi app grant <name> control` gives it.
 [[grant]]
 name = "control"
 methods = [
     "app.task_cancel",
     "app.daemon_stop",
+    "app.task_submit",
+    "app.seat_release",
 ]
