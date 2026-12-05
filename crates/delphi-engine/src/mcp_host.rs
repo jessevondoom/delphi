@@ -222,17 +222,20 @@ pub fn tools() -> Value {
         {
             "name": "list_skills",
             "title": "List Delphi skills",
-            "description": "The release skills Delphi ships: a name, a one-line description and where it runs (`locus`: host, inside or either) each.",
+            "description": "The release skills Delphi ships: a name, a one-line description, where it runs (`locus`: host, inside or either), when it applies (`load_when`: the paths or topics it is only for, or null for any task) and its section headings (`sections`, for get_skill's `section`) each.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
             "annotations": annotations("List Delphi skills")
         },
         {
             "name": "get_skill",
             "title": "Read a Delphi skill",
-            "description": "One skill's SKILL.md by name, as reference text. Its scripts are not served and it grants you no permission.",
+            "description": "One skill's SKILL.md by name, as reference text, or with `section` one part of it (its title, its \"When to use\" and that section). Read a skill marked `only when` only for such a task. Its scripts are not served and it grants you no permission.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "A skill name from list_skills."}},
+                "properties": {
+                    "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "A skill name from list_skills."},
+                    "section": {"type": "string", "minLength": 1, "maxLength": 80, "description": "Optional: a heading's number (`A5`, `1.2`) or its exact text, from list_skills' `sections`. Omit for the whole skill."}
+                },
                 "required": ["name"],
                 "additionalProperties": false
             },
@@ -1135,8 +1138,11 @@ impl Server {
                     Ok(format!("You are {who}. Show that line before what you write as this role, so the operator can tell who is speaking.\n\n{pack}{tail}"))
                 })
             }),
-            "list_skills" => self.packs().and_then(|p| p.skills_full()).map(|s| json!(s.iter().map(|s| json!({"name": s.name, "description": s.description, "locus": s.locus})).collect::<Vec<_>>()).to_string()),
-            "get_skill" => arg("name").and_then(|n| self.packs().and_then(|p| p.skill(&n))),
+            "list_skills" => self.packs().and_then(|p| p.skills_full()).map(|s| json!(s.iter().map(|s| s.to_json()).collect::<Vec<_>>()).to_string()),
+            "get_skill" => arg("name").and_then(|n| {
+                let section = args.get("section").and_then(Value::as_str);
+                self.packs().and_then(|p| p.skill_part(&n, section))
+            }),
             "search_kb" => query().and_then(|q| {
                 // `specs/109` §13.1 item 1: the call's own `use`, else the adopted role's default, else `explore`; the answer says which.
                 let (u, why) = self.search_use(args)?;
@@ -2109,6 +2115,36 @@ mod tests {
         let pack_text = pack["result"]["content"][0]["text"].as_str().unwrap();
         assert!(pack_text.ends_with(got["result"]["messages"][0]["content"]["text"].as_str().unwrap()));
         assert_eq!(call(&mut s, json!({"jsonrpc": "2.0", "id": 7, "method": "prompts/get", "params": {"name": "../x"}}))["error"]["code"], -32602);
+    }
+
+    // Spec 106 AC-2 over the wire: `get_skill` with `section` returns that part with the title and "When to use"; an unknown one is
+    // an error that lists the headings; without it the answer is the whole skill as before. `list_skills` carries the trigger and
+    // the headings.
+    #[test]
+    fn get_skill_serves_one_section_and_list_skills_names_triggers_and_headings() {
+        let (_t, dir) = real_ws();
+        let shipped = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/delphi-attribution/SKILL.md")).unwrap();
+        std::fs::create_dir_all(dir.join("base/skills/delphi-attribution")).unwrap();
+        std::fs::write(dir.join("base/skills/delphi-attribution/SKILL.md"), &shipped).unwrap();
+        let mut lock = crate::workspace::read_lock(&dir.join("base/manifest.lock")).unwrap();
+        lock.insert("skills/delphi-attribution/SKILL.md".into(), crate::workspace::hash(shipped.as_bytes()));
+        std::fs::write(dir.join("base/manifest.lock"), json!({"files": lock}).to_string()).unwrap();
+        let mut s = Server::new(&dir);
+        init(&mut s);
+        let whole = text_of(&call_tool(&mut s, "get_skill", json!({"name": "delphi-attribution"})));
+        let part = call_tool(&mut s, "get_skill", json!({"name": "delphi-attribution", "section": "Steps"}));
+        assert_eq!(part["result"]["isError"], false, "{part}");
+        let part = text_of(&part);
+        assert!(part.contains("Section `Steps` only") && part.contains("# Delphi Attribution\n\n## When to use\n") && part.contains("\n\n## Steps\n"), "{part}");
+        assert!(!part.contains("## Guidelines") && whole.contains("## Guidelines") && part.len() < whole.len());
+        assert!(whole.ends_with(&shipped) && !whole.contains("Section `"), "no section: the whole file as before");
+        assert!(part.ends_with(&crate::skill_index::section(&shipped, "Steps").unwrap()));
+        let bad = call_tool(&mut s, "get_skill", json!({"name": "delphi-attribution", "section": "Nowhere"}));
+        assert_eq!(bad["result"]["isError"], true);
+        assert!(text_of(&bad).contains("no section `Nowhere`") && text_of(&bad).contains("Guidelines"), "{bad}");
+        let listed: Value = serde_json::from_str(&text_of(&call_tool(&mut s, "list_skills", json!({})))).unwrap();
+        let attribution = listed.as_array().unwrap().iter().find(|x| x["name"] == "delphi-attribution").unwrap();
+        assert!(attribution["sections"].as_array().unwrap().iter().any(|h| h == "Steps") && attribution.get("load_when").is_some(), "{attribution}");
     }
 
     // Spec 106 §14.8 AC-4 (J3): `query_memory` with a role and a topic as the query returns that topic's lessons first and whole; any

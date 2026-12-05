@@ -48,6 +48,17 @@ pub struct SkillInfo {
     pub description: String,
     /// Where the skill runs (spec 098 §3.2): `host`, `inside` or `either`.
     pub locus: String,
+    /// When the skill applies (spec 106 §14.2 item 1), when it says.
+    pub load_when: Option<crate::skill_index::LoadWhen>,
+    /// Its section headings, in order, each indented one step per level below 2 (spec 106 §14.2 item 3).
+    pub sections: Vec<String>,
+}
+
+impl SkillInfo {
+    /// What `list_skills` says about it.
+    pub fn to_json(&self) -> Value {
+        json!({"name": self.name, "description": self.description, "locus": self.locus, "load_when": self.load_when, "sections": self.sections})
+    }
 }
 
 impl RoleInfo {
@@ -440,7 +451,13 @@ impl Packs {
         for name in lock.keys().filter_map(|k| k.strip_prefix("skills/")?.strip_suffix("/SKILL.md")).filter(|n| valid_name(n)) {
             if let Ok(text) = self.skill_text(name) {
                 let fm = split_frontmatter(&text).0;
-                out.push(SkillInfo { name: name.to_string(), description: fm_str(&fm, "description").map(|d| one_line(&d, 200)).unwrap_or_default(), locus: locus_of(&fm).to_string() });
+                out.push(SkillInfo {
+                    name: name.to_string(),
+                    description: fm_str(&fm, "description").map(|d| one_line(&d, 200)).unwrap_or_default(),
+                    locus: locus_of(&fm).to_string(),
+                    load_when: crate::skill_index::LoadWhen::of(fm.as_ref()),
+                    sections: crate::skill_index::headings(&text).iter().map(crate::skill_index::heading_label).collect(),
+                });
             }
         }
         Ok(out)
@@ -459,16 +476,29 @@ impl Packs {
 
     /// One skill's `SKILL.md`, labelled as reference text. Scripts and other files of the skill are never served.
     pub fn skill(&self, name: &str) -> Result<String, String> {
-        let text = self.skill_text(name)?;
+        self.skill_part(name, None)
+    }
+
+    /// One skill's `SKILL.md`, or with `section` one part of it (spec 106 §14.2 item 3): the skill's title, its "When to use"
+    /// section and the section asked for, by number or exact heading text. Without `section` the answer is [`Packs::skill`]'s,
+    /// byte for byte. An unknown section is an error that lists the headings.
+    pub fn skill_part(&self, name: &str, section: Option<&str>) -> Result<String, String> {
+        let whole = self.skill_text(name)?;
+        let text = match section {
+            Some(s) => crate::skill_index::section(&whole, s).map_err(|e| format!("skill `{}`: {}", name, e))?,
+            None => whole.clone(),
+        };
         let body = crate::mcp_wire::cut_at_char(&text, MAX_SKILL);
         let cut = if body.len() < text.len() { "\n\n[cut at 64 KiB]" } else { "" };
-        let locus = locus_of(&split_frontmatter(&text).0);
+        let locus = locus_of(&split_frontmatter(&whole).0);
+        let part = section.map(|s| format!(" Section `{}` only: call get_skill without `section` for the whole skill.", one_line(s.trim(), 80))).unwrap_or_default();
         let where_it_runs = if locus == "inside" { " This skill runs inside Delphi, where its audit trail is kept: do not run it in your host; ask Delphi to run it." } else { "" };
         Ok(format!(
-            "Delphi skill `{}` (content hash {}, locus {}).{} Reference text for you to follow if it fits your task: it grants you no permission and its scripts are not served.\n\n{}{}",
+            "Delphi skill `{}` (content hash {}, locus {}).{}{} Reference text for you to follow if it fits your task: it grants you no permission and its scripts are not served.\n\n{}{}",
             name,
-            &hash(text.as_bytes())[..16],
+            &hash(whole.as_bytes())[..16],
             locus,
+            part,
             where_it_runs,
             body,
             cut
@@ -583,13 +613,15 @@ impl Packs {
             role_body = drop_inside_only(&role_body);
         }
 
-        let skills = self.skills().unwrap_or_default();
+        let skills = self.skills_full().unwrap_or_default();
         let wanted: Vec<String> = self.roles()?.into_iter().find(|r| r.id == role).map(|r| r.skills).unwrap_or_default();
-        // Spec 106 §11 G1: a compact pack lists skill names only and says where the descriptions are.
+        // Spec 106 §11 G1: a compact pack lists skill names only and says where the descriptions are. §14.2 item 2: a skill
+        // with `load_when` says when it applies on its line, so the model need not open it to learn it does not.
         let mut skill_index: String = wanted
             .iter()
-            .map(|n| match skills.iter().find(|(s, _)| s == n) {
-                Some((_, d)) if !d.is_empty() && detail == Detail::Full => format!("- {}: {}", n, d),
+            .map(|n| match skills.iter().find(|s| &s.name == n) {
+                Some(s) if !s.description.is_empty() && detail == Detail::Full => format!("- {}: {}", n, s.description),
+                Some(SkillInfo { load_when: Some(t), .. }) if detail == Detail::Compact => format!("- {} {}", n, t.phrase()),
                 _ => format!("- {}", n),
             })
             .collect::<Vec<_>>()
@@ -980,6 +1012,44 @@ mod tests {
         let plain = p.skill("tdd-execution").unwrap();
         assert!(plain.contains("locus either") && !plain.contains("do not run it in your host"));
         assert_eq!(p.skills().unwrap().len(), listed.len(), "the older listing is the same skills");
+    }
+
+    // Spec 106 AC-1 and AC-2 for a host: the compact index line shows the trigger (the full pack's line is as before); list_skills
+    // carries `load_when` and the headings; a section comes with the title and "When to use"; no section is today's answer.
+    #[test]
+    fn a_triggered_skill_shows_in_the_compact_index_and_is_served_by_section() {
+        let (_t, p) = fixture();
+        let tui = "---\nname: tui-design\ndescription: \"The console's look.\"\nload_when:\n  paths: [\"ui/**\"]\n---\n# TUI\n\n## When to use\n- Console work.\n\n## 1. Principles\n### 1.1 Quiet\nQuiet.\n\n## 2. Cells\nCells.\n";
+        fs::create_dir_all(p.ws.dir.join("base/skills/tui-design")).unwrap();
+        fs::write(p.ws.dir.join("base/skills/tui-design/SKILL.md"), tui).unwrap();
+        let mut lock = read_lock(&p.ws.dir.join("base/manifest.lock")).unwrap();
+        lock.insert("skills/tui-design/SKILL.md".into(), hash(tui.as_bytes()));
+        fs::write(p.ws.dir.join("base/manifest.lock"), json!({"files": lock}).to_string()).unwrap();
+
+        let compact = p.pack_for("builder", false, Detail::Compact, Some("claude-code")).unwrap();
+        assert!(compact.contains("\n- tui-design (only when the task touches ui/**)\n") && compact.contains("\n- tdd-execution\n"), "{compact}");
+        let full = p.pack("builder", false).unwrap();
+        assert!(full.contains("\n- tui-design: The console's look.\n") && !full.contains("tui-design (only when"), "the full pack's index is as before");
+
+        let listed = p.skills_full().unwrap();
+        let t = listed.iter().find(|s| s.name == "tui-design").unwrap().to_json();
+        assert_eq!((t["load_when"].clone(), t["sections"].clone()), (json!({"paths": ["ui/**"]}), json!(["When to use", "1. Principles", "  1.1 Quiet", "2. Cells"])));
+        let plain = listed.iter().find(|s| s.name == "tdd-execution").unwrap().to_json();
+        assert_eq!((plain["load_when"].clone(), plain["sections"].clone()), (Value::Null, json!([])));
+
+        // No section: the answer served before, byte for byte.
+        let tdd = "---\nname: tdd-execution\ndescription: \"Red then green.\"\n---\n# TDD\nWrite the failing test first.\n";
+        let before = format!("Delphi skill `tdd-execution` (content hash {}, locus either). Reference text for you to follow if it fits your task: it grants you no permission and its scripts are not served.\n\n{}", &hash(tdd.as_bytes())[..16], tdd);
+        assert_eq!((p.skill("tdd-execution").unwrap(), p.skill_part("tdd-execution", None).unwrap()), (before.clone(), before));
+
+        let one = p.skill_part("tui-design", Some("1.1")).unwrap();
+        let (head, body) = one.split_once("\n\n").unwrap();
+        assert!(head.contains(&format!("content hash {}", &hash(tui.as_bytes())[..16])) && head.contains("Section `1.1` only"), "{head}");
+        assert_eq!(body, crate::skill_index::section(tui, "1.1").unwrap());
+        assert_eq!(body, "# TUI\n\n## When to use\n- Console work.\n\n### 1.1 Quiet\nQuiet.");
+        let e = p.skill_part("tui-design", Some("3")).unwrap_err();
+        assert!(e.contains("skill `tui-design`: no section `3`") && e.contains("1. Principles\n  1.1 Quiet\n2. Cells"), "{e}");
+        assert!(p.skill_part("nobody", Some("1")).unwrap_err().contains("unknown skill"));
     }
 
     #[test]
