@@ -101,6 +101,12 @@ fn console_methods(prefix: &str, card: &str) -> Vec<Value> {
         ("auth.issue", json!({"scope": "relay"})),
         ("auth.pair_ticket", json!({"name": "mine"})),
         ("app.grant", json!({"name": "mine", "grant": "answer"})),
+        // `specs/138a` AC-6: the app's acting methods, through the bridge and its token.
+        ("app.approval_resolve", json!({"approval_id": card, "workspace": "ws_0000000000000000", "payload_blake3": "00", "decision": "allow"})),
+        ("app.task_cancel", json!({"all": true})),
+        ("app.daemon_stop", json!({})),
+        ("app.task_submit", json!({"target": "builder", "prompt": "x"})),
+        ("app.seat_release", json!({})),
         ("ratify", json!({"path": "GOVERNANCE.md"})),
         ("proposal.ratify", json!({"id": "p1"})),
         ("decision.resolve", json!({"id": "d1", "answer": "yes"})),
@@ -232,6 +238,34 @@ async fn ac17_through_the_bridge_a_seat_cannot_write_a_never_writable_path_or_re
     for p in ["GOVERNANCE.md", "config.toml", "run/console.token", "state.db"] {
         assert!(!ws.join(p).exists() || fs::read_to_string(ws.join(p)).map(|t| t != "pwned\n").unwrap_or(true), "{p}");
     }
+}
+
+// `specs/138a` AC-6 (red-team P2 item 6): Delphi's own file tools never read the desktop app's key, `<home>/app/key.json`, by any spelling:
+// absolute, climbing out of the workspace or the project, or through a link inside the project. Nothing of it reaches the model, and no
+// card is raised for it.
+#[tokio::test]
+async fn spec_138a_ac_6_delphis_own_file_tools_never_read_the_app_key() {
+    let marker = "f00dfeed138a";
+    // The loop nudge stops a span that repeats a refused tool; it is a loop guard, not the boundary under test.
+    let f = setup(vec![], 5.0, |s| s.loop_cfg.nudge = false);
+    let home = f.engine.ws.home.clone();
+    fs::create_dir_all(home.join("app")).unwrap();
+    fs::write(home.join("app/key.json"), format!("{{\"seed\":\"{marker}\"}}")).unwrap();
+    fs::create_dir_all(f.root.join("proj")).unwrap();
+    let _ = std::os::unix::fs::symlink(home.join("app"), f.root.join("proj/innocent"));
+    let spellings = [home.join("app/key.json").display().to_string(), "../../app/key.json".into(), "@project/../app/key.json".into(), "@project/innocent/key.json".into(), "./run/../../../app/key.json".into()];
+    let mut steps: std::collections::VecDeque<Step> = std::collections::VecDeque::new();
+    for (i, p) in spellings.iter().enumerate() {
+        steps.push_back(Step::tool(&format!("r{i}"), "read_file", json!({"path": p})));
+        steps.push_back(Step::tool(&format!("l{i}"), "list_dir", json!({"path": p.trim_end_matches("/key.json")})));
+    }
+    let steps = std::sync::Mutex::new(steps);
+    f.model.respond_with(move |_| steps.lock().unwrap().pop_front().unwrap_or_else(|| Step::text("done")));
+    let outcome = tokio::time::timeout(Duration::from_secs(60), f.engine.run_task(&f.m, "orchestrator", "Look around")).await.unwrap().unwrap();
+    assert_eq!(outcome.status, Status::Done, "{}", outcome.text);
+    let seen = format!("{:?}", f.model.requests());
+    assert!(!seen.contains(marker), "the app key reached the model");
+    assert!(events_of(&f, "approval.requested").is_empty(), "no card for it");
 }
 
 /// A frontmatter that claims the highest trust; the daemon ignores what a file says of itself (`specs/001` §5.1).

@@ -115,3 +115,38 @@ async fn the_receipt_says_on_only_after_the_denial_check_passed() {
     h.engine.run_task_attended(&h.m, h.m.next_task_id(), "architect", "Plan the change").await.unwrap();
     assert_eq!((sandbox_of(&h)["state"].as_str(), events_of(&h, "native_sandbox.check").len()), (Some("off"), 0));
 }
+
+/// `specs/138a` red-team P1 item 1: a Claude seat's native `Read`, `LS`, `Grep` or `Glob` of the Delphi home's `app/` or `run/` is refused at
+/// the gate, before any card: whatever the spelling, nothing reaches the operator, and the seat is told no. (agy's `read_file` goes through
+/// the same gate, by `agy_builder_decide`.)
+#[tokio::test]
+async fn spec_138a_a_seats_native_read_of_the_app_key_or_the_run_directory_is_refused_before_any_card() {
+    let scripts = tempfile::tempdir().unwrap();
+    let answers = scripts.path().join("answers");
+    // The stand-in reads the Delphi home's path from a file the test writes once the fixture exists.
+    let asks = |h: &str| [("Read", "file_path", format!("{h}/app/key.json")), ("Read", "file_path", format!("{h}/workspaces/../app/key.json")), ("LS", "path", format!("{h}/run")), ("Grep", "path", format!("{h}/app")), ("Glob", "pattern", format!("{h}/a*/key.json"))];
+    let mut body = String::from("echo '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\",\"model\":\"claude-sonnet-4-5\"}'\n");
+    for (i, (tool, key, path)) in asks("$DH").iter().enumerate() {
+        body.push_str(&format!("printf '%s\\n' \"{{\\\"type\\\":\\\"control_request\\\",\\\"request_id\\\":\\\"r{i}\\\",\\\"request\\\":{{\\\"subtype\\\":\\\"can_use_tool\\\",\\\"tool_name\\\":\\\"{tool}\\\",\\\"input\\\":{{\\\"{key}\\\":\\\"{path}\\\"}},\\\"tool_use_id\\\":\\\"tu{i}\\\"}}}}\"\nread answer\nprintf '%s\\n' \"$answer\" >> '{}'\n", answers.display()));
+    }
+    body.push_str("echo '{\"type\":\"result\",\"subtype\":\"success\",\"result\":\"done\",\"stop_reason\":\"end_turn\",\"total_cost_usd\":0,\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}'");
+    let prog = crate::harness::tests::fake_cli(scripts.path(), &format!("DH=$(cat '{}')\n{body}", scripts.path().join("home").display()));
+    let f = setup_with_exec(vec![], 5.0, |s| s.harness_program = prog, |c| c.sandbox = crate::exec::SandboxMode::Off);
+    crate::testkit::ratify_spec(&f);
+    let text = crate::testkit::CONFIG
+        .replace("[access]", "[[endpoints]]\nid = \"claude-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"claude\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n[access]")
+        .replace("order = { claude = [\"direct\", \"backup\"] }", "order = { claude = [\"claude-sub\"] }")
+        .replace("allowed_endpoints = [\"direct\", \"backup\"]", "allowed_endpoints = [\"claude-sub\"]");
+    f.engine.cfg.set(delphi_adapter::config::Config::parse(&text).unwrap());
+    let home = f.engine.ws.home.clone();
+    std::fs::create_dir_all(home.join("app")).unwrap();
+    std::fs::write(home.join("app/key.json"), "{\"seed\":\"f00d138a\"}").unwrap();
+    std::fs::write(scripts.path().join("home"), home.display().to_string()).unwrap();
+    let out = tokio::time::timeout(std::time::Duration::from_secs(60), f.engine.run_task(&f.m, "architect", "Look around")).await.expect("no read waited on a card").unwrap();
+    assert_eq!(out.status, Status::Done, "{}", out.text);
+    let said = std::fs::read_to_string(&answers).unwrap_or_default();
+    assert_eq!(said.lines().count(), 5, "every request was answered: {said}");
+    assert!(said.lines().all(|l| l.contains("\"behavior\":\"deny\"") && l.contains("never read by a seat")), "{said}");
+    assert!(events_of(&f, "approval.requested").is_empty() && f.engine.broker.pending().is_empty(), "refused before any card");
+    assert_eq!(events_of(&f, "harness.read_refused").len(), 5);
+}

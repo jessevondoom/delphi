@@ -881,7 +881,8 @@ mod tests {
         // of the daemon's `read` grant; and, since spec 120 K5, the four requests of the daemon's `request` grant, which
         // are the only methods here that are not reads.
         // Spec 143 §2.8 item 2 adds the four methods of the daemon's `jobs` grant, sent as requests are.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::ALL.len()), (9, 11, 4, 4, 29));
+        // Spec 138a §2.3 (C1) adds the two methods of the daemon's `control` grant, sent as requests are.
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ALL.len()), (9, 11, 4, 4, 2, 31));
         assert_eq!(reads.len(), 20);
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
@@ -907,6 +908,13 @@ mod tests {
         assert!(grants.contains("Grant { name: \"jobs\", methods: &JOB_METHODS }"), "the `jobs` grant is that list");
         for m in Method::JOBS {
             assert!(m.asks() && m.grant() == "jobs" && !read.contains(&format!("\"{}\"", m.name())), "{} must be a job, not a read", m.name());
+        }
+        // Spec 138a §2.3: the controls are exactly the daemon's `CONTROL_METHODS`, in its order, and that list is the `control` grant's row.
+        let controls = grants.lines().find(|l| l.contains("pub const CONTROL_METHODS")).and_then(|l| l.split_once('=')).map(|(_, r)| r.trim().trim_end_matches(';').to_string()).expect("the control list is where it was");
+        assert_eq!(controls, format!("[{}]", Method::CONTROLS.iter().map(|m| format!("\"{}\"", m.name())).collect::<Vec<_>>().join(", ")));
+        assert!(grants.contains("Grant { name: \"control\", methods: &CONTROL_METHODS }"), "the `control` grant is that list");
+        for m in Method::CONTROLS {
+            assert!(m.asks() && m.grant() == "control" && !read.contains(&format!("\"{}\"", m.name())), "{} must be a control, not a read", m.name());
         }
         // The paired-only reads are exactly the daemon's `ENCYCLOPEDIA_READS`, in its order: one added there, or one here
         // that the daemon does not list, fails.

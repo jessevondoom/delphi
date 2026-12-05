@@ -4,7 +4,8 @@
 //! name, a grant's name and a fixed reason: nothing a peer sent as text reaches the log.
 //!
 //! The sixth kind, `app.request` (§4.2 item 4), is not the server's to report: the engine writes it itself for each request
-//! it counted ([`crate::service::app_requests`]), and the server's sink refuses it.
+//! it counted ([`crate::service::app_requests`]), and the server's sink refuses it, but for one shape: an `answer` or `control` call the
+//! server refused before the engine heard of it (`specs/138a` AC-15), rebuilt from fixed fields.
 
 use crate::service::EngineService;
 use delphi_core::event::EventEnvelope;
@@ -29,7 +30,18 @@ impl EngineService {
     pub async fn record_app(&self, kind: &str, payload: Value) {
         // The server's one record that is not the app's: a console took the driver seat over (`specs/136` §3.2 item 5).
         let seat = kind == SEAT_TAKEN_EVENT;
-        if !seat && (!APP_EVENTS.contains(&kind) || matches!(kind, REQUEST_EVENT | UPDATED_EVENT | UPDATE_REFUSED_EVENT)) {
+        // `specs/138a` AC-15 (red-team P2 item 4): the one `app.request` the server reports, an `answer` or `control` call it refused before
+        // the engine heard of it, is rebuilt here from fixed fields: a key's name, a method of those grants, `refused`, one of two reasons.
+        let payload = if kind == REQUEST_EVENT {
+            let (name, method, reason) = (payload["name"].as_str().unwrap_or(""), payload["method"].as_str().unwrap_or(""), payload["reason"].as_str().unwrap_or(""));
+            if !delphi_core::app_keys::is_name(name) || !delphi_core::app_keys::is_act_method(method) || payload["state"] != "refused" || !matches!(reason, "unpaired" | "lacks_grant") {
+                return;
+            }
+            serde_json::json!({"name": name, "method": method, "state": "refused", "reason": reason})
+        } else {
+            payload
+        };
+        if !seat && (!APP_EVENTS.contains(&kind) || matches!(kind, UPDATED_EVENT | UPDATE_REFUSED_EVENT)) {
             return;
         }
         if let Ok(m) = self.mission_at(None, None).await {
@@ -64,7 +76,13 @@ mod tests {
         svc.record_app("approval.resolved", json!({"approval_id": "ap_1", "resolution": "allow"})).await;
         // A request's record is the engine's own to write, for a request it counted: the server cannot report one.
         svc.record_app("app.request", json!({"name": "app-0a1b2c", "method": "app.page_rebuild", "ids": {"slug": "tides"}, "state": "done"})).await;
+        // `specs/138a` AC-15: but an `answer` or `control` call the server refused is, rebuilt from fixed fields; any other shape is dropped.
+        for bad in [json!({"name": "app-0a1b2c", "method": "app.approval_resolve", "state": "done", "reason": "lacks_grant"}), json!({"name": "app-0a1b2c", "method": "app.page_rebuild", "state": "refused", "reason": "lacks_grant"}), json!({"name": "../x", "method": "app.approval_resolve", "state": "refused", "reason": "unpaired"}), json!({"name": "app-0a1b2c", "method": "app.approval_resolve", "state": "refused", "reason": "<script>"})] {
+            svc.record_app("app.request", bad).await;
+        }
         assert!(events_of(&f, "app.request").is_empty());
+        svc.record_app("app.request", json!({"name": "app-0a1b2c", "method": "app.approval_resolve", "state": "refused", "reason": "lacks_grant", "ids": {"approval_id": "ap_1"}, "text": "typed"})).await;
+        assert_eq!(events_of(&f, "app.request")[0].payload, json!({"name": "app-0a1b2c", "method": "app.approval_resolve", "state": "refused", "reason": "lacks_grant"}));
         assert_eq!(super::APP_EVENTS.len(), 10);
         // The update outcomes are the engine's own to write, as a request's state is.
         svc.record_app("app.updated", json!({"name": "app-0a1b2c", "from": "0.6.5", "to": "0.6.6"})).await;
