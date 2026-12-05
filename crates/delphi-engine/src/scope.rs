@@ -177,13 +177,13 @@ fn every_registry(home: Option<&Path>, ws_dir: &Path) -> BTreeMap<String, Vec<(S
 }
 
 /// A directory's identity (device, inode), following links: a link left at the old path to the same folder is the same folder.
-fn identity(p: &Path) -> Option<(u64, u64)> {
+pub fn identity(p: &Path) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata(p).ok().filter(|m| m.is_dir()).map(|m| (m.dev(), m.ino()))
 }
 
 /// A root that is itself a mount location (`/Volumes/<x>`, `/mnt/<x>`, `/media/<x>`, `/media/<user>/<x>`, `/run/media/<user>/<x>`).
-fn mount_location(root: &Path) -> bool {
+pub fn mount_location(root: &Path) -> bool {
     let parent = root.parent();
     let grand = parent.and_then(Path::parent);
     ["/Volumes", "/mnt", "/media"].iter().any(|m| parent == Some(Path::new(m))) || [Path::new("/media"), Path::new("/run/media")].iter().any(|m| grand == Some(m))
