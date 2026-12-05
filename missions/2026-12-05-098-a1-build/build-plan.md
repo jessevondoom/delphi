@@ -45,9 +45,9 @@ Written 2026-12-05 by the orchestrator, from spec 098 §20 (approved 2026-12-05;
 
 The other session ("pr 878 interactive app": specs 094, 058-A11, 136-138a) **has priority**. It agreed this protocol on 2026-12-05.
 
-1. **When to start.** A cargo build or test starts only when the 5-minute load average is under **8** (1 × the 8 cores) and the other session has not announced a heavy run.
+1. **When to start.** A cargo build or test starts only when the 5-minute load average is under **13** (raised from 8 by the operator, 2026-12-05; the machine has 8 cores) and the other session has not announced a heavy run.
 2. **How builds run.** At `nice -n 19`, with `cargo -j 2`, using a separate target dir (`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`). At most one of our builds at a time, against the machine-wide cap of about 3 concurrent cargo builds.
-3. **When to pause.** If the 1-minute load stays above **12** for 2 minutes, pause **only our own** build PIDs (`kill -STOP <pid>`, recorded when we start them). Resume (`kill -CONT`) when the 5-minute load is under 8. Never signal or `pkill` anyone else's process.
+3. **When to pause.** If the 1-minute load stays above **20** for 2 minutes, pause **only our own** build PIDs (`kill -STOP <pid>`, recorded when we start them). Resume (`kill -CONT`) when the 5-minute load is under 13. Never signal or `pkill` anyone else's process.
 4. **Announcing heavy runs.** Before a heavy step (full workspace test, clippy), each session sends the other "starting heavy: <what>, ~N min", and "done heavy" afterwards.
 5. **Waiting.** While waiting, nothing polls: a background wait-until-load check wakes the session, or the other session's idle notice does.
 

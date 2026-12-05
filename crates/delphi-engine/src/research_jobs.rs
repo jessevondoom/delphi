@@ -105,6 +105,10 @@ struct Trail {
     queries: Vec<String>,
     fetched: Vec<String>,
     refused: Vec<String>,
+    /// Pages a fetch went out for and failed (`specs/098` §20.3 R2): kept apart from `refused`, which is the gate's alone.
+    failed: Vec<String>,
+    /// Hosts the run stopped fetching from after a block-type failure, with the fixed word for why (`specs/098` §20.3 R1).
+    skipped_hosts: Vec<(String, String)>,
     /// For each page fetched: where its URL came from (`trusted`, or the search that returned it; `specs/098` §7.5 item 7a).
     fetched_via: Vec<(String, String)>,
 }
@@ -312,6 +316,27 @@ impl JobCtx {
         self.note("refused");
     }
 
+    /// A page whose fetch went out and failed (`specs/098` §20.3 R2): listed in the status as `fetch_failed`, not `refused`.
+    pub fn fetch_failed(&self, url: &str) {
+        push_capped(&mut self.trail.lock().unwrap().failed, url);
+        self.note("fetch_failed");
+    }
+
+    /// A host the run stops fetching from for the rest of the run, and the fixed word for why (`specs/098` §20.3 R1). Once per host.
+    pub fn host_skipped(&self, host: &str, why: &str) {
+        let mut t = self.trail.lock().unwrap();
+        if t.skipped_hosts.len() < LIST_CAP && !t.skipped_hosts.iter().any(|(h, _)| h == host) {
+            t.skipped_hosts.push((host.chars().take(253).collect(), why.chars().take(40).collect()));
+        }
+    }
+
+    /// What the trail holds of failed fetches, hosts the run stopped fetching from, and gate refusals, for tests.
+    #[cfg(test)]
+    pub(crate) fn failed_skipped_refused(&self) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {
+        let t = self.trail.lock().unwrap();
+        (t.failed.clone(), t.skipped_hosts.clone(), t.refused.clone())
+    }
+
     /// What the trail holds of fetched pages' provenance, for tests.
     #[cfg(test)]
     pub(crate) fn fetched_via_list(&self) -> Vec<(String, String)> {
@@ -496,7 +521,8 @@ impl Jobs {
         Some(json!({
             "research_id": id, "status": j.state.as_str(), "depth": j.depth, "queued_ahead": ahead,
             "steps": j.ctx.steps(), "max_steps": j.ctx.max_steps, "check_steps": j.ctx.check_steps(), "max_check_steps": j.ctx.max_check_steps(),
-            "queries": t.queries, "fetched": t.fetched, "refused": t.refused,
+            "queries": t.queries, "fetched": t.fetched, "refused": t.refused, "fetch_failed": t.failed,
+            "skipped_hosts": t.skipped_hosts.iter().map(|(h, w)| json!({"host": h, "why": w})).collect::<Vec<_>>(),
             "fetched_via": t.fetched_via.iter().map(|(u, v)| json!({"url": u, "via": v})).collect::<Vec<_>>(),
             "error": j.error,
             "host_search": j.ctx.host_asked().map(|(asked, fed, open)| json!({"queries": asked, "fed": fed, "waiting": open})),
@@ -538,7 +564,7 @@ impl Jobs {
         let a = j.ctx.activity.lock().unwrap();
         let idle = a.last.elapsed().as_secs();
         let elapsed = j.ended.map(|e| e.duration_since(j.queued)).unwrap_or_else(|| j.queued.elapsed()).as_secs();
-        let last_call = a.recent.iter().rev().map(|(_, k)| *k).find(|k| *k != "refused");
+        let last_call = a.recent.iter().rev().map(|(_, k)| *k).find(|k| *k != "refused" && *k != "fetch_failed");
         let state = match j.state {
             State::Queued => "starting",
             State::Running if a.recent.is_empty() => "thinking",
@@ -551,7 +577,12 @@ impl Jobs {
             .iter()
             .rev()
             .take(lines.clamp(1, 20))
-            .map(|(ms, k)| if *k == "refused" { format!("{} scout gate deny", crate::progress::clock_of_ms(*ms)) } else { format!("{} scout tool {}", crate::progress::clock_of_ms(*ms), k) })
+            .map(|(ms, k)| match *k {
+                // The gate's refusal and a fetch that went out and failed are told apart (`specs/098` §20.3 R2).
+                "refused" => format!("{} scout gate deny", crate::progress::clock_of_ms(*ms)),
+                "fetch_failed" => format!("{} scout fetch failed", crate::progress::clock_of_ms(*ms)),
+                k => format!("{} scout tool {}", crate::progress::clock_of_ms(*ms), k),
+            })
             .collect::<Vec<_>>()
             .into_iter()
             .rev()
@@ -668,6 +699,30 @@ mod tests {
         assert_eq!(ctx.steps(), 2);
         let t = ctx.trail.lock().unwrap();
         assert_eq!((t.queries.len(), t.fetched.len(), t.refused.len()), (1, 1, 1));
+    }
+
+    /// `specs/098` §20.3 R1 and R2: a fetch that went out and failed is listed as `fetch_failed`, apart from the gate's `refused`, and
+    /// shows in the tail as a failed fetch, not a gate deny. A stopped host is listed once, with its word.
+    #[test]
+    fn a_failed_fetch_is_not_a_refusal_and_a_stopped_host_is_listed_once() {
+        let ctx = JobCtx::with_budget(4);
+        ctx.fetch_failed("https://pub.example/one");
+        ctx.host_skipped("pub.example", "http_429");
+        ctx.host_skipped("pub.example", "http_403");
+        let (failed, skipped, refused) = ctx.failed_skipped_refused();
+        assert_eq!((failed.len(), skipped, refused.len()), (1, vec![("pub.example".to_string(), "http_429".to_string())], 0));
+        let jobs = Jobs::new(1, Duration::from_secs(5));
+        let c = Arc::new(JobCtx::with_budget(4));
+        let job = Job { session: "s".into(), depth: Depth::Survey, state: State::Running, queued: Instant::now(), ended: None, result: None, error: None, ctx: c.clone(), cancel: Arc::new(Notify::new()) };
+        jobs.jobs.lock().unwrap().insert("r1".into(), job);
+        c.fetch_failed("https://pub.example/one");
+        c.host_skipped("pub.example", "http_429");
+        let status = jobs.status("r1", "s").unwrap();
+        assert_eq!(status["fetch_failed"], json!(["https://pub.example/one"]), "{status}");
+        assert_eq!(status["skipped_hosts"], json!([{"host": "pub.example", "why": "http_429"}]), "{status}");
+        assert_eq!(status["refused"], json!([]), "{status}");
+        let tail = jobs.progress("r1", "s", 0, 5).unwrap()["tail"].to_string();
+        assert!(tail.contains("scout fetch failed") && !tail.contains("gate deny"), "{tail}");
     }
 
     /// `specs/112` §4.4: the check has a quarter of the run's steps, at least two, and neither budget takes from the other.
