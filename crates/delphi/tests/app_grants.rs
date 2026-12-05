@@ -7,7 +7,7 @@
 //! absent and `merge-gates.toml` does not name it; this test then holds the table to the copy below, so the table is
 //! pinned either way. Once `merge-gates.toml` names the file, its absence fails.
 
-use delphi_core::app_keys::{all_methods, CODE_GRANTS, GRANTS, JOB_METHODS, PAIRING_GRANTS, REQUEST_METHODS, UPDATE_METHODS};
+use delphi_core::app_keys::{all_methods, ANSWER_METHODS, CODE_GRANTS, CONTROL_METHODS, GRANTS, JOB_METHODS, PAIRING_GRANTS, REQUEST_METHODS, UPDATE_METHODS};
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "crates/delphi/tests/app_grants.toml";
@@ -15,7 +15,7 @@ const FILE: &str = "crates/delphi/tests/app_grants.toml";
 /// The table as the spec approved it: `read` is the narrator's twelve reads and the encyclopedia's eleven (spec 117 §3);
 /// `request` is the four methods of spec 120 §4.2; `update` is the one method of §13.2 (no parameter). A row is added here, and in the gate file, only with the approved spec
 /// or amendment that names it (§5 item 1).
-const EXPECTED: [(&str, &[&str]); 4] = [
+const EXPECTED: [(&str, &[&str]); 6] = [
     (
         "read",
         &[
@@ -48,6 +48,9 @@ const EXPECTED: [(&str, &[&str]); 4] = [
     ("update", &["app.update_apply"]),
     // `specs/143` §2.8 item 2 (slice F part 3): the jobs behind the app's buttons.
     ("jobs", &["bridge.preflight", "pages.rebuild", "memory.consolidate", "validation.pending"]),
+    // `specs/138a` §2.1: answering a card; and `control` (C1): stopping a task or the daemon.
+    ("answer", &["app.approval_resolve"]),
+    ("control", &["app.task_cancel", "app.daemon_stop"]),
 ];
 
 fn root() -> PathBuf {
@@ -103,10 +106,12 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (32, 32));
+    assert_eq!((all.len(), once.len()), (35, 35));
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);
+    // `specs/138a` AC-2: both grant names from A1 on; `app.approval_resolve` under `answer` alone.
+    assert_eq!((GRANTS[4].name, GRANTS[4].methods, GRANTS[5].name, GRANTS[5].methods), ("answer", &ANSWER_METHODS[..], "control", &CONTROL_METHODS[..]));
     assert!(!PAIRING_GRANTS.contains(&"jobs") && !CODE_GRANTS.contains(&"jobs"));
     // `update` is never given at pairing, by ticket or by code (spec 120 §13.2 item 1).
     assert!(!PAIRING_GRANTS.contains(&"update") && !CODE_GRANTS.contains(&"update"));

@@ -68,6 +68,10 @@ pub enum Method {
     PagesRebuild,
     MemoryConsolidate,
     ValidationPending,
+    /// The daemon's `control` grant (spec 138a §2.3): stop one task or every running task, and stop the daemon. Sent only on a
+    /// connection whose key holds `control`. The buttons that send them are slices L1 and W1.
+    TaskCancel,
+    DaemonStop,
 }
 
 impl Method {
@@ -77,6 +81,8 @@ impl Method {
     pub const UPDATES: [Method; 1] = [Method::UpdateApply];
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
+    /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
+    pub const CONTROLS: [Method; 2] = [Method::TaskCancel, Method::DaemonStop];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -93,7 +99,7 @@ impl Method {
         Method::MemoryRole,
         Method::ChangesSince,
     ];
-    pub const ALL: [Method; 29] = [
+    pub const ALL: [Method; 31] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -123,6 +129,8 @@ impl Method {
         Method::PagesRebuild,
         Method::MemoryConsolidate,
         Method::ValidationPending,
+        Method::TaskCancel,
+        Method::DaemonStop,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -133,7 +141,7 @@ impl Method {
     /// Whether this is one of the four requests, the update or a job: a method that asks the daemon to start something (the preflight
     /// is sent the same way, since only a key that holds `jobs` may send it).
     pub fn asks(self) -> bool {
-        Method::REQUESTS.contains(&self) || Method::UPDATES.contains(&self) || Method::JOBS.contains(&self)
+        Method::REQUESTS.contains(&self) || Method::UPDATES.contains(&self) || Method::JOBS.contains(&self) || Method::CONTROLS.contains(&self)
     }
 
     /// The grant a key must hold for this method to be sent at all (the daemon holds the same line): `update` for the update, `jobs`
@@ -143,6 +151,8 @@ impl Method {
             "update"
         } else if Method::JOBS.contains(&self) {
             "jobs"
+        } else if Method::CONTROLS.contains(&self) {
+            "control"
         } else {
             "request"
         }
@@ -179,6 +189,8 @@ impl Method {
             Method::PagesRebuild => "pages.rebuild",
             Method::MemoryConsolidate => "memory.consolidate",
             Method::ValidationPending => "validation.pending",
+            Method::TaskCancel => "app.task_cancel",
+            Method::DaemonStop => "app.daemon_stop",
         }
     }
 }
