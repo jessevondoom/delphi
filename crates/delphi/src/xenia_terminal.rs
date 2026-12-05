@@ -119,7 +119,14 @@ pub fn confirm_typed(term: &mut dyn Terminal, lines: &str, expect: &str, what: &
     }
 }
 
-/// An agent seat starts its tools with these set; a signature never comes from inside one.
+/// An agent seat starts its tools with these set; a signature never comes from inside one. `DELPHI_SEAT` is set by Delphi in every
+/// command its own seats run and in every harness CLI it starts (`delphi_core::registry_lock::SEAT_MARKER`); the bridge variables
+/// reach only a host's MCP bridge. A command can unset them: a confirmation under the parity posture, not a boundary.
 pub(crate) fn inside_an_agent_seat() -> bool {
-    std::env::var_os("DELPHI_BRIDGE_SOCKET").is_some() || std::env::var_os("DELPHI_BRIDGE_TOKEN").is_some()
+    seat_env(|k| std::env::var_os(k).is_some())
+}
+
+/// [`inside_an_agent_seat`] over a lookup, so it can be tested without changing the process environment.
+pub(crate) fn seat_env(has: impl Fn(&str) -> bool) -> bool {
+    has("DELPHI_BRIDGE_SOCKET") || has("DELPHI_BRIDGE_TOKEN") || has(delphi_core::registry_lock::SEAT_MARKER)
 }

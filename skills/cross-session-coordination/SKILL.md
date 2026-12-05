@@ -27,7 +27,7 @@ required_permissions:
 ---
 # Cross-Session Coordination
 
-Other sessions build on this machine at the same time. Coordinate for three reasons: to share the machine, to avoid conflicts, and to reach a better result than either side would reach alone (`specs/135` §16).
+Other sessions build on this machine at the same time. Coordinate for three reasons: to share the machine, to avoid conflicts, and to reach a better result than either side would reach alone (`specs/135` §17).
 
 ## When to use
 - Before a heavy build (a cold `cargo` build, the workspace gates, a long test run).

@@ -356,29 +356,30 @@ fn walkdir_files(root: &Path) -> Vec<PathBuf> {
 fn a_draft_spec_waits_for_the_operator_and_the_focus_guard_and_binding_hold() {
     let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# E2E spec\nbody"})), reply_text("Drafted specs/009-e2e.md.")]);
     let e = setup(m.port);
-    // Ratify the endpoints first (as in the previous test) via a short session.
-    let mut s = Session::start(&e.home, &["chat", "--workspace", "e2e"]);
+    // A card is answered only at a terminal (spec 146 OD-4), so this session runs on a pty, in line mode, with the slash forms.
+    let mut s = PtyConsole::start(&e.home, &["chat", "--workspace", "e2e"], 40, 120);
     s.wait_for("/help for commands");
-    s.send("/ratify");
+    s.type_keys("/ratify\r");
     s.wait_for("pending proposal");
-    s.send("/ratify apply 1");
+    s.type_keys("/ratify apply 1\r");
     s.wait_for("ratified ws:config.toml#access");
 
-    s.send("@architect Draft a spec called 009-e2e");
+    s.type_keys("@architect Draft a spec called 009-e2e\r");
     s.wait_for("approval needed [amber]");
     s.wait_for("write specs/009-e2e.md");
     // Answering at once is ignored by the focus guard; the file does not exist.
-    s.send("/y");
+    s.type_keys("/y\r");
     s.wait_for("ignored: the card appeared");
     assert!(!e.ws.join("team/specs/009-e2e.md").exists());
     std::thread::sleep(Duration::from_millis(400));
-    s.send("/d");
+    s.type_keys("/d\r");
     s.wait_for("\"preview\"");
-    s.send("/y");
+    s.type_keys("/y\r");
     s.wait_for(": approved");
     s.wait_for("✓ t_0001 done");
-    let (code, out) = s.finish();
-    assert_eq!(code, 0, "{}", out);
+    s.type_keys("/quit\r");
+    let out = String::from_utf8_lossy(&s.bytes.lock().unwrap()).into_owned();
+    assert_eq!(s.wait_exit(), 0, "{}", out);
     let spec = std::fs::read_to_string(e.ws.join("team/specs/009-e2e.md")).unwrap();
     assert!(spec.contains("author: architect") && spec.contains("source_type: internal_generated") && spec.contains("# E2E spec"), "{}", spec);
     // The model never saw a reason to think it approved itself: the second request carries the tool result.
@@ -724,7 +725,7 @@ fn the_inline_console_pins_a_block_prints_into_scrollback_and_never_takes_over_t
     let m = mock(vec![reply_tool("toolu_1", "read_file", json!({"path": "@project/proj/src/lib.rs"})), reply_text("The file defines `needle`, which returns 42.\nIt takes no arguments.")]);
     let e = setup(m.port);
     // A short terminal, so that what is printed must scroll.
-    let mut c = PtyConsole::start(&e.home, &["chat", "--workspace", "e2e"], 24, 100);
+    let mut c = PtyConsole::start(&e.home, &["chat", "--inline", "--workspace", "e2e"], 24, 100);
     c.wait_for("daemon pid");
     let pid = {
         let txt = c.everything();
@@ -838,6 +839,44 @@ fn specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old
     kill_daemon(pid);
 }
 
+/// specs/138a AC-10 (pty): while the desktop app holds the driver seat, a console started for the workspace is refused with §2.5
+/// item 4's words, naming the app's key and the take command, and exit code 4. The key is put on record as pairing leaves one, with
+/// `control`; the app's side is a raw connection that proves it and claims the seat in `app.hello`, as slice D2's bridge will.
+#[test]
+fn spec_138a_ac_10_console_refused_while_app_drives() {
+    use delphi_core::app_keys::{test_sign, AppKey, KeyStore};
+    use delphi_core::client::Client;
+    let m = mock(vec![reply_text("unused")]);
+    let e = setup(m.port);
+    // A console starts the daemon; when it quits, the daemon runs on and the seat is free.
+    let mut a = PtyConsole::start(&e.home, &["chat", "--plain", "--workspace", "e2e"], 30, 140);
+    a.wait_for("/help for commands");
+    let pid = pid_in(&a.everything());
+    a.type_keys("/quit\r");
+    assert_eq!(a.wait_exit(), 0);
+    let seed = [7u8; 32];
+    let now = delphi_core::time::now_rfc3339();
+    let key = AppKey { name: "app-7f3a2c".into(), public_key: test_sign(&seed, &"0".repeat(64), &"0".repeat(32), 1, "/s").0, paired_at: now.clone(), last_used: now, app_version: "0.0.0".into(), grants: vec!["read".into(), "request".into(), "control".into()], update_auto: false };
+    KeyStore::at(&e.home).save(&[key]).unwrap();
+    let app_sock = delphi_core::spawn::layout(&e.home, &e.ws).unwrap().app_sock;
+    let mut app = Client::connect(&app_sock).unwrap();
+    app.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let ch = app.next_notification().unwrap();
+    let (_, signature) = test_sign(&seed, ch["params"]["nonce"].as_str().unwrap(), ch["params"]["instance"].as_str().unwrap(), 1, &app_sock.to_string_lossy());
+    let hello = app.call("app.hello", json!({"name": "app-7f3a2c", "signature": signature, "protocol_version": 1, "driver": {"instance": "a".repeat(32)}})).unwrap();
+    assert!(hello["seat"]["generation"].as_u64().is_some(), "{hello}");
+
+    let b = PtyConsole::start(&e.home, &["chat", "--plain", "--workspace", "e2e"], 30, 140);
+    b.wait_for("Use the app, or take it over here with");
+    let out = b.everything();
+    assert!(out.contains("The desktop app (app-7f3a2c) is driving \"e2e\" (since ") && out.contains("take it over here with: delphi --workspace e2e --home "), "{out}");
+    assert!(!out.contains("/help for commands"), "nothing is drawn: {out}");
+    assert_eq!(b.wait_exit(), 4);
+    assert_eq!(app.call("session.ping", json!({})).unwrap(), json!("pong"), "the app still holds its connection");
+    drop(app);
+    kill_daemon(pid);
+}
+
 /// specs/136 AC-3, the full-screen console as the holder: a second full-screen console and a plain one beside it are each refused
 /// with the words and code 4, and the second full-screen one does not fall back to the inline console.
 #[test]
@@ -846,7 +885,7 @@ fn specs_136_ac_3_a_second_console_beside_the_full_screen_one_is_refused_without
     let e = setup(m.port);
     let Some(wrapper) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", wrapper.to_str().unwrap())];
-    let a = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 140, &envs);
+    let a = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 140, &envs);
     a.wait_for("← / ? →");
     for args in [&["chat", "--workspace", "e2e"][..], &["chat", "--plain", "--workspace", "e2e"][..]] {
         let b = PtyConsole::start_env(&e.home, args, 30, 140, &envs);
@@ -864,7 +903,7 @@ fn a_long_reply_is_cut_to_a_screenful_saved_whole_and_available_with_more() {
     let long: String = (1..=60).map(|i| format!("line {} of the long answer", i)).collect::<Vec<_>>().join("\n");
     let m = mock(vec![reply_text(&long)]);
     let e = setup(m.port);
-    let mut c = PtyConsole::start(&e.home, &["chat", "--workspace", "e2e"], 50, 100);
+    let mut c = PtyConsole::start(&e.home, &["chat", "--inline", "--workspace", "e2e"], 50, 100);
     c.wait_for("daemon pid");
     c.wait_for("/help for commands");
     let pid = {
@@ -947,7 +986,7 @@ fn the_full_screen_console_attaches_to_the_real_daemon_sends_a_task_and_replays_
     let e = setup(m.port);
     let Some(wrapper) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", wrapper.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     c.wait_for("delphi v");
     c.wait_for("← / ? →");
     c.type_keys("/ratify");
@@ -972,7 +1011,7 @@ fn the_full_screen_console_attaches_to_the_real_daemon_sends_a_task_and_replays_
     assert_eq!(c.ctrl_c_out(), 0);
 
     // Reopen: the conversation is replayed from the mission's events.
-    let c2 = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let c2 = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     c2.wait_for("Hello from the daemon.");
     c2.expect_visible("Tell me something");
     c2.expect_visible("you · ");
@@ -1029,7 +1068,7 @@ fn question_mark_opens_the_key_list_on_an_empty_prompt_and_esc_closes_it() {
     let e = setup(m.port);
     let Some(wrapper) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", wrapper.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     c.wait_for("← / ? →");
     c.type_keys("?");
     c.wait_for("keys · esc closes");
@@ -1064,7 +1103,7 @@ fn a_long_reply_is_pinned_at_its_label_row_and_space_pages_and_enter_jumps_to_th
     let e = setup(m.port);
     let Some(wrapper) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", wrapper.to_str().unwrap()), ("COLORTERM", "")]; // 256 colours: the depth is decided by TERM alone
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     c.wait_for("← / ? →");
     for line in ["/ratify", "/ratify apply 1"] {
         c.type_keys(line);
@@ -1104,7 +1143,7 @@ fn the_left_deck_is_the_knowledge_window_and_a_finished_span_never_shows_in_the_
     let e = setup(m.port);
     let Some(wrapper) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", wrapper.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     c.wait_for("← / ? →");
     for line in ["/ratify", "/ratify apply 1"] {
         c.type_keys(line);
@@ -1134,7 +1173,7 @@ fn the_left_deck_is_the_knowledge_window_and_a_finished_span_never_shows_in_the_
 fn the_inline_console_stops_a_task_with_esc_and_asks_before_ctrl_c_throws_anything_away() {
     let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# E2E spec"}))]);
     let e = setup(m.port);
-    let mut c = PtyConsole::start(&e.home, &["chat", "--workspace", "e2e"], 24, 100);
+    let mut c = PtyConsole::start(&e.home, &["chat", "--inline", "--workspace", "e2e"], 24, 100);
     c.wait_for("shortcuts: ?");
     c.type_keys("/ratify\r");
     c.wait_for("pending proposal");
@@ -1177,7 +1216,7 @@ fn the_full_screen_console_asks_before_ctrl_c_throws_a_draft_away() {
     let e = setup(m.port);
     let Some(wrapper) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", wrapper.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     c.wait_for("← / ? →");
     c.type_keys("a draft");
     std::thread::sleep(Duration::from_millis(200));
@@ -1186,7 +1225,7 @@ fn the_full_screen_console_asks_before_ctrl_c_throws_a_draft_away() {
     c.expect_visible("a draft");
     assert_eq!(c.ctrl_c_out(), 0);
     // Empty prompt, nothing running: Ctrl+D leaves too.
-    let mut d = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut d = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     d.wait_for("← / ? →");
     d.type_keys("\x04");
     assert_eq!(d.wait_exit(), 0);
@@ -1199,7 +1238,7 @@ fn esc_stops_a_task_waiting_on_an_approval_in_the_full_screen_console_and_nothin
     let e = setup(m.port);
     let Some(wrapper) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", wrapper.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     c.wait_for("← / ? →");
     for line in ["/ratify", "/ratify apply 1"] {
         c.type_keys(line);
@@ -1264,7 +1303,7 @@ fn no_colour_session(full_screen: bool) {
     if let Some(w) = &wrapper {
         envs.push(("DELPHI_UI", w.to_str().unwrap()));
     }
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", if full_screen { "--full-screen" } else { "--inline" }, "--workspace", "e2e"], 30, 100, &envs);
     if full_screen {
         c.wait_for("← / ? →");
     } else {
@@ -1320,7 +1359,7 @@ fn a_console_of_another_release_hands_over_to_the_inline_console() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&stale, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &[("DELPHI_UI", stale.to_str().unwrap())]);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &[("DELPHI_UI", stale.to_str().unwrap())]);
     c.wait_for("all agents idle");
     c.wait_for("shortcuts: ?");
     c.type_keys("/quit\r");
@@ -1334,7 +1373,7 @@ fn the_decision_inbox_approves_one_card_bound_to_its_payload_and_shift_tab_chang
     let e = setup(m.port);
     let Some(launcher) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", launcher.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     c.wait_for("← / ? →");
     for line in ["/ratify", "/ratify apply 1"] {
         c.type_keys(line);
@@ -1381,7 +1420,7 @@ fn research_panels_search_the_knowledge_base_cite_into_the_prompt_and_pin_to_the
     let e = setup(m.port);
     let Some(launcher) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", launcher.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     c.wait_for("← / ? →");
     for line in ["/ratify", "/ratify apply 1"] {
         c.type_keys(line);
@@ -1450,7 +1489,7 @@ fn a_scripted_session_through_the_full_screen_console_ends_with_the_terminal_giv
         return;
     };
     let envs = [("DELPHI_UI", wrapper.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 36, 110, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 36, 110, &envs);
     let raw = c.bytes.clone();
     let line = |c: &mut PtyConsole, text: &str| {
         c.type_keys(text);
@@ -1562,7 +1601,7 @@ fn the_terminal_is_given_back_and_the_mouse_can_be_left_to_the_terminal() {
     let Some(launcher) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", launcher.to_str().unwrap())];
     // --no-mouse: the wheel is not captured, so the terminal can select and copy text.
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--no-mouse", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--no-mouse", "--workspace", "e2e"], 30, 100, &envs);
     c.wait_for("← / ? →");
     let raw = |c: &PtyConsole| String::from_utf8_lossy(&c.bytes.lock().unwrap()).to_string();
     let started = raw(&c);
@@ -1596,7 +1635,7 @@ fn the_console_survives_a_daemon_restart_and_picks_up_where_it_was() {
     let e = setup(m.port);
     let Some(launcher) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", launcher.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 30, 100, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 30, 100, &envs);
     c.wait_for("← / ? →");
     for line in ["/ratify", "/ratify apply 1"] {
         c.type_keys(line);
@@ -2024,7 +2063,7 @@ fn a_new_session_clears_the_screen_and_the_context_and_export_all_covers_both_se
     let e = setup(m.port);
     let Some(launcher) = ui_launcher(e._t.path()) else { return };
     let envs = [("DELPHI_UI", launcher.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 40, 120, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 40, 120, &envs);
     c.wait_for("← / ? →");
     for line in ["/ratify", "/ratify apply 1"] {
         c.type_keys(line);
@@ -2138,7 +2177,7 @@ role_family = {{ orchestrator = "local", architect = "local", builder = "local",
     let _reap = common::DaemonReaper::new(&home);
     let Some(launcher) = ui_launcher(t.path()) else { panic!("the UI launcher is needed (ui/node_modules)") };
     let envs = [("DELPHI_UI", launcher.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&home, &["chat", "--workspace", "e2e"], 40, 120, &envs);
+    let mut c = PtyConsole::start_env(&home, &["chat", "--full-screen", "--workspace", "e2e"], 40, 120, &envs);
     c.wait_for("← / ? →");
     for line in ["/ratify", "/ratify apply 1"] {
         c.type_keys(line);
@@ -2217,7 +2256,7 @@ fn live_claude_runs_out_and_the_task_finishes_on_a_local_model_after_the_operato
     std::fs::write(e.ws.join("config.toml"), config).unwrap();
     let Some(launcher) = ui_launcher(e._t.path()) else { panic!("the UI launcher is needed (ui/node_modules)") };
     let envs = [("DELPHI_UI", launcher.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&e.home, &["chat", "--workspace", "e2e"], 40, 130, &envs);
+    let mut c = PtyConsole::start_env(&e.home, &["chat", "--full-screen", "--workspace", "e2e"], 40, 130, &envs);
     c.wait_for("← / ? →");
     for line in ["/ratify", "/ratify apply 1"] {
         c.type_keys(line);
@@ -2293,7 +2332,7 @@ fn live_a_prompt_changes_a_setting_and_the_reply_says_what_changed() {
     let _reap = common::DaemonReaper::new(&home);
     let Some(launcher) = ui_launcher(t.path()) else { panic!("the UI launcher is needed (ui/node_modules)") };
     let envs = [("DELPHI_UI", launcher.to_str().unwrap())];
-    let mut c = PtyConsole::start_env(&home, &["chat", "--workspace", "e2e"], 40, 130, &envs);
+    let mut c = PtyConsole::start_env(&home, &["chat", "--full-screen", "--workspace", "e2e"], 40, 130, &envs);
     c.wait_for("← / ? →");
     for line in ["/ratify", "/ratify apply 1"] {
         c.type_keys(line);

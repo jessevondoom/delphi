@@ -17,6 +17,7 @@ tags: [spec, hosts, mcp, packs, governance, subagents]
 
 > **Status: approved in advance, 2026-11-13** (see the frontmatter). **§13 (Amendment 106-A6, 2026-12-02) is approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"); its slice G8 may be built now.
 > **Amendment 106-A1 (§14) is approved.** Approved by the operator on 2026-12-04 ("approve 106-A6 and 106-A1"). The spec keeps its status and its original `approved_by`; the slices of §14 may be claimed and built now.
+> **Amendment 106-A7 (§15) is approved.** Approved by the operator on 2026-12-05, in advance, on the lesson ("yes let's adopt 1-3 and i'll track the projcet, generally"): skills and lessons delivered when a matching command is about to run. Its open questions OD-A7-1 to OD-A7-5 were decided by the operator on 2026-12-05, as recommended ("1006 and 1007 decisions as recommended, merge both"; §15.10); its slices may be claimed and built once this text is on `main`.
 > **Extends:** [`specs/062`](062-delphi-as-host-agent-mcp-server.md) §4 (the pack), [`specs/086`](086-outside-council-panel-and-host-subagents.md) §5.2 (seat files), [`specs/098`](098-where-agents-run-host-first-locus-and-the-inside-exceptions.md) §4 (capabilities and adapters). **Amends** [`specs/025`](025-plugin-skill-and-tool-compatibility.md) §1.1 only in this: Delphi generates a short wrapper file per role for a host; it still does not convert a manifest into a host agent.
 
 ---
@@ -408,3 +409,121 @@ All four are decided. Approved by the operator on 2026-12-04 ("approve 106-A6 an
 | OD-4 | Topic lessons count toward spec 004's 25 rules and 6 KB, so some incidents may stay in skills. Raise the caps for topic lessons (an amendment to spec 004) or keep them? | Decided (operator: "approve 106-A6 and 106-A1"): Keep them; move what fits. | yes | J3 |
 | OD-5 | The `AGENTS.md` line of 14.7 item 3: this wording? | Decided (operator: "approve 106-A6 and 106-A1"): Yes; the operator merges it at a terminal. | yes | J6 |
 | OD-6 | The merge/CI/PR task budget of 32 KiB (pack plus the four matched skills, whole): this number? | Decided (operator: "approve 106-A6 and 106-A1"): Yes; it is about two thirds of today's 49.6 KB and leaves room for the command text of 135-A1. | yes | J5 |
+
+## 15. Amendment 106-A7: skills and lessons delivered when a matching command is about to run (2026-12-05)
+
+**Status: approved.** Approved by the operator on 2026-12-05, in a host session, in advance and on the lesson, not on this text. After a comparison of PostHog's Coherence with Delphi listed five lessons, the operator said: "yes let's adopt 1-3 and i'll track the projcet, generally". Lesson 2 (a skill or lesson delivered just as a matching command is about to run) is this section; lessons 1 and 3 (a briefing at session start, a stop check for builders) are an amendment to spec 135, in its own pull request. Spec 106 stays approved, with its original `approved_by`. Written by a builder agent on 2026-12-05; the operator has not read it line by line and no Council has read it. The operator decided every open question of §15.10 on 2026-12-05, as recommended: "1006 and 1007 decisions as recommended, merge both".
+
+### 15.1 Why
+
+J1 (§14.2) keys a skill on paths and topics, and the model decides from an index line whether to read it. The moments where a builder most often gets it wrong are not tied to a path: a commit without its `Implements-Spec` trailer, a pull request opened before `forge finish --body`, a hand-resolved conflict in `compiled/`, `delphi merge` run without the operator's words. Each starts with a command the builder is about to run. At that moment the right section of the right skill is known exactly, and the model has not been asked to remember it.
+
+### 15.2 C1: a command trigger on a skill and on a lesson
+
+1. **`load_when.commands`** (optional, beside `paths` and `topics` of §14.2): a list of 1 to 8 entries. An entry is 1 to 3 words, each `[a-z0-9][a-z0-9._-]{0,31}` (no shell metacharacters, no quotes, no spaces inside a word), optionally followed by `#` and a section of the skill (a heading's number or its exact text, at most 80 characters, as `get_skill`'s `section`). Examples: `gh pr create` followed by `#` and the exact text of `git-pr-packaging`'s heading "In this repository: run the command, act on its `next`" (backticks included); `delphi merge` with no section (the skill's "When to use" is delivered). `schemas/skill-manifest.schema.json` gains the key; `delphi check skill` and the lint refuse a malformed entry, a section the skill does not have, and an entry whose first word is not on the list of 15.3 item 4.
+2. **A lesson** in a role's `lessons.md` may carry `- **Commands:** <entry>, <entry>` after its `Topics:` line (same word rule, no section). The caps and the ratification of spec 004 are unchanged.
+3. **The index says it.** A skill with commands is listed as `<name> (only when <paths or topics>; on <command>, <command>)`, so the model can see what will arrive and when.
+
+### 15.3 C2: the match
+
+1. **What is matched.** Only the command the host is about to run through its shell tool: for Claude Code the `tool_input.command` of a `PreToolUse` event whose `tool_name` is `Bash`. The prompt, the model's text, file contents and tool results are never matched.
+2. **First words only.** The command line is cut into simple commands at unquoted `&&`, `||`, `;`, `|` and line ends, by a small tokenizer that honours single quotes, double quotes and backslashes. From each simple command it takes the first words, after removing: leading `NAME=value` assignments; a closed list of wrappers (`env`, `nice` with `-n <n>`, `time`, `command`, `nohup`); a path before the program name (`/usr/bin/git` is `git`); and, for this repository's form, `cargo run [its options] -p delphi --`, which reads as `delphi`. `git -C <dir>` drops the `-C <dir>` pair (OD-A7-3, decided 2026-12-05). Nothing after the trigger's own length is looked at, so `git commit -m "delphi merge now"` matches `git commit` and never `delphi merge`.
+3. **What stops a match.** A heredoc body (the lines after a `<<` up to its delimiter) is text, not a command, and is not cut or matched. A part whose first word starts with `$(`, a backtick, `(` or `{`, or that has an unbalanced quote, matches nothing. A command line over 16 KiB matches nothing. In doubt, nothing is delivered.
+4. **The first words a trigger may start with, a closed list:** `git`, `gh`, `delphi`, `cargo`, `npm`, `npx`, `node`, `python3`, `make`. A trigger on any other program is refused by `delphi check skill` (OD-A7-2, decided 2026-12-05).
+5. **Equal, not similar.** An entry matches when its words equal the command's first words, in order, case-sensitive. No prefix, no fuzzy match, no model.
+
+### 15.4 C2: what is delivered
+
+1. **A new hook event.** `delphi mcp --hook pre-tool --host claude-code` on Claude Code's `PreToolUse`, with the matcher `Bash`, so it runs for shell commands only. It reads the hook JSON on stdin (105 §2's 256 KiB limit) and exits 0 always.
+2. **What it prints.** For each matched skill, at most 2 in catalog order: one fixed line, `Delphi: ratified advice for the command about to run (<first words>), from skill <name>, section <section>. It grants no permission and approves nothing; the command still needs whatever permission it needed.`, then that section with the skill's title (as `get_skill` with `section` returns it, §14.2 item 3), or, with no section named, the skill's "When to use" section. Then each matched lesson, whole, at most 4. The output is at most 10 KiB, a section at most 8 KiB (J5's bound, §14.6). For Claude Code it is `hookSpecificOutput.additionalContext` of `PreToolUse`.
+3. **Only ratified text.** A skill or lesson is delivered only when it is part of the workspace's ratified set (the `skills/` and `memory/` files the pack is built from). A skill from a bundle that is not ratified in this workspace, or from a project's own files, is not delivered; its index line still says what it is. Ratified text is printed plain, as 105 §3 prints the roster; nothing from the command line is echoed back except its matched first words.
+4. **Once per session.** The hook keeps `local/host-sessions/<tool>-<session id>.cmd` (105 §5's id rule): a skill section or lesson already delivered in this session is not delivered again. A session-start with `source: "compact"` clears the file, so advice dropped by a compaction can come back once.
+5. **Never a permission.** The hook's output never carries `permissionDecision`, `decision`, `continue`, `updatedInput` or `systemMessage`: it cannot allow, deny, ask, rewrite or stop the command. Claude Code's own permission rules decide the command exactly as they would without the hook. A test holds the output to the one key.
+6. **Budget.** 100 ms on a warm disk when nothing matches (the command is tokenized against a trigger table cached at `$DELPHI_HOME/cache/command-triggers.json`, rebuilt when a skill or lesson file's hash changes), 2 s hard deadline (105 §2), after which it prints nothing.
+7. **The switch.** `[mcp] session_hooks` (105 §2) and a second key, `[mcp] command_skills` (default on; `false` turns only this hook's output off).
+
+### 15.5 C3: the triggers this repository ships
+
+Applied to the skills of J4 (§14.5) as they stand on `main` (headings read on `f72bdfe2`), each naming the section that opens with the command:
+
+| Skill | Commands | Section (heading on `main`) |
+| :-- | :-- | :-- |
+| `spec-driven-build` | `git commit` | "Build contract (when you build a slice; `specs/133` §2.1)": the trailer and the tracker file |
+| `git-pr-packaging` | `gh pr create`, `gh pr ready`, `delphi forge finish`, `delphi merge` | "In this repository: run the command, act on its `next`" (for `delphi merge` it holds the rule: never run it yourself; it runs only on the operator's words in this session, spec 094) |
+| `git-merge-and-conflict-resolution` | `git merge`, `git rebase`, `delphi forge sync` | "In this repository: run `delphi forge sync`, act on its `next`" |
+| `ci-triage` | `gh run view`, `gh run rerun`, `gh pr checks` | "In this repository: run `delphi ci why`, act on its class and `next`" |
+
+A heading that changes before C3 is built is named as it then stands; `delphi check skill` refuses a trigger whose section is gone, so a later rename cannot leave a dead trigger behind. And the builder lessons with `Topics: merge` or `ci` gain the matching `Commands:` line. The operator's examples named "the merge-flow and forge-finish skills": there are no skills of those names; the merge flow is in `git-pr-packaging` (asking for a merge) and `git-merge-and-conflict-resolution` (merging `main` in), and `forge finish` is in `git-pr-packaging` and `spec-driven-build`. The text of every skill is unchanged; only frontmatter and lesson lines are added.
+
+### 15.6 Hooks and the files they touch
+
+- **`.claude/settings.json`** of this repository is not tracked in git and is not changed. The hook arrives through the Claude Code plugin.
+- **`ecosystem/claude-code/delphi/hooks/hooks.json`** is generated from `delphi_engine::host_hooks::CLAUDE_EVENTS` and drift-tested (105 §6). C2 adds `("PreToolUse", "pre-tool")` to that table and `pre-tool` to `host_hooks::EVENTS`. Today's generator writes no `matcher`; C2 gives a row an optional matcher (`Bash` for this one) and writes it, and `delphi mcp --check claude-code` compares it. The file is regenerated (`delphi docs ecosystem --write`, or `forge finish`), never edited.
+- **Other hosts.** Hosts whose hook formats Delphi generates (spec 110) get the event when their format has a pre-tool hook with a context field; until a host's slice says so, they get none. A daemon seat's `shell` tool (spec 061) gets none in this cut (OD-A7-4, decided 2026-12-05).
+- **Gate paths: none.** No file the slices change is in `merge-gates.toml`. No process is started by the hook, so `spawn_sites.toml` does not change. The `AGENTS.md` line of 15.9 merges on the operator's words in chat (094 §20.4).
+
+### 15.7 Acceptance criteria (each mapped to its test, spec 133)
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| A7-AC1 | `load_when.commands` with valid entries passes `delphi check skill`; an entry with a quote, a fourth word, a program off the list of 15.3 item 4, or a section the skill lacks fails it; a lesson's `Commands:` line is checked the same way | `skill_index` tests: `command_triggers_are_checked`; `delphi check skill` fixtures |
+| A7-AC2 | The tokenizer gives the first words of each simple command: `cd x && git commit -m "a && delphi merge"` gives `cd x` and `git commit` only; `FOO=1 nice -n 10 /usr/bin/git commit` gives `git commit`; `cargo run -q --locked -p delphi -- merge 12` gives `delphi merge`; `git -C dir commit` gives `git commit` | `command_trigger_tests::first_words_of_each_simple_command` |
+| A7-AC3 | A heredoc body, a part starting with `$(` or a backtick, an unbalanced quote and a line over 16 KiB match nothing; a trigger never matches a word past its own length | `command_trigger_tests::text_is_never_a_command` |
+| A7-AC4 | A `PreToolUse` for `Bash` with `git commit` delivers `spec-driven-build`'s named section with the fixed line; a second `git commit` in the same session delivers nothing; after a session-start with `source: "compact"` it is delivered once more | `host_hooks` tests: `a_matching_command_gets_its_section_once_per_session` |
+| A7-AC5 | The hook's output has only `hookSpecificOutput.additionalContext` (and `hookEventName`): never `permissionDecision`, `decision`, `continue`, `updatedInput` or `systemMessage`, for any input, including a command that matches every trigger | `host_hooks` tests: `the_pre_tool_hook_never_decides` (a property test over generated command lines) |
+| A7-AC6 | A skill not in the ratified set and a non-`Bash` tool deliver nothing; the switch off and `[mcp] session_hooks = false` deliver nothing; bad input exits 0 and prints nothing | `host_hooks` tests: `only_ratified_skills_and_only_the_shell_tool` |
+| A7-AC7 | Nothing matched: at most 100 ms on a warm disk; the output is at most 10 KiB and each section at most 8 KiB | `command_trigger_tests::the_hook_stays_inside_its_budget`, `pack_size_tests.rs` (a row for the delivered section) |
+| A7-AC8 | `hooks.json` has the `PreToolUse` entry with `"matcher": "Bash"`; `delphi mcp --check claude-code` reports it; no file of `merge-gates.toml` changes | the drift test of `host_hooks` (`claude_hooks_json` against the file), `crates/delphi/tests/docs.rs` |
+| A7-AC9 | The triggers of 15.5 are in the four skills and the lessons; `delphi check skill` passes; the catalog matches `delphi docs catalog`; the skill bodies are byte for byte unchanged below their frontmatter | `crates/delphi/tests/docs.rs`, a test comparing each body before and after |
+| A7-AC10 | Live, in Claude Code: a builder session that runs `git commit` and `gh pr create` receives the two sections once each, and its transcript shows no permission prompt added or removed; recorded in C4's tracker file with the Claude Code version | live, recorded |
+
+### 15.8 Slices
+
+| Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| C0 | (this amendment) | this file, `compiled/`, `missions/2026-10-23-foundational-design/tracker/106/C0.md` | 2 | none | none (approved 2026-12-05) |
+| C1 | A7-AC1 | `schemas/skill-manifest.schema.json`, `crates/delphi-engine/src/skill_index.rs` (`load_when.commands`, the index line), the lesson parser in `crates/delphi-engine/src/mcp_packs.rs`, the skill check in `crates/delphi/src/`, `docs/reference/` | 4-5 | C0 | none |
+| C2 | A7-AC2 to A7-AC8 | `crates/delphi-engine/src/command_trigger.rs` (new: tokenizer, table, cache), `command_trigger_tests.rs` (new), `crates/delphi-engine/src/host_hooks.rs` (`EVENTS`, `CLAUDE_EVENTS`, the matcher, the `pre-tool` output), `crates/delphi/src/hook_cmd.rs`, `crates/delphi-engine/src/mcp_check.rs`, `ecosystem/claude-code/delphi/hooks/hooks.json` (regenerated), `[mcp] command_skills` in `crates/delphi/config.example.toml`, `crates/delphi-adapter/src/config.rs`, `schemas/config.schema.json`, `docs/reference/config.md`, `crates/delphi/src/pack_size_tests.rs` | 9-12 | C1 | none |
+| C3 | A7-AC9 | `skills/spec-driven-build/SKILL.md`, `skills/git-pr-packaging/SKILL.md`, `skills/git-merge-and-conflict-resolution/SKILL.md`, `skills/ci-triage/SKILL.md` (frontmatter only), `memory/agents/builder/lessons.md` (`Commands:` lines, ratified as any lesson change), `skills/CATALOG.md`, `docs/reference/catalog.md` | 2-3 | C1 | none |
+| C4 | A7-AC10 | C4's tracker file; the guide's hook table under `docs/guides/` | 2-3 | C2, C3 | a release carrying C2 and C3, or a probe run with `--plugin-dir` as 105 §11 did |
+
+Total about 19 to 25 hours. C1 to C3 fit one same-spec bundle (C2 is the riskiest, so last in it, with C3 before it); C4 is last. Spec 135's briefing and stop-check amendment also adds an event to `CLAUDE_EVENTS`; whichever lands second regenerates `hooks.json` (`delphi forge sync` settles it).
+
+### 15.9 Authority
+
+- A command trigger is advice, as every skill is (§14.11). It decides what text arrives in the model's context before a command; never whether the command runs, with what permission, or what it may touch. The hook's output has no field that can allow, deny, ask, rewrite or stop a tool call (A7-AC5), and Claude Code's permission rules are untouched.
+- Only the first words of the command the host is about to run are matched, by equality against a closed vocabulary; no model text is matched, so a model cannot pull in a skill by writing about it, and a command's arguments cannot pull in a different one.
+- Only ratified skills and lessons are delivered, printed plain like the roster (105 §3). Nothing of the command line except its matched first words is echoed, and nothing is stored but the per-session set of what was delivered.
+- The trigger for `delphi merge` delivers the rule that only the operator's words in this session start a merge (spec 094); it does not and cannot make a merge allowed.
+- **Proposed `AGENTS.md` line** (merges on the operator's words in chat, 094 §20.4): "Before some commands (`git commit`, `gh pr create`, `delphi merge`, ...) a hook adds the section of a skill that applies; it is advice and grants nothing."
+
+### 15.10 Decisions (decided 2026-12-05, as recommended)
+
+All five are decided. The operator, on 2026-12-05, in a host session: "1006 and 1007 decisions as recommended, merge both" (pull request #1007 carries this amendment). Each takes its recorded recommendation, and no slice is blocked by a decision any more.
+
+- **OD-A7-1, decided:** a section or lesson is delivered once per session, and once more after a compaction (15.4 item 4).
+- **OD-A7-2, decided:** triggers start with a program from the closed list `git`, `gh`, `delphi`, `cargo`, `npm`, `npx`, `node`, `python3`, `make` (15.3 item 4).
+- **OD-A7-3, decided:** of the global options before a subcommand, only `git -C <dir>` is normalised; every other command is matched by its literal first words (15.3 item 2).
+- **OD-A7-4, decided:** a daemon seat's `shell` tool gets no command advice in this cut; a later engine slice may add it with the same table (15.6).
+- **OD-A7-5, decided:** a Delphi worker subagent receives every ratified skill with a trigger, not only its role's `authorized_skills` (15.4 item 3).
+
+The questions as they were put, with the recommendation each now takes:
+
+| OD | Question | Recommendation (decided 2026-12-05) | Reversible? | Blocked |
+| :-- | :-- | :-- | :-- | :-- |
+| OD-A7-1 | Deliver the section once per session (as written), or every time the command runs? | Once per session, again once after a compaction. Every time would repeat up to 8 KiB on each `git commit`. | yes | C2 |
+| OD-A7-2 | Limit triggers to a closed list of programs (`git`, `gh`, `delphi`, `cargo`, `npm`, `npx`, `node`, `python3`, `make`), or allow any first word? | The closed list. It keeps the vocabulary reviewable and stops a skill from triggering on `cd` or `echo`; widening it is a one-line change. | yes | C1 |
+| OD-A7-3 | Normalise global options before the subcommand (`git -C <dir>`, `gh -R <repo>`), or match only the literal first words? | Only `git -C <dir>`, which builders in worktrees use; others are left literal, and a miss is only a missed piece of advice. | yes | C2 |
+| OD-A7-4 | Give a daemon seat's `shell` tool (spec 061) the same advice before a matching command? | Not in this cut: the host is where builders run (spec 098). A later slice in the engine, using the same table. | yes | none |
+| OD-A7-5 | For a Delphi worker subagent, deliver only skills its role holds (`authorized_skills`), or every ratified skill with a trigger? | Every ratified skill with a trigger: the hook cannot always tell the role, a triggered section is advice, and the shipped triggers (15.5) are all the builder's. | yes | C2 |
+
+### 15.11 What is not verified
+
+1. That Claude Code's `PreToolUse` passes `additionalContext` to the model for a command that then runs (its documentation says so); C4 checks it, and if it does not, the event falls back to nothing (no `systemMessage`, which reaches the operator, not the model).
+2. That a model follows advice that arrives mid-turn better than an index line; C4 records one session.
+3. That the tokenizer's closed rules cover the command shapes builders use; C2's tests use command lines from this repository's own transcripts.
+4. The hour estimates, from J1 and spec 105's H2.
+
+### 15.12 Prior art
+
+The lesson comes from PostHog's Coherence (https://github.com/PostHog/coherence, MIT licence), compared with Delphi on 2026-12-05: a `PreToolUse` hook that matches the command about to run and delivers the matching skill. Its other two lessons, a briefing at session start and a stop check, are spec 135's amendment. No code is copied. Delphi differs in two ways. **Provenance:** only ratified skills and lessons are delivered, under a fixed line that names the skill and section, and the match reads only the first words of a real command, never model text, so nothing a session writes can choose what another session is told. **The permission model:** the hook only adds context. It never answers the permission question, which stays with the host's own rules and, for a Red action, the operator.

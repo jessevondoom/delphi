@@ -18,13 +18,14 @@ Set up whatever is missing, then open the console.
 
 ### `delphi chat`
 
-The console, on today's mission or one you name.
+The line-mode terminal console, on today's mission or one you name.
 
 ```
-  delphi chat [--plain] [--inline] [--no-mouse] [--take] [--workspace <name>] [--mission <id>] [--home <dir>]
+  delphi chat [--take] [--workspace <name>] [--mission <id>] [--home <dir>]
+      [--full-screen | --inline | --plain] [--no-mouse]
 ```
 
-`delphi missions` lists missions to reopen. `--take` takes the console over from another terminal.
+Whole lines, no colour or animation; a card is answered inline, never from a pipe. /stop or Ctrl+C stops tasks.
 
 ### `delphi run`
 
@@ -60,6 +61,16 @@ Create a workspace for a project.
   delphi init [--non-interactive] [--workspace <name>] [--project <path>]... [--theme <name>] [--home <dir>]
 ```
 
+### `delphi relink`
+
+Point a moved project's registration at its new folder.
+
+```
+  delphi relink [folder] [--workspace <name>] [--home <dir>]
+```
+
+Run it yourself, at a terminal, in the project's new folder (or name the folder). It reads only that folder's own `.delphi-project` marker, finds the workspace that registered the project, and checks that the old folder is gone rather than copied before it writes; it does not ask. It refuses a copy (use `delphi project clone`), an old folder it cannot judge (use `delphi project relink <id> <new-path>`), and a folder that is `/`, your home, the Delphi home or another project's. It prints the workspace, the old and new paths and the git `origin` remote. `--workspace` chooses among several workspaces that registered the same project. Exits 0 when relinked or there was nothing to do, 2 when refused. Without a terminal it writes nothing. A terminal is not proof that you typed it: commands of Delphi's own seats carry `DELPHI_SEAT=1` and are refused, but a command can unset that, so the boundary against a seat is its sandbox when `[exec] sandbox` is on, and otherwise the approval card each of its commands needs.
+
 ### `delphi project`
 
 Register, scaffold, and inspect directory project scopes.
@@ -70,11 +81,11 @@ Register, scaffold, and inspect directory project scopes.
   delphi project list | scope [--workspace <name>] [--home <dir>]
   delphi project index [path] [--refresh] [--workspace <name>] [--home <dir>]
   delphi project private <name> on|off [--workspace <name>] [--home <dir>]
-  delphi project relink <project-id> <new-path> [--home <dir>]
+  delphi project relink <project-id> <new-path> [--workspace <name>] [--home <dir>]
   delphi project clone [path] [--home <dir>]
 ```
 
-A project is a directory scope; Git is optional. `register` writes the identity marker and central project record. `private <name> on` marks a project private (specs/115): it shares none of its research with the workspace's other projects, while its own sessions still read what the others share; `off` clears the flag. The name is the project's display name or its id (`project list` shows both, and `private` beside a private one). Nothing is copied or deleted; the next search follows the flag, and `delphi doctor` prints the setting and the private projects. `init` lists paths first, asks for confirmation, and creates only missing project folders and `_index.md`; in non-interactive use, pass `--yes`. Existing files are preserved. `index` reports whether `_index.md` is current; `index --refresh` regenerates it (and `.delphi-index/` category indexes for large projects) from the files allowed by `.gitignore`, `.delphiignore` and the default exclusions (credentials, hidden files, caches, build and dependency trees, files over 2 MiB; symlinks are not followed). A hand-edited `_index.md` is never overwritten: a proposed replacement goes to `.delphi-index/proposed-index.md` and the command exits 3.
+A project is a directory scope; Git is optional. `relink <id> <new-path>` is the long form of `delphi relink`, with the same checks; naming the id is how to relink a project whose old folder cannot be judged (a missing parent folder, an unmounted volume, or a marker there that changed). `register` writes the identity marker and central project record. `private <name> on` marks a project private (specs/115): it shares none of its research with the workspace's other projects, while its own sessions still read what the others share; `off` clears the flag. The name is the project's display name or its id (`project list` shows both, and `private` beside a private one). Nothing is copied or deleted; the next search follows the flag, and `delphi doctor` prints the setting and the private projects. `init` lists paths first, asks for confirmation, and creates only missing project folders and `_index.md`; in non-interactive use, pass `--yes`. Existing files are preserved. `index` reports whether `_index.md` is current; `index --refresh` regenerates it (and `.delphi-index/` category indexes for large projects) from the files allowed by `.gitignore`, `.delphiignore` and the default exclusions (credentials, hidden files, caches, build and dependency trees, files over 2 MiB; symlinks are not followed). A hand-edited `_index.md` is never overwritten: a proposed replacement goes to `.delphi-index/proposed-index.md` and the command exits 3.
 
 ### `delphi auth`
 
@@ -877,10 +888,10 @@ Compile the specs into one JSON file each, and read them.
   delphi specs show <spec> [--section <n>] [--json] [--for <label>]
   delphi specs list [--group <g>] [--status <s>] [--json]
   delphi specs report [--json]
-  delphi specs view [<group>] [--repo <path>]
+  delphi specs view [index|<group>] [--repo <path>]
 ```
 
-show prints a compiled spec and refuses one whose source has changed since; --section prints that section of the source spec itself, with its hash; --for labels the read (a slice or a branch) for the counter. list shows every spec and whether its compiled file is current. report prints the read counter: reads made through these commands and the Delphi tools, never a host that opens the files directly. A lookup never creates the Delphi home; --home names it. compile: Reads specs/*.md and compiled/groups.toml and writes compiled/specs/data/<spec>.json, each a quotation of its source with a hash (spec 088), then an index beside them, rendered from those files for people to review. It never edits a spec and never decides anything: the source spec stays the authority. --check compares instead of writing and fails when a file is stale, missing or has no source, or when a page differs from a fresh render of the JSON beside it. A failed compile writes nothing. Run it from the repository root or pass --repo. view: prints one group's page, rendered from the committed JSON and the groups file by the same renderer (spec 088 section 14: the group pages are not committed); with no group, lists the group ids and titles. It writes nothing and is only as current as the committed JSON.
+show prints a compiled spec and refuses one whose source has changed since; --section prints that section of the source spec itself, with its hash; --for labels the read (a slice or a branch) for the counter. list shows every spec and whether its compiled file is current. report prints the read counter: reads made through these commands and the Delphi tools, never a host that opens the files directly. A lookup never creates the Delphi home; --home names it. compile: Reads specs/*.md and compiled/groups.toml and writes compiled/specs/data/<spec>.json, each a quotation of its source with a hash (spec 088), and nothing else: the pages for people to review are printed by view. It never edits a spec and never decides anything: the source spec stays the authority. --check compares instead of writing and fails when a file is stale, missing or has no source, or when a file the compile does not write (a left-over page such as an old index) is there. A failed compile writes nothing. Run it from the repository root or pass --repo. view: prints the index of every spec (view index) or one group's page, rendered from the committed JSON and the groups file by the same renderer (spec 088 sections 14 and 15: no page is committed); with no argument, lists index and the group ids and titles. It writes nothing and is only as current as the committed JSON.
 
 ### `delphi check`
 

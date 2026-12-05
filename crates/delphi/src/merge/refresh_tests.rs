@@ -4,7 +4,7 @@ use super::errors::Errors;
 use super::fake::FakeForge;
 use super::record::Ledger;
 use super::refresh::{refresh, Done, Env, Report, Runner, Stop, TRACKER};
-use crate::spec_compile::{self, GROUPS_FILE, TREE_DIR};
+use crate::spec_compile::{self, DATA_DIR, GROUPS_FILE};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -155,8 +155,10 @@ fn both_sides_added_a_spec_with_no_conflict_and_the_refresh_recompiles_and_check
     let (out, log) = run(&f, &forge, None);
     let r = refreshed(out);
     assert!(r.settled.is_empty(), "nothing conflicted: {r:?}");
-    let index = at_pr(&f, &format!("{TREE_DIR}/index.md"));
-    assert!(index.contains("| [002-a2]") && index.contains("| [010-b10]"), "{index}");
+    // Both specs are compiled (their JSON, not the index, which spec 094 §21.3 stops committing).
+    for stem in ["002-a2", "010-b10"] {
+        assert!(at_pr(&f, &format!("{DATA_DIR}/{stem}.json")).contains(&format!("\"stem\": \"{stem}\"")), "{stem} is compiled");
+    }
     // The pushed commit is a merge commit whose first parent is the old head and second the base tip.
     assert_eq!(origin_pr(&f), r.new_head);
     assert_eq!(git(&f.origin, &["rev-parse", "refs/heads/pr^1"]), head);
@@ -196,8 +198,11 @@ fn the_groups_file_is_settled_by_union_with_the_base_lines_first_and_slice_files
     // Spec 135 E3: two slices are two files, which merge with no conflict and no rule.
     assert!(at_pr(&f, &slice_file("002-a2", "S1")).starts_with("---\nstate: built") && at_pr(&f, &slice_file("010-b10", "S1")).starts_with("---\nstate: built"));
     assert!(!groups.contains("<<<<<<<") && !groups.contains("======="));
-    let index = at_pr(&f, &format!("{TREE_DIR}/index.md"));
-    assert!(index.contains("| [002-a2]") && index.contains("| [010-b10]") && !index.contains("<<<<<<<"), "{index}");
+    // Both specs are compiled with no marker left (their JSON, not the index, which spec 094 §21.3 stops committing).
+    for stem in ["002-a2", "010-b10"] {
+        let json = at_pr(&f, &format!("{DATA_DIR}/{stem}.json"));
+        assert!(json.contains(&format!("\"stem\": \"{stem}\"")) && !json.contains("<<<<<<<"), "{stem} is compiled");
+    }
     assert_no_force_or_rebase(&log);
     assert_eq!(errors.entries()[0].state, "fixed-pending-ci");
 }

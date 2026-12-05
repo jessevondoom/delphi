@@ -76,6 +76,9 @@ pub fn parse_groups(text: &str) -> Result<Groups, String> {
             let id = t.get("id").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).ok_or_else(|| format!("a [[group]] in {} has no `id`", GROUPS_FILE))?;
             let title = t.get("title").and_then(|v| v.as_str()).ok_or_else(|| format!("group `{}` has no `title`", id))?;
             let order = t.get("order").and_then(|v| v.as_integer()).ok_or_else(|| format!("group `{}` has no integer `order`", id))?;
+            if id == spec_views::INDEX {
+                return Err(format!("a group in {} may not be called `{}`: `delphi specs view {}` prints the index", GROUPS_FILE, id, id));
+            }
             if !seen.insert(id.to_string()) {
                 return Err(format!("group `{}` is listed twice in {}", id, GROUPS_FILE));
             }
@@ -182,7 +185,8 @@ pub fn compile(sources: &[Source], groups: &Groups) -> Result<BTreeMap<String, S
 pub struct Output {
     /// Stem to the text of `data/<stem>.json`.
     pub data: BTreeMap<String, String>,
-    /// File name to the text of `<name>`: the committed views (the index; spec 088 §14).
+    /// File name to the text of `<name>`: the committed views, of which there are none since spec 094 §21.3 (the index and the
+    /// group pages are printed by `delphi specs view`). Kept so that a page committed again is written and checked as before.
     pub views: BTreeMap<String, String>,
 }
 
@@ -195,16 +199,18 @@ fn parsed(data: &BTreeMap<String, String>) -> Result<BTreeMap<String, Value>, St
     Ok(docs)
 }
 
-/// The committed views for a set of compiled files (the index, spec 088 §14), rendered from those files and the groups alone.
+/// The committed views for a set of compiled files ([`spec_views::COMMITTED`], none since spec 094 §21.3), rendered from those
+/// files and the groups alone.
 pub fn render_views(data: &BTreeMap<String, String>, groups: &Groups) -> Result<BTreeMap<String, String>, String> {
     let mut all = spec_views::render(&parsed(data)?, groups)?;
     all.retain(|name, _| spec_views::COMMITTED.contains(&name.as_str()));
     Ok(all)
 }
 
-/// `delphi specs view [<group>]` in `repo` (spec 088 §14): a group's page, rendered from the committed JSON and the groups file by
-/// the renderer the compile uses, or, with no group, the groups' ids and titles. Writes nothing. The page is only as current as the
-/// committed JSON; `delphi specs compile --check` says whether that is current.
+/// `delphi specs view [index|<group>]` in `repo` (spec 088 §14 and §15, spec 094 §21.3): the index or a group's page, rendered
+/// from the committed JSON and the groups file by the renderer the compile used to commit them, or, with no argument, `index` and
+/// the groups' ids and titles. Writes nothing and reads no source spec. The page is only as current as the committed JSON;
+/// `delphi specs compile --check` says whether that is current.
 pub fn view_in(repo: &Path, group: Option<&str>) -> Result<String, (i32, Vec<String>)> {
     let groups = match fs::read_to_string(repo.join(GROUPS_FILE)) {
         Ok(t) => parse_groups(&t).map_err(|e| (1, vec![format!("delphi specs view: {}", e)]))?,
@@ -213,11 +219,12 @@ pub fn view_in(repo: &Path, group: Option<&str>) -> Result<String, (i32, Vec<Str
     let mut ordered = groups.groups.clone();
     ordered.sort_by(|a, b| (a.order, &a.id).cmp(&(b.order, &b.id)));
     let Some(id) = group else {
-        return Ok(ordered.iter().map(|g| format!("{}\t{}\n", g.id, g.title)).collect());
+        let index = format!("{}\tSpecs (every spec, by group)\n", spec_views::INDEX);
+        return Ok(index + &ordered.iter().map(|g| format!("{}\t{}\n", g.id, g.title)).collect::<String>());
     };
-    if !ordered.iter().any(|g| g.id == id) {
+    if id != spec_views::INDEX && !ordered.iter().any(|g| g.id == id) {
         let ids: Vec<&str> = ordered.iter().map(|g| g.id.as_str()).collect();
-        return Err((1, vec![format!("delphi specs view: no group `{}`; the groups are {}", id, ids.join(", "))]));
+        return Err((1, vec![format!("delphi specs view: no group `{}`; the groups are {} (and `{}` prints the index)", id, ids.join(", "), spec_views::INDEX)]));
     }
     let mut data = BTreeMap::new();
     for (name, is_dir) in names_in(&repo.join(DATA_DIR)) {
@@ -400,14 +407,19 @@ pub fn compile_in(repo: &Path, check_only: bool) -> Result<String, (i32, Vec<Str
     if check_only {
         let diffs = check(repo, &groups, &out);
         if diffs.is_empty() {
-            return Ok(format!("delphi specs compile --check: {} spec(s) and {} view(s), {} is current", out.data.len(), out.views.len(), TREE_DIR));
+            return Ok(format!("delphi specs compile --check: {} spec(s){}, {} is current", out.data.len(), views_note(&out), TREE_DIR));
         }
         let mut lines: Vec<String> = diffs.iter().map(|d| format!("delphi specs compile --check: {}", d)).collect();
         lines.push(format!("delphi specs compile --check: {} difference(s); run `delphi specs compile` and commit the result", diffs.len()));
         return Err((1, lines));
     }
     write_all(repo, &out).map_err(|e| (2, vec![format!("delphi specs compile: {}", e)]))?;
-    Ok(format!("delphi specs compile: wrote {} spec file(s) and {} view(s) to {}", out.data.len(), out.views.len(), TREE_DIR))
+    Ok(format!("delphi specs compile: wrote {} spec file(s){} to {}", out.data.len(), views_note(&out), TREE_DIR))
+}
+
+/// The views in the compile's report line: none are committed since spec 094 §21.3, so it names none unless some are.
+fn views_note(out: &Output) -> String {
+    if out.views.is_empty() { String::new() } else { format!(" and {} view(s)", out.views.len()) }
 }
 
 #[cfg(test)]
@@ -683,19 +695,19 @@ mod tests {
         fs::write(t.path().join(GROUPS_FILE), groups).unwrap();
         assert_eq!(run(&t, &[]), 0);
         assert_eq!(listing(&t), vec!["001-first.json"]);
-        assert!(!fs::read_to_string(t.path().join(TREE_DIR).join("index.md")).unwrap().contains("002-second"));
+        assert!(!view_in(t.path(), Some("index")).unwrap().contains("002-second"));
     }
 
     // ── the views ────────────────────────────────────────────────────────────────────────────────
 
-    // Spec 088 §14: the index and the JSON are written and committed; a group's page is not.
+    // Spec 094 §21.3, AC-37a: the compile writes the JSON and no page, neither the index nor a group's page.
     #[test]
-    fn compile_writes_the_index_and_the_data_and_no_group_page() {
+    fn compile_writes_the_data_and_no_page() {
         let t = two();
         assert_eq!(run(&t, &[]), 0);
         let files: Vec<String> = snapshot(&t).into_keys().collect();
-        assert_eq!(files, vec!["data/001-first.json", "data/002-second.json", "index.md"]);
-        let index = &snapshot(&t)["index.md"];
+        assert_eq!(files, vec!["data/001-first.json", "data/002-second.json"]);
+        let index = &view_in(t.path(), Some("index")).unwrap();
         assert!(index.contains("approved (per source at `"));
         assert!(!index.contains("](./a.md") && !index.contains("](./b.md"), "the index links no page that is not committed");
         assert!(index.contains("| [001-first](../../specs/001-first.md) |") && index.contains("| `a` |"));
@@ -714,10 +726,10 @@ mod tests {
         assert_eq!(a, all["a.md"]);
         assert!(a.starts_with(spec_views::BANNER) && a.contains("## 001-first") && !a.contains("002-second"));
         assert!(view_in(t.path(), Some("b")).unwrap().contains("## 002-second"));
-        assert_eq!(view_in(t.path(), None).unwrap(), "a\tA\nb\tB\n");
+        assert_eq!(view_in(t.path(), None).unwrap(), "index\tSpecs (every spec, by group)\na\tA\nb\tB\n");
         let (code, e) = view_in(t.path(), Some("nowhere")).unwrap_err();
         assert!(code == 1 && e[0].contains("no group `nowhere`") && e[0].contains("a, b"), "{:?}", e);
-        assert_eq!(snapshot(&t).len(), 3, "a view writes nothing");
+        assert_eq!(snapshot(&t).len(), 2, "a view writes nothing");
         assert_eq!(cli(&["view".into(), "a".into(), "b".into()]), 2);
     }
 
@@ -735,44 +747,48 @@ mod tests {
         assert_eq!(run(&t, &["--check"]), 0);
     }
 
+    // Spec 094 §21.3, AC-37c: an index left by a branch made before the change is an orphan, as a group page is (spec 088 §4.3),
+    // whether it is current or was edited by hand; the compile removes it.
     #[test]
-    fn check_names_a_view_that_was_edited_by_hand_a_missing_view_and_a_page_nothing_writes() {
+    fn a_left_over_index_is_an_orphan_and_the_compile_removes_it() {
         let t = two();
         assert_eq!(run(&t, &[]), 0);
         let g = parse_groups(GROUPS).unwrap();
-        fs::write(t.path().join(TREE_DIR).join("index.md"), "edited by hand\n").unwrap();
-        fs::write(t.path().join(TREE_DIR).join("c.md"), "a page for a group that does not exist\n").unwrap();
-        let d = check(t.path(), &g, &built(&t));
-        assert_eq!(
-            d,
-            vec![
-                format!("{}/c.md is not something the compile writes (an orphan)", TREE_DIR),
-                format!("{}/index.md differs from a fresh render of the JSON beside it", TREE_DIR),
-            ]
-        );
-        fs::remove_file(t.path().join(TREE_DIR).join("index.md")).unwrap();
-        assert!(check(t.path(), &g, &built(&t)).contains(&format!("{}/index.md is missing", TREE_DIR)));
-        assert_eq!(run(&t, &["--check"]), 1);
-        assert_eq!(run(&t, &[]), 0, "a compile repairs all three");
-        assert_eq!(run(&t, &["--check"]), 0);
-        assert!(!t.path().join(TREE_DIR).join("c.md").exists());
+        let orphan = format!("{}/index.md is not something the compile writes (an orphan)", TREE_DIR);
+        for text in [view_in(t.path(), Some("index")).unwrap(), "edited by hand\n".to_string()] {
+            fs::write(t.path().join(TREE_DIR).join("index.md"), text).unwrap();
+            fs::write(t.path().join(TREE_DIR).join("c.md"), "a page for a group that does not exist\n").unwrap();
+            assert_eq!(check(t.path(), &g, &built(&t)), vec![format!("{}/c.md is not something the compile writes (an orphan)", TREE_DIR), orphan.clone()]);
+            assert_eq!(run(&t, &["--check"]), 1);
+            assert_eq!(run(&t, &[]), 0, "a compile removes both");
+            assert_eq!(run(&t, &["--check"]), 0);
+            assert!(!t.path().join(TREE_DIR).join("index.md").exists() && !t.path().join(TREE_DIR).join("c.md").exists());
+        }
     }
 
+    // Spec 094 §21.3, AC-37b: `delphi specs view index` prints the index the renderer makes from the committed JSON and the groups
+    // file alone, with the sources gone, and writes nothing; `delphi specs view` lists it.
     #[test]
-    fn the_views_are_rendered_from_the_json_alone_even_with_the_specs_gone() {
+    fn view_index_prints_the_index_from_the_json_alone_even_with_the_specs_gone() {
         let t = two();
         assert_eq!(run(&t, &[]), 0);
         let before = snapshot(&t);
         fs::remove_dir_all(t.path().join("specs")).unwrap();
-        // Read only the committed JSON and the groups, render, and get the committed views byte for byte.
         let g = parse_groups(&fs::read_to_string(t.path().join(GROUPS_FILE)).unwrap()).unwrap();
         let data: BTreeMap<String, String> = before.iter().filter_map(|(k, v)| k.strip_prefix("data/").and_then(|n| n.strip_suffix(".json")).map(|s| (s.to_string(), v.clone()))).collect();
         assert_eq!(data.len(), 2);
-        let views = render_views(&data, &g).unwrap();
-        for (name, text) in &views {
-            assert_eq!(&before[name], text, "{} is what the JSON renders to", name);
-        }
-        assert_eq!(views.len() + data.len(), before.len());
+        let index = view_in(t.path(), Some("index")).unwrap();
+        assert_eq!(index, spec_views::render(&parsed(&data).unwrap(), &g).unwrap()["index.md"], "byte for byte the renderer's index");
+        assert!(index.starts_with(spec_views::BANNER) && index.contains("| [001-first](../../specs/001-first.md) |") && index.contains("| [002-second]("));
+        assert!(view_in(t.path(), None).unwrap().starts_with("index\t"));
+        assert_eq!(snapshot(&t), before, "a view writes nothing");
+        assert!(render_views(&data, &g).unwrap().is_empty(), "no view is committed");
+    }
+
+    #[test]
+    fn no_group_may_be_called_index() {
+        let e = parse_groups("[[group]]\nid = \"index\"\ntitle = \"I\"\norder = 1\n").unwrap_err();
+        assert!(e.contains("`index`") && e.contains("prints the index"), "{e}");
     }
 
     #[test]
@@ -795,7 +811,7 @@ mod tests {
             assert!(at > label + 2 && at < close, "{:?} must be inside the labelled block", needle);
             assert_eq!(page.matches(needle).count(), 1);
         }
-        assert!(!s["index.md"].contains("SYSTEM:"), "the index carries no excerpt at all");
+        assert!(!view_in(t.path(), Some("index")).unwrap().contains("SYSTEM:"), "the index carries no excerpt at all");
     }
 
     /// Spec 088 §13.7 test 22, the guard on the real corpus: the repository's committed JSON rendered whole, and once without each

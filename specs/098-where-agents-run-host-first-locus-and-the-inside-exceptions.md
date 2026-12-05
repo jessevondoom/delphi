@@ -693,9 +693,9 @@ Including untrusted *sources* needs no change, since §7.5 already includes them
 
 **Total: about 21-30 hours**, plus review passes; the review put the whole at 30-40 h. S1 ships first, on its own. S2-S4 wait for the operator's second approval, given after S1's measure (§20.7 item 1).
 
+**Brought into scope on 2026-12-05 (§20.10):** D1 (recall through search, and operator-approved URLs) and D2 (trusted hosts in the org bundle), as slices S5-S7.
+
 **Deferred.**
-- **D1.** Recall through search and operator-approved URLs (Options C and D), each with its own red-team read.
-- **D2.** The operator's trusted hosts proposed into the team's org bundle, so Xenia carries them to teammates (023/027 authoring; the operator chooses what to publish).
 - **D3.** A tripwire card for a trusted host with disproved claims.
 
 ### 20.7 Acceptance criteria and measures
@@ -723,7 +723,7 @@ Including untrusted *sources* needs no change, since §7.5 already includes them
 
 ### 20.8 Decisions for the operator
 
-**Answered 2026-12-05: all six as recommended** (operator: "approve as recommended"). OD-1 trust once dropped; OD-2 two runs or three kept claims; OD-3 the relay may not answer; OD-4 rejected hosts' claims stop counting as origins, nothing retired; OD-5 `fetch = "observed"`, `reuse = "summary-only"`, `licence = "unknown"`; OD-6 recall through search deferred (D1).
+**Answered 2026-12-05: all six as recommended** (operator: "approve as recommended"). OD-1 trust once dropped; OD-2 two runs or three kept claims; OD-3 the relay may not answer; OD-4 rejected hosts' claims stop counting as origins, nothing retired; OD-5 `fetch = "observed"`, `reuse = "summary-only"`, `licence = "unknown"`; OD-6 recall through search deferred (D1), then **brought into scope by the operator later the same day** (§20.10).
 
 - **OD-1. Trust once.**
   - Recommended: drop it; `not now` covers it (§20.5 F).
@@ -811,3 +811,55 @@ Including untrusted *sources* needs no change, since §7.5 already includes them
    - R3's archive copy counts as an outbound request in the step and request tallies.
 
 **Approved by the operator on 2026-12-05, before this read; the read asked for no change to OD-1 to OD-6.**
+
+### 20.10 Scope added: D1 and D2 (operator, 2026-12-05)
+
+**The operator's words (verbatim):** "include D1 and D2 now, but keep D3 deferred. document the whole build plan but do not start until machine load has room. if it rises too high from building or tests, pause to give the other session priority."
+
+This reverses OD-6 and the deferral of D2. D3 stays deferred. The red-team read that §20.6 required for D1 is now a **gate on S5 and S6**: their design is read by another model family, with the full text, before either is built.
+
+**D1a. Recall through search (S5).**
+- **The scout names a page; the daemon writes the query.** The scout may ask for a page it remembers by naming a **title and a host**, never a URL. The daemon builds the query:
+  - the title, capped at 120 characters, letters, digits, spaces and basic punctuation only, inside quotes;
+  - plus `site:<host>`, with the host canonicalised and refused if it is a public suffix or an IP address.
+- **Filters before anything is sent.** The private-claim filter (§7.5 item 5) runs on the title before sending. A title that matches private knowledge-base text is refused, with no query sent.
+- **Logging and budget.** The query is logged in the search log with `purpose: recall`, and it costs a search step. At most `[research] recall_max` recall queries are allowed per run (default 3).
+- **No other way in.** A URL the recall search returns enters the observed set like any search result. Nothing else does.
+
+**D1b. Operator-approved URLs (S6).**
+- **The card.** At the end of a run, the URLs the scout asked for that no search returned (today listed as `not_observed`) are offered on one card of kind `fetch_request`, at most 10 URLs. Each URL is shown in full and in ASCII. Any URL with a query string, a fragment, or a path over 120 characters is marked and unticked by default. The card carries no page text.
+- **Approving.** The operator ticks the URLs to fetch. Answering follows R7: an operator keystroke only, bound to the card and to the exact URL list, single-use.
+- **The answer is typed, not free text.**
+  - Its shape is `{"choice": "approve", "selected": [<index>, …]}`: the indices of the ticked URLs in the card's snapshot list, in ascending order. `{"choice": "decline"}` declines.
+  - It goes through the app's existing `app.approval_resolve` path, bound to the card's payload hash (`resolve_bound`).
+  - The daemon checks three things: the hash matches the snapshot, every index is in range, and no index repeats. A selection that fails a check is refused whole.
+  - The card's payload carries both forms of each URL's host, raw and punycode, so the app's inert rendering (138a A2) can show both.
+- **Per-kind answers, checked by the daemon.** Today `app.approval_resolve` accepts only the fixed words allow / allow_similar / allow_session / deny. This amendment's slices make the daemon accept an answer schema for each card kind, checked in `resolve_bound`:
+  - `source` cards answer `{"choice": "trust" | "reject" | "not_now"}`. This lands with S2.
+  - `fetch_request` cards use the shape above. This lands with S6.
+
+  An answer whose kind or shape does not match its card is refused whole. These daemon changes belong to this amendment. The app's 138a slice only draws the card and sends the answer.
+- **The continuation.** Approval starts a continuation of the run (`topic_id`) whose observed set gains exactly the ticked URLs, each with provenance `operator:<card id>`. Each approved URL is fetched once, by the §20.9 P1 1 network check. A redirect is followed only to the same host.
+- **The rest.** Nothing is remembered beyond that continuation. A URL that was not ticked is never fetched.
+
+**D2. Trusted hosts in the org bundle (S7).**
+- **Format.** An org bundle may carry `sources/trusted-hosts.toml`: entries with `host`, `kind`, and optionally `block = true`. Every entry is **observed-only** (`fetch = "observed"` is implied and cannot be changed). Wildcards, public suffixes and shared-hosting suffixes fail `bundle validate`, under the same rules as R5.
+- **Authoring.** `delphi bundle sources hosts add <host>` copies an entry from the operator's own list into the bundle. Choosing what to publish is the operator's act (023 §2.1 publishing rules), and an entry the operator rejected may be published only as `block = true`.
+- **Install.** On install, a bundle's hosts join the trusted lists as an **org tier**, vouched by adding the bundle (024 §3.7). Precedence, highest first: the operator's block, the operator's trust, an org block, org trust, the shipped list. Removing the bundle removes its hosts.
+- **Display.** The status and the card show `trusted · vouched by <org>` for a host trusted at the org tier.
+
+**Acceptance criteria added.**
+
+13. A recall request whose title holds private knowledge-base text sends no query. A permitted one sends exactly `"<title>" site:<host>`, logged `purpose: recall`, and only its results become fetchable.
+14. A `fetch_request` card ticks no URL that has a query string. An approved URL is fetched once, by a continuation. A URL that was not ticked, and a redirect to another host, are never fetched. A replayed approval does nothing.
+15. A bundle whose `trusted-hosts.toml` contains a wildcard or a public suffix fails validate. On install, an org host is fetched only through the observed set. The operator's block beats the org's trust. Removing the bundle removes its hosts.
+
+**Slices added.**
+
+| Slice | What | Estimate |
+| :-- | :-- | :-- |
+| A1-S5 | D1a: recall through search (the daemon-built query, the filter, the cap, the log) | 4-6 h |
+| A1-S6 | D1b: the `fetch_request` card, the continuation with an observed set the operator approved; the app part through 138a | 8-11 h |
+| A1-S7 | D2: `sources/trusted-hosts.toml` in the bundle (schema, validate, authoring), the org tier in `trusted.rs`, precedence and display | 10-14 h |
+
+**Order.** S5 and S6 come after S1. Each waits for its red-team read, and S6 also waits for S3's answer channel. S7 comes after S3, since it reuses R5's host rules and the observed-only fetch. The whole plan, with hours, gates and the machine-load rule, is in `missions/2026-12-05-098-a1-build/build-plan.md`.
