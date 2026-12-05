@@ -26,7 +26,7 @@ A Council tests a **proposition** against falsifiable critique: is this spec rig
 
 ## Known weaknesses of this run
 
-- **Single family.** Every seat today is a Claude subagent. Delphi's own experiment (README, Status) found a single-family Panel reached the same decisions as a Council but escalated and objected far less. Counter-measures used: lens-bound seats with a duty to disagree, a dedicated pre-mortem seat, Option 0 always present. A cross-family seat (`ask_family`) needs the operator's yes to spend tokens; not used.
+- **Mostly one family.** Planned as all-Claude; the operator then approved other families mid-run. Final mix: Gemini divergence (G1-G3), a three-family Council (Claude, OpenAI, Gemini; the Gemini red-team came back empty) and an OpenAI pre-mortem. Daedalus, Odysseus, Prometheus and Hephaestus stages were Claude subagents, host-reported, unwitnessed. Delphi's own experiment found single-family Panels object far less, so their agreement is weak evidence.
 - **Market scan is web-sourced in one pass**, unvalidated.
 - **Goal ambiguity**: the brief records unknowns (commercial or not, team size, horizon) instead of guessing them; the panel turns them into operator questions.
 
