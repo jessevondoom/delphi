@@ -273,44 +273,50 @@
       "title": "Item 3: `delphi relink`"
     },
     {
+      "level": 4,
+      "line": 409,
+      "number": "23.2.5",
+      "title": "Console `/relink` (slice A11-S4: DEFERRED, not in this cut)"
+    },
+    {
       "level": 3,
-      "line": 407,
+      "line": 421,
       "number": "23.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 411,
+      "line": 425,
       "number": "23.4",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 422,
+      "line": 437,
       "number": "23.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 441,
+      "line": 464,
       "number": "23.6",
       "title": "Verification plan"
     },
     {
       "level": 3,
-      "line": 466,
+      "line": 494,
       "number": "23.7",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 473,
+      "line": 501,
       "number": "23.8",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 482,
+      "line": 524,
       "number": "23.9",
       "title": "Review"
     }
@@ -318,7 +324,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "aac24145f91dc0d8d024c96b0e75296ba0a3913a2a6f3d7d4b0ea40f7a4fa84b"
+    "sha256": "f559109628814a949e3a32711226cae1e5805eda926b43f11d9028acef7901db"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +337,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "aac24145f91dc0d8d024c96b0e75296ba0a3913a2a6f3d7d4b0ea40f7a4fa84b",
+    "sha256": "f559109628814a949e3a32711226cae1e5805eda926b43f11d9028acef7901db",
     "word": "approved"
   },
   "spec": {

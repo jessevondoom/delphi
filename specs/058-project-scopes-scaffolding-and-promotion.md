@@ -333,7 +333,7 @@ Research the operator asks for (the expand job, `specs/028` §10) is written whe
 
 ## 23. Amendment 058-A11: a moved project is reported, detected and relinked with `delphi relink` (PROPOSED, awaiting the operator)
 
-**Status: PROPOSED, awaiting the operator.** Not approved; no slice of it may be built until the operator approves it. Spec 058 stays approved with its original `approved_by`. Written by a builder agent on 2026-12-04 from the operator's request below; no Council or Panel has read it (§23.9).
+**Status: PROPOSED, awaiting the operator.** Not approved; no slice of it may be built until the operator approves it. Spec 058 stays approved with its original `approved_by`. Written by a builder agent on 2026-12-04 from the operator's request below; no Council or Panel has read it (§23.9). The operator answered OD-1 to OD-4 on 2026-12-04 (§23.8); answering them is not approving the amendment.
 
 **The operator's request (2026-12-04, verbatim):** "yes please plan 1&2 for now, and simplify the relink command. if you're in a registered workspace created with delphi project init it should be simple to type "delphi relink" in that folder after it's been moved"
 
@@ -383,7 +383,7 @@ The line, everywhere it is shown, is exactly: ``project <name> isn't at <old pat
    - When the path rule matches root R and the nearest marker sits deeper than R and is Moved or Copy, the marker wins (a moved child project inside a parent project); otherwise the path rule's most-specific root wins, as in §3.2 item 3.
 2. **Workspace selection reads it too.** When `home::resolve_workspace` finds no path match, it asks `placement`: a Moved or Copy marker whose id is registered in exactly one workspace selects that workspace (so the console opens where the project lives and shows the line). An id in several workspaces is `Ambiguous`, as today.
 3. **The CLI asks once.** When `delphi` or `delphi chat` starts in a Moved folder with a terminal on stdin and stdout, it prints one line before the console starts: `Project <name> was at <old path>; it is now here (<new path>, workspace <ws>). Relink it? [y/N]`. **y** runs the relink of §23.2.4 and continues into the project. **N** or Enter continues with home scope and records the decline in `<ws>/local/relink-declined.json` (id and new root), so the question is not asked again for that folder; the console still shows the line. Without a terminal it never asks and never relinks; it prints the line on stderr. A Copy never asks to relink: it prints the clone line.
-4. **Ask, not relink automatically.** Recommended because the marker is a file inside the folder, which a cloned or downloaded tree can carry, and relinking binds the project's memory to that folder; that is the operator's act (§3.1). Asking costs one keypress once per move.
+4. **Ask, not relink automatically** (decided, OD-1). Because the marker is a file inside the folder, which a cloned or downloaded tree can carry, and relinking binds the project's memory to that folder; that is the operator's act (§3.1). Asking costs one keypress once per move.
 5. **`project init` and `project register` say it.** In a Moved folder both stop with the line instead of "scaffold already present" or the clone-or-relink hint; in a Copy they print the clone line.
 
 #### 23.2.4 Item 3: `delphi relink`
@@ -404,9 +404,23 @@ delphi relink [--workspace <name>] [--home <dir>]
 
 It works the same for projects made by `project init` and by `project register`, since both write the marker (§23.1 item 1). A project with no marker (made before markers, or a path added by hand) is out of its reach; doctor names its fix (§23.2.2 item 6).
 
+A typed `delphi relink` never asks before it writes (decided, OD-3): typing it is the operator's decision, and steps 1 to 5 refuse every case it must not change.
+
+#### 23.2.5 Console `/relink` (slice A11-S4: DEFERRED, not in this cut)
+
+Agreed in principle by the operator (OD-4) and then deferred. It is written here so the slice can start without a new amendment once the operator calls it in. **Until then the console only shows the line naming `delphi relink`** (§23.2.2 item 4).
+
+1. **The command.** `/relink` in the console, typed by the operator, relinks the project of the console's folder at once, with no question (as OD-3 decided for the CLI). The status line's Moved notice then reads ``project <name> isn't at <old path>: type /relink (or run `delphi relink` in its new folder)``.
+2. **The method.** A new daemon method `projects.relink {cwd}`. It is console-only (`need_console`), like `projects.list`. It is refused on every other scope: narrator, relay, host (`delphi mcp`) and app. It is never offered as an MCP tool or to a seat, and it is added to the service tests' lists of methods a relay and the other scopes must not reach. The daemon takes the working directory only from the console's absolute `cwd` (a relative or unresolvable one is refused), never from a seat or a tool argument.
+3. **Same checks as the CLI.** The method and `delphi relink` call one function, which moves from `crates/delphi/src/home.rs` into a crate both reach (`delphi_engine::scope`, beside `placement`). It runs steps 1 to 5 of §23.2.4 unchanged: it refuses a missing or invalid marker, an id in no workspace, a copy, and another project at the folder. The daemon serves one workspace, so an id registered only in another workspace, or in several, is refused with ``project <name> is registered in workspace <ws>: run `delphi relink --workspace <ws>` in this folder``. It never relinks in a workspace other than its own.
+4. **What it says.** On success the console shows the same line as the CLI (workspace, old path, new path). It then restarts into the project the way a `/projects` switch does (§15 item 2), so the new session resolves to the relinked project. A console that cannot restart itself says to start `delphi chat` again. A refusal is shown as the CLI's message.
+5. **Reduce motion.** Nothing in it animates. If a wait indicator is ever shown while the method runs, it takes `spinner` and `stillMotion` from `ui/src/motion.ts`, and `ui/test/reduce-motion.test.ts` covers it.
+6. **Logged.** The daemon writes `project.relinked {project_id, old_root, new_root, by: "console"}` to the workspace's error log (`specs/039`). A refusal writes `project.relink_refused` with the reason.
+7. **Review.** It is a new mutating daemon method, so it needs a red-team read before its slice is built (§23.9).
+
 ### 23.3 Authority
 
-058-A11 adds no authority. A marker can now produce a diagnostic, a narrower scope (fail closed instead of the default project) and a question to the operator; it can never make a folder resolve to a project whose recorded root is elsewhere. Only a relink, which the operator runs, re-points a project, and it refuses a copy. `delphi relink` is a CLI command only: no MCP tool, no daemon method, no relay route, so no agent tool gains it. The marker is read as data (size-bounded, schema-checked, never followed through a link) and its contents are shown only as the cleaned id. The app's new lines read only the operator's own registry under the home.
+058-A11 adds no authority. A marker can now produce a diagnostic, a narrower scope (fail closed instead of the default project) and a question to the operator; it can never make a folder resolve to a project whose recorded root is elsewhere. Only a relink, which the operator runs, re-points a project, and it refuses a copy. In this cut `delphi relink` is a CLI command only: no MCP tool, no daemon method, no relay route, so no agent tool gains it. The deferred A11-S4 adds one daemon method, `projects.relink`, for the operator's console only (§23.2.5 item 2). It is refused on every other scope, it is never an MCP tool or a seat's tool, and it runs the same refusals as the CLI, so it is not new authority for agents. Because it is a new mutating method, it gets a red-team read before it is built. The marker is read as data (size-bounded, schema-checked, never followed through a link) and its contents are shown only as the cleaned id. The app's new lines read only the operator's own registry under the home.
 
 ### 23.4 Slices
 
@@ -415,9 +429,10 @@ It works the same for projects made by `project init` and by `project register`,
 | A11-S0 | (this amendment) | this file, `compiled/` | (docs) | 0.5 | none | operator approval |
 | A11-S1 | AC-1 to AC-6 | `crates/delphi-engine/src/scope.rs` (`placement`, the line), `crates/delphi-engine/src/mcp_project.rs`, `crates/delphi-engine/src/mcp_host.rs`, `crates/delphi-engine/src/boot.rs`, `crates/delphi-engine/src/service.rs` (`projects.list`), `crates/delphi/src/doctor.rs`, `crates/delphi-core/src/workspaces.rs`, `app/src/workspaces.ts`, `ui/src/app.tsx` (`/projects`) | 250-320 | 3 | A11-S0 | none |
 | A11-S2 | AC-7 to AC-11 | `crates/delphi-engine/src/scope.rs` (`resolve`), `crates/delphi/src/home.rs` (`resolve_workspace`), `crates/delphi/src/chat.rs` (the question, `project_notice`), `crates/delphi/src/project.rs` (init, register), `ui/src/screen.ts`, golden screens under `ui/test/` | 200-280 | 2.5 | A11-S1 | OD-1, OD-2 |
-| A11-S3 | AC-12 to AC-16 | `crates/delphi/src/project.rs` (`relink` short form, copy check in the long form), `crates/delphi/src/home.rs`, `crates/delphi/src/main.rs` (`CMDS`), `docs/reference/cli.md`, `docs/reference/delphi.1`, `crates/delphi/tests/cli.rs` | 150-220 | 2 | A11-S1 (`placement`) | OD-3 |
+| A11-S3 | AC-12 to AC-16 | `crates/delphi/src/project.rs` (`relink` short form, copy check in the long form), `crates/delphi/src/home.rs`, `crates/delphi/src/main.rs` (`CMDS`), `docs/reference/cli.md`, `docs/reference/delphi.1`, `crates/delphi/tests/cli.rs` | 150-220 | 2 | A11-S1 (`placement`) | none (OD-3 decided) |
+| A11-S4 (**DEFERRED**, not in this cut) | AC-17 to AC-21 | `crates/delphi-engine/src/scope.rs` (the shared relink function, moved from `crates/delphi/src/home.rs`), `crates/delphi-engine/src/service.rs` (`projects.relink`, the scope lists in its tests), `crates/delphi/src/project.rs` (calls the moved function), `ui/src/app.tsx` (`/relink`, its completion and help), `ui/src/screen.ts` (the notice), `ui/test/relink.test.ts` | 180-250 | 2.5 | A11-S3 | the operator calling it in (OD-4); a red-team read |
 
-Total about 8 hours (S1 to S3 about 7.5, within the 6 to 9 asked). Same-spec slices; each its own commit, trailer and tracker file (`missions/2026-10-23-foundational-design/tracker/058/A11-S<n>.md`), written when its state changes. No gate-changing path.
+**In this cut:** S0 to S3, about 8 hours (S1 to S3 about 7.5, within the 6 to 9 asked). **Deferred:** A11-S4, about 2.5 hours more, not counted in that total. Same-spec slices; each its own commit, trailer and tracker file (`missions/2026-10-23-foundational-design/tracker/058/A11-S<n>.md`), written when its state changes. No gate-changing path.
 
 ### 23.5 Acceptance criteria
 
@@ -436,7 +451,15 @@ Total about 8 hours (S1 to S3 about 7.5, within the 6 to 9 asked). Same-spec sli
 13. **AC-13.** It refuses, with the messages of §23.2.4 and exit 2: no marker; an invalid marker; an id in no workspace; an id in several workspaces without `--workspace` (and succeeds with it); another project at the folder.
 14. **AC-14.** It refuses a copy (old root still holds the same marker), and `delphi project relink <id> <path>` refuses it too; neither registry changes.
 15. **AC-15.** Run where the project is already registered, it changes nothing and exits 0.
-16. **AC-16.** `relink` is in `CMDS`, `docs/reference/cli.md` and `delphi.1` are regenerated, and no MCP tool or daemon method named relink exists (the `mcp_host` tool-list test and the daemon's method lists gain no relink entry).
+16. **AC-16.** `relink` is in `CMDS`, `docs/reference/cli.md` and `delphi.1` are regenerated, and S3 adds no MCP tool or daemon method named relink (the `mcp_host` tool-list test and the daemon's method lists gain no relink entry).
+
+Deferred with A11-S4 (§23.2.5); they bind only when that slice is built:
+
+17. **AC-17.** `projects.relink` is refused on the narrator, relay, host and app scopes. It is absent from the MCP tool list. It is listed in the service tests' lists of methods those scopes must not reach.
+18. **AC-18.** From the console, `projects.relink` relinks a moved project with the same result and message as `delphi relink`. A relative or unresolvable `cwd` is refused.
+19. **AC-19.** It refuses, with the CLI's messages and no registry change: a missing marker, an invalid marker, an id in no workspace, an id in another workspace or in several, a copy, and another project at the folder.
+20. **AC-20.** `/relink` in the console calls the method once, shows its line, and restarts into the project when the console can restart (otherwise it says to start `delphi chat`). Until S4 is built, the Moved notice names only `delphi relink`.
+21. **AC-21.** `/relink` adds no clock: `ui/test/reduce-motion.test.ts` passes with it in the screen.
 
 ### 23.6 Verification plan
 
@@ -460,6 +483,11 @@ Each test names its criterion (`specs/058 A11 AC-n`), per `specs/133` §2.1.
 | AC-14 | `crates/delphi/tests/cli.rs`: `relink_refuses_a_copy_short_and_long_form` |
 | AC-15 | `crates/delphi/tests/cli.rs`: `relink_in_place_changes_nothing` |
 | AC-16 | `cargo test -p delphi --test docs`; the existing tool-list assertion in `mcp_host` tests |
+| AC-17 (deferred) | `delphi_engine::service::tests::projects_relink_is_console_only`; the relay and scope method lists in `service.rs` tests |
+| AC-18 (deferred) | `delphi_engine::service::tests::projects_relink_matches_the_cli` |
+| AC-19 (deferred) | `delphi_engine::scope::tests::relink_refusals_are_shared_by_cli_and_console` |
+| AC-20 (deferred) | `ui/test/relink.test.ts` |
+| AC-21 (deferred) | `ui/test/reduce-motion.test.ts` |
 
 Every CLI test runs with `--home <tmpdir>`.
 
@@ -472,13 +500,27 @@ Every CLI test runs with `--home <tmpdir>`.
 
 ### 23.8 Decisions for the operator
 
-| OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
-| :-- | :-- | :-- | :-- | :-- |
-| OD-1 | When a folder is a moved project, should Delphi relink it automatically, or ask first? | Ask once on a terminal (y relinks, N is remembered for that folder); never relink without a terminal. A copy is never relinked. | proposed: yes | A11-S2 |
-| OD-2 | Until it is relinked, should a moved project's folder fail closed to home scope only, or keep falling to the `default` project as today? | Fail closed (home only), so its learning does not land in the default project's layer. | proposed: yes | A11-S2 |
-| OD-3 | Should `delphi relink` ask "relink? [y/N]" before it writes, or relink at once and print what it changed? | Relink at once and print workspace, old path and new path: typing the command is the operator's decision, and it refuses a copy. | proposed: yes | A11-S3 |
-| OD-4 | Should the console offer the relink itself (a `/relink` command through a new console-only daemon method), or only show the line naming `delphi relink`? | Only the line in this cut; a console method is a new mutating method and can follow in its own amendment. | proposed: yes | none |
+None open. The operator answered all four on 2026-12-04, in two messages quoted verbatim:
+
+- "1. yes please. 2. 2. your recommendations is correct. 3. no if it's typed just do it. 4. YES"
+- "though we can defer the console relink for a minute"
+
+**Decided:**
+
+- **OD-1: ask first (as recommended).** When a folder is a moved project, Delphi asks once at a terminal. y relinks; N is remembered for that folder. It never relinks without a terminal, and it never relinks a copy (§23.2.3 items 3 and 4).
+- **OD-2: fail closed (as recommended).** Until it is relinked, a moved project's folder gets home scope only, not the `default` project (§23.2.3 item 1).
+- **OD-3: a typed `delphi relink` just does it.** No prompt; it prints the workspace, the old path and the new path (§23.2.4).
+- **OD-4: yes in principle, deferred.** The operator first answered "4. YES", against the recommendation of only showing the line, then deferred it: "though we can defer the console relink for a minute". A console `/relink` through a console-only daemon method is written as A11-S4 (§23.2.5) and marked DEFERRED, not in this cut. Until it is called in, the console shows the line naming `delphi relink`.
+
+The questions as they were put:
+
+| OD | Question | Recommendation given | Answer |
+| :-- | :-- | :-- | :-- |
+| OD-1 | When a folder is a moved project, should Delphi relink it automatically, or ask first? | Ask once on a terminal (y relinks, N is remembered for that folder); never relink without a terminal. A copy is never relinked. | as recommended |
+| OD-2 | Until it is relinked, should a moved project's folder fail closed to home scope only, or keep falling to the `default` project as today? | Fail closed (home only), so its learning does not land in the default project's layer. | as recommended |
+| OD-3 | Should `delphi relink` ask "relink? [y/N]" before it writes, or relink at once and print what it changed? | Relink at once and print workspace, old path and new path. | relink at once |
+| OD-4 | Should the console offer the relink itself (a `/relink` command through a new console-only daemon method), or only show the line naming `delphi relink`? | Only the line in this cut. | yes in principle; deferred (A11-S4) |
 
 ### 23.9 Review
 
-None yet. Before approval, per `specs/133` §2.3 rule 5: a Council or witnessed Panel with Strategist and Red-Team seats, cited in `reviewed_by`. The red-team question to put: can a marker placed in a folder (a cloned repository, a download) make Delphi bind a project's memory to that folder without the operator's keypress?
+None yet. Before approval, per `specs/133` §2.3 rule 5: a Council or witnessed Panel with Strategist and Red-Team seats, cited in `reviewed_by`. The red-team question to put: can a marker placed in a folder (a cloned repository, a download) make Delphi bind a project's memory to that folder without the operator's keypress? The deferred A11-S4 adds a mutating daemon method (`projects.relink`), so before that slice is built it needs a red-team read of its own. The question to put: can any caller other than the operator's console reach it, or make it relink outside its workspace or relink a copy?
