@@ -4,6 +4,7 @@ title: "001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
 author: architect
 timestamp: 2026-10-23T07:48:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002
+approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05)   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
