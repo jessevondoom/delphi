@@ -4,157 +4,223 @@
   "outline": [
     {
       "level": 1,
-      "line": 15,
+      "line": 16,
       "number": null,
       "title": "Spec 001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
     },
     {
       "level": 2,
-      "line": 19,
+      "line": 22,
       "number": "1",
       "title": "Scope & Objectives"
     },
     {
       "level": 3,
-      "line": 27,
+      "line": 30,
       "number": "1.1",
       "title": "Non-Goals"
     },
     {
       "level": 3,
-      "line": 31,
+      "line": 34,
       "number": "1.2",
       "title": "Phase Mapping (what approval of this spec authorizes)"
     },
     {
       "level": 3,
-      "line": 39,
+      "line": 42,
       "number": "1.3",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 45,
+      "line": 48,
       "number": "2",
       "title": "Declarative Agent Manifest Schema (`agents/<role>/AGENT.md`)"
     },
     {
       "level": 3,
-      "line": 49,
+      "line": 52,
       "number": "2.1",
       "title": "YAML Frontmatter Contract"
     },
     {
       "level": 3,
-      "line": 66,
+      "line": 69,
       "number": "2.2",
       "title": "Runtime Enforcement Invariants"
     },
     {
       "level": 3,
-      "line": 87,
+      "line": 90,
       "number": "2.3",
       "title": "Overrides & Ratification"
     },
     {
       "level": 2,
-      "line": 95,
+      "line": 98,
       "number": "3",
       "title": "Progressive-Disclosure Skill Package Schema (`skills/<skill-name>/`)"
     },
     {
       "level": 3,
-      "line": 109,
+      "line": 112,
       "number": "3.1",
       "title": "`SKILL.md` Frontmatter Schema"
     },
     {
       "level": 2,
-      "line": 135,
+      "line": 138,
       "number": "4",
       "title": "Structured Handoff Envelope (`HandoffEnvelope`)"
     },
     {
       "level": 2,
-      "line": 189,
+      "line": 192,
       "number": "5",
       "title": "Provenance & Information Flow Control (IFC) Frontmatter Schema"
     },
     {
       "level": 3,
-      "line": 212,
+      "line": 215,
       "number": "5.1",
       "title": "Provenance Model (`[H-004]` / `[REV-SEC-01]`)"
     },
     {
       "level": 3,
-      "line": 233,
+      "line": 236,
       "number": "5.2",
       "title": "Taint-Gated Tools (`[H-004]` applied to actions)"
     },
     {
       "level": 2,
-      "line": 246,
+      "line": 249,
       "number": "6",
       "title": "Canonical Roles & Theme Packs (D-17)"
     },
     {
       "level": 3,
-      "line": 248,
+      "line": 251,
       "number": "6.1",
       "title": "Canonical Roles"
     },
     {
       "level": 3,
-      "line": 251,
+      "line": 254,
       "number": "6.2",
       "title": "Theme Pack Format"
     },
     {
       "level": 3,
-      "line": 260,
+      "line": 263,
       "number": "6.3",
       "title": "Where Themes Appear"
     },
     {
       "level": 3,
-      "line": 264,
+      "line": 267,
       "number": "6.4",
       "title": "Safety Rules (themes are prompt input)"
     },
     {
       "level": 3,
-      "line": 269,
+      "line": 272,
       "number": "6.5",
       "title": "Creating a Theme (`delphi theme new <name>`)"
     },
     {
       "level": 2,
-      "line": 275,
+      "line": 278,
       "number": null,
       "title": "6A. Amendment 001-A1: Operator Scope (D-20; approved by the operator 2026-10-23 after Council 003)"
     },
     {
       "level": 2,
-      "line": 281,
+      "line": 284,
       "number": null,
       "title": "6B. Amendment 001-A2: Project Read Root & Per-Scope Heuristics (Council 004; approved under the operator's pre-authorization 2026-10-23)"
     },
     {
       "level": 2,
-      "line": 287,
+      "line": 290,
       "number": null,
       "title": "6C. Amendment 001-A4: Taint Containment Across Missions (council 013 D8; approved by the operator 2026-10-30)"
     },
     {
       "level": 2,
-      "line": 294,
+      "line": 297,
       "number": null,
       "title": "6D. Amendment 001-A5: Rename Canonical Role ID `integrator` to `messenger` (approved by the operator 2026-11-01)"
     },
     {
       "level": 2,
-      "line": 299,
+      "line": 302,
+      "number": null,
+      "title": "6E. Amendment 001-A6 (approved 2026-12-05): every message between agents travels in a messenger envelope, and the messenger is shown only for messages from agents the receiver does not control"
+    },
+    {
+      "level": 3,
+      "line": 315,
+      "number": null,
+      "title": "6E.1 What exists today"
+    },
+    {
+      "level": 3,
+      "line": 321,
+      "number": null,
+      "title": "6E.2 The envelope and its two kinds of route"
+    },
+    {
+      "level": 3,
+      "line": 362,
+      "number": null,
+      "title": "6E.3 Delivery"
+    },
+    {
+      "level": 3,
+      "line": 369,
+      "number": null,
+      "title": "6E.4 Display"
+    },
+    {
+      "level": 3,
+      "line": 382,
+      "number": null,
+      "title": "6E.5 Authority"
+    },
+    {
+      "level": 3,
+      "line": 389,
+      "number": null,
+      "title": "6E.6 Host-agent guidance"
+    },
+    {
+      "level": 3,
+      "line": 396,
+      "number": null,
+      "title": "6E.7 Decisions"
+    },
+    {
+      "level": 3,
+      "line": 419,
+      "number": null,
+      "title": "6E.8 Acceptance criteria (each mapped to its test, spec 133)"
+    },
+    {
+      "level": 3,
+      "line": 437,
+      "number": null,
+      "title": "6E.9 Slices (approved 2026-12-05; each may be claimed once this text is on `main`)"
+    },
+    {
+      "level": 3,
+      "line": 450,
+      "number": null,
+      "title": "6E.10 Not verified"
+    },
+    {
+      "level": 2,
+      "line": 454,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -162,7 +228,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "04a971e5973eb9dd7fd18d71ef3973372dd6c5ab55934dcd3a9751471d5a28f9"
+    "sha256": "7cbc630e554bbfc5e0fcf4b771971bebbb5259d61f98633d39a39c473ef039f3"
   },
   "source_status_at_hash": {
     "line": {
@@ -175,7 +241,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "04a971e5973eb9dd7fd18d71ef3973372dd6c5ab55934dcd3a9751471d5a28f9",
+    "sha256": "7cbc630e554bbfc5e0fcf4b771971bebbb5259d61f98633d39a39c473ef039f3",
     "word": "approved"
   },
   "spec": {
@@ -190,10 +256,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1277,
-      "end_line": 25,
-      "line": 20,
-      "start": 786
+      "end": 1772,
+      "end_line": 28,
+      "line": 23,
+      "start": 1281
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }

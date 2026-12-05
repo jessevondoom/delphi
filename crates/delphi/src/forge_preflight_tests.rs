@@ -263,6 +263,44 @@ fn ac60_dirty_fails_with_sync_and_behind_passes_with_the_note() {
 }
 
 #[test]
+fn p7_a_merged_or_closed_pull_request_says_so_and_unknown_waits() {
+    // Found on P7's first live run: #1010 merged between `gh pr list` and preflight; `merge-state` passed as `UNKNOWN` and the
+    // top-level next was the bare refusal "it is merged, not open (builder)", which names no command.
+    let f = ready();
+    f.pr.borrow_mut().state = "MERGED".into();
+    f.pr.borrow_mut().labels.clear();
+    let r = go(&f, &mut script("UNKNOWN", &one_commit()));
+    let m = get(&r, "merge-state");
+    assert_eq!(m.state, State::Fail, "{}", r.text());
+    let n = r.next();
+    assert_eq!((n.run.as_deref(), n.who), (Some("delphi merge cleanup 7"), "operator"), "a next naming `delphi merge` is the operator's");
+    assert!(n.say.contains("already merged"));
+    let d = get(&r, "dry-run");
+    assert_eq!((d.state, d.detail.as_str()), (State::Note, "not judged: #7 is not open"), "never `would merge it`: {}", r.text());
+    assert_eq!((r.verdict(), r.code()), ("blocked", 1));
+    // Even when an earlier check fails, a merged pull request's next is that it is merged.
+    f.pr.borrow_mut().base_ref = "spec/x".into();
+    let mut s = script("UNKNOWN", &one_commit());
+    s.answers.push(("pr list --state open --head spec/x", "[]".into()));
+    assert!(go(&f, &mut s).next().say.contains("already merged"));
+
+    let f = ready();
+    f.pr.borrow_mut().state = "CLOSED".into();
+    let r = go(&f, &mut script("UNKNOWN", &one_commit()));
+    let n = r.next();
+    assert_eq!((n.run, n.who), (None, "operator"));
+    assert!(n.say.contains("is closed, not merged") && n.say.contains("gh pr reopen 7"), "{}", n.say);
+
+    // Open and `UNKNOWN`: a wait to run preflight again, said once (not again by dry-run), never `ok`.
+    let f = ready();
+    f.pr.borrow_mut().mergeable = "UNKNOWN".into();
+    let r = go(&f, &mut script("UNKNOWN", &one_commit()));
+    assert_eq!(get(&r, "merge-state").state, State::Wait, "{}", r.text());
+    assert_eq!(get(&r, "dry-run").state, State::Ok, "{}", r.text());
+    assert_eq!((r.verdict(), r.code(), r.next().run.as_deref()), ("waiting", 3, Some("delphi forge preflight 7")));
+}
+
+#[test]
 fn ac60_no_checks_on_a_dirty_head_sends_to_sync_and_on_a_draft_to_ready() {
     let mut f = ready();
     f.checks.clear();

@@ -6,7 +6,7 @@
 //! tier of `specs/001` §3), so each task in a role's case file is scored against every skill on that role's list by the words
 //! they share, and the expected skill must score strictly highest. This is the offline half of the
 //! `dev/skill_trigger_eval.py` method. The other half asks a model the same question with the same cases
-//! (`python3 -I dev/skill_trigger_eval.py trigger <scratch dir> --role architect`); it spends model calls and no test runs it.
+//! (`python3 -I dev/skill_trigger_eval.py trigger <scratch dir> --role architect --budget-tokens N --yes`); it spends model calls and no test runs it.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

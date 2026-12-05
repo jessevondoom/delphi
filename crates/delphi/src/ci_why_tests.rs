@@ -1,6 +1,7 @@
 //! AC-65 and AC-66 (spec 135 §15.7) against recorded `gh` answers: the jobs, annotations and run views under
 //! `tests/fixtures/ci_why/` were recorded from real runs of this repository (45201057620 starved, 47162102195 timed out,
-//! 47146102213 a test failure, 47262176303 a `cargo deny` failure; the two first as of their first attempt), the JUnit
+//! 47146102213 a test failure, 47262176303 a `cargo deny` failure, 47525641489 GitHub's artifact service timing out; the two
+//! first as of their first attempt), the JUnit
 //! report is the failing run's own, cut down; the flaky report and the status pages are written in the shapes those
 //! services give. Nothing here calls GitHub or the status page.
 
@@ -335,6 +336,30 @@ fn a_failure_with_no_test_names_its_step_and_first_error_line() {
     assert_eq!(ff["assertion"], "error[yanked]: detected yanked crate (try `cargo update -p pin-project-lite`)");
     assert_eq!(v["next"]["run"], "gh run view 47262176303 --log-failed");
     assert_eq!(first_error(&fx("deny_log.txt"), "ci-gate").as_deref(), Some("##[error]Process completed with exit code 1."));
+}
+
+#[test]
+fn githubs_artifact_service_timing_out_is_a_failure_to_rerun_not_to_read_against_the_diff() {
+    // 47525641489 (spec 135 P7, the live run on a red `main`): `macos build` failed at "Hand the archive to the test jobs"
+    // because `CreateArtifact` timed out five times; the first live `next` said to read the log against the diff.
+    let home = tempfile::tempdir().unwrap();
+    let mut gh = FakeGh::default()
+        .recorded(47525641489, "artifact")
+        .on("api repos/{owner}/{repo}/check-runs/145691517616/annotations", &fx("artifact_annotations.json"))
+        .on("run view 47525641489 --log-failed", &fx("artifact_log.txt"));
+    let o = judge(&mut gh, &mut NoRequest, true, home.path(), end() + 3600, "47525641489", None);
+    let v = verdict(&o);
+    assert_eq!((o.code, v["class"].as_str()), (0, Some("failure")), "{v}");
+    let ff = &v["first_failure"];
+    assert_eq!((ff["job"].as_str(), ff["step"].as_str(), ff["test"].as_str()), (Some("macos build"), Some("Hand the archive to the test jobs"), None));
+    assert!(ff["assertion"].as_str().unwrap().starts_with("##[error]Failed to CreateArtifact"), "{ff}");
+    assert_eq!(v["next"]["run"], "gh run rerun 47525641489 --failed");
+    assert!(v["next"]["say"].as_str().unwrap().contains("GitHub's artifact service did not answer"));
+    assert!(v["evidence"].as_array().unwrap().iter().any(|e| e.as_str().unwrap().contains("not the code")));
+    // A plain step failure is still read against the diff (the rule is GitHub's service lines only).
+    assert!(service_error("Failed to FinalizeArtifact: Request timeout: /twirp/github.actions.results.api.v1.ArtifactService/FinalizeArtifact"));
+    assert!(!service_error("error[yanked]: detected yanked crate (try `cargo update -p pin-project-lite`)"));
+    assert!(!service_error("##[error]Process completed with exit code 1."));
 }
 
 #[test]

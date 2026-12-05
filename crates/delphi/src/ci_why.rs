@@ -22,6 +22,10 @@ pub const DEFAULT_RUNS: usize = 20;
 const QUEUED_TOO_LONG: i64 = 15 * 60;
 const NOT_ACQUIRED: &str = "was not acquired by Runner";
 const TIMED_OUT: &str = "exceeded the maximum execution time";
+/// GitHub's own artifact and cache services failing a step (`actions/upload-artifact` timing out on `CreateArtifact`): not the
+/// code. Found on the first live run of `ci why` on a red `main` (47525641489, spec 135 P7), where `next` said to read the log
+/// against the diff.
+const SERVICE_ERRORS: [&str; 3] = ["/twirp/github.actions.", "Failed to CreateArtifact", "Failed to FinalizeArtifact"];
 /// Actions run ids are ten digits or more; no pull request here comes near this, so a number above it is a run.
 const RUN_ID_MIN: u64 = 1_000_000;
 /// Jobs whose failure only reports another job's (`ci-gate` fails when any job did).
@@ -441,9 +445,22 @@ fn judge_attempt(env: &mut Env, id: u64, attempt: Option<u64>, pr: Option<&PrCtx
         return Ok(v);
     }
     ff.assertion = if run.attempt == latest { first_error(&env.gh.gh(&args(&["run", "view", &id.to_string(), "--log-failed"]))?, &job.name) } else { None }.or_else(|| notes.first().map(|n| clean(n, 300))).unwrap_or_else(|| "no error line found".into());
-    let mut v = Verdict::new(&run, "failure", evidence, Next::builder(Some(format!("gh run view {id} --log-failed")), format!("{} failed{}: read it against the diff", job.name, ff.step.as_ref().map(|s| format!(" at step {s}")).unwrap_or_default())));
+    let at = ff.step.as_ref().map(|s| format!(" at step {s}")).unwrap_or_default();
+    if service_error(&ff.assertion) || notes.iter().any(|n| service_error(n)) {
+        evidence.push("the error is GitHub's own artifact or cache service not answering (`/twirp/github.actions.`), not the code".into());
+        let say = format!("{} failed{at} because GitHub's artifact service did not answer: rerun the failed jobs once; if it fails the same way again it is GitHub's, so wait and run `delphi ci why {id}` again for the status page", job.name);
+        let mut v = Verdict::new(&run, "failure", evidence, Next::builder(Some(rerun), say));
+        v.first_failure = Some(ff);
+        return Ok(v);
+    }
+    let mut v = Verdict::new(&run, "failure", evidence, Next::builder(Some(format!("gh run view {id} --log-failed")), format!("{} failed{at}: read it against the diff", job.name)));
     v.first_failure = Some(ff);
     Ok(v)
+}
+
+/// A line that is one of GitHub's own services failing ([`SERVICE_ERRORS`]).
+pub fn service_error(line: &str) -> bool {
+    SERVICE_ERRORS.iter().any(|m| line.contains(m))
 }
 
 /// The failure-level notes GitHub left on a job (`GET /repos/{owner}/{repo}/check-runs/<job>/annotations`).

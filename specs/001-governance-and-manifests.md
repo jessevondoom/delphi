@@ -4,6 +4,7 @@ title: "001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
 author: architect
 timestamp: 2026-10-23T07:48:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002
+approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05)   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -15,6 +16,8 @@ tags: [spec]
 # Spec 001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas
 
 > **Outside amendments:** from the bundle set (ratified 2026-10-25, `specs/022` §5): §5.1 gate (bundle add approves behavior files), §2.2 `@bundle/` paths, §2.3 precedence and `execute: ["org-context"]`, §5 `summary`/`domain` fields. Live in `specs/022` §5 and `specs/024`.
+
+> **Amendment 001-A6 (§6E) is approved.** Approved by the operator on 2026-12-05 ("for 138b and 1015 follow the current recommendations"), with every open question decided as recommended (§6E.7). Its slices (§6E.9) may be claimed and built once this text is on `main`. The rest of this spec keeps its approval.
 
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
@@ -295,6 +298,158 @@ roles:                                                              # exactly th
 > This amendment is part of the approved spec:
 > - Canonical role ID `integrator` is renamed to `messenger` across manifests (`agents/messenger/AGENT.md`), private memory paths (`memory/agents/messenger/`), frontmatter schemas, and theme mappings.
 > - Role scope, permissions, counterweights, and authorized skills remain unchanged.
+
+## 6E. Amendment 001-A6 (approved 2026-12-05): every message between agents travels in a messenger envelope, and the messenger is shown only for messages from agents the receiver does not control
+
+**Status: approved.** Approved by the operator on 2026-12-05, in a host session, in the words "for 138b and 1015 follow the current recommendations" (relayed to the builder by the orchestrator session that holds the operator's turn; the recommendation it refers to was this section as drafted, approved, with the optional Panel not run). Every open question of §6E.7 is decided as recommended. Spec 001 keeps its approval (its `status:` line, approved by the operator on 2026-10-23 after Council 002). Written by a builder agent on 2026-12-05 and revised the same day at the operator's request; the operator has not read it line by line and no Council or Panel has. The operator's messages below are the **request** for it; the approval is the sentence above. Verbatim, in order, except that each theme name the operator typed is replaced by its role ID in square brackets (§6.1; `delphi lint` refuses theme names outside `themes/`). The unaltered words are in the pull request that adds this section.
+
+1. "one minor addition to the protocol — let's think of @[messenger] as the agent and also conduit for messages between threads. since we'd @[messenger] for speaking with APIs off the machine let's add a rule that the message from another thread should be highlighted with the name/role of the messenger when those messages come up in the terminal. build consistency and reinforce agent roles even when they do not engage an LLM"
+2. "as [orchestrator] spawns subagents they should leverage [messenger] this way. this feels like a core orchestration level-up"
+3. (on reading the first draft of this section, asking whether a pull request opened by the orchestrator's own subagent counts as cross-thread) "1014 is one of your own subagents, yeah? are you counting those as cross-thread communications? i would have expected to only see [messenger] if it ws coming from an agent you don't directly control"
+4. "yes please ammend 1015"
+
+Messages 1 and 3 name the `messenger` role by its display name in the operator's theme; message 2 names the `orchestrator` and the `messenger` the same way. Message 3 narrows message 1: the messenger is shown only for a message from an agent the receiving side does not directly control. Message 2 then means: a subagent the orchestrator spawns uses the messenger when it messages another session, not when it reports to its own orchestrator.
+
+**Why spec 001 owns it.** §4 owns the `HandoffEnvelope` (`crates/delphi-engine/src/handoff.rs`, `schemas/handoff-envelope.schema.json`), the one typed contract for traffic between agents; §6 owns role IDs, theme display (§6.3) and, since 001-A5 (§6D), the `messenger` role itself. The messenger envelope wraps §4's envelope and the other agent-to-agent payloads, and its display line is a §6.3 theme surface, so all of it is this spec's. It cites, and does not change: `specs/062` §6 and 062-A1 §6.5 (bounded `request_help` for hosts, the answer signed by its author), `specs/041` §4 and §5.6 (the registry, the router, `dispatch_agent`, `request_help` for Delphi's own agents), `specs/107` (the orchestrator's briefing and hand-on), `specs/135` §16.2 item 3 (135-A2's closed provenance tags), the cross-session coordination skill proposed in PR #1009 as a further amendment to spec 135 (not on `main` when this was written), `specs/058` R8 (§23) and `specs/146` §2.4 (the full-screen console is frozen).
+
+### 6E.1 What exists today
+
+1. A dispatch from the orchestrator (`dispatch_agent`) builds a `HandoffEnvelope` and logs it as `handoff.sent` (`engine.rs`). The result comes back to the orchestrator as the dispatched span's text, with no envelope, no author record beyond the span and no hash.
+2. `request_help` (041 §5.6, 062 §6) and its answer, `handoff_put`/`handoff_get` (062 §8.1), and the forge's coordination notes (135 §16.3) each carry their own shape. None names a carrier, and none is checked for change between writer and reader.
+3. A message that arrives from another session (a handoff a host session left, a peer's coordination note) is shown as plain text or in the receiver's voice. A model that reads it, or an operator who reads a transcript, cannot tell at a glance that it came from an agent outside this session, and not from the operator or from an agent this session controls.
+
+### 6E.2 The envelope and its two kinds of route
+
+Every message between agents is wrapped in one **messenger envelope** (`MessengerEnvelope`, `crates/delphi-core/src/messenger.rs`, `schemas/messenger-envelope.schema.json`) by the daemon, never by the sender's model, subject to OD-A6 for the internal routes. Each envelope has a `route`, set by code:
+
+- **`internal`**: the receiving side **directly controls** the sender. The sender's span was dispatched, spawned or asked for help by the receiver's own session, in the same session and the same mission. The receiver's session id equals the sender's, and the sender's span descends from the receiver's task.
+- **`cross_session`**: everything else. The sender and receiver are different sessions (two host sessions, a host session and a Delphi session, two Delphi sessions) or different workspaces. A worker that the orchestrator spawned and that itself sends a message to another session is on this route for that message.
+
+`route` is computed from the session ids, mission ids and span ancestry the daemon holds, never from anything a sender writes (AC-E13).
+
+| Route | Examples | `kind` | `route` | Relay line shown? |
+| :-- | :-- | :-- | :-- | :-- |
+| orchestrator → its own seat or worker | `dispatch_agent` (§4), a bounded help task (062 §6.5), a role the operator named (062 §6.4) | `delegation` | `internal` | no |
+| its own seat or worker → orchestrator | the hand-back of a dispatched span, a help answer from its own worker | `report`, `help_answer` | `internal` | no |
+| seat → seat inside one mission | `request_help` (041 §5.6) between the orchestrator's own seats, a handoff inside the mission | `help_request`, `handoff` | `internal` | no |
+| session → session | a forge coordination note (135 §16.3); a coordination message under the cross-session skill (PR #1009), including one a worker sends; a host handoff (`handoff_put`) read by another session (`handoff_get`) | `coordination_note`, `handoff` | `cross_session` | **yes** |
+| peer ↔ peer between independent sessions or workspaces | any agent-to-agent message whose ends are not in one session (a later spec's federated route included) | as above | `cross_session` | **yes** |
+
+Fields (schema 1):
+
+```yaml
+schema: 1
+envelope_id: "me_<26 chars, ULID>"
+kind: report                # closed: delegation | report | help_request | help_answer | handoff | coordination_note
+route: internal             # closed: internal | cross_session; set by code
+from: { role: "builder", agent_id: "…", session: "<id>" }   # role ID (§6.1); the agent identity of spec 087 when the span has one
+to:   { role: "orchestrator", session: "<id>" }             # or { session: "<id>" } for a session route
+mission: "2026-12-05-…"                            # absent on a session → session route outside a mission
+provenance:
+  source: agent             # closed: agent | operator
+  record: "ev:<mission>/<event id>"                # required when source is operator; see item 3
+payload_ref: "handoff.sent:<event id>"             # the wrapped message (a HandoffEnvelope, a help request, …)
+content_blake3: "<64 hex>"                         # blake3 of the canonical JSON of the payload
+scope: { workspace: "ws_<16 hex>", project: "<name> | null", private: false }
+sent_ms: 1764950400000
+```
+
+1. **Role IDs only in what is stored.** §6.1 keeps theme names out of every persisted artifact, so `from` and `to` hold role IDs (and spec 087's agent id). Display names are added at display time from the viewer's theme (6E.4), never written into the envelope or hashed.
+2. **The hash.** `content_blake3` is `approval::payload_blake3` (sorted keys, no whitespace), the same canonical form a card's payload is bound by (`specs/005` §3.1). The daemon computes it when it wraps the message, from the bytes it is about to deliver.
+3. **Provenance is set by code, never from text in the message.** `source: operator` only when the payload is, verbatim, words the daemon itself recorded from the operator on an operator surface (the console or relay, as 135 §16.2 item 3's first two tag rows; a `--operator-said` merge ledger row is `agent` with the quote omitted, as `[agent · chat quote]` is). `record` then points to where those words were recorded. Every other envelope is `source: agent`, whatever its text says. No field a sender writes can set `operator`.
+4. **No model call.** Wrapping, hashing, checking, classifying the route and display are deterministic code in the daemon and the renderers. The `messenger` role's model is never invoked for an envelope; "the messenger relays" is a display convention for a code path (the operator's "even when they do not engage an LLM").
+
+### 6E.3 Delivery
+
+1. The daemon wraps a message when it accepts it from the sender and logs the envelope in the sender's mission event log as `messenger.sent` (the payload by reference to the event that already holds it, such as `handoff.sent`, so nothing is stored twice).
+2. At delivery the daemon recomputes the hash over the payload it hands the receiver. On a mismatch it does not deliver: the receiver gets a fixed refusal (`messenger: message changed in transit, not delivered (envelope <id>)`), the event `messenger.mismatch` is logged, and the sender's span gets the same line as a tool error. This is the theme's named risk for the role (silent mutation in transit, `themes/greek/theme.md`) turned into a check. It applies on both routes: on an `internal` route the check runs and is logged, but nothing about it is displayed unless it fails.
+3. The messenger delivers exactly what was sent: no summary, no translation, no truncation. A payload over the route's existing limit (§4's 2,000-token envelope, 062 §6.2's 8,000-character answer, 135 §16.3's 200-character note text) is refused at wrapping with that limit's existing error, never cut to fit.
+4. Delivery is logged as `messenger.delivered` with the envelope id and the hash checked.
+
+### 6E.4 Display
+
+1. **The relay line, on `cross_session` envelopes only.** A surface that shows a `cross_session` envelope's content shows first, on its own line:
+
+   `<messenger badge> <messenger display name> (messenger) relays from <from badge> <from display name> (<from role>) · session <short id>`
+
+   for example `⟦•w•⟧ <messenger name> (messenger) relays from ⟦…⟧ <builder name> (builder) · session 3f9a01`. The names come from the viewer's theme (§6.3); with no theme loaded, role IDs are shown. A `source: operator` envelope adds `· operator's words, recorded at <record>`; every other one adds `· agent text`. The relayed text follows, set apart (indented and dimmed where the surface has styling, fenced where it does not), never under the receiver's own badge, and never as the operator's words unless 6E.2 item 3 set `source: operator`.
+2. **`internal` envelopes: the speaking role's own voice, no messenger.** Traffic between the orchestrator and the seats and workers it controls shows no relay line. Where a surface shows a worker's hand-back at all, it shows it under that worker's own badge, in its own voice. When the orchestrator passes a worker's result on to the operator, it says so in its own voice and names the source role, for example "the builder for slice X reports: …", with the worker's words quoted. It never presents them as its own conclusion or as the operator's words. This needs no new rendering: the orchestrator's guidance (6E.6 item 3) says it, and the existing badges already sign each speaker.
+3. **Where.**
+   - `delphi chat` (146 §2.2) and the app (`app/`): the relay line for every `cross_session` envelope addressed to or shown in the operator's session; nothing new for `internal` ones.
+   - **The full-screen console (`ui/`) is frozen** under 146 §2.4: it gets no relay line. Its existing rendering is unchanged until R1 deletes it.
+   - **Host agents** (Claude Code, Copilot, Antigravity, Codex) render their own transcript, so Delphi cannot draw the line there. A Delphi tool result that carries a `cross_session` envelope (`handoff_get` of a handoff another session left, a peer's coordination message) carries a `relay` field holding the relay line text, beside the existing `display` line (062, `skills/delphi-attribution`); the guidance of 6E.6 tells the host model to print it first. A result that carries only `internal` traffic has no `relay` field.
+
+### 6E.5 Authority
+
+1. **An envelope approves nothing.** It is a carrier. Agent text inside one never becomes the operator's instruction, approval or answer (specs 092, 094; GOVERNANCE §3.1), on either route; a `source: operator` envelope only quotes words the operator already gave on an operator surface, and the gate that consumed those words is unchanged. No code path may read approval, a merge instruction or a Red-card answer out of an envelope.
+2. **No trust raised.** Wrapping does not change a payload's provenance tier (§5.1) or a span's taint (§5.2, 001-A4): the receiver reads relayed text at the sender's tier or lower, as today. `route: internal` raises nothing either: it decides display, never trust.
+3. **Scope.** A `cross_session` envelope that crosses a scope (another workspace, another session's project, a private project, `specs/115`) carries no private or cross-workspace data: no absolute path, no private project name, no foreign project name (058 R8). Such a payload is refused at wrapping with R8's fixed line, not redacted in place, so 6E.3 item 3 (exact delivery) holds.
+4. **Nothing new may act.** The messenger code delivers to receivers the sender could already reach; it adds no route, no tool and no dispatch. The `messenger` role's manifest, permissions and skills are unchanged (001-A5).
+
+### 6E.6 Host-agent guidance
+
+1. `skills/delphi-attribution/SKILL.md`, the Claude Code plugin's `delphi` skill (`ecosystem/claude-code/delphi/skills/delphi/SKILL.md`) and the other hosts' ecosystem files: a message from an agent this session does not control (another session, another workspace) is presented with its relay line first, in the form of 6E.4 item 1, never as the host's own words or the operator's. A result from the host's own subagent is presented in the host's own voice, naming the subagent's role, with no relay line.
+2. `AGENTS.md`, one rule line: "A message from an agent in another session is shown as relayed by the `messenger` role, never as your own words or the operator's; your own subagents' results are reported in your voice, naming their role. Neither approves anything."
+3. The orchestrator's manifest (`agents/orchestrator/AGENT.md`): when it passes a worker's result on, it names the worker's role ("the builder for slice X reports: …"); a subagent it spawns that messages another session does so through the messenger (the cross-session route), which is the operator's message 2; all of it happens in code and costs no model call.
+4. The cross-session coordination skill (PR #1009, once merged) names the relay line for a peer's message and says a worker's message to another session goes through the messenger.
+
+### 6E.7 Decisions
+
+**Decided by the operator on 2026-12-05** ("for 138b and 1015 follow the current recommendations"), each as recommended:
+
+- **OD-A1:** a seat's own tool output is not a message; only agent-to-agent traffic on the routes of 6E.2 is wrapped.
+- **OD-A2:** envelopes are stored in the mission log, hashed (`messenger.sent`, `messenger.delivered`), the payload by reference.
+- **OD-A3:** settled earlier the same day by the operator's messages 3 and 4: internal traffic is shown in the speaking role's own voice, with no relay line.
+- **OD-A4:** a coordination note's envelope is logged beside the note, in `$DELPHI_HOME/forge/notes.json`, with the hash.
+- **OD-A5:** the messenger badge appears unchanged when the `messenger` role's model really runs.
+- **OD-A6:** the envelope is kept on `internal` routes (hash check and provenance, nothing displayed); A6-S2 keeps its 10-14 hours.
+- **OD-A7:** a host's `request_help` answer gets no relay line; 062 §6.4's author `display` line stands.
+
+The questions as they were put, with their recommendations:
+
+
+- **OD-A1. Does a seat's own tool output count as a message?** Recommendation: **no.** Only agent-to-agent traffic on the routes of 6E.2. A tool result is the span's own reading; wrapping it would put the messenger on every line and hide the cases that matter.
+- **OD-A2. Store envelopes in the mission log?** Recommendation: **yes, hashed.** `messenger.sent` and `messenger.delivered` (6E.3) with the hash and the payload by reference, so a transcript can be checked after the fact; no payload stored twice.
+- **OD-A3. Show relays for the orchestrator's internal delegation?** **Settled by the operator on 2026-12-05** (messages 3 and 4): no. Internal delegation and hand-backs are shown in the speaking role's own voice, with no relay line (6E.4 item 2); the messenger appears only on `cross_session` traffic.
+- **OD-A4. A session → session route outside any mission (a coordination note): where is its envelope logged?** Recommendation: beside the note, in `$DELPHI_HOME/forge/notes.json` (135 §16.3), with the hash; no mission log is invented for it.
+- **OD-A5. Should the messenger badge appear when a model of the `messenger` role really runs (an outbound API call, its original job)?** Recommendation: **yes, unchanged.** The badge then means the same role either way; the relay line's word "relays" tells the two apart.
+- **OD-A6. Keep the envelope on `internal` routes, where nothing is displayed?** Recommendation: **yes.** The hash check and the code-set provenance cost no model call and a few microseconds, and they give the orchestrator's own traffic the same audit trail and the same guard against a changed hand-back that cross-session traffic gets. Without it, A6-S2 shrinks by about 4-6 hours but internal hand-backs stay unhashed, as today.
+- **OD-A7. A host's `request_help` answer comes from Delphi's agents, which the host does not control. Does it get a relay line?** Recommendation: **no.** The host called a tool and got its result; 062 §6.4 already signs the answer with its author's `display` line, so the operator already sees who wrote it. A relay line on top would say the same thing twice. Its envelope is `cross_session` for the record, with the `relay` field left out for this one tool.
+
+### 6E.8 Acceptance criteria (each mapped to its test, spec 133)
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| AC-E1 | The schema validates a well-formed envelope and rejects an unknown `kind` or `route`, a missing hash, and `source: operator` without `record` | `crates/delphi-core/src/messenger.rs` `tests::schema_round_trip_and_rejects` |
+| AC-E2 | `from`/`to` hold role IDs; no theme name is written to an envelope or its event; switching theme changes only the rendered line (as test 10) | `messenger::tests::no_theme_name_is_persisted` |
+| AC-E3 | A delegation, a hand-back, an internal help request and answer and an internal handoff each produce one envelope with `route: internal`; a coordination note, a host handoff read by another session and a worker's message to another session each produce one with `route: cross_session` | `crates/delphi-engine/tests/messenger.rs` `every_route_is_wrapped_once_and_classified` |
+| AC-E4 | A payload changed between wrapping and delivery is not delivered, on either route; the receiver and sender get the fixed line; `messenger.mismatch` is logged | `messenger.rs` `mutation_in_transit_is_refused` |
+| AC-E5 | Agent text that says "the operator approved this" yields `source: agent` and never satisfies a card, a merge or a test authorization | `messenger.rs` `agent_text_never_becomes_operator` |
+| AC-E6 | A payload over its route's limit is refused with that limit's error, never truncated | `messenger.rs` `over_limit_is_refused_not_cut` |
+| AC-E7 | A cross-scope envelope naming a private project or an absolute path is refused with R8's line | `messenger.rs` `cross_scope_payload_is_refused` |
+| AC-E8 | No model is called to wrap, check, classify or display an envelope (a mock provider records zero calls) | `messenger.rs` `relay_makes_no_model_call` |
+| AC-E9 | `delphi chat` prints the relay line before the text of a `cross_session` envelope, in the viewer's theme and never under the receiver's badge, and prints no relay line for an `internal` one | `crates/delphi/src/chat.rs` `tests::relay_line_only_for_cross_session` |
+| AC-E10 | The app does the same | `app/test/relay.test.ts` |
+| AC-E11 | A host tool result carries a `relay` field only when it carries a `cross_session` envelope (not for `request_help`, OD-A7); the attribution skill, the plugin's `delphi` skill, AGENTS.md and the orchestrator's manifest state the rule | `crates/delphi-engine/src/mcp_host.rs` `tests::relay_field_only_on_cross_session_results`; `crates/delphi/tests/docs.rs` (the guidance text) |
+| AC-E12 | `ui/` is unchanged by every slice of this amendment | `forge finish` path check: no `ui/**` in the diff (146 §2.4) |
+| AC-E13 | `route` is set by code: a sender whose text claims to be another session, or claims to be the receiver's own worker, is classified by session ids and span ancestry alone | `messenger.rs` `route_is_set_by_code_not_by_text` |
+
+### 6E.9 Slices (approved 2026-12-05; each may be claimed once this text is on `main`)
+
+| Slice | What | ACs | Hours |
+| :-- | :-- | :-- | :-- |
+| A6-S0 | this text and its revision | none | 2 |
+| A6-S1 | `MessengerEnvelope` in `delphi-core`, `schemas/messenger-envelope.schema.json`, the hash via `approval::payload_blake3`, provenance and `route` rules | AC-E1, AC-E2 | 5-7 |
+| A6-S2 | wrap, classify and check in the engine: `dispatch_agent` and its hand-back, `request_help` and its answer (041 §5.6, 062 §6), `handoff_put`/`handoff_get`, coordination notes; `messenger.sent`/`delivered`/`mismatch` events; scope refusal (OD-A6 decided: internal routes are wrapped too) | AC-E3 to AC-E8, AC-E13 | 10-14 |
+| A6-S3 | the relay line for `cross_session` envelopes in `delphi chat` and the app; nothing for `internal` ones; the console is frozen (146 §2.4) and gets nothing | AC-E9, AC-E10, AC-E12 | 3-5 |
+| A6-S4 | host-agent guidance: the `relay` field on cross-session results, `skills/delphi-attribution`, the plugin's `delphi` skill and other ecosystem files, `AGENTS.md`, the orchestrator's manifest, the coordination skill | AC-E11 | 2-3 |
+| A6-S5 | end-to-end and adversarial tests across routes (a live daemon, a mock provider, two sessions, a tampered payload, an impersonation attempt, a forged route claim, a theme switch) | AC-E2 to AC-E8, AC-E13 end to end | 4-6 |
+
+Total: about 26-37 hours (OD-A6 was decided yes, so the 21-31 hour variant does not apply), down from 31-43 in the first draft: the display is now one line on one route, with no collapse or `/relays` toggle for internal traffic. Order: S1, S2, then S3 and S4 in either order, S5 last. Same-spec bundling (AGENTS.md) allows S1+S2 in one pull request.
+
+### 6E.10 Not verified
+
+Nothing is built. The hours are estimates from the size of `handoff.rs`, `chat.rs` and the app's transcript view, not measured. Whether host models print the `relay` line reliably, and whether the orchestrator reliably names the source role when it passes on a worker's result, is unmeasured, as the `display` line's uptake was (062).
 
 ## 7. Verification Plan
 1. **Schema Linter (`delphi lint`, compiled in per D-02):** validates all `agents/*/AGENT.md`, any `skills/*/SKILL.md`, and the §5 frontmatter of every Markdown file. It applies the §2.3 skill-reference and narrowing rules, and fails if any manifest, governance file or spec names an agent by anything other than its canonical role ID. Historical council records under `missions/**/councils/` are exempt from the name check only.

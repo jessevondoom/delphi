@@ -379,8 +379,11 @@ pub fn finish_with(r: &FinishReq, runner: &mut dyn crate::finisher_gates::Runner
     } else if r.gates {
         // A fast tier first (§14.12): the crates the change reaches, then the full gates unless --fast-only.
         let exe = std::env::current_exe().unwrap_or_else(|_| "delphi".into());
+        // The commit the gates run on, read before they start (spec 135 §16.5).
+        let before = crate::finisher_gates::head_state(repo, runner);
         let tiered = crate::finisher_gates::run_tiered(repo, &exe, runner, r.fast_only);
         out.push_str(&crate::finisher_gates::report_tiered(&tiered));
+        out.push_str(&format!("{}\n", receipt_line(r.home, &facts, before, &tiered, r.now)));
         gate_failed = !tiered.passed();
         gates = Some(crate::finisher_gates::checked_lines_tiered(&tiered, &exe, repo));
     } else {
@@ -412,6 +415,29 @@ pub fn finish_with(r: &FinishReq, runner: &mut dyn crate::finisher_gates::Runner
     }
     let code = if failed { 4 } else if finding || gate_failed { 1 } else { 0 };
     Out { code, out, err }
+}
+
+/// Write the gate receipt of a run (spec 135 §16.5) and say so in one line. Nothing is written without a branch or a `HEAD`.
+fn receipt_line(home: &Path, facts: &slice_claims::GitFacts, before: Option<(String, bool)>, t: &crate::finisher_gates::Tiered, now: i64) -> String {
+    let Some(branch) = facts.branch.as_deref() else { return "receipt: not written (no branch is checked out)".into() };
+    let Some((head, clean)) = before else { return "receipt: not written (git did not say what HEAD is)".into() };
+    let at = delphi_core::time::format_unix_millis(now, 0);
+    let rec = crate::finisher_gates::receipt_of(t, &facts.common.display().to_string(), branch, &head, clean, &at);
+    match crate::finisher_gates::write_receipt(home, &rec) {
+        Ok(p) => {
+            let note = if rec.counts_for(&head) {
+                "; it counts for the stop check"
+            } else if !clean {
+                "; the tree had uncommitted changes, so it does not count for the stop check: commit, then run the gates again"
+            } else if rec.tier == "fast" {
+                "; a fast-tier receipt does not count for the stop check"
+            } else {
+                "; a gate failed, so it does not count for the stop check"
+            };
+            format!("receipt: {} (tier {}, HEAD {}){}", p.display(), rec.tier, &head[..head.len().min(12)], note)
+        }
+        Err(e) => format!("receipt: not written ({})", e),
+    }
 }
 
 /// A pull request body skeleton (§5.4).
