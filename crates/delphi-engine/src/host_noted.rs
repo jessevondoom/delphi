@@ -189,7 +189,7 @@ pub fn host_scope(ws_dir: &std::path::Path, mission: &str, cwd: &std::path::Path
     }
     let dir = delphi_core::sessions::dir(ws_dir, mission);
     if dir.exists() {
-        return crate::scope::mission_scope(ws_dir, &dir);
+        return crate::scope::mission_layer(ws_dir, &dir);
     }
     here.and_then(|a| a.project)
 }

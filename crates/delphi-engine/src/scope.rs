@@ -232,11 +232,21 @@ fn classify(dir: &Path, cwd: &Path, this_ws: &str, every: &BTreeMap<String, Vec<
 /// `specs/058` §23.3.1: whether the canonical `cwd` is held. Every marker on the walk is classified; the folder is held if any is,
 /// and the held kind is the nearest such marker's. A marker never selects a workspace or a project (R1): this only narrows.
 pub fn placement(home: Option<&Path>, ws_dir: &Path, cwd: &Path) -> Option<Held> {
-    let user_home = std::env::var_os("HOME").map(PathBuf::from).and_then(|h| std::fs::canonicalize(h).ok());
-    placement_in(home, ws_dir, cwd, user_home.as_deref())
+    placement_full(home, ws_dir, cwd).map(|(h, _)| h)
 }
 
+/// [`placement`], and whether any marker on the walk is malformed, nearest or not (`specs/058` §23.2 R10).
+fn placement_full(home: Option<&Path>, ws_dir: &Path, cwd: &Path) -> Option<(Held, bool)> {
+    let user_home = std::env::var_os("HOME").map(PathBuf::from).and_then(|h| std::fs::canonicalize(h).ok());
+    placement_walk(home, ws_dir, cwd, user_home.as_deref())
+}
+
+#[cfg(test)]
 fn placement_in(home: Option<&Path>, ws_dir: &Path, cwd: &Path, user_home: Option<&Path>) -> Option<Held> {
+    placement_walk(home, ws_dir, cwd, user_home).map(|(h, _)| h)
+}
+
+fn placement_walk(home: Option<&Path>, ws_dir: &Path, cwd: &Path, user_home: Option<&Path>) -> Option<(Held, bool)> {
     let canonical_home = home.and_then(|h| std::fs::canonicalize(h).ok());
     let bound = canonical_home.clone().or_else(|| std::fs::canonicalize(ws_dir).ok());
     let dirs = walk_dirs(cwd, user_home, bound.as_deref());
@@ -245,7 +255,9 @@ fn placement_in(home: Option<&Path>, ws_dir: &Path, cwd: &Path, user_home: Optio
     }
     let every = every_registry(home, ws_dir);
     let this_ws = ws_dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    dirs.iter().find_map(|d| classify(d, cwd, &this_ws, &every))
+    let (at, held) = dirs.iter().enumerate().find_map(|(i, d)| classify(d, cwd, &this_ws, &every).map(|h| (i, h)))?;
+    let malformed = held.id.is_none() || dirs[at + 1..].iter().any(|d| matches!(delphi_core::project_marker::read(d), delphi_core::project_marker::Marker::Bad(_)));
+    Some((held, malformed))
 }
 
 #[derive(serde::Deserialize)]
@@ -407,9 +419,9 @@ pub fn is_registered(ws_dir: &Path, id: &ProjectId) -> bool {
 pub fn resolve(ws_dir: &Path, cwd: &Path) -> Active {
     let mut active = path_rule(ws_dir, cwd);
     if let Ok(canonical) = std::fs::canonicalize(cwd) {
-        if let Some(held) = placement(home_of(ws_dir).as_deref(), ws_dir, &canonical) {
+        if let Some((held, malformed)) = placement_full(home_of(ws_dir).as_deref(), ws_dir, &canonical) {
             active.project = None;
-            if held.id.is_none() {
+            if malformed {
                 active.marker_problem = Some(MALFORMED_LINE.into());
             }
             active.held = Some(held);
@@ -504,16 +516,44 @@ pub fn layered_sources(ws_dir: &Path, active: &Active) -> Vec<ScopedSource> {
     out
 }
 
-/// The project a mission was stamped with at creation (`<mission>/scope`), only while it is still the default project or
-/// registered here. No file, a malformed id or an unregistered one means the mission is home-only.
+/// The project whose LAYER a mission reads (`<mission>/scope`): the stamped project while it is the default project or registered
+/// here with its recorded root present. For layer reads only (`prompt_layer`, `host_noted::host_scope`).
 ///
-/// `specs/058` §23.2 R4: a `held:` stamp, and a project whose recorded root is gone (the project moved since the mission was stamped;
-/// its layer is not read until the operator relinks it and a new session starts), give `None` here. Callers that write ask
-/// [`mission_scope_of`], which keeps `Held` apart from `None`.
-pub fn mission_scope(ws_dir: &Path, mission_dir: &Path) -> Option<ProjectId> {
+/// `specs/058` §23.2 R4: a `held:` stamp, and a project whose recorded root is gone (it moved since the mission was stamped; its layer
+/// is not read until the operator relinks it and a new session starts), give `None` here: a layer read fails closed. `None` here is NOT
+/// "home-only" for anything but reading a layer: who may see a mission's records, and where its work goes, is [`mission_scope_of`],
+/// where `Project(X)` stays X whether or not its root exists and `Held` is visible to no one and routes nowhere (red-team P0-1).
+pub fn mission_layer(ws_dir: &Path, mission_dir: &Path) -> Option<ProjectId> {
     match mission_scope_of(ws_dir, mission_dir) {
         MissionScope::Project(id) if id.as_str() == DEFAULT_PROJECT || project_root(ws_dir, &id).is_some_and(|r| r.is_dir()) => Some(id),
         _ => None,
+    }
+}
+
+/// Whether a record of a mission stamped `record` may be shown to a session whose own scope is `own` (`specs/115`, `specs/058` §23.2
+/// R4): a home-only mission's records are shared, as the home layer is; a project's only inside that same project, whether or not its
+/// root still exists; a held mission's to no one.
+pub fn visible_to(record: &MissionScope, own: &MissionScope) -> bool {
+    match record {
+        MissionScope::None => true,
+        MissionScope::Held(_) => false,
+        MissionScope::Project(x) => matches!(own, MissionScope::Project(y) if y == x),
+    }
+}
+
+/// The scope a host session sees records with: `Held` for a held folder, else its mission's stamp when the mission exists, else what
+/// its folder resolves to (`specs/058` §23.2 R4).
+pub fn host_visibility(ws_dir: &Path, mission_dir: &Path, cwd: &Path) -> MissionScope {
+    let here = cwd.is_absolute().then(|| resolve(ws_dir, cwd));
+    if let Some(h) = here.as_ref().and_then(|a| a.held.as_ref()) {
+        return MissionScope::Held(h.id.clone().unwrap_or_default());
+    }
+    if mission_dir.exists() {
+        return mission_scope_of(ws_dir, mission_dir);
+    }
+    match here.and_then(|a| a.project) {
+        Some(id) => MissionScope::Project(id),
+        None => MissionScope::None,
     }
 }
 
@@ -543,17 +583,31 @@ pub fn stamp_for(ws_dir: &Path, cwd: &Path) -> Option<String> {
 
 /// `specs/058` §23.2 R4: the held line when a host's call is held, by its folder first and then by its mission's stamp; `None` when
 /// neither is held. `mission_dir` need not exist.
+///
+/// Red-team P2: also refused when the session's folder cannot be resolved (a host still holding the old path after a move), and when
+/// the mission's stamped project's recorded root is gone (it moved since the session was stamped).
 pub fn held_call(ws_dir: &Path, mission_dir: &Path, cwd: &Path) -> Option<String> {
     if cwd.is_absolute() {
+        if std::fs::canonicalize(cwd).is_err() {
+            return Some(UNRESOLVED_LINE.to_string());
+        }
         if let Some(line) = held_here(ws_dir, cwd) {
             return Some(line);
         }
     }
-    matches!(mission_scope_of(ws_dir, mission_dir), MissionScope::Held(_)).then(|| HELD_MISSION_LINE.to_string())
+    match mission_scope_of(ws_dir, mission_dir) {
+        MissionScope::Held(_) => Some(HELD_MISSION_LINE.to_string()),
+        MissionScope::Project(id) if id.as_str() != DEFAULT_PROJECT && !project_root(ws_dir, &id).is_some_and(|r| r.is_dir()) => Some(MOVED_STAMP_LINE.to_string()),
+        _ => None,
+    }
 }
 
 /// The host line for a mission opened in a held folder, after the folder itself is no longer held (`specs/058` §23.2 R4).
 pub const HELD_MISSION_LINE: &str = "this session was opened in a held folder and stays read-only; Delphi uses home scope: ask the operator";
+/// The host line for a session whose folder cannot be resolved (it was moved or removed while the session ran).
+pub const UNRESOLVED_LINE: &str = "this session's folder cannot be found; Delphi uses home scope and writes nothing: ask the operator";
+/// The host line for a session stamped with a project whose registered folder is gone.
+pub const MOVED_STAMP_LINE: &str = "this session's project was moved from its registered folder; Delphi uses home scope and writes nothing: ask the operator";
 
 /// Most bytes of project layer a span's prompt carries.
 const PROMPT_LAYER_BYTES: usize = 12_000;
@@ -563,7 +617,7 @@ const PROMPT_LAYER_BYTES: usize = 12_000;
 /// another role's memory, never staged notes (those load only through an explicit search). The caller marks the span
 /// tainted: project content is untrusted until its own tier says otherwise.
 pub fn prompt_layer(ws_dir: &Path, mission_dir: &Path, role: &str) -> Option<String> {
-    let id = mission_scope(ws_dir, mission_dir)?;
+    let id = mission_layer(ws_dir, mission_dir)?;
     let (label, files) = project_files(ws_dir, &Active { project: Some(id), ..Active::default() });
     let own_memory = format!("memory/agents/{}/", role);
     let mut text = String::new();
@@ -989,6 +1043,14 @@ mod tests {
             let _ = fs::remove_file(&marker).or_else(|_| fs::remove_dir(&marker));
         }
         assert_eq!(resolve(&h.w1, &deep).project, Some(id(C)));
+        // Red-team P3 (R10): a malformed marker FURTHER up the walk is reported even when a nearer marker decides the held kind.
+        let a = dir(h.base.join("a"));
+        reg(&h.w1, &[(C, &p), (A, &a)]);
+        delphi_core::project_marker::write(&deep, A).unwrap();
+        fs::write(&marker, "{oops").unwrap();
+        let r = resolve(&h.w1, &deep);
+        assert_eq!(r.held.as_ref().map(|x| x.kind), Some(HeldKind::Copy), "the nearest marker decides the kind");
+        assert_eq!(r.marker_problem.as_deref(), Some(MALFORMED_LINE), "the malformed one above is still reported");
     }
 
     /// specs/058 A11 AC-6 (R5): the walk climbs at most 32 levels, stops before `/` and before the user's home and anything above it,
@@ -1118,15 +1180,19 @@ mod tests {
         fs::rename(&a, &moved).unwrap();
         // Continued from the moved folder: no A layer, for reads or writes.
         assert_eq!(crate::host_noted::host_scope(&h.w1, "host-before0001", &moved), None);
-        assert_eq!(mission_scope(&h.w1, &before), None, "the stamped project's root is gone: its layer is not read");
+        assert_eq!(mission_layer(&h.w1, &before), None, "the stamped project's root is gone: its layer is not read");
         assert_eq!(prompt_layer(&h.w1, &before, "builder"), None);
         assert!(held_call(&h.w1, &before, &moved).is_some(), "writes from the moved folder are refused");
+        // Red-team P2: a host still holding the old path after the move, and the same session from an unrelated folder.
+        assert_eq!(held_call(&h.w1, &before, &a).as_deref(), Some(UNRESOLVED_LINE), "the old path cannot be resolved");
+        assert_eq!(held_call(&h.w1, &before, &dir(h.base.join("unrelated"))).as_deref(), Some(MOVED_STAMP_LINE), "the stamped project's root is gone");
+        assert_eq!(mission_scope_of(&h.w1, &before), MissionScope::Project(id(A)), "visibility and routing keep the project's own scope");
         // A new session in the held folder is stamped held.
         let stamp = stamp_for(&h.w1, &moved).unwrap();
         assert_eq!(stamp, format!("held:{A}"));
         let held = mission("host-held00000001", Some(stamp));
         assert_eq!(mission_scope_of(&h.w1, &held), MissionScope::Held(A.into()));
-        assert_eq!(mission_scope(&h.w1, &held), None);
+        assert_eq!(mission_layer(&h.w1, &held), None);
         // The operator relinks (here: the record is pointed at the new folder): the folder is no longer held, the held mission is.
         reg(&h.w1, &[(A, &moved)]);
         assert_eq!(resolve(&h.w1, &moved).project, Some(id(A)));

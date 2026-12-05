@@ -45,7 +45,9 @@ pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io
             if input.prompt.as_deref().unwrap_or("").contains('@') {
                 lines.extend(host_hooks::mention_lines(&ws, input.prompt.as_deref().unwrap_or(""), host));
                 // Spec 106 §12 G6 item 2: the role this session adopts, for the status line (the role ID and a time, nothing else).
-                if let (Some(role), Some(id)) = (host_hooks::mention_role(&ws, input.prompt.as_deref().unwrap_or("")), input.session_id.as_deref()) {
+                // `specs/058` §23.2 R4: a held folder writes nothing under `sessions/`, the status line's role included.
+                let held = delphi_engine::scope::held_here(&ws, &cwd).is_some();
+                if let (false, Some(role), Some(id)) = (held, host_hooks::mention_role(&ws, input.prompt.as_deref().unwrap_or("")), input.session_id.as_deref()) {
                     host_hooks::record_role(&ws, &role, Some((host, id)), None);
                 }
             }

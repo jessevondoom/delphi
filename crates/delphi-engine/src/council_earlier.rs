@@ -71,14 +71,17 @@ pub fn read_record(doc: &str) -> Option<(String, String, String, String)> {
 }
 
 /// Is a record of the mission at `record_mission_dir` one a Council of `own_mission_dir` may be shown (`specs/115`): see [`visible_to`].
+///
+/// The stamps are read as typed (`scope::mission_scope_of`), never through the layer accessor: a project whose root is gone keeps its
+/// own scope here, and a held mission's records are shown to no one (`specs/058` §23.2 R4, red-team P0-1).
 pub fn same_project(ws_dir: &Path, own_mission_dir: &Path, record_mission_dir: &Path) -> bool {
-    visible_to(crate::scope::mission_scope(ws_dir, record_mission_dir).as_ref(), crate::scope::mission_scope(ws_dir, own_mission_dir).as_ref())
+    visible_to(&crate::scope::mission_scope_of(ws_dir, record_mission_dir), &crate::scope::mission_scope_of(ws_dir, own_mission_dir))
 }
 
 /// A record of a home-only mission (no project scope) is shared, as the home layer is; a record of a project's mission is shown only
-/// inside that same project. A record of another project is never shown or returned.
-pub fn visible_to(record_scope: Option<&crate::scope::ProjectId>, own_scope: Option<&crate::scope::ProjectId>) -> bool {
-    record_scope.is_none() || record_scope == own_scope
+/// inside that same project. A record of another project, or of a held mission, is never shown or returned.
+pub fn visible_to(record_scope: &crate::scope::MissionScope, own_scope: &crate::scope::MissionScope) -> bool {
+    crate::scope::visible_to(record_scope, own_scope)
 }
 
 /// Up to `MAX_SHOWN` earlier records of the workspace whose headline matches `headline`: most words in common first, ties to the newer
@@ -259,7 +262,9 @@ mod tests {
         let paths = |own: &str| pick(ws, &missions.join(own), q).into_iter().map(|e| e.path).collect::<Vec<_>>();
         assert_eq!(paths("solo"), ["missions/solo/councils/001-a.md"], "a home-only mission never sees a project's record");
         assert_eq!(paths("proj"), ["missions/proj/councils/002-b.md", "missions/solo/councils/001-a.md"], "a project sees its own records and the shared home ones");
-        let p = crate::scope::ProjectId::default_project();
-        assert!(visible_to(None, Some(&p)) && visible_to(Some(&p), Some(&p)) && !visible_to(Some(&p), None));
+        use crate::scope::MissionScope as S;
+        let p = S::Project(crate::scope::ProjectId::default_project());
+        assert!(visible_to(&S::None, &p) && visible_to(&p, &p) && !visible_to(&p, &S::None));
+        assert!(!visible_to(&S::Held("a".repeat(32)), &S::Held("a".repeat(32))) && !visible_to(&S::Held(String::new()), &S::None), "a held mission's records are shown to no one");
     }
 }
