@@ -1,5 +1,5 @@
 # Delphi agent pack: builder
-- pack_hash: b0036ff8d0a3d482c50e741dc688df35
+- pack_hash: 7d2666958d86c7b3ce77d99548bce086
 - delphi_version: {version}
 - locus: either
 - search_use: explore (the default `use` of search_kb and kb_retrieve while this role is adopted; a call's own `use` wins)
@@ -87,3 +87,4 @@ Use your host's own tool for each. If your host has none, say so and go on witho
 - spec-driven-build
 - tui-design
 - systems-pattern-catalog
+- cross-session-coordination
