@@ -45,9 +45,27 @@ A reviewer should be able to understand the change from the commits and the desc
    - `Follow-ups:` ideas outside this slice.
 6. Report failures plainly. Do not describe a check as passing unless you ran it and read the output.
 7. Record the slice's state in its own file, `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md` (`specs/135` §14.10): frontmatter `state` (`not-built`, `approved`, `built`, `merged`, `run`, `deferred` or `superseded`), `date` (`YYYY-MM-DD`), optional `pr` and `title`, then prose on what was built, verified and left. Never add a row to `spec-tracker.md` (lesson topic `tracker`); `delphi forge tracker --spec <spec>` shows a spec's slices.
-8. After every push, confirm that checks exist on the new head and that `mergeStateStatus` is not `DIRTY` (`gh pr view <PR> --json statusCheckRollup,mergeStateStatus`). An empty check list means untested, not green: a pull request that conflicts with its base runs no CI at all, and the `conflict` label marks it (`specs/094` §12.2.2; lesson topic `merge`). Merge the base in, then check again. `BEHIND` alone needs nothing (`specs/094` §20.2).
-8a. Before queueing: check that the pull request names exactly one spec path across all its `Implements-Spec` trailers (`git log origin/main..HEAD --format=%B | grep '^Implements-Spec:' | sort -u` prints one line), and run `delphi merge <n> --dry-run` to see any refusal early.
-9. Mark a draft ready with `delphi forge ready <PR>`, not a bare `gh pr ready`: it waits until the CI run of your latest push has registered, then confirms that the ready event started the full run (macOS included), toggling draft and ready once if it did not (`specs/135` §14.13).
+8. After every push run `delphi forge preflight <PR>` and do what its `next` says. Do not read `gh pr view` or `gh pr checks` by hand first. It checks, in order, the `Implements-Spec` paths (exactly one), the spec's approval on `main`, the base branch, gate paths mixed with code, `mergeStateStatus`, whether checks exist on the head and passed, and `delphi merge <PR> --dry-run`'s refusals; it exits 0 ready, 1 blocked, 3 waiting (`specs/135` §15.2).
+9. To leave draft run `delphi forge ready <PR>` (preflight says when), not a bare `gh pr ready`: it waits until the CI run of your latest push has registered, then confirms that the ready event started the full run (`specs/135` §14.13).
+10. When preflight says `ready`, stop: ask the operator to merge. Never run `delphi merge <PR>` yourself.
+
+Only when preflight cannot run (exit 4: `gh` missing or failing, or another repository): read `gh pr view <PR> --json statusCheckRollup,mergeStateStatus` yourself. An empty check list means untested, not green (a pull request that conflicts runs no CI); `DIRTY` needs the base merged in; `BEHIND` alone needs nothing (`specs/094` §20.2).
+
+## Which command first (`specs/135` §15.6)
+| Situation | First command |
+| :-- | :-- |
+| `gh pr view` shows `mergeStateStatus: DIRTY` | `delphi forge sync` |
+| `delphi merge` refused: "cross-spec bundle", two `Implements-Spec` paths | `delphi forge preflight <PR>` |
+| `delphi merge` refused: the spec "is not approved on main" | `delphi forge preflight <PR>` |
+| the pull request's base is a `spec/...` branch | `delphi forge preflight <PR>` |
+| `gh pr checks` prints nothing after a push | `delphi forge preflight <PR>` |
+| a CI job cancelled after 15 minutes with no steps | `delphi ci why <run>` |
+| `gh` answers 502 for every call and a job is stuck queued | `delphi ci why <run>` |
+| a CI job red on one test | `delphi ci why <run>` |
+| a merge of `main` stopped on `docs/reference/` or `compiled/` files | `delphi forge sync` (never a hand edit) |
+| slices done, about to ask the operator to merge | `delphi forge preflight <PR>` |
+| a clean merge of `main`, then the docs test fails on a count line | `delphi forge sync` |
+| a test fails locally before any commit | not `ci why`: `delphi forge finish --gates`, or the test itself |
 
 ## Done when
 The diff contains only intended changes, each commit stands alone, and the description's verification claims are all true.

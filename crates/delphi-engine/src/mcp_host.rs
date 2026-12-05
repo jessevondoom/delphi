@@ -972,6 +972,35 @@ fn pack_cap_refusal(per: &str, cap: u32, key: &str) -> String {
 
 /// Whether `cwd` is inside the Delphi repository itself: an ancestor holds both `AGENTS.md` and `crates/delphi-engine/Cargo.toml`.
 /// Deterministic and read-only; it decides only whether Delphi's own gates may be *suggested* as a done contract (`specs/082` §3.2).
+/// `specs/058` §23.2 R4: the tools that answer in a held folder, all reads. The project's own tools answer with the held line, the
+/// memory and knowledge tools read the home layer only (the folder resolves to no project), and the read-backs read a job this session
+/// already owns. Everything else is refused, so a tool added later is refused there until it is classified here.
+pub const HELD_ALLOWED: [&str; 23] = [
+    "search_kb",
+    "list_roles",
+    "delphi_roster",
+    "session_brief",
+    "get_agent",
+    "list_skills",
+    "get_skill",
+    "specs_status",
+    "specs_show",
+    "specs_list",
+    "scaffold_status",
+    "search_project",
+    "search_memory",
+    "query_memory",
+    "kb_retrieve",
+    "recall_sessions",
+    "handoff_get",
+    "help_result",
+    "council_status",
+    "council_result",
+    "research_status",
+    "research_result",
+    "ask_result",
+];
+
 fn is_delphi_repo(cwd: &Path) -> bool {
     cwd.ancestors().any(|d| d.join("AGENTS.md").is_file() && d.join("crates/delphi-engine/Cargo.toml").is_file())
 }
@@ -1022,6 +1051,12 @@ impl Server {
 
     fn packs(&self) -> Result<&Packs, String> {
         self.packs.as_ref().ok_or_else(|| "no Delphi workspace resolved: run `delphi` to initialize one, or pass --workspace/--home".to_string())
+    }
+
+    /// The held line for this server's folder, read at each call (`specs/058` §23.2 R4), or `None` when it is not held.
+    fn held_line(&self) -> Option<String> {
+        let ws = self.config_path.as_ref().and_then(|c| c.parent())?;
+        crate::scope::held_here(ws, &self.cwd)
     }
 
     fn project(&self) -> Result<&Project, String> {
@@ -1132,7 +1167,8 @@ impl Server {
                     *self.host_session.adopted.lock().unwrap() = Some((canonical.clone(), p.search_use(&canonical).unwrap_or_default()));
                     let tail = task.map(|t| format!("\n\n{t}")).unwrap_or_default();
                     // Spec 106 §12 G6 item 2: the role this folder's session adopted, for the status line (role ID and time only).
-                    if let Some(ws) = self.config_path.as_ref().and_then(|c| c.parent()) {
+                    // `specs/058` §23.2 R4: a held folder writes nothing, the status line's role included.
+                    if let Some(ws) = self.config_path.as_ref().and_then(|c| c.parent()).filter(|_| self.held_line().is_none()) {
                         crate::host_hooks::record_role(ws, &canonical, None, Some(&self.cwd));
                     }
                     Ok(format!("You are {who}. Show that line before what you write as this role, so the operator can tell who is speaking.\n\n{pack}{tail}"))
@@ -1397,13 +1433,16 @@ impl Server {
         let done_commands: Vec<String> = definition_of_done.iter().filter(|d| d["kind"] == "command" && d["status"] == "stated").filter_map(|d| d["value"].as_str().map(String::from)).collect();
         let file = root.as_deref().and_then(b::instruction_file);
         let constraints = b::constraints(kind, &done_commands, file.as_ref());
-        let next = b::next(task, &seats, alone, routed.trigger, above);
+        // The worker's name depends on the calling host (spec 106 §4, §13 A6).
+        let client = self.client.lock().unwrap().clone();
+        let host = client.as_deref().and_then(crate::mcp_hosts::host_of_client);
+        let next = b::next(task, &seats, alone, routed.trigger, above, host);
         let mut out = json!({
             "recommended_escalation": escalation,
             "rationale": rationale,
             "kind": kind,
             "kind_inferred": inferred,
-            "suggested_roster": b::roster_json(&seats, alone, ambiguity, blast_radius, routed.trigger),
+            "suggested_roster": b::roster_json(&seats, alone, ambiguity, blast_radius, routed.trigger, host),
             "answering": b::answering(&seats, alone),
             "tier_note": b::TIER_NOTE,
             "trigger": routed.trigger,
@@ -1807,6 +1846,11 @@ impl Server {
                     return Some(ok(id, tool_err(&answer)));
                 }
                 let Some(name) = params.get("name").and_then(Value::as_str) else { return Some(err(id, -32602, "invalid params: name is required")) };
+                // `specs/058` §23.2 R4: in a held folder only the reads on the allowlist answer; every other tool, one added later
+                // included, is refused with the held line. The daemon checks its own `host.*` methods again (`service::host_held`).
+                if let Some(line) = self.held_line().filter(|_| !HELD_ALLOWED.contains(&name)) {
+                    return Some(ok(id, tool_err(&line)));
+                }
                 let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
                 // Spec 104 §3: a call that waits, sent with a progress token, is sent a progress line every few seconds while it waits.
                 let token = params.get("_meta").and_then(|m| m.get("progressToken")).filter(|t| t.is_string() || t.is_number()).cloned();
@@ -2272,6 +2316,75 @@ mod tests {
         std::fs::write(root.join("specs/001-a.md"), "---\nid: spec-001\nstatus: approved\n---\n# A\nthe quokka procedure\n").unwrap();
         std::fs::write(dir.join("local/projects.json"), json!({"schema": 1, "projects": {PROJ: {"project_id": PROJ, "root": root, "display_name": "proj"}}}).to_string()).unwrap();
         (t, dir, root)
+    }
+
+    /// Every file under `dirs` with its bytes.
+    fn files_under(dirs: &[&Path]) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        dirs.iter().flat_map(|d| walkdir::WalkDir::new(d).into_iter().flatten()).filter(|e| e.file_type().is_file()).map(|e| (e.path().to_path_buf(), std::fs::read(e.path()).unwrap_or_default())).collect()
+    }
+
+    /// The tools refused in a held folder (`specs/058` §23.2 R4). Every tool is in exactly one of this list and `HELD_ALLOWED`, so a
+    /// tool added later fails the test below until it is classified.
+    const HELD_REFUSED: [&str; 25] = [
+        "consult_orchestrator", "spawn_agent_pack", "route", "propose_note", "request_test_authorization", "propose_kb_entry", "record_finding", "flag_wrong",
+        "propose_council_record", "record_session_summary", "handoff_put", "request_help", "council_frame", "council_open", "council_brief", "council_submit",
+        "council_choose", "request_council", "request_research", "record_research", "capture_source", "research_feed", "cancel_job", "ask_family", "request_review",
+    ];
+
+    /// specs/058 A11 AC-5, AC-17 (R4, R10): for EVERY tool in the host tool list, a call from a held folder (a moved private project,
+    /// then a folder below a nested foreign marker) either is on the read allowlist and writes nothing, or is refused with the held
+    /// line, which names no path and no private project. `describe()` gives the held line, never "no project scope: …".
+    #[test]
+    fn every_host_tool_in_a_held_folder_reads_or_is_refused_with_the_held_line() {
+        let (_t, dir, _) = project_ws();
+        // The project lives outside the Delphi home: the walk does not run inside it.
+        let t = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(t.path()).unwrap().join("proj");
+        std::fs::create_dir_all(root.join("specs")).unwrap();
+        std::fs::write(dir.join("local/projects.json"), json!({"schema": 1, "projects": {PROJ: {"project_id": PROJ, "root": root, "display_name": "proj", "private": true}}}).to_string()).unwrap();
+        delphi_core::project_marker::write(&root, PROJ).unwrap();
+        let moved = root.with_file_name("proj-moved");
+        std::fs::rename(&root, &moved).unwrap();
+        let names: Vec<String> = tools().as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+        let mut sorted: Vec<&str> = HELD_ALLOWED.iter().chain(HELD_REFUSED.iter()).copied().collect();
+        sorted.sort_unstable();
+        let mut listed: Vec<&str> = names.iter().map(String::as_str).collect();
+        listed.sort_unstable();
+        assert_eq!(listed, sorted, "every host tool is classified for a held folder, exactly once");
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        // A folder below a nested foreign marker: a copy of the (live) project vendored inside an unrelated folder.
+        let vendored = base.join("elsewhere/vendor/copy");
+        std::fs::create_dir_all(vendored.join("src")).unwrap();
+        for (cwd, expect) in [(moved.clone(), "a project was moved from its registered folder; Delphi uses home scope here: ask the operator"), (vendored.join("src"), "")] {
+            if expect.is_empty() {
+                std::fs::rename(&moved, &root).unwrap();
+                delphi_core::project_marker::write(&vendored, PROJ).unwrap();
+            }
+            let line = crate::scope::held_here(&dir, &cwd).expect("the folder is held");
+            if !expect.is_empty() {
+                assert_eq!(line, expect, "a private project is not named");
+            }
+            let project = Project::new(&dir, &cwd);
+            assert_eq!(project.describe(), line);
+            let before = files_under(&[&base, &dir]);
+            let mut s = Server::new(&dir).with_cwd(&cwd);
+            init(&mut s);
+            let args = json!({"query": "quokka", "spec": "001-a", "role": "architect", "name": "delphi-attribution", "task": "t", "text": "x", "evidence": "e", "topic": "t", "summary": "s", "objective": "o", "question": "q", "id": "x"});
+            for name in &names {
+                let r = call_tool(&mut s, name, args.clone());
+                let text = text_of(&r);
+                if HELD_ALLOWED.contains(&name.as_str()) {
+                    assert_ne!(text, line, "{name} is a read and answers");
+                } else {
+                    assert_eq!((r["result"]["isError"].as_bool(), text.as_str()), (Some(true), line.as_str()), "{name} is refused with the held line");
+                }
+                assert!(!text.contains(&base.display().to_string()) || name == "scaffold_status", "{name} shows no path: {text}");
+            }
+            assert_eq!(files_under(&[&base, &dir]), before, "nothing was written from {}", cwd.display());
+            for name in ["specs_status", "specs_list"] {
+                assert!(text_of(&call_tool(&mut s, name, json!({}))).contains(&line), "{name} answers with the held line");
+            }
+        }
     }
 
     // Spec 106 §2 item 5: `delphi://charter` is the operator's ratified charter, never the project's own file, and a tampered copy is refused.

@@ -308,7 +308,12 @@ impl Project {
     }
 
     /// One line for the host: which scope this folder resolved to.
+    ///
+    /// `specs/058` §23.2 R10: a held folder is described from `held` (never as "no project scope: …"), with no path.
     pub fn describe(&self) -> String {
+        if let Some(h) = &self.active.held {
+            return scope::held_line(&self.ws_dir, h);
+        }
         match (&self.active.project, &self.root, &self.active.diagnostic) {
             (_, _, Some(why)) => format!("no project scope: {}", why),
             (Some(id), Some(_), _) => format!("registered project {}", id.as_str()),

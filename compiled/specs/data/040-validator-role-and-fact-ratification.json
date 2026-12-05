@@ -576,7 +576,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/040-validator-role-and-fact-ratification.md",
-    "sha256": "dfdb12eddd1e9ffecb269ed72468999d4423966c949a2932455e995563303382"
+    "sha256": "26207d1f7fbdf60cd1e6d3722f02fa8d06828bb467156cbe93b8d6c885fa2302"
   },
   "source_status_at_hash": {
     "line": {
@@ -589,7 +589,7 @@
       },
       "text": "status: approved   # approved 2026-10-28 by the operator (\"merge and approve all, follow the rest of your recommendations. approve and improve the validator\"); V1 may be built as scoped in §23; V2 and any scoring claim wait for the operator-labelled set (§23.4)"
     },
-    "sha256": "dfdb12eddd1e9ffecb269ed72468999d4423966c949a2932455e995563303382",
+    "sha256": "26207d1f7fbdf60cd1e6d3722f02fa8d06828bb467156cbe93b8d6c885fa2302",
     "word": "approved"
   },
   "spec": {

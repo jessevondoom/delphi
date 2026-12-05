@@ -904,7 +904,7 @@ mod tests {
         // are the only methods here that are not reads.
         // Spec 143 §2.8 item 2 adds the four methods of the daemon's `jobs` grant, sent as requests are.
         // Spec 138a §2.3 (C1) adds the two methods of the daemon's `control` grant, sent as requests are.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ALL.len()), (9, 11, 4, 4, 2, 31));
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::ALL.len()), (9, 11, 4, 4, 2, 1, 32));
         assert_eq!(reads.len(), 20);
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
@@ -938,6 +938,11 @@ mod tests {
         for m in Method::CONTROLS {
             assert!(m.asks() && m.grant() == "control" && !read.contains(&format!("\"{}\"", m.name())), "{} must be a control, not a read", m.name());
         }
+        // Spec 138a §2.2 (A2): the answer is exactly the daemon's `ANSWER_METHODS`, and that list is the `answer` grant's row.
+        let answers = grants.lines().find(|l| l.contains("pub const ANSWER_METHODS")).and_then(|l| l.split_once('=')).map(|(_, r)| r.trim().trim_end_matches(';').to_string()).expect("the answer list is where it was");
+        assert_eq!(answers, format!("[{}]", Method::ANSWERS.iter().map(|m| format!("\"{}\"", m.name())).collect::<Vec<_>>().join(", ")));
+        assert!(grants.contains("Grant { name: \"answer\", methods: &ANSWER_METHODS }"), "the `answer` grant is that list");
+        assert!(Method::ApprovalResolve.asks() && Method::ApprovalResolve.grant() == "answer" && !read.contains("\"app.approval_resolve\""));
         // The paired-only reads are exactly the daemon's `ENCYCLOPEDIA_READS`, in its order: one added there, or one here
         // that the daemon does not list, fails.
         let listed = grants.lines().find(|l| l.contains("pub const ENCYCLOPEDIA_READS")).and_then(|l| l.split_once('=')).map(|(_, r)| r.trim().trim_end_matches(';').to_string()).expect("the encyclopedia's list is where it was");

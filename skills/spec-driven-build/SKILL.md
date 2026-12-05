@@ -44,6 +44,7 @@ A project's specs are many, and some of them correct or supersede others. The co
 2. **Name the criterion in the test** (`specs/NNN AC-n` in its name, doc comment or assertion message), so a reader can find the test from the spec.
 3. **Build only this slice.** An idea outside it goes to the pull request's follow-up list, not into the diff.
 4. **Done means every criterion has a row** in the pull request's table (`git-pr-packaging` step 5). A slice is not done while one of its criteria has no row, and a row never says "pass" for a test you did not run.
+5. **Before you ask for review:** `delphi forge finish --body`, push, then `delphi forge preflight <PR>` (`specs/135` §15.5).
 
 ## Asking for help (`specs/062` §6.5)
 - When you ask for help (`request_help`), point at what the helper must read, with line ranges (`crates/x/src/y.rs#L40-L120`), at most 10 pointers. The helper answers from those under a reading budget; it does not explore for you. If the answer says the budget was hit, ask again with narrower pointers.

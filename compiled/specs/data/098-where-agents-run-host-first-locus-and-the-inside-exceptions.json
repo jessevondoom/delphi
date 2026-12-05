@@ -166,79 +166,79 @@
     },
     {
       "level": 2,
-      "line": 320,
+      "line": 322,
       "number": "13",
       "title": "Slices (one pull request each; none starts before approval)"
     },
     {
       "level": 3,
-      "line": 338,
+      "line": 340,
       "number": "13.1",
       "title": "Order, exit criteria and flags"
     },
     {
       "level": 3,
-      "line": 359,
+      "line": 361,
       "number": "13.2",
       "title": "Flags pulled, and the roll-back plan (operator decision, 2026-11-11)"
     },
     {
       "level": 2,
-      "line": 381,
+      "line": 383,
       "number": "14",
       "title": "Decisions"
     },
     {
       "level": 2,
-      "line": 414,
+      "line": 416,
       "number": "15",
       "title": "Council review"
     },
     {
       "level": 3,
-      "line": 433,
+      "line": 435,
       "number": "15.1",
       "title": "Council `t_0002` (2026-11-10, on this draft)"
     },
     {
       "level": 3,
-      "line": 449,
+      "line": 451,
       "number": "15.2",
       "title": "Councils `t_0004` and `t_0005` (2026-11-10, on the full text)"
     },
     {
       "level": 3,
-      "line": 472,
+      "line": 474,
       "number": "15.3",
       "title": "Council `t_0006` (2026-11-10, on the confidence-ladder proposal)"
     },
     {
       "level": 2,
-      "line": 488,
+      "line": 490,
       "number": "16",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 506,
+      "line": 508,
       "number": "16.1",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 528,
+      "line": 530,
       "number": "17",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 546,
+      "line": 548,
       "number": "18",
       "title": "Pinned items (proposed values; the slices calibrate them)"
     },
     {
       "level": 2,
-      "line": 562,
+      "line": 564,
       "number": "19",
       "title": "Progress you can see, and cancel"
     }
@@ -246,7 +246,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "cf593a46810db4c111b93299c5e4014aed88bbad61ac07ecc4d0363527383dbf"
+    "sha256": "84c2c7e6255e1cee1c225afe337b2a56a7b787e2804837b4ec36329c6c4f7427"
   },
   "source_status_at_hash": {
     "line": {
@@ -259,7 +259,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "cf593a46810db4c111b93299c5e4014aed88bbad61ac07ecc4d0363527383dbf",
+    "sha256": "84c2c7e6255e1cee1c225afe337b2a56a7b787e2804837b4ec36329c6c4f7427",
     "word": "approved"
   },
   "spec": {

@@ -154,3 +154,14 @@ test('the sample bridge serves the workspace list for a browser', async () => {
   assert.equal(l.workspaces.length, 1);
   assert.equal(l.workspaces[0]!.state, 'needs you');
 });
+
+test('spec 138a AC-13: the inert bridge passes the list\'s paired_key and Start through', async () => {
+  const { inertBridge } = await import('../src/bridge.ts');
+  const base = await fixtureBridge();
+  const list = { ...of([ws('notes', 'not running')]), paired_key: true };
+  const b = inertBridge({ ...base, workspaces: async () => list, startWorkspace: async (h: string) => `started ${h}` });
+  const got = await b.workspaces(true);
+  assert.equal(got.paired_key, true);
+  assert.equal(got.workspaces[0]!.hash, 'h-notes-not running');
+  assert.equal(await b.startWorkspace!('h-notes-not running'), 'started h-notes-not running');
+});

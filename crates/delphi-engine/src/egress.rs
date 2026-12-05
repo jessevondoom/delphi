@@ -366,7 +366,7 @@ pub enum AppCommand {
 
 /// Every command the app's window can invoke, by name. The registry test fails on a command that is not here, and on a row whose
 /// command is gone.
-pub const APP_COMMANDS: [(&str, AppCommand); 19] = [
+pub const APP_COMMANDS: [(&str, AppCommand); 21] = [
     ("info", AppCommand::NotASink { why: "where the daemon's sockets are, to the window" }),
     ("conn", AppCommand::NotASink { why: "the connection's state, to the window" }),
     ("state", AppCommand::NotASink { why: "a daemon read shown in the window on this machine: the operator's own view (§2.4 item 1)" }),
@@ -379,6 +379,8 @@ pub const APP_COMMANDS: [(&str, AppCommand); 19] = [
     ("kb", AppCommand::NotASink { why: "a knowledge base read shown in the window on this machine: the operator's own view" }),
     ("encyclopedia", AppCommand::NotASink { why: "the encyclopedia's reads shown in the window on this machine: the operator's own view" }),
     ("request", AppCommand::NotASink { why: "asks the daemon on this machine to start a run; ids and the operator's typed words only" }),
+    ("approvals", AppCommand::NotASink { why: "`approval.list`: the waiting cards, shown in the window on this machine (specs/138a §2.2)" }),
+    ("answer", AppCommand::NotASink { why: "answers a card on the daemon of this machine: the card's ids, the answer and a typed reason only (specs/138a §2.2)" }),
     ("marks_load", AppCommand::NotASink { why: "the operator's own marks, read from the app's folder" }),
     ("marks_save", AppCommand::NotASink { why: "the operator's own marks, kept in the app's folder of the Delphi home and never sent" }),
     ("export_page", AppCommand::Sink { sink: Sink::PageExport, asks: "page_gate(" }),

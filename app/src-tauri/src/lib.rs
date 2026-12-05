@@ -2,11 +2,13 @@
 //! the daemon, attaches on the read-only narrator scope, and gives the window a few named reads and the daemon's notifications.
 //! When a terminal has paired it (spec 120), it attaches on the app socket instead, proving its key on every connection; the
 //! window is given the same reads either way, and a paired window the encyclopedia's reads as well (spec 117 §3; `ency`).
-//! A paired window whose key holds `request` may also ask for four things to be started (spec 120 §4.2; `ask`).
+//! A paired window whose key holds `request` may also ask for four things to be started (spec 120 §4.2; `ask`), and one whose key
+//! holds `answer` may answer a card from the card view (spec 138a §2.2; `answer`).
 //! The operator's own marks on the encyclopedia (spec 117 §5; `marks`) are kept in the app's folder and never sent anywhere.
 //! In a home it holds a paired key for, a workspace with no running daemon has Start (spec 138a §2.6; `start`): the one place the
 //! app starts a daemon, through `delphi daemon start`.
 
+pub mod answer;
 pub mod ask;
 pub mod bridge;
 pub mod client;
@@ -43,10 +45,44 @@ impl Sink for Window {
     }
 }
 
-/// Where the sockets are and how roles look: what `delphi daemon where` printed.
+/// Where the sockets are and how roles look: what `delphi daemon where` printed. With it, whether the operator asked for still
+/// motion where the window cannot see it (`DELPHI_REDUCE_MOTION=1`, or `NO_COLOR`), so the card's deadline is a time alone (spec
+/// 138a §2.2 item 5, AC-9); the system's own setting the window reads itself.
 #[tauri::command]
 fn info(bridge: State<'_, Arc<Bridge>>) -> Value {
-    bridge.info()
+    let mut v = bridge.info();
+    if v.is_object() {
+        v["reduce_motion"] = json!(reduce_motion(|k| std::env::var(k).ok()));
+    }
+    v
+}
+
+/// `DELPHI_REDUCE_MOTION=1` (or any value but `0` and empty), or `NO_COLOR` set to anything: motion is stilled, as the console stills it.
+pub fn reduce_motion(var: impl Fn(&str) -> Option<String>) -> bool {
+    var("DELPHI_REDUCE_MOTION").is_some_and(|v| !v.is_empty() && v != "0") || var("NO_COLOR").is_some_and(|v| !v.is_empty())
+}
+
+/// `approval.list`: the cards waiting on the operator, each with the daemon-built fields the card view draws (spec 138a §2.2 item 1).
+/// A read of the `read` grant, and a narrator method, so a read-only window sees the cards too; only a key with `answer` answers them.
+#[tauri::command(async)]
+fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
+    bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields)
+}
+
+/// Answer one card (spec 138a §2.2): the card's id, its workspace, the hash of the action it showed, the answer and, for a denial,
+/// the reason the operator typed. `answer::params` builds the daemon's parameters from those fields alone. The `main` window only;
+/// sent only when this app proved a paired key that holds `answer`, otherwise the answer is the sentence that says so and the daemon
+/// is not asked. The daemon binds the answer to the card (`Broker::resolve_bound`), so a stale, changed or already answered card is
+/// refused there, whatever is sent.
+#[tauri::command(async)]
+fn answer(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, arg: Option<Value>) -> Result<Value, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("a card is answered from the main window only".into());
+    }
+    let Some(params) = answer::params(&arg.unwrap_or(Value::Null)) else {
+        return Err("that is not an answer this app sends, or one of its fields is not of the shape it takes".into());
+    };
+    bridge.request(Method::ApprovalResolve, params)
 }
 
 #[tauri::command]
@@ -101,10 +137,14 @@ fn encyclopedia(bridge: State<'_, Arc<Bridge>>, read: String, arg: Option<Value>
 /// this app proved a paired key that holds `request`: otherwise the answer is the sentence that says so, and the daemon
 /// is not asked.
 #[tauri::command(async)]
-fn request(bridge: State<'_, Arc<Bridge>>, what: String, arg: Option<Value>) -> Result<Value, String> {
+fn request(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, what: String, arg: Option<Value>) -> Result<Value, String> {
     let Some((method, params)) = ask::request(&what, &arg.unwrap_or(Value::Null)) else {
         return Err("that is not a request this app makes, or one of its fields is not of the shape it takes".into());
     };
+    // Spec 138a §2.2 item 7: stopping work, like answering a card, is the `main` window's only.
+    if Method::CONTROLS.contains(&method) && !answer::from_main_window(window.label()) {
+        return Err("work is stopped from the main window only".into());
+    }
     bridge.request(method, params)
 }
 
@@ -305,14 +345,24 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, approvals, answer, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }
 
 #[cfg(test)]
 mod tests {
-    use super::web_address;
+    use super::{reduce_motion, web_address};
+
+    #[test]
+    fn spec_138a_ac_9_delphi_reduce_motion_or_no_color_stills_the_window() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        assert!(reduce_motion(env(&[("DELPHI_REDUCE_MOTION", "1")])));
+        assert!(reduce_motion(env(&[("NO_COLOR", "1")])));
+        assert!(!reduce_motion(env(&[])));
+        assert!(!reduce_motion(env(&[("DELPHI_REDUCE_MOTION", "0")])));
+        assert!(!reduce_motion(env(&[("DELPHI_REDUCE_MOTION", ""), ("NO_COLOR", "")])));
+    }
 
     #[test]
     fn only_a_plain_web_address_is_handed_to_the_browser() {

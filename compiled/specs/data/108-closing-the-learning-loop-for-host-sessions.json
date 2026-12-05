@@ -90,7 +90,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/108-closing-the-learning-loop-for-host-sessions.md",
-    "sha256": "42132dbf867d75e0b6753585e0e87bef3cd48cfc0babfd2082d5bcd2c611ac44"
+    "sha256": "37c82a975b258b947e647f12d85e2a9898aa2fb90d6fdaf671fc1d999b56d1aa"
   },
   "source_status_at_hash": {
     "line": {
@@ -103,7 +103,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 4: the next session can read prior notes and summaries, labelled not validated and never in a pack without ratification; a one-step ratify for host notes; wire the trace harvester) BEFORE this text was written; the operator has not read the text. What goes beyond that plan is listed in §9."
     },
-    "sha256": "42132dbf867d75e0b6753585e0e87bef3cd48cfc0babfd2082d5bcd2c611ac44",
+    "sha256": "37c82a975b258b947e647f12d85e2a9898aa2fb90d6fdaf671fc1d999b56d1aa",
     "word": "approved"
   },
   "spec": {

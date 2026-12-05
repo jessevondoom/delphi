@@ -4,6 +4,8 @@
 import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
+import type { AnswerArg } from './card.ts';
+import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
@@ -33,6 +35,14 @@ export interface Bridge {
    * with the sentence to show. It is the window's only call that is not a read.
    */
   request(what: AskWhat, arg: AskArg): Promise<Asked>;
+  /** `approval.list`: the cards waiting on the operator, with the daemon-built fields the card view draws (spec 138a §2.2). A read. */
+  approvals(): Promise<unknown>;
+  /**
+   * Answer one card (spec 138a §2.2): its ids, one of the console's four answers, and for a denial what the operator typed. Sent
+   * only when the app's key holds `answer`; otherwise, and for anything the daemon refuses, the promise is rejected with the
+   * sentence to show. Called from the card view alone (`screens/Card.tsx`; `test/call-sites.test.ts`).
+   */
+  answer(arg: AnswerArg): Promise<unknown>;
   /** The operator's own marks (spec 117 §5), as kept in the app's folder; never sent to the daemon. */
   marks(): Promise<unknown>;
   saveMarks(marks: unknown): Promise<void>;
@@ -190,6 +200,13 @@ export async function fixtureBridge(): Promise<Bridge> {
     ency: fixtureEncy,
     // Sample data has no daemon behind it, so there is nothing to ask; the window offers the clipboard commands.
     request: async () => { throw new Error('sample data: there is no daemon to ask'); },
+    // The waiting cards of the sample state, each with an action of the daemon's shape; there is no daemon to answer them.
+    approvals: async () => Object.entries(sim.state.approvals ?? {}).map(([id, w], i) => ({
+      approval_id: id, task_id: `t_${i + 1}`, span_id: `n${i + 1}`, role: w.role, tier: i % 2 ? 'red' : 'amber', tool: 'shell', pattern: 'shell cargo test *',
+      summary: w.summary, payload: { command: w.summary, cwd: '.' }, payload_blake3: '0'.repeat(64), workspace: 'ws_0000000000000000', timeout_secs: 600,
+      similar_allowed: i % 2 === 0, session_allowed: i % 2 === 0,
+    })),
+    answer: async () => { throw new Error('sample data: there is no daemon to answer'); },
     ...fixtureMarks(),
     exportPage: download,
     print: async () => { globalThis.print?.(); },
@@ -220,10 +237,33 @@ export async function fixtureBridge(): Promise<Bridge> {
 
 type TauriWindow = { __TAURI_INTERNALS__?: unknown };
 
+/**
+ * The bridge as every screen sees it (spec 138a §2.2 item 7, AC-5): every string of what the daemon sends (its state, events,
+ * reads, the encyclopedia, the knowledge base, the lists of daemons and workspaces) has its bidirectional and control characters
+ * escaped before any view draws it. The cards are the exception: the card view draws each hidden character as a mark of its own
+ * (`inert.ts`, `visible`), from the text the hash covers. Calls the window makes are passed on unchanged.
+ */
+export function inertBridge(b: Bridge): Bridge {
+  const clean = <T,>(p: Promise<T>): Promise<T> => p.then(escapeDeep);
+  return {
+    ...b,
+    info: () => clean(b.info()),
+    state: () => clean(b.state()),
+    snapshot: () => clean(b.snapshot()),
+    session: () => clean(b.session()),
+    kb: (t) => clean(b.kb(t)),
+    ency: (r, a) => clean(b.ency(r, a)),
+    request: (w, a) => clean(b.request(w, a)),
+    daemons: (s) => clean(b.daemons(s)),
+    workspaces: (s) => clean(b.workspaces(s)),
+    subscribe: (l) => b.subscribe({ event: (e, from) => l.event(escapeDeep(e), from), conn: (c) => l.conn(escapeDeep(c)), resync: () => l.resync() }),
+  };
+}
+
 export async function openBridge(): Promise<Bridge> {
   if (typeof window !== 'undefined' && (window as TauriWindow).__TAURI_INTERNALS__) {
     const { appBridge } = await import('./bridge-app.ts');
-    return appBridge();
+    return inertBridge(appBridge());
   }
-  return fixtureBridge();
+  return inertBridge(await fixtureBridge());
 }

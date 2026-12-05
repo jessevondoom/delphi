@@ -72,6 +72,9 @@ pub enum Method {
     /// connection whose key holds `control`. The buttons that send them are slices L1 and W1.
     TaskCancel,
     DaemonStop,
+    /// The one method of the daemon's `answer` grant (spec 138a §2.2): the console's answer to a card, bound to the card's id, its
+    /// workspace and the hash of the action it showed. Sent only on a connection whose key holds `answer`, and only by the card view.
+    ApprovalResolve,
 }
 
 impl Method {
@@ -83,6 +86,8 @@ impl Method {
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
     pub const CONTROLS: [Method; 2] = [Method::TaskCancel, Method::DaemonStop];
+    /// The `answer` grant's methods (spec 138a §2.2; `delphi_core::app_keys::ANSWER_METHODS`): one.
+    pub const ANSWERS: [Method; 1] = [Method::ApprovalResolve];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -99,7 +104,7 @@ impl Method {
         Method::MemoryRole,
         Method::ChangesSince,
     ];
-    pub const ALL: [Method; 31] = [
+    pub const ALL: [Method; 32] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -131,6 +136,7 @@ impl Method {
         Method::ValidationPending,
         Method::TaskCancel,
         Method::DaemonStop,
+        Method::ApprovalResolve,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -141,7 +147,7 @@ impl Method {
     /// Whether this is one of the four requests, the update or a job: a method that asks the daemon to start something (the preflight
     /// is sent the same way, since only a key that holds `jobs` may send it).
     pub fn asks(self) -> bool {
-        Method::REQUESTS.contains(&self) || Method::UPDATES.contains(&self) || Method::JOBS.contains(&self) || Method::CONTROLS.contains(&self)
+        Method::REQUESTS.contains(&self) || Method::UPDATES.contains(&self) || Method::JOBS.contains(&self) || Method::CONTROLS.contains(&self) || Method::ANSWERS.contains(&self)
     }
 
     /// The grant a key must hold for this method to be sent at all (the daemon holds the same line): `update` for the update, `jobs`
@@ -153,6 +159,8 @@ impl Method {
             "jobs"
         } else if Method::CONTROLS.contains(&self) {
             "control"
+        } else if Method::ANSWERS.contains(&self) {
+            "answer"
         } else {
             "request"
         }
@@ -191,6 +199,7 @@ impl Method {
             Method::ValidationPending => "validation.pending",
             Method::TaskCancel => "app.task_cancel",
             Method::DaemonStop => "app.daemon_stop",
+            Method::ApprovalResolve => "app.approval_resolve",
         }
     }
 }

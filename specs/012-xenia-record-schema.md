@@ -240,7 +240,7 @@ xenia-<org>/                      # a git repository (the "store")
 ```
 - **`roster/proposal` flow.** Draft epochs live on a pending branch `roster-proposal/<n>` until admins have signed the same bytes; main only ever receives a fast-forward of a fully signed epoch (spec 011 §3.2).
 - The `indexes/` directory is a convenience and is **never** read for trust decisions. Every install rebuilds its own index from verified records into a local SQLite table.
-- **Clone location:** the store is cloned to `$DELPHI_HOME/xenia/<org>/<store>/`, outside every workspace zone, readable only by `delphi-core` (spec 011 §3.3.5). It never sits under `team/`, so it cannot take the `team/` origin default tier.
+- **Clone location:** the store is cloned to `$DELPHI_HOME/xenia/<org>/<store>/`, outside every workspace zone, readable only by `delphi-core` (spec 011 §3.3.5). It never sits under `team/`, so it cannot take the `team/` origin default tier. *Note (`specs/137` §2, slice W):* "readable only by `delphi-core`" is a **broker boundary** for agents with only Delphi's tools, kept; a process with the operator's own reach can read the clone as the operator can. Signature checks on the store's records face input that is not the operator and stay a boundary.
 - Writes are append-style: add a file, or overwrite a record with a higher `rev` (a valid sidecar must accompany it). **Deleting any file under `records/` or `roster/` is tampering** (spec 011 §4.2.3).
 - The store carries **no** operator-scope data, no tokens and no private keys. The roster contains public DIDs only.
 - One store = one audience (spec 011 §5.4). Each is pinned locally in `$DELPHI_HOME/xenia/<org>/<store>/state/pins.toml`, never in `team/` (spec 011 §3.5).

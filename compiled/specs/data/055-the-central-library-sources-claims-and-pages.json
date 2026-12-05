@@ -186,7 +186,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/055-the-central-library-sources-claims-and-pages.md",
-    "sha256": "7d5b649acca04826d200ef40ac654994ea86e2ce96817214aa6b09a34979aee9"
+    "sha256": "f7c7536792d77fb8016dfa6993536517f91057bf7833a4138b607f47659592cb"
   },
   "source_status_at_hash": {
     "line": {
@@ -199,7 +199,7 @@
       },
       "text": "status: approved   # ratified by the operator, 2026-10-29: \"all your changes are accepted and approved. write the specs and mark them ratified since we built them together\"; the answers in §13 stand"
     },
-    "sha256": "7d5b649acca04826d200ef40ac654994ea86e2ce96817214aa6b09a34979aee9",
+    "sha256": "f7c7536792d77fb8016dfa6993536517f91057bf7833a4138b607f47659592cb",
     "word": "approved"
   },
   "spec": {
