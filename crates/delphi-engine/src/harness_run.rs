@@ -4105,7 +4105,7 @@ echo '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"Reques
         let at = |needle: &str| sys.find(needle).unwrap_or_else(|| panic!("`{}` is not in the CLI's system prompt", needle));
         assert!(at("<role nonce=") < at("<skills nonce=") && at("<skills nonce=") < at("<heuristics nonce=") && at("</skills>") < at("<harness_note>"));
         let section = &sys[at("<skills nonce=")..at("</skills>")];
-        let listed: Vec<&str> = section.lines().skip(1).take_while(|l| !l.is_empty()).map(|l| l.split(':').next().unwrap()).collect();
+        let listed: Vec<&str> = section.lines().skip(1).take_while(|l| !l.is_empty()).map(|l| l.split([':', ' ']).next().unwrap()).collect();
         assert_eq!(listed, names.iter().map(String::as_str).collect::<Vec<_>>(), "the manifest's skills, in its order");
         assert!(section.trim_end().ends_with(crate::skill_index::HOW_TO_READ));
         let answer: serde_json::Value = serde_json::from_str(&fs::read_to_string(&out_file).unwrap()).unwrap();

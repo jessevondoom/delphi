@@ -52,6 +52,8 @@ A human operator using the terminal CLI or navigating the TUI console is not an 
 
 Therefore, suppressing `.bib.md` files and displaying full `.md` summary pages to the human operator violates no security invariant and significantly enhances knowledge utility.
 
+*Note (`specs/137` §2, slice W):* a terminal does not prove a human: a host agent with the operator's own reach can run `delphi kb search` too, and gets the summary pages. That adds nothing it could not read from disk, so the terminal default is a presentation choice, not a boundary. What stays a **broker boundary** is §3.4: an agent with only Delphi's tools gets bibliography records through `kb_search`, and its span is not tainted by summary prose (GOVERNANCE §5.13).
+
 ---
 
 ## 3. Design Specification

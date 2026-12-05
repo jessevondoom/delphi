@@ -12,7 +12,17 @@
     "input_schema": { "type": "object" },
     "output_schema": { "type": "object" },
     "required_permissions": { "type": "array", "items": { "type": "string", "pattern": "^[a-z_]+:[a-z_]+$", "description": "For example `read:all`, `write:worktree`, `shell:scoped_scripts`." } },
-    "locus": { "enum": ["host", "inside", "either"], "description": "Where the skill runs (specs/098 §3.2): in the host, inside Delphi, or either. Absent means either." }
+    "locus": { "enum": ["host", "inside", "either"], "description": "Where the skill runs (specs/098 §3.2): in the host, inside Delphi, or either. Absent means either." },
+    "load_when": {
+      "type": "object",
+      "description": "When the skill applies (specs/106 §14.2): its index line says `<name> (only when …)`, and a daemon seat whose handoff names paths that none of `paths` matches lists it as not for this task. Advice only: every skill the role holds stays readable. Absent means any task.",
+      "properties": {
+        "paths": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^/\\\\?][^\\\\?]*$", "not": { "pattern": "(^|/)\\.{0,2}(/|$)" } }, "description": "Repository-relative globs in the merge-gates.toml syntax: `*` inside a segment, `**` across segments, case-insensitive. No leading `/`, no `.` or `..` segment, no `\\` or `?`." },
+        "topics": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "maxLength": 40, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }, "description": "Lower-case topic words, for example `new-project`." }
+      },
+      "minProperties": 1,
+      "additionalProperties": false
+    }
   },
   "additionalProperties": true
 }

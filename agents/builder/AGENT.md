@@ -16,6 +16,7 @@ authorized_skills:
   - git-merge-and-conflict-resolution
   - ci-triage
   - agentic-ci-cd-strategy
+  - new-project-ci-strategy
   - spec-driven-build
   - tui-design
   - systems-pattern-catalog

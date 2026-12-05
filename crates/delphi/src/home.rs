@@ -161,18 +161,27 @@ fn unix_now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
+/// The id in `root`'s `.delphi-project`, read by the one reader (`specs/058` §23.2 R5): `None` when there is none, an error naming
+/// what is wrong when the entry is not a usable marker.
+pub fn marker_id(root: &Path) -> Result<Option<String>> {
+    use delphi_core::project_marker::{read, Marker, NAME};
+    match read(root) {
+        Marker::Absent => Ok(None),
+        Marker::Id(id) => Ok(Some(id)),
+        Marker::Bad(why) => bail!("the project marker {} cannot be used: {why}", root.join(NAME).display()),
+    }
+}
+
 /// Register a directory identity in a workspace and write its non-secret marker.
 pub fn register_project(ws_dir: &Path, root: &Path) -> Result<ProjectRecord> {
     let root = fs::canonicalize(root).with_context(|| format!("resolving project directory {}", root.display()))?;
     if !root.is_dir() {
         bail!("project root is not a directory: {}", root.display());
     }
-    let marker = root.join(".delphi-project");
+    let marker = root.join(delphi_core::project_marker::NAME);
     let mut registry = read_registry(ws_dir)?;
-    if marker.exists() {
-        let bytes = fs::read(&marker).with_context(|| format!("reading {}", marker.display()))?;
-        let value: serde_json::Value = serde_json::from_slice(&bytes).with_context(|| format!("invalid project marker {}", marker.display()))?;
-        let id = value.get("project_id").and_then(|v| v.as_str()).ok_or_else(|| anyhow::anyhow!("project marker has no project_id: {}", marker.display()))?;
+    // `specs/058` §23.2 R5: the one reader; a link, a hardlink or a malformed marker is refused, never written through.
+    if let Some(id) = marker_id(&root)?.as_deref() {
         if let Some(record) = registry.projects.get(id) {
             if record.root != root {
                 bail!("project id {} is already registered at {}; use `delphi project clone` for a copy or `project relink` after a move", id, record.root.display());
@@ -188,8 +197,7 @@ pub fn register_project(ws_dir: &Path, root: &Path) -> Result<ProjectRecord> {
     let project_id = new_project_id()?;
     let display_name = root.file_name().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| "project".into());
     let record = ProjectRecord { project_id: project_id.clone(), root: root.clone(), display_name, created_unix: unix_now(), private: false };
-    let marker_bytes = serde_json::to_vec_pretty(&serde_json::json!({"schema": 1, "project_id": project_id}))?;
-    fs::write(&marker, marker_bytes).with_context(|| format!("writing project marker {}", marker.display()))?;
+    delphi_core::project_marker::write(&root, &project_id).with_context(|| format!("writing project marker {}", marker.display()))?;
     registry.projects.insert(record.project_id.clone(), record.clone());
     if let Err(e) = write_registry(ws_dir, &registry) {
         let _ = fs::remove_file(&marker);
@@ -228,9 +236,7 @@ pub fn relink_project(ws_dir: &Path, project_id: &str, new_root: &Path) -> Resul
     if !new_root.is_dir() {
         bail!("project root is not a directory: {}", new_root.display());
     }
-    let marker = new_root.join(".delphi-project");
-    let value: serde_json::Value = serde_json::from_slice(&fs::read(&marker).with_context(|| format!("reading {}", marker.display()))?)?;
-    if value.get("project_id").and_then(|v| v.as_str()) != Some(project_id) {
+    if marker_id(&new_root)?.as_deref() != Some(project_id) {
         bail!("project marker at {} does not match id {project_id}", new_root.display());
     }
     let mut registry = read_registry(ws_dir)?;
@@ -248,7 +254,9 @@ pub fn relink_project(ws_dir: &Path, project_id: &str, new_root: &Path) -> Resul
 
 pub fn clone_project(ws_dir: &Path, root: &Path) -> Result<ProjectRecord> {
     let root = fs::canonicalize(root).with_context(|| format!("resolving project directory {}", root.display()))?;
-    let marker = root.join(".delphi-project");
+    // The clone's read stays as it was until A11-S2 moves it onto the one reader (which reports a hardlinked marker; a clone must still
+    // be able to replace one). Its write below is already the one writer's rename.
+    let marker = root.join(delphi_core::project_marker::NAME);
     let value: serde_json::Value = serde_json::from_slice(&fs::read(&marker).with_context(|| format!("reading {}", marker.display()))?)?;
     let old_id = value.get("project_id").and_then(|v| v.as_str()).ok_or_else(|| anyhow::anyhow!("project marker has no project_id"))?;
     let mut registry = read_registry(ws_dir)?;
@@ -264,11 +272,11 @@ pub fn clone_project(ws_dir: &Path, root: &Path) -> Result<ProjectRecord> {
     let new_id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     let new_name = root.file_name().map(|s| s.to_string_lossy().into_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| "project".into());
     let new_record = ProjectRecord { project_id: new_id.clone(), root: root.clone(), display_name: new_name, created_unix: unix_now(), private: false };
-    let marker_bytes = serde_json::to_vec_pretty(&serde_json::json!({"schema": 1, "project_id": new_id}))?;
-    fs::write(&marker, marker_bytes).with_context(|| format!("writing project marker {}", marker.display()))?;
+    // `specs/058` §23.2 R5: replaced by rename, so a marker hardlinked to the original project's is never written through.
+    delphi_core::project_marker::write(&root, &new_id).with_context(|| format!("writing project marker {}", marker.display()))?;
     registry.projects.insert(new_record.project_id.clone(), new_record.clone());
     if let Err(e) = add_project_path(ws_dir, &root).and_then(|()| write_registry(ws_dir, &registry)) {
-        let _ = fs::write(&marker, serde_json::to_vec_pretty(&value)?);
+        let _ = delphi_core::project_marker::write(&root, old_id);
         return Err(e);
     }
     Ok(new_record)
@@ -590,6 +598,71 @@ mod tests {
         assert_eq!(resolve_workspace(&home, &proj, None), Resolve::Ambiguous(vec!["a".into(), "b".into()]));
         assert_eq!(resolve_workspace(&home, &proj, Some("b".into())), Resolve::Found("b".into()));
         assert_eq!(resolve_workspace(&home, t.path(), None), Resolve::NotInGitRepo);
+    }
+
+    /// specs/058 A11 AC-20 (R5), the parts S1's reader and writer close: a dangling `.delphi-project` link makes `register` refuse and
+    /// create nothing through it, and `clone` replaces a marker hardlinked to the original project's by rename, leaving that one intact.
+    #[test]
+    fn register_refuses_a_linked_marker_and_clone_never_writes_through_a_hardlink() {
+        let t = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(t.path()).unwrap();
+        let home = base.join("home");
+        let (p, linked) = (base.join("p"), base.join("linked"));
+        fs::create_dir_all(&p).unwrap();
+        fs::create_dir_all(&linked).unwrap();
+        let ws = init(&InitOptions { home, workspace: "a".into(), projects: vec![], theme: "greek".into() }).unwrap();
+        std::os::unix::fs::symlink(base.join("target-of-link"), linked.join(".delphi-project")).unwrap();
+        let before = fs::read(registry_path(&ws.dir)).ok();
+        let e = register_project(&ws.dir, &linked).unwrap_err().to_string();
+        assert!(e.contains("symbolic link"), "{e}");
+        assert!(!base.join("target-of-link").exists(), "nothing was written through the link");
+        assert_eq!(fs::read(registry_path(&ws.dir)).ok(), before, "nor registered");
+        let rec = register_project(&ws.dir, &p).unwrap();
+        let original = fs::read(p.join(".delphi-project")).unwrap();
+        let copy = base.join("copy");
+        fs::create_dir_all(&copy).unwrap();
+        fs::hard_link(p.join(".delphi-project"), copy.join(".delphi-project")).unwrap();
+        assert!(marker_id(&copy).unwrap_err().to_string().contains("hardlinked"), "the reader reports a hardlinked marker");
+        let cloned = clone_project(&ws.dir, &copy).unwrap();
+        assert_ne!(cloned.project_id, rec.project_id);
+        assert_eq!(fs::read(p.join(".delphi-project")).unwrap(), original, "the original project's marker is byte-identical");
+        assert_eq!(marker_id(&copy).unwrap().as_deref(), Some(cloned.project_id.as_str()));
+    }
+
+    /// specs/058 A11 AC-1 (R1): a marker never selects a workspace. From a moved, copied, planted or malformed-marker folder,
+    /// `resolve_workspace` returns exactly what it returns with the marker removed, with and without an explicit workspace.
+    #[test]
+    fn a_project_marker_never_changes_which_workspace_is_selected() {
+        let t = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(t.path()).unwrap();
+        let home = base.join("home");
+        let (p, q) = (base.join("p"), base.join("q"));
+        fs::create_dir_all(&p).unwrap();
+        fs::create_dir_all(&q).unwrap();
+        init(&InitOptions { home: home.clone(), workspace: "a".into(), projects: vec![p.clone()], theme: "greek".into() }).unwrap();
+        init(&InitOptions { home: home.clone(), workspace: "b".into(), projects: vec![q.clone()], theme: "greek".into() }).unwrap();
+        let qa = register_project(&home.join("workspaces/b"), &q).unwrap();
+        let gone_id = "dddddddddddddddddddddddddddddddd";
+        let folders = [base.join("moved"), base.join("copy"), p.join("vendor/planted"), base.join("malformed")];
+        for f in &folders {
+            fs::create_dir_all(f.join("src")).unwrap();
+        }
+        delphi_core::project_marker::write(&folders[0], gone_id).unwrap();
+        delphi_core::project_marker::write(&folders[1], &qa.project_id).unwrap();
+        delphi_core::project_marker::write(&folders[2], &qa.project_id).unwrap();
+        fs::write(folders[3].join(".delphi-project"), "{oops").unwrap();
+        for f in &folders {
+            for cwd in [f.clone(), f.join("src")] {
+                let with: Vec<Resolve> = [None, Some("b".to_string()), Some("a".to_string())].into_iter().map(|e| resolve_workspace(&home, &cwd, e)).collect();
+                let marker = f.join(".delphi-project");
+                let saved = fs::read(&marker).unwrap();
+                fs::remove_file(&marker).unwrap();
+                let without: Vec<Resolve> = [None, Some("b".to_string()), Some("a".to_string())].into_iter().map(|e| resolve_workspace(&home, &cwd, e)).collect();
+                fs::write(&marker, saved).unwrap();
+                assert_eq!(with, without, "{}", cwd.display());
+            }
+        }
+        assert_eq!(resolve_workspace(&home, &folders[2], None), Resolve::Found("a".into()), "the planted marker inside a's project names b's: a is still selected");
     }
 
     #[test]

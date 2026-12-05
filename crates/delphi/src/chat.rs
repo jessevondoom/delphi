@@ -1352,7 +1352,8 @@ pub fn daemon(home: &Path, ws_dir: &Path, action: &str, names: &HashMap<String, 
             Ok((mut c, version)) => match c.call("session.snapshot", json!({})) {
                 Ok(s) => {
                     let note = if version != env!("CARGO_PKG_VERSION") { format!(" (this program is {}: `delphi daemon restart` runs the new one)", env!("CARGO_PKG_VERSION")) } else { String::new() };
-                    println!("running · delphi {}{} · mission {} · {} task(s) running · {} approval(s) waiting", version, note, s["mission_id"].as_str().unwrap_or("?"), s["running_tasks"].as_array().map(|a| a.len()).unwrap_or(0), s["pending_approvals"].as_array().map(|a| a.len()).unwrap_or(0));
+                    let from = delphi_core::presence::started_from_shown(delphi_core::presence::read(&l.presence).and_then(|p| p.started_from).as_deref());
+                    println!("running · delphi {}{} · started by {} · mission {} · {} task(s) running · {} approval(s) waiting", version, note, from, s["mission_id"].as_str().unwrap_or("?"), s["running_tasks"].as_array().map(|a| a.len()).unwrap_or(0), s["pending_approvals"].as_array().map(|a| a.len()).unwrap_or(0));
                     0
                 }
                 Err(e) => {
@@ -1393,26 +1394,41 @@ pub fn daemon(home: &Path, ws_dir: &Path, action: &str, names: &HashMap<String, 
                 println!("not running");
             }}
             if action == "restart" {
-                let Some(exe) = daemon_exe() else {
-                    eprintln!("cannot locate this program to start the daemon");
-                    return 1;
-                };
-                return match connect_or_spawn(&SpawnOptions { home, workspace: ws_dir, daemon_exe: &exe, extra_args: vec![], prefix_args: vec!["__core".into()], own_version: Some(env!("CARGO_PKG_VERSION")) }) {
-                    Ok(a) => {
-                        println!("daemon started (pid {})", a.daemon_pid);
-                        0
-                    }
-                    Err(e) => {
-                        eprintln!("{}", rpc_error(&e));
-                        1
-                    }
-                };
+                return start_daemon(home, ws_dir);
             }
             0
         }
+        "start" => start_daemon(home, ws_dir),
         other => {
-            eprintln!("delphi daemon: unknown action `{}` (status, stop, restart, where)", other);
+            eprintln!("delphi daemon: unknown action `{}` (status, start, stop, restart, where)", other);
             2
+        }
+    }
+}
+
+/// `delphi daemon start` (and the start half of `restart`, which `delphi update` runs): the one starter (`specs/137` §4.2), waiting
+/// for readiness only, so it needs no terminal and holds no console token. Exits non-zero with the reason and the log path.
+fn start_daemon(home: &Path, ws_dir: &Path) -> i32 {
+    let Some(exe) = daemon_exe() else {
+        eprintln!("cannot locate this program to start the daemon");
+        return 1;
+    };
+    let opts = SpawnOptions { home, workspace: ws_dir, daemon_exe: &exe, extra_args: vec![], prefix_args: vec!["__core".into()], own_version: Some(env!("CARGO_PKG_VERSION")) };
+    match delphi_core::spawn::start(&opts, &delphi_core::daemon_env::launcher_env(), delphi_core::spawn::Want::Ready) {
+        Ok(delphi_core::spawn::Start::Running) => {
+            println!("already running");
+            0
+        }
+        Ok(delphi_core::spawn::Start::Started(s)) => {
+            if let Some(why) = &s.fallback {
+                eprintln!("delphi daemon: {why}");
+            }
+            println!("daemon started (pid {}, by {}, attempt {})", s.pid, s.started_from, s.attempt);
+            0
+        }
+        Err(e) => {
+            eprintln!("delphi daemon start: {}", rpc_error(&e));
+            1
         }
     }
 }

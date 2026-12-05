@@ -135,3 +135,16 @@ test('/decisions with no argument opens the pane; list and the other forms keep 
   assert.equal(opened, 1, 'an explicit form stays text');
   assert.match(r.out[0]!, /2 provisional decision\(s\)/);
 });
+
+test('/teach sends the typed bytes after the role, unchanged, and says how to take it back (specs/137 AC-19)', async () => {
+  const typed = 'T: a test is flaky  under load D: rerun it alone, then decide G: none given';
+  const r = ctx((m, p) => (m === 'learn.teach' ? { role: p.role, id: 'L-W-001', text: p.text } : {}));
+  await runSlash(`/teach builder ${typed}  `, r.c);
+  const sent = r.calls.filter((c) => c[0] === 'learn.teach');
+  assert.deepEqual(sent.map((c) => [c[1].role, c[1].text]), [['builder', typed]], 'two spaces inside stay two spaces');
+  assert.match(r.out[0]!, /taught builder L-W-001 as you typed it .*delphi learn unteach builder L-W-001/);
+  const none = ctx(() => ({}));
+  await runSlash('/teach builder', none.c);
+  assert.equal(none.calls.length, 0, 'no text, no call');
+  assert.match(none.out[0]!, /^\/teach <role>/);
+});

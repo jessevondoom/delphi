@@ -37,6 +37,10 @@ pub struct Presence {
     /// through [`started_from_shown`]. An optional field: `version` stays 1, and a file without it is a daemon from before 137.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_from: Option<String>,
+    /// The start attempt that started this daemon (`specs/137` §4.2 item 5): public, authorizes nothing. A starter takes a presence
+    /// file as ready only when it names the starter's own attempt, so a stale file is never taken as ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attempt: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -60,6 +64,7 @@ impl Presence {
             update_available: None,
             restart_pending: false,
             started_from: None,
+            attempt: None,
         }
     }
 }

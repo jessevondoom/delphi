@@ -106,55 +106,55 @@
     },
     {
       "level": 2,
-      "line": 221,
+      "line": 223,
       "number": "7",
       "title": "Suggested Project Scaffolding"
     },
     {
       "level": 3,
-      "line": 225,
+      "line": 227,
       "number": "7.1",
       "title": "Tool: `scaffold_status`"
     },
     {
       "level": 3,
-      "line": 258,
+      "line": 260,
       "number": "7.2",
       "title": "Invariant: Zero Automatic Writes"
     },
     {
       "level": 2,
-      "line": 264,
+      "line": 266,
       "number": "8",
       "title": "Dual-Mode Councils: Internal vs. Host-Federated"
     },
     {
       "level": 3,
-      "line": 268,
+      "line": 270,
       "number": "8.1",
       "title": "Mode A: Daemon-Internal Council (`request_council`)"
     },
     {
       "level": 3,
-      "line": 271,
+      "line": 273,
       "number": "8.2",
       "title": "Mode B: Host-Federated Council (Host-Orchestrated)"
     },
     {
       "level": 3,
-      "line": 290,
+      "line": 292,
       "number": "8.3",
       "title": "Ingestion: `propose_council_record`"
     },
     {
       "level": 2,
-      "line": 317,
+      "line": 319,
       "number": "9",
       "title": "Implementation Slices (One PR per Slice)"
     },
     {
       "level": 2,
-      "line": 342,
+      "line": 344,
       "number": "10",
       "title": "Verification Plan"
     }
@@ -162,7 +162,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/072-host-cognitive-parity-and-external-orchestration.md",
-    "sha256": "143590ca73666ea31e56884a54fcff7bcc63d6a25c10b30d1d0dbc759be3dd68"
+    "sha256": "4e7d495985fa9ae7e520bd7b6a9f2a9a9a86a49acedb18e041783f02d1e81df0"
   },
   "source_status_at_hash": {
     "line": {
@@ -175,7 +175,7 @@
       },
       "text": "status: approved   # approved by the operator, 2026-11-03 (\"ratify the spec and begin building\")"
     },
-    "sha256": "143590ca73666ea31e56884a54fcff7bcc63d6a25c10b30d1d0dbc759be3dd68",
+    "sha256": "4e7d495985fa9ae7e520bd7b6a9f2a9a9a86a49acedb18e041783f02d1e81df0",
     "word": "approved"
   },
   "spec": {

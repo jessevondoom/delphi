@@ -1,12 +1,14 @@
 import { useState, type CSSProperties } from 'react';
 import { Agent, Plate } from '../Badge.tsx';
 import { Rich } from '../Rich.tsx';
+import { escapeHidden } from '../inert.ts';
 import { fillOf, spec } from '../avatar.ts';
 import type { Bridge } from '../bridge.ts';
 import type { Envelope, Info, OState } from '../types.ts';
 import { clock, roster, stream, waiting, type Entry } from '../view.ts';
 
-type Props = { bridge: Bridge | null; info: Info | null; state: OState | null; events: Envelope[]; light: boolean };
+/** `openCard`: the operator opened a waiting card (spec 138a §2.2). Called from a click only: a card never opens by itself. */
+type Props = { bridge: Bridge | null; info: Info | null; state: OState | null; events: Envelope[]; light: boolean; openCard?: (id: string) => void };
 
 const FILTERS: { key: string; label: string; kinds: Entry['kind'][] | null }[] = [
   { key: 'all', label: 'Everything', kinds: null },
@@ -30,7 +32,7 @@ function Said({ text, bridge }: { text: string; bridge: Bridge | null }) {
 }
 
 /** Screen 1 (spec 111 §5.1): what agents said, read and recorded, who is working, and what waits on the operator. */
-export function Activity({ bridge, info, state, events, light }: Props) {
+export function Activity({ bridge, info, state, events, light, openCard }: Props) {
   const [filter, setFilter] = useState('all');
   if (!state) return <main className="main"><h1 className="title">Activity</h1><div className="empty">Waiting for the daemon's state.</div></main>;
   const kinds = FILTERS.find((f) => f.key === filter)?.kinds ?? null;
@@ -65,7 +67,8 @@ export function Activity({ bridge, info, state, events, light }: Props) {
                   <span className="time push">{clock(e.at_ms)}</span>
                 </div>
                 {e.text && <Said text={e.text} bridge={bridge} />}
-                {e.code && <div className="code">{e.code}</div>}
+                {e.code && <div className="code">{escapeHidden(e.code)}</div>}
+                {e.kind === 'waiting' && e.card && openCard && state.approvals?.[e.card] && <button type="button" className="btn small" onClick={() => openCard(e.card!)}>Open the card</button>}
               </article>
             );
           })}
@@ -78,8 +81,14 @@ export function Activity({ bridge, info, state, events, light }: Props) {
               <Plate info={info} role={waits[0]!.role} light={light} activity="waiting_approval" size={13} />
               <strong>{waits.length === 1 ? '1 decision is waiting on you' : `${waits.length} decisions are waiting on you`}</strong>
             </div>
-            {waits.map((w) => <div key={w.id} className="stack" style={{ gap: 4, fontSize: 13 }}><Agent info={info} role={w.role} light={light} /><span>{w.summary}</span></div>)}
-            <div style={{ fontSize: 12, color: 'var(--text2)' }}>This window cannot answer a decision. Answer in the console:</div>
+            {/* Oldest first, as they came: a new card is added at the end and none moves (spec 138a §2.2 item 3). */}
+            {waits.map((w) => (
+              <div key={w.id} className="stack" style={{ gap: 4, fontSize: 13 }}>
+                <Agent info={info} role={w.role} light={light} /><span>{escapeHidden(w.summary)}</span>
+                {openCard && <button type="button" className="btn small" onClick={() => openCard(w.id)}>Open the card</button>}
+              </div>
+            ))}
+            <div style={{ fontSize: 12, color: 'var(--text2)' }}>Open a card to see the exact action and answer it here, or answer in the console:</div>
             <div className="code">delphi chat</div>
           </section>
         )}

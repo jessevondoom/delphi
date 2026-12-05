@@ -8,6 +8,7 @@ import { load, save, type Prefs, type Screen } from './prefs.ts';
 import { canAsk, connWords, refusalWords, requestStates } from './requests.ts';
 import { canRunJobs } from './jobs.ts';
 import { Activity } from './screens/Activity.tsx';
+import { CardView } from './screens/Card.tsx';
 import { Council } from './screens/Council.tsx';
 import { Encyclopedia } from './screens/Encyclopedia.tsx';
 import { Knowledge } from './screens/Knowledge.tsx';
@@ -79,6 +80,10 @@ export function App() {
   // The daemon the window chose: a batch of events tagged with any other is dropped (spec 136 §3.4 item 7).
   const chosen = useRef<string | null>(null);
   const [chooseError, setChooseError] = useState('');
+  // The card the operator opened (spec 138a §2.2): set by a click on a waiting card only, never by an event. And whether the daemon
+  // answered an answer as one without `app.approval_resolve` would, so every card says it must be updated.
+  const [card, setCard] = useState<string | null>(null);
+  const [oldDaemon, setOldDaemon] = useState(false);
   const light = useLight(prefs.theme);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -148,6 +153,7 @@ export function App() {
     const kept = { state, events, info, chosen: chosen.current };
     chosen.current = hash;
     setChooseError('');
+    setCard(null); setOldDaemon(false);
     setState(null); setEvents([]); setInfo(null);
     bridge.attach(hash).then(
       () => { setSwitcher(false); setList((l) => (l ? { ...l, held: false, current: hash } : l)); },
@@ -157,6 +163,8 @@ export function App() {
 
   // In a browser the page's own title carries the count the app puts in the window's title (§2.4 item 4): a number only.
   useEffect(() => { if (bridge?.kind === 'fixture' && typeof document !== 'undefined') document.title = titleFor(needs); }, [bridge, needs]);
+  // A daemon that went away may come back updated: whether it answers cards is learned again from its reply.
+  useEffect(() => { if (!conn.connected) setOldDaemon(false); }, [conn.connected]);
 
   const waits = state ? waiting(state).length : 0;
   const said = connWords(conn, bridge?.kind === 'fixture');
@@ -218,7 +226,7 @@ export function App() {
           <nav className="menu" aria-label="Sections">
             <div className="menu-items">
               {ITEMS.map((it) => (
-                <button key={it.key} type="button" className="menu-item" aria-current={prefs.screen === it.key ? 'page' : undefined} onClick={() => { setVisit((v) => v + 1); setAsk(''); update({ screen: it.key }); }}>
+                <button key={it.key} type="button" className="menu-item" aria-current={prefs.screen === it.key ? 'page' : undefined} onClick={() => { setVisit((v) => v + 1); setAsk(''); setCard(null); update({ screen: it.key }); }}>
                   <span>{it.label}</span>
                   {notes[it.key] && <small>{notes[it.key]}</small>}
                 </button>
@@ -245,10 +253,12 @@ export function App() {
             <h1 className="title">No daemon to show</h1>
             <div className="empty">{conn.detail}. Start Delphi in a terminal with <span className="mono">delphi chat</span>, and this window attaches by itself. Without a key paired from a terminal it only reads.</div>
           </main>
+        ) : card ? (
+          <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
         ) : prefs.screen === 'activity' ? (
-          <Activity bridge={bridge} info={info} state={state} events={events} light={light} />
+          <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} />
         ) : prefs.screen === 'work' ? (
-          <Work bridge={bridge} state={state} cards={cards} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
+          <Work bridge={bridge} state={state} cards={cards} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} openCard={(id) => setCard(id)} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
         ) : prefs.screen === 'council' ? (
           <Council key={council} info={info} state={state} events={events} light={light} pick={council} />
         ) : prefs.screen === 'knowledge' ? (

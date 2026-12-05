@@ -1335,7 +1335,13 @@ impl Engine {
             }
             // The role's own skills by name and description (`specs/124` §17): core text that grants nothing, and never for a seat
             // with no tools, which cannot read a skill file. A listed skill that cannot be read is left out and logged; the seat runs.
-            let skill_index = if sc.toolless { Default::default() } else { crate::skill_index::build(&self.ws, &sc.manifest.skills) };
+            // Spec 106 §14.2 item 2: the paths the handoff names decide which path-triggered skills are "not for this task".
+            let skill_index = if sc.toolless {
+                Default::default()
+            } else {
+                let task_paths: Vec<String> = handoff.context_pointers.iter().map(|p| crate::skill_index::pointer_path(&p.uri)).filter(|p| !p.is_empty()).collect();
+                crate::skill_index::build(&self.ws, &sc.manifest.skills, &task_paths)
+            };
             if fresh {
                 for (name, why) in &skill_index.skipped {
                     delphi_core::elog::error("engine", "skill_index_skipped", &format!("the role `{}` lists the skill `{}`, which is left out of its prompt: {}", sc.role, name, why), json!({"mission": m.id, "task": sc.task_id, "span": sc.span_id, "role": sc.role, "reason": why}));
@@ -2487,6 +2493,10 @@ impl Engine {
     pub(crate) async fn exec_tool(self: &Arc<Self>, sc: &mut SpanCtx, call_id: &str, name: &str, args: &Value, rec: &Option<Arc<Recovered>>) -> Result<tools::ToolResult, EngineError> {
         if sc.read_noted {
             return Ok(tool_result_error(crate::host_noted::READ_REFUSAL));
+        }
+        // `specs/058` §23.2 R4: a mission opened in a held folder is read-only for its seats too: only the reading tools answer.
+        if !tools::SEAT_READING_TOOLS.contains(&name) && matches!(crate::scope::mission_scope_of(&self.ws.dir, &sc.m.dir), crate::scope::MissionScope::Held(_)) {
+            return Ok(tool_result_error(crate::scope::HELD_MISSION_LINE));
         }
         // `specs/062` §6.5 item 3: a help task's reading budget. The refusal is code, not left to the model.
         let budget_key = crate::help_reading::counts(name).then(|| readonly_key(&sc.m.id, &sc.task_id));
@@ -5541,7 +5551,8 @@ mod tests {
         const PA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let f = setup(vec![Step::text("ok"), Step::text("ok")], 5.0, |_| {});
         let ws = f.engine.ws.dir.clone();
-        std::fs::write(ws.join("local/projects.json"), json!({"schema": 1, "projects": {PA: {"project_id": PA, "root": "/nowhere"}}}).to_string()).unwrap();
+        // specs/058 A11 (R4): the root exists; a stamped project whose root is gone (it moved) loads no layer.
+        std::fs::write(ws.join("local/projects.json"), json!({"schema": 1, "projects": {PA: {"project_id": PA, "root": f.root}}}).to_string()).unwrap();
         let ctx = ws.join("local/projects").join(PA).join("context");
         std::fs::create_dir_all(&ctx).unwrap();
         std::fs::write(ctx.join("conv.md"), "Use tabs in this project.").unwrap();

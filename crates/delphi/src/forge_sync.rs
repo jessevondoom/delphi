@@ -235,12 +235,12 @@ fn settle_name(r: &str) -> &'static str {
 
 /// This branch's own tracker files: those of its live claims; with none, the slice files its own commits add or change since
 /// the merge base (§15.3 step 3).
-fn own_trackers(g: &mut G, top: &Path, home: &Path, now: i64) -> Vec<String> {
+fn own_trackers(g: &mut G, top: &Path, home: &Path, now: i64, base: &str) -> Vec<String> {
     let claims = crate::slice_claims::claims_of_branch(top, home, now);
     if !claims.is_empty() {
         return claims.iter().filter_map(|c| crate::tracker::spec_number(&c.spec).map(|n| format!("{}/{}/{}.md", crate::tracker::DIR, n, c.slice))).collect();
     }
-    let Ok(mb) = g.git(&["merge-base", "HEAD", BASE]) else { return Vec::new() };
+    let Ok(mb) = g.git(&["merge-base", "HEAD", base]) else { return Vec::new() };
     g.lines(&["-c", "core.quotePath=false", "diff", "--name-only", mb.trim(), "HEAD", "--", crate::tracker::DIR]).unwrap_or_default()
 }
 
@@ -378,18 +378,21 @@ pub fn sync(r: &Req, runner: &mut dyn Runner) -> Res {
         Ok(s) => s.trim().to_string(),
         Err(e) => return res.stop(4, format!("no {BASE} after the fetch: {e}"), Next::builder(None, "check the remote")),
     };
-    if g.git(&["merge-base", "--is-ancestor", BASE, "HEAD"]).is_ok() {
+    // From here on the commit just fetched, never the name: `origin/main` can move while a sync is in progress (a fetch in
+    // another shell), and the widened check must compare against the parent this sync actually merged.
+    let base = res.merged.clone();
+    if g.git(&["merge-base", "--is-ancestor", &base, "HEAD"]).is_ok() {
         res.code = 0;
         res.notes.push(format!("already current: {BASE} is in `{branch}`"));
         res.next = Some(Next::builder(Some(preflight), "nothing to merge"));
         return res;
     }
-    let before = match g.diff(&[&format!("{BASE}...HEAD")]) {
+    let before = match g.diff(&[&format!("{base}...HEAD")]) {
         Ok(d) => d,
         Err(e) => return res.stop(4, format!("git diff failed: {e}"), Next::builder(None, "check the checkout")),
     };
-    let own = own_trackers(&mut g, &top, r.home, r.now);
-    let patterns = match g.git(&["show", &format!("{BASE}:{GATES_FILE}")]) {
+    let own = own_trackers(&mut g, &top, r.home, r.now, &base);
+    let patterns = match g.git(&["show", &format!("{base}:{GATES_FILE}")]) {
         Ok(t) => gates::parse(&t).unwrap_or_else(|_| gates::DEFAULT_GATES.iter().map(|s| s.to_string()).collect()),
         Err(_) => gates::DEFAULT_GATES.iter().map(|s| s.to_string()).collect(),
     };
@@ -398,7 +401,7 @@ pub fn sync(r: &Req, runner: &mut dyn Runner) -> Res {
     if let Err(e) = write_marker(&m) {
         return res.stop(4, format!("cannot write {}: {e}", marker_path.display()), Next::builder(None, "check the checkout"));
     }
-    let clean = g.git(&["-c", "merge.conflictStyle=merge", "merge", "-q", "--no-ff", "--no-commit", BASE]).is_ok();
+    let clean = g.git(&["-c", "merge.conflictStyle=merge", "merge", "-q", "--no-ff", "--no-commit", &base]).is_ok();
     let conflicts = match g.unmerged() {
         Ok(c) => c,
         Err(e) => return res.stop(4, format!("git diff failed: {e}"), Next::builder(Some("delphi forge sync --abort".into()), "abort, then report it")),
@@ -518,7 +521,10 @@ fn commit_and_push(r: &Req, g: &mut G, mut res: Res, m: &Marker, marker_path: &P
     }
     let settled: Vec<String> = res.settled.iter().map(|(p, _)| p.clone()).collect();
     let drop = |p: &str| generated(p) || settled.iter().any(|s| s == p);
-    let after = match g.diff(&["--cached", BASE]) {
+    // Against the parent this sync merged (kept in its marker), never `origin/main` as it is now: once main has moved, the
+    // name would count main's newer changes as the branch's (the false "resolution changed" notes of #965, #969, #985, #987).
+    let parent = if m.merged.is_empty() { "MERGE_HEAD" } else { m.merged.as_str() };
+    let after = match g.diff(&["--cached", parent]) {
         Ok(d) => d,
         Err(e) => return res.stop(4, format!("git diff failed: {e}"), Next::builder(None, "check the checkout")),
     };

@@ -25,6 +25,9 @@ export function appBridge(): Bridge {
     ency: (read, arg) => invoke<unknown>('encyclopedia', { read, arg: arg ?? {} }).catch(said),
     // The bridge names the daemon's method from `what` and builds its parameters from `arg`'s known fields (`src-tauri/src/ask.rs`).
     request: (what, arg) => invoke<Asked>('request', { what, arg }).catch(said),
+    approvals: () => invoke<unknown>('approvals').catch(said),
+    // The card's ids, the answer and a typed reason; the bridge checks each field's shape (`src-tauri/src/answer.rs`).
+    answer: (arg) => invoke<unknown>('answer', { arg }).catch(said),
     marks: () => invoke<unknown>('marks_load').catch(said),
     saveMarks: (marks) => invoke<void>('marks_save', { marks }).catch(said),
     // The Rust side reads the page again and acts on the daemon's decision (spec 141 §2.4; `src-tauri/src/sink.rs`).

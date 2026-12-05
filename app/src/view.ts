@@ -43,6 +43,8 @@ export type Entry = {
   to?: string;
   /** A seat's words in a council's blind round: the entry says the seat answered, and `text` is empty. */
   sealed?: boolean;
+  /** For `waiting`: the card's id, so the operator can open it (spec 138a §2.2). */
+  card?: string;
 };
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -71,7 +73,7 @@ export function entryOf(e: Envelope, i: number, roleOfTask: (task?: string) => s
       const files = Array.isArray(p.files) ? p.files.filter((f): f is string => typeof f === 'string') : [];
       return { ...base, kind: 'recorded', text: str(p.summary), code: files.length ? files.join('  ') : undefined };
     }
-    case 'approval.requested': return { ...base, kind: 'waiting', text: str(p.summary) || 'Asked for your approval.' };
+    case 'approval.requested': return { ...base, kind: 'waiting', text: str(p.summary) || 'Asked for your approval.', card: str(p.approval_id) || undefined };
     case 'approval.resolved': return { ...base, kind: 'answered', text: `Approval ${str(p.resolution) || 'answered'}${str(p.by) ? ` by ${str(p.by)}` : ''}.` };
     case 'agent.block.complete': {
       const b = (p.block ?? {}) as Record<string, unknown>;

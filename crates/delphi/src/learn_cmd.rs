@@ -398,6 +398,20 @@ pub fn lessons_cli(home: &Path, ws_dir: &Path, args: &[String]) -> i32 {
 }
 
 /// `delphi learn unteach <role> <lesson id>` (see `learn_teach.rs`): a terminal command only.
+/// `delphi learn teach <role> "<text>"` (`specs/137` §5.2 trim 1; see `learn_teach.rs`).
+pub fn learn_teach_cli(home: &Path, ws_dir: &Path, args: &[String]) -> i32 {
+    match crate::learn_teach::learn_teach_run(home, ws_dir, args) {
+        Ok(text) => {
+            print!("{}", text);
+            0
+        }
+        Err(e) => {
+            eprintln!("delphi learn teach: {}", e);
+            1
+        }
+    }
+}
+
 pub fn unteach_cli(home: &Path, ws_dir: &Path, args: &[String]) -> i32 {
     match crate::learn_teach::unteach_run(home, ws_dir, args) {
         Ok(text) => {
