@@ -1397,13 +1397,16 @@ impl Server {
         let done_commands: Vec<String> = definition_of_done.iter().filter(|d| d["kind"] == "command" && d["status"] == "stated").filter_map(|d| d["value"].as_str().map(String::from)).collect();
         let file = root.as_deref().and_then(b::instruction_file);
         let constraints = b::constraints(kind, &done_commands, file.as_ref());
-        let next = b::next(task, &seats, alone, routed.trigger, above);
+        // The worker's name depends on the calling host (spec 106 §4, §13 A6).
+        let client = self.client.lock().unwrap().clone();
+        let host = client.as_deref().and_then(crate::mcp_hosts::host_of_client);
+        let next = b::next(task, &seats, alone, routed.trigger, above, host);
         let mut out = json!({
             "recommended_escalation": escalation,
             "rationale": rationale,
             "kind": kind,
             "kind_inferred": inferred,
-            "suggested_roster": b::roster_json(&seats, alone, ambiguity, blast_radius, routed.trigger),
+            "suggested_roster": b::roster_json(&seats, alone, ambiguity, blast_radius, routed.trigger, host),
             "answering": b::answering(&seats, alone),
             "tier_note": b::TIER_NOTE,
             "trigger": routed.trigger,
