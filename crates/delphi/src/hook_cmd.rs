@@ -223,7 +223,10 @@ mod tests {
         let input = |agent: &str| format!("{{\"session_id\": \"s1\", \"cwd\": \"{home}\", \"hook_event_name\": \"SubagentStart\", \"agent_id\": \"x\", \"agent_type\": \"{agent}\"}}");
         assert_eq!(hook_output(&args, "subagent-start", "claude-code", input("delphi:architect-worker").as_bytes()), None, "the switch is off");
         host_hooks::set_switch(&ws.dir, true).unwrap();
-        let out = hook_output(&args, "subagent-start", "claude-code", input("delphi:architect-worker").as_bytes()).expect("a worker's pack");
+        let out = hook_output(&args, "subagent-start", "claude-code", input("delphi:architect").as_bytes()).expect("a worker's pack");
+        // Spec 106 §13 A6 item 4: the name before A6 keeps its pack for one release; a bare role name is an operator's own agent.
+        assert_eq!(hook_output(&args, "subagent-start", "claude-code", input("delphi:architect-worker").as_bytes()).as_deref(), Some(out.as_str()));
+        assert_eq!(hook_output(&args, "subagent-start", "claude-code", input("architect").as_bytes()), None);
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
         let ctx = v["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
         assert!(ctx.starts_with("You are ") && ctx.contains("# Delphi agent pack: architect"), "{}", &ctx[..200.min(ctx.len())]);
