@@ -325,7 +325,7 @@ pub fn flat(s: &str, max: usize) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push(' '),
-            '\u{200b}'..='\u{200f}' | '\u{feff}' | '\u{061c}' => out.push_str(&format!("\\u{{{:04x}}}", c as u32)),
+            '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{061c}' =>out.push_str(&format!("\\u{{{:04x}}}", c as u32)),
             c => out.push(c),
         }
     }
@@ -406,13 +406,25 @@ pub fn resolve_params(card: &Card, d: Decision) -> Value {
 pub struct Coalescer {
     pending: String,
     last: Option<Instant>,
+    /// Bytes dropped from the front because more than [`Coalescer::CAP`] was held (while a card waited); said when written.
+    dropped: usize,
 }
 
 impl Coalescer {
     pub const EVERY: Duration = Duration::from_millis(16);
+    /// The most streamed text held back; the oldest goes first, so holding never grows without end and never blocks.
+    pub const CAP: usize = 256 * 1024;
 
     pub fn push(&mut self, text: &str) {
         self.pending.push_str(text);
+        if self.pending.len() > Self::CAP {
+            let mut cut = self.pending.len() - Self::CAP;
+            while !self.pending.is_char_boundary(cut) {
+                cut += 1;
+            }
+            self.pending.drain(..cut);
+            self.dropped += cut;
+        }
     }
 
     /// The text to write now, if any is waiting and 16 ms have passed since the last write.
@@ -429,7 +441,11 @@ impl Coalescer {
             return None;
         }
         self.last = Some(now);
-        Some(std::mem::take(&mut self.pending))
+        let text = std::mem::take(&mut self.pending);
+        Some(match std::mem::take(&mut self.dropped) {
+            0 => text,
+            n => format!("\n… {n} bytes of output held back were dropped (the full replies are in the mission log)\n{text}"),
+        })
     }
 }
 
@@ -452,6 +468,16 @@ pub fn on_ctrl_c(busy: bool, last: Option<Instant>, now: Instant) -> CtrlC {
     } else {
         CtrlC::Ask
     }
+}
+
+/// What `d` shows: the card's id and tool, the whole pattern `a` and `s` would allow (the prompt cuts it), and the full payload.
+pub fn details(card: &Card) -> String {
+    let mut s = format!("card {} · {}\n", flat(&card.approval_id, usize::MAX), flat(&card.tool, usize::MAX));
+    if card.similar_allowed || card.session_allowed {
+        s.push_str(&format!("a / s would allow: {}\n", flat(&card.pattern, usize::MAX)));
+    }
+    s.push_str(&format!("{}\n", serde_json::to_string_pretty(&card.payload).unwrap_or_default()));
+    s
 }
 
 /// Preview lines shown on a card, and the characters of each; the rest is behind `d`.
@@ -499,11 +525,27 @@ pub struct Screen {
     prompts: bool,
     /// The inline console draws its own cards and answers: no prompt and no pipe line.
     inline: bool,
+    /// The last thing printed ended with the waiting card's prompt (so it need not be printed again).
+    prompt_last: bool,
 }
 
 impl Screen {
     pub fn new(prompts: bool, inline: bool) -> Screen {
-        Screen { stream: Coalescer::default(), cards: Default::default(), prompts, inline }
+        Screen { stream: Coalescer::default(), cards: Default::default(), prompts, inline, prompt_last: false }
+    }
+
+    /// Something was printed (`s`) or typed: whether the waiting card's prompt is now the last line.
+    pub fn printed(&mut self, s: &str) {
+        let prompt = self.prompt_line();
+        self.prompt_last = !prompt.is_empty() && s.ends_with(&prompt);
+    }
+
+    /// The waiting card's prompt, when it is not already the last line (after a line typed, or output printed since).
+    pub fn reprompt(&mut self) -> Option<String> {
+        if self.prompt_last {
+            return None;
+        }
+        Some(self.prompt_line()).filter(|p| !p.is_empty())
     }
 
     /// The card being answered: the oldest that waits.
@@ -531,9 +573,10 @@ impl Screen {
         }
     }
 
-    /// `s` printed now: the stream first (so the order holds), then `s`, then the waiting card's prompt again.
+    /// `s` printed now: then the waiting card's prompt again. With no card waiting the stream comes first, so the order holds; while
+    /// one waits the stream stays held until it is answered, so an agent's text never sits directly above the prompt.
     pub fn note(&mut self, s: &str, now: Instant) -> String {
-        let mut out = self.stream.flush(now).unwrap_or_default();
+        let mut out = if self.cards.is_empty() { self.stream.flush(now).unwrap_or_default() } else { String::new() };
         out.push_str(s);
         let prompt = self.prompt_line();
         if !prompt.is_empty() {
@@ -854,7 +897,13 @@ impl Shared {
         let mut screen = self.screen.lock().unwrap();
         if let Some(s) = f(&mut screen).filter(|s| !s.is_empty()) {
             say(&s);
+            screen.printed(&s);
         }
+    }
+
+    /// A command's output, printed under the screen's lock.
+    pub(crate) fn say(&self, s: &str) {
+        self.print(|_| Some(s.to_string()));
     }
 }
 
@@ -1290,8 +1339,8 @@ impl Session {
     /// `Esc` with an empty prompt: stop what is running (`task.cancel`), and say if there was nothing to stop.
     pub(crate) fn cancel(&mut self) {
         match self.cmd.call("task.cancel", json!({"mission_id": self.mission_id})) {
-            Ok(v) => say(&if v["cancelled"].as_array().map(|a| a.is_empty()).unwrap_or(true) { "nothing was running\n".to_string() } else { "stopping…\n".to_string() }),
-            Err(e) => say(&format!("{}\n", rpc_error(&e))),
+            Ok(v) => self.shared.say(&if v["cancelled"].as_array().map(|a| a.is_empty()).unwrap_or(true) { "nothing was running\n".to_string() } else { "stopping…\n".to_string() }),
+            Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
         }
     }
 
@@ -1314,25 +1363,25 @@ impl Session {
         match input {
             Input::Empty => {}
             Input::Quit => return false,
-            Input::Help => say(&format!("{}\n", help())),
-            Input::Unknown(m) => say(&format!("{}\n", m)),
-            Input::Mission => say(&format!("mission {}\n", self.mission_id)),
-            Input::Missions => say(&crate::missions::render(&crate::missions::list(&self.ws_dir), std::time::SystemTime::now())),
+            Input::Help => self.shared.say(&format!("{}\n", help())),
+            Input::Unknown(m) => self.shared.say(&format!("{}\n", m)),
+            Input::Mission => self.shared.say(&format!("mission {}\n", self.mission_id)),
+            Input::Missions => self.shared.say(&crate::missions::render(&crate::missions::list(&self.ws_dir), std::time::SystemTime::now())),
             Input::More => {
                 let rest = std::mem::take(&mut *self.shared.more.lock().unwrap());
-                say(&if rest.is_empty() { "nothing more: the last reply was shown whole\n".to_string() } else { format!("{}\n", rest.join("\n")) });
+                self.shared.say(&if rest.is_empty() { "nothing more: the last reply was shown whole\n".to_string() } else { format!("{}\n", rest.join("\n")) });
             }
             Input::Resume(tasks) => match self.cmd.call("recovery.resume", json!({"mission_id": self.mission_id, "tasks": if tasks.is_empty() { Value::Null } else { json!(tasks) }})) {
                 Ok(v) => {
                     let n = v["resumed"].as_array().map(|a| a.len()).unwrap_or(0);
                     self.shared.running.fetch_add(n, Ordering::SeqCst);
-                    say(&if n == 0 { "nothing to resume\n".to_string() } else { format!("resuming {} task(s)…\n", n) });
+                    self.shared.say(&if n == 0 { "nothing to resume\n".to_string() } else { format!("resuming {} task(s)…\n", n) });
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Pause => match self.cmd.call("recovery.pause", json!({})) {
-                Ok(_) => say("left as they are; they will be offered again after the next restart\n"),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(_) => self.shared.say("left as they are; they will be offered again after the next restart\n"),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Solo(mode) => {
                 let payload = match mode.as_deref() {
@@ -1341,77 +1390,77 @@ impl Session {
                     _ => json!({}),
                 };
                 match self.cmd.call("session.solo", payload) {
-                    Ok(v) => say(&format!("solo mode {}\n", if v["solo"].as_bool().unwrap_or(false) { "on (peer consultations disabled)" } else { "off" })),
-                    Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                    Ok(v) => self.shared.say(&format!("solo mode {}\n", if v["solo"].as_bool().unwrap_or(false) { "on (peer consultations disabled)" } else { "off" })),
+                    Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
                 }
             }
             Input::Quarantine(role) => match self.cmd.call("agents.quarantine", json!({"role": role})) {
-                Ok(_) => say(&format!("Agent '{}' quarantined.\n", role)),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(_) => self.shared.say(&format!("Agent '{}' quarantined.\n", role)),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             }
             Input::Unquarantine(role) => match self.cmd.call("agents.unquarantine", json!({"role": role})) {
-                Ok(_) => say(&format!("Agent '{}' unquarantined.\n", role)),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(_) => self.shared.say(&format!("Agent '{}' unquarantined.\n", role)),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Usage(group) => match self.cmd.call("usage.get", json!({"mission_id": self.mission_id, "group": group.unwrap_or_else(|| "role".into())})) {
-                Ok(v) => say(&format!("{}\n", render_usage(&v))),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(v) => self.shared.say(&format!("{}\n", render_usage(&v))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Agents => {
                 let text = self.shared.obs.lock().unwrap().describe_running(&|r| self.shared.names.get(r).cloned().unwrap_or_else(|| r.to_string()));
-                say(&text);
+                self.shared.say(&text);
             }
             Input::Models => match self.cmd.call("models.get", json!({})) {
-                Ok(v) => say(v["text"].as_str().unwrap_or("")),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(v) => self.shared.say(v["text"].as_str().unwrap_or("")),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Budget(None) => match self.cmd.call("budget.get", json!({"mission_id": self.mission_id})) {
-                Ok(b) => say(&format!("ceiling ${:.2} · spent ${:.4} · reserved ${:.4} · available ${:.4}\n", b["cap_usd"].as_f64().unwrap_or(0.0), b["spent_usd"].as_f64().unwrap_or(0.0), b["reserved_usd"].as_f64().unwrap_or(0.0), b["available_usd"].as_f64().unwrap_or(0.0))),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(b) => self.shared.say(&format!("ceiling ${:.2} · spent ${:.4} · reserved ${:.4} · available ${:.4}\n", b["cap_usd"].as_f64().unwrap_or(0.0), b["spent_usd"].as_f64().unwrap_or(0.0), b["reserved_usd"].as_f64().unwrap_or(0.0), b["available_usd"].as_f64().unwrap_or(0.0))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Budget(Some(usd)) => match self.cmd.call("budget.set", json!({"mission_id": self.mission_id, "usd": usd})) {
-                Ok(b) => say(&format!("ceiling is now ${:.2}\n", b["cap_usd"].as_f64().unwrap_or(0.0))),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(b) => self.shared.say(&format!("ceiling is now ${:.2}\n", b["cap_usd"].as_f64().unwrap_or(0.0))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Permissions(None) => match self.cmd.call("permissions.get", json!({})) {
                 Ok(v) => {
                     let sim: Vec<String> = v["allow_similar"].as_array().cloned().unwrap_or_default().iter().map(|s| format!("{} ({})", s["pattern"].as_str().unwrap_or(""), s["task_id"].as_str().unwrap_or(""))).collect();
                     let ses: Vec<String> = v["allow_session"].as_array().cloned().unwrap_or_default().iter().map(|s| s["pattern"].as_str().unwrap_or("").to_string()).collect();
-                    say(&format!("mode: {} · allowed similar this task: {} · allowed this session: {} (/permissions revoke ends them)\n", v["mode"].as_str().unwrap_or("?"), if sim.is_empty() { "none".to_string() } else { sim.join(", ") }, if ses.is_empty() { "none".to_string() } else { ses.join(", ") }));
+                    self.shared.say(&format!("mode: {} · allowed similar this task: {} · allowed this session: {} (/permissions revoke ends them)\n", v["mode"].as_str().unwrap_or("?"), if sim.is_empty() { "none".to_string() } else { sim.join(", ") }, if ses.is_empty() { "none".to_string() } else { ses.join(", ") }));
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Permissions(Some(mode)) if mode == "revoke" => match self.cmd.call("permissions.revoke", json!({})) {
-                Ok(v) => say(&format!("{} session grant(s) ended\n", v["revoked"].as_u64().unwrap_or(0))),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(v) => self.shared.say(&format!("{} session grant(s) ended\n", v["revoked"].as_u64().unwrap_or(0))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Permissions(Some(mode)) => match self.cmd.call("permissions.set", json!({"mode": mode})) {
-                Ok(v) => say(&format!("mode is now {}\n", v["mode"].as_str().unwrap_or("?"))),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(v) => self.shared.say(&format!("mode is now {}\n", v["mode"].as_str().unwrap_or("?"))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
-            Input::Ratify(args) => say(&crate::ratify_console::handle(&mut self.cmd, &args, &mut self.last_ratify)),
+            Input::Ratify(args) => self.shared.say(&crate::ratify_console::handle(&mut self.cmd, &args, &mut self.last_ratify)),
             Input::Stop => self.cancel(),
-            Input::ReduceMotion => say("nothing in delphi chat moves (no spinner, no live line, no clock), so there is nothing to reduce\n"),
+            Input::ReduceMotion => self.shared.say("nothing in delphi chat moves (no spinner, no live line, no clock), so there is nothing to reduce\n"),
             Input::Answer(d) => {
                 // The card being answered is the one at the front, shown with its id in the prompt. A line read before it was shown
                 // (plus the guard) answers nothing, so a `y` meant for one card never answers the next.
                 let read_at = self.line_read_at.take().unwrap_or_else(Instant::now);
                 let Some(card) = self.shared.current_card() else {
-                    say("no approval is waiting\n");
+                    self.shared.say("no approval is waiting\n");
                     return true;
                 };
                 if let Some(why) = answer_refusal(&card, d, is_tty(), read_at) {
-                    say(&format!("{}\n", why));
+                    self.shared.say(&format!("{}\n", why));
                     return true;
                 }
                 if d == Decision::View {
-                    say(&format!("{}\n", serde_json::to_string_pretty(&card.payload).unwrap_or_default()));
+                    self.shared.say(&details(&card));
                     return true;
                 }
                 match self.cmd.call("approval.resolve", resolve_params(&card, d)) {
                     // Answered: the next waiting card is shown now, not when the daemon's `approval.resolved` arrives.
                     Ok(_) => self.shared.print(|s| s.resolved(&card.approval_id, Instant::now())),
-                    Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                    Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
                 }
             }
             Input::Build(text) => {
@@ -1419,40 +1468,40 @@ impl Session {
                 match self.cmd.call("build.start", json!({"mission_id": self.mission_id, "prompt": text, "optimistic": optimistic})) {
                     Ok(v) => {
                         self.shared.running.fetch_add(1, Ordering::SeqCst);
-                        say(&format!("({} build started; {})\n", v["task_id"].as_str().unwrap_or("task"), if optimistic { "it decides its worktree edits itself and records each; the merge waits for your review of every one (/decisions)" } else { "you will be asked before anything is merged" }));
+                        self.shared.say(&format!("({} build started; {})\n", v["task_id"].as_str().unwrap_or("task"), if optimistic { "it decides its worktree edits itself and records each; the merge waits for your review of every one (/decisions)" } else { "you will be asked before anything is merged" }));
                     }
-                    Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                    Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
                 }
             }
-            Input::Decisions(args) => say(&crate::decisions::handle(&mut self.cmd, &self.mission_id, &args)),
-            Input::Timer(args) => say(&crate::timers_cmd::handle(&mut self.cmd, &self.mission_id, &crate::timers_cmd::chat_args(&args))),
+            Input::Decisions(args) => self.shared.say(&crate::decisions::handle(&mut self.cmd, &self.mission_id, &args)),
+            Input::Timer(args) => self.shared.say(&crate::timers_cmd::handle(&mut self.cmd, &self.mission_id, &crate::timers_cmd::chat_args(&args))),
             Input::Merge(task) => match self.cmd.call("build.merge", json!({"mission_id": self.mission_id, "task_id": task})) {
                 Ok(v) => {
                     self.shared.running.fetch_add(1, Ordering::SeqCst);
-                    say(&format!("({} is being checked again; if the gates are green you will be asked to merge)\n", v["task_id"].as_str().unwrap_or("task")));
+                    self.shared.say(&format!("({} is being checked again; if the gates are green you will be asked to merge)\n", v["task_id"].as_str().unwrap_or("task")));
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Council { proposition, seats, author } => match self.cmd.call("council.start", json!({"mission_id": self.mission_id, "proposition": proposition, "seats": seats, "author_family": author})) {
                 Ok(v) => {
                     self.shared.running.fetch_add(1, Ordering::SeqCst);
-                    say(&format!("({} council convened; the seats answer blind, then critique each other)\n", v["task_id"].as_str().unwrap_or("task")));
+                    self.shared.say(&format!("({} council convened; the seats answer blind, then critique each other)\n", v["task_id"].as_str().unwrap_or("task")));
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Distill(from) => match self.cmd.call("bundle.distill", json!({"mission_id": self.mission_id, "from": from})) {
                 Ok(v) => {
                     self.shared.running.fetch_add(1, Ordering::SeqCst);
-                    say(&format!("({} distill started; drafts go to a staging directory of this mission, nothing is written into a bundle)\n", v["task_id"].as_str().unwrap_or("task")));
+                    self.shared.say(&format!("({} distill started; drafts go to a staging directory of this mission, nothing is written into a bundle)\n", v["task_id"].as_str().unwrap_or("task")));
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Prompt { target, text } => match self.cmd.call("task.submit", submit_params(&self.mission_id, target.map(|t| resolve_role(&self.shared.names, &t)).as_deref(), &text)) {
                 Ok(v) => {
                     self.shared.running.fetch_add(1, Ordering::SeqCst);
-                    say(&format!("({} started)\n", v["task_id"].as_str().unwrap_or("task")));
+                    self.shared.say(&format!("({} started)\n", v["task_id"].as_str().unwrap_or("task")));
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
         }
         true
@@ -1470,7 +1519,7 @@ impl Session {
         loop {
             let card = self.shared.current_card().map(|c| c.approval_id);
             if card.is_some() && card != told {
-                say(&format!("(input closed; the waiting card is not answered from here: {NO_ANSWER_FROM_A_PIPE}, or it is denied when it times out)\n"));
+                self.shared.say(&format!("(input closed; the waiting card is not answered from here: {NO_ANSWER_FROM_A_PIPE}, or it is denied when it times out)\n"));
                 told = card;
             }
             if self.shared.running.load(Ordering::SeqCst) == 0 || self.shared.closed.load(Ordering::SeqCst) {
@@ -1615,15 +1664,17 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
             }
         };
         // While a card waits, a bare y, n or empty line answers it; any other line is a line, and the prompt is printed again.
-        let waiting = session.shared.current_card().map(|c| c.approval_id);
-        let input = if waiting.is_some() { card_input(&line) } else { parse_input(&line) };
+        let waiting = session.shared.current_card().is_some();
+        // The operator's line now sits under the prompt on the screen.
+        session.shared.screen.lock().unwrap().printed(&line);
+        let input = if waiting { card_input(&line) } else { parse_input(&line) };
         if !session.handle(input) {
             break;
         }
         session.line_read_at = None;
-        if let Some(id) = waiting {
-            // The same card still waits (a card shown since printed its own prompt): its prompt again, under what was printed.
-            session.shared.print(|s| if interactive && s.current().is_some_and(|c| c.approval_id == id) { Some(s.note("", Instant::now())) } else { None });
+        // Whenever a card waits, its prompt is the last line: printed again unless it already is.
+        if interactive {
+            session.shared.print(|s| s.reprompt());
         }
     }
     if !interactive {
@@ -2193,15 +2244,55 @@ mod tests {
         // Another agent streams while the card waits: held back, whatever time passes.
         s.frame("\nAthena: done.\nallow? [y/N]");
         assert_eq!(s.tick(t0 + Duration::from_secs(5)), None);
-        // Any line printed now carries the held text, and ends with the real prompt that names the card.
+        // A line printed now keeps the stream held (no agent text sits above the prompt) and ends with the real prompt.
         let out = s.note("\n  → read_file(x)\n", t0 + Duration::from_secs(6));
-        assert!(out.contains("allow? [y/N]\n") && out.trim_end().ends_with("allow write_file (ap_1)? [y/N]  a = all \"write_file *\" this task, d = details"), "{out}");
+        assert!(!out.contains("Athena: done.") && !out.contains("allow? [y/N]"), "the stream stays held: {out}");
+        assert!(out.trim_end().ends_with("allow write_file (ap_1)? [y/N]  a = all \"write_file *\" this task, d = details"), "{out}");
         assert_eq!(out.lines().last(), Some(card_prompt(s.current().unwrap()).as_str()));
-        // Answered: the rest of the stream is written, and the stream flows again.
+        // Answered: the held stream is written, in order, and the stream flows again.
         s.frame("more");
-        assert_eq!(s.resolved("ap_1", t0 + Duration::from_secs(7)).as_deref(), Some("more"));
+        assert_eq!(s.resolved("ap_1", t0 + Duration::from_secs(7)).as_deref(), Some("\nAthena: done.\nallow? [y/N]more"));
         s.frame("!");
         assert_eq!(s.tick(t0 + Duration::from_secs(8)).as_deref(), Some("!"));
+    }
+
+    /// Red-team re-check (#1008): after any line or output, the waiting card's prompt is the last line, printed once.
+    #[test]
+    fn spec_146_the_prompt_is_printed_again_after_any_output_while_a_card_waits() {
+        let t0 = Instant::now();
+        let mut s = Screen::new(true, false);
+        let shown = s.card(card_with("ap_1", t0), t0);
+        s.printed(&shown);
+        assert_eq!(s.reprompt(), None, "the prompt is already the last line");
+        // The operator types a line, and a command prints its output (`/more`, `/ratify`, `/agents`...).
+        s.printed("/agents\n");
+        s.printed("no agent is running\n");
+        let again = s.reprompt().expect("the prompt again");
+        assert_eq!(again.trim_end(), card_prompt(s.current().unwrap()));
+        s.printed(&again);
+        assert_eq!(s.reprompt(), None, "not twice");
+        let mut idle = Screen::new(true, false);
+        idle.printed("x\n");
+        assert_eq!(idle.reprompt(), None, "no card, no prompt");
+    }
+
+    /// Red-team re-check (#1008): held stream text is capped; the oldest goes, and the drop is said.
+    #[test]
+    fn spec_146_held_stream_text_is_capped_and_the_drop_is_said() {
+        let mut c = Coalescer::default();
+        c.push(&"a".repeat(Coalescer::CAP));
+        c.push("é".repeat(10).as_str());
+        let out = c.flush(Instant::now()).unwrap();
+        assert!(out.starts_with("\n… 20 bytes of output held back were dropped"), "{}", &out[..80]);
+        assert!(out.ends_with(&"é".repeat(10)));
+        assert!(out.len() < Coalescer::CAP + 200);
+        c.push("x");
+        assert_eq!(c.flush(Instant::now()).as_deref(), Some("x"), "said once");
+        // `flat` shows the line and paragraph separators too, and `d` shows the whole pattern.
+        assert_eq!(flat("a\u{2028}b\u{2029}", 100), "a\\u{2028}b\\u{2029}");
+        let mut card = card_with("ap_1", Instant::now());
+        card.pattern = format!("write_file {}", "p".repeat(200));
+        assert!(!card_prompt(&card).contains(&card.pattern) && details(&card).contains(&card.pattern));
     }
 
     /// Red-team P2 (#1008): several cards wait in a queue. The first is shown; the next is said in one line and shown whole, with
