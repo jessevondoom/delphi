@@ -123,6 +123,17 @@ Re-measured on 2026-11-18 (main `02651db7`, the same test) after spec 124 S2/S3 
 
 The charter is 21,239 bytes; the orchestrator's excerpt, with its closing note, is 10,451 bytes (under half, as A3 asks). G1 left every full pack unchanged. The compact pack is 38 to 42 percent smaller than the full one for every served role, and 2 to 17 percent smaller than before G1. A3's bound of 24 KiB (24,576 bytes) for the orchestrator's compact pack is **met**: it is 21,035 bytes, and the size test asserts it. G1's markers cover five blocks of the orchestrator's manifest (the `suggest_rule` argument detail, the timer item, the tool-inventory reading of seats, naming threads and system inspection); no other role's manifest carries a marker, so their compact packs shrank only by the names-only skill index.
 
+**The builder's budgets of §14.6 (J5, measured 2026-12-05 on main `63648d6c`).** Asserted by `the_builders_context_stays_within_the_budgets_of_spec_106_section_14_6` in `crates/delphi/src/pack_size_tests.rs`, on the same seeded workspace; a section is what `get_skill` with `section` returns (the title, "When to use" and the section), for each of the 85 headings of the builder's 12 skills.
+
+| Budget | Bound | Measured | Met? |
+| :-- | --: | --: | :-- |
+| the builder's compact pack | its pin plus 10 percent: 20,997 (the pin is 19,089 since spec 134 grew the charter; §14.6's 19,318 was the earlier pin of 17,562) | 20,132 | yes |
+| any one skill section served by `get_skill` with `section` | 8,192 | 12,387 for `agentic-ci-cd-strategy` "A. Delphi's own repository" (A0 to A9 under one heading); every other section 4,074 or less | no: one section |
+| a builder skill without `load_when` (paths or topics) | 8,192 | `agentic-ci-cd-strategy` 15,291; `git-merge-and-conflict-resolution` 12,505; the other eight 6,967 or less | no: two skills |
+| the pack plus `git-pr-packaging`, `git-merge-and-conflict-resolution`, `ci-triage` and `agentic-ci-cd-strategy`, whole | 32,768 | 20,132 + 38,003 = 58,135 | no |
+
+The three budgets not met are held, not waived: each overrun is pinned at a ceiling (its size rounded up to the next KiB; the task's to the next 2 KiB, for 106-A7's frontmatter) that it may not pass, every other measure must be within its bound, and an overrun that comes within its bound must be taken off the list (and this table updated). Meeting the task budget needs about 25 KB cut from the four skills (the pack is within its own bound), which §14.12 item 2 leaves to a slice that can cut at natural places; whether to cut or to set new numbers is the operator's (OD-6 took 32 KiB as two thirds of 49.6 KB; the pack and the four skills measure 58.1 KB today).
+
 ### 9.1 G2: the subagent-start hook, established and run (2026-11-14)
 
 **What Claude Code 2.1.325 says of itself** (its own hook documentation, read from the installed binary with `strings`; nothing run): the event is `SubagentStart`, "When a subagent (Agent tool call) is started"; "Input to command is JSON with agent_id and agent_type"; "Exit code 0 - JSON additionalContext shown to subagent"; its matcher is `agent_type`; its `hookSpecificOutput` accepts `hookEventName: "SubagentStart"` and `additionalContext`. A plugin's agent is named `<plugin>:<name>`, so the plugin's worker is `delphi:architect-worker`; the hook accepts exactly `<role>-worker` or `delphi:<role>-worker` for a role of the release's worker table.
