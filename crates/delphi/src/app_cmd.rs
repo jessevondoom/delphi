@@ -27,6 +27,8 @@ pub(crate) enum Action {
     Start,
     List,
     Log,
+    /// `log --stats [--days N]` (`specs/138a` §2.7): the friction counts, per day, from the event log only.
+    Stats { days: u32 },
     Revoke(String),
     Grant { name: String, grant: String, remove: bool, auto: bool },
     /// Keep `delphi update` and `install.sh` from installing the desktop app, for good (spec 122 §10.3). Needs no terminal.
@@ -54,6 +56,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Action, String> {
     let mut remove = false;
     let mut auto = false;
     let mut grant_flag: Option<String> = None;
+    let (mut stats, mut days): (bool, Option<u32>) = (false, None);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -63,6 +66,8 @@ pub(crate) fn parse(args: &[String]) -> Result<Action, String> {
             "--remove" => remove = true,
             "--auto" => auto = true,
             "--grant" => grant_flag = Some(it.next().ok_or("`--grant` takes a grant: request")?.clone()),
+            "--stats" => stats = true,
+            "--days" => days = Some(it.next().and_then(|d| d.parse().ok()).filter(|d| (1..=366).contains(d)).ok_or("`--days` takes a number of days, 1 to 366")?),
             other if other.starts_with("--") => return Err(format!("unknown option `{}`", other)),
             other => words.push(other),
         }
@@ -77,6 +82,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Action, String> {
     let action = match words[..] {
         [] => Action::Start,
         ["list"] => Action::List,
+        ["log"] if stats => Action::Stats { days: days.unwrap_or(STATS_DAYS) },
         ["log"] => Action::Log,
         ["opt-out"] => Action::OptOut,
         ["opt-in"] => Action::OptIn,
@@ -89,7 +95,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Action, String> {
             }
             Action::Grant { name: key(name)?, grant: grant.to_string(), remove, auto }
         }
-        _ => return Err("usage: delphi app | app list | app log | app approve [--grant request] | app revoke <name> | app grant <name> [--remove] <grant> [--auto] | app opt-out | app opt-in".to_string()),
+        _ => return Err("usage: delphi app | app list | app log [--stats [--days N]] | app approve [--grant request] | app revoke <name> | app grant <name> [--remove] <grant> [--auto] | app opt-out | app opt-in".to_string()),
     };
     let action = match (action, grant_flag.as_deref()) {
         (Action::Approve { .. }, Some("request")) => Action::Approve { request: true },
@@ -97,6 +103,9 @@ pub(crate) fn parse(args: &[String]) -> Result<Action, String> {
         (_, Some(_)) => return Err("`--grant` goes with `approve`".to_string()),
         (a, None) => a,
     };
+    if (stats || days.is_some()) && !matches!(action, Action::Stats { .. }) {
+        return Err("`--stats` and `--days` go with `log`, and `--days` with `--stats`".to_string());
+    }
     if remove && !matches!(action, Action::Grant { .. }) {
         return Err("`--remove` goes with `grant`".to_string());
     }
@@ -289,11 +298,15 @@ pub(crate) fn render_event(timestamp: &str, kind: &str, p: &Value) -> String {
                 (Some(s), Some(why)) => format!(": {} ({})", s, why.chars().filter(|c| !c.is_control()).take(200).collect::<String>()),
                 // `specs/129` §10.2: a request a revoke cancelled, or one it came too late to stop.
                 (Some(s), None) if p["reason"] == "revoked" => format!(": {} (the key was revoked)", s),
+                // `specs/138a` AC-15: an `answer` or `control` call the server refused before the engine heard of it.
+                (Some(s), None) if p["reason"] == "unpaired" => format!(": {} (the key is no longer paired)", s),
+                (Some(s), None) if p["reason"] == "lacks_grant" => format!(": {} (the key does not hold the grant)", s),
                 (Some(s), None) if p["revoked"] == "after_last_check" => format!(": {} (the key was revoked after its last check; it ran to its end)", s),
                 (Some(s), None) => format!(": {}", s),
                 _ => String::new(),
             };
-            format!("asked {} {}{}", p["method"].as_str().unwrap_or("?"), p["ids"], state)
+            let ids = if p["ids"].is_null() { String::new() } else { format!(" {}", p["ids"]) };
+            format!("asked {}{}{}", p["method"].as_str().unwrap_or("?"), ids, state)
         }
         other => other.to_string(),
     };
@@ -335,6 +348,109 @@ pub(crate) fn render_log(ws_dir: &Path, max: usize) -> String {
     let from = lines.len().saturating_sub(max);
     let mut out = lines[from..].join("\n");
     out.push('\n');
+    out
+}
+
+/// How many days `delphi app log --stats` reads back when `--days` is not given.
+pub(crate) const STATS_DAYS: u32 = 14;
+
+/// The channel an answer came by, from its `by` (`specs/138a` §2.7 item 1). `None` for a card that ended without an answer
+/// (a timeout, a cancelled task, a restart).
+fn channel(by: &str) -> Option<&'static str> {
+    if by == "console" || by.starts_with("console-") {
+        Some("console")
+    } else if by.starts_with("app:") {
+        Some("app")
+    } else if by.starts_with("relay:") {
+        Some("relay")
+    } else {
+        None
+    }
+}
+
+/// Why an answer was refused, from the daemon's own words on the `app.request` record.
+fn refusal(why: &str) -> &'static str {
+    if why.contains("already answered by timeout") {
+        "expired"
+    } else if why.contains("already answered by") {
+        "answered elsewhere"
+    } else if why.contains("does not match the payload") {
+        "changed action"
+    } else {
+        "other"
+    }
+}
+
+/// The value at `q` (0 to 1) of sorted seconds, nearest rank.
+fn rank(sorted: &[i64], q: f64) -> i64 {
+    let i = ((q * sorted.len() as f64).ceil() as usize).clamp(1, sorted.len());
+    sorted[i - 1]
+}
+
+/// `delphi app log --stats [--days N]` (`specs/138a` §2.7, AC-14): per day, from the workspace's event logs only, the cards raised by
+/// tier, the answers by channel, the cards denied on timeout, the median and 90th-percentile time to answer by channel, and the app's
+/// refused answers by reason. Counts and times only: no card text, no file but the event logs, no network. `now` is a Unix time.
+pub(crate) fn render_stats(ws_dir: &Path, days: u32, now: i64) -> String {
+    use std::collections::BTreeMap;
+    #[derive(Default)]
+    struct Day {
+        raised: BTreeMap<String, u32>,
+        answered: BTreeMap<&'static str, Vec<i64>>,
+        timed_out: u32,
+        refused: BTreeMap<&'static str, u32>,
+    }
+    let since = now - i64::from(days) * 86_400;
+    let mut by_day: BTreeMap<String, Day> = BTreeMap::new();
+    for (_, dir) in delphi_core::sessions::dirs(ws_dir) {
+        let events = delphi_core::log::replay(&dir).unwrap_or_default();
+        let mut raised_at: BTreeMap<String, i64> = BTreeMap::new();
+        for e in &events {
+            let Some(at) = delphi_core::time::parse_rfc3339(&e.timestamp) else { continue };
+            let id = e.payload["approval_id"].as_str().unwrap_or("").to_string();
+            if e.kind == "approval.requested" {
+                raised_at.insert(id.clone(), at);
+            }
+            if at < since {
+                continue;
+            }
+            let day = by_day.entry(day(&e.timestamp).to_string()).or_default();
+            match e.kind.as_str() {
+                "approval.requested" => *day.raised.entry(e.payload["tier"].as_str().unwrap_or("?").to_string()).or_default() += 1,
+                "approval.resolved" if e.payload["resolution"] == "timed_out" => day.timed_out += 1,
+                "approval.resolved" => {
+                    if let Some(ch) = channel(e.payload["by"].as_str().unwrap_or("")) {
+                        let took = raised_at.get(&id).map_or(0, |r| (at - r).max(0));
+                        day.answered.entry(ch).or_default().push(took);
+                    }
+                }
+                "app.request" if e.payload["method"] == "app.approval_resolve" && e.payload["state"] == "refused" => *day.refused.entry(refusal(e.payload["why"].as_str().unwrap_or(""))).or_default() += 1,
+                _ => {}
+            }
+        }
+    }
+    by_day.retain(|_, d| !d.raised.is_empty() || !d.answered.is_empty() || d.timed_out > 0 || !d.refused.is_empty());
+    let mut out = format!("cards and answers per day, the last {} day(s), from this workspace's event log (counts only)\n", days);
+    if by_day.is_empty() {
+        out.push_str("no card was raised or answered in that time.\n");
+        return out;
+    }
+    let list = |m: Vec<(&str, String)>| m.into_iter().map(|(k, v)| format!("{} {}", k, v)).collect::<Vec<_>>().join(", ");
+    for (date, d) in by_day {
+        out.push_str(&format!("{}\n", date));
+        out.push_str(&format!("  raised: {}\n", list(["amber", "red"].iter().map(|t| (*t, d.raised.get(*t).copied().unwrap_or(0).to_string())).collect())));
+        out.push_str(&format!("  answered: {}\n", list(["console", "app", "relay"].iter().map(|c| (*c, d.answered.get(*c).map_or(0, Vec::len).to_string())).collect())));
+        out.push_str(&format!("  denied on timeout: {}\n", d.timed_out));
+        let times: Vec<String> = ["console", "app", "relay"]
+            .iter()
+            .filter_map(|c| {
+                let mut s = d.answered.get(*c)?.clone();
+                s.sort_unstable();
+                Some(format!("{} median {} s, p90 {} s", c, rank(&s, 0.5), rank(&s, 0.9)))
+            })
+            .collect();
+        out.push_str(&format!("  time to answer: {}\n", if times.is_empty() { "-".to_string() } else { times.join("; ") }));
+        out.push_str(&format!("  refused app answers: {}\n", list(["expired", "answered elsewhere", "changed action", "other"].iter().map(|r| (*r, d.refused.get(*r).copied().unwrap_or(0).to_string())).collect())));
+    }
     out
 }
 
@@ -500,7 +616,7 @@ pub(crate) fn act(client: &mut Client, action: &Action, out: &mut dyn std::io::W
             }
             Err(e) => fail(&e),
         },
-Action::Start | Action::Log | Action::Approve { .. } | Action::OptOut | Action::OptIn => 2,
+Action::Start | Action::Log | Action::Stats { .. } | Action::Approve { .. } | Action::OptOut | Action::OptIn => 2,
     }
 }
 
@@ -509,6 +625,11 @@ pub(crate) fn run(action: Action, home: &Path, ws_dir: &Path, ws_name: &str) -> 
     let mut out = std::io::stdout();
     if action == Action::Log {
         print!("{}", render_log(ws_dir, 200));
+        return 0;
+    }
+    if let Action::Stats { days } = action {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+        print!("{}", render_stats(ws_dir, days, now));
         return 0;
     }
     // Find the app before a ticket is asked for: a ticket nobody can use is not issued.
@@ -575,6 +696,12 @@ mod tests {
         assert_eq!(parse(&args("--workspace w --home /h")), Ok(Action::Start));
         assert_eq!(parse(&args("list --home /h")), Ok(Action::List));
         assert_eq!(parse(&args("log")), Ok(Action::Log));
+        // `specs/138a` §2.7: the friction counts.
+        assert_eq!(parse(&args("log --stats")), Ok(Action::Stats { days: STATS_DAYS }));
+        assert_eq!(parse(&args("log --stats --days 30 --home /h")), Ok(Action::Stats { days: 30 }));
+        for bad in ["log --days 7", "list --stats", "log --stats --days 0", "log --stats --days x", "log --stats --days", "grant app-0a1b2c request --stats"] {
+            assert!(parse(&args(bad)).is_err(), "{bad:?} must not parse");
+        }
         assert_eq!(parse(&args("approve")), Ok(Action::Approve { request: false }));
         assert_eq!(parse(&args("approve --grant request --home /h")), Ok(Action::Approve { request: true }));
         for bad in ["approve --grant update", "approve --grant", "approve extra", "list --grant request", "approve --remove"] {
@@ -589,8 +716,8 @@ mod tests {
         for bad in ["grant app-0a1b2c request --auto", "grant app-0a1b2c --remove update --auto", "list --auto", "approve --auto", "revoke app-0a1b2c --auto"] {
             assert!(parse(&args(bad)).is_err(), "{bad:?} must not parse");
         }
-        for g in ["answer", "settings", "review", "curate", "console", "*", "Read"] {
-            assert!(parse(&args(&format!("grant app-0a1b2c {g}"))).unwrap_err().contains("the grants are: read, request, update, jobs"), "{g}");
+        for g in ["drive", "settings", "review", "curate", "console", "*", "Read"] {
+            assert!(parse(&args(&format!("grant app-0a1b2c {g}"))).unwrap_err().contains("the grants are: read, request, update, jobs, answer, control"), "{g}");
         }
         assert_eq!(parse(&args("opt-out --home /h")), Ok(Action::OptOut));
         assert_eq!(parse(&args("opt-in")), Ok(Action::OptIn));
@@ -796,7 +923,7 @@ mod tests {
         let said = String::from_utf8(out).unwrap();
         assert_eq!(said.lines().collect::<Vec<_>>(), [format!("{name} no longer holds request; 0 open session(s) closed (grants: read)"), format!("{name} did not hold request (grants: read)"), format!("{name} now holds request (grants: read, request)")]);
         // A grant the table does not define never reaches the record, even past `parse`.
-        assert_eq!(act(&mut s.console, &Action::Grant { name: name.clone(), grant: "answer".into(), remove: false, auto: false }, &mut Vec::new()), 1);
+        assert_eq!(act(&mut s.console, &Action::Grant { name: name.clone(), grant: "drive".into(), remove: false, auto: false }, &mut Vec::new()), 1);
         assert_eq!(app_keys::KeyStore::at(&s.home).load().unwrap()[0].grants, ["read", "request"]);
 
         let mut out: Vec<u8> = Vec::new();

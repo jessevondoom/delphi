@@ -35,7 +35,7 @@ Red does not mean broken. Classify it before acting.
 1. Find the first failure, not the last. Strip the noise (colour codes, progress output) and keep the failing test name, the assertion, and the stack frames in the project's code.
 2. Ask whether the failure relates to the change. Does the failing code path touch files in the diff?
 3. Rerun the failing test alone, then the job. Record the result of each run.
-4. Classify: **regression** (fails consistently, related to the change), **flake** (passes on rerun, with a plausible race or timing cause), **environment** (runner, cache, network, timeout), or **pre-existing** (fails on the base branch too). Environment signs seen in this repository (2026-12-02/03):
+4. Classify: **regression** (fails consistently, related to the change), **flake** (passes on rerun, with a plausible race or timing cause), **environment** (runner, cache, network, timeout), or **pre-existing** (fails on the base branch too). Environment signs in this repository (what happened is in the builder's lessons: `query_memory` with role `builder`, facet `lessons`, query `ci`):
    - A job `cancelled` with no steps and no runner name is runner starvation: rerun the failed jobs (`gh run rerun <run-id> --failed`); it is not the code.
    - When nothing starts at all, look at githubstatus.com before diagnosing anything.
    - `fork: Resource temporarily unavailable`, and timing failures while the machine is loaded (`uptime` load above about 15), are the machine: rerun that one test alone, and report both runs.

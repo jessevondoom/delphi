@@ -63,6 +63,17 @@
     "tokens_in": { "type": "integer", "minimum": 0 },
     "tokens_out": { "type": "integer", "minimum": 0 },
     "outcome": { "enum": ["ok", "error", "model_mismatch"] },
+    "native_sandbox": {
+      "type": "object",
+      "description": "The carrier's own sandbox for this seat (spec 137 §4.3). `on` only after the denial check passed for this sandbox configuration; `requested` when the switch was passed and nothing proved it; `none` when the carrier has none; `off` when it was not asked for. Never a substitute for Delphi's own sandbox. Absent for an API seat.",
+      "required": ["state", "setting", "attended"],
+      "properties": {
+        "state": { "enum": ["on", "requested", "none", "off"] },
+        "setting": { "enum": ["unattended", "always", "never"] },
+        "attended": { "type": "boolean", "description": "This seat was the interactive session's own turn-by-turn seat." }
+      },
+      "additionalProperties": false
+    },
     "failure": { "enum": ["no_first_event"], "description": "Present only on a failed run of a known kind: `no_first_event` is a CLI run that sent no event at all and was killed by the first-event clock (spec 089 §17)." }
   },
   "additionalProperties": false

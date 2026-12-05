@@ -606,7 +606,8 @@ fn drive(attached: &mut delphi_core::spawn::Attached, opts: &Opts, started: Inst
             let (optimistic, text) = chat::split_build_flags(&t);
             ("build.start", json!({"mission_id": mission_id, "prompt": text, "optimistic": optimistic}))
         }
-        Input::Prompt { target, text } => ("task.submit", chat::submit_params(&mission_id, target.as_deref(), &text)),
+        // `specs/137` §4.3: nobody is at this seat's turns, so it is an unattended seat (the carrier's own sandbox under the default).
+        Input::Prompt { target, text } => ("task.submit", { let mut p = chat::submit_params(&mission_id, target.as_deref(), &text); p["unattended"] = json!(true); p }),
         Input::Council { proposition, seats, author } => ("council.start", json!({"mission_id": mission_id, "proposition": proposition, "seats": seats, "author_family": author})),
         Input::Distill(from) => ("bundle.distill", json!({"mission_id": mission_id, "from": from})),
         _ => {

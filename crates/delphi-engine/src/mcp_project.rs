@@ -1243,6 +1243,27 @@ mod tests {
         }
     }
 
+    /// `specs/138a` AC-6 (red-team P2 item 6): `search_project` and the project's resources never reach the desktop app's key,
+    /// `<home>/app/key.json`, by a path that climbs out of the project or a link inside it.
+    #[cfg(unix)]
+    #[test]
+    fn spec_138a_ac_6_search_project_never_reaches_the_app_key() {
+        let (t, ws, root) = fixture();
+        let home = t.path();
+        fs::create_dir_all(home.join("app")).unwrap();
+        fs::write(home.join("app/key.json"), "quokka appkeymarker f00dfeed138a\n").unwrap();
+        std::os::unix::fs::symlink(home.join("app"), root.join("context/app")).unwrap();
+        std::os::unix::fs::symlink(home.join("app/key.json"), root.join("context/key.md")).unwrap();
+        let p = Project::new(&ws, &root);
+        for q in ["appkeymarker", "quokka appkeymarker", "f00dfeed138a"] {
+            assert!(!p.search_project(q, 10).unwrap().contains("f00dfeed138a"), "{q}");
+        }
+        assert!(p.resources().iter().all(|r| !r["uri"].as_str().unwrap().contains("key")));
+        for bad in ["delphi://project/../app/key.json", "delphi://project/context/key.md", "delphi://project/context/app/key.json"] {
+            assert!(p.read(bad).is_err(), "{bad}");
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_symlink_in_the_project_is_never_listed_or_read() {

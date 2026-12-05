@@ -2998,7 +2998,7 @@ impl EngineService {
             return Err(err(code::INVALID_PARAMS, "no host handoff for this project: a coding tool leaves one with `handoff_put`"));
         };
         let target = if h::servable_role(ws, &env.target_agent).is_ok() && self.engine.can_work(&env.target_agent) { env.target_agent.clone() } else { "orchestrator".to_string() };
-        let task_id = self.spawn_task(&m, &target, &h::resume_prompt(&session, &env), None, None);
+        let task_id = self.spawn_task(&m, &target, &h::resume_prompt(&session, &env), None, None, false);
         Ok(json!({"task_id": task_id, "mission_id": m.id, "session": session, "role": target}))
     }
 
@@ -3074,6 +3074,8 @@ impl EngineService {
         if prompt.is_empty() || prompt.chars().count() > 20_000 {
             return Err(err(code::INVALID_PARAMS, "`prompt` must be 1 to 20,000 characters"));
         }
+        // `specs/137` §4.3: a console's typed prompt is the interactive session's turn; `delphi run` says `unattended`, and so is its seat.
+        let attended = !p["unattended"].as_bool().unwrap_or(false);
         // `@<bundle>:<agent>`: validated against the added bundles and the host role's being enabled, before anything starts.
         if target.starts_with("bundle:") {
             let a = crate::bundle_load::agent(&self.engine.ws, &target).map_err(|e| err(code::INVALID_PARAMS, e))?;
@@ -3083,7 +3085,7 @@ impl EngineService {
             if !self.engine.is_interactive(&target) && !self.engine.is_interactive(&a.host_role) {
                 return Err(err(code::INVALID_PARAMS, format!("`{}` runs as {}, which is not an interactive role for the operator", target, a.host_role)));
             }
-            let task_id = self.spawn_task(&m, &target, &prompt, None, None);
+            let task_id = self.spawn_task(&m, &target, &prompt, None, None, attended);
             return Ok(json!({"task_id": task_id, "mission_id": m.id, "bundle_agent": a.id, "role": a.host_role}));
         }
         if self.engine.is_forbidden(&target) {
@@ -3092,14 +3094,14 @@ impl EngineService {
         if !self.engine.is_interactive(&target) {
             return Err(err(code::INVALID_PARAMS, format!("`{}` is not an interactive role for the operator (interactive: {})", target, self.engine.settings.interactive_agents.join(", "))));
         }
-        let task_id = self.spawn_task(&m, &target, &prompt, None, None);
+        let task_id = self.spawn_task(&m, &target, &prompt, None, None, attended);
         Ok(json!({"task_id": task_id, "mission_id": m.id}))
     }
 
     /// Start a task in the background and track it for `task.cancel` and the snapshot. A `ceiling` starts it
     /// below full trust (a timer's wake carries its setter's). `timer` names the timer whose wake this is: the task is linked to the task
     /// that set the timer BEFORE it starts, so it is held by what its parent holds from its first send (`specs/103` §7.1 OD-5).
-    fn spawn_task(&self, m: &Arc<MissionState>, target: &str, prompt: &str, ceiling: Option<Tier>, timer: Option<&str>) -> String {
+    fn spawn_task(&self, m: &Arc<MissionState>, target: &str, prompt: &str, ceiling: Option<Tier>, timer: Option<&str>, attended: bool) -> String {
         let task_id = m.next_task_id();
         if let Some(timer_id) = timer {
             let _ = crate::private_read::link_woken_task(&self.engine.ws.dir, timer_id, &crate::private_read::task_key(&m.id, &task_id));
@@ -3109,6 +3111,7 @@ impl EngineService {
         let h = tokio::spawn(async move {
             let run = match ceiling {
                 Some(c) => engine.run_task_woken(&m, tid.clone(), &target, &prompt, c).await,
+                None if attended => engine.run_task_attended(&m, tid.clone(), &target, &prompt).await,
                 None => engine.run_task_with_id(&m, tid.clone(), &target, &prompt).await,
             };
             if let Err(e) = run {
@@ -3136,7 +3139,7 @@ impl EngineService {
                 continue;
             }
             let fired = Fired::of(&t, now);
-            let task_id = self.spawn_task(&m, &t.target, &timers::wake_prompt(&t, &fired), Some(Tier::parse(&t.ceiling).unwrap_or(Tier::L0)), Some(&t.id));
+            let task_id = self.spawn_task(&m, &t.target, &timers::wake_prompt(&t, &fired), Some(Tier::parse(&t.ceiling).unwrap_or(Tier::L0)), Some(&t.id), false);
             let mut ev = EventEnvelope::new(&m.id, "timer.fired", json!({"timer_id": t.id, "task_id": task_id, "target": t.target, "creator": t.creator, "note": t.note, "due_unix": t.due_unix, "late_by_secs": fired.late_by_secs, "missed": fired.missed, "every_secs": t.every_secs}));
             ev.task_id = Some(task_id);
             let _ = m.append(ev).await;
@@ -3644,6 +3647,22 @@ impl EngineService {
             Some(t) => vec![t.to_string()],
             None => self.running.lock().unwrap().keys().cloned().collect(),
         };
+        self.cancel_running(&m, wanted, None).await
+    }
+
+    /// `app.task_cancel` (`specs/138a` §2.3 item 1): the console's `task.cancel`, for one task or every running task of this daemon, with
+    /// `by` on each `task.cancelled`. Unlike the console's, a task id this daemon is not running is refused, not passed over. No seat.
+    pub(crate) async fn task_cancel_by(&self, task: Option<&str>, by: &str) -> RpcOutcome {
+        let m = self.mission(None).await?;
+        let wanted: Vec<String> = match task {
+            Some(t) if !self.running.lock().unwrap().contains_key(t) => return Err(err(code::NOT_FOUND, "no task of that id is running in this daemon")),
+            Some(t) => vec![t.to_string()],
+            None => self.running.lock().unwrap().keys().cloned().collect(),
+        };
+        self.cancel_running(&m, wanted, Some(by)).await
+    }
+
+    async fn cancel_running(&self, m: &Arc<MissionState>, wanted: Vec<String>, by: Option<&str>) -> RpcOutcome {
         let mut done = Vec::new();
         for tid in wanted {
             if self.running.lock().unwrap().remove(&tid).is_none() {
@@ -3652,7 +3671,7 @@ impl EngineService {
             if let Some(h) = self.aborts.lock().unwrap().remove(&tid) {
                 h.abort();
             }
-            self.engine.cancel_task(&m, &tid).await.map_err(engine_err)?;
+            self.engine.cancel_task_by(m, &tid, "the operator stopped it", by).await.map_err(engine_err)?;
             done.push(tid);
         }
         self.aborts.lock().unwrap().retain(|k, _| self.running.lock().unwrap().contains_key(k));
@@ -4639,6 +4658,12 @@ impl EngineService {
 
     fn approval_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
+        self.resolve_card(&p, &format!("console-{}", ctx.client_id))
+    }
+
+    /// A card answered by `by` (`console-<id>`, or `app:<key name>` for the app's `app.approval_resolve`, `specs/138a` §2.2): the same
+    /// answers, the same refusals and the same bound check for either, so an app answer is exactly a console answer with another `by`.
+    pub(crate) fn resolve_card(&self, p: &Value, by: &str) -> RpcOutcome {
         // Bound to the card, its workspace and the exact action shown (`specs/137` AC-20).
         let (Some(id), Some(hash), Some(ws)) = (p["approval_id"].as_str(), p["payload_blake3"].as_str(), p["workspace"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`approval_id`, `workspace` and `payload_blake3` are required"));
@@ -4650,8 +4675,8 @@ impl EngineService {
             Some("deny") => Answer::Deny { reason: p["reason"].as_str().unwrap_or("").chars().take(500).collect() },
             _ => return Err(err(code::INVALID_PARAMS, "`decision` must be allow, allow_similar, allow_session or deny")),
         };
-        match self.engine.broker.resolve_bound(ws, id, hash, answer, &format!("console-{}", ctx.client_id)) {
-            Ok(r) => Ok(r.event_payload(id, &format!("console-{}", ctx.client_id))),
+        match self.engine.broker.resolve_bound(ws, id, hash, answer, by) {
+            Ok(r) => Ok(r.event_payload(id, by)),
             Err(ResolveError::Gone { resolution, by }) => Err(RpcError { code: code::NOT_FOUND, message: format!("{}", ResolveError::Gone { resolution: resolution.clone(), by: by.clone() }), data: Some(json!({"by": by, "resolution": resolution.map(|r| r.event_payload(id, "")) })) }),
             Err(e) => Err(err(code::INVALID_PARAMS, e.to_string())),
         }
@@ -6153,6 +6178,17 @@ impl Extension for ServiceExt {
     fn app_request(&self, key: &str, method: &str, params: Value) -> RpcFuture {
         let (svc, key, method) = (self.0.clone(), key.to_string(), method.to_string());
         Box::pin(async move { svc.app_request(&key, &method, params).await })
+    }
+
+    /// `specs/138a` §2.1 item 1: read from the configuration as it is now, at each ticket and pairing (red-team P2 item 3).
+    fn carrier_sandbox_on(&self) -> bool {
+        crate::native_sandbox::guards_the_app_key(&self.0.engine.cfg.get())
+    }
+
+    /// `specs/138a` §2.1 item 6: the `answer` and `control` methods, for an app session whose key holds the grant.
+    fn app_act(&self, key: &str, method: &str, params: Value) -> RpcFuture {
+        let (svc, key, method) = (self.0.clone(), key.to_string(), method.to_string());
+        Box::pin(async move { svc.app_act(&key, &method, params).await })
     }
 
     /// `specs/120` §13.2 item 5: the pending update, listed and approved by the console at a terminal.
@@ -13581,6 +13617,263 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "the request never ended: {states:?}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    // ── `specs/138a` A1: the `answer` grant ─────────────────────────────────────────────────────────────────────────────────
+
+    /// The app key on record with exactly `grants`.
+    fn app_key_holds(f: &Fx, grants: &[&str]) {
+        app_keys_hold_request(f, &[APP_KEY]);
+        let store = delphi_core::app_keys::KeyStore::at(&f.engine.ws.home);
+        let mut keys = store.load().unwrap();
+        keys[0].grants = grants.iter().map(|g| g.to_string()).collect();
+        store.save(&keys).unwrap();
+    }
+
+    /// A card raised on the engine's broker as a task raises one: its id, its hash and its workspace.
+    fn raise(f: &Fx, tier: crate::approval::Tier, tool: &str, pattern: &str, payload: Value, timeout: Duration) -> (crate::approval::Waiting, String, String, String) {
+        let req = crate::approval::Request { approval_id: String::new(), task_id: "t_0001".into(), span_id: "s1".into(), role: "builder".into(), tier, tool: tool.into(), pattern: pattern.into(), worktree: None, summary: "agent's words".into(), payload: payload.clone(), payload_blake3: String::new(), timeout, workspace: String::new() };
+        let w = f.engine.broker.request(req);
+        let (id, ws) = (w.approval_id.clone(), f.engine.broker.workspace().to_string());
+        (w, id, crate::approval::payload_blake3(&payload), ws)
+    }
+
+    fn answer(id: &str, ws: &str, hash: &str, decision: &str) -> Value {
+        json!({"approval_id": id, "workspace": ws, "payload_blake3": hash, "decision": decision})
+    }
+
+    async fn app_answers(svc: &Arc<EngineService>, p: Value) -> RpcOutcome {
+        svc.app_act(APP_KEY, "app.approval_resolve", p).await.expect("an answer method")
+    }
+
+    /// AC-3: an app answer goes through `resolve_bound` as a console answer does: refused for another workspace, a changed action, a card
+    /// already answered and an expired card; the one that commits is `by: app:<key name>`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_3_an_app_answer_is_bound_like_a_console_answer() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "answer"]);
+        let (w, id, hash, ws) = raise(&f, T::Amber, "write_file", "write_file specs/**", json!({"path": "specs/009-a.md"}), Duration::from_secs(60));
+        for (bad, why) in [(answer(&id, "ws_0000000000000000", &hash, "allow"), "another workspace"), (answer(&id, &ws, &"00".repeat(32), "allow"), "a changed action")] {
+            assert_eq!(app_answers(&svc, bad).await.unwrap_err().code, code::INVALID_PARAMS, "{why}");
+        }
+        let ok = app_answers(&svc, answer(&id, &ws, &hash, "allow")).await.unwrap();
+        assert_eq!((ok["resolution"].as_str(), ok["by"].as_str()), (Some("approved"), Some("app:app-0a1b2c")));
+        assert_eq!(f.engine.broker.resolved_by(&id).as_deref(), Some("app:app-0a1b2c"));
+        assert_eq!(w.wait().await, crate::approval::Resolution::Approved { similar: false });
+        let again = app_answers(&svc, answer(&id, &ws, &hash, "deny")).await.unwrap_err();
+        assert_eq!((again.code, again.data.unwrap()["by"].as_str()), (code::NOT_FOUND, Some("app:app-0a1b2c")), "already answered");
+        // An expired card: refused, ended as the timer would end it.
+        let (_w, id, hash, ws) = raise(&f, T::Amber, "write_file", "write_file specs/**", json!({"path": "specs/009-b.md"}), Duration::from_millis(1));
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(app_answers(&svc, answer(&id, &ws, &hash, "allow")).await.unwrap_err().code, code::NOT_FOUND, "expired");
+    }
+
+    /// AC-3: of a console answer and an app answer sent at once, exactly one commits (20 rounds).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_3_of_a_console_and_an_app_answer_exactly_one_commits() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["answer"]);
+        for i in 0..20 {
+            let (w, id, hash, ws) = raise(&f, crate::approval::Tier::Amber, "write_file", "write_file specs/**", json!({"path": format!("specs/{i}.md")}), Duration::from_secs(60));
+            let (s1, s2, p) = (svc.clone(), svc.clone(), answer(&id, &ws, &hash, "allow"));
+            let p2 = answer(&id, &ws, &hash, "deny");
+            let console = tokio::spawn(async move { s1.approval_resolve(p, CallContext { scope: Scope::Console, client_id: 7 }) });
+            let app = tokio::spawn(async move { app_answers(&s2, p2).await });
+            let (c, a) = (console.await.unwrap(), app.await.unwrap());
+            assert!(c.is_ok() ^ a.is_ok(), "round {i}: exactly one commits: {c:?} / {a:?}");
+            let winner = w.wait().await;
+            assert_eq!(matches!(winner, crate::approval::Resolution::Approved { .. }), c.is_ok(), "round {i}");
+        }
+    }
+
+    /// AC-4: the app answers what the console answers: a Red card, a merge card, a tainted outbound card and a card withheld from the
+    /// relay can each be allowed and denied from the app (the relay still refuses to allow each; `approval.relay_resolve` is unchanged).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_4_the_app_answers_red_merge_tainted_and_withheld_cards() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["answer"]);
+        let cards = [(T::Red, "shell", json!({"command": "rm -rf build"})), (T::Amber, "merge", json!({"branch": "b"})), (T::Amber, "connector", json!({"tool": "send", "taint_outbound": true})), (T::Amber, "write_file", json!({"path": "specs/w.md"}))];
+        for decision in ["allow", "deny"] {
+            for (i, (tier, tool, payload)) in cards.iter().enumerate() {
+                let (w, id, hash, ws) = raise(&f, *tier, tool, tool, payload.clone(), Duration::from_secs(60));
+                if i == 1 || i == 2 {
+                    assert!(crate::merge_class::console_only(tool, payload).is_some(), "{tool}: the relay may not approve this card");
+                }
+                if i == 3 {
+                    crate::private_read::note_masked_card(&id);
+                    assert!(crate::private_read::card_withheld(&f.engine.ws.dir, &id, "t_0001"));
+                }
+                let r = app_answers(&svc, answer(&id, &ws, &hash, decision)).await.unwrap_or_else(|e| panic!("{tool} {decision}: {}", e.message));
+                assert_eq!(r["resolution"], if decision == "allow" { "approved" } else { "denied" });
+                w.wait().await;
+            }
+        }
+    }
+
+    /// AC-4: `allow_similar` and `allow_session` only where the console offers them (Amber; the session one for commands), refused as
+    /// the console refuses them elsewhere, and the same refusal at the console.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_4_allow_similar_and_allow_session_only_where_the_console_offers_them() {
+        use crate::approval::Tier as T;
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["answer"]);
+        let console = CallContext { scope: Scope::Console, client_id: 3 };
+        for (tier, tool, decision, offered) in [(T::Red, "shell", "allow_similar", false), (T::Red, "shell", "allow_session", false), (T::Amber, "write_file", "allow_session", false), (T::Amber, "write_file", "allow_similar", true), (T::Amber, "shell", "allow_session", true)] {
+            let (_w, id, hash, ws) = raise(&f, tier, tool, &format!("{tool} x"), json!({"n": decision}), Duration::from_secs(60));
+            let app = app_answers(&svc, answer(&id, &ws, &hash, decision)).await;
+            assert_eq!(app.is_ok(), offered, "{tier:?} {tool} {decision}");
+            if !offered {
+                assert_eq!(svc.approval_resolve(answer(&id, &ws, &hash, decision), console).unwrap_err().message, app.unwrap_err().message, "the same refusal as the console's");
+            }
+        }
+    }
+
+    /// AC-4: an app `allow_session` lasts for the daemon's current run: the grant is the broker's, in memory, and a broker of the next run
+    /// starts with none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_4_app_allow_session_ends_at_shutdown() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["answer"]);
+        let (_w, id, hash, ws) = raise(&f, crate::approval::Tier::Amber, "shell", "cargo test*", json!({"command": "cargo test"}), Duration::from_secs(60));
+        app_answers(&svc, answer(&id, &ws, &hash, "allow_session")).await.unwrap();
+        assert_eq!(f.engine.broker.session_grants(), [("shell".to_string(), "cargo test*".to_string())]);
+        let next_run = crate::approval::Broker::new_unique(&ws);
+        assert!(next_run.session_grants().is_empty(), "the next run holds no session grant");
+        assert!(!std::fs::read_to_string(f.engine.ws.home.join(delphi_core::app_keys::KEYS_FILE)).unwrap().contains("cargo test"), "nothing of it is written down");
+    }
+
+    /// AC-4: `allow_similar` takes the pattern the daemon built and the card carried; a call that names a pattern is refused.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_4_allow_similar_uses_the_daemon_built_pattern_shown_on_the_card() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["answer"]);
+        let (_w, id, hash, ws) = raise(&f, crate::approval::Tier::Amber, "write_file", "write_file specs/**", json!({"path": "specs/x.md"}), Duration::from_secs(60));
+        assert_eq!(f.engine.broker.get(&id).unwrap().event_payload()["pattern"], "write_file specs/**", "the card shows the pattern");
+        let mut named = answer(&id, &ws, &hash, "allow_similar");
+        named["pattern"] = json!("*");
+        let refused = app_answers(&svc, named).await.unwrap_err();
+        assert!(refused.code == code::INVALID_PARAMS && refused.message.contains("`pattern` is not one of them"), "{}", refused.message);
+        app_answers(&svc, answer(&id, &ws, &hash, "allow_similar")).await.unwrap();
+        assert_eq!(f.engine.broker.allow_similar(), [("t_0001".to_string(), "write_file".to_string(), "write_file specs/**".to_string())]);
+    }
+
+    /// AC-6 (last clause): the app's answer writes its record and nothing else: no provenance stamp, no taint notice, no event that could
+    /// raise the taint of the inputs behind the card. The answer is the broker's, which holds no taint.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_6_an_app_answer_does_not_raise_input_taint() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["answer"]);
+        let before = f.m.replay().unwrap().len();
+        let (_w, id, hash, ws) = raise(&f, crate::approval::Tier::Amber, "connector", "connector send", json!({"tool": "send", "taint_outbound": true}), Duration::from_secs(60));
+        app_answers(&svc, answer(&id, &ws, &hash, "allow")).await.unwrap();
+        let kinds: Vec<String> = f.m.replay().unwrap()[before..].iter().map(|e| e.kind.clone()).collect();
+        assert_eq!(kinds, ["app.request"], "the answer's path writes its record only");
+        assert!(f.engine.broker.get(&id).is_none(), "the card is answered");
+    }
+
+    /// AC-15 (answer) and AC-2: every call writes `app.request` with the key's name, the method, the ids and the outcome, never what was
+    /// typed; a key without `answer` is refused by the engine's own read of the record too, and the refusal is written.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_15_every_app_act_writes_app_request_without_text() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "request"]);
+        let (_w, id, hash, ws) = raise(&f, crate::approval::Tier::Red, "shell", "shell", json!({"command": "x"}), Duration::from_secs(60));
+        let mut p = answer(&id, &ws, &hash, "deny");
+        p["reason"] = json!("SECRET-TYPED-REASON");
+        let lacks = app_answers(&svc, p.clone()).await.unwrap_err();
+        assert!(lacks.code == code::FORBIDDEN && lacks.message.contains("no longer holds `answer`"), "{}", lacks.message);
+        app_key_holds(&f, &["answer"]);
+        let done = app_answers(&svc, p).await.unwrap();
+        assert_eq!(done["resolution"], "denied");
+        let recs = events_of(&f, "app.request");
+        assert_eq!(recs.len(), 2);
+        assert_eq!((recs[0].payload["state"].as_str(), recs[0].payload["ids"].clone()), (Some("refused"), json!({})));
+        assert_eq!(recs[1].payload, json!({"name": APP_KEY, "request": done["request"], "method": "app.approval_resolve", "ids": {"approval_id": id, "workspace": ws}, "state": "done"}));
+        assert!(recs.iter().all(|r| !r.payload.to_string().contains("SECRET")), "no typed text in the record");
+        assert!(svc.app_act(APP_KEY, "app.page_rebuild", json!({})).await.is_none() && svc.app_act("../x", "app.approval_resolve", json!({})).await.is_none());
+    }
+
+    // ── `specs/138a` C1: the `control` grant's stop side ──────────────────────────────────────────────────────────────────────
+
+    /// A task this daemon runs, as `task.submit` enters one.
+    fn running_task(svc: &EngineService, id: &str) {
+        svc.running.lock().unwrap().insert(id.to_string(), Running { target: "builder".into(), prompt: "x".into(), started: Instant::now() });
+    }
+
+    /// AC-7: `app.task_cancel` with a task id cancels that task and writes `task.cancelled` with `by: app:<key name>`; with `all` it cancels
+    /// every running task; a task id this daemon is not running is refused; a key without `control` is refused; no seat is asked for.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_7_app_task_cancel_one_and_all() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        let cancel = |p: Value| {
+            let svc = svc.clone();
+            async move { svc.app_act(APP_KEY, "app.task_cancel", p).await.expect("a control method") }
+        };
+        app_key_holds(&f, &["read", "request", "answer"]);
+        running_task(&svc, "t_0001");
+        assert_eq!(cancel(json!({"task_id": "t_0001"})).await.unwrap_err().code, code::FORBIDDEN, "`answer` is not `control`");
+        app_key_holds(&f, &["control"]);
+        running_task(&svc, "t_0002");
+        running_task(&svc, "t_0003");
+        assert_eq!(cancel(json!({"task_id": "t_0009"})).await.unwrap_err().code, code::NOT_FOUND, "a task this daemon does not run");
+        for bad in [json!({}), json!({"task_id": 1}), json!({"all": false}), json!({"task_id": "t_0001", "all": true}), json!({"task_id": "t_0001", "mission_id": "m9"})] {
+            assert_eq!(cancel(bad.clone()).await.unwrap_err().code, code::INVALID_PARAMS, "{bad}");
+        }
+        assert_eq!(cancel(json!({"task_id": "t_0001"})).await.unwrap()["cancelled"], json!(["t_0001"]));
+        let mut all = cancel(json!({"all": true})).await.unwrap()["cancelled"].as_array().unwrap().clone();
+        all.sort_by_key(|v| v.as_str().unwrap_or("").to_string());
+        assert_eq!(all, [json!("t_0002"), json!("t_0003")]);
+        let stopped = events_of(&f, "task.cancelled");
+        assert_eq!(stopped.len(), 3);
+        assert!(stopped.iter().all(|e| e.payload["by"] == "app:app-0a1b2c" && e.payload["reason"] == "the operator stopped it"), "{:?}", stopped.iter().map(|e| e.payload.clone()).collect::<Vec<_>>());
+        assert!(svc.running.lock().unwrap().is_empty());
+        // The console's own cancel is unchanged: no `by`, and an unknown id is passed over, not refused.
+        running_task(&svc, "t_0004");
+        let console = svc.task_cancel(json!({"task_id": "t_0004"}), CallContext { scope: Scope::Console, client_id: 1 }).await.unwrap();
+        assert_eq!(console["cancelled"], json!(["t_0004"]));
+        assert!(events_of(&f, "task.cancelled").last().unwrap().payload.get("by").is_none());
+    }
+
+    /// AC-15 (control): `app.task_cancel` and `app.daemon_stop` each write `app.request` with the key's name, the method, the ids and the
+    /// outcome; `app.daemon_stop` is checked and recorded here and stopped by the server only after this answer.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138a_ac_15_every_control_call_writes_app_request() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read"]);
+        assert_eq!(svc.app_act(APP_KEY, "app.daemon_stop", json!({})).await.unwrap().unwrap_err().code, code::FORBIDDEN);
+        app_key_holds(&f, &["control"]);
+        running_task(&svc, "t_0001");
+        svc.app_act(APP_KEY, "app.task_cancel", json!({"task_id": "t_0001"})).await.unwrap().unwrap();
+        assert_eq!(svc.app_act(APP_KEY, "app.daemon_stop", json!({"now": true})).await.unwrap().unwrap_err().code, code::INVALID_PARAMS, "it takes nothing");
+        let stop = svc.app_act(APP_KEY, "app.daemon_stop", json!({})).await.unwrap().unwrap();
+        assert_eq!(stop["shutting_down"], true);
+        let recs: Vec<Value> = events_of(&f, "app.request").into_iter().map(|e| e.payload).collect();
+        let states: Vec<(&str, &str)> = recs.iter().map(|r| (r["method"].as_str().unwrap(), r["state"].as_str().unwrap())).collect();
+        assert_eq!(states, [("app.daemon_stop", "refused"), ("app.task_cancel", "done"), ("app.daemon_stop", "refused"), ("app.daemon_stop", "done")]);
+        assert_eq!((recs[1]["ids"].clone(), recs[1]["name"].as_str()), (json!({"task_id": "t_0001"}), Some(APP_KEY)));
+        assert_eq!(recs[3], json!({"name": APP_KEY, "request": stop["request"], "method": "app.daemon_stop", "ids": {}, "state": "done"}));
     }
 
     /// `specs/120` AC-7: `app.research_continue` with a parameter its table does not list is refused and starts nothing; the run it

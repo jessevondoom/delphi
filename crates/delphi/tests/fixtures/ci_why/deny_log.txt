@@ -1,0 +1,8 @@
+dependency policy (cargo deny)	Check	2026-12-04T03:50:58.9131689Z       └── ratatui v0.29.0
+dependency policy (cargo deny)	Check	2026-12-04T03:50:58.9131904Z           └── delphi v0.6.8 (*)
+dependency policy (cargo deny)	Check	2026-12-04T03:50:58.9131915Z 
+dependency policy (cargo deny)	Check	2026-12-04T03:50:58.9499424Z error[yanked]: detected yanked crate (try `cargo update -p pin-project-lite`)
+dependency policy (cargo deny)	Check	2026-12-04T03:50:58.9499982Z     ┌─ Cargo.lock:240:1
+dependency policy (cargo deny)	Check	2026-12-04T03:50:58.9500282Z     │
+dependency policy (cargo deny)	Check	2026-12-04T03:50:58.9633457Z ##[error]Process completed with exit code 1.
+ci-gate	Every job passed	2026-12-04T04:01:16.9685996Z ##[error]Process completed with exit code 1.

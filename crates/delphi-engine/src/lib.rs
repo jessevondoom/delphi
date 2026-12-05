@@ -137,6 +137,9 @@ pub mod hooks_run;
 pub mod harness;
 pub mod coverage;
 pub mod harness_opts;
+pub mod native_sandbox;
+#[cfg(test)]
+mod native_sandbox_run_tests;
 pub mod harness_run;
 pub(crate) mod json_answer;
 #[cfg(test)]
@@ -144,6 +147,7 @@ mod investigation_tests;
 pub mod inventory;
 pub mod learn;
 pub mod learn_stats;
+pub mod lesson_topics;
 pub mod memory_audit;
 pub mod embed;
 pub mod kb;
