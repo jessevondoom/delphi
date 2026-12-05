@@ -4,7 +4,7 @@ title: "138b: The app control plane, cut 2: parity with the console, research ca
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: draft
-reviewed_by: []   # no Council and no Panel has read this text; OD-10 asks for one before approval
+reviewed_by: []   # no Council and no Panel has read this text yet; a cross-family Panel was requested 2026-12-05 (OD-10, decided) and approval follows the operator's reading of its result
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -15,11 +15,11 @@ tags: [spec, app, control-plane, parity, console-retirement, grants, cards, hard
 
 # Spec 138b: The app control plane, cut 2
 
-> **Status: PROPOSED.** A draft for the operator to read, not approved, and nothing in it may be built until it is (AGENTS.md: "a draft spec is a proposal, not permission"). The operator asked for it on 2026-12-05: "merge 1010 and 1011, and draft the 138b spec". No Council or Panel has read it (OD-10).
+> **Status: PROPOSED.** A draft for the operator to read, not approved, and nothing in it may be built until it is (AGENTS.md: "a draft spec is a proposal, not permission"). The operator asked for it on 2026-12-05: "merge 1010 and 1011, and draft the 138b spec". The operator decided its open questions on 2026-12-05, each as recommended ("for 138b and 1015 follow the current recommendations"; section 9). That includes OD-10, a cross-family Panel before approval, so it stays PROPOSED: **Panel review requested 2026-12-05; approval follows the operator's reading of its result.**
 > **Builds on (on main):** spec 138a, every slice built: A1 and C1 (the `answer` and `control` grants, #972), A2 (the card view and inert text, #990), L1 (the Work view, live status, App Nap off while attached, #991), W1 (Start and Stop workspace, #992), D1 (the app holds the driver seat, #989). **Open as this is written**, both named in the operator's words above: D2 (the composer, the claim on the operator's act, Take over, #1011) and the carrier-sandbox proof (#1010: terminal pairing gives `answer` and `control` where the carrier guards the key). Spec 146 (retire the Ink console; its parity checklist, section 5) and spec 098 amendment A1 (source triage and operator-approved URLs, §20).
-> **Waits on (not on main):** spec 098 A1-S2 and A1-S3 (the `source` card, the answer channel and the per-kind answer check; 098's prioritized order is S1, then S2 and S3 together) for slice K1; 098 A1-S6 (the `fetch_request` card, into which 098's S5, recall queries, is folded) for K2. The shapes K1 and K2 draw and send are settled by 098's owner in PR #1013 (not yet merged; section 9, OD-8).
-> **Amends, on approval:** spec 120 §5 (two new grants, `settings` and `review`, named with their methods, as its item 1 requires; OD-3); spec 138a §2.5 item 5 (a connection that never claimed the seat is refused `driver_seat_required`, as D1 built and its red-team read asked to be written down); spec 138a §10 (replaced by this spec and by spec 138c, section 10); spec 146 §5.1 (each `138b` row now names the slice that closes it, and row 27 becomes a `terminal` row if OD-6 is taken); spec 102 §5.1 (the operator's own read-only history view may also be drawn by the app, under the same rules as the console's); spec 129 OD-8 (the operator's typed lesson may come from the app, as 138a §10 foresaw).
-> **Leaves for spec 138c:** section 10 (notifications, the activity feed and undo, batch answers, the execute preview, the merge classifier), written after 138a §2.7's counts.
+> **Waits on (not on main):** spec 098 A1-S2 and A1-S3 (the `source` card, the answer channel and the per-kind answer check; 098's prioritized order is S1, then S2 and S3 together) for slice K1; 098 A1-S6 (the `fetch_request` card, into which 098's S5, recall queries, is folded) for K2. The shapes K1 and K2 draw and send are settled by 098's owner in PR #1013 (merged; section 9, OD-8).
+> **Amends, on approval:** spec 120 §5 (two new grants, `settings` and `review`, named with their methods, as its item 1 requires; OD-3); spec 138a §2.5 item 5 (a connection that never claimed the seat is refused `driver_seat_required`, as D1 built and its red-team read asked to be written down); spec 138a §10 (replaced by this spec and by spec 138c, section 10); spec 146 §5.1 (each `138b` row now names the slice that closes it, and row 27 becomes a `terminal` row, OD-6 as decided); spec 102 §5.1 (the operator's own read-only history view may also be drawn by the app, under the same rules as the console's); spec 129 OD-8 (the operator's typed lesson may come from the app, as 138a §10 foresaw).
+> **Leaves for spec 138c:** section 10 (notifications, the activity feed and undo, batch answers, the execute preview, the merge classifier), written later, after 138a §2.7's counts (OD-1 and OD-2, decided).
 
 ---
 
@@ -379,7 +379,7 @@ Eighteen build slices, more than spec 133 §2.3's guidance of about eight. Why i
 
 1. **The methods and parameters of section 2** were read from `service.rs` and `ui/src`, not called from the app. A builder confirms each before its slice, and a parameter the console passes that is not an id or typed text (as `handoff.resume`'s `cwd`) is replaced as section 2.1 item 1 says.
 2. **The A2 re-check's P3-1** (escaped names that fail to open) reached this draft as a one-line summary; its text was not found in the repository or in the pull requests' bodies and comments. H3 states the likeliest cause, and its builder confirms the case before fixing it.
-3. **Spec 098's card payloads** are not built (098 A1-S2, S3, S6), and the shapes this spec draws come from 098's owner's PR #1013, not yet merged. K1 and K2 follow whatever those slices write; a difference is a 098 question first.
+3. **Spec 098's card payloads** are not built (098 A1-S2, S3, S6), and the shapes this spec draws come from 098's owner's PR #1013 (merged). K1 and K2 follow whatever those slices write; a difference is a 098 question first.
 4. **Whether `frame-ancestors` holds** in the policy Tauri injects, on macOS and Linux.
 5. **The hours** are guesses for a builder who knows the code. The 146 §5.1 guesses for the 18 rows add to 29-44 h; this spec's P group is 32-46 h, the difference being P2's decision answer and the shared plumbing of section 2.1.
 6. **That the app is the interface in use.** 138a §2.7's counts measure it; this spec adds no measure.
@@ -387,7 +387,22 @@ Eighteen build slices, more than spec 133 §2.3's guidance of about eight. Why i
 
 ## 9. Decisions for the operator
 
-| OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
+**Decided 2026-12-05.** The operator's words, verbatim: "for 138b and 1015 follow the current recommendations". Each open question below is decided as its recommendation:
+
+- **OD-1, decided:** split by readiness. 138b holds P, C, K and H (18 slices, 70-99 h); the rest of 138a §10 goes to a later spec 138c (section 10).
+- **OD-2, decided:** P, C, K and H do not wait for 138a §2.7's counts; 138c does, with 138a §2.7 item 4's tripwire. Gate-file slices merge as same-spec bundles of up to five.
+- **OD-3, decided:** two new grants, `settings` and `review`, each with its own red-team read; given at terminal pairing on the same carrier condition as `answer` and `control`, else by `delphi app grant`; never at pairing by code. No `curate`.
+- **OD-4, decided:** history and the notebook are read under `read`; history stays out of every export.
+- **OD-5, decided:** Stop on a non-attached workspace confirms once, naming the count, only when its summary shows tasks running; pin and save are under `control`.
+- **OD-6, decided:** `/attest` stays at a terminal; 146 §5.1 row 27 becomes a `terminal` row by an amendment to 146.
+- **OD-7, decided:** Export writes to Downloads, shown with `reveal`; no plugin.
+- **OD-8, settled by spec 098's owner** (PR #1013, merged), not an operator decision: see its row.
+- **OD-9, decided:** Linux is measured and fixed only (H5); no Linux release.
+- **OD-10, decided:** a cross-family Panel with Strategist and Red-Team seats reads this spec before approval. **Panel review requested 2026-12-05; approval follows the operator's reading of its result.** Until then the spec stays PROPOSED (`status: draft`).
+
+The original questions, with the recommendations as they were proposed:
+
+| OD | Question | Recommendation (decided as written, 2026-12-05, except OD-8) | Reversible? (operator decides) | Blocks |
 | :-- | :-- | :-- | :-- | :-- |
 | OD-1 | 138a §10 listed about 45-65 h of richer controls for 138b, and spec 146 added 18 gap rows. Keep all of it in one spec, or split? | **Split by readiness.** 138b holds parity (P, C), the 098 cards (K) and hardening (H): 18 slices, 70-99 h. Notifications and their spike X2, the activity feed with undo, batch answers, the execute preview, trust profiles and the merge classifier go to a spec 138c, written after 138a §2.7's counts as 138a §10 said (section 10). Alternative, closer to spec 133 §2.3: 138b holds only P and C (10 slices) and K and H become 138c's first groups. | proposed: yes | none |
 | OD-2 | 138a §10 said 138b is written after Cut 2 and two weeks of 138a §2.7's counts, with a tripwire if the app answers under a quarter of cards. Build 138b before the counts? | **Yes for P, C, K and H; no for 138c.** P and C gate the console's retirement (146 OD-8), K is 098's need, H is hardening; none is a bet on the app being used. The tripwire applies to 138c. Merge the gate-file slices as same-spec bundles of up to five, so the operator merges them at few terminal sittings. | proposed: yes | P1-C3 |
@@ -396,7 +411,7 @@ Eighteen build slices, more than spec 133 §2.3's guidance of about eight. Why i
 | OD-5 | Stop on a workspace the app is not attached to: confirm or not? And pin and save: under `control`, or the `review` grant? | **Confirm once, naming the count, only when its summary shows tasks running** (the rule of Stop all; the operator cannot see those tasks from the list). **Pin and save under `control`:** they write the operator's own notebook and a "not yet checked" entry and raise no trust. | proposed: yes | H4, P4 |
 | OD-6 | `/attest` (146 row 27) is a Xenia attestation with its own code. Build it in the app, or keep it at a terminal? | **Keep it at a terminal**, as the steward's signing already is (146 row 25), by an amendment to 146 §5.1 that classes row 27 `terminal` (146 §2.1 item 4's rule for a changed row). | proposed: yes | 146 R1 |
 | OD-7 | Where does Export write: Downloads with no plugin, or a save dialog (the Tauri dialog plugin, which amends spec 111 §2 and passes the dependency gate)? | **Downloads**, named for the mission and the time, then shown with `reveal`. No plugin. | proposed: yes | P4 |
-| OD-8 | Spec 098's shapes: the `kind` in a trust answer, and whether any `fetch_request` item starts ticked. | **Settled by spec 098's owner, not an operator decision** (PR #1013, not yet merged): the trust answer is `{"choice": "trust", "kind": "<kind>"}`, checked against a closed list with no default; every item starts unticked; S6 follows no redirects. K1 and K2 are written to it (section 2.4). Not an open question here; a change belongs in 098. | — | none |
+| OD-8 | Spec 098's shapes: the `kind` in a trust answer, and whether any `fetch_request` item starts ticked. | **Settled by spec 098's owner, not an operator decision** (PR #1013, merged): the trust answer is `{"choice": "trust", "kind": "<kind>"}`, checked against a closed list with no default; every item starts unticked; S6 follows no redirects. K1 and K2 are written to it (section 2.4). Not an open question here; a change belongs in 098. | — | none |
 | OD-9 | Linux: measure and fix only, or release the app on Linux? | **Measure and fix only** (H5). A Linux release amends spec 122 and is its own spec. | proposed: yes | H5 |
 | OD-10 | Approve this spec, and with what review? | **A cross-family Panel with Strategist and Red-Team seats** before approval (spec 133 §2.3 rule 5: it has an Authority section and two new grants), its record committed under `missions/`; then the operator's approval. | — | all |
 
@@ -418,4 +433,4 @@ Spec 138c is written after 138a §2.7's counts (the forecast is checked on 2027-
 
 ## 11. Review
 
-None yet. This is a draft by the architect seat in a Claude Code session, 2026-12-05, from: spec 138a (all of it, and §10), spec 146 §2.1 and §5, spec 098 §20.3 and §20.10 and `missions/2026-12-05-098-a1-build/build-plan.md` (which counts the app's half of 098 here, "~3-5" h), the tracker rows `missions/2026-10-23-foundational-design/tracker/138a/*.md`, and the bodies of pull requests #989, #990, #991, #992, #1010 and #1011. Spec 136 §3.7 item 4 (notifications) and spec 137 §5.2 trim 1 (the typed lesson, via 138a §10) are the only items those specs left to 138b; both are placed (138c and C2). OD-10 asks for a Panel before approval.
+None yet; a cross-family Panel was requested on 2026-12-05 (OD-10, decided), and its record will be committed under `missions/` and cited here. This is a draft by the architect seat in a Claude Code session, 2026-12-05, from: spec 138a (all of it, and §10), spec 146 §2.1 and §5, spec 098 §20.3 and §20.10 and `missions/2026-12-05-098-a1-build/build-plan.md` (which counts the app's half of 098 here, "~3-5" h), the tracker rows `missions/2026-10-23-foundational-design/tracker/138a/*.md`, and the bodies of pull requests #989, #990, #991, #992, #1010 and #1011. Spec 136 §3.7 item 4 (notifications) and spec 137 §5.2 trim 1 (the typed lesson, via 138a §10) are the only items those specs left to 138b; both are placed (138c and C2). OD-10 asks for a Panel before approval.

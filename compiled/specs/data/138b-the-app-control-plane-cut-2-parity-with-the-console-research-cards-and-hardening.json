@@ -112,13 +112,13 @@
     },
     {
       "level": 2,
-      "line": 403,
+      "line": 418,
       "number": "10",
       "title": "Deferred to spec 138c"
     },
     {
       "level": 2,
-      "line": 419,
+      "line": 434,
       "number": "11",
       "title": "Review"
     }
@@ -126,7 +126,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "14e95b490389a0cb0af34c103ebea0d9300fff52ceac84d065e489482cfae4fb"
+    "sha256": "4d3600211cc871fa6fc456b38ab2dd64ac64589e755ae817dc2b8a17f4b2204b"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +139,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "14e95b490389a0cb0af34c103ebea0d9300fff52ceac84d065e489482cfae4fb",
+    "sha256": "4d3600211cc871fa6fc456b38ab2dd64ac64589e755ae817dc2b8a17f4b2204b",
     "word": "draft"
   },
   "spec": {
@@ -154,10 +154,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3660,
+      "end": 4052,
       "end_line": 28,
       "line": 28,
-      "start": 3182
+      "start": 3574
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 then decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }
