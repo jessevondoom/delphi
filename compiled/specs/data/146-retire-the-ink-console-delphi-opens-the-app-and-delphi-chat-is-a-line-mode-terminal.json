@@ -150,71 +150,71 @@
       "level": 2,
       "line": 429,
       "number": "12",
-      "title": "Amendment 146-A1: the parity gate takes evidence, and `delphi chat` gains `/settings`, `/pace`, `/attest` and `/validate` (PROPOSED)"
+      "title": "Amendment 146-A1: the parity gate takes evidence, and `delphi chat` gains `/settings`, `/pace`, `/attest` and `/validate` (APPROVED)"
     },
     {
       "level": 3,
-      "line": 452,
+      "line": 453,
       "number": "12.1",
       "title": "What is true on main today (8913ed0c)"
     },
     {
       "level": 3,
-      "line": 480,
+      "line": 481,
       "number": "12.2",
       "title": "Row corrections"
     },
     {
       "level": 3,
-      "line": 550,
+      "line": 551,
       "number": "12.3",
       "title": "The gate for R1, with evidence"
     },
     {
       "level": 3,
-      "line": 590,
+      "line": 591,
       "number": "12.4",
       "title": "A halt at 138b's checkpoint"
     },
     {
       "level": 3,
-      "line": 618,
+      "line": 619,
       "number": "12.5",
       "title": "Slice A1-C3: `/settings`, `/pace`, `/attest`, `/validate`, and one pipe rule in `delphi chat`"
     },
     {
       "level": 3,
-      "line": 666,
+      "line": 667,
       "number": "12.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 680,
+      "line": 681,
       "number": "12.7",
       "title": "Notes on spec 138b's text (not edited here: one spec per pull request)"
     },
     {
       "level": 3,
-      "line": 693,
+      "line": 694,
       "number": "12.8",
       "title": "Acceptance criteria (146-A1)"
     },
     {
       "level": 3,
-      "line": 770,
+      "line": 771,
       "number": "12.9",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 794,
+      "line": 795,
       "number": "12.10",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 803,
+      "line": 804,
       "number": "12.11",
       "title": "Review"
     }
@@ -222,7 +222,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "329e6090892dd22f90022910c63be9587b02d2f1b52c1a9e62d00a4d4f9da432"
+    "sha256": "d174172467cfc523490fad56304f16122a20d6ed7806bb9f7a3a3c94fd30782e"
   },
   "source_status_at_hash": {
     "line": {
@@ -235,7 +235,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "329e6090892dd22f90022910c63be9587b02d2f1b52c1a9e62d00a4d4f9da432",
+    "sha256": "d174172467cfc523490fad56304f16122a20d6ed7806bb9f7a3a3c94fd30782e",
     "word": "approved"
   },
   "spec": {
@@ -250,10 +250,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3838,
+      "end": 3972,
       "end_line": 29,
       "line": 29,
-      "start": 3539
+      "start": 3673
     },
     "text": "The operator's words (2026-12-05): \"when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the \"delphi\" command to launch the app, with \"delphi chat\" still as a terminal interface.\""
   }

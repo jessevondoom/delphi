@@ -4,8 +4,8 @@ title: "146: Retire the Ink console: `delphi` opens the app, and `delphi chat` i
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: operator (2026-12-05)   # "when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the "delphi" command to launch the app, with "delphi chat" still as a terminal interface. make sense?"; then, on the plan this spec writes down: "yes please do draft as proposed. your plan is good and approved"; and OD-1 to OD-8 decided as recommended: "146 decisions as recommended and merge 1001"
-reviewed_by: []   # no Council and no Panel has reviewed this text; the operator approved the plan directly (section 9)
+approved_by: operator (2026-12-05)   # "when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the "delphi" command to launch the app, with "delphi chat" still as a terminal interface. make sense?"; then, on the plan this spec writes down: "yes please do draft as proposed. your plan is good and approved"; and OD-1 to OD-8 decided as recommended: "146 decisions as recommended and merge 1001"; amendment 146-A1 (section 12) approved 2026-12-05: "approve 1020, merge 1020 and 1021"
+reviewed_by: []   # no Council and no Panel has reviewed this text; the operator approved the plan directly (section 9). Amendment 146-A1 had a single red-team seat's read (section 12.11), not cited here
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -20,7 +20,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Takes effect in two steps.** When this spec merges, the full-screen console in `ui/` is **frozen**: bug fixes only, no new features (section 2.4). It is **deleted** in one later pull request (slice R1), and only once the parity checklist of section 5 has no open row (the gate, section 2.1).
 > **Builds on:** spec 138a (the app answers cards, stops work, shows live status and holds the driver seat), spec 136 §3.2 (the driver seat), spec 120 (the app key and its grants), spec 122 (the app in the release, macOS only), spec 111 §10 (the narrator's retirement, the precedent for this one), spec 005 §3 and `crates/delphi/src/chat.rs` (the plain line console, which becomes `delphi chat`).
 > **Supersedes or amends, at R1:** section 7 lists every section, rule and file.
-> **Amendment 146-A1 (§12) is PROPOSED, not approved.** It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 and adds row 66 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` and one pipe rule over chat's widening acts (§12.5). Edits elsewhere in this text are marked **146-A1 (proposed)** and bind nothing until the operator approves the amendment. The spec keeps its approval; A1-C3 may not be claimed until then. The operator decided the amendment's OQ-1 to OQ-7 as recommended on 2026-12-05 ("1020 decisions as recommended"; §12.9). A red-team read was requested on 2026-12-05, and approval follows it. The read of fecf9d58 found no P0 ("approve with these P1 edits"), and its findings are folded in (§12.11).
+> **Amendment 146-A1 (§12) was approved by the operator on 2026-12-05:** "approve 1020, merge 1020 and 1021". It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 and adds row 66 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` and one pipe rule over chat's widening acts (§12.5). Edits elsewhere in this text are marked **146-A1 (approved)**. A1-C3 may be claimed once this is on `main`. The operator decided the amendment's OQ-1 to OQ-7 as recommended on 2026-12-05 ("1020 decisions as recommended"; §12.9). A red-team read of fecf9d58 found no P0 ("approve with these P1 edits"); its findings were folded in at ad1cff4e (§12.11). The operator then approved the amendment.
 
 ---
 
@@ -90,7 +90,7 @@ Chosen: A. B leaves Linux and SSH with no way to answer a card. C keeps much of 
 2. A row marked `gap` stays open until its "closes it" column is built. A gap may be closed by a different means than the one proposed, if R1's pull request names it.
 3. R1's pull request carries section 5 as a table with a link per row to the merge that closed it. The operator checks it when merging at the terminal (R1 touches `.github/**`).
 4. A row found after this spec merges (something the console does that section 5 missed) is added to section 5 by an amendment, as `gap` until closed.
-5. **146-A1 (proposed):** item 1's rule ("closed when its covering work is merged") is replaced by §12.3: a row closes only with evidence of its kind (§12.3 item 1). For a slice's row, that is the merged pull request, a named test and its tracker row. For an `app (main)` or `terminal` row, it is a named test or a recorded check. The six no-fallback rows also need a pass in 138b H6's rehearsal on the bundled app, with the operator's words. The 138a rows need H6's live checks. T1's test migration and the one-day trial of section 8 are hard gates. `delphi lint` checks the parity ledger. Merged slices alone close no row.
+5. **146-A1 (approved):** item 1's rule ("closed when its covering work is merged") is replaced by §12.3: a row closes only with evidence of its kind (§12.3 item 1). For a slice's row, that is the merged pull request, a named test and its tracker row. For an `app (main)` or `terminal` row, it is a named test or a recorded check. The six no-fallback rows also need a pass in 138b H6's rehearsal on the bundled app, with the operator's words. The 138a rows need H6's live checks. T1's test migration and the one-day trial of section 8 are hard gates. `delphi lint` checks the parity ledger. Merged slices alone close no row.
 
 ### 2.2 `delphi chat`: the line-mode terminal interface
 
@@ -187,7 +187,7 @@ What it may never do:
 
 The operator's plan grouped C1 and C2 as one `delphi chat` slice of 12-18 hours; they are split here to keep each pull request near 300 lines. Much of `delphi chat` exists already (the plain console answers cards, routes `@role`, holds the seat and reattaches), so the low end of each range is the likelier one. The hours above are the retirement's own; closing the gap rows of section 5 is app work, counted in section 5.3, not here.
 
-**146-A1 (proposed)** adds one slice and widens two (§12.6): **A1-C3** (`delphi chat`'s `/settings`, `/pace`, `/attest` and `/validate`, plus one pipe rule over chat's existing widening acts; 6-8 h; after C1, before T1). **T1** gains the parity ledger and its lint check (+2-3 h). **R1** turns the lint's open-row failure on by deleting `ui/` (+0.5 h). With them and the amendment's own text (A1-S0, 2-3 h), the retirement's own total is about 36-51 h.
+**146-A1 (approved)** adds one slice and widens two (§12.6): **A1-C3** (`delphi chat`'s `/settings`, `/pace`, `/attest` and `/validate`, plus one pipe rule over chat's existing widening acts; 6-8 h; after C1, before T1). **T1** gains the parity ledger and its lint check (+2-3 h). **R1** turns the lint's open-row failure on by deleting `ui/` (+0.5 h). With them and the amendment's own text (A1-S0, 2-3 h), the retirement's own total is about 36-51 h.
 
 Order: C1, then C2 and O1 (in either order), then T1. R1 waits for the gate. C1 to T1 may be one same-spec bundle (CONTRIBUTING's rules); R1 travels alone because it changes gate paths.
 
@@ -221,16 +221,16 @@ Built on 2026-12-05 from `ui/src/commands.json` (52 commands), the modules of `u
 | 16 | Allow similar, allow for the session | `/a`, `/s` | 138a A1, A2 (OD-2 of 138a) | 138a A1, A2 (built) |
 | 17 | See a card's full payload | `/d` | 138a A2 (the card view) | 138a A2 (built) |
 | 18 | Every waiting card in one list (the Decision Inbox, 005d §5) | `inbox.ts` | 138a A2 (open a card from Activity, built), L1 (each task's waiting card; needs-you, not built) | 138a A2 built, L1 not built |
-| 19 | The decisions pane: everything the operator owes, not only cards (044) | `decisions-pane.ts` | cards: rows 15-18; proposals, lesson cards and Council choices are not listed in the app | **gap**: list them read-only in L1's needs-you, each with where to act (138b, 1-2 h). **146-A1 (proposed):** wider than this; every raised decision and digest item must also be answerable, closed by 138b P1 and P2 (§12.2) |
+| 19 | The decisions pane: everything the operator owes, not only cards (044) | `decisions-pane.ts` | cards: rows 15-18; proposals, lesson cards and Council choices are not listed in the app | **gap**: list them read-only in L1's needs-you, each with where to act (138b, 1-2 h). **146-A1 (approved):** wider than this; every raised decision and digest item must also be answerable, closed by 138b P1 and P2 (§12.2) |
 | 20 | Approval mode (`/permissions`, Shift+Tab) | `mode.ts` (005e §10.3) | 138a AC-12 refuses `permissions.set` on the app socket | terminal: chat `/permissions` |
 | 21 | `/ratify` proposals (config, manifests, specs) | `run.ts` | 138a AC-12 refuses `ratify.apply`; governed edits stay at a terminal (136 §3.7 item 1) | terminal: chat `/ratify` |
-| 22 | `/decisions`: an optimistic build's provisional decisions (015) | `decisions.ts` | 138b's curation and review item | 138b; terminal meanwhile: `delphi decisions`, chat `/decisions`. **146-A1 (proposed):** 138b C3, with `delphi decisions` and chat `/decisions` kept (§12.2) |
+| 22 | `/decisions`: an optimistic build's provisional decisions (015) | `decisions.ts` | 138b's curation and review item | 138b; terminal meanwhile: `delphi decisions`, chat `/decisions`. **146-A1 (approved):** 138b C3, with `delphi decisions` and chat `/decisions` kept (§12.2) |
 | 23 | `/merge`: the gates and merge card again for a kept branch | `run.ts` | the merge card is answered in the app (row 15); starting it again is not | terminal: chat `/merge` |
 | 24 | `/budget`: show, change | `run.ts` | show: the app's Settings (`session.snapshot`, main); change: 138a AC-12 refuses `budget.set` | app (main) to show; terminal: chat `/budget` to change |
 | 25 | `/xenia`: the org store and the steward's signing card | `xenia.ts` (011) | signing stays with the operator at a terminal | terminal: `delphi xenia` |
 | 26 | `/org`: bundles, goals, perspectives; add, update, remove | `org.ts` | none in the app | terminal: `delphi bundle`; **gap** for the read view (138b, 2 h) |
-| 27 | `/attest`: check facts taken from a saved summary | `run.ts` | 138b's curation and review item | 138b. **146-A1 (proposed):** `terminal`: `delphi kb attest` (on main) and chat `/attest` (A1-C3), per 138b OD-6 (§12.2) |
-| 28 | `/validate`: held-back research, promote, ratify, discard | `run.ts` | the app reads `validation.pending` (jobs grant); acting is 138b's review item | 138b; terminal meanwhile: `delphi validation`. **146-A1 (proposed):** `delphi validation` does not reach held research; 138b C3, with chat `/validate` (A1-C3) as the terminal fallback (§12.2) |
+| 27 | `/attest`: check facts taken from a saved summary | `run.ts` | 138b's curation and review item | 138b. **146-A1 (approved):** `terminal`: `delphi kb attest` (on main) and chat `/attest` (A1-C3), per 138b OD-6 (§12.2) |
+| 28 | `/validate`: held-back research, promote, ratify, discard | `run.ts` | the app reads `validation.pending` (jobs grant); acting is 138b's review item | 138b; terminal meanwhile: `delphi validation`. **146-A1 (approved):** `delphi validation` does not reach held research; 138b C3, with chat `/validate` (A1-C3) as the terminal fallback (§12.2) |
 | 29 | `/retro`: proposed rules, accept or reject | `run.ts` (031) | 138b's curation item (lesson accept and unteach) | 138b; terminal meanwhile: `delphi retro` |
 | 30 | `/teach`: a lesson as typed | `run.ts` (129) | 138b's typed-lesson composer | 138b; terminal meanwhile: `delphi teach` |
 | | **Council** | | | |
@@ -246,9 +246,9 @@ Built on 2026-12-05 from `ui/src/commands.json` (52 commands), the modules of `u
 | 39 | `/history`: the project history, read-only (102 §5.1) | `history.ts` | `delphi history` manages it but does not print the records | **gap**: a read-only History view in the app (138b, 2-3 h) |
 | | **Settings and what is running** | | | |
 | 40 | `/settings`: see each role's settings | `run.ts` | the app's Settings (111 §5 item 5, read-only) | app (main) |
-| 41 | `/settings`: change one, or accept a proposed one | `run.ts` | 138b's settings item (a fixed list that never widens authority) | 138b. **146-A1 (proposed):** 138b C1 for the narrowing moves, chat `/settings` (A1-C3) for the rest (§12.2) |
+| 41 | `/settings`: change one, or accept a proposed one | `run.ts` | 138b's settings item (a fixed list that never widens authority) | 138b. **146-A1 (approved):** 138b C1 for the narrowing moves, chat `/settings` (A1-C3) for the rest (§12.2) |
 | 42 | `/reduce-motion` | `reduce-motion.ts`, `motion.ts` | the app follows the system setting and `DELPHI_REDUCE_MOTION` (138a AC-9; `app/test/motion.test.ts`); chat never animates (C1) | app (main); 138a L1 for the Work view (not built); chat (146 C1) |
-| 43 | `/pace sprint|frugal` | `run.ts` | 138b's settings item | 138b. **146-A1 (proposed):** 138b C1 for moves toward `frugal`, chat `/pace` (A1-C3) for the rest (§12.2) |
+| 43 | `/pace sprint|frugal` | `run.ts` | 138b's settings item | 138b. **146-A1 (approved):** 138b C1 for moves toward `frugal`, chat `/pace` (A1-C3) for the rest (§12.2) |
 | 44 | `/models`, `/agents`, `/usage` | `run.ts` | the app's Team and Activity rosters, `usage.get`; chat has all three | app (main); chat (exists) |
 | 45 | `/connectors`, `/mcp` | `run.ts` | none in the app | terminal: `delphi connectors`, `delphi mcp --check` |
 | 46 | `/resume-host`: carry a coding tool's handoff into the session as a task | `run.ts` | none | **gap**: a Resume button in the app under `control` (138b, 1-2 h) |
@@ -385,7 +385,7 @@ Effective at R1 unless a line says "now". Each section below gets a note at its 
 | AC-12 | `spec_146_ac_12_*` and CI |
 | AC-13 | `spec_146_ac_13_*` |
 | The gate (section 2.1) | R1's pull request: section 5 with a merge link per row; the operator checks it at the terminal |
-| One working day on the app and `delphi chat` alone | by hand, before R1: the operator drives a day's work with no `delphi-ui`; anything reached for and missing becomes a row (section 2.1 item 4). **146-A1 (proposed):** a hard gate, recorded in the parity ledger (§12.3 item 4) |
+| One working day on the app and `delphi chat` alone | by hand, before R1: the operator drives a day's work with no `delphi-ui`; anything reached for and missing becomes a row (section 2.1 item 4). **146-A1 (approved):** a hard gate, recorded in the parity ledger (§12.3 item 4) |
 
 ## 9. Review
 
@@ -426,13 +426,14 @@ The questions as they were put:
 | OD-7 | May a row be closed by a terminal command kept on purpose (rows 20, 21, 23, 24, 25, 45, 47: approval mode, ratify, merge again, raise the budget, signing, connectors, distill), rather than by the app? | **Yes.** 138a AC-12 and 136 §3.7 item 1 keep governed edits, mode and budget changes off the app socket on purpose; `delphi chat` and the named commands hold them. Parity means every act has a place, not that every act is in the window. | proposed: yes; **decided as recommended, 2026-12-05** | the gate |
 | OD-8 | Put the 18 gap rows (about 29-44 h) into 138b when it is written, or into a new spec? | **Into 138b**, as a "parity with the console" group, so the app's remaining work is one spec and one decision about its order. 138a §10 already says 138b waits for two weeks of 138a's friction counts; the gap rows could go first in it, since they gate this retirement. | proposed: yes; **decided as recommended, 2026-12-05** | the gate |
 
-## 12. Amendment 146-A1: the parity gate takes evidence, and `delphi chat` gains `/settings`, `/pace`, `/attest` and `/validate` (PROPOSED)
+## 12. Amendment 146-A1: the parity gate takes evidence, and `delphi chat` gains `/settings`, `/pace`, `/attest` and `/validate` (APPROVED)
 
-**Status: proposed, not approved.** The spec keeps its approval of 2026-12-05. Until the operator approves this amendment, its marked edits bind nothing, and slice A1-C3 may not be claimed or built. The history so far:
+**Status: approved by the operator, 2026-12-05.** The operator's words, verbatim: "approve 1020, merge 1020 and 1021". The spec keeps its approval of 2026-12-05. The marked edits now bind, and slice A1-C3 (with the widening of T1 and R1) may be claimed once this is on `main`. The history:
 - The operator asked for a draft, not an approval: "merge 1012 and draft the 146 amendment" (2026-12-05, verbatim).
 - The operator then decided OQ-1 to OQ-7 as recommended: "1020 decisions as recommended" (2026-12-05, verbatim; §12.9).
 - Under OQ-7, one red-team read comes before approval. **Red-team read requested 2026-12-05; approval follows.**
-- The read of fecf9d58 found no P0 and gave the verdict "approve with these P1 edits". Its findings are folded in (§12.11).
+- The read of fecf9d58 found no P0 and gave the verdict "approve with these P1 edits". Its findings were folded in at ad1cff4e (§12.11).
+- The operator approved the amendment: "approve 1020, merge 1020 and 1021" (2026-12-05, verbatim).
 
 **Provenance.** Drafted by the architect seat in a Claude Code session on 2026-12-05, from:
 - spec 138b §2.6 (approved and merged in #1012), which states what this amendment must carry, together with 138b §2.2, §2.3, §2.5 H6, §4 (its order and the P4b checkpoint) and §6 (P9-P11);
@@ -480,7 +481,7 @@ The questions as they were put:
 ### 12.2 Row corrections
 
 These replace the status column of section 5.1 for the rows named.
-- Rows 19, 22, 27, 28, 41 and 43 carry a **146-A1 (proposed)** mark in section 5.1.
+- Rows 19, 22, 27, 28, 41 and 43 carry a **146-A1 (approved)** mark in section 5.1.
 - Rows 10, 29, 30 and 36 are only made precise here (their owning slice and fallback).
 - Row 66 is new (section 2.1 item 4).
 
@@ -667,9 +668,9 @@ A1-C3 is built on C1's line mode (`Shared::say`, the waiting-card prompt, and `c
 
 | Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | --: | :-- | :-- |
-| A1-S0 | (this amendment) | this file, `compiled/`, the tracker (`146/A1-S0.md`, `146/A1-C3.md`) | (docs) | 2-3 | none | the operator's approval |
-| A1-C3 | AC-14, AC-15, AC-16, AC-17, AC-22 | `crates/delphi/src/chat.rs` (the four commands, the pipe rule over existing commands, the agent-seat check, `CHAT_ONLY`), `crates/delphi-core/src/settings_narrow.rs` (new, unless 138b C1 wrote it), `crates/delphi/tests/chat_line.rs`, `docs/reference/` regenerated if the help text is listed | 380-480 | **6-8** (3-5 for `/settings`, `/pace` and `/attest`, as 138b §2.6 estimated; about 1 for `/validate`, OQ-2 decided; about 2 for the pipe rule over existing commands and its tests) | C1 (built) | approval of 146-A1 |
-| T1 (widened) | AC-11, **AC-18, AC-19, AC-21** | as section 4, plus the ledger file (§12.3 item 4) and `check_parity_ledger` in `crates/delphi/src/lint.rs`, with its unit tests | +180-240 | +2-3 (T1 becomes 5-7) | C2, O1, A1-C3 | approval of 146-A1 |
+| A1-S0 | (this amendment) | this file, `compiled/`, the tracker (`146/A1-S0.md`, `146/A1-C3.md`) | (docs) | 2-3 | none | none (approved 2026-12-05) |
+| A1-C3 | AC-14, AC-15, AC-16, AC-17, AC-22 | `crates/delphi/src/chat.rs` (the four commands, the pipe rule over existing commands, the agent-seat check, `CHAT_ONLY`), `crates/delphi-core/src/settings_narrow.rs` (new, unless 138b C1 wrote it), `crates/delphi/tests/chat_line.rs`, `docs/reference/` regenerated if the help text is listed | 380-480 | **6-8** (3-5 for `/settings`, `/pace` and `/attest`, as 138b §2.6 estimated; about 1 for `/validate`, OQ-2 decided; about 2 for the pipe rule over existing commands and its tests) | C1 (built) | none (146-A1 approved 2026-12-05) |
+| T1 (widened) | AC-11, **AC-18, AC-19, AC-21** | as section 4, plus the ledger file (§12.3 item 4) and `check_parity_ledger` in `crates/delphi/src/lint.rs`, with its unit tests | +180-240 | +2-3 (T1 becomes 5-7) | C2, O1, A1-C3 | none (146-A1 approved 2026-12-05) |
 | R1 (widened) | AC-12, AC-13, **AC-20** | as section 4; the lint's open-row failure takes effect when `ui/` is deleted | +20-40 | +0.5 (R1 becomes 5.5-7.5) | T1, the gate (§12.3) | the gate; gate paths: the operator merges at a terminal |
 | | **Added by 146-A1** | | | **10.5-14.5** (A1-S0 included); section 4's 25-36 h becomes about 36-51 h | | |
 
@@ -769,7 +770,7 @@ Decided (OQ-6, "1020 decisions as recommended", 2026-12-05): these are corrected
 
 ### 12.9 Decisions for the operator
 
-**Decided** by the operator on 2026-12-05, all seven as recommended: "1020 decisions as recommended". The amendment itself stays **PROPOSED**: OQ-7 puts one red-team read before approval, and that read's findings are folded in (§12.11).
+**Decided** by the operator on 2026-12-05, all seven as recommended: "1020 decisions as recommended". OQ-7 put one red-team read before approval, and that read's findings are folded in (§12.11).
 
 - **OQ-1, decided:** chat `/settings` and `/pace` apply 138b C1's narrowing only from a pipe (and, as a confirmation, inside an agent seat). At a terminal they send the console's full set (§12.5 items 3, 6, 7).
 - **OQ-2, decided:** `/validate` is in A1-C3. Row 28's terminal fallback is chat `/validate` (§12.2, §12.5 item 5).
@@ -777,7 +778,7 @@ Decided (OQ-6, "1020 decisions as recommended", 2026-12-05): these are corrected
 - **OQ-4, decided:** the evidence is kept in the parity ledger and checked. After the red-team read, the checks are in `delphi lint` rather than a cargo test (§12.3 item 5).
 - **OQ-5, decided:** for the 22 rows covered on main (`app (main)`, `terminal` and chat as it exists, row 27 included), a recorded check is enough evidence where no test exists. Rows closed by a slice (138a, 138b, 146) need a named test (§12.3 item 1).
 - **OQ-6, decided:** 138b is corrected by an erratum, sent as its own pull request on 138b after this amendment (§12.7, now five items).
-- **OQ-7, decided:** one red-team read of this amendment before the operator's approval. **Red-team read requested 2026-12-05; approval follows.** The read is done (§12.11), and the operator's approval is next.
+- **OQ-7, decided:** one red-team read of this amendment before the operator's approval. **Red-team read requested 2026-12-05; approval follows.** The read is done (§12.11). The operator then approved the amendment: "approve 1020, merge 1020 and 1021" (2026-12-05).
 
 The questions as they were put:
 
@@ -832,3 +833,9 @@ The questions as they were put:
   - The ledger's folder is checked against `source_mission`.
 
 Nothing from the read was left out.
+
+**Review trail:**
+1. The draft at 67ae9a75.
+2. The operator's decisions, "1020 decisions as recommended", folded in at fecf9d58.
+3. The red-team read of fecf9d58, folded in at ad1cff4e.
+4. The operator's approval, 2026-12-05: "approve 1020, merge 1020 and 1021".
