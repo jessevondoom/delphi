@@ -325,14 +325,8 @@ mod tests {
     }
 
     async fn approve_when_asked(f: &Fx) {
-        for _ in 0..600 {
-            if let Some(c) = f.engine.broker.pending().into_iter().find(|c| c.tool == "merge") {
-                f.engine.broker.resolve(&c.approval_id, &c.payload_blake3, Answer::Allow, "console-1").unwrap();
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("the merge card never appeared");
+        let c = crate::testkit::pending_card_where(f, |c| c.tool == "merge").await.expect("the merge card never appeared");
+        f.engine.broker.resolve(&c.approval_id, &c.payload_blake3, Answer::Allow, "console-1").unwrap();
     }
 
     async fn run(f: &Fx) -> TaskOutcome {

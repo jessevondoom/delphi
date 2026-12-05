@@ -134,6 +134,26 @@ impl Client {
         self.call("hello", json!({"protocol_version": protocol_major, "binary_version": env!("CARGO_PKG_VERSION"), "token": token}))
     }
 
+    /// The starter's hello (`specs/137` §4.2 item 4): the attempt secret instead of a token. The answer carries the console token.
+    pub fn hello_attempt(&mut self, secret: &str) -> Result<Value, ClientError> {
+        self.hello_attempt_driving(secret, None)
+    }
+
+    /// [`Client::hello_attempt`] carrying the console's claim on the driver seat (`specs/136` §3.2 item 1), as [`Client::hello_driving`]
+    /// does for a token.
+    pub fn hello_attempt_driving(&mut self, secret: &str, driver: Option<&Value>) -> Result<Value, ClientError> {
+        let mut p = json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": env!("CARGO_PKG_VERSION"), "attempt_secret": secret});
+        if let Some(d) = driver {
+            p["driver"] = d.clone();
+        }
+        self.call("hello", p)
+    }
+
+    /// The scope-less readiness check: the daemon's start attempt id and pid, and no authority.
+    pub fn ping(&mut self) -> Result<Value, ClientError> {
+        self.call("ping", json!({}))
+    }
+
     /// Ask for a token as an interactive client (`specs/005` §2.1 TTY challenge).
     pub fn issue_token(&mut self, scope: Scope) -> Result<String, ClientError> {
         let r = self.call("auth.issue", json!({"scope": scope.as_str()}))?;

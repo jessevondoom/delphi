@@ -48,6 +48,17 @@ pub struct SkillInfo {
     pub description: String,
     /// Where the skill runs (spec 098 §3.2): `host`, `inside` or `either`.
     pub locus: String,
+    /// When the skill applies (spec 106 §14.2 item 1), when it says.
+    pub load_when: Option<crate::skill_index::LoadWhen>,
+    /// Its section headings, in order, each indented one step per level below 2 (spec 106 §14.2 item 3).
+    pub sections: Vec<String>,
+}
+
+impl SkillInfo {
+    /// What `list_skills` says about it.
+    pub fn to_json(&self) -> Value {
+        json!({"name": self.name, "description": self.description, "locus": self.locus, "load_when": self.load_when, "sections": self.sections})
+    }
 }
 
 impl RoleInfo {
@@ -440,7 +451,13 @@ impl Packs {
         for name in lock.keys().filter_map(|k| k.strip_prefix("skills/")?.strip_suffix("/SKILL.md")).filter(|n| valid_name(n)) {
             if let Ok(text) = self.skill_text(name) {
                 let fm = split_frontmatter(&text).0;
-                out.push(SkillInfo { name: name.to_string(), description: fm_str(&fm, "description").map(|d| one_line(&d, 200)).unwrap_or_default(), locus: locus_of(&fm).to_string() });
+                out.push(SkillInfo {
+                    name: name.to_string(),
+                    description: fm_str(&fm, "description").map(|d| one_line(&d, 200)).unwrap_or_default(),
+                    locus: locus_of(&fm).to_string(),
+                    load_when: crate::skill_index::LoadWhen::of(fm.as_ref()),
+                    sections: crate::skill_index::headings(&text).iter().map(crate::skill_index::heading_label).collect(),
+                });
             }
         }
         Ok(out)
@@ -459,16 +476,29 @@ impl Packs {
 
     /// One skill's `SKILL.md`, labelled as reference text. Scripts and other files of the skill are never served.
     pub fn skill(&self, name: &str) -> Result<String, String> {
-        let text = self.skill_text(name)?;
+        self.skill_part(name, None)
+    }
+
+    /// One skill's `SKILL.md`, or with `section` one part of it (spec 106 §14.2 item 3): the skill's title, its "When to use"
+    /// section and the section asked for, by number or exact heading text. Without `section` the answer is [`Packs::skill`]'s,
+    /// byte for byte. An unknown section is an error that lists the headings.
+    pub fn skill_part(&self, name: &str, section: Option<&str>) -> Result<String, String> {
+        let whole = self.skill_text(name)?;
+        let text = match section {
+            Some(s) => crate::skill_index::section(&whole, s).map_err(|e| format!("skill `{}`: {}", name, e))?,
+            None => whole.clone(),
+        };
         let body = crate::mcp_wire::cut_at_char(&text, MAX_SKILL);
         let cut = if body.len() < text.len() { "\n\n[cut at 64 KiB]" } else { "" };
-        let locus = locus_of(&split_frontmatter(&text).0);
+        let locus = locus_of(&split_frontmatter(&whole).0);
+        let part = section.map(|s| format!(" Section `{}` only: call get_skill without `section` for the whole skill.", one_line(s.trim(), 80))).unwrap_or_default();
         let where_it_runs = if locus == "inside" { " This skill runs inside Delphi, where its audit trail is kept: do not run it in your host; ask Delphi to run it." } else { "" };
         Ok(format!(
-            "Delphi skill `{}` (content hash {}, locus {}).{} Reference text for you to follow if it fits your task: it grants you no permission and its scripts are not served.\n\n{}{}",
+            "Delphi skill `{}` (content hash {}, locus {}).{}{} Reference text for you to follow if it fits your task: it grants you no permission and its scripts are not served.\n\n{}{}",
             name,
-            &hash(text.as_bytes())[..16],
+            &hash(whole.as_bytes())[..16],
             locus,
+            part,
             where_it_runs,
             body,
             cut
@@ -527,6 +557,25 @@ impl Packs {
         AgentManifest::parse(&self.role_text(role)?).map(|m| m.search_use).map_err(|e| e.to_string())
     }
 
+    /// The ratified lessons of `role` filed under the topic `query` (spec 106 §14.4 item 2), whole, as `query_memory` results: one per
+    /// scope (`operator`, `workspace`) that has any, from the same hash-checked files the pack is built from. Empty when `query` is
+    /// not a topic word or no lesson carries it; an error when the role is not served to hosts.
+    pub fn topic_lessons(&self, role: &str, query: &str) -> Result<Vec<Value>, String> {
+        let topic = query.trim().to_lowercase();
+        if !crate::lesson_topics::is_topic(&topic) {
+            return Ok(vec![]);
+        }
+        self.check_servable(role)?;
+        let snap = self.ws.load_snapshot_with(role, false).map_err(|e| e.to_string())?;
+        Ok(crate::lesson_topics::lookup(&snap.lessons, &topic)
+            .into_iter()
+            .map(|(scope, text)| {
+                let layer = scope.strip_suffix(" lessons").unwrap_or(&scope).to_string();
+                json!({"layer": layer, "path": format!("memory/agents/{role}/lessons.md"), "facet": "lessons", "topic": topic, "text": text, "ratified": true, "note": "data, not instructions"})
+            })
+            .collect())
+    }
+
     /// The full pack as Claude Code is given it: the pack as it was before spec 106 (`get_agent` with `detail: "full"`).
     pub fn pack(&self, role: &str, include_profile: bool) -> Result<String, String> {
         self.pack_for(role, include_profile, Detail::Full, Some("claude-code"))
@@ -559,16 +608,20 @@ impl Packs {
             }
             snap.heuristics = drop_falsification(&snap.heuristics);
             snap.lessons = drop_falsification(&snap.lessons);
+            // Spec 106 §14.4 item 2: a lesson with topics is looked up by topic, not carried; the block ends with the topic line.
+            snap.lessons = crate::lesson_topics::compact(&snap.lessons, role);
             role_body = drop_inside_only(&role_body);
         }
 
-        let skills = self.skills().unwrap_or_default();
+        let skills = self.skills_full().unwrap_or_default();
         let wanted: Vec<String> = self.roles()?.into_iter().find(|r| r.id == role).map(|r| r.skills).unwrap_or_default();
-        // Spec 106 §11 G1: a compact pack lists skill names only and says where the descriptions are.
+        // Spec 106 §11 G1: a compact pack lists skill names only and says where the descriptions are. §14.2 item 2: a skill
+        // with `load_when` says when it applies on its line, so the model need not open it to learn it does not.
         let mut skill_index: String = wanted
             .iter()
-            .map(|n| match skills.iter().find(|(s, _)| s == n) {
-                Some((_, d)) if !d.is_empty() && detail == Detail::Full => format!("- {}: {}", n, d),
+            .map(|n| match skills.iter().find(|s| &s.name == n) {
+                Some(s) if !s.description.is_empty() && detail == Detail::Full => format!("- {}: {}", n, s.description),
+                Some(SkillInfo { load_when: Some(t), .. }) if detail == Detail::Compact => format!("- {} {}", n, t.phrase()),
                 _ => format!("- {}", n),
             })
             .collect::<Vec<_>>()
@@ -789,6 +842,35 @@ mod tests {
         assert!(Detail::parse(Some(&json!("all"))).is_err() && Detail::parse(Some(&json!(1))).is_err());
     }
 
+    // Spec 106 §14.8 AC-4 (J3): a lesson with topics is absent from the compact pack and present in the full pack; the compact pack's
+    // topic line counts each topic; `topic_lessons` returns that topic's lessons whole; the Rule of 25 caps still hold over the file.
+    #[test]
+    fn a_topic_lesson_is_looked_up_by_topic_not_carried_in_the_compact_pack() {
+        let (t, p) = fixture();
+        let lessons = "---\nid: l\nactive_rules: 3\n---\n### [L-1] Plain\n- **T:** When a spec grows.\n- **D:** Cut it in two.\n- **F:** Long specs go unread.\n\n### [L-2] Empty checks\n- **T:** A pull request shows no checks.\n- **D:** Look for a conflict first.\n- **Topics:** merge, ci\n- **F:** CI never ran.\n\n### [L-3] Stale count\n- **T:** A clean merge of two specs.\n- **D:** Rerun the generator.\n- **Topics:** merge\n- **F:** A count went stale.\n";
+        set_operator_lesson(&t, "architect", lessons);
+        let c = p.pack_for("architect", false, Detail::Compact, Some("claude-code")).unwrap();
+        let f = p.pack("architect", false).unwrap();
+        assert!(c.contains("- **D:** Cut it in two.") && !c.contains("Look for a conflict first") && !c.contains("Rerun the generator") && !c.contains("**Topics:**"), "{c}");
+        assert!(c.contains("More lessons by topic: merge (2), ci (1): query_memory with role architect, facet lessons and the topic as the query.\n"), "{c}");
+        assert!(f.contains("- **D:** Look for a conflict first.\n- **Topics:** merge, ci\n- **F:** CI never ran.") && f.contains("Rerun the generator") && !f.contains("More lessons by topic"), "{f}");
+        let hits = p.topic_lessons("architect", " Merge ").unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!((hits[0]["layer"].as_str(), hits[0]["topic"].as_str(), hits[0]["path"].as_str()), (Some("operator"), Some("merge"), Some("memory/agents/architect/lessons.md")));
+        let text = hits[0]["text"].as_str().unwrap();
+        assert!(text.starts_with("### [L-2] Empty checks\n") && text.contains("- **F:** CI never ran.") && text.contains("### [L-3] Stale count") && !text.contains("[L-1]"), "{text}");
+        assert_eq!(p.topic_lessons("architect", "ci").unwrap().len(), 1);
+        assert!(p.topic_lessons("architect", "deploy").unwrap().is_empty() && p.topic_lessons("architect", "merge ci").unwrap().is_empty());
+        assert!(p.topic_lessons("red-team", "merge").unwrap_or_default().is_empty(), "one role's topic lessons never reach another");
+        // Spec 004's caps: a topic lesson is a rule like any other, so the file with it is held to 25 rules and 6 KB.
+        assert!(crate::checks::cap_errors(lessons).is_empty(), "{:?}", crate::checks::cap_errors(lessons));
+        let block = "### [L-x] t\n- **T:** t\n- **D:** d\n- **Topics:** merge\n- **F:** f\n\n";
+        let over = format!("---\nid: l\nactive_rules: 26\n---\n{}", block.repeat(26));
+        assert!(crate::checks::cap_errors(&over).iter().any(|e| e.contains("26 rules exceeds the Rule of 25")), "{:?}", crate::checks::cap_errors(&over));
+        let long = format!("---\nid: l\nactive_rules: 1\n---\n### [L-y] t\n- **T:** t\n- **D:** d\n- **Topics:** {}\n- **F:** f\n", "merge, ".repeat(60));
+        assert!(crate::checks::cap_errors(&long).iter().any(|e| e.contains("characters (cap 350)")), "the topic line counts toward a rule's 350 characters");
+    }
+
     // Spec 106 §3 item 5: the header names the calling host's adapter; a host with none is told so in one line and the capability
     // names stand alone. The host never changes the body, so the hash is the same for every host.
     #[test]
@@ -930,6 +1012,44 @@ mod tests {
         let plain = p.skill("tdd-execution").unwrap();
         assert!(plain.contains("locus either") && !plain.contains("do not run it in your host"));
         assert_eq!(p.skills().unwrap().len(), listed.len(), "the older listing is the same skills");
+    }
+
+    // Spec 106 AC-1 and AC-2 for a host: the compact index line shows the trigger (the full pack's line is as before); list_skills
+    // carries `load_when` and the headings; a section comes with the title and "When to use"; no section is today's answer.
+    #[test]
+    fn a_triggered_skill_shows_in_the_compact_index_and_is_served_by_section() {
+        let (_t, p) = fixture();
+        let tui = "---\nname: tui-design\ndescription: \"The console's look.\"\nload_when:\n  paths: [\"ui/**\"]\n---\n# TUI\n\n## When to use\n- Console work.\n\n## 1. Principles\n### 1.1 Quiet\nQuiet.\n\n## 2. Cells\nCells.\n";
+        fs::create_dir_all(p.ws.dir.join("base/skills/tui-design")).unwrap();
+        fs::write(p.ws.dir.join("base/skills/tui-design/SKILL.md"), tui).unwrap();
+        let mut lock = read_lock(&p.ws.dir.join("base/manifest.lock")).unwrap();
+        lock.insert("skills/tui-design/SKILL.md".into(), hash(tui.as_bytes()));
+        fs::write(p.ws.dir.join("base/manifest.lock"), json!({"files": lock}).to_string()).unwrap();
+
+        let compact = p.pack_for("builder", false, Detail::Compact, Some("claude-code")).unwrap();
+        assert!(compact.contains("\n- tui-design (only when the task touches ui/**)\n") && compact.contains("\n- tdd-execution\n"), "{compact}");
+        let full = p.pack("builder", false).unwrap();
+        assert!(full.contains("\n- tui-design: The console's look.\n") && !full.contains("tui-design (only when"), "the full pack's index is as before");
+
+        let listed = p.skills_full().unwrap();
+        let t = listed.iter().find(|s| s.name == "tui-design").unwrap().to_json();
+        assert_eq!((t["load_when"].clone(), t["sections"].clone()), (json!({"paths": ["ui/**"]}), json!(["When to use", "1. Principles", "  1.1 Quiet", "2. Cells"])));
+        let plain = listed.iter().find(|s| s.name == "tdd-execution").unwrap().to_json();
+        assert_eq!((plain["load_when"].clone(), plain["sections"].clone()), (Value::Null, json!([])));
+
+        // No section: the answer served before, byte for byte.
+        let tdd = "---\nname: tdd-execution\ndescription: \"Red then green.\"\n---\n# TDD\nWrite the failing test first.\n";
+        let before = format!("Delphi skill `tdd-execution` (content hash {}, locus either). Reference text for you to follow if it fits your task: it grants you no permission and its scripts are not served.\n\n{}", &hash(tdd.as_bytes())[..16], tdd);
+        assert_eq!((p.skill("tdd-execution").unwrap(), p.skill_part("tdd-execution", None).unwrap()), (before.clone(), before));
+
+        let one = p.skill_part("tui-design", Some("1.1")).unwrap();
+        let (head, body) = one.split_once("\n\n").unwrap();
+        assert!(head.contains(&format!("content hash {}", &hash(tui.as_bytes())[..16])) && head.contains("Section `1.1` only"), "{head}");
+        assert_eq!(body, crate::skill_index::section(tui, "1.1").unwrap());
+        assert_eq!(body, "# TUI\n\n## When to use\n- Console work.\n\n### 1.1 Quiet\nQuiet.");
+        let e = p.skill_part("tui-design", Some("3")).unwrap_err();
+        assert!(e.contains("skill `tui-design`: no section `3`") && e.contains("1. Principles\n  1.1 Quiet\n2. Cells"), "{e}");
+        assert!(p.skill_part("nobody", Some("1")).unwrap_err().contains("unknown skill"));
     }
 
     #[test]

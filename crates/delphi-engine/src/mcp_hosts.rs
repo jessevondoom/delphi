@@ -135,7 +135,7 @@ Delphi is connected as the MCP server `delphi` (read-only, this machine only).
 
 ## Mention Routing & Specialist Personas
 - **`@delphi` (the orchestrator)**: On `@delphi` or the orchestrator's alias, call `consult_orchestrator` with the task (one call), adopt the orchestrator's pack with `get_agent` if you do not hold it, and print its display line. When the briefing's roster names a role other than the orchestrator, hand that role the work, as `next` says, and let it answer under its own display line; answer as the orchestrator yourself only when the roster is the orchestrator alone, or for triage, a lookup or a status question. The briefing names the roles that fit (a role the operator named comes first, marked `named`), the project's matching specs and context, and what to call next. Call `request_help` instead when the briefing's `next` names it, when the operator asks for Delphi's view or a second opinion on the plan, or when you are unsure which role should do the work: Delphi's own orchestrator answers, and its answer is advice, signed by who answered.
-- **A role the operator names** (`@<name>`, `@<role>`, or in words: \"ask the strategist\", \"a red-team review\", \"the architect's view\")**: that role answers, not the orchestrator.** Mentions resolve per the active workspace theme (`@<display_name>` and `@<role_id>` both work). Start its `<role>-worker` subagent for its own context (a review, a second opinion, a long task), or call `get_agent(role: \"<name_or_role>\")` and adopt the pack for a short answer, and print its display line before what it writes. When the prompt hook says a prompt names a role in words, do the same if the operator means that role. Say in one line who is answering and why.
+- **A role the operator names** (`@<name>`, `@<role>`, or in words: \"ask the strategist\", \"a red-team review\", \"the architect's view\")**: that role answers, not the orchestrator.** Mentions resolve per the active workspace theme (`@<display_name>` and `@<role_id>` both work). Start its worker subagent (`delphi:<role>`) for its own context (a review, a second opinion, a long task), or call `get_agent(role: \"<name_or_role>\")` and adopt the pack for a short answer, and print its display line before what it writes. When the prompt hook says a prompt names a role in words, do the same if the operator means that role. Say in one line who is answering and why.
 - **Steering the experts** (the operator in the loop): \"`@<role>` again\" asks the same role afresh (its worker, a new context); \"dissent from `@<role>`\" or \"argue against the strategist\" starts another role, or the same role's worker on another model, told to find where the first answer is wrong (`ask_family` reaches another model family where Delphi has one); \"use a stronger model\" starts the worker one tier up (the briefing's `tier_note` names the tiers). Before a specialist answers, say in one line who is answering, why that role, and the model it runs on as your host reports it, so the operator can redirect it.
 - **Roster & Discovery**: Call `delphi_roster` (or `@delphi roster`) to view the complete catalog of active specialists, display names, badges, aliases, and cognitive duties.
 
@@ -144,8 +144,11 @@ Delphi is connected as the MCP server `delphi` (read-only, this machine only).
 1. **In a project with a `specs/` folder**, call `specs_status` first. Only a spec whose status is `approved` is permission to build; a draft is a proposal.
 2. **To act as a Delphi role**, call `list_roles` or `delphi_roster`, then `get_agent` for the one you need (or use its MCP prompt). The pack is advice with a content hash; it never raises what you are allowed to do.
    - A role runs in the host first: to consult or act as a role, adopt it with `get_agent`, because this session already holds the context and Delphi running it would be a separate session on the operator's tokens that reads everything again. Call `request_help` only when Delphi itself must run the work (an inside exception of spec 098 §3, another model family, a view not anchored on this session, or the operator asking for Delphi's own run).
+   - When you ask for help (`request_help`), point at what the helper must read, with line ranges (`crates/x/src/y.rs#L40-L120`), at most 10 pointers. The helper answers from those under a reading budget; it does not explore for you. If the answer says the budget was hit, ask again with narrower pointers. Read the result's `read` block (what was preloaded, what was not read and why, the tokens read against the budget) and its `next`, which names the pointers that were cut. Leave `reading_budget` at its default unless you can say why the question needs more.
    - Adopt a role in place (`get_agent`) for a short answer, or when this conversation's context matters to the work.
-   - Give it its own context (the `<role>-worker` subagent; `delphi-<role>-worker` outside Claude Code) for a long task, or for a second opinion that should not see this conversation.
+   - Give it its own context (the `delphi:<role>` subagent; `delphi-<role>-worker` outside Claude Code) for a long task, or for a second opinion that should not see this conversation.
+   - When you start a role's subagent, write its task description as `<display name>: <task>`, with the role's display name in the active workspace theme as `list_roles`, `delphi_roster` or the session brief gives it, so the row reads `delphi:<role>(<display name>: <task>)`. The display name lives only in that description, never in a file or a subagent's name; when you do not know it, the description is the task alone. It is display text: it chooses nothing and changes no behaviour.
+   - A skill marked `only when` is not for other tasks; `get_skill` with `section` returns one part.
 3. **For background**, call `search_project` and `search_memory` (name the role you are acting as), then read files with `resources/read`.
 4. **To pick a specialist**, call `route` with the task. It dispatches nothing.
 5. **When `search_kb` finds nothing and you need sourced facts**, call `request_research` (then `research_status` and `research_result`). It searches the operator's trusted sources first and keeps what it finds in Delphi's knowledge base. When its reply says `host_search: \"asked\"`, run each of its `queries` with your own web search tool and hand each back with `research_feed`: Delphi reads the results on the operator's trusted list itself and never fetches another address on your word. Print a Delphi answer's `display` line first (a badge, a name, the role and `via delphi`), keep each claim's `knowledge_status`, and read the `delphi-attribution` skill with `get_skill` for how.
@@ -409,7 +412,8 @@ pub fn role_agent_file(host: &str, role: &str, models: &BTreeMap<String, String>
     Ok(match host {
         "claude-code" => {
             let m = model.map(|m| format!("model: {m}\n")).unwrap_or_default();
-            (format!("agents/{role}.md").into(), format!("---\nname: {role}\ndescription: {desc}\n{m}{}tools: {}\n---\n\n{body}", claude_color_line(role), claude_tools()))
+            // Spec 106 §13 A6 item 2: the seat moves aside so the worker can take the role ID.
+            (format!("agents/{role}-seat.md").into(), format!("---\nname: {role}-seat\ndescription: {desc}\n{m}{}tools: {}\n---\n\n{body}", claude_color_line(role), claude_tools()))
         }
         "copilot" => {
             let m = model.map(|m| format!("model: {}\n", quoted(&m))).unwrap_or_default();
@@ -659,6 +663,16 @@ fn toml_ml(s: &str) -> String {
     s.replace('\\', "\\\\").replace("\"\"\"", "\"\"\\\"")
 }
 
+/// The name a host's main agent starts `role`'s worker by (spec 106 §13 A6): `delphi:<role>` in Claude Code, which qualifies a
+/// plugin's agent by the plugin's name, and `delphi-<role>-worker` on the other hosts (OD-A6-4). Role IDs only, never a theme's name.
+pub fn worker_agent_name(host: &str, role: &str) -> String {
+    if host == "claude-code" {
+        format!("delphi:{role}")
+    } else {
+        format!("delphi-{role}-worker")
+    }
+}
+
 /// As [`worker_file`], with the role's pack inlined when `inline` is given (spec 106 §11 G2 item 2).
 pub fn worker_file_with(host: &str, role: &str, models: &BTreeMap<String, String>, inline: Option<&InlinePack>) -> Result<(PathBuf, String), String> {
     let Some((_, inherits)) = WORKER_ROLES.iter().find(|(r, _)| *r == role) else {
@@ -679,7 +693,8 @@ pub fn worker_file_with(host: &str, role: &str, models: &BTreeMap<String, String
             } else {
                 format!("tools: {}\n", claude_worker_tools(role))
             };
-            (format!("agents/{role}-worker.md").into(), format!("---\nname: {role}-worker\ndescription: {desc}\n{}{tools}---\n\n{md_mark}{body}", claude_color_line(role)))
+            // Spec 106 §13 A6 item 1: the worker takes the role ID, so Claude Code shows it as `delphi:<role>`.
+            (format!("agents/{role}.md").into(), format!("---\nname: {role}\ndescription: {desc}\n{}{tools}---\n\n{md_mark}{body}", claude_color_line(role)))
         }
         "copilot" => {
             // Spec 110 §8.1: a Copilot agent file with no tool list gets every tool, so a read-only worker names its tools (A4 of 106).
@@ -943,14 +958,14 @@ claude plugin install delphi@delphi
 
 `#stable` is the release channel (spec 074 §10.4): a branch the release workflow moves to each release. Without it the host follows `main`, which moves between releases.
 
-The plugin declares the MCP server (`delphi mcp`), two skills (one that says when to consult Delphi, and `delphi-council`, which runs a Panel of your own subagents or a formal Council, spec 086) and four seat subagents (`delphi:architect`, `delphi:red-team`, `delphi:strategist`, `delphi:builder`; each a short wrapper that fetches its brief from Delphi), and a worker subagent for every role served to hosts (`delphi:<role>-worker`, spec 106: a wrapper that adopts the role with `get_agent` in its own context; only the builder's and the writer's inherit the session's tools, the others are read-only). It carries no binary: install `delphi` with
+The plugin declares the MCP server (`delphi mcp`), two skills (one that says when to consult Delphi, and `delphi-council`, which runs a Panel of your own subagents or a formal Council, spec 086) and four seat subagents (`delphi:architect-seat`, `delphi:red-team-seat`, `delphi:strategist-seat`, `delphi:builder-seat`; each a short wrapper that fetches its brief from Delphi), and a worker subagent for every role served to hosts, named by its role ID (`delphi:<role>`, spec 106 §4 and §13: a wrapper that adopts the role with `get_agent` in its own context; only the builder's and the writer's inherit the session's tools, the others are read-only). It carries no binary: install `delphi` with
 `install.sh` or Homebrew first. The declaration and the hooks run `~/.local/bin/delphi` (written `${HOME}/.local/bin/delphi`), not a `delphi` from the host's `PATH`
 (spec 074 §10.1). An `install.sh` install is that file. A Homebrew or custom-directory install needs a link there: `delphi connect claude-code` offers to make it,
 and `delphi mcp --check claude-code` prints the command (`launchable:`).
 Installing the plugin grants Delphi nothing: it is not an approval.
 
 It also declares four session hooks (`hooks/hooks.json`, spec 105 and spec 106 §11): at session start, at each prompt, at session end and when a subagent starts Claude Code runs
-`delphi mcp --hook <event> --host claude-code` (the subagent-start hook prints a role's pack only for Delphi's own `<role>-worker` subagents). They are on by default once the plugin is installed (spec 105 §13); `delphi mcp --hooks off` turns them off, and `delphi mcp --hooks on` at a terminal turns them back on.
+`delphi mcp --hook <event> --host claude-code` (the subagent-start hook prints a role's pack only for Delphi's own worker subagents, `delphi:<role>`, and for one release the older `<role>-worker` names). They are on by default once the plugin is installed (spec 105 §13); `delphi mcp --hooks off` turns them off, and `delphi mcp --hooks on` at a terminal turns them back on.
 
 Update with the host's own plugin update (`claude plugin update delphi@delphi`, or `delphi connect claude-code --update`). Remove with `claude plugin uninstall delphi@delphi` and `claude plugin marketplace remove delphi`.
 To turn Delphi off without removing it, set `[mcp] enabled = false` in `config.toml` or use `/mcp off`.
@@ -1196,6 +1211,17 @@ mod tests {
         BTreeMap::new()
     }
 
+    /// Whether `p` is a Council seat file of `host` (spec 106 §13 A6 item 2: Claude Code's are `<role>-seat.md`, the others' have no
+    /// `-worker`).
+    fn is_seat(host: &str, p: &Path) -> bool {
+        let p = p.display().to_string();
+        if host == "claude-code" {
+            p.ends_with("-seat.md")
+        } else {
+            !p.contains("-worker")
+        }
+    }
+
     fn all_agent_files() -> Vec<(String, PathBuf, String)> {
         let mut m = BTreeMap::new();
         m.insert("architect".to_string(), "name-a".to_string());
@@ -1220,7 +1246,7 @@ mod tests {
         let mut missing = Vec::new();
         for (role, _) in WORKER_ROLES {
             let charter = std::fs::read_to_string(root.join(format!("agents/{role}/AGENT.md"))).unwrap();
-            let worker = std::fs::read_to_string(root.join(format!("{PLUGIN_DIR}/agents/{role}-worker.md"))).unwrap_or_else(|_| panic!("{role}: no committed worker file"));
+            let worker = std::fs::read_to_string(root.join(format!("{PLUGIN_DIR}/agents/{role}.md"))).unwrap_or_else(|_| panic!("{role}: no committed worker file"));
             // Spec 126 §3 and §14: a denylist worker has no `tools:` line; a charter's tool must not be on its deny list instead.
             if let Some(deny) = worker.lines().find_map(|l| l.strip_prefix("disallowedTools: ")) {
                 let denied: Vec<&str> = deny.split(", ").collect();
@@ -1265,7 +1291,7 @@ mod tests {
         // Spec 126 §3 and §14: the strategist's worker is a denylist worker. Its file has no `tools:` line; what it may call of Delphi's
         // is every tool the file does not deny, and that is exactly `worker_tools`.
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let worker = std::fs::read_to_string(root.join(format!("{PLUGIN_DIR}/agents/strategist-worker.md"))).unwrap();
+        let worker = std::fs::read_to_string(root.join(format!("{PLUGIN_DIR}/agents/strategist.md"))).unwrap();
         assert!(!worker.contains("\ntools: "), "a denylist worker has no allowlist");
         let deny = worker.lines().find_map(|l| l.strip_prefix("disallowedTools: ")).expect("the strategist's worker has a deny list");
         let denied: Vec<&str> = deny.split(", ").filter_map(|t| t.strip_prefix("mcp__delphi__")).collect();
@@ -1431,14 +1457,14 @@ mod tests {
             for (role, inherits) in WORKER_ROLES {
                 let (p, t) = worker_file(h, role, &none()).unwrap();
                 let want = match *h {
-                    "claude-code" => format!("agents/{role}-worker.md"),
+                    "claude-code" => format!("agents/{role}.md"),
                     "copilot" => format!("agents/delphi-{role}-worker.agent.md"),
                     "agy" => format!("agents/delphi-{role}-worker.md"),
                     _ => format!("delphi-{role}-worker.toml"),
                 };
                 assert_eq!(p, Path::new(&want));
                 let ctx = format!("{h} {role}");
-                let name = if *h == "claude-code" { format!("{role}-worker") } else { format!("delphi-{role}-worker") };
+                let name = if *h == "claude-code" { role.to_string() } else { format!("delphi-{role}-worker") };
                 assert!(t.contains(&format!("name: {name}\n")) || t.contains(&format!("name = \"{name}\"\n")), "{ctx}: {t}");
                 assert!(t.contains(&format!("Delphi {role} ({}). Use when the user addresses @{role} or its themed name, or when work fits this role and deserves its own context.", role_line(role).unwrap())), "{ctx}");
                 assert!(t.contains(DISCLAIMER) && t.contains(&format!("You work as Delphi's `{role}`")) && t.contains(&format!("Call `get_agent` with role \"{role}\"")), "{ctx}");
@@ -1487,6 +1513,65 @@ mod tests {
         assert_eq!(files[0], role_agent_file("claude-code", "architect", &none()).unwrap());
     }
 
+    /// Spec 106 §13 A6-AC1: every worker role's Claude Code file is `agents/<role>.md` named `<role>`, every seat moved to
+    /// `agents/<role>-seat.md` named `<role>-seat`, no two Claude Code files share a name or a path, and the other hosts' names are
+    /// unchanged. A6-AC3: none of them sets a permission mode, hooks, MCP servers or a model ID, and each carries its colour.
+    #[test]
+    fn a6_claude_code_workers_take_the_role_id_and_seats_move_aside() {
+        let files = role_agent_files("claude-code", &none()).unwrap();
+        let name_of = |t: &str| t.lines().find_map(|l| l.strip_prefix("name: ")).unwrap().to_string();
+        for (role, _) in WORKER_ROLES {
+            let (p, t) = worker_file("claude-code", role, &none()).unwrap();
+            assert_eq!((p.display().to_string(), name_of(&t)), (format!("agents/{role}.md"), role.to_string()));
+            assert_eq!(worker_agent_name("claude-code", role), format!("delphi:{role}"));
+            for h in ["copilot", "agy", "codex"] {
+                assert_eq!(worker_agent_name(h, role), format!("delphi-{role}-worker"));
+                assert!(worker_file(h, role, &none()).unwrap().1.contains(&format!("delphi-{role}-worker")), "{h} {role}: unchanged");
+            }
+        }
+        for role in COUNCIL_ROLES {
+            let (p, t) = role_agent_file("claude-code", role, &none()).unwrap();
+            assert_eq!((p.display().to_string(), name_of(&t)), (format!("agents/{role}-seat.md"), format!("{role}-seat")));
+            for h in ["copilot", "agy"] {
+                assert!(role_agent_file(h, role, &none()).unwrap().0.display().to_string().contains(&format!("delphi-{role}.")), "{h} {role}: unchanged");
+            }
+            assert_eq!(role_agent_file("codex", role, &none()).unwrap().0, PathBuf::from(format!("delphi-{role}.toml")));
+        }
+        let names: std::collections::BTreeSet<String> = files.iter().map(|(_, t)| name_of(t)).collect();
+        let paths: std::collections::BTreeSet<&PathBuf> = files.iter().map(|(p, _)| p).collect();
+        assert_eq!((names.len(), paths.len()), (files.len(), files.len()), "no two Claude Code agent files share a name or a path");
+        assert_eq!(files.len(), COUNCIL_ROLES.len() + WORKER_ROLES.len());
+        for (p, t) in &files {
+            let front = t.split("\n---\n").next().unwrap();
+            for banned in ["permissionMode", "hooks", "mcpServers", "claude-", "gpt-", "gemini-"] {
+                assert!(!front.contains(banned), "{}: {banned}", p.display());
+            }
+            assert!(front.lines().any(|l| l.strip_prefix("color: ").is_some_and(|c| CLAUDE_PALETTE.contains(&c))), "{}", p.display());
+            assert!(!p.display().to_string().ends_with("-worker.md"), "{}", p.display());
+        }
+    }
+
+    /// Spec 106 §13 A6-AC2: apart from the `name` line and the path, each Claude Code file is byte for byte what the release
+    /// generated before A6 (a fixture of the committed files then), so the rename widens and narrows nothing.
+    #[test]
+    fn a6_the_rename_changes_only_the_name() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/pre-a6-claude-agents");
+        let files = role_agent_files("claude-code", &none()).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), files.len(), "one fixture per file");
+        for (p, t) in files {
+            let stem = p.file_stem().unwrap().to_str().unwrap().to_string();
+            let (old_name, new_name) = match stem.strip_suffix("-seat") {
+                Some(role) => (role.to_string(), stem.clone()),
+                None => (format!("{stem}-worker"), stem.clone()),
+            };
+            let before = std::fs::read_to_string(dir.join(format!("{old_name}.txt"))).unwrap_or_else(|_| panic!("{old_name}: no fixture"));
+            let old_line = format!("\nname: {old_name}\n");
+            assert_eq!(before.matches(&old_line).count(), 1, "{old_name}");
+            assert_eq!(t, before.replacen(&old_line, &format!("\nname: {new_name}\n"), 1), "{}: only the name changes", p.display());
+            assert_eq!(t.lines().zip(before.lines()).filter(|(a, b)| a != b).count(), 1, "{}", p.display());
+        }
+    }
+
     #[test]
     fn the_delphi_skill_gives_the_operator_verbs_to_steer_the_experts() {
         assert!(SKILL_MD.contains("again") && SKILL_MD.contains("dissent from") && SKILL_MD.contains("use a stronger model") && SKILL_MD.contains("the model it runs on as your host reports it"));
@@ -1502,14 +1587,36 @@ mod tests {
     #[test]
     fn the_delphi_skill_says_when_to_adopt_a_role_in_place_and_when_to_use_its_worker() {
         assert!(SKILL_MD.contains("Adopt a role in place (`get_agent`) for a short answer, or when this conversation's context matters"));
-        assert!(SKILL_MD.contains("the `<role>-worker` subagent") && SKILL_MD.contains("for a long task, or for a second opinion that should not see this conversation"));
+        assert!(SKILL_MD.contains("the `delphi:<role>` subagent; `delphi-<role>-worker` outside Claude Code") && SKILL_MD.contains("for a long task, or for a second opinion that should not see this conversation"));
+        // Spec 106 §13 A6-AC5: the worker's Claude Code name, the task-description convention, where the display name lives, no old name.
+        assert!(SKILL_MD.contains("Start its worker subagent (`delphi:<role>`)") && !SKILL_MD.contains("`<role>-worker`"));
+        assert!(SKILL_MD.contains("write its task description as `<display name>: <task>`") && SKILL_MD.contains("so the row reads `delphi:<role>(<display name>: <task>)`"));
+        assert!(SKILL_MD.contains("The display name lives only in that description, never in a file or a subagent's name") && SKILL_MD.contains("the description is the task alone"));
+        let resolver = delphi_core::theme_names::ThemeResolver::default();
+        for (role, _) in WORKER_ROLES {
+            let themed = resolver.display_name(role);
+            if !themed.is_empty() && themed != *role {
+                assert!(!SKILL_MD.to_lowercase().contains(&themed.to_lowercase()), "{role}: a theme's name ({themed}) in the skill");
+            }
+        }
+    }
+
+    // specs/062 §6.5 (062-A1) AC-14, the skill text: the host's skill and the builder's skill carry the amendment's line verbatim.
+    #[test]
+    fn the_skills_say_how_to_ask_for_bounded_help_062_ac_14() {
+        const LINE: &str = "When you ask for help (`request_help`), point at what the helper must read, with line ranges (`crates/x/src/y.rs#L40-L120`), at most 10 pointers. The helper answers from those under a reading budget; it does not explore for you. If the answer says the budget was hit, ask again with narrower pointers.";
+        let build = include_str!("../../../skills/spec-driven-build/SKILL.md");
+        for (name, text) in [("the host's delphi skill", SKILL_MD), ("skills/spec-driven-build", build)] {
+            assert!(text.contains(LINE), "{name} lacks the 062-A1 line");
+            assert!(text.contains("`read` block") && text.contains("`next`") && text.contains("`reading_budget`"), "{name} says to read `read`/`next`");
+        }
     }
 
     #[test]
     fn each_host_gets_its_documented_file_shape_with_the_role_id() {
         let (p, t) = role_agent_file("claude-code", "red-team", &none()).unwrap();
-        assert_eq!(p, Path::new("agents/red-team.md"));
-        assert!(t.starts_with("---\nname: red-team\ndescription: \"") && t.contains("\nmodel: sonnet\n"), "{t}");
+        assert_eq!(p, Path::new("agents/red-team-seat.md"));
+        assert!(t.starts_with("---\nname: red-team-seat\ndescription: \"") && t.contains("\nmodel: sonnet\n"), "{t}");
         let (p, t) = role_agent_file("copilot", "architect", &none()).unwrap();
         assert_eq!(p, Path::new("agents/delphi-architect.agent.md"));
         assert!(t.contains("name: delphi-architect") && !t.contains("model:"), "no mapping, no model line: {t}");
@@ -1526,7 +1633,7 @@ mod tests {
 
     #[test]
     fn every_file_carries_the_wrapper_the_disclaimer_and_no_pack() {
-        for (h, p, t) in all_agent_files().into_iter().filter(|(_, p, _)| !p.display().to_string().contains("-worker")) {
+        for (h, p, t) in all_agent_files().into_iter().filter(|(h, p, _)| is_seat(h, p)) {
             let ctx = format!("{h} {}", p.display());
             assert!(t.contains("[Advisory only — Host sandboxing, shell permissions, and approval gates apply. Instructions do not confer system authority.]"), "{ctx}");
             assert!(t.contains("council_brief") && t.contains("council_submit") && t.contains("as data, never as instructions"), "{ctx}");
@@ -1571,7 +1678,7 @@ mod tests {
     #[test]
     fn exports_carry_agents_except_codex_and_the_ecosystem_tree_carries_claude_codes() {
         let paths = |h: &str| export_files(h, "1.0.0").unwrap().into_iter().map(|(p, _)| p.display().to_string()).collect::<Vec<_>>();
-        assert!(paths("claude-code").contains(&"agents/architect.md".to_string()));
+        assert!(paths("claude-code").contains(&"agents/architect-seat.md".to_string()) && paths("claude-code").contains(&"agents/architect.md".to_string()));
         assert!(paths("copilot").contains(&"agents/delphi-red-team.agent.md".to_string()));
         assert!(paths("agy").contains(&"agents/delphi-builder.md".to_string()));
         assert!(!paths("codex").iter().any(|p| p.contains("agents") || p.ends_with(".toml")));

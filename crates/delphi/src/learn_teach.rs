@@ -15,39 +15,19 @@
 //! held, before the lesson file is touched: if it cannot be opened, nothing is written. `learn.unlearned` keeps the removed lesson's
 //! words, so teaching them again restores it exactly (`specs/129` OD-4).
 //!
-//! No agent, host, hook or daemon method reaches this code (`specs/129` §9 item 1). The limit is the charter's for §5.12: a process
-//! running as the operator that can drive a terminal can do what the operator can.
+//! No agent, host, hook or daemon method reaches this code (`specs/129` §9 item 1). The limit is the charter's (§5.13): a process
+//! running as the operator that can drive a terminal can do what the operator can, so the typed `yes` confirms intent.
+//!
+//! `delphi learn teach <role> "<text>"` (`specs/137` §5.2 trim 1) is the typed lesson accepted on creation: the typed bytes are
+//! the lesson, workspace scope, no `yes` (`delphi_engine::teach`, which the console's `/teach` reaches through `learn.teach`).
 
 use delphi_core::event::EventEnvelope;
-use delphi_core::log::{replay, EventLog, LogError, LogOptions};
+use delphi_core::log::replay;
 use delphi_engine::customize::{self, Lesson, LessonEntry, Provenance};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// The event a `delphi teach` writes to the lessons log.
-pub const TAUGHT: &str = "learn.taught";
-/// The event a `delphi learn unteach` writes to the lessons log (`specs/129` §8 item 3).
-pub const UNLEARNED: &str = "learn.unlearned";
-
-/// Where the lessons log of `scope` lives: beside the lessons it describes.
-pub fn ledger_dir(home: &Path, ws_dir: &Path, scope: &str) -> PathBuf {
-    if scope == "operator" {
-        home.join("operator/lessons-log")
-    } else {
-        ws_dir.join("local/lessons-log")
-    }
-}
-
-/// Open the lessons log for writing. Only these commands write it, so a lock held means another of them is running: wait a moment.
-fn open_ledger(dir: &Path) -> Result<EventLog, String> {
-    for _ in 0..100 {
-        match EventLog::open(dir, LogOptions::default()) {
-            Err(LogError::Locked(_)) => std::thread::sleep(std::time::Duration::from_millis(20)),
-            Ok(log) => return Ok(log),
-            Err(e) => return Err(format!("could not open the lessons log ({}): {}; nothing was written", dir.display(), e)),
-        }
-    }
-    Err(format!("the lessons log ({}) is held by another teach or unteach; try again; nothing was written", dir.display()))
-}
+pub use delphi_engine::teach::{ledger_dir, TAUGHT, UNLEARNED};
+use delphi_engine::teach::open_ledger;
 
 /// Every event of both lessons logs, oldest first within each.
 pub fn ledger_events(home: &Path, ws_dir: &Path) -> Vec<EventEnvelope> {
@@ -231,6 +211,22 @@ pub fn teach_cli(home: &Path, ws_dir: &Path, args: &[String]) -> i32 {
     }
 }
 
+/// `delphi learn teach <role> "<text>"`: the operator's typed lesson, stored as typed and accepted on creation (`specs/137` §5.2
+/// trim 1). A terminal is still required; there is no `yes` to type, and no `--scope` (an operator lesson is `delphi teach`'s).
+pub fn learn_teach_run(home: &Path, ws_dir: &Path, args: &[String]) -> Result<String, String> {
+    let usage = "usage: delphi learn teach <role> \"T: <when it applies> D: <what to do> [F: <what would show it wrong>] [G: <why>]\" (workspace scope; for an operator lesson use `delphi teach --scope operator`)";
+    if args.iter().any(|a| a == "--scope" || a == "--goal" || a == "--yes") {
+        return Err(format!("`learn teach` stores what you typed and nothing else: put the goal in the text as G:; {}", usage));
+    }
+    let pos = positionals(args);
+    let (Some(role), Some(text), None) = (pos.get(1), pos.get(2), pos.get(3)) else { return Err(usage.into()) };
+    if !on_terminal() {
+        return Err("learn teach needs a terminal: a lesson is put in front of agents; nothing was written".into());
+    }
+    let t = delphi_engine::teach::teach_typed(home, ws_dir, role, text, "terminal")?;
+    Ok(format!("taught {} {} in {} as you typed it (user_ratified, accepted on creation, workspace scope); it applies from the role's next pack.\nUnteach it with: delphi learn unteach {} {}\n", t.role, t.id, t.file, t.role, t.id))
+}
+
 // ── delphi learn unteach ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 /// The lesson an unteach would remove, from the ratified copy the pack reads. Writes nothing.
@@ -286,6 +282,15 @@ pub fn unteach_run(home: &Path, ws_dir: &Path, args: &[String]) -> Result<String
         return Err("not confirmed; nothing was written".into());
     }
     apply_unteach(home, ws_dir, role, id)
+}
+
+/// A lesson's origin as the list shows it: the operator's own typing is named so (`specs/137` §5.2 trim 1).
+fn origin_shown(origin: Option<&str>) -> String {
+    match origin {
+        Some(o) if o == customize::ORIGIN_TERMINAL => format!("{} (typed by the operator)", o),
+        Some(o) => o.to_string(),
+        None => "not recorded".into(),
+    }
 }
 
 // ── delphi learn lessons ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -345,7 +350,7 @@ pub fn lessons_run(home: &Path, ws_dir: &Path, role: Option<&str>, json: bool) -
             };
             out.push_str(&format!("  {}  {:<9}  {}\n", e.id, e.scope, e.title));
             out.push_str(&format!("      {}\n", e.lesson.text()));
-            out.push_str(&format!("      goal: {} · origin: {} · {} · from {}\n", e.lesson.goal.as_deref().unwrap_or(customize::GOAL_NONE), e.origin.as_deref().unwrap_or("not recorded"), age, e.ratified_from.as_deref().unwrap_or("a hand edit")));
+            out.push_str(&format!("      goal: {} · origin: {} · {} · from {}\n", e.lesson.goal.as_deref().unwrap_or(customize::GOAL_NONE), origin_shown(e.origin.as_deref()), age, e.ratified_from.as_deref().unwrap_or("a hand edit")));
             out.push_str("      served: not counted yet\n");
         }
         let gone: Vec<&EventEnvelope> = unlearned.iter().filter(|u| u.payload["role"].as_str() == Some(r.as_str())).collect();

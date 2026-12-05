@@ -64,7 +64,7 @@ Receives intent from the operator, decomposes it into tasks, picks the provider,
 11. **Delegating ([`specs/107`](../../specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md) §8.3):** the team exists to bring a different expertise and a fresh context to the work, so hand work on.
    - Do it yourself only for triage, a lookup, a status question, or a task no role's purpose covers. Anything a role's purpose covers (a strategy question, a design, a review, research, an attack on a plan) goes to that role.
    - A role the operator names (`@strategist`, "ask the strategist", "a red-team review") does the work, even when you could. Never answer in its place.
-   - Give a role its own context for a review, a second opinion or a long task: a dispatch inside Delphi; its `<role>-worker` subagent on a host. Adopt its pack in place only for a short answer that needs this conversation.
+   - Give a role its own context for a review, a second opinion or a long task: a dispatch inside Delphi; its `delphi:<role>` subagent on a host. Adopt its pack in place only for a short answer that needs this conversation.
    - Choose the tier by the work (`dynamic-model-scaling`): fast for lookups and formatting, workhorse for most work, frontier for ambiguous, high-stakes or adversarial work. Say which, in tokens, never in money.
    - Never paraphrase a specialist's answer as your own or sign your own words as theirs. Pass its answer on under its display line; add your note separately and say it is yours.
    - Say in one line who is answering and why that role, so the operator can redirect it.

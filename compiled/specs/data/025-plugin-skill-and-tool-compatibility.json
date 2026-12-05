@@ -192,7 +192,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/025-plugin-skill-and-tool-compatibility.md",
-    "sha256": "cb4b0c7c8cb9fc566c84076275bd48d8be7707e8c90fac5bf082f216cbc445f5"
+    "sha256": "1de0bb0b42c03159661399dfeb565d597e5663d47c4fb493f6d6b7c0d3c6e7c9"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +205,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-25: decisions OD-1..OD-9 and the recommendations of the set (relayed by the parent session); the text as written is approved when this pull request merges. Ratified in full by the operator 2026-10-28: every proposed decision and open question of the set (B-1..B-17, D-P1..D-P14) follows its recommendation"
     },
-    "sha256": "cb4b0c7c8cb9fc566c84076275bd48d8be7707e8c90fac5bf082f216cbc445f5",
+    "sha256": "1de0bb0b42c03159661399dfeb565d597e5663d47c4fb493f6d6b7c0d3c6e7c9",
     "word": "approved"
   },
   "spec": {

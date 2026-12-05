@@ -180,7 +180,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/031-layered-learning-and-training-mode.md",
-    "sha256": "65c58206c6da9962c82ab9b482b8c2fc6982f6e9ed59646c072c51cc519abf18"
+    "sha256": "7bd62bf341cb321e0077ee18a985d4072418aebc9fa0dfeb86d7a15bedac0c07"
   },
   "source_status_at_hash": {
     "line": {
@@ -193,7 +193,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-26 (\"ratify all specs\"); text merged on the operator's \"go\" 2026-10-26; OD-1..OD-6 follow the recommendations being built to"
     },
-    "sha256": "65c58206c6da9962c82ab9b482b8c2fc6982f6e9ed59646c072c51cc519abf18",
+    "sha256": "7bd62bf341cb321e0077ee18a985d4072418aebc9fa0dfeb86d7a15bedac0c07",
     "word": "approved"
   },
   "spec": {

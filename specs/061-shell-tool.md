@@ -58,12 +58,12 @@ The classifier never raises a command above what deny rules allow: deny rules an
 1. A console line whose first character is `!` is a shell command for the operator's own machine: the console sends `shell.run {command, cwd}` on its own (console-scope) socket and shows the result as a block (command, exit status, output, elapsed).
 2. **Authority.** The operator typed it, so it raises no card. It is not the model's action and does not run under a role's manifest. It still obeys: `[exec] deny` rules and the bundle deny policy (refused outright, with the rule shown); the timeout and output cap; a minimal environment allowlist. It runs in the console's directory, not a task worktree, and is never sandboxed (it is the operator's shell).
 3. **Not fed to the model.** The output is recorded as an `operator.shell` event and shown to the operator only. Nothing from `!` enters a prompt unless the operator pastes it. This keeps untrusted output from a command out of a span's trust path.
-4. The observer scope cannot call `shell.run` (the method is console-scope only), and a daemon without a console connection does not accept it.
+4. The observer scope cannot call `shell.run` (the method is console-scope only), and a daemon without a console connection does not accept it. *Note (`specs/137` §2, slice W):* console scope is a **broker boundary** for an agent that has only Delphi's tools (none of them reaches `shell.run`) and a **confirmation** against a process with the operator's own reach, which has a shell of its own anyway (GOVERNANCE §5.13).
 5. `!` alone shows a one-line usage note; `!!` is not special.
 
 ## 7. The harness bridge
 
-`shell` is offered through the bridge to the same seats as `run_command` (a Builder seat, via `mcp_delphi_delphi_shell`), is classified `shell` in the capability map, and is subject to the same decisions. The CLI's own shell stays switched off for a Delphi-run span (spec 020 §3). The bridge applies no extra allow: the engine's verdict decides.
+`shell` is offered through the bridge to the same seats as `run_command` (a Builder seat, via `mcp_delphi_delphi_shell`), is classified `shell` in the capability map, and is subject to the same decisions. The CLI's own shell stays switched off for a Delphi-run span (spec 020 §3). The bridge applies no extra allow: the engine's verdict decides. *Corrected by `specs/137` §5.1 item 4 (slice W):* the CLI's own shell is not switched off for a Builder seat. A Claude Builder keeps its own `Bash`, gated through the permission bridge (it needs a worktree; the span's taint and the `[exec]` rules decide, and an unlisted command asks), and it runs on the operator's machine outside Delphi's sandbox (`crates/delphi-engine/src/harness_run.rs`, 145-A1 item 1); only where the carrier's own sandbox is on is it confined (`specs/137` §4.3).
 
 ## 8. Config, schema and docs
 

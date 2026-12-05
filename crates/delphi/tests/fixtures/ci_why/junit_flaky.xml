@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-02T10:00:00.000+00:00" time="90.0">
+    <testsuite name="delphi::e2e" tests="2" skipped="0" errors="0" failures="0">
+        <testcase name="specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one" classname="delphi::e2e" timestamp="2026-12-02T10:00:01.000+00:00" time="0.700">
+            <flakyFailure timestamp="2026-12-02T10:00:01.000+00:00" time="0.350" message="thread &apos;specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one&apos; (4100) panicked at crates/delphi/tests/e2e.rs:825:5" type="test failure with exit code 101">thread &apos;specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one&apos; (4100) panicked at crates/delphi/tests/e2e.rs:825:5:
+A console is already open for &quot;e2e&quot;.
+</flakyFailure>
+        </testcase>
+        <testcase name="help_is_one_short_page_and_touches_nothing" classname="delphi::app_cli" timestamp="2026-12-02T10:00:01.000+00:00" time="0.025"/>
+    </testsuite>
+    <testsuite name="delphi::bin/delphi" tests="1" skipped="0" errors="0" failures="0">
+        <testcase name="finisher_gates::tests::a_slow_one" classname="delphi::bin/delphi" timestamp="2026-12-02T10:00:02.000+00:00" time="3.1">
+            <flakyFailure timestamp="2026-12-02T10:00:02.000+00:00" time="1.0" message="thread &apos;finisher_gates::tests::a_slow_one&apos; panicked at crates/delphi/src/finisher_gates.rs:10:5" type="test failure">thread &apos;finisher_gates::tests::a_slow_one&apos; panicked at crates/delphi/src/finisher_gates.rs:10:5:
+assertion `left == right` failed
+  left: 1
+ right: 2
+</flakyFailure>
+        </testcase>
+    </testsuite>
+</testsuites>

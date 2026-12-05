@@ -444,7 +444,7 @@ mod tests {
         for l in &cases {
             let r = route(&[], &roles, &Query { text: &l.task, domain: None, role: None, limit: 10 }, DEFAULT_ADOPT_THRESHOLD, None);
             let (seats, alone) = crate::briefing::roster(&r, &infos);
-            for n in crate::briefing::next(&l.task, &seats, alone, r.trigger, true) {
+            for n in crate::briefing::next(&l.task, &seats, alone, r.trigger, true, None) {
                 *counts.entry(n["tool"].as_str().unwrap().to_string()).or_default() += 1;
             }
             *counts.entry(if alone { "roster: orchestrator alone".into() } else { format!("roster: {} role(s)", seats.len()) }).or_default() += 1;

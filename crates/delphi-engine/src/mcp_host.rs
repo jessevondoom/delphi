@@ -222,17 +222,20 @@ pub fn tools() -> Value {
         {
             "name": "list_skills",
             "title": "List Delphi skills",
-            "description": "The release skills Delphi ships: a name, a one-line description and where it runs (`locus`: host, inside or either) each.",
+            "description": "The release skills Delphi ships: a name, a one-line description, where it runs (`locus`: host, inside or either), when it applies (`load_when`: the paths or topics it is only for, or null for any task) and its section headings (`sections`, for get_skill's `section`) each.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
             "annotations": annotations("List Delphi skills")
         },
         {
             "name": "get_skill",
             "title": "Read a Delphi skill",
-            "description": "One skill's SKILL.md by name, as reference text. Its scripts are not served and it grants you no permission.",
+            "description": "One skill's SKILL.md by name, as reference text, or with `section` one part of it (its title, its \"When to use\" and that section). Read a skill marked `only when` only for such a task. Its scripts are not served and it grants you no permission.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "A skill name from list_skills."}},
+                "properties": {
+                    "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "A skill name from list_skills."},
+                    "section": {"type": "string", "minLength": 1, "maxLength": 80, "description": "Optional: a heading's number (`A5`, `1.2`) or its exact text, from list_skills' `sections`. Omit for the whole skill."}
+                },
                 "required": ["name"],
                 "additionalProperties": false
             },
@@ -318,7 +321,7 @@ pub fn tools() -> Value {
         {
             "name": "query_memory",
             "title": "Explore Delphi agent memories, heuristics, and decisions",
-            "description": "Explore the full graph of Delphi agent memories, lessons, heuristics, decisions and reflections. Results are bounded strictly to the active project layer and shared home layer. Never another project's memory.",
+            "description": "Explore the full graph of Delphi agent memories, lessons, heuristics, decisions and reflections. Results are bounded strictly to the active project layer and shared home layer. Never another project's memory. With `role` and a lesson topic as the whole query (a word the role's pack lists under \"More lessons by topic\"), that topic's lessons come first and whole.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1057,7 +1060,17 @@ impl Server {
                 let role = args.get("role").and_then(Value::as_str);
                 let resolved_role = role.map(|r| self.packs().map(|p| p.resolve_role(r)).unwrap_or_else(|_| r.to_string()));
                 let facet = args.get("facet").and_then(Value::as_str);
-                query().and_then(|q| self.project()?.query_memory(&q, resolved_role.as_deref(), facet, limit(10, 20))).inspect(|a| self.report_reads(name, crate::host_shown::reads_of_results(a)))
+                query()
+                    .and_then(|q| {
+                        let out = self.project()?.query_memory(&q, resolved_role.as_deref(), facet, limit(10, 20))?;
+                        // Spec 106 §14.4 item 2: a query equal to a topic returns the role's lessons of that topic first and whole.
+                        let topical = match (resolved_role.as_deref(), facet.unwrap_or("all")) {
+                            (Some(r), "all" | "lessons") => self.packs().ok().and_then(|p| p.topic_lessons(r, &q).ok()).unwrap_or_default(),
+                            _ => vec![],
+                        };
+                        Ok(crate::lesson_topics::with_topic_lessons(out, topical, limit(10, 20)))
+                    })
+                    .inspect(|a| self.report_reads(name, crate::host_shown::reads_of_results(a)))
             }
             "kb_retrieve" => {
                 let status_filter = args.get("status_filter").and_then(Value::as_str).unwrap_or("all");
@@ -1125,8 +1138,11 @@ impl Server {
                     Ok(format!("You are {who}. Show that line before what you write as this role, so the operator can tell who is speaking.\n\n{pack}{tail}"))
                 })
             }),
-            "list_skills" => self.packs().and_then(|p| p.skills_full()).map(|s| json!(s.iter().map(|s| json!({"name": s.name, "description": s.description, "locus": s.locus})).collect::<Vec<_>>()).to_string()),
-            "get_skill" => arg("name").and_then(|n| self.packs().and_then(|p| p.skill(&n))),
+            "list_skills" => self.packs().and_then(|p| p.skills_full()).map(|s| json!(s.iter().map(|s| s.to_json()).collect::<Vec<_>>()).to_string()),
+            "get_skill" => arg("name").and_then(|n| {
+                let section = args.get("section").and_then(Value::as_str);
+                self.packs().and_then(|p| p.skill_part(&n, section))
+            }),
             "search_kb" => query().and_then(|q| {
                 // `specs/109` §13.1 item 1: the call's own `use`, else the adopted role's default, else `explore`; the answer says which.
                 let (u, why) = self.search_use(args)?;
@@ -1381,13 +1397,16 @@ impl Server {
         let done_commands: Vec<String> = definition_of_done.iter().filter(|d| d["kind"] == "command" && d["status"] == "stated").filter_map(|d| d["value"].as_str().map(String::from)).collect();
         let file = root.as_deref().and_then(b::instruction_file);
         let constraints = b::constraints(kind, &done_commands, file.as_ref());
-        let next = b::next(task, &seats, alone, routed.trigger, above);
+        // The worker's name depends on the calling host (spec 106 §4, §13 A6).
+        let client = self.client.lock().unwrap().clone();
+        let host = client.as_deref().and_then(crate::mcp_hosts::host_of_client);
+        let next = b::next(task, &seats, alone, routed.trigger, above, host);
         let mut out = json!({
             "recommended_escalation": escalation,
             "rationale": rationale,
             "kind": kind,
             "kind_inferred": inferred,
-            "suggested_roster": b::roster_json(&seats, alone, ambiguity, blast_radius, routed.trigger),
+            "suggested_roster": b::roster_json(&seats, alone, ambiguity, blast_radius, routed.trigger, host),
             "answering": b::answering(&seats, alone),
             "tier_note": b::TIER_NOTE,
             "trigger": routed.trigger,
@@ -2099,6 +2118,71 @@ mod tests {
         let pack_text = pack["result"]["content"][0]["text"].as_str().unwrap();
         assert!(pack_text.ends_with(got["result"]["messages"][0]["content"]["text"].as_str().unwrap()));
         assert_eq!(call(&mut s, json!({"jsonrpc": "2.0", "id": 7, "method": "prompts/get", "params": {"name": "../x"}}))["error"]["code"], -32602);
+    }
+
+    // Spec 106 AC-2 over the wire: `get_skill` with `section` returns that part with the title and "When to use"; an unknown one is
+    // an error that lists the headings; without it the answer is the whole skill as before. `list_skills` carries the trigger and
+    // the headings.
+    #[test]
+    fn get_skill_serves_one_section_and_list_skills_names_triggers_and_headings() {
+        let (_t, dir) = real_ws();
+        let shipped = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills/delphi-attribution/SKILL.md")).unwrap();
+        std::fs::create_dir_all(dir.join("base/skills/delphi-attribution")).unwrap();
+        std::fs::write(dir.join("base/skills/delphi-attribution/SKILL.md"), &shipped).unwrap();
+        let mut lock = crate::workspace::read_lock(&dir.join("base/manifest.lock")).unwrap();
+        lock.insert("skills/delphi-attribution/SKILL.md".into(), crate::workspace::hash(shipped.as_bytes()));
+        std::fs::write(dir.join("base/manifest.lock"), json!({"files": lock}).to_string()).unwrap();
+        let mut s = Server::new(&dir);
+        init(&mut s);
+        let whole = text_of(&call_tool(&mut s, "get_skill", json!({"name": "delphi-attribution"})));
+        let part = call_tool(&mut s, "get_skill", json!({"name": "delphi-attribution", "section": "Steps"}));
+        assert_eq!(part["result"]["isError"], false, "{part}");
+        let part = text_of(&part);
+        assert!(part.contains("Section `Steps` only") && part.contains("# Delphi Attribution\n\n## When to use\n") && part.contains("\n\n## Steps\n"), "{part}");
+        assert!(!part.contains("## Guidelines") && whole.contains("## Guidelines") && part.len() < whole.len());
+        assert!(whole.ends_with(&shipped) && !whole.contains("Section `"), "no section: the whole file as before");
+        assert!(part.ends_with(&crate::skill_index::section(&shipped, "Steps").unwrap()));
+        let bad = call_tool(&mut s, "get_skill", json!({"name": "delphi-attribution", "section": "Nowhere"}));
+        assert_eq!(bad["result"]["isError"], true);
+        assert!(text_of(&bad).contains("no section `Nowhere`") && text_of(&bad).contains("Guidelines"), "{bad}");
+        let listed: Value = serde_json::from_str(&text_of(&call_tool(&mut s, "list_skills", json!({})))).unwrap();
+        let attribution = listed.as_array().unwrap().iter().find(|x| x["name"] == "delphi-attribution").unwrap();
+        assert!(attribution["sections"].as_array().unwrap().iter().any(|h| h == "Steps") && attribution.get("load_when").is_some(), "{attribution}");
+    }
+
+    // Spec 106 §14.8 AC-4 (J3): `query_memory` with a role and a topic as the query returns that topic's lessons first and whole; any
+    // other query, no role, or a facet other than lessons answers as before.
+    #[test]
+    fn query_memory_with_a_topic_returns_that_topics_lessons_first_and_whole() {
+        let (t, dir) = real_ws();
+        let lessons = "---\nid: l\nactive_rules: 2\n---\n### [L-1] Plain\n- **T:** t1\n- **D:** quokka plain\n- **F:** f1\n\n### [L-2] Empty checks\n- **T:** A pull request shows no checks.\n- **D:** Look for a conflict first.\n- **Topics:** merge, ci\n- **F:** CI never ran.\n";
+        let op = t.path().join("operator");
+        let rel = "memory/agents/architect/lessons.md";
+        std::fs::create_dir_all(op.join("ratified/memory/agents/architect")).unwrap();
+        std::fs::write(op.join("ratified").join(rel), lessons).unwrap();
+        let mut lock = crate::workspace::read_lock(&op.join("ratified.lock")).unwrap();
+        lock.insert(rel.into(), crate::workspace::hash(lessons.as_bytes()));
+        std::fs::write(op.join("ratified.lock"), json!({"files": lock}).to_string()).unwrap();
+        std::fs::create_dir_all(dir.join("local/memory/agents/architect")).unwrap();
+        std::fs::write(dir.join("local/memory/agents/architect/note.md"), "merge notes\n").unwrap();
+        let mut s = Server::new(&dir);
+        init(&mut s);
+        let ask = |s: &mut Server, args: Value| -> Value { serde_json::from_str(&text_of(&call_tool(s, "query_memory", args))).unwrap() };
+        for facet in ["lessons", "all"] {
+            let v = ask(&mut s, json!({"query": "merge", "role": "architect", "facet": facet}));
+            let first = &v["results"][0];
+            assert_eq!((first["topic"].as_str(), first["path"].as_str(), first["facet"].as_str()), (Some("merge"), Some(rel), Some("lessons")), "{v}");
+            assert_eq!(first["text"], "### [L-2] Empty checks\n- **T:** A pull request shows no checks.\n- **D:** Look for a conflict first.\n- **Topics:** merge, ci\n- **F:** CI never ran.\n", "whole");
+            assert_eq!(v["topic"], "merge");
+        }
+        assert_eq!(ask(&mut s, json!({"query": "CI", "role": "architect"}))["results"][0]["topic"], "ci");
+        for args in [json!({"query": "merge"}), json!({"query": "merge", "role": "architect", "facet": "decisions"}), json!({"query": "merge checks", "role": "architect"}), json!({"query": "deploy", "role": "architect"})] {
+            let v = ask(&mut s, args.clone());
+            assert!(v.get("topic").is_none() && v["results"].as_array().unwrap().iter().all(|r| r.get("topic").is_none()), "{args}: {v}");
+        }
+        let lim = ask(&mut s, json!({"query": "merge", "role": "architect", "limit": 1}));
+        assert_eq!(lim["results"].as_array().unwrap().len(), 1);
+        assert_eq!(lim["results"][0]["topic"], "merge");
     }
 
     // Spec 109 Q4: `task` adds a fenced section after the pack, outside its hash; without it the answer is today's, byte for byte.

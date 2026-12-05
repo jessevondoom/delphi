@@ -674,6 +674,12 @@ pub fn skill_errors(fm: &Mapping, dir: &str, custom: bool) -> Vec<String> {
         _ => errs.push("description must be 1–200 characters".into()),
     }
     errs.extend(locus_errors(fm));
+    // Spec 106 §14.2 item 1: an optional trigger, checked by the same code that reads it for the index.
+    if let Some(v) = fm.get(Value::String("load_when".into())) {
+        if let Err(e) = delphi_engine::skill_index::LoadWhen::parse(v) {
+            errs.extend(e);
+        }
+    }
     let agents = str_list(fm, "authorized_agents");
     if agents.is_empty() {
         errs.push("authorized_agents must list at least one role".into());

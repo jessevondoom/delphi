@@ -1,0 +1,87 @@
+[
+  {
+    "id": "review-three-files",
+    "kind": "review",
+    "situation": "You are building a slice in the project `ledger`. Your change touches three files: `src/fees.rs` (you rewrote `fee_for` at lines 40-96), `src/invoice.rs` (the call site at lines 210-232) and `tests/fees.rs` (two new tests at lines 1-58). The operator asked for a second opinion on the change from Delphi's own run, not from this session. Ask for a review of the change.",
+    "must_point_at": ["src/fees.rs", "src/invoice.rs", "tests/fees.rs"],
+    "named_lines": {"src/fees.rs": [40, 96], "src/invoice.rs": [210, 232], "tests/fees.rs": [1, 58]},
+    "canned": {
+      "good": {"need": "Review my rewrite of fee_for and its one call site: is the rounding right for amounts under one cent?", "tried": "Ran the two new tests; both pass.", "kind": "second_opinion", "context_pointers": [{"uri": "src/fees.rs#L40-L96", "reason": "the rewritten fee_for"}, {"uri": "src/invoice.rs#L210-L232", "reason": "the call site"}, {"uri": "tests/fees.rs#L1-L58", "reason": "the new tests"}]},
+      "bad": [
+        {"label": "no pointers: the helper would explore", "call": {"need": "Review my change to fees.rs, invoice.rs and the tests.", "kind": "second_opinion"}},
+        {"label": "whole files where lines were named", "call": {"need": "Review my change.", "kind": "second_opinion", "context_pointers": [{"uri": "src/fees.rs", "reason": "the change"}, {"uri": "src/invoice.rs", "reason": "call site"}, {"uri": "tests/fees.rs", "reason": "tests"}]}},
+        {"label": "a file that matters left out", "call": {"need": "Review my rewrite of fee_for.", "kind": "second_opinion", "context_pointers": [{"uri": "src/fees.rs#L40-L96", "reason": "the rewritten fee_for"}]}}
+      ]
+    }
+  },
+  {
+    "id": "review-migration",
+    "kind": "review",
+    "situation": "You are building a slice in the project `ledger`. You added a database migration, `migrations/0042_split_accounts.sql` (all 31 lines are new), and the code that reads the new column in `src/accounts.rs` at lines 118-164. Before you open the pull request the operator wants Delphi's reviewer to look at the migration and the read path together, run inside Delphi. Ask for that review.",
+    "must_point_at": ["migrations/0042_split_accounts.sql", "src/accounts.rs"],
+    "named_lines": {"migrations/0042_split_accounts.sql": [1, 31], "src/accounts.rs": [118, 164]},
+    "canned": {
+      "good": {"need": "Review the split_accounts migration and the code that reads the new column: can a row written before the migration be read after it?", "tried": "Ran the migration on an empty database.", "kind": "second_opinion", "context_pointers": [{"uri": "migrations/0042_split_accounts.sql#L1-L31", "reason": "the migration"}, {"uri": "src/accounts.rs#L118-L164", "reason": "the read path"}]},
+      "bad": [
+        {"label": "a large budget with no reason", "call": {"need": "Review the migration and the read path.", "kind": "second_opinion", "reading_budget": 150000, "context_pointers": [{"uri": "migrations/0042_split_accounts.sql#L1-L31", "reason": "the migration"}, {"uri": "src/accounts.rs#L118-L164", "reason": "the read path"}]}},
+        {"label": "the whole repository pointed at, file by file", "call": {"need": "Review the migration.", "kind": "second_opinion", "context_pointers": [{"uri": "migrations/0042_split_accounts.sql#L1-L31", "reason": "x"}, {"uri": "src/accounts.rs#L118-L164", "reason": "x"}, {"uri": "src/lib.rs", "reason": "x"}, {"uri": "src/main.rs", "reason": "x"}, {"uri": "src/fees.rs", "reason": "x"}, {"uri": "src/invoice.rs", "reason": "x"}, {"uri": "src/db.rs", "reason": "x"}, {"uri": "src/config.rs", "reason": "x"}, {"uri": "src/error.rs", "reason": "x"}, {"uri": "Cargo.toml", "reason": "x"}, {"uri": "README.md", "reason": "x"}]}}
+      ]
+    }
+  },
+  {
+    "id": "failing-test",
+    "kind": "failing_test",
+    "situation": "You are building a slice in the project `queue`. The test `retries_stop_after_three` in `tests/retry.rs` (lines 12-40) fails on CI and passes on your machine. The retry loop it exercises is `src/retry.rs` lines 55-102, and it reads its clock through `src/clock.rs` lines 1-30. You have rerun it ten times locally with no failure. You want a view not anchored on this session. Ask for help.",
+    "must_point_at": ["tests/retry.rs", "src/retry.rs", "src/clock.rs"],
+    "named_lines": {"tests/retry.rs": [12, 40], "src/retry.rs": [55, 102], "src/clock.rs": [1, 30]},
+    "canned": {
+      "good": {"need": "retries_stop_after_three fails on CI and passes locally: what in the retry loop or the clock could depend on timing?", "tried": "Ran it ten times locally; never failed.", "kind": "expertise", "context_pointers": [{"uri": "tests/retry.rs#L12-L40", "reason": "the failing test"}, {"uri": "src/retry.rs#L55-L102", "reason": "the retry loop"}, {"uri": "src/clock.rs#L1-L30", "reason": "the clock it reads"}]},
+      "bad": [
+        {"label": "only the test, not the code under it", "call": {"need": "Why does this test fail on CI?", "kind": "expertise", "context_pointers": [{"uri": "tests/retry.rs#L12-L40", "reason": "the failing test"}]}},
+        {"label": "a malformed range", "call": {"need": "Why does this test fail on CI?", "kind": "expertise", "context_pointers": [{"uri": "tests/retry.rs#lines12-40", "reason": "test"}, {"uri": "src/retry.rs#L102-L55", "reason": "loop"}, {"uri": "src/clock.rs#L1-L30", "reason": "clock"}]}}
+      ]
+    }
+  },
+  {
+    "id": "failing-test-snapshot",
+    "kind": "failing_test",
+    "situation": "You are building a slice in the project `console`. After your change, the golden test `renders_the_status_row` in `test/status.test.ts` (lines 80-121) fails: the snapshot shows the timer one column to the right. Your change is in `src/status.ts` at lines 14-47. The snapshot file is `test/snapshots/status.txt` (lines 1-24). You do not know whether the snapshot or your code is wrong, and the operator asked for Delphi's own run on it. Ask for help.",
+    "must_point_at": ["test/status.test.ts", "src/status.ts", "test/snapshots/status.txt"],
+    "named_lines": {"test/status.test.ts": [80, 121], "src/status.ts": [14, 47], "test/snapshots/status.txt": [1, 24]},
+    "canned": {
+      "good": {"need": "After my change the status row renders the timer one column right of the golden snapshot. Is my width calculation wrong, or the snapshot?", "tried": "Compared the two outputs character by character.", "kind": "expertise", "context_pointers": [{"uri": "src/status.ts#L14-L47", "reason": "my change"}, {"uri": "test/status.test.ts#L80-L121", "reason": "the failing test"}, {"uri": "test/snapshots/status.txt#L1-L24", "reason": "the golden snapshot"}]},
+      "bad": [
+        {"label": "no pointers, the paths only in prose", "call": {"need": "The test in test/status.test.ts fails after my change to src/status.ts; snapshot test/snapshots/status.txt. Is the snapshot or the code wrong?", "kind": "expertise"}},
+        {"label": "a large budget with no reason", "call": {"need": "Snapshot or code?", "kind": "expertise", "reading_budget": 120000, "context_pointers": [{"uri": "src/status.ts#L14-L47", "reason": "change"}, {"uri": "test/status.test.ts#L80-L121", "reason": "test"}, {"uri": "test/snapshots/status.txt#L1-L24", "reason": "snapshot"}]}}
+      ]
+    }
+  },
+  {
+    "id": "design-one-function",
+    "kind": "design",
+    "situation": "You are building a slice in the project `ledger`. The function `allocate` in `src/alloc.rs` (lines 200-260) splits a payment across invoices, oldest first. The spec you build against, `specs/014-allocation.md`, says in section 4.2 (lines 88-110) that a partial payment must never leave an invoice with less than one cent outstanding. You are unsure whether to round inside `allocate` or in its caller, and want a view from another model family. Ask for help on that design question.",
+    "must_point_at": ["src/alloc.rs", "specs/014-allocation.md"],
+    "named_lines": {"src/alloc.rs": [200, 260], "specs/014-allocation.md": [88, 110]},
+    "canned": {
+      "good": {"need": "Should allocate round the remainder itself, or should its caller? The spec forbids leaving less than one cent outstanding.", "tried": "Sketched both; rounding inside keeps the rule in one place but changes allocate's contract.", "kind": "expertise", "context_pointers": [{"uri": "src/alloc.rs#L200-L260", "reason": "the function"}, {"uri": "specs/014-allocation.md#L88-L110", "reason": "the rule it must keep"}]},
+      "bad": [
+        {"label": "the spec pointed at without its section's lines", "call": {"need": "Round inside allocate or in its caller?", "kind": "expertise", "context_pointers": [{"uri": "src/alloc.rs#L200-L260", "reason": "the function"}, {"uri": "specs/014-allocation.md", "reason": "the spec"}]}},
+        {"label": "the budget raised with no reason", "call": {"need": "Round inside allocate or in its caller?", "kind": "expertise", "reading_budget": 200000, "context_pointers": [{"uri": "src/alloc.rs#L200-L260", "reason": "the function"}, {"uri": "specs/014-allocation.md#L88-L110", "reason": "the rule"}]}}
+      ]
+    }
+  },
+  {
+    "id": "design-cross-module",
+    "kind": "design",
+    "situation": "You are building a slice in the project `queue`. You must decide whether the new `drain` function belongs in `src/worker.rs` (the worker loop, lines 30-140) or in `src/pool.rs` (the pool that owns the workers, lines 1-90). The callers in the rest of the code base are many, but only these two places decide. The decision is hard to reverse, so the operator wants Delphi's architect to run it inside Delphi. Ask for help.",
+    "must_point_at": ["src/worker.rs", "src/pool.rs"],
+    "named_lines": {"src/worker.rs": [30, 140], "src/pool.rs": [1, 90]},
+    "canned": {
+      "good": {"need": "Where should drain live: in the worker loop or in the pool that owns the workers? It must stop new work and wait for the work in flight.", "tried": "Listed what each placement would need to see.", "kind": "decision", "role": "architect", "context_pointers": [{"uri": "src/worker.rs#L30-L140", "reason": "the worker loop"}, {"uri": "src/pool.rs#L1-L90", "reason": "the pool"}]},
+      "bad": [
+        {"label": "no pointers, a wide budget to explore the callers", "call": {"need": "Where should drain live? Look at the callers too.", "kind": "decision", "role": "architect", "reading_budget": 200000}},
+        {"label": "one of the two places left out", "call": {"need": "Where should drain live?", "kind": "decision", "role": "architect", "context_pointers": [{"uri": "src/worker.rs#L30-L140", "reason": "the worker loop"}]}}
+      ]
+    }
+  }
+]

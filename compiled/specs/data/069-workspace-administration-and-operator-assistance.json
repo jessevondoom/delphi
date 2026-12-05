@@ -114,7 +114,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/069-workspace-administration-and-operator-assistance.md",
-    "sha256": "aed7e2629dfff79ee3f81710d2ff6dff782cd74e4aebb046e5af65db5d92983d"
+    "sha256": "eaffb45c0e2d2658007708a0292a70da0069343cdecda5da805e7f09274bb845"
   },
   "source_status_at_hash": {
     "line": {
@@ -127,7 +127,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "aed7e2629dfff79ee3f81710d2ff6dff782cd74e4aebb046e5af65db5d92983d",
+    "sha256": "eaffb45c0e2d2658007708a0292a70da0069343cdecda5da805e7f09274bb845",
     "word": "approved"
   },
   "spec": {

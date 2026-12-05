@@ -241,6 +241,35 @@ mod tests {
         (d, p)
     }
 
+    // Spec 106 AC-1: a skill with `load_when` passes `delphi check skill`; a glob with `..`, an unknown key or a topic with a space fails it.
+    #[test]
+    fn check_skill_accepts_a_load_when_and_refuses_a_malformed_one() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("demo");
+        fs::create_dir_all(&dir).unwrap();
+        let verdict = |extra: &str| {
+            fs::write(dir.join("SKILL.md"), format!("---\nname: demo\ndescription: d\nauthorized_agents: [builder]\ninput_schema: {{type: object}}\noutput_schema: {{type: object}}\nrequired_permissions: [read:all]\n{extra}---\n# Demo\n")).unwrap();
+            run("skill", &dir, None).unwrap().findings.into_iter().filter(|f| f.level == Level::Fail).map(|f| f.message).collect::<Vec<_>>()
+        };
+        assert_eq!(verdict(""), Vec::<String>::new(), "no trigger: as today");
+        assert_eq!(verdict("load_when:\n  paths: ['ui/**']\n"), Vec::<String>::new());
+        assert_eq!(verdict("load_when: {paths: ['specs/external/**'], topics: [new-project]}\n"), Vec::<String>::new());
+        for (bad, says) in [
+            ("load_when: {paths: ['../ui/**']}\n", "is not a repository-relative glob"),
+            ("load_when: {paths: ['ui/../crates/**']}\n", "is not a repository-relative glob"),
+            ("load_when: {paths: ['/etc/**']}\n", "is not a repository-relative glob"),
+            ("load_when: {paths: ['ui/**'], when: always}\n", "unknown key `when`"),
+            ("load_when: {topics: ['new project']}\n", "is not a lower-case word"),
+            ("load_when: {topics: ['CI']}\n", "is not a lower-case word"),
+            ("load_when: {}\n", "must name `paths` or `topics`"),
+            ("load_when: ui/**\n", "must be a mapping"),
+            ("load_when: {paths: []}\n", "must be a list of 1 to 16 strings"),
+        ] {
+            let got = verdict(bad);
+            assert!(got.iter().any(|m| m.contains(says)), "{bad}: {got:?}");
+        }
+    }
+
     fn fails(kind: &str, body: &str) -> Vec<String> {
         let (_d, p) = tmp("f", body);
         run(kind, &p, None).unwrap().findings.into_iter().filter(|f| f.level == Level::Fail).map(|f| f.message).collect()
