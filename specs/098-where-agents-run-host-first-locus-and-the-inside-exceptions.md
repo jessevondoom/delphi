@@ -834,6 +834,11 @@ This reverses OD-6 and the deferral of D2. D3 stays deferred. The red-team read 
   - It goes through the app's existing `app.approval_resolve` path, bound to the card's payload hash (`resolve_bound`).
   - The daemon checks three things: the hash matches the snapshot, every index is in range, and no index repeats. A selection that fails a check is refused whole.
   - The card's payload carries both forms of each URL's host, raw and punycode, so the app's inert rendering (138a A2) can show both.
+- **Per-kind answers, checked by the daemon.** Today `app.approval_resolve` accepts only the fixed words allow / allow_similar / allow_session / deny. This amendment's slices make the daemon accept an answer schema for each card kind, checked in `resolve_bound`:
+  - `source` cards answer `{"choice": "trust" | "reject" | "not_now"}`. This lands with S2.
+  - `fetch_request` cards use the shape above. This lands with S6.
+
+  An answer whose kind or shape does not match its card is refused whole. These daemon changes belong to this amendment. The app's 138a slice only draws the card and sends the answer.
 - **The continuation.** Approval starts a continuation of the run (`topic_id`) whose observed set gains exactly the ticked URLs, each with provenance `operator:<card id>`. Each approved URL is fetched once, by the §20.9 P1 1 network check. A redirect is followed only to the same host.
 - **The rest.** Nothing is remembered beyond that continuation. A URL that was not ticked is never fetched.
 
