@@ -164,6 +164,13 @@ impl Drop for Pty {
 
 impl Pty {
     fn start(home: &Path, args: &[&str], envs: &[(&str, &str)]) -> Pty {
+        let mut all: Vec<&str> = args.to_vec();
+        all.extend(["--home", home.to_str().unwrap()]);
+        Pty::launch(&all, envs)
+    }
+
+    /// `delphi <args>` with no `--home` added (bare `delphi` treats a `--home` as a scratch run, `specs/146` OD-3).
+    fn launch(args: &[&str], envs: &[(&str, &str)]) -> Pty {
         use std::os::fd::{FromRawFd, OwnedFd};
         use std::os::unix::process::CommandExt;
         let (mut master, mut slave) = (0, 0);
@@ -176,7 +183,10 @@ impl Pty {
         }
         let dup = |fd| unsafe { Stdio::from(OwnedFd::from_raw_fd(libc::dup(fd))) };
         let mut cmd = Command::new(DELPHI);
-        cmd.args(args).arg("--home").arg(home).env("DELPHI_E2E_KEY", KEY).env("TERM", "xterm-256color").env("DELPHI_NO_WINDOWS", "1").env_remove("NO_COLOR").env_remove("DELPHI_REDUCE_MOTION").env_remove("DELPHI_UI");
+        for k in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "DELPHI_SEAT", "DELPHI_BRIDGE_SOCKET", "DELPHI_BRIDGE_TOKEN", "DELPHI_APP"] {
+            cmd.env_remove(k);
+        }
+        cmd.args(args).env("DELPHI_E2E_KEY", KEY).env("TERM", "xterm-256color").env("DELPHI_NO_WINDOWS", "1").env_remove("NO_COLOR").env_remove("DELPHI_REDUCE_MOTION").env_remove("DELPHI_UI");
         cmd.envs(envs.iter().copied()).stdin(dup(slave)).stdout(dup(slave)).stderr(dup(slave));
         unsafe {
             cmd.pre_exec(|| {
@@ -474,4 +484,126 @@ fn spec_146_ac_6_no_colour_code_under_no_color() {
         assert_eq!(c.wait_exit(), 0);
         assert!(!c.out().contains('\x1b'), "{env:?}: a colour or control code was written:\n{}", c.out().escape_debug());
     }
+}
+
+// ── Spec 146 C2: sessions, the seat and reattach ─────────────────────────────
+
+/// Run `delphi <args> --home <home>` on a terminal of its own to its end (the daemon CLI asks for a terminal, as the console does).
+fn on_a_terminal(home: &Path, args: &[&str]) -> (i32, String) {
+    let mut p = Pty::start(home, args, &[]);
+    let code = p.wait_exit();
+    (code, p.out())
+}
+
+#[test]
+fn spec_146_ac_7_new_session_after_the_ack() {
+    let e = setup(vec![reply_text("Reply one."), reply_text("Reply two.")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    c.keys("list two queue options\r");
+    c.wait_for("Reply one.");
+    c.wait_for("✓ t_0001 done");
+    c.keys("/context\r");
+    c.wait_for("the next task is told 2 messages");
+    c.keys("/new\r");
+    c.wait_for("session 1 began");
+    c.keys("/context\r");
+    c.wait_for("session 1 · the next task is told");
+    let out = c.out();
+    assert!(out.contains("Reply one."), "the screen is not cleared:\n{out}");
+    // A daemon that cannot be reached: no new session, and the console says so.
+    let (code, _) = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+    assert_eq!(code, 0);
+    c.keys("/new\r");
+    c.wait_for("no new session: ");
+    assert_eq!(c.out().matches(" began").count(), 1, "the session was left as it was:\n{}", c.out());
+    assert_lines_only(&c.out());
+}
+
+#[test]
+fn spec_146_ac_7_context_report() {
+    let e = setup(vec![reply_text("Reply one.")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    c.keys("/context\r");
+    c.wait_for("nothing is carried, the next task starts clean");
+    c.keys("list two queue options\r");
+    c.wait_for("✓ t_0001 done");
+    c.keys("/context\r");
+    c.wait_for("(/context full shows the text)");
+    c.keys("/context full\r");
+    c.wait_for("list two queue options\r\n");
+    c.keys("/export\r");
+    c.wait_for("not in delphi chat: `delphi sessions --full`");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+}
+
+#[test]
+fn spec_146_ac_7_seat_refused_while_the_app_drives_and_taken_with_take() {
+    use delphi_core::app_keys::{test_sign, AppKey, KeyStore};
+    use delphi_core::client::Client;
+    let e = setup(vec![reply_text("unused")], 60);
+    // A second console while one drives: refused with spec 136's words and exit code 4, nothing drawn.
+    let mut a = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    a.wait_for("/help for commands");
+    let pid = pid_in(&a.out());
+    let mut b = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    assert_eq!(b.wait_exit(), 4);
+    assert!(b.out().contains("A console is already open for \"line\" on ") && !b.out().contains("/help for commands"), "{}", b.out());
+    a.keys("/quit\r");
+    assert_eq!(a.wait_exit(), 0);
+    // The desktop app takes the seat (138a D1's `app.hello` with a driver claim).
+    let seed = [7u8; 32];
+    let now = delphi_core::time::now_rfc3339();
+    let key = AppKey { name: "app-7f3a2c".into(), public_key: test_sign(&seed, &"0".repeat(64), &"0".repeat(32), 1, "/s").0, paired_at: now.clone(), last_used: now, app_version: "0.0.0".into(), grants: vec!["read".into(), "request".into(), "control".into()], update_auto: false };
+    KeyStore::at(&e.home).save(&[key]).unwrap();
+    let app_sock = delphi_core::spawn::layout(&e.home, &e.ws).unwrap().app_sock;
+    let mut app = Client::connect(&app_sock).unwrap();
+    app.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let ch = app.next_notification().unwrap();
+    let (_, signature) = test_sign(&seed, ch["params"]["nonce"].as_str().unwrap(), ch["params"]["instance"].as_str().unwrap(), 1, &app_sock.to_string_lossy());
+    let hello = app.call("app.hello", json!({"name": "app-7f3a2c", "signature": signature, "protocol_version": 1, "driver": {"instance": "a".repeat(32)}})).unwrap();
+    assert!(hello["seat"]["generation"].as_u64().is_some(), "{hello}");
+    // While the app drives, `delphi chat` is refused, exit code 4.
+    let mut r = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    assert_eq!(r.wait_exit(), 4);
+    assert!(r.out().contains("The desktop app (app-7f3a2c) is driving \"line\" (since ") && r.out().contains("take it over here with: delphi --workspace line"), "{}", r.out());
+    // `--take` takes it.
+    let mut t = Pty::start(&e.home, &["chat", "--take", "--workspace", "line"], &[]);
+    t.wait_for("/help for commands");
+    t.keys("/quit\r");
+    assert_eq!(t.wait_exit(), 0);
+    drop(app);
+    unsafe { libc::kill(pid, libc::SIGKILL) };
+}
+
+#[test]
+fn spec_146_ac_8_chat_reattaches_after_a_daemon_restart() {
+    let e = setup(vec![reply_text("First answer."), reply_text("Second answer, after the restart.")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    let mission = c.out().split("mission ").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    c.keys("One\r");
+    c.wait_for("First answer.");
+    c.wait_for("✓ t_0001 done");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    // Attaching again, to the mission named, prints the session it joins.
+    let mut c = Pty::start(&e.home, &["chat", "--mission", &mission, "--workspace", "line"], &[]);
+    c.wait_for("── this session so far ──");
+    c.wait_for("/help for commands");
+    let out = c.out();
+    assert!(out.contains(&format!("mission {mission}")) && out.contains("› One") && out.contains("First answer."), "{out}");
+    // The daemon is stopped and started again behind the console's back: one line says so, and the next line works.
+    let (code, said) = on_a_terminal(&e.home, &["daemon", "restart", "--workspace", "line"]);
+    assert_eq!(code, 0, "{said}");
+    c.wait_for("(the daemon restarted; reattached to mission ");
+    c.keys("Two\r");
+    c.wait_for("Second answer, after the restart.");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert_eq!(c.out().matches("reattached to mission").count(), 1, "{}", c.out());
+    assert_lines_only(&c.out());
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
 }
