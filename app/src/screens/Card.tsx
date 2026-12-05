@@ -10,37 +10,60 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Agent } from '../Badge.tsx';
 import type { Bridge } from '../bridge.ts';
 import {
-  ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardsOf, deadlineOf, deadlineWords, fieldsOf,
-  offered, outcomeOf, raisedAt, raisedWords, refusedOf, stillMotion, type Ability, type Card, type Decision, type Outcome,
+  ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardFields, cardsOf, coversWords, deadlineOf,
+  deadlineWords, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, type Ability, type Card, type Decision, type Outcome,
 } from '../card.ts';
-import { cut, hiddenWords, visible } from '../inert.ts';
+import { SUMMARY_HEAD, SUMMARY_MAX, SUMMARY_TAIL, cut, hiddenWords, visible } from '../inert.ts';
 import type { Conn, Envelope, Info, OState } from '../types.ts';
 import { clock } from '../view.ts';
 
-/** Text the operator did not type: its pieces as text nodes, its marks drawn apart so no text can pass for one. */
-export function Inert({ s }: { s: string }) {
-  return <>{visible(s).map((p, i) => (p.t === 'text' ? <span key={i}>{p.s}</span> : <span key={i} className="ws-mark" title={p.title}>{p.s}</span>))}</>;
+/**
+ * Text the operator did not type: its pieces as text nodes, its marks drawn apart so no text can pass for one. A whitespace mark
+ * is drawn by the style sheet from `data-mark` while the real whitespace stays in the page unseen, so a copy holds the field as
+ * it is. `letters`: mark every letter or digit outside ASCII with its code point (the tool, the pattern, the arguments).
+ */
+export function Inert({ s, letters }: { s: string; letters?: boolean }) {
+  return (
+    <>
+      {visible(s, { letters }).map((p, i) => {
+        switch (p.t) {
+          case 'text': return <span key={i}>{p.s}</span>;
+          case 'ws': return <span key={i} className="ws-mark" data-mark={p.mark} title={p.title}><span className="ws-real">{p.real}</span></span>;
+          case 'esc': return <span key={i} className="esc-mark" title={p.title}>{p.s}</span>;
+          default: return <span key={i} className="letter-mark" data-code={p.code} title={p.title}>{p.s}</span>;
+        }
+      })}
+    </>
+  );
+}
+
+/** Text cut for length: its head, "[… N characters hidden …]", its tail and "Show all"; whole when short or opened. */
+function Cuttable({ value, open, onShowAll, letters, max, head, tail }: { value: string; open: boolean; onShowAll: () => void; letters?: boolean; max?: number; head?: number; tail?: number }) {
+  const c = cut(value, max, head, tail);
+  if (!c || open) return <Inert s={value} letters={letters} />;
+  return (
+    <>
+      <Inert s={c.head} letters={letters} />
+      <span className="arg-cut" role="note">[… {hiddenWords(c.hidden)} …]</span>
+      <Inert s={c.tail} letters={letters} />
+      <button type="button" className="btn small" onClick={onShowAll}>Show all ({Array.from(value).length.toLocaleString('en')} characters)</button>
+    </>
+  );
 }
 
 /** One argument the hash covers: whole, or cut with its head, its tail and how much is hidden, and "Show all". */
-export function Field({ name, value, open, onShowAll }: { name: string; value: string; open: boolean; onShowAll: () => void }) {
-  const c = cut(value);
+export function Field({ name, value, approx, open, onShowAll }: { name: string; value: string; approx?: boolean; open: boolean; onShowAll: () => void }) {
   return (
     <div className="arg">
-      <div className="arg-name"><Inert s={name} /></div>
-      {!c || open ? (
-        <div className="arg-value"><Inert s={value} /></div>
-      ) : (
-        <div className="arg-value">
-          <Inert s={c.head} />
-          <span className="arg-cut" role="note">[… {hiddenWords(c.hidden)} …]</span>
-          <Inert s={c.tail} />
-          <button type="button" className="btn small" onClick={onShowAll}>Show all ({Array.from(value).length.toLocaleString('en')} characters)</button>
-        </div>
-      )}
+      <div className="arg-name"><Inert s={name} letters /></div>
+      <div className="arg-value"><Cuttable value={value} open={open} onShowAll={onShowAll} letters /></div>
+      {approx && <div className="arg-cut" role="note">holds a number this window may not show to the last digit: the hash covers the daemon's digits</div>}
     </div>
   );
 }
+
+/** The `open` key of the agent's description, beside the argument names. */
+const SUMMARY_KEY = '\u0000summary';
 
 export type BodyProps = {
   card: Card; info: Info | null; light: boolean;
@@ -80,21 +103,24 @@ export function CardBody(p: BodyProps) {
       <section className="stack" aria-label="The action">
         <h2 className="caps">The action, as the daemon built it</h2>
         <dl className="card-facts">
-          <dt>Tool</dt><dd className="mono"><Inert s={card.tool} /></dd>
-          <dt>Task</dt><dd className="mono"><Inert s={card.task_id} /></dd>
-          <dt>Card</dt><dd className="mono"><Inert s={card.approval_id} /></dd>
+          <dt>Tool</dt><dd className="mono"><Inert s={card.tool} letters /></dd>
+          <dt>Task</dt><dd className="mono"><Inert s={card.task_id} letters /></dd>
+          <dt>Card</dt><dd className="mono"><Inert s={card.approval_id} letters /></dd>
         </dl>
         <div className="caps">The exact arguments the answer is bound to</div>
         <div className="args code">
-          {fieldsOf(card.payload).map((f) => <Field key={f.name} name={f.name} value={f.value} open={!!p.open[f.name]} onShowAll={() => p.onShowAll(f.name)} />)}
+          {cardFields(card).map((f) => <Field key={f.name} name={f.name} value={f.value} approx={f.approx} open={!!p.open[f.name]} onShowAll={() => p.onShowAll(f.name)} />)}
         </div>
         <div className="muted hash">bound by hash <span className="mono">{card.payload_blake3}</span></div>
       </section>
 
+      {/* Under the daemon-built action (§2.2 item 1), cut short so the action stays beside the buttons. */}
       {card.summary && (
         <section className="stack agent-said" aria-label="The agent's description">
           <div className="caps">Agent's description (written by the agent, not checked)</div>
-          <blockquote className="quoted"><Inert s={card.summary} /></blockquote>
+          <blockquote className="quoted">
+            <Cuttable value={card.summary} open={!!p.open[SUMMARY_KEY]} onShowAll={() => p.onShowAll(SUMMARY_KEY)} max={SUMMARY_MAX} head={SUMMARY_HEAD} tail={SUMMARY_TAIL} />
+          </blockquote>
         </section>
       )}
 
@@ -105,12 +131,15 @@ export function CardBody(p: BodyProps) {
       {!ended && !buttons && <div className="empty cannot" role="note">{abilityWords(can, p.keyName)}</div>}
       {buttons && (
         <div className="answers" role="group" aria-label="Answer">
-          {answers.filter((d) => d !== 'deny').map((d) => (
-            <div key={d} className="answer">
-              <button type="button" className="btn" {...guard} disabled={sending} onClick={() => p.onAnswer(d)}>{DECISION_LABEL[d]}</button>
-              {d !== 'allow' && <span className="covers">{d === 'allow_similar' ? 'for the rest of this task, it allows: ' : 'until the daemon stops, it allows: '}<span className="mono"><Inert s={card.pattern} /></span></span>}
-            </div>
-          ))}
+          {answers.filter((d) => d !== 'deny').map((d) => {
+            const covers = d === 'allow' ? null : coversWords(card, d);
+            return (
+              <div key={d} className="answer">
+                <button type="button" className="btn" {...guard} disabled={sending} onClick={() => p.onAnswer(d)}>{DECISION_LABEL[d]}</button>
+                {covers && <span className="covers">{covers.lead}<span className="mono"><Inert s={card.pattern} letters /></span>{covers.tail}</span>}
+              </div>
+            );
+          })}
           <div className="answer deny">
             <label className="reason">
               <span className="caps">Reason (optional, sent with Deny)</span>
@@ -135,6 +164,7 @@ type Props = {
 };
 
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+const media = (): ((q: string) => MediaQueryList) | undefined => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia.bind(window) : undefined);
 
 /** The card the operator opened, read from `approval.list`, and its answer. */
 export function CardView({ bridge, info, conn, state, events, light, id, oldDaemon, onOldDaemon, onClose }: Props) {
@@ -143,12 +173,15 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [reason, setReason] = useState('');
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [workspaceStill, setWorkspaceStill] = useState(false);
   const [, tick] = useState(0);
   const guard = useRef<ClickGuard | null>(null);
   guard.current ??= new ClickGuard(now);
+  // One answer at a time: set before the call, so a second click in the same frame sends nothing.
+  const inFlight = useRef(false);
 
   // Read once when the card is opened. A card that changes or goes is not redrawn as another: the reply to an answer, or the
-  // event that it was answered elsewhere, says what happened.
+  // event that it was answered elsewhere, says what happened. The workspace's `/reduce-motion` comes with the session's snapshot.
   useEffect(() => {
     if (!bridge) return;
     let gone = false;
@@ -156,6 +189,7 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
       (list) => { if (!gone) setCard(cardsOf(list).find((c) => c.approval_id === id) ?? 'gone'); },
       (e: unknown) => { if (!gone) setReadError(e instanceof Error ? e.message : String(e)); },
     );
+    bridge.session().then((s) => { if (!gone) setWorkspaceStill(sessionStill(s)); }, () => {});
     return () => { gone = true; };
   }, [bridge, id]);
 
@@ -165,7 +199,9 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
     const seen = answeredElsewhere(events, id);
     return seen && outcome?.kind === 'sending' && conn.paired && seen.by === `app:${conn.paired}` ? null : seen;
   }, [events, id, outcome, conn.paired]);
-  const still = stillMotion(info?.reduce_motion, typeof window !== 'undefined' ? window.matchMedia?.bind(window) : undefined);
+  const still = stillMotion(info?.reduce_motion || workspaceStill, media());
+  // The system's setting can change while the card is open: draw again when it does.
+  useEffect(() => watchMotion(media(), () => tick((n) => n + 1)), []);
   const can = ability(conn, bridge?.kind, oldDaemon);
 
   // What the card's layout is: when it changes, the buttons wait again (AC-5).
@@ -177,12 +213,14 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
     const t = setTimeout(() => tick((n) => n + 1), Math.max(GUARD_MS, guard.current?.wait() ?? GUARD_MS));
     return () => clearTimeout(t);
   }, [layout, armed]);
-  // The window resized: the card moved under the pointer, so the buttons wait again.
+  // The window resized, came back into focus or into view: what is under the pointer may have moved, so the buttons wait again.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const moved = () => { guard.current?.moved(); tick((n) => n + 1); };
     window.addEventListener('resize', moved);
-    return () => window.removeEventListener('resize', moved);
+    window.addEventListener('focus', moved);
+    document.addEventListener('visibilitychange', moved);
+    return () => { window.removeEventListener('resize', moved); window.removeEventListener('focus', moved); document.removeEventListener('visibilitychange', moved); };
   }, []);
   // The time left, once a second, only when motion is allowed (AC-9).
   useEffect(() => {
@@ -192,11 +230,12 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
   }, [still]);
 
   const send = (d: Decision) => {
-    if (!bridge || !card || card === 'gone' || !guard.current?.accepts() || outcome?.kind === 'sending') return;
+    if (!bridge || !card || card === 'gone' || !guard.current?.accepts() || inFlight.current || outcome?.kind === 'sending') return;
+    inFlight.current = true;
     setOutcome({ kind: 'sending', decision: d });
     bridge.answer(answerArg(card, d, reason)).then(
-      (reply) => setOutcome(outcomeOf(reply, d)),
-      (e: unknown) => { const o = refusedOf(e); if (o.kind === 'old-daemon') onOldDaemon(); setOutcome(o); },
+      (reply) => { inFlight.current = false; setOutcome(outcomeOf(reply, d)); },
+      (e: unknown) => { inFlight.current = false; const o = refusedOf(e); if (o.kind === 'old-daemon') onOldDaemon(); setOutcome(o); },
     );
   };
 

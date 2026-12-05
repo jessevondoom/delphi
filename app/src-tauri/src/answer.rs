@@ -72,10 +72,60 @@ pub fn params(arg: &Value) -> Option<Value> {
     Some(p)
 }
 
+/// Compact JSON with every object's keys sorted: the daemon's `canonical_json`, which its hash covers. Numbers are written from
+/// the parsed value as the daemon writes them, so the digits drawn are the daemon's, not what JavaScript would make of them.
+pub fn canonical(v: &Value) -> String {
+    match v {
+        Value::Object(m) => {
+            let mut keys: Vec<&String> = m.keys().collect();
+            keys.sort();
+            let parts: Vec<String> = keys.iter().map(|k| format!("{}:{}", Value::String((*k).clone()), canonical(&m[k.as_str()]))).collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        Value::Array(a) => format!("[{}]", a.iter().map(canonical).collect::<Vec<_>>().join(",")),
+        other => other.to_string(),
+    }
+}
+
+/// `approval.list` with each card's arguments added as the card draws them (`payload_fields`): one `[name, text]` per field, in
+/// the hash's order, a text field as its text and any other as its canonical JSON (spec 138a §2.2 item 1). A payload that is not
+/// an object is one field, `(the whole action)`.
+pub fn with_fields(mut list: Value) -> Value {
+    if let Some(cards) = list.as_array_mut() {
+        for c in cards.iter_mut() {
+            let text = |v: &Value| v.as_str().map(String::from).unwrap_or_else(|| canonical(v));
+            let fields: Vec<Value> = match &c["payload"] {
+                Value::Object(m) => {
+                    let mut keys: Vec<&String> = m.keys().collect();
+                    keys.sort();
+                    keys.into_iter().map(|k| json!([k, text(&m[k.as_str()])])).collect()
+                }
+                other => vec![json!(["(the whole action)", text(other)])],
+            };
+            if c.is_object() {
+                c["payload_fields"] = Value::Array(fields);
+            }
+        }
+    }
+    list
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::client::Method;
+
+    /// Red-team P3 #12: a number is drawn as the daemon's digits. JavaScript would make `12345678901234567891` into
+    /// `12345678901234567000`; the bridge writes the field from the parsed value as the daemon hashed it.
+    #[test]
+    fn spec_138a_ac_5_the_cards_fields_are_the_daemons_text_numbers_included() {
+        let list: Value = serde_json::from_str(r#"[{"approval_id": "ap_1", "payload": {"z": 12345678901234567891, "a": "rm  -rf\n", "m": {"b": 0.1, "a": [1, "x"]}, "n": -9007199254740993}}, {"approval_id": "ap_2", "payload": "whole"}, "not a card"]"#).unwrap();
+        let out = with_fields(list);
+        assert_eq!(out[0]["payload_fields"], json!([["a", "rm  -rf\n"], ["m", "{\"a\":[1,\"x\"],\"b\":0.1}"], ["n", "-9007199254740993"], ["z", "12345678901234567891"]]));
+        assert_eq!(out[1]["payload_fields"], json!([["(the whole action)", "whole"]]));
+        assert_eq!(out[2], json!("not a card"));
+        assert_eq!(canonical(&json!({"b": 1, "a": {"d": null, "c": "\u{202e}"}})), "{\"a\":{\"c\":\"\u{202e}\",\"d\":null},\"b\":1}");
+    }
 
     const H: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 

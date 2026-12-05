@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { Agent, Plate } from '../Badge.tsx';
 import { Rich } from '../Rich.tsx';
+import { escapeHidden } from '../inert.ts';
 import { fillOf, spec } from '../avatar.ts';
 import type { Bridge } from '../bridge.ts';
 import type { Envelope, Info, OState } from '../types.ts';
@@ -66,7 +67,7 @@ export function Activity({ bridge, info, state, events, light, openCard }: Props
                   <span className="time push">{clock(e.at_ms)}</span>
                 </div>
                 {e.text && <Said text={e.text} bridge={bridge} />}
-                {e.code && <div className="code">{e.code}</div>}
+                {e.code && <div className="code">{escapeHidden(e.code)}</div>}
                 {e.kind === 'waiting' && e.card && openCard && state.approvals?.[e.card] && <button type="button" className="btn small" onClick={() => openCard(e.card!)}>Open the card</button>}
               </article>
             );
@@ -83,7 +84,7 @@ export function Activity({ bridge, info, state, events, light, openCard }: Props
             {/* Oldest first, as they came: a new card is added at the end and none moves (spec 138a §2.2 item 3). */}
             {waits.map((w) => (
               <div key={w.id} className="stack" style={{ gap: 4, fontSize: 13 }}>
-                <Agent info={info} role={w.role} light={light} /><span>{w.summary}</span>
+                <Agent info={info} role={w.role} light={light} /><span>{escapeHidden(w.summary)}</span>
                 {openCard && <button type="button" className="btn small" onClick={() => openCard(w.id)}>Open the card</button>}
               </div>
             ))}

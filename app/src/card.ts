@@ -12,7 +12,13 @@ import type { Conn, Envelope, OState } from './types.ts';
 export type Card = {
   approval_id: string; task_id: string; role: string; tier: string; tool: string; pattern: string; summary: string;
   payload: unknown; payload_blake3: string; workspace: string; timeout_secs: number; similar_allowed: boolean; session_allowed: boolean;
+  /** The arguments as the app's bridge wrote them from the daemon's JSON, one field each in the hash's order (`payload_fields`): a
+   * number is the daemon's own digits, not what JavaScript makes of them. Absent from the sample bridge. */
+  fields?: Field[];
 };
+
+/** One argument the hash covers. `approx`: a number JavaScript may have changed, drawn with a mark (no bridge text to draw it from). */
+export type Field = { name: string; value: string; approx?: boolean };
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -27,6 +33,8 @@ export function cardsOf(list: unknown): Card[] {
       summary: str(c.summary), payload: c.payload ?? null, payload_blake3: str(c.payload_blake3), workspace: str(c.workspace),
       timeout_secs: typeof c.timeout_secs === 'number' && Number.isFinite(c.timeout_secs) ? c.timeout_secs : 0,
       similar_allowed: c.similar_allowed === true, session_allowed: c.session_allowed === true,
+      ...(Array.isArray(c.payload_fields) && c.payload_fields.every((f) => Array.isArray(f) && f.length === 2 && typeof f[0] === 'string' && typeof f[1] === 'string')
+        ? { fields: (c.payload_fields as [string, string][]).map(([name, value]) => ({ name, value })) } : {}),
     }];
   });
 }
@@ -39,12 +47,32 @@ export function canonical(v: unknown): string {
 }
 
 /** The arguments the hash covers, one field each, in the hash's order: a text field is its text, any other its JSON. */
-export function fieldsOf(payload: unknown): { name: string; value: string }[] {
+export function fieldsOf(payload: unknown): Field[] {
+  const one = (name: string, v: unknown): Field => ({ name, value: typeof v === 'string' ? v : canonical(v), ...(changedNumber(v) ? { approx: true } : {}) });
   if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
     const o = payload as Record<string, unknown>;
-    return Object.keys(o).sort().map((name) => ({ name, value: typeof o[name] === 'string' ? (o[name] as string) : canonical(o[name]) }));
+    return Object.keys(o).sort().map((name) => one(name, o[name]));
   }
-  return [{ name: '(the whole action)', value: typeof payload === 'string' ? payload : canonical(payload) }];
+  return [one('(the whole action)', payload)];
+}
+
+/** The fields a card draws: the bridge's text of them when it sent it, else what the window makes of the payload. */
+export const cardFields = (card: Card): Field[] => card.fields ?? fieldsOf(card.payload);
+
+/** Whether a value holds a number JavaScript may not hold exactly: an integer past 2^53, or a fraction (which may have lost digits). */
+export function changedNumber(v: unknown): boolean {
+  if (typeof v === 'number') return !Number.isSafeInteger(v);
+  if (Array.isArray(v)) return v.some(changedNumber);
+  if (v && typeof v === 'object') return Object.values(v).some(changedNumber);
+  return false;
+}
+
+/** What "Allow similar" or "Allow for this session" covers, in words: the daemon's pattern, and for a shell pattern that keeps
+ * only the programs (`shellsafe::pattern`) that any arguments are allowed. */
+export function coversWords(card: Card, d: 'allow_similar' | 'allow_session'): { lead: string; tail: string } {
+  const shell = (card.tool === 'shell' || card.tool === 'run_command') && card.pattern.startsWith('shell ') && !card.pattern.startsWith('shell exact:');
+  const lead = d === 'allow_similar' ? 'for the rest of this task, it allows: ' : 'for every task, until the daemon stops, it allows: ';
+  return { lead, tail: shell ? ', with any arguments' : '' };
 }
 
 export type Decision = 'allow' | 'allow_similar' | 'allow_session' | 'deny';
@@ -101,8 +129,24 @@ export function deadlineWords(deadline: number, now: number, still: boolean, clo
 /** Whether motion is stilled: the operator's `DELPHI_REDUCE_MOTION=1` or `NO_COLOR` (the bridge says), or the system's setting. */
 export function stillMotion(reduceMotion: boolean | undefined, media: ((q: string) => { matches: boolean }) | undefined): boolean {
   if (reduceMotion) return true;
-  try { return !!media?.('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
+  try { return !!media?.(REDUCE_QUERY).matches; } catch { return false; }
 }
+
+export const REDUCE_QUERY = '(prefers-reduced-motion: reduce)';
+type MediaList = { matches: boolean; addEventListener?: (t: 'change', f: () => void) => void; removeEventListener?: (t: 'change', f: () => void) => void };
+
+/** Call `changed` whenever the system's reduce-motion setting changes, so a card drawn before the change follows it. Returns how
+ * to stop listening. */
+export function watchMotion(media: ((q: string) => MediaList) | undefined, changed: () => void): () => void {
+  let list: MediaList | undefined;
+  try { list = media?.(REDUCE_QUERY); } catch { return () => {}; }
+  if (!list?.addEventListener) return () => {};
+  list.addEventListener('change', changed);
+  return () => list?.removeEventListener?.('change', changed);
+}
+
+/** The workspace's `/reduce-motion`, from `session.snapshot` (a window started from the Dock never sees the shell's environment). */
+export const sessionStill = (session: unknown): boolean => (session as { reduce_motion?: unknown } | null)?.reduce_motion === true;
 
 /** The answer buttons ignore input for this long after the card is first drawn and after its layout changes (AC-5). */
 export const GUARD_MS = 500;
@@ -117,6 +161,7 @@ export class ClickGuard {
   private key: string | null = null;
   constructor(private readonly now: () => number) { this.at = now(); }
   relayout(key: string): void { if (key !== this.key) { this.key = key; this.at = this.now(); } }
+  /** Start the wait again for a change the card does not draw itself: the window resized, came back into focus or into view. */
   moved(): void { this.at = this.now(); }
   accepts(): boolean { return this.now() - this.at >= GUARD_MS; }
   /** How long until a click counts. */

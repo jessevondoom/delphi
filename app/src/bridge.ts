@@ -5,6 +5,7 @@ import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
 import type { AnswerArg } from './card.ts';
+import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
@@ -230,10 +231,33 @@ export async function fixtureBridge(): Promise<Bridge> {
 
 type TauriWindow = { __TAURI_INTERNALS__?: unknown };
 
+/**
+ * The bridge as every screen sees it (spec 138a §2.2 item 7, AC-5): every string of what the daemon sends (its state, events,
+ * reads, the encyclopedia, the knowledge base, the lists of daemons and workspaces) has its bidirectional and control characters
+ * escaped before any view draws it. The cards are the exception: the card view draws each hidden character as a mark of its own
+ * (`inert.ts`, `visible`), from the text the hash covers. Calls the window makes are passed on unchanged.
+ */
+export function inertBridge(b: Bridge): Bridge {
+  const clean = <T,>(p: Promise<T>): Promise<T> => p.then(escapeDeep);
+  return {
+    ...b,
+    info: () => clean(b.info()),
+    state: () => clean(b.state()),
+    snapshot: () => clean(b.snapshot()),
+    session: () => clean(b.session()),
+    kb: (t) => clean(b.kb(t)),
+    ency: (r, a) => clean(b.ency(r, a)),
+    request: (w, a) => clean(b.request(w, a)),
+    daemons: (s) => clean(b.daemons(s)),
+    workspaces: (s) => clean(b.workspaces(s)),
+    subscribe: (l) => b.subscribe({ event: (e, from) => l.event(escapeDeep(e), from), conn: (c) => l.conn(escapeDeep(c)), resync: () => l.resync() }),
+  };
+}
+
 export async function openBridge(): Promise<Bridge> {
   if (typeof window !== 'undefined' && (window as TauriWindow).__TAURI_INTERNALS__) {
     const { appBridge } = await import('./bridge-app.ts');
-    return appBridge();
+    return inertBridge(appBridge());
   }
-  return fixtureBridge();
+  return inertBridge(await fixtureBridge());
 }

@@ -63,7 +63,7 @@ pub fn reduce_motion(var: impl Fn(&str) -> Option<String>) -> bool {
 /// A read of the `read` grant, and a narrator method, so a read-only window sees the cards too; only a key with `answer` answers them.
 #[tauri::command(async)]
 fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    bridge.call(Method::ApprovalList, json!({}))
+    bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields)
 }
 
 /// Answer one card (spec 138a §2.2): the card's id, its workspace, the hash of the action it showed, the answer and, for a denial,

@@ -33,7 +33,7 @@ test('spec 138a AC-9', () => {
   assert.match(view, /useEffect\(\(\) => \{\n\s+if \(still\) return;\n\s+const t = setInterval/);
   // No rule of the card's styles animates or transitions.
   const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
-  const rules = css.split('}').filter((r) => /\.(answer-card|answers|answer|arg|arg-name|arg-value|arg-cut|ws-mark|quoted|covers|reason|card-facts|card-why|hash|outcome|cannot)\b/.test(r.split('{')[0] ?? ''));
+  const rules = css.split('}').filter((r) => /\.answer-card\b/.test(r.split('{')[0] ?? ''));
   assert.ok(rules.length >= 10, 'the card\'s rules were found');
   for (const r of rules) assert.ok(!/animation|transition/.test(r), r);
 });

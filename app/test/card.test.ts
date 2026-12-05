@@ -64,13 +64,13 @@ test('spec 138a AC-5 hostile card text renders inert', () => {
 test('spec 138a AC-5 hashed fields are drawn whole, whitespace visible, cuts show head tail and count', () => {
   // Whitespace that a text node would collapse or hide is a mark; a single space between words is a space.
   assert.deepEqual(visible('rm  -rf\n /tmp\tx '), [
-    { t: 'text', s: 'rm' }, { t: 'mark', s: '␠×2', title: '2 spaces' }, { t: 'text', s: '-rf' }, { t: 'mark', s: '⏎', title: 'a line end' }, { t: 'text', s: '\n' },
-    { t: 'mark', s: '␠×1', title: '1 space' }, { t: 'text', s: '/tmp' }, { t: 'mark', s: '⇥×1', title: '1 tab' }, { t: 'text', s: 'x' }, { t: 'mark', s: '␠×1', title: '1 space' },
+    { t: 'text', s: 'rm' }, { t: 'ws', mark: '␠×2', real: '  ', title: '2 spaces' }, { t: 'text', s: '-rf' }, { t: 'ws', mark: '⏎', real: '', title: 'a line end' }, { t: 'text', s: '\n' },
+    { t: 'ws', mark: '␠×1', real: ' ', title: '1 space' }, { t: 'text', s: '/tmp' }, { t: 'ws', mark: '⇥×1', real: '\t', title: '1 tab' }, { t: 'text', s: 'x' }, { t: 'ws', mark: '␠×1', real: ' ', title: '1 space' },
   ]);
   assert.deepEqual(visible('a b'), [{ t: 'text', s: 'a b' }]);
   // A field cannot imitate a mark: the mark characters it holds are escaped.
-  assert.deepEqual(visible('␠×3⏎'), [{ t: 'mark', s: '\\u{2420}', title: 'a character that is not shown, escaped' }, { t: 'text', s: '×3' }, { t: 'mark', s: '\\u{23CE}', title: 'a character that is not shown, escaped' }]);
-  assert.equal(visible('a\u00A0b')[1]!.t, 'mark', 'a space that is not the plain one is named');
+  assert.deepEqual(visible('␠×3⏎'), [{ t: 'esc', s: '\\u{2420}', title: 'a character that is not shown, escaped' }, { t: 'text', s: '×3' }, { t: 'esc', s: '\\u{23CE}', title: 'a character that is not shown, escaped' }]);
+  assert.equal(visible('a\u00A0b')[1]!.t, 'esc', 'a space that is not the plain one is named');
   // Every field the hash covers is drawn, in the hash's (sorted) order; a non-text value is its JSON.
   assert.deepEqual(fieldsOf({ z: 1, a: 'x', m: { b: 2, a: [1, 'y'] } }), [{ name: 'a', value: 'x' }, { name: 'm', value: '{"a":[1,"y"],"b":2}' }, { name: 'z', value: '1' }]);
   // A field up to the limit is whole; a longer one shows its head, its tail and how much is hidden, never a silent cut.
@@ -82,8 +82,9 @@ test('spec 138a AC-5 hashed fields are drawn whole, whitespace visible, cuts sho
   assert.ok(html.includes('H'.repeat(HEAD)) && html.includes('T'.repeat(TAIL)) && !html.includes('m'.repeat(5000)));
   assert.match(html, /\[… 5,000 characters hidden …\]/);
   assert.match(html, /<button[^>]*>Show all \(5,900 characters\)<\/button>/);
-  assert.ok(html.includes('<span>echo</span><span class="ws-mark" title="2 spaces">␠×2</span><span>hi</span>'), html);
-  assert.ok(html.includes('<span class="ws-mark" title="a line end">⏎</span>'));
+  // The mark is drawn by the style sheet; the real whitespace is in the page, so a copy of the field keeps it (red-team #12).
+  assert.ok(html.includes('<span>echo</span><span class="ws-mark" data-mark="␠×2" title="2 spaces"><span class="ws-real">  </span></span><span>hi</span>'), html);
+  assert.ok(html.includes('<span class="ws-mark" data-mark="⏎" title="a line end"><span class="ws-real"></span></span>'));
   // Opened, the whole field is drawn.
   assert.ok(draw(c, { open: { command: true } }).includes('m'.repeat(5000)));
   // The hash itself is drawn whole.
@@ -151,8 +152,11 @@ test('spec 138a the card offers every answer the console offers, Allow similar a
   const html = draw(card({ pattern: 'shell cargo  test *' }));
   assert.deepEqual(answerButtons(html), ['Allow', 'Allow similar', 'Allow for this session', 'Deny']);
   // The daemon-built pattern is drawn beside the buttons it applies to, before any click.
-  assert.match(html, /Allow similar<\/button><span class="covers">for the rest of this task, it allows: <span class="mono"><span>shell cargo<\/span><span class="ws-mark" title="2 spaces">␠×2<\/span><span>test \*<\/span>/);
-  assert.match(html, /Allow for this session<\/button><span class="covers">until the daemon stops, it allows: /);
+  assert.match(html, /Allow similar<\/button><span class="covers">for the rest of this task, it allows: <span class="mono"><span>shell cargo<\/span><span class="ws-mark" data-mark="␠×2" title="2 spaces"><span class="ws-real">  <\/span><\/span><span>test \*<\/span><\/span>, with any arguments<\/span>/);
+  assert.match(html, /Allow for this session<\/button><span class="covers">for every task, until the daemon stops, it allows: .*, with any arguments<\/span>/);
+  // Red-team #10: a pattern that names its whole line, or a tool that is not the shell, is not said to take any arguments.
+  assert.ok(!draw(card({ pattern: 'shell exact:rm -rf ~' })).includes('with any arguments'));
+  assert.ok(!draw(card({ tool: 'write_file', pattern: 'write_file specs/*' })).includes('with any arguments'));
   assert.deepEqual(answerButtons(draw(card({ tier: 'red' }))), ['Allow', 'Deny']);
   // An answer is the card's ids, the answer, and for a denial the typed reason as one bounded line; never a pattern or card text.
   const c = card({ summary: 'do it', pattern: 'shell *' });
