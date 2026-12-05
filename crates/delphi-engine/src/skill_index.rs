@@ -26,6 +26,64 @@ pub const HOW_TO_READ: &str = "Read `skills/<name>/SKILL.md` with `read_file` wh
 pub const MAX_SECTION_ARG: usize = 80;
 /// At most this many globs and this many topics in one `load_when`.
 const MAX_TRIGGERS: usize = 16;
+/// At most this many command triggers in one `load_when` (spec 106 §15.2 item 1).
+pub const MAX_COMMANDS: usize = 8;
+/// At most this many words in one command trigger.
+pub const MAX_COMMAND_WORDS: usize = 3;
+/// The programs a command trigger may start with, a closed list (spec 106 §15.3 item 4, OD-A7-2).
+pub const COMMAND_PROGRAMS: [&str; 9] = ["git", "gh", "delphi", "cargo", "npm", "npx", "node", "python3", "make"];
+
+/// One command trigger (spec 106 §15.2): 1 to 3 words, the first from [`COMMAND_PROGRAMS`], and, on a skill, the section it delivers.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CommandTrigger {
+    pub words: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub section: Option<String>,
+}
+
+impl CommandTrigger {
+    /// The trigger as it is written: its words, and `#<section>` when it names one.
+    pub fn written(&self) -> String {
+        match &self.section {
+            Some(s) => format!("{}#{}", self.words.join(" "), s),
+            None => self.words.join(" "),
+        }
+    }
+}
+
+/// A word of a command trigger: `[a-z0-9][a-z0-9._-]{0,31}`.
+pub fn valid_command_word(w: &str) -> bool {
+    let b = w.as_bytes();
+    (1..=32).contains(&b.len()) && (b[0].is_ascii_lowercase() || b[0].is_ascii_digit()) && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'_' | b'-'))
+}
+
+/// Read one command trigger (spec 106 §15.2 item 1): words separated by one space, then, when `with_section`, an optional `#` and a
+/// section (1 to 80 characters, no control character). A lesson's trigger (item 2) takes no section.
+pub fn parse_command(entry: &str, with_section: bool) -> Result<CommandTrigger, String> {
+    let shown = one_line(entry);
+    let (words, section) = match entry.split_once('#') {
+        Some((w, s)) if with_section => (w, Some(s)),
+        Some(_) => return Err(format!("command `{}`: a lesson's command names no section (no `#`)", shown)),
+        None => (entry, None),
+    };
+    let words: Vec<&str> = words.split(' ').collect();
+    if words.len() > MAX_COMMAND_WORDS {
+        return Err(format!("command `{}`: at most {} words", shown, MAX_COMMAND_WORDS));
+    }
+    if let Some(bad) = words.iter().find(|w| !valid_command_word(w)) {
+        return Err(format!("command `{}`: `{}` is not a command word (lower-case letters, digits, `.`, `_` and `-`, one space between words, no quotes)", shown, one_line(bad)));
+    }
+    if !COMMAND_PROGRAMS.contains(&words[0]) {
+        return Err(format!("command `{}`: `{}` is not on the list of programs a trigger may start with ({})", shown, words[0], COMMAND_PROGRAMS.join(", ")));
+    }
+    let section = match section {
+        Some(s) if s.trim() != s || s.is_empty() || s.chars().count() > MAX_SECTION_ARG || s.chars().any(char::is_control) => {
+            return Err(format!("command `{}`: the section after `#` is a heading's number or its exact text, 1 to {} characters", shown, MAX_SECTION_ARG));
+        }
+        s => s.map(str::to_string),
+    };
+    Ok(CommandTrigger { words: words.into_iter().map(String::from).collect(), section })
+}
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Index {
@@ -43,6 +101,13 @@ pub struct LoadWhen {
     pub paths: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub topics: Vec<String>,
+    /// Spec 106 §15.2 (C1): the commands before which the hook delivers a section of the skill, listed as written.
+    #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "written_commands")]
+    pub commands: Vec<CommandTrigger>,
+}
+
+fn written_commands<S: serde::Serializer>(c: &[CommandTrigger], s: S) -> Result<S::Ok, S::Error> {
+    s.collect_seq(c.iter().map(CommandTrigger::written))
 }
 
 fn valid_glob(g: &str) -> bool {
@@ -57,7 +122,7 @@ impl LoadWhen {
     /// Read and check a `load_when` value. Every fault is named; a skill check fails on any of them.
     pub fn parse(v: &Yaml) -> Result<LoadWhen, Vec<String>> {
         let Some(map) = v.as_mapping() else {
-            return Err(vec!["load_when must be a mapping with `paths` and/or `topics` (spec 106 §14.2)".into()]);
+            return Err(vec!["load_when must be a mapping with `paths`, `topics` and/or `commands` (spec 106 §14.2, §15.2)".into()]);
         };
         let mut errs = Vec::new();
         let mut out = LoadWhen::default();
@@ -100,11 +165,23 @@ impl LoadWhen {
                         }
                     }
                 }
-                other => errs.push(format!("load_when: unknown key `{}` (only `paths` and `topics`)", one_line(other))),
+                "commands" => match val.as_sequence() {
+                    Some(seq) if !seq.is_empty() && seq.len() <= MAX_COMMANDS => {
+                        for x in seq {
+                            match x.as_str().map(|e| parse_command(e, true)) {
+                                Some(Ok(c)) => out.commands.push(c),
+                                Some(Err(e)) => errs.push(format!("load_when.commands: {}", e)),
+                                None => errs.push("load_when.commands: every entry must be a string".into()),
+                            }
+                        }
+                    }
+                    _ => errs.push(format!("load_when.commands must be a list of 1 to {} strings", MAX_COMMANDS)),
+                },
+                other => errs.push(format!("load_when: unknown key `{}` (only `paths`, `topics` and `commands`)", one_line(other))),
             }
         }
-        if errs.is_empty() && out.paths.is_empty() && out.topics.is_empty() {
-            errs.push("load_when must name `paths` or `topics`".into());
+        if errs.is_empty() && out.paths.is_empty() && out.topics.is_empty() && out.commands.is_empty() {
+            errs.push("load_when must name `paths`, `topics` or `commands`".into());
         }
         if errs.is_empty() {
             Ok(out)
@@ -119,7 +196,8 @@ impl LoadWhen {
         fm?.get("load_when").and_then(|v| LoadWhen::parse(v).ok())
     }
 
-    /// What the index line says, after the name: `(only when the task touches ui/** or is about new-project)`.
+    /// What the index line says, after the name: `(only when the task touches ui/** or is about new-project)`; with commands (spec 106
+    /// §15.2 item 3) `(only when …; on git commit, gh pr create)`, or `(on git commit)` when the skill has no other trigger.
     pub fn phrase(&self) -> String {
         let mut parts = Vec::new();
         if !self.paths.is_empty() {
@@ -128,7 +206,30 @@ impl LoadWhen {
         if !self.topics.is_empty() {
             parts.push(format!("is about {}", self.topics.join(", ")));
         }
-        format!("(only when the task {})", parts.join(" or "))
+        let mut on: Vec<String> = Vec::new();
+        for c in &self.commands {
+            let w = c.words.join(" ");
+            if !on.contains(&w) {
+                on.push(w);
+            }
+        }
+        match (parts.is_empty(), on.is_empty()) {
+            (false, true) => format!("(only when the task {})", parts.join(" or ")),
+            (false, false) => format!("(only when the task {}; on {})", parts.join(" or "), on.join(", ")),
+            _ => format!("(on {})", on.join(", ")),
+        }
+    }
+
+    /// Each command trigger whose section the skill (`skill`, its whole text) does not have (spec 106 §15.2 item 1), so a later rename
+    /// of a heading cannot leave a dead trigger behind.
+    pub fn command_section_errors(&self, skill: &str) -> Vec<String> {
+        self.commands
+            .iter()
+            .filter_map(|c| {
+                let s = c.section.as_deref()?;
+                section(skill, s).err().map(|_| format!("load_when.commands: `{}` names a section this skill does not have", one_line(&c.written())))
+            })
+            .collect()
     }
 
     /// Does any of `paths` (repository-relative) match one of this trigger's globs?
@@ -523,6 +624,49 @@ pub(crate) mod tests {
         assert_eq!((pointer_path("@project/delphi/ui/src/a.ts#L2-L9"), pointer_path("@worktree/crates/x.rs"), pointer_path("./specs/001.md"), pointer_path("@project/x")), ("ui/src/a.ts".into(), "crates/x.rs".into(), "specs/001.md".into(), String::new()));
     }
 
+    // Spec 106 A7-AC1 (C1): command triggers are checked (words, the program list, a section the skill has) and the index line says them.
+    #[test]
+    fn command_triggers_are_checked() {
+        let ok = LoadWhen::parse(&yaml("{commands: ['git commit#A1', 'gh pr create', 'delphi forge finish#When to use', 'cargo run#1.2']}")).unwrap();
+        assert_eq!(ok.commands[0], CommandTrigger { words: vec!["git".into(), "commit".into()], section: Some("A1".into()) });
+        assert_eq!(ok.commands[1].section, None);
+        assert_eq!(ok.phrase(), "(on git commit, gh pr create, delphi forge finish, cargo run)");
+        assert!(ok.command_section_errors(SECTIONED).is_empty(), "{:?}", ok.command_section_errors(SECTIONED));
+        let both = LoadWhen::parse(&yaml("{topics: [merge], commands: ['git merge', 'git merge#B']}")).unwrap();
+        assert_eq!(both.phrase(), "(only when the task is about merge; on git merge)", "a command named twice is said once");
+        assert_eq!(serde_json::to_value(&both).unwrap(), serde_json::json!({"topics": ["merge"], "commands": ["git merge", "git merge#B"]}));
+        let gone = LoadWhen::parse(&yaml("{commands: ['git commit#Z9. Gone']}")).unwrap();
+        assert_eq!(gone.command_section_errors(SECTIONED), vec!["load_when.commands: `git commit#Z9. Gone` names a section this skill does not have".to_string()]);
+        for (bad, says) in [
+            ("{commands: ['git \"commit\"']}", "not a command word"),
+            ("{commands: ['git commit -m']}", "not a command word"),
+            ("{commands: ['git commit amend now']}", "at most 3 words"),
+            ("{commands: ['git  commit']}", "not a command word"),
+            ("{commands: ['Git commit']}", "not a command word"),
+            ("{commands: ['rm -rf']}", "not a command word"),
+            ("{commands: ['cd x']}", "not on the list of programs"),
+            ("{commands: ['echo delphi']}", "not on the list of programs"),
+            ("{commands: ['git commit#']}", "the section after `#`"),
+            ("{commands: ['git commit# A1']}", "the section after `#`"),
+            ("{commands: []}", "list of 1 to 8"),
+            ("{commands: [a, b, c, d, e, f, g, h, i]}", "list of 1 to 8"),
+            ("{commands: [3]}", "every entry must be a string"),
+        ] {
+            let e = LoadWhen::parse(&yaml(bad)).unwrap_err();
+            assert!(e.iter().any(|m| m.contains(says)), "{bad}: {e:?}");
+        }
+        assert!(parse_command(&format!("git commit#{}", "x".repeat(81)), true).is_err() && parse_command(&format!("git commit#{}", "x".repeat(80)), true).is_ok());
+        // A lesson's command line: the same words and list, no section; checked with the Rule of 25 caps.
+        assert!(parse_command("git commit#A1", false).unwrap_err().contains("names no section"));
+        let lesson = |line: &str| format!("---\nid: l\nactive_rules: 1\n---\n### [L-1] t\n- **T:** t\n- **D:** d\n- **Topics:** merge\n{line}\n- **F:** f\n");
+        assert!(crate::checks::cap_errors(&lesson("- **Commands:** git merge, delphi forge sync")).is_empty());
+        assert_eq!(crate::lesson_topics::commands_of(&lesson("- **Commands:** git merge, delphi forge sync, git merge")).iter().map(CommandTrigger::written).collect::<Vec<_>>(), ["git merge", "delphi forge sync"]);
+        for (bad, says) in [("- **Commands:** cd x", "not on the list"), ("- **Commands:** git merge#A", "names no section"), ("- **Commands:** git 'merge'", "not a command word"), ("- **Commands:**", "1 to 8 commands")] {
+            let e = crate::checks::cap_errors(&lesson(bad));
+            assert!(e.iter().any(|m| m.contains(says)), "{bad}: {e:?}");
+        }
+    }
+
     const SECTIONED: &str = "---\nname: demo\ndescription: d\n---\n# Demo skill\n\nIntro.\n\n## When to use\n- For demos.\n\n## A. Delphi's own repository\nA intro.\n\n### A1. One check\nOne.\n\n```sh\n## not a heading\n```\n\n### A2. Two\nTwo.\n\n## B. A new project (`specs/external/`)\nB text.\n\n### 1.2 Numbered\nN.\n\n## Pitfalls\n- P.\n";
 
     // Spec 106 AC-2: a section by number or exact text, with the title and "When to use"; an unknown one lists the headings.
@@ -621,8 +765,8 @@ pub(crate) mod tests {
         assert!(!old.contains("## B.") && !old.contains("Build once, test in shards") && !old.contains("templates/new-project-ci.md"), "§B is gone");
         assert!(old.contains("## A. Delphi's own repository") && old.contains("new-project-ci-strategy"));
         let fm = |t: &str| split_frontmatter(t).0;
-        assert_eq!(LoadWhen::of(fm(&new).as_ref()), Some(LoadWhen { paths: vec!["specs/external/**".into()], topics: vec!["new-project".into()] }));
-        assert_eq!(LoadWhen::of(fm(&shipped_skill("tui-design")).as_ref()), Some(LoadWhen { paths: vec!["ui/**".into()], topics: vec![] }));
+        assert_eq!(LoadWhen::of(fm(&new).as_ref()), Some(LoadWhen { paths: vec!["specs/external/**".into()], topics: vec!["new-project".into()], commands: vec![] }));
+        assert_eq!(LoadWhen::of(fm(&shipped_skill("tui-design")).as_ref()), Some(LoadWhen { paths: vec!["ui/**".into()], topics: vec![], commands: vec![] }));
         assert_eq!(LoadWhen::of(fm(&old).as_ref()), None, "§A is for any task in this repository");
         let builder = AgentManifest::parse(&std::fs::read_to_string(repo().join("agents/builder/AGENT.md")).unwrap()).unwrap().skills;
         assert!(builder.iter().any(|s| s == "agentic-ci-cd-strategy") && builder.iter().any(|s| s == "new-project-ci-strategy"), "{builder:?}");

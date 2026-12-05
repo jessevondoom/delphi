@@ -646,6 +646,10 @@ pub fn skill_package_errors(body: &str, fm: &Mapping, has: &dyn Fn(&str) -> bool
             errs.push(format!("names `{}`, which is not in the package", m.as_str()));
         }
     }
+    // Spec 106 §15.2 item 1: a command trigger names a section the skill has.
+    if let Ok(t) = fm.get(Value::String("load_when".into())).map(delphi_engine::skill_index::LoadWhen::parse).transpose() {
+        errs.extend(t.map(|t| t.command_section_errors(body)).unwrap_or_default());
+    }
     let check = Regex::new(r"delphi check ([a-z][a-z-]*)").unwrap();
     for c in check.captures_iter(body) {
         if !crate::check::KINDS.contains(&&c[1]) {

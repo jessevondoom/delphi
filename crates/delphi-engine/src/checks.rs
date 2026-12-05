@@ -444,6 +444,8 @@ pub fn cap_errors(text: &str) -> Vec<String> {
             }
         }
     }
+    // Spec 106 §15.2 item 2: a lesson's `Commands:` line follows a skill trigger's word rule and program list.
+    out.extend(crate::lesson_topics::command_line_errors(&doc.body));
     out
 }
 

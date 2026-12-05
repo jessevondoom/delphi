@@ -261,9 +261,32 @@ mod tests {
             ("load_when: {paths: ['ui/**'], when: always}\n", "unknown key `when`"),
             ("load_when: {topics: ['new project']}\n", "is not a lower-case word"),
             ("load_when: {topics: ['CI']}\n", "is not a lower-case word"),
-            ("load_when: {}\n", "must name `paths` or `topics`"),
+            ("load_when: {}\n", "must name `paths`, `topics` or `commands`"),
             ("load_when: ui/**\n", "must be a mapping"),
             ("load_when: {paths: []}\n", "must be a list of 1 to 16 strings"),
+        ] {
+            let got = verdict(bad);
+            assert!(got.iter().any(|m| m.contains(says)), "{bad}: {got:?}");
+        }
+    }
+
+    // Spec 106 A7-AC1 (C1): `delphi check skill` passes valid command triggers and refuses a quote, a fourth word, a program off the
+    // list and a section the skill lacks.
+    #[test]
+    fn check_skill_refuses_a_malformed_command_trigger_or_one_whose_section_is_gone() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("demo");
+        fs::create_dir_all(&dir).unwrap();
+        let verdict = |extra: &str| {
+            fs::write(dir.join("SKILL.md"), format!("---\nname: demo\ndescription: d\nauthorized_agents: [builder]\ninput_schema: {{type: object}}\noutput_schema: {{type: object}}\nrequired_permissions: [read:all]\n{extra}---\n# Demo\n\n## When to use\n- Demos.\n\n## In this repository: run `delphi forge sync`\nRun it.\n")).unwrap();
+            run("skill", &dir, None).unwrap().findings.into_iter().filter(|f| f.level == Level::Fail).map(|f| f.message).collect::<Vec<_>>()
+        };
+        assert_eq!(verdict("load_when:\n  commands: [\"git merge#In this repository: run `delphi forge sync`\", delphi forge sync]\n"), Vec::<String>::new());
+        for (bad, says) in [
+            ("load_when: {commands: [\"git 'merge'\"]}\n", "not a command word"),
+            ("load_when: {commands: ['git merge main now']}\n", "at most 3 words"),
+            ("load_when: {commands: ['cd x']}\n", "not on the list of programs"),
+            ("load_when: {commands: ['git merge#Decision table']}\n", "names a section this skill does not have"),
         ] {
             let got = verdict(bad);
             assert!(got.iter().any(|m| m.contains(says)), "{bad}: {got:?}");
