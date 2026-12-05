@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://delphi.dev/schemas/ci-why.schema.json",
+  "title": "delphi ci why --json",
+  "description": "What `delphi ci why <run | PR> --json` prints (specs/135 section 15.4): why a run is red or did not run, as one class of a fixed set, the evidence for it, the first failure, and one next command. Read-only output; it decides nothing. Exit 0 when a class was given (any class, `failure` included), 1 when none fits (`class` is null and `next` is the operator's), 2 usage, 4 gh missing or failing (then `class` is null and `evidence` says why nothing was judged). Implemented by `crates/delphi/src/ci_why.rs`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["run", "class", "evidence", "first_failure", "related_to_diff", "next"],
+  "properties": {
+    "run": { "type": ["integer", "null"], "description": "The Actions run judged; null when there was none (`no-run`) or nothing was judged." },
+    "workflow": { "type": ["string", "null"] },
+    "head": { "type": ["string", "null"], "description": "The commit the run tested." },
+    "attempt": { "type": ["integer", "null"], "minimum": 1, "description": "The attempt judged: the latest, or `--attempt`." },
+    "class": { "enum": ["no-run", "starvation", "outage", "flake", "failure", "green", "pending", null] },
+    "evidence": { "type": "array", "items": { "type": "string" }, "description": "What the class rests on, one fact per line, by rule; status-page text is truncated and stripped of control characters." },
+    "first_failure": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["job", "step", "test", "assertion"],
+          "properties": {
+            "job": { "type": "string" },
+            "step": { "type": ["string", "null"], "description": "The first failing step, when no test failed." },
+            "test": { "type": ["string", "null"], "description": "`<classname> <name>` of the JUnit report, as the flaky record names it." },
+            "assertion": { "type": "string", "description": "The failure's message and first assertion line, GitHub's note on the job, or the step's first error line." }
+          }
+        }
+      ]
+    },
+    "related_to_diff": { "type": ["boolean", "null"], "description": "Whether the failing test's file is in the pull request's diff; null for a run alone or when the file is not known." },
+    "next": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "say", "who"],
+      "description": "As in `forge-preflight.schema.json`.",
+      "properties": {
+        "run": { "type": ["string", "null"], "description": "One command to run, or null." },
+        "say": { "type": "string", "minLength": 1 },
+        "who": { "enum": ["builder", "operator", "wait"] }
+      }
+    }
+  }
+}
