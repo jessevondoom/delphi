@@ -10,231 +10,315 @@
     },
     {
       "level": 2,
-      "line": 20,
+      "line": 22,
       "number": "1",
       "title": "Goal"
     },
     {
       "level": 2,
-      "line": 31,
+      "line": 33,
       "number": "2",
       "title": "Goals and non-goals"
     },
     {
       "level": 3,
-      "line": 33,
+      "line": 35,
       "number": "2.1",
       "title": "Goals"
     },
     {
       "level": 3,
-      "line": 43,
+      "line": 45,
       "number": "2.2",
       "title": "Non-goals"
     },
     {
       "level": 2,
-      "line": 51,
+      "line": 53,
       "number": "3",
       "title": "Scope model and resolution"
     },
     {
       "level": 3,
-      "line": 53,
+      "line": 55,
       "number": "3.1",
       "title": "Project identity and registration"
     },
     {
       "level": 3,
-      "line": 62,
+      "line": 64,
       "number": "3.2",
       "title": "Resolution rules"
     },
     {
       "level": 3,
-      "line": 73,
+      "line": 75,
       "number": "3.3",
       "title": "Default behavior and subdirectories"
     },
     {
       "level": 2,
-      "line": 80,
+      "line": 82,
       "number": "4",
       "title": "Knowledge and memory routing"
     },
     {
       "level": 3,
-      "line": 82,
+      "line": 84,
       "number": "4.1",
       "title": "Read path"
     },
     {
       "level": 3,
-      "line": 89,
+      "line": 91,
       "number": "4.2",
       "title": "Write path"
     },
     {
       "level": 3,
-      "line": 97,
+      "line": 99,
       "number": "4.3",
       "title": "Home and project isolation"
     },
     {
       "level": 2,
-      "line": 101,
+      "line": 103,
       "number": "5",
       "title": "Project scaffold"
     },
     {
       "level": 2,
-      "line": 128,
+      "line": 130,
       "number": "6",
       "title": "Generated `_index.md`"
     },
     {
       "level": 3,
-      "line": 130,
+      "line": 132,
       "number": "6.1",
       "title": "Purpose and content"
     },
     {
       "level": 3,
-      "line": 145,
+      "line": 147,
       "number": "6.2",
       "title": "Generation and freshness"
     },
     {
       "level": 3,
-      "line": 154,
+      "line": 156,
       "number": "6.3",
       "title": "Protection and conflicts"
     },
     {
       "level": 2,
-      "line": 162,
+      "line": 164,
       "number": "7",
       "title": "Project-to-home promotion"
     },
     {
       "level": 3,
-      "line": 164,
+      "line": 166,
       "number": "7.1",
       "title": "Surface and proposal"
     },
     {
       "level": 3,
-      "line": 171,
+      "line": 173,
       "number": "7.2",
       "title": "Original trusted source references"
     },
     {
       "level": 3,
-      "line": 184,
+      "line": 186,
       "number": "7.3",
       "title": "Apply, deduplication and reversal"
     },
     {
       "level": 3,
-      "line": 192,
+      "line": 194,
       "number": "7.4",
       "title": "Amendment 058-A2 (council 013, D11: promotion hardening)"
     },
     {
       "level": 2,
-      "line": 199,
+      "line": 201,
       "number": "8",
       "title": "Commands and user experience"
     },
     {
       "level": 2,
-      "line": 215,
+      "line": 217,
       "number": "9",
       "title": "Migration and compatibility"
     },
     {
       "level": 2,
-      "line": 224,
+      "line": 226,
       "number": "10",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 238,
+      "line": 240,
       "number": "11",
       "title": "Verification"
     },
     {
       "level": 2,
-      "line": 252,
+      "line": 254,
       "number": "12",
       "title": "Decisions (operator, 2026-10-30)"
     },
     {
       "level": 2,
-      "line": 263,
+      "line": 265,
       "number": "13",
       "title": "Amendment 058-A1: research routing and trust gating (operator, 2026-10-31)"
     },
     {
       "level": 2,
-      "line": 272,
+      "line": 274,
       "number": "14",
       "title": "Amendment 058-A2: reviewing held research, `/validate` (operator, 2026-10-31)"
     },
     {
       "level": 2,
-      "line": 280,
+      "line": 282,
       "number": "15",
       "title": "Amendment 058-A3: `/projects`, switching project (operator, 2026-10-31)"
     },
     {
       "level": 2,
-      "line": 286,
+      "line": 288,
       "number": "16",
       "title": "Amendment 058-A4: live project list, research in the project you are in (operator, 2026-10-31)"
     },
     {
       "level": 2,
-      "line": 291,
+      "line": 293,
       "number": "17",
       "title": "Amendment 058-A5: the weekly digest (operator, 2026-10-31)"
     },
     {
       "level": 2,
-      "line": 297,
+      "line": 299,
       "number": "18",
       "title": "Amendment 058-A6: the validator pass (operator, 2026-10-31)"
     },
     {
       "level": 2,
-      "line": 303,
+      "line": 305,
       "number": "19",
       "title": "Amendment 058-A7: `/research` (operator, 2026-10-31)"
     },
     {
       "level": 2,
-      "line": 308,
+      "line": 310,
       "number": "20",
       "title": "Amendment 058-A8: research started by an agent (operator, 2026-10-31)"
     },
     {
       "level": 2,
-      "line": 314,
+      "line": 316,
       "number": "21",
       "title": "Amendment 058-A9: sessions are written under `sessions/` from now on (operator, 2026-10-31)"
     },
     {
       "level": 2,
-      "line": 322,
+      "line": 324,
       "number": "22",
       "title": "Amendment 058-A10: an agent is told how its research went (operator, 2026-10-31)"
+    },
+    {
+      "level": 2,
+      "line": 334,
+      "number": "23",
+      "title": "Amendment 058-A11: a moved project is reported, detected and relinked with `delphi relink` (PROPOSED, awaiting the operator)"
+    },
+    {
+      "level": 3,
+      "line": 342,
+      "number": "23.1",
+      "title": "What is true on `main` today (7e869025)"
+    },
+    {
+      "level": 3,
+      "line": 354,
+      "number": "23.2",
+      "title": "Design"
+    },
+    {
+      "level": 4,
+      "line": 356,
+      "number": "23.2.1",
+      "title": "Terms"
+    },
+    {
+      "level": 4,
+      "line": 366,
+      "number": "23.2.2",
+      "title": "Item 1: say it plainly instead of going silent"
+    },
+    {
+      "level": 4,
+      "line": 377,
+      "number": "23.2.3",
+      "title": "Item 2: notice the move from the marker"
+    },
+    {
+      "level": 4,
+      "line": 389,
+      "number": "23.2.4",
+      "title": "Item 3: `delphi relink`"
+    },
+    {
+      "level": 3,
+      "line": 407,
+      "number": "23.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 411,
+      "number": "23.4",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 422,
+      "number": "23.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 441,
+      "number": "23.6",
+      "title": "Verification plan"
+    },
+    {
+      "level": 3,
+      "line": 466,
+      "number": "23.7",
+      "title": "What is not verified"
+    },
+    {
+      "level": 3,
+      "line": 473,
+      "number": "23.8",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 482,
+      "number": "23.9",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/058-project-scopes-scaffolding-and-promotion.md",
-    "sha256": "b9dee4673325f23cb73f385a6aac74e5dbd51b123b94f01d302a5ce7e7b7fae0"
+    "sha256": "aac24145f91dc0d8d024c96b0e75296ba0a3913a2a6f3d7d4b0ea40f7a4fa84b"
   },
   "source_status_at_hash": {
     "line": {
@@ -247,7 +331,7 @@
       },
       "text": "status: approved   # approved and ratified by the operator on 2026-10-30; this spec is the explicit authorization to amend the project-clean rule in 006"
     },
-    "sha256": "b9dee4673325f23cb73f385a6aac74e5dbd51b123b94f01d302a5ce7e7b7fae0",
+    "sha256": "aac24145f91dc0d8d024c96b0e75296ba0a3913a2a6f3d7d4b0ea40f7a4fa84b",
     "word": "approved"
   },
   "spec": {
