@@ -162,6 +162,11 @@ fn never_writable(key: &str) -> Option<String> {
             return Some(why);
         }
     }
+    // `specs/058` §23.2 R11: a project marker is written only by the operator's own commands (`project_marker::write`), never by a
+    // seat, at any depth and in any zone.
+    if key.rsplit('/').next() == Some(crate::project_marker::NAME) {
+        return Some("a project's .delphi-project marker is written only by the operator's `delphi project` commands".into());
+    }
     let exact = ["governance.md", "spec.md", "review.md", "context/heuristics.md", "context/team-heuristics.md", "heuristics.md"];
     if exact.contains(&key) {
         return Some("constitution or heuristics (ratified proposals only)".into());
@@ -622,6 +627,24 @@ mod tests {
             assert!(never_readable("context/facts/x.md", role).is_some() && never_writable("context/facts/x.md").is_some());
         }
         assert!(never_readable("context/domains/x.md", "scout").is_none());
+    }
+
+    /// specs/058 A11 AC-22: a seat's write to `.delphi-project`, at any depth and in any zone, is refused by `never_writable`, while
+    /// the same role may write its other files there.
+    #[test]
+    fn a_project_marker_is_never_writable_at_any_depth() {
+        for k in [".delphi-project", "@worktree/.delphi-project", "@worktree/a/b/c/.delphi-project", "missions/m1/.delphi-project", "scratch/x/.delphi-project", "./@worktree/a/.Delphi-Project"] {
+            let key = canonical(k).unwrap().to_lowercase();
+            assert!(never_writable(&key).is_some_and(|why| why.contains(".delphi-project")), "{k}");
+        }
+        for k in ["@worktree/.delphi-project.md", "@worktree/delphi-project", "@worktree/.delphi-project/x.md"] {
+            assert!(never_writable(&canonical(k).unwrap().to_lowercase()).is_none(), "{k}");
+        }
+        let (_t, g) = setup();
+        for k in ["@worktree/.delphi-project", "@worktree/src/.delphi-project", "missions/m1/.delphi-project"] {
+            assert!(matches!(g.check_policy(k, Access::Write), Err(Denied::NeverWritable(_))), "{k}");
+        }
+        assert!(g.check_policy("@worktree/src/lib.rs", Access::Write).is_ok(), "the role's other writes are unchanged");
     }
 
     /// `specs/116` §5.2: a mission's findings folder is the daemon's to write and every role's to read.

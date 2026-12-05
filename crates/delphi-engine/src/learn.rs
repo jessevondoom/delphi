@@ -1516,7 +1516,7 @@ mod tests {
         assert!(ws.join("local/staged/mold/n1.md").is_file(), "a mission with no scope keeps the earlier layout");
         assert!(!ws.join("local/staged/ma").exists() && !ws.join("local/staged/mdef").exists(), "never in the home layer");
         assert!(!ws.join("local/projects").join(PB).exists(), "project B receives nothing");
-        let layered = crate::scope::layered_sources(ws, &crate::scope::Active { project: Some(crate::scope::ProjectId::parse(PB).unwrap()), diagnostic: None });
+        let layered = crate::scope::layered_sources(ws, &crate::scope::Active { project: Some(crate::scope::ProjectId::parse(PB).unwrap()), ..Default::default() });
         assert!(layered.iter().all(|s| !s.file.rel_path.contains("ma/")), "and cannot read A's staged note");
         let _ = std::fs::remove_dir_all(ws.join("local/sessions/ma"));
         project_staged(ws);
