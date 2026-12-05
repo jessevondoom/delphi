@@ -156,7 +156,7 @@
       "level": 2,
       "line": 301,
       "number": null,
-      "title": "6E. Amendment 001-A6 (PROPOSED, awaiting the operator): every message between agents travels in a messenger envelope, and the messenger is shown only for messages from agents the receiver does not control"
+      "title": "6E. Amendment 001-A6 (approved 2026-12-05): every message between agents travels in a messenger envelope, and the messenger is shown only for messages from agents the receiver does not control"
     },
     {
       "level": 3,
@@ -198,29 +198,29 @@
       "level": 3,
       "line": 395,
       "number": null,
-      "title": "6E.7 Open questions (the operator decides; each with a recommendation)"
+      "title": "6E.7 Decisions"
     },
     {
       "level": 3,
-      "line": 405,
+      "line": 418,
       "number": null,
       "title": "6E.8 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 423,
+      "line": 436,
       "number": null,
-      "title": "6E.9 Slices (none starts before the operator approves this section)"
+      "title": "6E.9 Slices (approved 2026-12-05; each may be claimed once this text is on `main`)"
     },
     {
       "level": 3,
-      "line": 436,
+      "line": 449,
       "number": null,
       "title": "6E.10 Not verified"
     },
     {
       "level": 2,
-      "line": 440,
+      "line": 453,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -228,7 +228,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "70673587f549501ace3801047bdaef7bb579982c1f6f11e24be5204879d5eaa5"
+    "sha256": "0adeb440a77e5f711364749249abd1a149ea705e4268c44c08fd63a3b727d519"
   },
   "source_status_at_hash": {
     "line": {
@@ -241,7 +241,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "70673587f549501ace3801047bdaef7bb579982c1f6f11e24be5204879d5eaa5",
+    "sha256": "0adeb440a77e5f711364749249abd1a149ea705e4268c44c08fd63a3b727d519",
     "word": "approved"
   },
   "spec": {
@@ -256,10 +256,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1495,
+      "end": 1592,
       "end_line": 27,
       "line": 22,
-      "start": 1004
+      "start": 1101
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }

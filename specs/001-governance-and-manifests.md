@@ -16,7 +16,7 @@ tags: [spec]
 
 > **Outside amendments:** from the bundle set (ratified 2026-10-25, `specs/022` §5): §5.1 gate (bundle add approves behavior files), §2.2 `@bundle/` paths, §2.3 precedence and `execute: ["org-context"]`, §5 `summary`/`domain` fields. Live in `specs/022` §5 and `specs/024`.
 
-> **Amendment 001-A6 (§6E) is PROPOSED, awaiting the operator.** It is not approved and binds nothing: no slice of it may be claimed or built until the operator approves it. The rest of this spec keeps its approval.
+> **Amendment 001-A6 (§6E) is approved.** Approved by the operator on 2026-12-05 ("for 138b and 1015 follow the current recommendations"), with every open question decided as recommended (§6E.7). Its slices (§6E.9) may be claimed and built once this text is on `main`. The rest of this spec keeps its approval.
 
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
@@ -298,9 +298,9 @@ roles:                                                              # exactly th
 > - Canonical role ID `integrator` is renamed to `messenger` across manifests (`agents/messenger/AGENT.md`), private memory paths (`memory/agents/messenger/`), frontmatter schemas, and theme mappings.
 > - Role scope, permissions, counterweights, and authorized skills remain unchanged.
 
-## 6E. Amendment 001-A6 (PROPOSED, awaiting the operator): every message between agents travels in a messenger envelope, and the messenger is shown only for messages from agents the receiver does not control
+## 6E. Amendment 001-A6 (approved 2026-12-05): every message between agents travels in a messenger envelope, and the messenger is shown only for messages from agents the receiver does not control
 
-**Status: PROPOSED, not approved.** Written by a builder agent on 2026-12-05 and revised the same day at the operator's request. The operator has not read it line by line and no Council has. Spec 001 keeps its approval (its `status:` line, approved by the operator on 2026-10-23 after Council 002); this section binds nothing until the operator approves it, and none of its slices (§6E.9) may be claimed before then. The operator's messages of 2026-12-05 are the **request** for it, not its approval. Verbatim, in order, except that each theme name the operator typed is replaced by its role ID in square brackets (§6.1; `delphi lint` refuses theme names outside `themes/`). The unaltered words are in the pull request that adds this section.
+**Status: approved.** Approved by the operator on 2026-12-05, in a host session, in the words "for 138b and 1015 follow the current recommendations" (relayed to the builder by the orchestrator session that holds the operator's turn; the recommendation it refers to was this section as drafted, approved, with the optional Panel not run). Every open question of §6E.7 is decided as recommended. Spec 001 keeps its approval (its `status:` line, approved by the operator on 2026-10-23 after Council 002). Written by a builder agent on 2026-12-05 and revised the same day at the operator's request; the operator has not read it line by line and no Council or Panel has. The operator's messages below are the **request** for it; the approval is the sentence above. Verbatim, in order, except that each theme name the operator typed is replaced by its role ID in square brackets (§6.1; `delphi lint` refuses theme names outside `themes/`). The unaltered words are in the pull request that adds this section.
 
 1. "one minor addition to the protocol — let's think of @[messenger] as the agent and also conduit for messages between threads. since we'd @[messenger] for speaking with APIs off the machine let's add a rule that the message from another thread should be highlighted with the name/role of the messenger when those messages come up in the terminal. build consistency and reinforce agent roles even when they do not engage an LLM"
 2. "as [orchestrator] spawns subagents they should leverage [messenger] this way. this feels like a core orchestration level-up"
@@ -392,7 +392,20 @@ sent_ms: 1764950400000
 3. The orchestrator's manifest (`agents/orchestrator/AGENT.md`): when it passes a worker's result on, it names the worker's role ("the builder for slice X reports: …"); a subagent it spawns that messages another session does so through the messenger (the cross-session route), which is the operator's message 2; all of it happens in code and costs no model call.
 4. The cross-session coordination skill (PR #1009, once merged) names the relay line for a peer's message and says a worker's message to another session goes through the messenger.
 
-### 6E.7 Open questions (the operator decides; each with a recommendation)
+### 6E.7 Decisions
+
+**Decided by the operator on 2026-12-05** ("for 138b and 1015 follow the current recommendations"), each as recommended:
+
+- **OD-A1:** a seat's own tool output is not a message; only agent-to-agent traffic on the routes of 6E.2 is wrapped.
+- **OD-A2:** envelopes are stored in the mission log, hashed (`messenger.sent`, `messenger.delivered`), the payload by reference.
+- **OD-A3:** settled earlier the same day by the operator's messages 3 and 4: internal traffic is shown in the speaking role's own voice, with no relay line.
+- **OD-A4:** a coordination note's envelope is logged beside the note, in `$DELPHI_HOME/forge/notes.json`, with the hash.
+- **OD-A5:** the messenger badge appears unchanged when the `messenger` role's model really runs.
+- **OD-A6:** the envelope is kept on `internal` routes (hash check and provenance, nothing displayed); A6-S2 keeps its 10-14 hours.
+- **OD-A7:** a host's `request_help` answer gets no relay line; 062 §6.4's author `display` line stands.
+
+The questions as they were put, with their recommendations:
+
 
 - **OD-A1. Does a seat's own tool output count as a message?** Recommendation: **no.** Only agent-to-agent traffic on the routes of 6E.2. A tool result is the span's own reading; wrapping it would put the messenger on every line and hide the cases that matter.
 - **OD-A2. Store envelopes in the mission log?** Recommendation: **yes, hashed.** `messenger.sent` and `messenger.delivered` (6E.3) with the hash and the payload by reference, so a transcript can be checked after the fact; no payload stored twice.
@@ -420,18 +433,18 @@ sent_ms: 1764950400000
 | AC-E12 | `ui/` is unchanged by every slice of this amendment | `forge finish` path check: no `ui/**` in the diff (146 §2.4) |
 | AC-E13 | `route` is set by code: a sender whose text claims to be another session, or claims to be the receiver's own worker, is classified by session ids and span ancestry alone | `messenger.rs` `route_is_set_by_code_not_by_text` |
 
-### 6E.9 Slices (none starts before the operator approves this section)
+### 6E.9 Slices (approved 2026-12-05; each may be claimed once this text is on `main`)
 
 | Slice | What | ACs | Hours |
 | :-- | :-- | :-- | :-- |
 | A6-S0 | this text and its revision | none | 2 |
 | A6-S1 | `MessengerEnvelope` in `delphi-core`, `schemas/messenger-envelope.schema.json`, the hash via `approval::payload_blake3`, provenance and `route` rules | AC-E1, AC-E2 | 5-7 |
-| A6-S2 | wrap, classify and check in the engine: `dispatch_agent` and its hand-back, `request_help` and its answer (041 §5.6, 062 §6), `handoff_put`/`handoff_get`, coordination notes; `messenger.sent`/`delivered`/`mismatch` events; scope refusal (4-6 hours less if OD-A6 is answered no) | AC-E3 to AC-E8, AC-E13 | 10-14 |
+| A6-S2 | wrap, classify and check in the engine: `dispatch_agent` and its hand-back, `request_help` and its answer (041 §5.6, 062 §6), `handoff_put`/`handoff_get`, coordination notes; `messenger.sent`/`delivered`/`mismatch` events; scope refusal (OD-A6 decided: internal routes are wrapped too) | AC-E3 to AC-E8, AC-E13 | 10-14 |
 | A6-S3 | the relay line for `cross_session` envelopes in `delphi chat` and the app; nothing for `internal` ones; the console is frozen (146 §2.4) and gets nothing | AC-E9, AC-E10, AC-E12 | 3-5 |
 | A6-S4 | host-agent guidance: the `relay` field on cross-session results, `skills/delphi-attribution`, the plugin's `delphi` skill and other ecosystem files, `AGENTS.md`, the orchestrator's manifest, the coordination skill | AC-E11 | 2-3 |
 | A6-S5 | end-to-end and adversarial tests across routes (a live daemon, a mock provider, two sessions, a tampered payload, an impersonation attempt, a forged route claim, a theme switch) | AC-E2 to AC-E8, AC-E13 end to end | 4-6 |
 
-Total: about 26-37 hours (about 21-31 if OD-A6 is answered no), down from 31-43 in the first draft: the display is now one line on one route, with no collapse or `/relays` toggle for internal traffic. Order: S1, S2, then S3 and S4 in either order, S5 last. Same-spec bundling (AGENTS.md) allows S1+S2 in one pull request.
+Total: about 26-37 hours (OD-A6 was decided yes, so the 21-31 hour variant does not apply), down from 31-43 in the first draft: the display is now one line on one route, with no collapse or `/relays` toggle for internal traffic. Order: S1, S2, then S3 and S4 in either order, S5 last. Same-spec bundling (AGENTS.md) allows S1+S2 in one pull request.
 
 ### 6E.10 Not verified
 
