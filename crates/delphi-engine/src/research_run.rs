@@ -1118,9 +1118,11 @@ impl HostFailures {
         if self.stopped.contains_key(host) {
             return None;
         }
+        // A redirect and a connection the host drops count on the second failure, not the first (specs/098 §20.3 R1 as amended
+        // by S1b): a bare host's redirect to its `www.` form is a redirect too, and one dropped connection may be the network's.
         let stop = match word {
-            "http_429" | "cloaked" | "redirect" => true,
-            "http_401" | "http_403" => {
+            "http_429" | "cloaked" => true,
+            "http_401" | "http_403" | "redirect" | "network" => {
                 let n = self.strikes.entry(host.to_string()).or_insert(0);
                 *n += 1;
                 *n >= 2
@@ -1134,10 +1136,19 @@ impl HostFailures {
     }
 }
 
-/// The host a result's address names, as the run compares hosts: lower case, without a trailing dot. `None` for an address that
-/// names none (the fetcher refuses those anyway).
+/// The host a result's address names, as the run compares hosts: lower case, without a trailing dot and without a leading
+/// `www.` (a site and its `www.` form are one host to a publisher that blocks). `None` for an address that names none (the
+/// fetcher refuses those anyway).
 fn host_key(url: &str) -> Option<String> {
-    crate::verify_source::host_of(url).map(|h| h.trim_end_matches('.').to_ascii_lowercase()).filter(|h| !h.is_empty())
+    crate::verify_source::host_of(url)
+        .map(|h| {
+            let h = h.trim_end_matches('.').to_ascii_lowercase();
+            match h.strip_prefix("www.") {
+                Some(rest) if rest.contains('.') => rest.to_string(),
+                _ => h,
+            }
+        })
+        .filter(|h| !h.is_empty())
 }
 
 /// One page the run kept as a source: the search-log line whose query led to it, its address, whether its source is private, and
@@ -1922,6 +1933,7 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
         "planned_with": planned_with,
         "freshness": {"retrieved": retrieved, "last_checked": delphi_core::time::now_rfc3339()},
         "budget_used": {"steps": ctx.steps(), "check_steps": ctx.check_steps()},
+        "skipped_hosts": ctx.skipped_hosts_json(),
         "answered_by": "scout", "consulted": ["scout", "validator"],
     });
     // The host's turn (`specs/119` §2.1): how many queries it was asked and handed back, and the addresses off the trusted list,
@@ -2600,20 +2612,29 @@ mod tests {
     }
 
     #[test]
-    fn host_failures_stop_a_host_for_whole_host_words_at_once_and_for_401_or_403_on_the_second() {
+    fn host_failures_stop_a_host_for_whole_host_words_at_once_and_for_401_403_redirect_or_a_dropped_connection_on_the_second() {
         let mut h = HostFailures::default();
-        for word in ["http_429", "cloaked", "redirect"] {
+        for word in ["http_429", "cloaked"] {
             assert_eq!(h.failed(word, word), Some(word.to_string()), "{word}");
             assert!(h.is_stopped(word));
         }
         assert_eq!(h.failed("a.example", "http_403"), None);
         assert_eq!(h.failed("a.example", "http_401"), Some("http_401".to_string()));
         assert_eq!(h.failed("a.example", "http_429"), None, "a stopped host is reported once");
-        for word in ["http_404", "network", "not_text", "too_large", "other"] {
+        // specs/098 §20.3 R1 (S1b): a bare host redirecting to its `www.` form, then a connection the `www.` form drops.
+        assert_eq!(h.failed("c.example", "redirect"), None);
+        assert_eq!(h.failed("c.example", "network"), Some("network".to_string()));
+        assert_eq!(h.failed("d.example", "network"), None, "one dropped connection may be the network's");
+        assert!(!h.is_stopped("d.example"));
+        for word in ["http_404", "not_text", "too_large", "other"] {
             assert_eq!(h.failed("b.example", word), None, "{word}");
+            assert_eq!(h.failed("b.example", word), None, "{word}, twice");
         }
         assert!(!h.is_stopped("b.example"));
         assert_eq!(host_key("https://Example.COM./x?q=1"), Some("example.com".to_string()));
+        assert_eq!(host_key("https://www.McKinsey.com/a"), host_key("https://mckinsey.com/b"), "a site and its www. form are one host");
+        assert_eq!(host_key("https://www.com/a"), Some("www.com".to_string()), "a bare www. name keeps its prefix");
+        assert_eq!(host_key("https://wwwx.example/a"), Some("wwwx.example".to_string()));
         assert_eq!(host_key("not a url"), None);
     }
 

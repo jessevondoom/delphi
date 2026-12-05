@@ -330,6 +330,13 @@ impl JobCtx {
         }
     }
 
+    /// The hosts the run stopped fetching from, as `{host, why}`, for the result and the record (`specs/098` §20.3 R1): a finished
+    /// run's status is read from the record, so it keeps them.
+    pub fn skipped_hosts_json(&self) -> Value {
+        let t = self.trail.lock().unwrap();
+        json!(t.skipped_hosts.iter().map(|(h, w)| json!({"host": h, "why": w})).collect::<Vec<_>>())
+    }
+
     /// What the trail holds of failed fetches, hosts the run stopped fetching from, and gate refusals, for tests.
     #[cfg(test)]
     pub(crate) fn failed_skipped_refused(&self) -> (Vec<String>, Vec<(String, String)>, Vec<String>) {

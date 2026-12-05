@@ -125,6 +125,7 @@
       "properties": { "retrieved": { "type": "string" }, "last_checked": { "type": "string" } },
       "additionalProperties": false
     },
+    "skipped_hosts": { "type": "array", "maxItems": 50, "description": "Hosts the run stopped fetching from after a block-type failure (specs/098 section 20.3 R1), each once, with the fixed word for why.", "items": { "type": "object", "required": ["host", "why"], "properties": { "host": { "type": "string", "maxLength": 253, "pattern": "^[a-z0-9._-]+$" }, "why": { "type": "string", "maxLength": 40, "pattern": "^[a-z0-9_]+$" } }, "additionalProperties": false } },
     "budget_used": {
       "type": "object",
       "required": ["steps"],
