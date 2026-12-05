@@ -5019,13 +5019,7 @@ mod tests {
     }
 
     async fn wait_for_card(f: &Fx) -> Request {
-        for _ in 0..200 {
-            if let Some(r) = f.engine.broker.pending().into_iter().next() {
-                return r;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("no approval card appeared");
+        crate::testkit::pending_card_where(f, |_| true).await.expect("no approval card appeared")
     }
 
     #[tokio::test]
@@ -5067,13 +5061,7 @@ mod tests {
 
     /// The next pending card whose id is not `not`.
     async fn next_card_after(f: &Fx, not: &str) -> Request {
-        for _ in 0..400 {
-            if let Some(r) = f.engine.broker.pending().into_iter().find(|r| r.approval_id != not) {
-                return r;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("no second approval card appeared");
+        crate::testkit::pending_card_where(f, |r| r.approval_id != not).await.expect("no second approval card appeared")
     }
 
     #[tokio::test]
