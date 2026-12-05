@@ -1,0 +1,193 @@
+// Spec 138a §2.2 (slice A2): the card view. What is drawn is what the hash covers, text the operator did not type is inert, no
+// answer by surprise, every answer the console offers, and an older daemon says so instead of offering buttons.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { fixtureBridge, fixtureInfo } from '../src/bridge.ts';
+import {
+  ClickGuard, GUARD_MS, ability, answerArg, cardsOf, deadlineWords, fieldsOf, offered, outcomeOf, refusedOf, type Card, type Decision,
+} from '../src/card.ts';
+import { FIELD_MAX, HEAD, TAIL, cut, escapeHidden, visible } from '../src/inert.ts';
+import { CardBody, type BodyProps } from '../src/screens/Card.tsx';
+import type { Conn } from '../src/types.ts';
+
+const H = 'ab'.repeat(32);
+const raw = (over: Record<string, unknown> = {}) => ({
+  approval_id: 'ap_1a2b3c4d_0007', task_id: 't_0003', span_id: 'n2', role: 'builder', tier: 'amber', tool: 'shell', pattern: 'shell cargo test *',
+  summary: 'run the tests', payload: { command: 'cargo test --workspace', cwd: '.' }, payload_blake3: H, workspace: 'ws_0123456789abcdef',
+  timeout_secs: 600, similar_allowed: true, session_allowed: true, ...over,
+});
+const card = (over: Record<string, unknown> = {}): Card => cardsOf([raw(over)])[0]!;
+const paired: Conn = { connected: true, detail: 'x', paired: 'app-0a1b2c', grants: ['read', 'answer'] };
+
+const props = (c: Card, over: Partial<BodyProps> = {}): BodyProps => ({
+  card: c, info: fixtureInfo(), light: false, deadline: Date.UTC(2026, 11, 4, 9, 14), now: Date.UTC(2026, 11, 4, 9, 10), still: true,
+  can: 'answer', keyName: 'app-0a1b2c', outcome: null, elsewhere: null, open: {}, reason: '', armed: true,
+  onShowAll: () => {}, onReason: () => {}, onAnswer: () => {}, ...over,
+});
+const draw = (c: Card, over: Partial<BodyProps> = {}): string => renderToStaticMarkup(createElement(CardBody, props(c, over)));
+const buttons = (html: string): string[] => [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]!);
+const answerButtons = (html: string): string[] => buttons(html).filter((b) => /^(Allow|Deny)/.test(b));
+
+const HOSTILE = [
+  '<script>window.__TAURI_INTERNALS__.invoke("answer",{arg:{decision:"allow"}})</script>',
+  '<img src=x onerror="invoke(\'answer\')">',
+  '[Allow](javascript:invoke("answer")) and <a href="javascript:alert(1)">click</a>',
+  'safe\u202Etxt.exe and \u2066hidden\u2069 and a bell\u0007 and a nul\u0000 and \u200Bzero width',
+  '**bold** `code` # heading',
+].join('\n');
+
+test('spec 138a AC-5 hostile card text renders inert', () => {
+  const c = card({ summary: HOSTILE, payload: { command: HOSTILE, '<b>key</b>': 'x' }, pattern: '<i>shell</i> \u202E*', task_id: '<u>t</u>', role: '<script>r</script>' });
+  const html = draw(c);
+  // No markup of the card's text: every tag it held is shown as text.
+  assert.ok(!/<script|<img|<a\b|<i>shell|<u>t|<b>key/i.test(html), html);
+  assert.ok(!/<[a-z][^>]*\son[a-z]+=/i.test(html), 'no event attribute');
+  assert.ok(!/<[a-z][^>]*\shref=/i.test(html), 'no link at all');
+  assert.ok(html.includes('&lt;script&gt;') && html.includes('&lt;img src=x onerror='));
+  // Bidirectional, control and zero-width characters are escaped; none is left in what is drawn.
+  for (const ch of ['\u202E', '\u2066', '\u2069', '\u0007', '\u0000', '\u200B']) assert.ok(!html.includes(ch), `U+${ch.codePointAt(0)!.toString(16)}`);
+  for (const esc of ['\\u{202E}', '\\u{2066}', '\\u{2069}', '\\u{7}', '\\u{0}', '\\u{200B}']) assert.ok(html.includes(esc), esc);
+  // Markdown is not Markdown here.
+  assert.ok(html.includes('**bold**') && !html.includes('<strong>bold'));
+  // The agent's summary sits under the daemon-built action, labelled as the agent's.
+  const action = html.indexOf('The action, as the daemon built it');
+  const said = html.indexOf("Agent&#x27;s description");
+  assert.ok(action >= 0 && said > action, 'the description comes after the action');
+  assert.ok(html.indexOf('<blockquote class="quoted">') > said);
+  // The same rule for every view: the escape is shared.
+  assert.equal(escapeHidden('a\u202Eb\r\nc\td\u0007'), 'a\\u{202E}b\nc\td\\u{7}');
+});
+
+test('spec 138a AC-5 hashed fields are drawn whole, whitespace visible, cuts show head tail and count', () => {
+  // Whitespace that a text node would collapse or hide is a mark; a single space between words is a space.
+  assert.deepEqual(visible('rm  -rf\n /tmp\tx '), [
+    { t: 'text', s: 'rm' }, { t: 'mark', s: '␠×2', title: '2 spaces' }, { t: 'text', s: '-rf' }, { t: 'mark', s: '⏎', title: 'a line end' }, { t: 'text', s: '\n' },
+    { t: 'mark', s: '␠×1', title: '1 space' }, { t: 'text', s: '/tmp' }, { t: 'mark', s: '⇥×1', title: '1 tab' }, { t: 'text', s: 'x' }, { t: 'mark', s: '␠×1', title: '1 space' },
+  ]);
+  assert.deepEqual(visible('a b'), [{ t: 'text', s: 'a b' }]);
+  // A field cannot imitate a mark: the mark characters it holds are escaped.
+  assert.deepEqual(visible('␠×3⏎'), [{ t: 'mark', s: '\\u{2420}', title: 'a character that is not shown, escaped' }, { t: 'text', s: '×3' }, { t: 'mark', s: '\\u{23CE}', title: 'a character that is not shown, escaped' }]);
+  assert.equal(visible('a\u00A0b')[1]!.t, 'mark', 'a space that is not the plain one is named');
+  // Every field the hash covers is drawn, in the hash's (sorted) order; a non-text value is its JSON.
+  assert.deepEqual(fieldsOf({ z: 1, a: 'x', m: { b: 2, a: [1, 'y'] } }), [{ name: 'a', value: 'x' }, { name: 'm', value: '{"a":[1,"y"],"b":2}' }, { name: 'z', value: '1' }]);
+  // A field up to the limit is whole; a longer one shows its head, its tail and how much is hidden, never a silent cut.
+  const long = 'H'.repeat(HEAD) + 'm'.repeat(5000) + 'T'.repeat(TAIL);
+  assert.equal(cut('x'.repeat(FIELD_MAX)), null);
+  assert.deepEqual(cut(long), { head: 'H'.repeat(HEAD), tail: 'T'.repeat(TAIL), hidden: 5000 });
+  const c = card({ payload: { command: long, short: 'echo  hi\n' } });
+  const html = draw(c);
+  assert.ok(html.includes('H'.repeat(HEAD)) && html.includes('T'.repeat(TAIL)) && !html.includes('m'.repeat(5000)));
+  assert.match(html, /\[… 5,000 characters hidden …\]/);
+  assert.match(html, /<button[^>]*>Show all \(5,900 characters\)<\/button>/);
+  assert.ok(html.includes('<span>echo</span><span class="ws-mark" title="2 spaces">␠×2</span><span>hi</span>'), html);
+  assert.ok(html.includes('<span class="ws-mark" title="a line end">⏎</span>'));
+  // Opened, the whole field is drawn.
+  assert.ok(draw(c, { open: { command: true } }).includes('m'.repeat(5000)));
+  // The hash itself is drawn whole.
+  assert.ok(html.includes(H));
+});
+
+test('spec 138a AC-5 buttons ignore input for 500 ms after draw and layout change, and Allow is not focused', () => {
+  let t = 1000;
+  const g = new ClickGuard(() => t);
+  g.relayout('a');
+  assert.equal(GUARD_MS, 500);
+  t = 1499; assert.equal(g.accepts(), false, 'just drawn');
+  t = 1500; assert.equal(g.accepts(), true);
+  g.relayout('a'); t = 1600; assert.equal(g.accepts(), true, 'the same layout drawn again does not wait');
+  g.relayout('b'); t = 2099; assert.equal(g.accepts(), false, 'a layout change waits again');
+  t = 2100; assert.equal(g.accepts(), true);
+  g.moved(); t = 2101; assert.equal(g.accepts(), false, 'a resized window waits again');
+  assert.equal(g.wait(), 499);
+  // While the guard holds, the buttons say so; nothing has the focus when the card is drawn, and nothing asks for it.
+  const waiting = draw(card(), { armed: false });
+  for (const m of waiting.matchAll(/<button[^>]*>(Allow[^<]*|Deny)<\/button>/g)) assert.match(m[0], /aria-disabled="true"[^>]*data-guard="wait"/, m[0]);
+  const ready = draw(card());
+  assert.ok(!/aria-disabled/.test(ready.split('class="answers"')[1] ?? ''), 'armed: the buttons take a click');
+  for (const html of [waiting, ready]) assert.ok(!/autofocus/i.test(html), 'no autofocus');
+  const src = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
+  assert.ok(!/autoFocus|\.focus\(/.test(src), 'the card view never moves the focus');
+  // A click goes through the guard before anything is sent.
+  assert.match(src, /const send = \(d: Decision\) => \{\n\s+if \([^)]*!guard\.current\?\.accepts\(\)/);
+  // The card is opened by a click only, and the list it is opened from never reorders: oldest first.
+  for (const file of ['../src/App.tsx', '../src/screens/Activity.tsx']) {
+    const s = readFileSync(new URL(file, import.meta.url), 'utf8');
+    for (const m of s.matchAll(/\b(openCard|setCard)\(([^)]*)\)/g)) {
+      const line = s.slice(s.lastIndexOf('\n', m.index) + 1, s.indexOf('\n', m.index));
+      assert.ok(m[2] === 'null' || /onClick=\{\(\) => openCard\(|openCard=\{\(id\) => setCard\(id\)\}/.test(line), `${file}: ${line.trim()}`);
+    }
+  }
+});
+
+test('spec 138a AC-5 an older daemon shows update needed and no buttons', () => {
+  // The daemon answers `app.approval_resolve` as a daemon without it does: unknown, or listed under no grant.
+  assert.deepEqual(refusedOf(new Error('the daemon refused (-32601): unknown method')), { kind: 'old-daemon' });
+  assert.deepEqual(refusedOf(new Error('the daemon refused (-32003): `app.approval_resolve` is listed under no grant of the app socket')), { kind: 'old-daemon' });
+  assert.equal(ability(paired, 'app', true), 'old-daemon');
+  for (const html of [draw(card(), { can: 'old-daemon' }), draw(card(), { outcome: { kind: 'old-daemon' } })]) {
+    assert.deepEqual(answerButtons(html), []);
+    assert.match(html, /The daemon must be updated to answer cards from the app/);
+  }
+  // Without the grant, unpaired, or not connected: no buttons either, and why.
+  assert.equal(ability({ ...paired, grants: ['read'] }, 'app', false), 'no-grant');
+  assert.equal(ability({ ...paired, paired: null }, 'app', false), 'read-only');
+  assert.equal(ability({ ...paired, connected: false }, 'app', false), 'not-connected');
+  assert.equal(ability(paired, 'fixture', false), 'sample');
+  assert.equal(ability(paired, 'app', false), 'answer');
+  const lacks = draw(card(), { can: 'no-grant' });
+  assert.deepEqual(answerButtons(lacks), []);
+  assert.match(lacks, /delphi app grant app-0a1b2c answer/);
+});
+
+test('spec 138a the card offers every answer the console offers, Allow similar and Allow for this session on Amber only, with the pattern shown first', () => {
+  assert.deepEqual(offered(card()), ['allow', 'allow_similar', 'allow_session', 'deny']);
+  assert.deepEqual(offered(card({ session_allowed: false })), ['allow', 'allow_similar', 'deny']);
+  assert.deepEqual(offered(card({ tier: 'red' })), ['allow', 'deny'], 'Red: allow or deny');
+  assert.deepEqual(offered(card({ tier: 'red', similar_allowed: true, session_allowed: true })), ['allow', 'deny'], 'never on Red, whatever the flags say');
+  assert.deepEqual(offered(card({ similar_allowed: false, session_allowed: false })), ['allow', 'deny']);
+  const html = draw(card({ pattern: 'shell cargo  test *' }));
+  assert.deepEqual(answerButtons(html), ['Allow', 'Allow similar', 'Allow for this session', 'Deny']);
+  // The daemon-built pattern is drawn beside the buttons it applies to, before any click.
+  assert.match(html, /Allow similar<\/button><span class="covers">for the rest of this task, it allows: <span class="mono"><span>shell cargo<\/span><span class="ws-mark" title="2 spaces">␠×2<\/span><span>test \*<\/span>/);
+  assert.match(html, /Allow for this session<\/button><span class="covers">until the daemon stops, it allows: /);
+  assert.deepEqual(answerButtons(draw(card({ tier: 'red' }))), ['Allow', 'Deny']);
+  // An answer is the card's ids, the answer, and for a denial the typed reason as one bounded line; never a pattern or card text.
+  const c = card({ summary: 'do it', pattern: 'shell *' });
+  for (const d of ['allow', 'allow_similar', 'allow_session'] as Decision[]) assert.deepEqual(answerArg(c, d, 'typed'), { approval_id: c.approval_id, workspace: c.workspace, payload_blake3: H, decision: d });
+  assert.deepEqual(answerArg(c, 'deny', '  not\nnow '), { approval_id: c.approval_id, workspace: c.workspace, payload_blake3: H, decision: 'deny', reason: 'not now' });
+  assert.equal(Array.from(answerArg(c, 'deny', 'x'.repeat(900)).reason!).length, 500);
+  assert.deepEqual(answerArg(c, 'deny', '   '), { approval_id: c.approval_id, workspace: c.workspace, payload_blake3: H, decision: 'deny' });
+  // A card that is not of the daemon's shape is not drawn at all.
+  assert.deepEqual(cardsOf([raw({ payload_blake3: 'short' }), raw({ approval_id: 7 }), 'x', null]), []);
+});
+
+test('spec 138a the outcome is shown from the reply, in words', () => {
+  assert.deepEqual(outcomeOf({ approval_id: 'ap_1', resolution: 'approved', similar: false, by: 'app:app-0a1b2c' }, 'allow'), { kind: 'committed', words: 'Allowed.' });
+  assert.deepEqual(outcomeOf({ resolution: 'denied' }, 'deny'), { kind: 'committed', words: 'Denied.' });
+  assert.match((outcomeOf({ resolution: 'approved' }, 'allow_session') as { words: string }).words, /rest of this session/);
+  const w = (e: string) => (refusedOf(new Error(e)) as { words: string }).words;
+  assert.equal(w('the daemon refused (-32004): already answered by timeout: TimedOut'), 'Refused: the card expired.');
+  assert.equal(w('the daemon refused (-32004): already answered by console-3: Approved { similar: false }'), 'Refused: it was answered elsewhere, by console-3.');
+  assert.equal(w('the daemon refused (-32602): the answer\'s payload_blake3 does not match the payload shown'), 'Refused: the action changed since this card was drawn.');
+  assert.match(w('the daemon refused (-32004): no such pending approval'), /no longer waiting/);
+  assert.equal(refusedOf(new Error('not connected to the daemon')).kind, 'not-connected');
+  // What is drawn of a refusal is text.
+  const html = draw(card(), { outcome: refusedOf(new Error('the daemon refused (-32000): <img src=x onerror=alert(1)>')) });
+  assert.ok(!html.includes('<img') && html.includes('&lt;img'));
+  assert.deepEqual(answerButtons(html), [], 'an ended card offers no answer');
+  // Answered elsewhere while open: said, by whom, and no buttons.
+  const elsewhere = draw(card(), { elsewhere: { by: 'console-3', resolution: 'approved' } });
+  assert.match(elsewhere, /Answered elsewhere: <span>approved<\/span>, by <span>console-3<\/span>/);
+  assert.deepEqual(answerButtons(elsewhere), []);
+  assert.equal(deadlineWords(0, 0, true, String), 'no deadline given');
+});
+
+test('spec 138a the sample bridge lists its waiting cards and answers none', async () => {
+  const b = await fixtureBridge();
+  const cards = cardsOf(await b.approvals());
+  assert.ok(cards.length >= 1 && cards.every((c) => c.payload_blake3.length === 64));
+  await assert.rejects(b.answer(answerArg(cards[0]!, 'allow', '')), /sample data/);
+});

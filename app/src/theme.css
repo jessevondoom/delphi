@@ -290,6 +290,31 @@ details.card > summary { cursor: pointer; }
 .ws-footer { font-size: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
 @media (prefers-reduced-motion: reduce) { .start *, .switcher *, .where-btn, .where-btn *, .ws-list * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
+/* The card view (spec 138a §2.2). Nothing here moves, so there is nothing for reduce motion to still;
+   the deadline's time left is text the view replaces once a second, and only when motion is allowed. */
+.answer-card { max-width: 880px; }
+.answer-card.tier-red { border-color: color-mix(in srgb, var(--warn-fg) 45%, var(--panel)); }
+.card-why { font-size: 13px; }
+.card-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.card-facts dt { color: var(--muted); }
+.card-facts dd { margin: 0; overflow-wrap: anywhere; }
+.args { display: flex; flex-direction: column; gap: 8px; }
+.arg-name { font-weight: 600; color: var(--text); }
+.arg-value { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.arg-cut { display: inline-block; margin: 2px 4px; padding: 0 6px; border-radius: 4px; background: var(--warn-bg); color: var(--warn-fg); font-family: system-ui, sans-serif; font-size: 12px; }
+.ws-mark { display: inline-block; margin: 0 1px; padding: 0 3px; border-radius: 3px; background: var(--note-bg); color: var(--note-fg); font-size: 11px; line-height: 1.4; user-select: none; }
+.hash { font-size: 12px; overflow-wrap: anywhere; }
+.quoted { margin: 0; padding: 6px 10px; border-left: 3px solid var(--line2); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text2); }
+.answers { display: flex; flex-direction: column; gap: 10px; }
+.answer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.answer.deny { align-items: flex-end; }
+.answer .covers { font-size: 12px; color: var(--text2); overflow-wrap: anywhere; }
+.reason { display: flex; flex-direction: column; gap: 4px; flex: 1 1 260px; }
+.reason input { min-height: 36px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line2); background: var(--inset); color: var(--text); font: inherit; }
+.btn[aria-disabled='true'] { opacity: .55; cursor: default; }
+.outcome { font-weight: 600; }
+.cannot { font-size: 13px; }
+
 @media print {
   .titlebar, .menu, .aside, .no-print, .passage-notes { display: none !important; }
   html, body, #root { height: auto; }
