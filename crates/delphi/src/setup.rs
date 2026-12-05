@@ -948,8 +948,16 @@ mod tests {
         Opts { home: t.join("home"), cwd: proj.to_path_buf(), workspace: None, yes: false, check: false }
     }
 
+    /// The one workspace setup made or used under `t/home`. `workspaces/` also holds the registry lock (`.projects.lock`, `specs/058`
+    /// §23.2 R6) once a write has taken it, so the workspace is the one directory there, not the first entry of any kind.
+    fn ws_of(t: &Path) -> PathBuf {
+        let dirs: Vec<PathBuf> = std::fs::read_dir(t.join("home/workspaces")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()).collect();
+        assert_eq!(dirs.len(), 1, "{dirs:?}");
+        dirs.into_iter().next().unwrap()
+    }
+
     fn config(t: &Path) -> String {
-        let ws = std::fs::read_dir(t.join("home/workspaces")).unwrap().next().unwrap().unwrap().path();
+        let ws = ws_of(t);
         std::fs::read_to_string(ws.join("config.toml")).unwrap()
     }
 
@@ -1076,7 +1084,7 @@ mod tests {
         assert!(cfg.contains("# DELPHI WORKSPACE CONFIGURATION TEMPLATE"), "the operator's comments survive the edit");
         assert!(env.stored.borrow().is_empty(), "subscriptions need no secret");
         // The access change really is ratified: the daemon's effective config sees the endpoints.
-        let ws = t.path().join("home/workspaces").read_dir().unwrap().next().unwrap().unwrap().path();
+        let ws = ws_of(t.path());
         let (eff, _) = delphi_engine::boot::effective_config(&ws, &cfg).unwrap();
         assert!(eff.contains("claude-sub") && eff.contains("agy-sub"));
         // Nothing was written into the project.
@@ -1314,7 +1322,7 @@ mod tests {
         ui.yes = VecDeque::from([true, true, false, false, false, true, false]);
         let out = run(&mut ui, &env, &o).unwrap();
         assert!(!out.ratified);
-        let ws = t.path().join("home/workspaces").read_dir().unwrap().next().unwrap().unwrap().path();
+        let ws = ws_of(t.path());
         let (eff, notices) = delphi_engine::boot::effective_config(&ws, &config(t.path())).unwrap();
         assert!(!eff.contains("claude-sub"), "an unratified endpoint is not active");
         assert!(notices.iter().any(|n| n.contains("ratif")));
