@@ -702,7 +702,7 @@ Including untrusted *sources* needs no change, since §7.5 already includes them
 
 1. **S1's measure.** Re-run `r-t_0004`'s question at survey depth on the operator's install. Before S1 the run spent 9 of 15 steps on failed fetches and covered 2 of 4 sub-questions. Record the same figures after S1: steps on failed fetches, sub-questions covered and claims kept. S2 starts only when the operator has seen them.
 2. **Stop rule for triage.** After 30 days or 20 answered cards, whichever comes first, the digest shows the mix of answers. If more than 90% are "trust this source", or fewer than 5 cards were answered, the operator decides whether triage continues.
-3. A fixture run has three search rows from one host, and the first fetch returns 403. The run spends one step on that host, keeps the other two rows as leads, and its status shows `fetch_failed: 1` with the host's reason.
+3. A fixture run has three search rows from one host, and the first fetch returns 429. The run spends one step on that host, keeps the other two rows as leads, and its status shows `fetch_failed: 1` with the host and its reason under `skipped_hosts`. With 403 instead, the run tries one more row from the host before it stops (R1).
 4. A row the gate turns away before the network is recorded as `refused`. A fetch that went out and failed is recorded as `fetch_failed`. The status keeps the two apart.
 5. A daemon run keeps pages from an untrusted host seen in two runs. It raises one `source` card, with three choices and counts computed by code. No title, snippet or quote appears on the card, even when the page title contains instructions.
 6. **Trust this source**, answered in the app, adds exactly one entry with `fetch = "observed"` and one log line. In the next job, the host counts as a trusted origin. A model-written URL on that host that no search returned is still refused.
@@ -818,7 +818,17 @@ Including untrusted *sources* needs no change, since §7.5 already includes them
 
 This reverses OD-6 and the deferral of D2. D3 stays deferred. The red-team read that §20.6 required for D1 is now a **gate on S5 and S6**: their design is read by another model family, with the full text, before either is built.
 
-**D1a. Recall through search (S5).**
+**D1a. Recall through search: FOLDED INTO S6 (operator, 2026-12-05: "fold s5 into s6").** The second-family read `t_0008` found a P0 in the autonomous design below: the recall query is egress the model controls. So **the scout never sends a recall query on its own.**
+
+- **Proposals go on the card.** The scout *proposes* recall queries (a title and a host, built by the daemon as described below) on the same `fetch_request` card as its proposed URLs.
+- **One combined list.** Up to 10 items in total, URLs and queries together, each marked as which it is.
+- **What a query item shows.** The exact query string the daemon would send, and the search provider it would go to.
+- **Opt-in.** Every item starts unticked, as for URLs.
+- **What approval does.** An approved query is sent **once**, by the continuation, to the provider shown. Its results enter **that continuation's** observed set only, with provenance `operator-query:<card id>`.
+- **One more step.** A recall result is fetched only if it also passes the S6 rules. Its URLs go on the next card for the operator, unless the host is trusted.
+- **S5 is removed as a separate slice.**
+
+The autonomous design below is kept as the record of what the review rejected.
 - **The scout names a page; the daemon writes the query.** The scout may ask for a page it remembers by naming a **title and a host**, never a URL. The daemon builds the query:
   - the title, capped at 120 characters, letters, digits, spaces and basic punctuation only, inside quotes;
   - plus `site:<host>`, with the host canonicalised and refused if it is a public suffix or an IP address.
@@ -827,7 +837,7 @@ This reverses OD-6 and the deferral of D2. D3 stays deferred. The red-team read 
 - **No other way in.** A URL the recall search returns enters the observed set like any search result. Nothing else does.
 
 **D1b. Operator-approved URLs (S6).**
-- **The card.** At the end of a run, the URLs the scout asked for that no search returned (today listed as `not_observed`) are offered on one card of kind `fetch_request`, at most 10 URLs. Each URL is shown in full and in ASCII. Any URL with a query string, a fragment, or a path over 120 characters is marked and unticked by default. The card carries no page text.
+- **The card.** At the end of a run, the URLs the scout asked for that no search returned (today listed as `not_observed`) are offered on one card of kind `fetch_request`, at most 10 URLs. Each URL is shown in full and in ASCII. **Every URL starts unticked.** Any URL with a query string, a fragment, or a path over 120 characters is also marked. The card carries no page text.
 - **Approving.** The operator ticks the URLs to fetch. Answering follows R7: an operator keystroke only, bound to the card and to the exact URL list, single-use.
 - **The answer is typed, not free text.**
   - Its shape is `{"choice": "approve", "selected": [<index>, …]}`: the indices of the ticked URLs in the card's snapshot list, in ascending order. `{"choice": "decline"}` declines.
@@ -835,11 +845,12 @@ This reverses OD-6 and the deferral of D2. D3 stays deferred. The red-team read 
   - The daemon checks three things: the hash matches the snapshot, every index is in range, and no index repeats. A selection that fails a check is refused whole.
   - The card's payload carries both forms of each URL's host, raw and punycode, so the app's inert rendering (138a A2) can show both.
 - **Per-kind answers, checked by the daemon.** Today `app.approval_resolve` accepts only the fixed words allow / allow_similar / allow_session / deny. This amendment's slices make the daemon accept an answer schema for each card kind, checked in `resolve_bound`:
-  - `source` cards answer `{"choice": "trust" | "reject" | "not_now"}`. This lands with S2.
+  - `source` cards answer `{"choice": "trust", "kind": "<kind>"}`, `{"choice": "reject"}` or `{"choice": "not_now"}`. This lands with S2.
+    - `kind` is required with `trust` and must be one of 028 §10.3's closed list; the daemon refuses any other value. There is no default, so the app shows the list with nothing preselected (R5).
   - `fetch_request` cards use the shape above. This lands with S6.
 
   An answer whose kind or shape does not match its card is refused whole. These daemon changes belong to this amendment. The app's 138a slice only draws the card and sends the answer.
-- **The continuation.** Approval starts a continuation of the run (`topic_id`) whose observed set gains exactly the ticked URLs, each with provenance `operator:<card id>`. Each approved URL is fetched once, by the §20.9 P1 1 network check. A redirect is followed only to the same host.
+- **The continuation.** Approval starts a continuation of the run (`topic_id`) whose observed set gains exactly the ticked URLs, each with provenance `operator:<card id>`. Each approved URL is fetched once, by the §20.9 P1 1 network check. No redirect is followed (`t_0008`).
 - **The rest.** Nothing is remembered beyond that continuation. A URL that was not ticked is never fetched.
 
 **D2. Trusted hosts in the org bundle (S7).**
@@ -862,4 +873,21 @@ This reverses OD-6 and the deferral of D2. D3 stays deferred. The red-team read 
 | A1-S6 | D1b: the `fetch_request` card, the continuation with an observed set the operator approved; the app part through 138a | 8-11 h |
 | A1-S7 | D2: `sources/trusted-hosts.toml` in the bundle (schema, validate, authoring), the org tier in `trusted.rs`, precedence and display | 10-14 h |
 
-**Order.** S5 and S6 come after S1. Each waits for its red-team read, and S6 also waits for S3's answer channel. S7 comes after S3, since it reuses R5's host rules and the observed-only fetch. The whole plan, with hours, gates and the machine-load rule, is in `missions/2026-12-05-098-a1-build/build-plan.md`.
+**Order (revised 2026-12-05: S5 folded into S6).** A1-S5 is withdrawn; S6 carries recall queries as card items, adding about 3-4 h (11-15 h in all). Originally: S5 and S6 come after S1. Each waits for its red-team read, and S6 also waits for S3's answer channel. S7 comes after S3, since it reuses R5's host rules and the observed-only fetch. The whole plan, with hours, gates and the machine-load rule, is in `missions/2026-12-05-098-a1-build/build-plan.md`.
+
+**Second-family read of §20.10 (`ask_family` `t_0008`, 2026-12-05, gpt-6.2-sol, full §20.2 and §20.10 text).**
+
+- **S5: P0.** The recall query is outbound text, and the scout controls it. A scout that has read private knowledge-base text could encode it, transformed, in the title or the host. The 120-character cap limits how much leaks, not whether it leaks, and a literal-match filter misses transformed text. The provider's results can also be steered by the query.
+  - **The read's fixes:**
+    - recall runs in a public-only stage that never sees private text; or
+    - the operator approves the exact query and provider before anything is sent.
+  - **Acceptance criterion 13 needs a no-egress test:** synthetic private markers, and a provider that records every query it receives.
+  - **Status:** resolved. The operator folded S5 into S6, so a recall query is sent only after the operator approves that exact query. The no-egress test becomes S6's: the recording provider receives nothing before approval, and exactly the approved query after it.
+- **S6: no P0**, provided an operator-only gate fails closed before any network activity. Its P1s are build requirements for S6:
+  - **Every URL is opt-in.** It starts unticked, as written above.
+  - **The real destination is shown.** The full request target is shown inertly, with the registrable domain prominent, and the card says the list was influenced by the model and the pages. Ambiguous URLs are refused.
+  - **Redirects are off.** S6 follows no redirect, not even to the same host: a same-host redirect can still request a target the operator did not approve. This replaces "a redirect is followed only to the same host" above.
+  - **The answer is bound tightly.** It is bound to the card kind and id, the continuation, and the ordered, immutable list of validated targets. The card renders that same snapshot, and the fetch uses it. Approval is consumed atomically, and each selected URL gets a one-shot grant.
+  - **A grant never becomes reusable.** It stays out of observed-set restoration (`research_observed.rs` restores earlier session URLs as `search:earlier`). Neither a restart nor a later run can turn it into search provenance or a reusable permission.
+  - **Tests:** timeout, stale or concurrent replay, wrong card or kind, a reordered snapshot, malformed indices, and a mismatch between what was shown and what is sent. Unselected targets receive zero requests.
+- **P2.** Recall decisions are logged as counts and provenance only. Raw query text is not kept by default.

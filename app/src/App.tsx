@@ -258,7 +258,7 @@ export function App() {
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} />
         ) : prefs.screen === 'work' ? (
-          <Work bridge={bridge} state={state} cards={cards} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} openCard={(id) => setCard(id)} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
+          <Work bridge={bridge} state={state} cards={cards} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} openCard={(id) => setCard(id)} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
         ) : prefs.screen === 'council' ? (
           <Council key={council} info={info} state={state} events={events} light={light} pick={council} />
         ) : prefs.screen === 'knowledge' ? (

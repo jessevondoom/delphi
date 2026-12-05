@@ -32,6 +32,7 @@ pub mod provenance;
 pub mod provenance_record;
 pub mod proto;
 pub mod redact;
+pub mod registry_lock;
 pub mod research;
 pub mod seat;
 pub mod server;

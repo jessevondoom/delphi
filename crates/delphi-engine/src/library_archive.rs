@@ -182,12 +182,14 @@ impl Library {
     }
 
     /// A research run found the page at `url` gone (`specs/119` §4: "on for sources a claim rests on; the run asks for the copy"):
-    /// `error` is the fetcher's word for it, and only `http status 404` or `410` is gone. When the library holds that address as a source
+    /// `error` is the fetcher's word for it: `http status 404` or `410` is gone, and since `specs/098` §20.3 R3 a publisher that blocks the
+    /// fetch (`http status 401`, `403` or `429`) is treated the same way, since the page cannot be read either. When the library holds that address as a source
     /// a claim rests on (`cited_by`), it looks for an archived copy exactly as a re-check would ([`Library::add_archived_copy`] with
     /// `automatic`, so `[research] archive_fallback` must be on, and a private source, a purged one and one whose text is held send
     /// nothing). Returns the source id when a copy was kept.
     pub async fn archive_gone_page(&self, policy: &FetchPolicy, cfg: &ArchiveConfig, url: &str, error: &str, budgets: &Budgets) -> Option<String> {
-        let gone = error.trim_end().ends_with("http status 404") || error.trim_end().ends_with("http status 410");
+        let e = error.trim_end();
+        let gone = ["http status 404", "http status 410", "http status 401", "http status 403", "http status 429"].iter().any(|w| e.ends_with(w));
         if !cfg.enabled || !gone {
             return None;
         }
@@ -450,6 +452,7 @@ mod tests {
         m["cited_by"] = json!(["c-000000000001"]);
         std::fs::write(l.source_dir(&id).join("meta.json"), m.to_string()).unwrap();
         assert_eq!(gone(&l, &cfg, "network error or timeout"), None, "a page that did not answer is not gone");
+        assert_eq!(gone(&l, &cfg, "http status 500"), None, "a server error is not a block");
         cfg.enabled = false;
         assert_eq!(gone(&l, &cfg, "http status 410"), None, "off looks for nothing");
         assert!(seen.lock().unwrap().is_empty(), "nothing was sent so far");
@@ -457,6 +460,26 @@ mod tests {
         assert_eq!(gone(&l, &cfg, "http status 410"), Some(id.clone()));
         assert!(seen.lock().unwrap().iter().any(|p| p.starts_with("/wayback/available")));
         assert!(l.read_meta(&id).unwrap()["archived_copy"].is_object());
+    }
+
+    /// `specs/098` §20.3 R3: a publisher that blocks the fetch (401, 403, 429) asks for the archived copy of a cited page, as a page
+    /// gone does; still only with the switch on.
+    #[test]
+    fn a_cited_page_a_publisher_blocks_is_looked_up_like_a_page_gone() {
+        for code in ["401", "403", "429"] {
+            let (d, l) = lib();
+            let id = pointer_source(&l, d.path(), false);
+            let mut m = l.read_meta(&id).unwrap();
+            m["cited_by"] = json!(["c-000000000001"]);
+            std::fs::write(l.source_dir(&id).join("meta.json"), m.to_string()).unwrap();
+            let (_, seen, policy, mut cfg) = archive(true);
+            let e = format!("http status {code}");
+            cfg.enabled = false;
+            assert_eq!(rt().block_on(l.archive_gone_page(&policy, &cfg, "https://old.example.org/harbour", &e, &Budgets::default())), None, "{code}: off");
+            assert!(seen.lock().unwrap().is_empty());
+            cfg.enabled = true;
+            assert_eq!(rt().block_on(l.archive_gone_page(&policy, &cfg, "https://old.example.org/harbour", &e, &Budgets::default())), Some(id.clone()), "{code}");
+        }
     }
 
     #[test]

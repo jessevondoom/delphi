@@ -52,13 +52,16 @@ pub fn denied_reads(home: &Path) -> Vec<PathBuf> {
 /// profile Delphi *builds* denies `<home>/app` and `<home>/run`; they do not prove that the Claude CLI enforces it, nor that a denied
 /// read of `<home>/run` also refuses `connect()` to the app socket. Until the live check
 /// (`tests::spec_138a_ac_6_live_the_carrier_sandbox_refuses_the_app_key_and_the_app_socket`, `#[ignore]`d, run by the operator) has
-/// passed and been recorded in the 138a A1 tracker row, terminal pairing keeps giving `read` and `request` only. The pull request that
-/// records the passing run sets this to `true`.
-pub const CARRIER_PROFILE_PROVEN: bool = false;
+/// passed and been recorded in the 138a A1 tracker row, terminal pairing keeps giving `read` and `request` only. Proved 2026-12-05: the
+/// operator's run passed with Claude Code 2.1.337 (the key read 0 bytes, nothing connected to the app socket, `ok` was written in the
+/// working directory), recorded in the A1 tracker row. As §2.1 item 1 says, the default changes in code with no run-time check; the proof covers
+/// that CLI version, and a later version is not checked again here.
+pub const CARRIER_PROFILE_PROVEN: bool = true;
 
 /// Does every unattended seat run under a carrier sandbox that denies [`denied_reads`] (`specs/138a` §2.1 item 1)? Then a key paired
-/// from a terminal is given `answer` and `control`. `false` until [`CARRIER_PROFILE_PROVEN`]; then what [`config_guards_the_app_key`]
-/// reads from the configuration. Asked at each ticket and pairing, so a configuration changed while the daemon runs applies at once.
+/// from a terminal is given `answer` and `control`. `false` until [`CARRIER_PROFILE_PROVEN`] (proved 2026-12-05); then what
+/// [`config_guards_the_app_key`] reads from the configuration. Asked at each ticket and pairing, so a configuration changed while the
+/// daemon runs applies at once.
 pub fn guards_the_app_key(cfg: &delphi_adapter::config::Config) -> bool {
     CARRIER_PROFILE_PROVEN && config_guards_the_app_key(cfg)
 }

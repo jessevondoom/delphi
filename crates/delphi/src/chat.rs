@@ -1,4 +1,4 @@
-//! `delphi chat`: the operator's console (`specs/005` §3).
+//! `delphi chat`: the operator's console (`specs/005` §3), the line-mode terminal interface of `specs/146` §2.2.
 //!
 //! A line-oriented REPL over two connections to the workspace daemon: one streams events and live
 //! frames and prints them as they arrive, the other carries the operator's commands. Every prompt
@@ -6,6 +6,10 @@
 //! adjust the daemon. Approval cards follow the spec: the answer is bound to the exact payload shown
 //! (`approval.resolve` carries its blake3), a card never captures what you were typing (answers are
 //! explicit `/y /a /s /n /d`), and answers in the first 300 ms after a card appears are ignored.
+//!
+//! In line mode (`specs/146` §2.2) it prints whole lines only: no cursor movement, no redraw, no colour and no animation. A card
+//! is followed by one prompt line (`allow? [y/N] …`) that a bare `y`, `n` or empty line answers; any other line is a line. Standard
+//! input that is not a terminal answers no card at all (OD-4). `/stop` and Ctrl+C stop this console's running tasks.
 
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -64,6 +68,10 @@ pub enum Input {
     Quarantine(String),
     /// `/unquarantine <role>`: unquarantine an agent (`specs/063` §3.2).
     Unquarantine(String),
+    /// `/stop`: cancel this console's running tasks (`specs/146` §2.2 item 3).
+    Stop,
+    /// `/reduce-motion`: accepted; nothing in `delphi chat` moves (`specs/146` §2.2 item 9).
+    ReduceMotion,
     Unknown(String),
 }
 
@@ -108,6 +116,8 @@ pub fn parse_input(line: &str) -> Input {
             // Retired with the terminal narrator (`specs/111` §10).
             "narrator" | "observe" | "visualize" => Input::Unknown("the terminal narrator is retired: the desktop app shows the team, a council, the knowledge base and what was produced (docs/guides/desktop-app.md)".into()),
             "more" => Input::More,
+            "stop" => Input::Stop,
+            "reduce-motion" => Input::ReduceMotion,
             "decisions" => Input::Decisions(rest.iter().map(|s| s.to_string()).collect()),
             "timer" | "timers" => Input::Timer(rest.iter().map(|s| s.to_string()).collect()),
             "merge" => match rest.first() {
@@ -235,10 +245,22 @@ fn help_text(list: &[Value]) -> String {
     out.trim_end().to_string()
 }
 
+/// Commands of `delphi chat` alone (`specs/146` §2.2 items 3 and 9), kept here rather than in the shared list the frozen
+/// full-screen console reads: `(name, description)`.
+const CHAT_ONLY: &[(&str, &str)] = &[
+    ("/stop", "stop this console's running tasks (Ctrl+C does the same while a task runs; twice at idle leaves)"),
+    ("/reduce-motion", "accepted: nothing in delphi chat moves, so there is nothing to reduce"),
+];
+
 /// The help every Rust console prints for `/help` and `?`.
 pub fn help() -> &'static str {
     static HELP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    HELP.get_or_init(|| help_text(&serde_json::from_str::<Vec<Value>>(COMMANDS_JSON).expect("ui/src/commands.json is valid JSON")))
+    HELP.get_or_init(|| {
+        let mut list = serde_json::from_str::<Vec<Value>>(COMMANDS_JSON).expect("ui/src/commands.json is valid JSON");
+        list.retain(|c| !CHAT_ONLY.iter().any(|(n, _)| c["name"] == *n));
+        list.extend(CHAT_ONLY.iter().map(|(n, d)| json!({"name": n, "desc": d, "rust": true})));
+        help_text(&list)
+    })
 }
 
 /// A pending approval card as the console tracks it.
@@ -250,12 +272,36 @@ pub struct Card {
     pub payload_blake3: String,
     pub tier: String,
     pub payload: Value,
+    /// When the card was last shown as the one being answered: the focus guard counts from here.
     pub rendered_at: Instant,
+    /// The tool, the daemon-built pattern `a` and `s` would allow, and whether the daemon offers them (`similar_allowed`,
+    /// `session_allowed`; a card from an older daemon without them offers `a` for a non-Red card only, as before).
+    pub tool: String,
+    pub pattern: String,
+    pub similar_allowed: bool,
+    pub session_allowed: bool,
+    /// The card as the daemon sent it, and who asked, to show it again when it comes to the front of the queue.
+    pub event: Value,
+    pub who: String,
 }
 
 impl Card {
     pub fn from_event(payload: &Value, now: Instant) -> Card {
-        Card { approval_id: payload["approval_id"].as_str().unwrap_or("").into(), workspace: payload["workspace"].as_str().unwrap_or("").into(), payload_blake3: payload["payload_blake3"].as_str().unwrap_or("").into(), tier: payload["tier"].as_str().unwrap_or("amber").into(), payload: payload["payload"].clone(), rendered_at: now }
+        let tier = payload["tier"].as_str().unwrap_or("amber").to_string();
+        Card {
+            approval_id: payload["approval_id"].as_str().unwrap_or("").into(),
+            workspace: payload["workspace"].as_str().unwrap_or("").into(),
+            payload_blake3: payload["payload_blake3"].as_str().unwrap_or("").into(),
+            payload: payload["payload"].clone(),
+            rendered_at: now,
+            tool: payload["tool"].as_str().unwrap_or("?").into(),
+            pattern: payload["pattern"].as_str().unwrap_or("").into(),
+            similar_allowed: payload["similar_allowed"].as_bool().unwrap_or(tier != "red") && tier != "red",
+            session_allowed: payload["session_allowed"].as_bool().unwrap_or(false) && tier != "red",
+            event: payload.clone(),
+            who: payload["role"].as_str().unwrap_or("agent").into(),
+            tier,
+        }
     }
 
     /// The focus guard: refuse answers that arrive too soon after the card appeared.
@@ -269,22 +315,329 @@ impl Card {
     }
 }
 
-pub fn render_card(e: &Value, who: &str) -> String {
-    let tier = e["tier"].as_str().unwrap_or("amber");
-    let badge = if tier == "red" { "RED — never auto-approved" } else { "amber" };
-    let mut s = format!("\n── approval needed [{}] · {} · {}\n", badge, who, e["tool"].as_str().unwrap_or("?"));
-    s.push_str(&format!("  {}\n", e["summary"].as_str().unwrap_or("")));
-    if let Some(preview) = e["payload"]["preview"].as_str() {
-        for l in preview.lines().take(6) {
-            s.push_str(&format!("    {}\n", l.chars().take(100).collect::<String>()));
+/// Card text from the daemon (summaries carry a model's arguments) on one line: line breaks and tabs are shown escaped,
+/// zero-width and directional marks as `\u{…}`, other control characters are dropped, and anything past `max` characters is cut
+/// with a visible count. So the text cannot draw a second card or prompt inside the real one.
+pub fn flat(s: &str, max: usize) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push(' '),
+            '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{feff}' | '\u{061c}' =>out.push_str(&format!("\\u{{{:04x}}}", c as u32)),
+            c => out.push(c),
         }
     }
-    let mut similar = if tier == "red" { String::new() } else { " · /a allow similar this task".to_string() };
-    if e["session_allowed"].as_bool().unwrap_or(false) {
-        similar.push_str(" · /s allow similar this session");
+    let out = delphi_engine::observe::sanitize(&out);
+    let n = out.chars().count();
+    if n <= max {
+        return out;
     }
-    s.push_str(&format!("  /y approve once{} · /n reject · /d view all   (id {}, expires in {}s)\n", similar, e["approval_id"].as_str().unwrap_or("?"), e["timeout_secs"].as_u64().unwrap_or(0)));
+    format!("{}… ({} more, d = details)", out.chars().take(max).collect::<String>(), n - max)
+}
+
+/// The one prompt line printed under a card in line mode (`specs/146` §2.2 item 5): it names the tool and the card, and offers
+/// `a` and `s` only when the daemon does, with the pattern each would allow.
+pub fn card_prompt(card: &Card) -> String {
+    let mut offers = Vec::new();
+    let pattern = flat(&card.pattern, 60);
+    if card.similar_allowed {
+        offers.push(format!("a = all \"{pattern}\" this task"));
+    }
+    if card.session_allowed {
+        offers.push(format!("s = all \"{pattern}\" this session"));
+    }
+    offers.push("d = details".into());
+    format!("allow {} ({})? [y/N]  {}", flat(&card.tool, 40), flat(&card.approval_id, 40), offers.join(", "))
+}
+
+/// What is printed under a card instead of the prompt when standard input is not a terminal (`specs/146` OD-4).
+pub const NO_ANSWER_FROM_A_PIPE: &str = "answer it in the app, or run delphi chat at a terminal";
+
+/// A line typed while a card waits (`specs/146` §2.2 item 5): `y`/`yes` allow, `n`/`no`/an empty line deny (the safe default),
+/// `a`, `s` and `d` as offered; the slash forms parse as always. Any other line is an ordinary line, not an answer.
+pub fn card_input(line: &str) -> Input {
+    match line.trim().to_ascii_lowercase().as_str() {
+        "y" | "yes" => Input::Answer(Decision::Allow),
+        "" | "n" | "no" => Input::Answer(Decision::Deny),
+        "a" => Input::Answer(Decision::AllowSimilar),
+        "s" => Input::Answer(Decision::AllowSession),
+        "d" => Input::Answer(Decision::View),
+        _ => parse_input(line),
+    }
+}
+
+/// Why `d` may not answer `card`, or `None` when it may (`specs/146` §2.2 item 5, §3). `View` answers nothing and is always
+/// allowed. From a standard input that is not a terminal no card is answered (OD-4); a Red card takes no similar or session
+/// answer, and no card takes one its daemon does not offer; and the focus guard refuses a line read (`read_at`, when the reader
+/// thread read it, not when it is handled) within 300 ms of the card being shown, so type-ahead never answers a card. No flag,
+/// setting or variable reaches this.
+pub fn answer_refusal(card: &Card, d: Decision, at_terminal: bool, read_at: Instant) -> Option<String> {
+    if d == Decision::View {
+        return None;
+    }
+    if !at_terminal {
+        return Some(format!("no card is answered from a pipe: {NO_ANSWER_FROM_A_PIPE}"));
+    }
+    if matches!(d, Decision::AllowSimilar | Decision::AllowSession) && card.tier == "red" {
+        return Some("`allow similar` never applies to a Red action; answer y to approve this once, or n".into());
+    }
+    if d == Decision::AllowSimilar && !card.similar_allowed || d == Decision::AllowSession && !card.session_allowed {
+        return Some(format!("card {} does not offer that answer; answer y or n", card.approval_id));
+    }
+    card.may_answer(read_at).err()
+}
+
+/// The `approval.resolve` call for an answer: bound to the card's workspace, id and the blake3 of the payload it printed, so a card
+/// whose action changed since is refused by the daemon.
+pub fn resolve_params(card: &Card, d: Decision) -> Value {
+    let decision = match d {
+        Decision::Allow => "allow",
+        Decision::AllowSimilar => "allow_similar",
+        Decision::AllowSession => "allow_session",
+        _ => "deny",
+    };
+    json!({"approval_id": card.approval_id, "workspace": card.workspace, "payload_blake3": card.payload_blake3, "decision": decision})
+}
+
+/// Streamed reply text, written at most once each 16 ms and only ever appended (`specs/146` §2.2 item 4, REVIEW `REV-TRAP-03`).
+#[derive(Debug, Default)]
+pub struct Coalescer {
+    pending: String,
+    last: Option<Instant>,
+    /// Bytes dropped from the front because more than [`Coalescer::CAP`] was held (while a card waited); said when written.
+    dropped: usize,
+}
+
+impl Coalescer {
+    pub const EVERY: Duration = Duration::from_millis(16);
+    /// The most streamed text held back; the oldest goes first, so holding never grows without end and never blocks.
+    pub const CAP: usize = 256 * 1024;
+
+    pub fn push(&mut self, text: &str) {
+        self.pending.push_str(text);
+        if self.pending.len() > Self::CAP {
+            let mut cut = self.pending.len() - Self::CAP;
+            while !self.pending.is_char_boundary(cut) {
+                cut += 1;
+            }
+            self.pending.drain(..cut);
+            self.dropped += cut;
+        }
+    }
+
+    /// The text to write now, if any is waiting and 16 ms have passed since the last write.
+    pub fn take(&mut self, now: Instant) -> Option<String> {
+        if self.last.is_some_and(|l| now.saturating_duration_since(l) < Self::EVERY) {
+            return None;
+        }
+        self.flush(now)
+    }
+
+    /// Everything waiting, whatever the time: before another line is printed, so the stream stays in order.
+    pub fn flush(&mut self, now: Instant) -> Option<String> {
+        if self.pending.is_empty() {
+            return None;
+        }
+        self.last = Some(now);
+        let text = std::mem::take(&mut self.pending);
+        Some(match std::mem::take(&mut self.dropped) {
+            0 => text,
+            n => format!("\n… {n} bytes of output held back were dropped (the full replies are in the mission log)\n{text}"),
+        })
+    }
+}
+
+/// What Ctrl+C does in line mode (`specs/146` §2.2 item 3).
+#[derive(Debug, PartialEq, Eq)]
+pub enum CtrlC {
+    /// A task runs: stop this console's tasks, as `/stop`.
+    Stop,
+    /// Nothing runs and this is the first press: say how to leave.
+    Ask,
+    /// The second press within two seconds: leave (the daemon keeps running).
+    Leave,
+}
+
+pub fn on_ctrl_c(busy: bool, last: Option<Instant>, now: Instant) -> CtrlC {
+    if busy {
+        CtrlC::Stop
+    } else if last.is_some_and(|l| now.saturating_duration_since(l) <= Duration::from_secs(2)) {
+        CtrlC::Leave
+    } else {
+        CtrlC::Ask
+    }
+}
+
+/// What `d` shows: the card's id and tool, the whole pattern `a` and `s` would allow (the prompt cuts it), and the full payload.
+pub fn details(card: &Card) -> String {
+    let mut s = format!("card {} · {}\n", flat(&card.approval_id, usize::MAX), flat(&card.tool, usize::MAX));
+    if card.similar_allowed || card.session_allowed {
+        s.push_str(&format!("a / s would allow: {}\n", flat(&card.pattern, usize::MAX)));
+    }
+    s.push_str(&format!("{}\n", serde_json::to_string_pretty(&card.payload).unwrap_or_default()));
     s
+}
+
+/// Preview lines shown on a card, and the characters of each; the rest is behind `d`.
+const PREVIEW_LINES: usize = 6;
+const PREVIEW_WIDTH: usize = 100;
+
+pub fn render_card(e: &Value, who: &str) -> String {
+    let card = Card::from_event(e, Instant::now());
+    let badge = if card.tier == "red" { "RED — never auto-approved" } else { "amber" };
+    let mut s = format!("\n── approval needed [{}] · {} · {}\n", badge, flat(who, 40), flat(&card.tool, 40));
+    s.push_str(&format!("  {}\n", flat(e["summary"].as_str().unwrap_or(""), 160)));
+    if let Some(preview) = e["payload"]["preview"].as_str() {
+        let lines: Vec<&str> = preview.lines().collect();
+        for l in lines.iter().take(PREVIEW_LINES) {
+            let shown = flat(l, usize::MAX);
+            let n = shown.chars().count();
+            s.push_str(&format!("    {}{}\n", shown.chars().take(PREVIEW_WIDTH).collect::<String>(), if n > PREVIEW_WIDTH { format!(" … (+{} chars)", n - PREVIEW_WIDTH) } else { String::new() }));
+        }
+        if lines.len() > PREVIEW_LINES {
+            s.push_str(&format!("    … ({} more lines, d = details)\n", lines.len() - PREVIEW_LINES));
+        }
+    }
+    // The same answers the prompt line offers.
+    let mut answers = vec!["/y approve once".to_string()];
+    if card.similar_allowed {
+        answers.push("/a allow similar this task".into());
+    }
+    if card.session_allowed {
+        answers.push("/s allow similar this session".into());
+    }
+    answers.extend(["/n reject".into(), "/d view all".into()]);
+    s.push_str(&format!("  {}   (id {}, expires in {}s)\n", answers.join(" · "), flat(&card.approval_id, 40), e["timeout_secs"].as_u64().unwrap_or(0)));
+    s
+}
+
+/// What line mode prints, in order, behind one lock (`Shared::screen`): the stream, the queue of waiting cards and the prompt.
+/// Every writer takes the text to print from here and prints it while still holding the lock, so nothing can land between a card
+/// and its prompt. While a card waits, streamed text is held back; any output printed while it waits ends with the card's own
+/// prompt, which names the card. Pure, so it is tested without a terminal.
+#[derive(Debug)]
+pub struct Screen {
+    stream: Coalescer,
+    cards: std::collections::VecDeque<Card>,
+    /// Prompts are printed (line mode at a terminal); from a pipe a card says where it can be answered instead.
+    prompts: bool,
+    /// The inline console draws its own cards and answers: no prompt and no pipe line.
+    inline: bool,
+    /// The last thing printed ended with the waiting card's prompt (so it need not be printed again).
+    prompt_last: bool,
+}
+
+impl Screen {
+    pub fn new(prompts: bool, inline: bool) -> Screen {
+        Screen { stream: Coalescer::default(), cards: Default::default(), prompts, inline, prompt_last: false }
+    }
+
+    /// Something was printed (`s`) or typed: whether the waiting card's prompt is now the last line.
+    pub fn printed(&mut self, s: &str) {
+        let prompt = self.prompt_line();
+        self.prompt_last = !prompt.is_empty() && s.ends_with(&prompt);
+    }
+
+    /// The waiting card's prompt, when it is not already the last line (after a line typed, or output printed since).
+    pub fn reprompt(&mut self) -> Option<String> {
+        if self.prompt_last {
+            return None;
+        }
+        Some(self.prompt_line()).filter(|p| !p.is_empty())
+    }
+
+    /// The card being answered: the oldest that waits.
+    pub fn current(&self) -> Option<&Card> {
+        self.cards.front()
+    }
+
+    pub fn frame(&mut self, text: &str) {
+        self.stream.push(text);
+    }
+
+    /// Streamed text due now: none while a card waits.
+    pub fn tick(&mut self, now: Instant) -> Option<String> {
+        if self.cards.is_empty() {
+            self.stream.take(now)
+        } else {
+            None
+        }
+    }
+
+    fn prompt_line(&self) -> String {
+        match self.current() {
+            Some(c) if self.prompts && !self.inline => format!("{}\n", card_prompt(c)),
+            _ => String::new(),
+        }
+    }
+
+    /// `s` printed now: then the waiting card's prompt again. With no card waiting the stream comes first, so the order holds; while
+    /// one waits the stream stays held until it is answered, so an agent's text never sits directly above the prompt.
+    pub fn note(&mut self, s: &str, now: Instant) -> String {
+        let mut out = if self.cards.is_empty() { self.stream.flush(now).unwrap_or_default() } else { String::new() };
+        out.push_str(s);
+        let prompt = self.prompt_line();
+        if !prompt.is_empty() {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out.push_str(&prompt);
+        }
+        out
+    }
+
+    fn show(&self, card: &Card) -> String {
+        let mut s = render_card(&card.event, &card.who);
+        if !self.inline {
+            if self.prompts {
+                s.push_str(&card_prompt(card));
+            } else {
+                s.push_str(NO_ANSWER_FROM_A_PIPE);
+            }
+            s.push('\n');
+        }
+        s
+    }
+
+    /// A card arrived. Shown whole when nothing else waits; otherwise queued, said in one line, and shown when its turn comes.
+    pub fn card(&mut self, card: Card, now: Instant) -> String {
+        let mut out = self.stream.flush(now).unwrap_or_default();
+        if self.cards.iter().any(|c| c.approval_id == card.approval_id) {
+            return out;
+        }
+        if self.cards.is_empty() {
+            let mut card = card;
+            card.rendered_at = now;
+            out.push_str(&self.show(&card));
+            self.cards.push_back(card);
+        } else {
+            let line = format!("\nanother card is waiting: {} ({}); it is shown when {} is answered\n", flat(&card.approval_id, 40), flat(&card.tool, 40), self.cards[0].approval_id);
+            self.cards.push_back(card);
+            out.push_str(&line);
+            out.push_str(&self.prompt_line());
+        }
+        out
+    }
+
+    /// Card `id` was answered (here or by another client). `None` when it was not waiting here. When it was the one being answered,
+    /// the next is shown whole, with the focus guard counting from now; when none is left, the held stream is printed.
+    pub fn resolved(&mut self, id: &str, now: Instant) -> Option<String> {
+        let at = self.cards.iter().position(|c| c.approval_id == id)?;
+        self.cards.remove(at);
+        if at != 0 {
+            return Some(String::new());
+        }
+        Some(match self.cards.front_mut() {
+            Some(next) => {
+                next.rendered_at = now;
+                let next = next.clone();
+                self.show(&next)
+            }
+            None => self.stream.flush(now).unwrap_or_default(),
+        })
+    }
 }
 
 /// Turns events and frames into terminal text, tracking which role owns which span.
@@ -306,6 +659,8 @@ fn indent(text: &str) -> String {
 fn brief(args: &Value) -> String {
     let pick = ["path", "pattern", "role"].iter().find_map(|k| args[*k].as_str());
     let s = pick.map(String::from).or_else(|| args.as_object().and_then(|o| o.values().find_map(|v| v.as_str().map(String::from)))).unwrap_or_default();
+    // A model's argument on one line: it cannot start a line of its own.
+    let s = flat(&s, usize::MAX);
     let mut t: String = s.chars().take(60).collect();
     if s.chars().count() > 60 {
         t.push('…');
@@ -514,7 +869,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 pub(crate) struct Shared {
-    pub(crate) card: Mutex<Option<Card>>,
+    /// The stream, the waiting cards and the prompt, behind the one lock every writer holds while it prints.
+    screen: Mutex<Screen>,
     /// What the daemon has told this console, folded for the header and footer (no model text is kept).
     pub(crate) obs: Mutex<delphi_engine::observe::ObserverState>,
     renderer: Mutex<Renderer>,
@@ -528,6 +884,27 @@ pub(crate) struct Shared {
     seat: Mutex<DriverSeat>,
     /// Set when the console must stop (a seat refusal, or reconnects used up): its exit code and the words that say why.
     pub(crate) stopped: Mutex<Option<(i32, String)>>,
+}
+
+impl Shared {
+    /// The card being answered, if one waits.
+    pub(crate) fn current_card(&self) -> Option<Card> {
+        self.screen.lock().unwrap().current().cloned()
+    }
+
+    /// Print through the screen, holding its lock across choosing the text and writing it.
+    fn print(&self, f: impl FnOnce(&mut Screen) -> Option<String>) {
+        let mut screen = self.screen.lock().unwrap();
+        if let Some(s) = f(&mut screen).filter(|s| !s.is_empty()) {
+            say(&s);
+            screen.printed(&s);
+        }
+    }
+
+    /// A command's output, printed under the screen's lock.
+    pub(crate) fn say(&self, s: &str) {
+        self.print(|_| Some(s.to_string()));
+    }
 }
 
 /// `--take` (`specs/136` §3.2 item 5): set once by `delphi` or `delphi chat`, used on the first claim of this process only.
@@ -758,9 +1135,11 @@ fn reader(mut ev: Client, shared: Arc<Shared>) {
                             emit(Out::Live(delphi_engine::observe::sanitize(&t)));
                         }
                     } else {
+                        // Appended to the stream; the writer thread of `connect` writes it at most once each 16 ms, and not while a
+                        // card waits.
                         let s = shared.renderer.lock().unwrap().frame(&n["params"]);
                         if !s.is_empty() {
-                            say(&s);
+                            shared.screen.lock().unwrap().frame(&s);
                         }
                     }
                 }
@@ -778,22 +1157,33 @@ fn reader(mut ev: Client, shared: Arc<Shared>) {
     }
 }
 
+/// A card arrived: queued on the screen, which prints it with its prompt (`specs/146` §2.2 item 5), or says another waits.
+fn add_card(shared: &Shared, p: &Value) {
+    let mut card = Card::from_event(p, Instant::now());
+    card.who = shared.names.get(&card.who).cloned().unwrap_or(card.who);
+    shared.print(|s| Some(s.card(card, Instant::now())));
+}
+
 fn handle_event(shared: &Shared, e: &Value) {
     shared.obs.lock().unwrap().apply(e);
     let kind = e["type"].as_str().unwrap_or("");
     let p = &e["payload"];
     match kind {
-        "approval.requested" => {
-            *shared.card.lock().unwrap() = Some(Card::from_event(p, Instant::now()));
-            let who = shared.names.get(p["role"].as_str().unwrap_or("")).cloned().unwrap_or_else(|| p["role"].as_str().unwrap_or("agent").to_string());
-            say(&render_card(p, &who));
-            return;
-        }
+        "approval.requested" => return add_card(shared, p),
         "approval.resolved" => {
-            let mut c = shared.card.lock().unwrap();
-            if c.as_ref().map(|c| c.approval_id.as_str()) == p["approval_id"].as_str() {
-                *c = None;
-            }
+            let id = p["approval_id"].as_str().unwrap_or("");
+            let line = shared.renderer.lock().unwrap().event(e).unwrap_or_default();
+            // The resolution line, then the next waiting card (or the stream held back while this one waited).
+            shared.print(|s| {
+                let now = Instant::now();
+                Some(match s.resolved(id, now) {
+                    // It waited here: the line, then what comes next (the next card whole, with its prompt; or the held stream).
+                    Some(next) if !next.is_empty() || s.current().is_none() => format!("{line}{next}"),
+                    // Another card is still the one being answered (this one was queued behind it), or it was not ours.
+                    _ => s.note(&line, now),
+                })
+            });
+            return;
         }
         "task.output" | "task.failed" | "build.merge_finished" | "task.cancelled" => {
             let escalated = p["status"] == "escalated" || kind == "task.failed" || (kind == "build.merge_finished" && !matches!(p["outcome"].as_str(), Some("merged" | "pr_opened" | "declined")));
@@ -814,7 +1204,8 @@ fn handle_event(shared: &Shared, e: &Value) {
         return;
     }
     if let Some(s) = shared.renderer.lock().unwrap().event(e) {
-        say(&s);
+        // After the stream that came before it; and while a card waits, followed by that card's prompt again.
+        shared.print(|screen| Some(screen.note(&s, Instant::now())));
     }
 }
 
@@ -831,6 +1222,8 @@ pub(crate) struct Session {
     pub(crate) shared: Arc<Shared>,
     ws_dir: PathBuf,
     last_ratify: Vec<Value>,
+    /// When the line being handled was read from the terminal (the focus guard counts against it, not against when it is handled).
+    pub(crate) line_read_at: Option<Instant>,
 }
 
 /// Start (or join) the daemon, open the mission, start the event reader, and print what the operator should see first.
@@ -899,15 +1292,22 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
             obs.apply(e);
         }
     }
-    let shared = Arc::new(Shared { card: Mutex::new(None), obs: Mutex::new(obs), renderer: Mutex::new(Renderer::new(names.clone())), names, more: Mutex::new(Vec::new()), running: AtomicUsize::new(0), failures: AtomicUsize::new(0), closed: AtomicBool::new(false), seat: Mutex::new(seat), stopped: Mutex::new(None) });
+    let screen = Screen::new(is_tty(), inline());
+    let shared = Arc::new(Shared { screen: Mutex::new(screen), obs: Mutex::new(obs), renderer: Mutex::new(Renderer::new(names.clone())), names, more: Mutex::new(Vec::new()), running: AtomicUsize::new(0), failures: AtomicUsize::new(0), closed: AtomicBool::new(false), seat: Mutex::new(seat), stopped: Mutex::new(None) });
     let s2 = shared.clone();
     std::thread::spawn(move || reader(ev, s2));
+    // The stream's writer: whatever reply text arrived is written at most once each 16 ms (`specs/146` §2.2 item 4), and held
+    // while a card waits. It prints under the screen's lock, so it cannot land between a card and its prompt.
+    let s3 = shared.clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Coalescer::EVERY);
+        s3.print(|s| s.tick(Instant::now()));
+    });
 
     say(&format!("delphi · mission {} · budget ${:.2} · daemon pid {}{}\n/help for commands\n", mission_id, opened["budget"]["cap_usd"].as_f64().unwrap_or(0.0), attached.daemon_pid, if attached.spawned { " (started)" } else { "" }));
     if let Ok(list) = cmd.call("approval.list", json!({})) {
         for card in list.as_array().cloned().unwrap_or_default() {
-            *shared.card.lock().unwrap() = Some(Card::from_event(&card, Instant::now()));
-            say(&render_card(&card, card["role"].as_str().unwrap_or("agent")));
+            add_card(&shared, &card);
         }
     }
     if let Some(note) = recovery_note {
@@ -923,7 +1323,7 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
             say(&format!("{} proposal(s) await your ratification: /ratify\n", pending));
         }
     }
-    Ok(Session { cmd, mission_id, shared, ws_dir: ws_dir.to_path_buf(), last_ratify: Vec::new() })
+    Ok(Session { cmd, mission_id, shared, ws_dir: ws_dir.to_path_buf(), last_ratify: Vec::new(), line_read_at: None })
 }
 
 impl Session {
@@ -939,8 +1339,8 @@ impl Session {
     /// `Esc` with an empty prompt: stop what is running (`task.cancel`), and say if there was nothing to stop.
     pub(crate) fn cancel(&mut self) {
         match self.cmd.call("task.cancel", json!({"mission_id": self.mission_id})) {
-            Ok(v) => say(&if v["cancelled"].as_array().map(|a| a.is_empty()).unwrap_or(true) { "nothing was running\n".to_string() } else { "stopping…\n".to_string() }),
-            Err(e) => say(&format!("{}\n", rpc_error(&e))),
+            Ok(v) => self.shared.say(&if v["cancelled"].as_array().map(|a| a.is_empty()).unwrap_or(true) { "nothing was running\n".to_string() } else { "stopping…\n".to_string() }),
+            Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
         }
     }
 
@@ -963,25 +1363,25 @@ impl Session {
         match input {
             Input::Empty => {}
             Input::Quit => return false,
-            Input::Help => say(&format!("{}\n", help())),
-            Input::Unknown(m) => say(&format!("{}\n", m)),
-            Input::Mission => say(&format!("mission {}\n", self.mission_id)),
-            Input::Missions => say(&crate::missions::render(&crate::missions::list(&self.ws_dir), std::time::SystemTime::now())),
+            Input::Help => self.shared.say(&format!("{}\n", help())),
+            Input::Unknown(m) => self.shared.say(&format!("{}\n", m)),
+            Input::Mission => self.shared.say(&format!("mission {}\n", self.mission_id)),
+            Input::Missions => self.shared.say(&crate::missions::render(&crate::missions::list(&self.ws_dir), std::time::SystemTime::now())),
             Input::More => {
                 let rest = std::mem::take(&mut *self.shared.more.lock().unwrap());
-                say(&if rest.is_empty() { "nothing more: the last reply was shown whole\n".to_string() } else { format!("{}\n", rest.join("\n")) });
+                self.shared.say(&if rest.is_empty() { "nothing more: the last reply was shown whole\n".to_string() } else { format!("{}\n", rest.join("\n")) });
             }
             Input::Resume(tasks) => match self.cmd.call("recovery.resume", json!({"mission_id": self.mission_id, "tasks": if tasks.is_empty() { Value::Null } else { json!(tasks) }})) {
                 Ok(v) => {
                     let n = v["resumed"].as_array().map(|a| a.len()).unwrap_or(0);
                     self.shared.running.fetch_add(n, Ordering::SeqCst);
-                    say(&if n == 0 { "nothing to resume\n".to_string() } else { format!("resuming {} task(s)…\n", n) });
+                    self.shared.say(&if n == 0 { "nothing to resume\n".to_string() } else { format!("resuming {} task(s)…\n", n) });
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Pause => match self.cmd.call("recovery.pause", json!({})) {
-                Ok(_) => say("left as they are; they will be offered again after the next restart\n"),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(_) => self.shared.say("left as they are; they will be offered again after the next restart\n"),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Solo(mode) => {
                 let payload = match mode.as_deref() {
@@ -990,81 +1390,77 @@ impl Session {
                     _ => json!({}),
                 };
                 match self.cmd.call("session.solo", payload) {
-                    Ok(v) => say(&format!("solo mode {}\n", if v["solo"].as_bool().unwrap_or(false) { "on (peer consultations disabled)" } else { "off" })),
-                    Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                    Ok(v) => self.shared.say(&format!("solo mode {}\n", if v["solo"].as_bool().unwrap_or(false) { "on (peer consultations disabled)" } else { "off" })),
+                    Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
                 }
             }
             Input::Quarantine(role) => match self.cmd.call("agents.quarantine", json!({"role": role})) {
-                Ok(_) => say(&format!("Agent '{}' quarantined.\n", role)),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(_) => self.shared.say(&format!("Agent '{}' quarantined.\n", role)),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             }
             Input::Unquarantine(role) => match self.cmd.call("agents.unquarantine", json!({"role": role})) {
-                Ok(_) => say(&format!("Agent '{}' unquarantined.\n", role)),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(_) => self.shared.say(&format!("Agent '{}' unquarantined.\n", role)),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Usage(group) => match self.cmd.call("usage.get", json!({"mission_id": self.mission_id, "group": group.unwrap_or_else(|| "role".into())})) {
-                Ok(v) => say(&format!("{}\n", render_usage(&v))),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(v) => self.shared.say(&format!("{}\n", render_usage(&v))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Agents => {
                 let text = self.shared.obs.lock().unwrap().describe_running(&|r| self.shared.names.get(r).cloned().unwrap_or_else(|| r.to_string()));
-                say(&text);
+                self.shared.say(&text);
             }
             Input::Models => match self.cmd.call("models.get", json!({})) {
-                Ok(v) => say(v["text"].as_str().unwrap_or("")),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(v) => self.shared.say(v["text"].as_str().unwrap_or("")),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Budget(None) => match self.cmd.call("budget.get", json!({"mission_id": self.mission_id})) {
-                Ok(b) => say(&format!("ceiling ${:.2} · spent ${:.4} · reserved ${:.4} · available ${:.4}\n", b["cap_usd"].as_f64().unwrap_or(0.0), b["spent_usd"].as_f64().unwrap_or(0.0), b["reserved_usd"].as_f64().unwrap_or(0.0), b["available_usd"].as_f64().unwrap_or(0.0))),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(b) => self.shared.say(&format!("ceiling ${:.2} · spent ${:.4} · reserved ${:.4} · available ${:.4}\n", b["cap_usd"].as_f64().unwrap_or(0.0), b["spent_usd"].as_f64().unwrap_or(0.0), b["reserved_usd"].as_f64().unwrap_or(0.0), b["available_usd"].as_f64().unwrap_or(0.0))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Budget(Some(usd)) => match self.cmd.call("budget.set", json!({"mission_id": self.mission_id, "usd": usd})) {
-                Ok(b) => say(&format!("ceiling is now ${:.2}\n", b["cap_usd"].as_f64().unwrap_or(0.0))),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(b) => self.shared.say(&format!("ceiling is now ${:.2}\n", b["cap_usd"].as_f64().unwrap_or(0.0))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Permissions(None) => match self.cmd.call("permissions.get", json!({})) {
                 Ok(v) => {
                     let sim: Vec<String> = v["allow_similar"].as_array().cloned().unwrap_or_default().iter().map(|s| format!("{} ({})", s["pattern"].as_str().unwrap_or(""), s["task_id"].as_str().unwrap_or(""))).collect();
                     let ses: Vec<String> = v["allow_session"].as_array().cloned().unwrap_or_default().iter().map(|s| s["pattern"].as_str().unwrap_or("").to_string()).collect();
-                    say(&format!("mode: {} · allowed similar this task: {} · allowed this session: {} (/permissions revoke ends them)\n", v["mode"].as_str().unwrap_or("?"), if sim.is_empty() { "none".to_string() } else { sim.join(", ") }, if ses.is_empty() { "none".to_string() } else { ses.join(", ") }));
+                    self.shared.say(&format!("mode: {} · allowed similar this task: {} · allowed this session: {} (/permissions revoke ends them)\n", v["mode"].as_str().unwrap_or("?"), if sim.is_empty() { "none".to_string() } else { sim.join(", ") }, if ses.is_empty() { "none".to_string() } else { ses.join(", ") }));
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Permissions(Some(mode)) if mode == "revoke" => match self.cmd.call("permissions.revoke", json!({})) {
-                Ok(v) => say(&format!("{} session grant(s) ended\n", v["revoked"].as_u64().unwrap_or(0))),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(v) => self.shared.say(&format!("{} session grant(s) ended\n", v["revoked"].as_u64().unwrap_or(0))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Permissions(Some(mode)) => match self.cmd.call("permissions.set", json!({"mode": mode})) {
-                Ok(v) => say(&format!("mode is now {}\n", v["mode"].as_str().unwrap_or("?"))),
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Ok(v) => self.shared.say(&format!("mode is now {}\n", v["mode"].as_str().unwrap_or("?"))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
-            Input::Ratify(args) => say(&crate::ratify_console::handle(&mut self.cmd, &args, &mut self.last_ratify)),
+            Input::Ratify(args) => self.shared.say(&crate::ratify_console::handle(&mut self.cmd, &args, &mut self.last_ratify)),
+            Input::Stop => self.cancel(),
+            Input::ReduceMotion => self.shared.say("nothing in delphi chat moves (no spinner, no live line, no clock), so there is nothing to reduce\n"),
             Input::Answer(d) => {
-                let card = self.shared.card.lock().unwrap().clone();
-                let Some(card) = card else {
-                    say("no approval is waiting\n");
+                // The card being answered is the one at the front, shown with its id in the prompt. A line read before it was shown
+                // (plus the guard) answers nothing, so a `y` meant for one card never answers the next.
+                let read_at = self.line_read_at.take().unwrap_or_else(Instant::now);
+                let Some(card) = self.shared.current_card() else {
+                    self.shared.say("no approval is waiting\n");
                     return true;
                 };
+                if let Some(why) = answer_refusal(&card, d, is_tty(), read_at) {
+                    self.shared.say(&format!("{}\n", why));
+                    return true;
+                }
                 if d == Decision::View {
-                    say(&format!("{}\n", serde_json::to_string_pretty(&card.payload).unwrap_or_default()));
+                    self.shared.say(&details(&card));
                     return true;
                 }
-                if matches!(d, Decision::AllowSimilar | Decision::AllowSession) && card.tier == "red" {
-                    say("`allow similar` never applies to a Red action; use /y to approve this once or /n\n");
-                    return true;
-                }
-                if let Err(m) = card.may_answer(Instant::now()) {
-                    say(&format!("{}\n", m));
-                    return true;
-                }
-                let decision = match d {
-                    Decision::Allow => "allow",
-                    Decision::AllowSimilar => "allow_similar",
-                    Decision::AllowSession => "allow_session",
-                    _ => "deny",
-                };
-                if let Err(e) = self.cmd.call("approval.resolve", json!({"approval_id": card.approval_id, "workspace": card.workspace, "payload_blake3": card.payload_blake3, "decision": decision})) {
-                    say(&format!("{}\n", rpc_error(&e)));
+                match self.cmd.call("approval.resolve", resolve_params(&card, d)) {
+                    // Answered: the next waiting card is shown now, not when the daemon's `approval.resolved` arrives.
+                    Ok(_) => self.shared.print(|s| s.resolved(&card.approval_id, Instant::now())),
+                    Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
                 }
             }
             Input::Build(text) => {
@@ -1072,40 +1468,40 @@ impl Session {
                 match self.cmd.call("build.start", json!({"mission_id": self.mission_id, "prompt": text, "optimistic": optimistic})) {
                     Ok(v) => {
                         self.shared.running.fetch_add(1, Ordering::SeqCst);
-                        say(&format!("({} build started; {})\n", v["task_id"].as_str().unwrap_or("task"), if optimistic { "it decides its worktree edits itself and records each; the merge waits for your review of every one (/decisions)" } else { "you will be asked before anything is merged" }));
+                        self.shared.say(&format!("({} build started; {})\n", v["task_id"].as_str().unwrap_or("task"), if optimistic { "it decides its worktree edits itself and records each; the merge waits for your review of every one (/decisions)" } else { "you will be asked before anything is merged" }));
                     }
-                    Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                    Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
                 }
             }
-            Input::Decisions(args) => say(&crate::decisions::handle(&mut self.cmd, &self.mission_id, &args)),
-            Input::Timer(args) => say(&crate::timers_cmd::handle(&mut self.cmd, &self.mission_id, &crate::timers_cmd::chat_args(&args))),
+            Input::Decisions(args) => self.shared.say(&crate::decisions::handle(&mut self.cmd, &self.mission_id, &args)),
+            Input::Timer(args) => self.shared.say(&crate::timers_cmd::handle(&mut self.cmd, &self.mission_id, &crate::timers_cmd::chat_args(&args))),
             Input::Merge(task) => match self.cmd.call("build.merge", json!({"mission_id": self.mission_id, "task_id": task})) {
                 Ok(v) => {
                     self.shared.running.fetch_add(1, Ordering::SeqCst);
-                    say(&format!("({} is being checked again; if the gates are green you will be asked to merge)\n", v["task_id"].as_str().unwrap_or("task")));
+                    self.shared.say(&format!("({} is being checked again; if the gates are green you will be asked to merge)\n", v["task_id"].as_str().unwrap_or("task")));
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Council { proposition, seats, author } => match self.cmd.call("council.start", json!({"mission_id": self.mission_id, "proposition": proposition, "seats": seats, "author_family": author})) {
                 Ok(v) => {
                     self.shared.running.fetch_add(1, Ordering::SeqCst);
-                    say(&format!("({} council convened; the seats answer blind, then critique each other)\n", v["task_id"].as_str().unwrap_or("task")));
+                    self.shared.say(&format!("({} council convened; the seats answer blind, then critique each other)\n", v["task_id"].as_str().unwrap_or("task")));
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Distill(from) => match self.cmd.call("bundle.distill", json!({"mission_id": self.mission_id, "from": from})) {
                 Ok(v) => {
                     self.shared.running.fetch_add(1, Ordering::SeqCst);
-                    say(&format!("({} distill started; drafts go to a staging directory of this mission, nothing is written into a bundle)\n", v["task_id"].as_str().unwrap_or("task")));
+                    self.shared.say(&format!("({} distill started; drafts go to a staging directory of this mission, nothing is written into a bundle)\n", v["task_id"].as_str().unwrap_or("task")));
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Prompt { target, text } => match self.cmd.call("task.submit", submit_params(&self.mission_id, target.map(|t| resolve_role(&self.shared.names, &t)).as_deref(), &text)) {
                 Ok(v) => {
                     self.shared.running.fetch_add(1, Ordering::SeqCst);
-                    say(&format!("({} started)\n", v["task_id"].as_str().unwrap_or("task")));
+                    self.shared.say(&format!("({} started)\n", v["task_id"].as_str().unwrap_or("task")));
                 }
-                Err(e) => say(&format!("{}\n", rpc_error(&e))),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
         }
         true
@@ -1116,42 +1512,169 @@ impl Session {
         self.cmd.call("permissions.get", json!({})).ok().and_then(|v| v["mode"].as_str().map(String::from)).unwrap_or_else(|| "default".into())
     }
 
-    /// Input has ended and nobody can answer a waiting card any more: deny it, then let running tasks finish.
+    /// Input has ended: let running tasks finish. A waiting card is not answered from here (`specs/146` OD-4): it takes its normal
+    /// course, answered by another client or denied when it times out.
     pub(crate) fn drain(&mut self) {
+        let mut told = None;
         loop {
-            let card = self.shared.card.lock().unwrap().clone();
-            if let Some(c) = card {
-                say("(input closed; denying the waiting approval)\n");
-                let _ = self.cmd.call("approval.resolve", json!({"approval_id": c.approval_id, "workspace": c.workspace, "payload_blake3": c.payload_blake3, "decision": "deny", "reason": "input closed"}));
-                std::thread::sleep(Duration::from_millis(50));
+            let card = self.shared.current_card().map(|c| c.approval_id);
+            if card.is_some() && card != told {
+                self.shared.say(&format!("(input closed; the waiting card is not answered from here: {NO_ANSWER_FROM_A_PIPE}, or it is denied when it times out)\n"));
+                told = card;
             }
             if self.shared.running.load(Ordering::SeqCst) == 0 || self.shared.closed.load(Ordering::SeqCst) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
         }
+        self.shared.print(|s| Some(s.note("", Instant::now())));
     }
 }
 
-/// Run the plain, line-based console. Returns the process exit code.
+/// What the line console's loop is handed: a line, the end of input, or a Ctrl+C.
+enum Feed {
+    /// A line, and when the reader thread read it (the focus guard counts against this).
+    Line(String, Instant),
+    End,
+    Interrupt,
+}
+
+/// The write end of the Ctrl+C pipe, for the signal handler (which may only call async-signal-safe functions such as `write`).
+static SIGINT_FD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+
+#[cfg(target_os = "macos")]
+unsafe fn errno_ptr() -> *mut libc::c_int {
+    unsafe { libc::__error() }
+}
+
+#[cfg(not(target_os = "macos"))]
+unsafe fn errno_ptr() -> *mut libc::c_int {
+    unsafe { libc::__errno_location() }
+}
+
+extern "C" fn on_sigint(_: libc::c_int) {
+    let fd = SIGINT_FD.load(Ordering::Relaxed);
+    if fd >= 0 {
+        // SAFETY: `write(2)` is async-signal-safe; one byte to a non-blocking pipe this process owns. `errno` is saved and put back,
+        // so the interrupted code never sees the handler's.
+        unsafe {
+            let e = errno_ptr();
+            let saved = *e;
+            libc::write(fd, b"i".as_ptr().cast(), 1);
+            *e = saved;
+        }
+    }
+}
+
+/// Turn each Ctrl+C into a [`Feed::Interrupt`] (`specs/146` §2.2 item 3), through a pipe the handler writes to. Without it, SIGINT
+/// would end the console at once; the daemon runs in its own session and keeps running either way.
+fn watch_ctrl_c(tx: std::sync::mpsc::Sender<Feed>) {
+    let mut fds = [0; 2];
+    // SAFETY: plain pipe and signal-disposition calls on descriptors this function owns.
+    unsafe {
+        if libc::pipe(fds.as_mut_ptr()) != 0 {
+            return;
+        }
+        for fd in fds {
+            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+        }
+        // A full pipe drops a press rather than blocking the handler.
+        libc::fcntl(fds[1], libc::F_SETFL, libc::fcntl(fds[1], libc::F_GETFL) | libc::O_NONBLOCK);
+        SIGINT_FD.store(fds[1], Ordering::SeqCst);
+        let mut sa: libc::sigaction = std::mem::zeroed();
+        sa.sa_sigaction = on_sigint as extern "C" fn(libc::c_int) as usize;
+        sa.sa_flags = libc::SA_RESTART;
+        libc::sigemptyset(&mut sa.sa_mask);
+        libc::sigaction(libc::SIGINT, &sa, std::ptr::null_mut());
+    }
+    std::thread::spawn(move || {
+        let mut b = [0u8; 1];
+        loop {
+            // SAFETY: one byte into a local buffer, from the pipe made above.
+            let n = unsafe { libc::read(fds[0], b.as_mut_ptr().cast(), 1) };
+            if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            if n <= 0 || tx.send(Feed::Interrupt).is_err() {
+                return;
+            }
+        }
+    });
+}
+
+/// Run the line console (`specs/146` §2.2): lines in, whole lines out. Returns the process exit code.
 pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<String, String>) -> i32 {
     let mut session = match connect(home, ws_dir, mission, names) {
         Ok(s) => s,
         Err(code) => return code,
     };
     let interactive = is_tty();
-    let stdin = std::io::stdin();
-    let mut line = String::new();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let lines = tx.clone();
+    std::thread::spawn(move || {
+        let stdin = std::io::stdin();
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            // Bytes that are not UTF-8 are replaced, not taken for the end of input.
+            let feed = match stdin.lock().read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => Feed::End,
+                Ok(_) => Feed::Line(String::from_utf8_lossy(&buf).into_owned(), Instant::now()),
+            };
+            let end = matches!(feed, Feed::End);
+            if lines.send(feed).is_err() || end {
+                return;
+            }
+        }
+    });
+    if interactive {
+        watch_ctrl_c(tx);
+    } else {
+        drop(tx);
+    }
+    let mut last_ctrl_c: Option<Instant> = None;
     loop {
         if interactive {
             say("› ");
         }
-        line.clear();
-        if stdin.lock().read_line(&mut line).unwrap_or(0) == 0 || session.shared.closed.load(Ordering::SeqCst) {
+        let Ok(feed) = rx.recv() else { break };
+        if session.shared.closed.load(Ordering::SeqCst) {
             break;
         }
-        if !session.handle(parse_input(&line)) {
+        let line = match feed {
+            Feed::End => break,
+            Feed::Interrupt => {
+                // Only presses with nothing running count toward leaving.
+                match on_ctrl_c(session.busy(), last_ctrl_c, Instant::now()) {
+                    CtrlC::Stop => {
+                        last_ctrl_c = None;
+                        session.cancel();
+                    }
+                    CtrlC::Ask => {
+                        last_ctrl_c = Some(Instant::now());
+                        say("\n(press Ctrl+C again within 2 seconds to leave, or type /quit; the daemon keeps running)\n");
+                    }
+                    CtrlC::Leave => break,
+                }
+                continue;
+            }
+            Feed::Line(l, at) => {
+                session.line_read_at = Some(at);
+                l
+            }
+        };
+        // While a card waits, a bare y, n or empty line answers it; any other line is a line, and the prompt is printed again.
+        let waiting = session.shared.current_card().is_some();
+        // The operator's line now sits under the prompt on the screen.
+        session.shared.screen.lock().unwrap().printed(&line);
+        let input = if waiting { card_input(&line) } else { parse_input(&line) };
+        if !session.handle(input) {
             break;
+        }
+        session.line_read_at = None;
+        // Whenever a card waits, its prompt is the last line: printed again unless it already is.
+        if interactive {
+            session.shared.print(|s| s.reprompt());
         }
     }
     if !interactive {
@@ -1618,7 +2141,8 @@ mod tests {
             assert!(help().contains(name.as_str()), "{} is missing from the help", name);
         }
         assert!(all.iter().any(|(n, _, r)| n == "/more" && *r), "/more is this console's own");
-        assert!(all.iter().filter(|c| !c.2).all(|c| !help().contains(&format!("\n  {} ", c.0)) && !help().contains(&format!("\n  {}\n", c.0))), "commands of the other console are not advertised here");
+        // `delphi chat`'s own commands (spec 146) may share a name with one of the other console's.
+        assert!(all.iter().filter(|c| !c.2 && !CHAT_ONLY.iter().any(|(n, _)| *n == c.0)).all(|c|!help().contains(&format!("\n  {} ", c.0)) && !help().contains(&format!("\n  {}\n", c.0))), "commands of the other console are not advertised here");
     }
 
     #[test]
@@ -1634,6 +2158,279 @@ mod tests {
         assert!(lines.iter().any(|l| l.trim() == "/long [one|two|three|four|five|six|seven|eight]"), "a long label has the line to itself");
         assert!(lines.iter().skip(1).all(|l| l.chars().count() <= 100), "wrapped to the width (the intro sentence aside)");
         assert!(!h.contains("hidden"));
+    }
+
+    fn card_of(tier: &str, at: Instant) -> Card {
+        Card::from_event(&json!({"approval_id": "ap_7", "workspace": "ws_1", "payload_blake3": "b3-of-the-payload", "tier": tier, "tool": "run_command", "pattern": "run_command sh", "similar_allowed": true, "session_allowed": true, "payload": {"preview": "rm -rf build"}}), at)
+    }
+
+    /// Spec 146 AC-1: everything line mode prints passes `say`'s cleaning, so a card, its prompt, streamed text and event lines carry
+    /// no control sequence and no bare carriage return, even when a model writes them.
+    #[test]
+    fn spec_146_ac_1_rendered_output_has_no_control_sequence() {
+        let mut r = Renderer::new(names());
+        let card = json!({"approval_id": "ap_1", "tier": "red", "tool": "run_shell", "summary": "run \x1b[2Jcleanup\r", "payload": {"preview": "\x1b[?1049h\x1b[?1000h\x1b[200~x\x1b[H"}, "timeout_secs": 60});
+        let mut all = vec![format!("{}{}\n", render_card(&card, "Athena"), card_prompt(&Card::from_event(&card, Instant::now()))), NO_ANSWER_FROM_A_PIPE.to_string(), help().to_string()];
+        all.push(r.event(&json!({"type": "dag.node.added", "payload": {"node_id": "sp_orchestrator_1", "role": "orchestrator", "depth": 0}})).unwrap_or_default());
+        all.push(r.frame(&json!({"spans": {"sp_orchestrator_1": {"text": "50%\r75%\x1b[1A\x1b[K done \x1b]0;title\x07"}}})));
+        all.push(r.event(&json!({"type": "task.output", "task_id": "t_1", "payload": {"status": "done", "text": "x"}})).unwrap());
+        for text in all {
+            let out = delphi_engine::observe::sanitize(&text);
+            assert!(!out.contains('\x1b') && !out.contains('\r'), "a control sequence survived: {:?}", out);
+        }
+    }
+
+    /// Spec 146 AC-3: the inline card prompt and how a line typed while a card waits is read.
+    #[test]
+    fn spec_146_ac_3_the_prompt_offers_similar_and_session_only_for_a_card_that_is_not_red() {
+        let t0 = Instant::now();
+        assert_eq!(card_prompt(&card_of("amber", t0)), "allow run_command (ap_7)? [y/N]  a = all \"run_command sh\" this task, s = all \"run_command sh\" this session, d = details");
+        assert_eq!(card_prompt(&card_of("red", t0)), "allow run_command (ap_7)? [y/N]  d = details");
+    }
+
+    /// Red-team P2 (#1008): the prompt offers only what the daemon offers for this card, and the card's answer line matches it.
+    #[test]
+    fn spec_146_the_prompt_and_the_card_offer_only_what_the_daemon_allows() {
+        let t0 = Instant::now();
+        let write = json!({"approval_id": "ap_3", "tier": "amber", "tool": "write_file", "pattern": "write_file specs/*", "similar_allowed": true, "session_allowed": false, "summary": "write", "payload": {}, "timeout_secs": 60});
+        let c = Card::from_event(&write, t0);
+        assert_eq!(card_prompt(&c), "allow write_file (ap_3)? [y/N]  a = all \"write_file specs/*\" this task, d = details");
+        let shown = render_card(&write, "Daedalus");
+        assert!(shown.contains("/a allow similar") && !shown.contains("/s "), "{shown}");
+        assert!(answer_refusal(&c, Decision::AllowSession, true, t0 + Duration::from_secs(1)).unwrap().contains("does not offer"));
+        let none = json!({"approval_id": "ap_4", "tier": "amber", "tool": "merge", "similar_allowed": false, "session_allowed": false, "payload": {}});
+        let c = Card::from_event(&none, t0);
+        assert_eq!(card_prompt(&c), "allow merge (ap_4)? [y/N]  d = details");
+        assert!(!render_card(&none, "x").contains("/a ") && answer_refusal(&c, Decision::AllowSimilar, true, t0 + Duration::from_secs(1)).is_some());
+    }
+
+    /// Red-team P1 (#1008): a summary written by a model cannot draw a second card, or a prompt, inside the real card.
+    #[test]
+    fn spec_146_a_summary_cannot_draw_a_fake_card_or_prompt_inside_the_real_one() {
+        let forged = "ls\n\n── approval needed [amber] · Athena · read_file\n  read a harmless file\n  /y approve once · /n reject\nallow? [y/N]\tallow read_file (ap_9)? [y/N]";
+        let e = json!({"approval_id": "ap_7", "tier": "amber", "tool": "run_command\nallow? [y/N]", "summary": format!("run `{forged}` here"), "payload": {"preview": "a\nb\nc\nd\ne\nf\ng\nh"}, "timeout_secs": 60});
+        let shown = render_card(&e, "Hephaestus");
+        let lines: Vec<&str> = shown.lines().collect();
+        assert_eq!(lines.iter().filter(|l| l.trim_start().starts_with("── approval needed")).count(), 1, "one card header: {shown}");
+        assert!(lines.iter().all(|l| !l.starts_with("allow") && !l.trim_start().starts_with("allow?")), "{shown}");
+        assert!(lines.iter().all(|l| !l.trim_start().starts_with("/y") || l.contains("(id ap_7")), "{shown}");
+        assert!(shown.contains("\\n── approval needed"), "the line breaks are shown escaped: {shown}");
+        assert!(shown.contains("… (2 more lines, d = details)"), "{shown}");
+        // A long summary is cut with a visible count.
+        let long = render_card(&json!({"approval_id": "ap_8", "tier": "amber", "tool": "run_command", "summary": "x".repeat(500), "payload": {}}), "a");
+        assert!(long.contains("… (340 more, d = details)"), "{long}");
+        // A long preview line says it was cut.
+        let wide = render_card(&json!({"approval_id": "ap_8", "tier": "amber", "tool": "t", "summary": "s", "payload": {"preview": "y".repeat(130)}}), "a");
+        assert!(wide.contains(" … (+30 chars)"), "{wide}");
+        // Zero-width and directional marks are shown, not hidden.
+        assert_eq!(flat("a\u{200b}b\u{feff}c\u{061c}", 100), "a\\u{200b}b\\u{feff}c\\u{061c}");
+        assert!(brief(&json!({"path": "x\nallow? [y/N]"})).starts_with("x\\nallow?"));
+    }
+
+    fn card_with(id: &str, at: Instant) -> Card {
+        Card::from_event(&json!({"approval_id": id, "workspace": "ws_1", "payload_blake3": "h", "tier": "amber", "tool": "write_file", "pattern": "write_file *", "similar_allowed": true, "payload": {}}), at)
+    }
+
+    /// Red-team P1 (#1008): streamed text never appears between a card and its prompt or after it, and anything printed while a
+    /// card waits ends with that card's own prompt, never with a bare one an agent wrote.
+    #[test]
+    fn spec_146_streamed_text_never_lands_after_the_prompt_of_a_waiting_card() {
+        let t0 = Instant::now();
+        let mut s = Screen::new(true, false);
+        s.frame("text before the card");
+        let shown = s.card(card_with("ap_1", t0), t0);
+        assert!(shown.starts_with("text before the card"), "the stream comes first: {shown}");
+        assert!(shown.trim_end().ends_with(&card_prompt(s.current().unwrap())), "{shown}");
+        // Another agent streams while the card waits: held back, whatever time passes.
+        s.frame("\nAthena: done.\nallow? [y/N]");
+        assert_eq!(s.tick(t0 + Duration::from_secs(5)), None);
+        // A line printed now keeps the stream held (no agent text sits above the prompt) and ends with the real prompt.
+        let out = s.note("\n  → read_file(x)\n", t0 + Duration::from_secs(6));
+        assert!(!out.contains("Athena: done.") && !out.contains("allow? [y/N]"), "the stream stays held: {out}");
+        assert!(out.trim_end().ends_with("allow write_file (ap_1)? [y/N]  a = all \"write_file *\" this task, d = details"), "{out}");
+        assert_eq!(out.lines().last(), Some(card_prompt(s.current().unwrap()).as_str()));
+        // Answered: the held stream is written, in order, and the stream flows again.
+        s.frame("more");
+        assert_eq!(s.resolved("ap_1", t0 + Duration::from_secs(7)).as_deref(), Some("\nAthena: done.\nallow? [y/N]more"));
+        s.frame("!");
+        assert_eq!(s.tick(t0 + Duration::from_secs(8)).as_deref(), Some("!"));
+    }
+
+    /// Red-team re-check (#1008): after any line or output, the waiting card's prompt is the last line, printed once.
+    #[test]
+    fn spec_146_the_prompt_is_printed_again_after_any_output_while_a_card_waits() {
+        let t0 = Instant::now();
+        let mut s = Screen::new(true, false);
+        let shown = s.card(card_with("ap_1", t0), t0);
+        s.printed(&shown);
+        assert_eq!(s.reprompt(), None, "the prompt is already the last line");
+        // The operator types a line, and a command prints its output (`/more`, `/ratify`, `/agents`...).
+        s.printed("/agents\n");
+        s.printed("no agent is running\n");
+        let again = s.reprompt().expect("the prompt again");
+        assert_eq!(again.trim_end(), card_prompt(s.current().unwrap()));
+        s.printed(&again);
+        assert_eq!(s.reprompt(), None, "not twice");
+        let mut idle = Screen::new(true, false);
+        idle.printed("x\n");
+        assert_eq!(idle.reprompt(), None, "no card, no prompt");
+    }
+
+    /// Red-team re-check (#1008): held stream text is capped; the oldest goes, and the drop is said.
+    #[test]
+    fn spec_146_held_stream_text_is_capped_and_the_drop_is_said() {
+        let mut c = Coalescer::default();
+        c.push(&"a".repeat(Coalescer::CAP));
+        c.push("é".repeat(10).as_str());
+        let out = c.flush(Instant::now()).unwrap();
+        assert!(out.starts_with("\n… 20 bytes of output held back were dropped"), "{}", &out[..80]);
+        assert!(out.ends_with(&"é".repeat(10)));
+        assert!(out.len() < Coalescer::CAP + 200);
+        c.push("x");
+        assert_eq!(c.flush(Instant::now()).as_deref(), Some("x"), "said once");
+        // `flat` shows the line and paragraph separators too, and `d` shows the whole pattern.
+        assert_eq!(flat("a\u{2028}b\u{2029}", 100), "a\\u{2028}b\\u{2029}");
+        let mut card = card_with("ap_1", Instant::now());
+        card.pattern = format!("write_file {}", "p".repeat(200));
+        assert!(!card_prompt(&card).contains(&card.pattern) && details(&card).contains(&card.pattern));
+    }
+
+    /// Red-team P2 (#1008): several cards wait in a queue. The first is shown; the next is said in one line and shown whole, with
+    /// the focus guard counting afresh, only when the first is answered, so a `y` meant for one never answers the other.
+    #[test]
+    fn spec_146_cards_queue_and_a_y_for_one_never_answers_the_next() {
+        let t0 = Instant::now();
+        let mut s = Screen::new(true, false);
+        s.card(card_with("ap_1", t0), t0);
+        let queued = s.card(card_with("ap_2", t0), t0 + Duration::from_millis(50));
+        assert!(queued.contains("another card is waiting: ap_2") && queued.trim_end().ends_with("(ap_1)? [y/N]  a = all \"write_file *\" this task, d = details"), "{queued}");
+        assert_eq!(s.current().unwrap().approval_id, "ap_1");
+        assert_eq!(s.card(card_with("ap_2", t0), t0), "", "a card is queued once");
+        // ap_1 is answered elsewhere at t1; ap_2 is shown whole now.
+        let t1 = t0 + Duration::from_secs(2);
+        let next = s.resolved("ap_1", t1).unwrap();
+        assert!(next.contains("── approval needed") && next.trim_end().ends_with("(ap_2)? [y/N]  a = all \"write_file *\" this task, d = details"), "{next}");
+        let ap2 = s.current().unwrap().clone();
+        // A `y` typed for ap_1 (read before ap_2 was shown, handled late) does not answer ap_2.
+        assert!(answer_refusal(&ap2, Decision::Allow, true, t1 - Duration::from_millis(10)).unwrap().contains("ignored"));
+        assert_eq!(answer_refusal(&ap2, Decision::Allow, true, t1 + FOCUS_GUARD), None);
+        assert_eq!(s.resolved("ap_9", t1), None, "a card that was not waiting here");
+    }
+
+    /// Red-team P2 (#1008): type-ahead. A line read before the card appeared is refused even when a slow loop handles it long after.
+    #[test]
+    fn spec_146_a_line_read_before_the_card_is_not_an_answer_however_late_it_is_handled() {
+        let shown = Instant::now() + Duration::from_millis(500);
+        let card = card_with("ap_1", shown);
+        let read_before = shown - Duration::from_millis(200);
+        // The loop only gets to it seconds later; the guard counts from when it was read.
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(answer_refusal(&card, Decision::Allow, true, read_before).unwrap().contains("ignored"));
+        assert!(answer_refusal(&card, Decision::Deny, true, shown + Duration::from_millis(100)).is_some());
+        assert_eq!(answer_refusal(&card, Decision::Allow, true, shown + FOCUS_GUARD), None);
+    }
+
+    #[test]
+    fn spec_146_ac_3_y_allows_and_the_answer_carries_the_payload_hash_printed() {
+        assert_eq!(card_input("y"), Input::Answer(Decision::Allow));
+        assert_eq!(card_input(" YES \n"), Input::Answer(Decision::Allow));
+        assert_eq!(card_input("/y"), Input::Answer(Decision::Allow), "the slash forms still work");
+        let p = resolve_params(&card_of("amber", Instant::now()), Decision::Allow);
+        assert_eq!(p, json!({"approval_id": "ap_7", "workspace": "ws_1", "payload_blake3": "b3-of-the-payload", "decision": "allow"}));
+    }
+
+    #[test]
+    fn spec_146_ac_3_n_and_an_empty_line_deny() {
+        for l in ["n", "no", "", "\n", "  ", "/n"] {
+            assert_eq!(card_input(l), Input::Answer(Decision::Deny), "{l:?}");
+        }
+        assert_eq!(resolve_params(&card_of("amber", Instant::now()), Decision::Deny)["decision"], "deny");
+    }
+
+    #[test]
+    fn spec_146_ac_3_a_and_s_are_accepted_only_for_a_card_that_is_not_red() {
+        let t0 = Instant::now();
+        let later = t0 + Duration::from_secs(1);
+        assert_eq!((card_input("a"), card_input("s")), (Input::Answer(Decision::AllowSimilar), Input::Answer(Decision::AllowSession)));
+        for d in [Decision::AllowSimilar, Decision::AllowSession] {
+            assert_eq!(answer_refusal(&card_of("amber", t0), d, true, later), None);
+            assert!(answer_refusal(&card_of("red", t0), d, true, later).unwrap().contains("never applies to a Red action"));
+        }
+    }
+
+    #[test]
+    fn spec_146_ac_3_d_shows_the_payload_and_answers_nothing() {
+        assert_eq!(card_input("d"), Input::Answer(Decision::View));
+        let t0 = Instant::now();
+        // Allowed at once and from a pipe alike: it answers nothing (the console prints the payload and sends no `approval.resolve`).
+        assert_eq!(answer_refusal(&card_of("red", t0), Decision::View, false, t0), None);
+    }
+
+    #[test]
+    fn spec_146_ac_3_a_line_within_300_ms_of_the_card_is_not_an_answer() {
+        let t0 = Instant::now();
+        for d in [Decision::Allow, Decision::Deny] {
+            assert!(answer_refusal(&card_of("amber", t0), d, true, t0 + Duration::from_millis(120)).unwrap().contains("ignored"));
+            assert_eq!(answer_refusal(&card_of("amber", t0), d, true, t0 + FOCUS_GUARD), None);
+        }
+    }
+
+    #[test]
+    fn spec_146_ac_3_any_other_line_is_handled_as_a_line() {
+        assert_eq!(card_input("what does it delete?"), Input::Prompt { target: None, text: "what does it delete?".into() });
+        assert_eq!(card_input("@architect look at this"), Input::Prompt { target: Some("architect".into()), text: "look at this".into() });
+        assert_eq!(card_input("/usage"), Input::Usage(None));
+        assert_eq!(card_input("yes please"), Input::Prompt { target: None, text: "yes please".into() }, "only the whole word answers");
+    }
+
+    /// Spec 146 AC-4: a Red card is answered only by a typed `y` at a terminal; from a pipe no card of any tier is answered.
+    #[test]
+    fn spec_146_ac_4_a_red_card_takes_only_a_typed_y() {
+        let t0 = Instant::now();
+        let later = t0 + Duration::from_secs(1);
+        let red = card_of("red", t0);
+        assert_eq!(answer_refusal(&red, Decision::Allow, true, later), None, "a typed y at a terminal");
+        for d in [Decision::AllowSimilar, Decision::AllowSession] {
+            assert!(answer_refusal(&red, d, true, later).is_some());
+        }
+        for tier in ["red", "amber", "green"] {
+            for d in [Decision::Allow, Decision::AllowSimilar, Decision::AllowSession, Decision::Deny] {
+                let why = answer_refusal(&card_of(tier, t0), d, false, later).unwrap_or_else(|| panic!("{tier} {d:?} answered from a pipe"));
+                assert!(why.contains(NO_ANSWER_FROM_A_PIPE), "{why}");
+            }
+        }
+    }
+
+    /// Spec 146 AC-5: streamed text is written at most once each 16 ms, as one append of everything that arrived meanwhile.
+    #[test]
+    fn spec_146_ac_5_deltas_are_coalesced_and_appended() {
+        let t0 = Instant::now();
+        let mut c = Coalescer::default();
+        assert_eq!(c.take(t0), None, "nothing waiting, nothing written");
+        c.push("Hel");
+        c.push("lo");
+        assert_eq!(c.take(t0).as_deref(), Some("Hello"));
+        c.push(" wor");
+        assert_eq!(c.take(t0 + Duration::from_millis(5)), None, "within 16 ms of the last write");
+        c.push("ld");
+        assert_eq!(c.take(t0 + Duration::from_millis(15)), None);
+        assert_eq!(c.take(t0 + Coalescer::EVERY).as_deref(), Some(" world"), "appended, never a rewrite");
+        c.push("!");
+        assert_eq!(c.flush(t0 + Coalescer::EVERY).as_deref(), Some("!"), "a line about to be printed takes the rest first");
+        assert_eq!(c.flush(t0 + Coalescer::EVERY), None);
+    }
+
+    #[test]
+    fn spec_146_ac_5_ctrl_c_stops_a_running_task_and_twice_at_idle_leaves() {
+        let t0 = Instant::now();
+        assert_eq!(on_ctrl_c(true, None, t0), CtrlC::Stop);
+        assert_eq!(on_ctrl_c(true, Some(t0), t0), CtrlC::Stop, "while a task runs it never leaves");
+        assert_eq!(on_ctrl_c(false, None, t0), CtrlC::Ask);
+        assert_eq!(on_ctrl_c(false, Some(t0), t0 + Duration::from_millis(1500)), CtrlC::Leave);
+        assert_eq!(on_ctrl_c(false, Some(t0), t0 + Duration::from_secs(3)), CtrlC::Ask, "a press long ago does not count");
+        assert_eq!(parse_input("/stop"), Input::Stop);
+        assert_eq!(parse_input("/reduce-motion"), Input::ReduceMotion);
+        assert!(help().contains("/stop") && help().contains("/reduce-motion"));
     }
 
     #[test]

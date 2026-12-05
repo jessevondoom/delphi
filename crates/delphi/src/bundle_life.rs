@@ -206,7 +206,8 @@ pub fn rollback(home: &Path, ws: &Path, name: &str, to: Option<&str>, background
 fn referenced(home: &Path) -> BTreeSet<(String, String, String)> {
     let mut out = BTreeSet::new();
     let Ok(rd) = std::fs::read_dir(home.join("workspaces")) else { return out };
-    for w in rd.filter_map(|e| e.ok()) {
+    // A workspace is a folder: `workspaces/.projects.lock` (`specs/058` §23.2 R6) is not one.
+    for w in rd.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()) {
         let Ok(lock) = bundles::read(&w.path()) else {
             // An unreadable lock may need any tree: keep the whole cache rather than guess.
             out.insert(("*".into(), "*".into(), "*".into()));

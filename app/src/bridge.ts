@@ -42,6 +42,13 @@ export interface Bridge {
    * with the sentence to show. It is the window's only call that is not a read.
    */
   request(what: AskWhat, arg: AskArg): Promise<Asked>;
+  /**
+   * Claim the workspace's driver seat (spec 138a §2.5, slice D2): one `app.hello` with `driver`, and with `take` when `take` is set.
+   * Called from the composer's buttons alone, on the operator's act (OD-6): "Drive here" and a turn sent without the seat claim
+   * without `take`, "Take over" with it. The bridge never claims on its own. Resolves with the connection's state, its seat included;
+   * rejected with the sentence to show (a refusal that names the holder also shows on the state).
+   */
+  drive(take: boolean): Promise<Conn>;
   /** `approval.list`: the cards waiting on the operator, with the daemon-built fields the card view draws (spec 138a §2.2). A read.
    * The Work view is rebuilt from it and `observe.state` (§2.4 item 2). */
   approvals(): Promise<unknown>;
@@ -209,6 +216,7 @@ export async function fixtureBridge(): Promise<Bridge> {
     ency: fixtureEncy,
     // Sample data has no daemon behind it, so there is nothing to ask; the window offers the clipboard commands.
     request: async () => { throw new Error('sample data: there is no daemon to ask'); },
+    drive: async () => { throw new Error('sample data: there is no daemon to drive'); },
     // The waiting cards of the sample state, each with an action of the daemon's shape; there is no daemon to answer them.
     approvals: async () => Object.entries(sim.state.approvals ?? {}).map(([id, w], i) => ({
       approval_id: id, task_id: w.task_id ?? `t_${i + 1}`, span_id: `n${i + 1}`, role: w.role, tier: i % 2 ? 'red' : 'amber', tool: 'shell', pattern: 'shell cargo test *',
@@ -266,6 +274,7 @@ export function inertBridge(b: Bridge): Bridge {
     kb: (t) => clean(b.kb(t)),
     ency: (r, a) => clean(b.ency(r, a)),
     request: (w, a) => clean(b.request(w, a)),
+    drive: (take) => clean(b.drive(take)),
     daemons: (s) => clean(b.daemons(s)),
     workspaces: (s) => clean(b.workspaces(s)),
     needs: () => b.needs().then(needsOf),

@@ -347,7 +347,8 @@ pub fn run(ui: &mut dyn Ui, env: &dyn Env, net: Option<&Net>, o: &Opts) -> Resul
         env.secret_set(&entry, key).map_err(|e| anyhow!("could not store the key in your keychain: {}", e))?;
         ui.say("  The key is stored in your keychain, not in config.toml.");
     }
-    std::fs::write(&cfg_path, doc.to_string())?;
+    // Under the registry locks into a fresh read: only `[search]` comes from the copy read before the questions (red-team P2-1).
+    crate::home::merge_config(&o.ws_dir, &doc, &[("search", None)], |_| Ok(()))?;
     out.engine = Some(p.name().to_string());
     ui.say(&format!("  [search] written: providers = [{}]", parsed.providers.iter().map(|p| format!("\"{}\"", p.name())).collect::<Vec<_>>().join(", ")));
 
@@ -380,11 +381,11 @@ pub fn run(ui: &mut dyn Ui, env: &dyn Env, net: Option<&Net>, o: &Opts) -> Resul
 
     // §2 item 5: the question about kept text (B2). At a terminal only; written to the file only when an answer changes it.
     if !o.from_flags && ask_kept_text(ui, &mut doc) {
-        std::fs::write(&cfg_path, doc.to_string())?;
+        crate::home::merge_config(&o.ws_dir, &doc, &[("library", Some("unknown_licence"))], |_| Ok(()))?;
     }
     // §2 item 5 and §4: the reviewed defaults (B3), the same way.
     if !o.from_flags && ask_defaults(ui, &mut doc) {
-        std::fs::write(&cfg_path, doc.to_string())?;
+        crate::home::merge_config(&o.ws_dir, &doc, &DEFAULTS.map(|(t, k, _)| (t, Some(k))), |_| Ok(()))?;
     }
 
     // 8. The access change, for the operator to ratify.

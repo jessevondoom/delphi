@@ -110,8 +110,24 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
             _ => return None,
         },
         "daemon.stop" => (Method::DaemonStop, json!({})),
+        // Spec 138a §2.5 items 5 and 6 (slice D2, the composer): a turn for a role, with the prompt exactly as the operator typed it
+        // (it is the operator's own text, as a console prompt is: never cut, joined or re-spaced; too long or empty is refused); and
+        // giving the seat back, which takes no parameter. The seat itself is claimed in `app.hello`, never here.
+        "task.submit" => (Method::TaskSubmit, json!({ "target": word(&arg["target"], ROLE_MAX)?, "prompt": prompt(&arg["prompt"])? })),
+        "seat.release" => (Method::SeatRelease, json!({})),
         _ => return None,
     })
+}
+
+/// The longest role id a turn names (the daemon cuts the target to 64 characters in its records).
+const ROLE_MAX: usize = 64;
+/// The most a turn's prompt holds, in characters: the daemon's `task.submit` bound.
+pub const PROMPT_MAX: usize = 20_000;
+
+/// A turn's prompt as the operator typed it: passed on unchanged, or `None` when it is not text, holds nothing but whitespace, or is
+/// longer than [`PROMPT_MAX`] characters.
+fn prompt(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| !s.trim().is_empty() && s.chars().count() <= PROMPT_MAX)
 }
 
 /// A task's id as the daemon makes one: `t_` and digits.
@@ -224,6 +240,24 @@ mod tests {
         assert!(Method::CONTROLS.iter().all(|m| m.asks() && m.grant() == "control" && !m.paired_only()));
         for not in ["app.task_cancel", "app.daemon_stop", "task.submit", "daemon.shutdown", "approval.resolve"] {
             assert!(request(not, &json!({"all": true})).is_none(), "{not}");
+        }
+    }
+
+    /// Spec 138a §2.5 items 5 and 6 (D2, AC-11 app side): a turn carries a role id and the prompt exactly as typed, nothing else the
+    /// window hands over; giving the seat back carries nothing. Neither names `driver` or `take`: the seat is claimed in `app.hello`.
+    #[test]
+    fn spec_138a_ac_11_a_turn_carries_the_role_and_the_typed_prompt_unchanged() {
+        let typed = "  Look at the tides.\n\n\tThen   write it up \u{202e} as is.  ";
+        let (m, p) = request("task.submit", &json!({"target": "scout", "prompt": typed, "driver": {"take": true}, "take": true, "by": "app:x", "mission_id": "m"})).unwrap();
+        assert_eq!((m, p), (Method::TaskSubmit, json!({"target": "scout", "prompt": typed})));
+        assert_eq!(request("task.submit", &json!({"target": "red-team", "prompt": "x".repeat(PROMPT_MAX)})).unwrap().1["prompt"].as_str().map(str::len), Some(PROMPT_MAX));
+        for bad in [json!({"target": "scout"}), json!({"target": "scout", "prompt": " \n\t "}), json!({"target": "scout", "prompt": "é".repeat(PROMPT_MAX + 1)}), json!({"target": "Scout", "prompt": "x"}), json!({"target": "../scout", "prompt": "x"}), json!({"target": "a".repeat(65), "prompt": "x"}), json!({"prompt": "x"}), json!({"target": "scout", "prompt": 7})] {
+            assert!(request("task.submit", &bad).is_none(), "{bad}");
+        }
+        assert_eq!(request("seat.release", &json!({"take": true, "instance": "x"})).unwrap(), (Method::SeatRelease, json!({})));
+        assert_eq!((Method::TaskSubmit.name(), Method::SeatRelease.name()), ("app.task_submit", "app.seat_release"));
+        for not in ["app.task_submit", "app.seat_release", "driver", "take", "app.hello"] {
+            assert!(request(not, &json!({"target": "scout", "prompt": "x"})).is_none(), "{not}");
         }
     }
 

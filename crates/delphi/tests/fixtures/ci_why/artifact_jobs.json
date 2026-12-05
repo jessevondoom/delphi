@@ -1,0 +1,233 @@
+{
+ "total_count": 3,
+ "jobs": [
+  {
+   "id": 145691517602,
+   "run_id": 47525641489,
+   "run_attempt": 1,
+   "name": "test linux (unit)",
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-05T13:33:35Z",
+   "started_at": "2026-12-05T13:33:37Z",
+   "completed_at": "2026-12-05T13:38:48Z",
+   "runner_name": "GitHub Actions 1000018722",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 1
+    },
+    {
+     "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 2
+    },
+    {
+     "name": "Rust toolchain",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 3
+    },
+    {
+     "name": "Cache the Cargo registry",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 4
+    },
+    {
+     "name": "Restore the build directory",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 5
+    },
+    {
+     "name": "Install cargo-nextest (pinned, checksum checked)",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 6
+    },
+    {
+     "name": "Test (library unit tests)",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 7
+    },
+    {
+     "name": "Flaky tests (job summary)",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 8
+    },
+    {
+     "name": "Keep the JUnit report",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 9
+    },
+    {
+     "name": "Save the build directory",
+     "status": "completed",
+     "conclusion": "skipped",
+     "number": 10
+    },
+    {
+     "name": "Post Cache the Cargo registry",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 19
+    },
+    {
+     "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 20
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 21
+    }
+   ]
+  },
+  {
+   "id": 145691517616,
+   "run_id": 47525641489,
+   "run_attempt": 1,
+   "name": "macos build",
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-05T13:33:35Z",
+   "started_at": "2026-12-05T13:33:37Z",
+   "completed_at": "2026-12-05T13:41:19Z",
+   "runner_name": "GitHub Actions 1000018724",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 1
+    },
+    {
+     "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 2
+    },
+    {
+     "name": "Rust toolchain",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 3
+    },
+    {
+     "name": "Cache the Cargo registry",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 4
+    },
+    {
+     "name": "Restore the build directory",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 5
+    },
+    {
+     "name": "Install cargo-nextest (pinned, checksum checked)",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 6
+    },
+    {
+     "name": "Build the tests and pack them",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 7
+    },
+    {
+     "name": "Hand the archive to the test jobs",
+     "status": "completed",
+     "conclusion": "failure",
+     "number": 8
+    },
+    {
+     "name": "Test (doc tests)",
+     "status": "completed",
+     "conclusion": "skipped",
+     "number": 9
+    },
+    {
+     "name": "Save the build directory",
+     "status": "completed",
+     "conclusion": "skipped",
+     "number": 10
+    },
+    {
+     "name": "Post Cache the Cargo registry",
+     "status": "completed",
+     "conclusion": "skipped",
+     "number": 19
+    },
+    {
+     "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 20
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 21
+    }
+   ]
+  },
+  {
+   "id": 145693653354,
+   "run_id": 47525641489,
+   "run_attempt": 1,
+   "name": "ci-gate",
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-05T13:41:20Z",
+   "started_at": "2026-12-05T13:41:21Z",
+   "completed_at": "2026-12-05T13:41:25Z",
+   "runner_name": "GitHub Actions 1000018734",
+   "steps": [
+    {
+     "name": "Set up job",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 1
+    },
+    {
+     "name": "Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 2
+    },
+    {
+     "name": "Every job passed",
+     "status": "completed",
+     "conclusion": "failure",
+     "number": 3
+    },
+    {
+     "name": "Post Run actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 6
+    },
+    {
+     "name": "Complete job",
+     "status": "completed",
+     "conclusion": "success",
+     "number": 7
+    }
+   ]
+  }
+ ]
+}

@@ -86,20 +86,26 @@ pub fn cli(ws_dir: &Path, args: &[String], now: i64) -> i32 {
                 return 2;
             }
             let kind = flag("--kind");
-            let path = ws_dir.join("config.toml");
-            let live = std::fs::read_to_string(&path).unwrap_or_default();
-            let (new, from, to) = match change(&live, role, kind.as_deref(), if verb == "promote" { 1 } else { -1 }) {
-                Ok(v) => v,
-                Err(e) => {
+            // `specs/058` §23.2 R6 (A11 S3 follow-up): the grade is changed in the file as it is under the registry locks, so a relink
+            // or another writer is never undone; a symbolic link is refused.
+            let mut seen: Result<(String, String, i32, i32), String> = Err(String::new());
+            let wrote = delphi_core::registry_lock::update_config(ws_dir, |live| {
+                seen = change(live, role, kind.as_deref(), if verb == "promote" { 1 } else { -1 }).map(|(new, from, to)| (live.to_string(), new, from, to));
+                seen.as_ref().map(|(_, new, _, _)| new.clone()).map_err(Clone::clone)
+            });
+            let (live, new, from, to) = match (wrote, seen) {
+                (Ok(()), Ok(v)) => v,
+                // The change itself was refused (a grade at its limit, a file that is not TOML).
+                (Err(_), Err(e)) if !e.is_empty() => {
                     eprintln!("delphi agent {verb}: {e}");
                     return 1;
                 }
+                (Err(e), _) | (Ok(()), Err(e)) => {
+                    eprintln!("delphi agent {verb}: could not write config.toml: {e}");
+                    return 4;
+                }
             };
             let reason = flag("--reason").unwrap_or_default();
-            if let Err(e) = std::fs::write(&path, &new) {
-                eprintln!("delphi agent {verb}: could not write config.toml: {e}");
-                return 4;
-            }
             let _ = grades::record(ws_dir, role, kind.as_deref(), from, to, &reason, now);
             println!("{}", ratify::line_diff(&grades_block(&live), &grades_block(&new)));
             println!("{role}{}: grade {from} -> {to}. This is a proposal: nothing changes until you /ratify it.", kind.map(|k| format!(" ({k})")).unwrap_or_default());
@@ -178,6 +184,35 @@ mod tests {
         let (t, _, _) = change("[grades]\nbuilder = -1\n", "builder", Some("docs"), -1).unwrap();
         let g = Config::parse(&t).unwrap().grades;
         assert_eq!((g.of("builder", None), g.of("builder", Some("docs"))), (-1, -2));
+    }
+
+    /// specs/058 A11 (§23.2 R6, the S3 follow-up to S2's red-team P3): a promote reads and writes `config.toml` under the registry
+    /// locks, so a relink holding them while it rewrites the project list is waited for and kept; a symbolic link is refused.
+    #[test]
+    fn a_promote_waits_for_a_relink_and_keeps_its_project_list() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("home/workspaces/w");
+        std::fs::create_dir_all(ws.join("base/agents/architect")).unwrap();
+        std::fs::write(ws.join("config.toml"), "[workspace]\nname = \"w\"\nprojects = [\"/old/p\"]\n").unwrap();
+        let args: Vec<String> = ["agent", "promote", "architect"].map(String::from).to_vec();
+        let lock = delphi_core::registry_lock::lock_registries(&ws).unwrap();
+        let promote = std::thread::spawn({
+            let (ws, args) = (ws.clone(), args.clone());
+            move || cli(&ws, &args, 1)
+        });
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        // The relink's write, under the locks the promote is waiting for.
+        delphi_core::registry_lock::write_config(&ws.join("config.toml"), "[workspace]\nname = \"w\"\nprojects = [\"/new/p\"]\n").unwrap();
+        drop(lock);
+        assert_eq!(promote.join().unwrap(), 0);
+        let text = std::fs::read_to_string(ws.join("config.toml")).unwrap();
+        assert!(text.contains("projects = [\"/new/p\"]") && text.contains("architect = 1"), "{text}");
+
+        let target = t.path().join("elsewhere.toml");
+        std::fs::rename(ws.join("config.toml"), &target).unwrap();
+        std::os::unix::fs::symlink(&target, ws.join("config.toml")).unwrap();
+        assert_eq!(cli(&ws, &args, 2), 4, "a linked config.toml is refused");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), text, "the link's target is untouched");
     }
 
     // specs/056 §8: a promote does nothing until ratified, and a plain edit of the live file (an agent's, say) cannot move a grade.

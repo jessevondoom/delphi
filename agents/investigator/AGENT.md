@@ -15,6 +15,7 @@ authorized_skills:
   - primary-source-verification
   - hypothesis-flipping
   - close-source-search
+  - cross-session-coordination
 memory_scope: "memory/agents/investigator/"
 max_turn_budget: 40
 search_use: explore

@@ -1,0 +1,12 @@
+{
+ "attempt": 1,
+ "conclusion": "failure",
+ "createdAt": "2026-12-05T13:33:25Z",
+ "databaseId": 47525641489,
+ "event": "push",
+ "headBranch": "main",
+ "headSha": "dd60d06903ccd9c6c3ffc1017ef7150cd033726a",
+ "status": "completed",
+ "updatedAt": "2026-12-05T13:41:26Z",
+ "workflowName": "ci"
+}

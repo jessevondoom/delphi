@@ -164,16 +164,18 @@ pub fn refuse_pack_seats(method: &str, v: &Value) -> Result<(), &'static str> {
 /// Turn host tools on or off by editing `[mcp] enabled` in the workspace's `config.toml`, leaving every other byte of the file
 /// as the operator wrote it. Both the daemon and the MCP server read the file on each call, so it takes effect at once.
 pub fn set_enabled(ws_dir: &Path, on: bool) -> Result<(), String> {
-    let path = ws_dir.join("config.toml");
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("could not read config.toml: {e}"))?;
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("config.toml is not valid TOML, so it was left alone: {e}"))?;
-    if !doc.contains_key("mcp") {
-        doc["mcp"] = toml_edit::table();
-    }
-    let t = doc["mcp"].as_table_mut().ok_or("`mcp` in config.toml is not a table, so it was left alone")?;
-    t["enabled"] = toml_edit::value(on);
-    let tmp = ws_dir.join("config.toml.tmp");
-    std::fs::write(&tmp, doc.to_string()).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| format!("could not write config.toml: {e}"))
+    // Under the registry locks, read and written in one step, so it cannot undo a relink's change to the project list
+    // (`specs/058` §23.2 R6, red-team P2-1).
+    delphi_core::registry_lock::update_config(ws_dir, |text| {
+        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e| format!("config.toml is not valid TOML, so it was left alone: {e}"))?;
+        if !doc.contains_key("mcp") {
+            doc["mcp"] = toml_edit::table();
+        }
+        let t = doc["mcp"].as_table_mut().ok_or("`mcp` in config.toml is not a table, so it was left alone")?;
+        t["enabled"] = toml_edit::value(on);
+        Ok(doc.to_string())
+    })
+    .map_err(|e| format!("could not write config.toml: {e}"))
 }
 
 /// Host text can never contain the `---` of a fence marker, so it cannot close the fence it sits in: every run of three or more

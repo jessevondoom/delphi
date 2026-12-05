@@ -225,5 +225,6 @@ mod tests {
         let body = |name: &str| lib.split(&format!("fn {name}(")).nth(1).and_then(|s| s.split("\n}\n").next()).unwrap_or_default().to_string();
         assert!(body("answer").contains("answer::from_main_window(window.label())"), "the answer command checks its window");
         assert!(body("request").contains("answer::from_main_window(window.label())"), "the request command checks its window for a control");
+        assert!(body("drive").contains("answer::from_main_window(window.label())"), "the claim of the driver seat checks its window");
     }
 }

@@ -18,13 +18,14 @@ Set up whatever is missing, then open the console.
 
 ### `delphi chat`
 
-The console, on today's mission or one you name.
+The line-mode terminal console, on today's mission or one you name.
 
 ```
-  delphi chat [--plain] [--inline] [--no-mouse] [--take] [--workspace <name>] [--mission <id>] [--home <dir>]
+  delphi chat [--take] [--workspace <name>] [--mission <id>] [--home <dir>]
+      [--full-screen | --inline | --plain] [--no-mouse]
 ```
 
-`delphi missions` lists missions to reopen. `--take` takes the console over from another terminal.
+Whole lines, no colour or animation; a card is answered inline, never from a pipe. /stop or Ctrl+C stops tasks.
 
 ### `delphi run`
 
@@ -60,6 +61,16 @@ Create a workspace for a project.
   delphi init [--non-interactive] [--workspace <name>] [--project <path>]... [--theme <name>] [--home <dir>]
 ```
 
+### `delphi relink`
+
+Point a moved project's registration at its new folder.
+
+```
+  delphi relink [folder] [--workspace <name>] [--home <dir>]
+```
+
+Run it yourself, at a terminal, in the project's new folder (or name the folder). It reads only that folder's own `.delphi-project` marker, finds the workspace that registered the project, and checks that the old folder is gone rather than copied before it writes; it does not ask. It refuses a copy (use `delphi project clone`), an old folder it cannot judge (use `delphi project relink <id> <new-path>`), and a folder that is `/`, your home, the Delphi home or another project's. It prints the workspace, the old and new paths and the git `origin` remote. `--workspace` chooses among several workspaces that registered the same project. Exits 0 when relinked or there was nothing to do, 2 when refused. Without a terminal it writes nothing. A terminal is not proof that you typed it: commands of Delphi's own seats carry `DELPHI_SEAT=1` and are refused, but a command can unset that, so the boundary against a seat is its sandbox when `[exec] sandbox` is on, and otherwise the approval card each of its commands needs.
+
 ### `delphi project`
 
 Register, scaffold, and inspect directory project scopes.
@@ -70,11 +81,11 @@ Register, scaffold, and inspect directory project scopes.
   delphi project list | scope [--workspace <name>] [--home <dir>]
   delphi project index [path] [--refresh] [--workspace <name>] [--home <dir>]
   delphi project private <name> on|off [--workspace <name>] [--home <dir>]
-  delphi project relink <project-id> <new-path> [--home <dir>]
+  delphi project relink <project-id> <new-path> [--workspace <name>] [--home <dir>]
   delphi project clone [path] [--home <dir>]
 ```
 
-A project is a directory scope; Git is optional. `register` writes the identity marker and central project record. `private <name> on` marks a project private (specs/115): it shares none of its research with the workspace's other projects, while its own sessions still read what the others share; `off` clears the flag. The name is the project's display name or its id (`project list` shows both, and `private` beside a private one). Nothing is copied or deleted; the next search follows the flag, and `delphi doctor` prints the setting and the private projects. `init` lists paths first, asks for confirmation, and creates only missing project folders and `_index.md`; in non-interactive use, pass `--yes`. Existing files are preserved. `index` reports whether `_index.md` is current; `index --refresh` regenerates it (and `.delphi-index/` category indexes for large projects) from the files allowed by `.gitignore`, `.delphiignore` and the default exclusions (credentials, hidden files, caches, build and dependency trees, files over 2 MiB; symlinks are not followed). A hand-edited `_index.md` is never overwritten: a proposed replacement goes to `.delphi-index/proposed-index.md` and the command exits 3.
+A project is a directory scope; Git is optional. `relink <id> <new-path>` is the long form of `delphi relink`, with the same checks; naming the id is how to relink a project whose old folder cannot be judged (a missing parent folder, an unmounted volume, or a marker there that changed). `register` writes the identity marker and central project record. `private <name> on` marks a project private (specs/115): it shares none of its research with the workspace's other projects, while its own sessions still read what the others share; `off` clears the flag. The name is the project's display name or its id (`project list` shows both, and `private` beside a private one). Nothing is copied or deleted; the next search follows the flag, and `delphi doctor` prints the setting and the private projects. `init` lists paths first, asks for confirmation, and creates only missing project folders and `_index.md`; in non-interactive use, pass `--yes`. Existing files are preserved. `index` reports whether `_index.md` is current; `index --refresh` regenerates it (and `.delphi-index/` category indexes for large projects) from the files allowed by `.gitignore`, `.delphiignore` and the default exclusions (credentials, hidden files, caches, build and dependency trees, files over 2 MiB; symlinks are not followed). A hand-edited `_index.md` is never overwritten: a proposed replacement goes to `.delphi-index/proposed-index.md` and the command exits 3.
 
 ### `delphi auth`
 
@@ -865,7 +876,7 @@ Why a CI run is red or did not run, and the one thing to do next.
   delphi ci why <run | PR> [--attempt <n>] [--json] [--runs <n>] [--offline] [--repo <dir>] [--home <dir>]
 ```
 
-Spec 135 section 15.4. why reads a run (a run id or an Actions run link; --attempt judges an earlier attempt) or a pull request (a number, #number or link: the newest run of each workflow on its head, the worst reported) and gives one class, tried in this order: no-run (no run on the head of a DIRTY pull request: delphi forge sync <PR>), starvation (a job ended cancelled with no steps and no runner, with or without GitHub's "not acquired" note, or queued over 15 minutes: on a ci run's first attempt where only macOS jobs starved, wait for the macos rerun workflow; otherwise gh run rerun <run> --failed), outage (githubstatus.com reports Actions, API Requests, Git Operations, Pull Requests or Webhooks not operational now, or an incident naming one of them overlapped the run: wait), flake (the failing test failed both tries here and was flaky, passed on its retry, in one of the last --runs ci runs on main or this branch, default 20: rerun once; flaky in two runs also needs an owner and an issue), failure (the first failing test and its assertion, with the command that reproduces it, whether its file is in the pull request's diff, and whether it also fails on main, then not this pull request's and for the operator; with no failing test the first failing step and its first error line, and a job past its timeout-minutes is rerun once), green (delphi forge preflight <PR>) or pending (gh run watch <run>). Evidence lines say what each class rests on. The status page is asked with one GET of summary.json and, for a run that ended over ten minutes ago, one of incidents.json: 10 s, no credentials, no cookies, nothing about the run or the repository sent; a page that cannot be read gives outage: unknown and the run is judged on; --offline asks nothing. The flake record is computed from the runs' junit-* artifacts (gh run download), cached under <home>/ci/junit/<run>/<attempt>/; a run whose artifacts expired counts as not seen. Read-only on GitHub: gh run view, gh api (jobs and annotations), gh run download, gh run list, gh pr view. --json prints {run, workflow, head, attempt, class, evidence, first_failure: {job, step, test, assertion} or null, related_to_diff, next: {run, say, who}} (schemas/ci-why.schema.json). Exit 0 when a class was given (failure included: the command worked), 1 when none fits (next is the operator's), 2 usage, 4 gh missing or failing (nothing judged).
+Spec 135 section 15.4. why reads a run (a run id or an Actions run link; --attempt judges an earlier attempt) or a pull request (a number, #number or link: the newest run of each workflow on its head, the worst reported) and gives one class, tried in this order: no-run (no run on the head of a DIRTY pull request: delphi forge sync <PR>), starvation (a job ended cancelled with no steps and no runner, with or without GitHub's "not acquired" note, or queued over 15 minutes: on a ci run's first attempt where only macOS jobs starved, wait for the macos rerun workflow; otherwise gh run rerun <run> --failed), outage (githubstatus.com reports Actions, API Requests, Git Operations, Pull Requests or Webhooks not operational now, or an incident naming one of them overlapped the run: wait), flake (the failing test failed both tries here and was flaky, passed on its retry, in one of the last --runs ci runs on main or this branch, default 20: rerun once; flaky in two runs also needs an owner and an issue), failure (the first failing test and its assertion, with the command that reproduces it, whether its file is in the pull request's diff, and whether it also fails on main, then not this pull request's and for the operator; with no failing test the first failing step and its first error line, and a job past its timeout-minutes, or one GitHub's artifact service failed, is rerun once), green (delphi forge preflight <PR>) or pending (gh run watch <run>). Evidence lines say what each class rests on. The status page is asked with one GET of summary.json and, for a run that ended over ten minutes ago, one of incidents.json: 10 s, no credentials, no cookies, nothing about the run or the repository sent; a page that cannot be read gives outage: unknown and the run is judged on; --offline asks nothing. The flake record is computed from the runs' junit-* artifacts (gh run download), cached under <home>/ci/junit/<run>/<attempt>/; a run whose artifacts expired counts as not seen. Read-only on GitHub: gh run view, gh api (jobs and annotations), gh run download, gh run list, gh pr view. --json prints {run, workflow, head, attempt, class, evidence, first_failure: {job, step, test, assertion} or null, related_to_diff, next: {run, say, who}} (schemas/ci-why.schema.json). Exit 0 when a class was given (failure included: the command worked), 1 when none fits (next is the operator's), 2 usage, 4 gh missing or failing (nothing judged).
 
 ## Inspect
 

@@ -77,4 +77,11 @@ export type Envelope = {
  * that key holds; `unpaired_because`: why a window that has a key, or was handed a ticket, is reading without one;
  * `pair_code`: the code this window asked its operator to type at a terminal (spec 120 §13.1), while the request waits.
  */
-export type Conn = { connected: boolean; detail: string; paired?: string | null; grants?: string[]; unpaired_because?: string; pair_code?: string };
+export type Conn = { connected: boolean; detail: string; paired?: string | null; grants?: string[]; unpaired_because?: string; pair_code?: string; seat?: Seat };
+
+/**
+ * The driver seat as this window stands with it (spec 138a §2.5, slice D2), from the bridge: `driving` (this app holds it), `held`
+ * (a claim was refused: `holder` and `since` are from the refusal), `lost` (a console took it). Absent: the window reads and has not
+ * claimed since it attached. `holder` is the daemon's name for the holder: a console's terminal or `app:<key name>`.
+ */
+export type Seat = { state: 'driving' | 'held' | 'lost'; holder: string; since: string };

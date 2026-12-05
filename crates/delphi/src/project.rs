@@ -163,9 +163,8 @@ fn register(home_dir: &Path, root: &Path, explicit: Option<String>) -> Result<Pr
         bail!("project root is not a directory: {}", root.display());
     }
     let ws = workspace_for_registration(home_dir, &root, explicit)?;
-    let record = home::register_project(&ws.dir, &root)?;
-    home::add_project_path(&ws.dir, &root)?;
-    Ok(record)
+    // `specs/058` §23.3.2: both steps under one lock; a failed second step undoes the first.
+    home::register_and_list(&ws.dir, &root)
 }
 
 fn scaffold_plan(root: &Path) -> Result<Vec<PathBuf>> {
@@ -359,26 +358,29 @@ fn private(home_dir: &Path, cwd: &Path, explicit: Option<String>, name: &str, wo
 }
 
 fn scope(home_dir: &Path, cwd: &Path, explicit: Option<String>) -> Result<()> {
-    let Some(ws) = workspace_for_inspection(home_dir, cwd, explicit)? else {
+    let found = workspace_for_inspection(home_dir, cwd, explicit)?;
+    // `specs/058` §23.2 R4, §23.3.3: a held folder is said first, with the operator's line (paths included) naming the fix, also
+    // when the folder's workspace (the default one) is not initialized: the marker is judged against every workspace's registry.
+    let default = named_workspace(home_dir, crate::start::DEFAULT_WORKSPACE);
+    let probe = found.as_ref().unwrap_or(&default);
+    if let Some(held) = delphi_engine::scope::resolve(&probe.dir, cwd).held {
+        println!(
+            "Workspace: {}\nHome: {}\nProject: none (held: {})\nMarker: {}\n{}\nDelphi uses the home layer here, read-only, until the project's registration matches this folder.",
+            if found.is_some() { probe.name.clone() } else { format!("{} (not initialized)", probe.name) },
+            home_dir.display(),
+            held.kind.as_str(),
+            held.marker_dir.join(".delphi-project").display(),
+            delphi_engine::scope::operator_line(&probe.dir, &held)
+        );
+        return Ok(());
+    }
+    let Some(ws) = found else {
         println!(
             "Home: {}\nProject: default (workspace not initialized)",
             home_dir.display()
         );
         return Ok(());
     };
-    // `specs/058` §23.2 R4: a held folder is said first, with the operator's detail (paths included). S1's wording names no command;
-    // the line naming `delphi relink` comes with A11-S3, after the command exists.
-    if let Some(held) = delphi_engine::scope::resolve(&ws.dir, cwd).held {
-        println!(
-            "Workspace: {}\nHome: {}\nProject: none (held: {})\nMarker: {}\n{}\nDelphi uses the home layer here, read-only, until the project's registration matches this folder.",
-            ws.name,
-            home_dir.display(),
-            held.kind.as_str(),
-            held.marker_dir.join(".delphi-project").display(),
-            held.why
-        );
-        return Ok(());
-    }
     match active_record(&ws, cwd)? {
         Some(record) => {
             println!(
@@ -510,18 +512,11 @@ pub fn cli(args: &[String]) -> i32 {
             (Some(name), Some(word)) => private(&home_dir, &cwd, explicit, name, word),
             _ => Err(anyhow!(PRIVATE_USAGE)),
         },
-        Some("relink") => {
-            let id = positional
-                .get(1)
-                .ok_or_else(|| anyhow!("usage: delphi project relink <project-id> <new-path>"));
-            let path = positional
-                .get(2)
-                .ok_or_else(|| anyhow!("usage: delphi project relink <project-id> <new-path>"));
-            match (id, path) {
-                (Ok(id), Ok(path)) => relink(&home_dir, explicit, id, Path::new(path)),
-                (Err(e), _) | (_, Err(e)) => Err(e),
-            }
-        }
+        // `specs/058` §23.3.2: the long form runs through the same guarded commit path as `delphi relink`.
+        Some("relink") => match (positional.get(1), positional.get(2)) {
+            (Some(id), Some(path)) => return crate::relink::long_cli(args, id, Path::new(path.as_str())),
+            _ => Err(anyhow!("usage: delphi project relink <project-id> <new-path> [--workspace <name>]")),
+        },
         Some("clone") => {
             let root = positional
                 .get(1)
@@ -542,35 +537,13 @@ pub fn cli(args: &[String]) -> i32 {
     }
 }
 
-fn relink(
-    home_dir: &Path,
-    _explicit: Option<String>,
-    project_id: &str,
-    new_root: &Path,
-) -> Result<()> {
-    let new_root = fs::canonicalize(new_root)
-        .with_context(|| format!("resolving project directory {}", new_root.display()))?;
-    if !new_root.is_dir() {
-        bail!("project root is not a directory: {}", new_root.display());
-    }
-    let ws = workspace_with_project_id(home_dir, project_id)?;
-    home::relink_project(&ws.dir, project_id, &new_root)?;
-    println!("Relinked {project_id} to {}.", new_root.display());
-    Ok(())
-}
-
 fn clone_project(home_dir: &Path, _explicit: Option<String>, root: &Path) -> Result<()> {
     let root = fs::canonicalize(root)
         .with_context(|| format!("resolving project directory {}", root.display()))?;
-    let marker = root.join(".delphi-project");
-    let value: serde_json::Value = serde_json::from_slice(
-        &fs::read(&marker).with_context(|| format!("reading {}", marker.display()))?,
-    )?;
-    let old_id = value
-        .get("project_id")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow!("project marker has no project_id"))?;
-    let ws = workspace_with_project_id(home_dir, old_id)?;
+    // `specs/058` §23.2 R5: the one reader (a hardlinked marker is accepted here only, since clone replaces it by rename; a link, a
+    // FIFO or a device is refused before anything is opened for reading).
+    let old_id = home::clone_marker_id(&root)?;
+    let ws = workspace_with_project_id(home_dir, &old_id)?;
     let new_record = home::clone_project(&ws.dir, &root)?;
     println!(
         "Created independent project identity {} for {} (copied files are unchanged).",

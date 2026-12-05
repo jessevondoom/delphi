@@ -95,6 +95,8 @@ pub struct Report {
     pub head: String,
     pub base: String,
     pub rows: Vec<Row>,
+    /// The pull request is merged or closed: its `next` is the only one that matters, whatever the checks above it say.
+    pub not_open: Option<Next>,
 }
 
 impl Report {
@@ -110,6 +112,9 @@ impl Report {
     }
     /// The first failing check's `next` in the table's order; else the first waiting one's; else ask the operator to merge.
     pub fn next(&self) -> Next {
+        if let Some(n) = &self.not_open {
+            return n.clone();
+        }
         let first = |s: State| self.rows.iter().find(|r| r.state == s).and_then(|r| r.next.clone());
         first(State::Fail).or_else(|| first(State::Wait)).unwrap_or_else(|| Next::operator(None, format!("ready: ask the operator to merge (delphi merge {})", self.pr)))
     }
@@ -357,9 +362,18 @@ pub fn preflight(ctx: &mut Ctx, n: u64) -> Result<Report, GhFailed> {
     // 5. merge-state.
     let sync = Some(format!("delphi forge sync {p}"));
     let dirty = extra.merge_state == "DIRTY";
+    // A merged or closed pull request (found on the first live run of P7, #1010: merged between `gh pr list` and preflight,
+    // it passed `merge-state` as `UNKNOWN` and `next` was the bare refusal "it is merged, not open").
+    let not_open = match pr.state.as_str() {
+        "OPEN" | "" => None,
+        "MERGED" => Some(Next::operator(Some(format!("delphi merge cleanup {p}")), format!("#{p} is already merged: nothing stands between it and `{MAIN}`; what is left is removing its branch, worktree and claims"))),
+        s => Some(Next::operator(None, format!("#{p} is {}, not merged: only the operator reopens it (`gh pr reopen {p}`) or it is replaced by a new pull request", s.to_lowercase()))),
+    };
     match extra.merge_state.as_str() {
+        _ if not_open.is_some() => rows.push(row("merge-state", State::Fail, format!("{}: it is not open, so nothing below decides anything", pr.state), not_open.clone())),
         "DIRTY" => rows.push(row("merge-state", State::Fail, format!("DIRTY: it conflicts with `{}`, and a conflicting pull request runs no CI", pr.base_ref), Some(Next::builder(sync.clone(), "merge main in, settle the generated files by rule, then push")))),
         "BEHIND" => rows.push(row("merge-state", State::Note, format!("BEHIND `{}` by {}: strict mode is off, so it merges on its own green CI (spec 094 §20)", pr.base_ref, v.behind_by), None)),
+        "UNKNOWN" => rows.push(row("merge-state", State::Wait, "UNKNOWN: GitHub has not finished working out whether it merges", Some(Next::wait(Some(format!("delphi forge preflight {p}")), "run it again in a moment")))),
         s => rows.push(row("merge-state", State::Ok, if s.is_empty() { "unknown".to_string() } else { s.to_string() }, None)),
     }
 
@@ -396,7 +410,9 @@ pub fn preflight(ctx: &mut Ctx, n: u64) -> Result<Report, GhFailed> {
     let mut wait: Vec<(String, Next)> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
     for r in crate::merge::wait::reasons(&v) {
-        let already = r.starts_with(NO_CHECKS_MARK) || r.starts_with("checks failed") || r.starts_with("checks are still running") || (r.contains(CONFLICT_MARK) && dirty) || (spec_reported && spec_reasons.contains(&&r));
+        let already = r.starts_with(NO_CHECKS_MARK) || r.starts_with("checks failed") || r.starts_with("checks are still running") || (r.contains(CONFLICT_MARK) && dirty) || (spec_reported && spec_reasons.contains(&&r))
+            || (not_open.is_some() && r.ends_with(", not open"))
+            || (extra.merge_state == "UNKNOWN" && r.starts_with("GitHub has not finished"));
         if already {
             continue;
         }
@@ -418,7 +434,9 @@ pub fn preflight(ctx: &mut Ctx, n: u64) -> Result<Report, GhFailed> {
             fail.push((r.clone(), Next::builder(None, r)));
         }
     }
-    if let Some((_, next)) = fail.first() {
+    if not_open.is_some() {
+        rows.push(row("dry-run", State::Note, format!("not judged: #{p} is not open"), None));
+    } else if let Some((_, next)) = fail.first() {
         let all: Vec<String> = fail.iter().chain(wait.iter()).map(|(r, _)| r.clone()).collect();
         rows.push(row("dry-run", State::Fail, all.join("; "), Some(next.clone())));
     } else if let Some((r, next)) = wait.first() {
@@ -432,7 +450,7 @@ pub fn preflight(ctx: &mut Ctx, n: u64) -> Result<Report, GhFailed> {
     }
 
     debug_assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), IDS.to_vec(), "every check, in the table's order");
-    Ok(Report { pr: n, head: pr.head_sha.clone(), base: pr.base_ref.clone(), rows })
+    Ok(Report { pr: n, head: pr.head_sha.clone(), base: pr.base_ref.clone(), rows, not_open })
 }
 
 /// For red or missing CI (§15.2 `ci-present`, `ci-green`): `delphi ci why <PR>` (§15.4, P3) says which job failed or never
