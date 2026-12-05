@@ -21,7 +21,7 @@ function files(dir: URL, base = ''): { name: string; text: string }[] {
  * (the list's cards, `StopWorkspaceButton` in `screens/Start.tsx`) and the composer (D2). `requests.ts` names the controls in the
  * `AskWhat` type only and sends nothing. */
 const ANSWER_SITES = ['screens/Card.tsx'];
-const CONTROL_SITES: string[] = ['requests.ts', 'screens/Start.tsx'];
+const CONTROL_SITES: string[] = ['requests.ts', 'screens/Start.tsx', 'screens/Work.tsx'];
 /** The bridge's own plumbing: the interface, the sample bridge and the app's `invoke` of the command. */
 const PLUMBING = ['bridge.ts', 'bridge-app.ts'];
 
@@ -50,9 +50,16 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   // `requests.ts` names them in a type, never in a call; Start.tsx sends `daemon.stop` once, from Stop workspace's click handler.
   const req = all.find((f) => f.name === 'requests.ts')!.text;
   assert.ok(!/\(\s*['"`](task\.cancel|daemon\.stop)['"`]/.test(req), 'requests.ts sends no control');
+  assert.ok(!/\bbridge\??\.request\(|\binvoke\b/.test(req), 'requests.ts names the controls and sends nothing');
   const start = all.find((f) => f.name === 'screens/Start.tsx')!.text;
   assert.equal([...start.matchAll(/['"`]daemon\.stop['"`]/g)].length, 1);
   assert.match(start, /export function StopWorkspaceButton[\s\S]*?const stop = \(\) => \{[\s\S]{0,120}bridge\.request\('daemon\.stop', \{\}\)/);
+  // In the Work view (L1), the two sends are the Stop and Stop all handlers, through the frame's `send`; it never stops the daemon.
+  const work = all.find((f) => f.name === 'screens/Work.tsx')!.text;
+  assert.equal([...work.matchAll(/['"`]task\.cancel['"`]/g)].length, 2);
+  assert.match(work, /const stop = \(id: string\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg \}\)/);
+  assert.match(work, /const stopAll = \(\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg: \{ all: true \} \}\)/);
+  assert.ok(!/['"`]daemon\.stop['"`]/.test(work), 'the Work view never stops the daemon');
   // In the card view, the one call is in the click handler that the guard opens.
   const card = all.find((f) => f.name === 'screens/Card.tsx')!.text;
   assert.equal([...card.matchAll(/\bbridge\.answer\(/g)].length, 1);

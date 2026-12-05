@@ -609,6 +609,8 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "ed25519-dalek",
+ "objc2",
+ "objc2-foundation",
  "security-framework",
  "serde",
  "serde_json",
