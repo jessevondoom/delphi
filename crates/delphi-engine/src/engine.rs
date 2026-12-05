@@ -1631,6 +1631,11 @@ impl Engine {
     /// [`Engine::cancel_task`] with the reason written on `task.cancelled`. A host cancelling a job it raised (`specs/098` §19) says
     /// so there, with its own words, instead of the operator's.
     pub async fn cancel_task_because(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, reason: &str) -> Result<(), EngineError> {
+        self.cancel_task_by(m, task_id, reason, None).await
+    }
+
+    /// [`Engine::cancel_task_because`] with who stopped it on `task.cancelled` (`specs/138a` §2.1 item 3: `app:<key name>` for the app).
+    pub async fn cancel_task_by(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, reason: &str, by: Option<&str>) -> Result<(), EngineError> {
         let events = m.replay()?;
         let open = m.budget.lock().unwrap().open_reservations();
         let mut batch = Vec::new();
@@ -1651,7 +1656,11 @@ impl Engine {
             batch.push(EventEnvelope::new(&m.id, "approval.resolved", json!({"approval_id": id, "resolution": "expired", "by": "operator", "reason": "the task was cancelled"})));
         }
         self.broker.end_task(task_id);
-        let mut c = EventEnvelope::new(&m.id, "task.cancelled", json!({"reason": reason}));
+        let mut payload = json!({"reason": reason});
+        if let Some(by) = by {
+            payload["by"] = json!(by);
+        }
+        let mut c = EventEnvelope::new(&m.id, "task.cancelled", payload);
         c.task_id = Some(task_id.to_string());
         batch.push(c);
         m.append_batch(batch).await?;
@@ -5016,13 +5025,7 @@ mod tests {
     }
 
     async fn wait_for_card(f: &Fx) -> Request {
-        for _ in 0..200 {
-            if let Some(r) = f.engine.broker.pending().into_iter().next() {
-                return r;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("no approval card appeared");
+        crate::testkit::pending_card_where(f, |_| true).await.expect("no approval card appeared")
     }
 
     #[tokio::test]
@@ -5064,13 +5067,7 @@ mod tests {
 
     /// The next pending card whose id is not `not`.
     async fn next_card_after(f: &Fx, not: &str) -> Request {
-        for _ in 0..400 {
-            if let Some(r) = f.engine.broker.pending().into_iter().find(|r| r.approval_id != not) {
-                return r;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("no second approval card appeared");
+        crate::testkit::pending_card_where(f, |r| r.approval_id != not).await.expect("no second approval card appeared")
     }
 
     #[tokio::test]

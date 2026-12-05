@@ -146,6 +146,7 @@ mod investigation_tests;
 pub mod inventory;
 pub mod learn;
 pub mod learn_stats;
+pub mod lesson_topics;
 pub mod memory_audit;
 pub mod embed;
 pub mod kb;

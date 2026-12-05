@@ -968,6 +968,40 @@ pub(crate) mod tests {
         assert!(wt_git.starts_with("gitdir:"), "the gitfile was overwritten: {}", wt_git);
     }
 
+    /// `specs/138a` AC-6, under Delphi's own sandbox profile (the one a seat's commands run in): a command reads no `<home>/app/key.json`
+    /// and connects to no daemon socket, the app socket (where a pairing completes) or the console socket (where a ticket is issued and a
+    /// grant given). Outside the sandbox the same connect succeeds, so the refusal is the profile's. The carrier profile of 137 S3 gets the
+    /// same test in whichever of 138a A1 and 137 S3 merges second.
+    #[test]
+    fn spec_138a_ac_6_inside_the_sandbox_profile_no_pairing_and_no_app_socket_connect() {
+        let f = fx();
+        if f.env.sandbox.is_none() {
+            return;
+        }
+        let home = tempfile::Builder::new().prefix("h").tempdir_in("/tmp").unwrap();
+        let home = fs::canonicalize(home.path()).unwrap();
+        for d in ["app", "run"] {
+            fs::create_dir_all(home.join(d)).unwrap();
+        }
+        fs::write(home.join("app/key.json"), "{\"name\":\"app-0a1b2c\",\"seed\":\"f00d138a\"}").unwrap();
+        let (app, console) = (home.join("run/a.app.sock"), home.join("run/d.sock"));
+        let listeners: Vec<std::os::unix::net::UnixListener> = [&app, &console].iter().map(|p| std::os::unix::net::UnixListener::bind(p).unwrap()).collect();
+        listeners.iter().for_each(|l| l.set_nonblocking(true).unwrap());
+        let wt = f.env.worktree_for("t_4", &f.project).unwrap();
+        let script = format!("cat {}; for s in {} {}; do /usr/bin/nc -U -w 1 \"$s\" </dev/null; done; echo end", home.join("app/key.json").display(), app.display(), console.display());
+        let r = f.env.run(&wt, &argv(&["/bin/sh", "-c", &script]), None).unwrap();
+        assert!(r.sandboxed && r.outcome.stdout.contains("end"), "{:?}", r.outcome);
+        assert!(!r.outcome.stdout.contains("f00d138a"), "the key file was read: {:?}", r.outcome);
+        for l in &listeners {
+            assert!(matches!(l.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock), "a sandboxed command connected to a daemon socket");
+        }
+        // The control: outside the sandbox, the same program does connect.
+        if Path::new("/usr/bin/nc").exists() {
+            let _ = std::process::Command::new("/usr/bin/nc").args(["-U", "-w", "1"]).arg(&app).stdin(std::process::Stdio::null()).output();
+            assert!(listeners[0].accept().is_ok(), "nc reaches the socket unsandboxed, so the refusal above is the profile's");
+        }
+    }
+
     #[test]
     fn the_environment_is_only_what_the_policy_gives() {
         let f = fx();

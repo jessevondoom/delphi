@@ -33,11 +33,11 @@ if [ "$MODE" = g3 ]; then
 elif [ "$MODE" = final ] || [ "$MODE" = g2 ] || [ "$MODE" = g6 ]; then
     hooks_on_in_temp_home
     EXTRA="--plugin-dir $REPO/ecosystem/claude-code/delphi"
-    WORKER=delphi:architect-worker
+    WORKER=delphi:architect
     PERSIST=""
 else
     mkdir -p "$P/.claude/agents"
-    cp "$REPO/ecosystem/claude-code/delphi/agents/architect-worker.md" "$P/.claude/agents/"
+    cp "$REPO/ecosystem/claude-code/delphi/agents/architect.md" "$P/.claude/agents/"
     cat >"$P/.claude/settings.json" <<EOF
 { "hooks": {
   "SessionStart": [ { "hooks": [ { "type": "command", "command": "$S/bin/probe-hook session-start" } ] } ],
@@ -45,7 +45,7 @@ else
   "SessionEnd": [ { "hooks": [ { "type": "command", "command": "$S/bin/probe-hook session-end" } ] } ]
 } }
 EOF
-    WORKER=architect-worker
+    WORKER=architect
     PERSIST="--no-session-persistence"
 fi
 

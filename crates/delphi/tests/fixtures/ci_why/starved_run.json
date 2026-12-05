@@ -1,0 +1,12 @@
+{
+ "attempt": 1,
+ "conclusion": "failure",
+ "createdAt": "2026-11-23T15:04:17Z",
+ "databaseId": 45201057620,
+ "event": "pull_request",
+ "headBranch": "spec-094-s25-ci-cd-skill",
+ "headSha": "1497de7bb0a9a7617d5a45d0cb2534d03556af53",
+ "status": "completed",
+ "updatedAt": "2026-11-23T15:35:52Z",
+ "workflowName": "ci"
+}

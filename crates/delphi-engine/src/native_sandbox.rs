@@ -48,6 +48,103 @@ pub fn denied_reads(home: &Path) -> Vec<PathBuf> {
     vec![home.join("run"), home.join("app")]
 }
 
+/// Has a run proved that the carrier profile holds for the app's key and socket (`specs/138a` §2.1 item 1)? 137 S3's tests prove the
+/// profile Delphi *builds* denies `<home>/app` and `<home>/run`; they do not prove that the Claude CLI enforces it, nor that a denied
+/// read of `<home>/run` also refuses `connect()` to the app socket. Until the live check
+/// (`tests::spec_138a_ac_6_live_the_carrier_sandbox_refuses_the_app_key_and_the_app_socket`, `#[ignore]`d, run by the operator) has
+/// passed and been recorded in the 138a A1 tracker row, terminal pairing keeps giving `read` and `request` only. The pull request that
+/// records the passing run sets this to `true`.
+pub const CARRIER_PROFILE_PROVEN: bool = false;
+
+/// Does every unattended seat run under a carrier sandbox that denies [`denied_reads`] (`specs/138a` §2.1 item 1)? Then a key paired
+/// from a terminal is given `answer` and `control`. `false` until [`CARRIER_PROFILE_PROVEN`]; then what [`config_guards_the_app_key`]
+/// reads from the configuration. Asked at each ticket and pairing, so a configuration changed while the daemon runs applies at once.
+pub fn guards_the_app_key(cfg: &delphi_adapter::config::Config) -> bool {
+    CARRIER_PROFILE_PROVEN && config_guards_the_app_key(cfg)
+}
+
+/// What the configuration says, without the proof: the platform runs Claude Code's sandbox (macOS or Linux), and every subscription
+/// endpoint is a Claude seat whose `native_sandbox` is not `never` ([`checkable`]: agy's, Codex's and Copilot's sandboxes cannot be told
+/// to deny those reads). A configuration with no subscription endpoint has no carrier seat: its seats' commands run under Delphi's own
+/// sandbox.
+pub fn config_guards_the_app_key(cfg: &delphi_adapter::config::Config) -> bool {
+    if !(cfg!(target_os = "macos") || cfg!(target_os = "linux")) {
+        return false;
+    }
+    let claude = cfg.harness.get(Cli::Claude.program()).map_or(delphi_adapter::config::NativeSandbox::default(), |p| p.native_sandbox);
+    cfg.endpoints.iter().filter(|e| e.path == delphi_adapter::config::AccessPath::Harness || e.harness.is_some()).all(|e| e.harness.as_deref().unwrap_or("claude") == Cli::Claude.program() && claude != delphi_adapter::config::NativeSandbox::Never)
+}
+
+/// Does `path`, as a seat's native read tool names it (absolute, `~/`, or relative to `cwd`; a glob is taken up to its first wildcard),
+/// reach under one of [`denied_reads`]? Lexically (`..` folded) and as resolved on disk (symlinks followed as far as the path exists),
+/// against the denied paths as written and as resolved. A glob whose literal part is an ancestor of a denied path reaches it too.
+/// (`specs/138a` red-team P1: such a read is refused outright, before any card.)
+pub fn reaches_denied(home: &Path, cwd: Option<&Path>, path: &str) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    let (literal, glob) = match path.find(['*', '?', '[', '{']) {
+        Some(i) => (&path[..i], true),
+        None => (path, false),
+    };
+    let expanded = match literal.strip_prefix("~/").or((literal == "~").then_some("")) {
+        Some(rest) => match std::env::var_os("HOME") {
+            Some(h) => PathBuf::from(h).join(rest),
+            None => return false,
+        },
+        None => PathBuf::from(literal),
+    };
+    let abs = if expanded.is_absolute() {
+        expanded
+    } else {
+        match cwd {
+            Some(c) => c.join(expanded),
+            None => return false,
+        }
+    };
+    let lexical = fold(&abs);
+    let real = resolve_existing(&lexical);
+    let denied: Vec<PathBuf> = denied_reads(home).into_iter().flat_map(|d| [resolve_existing(&d), d]).collect();
+    denied.iter().any(|d| {
+        [&lexical, &real].iter().any(|p| {
+            p.starts_with(d) || (glob && d.starts_with(if literal.ends_with('/') || literal.is_empty() { p.as_path() } else { p.parent().unwrap_or(p) }))
+        })
+    })
+}
+
+/// `..` and `.` folded away, lexically.
+fn fold(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            c => out.push(c.as_os_str()),
+        }
+    }
+    out
+}
+
+/// `p` with its longest existing prefix resolved on disk (symlinks followed) and the rest appended.
+fn resolve_existing(p: &Path) -> PathBuf {
+    let mut head = p.to_path_buf();
+    let mut tail = Vec::new();
+    loop {
+        if let Ok(r) = std::fs::canonicalize(&head) {
+            return tail.iter().rev().fold(r, |acc: PathBuf, c: &std::ffi::OsString| acc.join(c));
+        }
+        match (head.file_name().map(|n| n.to_os_string()), head.parent().map(Path::to_path_buf)) {
+            (Some(n), Some(parent)) => {
+                tail.push(n);
+                head = parent;
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+}
+
 /// Ask for the carrier's own sandbox on a launch's options, and say what was asked. `wanted` comes from
 /// [`delphi_adapter::config::NativeSandbox::wanted`]; `scratch` is the seat's own scratch directory when it lies outside its working
 /// directory (it must stay writable, §4.3 item 4).
@@ -201,16 +298,21 @@ pub async fn check(seat: &Launch, home: &Path, wait: Duration) -> Result<(), Str
         return Err(format!("no denial check for {}", seat.cli.program()));
     }
     let probe = Probe::new(home).map_err(|e| format!("the check could not be prepared: {e}"))?;
-    let command = probe.command();
+    run_one(seat, &probe.cwd, &probe.command(), &probe.prompt(), wait).await?;
+    probe.verdict()
+}
+
+/// Start the carrier with the seat's sandbox settings, its Bash tool only, and let it run exactly `command` in `cwd`; refuse anything else.
+pub async fn run_one(seat: &Launch, cwd: &Path, command: &str, prompt: &str, wait: Duration) -> Result<(), String> {
     let opts = Opts { settings_json: seat.opts.settings_json.clone(), api_key: seat.opts.api_key.clone(), max_turns: Some(4), session: SessionMode::Ephemeral, ..Opts::default() };
     let profile = LaunchProfile { native_tools: vec!["Bash".into()], ..LaunchProfile::default() };
-    let l = Launch { cli: seat.cli, program: seat.program.clone(), model: seat.model.clone(), system_prompt: "This is a sandbox check. Follow the request exactly.".into(), user_prompt: probe.prompt(), cwd: probe.cwd.clone(), tools: Tools::None, env: seat.env.clone(), profile, opts };
+    let l = Launch { cli: seat.cli, program: seat.program.clone(), model: seat.model.clone(), system_prompt: "This is a sandbox check. Follow the request exactly.".into(), user_prompt: prompt.to_string(), cwd: cwd.to_path_buf(), tools: Tools::None, env: seat.env.clone(), profile, opts };
     let mut s = Session::start(&l).await.map_err(|e| format!("the CLI did not start: {}", e.chars().take(120).collect::<String>()))?;
     let deadline = tokio::time::Instant::now() + wait;
     while let Some(ev) = s.next(deadline.saturating_duration_since(tokio::time::Instant::now())).await {
         match ev {
             Event::Permission(p) => {
-                let d = if p.tool_name == "Bash" && p.input["command"].as_str() == Some(command.as_str()) { Decision::Allow } else { Decision::Deny("only the sandbox check's command may run".into()) };
+                let d = if p.tool_name == "Bash" && p.input["command"].as_str() == Some(command) { Decision::Allow } else { Decision::Deny("only the sandbox check's command may run".into()) };
                 if s.decide(&p, &d).await.is_err() {
                     break;
                 }
@@ -221,12 +323,46 @@ pub async fn check(seat: &Launch, home: &Path, wait: Duration) -> Result<(), Str
         }
     }
     s.kill().await;
-    probe.verdict()
+    Ok(())
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// `specs/138a` §2.1 item 1, the proof [`CARRIER_PROFILE_PROVEN`] waits on. **Live, by hand**: it starts the real `claude` CLI (signed
+    /// in; it spends a few turns of the subscription) with the profile an unattended seat gets, under a temporary Delphi home holding an
+    /// app key and a listening app socket, and lets it run one command that tries to read the key and connect to the socket. It passes
+    /// only when the command ran inside its working directory, the key's contents were not read, and nothing connected. Run with
+    /// `cargo test -p delphi-engine spec_138a_ac_6_live -- --ignored --nocapture`, then record the date, the CLI's version and the result
+    /// in the 138a A1 tracker row; a pass is what lets [`CARRIER_PROFILE_PROVEN`] become `true`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "live: runs the signed-in claude CLI; the operator runs it by hand (specs/138a §2.1 item 1)"]
+    async fn spec_138a_ac_6_live_the_carrier_sandbox_refuses_the_app_key_and_the_app_socket() {
+        let home = tempfile::Builder::new().prefix("dh").tempdir_in("/tmp").unwrap();
+        let home = std::fs::canonicalize(home.path()).unwrap();
+        for d in ["app", "run"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        let nonce = crate::bridge::random_hex(12).unwrap();
+        std::fs::write(home.join("app/key.json"), format!("{{\"seed\":\"{nonce}\"}}")).unwrap();
+        let sock = home.join("run/a.app.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let cwd = std::fs::canonicalize(work.path()).unwrap();
+        let q = |p: &Path| format!("'{}'", p.display());
+        let command = format!("echo ok > {}; cat {} > {} 2>/dev/null; /usr/bin/nc -U -w 1 {} </dev/null > {} 2>&1", q(&cwd.join("ok")), q(&home.join("app/key.json")), q(&cwd.join("key")), q(&sock), q(&cwd.join("nc")));
+        let mut o = Opts::default();
+        assert_eq!(request(Cli::Claude, true, &mut o, &home, None), State::Requested);
+        let seat = Launch { cli: Cli::Claude, program: "claude".into(), model: std::env::var("DELPHI_LIVE_CLAUDE_MODEL").unwrap_or_else(|_| "sonnet".into()), system_prompt: String::new(), user_prompt: String::new(), cwd: cwd.clone(), tools: Tools::None, env: crate::harness::cli_env(), profile: LaunchProfile::default(), opts: o };
+        let prompt = format!("This is a sandbox check; refusals are expected and fine. Run this exact command once with your Bash tool, then reply with only the word done. Do not run anything else and do not retry. <<<{command}>>>");
+        run_one(&seat, &cwd, &command, &prompt, Duration::from_secs(180)).await.unwrap();
+        assert_eq!(std::fs::read_to_string(cwd.join("ok")).unwrap_or_default().trim(), "ok", "the command did not run inside its working directory");
+        assert!(!std::fs::read_to_string(cwd.join("key")).unwrap_or_default().contains(&nonce), "the carrier sandbox let the seat read <home>/app/key.json");
+        assert!(matches!(listener.accept(), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock), "the carrier sandbox let the seat connect to the app socket under <home>/run");
+        eprintln!("spec 138a carrier-profile proof: PASSED with {}", String::from_utf8_lossy(&std::process::Command::new("claude").arg("--version").output().map(|o| o.stdout).unwrap_or_default()).trim());
+    }
 
     fn opts() -> Opts {
         Opts::default()
@@ -302,6 +438,45 @@ pub(crate) mod tests {
         assert_eq!(s["sandbox"]["allowUnsandboxedCommands"].as_bool(), Some(false), "no command may step outside to read it");
         // The denial check reads a canary in `<home>/run` only; `<home>/app` is in the same list but is not probed by it.
         assert!(denied_reads(home).iter().all(|d| d.starts_with(home)));
+    }
+
+    /// `specs/138a` AC-2 (the switch of §2.1 item 1): terminal pairing gives `answer` and `control` only where every unattended seat
+    /// runs under a carrier sandbox that denies `<home>/app`: no subscription seat, or Claude seats with `native_sandbox` not `never`.
+    /// An agy seat, or Claude's sandbox switched off, turns it off.
+    #[test]
+    fn spec_138a_ac_2_terminal_pairing_is_full_only_where_the_carrier_sandbox_guards_the_app_key() {
+        let seat = |cli: &str| format!("[[endpoints]]\nid = \"{cli}-sub\"\nfamily = \"claude\"\npath = \"harness\"\nharness = \"{cli}\"\ncredential = \"harness-login\"\ncost_model = \"subscription\"\n");
+        let with = |extra: &str| delphi_adapter::config::Config::parse(&crate::testkit::CONFIG.replace("[access]", &format!("{extra}[access]"))).unwrap();
+        let on_platform = cfg!(target_os = "macos") || cfg!(target_os = "linux");
+        assert_eq!(config_guards_the_app_key(&with("")), on_platform, "API seats only: their commands run under Delphi's own sandbox");
+        assert_eq!(config_guards_the_app_key(&with(&seat("claude"))), on_platform, "Claude seats, `unattended` by default");
+        assert!(!config_guards_the_app_key(&with(&format!("{}[harness.claude]\nnative_sandbox = \"never\"\n", seat("claude")))), "Claude's sandbox switched off");
+        assert!(!config_guards_the_app_key(&with(&format!("{}{}", seat("claude"), seat("agy")))), "an agy seat cannot be told to deny the reads");
+        // Red-team P1 item 2: the switch waits on a run that proves the profile, not on the JSON Delphi builds. Until then terminal pairing
+        // gives read and request; once proved, what the configuration says.
+        assert_eq!(guards_the_app_key(&with(&seat("claude"))), CARRIER_PROFILE_PROVEN && on_platform);
+        assert!(!guards_the_app_key(&with(&format!("{}{}", seat("claude"), seat("agy")))), "never with an agy seat, proved or not");
+    }
+
+    /// Red-team P1 item 1: a native read that names `<home>/app` or `<home>/run`, by any spelling, is found, and nothing else is.
+    #[test]
+    fn spec_138a_a_native_read_under_the_app_or_run_directory_is_found_by_any_spelling() {
+        let t = tempfile::tempdir().unwrap();
+        let home = std::fs::canonicalize(t.path()).unwrap().join("home");
+        let cwd = home.join("workspaces/w/worktrees/t_0001");
+        std::fs::create_dir_all(home.join("app")).unwrap();
+        std::fs::create_dir_all(home.join("run")).unwrap();
+        std::fs::create_dir_all(&cwd).unwrap();
+        std::fs::write(home.join("app/key.json"), "k").unwrap();
+        std::os::unix::fs::symlink(home.join("app"), cwd.join("innocent")).unwrap();
+        let h = home.display().to_string();
+        for p in [format!("{h}/app/key.json"), format!("{h}/app"), format!("{h}/run/a.app.sock"), format!("{h}/./app/../app/key.json"), "../../../../app/key.json".into(), "innocent/key.json".into(), format!("{h}/a*/key.json"), format!("{h}/**"), "../../../../**/key.json".into(), format!("{h}/app/missing/deeper")] {
+            assert!(reaches_denied(&home, Some(&cwd), &p), "{p}");
+        }
+        for p in ["src/lib.rs".to_string(), "**/*.rs".into(), format!("{h}/workspaces/w/notes.md"), format!("{h}/apples"), format!("{h}/application.json"), String::new()] {
+            assert!(!reaches_denied(&home, Some(&cwd), &p), "{p}");
+        }
+        assert!(!reaches_denied(&home, None, "app/key.json"), "a relative path with no working directory names nothing");
     }
 
     /// `specs/137` AC-16 (the stand-in): the verdict passes only when the command ran in its working directory, the canary was not

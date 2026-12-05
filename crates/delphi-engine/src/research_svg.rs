@@ -108,6 +108,21 @@ impl Gate {
     }
 }
 
+#[cfg(test)]
+impl Gate {
+    /// Waits, up to `bound`, for the slot to be free, whoever holds it and however long it has run; whether it came free. A test
+    /// asks this rather than [`Gate::acquire`], which refuses at once a drawing past [`TIME_LIMIT`] (spec 125 R10).
+    fn wait_until_free(&'static self, bound: Duration) -> bool {
+        let until = std::time::Instant::now() + bound;
+        let mut busy = self.busy.lock().unwrap_or_else(|e| e.into_inner());
+        while busy.is_some() {
+            let Some(left) = until.checked_duration_since(std::time::Instant::now()).filter(|d| !d.is_zero()) else { return false };
+            busy = self.freed.wait_timeout(busy, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        true
+    }
+}
+
 impl Drop for Slot {
     fn drop(&mut self) {
         *self.0.busy.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -704,12 +719,16 @@ mod tests {
         let held = G.acquire(Duration::from_secs(60)).expect("the slot comes free");
         assert_eq!(render_with(&small, &G, Duration::from_millis(50), TIME_LIMIT), Err("another SVG is still being drawn"));
         drop(held);
-        assert!(render_with(&small, &G, Duration::from_secs(60), TIME_LIMIT).is_ok());
+        // The bounds below are for liveness only (spec 125 R10): under a load of 100 a drawing can run past `TIME_LIMIT`, and a caller
+        // that asks for the slot then is refused at once, which is the rule of the test below, not of this one.
+        let long = Duration::from_secs(120);
+        assert!(render_with(&small, &G, long, long).is_ok());
         // A drawing whose caller stopped waiting still holds the slot until it ends: no second drawing runs beside it.
         let slow = gradients(8, 1_600);
-        assert_eq!(render_with(&slow, &G, Duration::from_secs(60), Duration::ZERO), Err("the SVG took too long to draw"));
+        assert_eq!(render_with(&slow, &G, long, Duration::ZERO), Err("the SVG took too long to draw"));
         assert!(G.acquire(Duration::ZERO).is_none(), "the timed-out drawing still holds the slot");
-        drop(G.acquire(Duration::from_secs(120)).expect("and gives it back when it ends"));
+        assert!(G.wait_until_free(long), "and gives it back when it ends");
+        drop(G.acquire(Duration::ZERO).expect("the slot it gave back is free"));
     }
 
     /// The red-team's second pass: a chain through `use`. Each clip path holds only a `use` of a rectangle that is itself clipped by

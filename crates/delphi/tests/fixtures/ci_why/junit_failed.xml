@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="1562" skipped="0" failures="1" errors="0" uuid="8bfa78ec-e893-4af0-92cd-af10ec1b2e11" timestamp="2026-12-03T16:07:33.157+00:00" time="126.527">
+        <testsuite name="delphi::e2e" tests="4" skipped="0" errors="0" failures="1">
+        <testcase name="starting_the_app_stays_switched_off_until_the_spawn_site_is_listed" classname="delphi::app_cli" timestamp="2026-12-03T16:07:33.160+00:00" time="0.006"/>
+        <testcase name="help_is_one_short_page_and_touches_nothing" classname="delphi::app_cli" timestamp="2026-12-03T16:07:33.160+00:00" time="0.025"/>
+        <testcase name="specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one" classname="delphi::e2e" timestamp="2026-12-03T16:07:42.479+00:00" time="0.359">
+            <failure message="thread &apos;specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one&apos; (5400) panicked at crates/delphi/tests/e2e.rs:825:5" type="test failure with exit code 101">thread &apos;specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one&apos; (5400) panicked at crates/delphi/tests/e2e.rs:825:5:
+A console is already open for &quot;e2e&quot; on pts/1 (since 16:07). Use that one, or take it over here with: delphi --workspace e2e --home /tmp/dlQx
+09S5/h --take. To watch without typing, use the desktop app.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <rerunFailure timestamp="2026-12-03T16:07:42.840+00:00" time="0.356" message="thread &apos;specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one&apos; (5482) panicked at crates/delphi/tests/e2e.rs:825:5" type="test failure with exit code 101">thread &apos;specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one&apos; (5482) panicked at crates/delphi/tests/e2e.rs:825:5:
+A console is already open for &quot;e2e&quot; on pts/3 (since 16:07). Use that one, or take it over here with: delphi --workspace e2e --home /tmp/dlps
+udc1/h --take. To watch without typing, use the desktop app.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+                <system-out>
+running 1 test
+test specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one ... FAILED
+
+failures:
+
+failures:
+    specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.35s
+
+</system-out>
+                <system-err>
+thread &apos;specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one&apos; (5482) panicked at crates/delphi/tests/e2e.rs:825:5:
+A console is already open for &quot;e2e&quot; on pts/3 (since 16:07). Use that one, or take it over here with: delphi --workspace e2e --home /tmp/dlps
+udc1/h --take. To watch without typing, use the desktop app.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+            </rerunFailure>
+            <system-out>
+running 1 test
+test specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one ... FAILED
+
+failures:
+
+failures:
+    specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 43 filtered out; finished in 0.35s
+
+</system-out>
+            <system-err>
+thread &apos;specs_136_ac_3_and_5_the_plain_console_holds_the_seat_and_a_take_ends_the_old_one&apos; (5400) panicked at crates/delphi/tests/e2e.rs:825:5:
+A console is already open for &quot;e2e&quot; on pts/1 (since 16:07). Use that one, or take it over here with: delphi --workspace e2e --home /tmp/dlQx
+09S5/h --take. To watch without typing, use the desktop app.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+        <testcase name="the_sidecar_parser_is_total_sound_and_round_trips_over_forty_thousand_mutants" classname="delphi-xenia::sidecar_fuzz" timestamp="2026-12-03T16:09:37.191+00:00" time="0.598"/>
+    </testsuite>
+</testsuites>

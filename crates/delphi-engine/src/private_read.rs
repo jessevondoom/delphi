@@ -802,7 +802,7 @@ const AGENT_TEXT_KINDS: [&str; 4] = ["approval.requested", "decisions.review_req
 static MASKED_CARDS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
 const MASKED_CARDS_CAP: usize = 2000;
 
-fn note_masked_card(approval_id: &str) {
+pub(crate) fn note_masked_card(approval_id: &str) {
     let mut q = MASKED_CARDS.lock().unwrap_or_else(|p| p.into_inner());
     if !q.iter().any(|c| c == approval_id) {
         if q.len() >= MASKED_CARDS_CAP {

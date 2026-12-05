@@ -83,6 +83,9 @@ pub fn scan(dir: &Path, r: &mut Report) -> Tree {
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     let mut top: Vec<String> = Vec::new();
     walk(dir, "", &name_ok, &mut tree, &mut seen, &mut top, r);
+    // `specs/138a` §3 (red-team P2 item 5): the desktop app's private key is never part of a bundle: not hashed, not packaged, not exported,
+    // wherever a tree holds a file `app/key.json`.
+    tree.entries.retain(|e| !crate::export::is_app_key(&e.path));
     tree.entries.sort_by(|a, b| a.path.cmp(&b.path));
 
     let outside: Vec<&Entry> = tree.entries.iter().filter(|e| plain(&e.path)).collect();

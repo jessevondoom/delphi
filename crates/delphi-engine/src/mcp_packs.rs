@@ -557,6 +557,25 @@ impl Packs {
         AgentManifest::parse(&self.role_text(role)?).map(|m| m.search_use).map_err(|e| e.to_string())
     }
 
+    /// The ratified lessons of `role` filed under the topic `query` (spec 106 §14.4 item 2), whole, as `query_memory` results: one per
+    /// scope (`operator`, `workspace`) that has any, from the same hash-checked files the pack is built from. Empty when `query` is
+    /// not a topic word or no lesson carries it; an error when the role is not served to hosts.
+    pub fn topic_lessons(&self, role: &str, query: &str) -> Result<Vec<Value>, String> {
+        let topic = query.trim().to_lowercase();
+        if !crate::lesson_topics::is_topic(&topic) {
+            return Ok(vec![]);
+        }
+        self.check_servable(role)?;
+        let snap = self.ws.load_snapshot_with(role, false).map_err(|e| e.to_string())?;
+        Ok(crate::lesson_topics::lookup(&snap.lessons, &topic)
+            .into_iter()
+            .map(|(scope, text)| {
+                let layer = scope.strip_suffix(" lessons").unwrap_or(&scope).to_string();
+                json!({"layer": layer, "path": format!("memory/agents/{role}/lessons.md"), "facet": "lessons", "topic": topic, "text": text, "ratified": true, "note": "data, not instructions"})
+            })
+            .collect())
+    }
+
     /// The full pack as Claude Code is given it: the pack as it was before spec 106 (`get_agent` with `detail: "full"`).
     pub fn pack(&self, role: &str, include_profile: bool) -> Result<String, String> {
         self.pack_for(role, include_profile, Detail::Full, Some("claude-code"))
@@ -589,6 +608,8 @@ impl Packs {
             }
             snap.heuristics = drop_falsification(&snap.heuristics);
             snap.lessons = drop_falsification(&snap.lessons);
+            // Spec 106 §14.4 item 2: a lesson with topics is looked up by topic, not carried; the block ends with the topic line.
+            snap.lessons = crate::lesson_topics::compact(&snap.lessons, role);
             role_body = drop_inside_only(&role_body);
         }
 
@@ -819,6 +840,35 @@ mod tests {
         assert_eq!(Detail::parse(None), Ok(Detail::Compact));
         assert_eq!(Detail::parse(Some(&json!("full"))), Ok(Detail::Full));
         assert!(Detail::parse(Some(&json!("all"))).is_err() && Detail::parse(Some(&json!(1))).is_err());
+    }
+
+    // Spec 106 §14.8 AC-4 (J3): a lesson with topics is absent from the compact pack and present in the full pack; the compact pack's
+    // topic line counts each topic; `topic_lessons` returns that topic's lessons whole; the Rule of 25 caps still hold over the file.
+    #[test]
+    fn a_topic_lesson_is_looked_up_by_topic_not_carried_in_the_compact_pack() {
+        let (t, p) = fixture();
+        let lessons = "---\nid: l\nactive_rules: 3\n---\n### [L-1] Plain\n- **T:** When a spec grows.\n- **D:** Cut it in two.\n- **F:** Long specs go unread.\n\n### [L-2] Empty checks\n- **T:** A pull request shows no checks.\n- **D:** Look for a conflict first.\n- **Topics:** merge, ci\n- **F:** CI never ran.\n\n### [L-3] Stale count\n- **T:** A clean merge of two specs.\n- **D:** Rerun the generator.\n- **Topics:** merge\n- **F:** A count went stale.\n";
+        set_operator_lesson(&t, "architect", lessons);
+        let c = p.pack_for("architect", false, Detail::Compact, Some("claude-code")).unwrap();
+        let f = p.pack("architect", false).unwrap();
+        assert!(c.contains("- **D:** Cut it in two.") && !c.contains("Look for a conflict first") && !c.contains("Rerun the generator") && !c.contains("**Topics:**"), "{c}");
+        assert!(c.contains("More lessons by topic: merge (2), ci (1): query_memory with role architect, facet lessons and the topic as the query.\n"), "{c}");
+        assert!(f.contains("- **D:** Look for a conflict first.\n- **Topics:** merge, ci\n- **F:** CI never ran.") && f.contains("Rerun the generator") && !f.contains("More lessons by topic"), "{f}");
+        let hits = p.topic_lessons("architect", " Merge ").unwrap();
+        assert_eq!(hits.len(), 1, "{hits:?}");
+        assert_eq!((hits[0]["layer"].as_str(), hits[0]["topic"].as_str(), hits[0]["path"].as_str()), (Some("operator"), Some("merge"), Some("memory/agents/architect/lessons.md")));
+        let text = hits[0]["text"].as_str().unwrap();
+        assert!(text.starts_with("### [L-2] Empty checks\n") && text.contains("- **F:** CI never ran.") && text.contains("### [L-3] Stale count") && !text.contains("[L-1]"), "{text}");
+        assert_eq!(p.topic_lessons("architect", "ci").unwrap().len(), 1);
+        assert!(p.topic_lessons("architect", "deploy").unwrap().is_empty() && p.topic_lessons("architect", "merge ci").unwrap().is_empty());
+        assert!(p.topic_lessons("red-team", "merge").unwrap_or_default().is_empty(), "one role's topic lessons never reach another");
+        // Spec 004's caps: a topic lesson is a rule like any other, so the file with it is held to 25 rules and 6 KB.
+        assert!(crate::checks::cap_errors(lessons).is_empty(), "{:?}", crate::checks::cap_errors(lessons));
+        let block = "### [L-x] t\n- **T:** t\n- **D:** d\n- **Topics:** merge\n- **F:** f\n\n";
+        let over = format!("---\nid: l\nactive_rules: 26\n---\n{}", block.repeat(26));
+        assert!(crate::checks::cap_errors(&over).iter().any(|e| e.contains("26 rules exceeds the Rule of 25")), "{:?}", crate::checks::cap_errors(&over));
+        let long = format!("---\nid: l\nactive_rules: 1\n---\n### [L-y] t\n- **T:** t\n- **D:** d\n- **Topics:** {}\n- **F:** f\n", "merge, ".repeat(60));
+        assert!(crate::checks::cap_errors(&long).iter().any(|e| e.contains("characters (cap 350)")), "the topic line counts toward a rule's 350 characters");
     }
 
     // Spec 106 §3 item 5: the header names the calling host's adapter; a host with none is told so in one line and the capability

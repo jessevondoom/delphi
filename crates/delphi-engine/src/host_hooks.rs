@@ -507,13 +507,24 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
         if mentioned.contains(&id) {
             continue;
         }
-        let display = packs.identity(&id, Some(host)).display("plain", false);
-        let how = match crate::briefing::worker_of(&id, &r.locus, r.servable) {
-            Some(w) => format!("the {w} subagent for its own context, or get_agent with role \"{id}\"{task} for a short answer"),
+        let ident = packs.identity(&id, Some(host));
+        let display = ident.display("plain", false);
+        // Spec 106 §13 A6 item 5: the worker's name on this host, and in Claude Code the task description that carries the display name.
+        let worker = crate::briefing::worker_of(&id, &r.locus, r.servable).map(|_| {
+            let w = crate::mcp_hosts::worker_agent_name(host, &id);
+            if host == "claude-code" {
+                format!("the {w} subagent (task description \"{}: <task>\")", ident.display_name)
+            } else {
+                format!("the {w} subagent")
+            }
+        });
+        let how = match &worker {
+            Some(w) => format!("{w} for its own context, or get_agent with role \"{id}\"{task} for a short answer"),
             None => format!("get_agent with role \"{id}\"{task}"),
         };
         if research {
-            out.push(format!("The operator's prompt asks for research and names no role. By default {display} (role {id}) takes research when Delphi is present: unless the request is not research, use it here, as the {id}-worker subagent or by adopting its pack with get_agent with role \"{id}\"{task}, and print its display line before what it writes."));
+            let as_worker = worker.map(|w| format!("as {w} or ")).unwrap_or_default();
+            out.push(format!("The operator's prompt asks for research and names no role. By default {display} (role {id}) takes research when Delphi is present: unless the request is not research, use it here, {as_worker}by adopting its pack with get_agent with role \"{id}\"{task}, and print its display line before what it writes."));
         } else {
             out.push(format!("The operator's prompt names {display} (role {id}) in words. If they mean Delphi's {id}, the {id} answers, not the orchestrator: hand it the work ({how}) and print its display line before what it writes."));
         }
@@ -523,12 +534,17 @@ pub fn named_lines(ws_dir: &Path, text: &str, host: &str) -> Vec<String> {
 
 // ---- Spec 106 §11 G2: a Delphi worker gets its role's pack at subagent start ----
 
-/// The role a starting subagent works as, when (and only when) its type is exactly one of the release's worker names: `<role>-worker`
-/// of [`crate::mcp_hosts::WORKER_ROLES`], or the same name as Claude Code qualifies a plugin's agent, `delphi:<role>-worker`. Anything
-/// else (another plugin's agent, a built-in, a near miss) is `None`.
+/// The role a starting subagent works as, when (and only when) its type is exactly one of the release's worker names for a role of
+/// [`crate::mcp_hosts::WORKER_ROLES`]: the plugin's `delphi:<role>` (spec 106 §13 A6 item 4), and for one release the names before A6,
+/// `<role>-worker` and `delphi:<role>-worker`, so a plugin cached from an older release keeps its pack. A bare `<role>` is `None` (an
+/// operator's own project agent may be called `architect`), and so is a seat (`delphi:<role>-seat`), another plugin's agent, a
+/// built-in and a near miss. Only the agent's type is read, never its task description.
 pub fn worker_role(agent_type: &str) -> Option<&'static str> {
-    let name = agent_type.strip_prefix("delphi:").unwrap_or(agent_type);
-    crate::mcp_hosts::WORKER_ROLES.iter().map(|(r, _)| *r).find(|r| name.strip_suffix("-worker") == Some(*r))
+    let roles = || crate::mcp_hosts::WORKER_ROLES.iter().map(|(r, _)| *r);
+    if let Some(name) = agent_type.strip_prefix("delphi:") {
+        return roles().find(|r| name == *r || name.strip_suffix("-worker") == Some(*r));
+    }
+    roles().find(|r| agent_type.strip_suffix("-worker") == Some(*r))
 }
 
 /// What `subagent-start` prints for a Delphi worker: the role's identity line, as `get_agent` puts it first, then the role's compact
@@ -1418,7 +1434,11 @@ mod tests {
         let (_t, dir) = ws();
         let l = named_lines(&dir, "get a strategist review of the SECRET-PLAN", "claude-code");
         assert_eq!(l.len(), 1, "{l:?}");
-        assert!(l[0].contains("(role strategist) in words") && l[0].contains("If they mean Delphi's strategist") && l[0].contains("strategist-worker") && l[0].contains("not the orchestrator"), "{}", l[0]);
+        assert!(l[0].contains("(role strategist) in words") && l[0].contains("If they mean Delphi's strategist") && l[0].contains("the delphi:strategist subagent (task description \"") && l[0].contains("not the orchestrator"), "{}", l[0]);
+        // Spec 106 §13 A6-AC6: `delphi:<id>` in Claude Code, `delphi-<id>-worker` on the other hosts, and no name from before A6.
+        assert!(!l[0].contains("-worker"), "{}", l[0]);
+        let c = named_lines(&dir, "get a strategist review of the SECRET-PLAN", "copilot");
+        assert!(c.len() == 1 && c[0].contains("the delphi-strategist-worker subagent for its own context") && !c[0].contains("task description"), "{c:?}");
         assert!(!l[0].contains("SECRET"), "nothing of the prompt is echoed");
         assert!(named_lines(&dir, "@strategist strategist review", "claude-code").is_empty(), "the @ line answers a mentioned role");
         assert!(named_lines(&dir, "use the builder pattern for the config", "claude-code").is_empty());
@@ -1426,7 +1446,9 @@ mod tests {
         assert!(named_lines(&dir, "hello there", "claude-code").is_empty());
         // §8.2 item 8: research goes to the scout by default; a named role or an `@` mention takes precedence.
         let r = named_lines(&dir, "research churn benchmarks for SECRET-CO", "claude-code");
-        assert!(r.len() == 1 && r[0].contains("asks for research") && r[0].contains("(role scout)") && r[0].contains("scout-worker") && !r[0].contains("SECRET"), "{r:?}");
+        assert!(r.len() == 1 && r[0].contains("asks for research") && r[0].contains("(role scout)") && r[0].contains("as the delphi:scout subagent (task description \"") && !r[0].contains("-worker") && !r[0].contains("SECRET"), "{r:?}");
+        let r = named_lines(&dir, "research churn benchmarks for SECRET-CO", "agy");
+        assert!(r.len() == 1 && r[0].contains("as the delphi-scout-worker subagent or by adopting") && !r[0].contains("SECRET"), "{r:?}");
         let s = named_lines(&dir, "ask the strategist to research pricing", "claude-code");
         assert!(s.len() == 1 && s[0].contains("(role strategist)"), "{s:?}");
         assert!(named_lines(&dir, "@builder research why the build is slow", "claude-code").is_empty());
@@ -1782,12 +1804,37 @@ mod tests {
     fn only_an_exact_worker_name_is_a_worker() {
         assert_eq!(worker_role("architect-worker"), Some("architect"));
         assert_eq!(worker_role("delphi:red-team-worker"), Some("red-team"));
-        for bad in ["architect", "delphi:architect", "other:architect-worker", "Architect-worker", "architect-worker ", "messenger-worker", "delphi:delphi:builder-worker", "general-purpose", "", "x-worker", "architect-workerx", "delphi-architect-worker"] {
+        for bad in ["architect", "delphi:architect-seat", "other:architect-worker", "Architect-worker", "architect-worker ", "messenger-worker", "delphi:delphi:builder-worker", "general-purpose", "", "x-worker", "architect-workerx", "delphi-architect-worker"] {
             assert_eq!(worker_role(bad), None, "{bad:?}");
         }
         for (r, _) in crate::mcp_hosts::WORKER_ROLES {
             assert_eq!(worker_role(&format!("delphi:{r}-worker")), Some(*r));
         }
+    }
+
+    /// Spec 106 §13 A6-AC4: the subagent-start hook matches the plugin's new worker name, `delphi:<role>`, and for one release the
+    /// names before A6; never a bare `<role>`, a seat, another plugin's agent or a near miss. It reads the agent's type, never the task
+    /// description, so a description cannot choose a role's pack.
+    #[test]
+    fn a6_the_subagent_start_hook_matches_the_new_name_and_the_old_for_one_release() {
+        for (r, _) in crate::mcp_hosts::WORKER_ROLES {
+            for good in [format!("delphi:{r}"), format!("{r}-worker"), format!("delphi:{r}-worker")] {
+                assert_eq!(worker_role(&good), Some(*r), "{good}");
+            }
+            for bad in [r.to_string(), format!("delphi:{r}-seat"), format!("{r}-seat"), format!("other:{r}"), format!("other:{r}-worker"), format!("delphi:{r}x"), format!("delphi:{r} "), format!("Delphi:{r}"), format!("delphi:delphi:{r}"), format!("delphi-{r}-worker"), format!("delphi:{}", r.to_uppercase())] {
+                assert_eq!(worker_role(&bad), None, "{bad:?}");
+            }
+        }
+        for bad in ["delphi:messenger", "delphi:", "delphi:general-purpose", "delphi:delphi"] {
+            assert_eq!(worker_role(bad), None, "{bad:?}");
+        }
+        // The type decides; a description naming another role (or carrying a display name) changes nothing.
+        let i = read_input(&br#"{"agent_type":"delphi:architect","description":"delphi:red-team: review it","agent_id":"a1","session_id":"s"}"#[..]).unwrap();
+        assert_eq!(i.agent_type.as_deref(), Some("delphi:architect"));
+        assert_eq!(worker_role(i.agent_type.as_deref().unwrap()), Some("architect"));
+        let (_t, dir) = ws();
+        let a = subagent_pack(&dir, "delphi:architect", "claude-code").unwrap();
+        assert!(a.lines().next().unwrap().contains("(architect, via delphi)"), "{a}");
     }
 
     /// Spec 106 §11 G2: a worker's subagent start prints its identity line first and its compact pack; nothing for anything else, and
@@ -1802,7 +1849,8 @@ mod tests {
         let pack = packs.pack_for("architect", false, crate::mcp_packs::Detail::Compact, Some("claude-code")).unwrap();
         assert!(out.ends_with(&pack), "the compact pack, whole, after the identity line");
         assert!(subagent_pack(&dir, "general-purpose", "claude-code").is_none());
-        assert!(subagent_pack(&dir, "delphi:architect", "claude-code").is_none());
+        assert!(subagent_pack(&dir, "architect", "claude-code").is_none() && subagent_pack(&dir, "delphi:architect-seat", "claude-code").is_none());
+        assert_eq!(subagent_pack(&dir, "delphi:architect", "claude-code").as_deref(), Some(out.as_str()), "the A6 name gets the same pack");
         let o: Value = serde_json::from_str(&host_output("claude-code", "subagent-start", &out).unwrap()).unwrap();
         assert_eq!(o["hookSpecificOutput"]["hookEventName"], "SubagentStart");
         assert_eq!(o["hookSpecificOutput"]["additionalContext"], out.as_str());
