@@ -29,6 +29,8 @@ export type Info = {
   /** The active theme's name pool: slot to the name and face a one-off agent wears. */
   pool?: Record<string, { name: string; face: string }>;
   projects?: { name: string; root: string; home: boolean }[];
+  /** The operator asked for still motion where the window cannot see it (`DELPHI_REDUCE_MOTION=1`, `NO_COLOR`); the app's bridge says. */
+  reduce_motion?: boolean;
 };
 
 export type Tokens = { input: number; cache_read: number; cache_write: number; output: number; thinking: number };
