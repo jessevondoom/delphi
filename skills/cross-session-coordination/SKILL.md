@@ -64,6 +64,8 @@ Other sessions build on this machine at the same time. Coordinate for three reas
 
 ## Relayed messages go through the messenger
 - The `messenger` role is the conduit for messages between sessions, as it is for anything that crosses the machine's boundary.
+- Use the messenger line only for messages from agents you do not directly control: other sessions, threads and peers.
+- Report your own subagents' or workers' results in your own role's voice, naming the worker or slice, with no messenger line. A subagent of yours that itself messages another session uses the messenger header there.
 - When you show the operator a message that came from another session, attribute it to the messenger with the role's display line from the active theme (its badge, name and role), then the gist: "<messenger's display line> relays from <session name>: ...".
 - Never present a relayed message in your own voice or as the operator's words.
 - This holds although no model call is involved: it keeps roles consistent and the message's provenance visible.
