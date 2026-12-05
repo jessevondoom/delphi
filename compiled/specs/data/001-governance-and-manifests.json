@@ -156,71 +156,71 @@
       "level": 2,
       "line": 301,
       "number": null,
-      "title": "6E. Amendment 001-A6 (PROPOSED, awaiting the operator): every message between agents travels in a messenger envelope"
+      "title": "6E. Amendment 001-A6 (PROPOSED, awaiting the operator): every message between agents travels in a messenger envelope, and the messenger is shown only for messages from agents the receiver does not control"
     },
     {
       "level": 3,
-      "line": 312,
+      "line": 314,
       "number": null,
       "title": "6E.1 What exists today"
     },
     {
       "level": 3,
-      "line": 318,
+      "line": 320,
       "number": null,
-      "title": "6E.2 The envelope"
+      "title": "6E.2 The envelope and its two kinds of route"
     },
     {
       "level": 3,
-      "line": 353,
+      "line": 361,
       "number": null,
       "title": "6E.3 Delivery"
     },
     {
       "level": 3,
-      "line": 360,
+      "line": 368,
       "number": null,
       "title": "6E.4 Display"
     },
     {
       "level": 3,
-      "line": 374,
+      "line": 381,
       "number": null,
       "title": "6E.5 Authority"
     },
     {
       "level": 3,
-      "line": 381,
+      "line": 388,
       "number": null,
       "title": "6E.6 Host-agent guidance"
     },
     {
       "level": 3,
-      "line": 388,
+      "line": 395,
       "number": null,
       "title": "6E.7 Open questions (the operator decides; each with a recommendation)"
     },
     {
       "level": 3,
-      "line": 396,
+      "line": 405,
       "number": null,
       "title": "6E.8 Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 413,
+      "line": 423,
       "number": null,
       "title": "6E.9 Slices (none starts before the operator approves this section)"
     },
     {
       "level": 3,
-      "line": 426,
+      "line": 436,
       "number": null,
       "title": "6E.10 Not verified"
     },
     {
       "level": 2,
-      "line": 430,
+      "line": 440,
       "number": "7",
       "title": "Verification Plan"
     }
@@ -228,7 +228,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "2b92c3e289535b3e7201bfa3f477820e79f0985f62cba1453d6b1b4353fcab8d"
+    "sha256": "70673587f549501ace3801047bdaef7bb579982c1f6f11e24be5204879d5eaa5"
   },
   "source_status_at_hash": {
     "line": {
@@ -241,7 +241,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "2b92c3e289535b3e7201bfa3f477820e79f0985f62cba1453d6b1b4353fcab8d",
+    "sha256": "70673587f549501ace3801047bdaef7bb579982c1f6f11e24be5204879d5eaa5",
     "word": "approved"
   },
   "spec": {
