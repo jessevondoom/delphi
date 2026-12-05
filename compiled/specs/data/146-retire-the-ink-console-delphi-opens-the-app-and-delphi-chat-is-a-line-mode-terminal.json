@@ -105,38 +105,44 @@
       "title": "What closing the gaps would cost"
     },
     {
-      "level": 2,
+      "level": 3,
       "line": 293,
+      "number": "5.4",
+      "title": "The first 138b group: parity with the console"
+    },
+    {
+      "level": 2,
+      "line": 319,
       "number": "6",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 309,
+      "line": 335,
       "number": "7",
       "title": "What this supersedes or amends"
     },
     {
       "level": 2,
-      "line": 340,
+      "line": 366,
       "number": "8",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 360,
+      "line": 386,
       "number": "9",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 364,
+      "line": 390,
       "number": "10",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 373,
+      "line": 399,
       "number": "11",
       "title": "Decisions for the operator"
     }
@@ -144,7 +150,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "2e8339f994eb2140ad0cbeeae756c2bdc7f29da1071fc4fcdaa6cfb79bbfe274"
+    "sha256": "9f3dc188565fca6271cd3863387807a197289b48ac650ff8541a192092c41fae"
   },
   "source_status_at_hash": {
     "line": {
@@ -157,7 +163,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "2e8339f994eb2140ad0cbeeae756c2bdc7f29da1071fc4fcdaa6cfb79bbfe274",
+    "sha256": "9f3dc188565fca6271cd3863387807a197289b48ac650ff8541a192092c41fae",
     "word": "approved"
   },
   "spec": {
@@ -172,10 +178,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2662,
+      "end": 2880,
       "end_line": 28,
       "line": 28,
-      "start": 2363
+      "start": 2581
     },
     "text": "The operator's words (2026-12-05): \"when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the \"delphi\" command to launch the app, with \"delphi chat\" still as a terminal interface.\""
   }

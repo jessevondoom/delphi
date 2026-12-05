@@ -4,7 +4,7 @@ title: "146: Retire the Ink console: `delphi` opens the app, and `delphi chat` i
 author: architect
 timestamp: "2026-12-05T00:00:00Z"
 status: approved
-approved_by: operator (2026-12-05)   # "when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the "delphi" command to launch the app, with "delphi chat" still as a terminal interface. make sense?"; then, on the plan this spec writes down: "yes please do draft as proposed. your plan is good and approved"
+approved_by: operator (2026-12-05)   # "when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the "delphi" command to launch the app, with "delphi chat" still as a terminal interface. make sense?"; then, on the plan this spec writes down: "yes please do draft as proposed. your plan is good and approved"; and OD-1 to OD-8 decided as recommended: "146 decisions as recommended and merge 1001"
 reviewed_by: []   # no Council and no Panel has reviewed this text; the operator approved the plan directly (section 9)
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -16,7 +16,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 
 # Spec 146: Retire the Ink console
 
-> **Status: approved** by the operator on 2026-12-05, on a plan proposed in the session and approved as drafted ("yes please do draft as proposed. your plan is good and approved"). No Council or Panel has reviewed it (section 9).
+> **Status: approved** by the operator on 2026-12-05, on a plan proposed in the session and approved as drafted ("yes please do draft as proposed. your plan is good and approved"). No Council or Panel has reviewed it (section 9). The operator decided OD-1 to OD-8 on 2026-12-05, each as recommended ("146 decisions as recommended and merge 1001"; section 11).
 > **Takes effect in two steps.** When this spec merges, the full-screen console in `ui/` is **frozen**: bug fixes only, no new features (section 2.4). It is **deleted** in one later pull request (slice R1), and only once the parity checklist of section 5 has no open row (the gate, section 2.1).
 > **Builds on:** spec 138a (the app answers cards, stops work, shows live status and holds the driver seat), spec 136 §3.2 (the driver seat), spec 120 (the app key and its grants), spec 122 (the app in the release, macOS only), spec 111 §10 (the narrator's retirement, the precedent for this one), spec 005 §3 and `crates/delphi/src/chat.rs` (the plain line console, which becomes `delphi chat`).
 > **Supersedes or amends, at R1:** section 7 lists every section, rule and file.
@@ -84,8 +84,8 @@ Chosen: A. B leaves Linux and SSH with no way to answer a card. C keeps much of 
    - `138a <slice>`: that slice's tracker file says `merged` or `built` on main;
    - `138b`: the 138b spec is approved and the slice that covers the row is merged;
    - `chat (146 <slice>)`: that slice of this spec is merged;
-   - `terminal`: the named command exists on main (these rows are kept at a terminal on purpose; OD-7);
-   - `dropped`: the operator accepted the drop (OD-5).
+   - `terminal`: the named command exists on main (these rows are kept at a terminal on purpose; OD-7, decided 2026-12-05: such a row counts as covered);
+   - `dropped`: the operator accepted the drop (OD-5, decided 2026-12-05: rows 59-63 and 65 are dropped).
 2. A row marked `gap` stays open until its "closes it" column is built. A gap may be closed by a different means than the one proposed, if R1's pull request names it.
 3. R1's pull request carries section 5 as a table with a link per row to the merge that closed it. The operator checks it when merging at the terminal (R1 touches `.github/**`).
 4. A row found after this spec merges (something the console does that section 5 missed) is added to section 5 by an amendment, as `gap` until closed.
@@ -176,9 +176,9 @@ What it may never do:
 | Slice | Criteria closed | Files | Lines (est.) | Hours | Depends on | Blocked by |
 | :-- | :-- | :-- | --: | --: | :-- | :-- |
 | S0 | (the spec and the parity checklist) | this file, `compiled/`, the tracker, the freeze line in `AGENTS.md` | (docs) | 3-4 | none | none (approved 2026-12-05) |
-| C1 | AC-1, AC-2, AC-3, AC-4, AC-5, AC-6 | `crates/delphi/src/chat.rs` (the card prompt, `/stop`, Ctrl+C, the 16 ms coalescing, the no-pipe-answers rule, colour off), `crates/delphi/src/main.rs` (`cmd_chat`: line mode on a terminal; `--full-screen` until R1; `CMDS`), `docs/reference/` regenerated, tests in `chat.rs` and `crates/delphi/tests/chat_line.rs` (new) | 250-350 | 7-10 | S0 | OD-4 |
-| C2 | AC-7, AC-8 | `chat.rs` (`/new`, `/context`, `/reduce-motion`, the "not in delphi chat" answers, the reattach line), `chat_line.rs`, the seat tests ported from `ui/test/seat.test.ts` | 200-300 | 5-8 | C1 | OD-1 |
-| O1 | AC-9, AC-10 | `crates/delphi/src/start.rs` (`interface`), `crates/delphi/src/main.rs` (`cmd_start` opens the app or runs chat; `CMDS` synopsis and about), `app_cmd.rs` (the start path called from `cmd_start`), `docs/reference/` regenerated, tests | 100-150 | 2-3 | C1 | OD-3 |
+| C1 | AC-1, AC-2, AC-3, AC-4, AC-5, AC-6 | `crates/delphi/src/chat.rs` (the card prompt, `/stop`, Ctrl+C, the 16 ms coalescing, the no-pipe-answers rule, colour off), `crates/delphi/src/main.rs` (`cmd_chat`: line mode on a terminal; `--full-screen` until R1; `CMDS`), `docs/reference/` regenerated, tests in `chat.rs` and `crates/delphi/tests/chat_line.rs` (new) | 250-350 | 7-10 | S0 | none (OD-4 decided 2026-12-05) |
+| C2 | AC-7, AC-8 | `chat.rs` (`/new`, `/context`, `/reduce-motion`, the "not in delphi chat" answers, the reattach line), `chat_line.rs`, the seat tests ported from `ui/test/seat.test.ts` | 200-300 | 5-8 | C1 | none (OD-1 decided) |
+| O1 | AC-9, AC-10 | `crates/delphi/src/start.rs` (`interface`), `crates/delphi/src/main.rs` (`cmd_start` opens the app or runs chat; `CMDS` synopsis and about), `app_cmd.rs` (the start path called from `cmd_start`), `docs/reference/` regenerated, tests | 100-150 | 2-3 | C1 | none (OD-3, OD-6 decided) |
 | T1 | AC-11 | `crates/delphi/tests/e2e.rs` (each pty test of section 2.5 rewritten against `delphi chat`, or marked for deletion in R1), `crates/delphi/src/avatar.rs` (the fixture path), app tests where section 2.5 names one not yet on main | 150-250 | 3-4 | C2, O1 | none |
 | R1 | AC-12, AC-13 | section 2.4 items 3 to 6: `ui/` deleted; `.github/workflows/ci.yml`, `release.yml`, `dev.yml`; `install.sh`; `selfupdate.rs`; `chat.rs`, `console.rs`, `observer.rs`, `crates/delphi/Cargo.toml`, `Cargo.lock`; `skills/tui-design`; `AGENTS.md`, `CONTRIBUTING.md`, `README.md`, `docs/`; the superseded-section notes of section 7; `compiled/`, the catalog | 150-250 hand-written (the deletion of `ui/` itself is not counted) | 5-7 | T1, and the gate (section 2.1) | the gate; gate paths: the operator merges at a terminal |
 | | **Total** | | | **25-36** | | |
@@ -191,7 +191,7 @@ Order: C1, then C2 and O1 (in either order), then T1. R1 waits for the gate. C1 
 
 Built on 2026-12-05 from `ui/src/commands.json` (52 commands), the modules of `ui/src`, the console specs (005, 005a-e, 028, 029, 030, 044, 053, 061, 073, 096, 136) and the app on main (`app/src/screens`, `crates/delphi/tests/app_grants.toml`, the 138a tracker).
 
-**Status words:** `app (main)` on main today; `138a X` covered by that 138a slice (built or not, as stated); `138b` an item of 138a §10, a spec not yet written; `terminal` kept at a terminal on purpose, with the command named (OD-7); `chat (146 X)` this spec's `delphi chat`; `dropped` a terminal mechanic with no meaning in a window (OD-5); `gap` nothing covers it yet, with what would close it.
+**Status words:** `app (main)` on main today; `138a X` covered by that 138a slice (built or not, as stated); `138b` an item of 138a §10, a spec not yet written; `terminal` kept at a terminal on purpose, with the command named (OD-7, decided: it counts as covered); `chat (146 X)` this spec's `delphi chat`; `dropped` a terminal mechanic with no meaning in a window (OD-5, decided: dropped); `gap` nothing covers it yet, with what would close it.
 
 ### 5.1 The checklist
 
@@ -281,14 +281,40 @@ Built on 2026-12-05 from `ui/src/commands.json` (52 commands), the modules of `u
 | Covered by a 138a slice not yet built (L1, D1, D2) | 1, 2, 4, 5, 6, 14, 18, 42, 57 | 9 |
 | Covered by this spec's `delphi chat` (C1, C2) and nothing else needed | (none: rows 34 and 35 also have an app gap) | 0 |
 | Covered by an item already in 138b's list (138a §10) | 10, 22, 27, 28, 29, 30, 41, 43 | 8 |
-| Dropped (OD-5) | 59, 60, 61, 62, 63, 65 | 6 |
+| Dropped (OD-5, decided 2026-12-05) | 59, 60, 61, 62, 63, 65 | 6 |
 | **Gap** (nothing covers it in the app yet) | 3, 7, 8, 9, 11, 19, 26, 31, 33, 34, 35, 36, 37, 39, 46, 49, 51, 52 | **18** |
 
-So on 2026-12-05: **24 rows are closed** (21 on main, 3 by built 138a slices), **6 are dropped pending OD-5**, **17 are owed by planned work** (9 by 138a L1, D1 and D2; 8 by 138b items already listed), and **18 are gaps** that no written plan covers. Of the 18 gaps, 12 have a terminal fallback today (`delphi chat` or a CLI command); 6 have none after R1 unless built (rows 19, 33, 36, 39, 46, 51).
+So on 2026-12-05: **30 rows are closed**: 21 on main (the 7 `terminal` rows among them count as covered, OD-7 as decided), 3 by built 138a slices, and 6 dropped (OD-5 as decided). **17 are owed by planned work** (9 by 138a L1, D1 and D2; 8 by 138b items already listed), and **18 are gaps**, assigned to 138b as its first group (OD-8 as decided, section 5.4). Of the 18 gaps, 12 have a terminal fallback today (`delphi chat` or a CLI command); 6 have none after R1 unless built (rows 19, 33, 36, 39, 46, 51).
 
 ### 5.3 What closing the gaps would cost
 
-The "closes it" estimates of the 18 gap rows add to about **29-44 hours**, on top of 138a's unbuilt slices (L1, D1, D2: about 20-27 h) and 138b's listed items. Recommendation (OD-8): write them into 138b when it is written, grouped as "parity with the console", rather than as a separate spec; 138b then carries both its own list and these rows. A gap whose row has a terminal fallback may instead be closed by the operator accepting the fallback (OD-7), which costs nothing.
+The "closes it" estimates of the 18 gap rows add to about **29-44 hours**, on top of 138a's unbuilt slices (L1, D1, D2: about 20-27 h) and 138b's listed items. Decided (OD-8, 2026-12-05, "146 decisions as recommended and merge 1001"): they go into 138b as its first group, "parity with the console" (section 5.4), not into a separate spec. 138b is not written yet; whoever writes it starts from section 5.4. A gap with a terminal fallback is not closed by that fallback alone: OD-7 covers only the seven rows kept at a terminal on purpose (20, 21, 23, 24, 25, 45, 47), and a gap row needs an amendment here to become one of them.
+
+### 5.4 The first 138b group: parity with the console
+
+OD-8 as decided: when spec 138b is written (it is not yet; 138a §10 lists its other items), its first group is these 18 rows, ordered before 138a §10's items because they gate this retirement. The hours are the guesses of section 5.1.
+
+| Row | Item | Hours (guess) |
+| --: | :-- | --: |
+| 3 | Draw `delta.frame` (live reply text) in the Work view | 2-3 |
+| 7 | A build request (`/build [--optimistic]`) from the app under `control` | 3-4 |
+| 8 | A restart banner with Resume and Leave (`/resume`, `/pause`) | 2-3 |
+| 9 | Timers: set, list, cancel | 2 |
+| 11 | Quarantine a role (unquarantine stays at a terminal) | 1-2 |
+| 19 | List proposals, lesson cards and Council choices read-only in needs-you, each with where to act | 1-2 |
+| 26 | A read view of the org's bundles, goals and perspectives | 2 |
+| 31 | Start a Council (`council.start` under `control`) | 2-3 |
+| 33 | Follow and Choose on the Council screen | 2-3 |
+| 34 | New session (`session.new` under `control`) | 1-2 |
+| 35 | The context report (`session.context`) | 1-2 |
+| 36 | Export a session or a mission (or `delphi sessions --export` at a terminal) | 1-2 |
+| 37 | Reopen an earlier mission | 1-2 |
+| 39 | A read-only History view (102 §5.1) | 2-3 |
+| 46 | Resume a coding tool's handoff as a task | 1-2 |
+| 49 | "Cite in prompt" into the composer (138a D2) | 1 |
+| 51 | The mission notebook: read and pin | 2-3 |
+| 52 | Save a reply or a file into the knowledge base | 2-3 |
+| | **Total** | **29-44** |
 
 ## 6. Acceptance criteria
 
@@ -372,13 +398,26 @@ No Council and no Panel has reviewed this spec. The operator approved the plan i
 
 ## 11. Decisions for the operator
 
+**Decided** by the operator on 2026-12-05, all eight as recommended: "146 decisions as recommended and merge 1001".
+
+- **OD-1, decided:** `delphi chat` only drives work and answers cards; no knowledge-base views in it.
+- **OD-2, decided:** the inline console (005c, `console.rs`, `observer.rs`, ratatui and crossterm) is retired in R1 with the Ink console.
+- **OD-3, decided:** a `--home` other than the default runs `delphi chat`, never the app; `--plain`, `--inline` and `--no-mouse` are accepted and ignored for one minor release after R1, then refused; `--take`, `--workspace` and `--mission` stay; `delphi app --home <dir>` still opens the app on a scratch home.
+- **OD-4, decided:** `delphi chat` answers no card when its standard input is not a terminal.
+- **OD-5, decided:** rows 59-63 and 65 are dropped (the help overlay and slash menu, `/mouse`, `/pictures`, the `!` bang, the release handover, `/quit`'s console form); `delphi chat` keeps `/help` and `/quit`.
+- **OD-6, decided:** where `delphi` opens the app on an unpaired workspace, it pairs, as `delphi app` does.
+- **OD-7, decided:** rows 20, 21, 23, 24, 25, 45 and 47 count as covered by the terminal commands named in them.
+- **OD-8, decided:** the 18 gap rows go into 138b, when it is written, as its first group, "parity with the console" (section 5.4).
+
+The questions as they were put:
+
 | OD | Question | Recommendation | Reversible? (operator decides) | Blocks |
 | :-- | :-- | :-- | :-- | :-- |
-| OD-1 | Does `delphi chat` need the knowledge-base views (search, sources, pin, notes, export), or only to drive work and answer cards? | **Only drive and answer.** The app has the knowledge base; at a terminal, `delphi kb search`, `delphi pages` and `delphi research` remain. Adding views to chat rebuilds part of what is being removed. If SSH use shows a need, a `/search` that prints results as lines is about 2 h. | proposed: yes | C2 |
-| OD-2 | Retire the inline console (005c, `console.rs`, ratatui) with the Ink console, or keep it as a second terminal mode? | **Retire it in R1.** It pins and redraws a block (motion and cursor control), it carries `ratatui` and `crossterm` (compile time, the operator's first reason) and its own pty tests, and two terminal modes double the tests. `delphi chat` is one mode. | proposed: yes until R1 merges | R1 |
-| OD-3 | What do `delphi --home <dir>` scratch runs and the old console flags do? | **`--home` other than the default runs `delphi chat`**, never the app, so scratch runs stay in their terminal and never pair the app to a temporary home (AGENTS.md's scratch rule holds). `--plain`, `--inline` and `--no-mouse` are accepted and ignored with one line for one minor release after R1, then refused; `--take`, `--workspace`, `--mission` stay. `delphi app --home <dir>` still opens the app on a scratch home when asked for explicitly. | proposed: yes | O1, C1 |
-| OD-4 | Should `delphi chat` answer cards when its input is a pipe? (The plain console does not check today.) | **No: no card from a pipe.** A pipe is a script, not the operator at a keyboard; Red cards must always ask the operator, and Amber cards from a script belong to `delphi run --policy`. This narrows authority; the e2e tests that answer through a pipe move to a pty (T1). | proposed: yes | C1 |
-| OD-5 | Drop the terminal-only mechanics with no app meaning: the help overlay and slash menu, `/mouse`, `/pictures`, the `!` shell bang, the release handover, `/quit`'s console form (rows 59-63, 65)? | **Drop them.** Each exists to work around a terminal; a window does it natively, and the operator's own shell is one window away from the bang. `delphi chat` keeps `/help` and `/quit`. | proposed: yes | R1 |
-| OD-6 | Where `delphi` opens the app but the workspace is not paired, should it pair (a new key, `read` and `request` only until 138a's terminal-pairing proof) or run `delphi chat`? | **Pair, as `delphi app` does.** It is the same spawn site and ticket, and the operator is at a terminal. The pairing gives what spec 120 and 138a §2.1 give; the app says when a card needs `delphi app grant <name> answer`. | proposed: yes | O1 |
-| OD-7 | May a row be closed by a terminal command kept on purpose (rows 20, 21, 23, 24, 25, 45, 47: approval mode, ratify, merge again, raise the budget, signing, connectors, distill), rather than by the app? | **Yes.** 138a AC-12 and 136 §3.7 item 1 keep governed edits, mode and budget changes off the app socket on purpose; `delphi chat` and the named commands hold them. Parity means every act has a place, not that every act is in the window. | proposed: yes | the gate |
-| OD-8 | Put the 18 gap rows (about 29-44 h) into 138b when it is written, or into a new spec? | **Into 138b**, as a "parity with the console" group, so the app's remaining work is one spec and one decision about its order. 138a §10 already says 138b waits for two weeks of 138a's friction counts; the gap rows could go first in it, since they gate this retirement. | proposed: yes | the gate |
+| OD-1 | Does `delphi chat` need the knowledge-base views (search, sources, pin, notes, export), or only to drive work and answer cards? | **Only drive and answer.** The app has the knowledge base; at a terminal, `delphi kb search`, `delphi pages` and `delphi research` remain. Adding views to chat rebuilds part of what is being removed. If SSH use shows a need, a `/search` that prints results as lines is about 2 h. | proposed: yes; **decided as recommended, 2026-12-05** | C2 |
+| OD-2 | Retire the inline console (005c, `console.rs`, ratatui) with the Ink console, or keep it as a second terminal mode? | **Retire it in R1.** It pins and redraws a block (motion and cursor control), it carries `ratatui` and `crossterm` (compile time, the operator's first reason) and its own pty tests, and two terminal modes double the tests. `delphi chat` is one mode. | proposed: yes until R1 merges; **decided as recommended, 2026-12-05** | R1 |
+| OD-3 | What do `delphi --home <dir>` scratch runs and the old console flags do? | **`--home` other than the default runs `delphi chat`**, never the app, so scratch runs stay in their terminal and never pair the app to a temporary home (AGENTS.md's scratch rule holds). `--plain`, `--inline` and `--no-mouse` are accepted and ignored with one line for one minor release after R1, then refused; `--take`, `--workspace`, `--mission` stay. `delphi app --home <dir>` still opens the app on a scratch home when asked for explicitly. | proposed: yes; **decided as recommended, 2026-12-05** | O1, C1 |
+| OD-4 | Should `delphi chat` answer cards when its input is a pipe? (The plain console does not check today.) | **No: no card from a pipe.** A pipe is a script, not the operator at a keyboard; Red cards must always ask the operator, and Amber cards from a script belong to `delphi run --policy`. This narrows authority; the e2e tests that answer through a pipe move to a pty (T1). | proposed: yes; **decided as recommended, 2026-12-05** | C1 |
+| OD-5 | Drop the terminal-only mechanics with no app meaning: the help overlay and slash menu, `/mouse`, `/pictures`, the `!` shell bang, the release handover, `/quit`'s console form (rows 59-63, 65)? | **Drop them.** Each exists to work around a terminal; a window does it natively, and the operator's own shell is one window away from the bang. `delphi chat` keeps `/help` and `/quit`. | proposed: yes; **decided as recommended, 2026-12-05** | R1 |
+| OD-6 | Where `delphi` opens the app but the workspace is not paired, should it pair (a new key, `read` and `request` only until 138a's terminal-pairing proof) or run `delphi chat`? | **Pair, as `delphi app` does.** It is the same spawn site and ticket, and the operator is at a terminal. The pairing gives what spec 120 and 138a §2.1 give; the app says when a card needs `delphi app grant <name> answer`. | proposed: yes; **decided as recommended, 2026-12-05** | O1 |
+| OD-7 | May a row be closed by a terminal command kept on purpose (rows 20, 21, 23, 24, 25, 45, 47: approval mode, ratify, merge again, raise the budget, signing, connectors, distill), rather than by the app? | **Yes.** 138a AC-12 and 136 §3.7 item 1 keep governed edits, mode and budget changes off the app socket on purpose; `delphi chat` and the named commands hold them. Parity means every act has a place, not that every act is in the window. | proposed: yes; **decided as recommended, 2026-12-05** | the gate |
+| OD-8 | Put the 18 gap rows (about 29-44 h) into 138b when it is written, or into a new spec? | **Into 138b**, as a "parity with the console" group, so the app's remaining work is one spec and one decision about its order. 138a §10 already says 138b waits for two weeks of 138a's friction counts; the gap rows could go first in it, since they gate this retirement. | proposed: yes; **decided as recommended, 2026-12-05** | the gate |
