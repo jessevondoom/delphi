@@ -8,7 +8,7 @@ import type { AnswerArg } from './card.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkspaceList } from './workspaces.ts';
-import { needsFromDaemons, type Needs } from './work.ts';
+import { needsFromDaemons, needsOf, type Needs } from './work.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 
 /**
@@ -24,8 +24,6 @@ export interface Bridge {
   state(): Promise<OState>;
   /** The newest persisted events of the kinds the daemon folds, oldest first. */
   snapshot(): Promise<Envelope[]>;
-  /** `approval.list`: the attached daemon's waiting cards (spec 138a §2.4 item 2). */
-  approvals(): Promise<unknown>;
   /** The needs-you total of every running workspace of the home (spec 138a §2.4 item 3); the app also puts it on the Dock badge and in the title. */
   needs(): Promise<Needs>;
   /** `session.snapshot`: the daemon's mode, budget and which agents are on. */
@@ -44,7 +42,8 @@ export interface Bridge {
    * with the sentence to show. It is the window's only call that is not a read.
    */
   request(what: AskWhat, arg: AskArg): Promise<Asked>;
-  /** `approval.list`: the cards waiting on the operator, with the daemon-built fields the card view draws (spec 138a §2.2). A read. */
+  /** `approval.list`: the cards waiting on the operator, with the daemon-built fields the card view draws (spec 138a §2.2). A read.
+   * The Work view is rebuilt from it and `observe.state` (§2.4 item 2). */
   approvals(): Promise<unknown>;
   /**
    * Answer one card (spec 138a §2.2): its ids, one of the console's four answers, and for a denial what the operator typed. Sent
@@ -198,7 +197,6 @@ export async function fixtureBridge(): Promise<Bridge> {
     info: async () => (sim.info?.roles && Object.keys(sim.info.roles).length ? sim.info : fixtureInfo()),
     state: async () => sim.state,
     snapshot: async () => sim.events,
-    approvals: async () => Object.entries(sim.state.approvals ?? {}).map(([id, w]) => ({ approval_id: id, task_id: w.task_id ?? '', role: w.role, summary: w.summary })),
     needs: async () => needsFromDaemons({ held, current, app_version: '0.6.5', daemons: listed }),
     session: async () => ({ mission_id: sim.state.mission_id, mode: 'default', budget: { cap_usd: 25, spent_usd: 3.4, reserved_usd: 0.5, available_usd: 21.1 }, solo_mode: false, running_tasks: [{}], pending_approvals: [{}], interactive_agents: ['orchestrator'], forbidden_agents: [] }),
     kb: fixtureKb,
@@ -207,7 +205,7 @@ export async function fixtureBridge(): Promise<Bridge> {
     request: async () => { throw new Error('sample data: there is no daemon to ask'); },
     // The waiting cards of the sample state, each with an action of the daemon's shape; there is no daemon to answer them.
     approvals: async () => Object.entries(sim.state.approvals ?? {}).map(([id, w], i) => ({
-      approval_id: id, task_id: `t_${i + 1}`, span_id: `n${i + 1}`, role: w.role, tier: i % 2 ? 'red' : 'amber', tool: 'shell', pattern: 'shell cargo test *',
+      approval_id: id, task_id: w.task_id ?? `t_${i + 1}`, span_id: `n${i + 1}`, role: w.role, tier: i % 2 ? 'red' : 'amber', tool: 'shell', pattern: 'shell cargo test *',
       summary: w.summary, payload: { command: w.summary, cwd: '.' }, payload_blake3: '0'.repeat(64), workspace: 'ws_0000000000000000', timeout_secs: 600,
       similar_allowed: i % 2 === 0, session_allowed: i % 2 === 0,
     })),
@@ -264,7 +262,13 @@ export function inertBridge(b: Bridge): Bridge {
     request: (w, a) => clean(b.request(w, a)),
     daemons: (s) => clean(b.daemons(s)),
     workspaces: (s) => clean(b.workspaces(s)),
-    subscribe: (l) => b.subscribe({ event: (e, from) => l.event(escapeDeep(e), from), conn: (c) => l.conn(escapeDeep(c)), resync: () => l.resync() }),
+    needs: () => b.needs().then(needsOf),
+    // Spec 138a §2.4: focus, the 30-second needs-you total (counts only, read again as counts) and the cards read while the window
+    // was out of sight (the same read as `approvals`, the cards' exception above) reach the window too.
+    subscribe: (l) => b.subscribe({
+      event: (e, from) => l.event(escapeDeep(e), from), conn: (c) => l.conn(escapeDeep(c)), resync: () => l.resync(),
+      focus: () => l.focus?.(), needs: (n) => l.needs?.(needsOf(n)), approvals: (list) => l.approvals?.(list),
+    }),
   };
 }
 

@@ -20,7 +20,9 @@ function files(dir: URL, base = ''): { name: string; text: string }[] {
 /** Where each command may be called from. The control places are slice L1's Stop and Stop all (the Work view), W1's Stop workspace
  * (the list's cards) and the composer (D2): none is built yet, so no file of the window sends a control today. */
 const ANSWER_SITES = ['screens/Card.tsx'];
-const CONTROL_SITES: string[] = [];
+const CONTROL_SITES = ['screens/Work.tsx'];
+/** Where a control's name appears and nothing is sent: `requests.ts` names `task.cancel` in the union of what the window may ask. */
+const CONTROL_NAMED = ['requests.ts'];
 /** The bridge's own plumbing: the interface, the sample bridge and the app's `invoke` of the command. */
 const PLUMBING = ['bridge.ts', 'bridge-app.ts'];
 
@@ -45,7 +47,15 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   }
   assert.deepEqual(answers.filter((n) => !PLUMBING.includes(n)).sort(), ANSWER_SITES, 'the answer is sent from the card view alone');
   assert.ok(answers.includes('bridge-app.ts'), 'the app\'s bridge invokes the command');
-  assert.deepEqual(controls.sort(), CONTROL_SITES);
+  assert.deepEqual(controls.filter((n) => !CONTROL_NAMED.includes(n)).sort(), CONTROL_SITES);
+  // In the Work view (L1), the two sends are the Stop and Stop all handlers, through the frame's `send`; nothing else names a control.
+  const work = all.find((f) => f.name === 'screens/Work.tsx')!.text;
+  assert.equal([...work.matchAll(/['"`]task\.cancel['"`]/g)].length, 2);
+  assert.match(work, /const stop = \(id: string\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg \}\)/);
+  assert.match(work, /const stopAll = \(\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg: \{ all: true \} \}\)/);
+  assert.ok(!/['"`]daemon\.stop['"`]/.test(work), 'the Work view never stops the daemon');
+  const req = all.find((f) => f.name === 'requests.ts')!.text;
+  assert.ok(!/\bbridge\??\.request\(|\binvoke\b/.test(req), 'requests.ts names the control and sends nothing');
   // In the card view, the one call is in the click handler that the guard opens.
   const card = all.find((f) => f.name === 'screens/Card.tsx')!.text;
   assert.equal([...card.matchAll(/\bbridge\.answer\(/g)].length, 1);

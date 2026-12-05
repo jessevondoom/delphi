@@ -18,7 +18,6 @@ export function appBridge(): Bridge {
     state: () => invoke<OState>('state'),
     snapshot: async () => (await invoke<{ events?: Envelope[] }>('snapshot')).events ?? [],
     session: () => invoke<Record<string, unknown>>('session'),
-    approvals: () => invoke<unknown>('approvals'),
     needs: async () => needsOf(await invoke<unknown>('needs')),
     kb: (target: string) => invoke<KbReply>('kb', { target }),
     // The bridge names the daemon's method from `read` and builds its parameters from `arg` (`src-tauri/src/ency.rs`).

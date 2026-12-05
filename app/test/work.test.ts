@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import type { Bridge } from '../src/bridge.ts';
+import { inertBridge, type Bridge, type Listener } from '../src/bridge.ts';
 import type { DaemonList, Summary } from '../src/daemons.ts';
 import { Work } from '../src/screens/Work.tsx';
 import type { Conn, OState } from '../src/types.ts';
@@ -116,6 +116,19 @@ test('spec 138a AC-8 total across workspaces', () => {
   assert.deepEqual(needsOf({ cards: 4, not_checked: 1, role: 'builder' }), { cards: 4, not_checked: 1 });
   assert.deepEqual(needsOf({ cards: '4', not_checked: -1 }), { cards: 0, not_checked: 0 });
   assert.deepEqual(needsOf(null), { cards: 0, not_checked: 0 });
+});
+
+test('spec 138a AC-8 the inert bridge passes focus, the needs-you total and the hidden-window cards on to the window', async () => {
+  let inner: Listener | null = null;
+  const raw = { kind: 'app', needs: async () => ({ cards: 2, not_checked: 1, role: 'x' }), subscribe: (l: Listener) => { inner = l; return () => {}; } } as unknown as Bridge;
+  const b = inertBridge(raw);
+  const got: unknown[] = [];
+  b.subscribe({ event: () => {}, conn: () => {}, resync: () => {}, focus: () => got.push('focus'), needs: (n) => got.push(n), approvals: (l) => got.push(l) });
+  inner!.focus!();
+  inner!.needs!({ cards: 3, not_checked: 0, extra: 'text' } as never);
+  inner!.approvals!([{ approval_id: 'ap_1', task_id: 't_1' }]);
+  assert.deepEqual(got, ['focus', { cards: 3, not_checked: 0 }, [{ approval_id: 'ap_1', task_id: 't_1' }]]);
+  assert.deepEqual(await b.needs(), { cards: 2, not_checked: 1 }, 'counts only, whatever else came with them');
 });
 
 test('spec 138a AC-16 no waiting card clears the badge and the title count', () => {

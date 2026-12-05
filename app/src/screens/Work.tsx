@@ -8,13 +8,14 @@ import type { Asked, Request } from '../requests.ts';
 import type { Conn, OState } from '../types.ts';
 import { canControl, liveCount, LIVE, noControlWords, stopAllConfirm, stopOne, workRows, type CardRef } from '../work.ts';
 
-/** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop goes through; absent where nothing can be sent. */
-type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; onStopped?: () => void };
+/** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop goes through; absent where nothing can be sent.
+ * `openCard`: opens a waiting task's card in the card view (spec 138a §2.2), on the operator's click only; it answers nothing. */
+type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; onStopped?: () => void };
 
 /** Words only: the state is never told by a colour or a motion alone. */
 const STATE_CLASS: Record<string, string> = { 'waiting on a card': 'chip warn', running: 'chip strong', queued: 'chip line', blocked: 'chip warn' };
 
-export function Work({ bridge, state, cards, conn, now, send, onStopped }: Props) {
+export function Work({ bridge, state, cards, conn, now, send, openCard, onStopped }: Props) {
   // Stop all's one confirmation is open; what the last Stop came back with.
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState('');
@@ -70,7 +71,9 @@ export function Work({ bridge, state, cards, conn, now, send, onStopped }: Props
               {may && LIVE.includes(r.state) && <button type="button" className="btn small" aria-label={`Stop ${r.id}`} onClick={() => stop(r.id)}>Stop</button>}
             </div>
             {r.prompt && <div className="doing">{r.prompt}</div>}
-            {r.card && <div className="time">Waiting on card <span className="mono">{r.card}</span></div>}
+            {r.card && (openCard
+              ? <div className="row"><button type="button" className="btn small" onClick={() => openCard(r.card!)}>Open the card</button><span className="time mono">{r.card}</span></div>
+              : <div className="time">Waiting on card <span className="mono">{r.card}</span></div>)}
           </article>
         ))}
       </div>
