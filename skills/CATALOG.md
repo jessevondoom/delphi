@@ -66,12 +66,12 @@ The seven kinds that judge one document (`dag`, `handoff`, `provenance`, `rules`
 | `worktree-isolation` | Creates and prunes isolated Git worktrees for each task. | instructions (runtime worktree facility) |
 | `tdd-execution` | Enforces Red-Green-Refactor cycles against approved `specs/*.md` acceptance criteria. | instructions |
 | `safe-refactoring` | Performs structural code transformations that keep behaviour and API surface unchanged. | instructions |
-| `git-pr-packaging` | Formats atomic commits and prepares PRs with `Implements-Spec:` linkage. | instructions |
-| `git-merge-and-conflict-resolution` | Brings a PR branch up to date by merging the base in and resolves conflicts safely, with hard stops for gate files. | instructions |
-| `ci-triage` | Diagnoses CI/test failures, separating flakes from regressions. | instructions |
+| `git-pr-packaging` | Formats atomic commits and prepares PRs with `Implements-Spec:` linkage. Its repository section arrives before `gh pr create`, `gh pr ready`, `delphi forge finish` and `delphi merge` (`load_when.commands`, spec 106 §15). | instructions |
+| `git-merge-and-conflict-resolution` | Brings a PR branch up to date by merging the base in and resolves conflicts safely, with hard stops for gate files. Its repository section arrives before `git merge`, `git rebase` and `delphi forge sync` (spec 106 §15). | instructions |
+| `ci-triage` | Diagnoses CI/test failures, separating flakes from regressions. Its repository section arrives before `gh run view`, `gh run rerun` and `gh pr checks` (spec 106 §15). | instructions |
 | `agentic-ci-cd-strategy` | CI and merge rules for many agents building at once in Delphi's own repository (one required check, draft first, flaky retries, one file per entry, freshness, batching, claims). | instructions |
 | `new-project-ci-strategy` | CI and merge strategy for a new project built by parallel agents: a checklist and templates, each item marked measured or recommended. Loads only for `specs/external/**` or the topic `new-project` (`load_when`, spec 106 §14.3). | instructions, `templates/new-project-ci.md` |
-| `spec-driven-build` | Reads a project's specs through their compiled form (`delphi specs show`/`list`, `specs_show`/`specs_list`), opens the source section relied on, and cites it with path and hash. Also usable by the validator and red-team. | `delphi specs show`, `delphi specs list` |
+| `spec-driven-build` | Reads a project's specs through their compiled form (`delphi specs show`/`list`, `specs_show`/`specs_list`), opens the source section relied on, and cites it with path and hash. Also usable by the validator and red-team. Its build contract arrives before `git commit` (spec 106 §15). | `delphi specs show`, `delphi specs list` |
 | `systems-pattern-catalog` | Applies proven systems, concurrency, protocol, and edge patterns. | instructions |
 
 ### 3. **Architect** (Systems Architect, Creative Designer & Spec Author)

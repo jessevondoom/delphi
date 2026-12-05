@@ -22,6 +22,9 @@ output_schema:
       description: "Each spec section relied on, as spec stem, section number, source sha256"
 required_permissions:
   - read:all
+load_when:
+  commands:
+    - "git commit#Build contract (when you build a slice; `specs/133` §2.1)"
 ---
 # Spec-Driven Build
 

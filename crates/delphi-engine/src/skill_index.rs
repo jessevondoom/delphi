@@ -749,6 +749,37 @@ pub(crate) mod tests {
         sha2::Sha256::digest(bytes).iter().map(|b| format!("{:02x}", b)).collect()
     }
 
+    // Spec 106 A7-AC9 (C3): the four skills of §15.5 carry their command triggers, every one names a section the skill has, and the
+    // bodies below the frontmatter are byte for byte those of main 94a21b53 (only frontmatter was added).
+    #[test]
+    fn the_shipped_command_triggers_are_in_the_four_skills_and_their_bodies_are_unchanged() {
+        let shipped = [
+            ("spec-driven-build", "0980d0c7c607c20b609aec96400373e4ae7b5db4c1aa751a6caee1ce23675624", &["git commit"][..]),
+            ("git-pr-packaging", "85e61914dc49256bd1378ebaff12bb9388cfb2a8141586a058e2de6ed8466822", &["gh pr create", "gh pr ready", "delphi forge finish", "delphi merge"][..]),
+            ("git-merge-and-conflict-resolution", "a8440f92e91f63c716a64832454820040d0073caa60c37efc38a28a2a7b7a042", &["git merge", "git rebase", "delphi forge sync"][..]),
+            ("ci-triage", "f0598c803b3a03d89359d3f3e1e4db87e9f948679c6cdc37c5cef0f6a10ceb4a", &["gh run view", "gh run rerun", "gh pr checks"][..]),
+        ];
+        for (name, body_hash, commands) in shipped {
+            let text = shipped_skill(name);
+            let end = text[4..].find("\n---\n").unwrap() + 4 + 5;
+            assert_eq!(sha256(&text.as_bytes()[end..]), body_hash, "{name}: the body below the frontmatter changed");
+            let t = LoadWhen::of(split_frontmatter(&text).0.as_ref()).unwrap_or_else(|| panic!("{name}: a valid load_when"));
+            assert_eq!(t.commands.iter().map(|c| c.words.join(" ")).collect::<Vec<_>>(), commands, "{name}");
+            assert!(t.commands.iter().all(|c| c.section.is_some()), "{name}: every shipped trigger names its section");
+            assert!(t.command_section_errors(&text).is_empty(), "{name}: {:?}", t.command_section_errors(&text));
+            assert!(t.paths.is_empty() && t.topics.is_empty(), "{name}: the skill still applies to any task");
+        }
+        // The builder's merge and ci lessons gain their commands, valid by the same rule.
+        let lessons = std::fs::read_to_string(repo().join("memory/agents/builder/lessons.md")).unwrap();
+        assert!(crate::checks::cap_errors(&lessons).is_empty(), "{:?}", crate::checks::cap_errors(&lessons));
+        for rule in lessons.split("\n### ").skip(1) {
+            let topics = crate::lesson_topics::topics_of(rule);
+            if topics.iter().any(|t| t == "merge" || t == "ci") {
+                assert!(!crate::lesson_topics::commands_of(rule).is_empty(), "a merge or ci lesson without commands: {rule}");
+            }
+        }
+    }
+
     // Spec 106 AC-3 (J2): `new-project-ci-strategy` holds `agentic-ci-cd-strategy` §B's text and its template unchanged apart
     // from headings (the hashes are of both as they were on main 7e869025, before the split); the old skill no longer has §B; the
     // builder lists both; `tui-design` loads only for `ui/**`.

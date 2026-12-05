@@ -24,6 +24,11 @@ required_permissions:
   - read:all
   - write:worktree
   - shell:scoped_scripts
+load_when:
+  commands:
+    - "git merge#In this repository: run `delphi forge sync`, act on its `next`"
+    - "git rebase#In this repository: run `delphi forge sync`, act on its `next`"
+    - "delphi forge sync#In this repository: run `delphi forge sync`, act on its `next`"
 ---
 # Git Merge and Conflict Resolution
 
