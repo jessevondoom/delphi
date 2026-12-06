@@ -8,7 +8,7 @@
 //!
 //! Pure functions: the fetcher and the trusted-list test are passed in, so this file does no I/O.
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::host_rpc::HostErr;
 
@@ -215,6 +215,7 @@ pub fn body(parsed: &Parsed, verdicts: &[Verdict]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use serde_json::json;
 
     fn id(s: &str) -> String {
         s.to_string()

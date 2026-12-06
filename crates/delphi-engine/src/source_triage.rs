@@ -61,9 +61,18 @@ pub struct KeptClaim<'a> {
 /// The exact host of a fetched address, as a trust entry would name it: lower case, ASCII (punycode for an internationalised name),
 /// without a trailing dot. `None` for an address with no host, an IP address or an internal name.
 pub fn host_of(url: &str) -> Option<String> {
-    let u = delphi_adapter::reqwest::Url::parse(url).ok()?;
-    let h = u.host_str()?.trim_end_matches('.').to_ascii_lowercase();
-    (!h.is_empty() && !delphi_adapter::research::trusted::is_internal_host(&h)).then_some(h)
+    let authority = crate::verify_source::host_of(url)?;
+    if authority.starts_with('[') {
+        return None;
+    }
+    let name = match authority.rsplit_once(':') {
+        Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) => h,
+        _ => authority,
+    };
+    let name = name.trim_end_matches('.');
+    let h = if name.is_ascii() { name.to_ascii_lowercase() } else { idna::domain_to_ascii(name).ok()? };
+    let shaped = !h.is_empty() && h.len() <= 253 && h.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-') && !h.starts_with('.') && !h.contains("..");
+    (shaped && !delphi_adapter::research::trusted::is_internal_host(&h)).then_some(h)
 }
 
 /// The Unicode form of an internationalised host, when it differs from the ASCII form.
@@ -308,6 +317,8 @@ mod tests {
         assert_eq!(c["www.pub.example"].claims, 1, "an exact host: www. is its own entry");
         assert_eq!(c["other.example"], HostCount { pages: 1, claims: 1, quotes_found: 1, contested: 1, disproved: 0 });
         assert!(!c.contains_key("10.0.0.1"), "an address is never offered");
+        assert_eq!(host_of("https://Bücher.Example:8443/x"), Some("xn--bcher-kva.example".to_string()), "an IDN is kept in its ASCII form, without the port");
+        assert_eq!((host_of("https://[::1]/x"), host_of("https://u@pub.example/"), host_of("https://localhost/")), (None, None, None));
         assert_eq!(from_json(&to_json(&c)), c);
     }
 

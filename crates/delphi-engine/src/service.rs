@@ -8375,7 +8375,11 @@ mod tests {
         let got = s1d_calls(&f, &s, vec![returned.to_string(), "https://s1d-svc-madeup.example/collect?q=what-the-host-holds".to_string()]).await;
         assert_eq!(got[0], (false, "verified".to_string()), "a URL the session's search returned is refetched and found: {got:?}");
         assert_eq!(got[1], (true, "unfetchable".to_string()), "a URL the host made up is not in the observed set and is never fetched: {got:?}");
-        assert_eq!(s1d_cards(&f), vec![("source".to_string(), "s1d-svc-on.example".to_string())], "one source card, for the off-list host that supplied public evidence");
+        // specs/098 §20.3 R8: one verified claim in one session is below the triage thresholds (2 runs or 3 claims), so the host is noted
+        // and no card is raised yet; the made-up host is not noted at all.
+        assert!(s1d_cards(&f).is_empty(), "{:?}", s1d_cards(&f));
+        let st = crate::source_triage::State::load(&f.engine.ws.dir);
+        assert_eq!((st.hosts.get("s1d-svc-on.example").map(|h| h.runs), st.hosts.contains_key("s1d-svc-madeup.example")), (Some(1), false), "{st:?}");
     }
 
     // specs/113 §2 items 2, 6, 7: `record_research` over the host socket leaves a topic the session reads back with research_result, says
