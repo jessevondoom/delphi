@@ -903,9 +903,9 @@ The autonomous design below is kept as the record of what the review rejected.
   - **Tests:** timeout, stale or concurrent replay, wrong card or kind, a reordered snapshot, malformed indices, and a mismatch between what was shown and what is sent. Unselected targets receive zero requests.
 - **P2.** Recall decisions are logged as counts and provenance only. Raw query text is not kept by default.
 
-### 20.11 Follow-ups to S3: a source card's claims, and the block in a host's own fetch (PROPOSED, 2026-12-06)
+### 20.11 Follow-ups to S3: a source card's claims, and the block in a host's own fetch (APPROVED, 2026-12-06)
 
-**Status: proposed.** Nothing here is built until the operator approves this section.
+**Status: approved by the operator on 2026-12-06** (verbatim: "approve and merge 1057"). OD-7 is taken as recommended, since the approval was of the section as written.
 
 Two gaps were found while S3 and 138b K1 were built:
 - **A source card's claims have no read.** 138b-A3 deferred K1's "Show claims" to a slice K1b, because the daemon has no read that lists a source card's claims. 138b-A3 leaves the shape of that read to this spec.
