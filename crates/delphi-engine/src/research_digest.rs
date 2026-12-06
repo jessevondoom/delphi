@@ -25,6 +25,8 @@ pub struct Digest {
     pub weak: usize,
     /// Research topics that are due (`specs/112` §5.2): the caller counts them (`research_record::due_topics`). Listed, never run.
     pub due_topics: usize,
+    /// Source triage's measures this week (`specs/098` §20.3 R9): the caller counts them (`research_digest_triage::collect`).
+    pub triage: crate::research_digest_triage::Triage,
 }
 
 impl Digest {
@@ -57,7 +59,7 @@ fn last_nudge(ws: &Path) -> Option<u64> {
 /// Is a nudge due: enough pages are waiting or a research topic is due, and none was made in the last week (a clock set back
 /// counts as a nudge just made).
 pub fn due(ws: &Path, d: &Digest, now: u64) -> bool {
-    (d.total() >= THRESHOLD || d.due_topics > 0) && last_nudge(ws).is_none_or(|t| now >= t && now - t >= EVERY_SECS)
+    (d.total() >= THRESHOLD || d.due_topics > 0 || d.triage.has_news()) && last_nudge(ws).is_none_or(|t| now >= t && now - t >= EVERY_SECS)
 }
 
 /// Record that a nudge was made now.
@@ -90,6 +92,10 @@ pub fn text(d: &Digest) -> String {
             d.due_topics,
             if d.due_topics == 1 { " is" } else { "s are" }
         ));
+    }
+    let triage = crate::research_digest_triage::text(&d.triage);
+    if !triage.is_empty() {
+        out.push(triage);
     }
     out.join(" ")
 }

@@ -5227,12 +5227,15 @@ impl EngineService {
         let sources = crate::fact_sources::SourceList::new(self.engine.cfg.get().validator.sources.clone());
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let refresh = self.engine.settings.research_refresh;
+        let snooze_days = self.engine.settings.triage.snooze_days;
         let due = tokio::task::spawn_blocking(move || {
             // Held pages the operator's list now trusts go in first (the automatic pass, default scope only), so they are not counted as waiting.
             let _ = run_pass(&ws, &home, &crate::research_pending::Held::Pending, &sources);
             let mut d = crate::research_digest::collect(&ws);
             // Research topics that are due (`specs/112` §5.2) are said in the same message. They are only listed: nothing is run.
             d.due_topics = crate::research_record::due_topics(&ws, &home, &refresh).len();
+            // Source triage's measures (`specs/098` §20.3 R9), said in the same weekly message.
+            d.triage = crate::research_digest_triage::collect(&ws, &home, now as i64, snooze_days);
             crate::research_digest::due(&ws, &d, now).then(|| {
                 crate::research_digest::mark(&ws, now);
                 d
