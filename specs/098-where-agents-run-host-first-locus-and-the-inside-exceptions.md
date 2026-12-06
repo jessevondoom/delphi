@@ -917,6 +917,8 @@ Two gaps were found while S3 and 138b K1 were built:
   - The list holds the claims that cite a source whose canonical URL is on that exact host, newest first.
   - `text` is the claim's text, cut at 600 characters. The reply marks it `"trust": "untrusted"`, and a client draws it inert (138b's untrusted-text suite).
   - `status` is the claim's derived status (§7.6 ladder).
+  - `source_url` is the source's canonical URL, returned as data. This read **never fetches it**. It is returned only with an `http` or `https` scheme; any other URL is returned as `null` with `source_url_text` holding it as plain text. The app opens it only as an outside link, through `open_url`, with K3's mark for a rejected host.
+  - **After the card is answered** (trust, reject or `not now`), the host has no open card, so the read is refused with NOT_FOUND ("this card was answered; its claims are not shown here"). The app says so instead of showing an empty list.
   - At most 50 claims per page. `next_cursor` is opaque, and `total` is counted.
 - **Who may call it.** A read for the console and the app only. A host seat, the relay and the narrator are refused. It writes nothing.
 - **The app's grant row.** The app's `read` grant gains `sources.claims` in its own gate PR (`app_grants.toml`), merged at a terminal after the code, as #1042 was.
@@ -934,7 +936,7 @@ Two gaps were found while S3 and 138b K1 were built:
   - Where a host has no hook, the block is advice only.
 
 **Acceptance criteria.**
-16. `sources.claims` for the host of an open card returns its claims, at most 50 a page, each marked untrusted. A host with no open card is refused. A narrator, relay or host-seat call is refused.
+16. `sources.claims` for the host of an open card returns its claims, at most 50 a page, each marked untrusted. Nothing is fetched by the read, and a `source_url` that is not http(s) is returned only as text. A host with no open card, including the host of a card just answered, is refused with NOT_FOUND. A narrator, relay or host-seat call is refused.
 17. In Claude Code, a WebFetch of a rejected host or one of its subdomains is denied by the hook, before any request. A WebFetch of any other host passes. An unreadable operator file denies every WebFetch.
 18. A Copilot or Codex session's brief names the rejected hosts as advisory.
 
