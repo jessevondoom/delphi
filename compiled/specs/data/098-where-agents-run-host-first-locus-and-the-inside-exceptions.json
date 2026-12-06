@@ -307,12 +307,18 @@
       "line": 826,
       "number": "20.10",
       "title": "Scope added: D1 and D2 (operator, 2026-12-05)"
+    },
+    {
+      "level": 3,
+      "line": 906,
+      "number": "20.11",
+      "title": "Follow-ups to S3: a source card's claims, and the block in a host's own fetch (APPROVED, 2026-12-06)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "1ba016bf0d336b74724623eae7d6c6c077a37ab49d1f7dde01e1d85bcc0daff9"
+    "sha256": "0a06665b37811892e5627878a993b7d0c976485dfd800df8f35dfb0850375b69"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "1ba016bf0d336b74724623eae7d6c6c077a37ab49d1f7dde01e1d85bcc0daff9",
+    "sha256": "0a06665b37811892e5627878a993b7d0c976485dfd800df8f35dfb0850375b69",
     "word": "approved"
   },
   "spec": {
