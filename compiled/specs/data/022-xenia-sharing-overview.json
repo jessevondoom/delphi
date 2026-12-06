@@ -34,69 +34,69 @@
     },
     {
       "level": 2,
-      "line": 79,
+      "line": 81,
       "number": "3",
       "title": "Taxonomy and Concept Model"
     },
     {
       "level": 2,
-      "line": 104,
+      "line": 106,
       "number": "4",
       "title": "Decisions"
     },
     {
       "level": 3,
-      "line": 105,
+      "line": 107,
       "number": "4.1",
       "title": "Made by the operator (2026-10-25)"
     },
     {
       "level": 3,
-      "line": 118,
+      "line": 120,
       "number": "4.2",
       "title": "Proposed in the set, ratified by the operator 2026-10-28 (\"shift all org bundle specs to ratified\"; D-P1..D-P14 as written)"
     },
     {
       "level": 2,
-      "line": 138,
+      "line": 140,
       "number": "5",
       "title": "Amendments This Set Needs to Earlier Specs (proposed text, applied when the set is approved)"
     },
     {
       "level": 2,
-      "line": 159,
+      "line": 161,
       "number": "6",
       "title": "Phased Plan"
     },
     {
       "level": 2,
-      "line": 184,
+      "line": 186,
       "number": "7",
       "title": "Questions: Resolved (all, 2026-10-28)"
     },
     {
       "level": 2,
-      "line": 207,
+      "line": 209,
       "number": "8",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 210,
+      "line": 212,
       "number": "9",
       "title": "What Exists Today, Stated Once More"
     },
     {
       "level": 2,
-      "line": 213,
+      "line": 215,
       "number": "10",
-      "title": "Amendment 022-A1 (DRAFT, not approved): Xenia has two tiers"
+      "title": "Amendment 022-A1 (approved 2026-12-06): Xenia has two tiers"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/022-xenia-sharing-overview.md",
-    "sha256": "0b0332a9522119c43d88fab2fdd203e3a9fb51fd3df4c583f81a5e7641fe70fc"
+    "sha256": "e848fde57420f2eb5b576e20a32332864fb7a4ceeb1d50ade56be5aaf93b15f6"
   },
   "source_status_at_hash": {
     "line": {
@@ -109,7 +109,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-25: decisions OD-1..OD-9 and the recommendations of the set (relayed by the parent session); the text as written is approved when this pull request merges. Ratified in full by the operator 2026-10-28: every proposed decision and open question of the set (B-1..B-17, D-P1..D-P14) follows its recommendation"
     },
-    "sha256": "0b0332a9522119c43d88fab2fdd203e3a9fb51fd3df4c583f81a5e7641fe70fc",
+    "sha256": "e848fde57420f2eb5b576e20a32332864fb7a4ceeb1d50ade56be5aaf93b15f6",
     "word": "approved"
   },
   "spec": {
@@ -124,10 +124,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 3122,
+      "end": 3204,
       "end_line": 22,
       "line": 22,
-      "start": 2266
+      "start": 2348
     },
     "text": "The operator's intent (2026-10-24 and 2026-10-25): Delphi is not a replacement for Claude Code. It accelerates humans working in a specific collaborative environment; with knowledge and understanding shared across a team, results get better, and the strategist can help a team cut through with ideas driven by consistent knowledge and goals. The critical chore is a **standard by which an organization's knowledge and skills are bundled for Delphi**, so a bundle can be defined as a plugin carrying one organization's knowledge and expertise, and teams can work against it, aligning on knowledge, perspective and strategy. Alongside it: define **xenia** (cross-install sharing of memory, knowledge, context and skills) more carefully, and make skill, agent and tool plugins **as widely compatible as possible** rather than inventing an incompatible format."
   }
