@@ -263,6 +263,29 @@ pub struct PairAsked {
     pub expires_in: u64,
 }
 
+/// What a proven `app.hello` said: the grants the key holds, and (spec 138b §2.5 H3 item 1) the `app.*` methods this daemon serves
+/// that those grants list. `methods` is `None` from a daemon that predates the field: the window then knows only that the daemon is
+/// older than the list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Hello {
+    pub grants: Vec<String>,
+    pub methods: Option<Vec<String>>,
+}
+
+/// The most methods the window keeps from one hello; the daemon's table holds far fewer.
+const METHODS_MAX: usize = 128;
+
+impl Hello {
+    /// Read a hello's reply. A method name not of its form (`app.` and lower-case letters and `_`) is left out: the names are
+    /// compared, never called from here.
+    pub fn of(hello: &Value) -> Hello {
+        let method = |s: &&str| s.len() <= 48 && s.strip_prefix("app.").is_some_and(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
+        let grants = hello["grants"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        let methods = hello["methods"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).filter(method).take(METHODS_MAX).map(String::from).collect());
+        Hello { grants, methods }
+    }
+}
+
 /// A pairing code as the daemon shows it, `K7Q-4M2`: what the window is willing to print, whatever it was sent.
 pub fn is_code(s: &str) -> bool {
     let ok = |c: char| c.is_ascii_uppercase() && !matches!(c, 'I' | 'L' | 'O') || ('2'..='9').contains(&c);
@@ -352,22 +375,22 @@ impl Client {
     }
 
     /// `app.hello` (spec 120 §3 item 2): answer the challenge with the key's name and its signature over this connection.
-    /// Returns the grants the key holds now. There is no token: the session lasts as long as the connection.
-    pub fn prove(&mut self, key: &crate::key::AppKey, challenge: &Challenge, socket: &Path, version: &str) -> Result<Vec<String>, Error> {
+    /// Returns the grants the key holds now and the methods they reach here. There is no token: the session lasts as long as the connection.
+    pub fn prove(&mut self, key: &crate::key::AppKey, challenge: &Challenge, socket: &Path, version: &str) -> Result<Hello, Error> {
         let signature = socket.to_str().and_then(|s| crate::key::sign_challenge(key.seed(), &challenge.nonce, &challenge.instance, PROTOCOL_MAJOR, s)).ok_or_else(|| Error::Protocol("what the daemon sent is not a challenge this app signs".into()))?;
         let hello = self.raw("app.hello", json!({ "name": key.name, "signature": signature, "protocol_version": PROTOCOL_MAJOR, "binary_version": format!("delphi-app {version}") }))?;
         if hello["scope"].as_str() != Some("app") || hello["name"].as_str() != Some(key.name.as_str()) {
             return Err(Error::Protocol("attached as something other than this app's key; closing".into()));
         }
         self.proved = true;
-        Ok(hello["grants"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default())
+        Ok(Hello::of(&hello))
     }
 
     /// `app.hello` carrying `driver` (spec 138a §2.5 item 1, slice D2): the same signed hello, claiming the driver seat for this
     /// connection with the app's per-process `instance`, and with `take` only when the operator pressed "Take over". Called by
     /// [`crate::bridge::Bridge::drive`] alone, which runs on the operator's act alone (OD-6): never on opening, on a reconnect or
-    /// in reply to a refusal. Returns the grants and the seat the daemon answered with (`{instance, generation}`).
-    pub fn prove_driving(&mut self, key: &crate::key::AppKey, challenge: &Challenge, socket: &Path, version: &str, instance: &str, take: bool) -> Result<(Vec<String>, Value), Error> {
+    /// in reply to a refusal. Returns the grants and methods, and the seat the daemon answered with (`{instance, generation}`).
+    pub fn prove_driving(&mut self, key: &crate::key::AppKey, challenge: &Challenge, socket: &Path, version: &str, instance: &str, take: bool) -> Result<(Hello, Value), Error> {
         let signature = socket.to_str().and_then(|s| crate::key::sign_challenge(key.seed(), &challenge.nonce, &challenge.instance, PROTOCOL_MAJOR, s)).ok_or_else(|| Error::Protocol("what the daemon sent is not a challenge this app signs".into()))?;
         let mut driver = json!({ "instance": instance, "role": "command" });
         if take {
@@ -381,8 +404,7 @@ impl Client {
             return Err(Error::Protocol("the daemon did not give this app the driver seat".into()));
         }
         self.proved = true;
-        let grants = hello["grants"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
-        Ok((grants, hello["seat"].clone()))
+        Ok((Hello::of(&hello), hello["seat"].clone()))
     }
 
     /// Whether the daemon has closed this connection, looked at without waiting: a connection bound to the driver seat is closed
@@ -406,10 +428,10 @@ impl Client {
     }
 
     /// Connect to the app socket and open a session with a paired key: the challenge, then the signature.
-    pub fn attach_app(path: &Path, version: &str, key: &crate::key::AppKey) -> Result<(Client, Vec<String>), Error> {
+    pub fn attach_app(path: &Path, version: &str, key: &crate::key::AppKey) -> Result<(Client, Hello), Error> {
         let (mut c, challenge) = Client::knock(path)?;
-        let grants = c.prove(key, &challenge, path, version)?;
-        Ok((c, grants))
+        let hello = c.prove(key, &challenge, path, version)?;
+        Ok((c, hello))
     }
 
     pub fn set_read_timeout(&self, t: Option<Duration>) {

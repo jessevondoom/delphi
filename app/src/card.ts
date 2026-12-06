@@ -174,15 +174,29 @@ export function ability(conn: Conn, kind: 'app' | 'fixture' | undefined, oldDaem
   if (kind !== 'app') return 'sample';
   if (!conn.connected) return 'not-connected';
   if (!conn.paired) return 'read-only';
-  if (oldDaemon) return 'old-daemon';
+  // Before the key's grants (spec 138b AC-18): a daemon without the method says so whatever the key holds.
+  if (oldDaemon || daemonLacks(conn, 'answer', 'answer')) return 'old-daemon';
   return conn.grants?.includes('answer') ? 'answer' : 'no-grant';
+}
+
+/**
+ * Whether the attached daemon lacks `method` (in the window's words, as the bridge gives them: `answer`, `task.cancel`), which `grant`
+ * lists (spec 138b §2.5 H3 item 1, §2.1 rule 11). A daemon whose hello
+ * named no `methods` predates the list, and every such released daemon also predates the app's methods, so it lacks them whatever
+ * the key holds. A daemon that named them lacks `method` when the key holds `grant` and the list leaves the method out; when the key
+ * does not hold `grant` the list says nothing of the method, and the key's grant is what is missing.
+ */
+export function daemonLacks(conn: Conn, method: string, grant: string): boolean {
+  if (!conn.paired) return false;
+  if (!Array.isArray(conn.methods)) return true;
+  return (conn.grants ?? []).includes(grant) && !conn.methods.includes(method);
 }
 
 /** What the card says in place of the buttons when it cannot answer. */
 export function abilityWords(a: Ability, keyName?: string | null): string {
   switch (a) {
     case 'answer': return '';
-    case 'old-daemon': return 'The daemon must be updated to answer cards from the app. Answer this one in the console (`delphi chat`), or update Delphi and restart the daemon.';
+    case 'old-daemon': return 'This daemon is older than the app and cannot take an answer from it: update this daemon (`delphi update`, then restart it). Until then, answer this card in the console (`delphi chat`).';
     case 'no-grant': return `This app's key does not hold \`answer\`. \`delphi app grant ${keyName || '<name>'} answer\` in a terminal gives it; until then, answer in the console (\`delphi chat\`).`;
     case 'read-only': return 'This window only reads: it has no paired key. `delphi app` in a terminal pairs it; until then, answer in the console (`delphi chat`).';
     case 'not-connected': return 'Not connected to the daemon, so nothing can be answered from here.';

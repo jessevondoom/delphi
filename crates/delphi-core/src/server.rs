@@ -1123,7 +1123,10 @@ impl Daemon {
                                     return Ok(None);
                                 }
                             };
-                            let result = json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": self.cfg.binary_version, "scope": Scope::App.as_str(), "pid": std::process::id(), "name": key.name, "grants": key.grants});
+                            // `methods` (`specs/138b` §2.5 H3 item 1): the `app.*` methods this daemon serves that the key's grants
+                            // list, so the app can tell a daemon too old for a button from a key that lacks its grant.
+                            let methods = app_keys::app_methods(&key.grants);
+                            let result = json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": self.cfg.binary_version, "scope": Scope::App.as_str(), "pid": std::process::id(), "name": key.name, "grants": key.grants, "methods": methods});
                             Ok(Some(AppProven { name: key.name, id: req.id.clone(), result, claim }))
                         }
                         Err(reason) => {

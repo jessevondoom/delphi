@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::client::{Client, Error, Method};
+use crate::client::{Client, Error, Hello, Method};
 use crate::key::{self, AppKey, KeyStore};
 use crate::locate::{self, Found, SummaryCache};
 
@@ -29,6 +29,11 @@ pub struct Conn {
     pub paired: Option<String>,
     /// The grants that key held when the session opened.
     pub grants: Vec<String>,
+    /// The `app.*` methods those grants reach on this daemon, as its `app.hello` named them (spec 138b §2.5 H3 item 1), in the
+    /// window's words for them ([`window_names`]: the window never names a daemon method). `None`: the daemon predates the list, so
+    /// it is older than the window and a card says "update this daemon" (AC-18).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub methods: Option<Vec<String>>,
     /// Why a window that has a key (or was handed a ticket) is reading without one: the key was refused, could not be
     /// read, the pairing failed. Empty when it is paired or never tried. The title row shows it (spec 120 §6 item 2).
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -43,9 +48,21 @@ pub struct Conn {
     pub seat: Option<Seat>,
 }
 
+/// The daemon's `app.*` methods in the window's words (spec 138b §2.5 H3 item 1): the answer to a card is `answer`, as the window's
+/// command is named; any other `app.<noun>_<verb>` is `<noun>.<verb>`, as the window names its requests (`task.cancel`,
+/// `research.ask`, `update.apply`). The window compares these words; only this side names the daemon's methods.
+pub fn window_names(methods: Option<Vec<String>>) -> Option<Vec<String>> {
+    methods.map(|m| {
+        m.iter()
+            .filter_map(|x| x.strip_prefix("app."))
+            .map(|x| if x == "approval_resolve" { "answer".to_string() } else { x.replacen('_', ".", 1) })
+            .collect()
+    })
+}
+
 impl Conn {
     fn off(detail: &str) -> Conn {
-        Conn { connected: false, detail: detail.to_string(), paired: None, grants: Vec::new(), unpaired_because: String::new(), pair_code: None, seat: None }
+        Conn { connected: false, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, seat: None }
     }
 }
 
@@ -431,12 +448,12 @@ impl Bridge {
             Some(Ok(Some(k))) => k,
             _ => return Err(NOT_PAIRED_TO_ASK.into()),
         };
-        let claimed = Client::knock(&app).and_then(|(mut c, challenge)| c.prove_driving(&key, &challenge, &app, &self.version, &self.instance, take).map(|(grants, _)| (c, grants)));
+        let claimed = Client::knock(&app).and_then(|(mut c, challenge)| c.prove_driving(&key, &challenge, &app, &self.version, &self.instance, take).map(|(hello, _)| (c, hello)));
         match claimed {
-            Ok((calls, grants)) => {
+            Ok((calls, hello)) => {
                 calls.set_read_timeout(Some(CALL_TIMEOUT));
                 *self.calls.lock().unwrap() = Some(calls);
-                self.set_seat(Some(Seat::driving()), Some(grants));
+                self.set_seat(Some(Seat::driving()), Some(hello));
                 Ok(self.conn())
             }
             Err(Error::Rpc { code: DRIVER_SEAT_HELD, data, .. }) => {
@@ -522,14 +539,15 @@ impl Bridge {
     }
 
     /// Change the seat on the connection's state (and the grants, when a claim read them), and tell the window.
-    fn set_seat(&self, seat: Option<Seat>, grants: Option<Vec<String>>) {
+    fn set_seat(&self, seat: Option<Seat>, hello: Option<Hello>) {
         let mut c = self.conn();
         if !c.connected || c.paired.is_none() {
             return;
         }
         c.seat = seat;
-        if let Some(g) = grants {
-            c.grants = g;
+        if let Some(h) = hello {
+            c.grants = h.grants;
+            c.methods = window_names(h.methods);
         }
         let sink = self.sink.lock().unwrap().clone();
         match sink {
@@ -558,7 +576,7 @@ impl Bridge {
     }
 
     fn set_conn(&self, sink: &dyn Sink, connected: bool, detail: &str) {
-        self.say(sink, Conn { connected, detail: detail.to_string(), paired: None, grants: Vec::new(), unpaired_because: String::new(), pair_code: None, seat: None });
+        self.say(sink, Conn { connected, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, seat: None });
     }
 
     fn say(&self, sink: &dyn Sink, mut c: Conn) {
@@ -587,9 +605,9 @@ impl Bridge {
         *self.app_path.lock().unwrap() = None;
         if let (Some(app), Some(keys)) = (app, self.keys.as_deref()) {
             match self.attach_paired(app, keys) {
-                Ok(Some((events, name, grants))) => {
+                Ok(Some((events, name, hello))) => {
                     let detail = format!("Connected to the daemon, paired as {name}");
-                    return Ok((events, Conn { connected: true, detail, paired: Some(name), grants, unpaired_because: String::new(), pair_code: None, seat: None }));
+                    return Ok((events, Conn { connected: true, detail, paired: Some(name), grants: hello.grants, methods: window_names(hello.methods), unpaired_because: String::new(), pair_code: None, seat: None }));
                 }
                 Ok(None) => {}
                 Err(why) => why_not_paired = why,
@@ -601,7 +619,7 @@ impl Bridge {
         events.call(Method::Subscribe, json!({}))?;
         *self.calls.lock().unwrap() = Some(calls);
         let detail = if why_not_paired.is_empty() { "Connected to the daemon, read-only".to_string() } else { format!("Connected to the daemon, read-only ({why_not_paired})") };
-        Ok((events, Conn { connected: true, detail, paired: None, grants: Vec::new(), unpaired_because: why_not_paired, pair_code: None, seat: None }))
+        Ok((events, Conn { connected: true, detail, paired: None, grants: Vec::new(), methods: None, unpaired_because: why_not_paired, pair_code: None, seat: None }))
     }
 
     /// With no key, no ticket and an app socket to ask on, ask the daemon's operator to approve this app by a code (spec 120
@@ -665,7 +683,7 @@ impl Bridge {
 
     /// The paired way in (spec 120 §2 items 4, 5 and 7; §3 item 2). `Ok(None)`: there is no key and no ticket, or no app
     /// socket to try, so there is nothing to say. `Err`: why a key or a ticket did not open a session; the caller reads on.
-    fn attach_paired(&self, app: &Path, keys: &dyn KeyStore) -> Result<Option<(Client, String, Vec<String>)>, String> {
+    fn attach_paired(&self, app: &Path, keys: &dyn KeyStore) -> Result<Option<(Client, String, Hello)>, String> {
         // No socket file: no daemon, or one from before the app socket. The key is not asked for on its account.
         if !app.exists() {
             return Ok(None);
@@ -720,7 +738,7 @@ impl Bridge {
             })?,
         };
         calls.set_read_timeout(Some(CALL_TIMEOUT));
-        let (mut events, grants) = Client::attach_app(app, &self.version, &key).map_err(refused)?;
+        let (mut events, hello) = Client::attach_app(app, &self.version, &key).map_err(refused)?;
         events.call(Method::Subscribe, json!({})).map_err(|e| match e {
             Error::Rpc { .. } => "this app's key may not read; `delphi app grant <name> read` in a terminal gives it back".to_string(),
             other => refused(other),
@@ -728,7 +746,7 @@ impl Bridge {
         *self.calls.lock().unwrap() = Some(calls);
         // A session opens as a reader: no `driver`, here or on any reconnect (spec 138a §2.5 item 3, OD-6).
         *self.app_path.lock().unwrap() = Some(app.to_path_buf());
-        Ok(Some((events, key.name, grants)))
+        Ok(Some((events, key.name, hello)))
     }
 
     /// Read notifications until the connection is lost. Events that arrive close together go to the window as one batch.
@@ -1284,7 +1302,7 @@ mod tests {
                                     return;
                                 }
                                 proved = true;
-                                json!({"jsonrpc": "2.0", "id": id, "result": {"protocol_version": 1, "binary_version": "test", "scope": "app", "pid": 1, "name": name, "grants": ["read", "request"]}})
+                                json!({"jsonrpc": "2.0", "id": id, "result": {"protocol_version": 1, "binary_version": "test", "scope": "app", "pid": 1, "name": name, "grants": ["read", "request"], "methods": ["app.research_ask", "app.<b>x</b>", "kb.search"]}})
                             }
                             // No session, no answer: a token is no use here.
                             _ if !proved => return,
@@ -1365,6 +1383,19 @@ mod tests {
         assert!(!home.join("app/key.json").exists());
     }
 
+    /// Spec 138b AC-18: the daemon's methods reach the window in the window's own words, so the window names no daemon method;
+    /// a daemon that sent no list stays `None` (older than the window).
+    #[test]
+    fn spec_138b_ac_18_methods_reach_the_window_in_its_words() {
+        let names = |m: &[&str]| window_names(Some(m.iter().map(|s| s.to_string()).collect()));
+        assert_eq!(names(&["app.approval_resolve", "app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.research_ask", "app.update_apply"]), Some(["answer", "task.cancel", "daemon.stop", "task.submit", "seat.release", "research.ask", "update.apply"].map(String::from).to_vec()));
+        assert_eq!(names(&["kb.search"]), Some(vec![]), "only `app.*` methods are named");
+        assert_eq!(window_names(None), None);
+        let hello = crate::client::Hello::of(&json!({"grants": ["read"], "methods": ["app.research_ask", "app.<b>", "app.", 7, "app.ok_go"]}));
+        assert_eq!(hello.methods, Some(vec!["app.research_ask".to_string(), "app.ok_go".to_string()]));
+        assert_eq!(crate::client::Hello::of(&json!({"grants": ["read"]})).methods, None, "a daemon that predates the list");
+    }
+
     /// Spec 120 §2 items 3 to 5: started with a ticket and no key, the app makes a key, pairs it, keeps it where only the
     /// operator reads, and opens its session with a signature. The ticket is used once and is written nowhere.
     #[test]
@@ -1379,6 +1410,8 @@ mod tests {
         assert_eq!(wait_for(&rx, |g| matches!(g, Got::Conn(true, _))), Got::Conn(true, format!("Connected to the daemon, paired as {PAIRED_NAME}")));
         let conn = bridge.conn();
         assert_eq!((conn.paired.as_deref(), conn.grants), (Some(PAIRED_NAME), vec!["read".to_string(), "request".to_string()]));
+        // Spec 138b AC-18: the hello's `methods` reach the window, a name not of a method's form left out.
+        assert_eq!(conn.methods, Some(vec!["research.ask".to_string()]));
 
         // On the wire: one pairing, with the ticket, the public key and the app's version; a signed hello on each of the two
         // connections; the subscription. No token was asked for anywhere, and the narrator socket was not touched.

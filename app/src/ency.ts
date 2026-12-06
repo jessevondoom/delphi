@@ -2,6 +2,7 @@
 // nothing here draws, reads a file or asks the daemon. Everything in these shapes is data a program or a model wrote; a
 // screen shows it and never acts on it.
 
+import { rawOf } from './inert.ts';
 import { blockText, parse } from './md.ts';
 
 /** The reads the window may name, as `app/src-tauri/src/ency.rs` lists them. */
@@ -431,7 +432,7 @@ export const sectionNote = (heading: string, more = ''): string => oneLine(`${mo
 
 // ── Agent memory (spec 117 §4 item 4) ────────────────────────────────────────────────────────────────────────────────────
 
-/** One thing a role learned, with the day it is dated. */
+/** One thing a role learned, with the day it is dated. `path`: the document to open, raw (spec 138b H3: sent back, never drawn). */
 export type Learned = { day: string; role: string; kind: 'note' | 'finding' | 'episode' | 'lesson'; title: string; detail: string; path?: string };
 
 const DAY = /\b(\d{4}-\d{2}-\d{2})\b/;
@@ -451,7 +452,7 @@ export function learned(m: RoleMemory, episodes: { rel_path: string; updated_at:
   const out: Learned[] = [];
   for (const n of m.notes) out.push({ day: n.created.slice(0, 10), role: m.role, kind: 'note', title: n.kind || 'note', detail: n.text });
   for (const f of m.findings) if (f.timestamp) out.push({ day: f.timestamp.slice(0, 10), role: m.role, kind: 'finding', title: f.title ?? f.id, detail: f.finding_status ?? f.status ?? '', path: f.rel_path });
-  for (const e of episodes) if (/^\d{4}-\d{2}-\d{2}/.test(e.updated_at)) out.push({ day: e.updated_at.slice(0, 10), role: m.role, kind: 'episode', title: e.rel_path.split('/').pop()?.replace(/\.md$/, '').replace(/[-_]+/g, ' ') ?? e.rel_path, detail: '', path: e.rel_path });
+  for (const e of episodes) if (/^\d{4}-\d{2}-\d{2}/.test(e.updated_at)) out.push({ day: e.updated_at.slice(0, 10), role: m.role, kind: 'episode', title: e.rel_path.split('/').pop()?.replace(/\.md$/, '').replace(/[-_]+/g, ' ') ?? e.rel_path, detail: '', path: rawOf(e, 'rel_path') });
   for (const l of lessonLines(m.lessons)) if (l.day) out.push({ day: l.day, role: m.role, kind: 'lesson', title: l.from, detail: l.text });
   return out.filter((x) => /^\d{4}-\d{2}-\d{2}$/.test(x.day)).sort((a, b) => b.day.localeCompare(a.day) || a.role.localeCompare(b.role));
 }

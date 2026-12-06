@@ -184,8 +184,8 @@ function Link({ href, ctx, children }: { href: string; ctx: RichContext; childre
   if (page && ctx.openPage) { act = () => ctx.openPage!(page); hint = `the topic page ${page}`; }
   else if (ctx.anchors && /^#[^\s#]+$/.test(href)) { act = () => toSection(href.slice(1)); hint = 'a section of this page'; }
   else if (isWeb(href) && ctx.bridge?.openUrl) { act = () => void ctx.bridge!.openUrl!(href).catch(() => {}); hint = `opens in your browser: ${addressShown(href)}`; }
-  else if (path && isDocument(path) && ctx.openDoc) { act = () => ctx.openDoc!(path); hint = path; }
-  else if (path && ctx.bridge?.open) { act = () => void ctx.bridge!.open!(path).catch(() => {}); hint = `${path} (opens outside)`; }
+  else if (path && isDocument(path) && ctx.openDoc) { act = () => ctx.openDoc!(path); hint = escapeHidden(path); }
+  else if (path && ctx.bridge?.open) { act = () => void ctx.bridge!.open!(path).catch(() => {}); hint = `${escapeHidden(path)} (opens outside)`; }
   // Spec 138b H1: an outside link names its host in the open, beside the link, so the words of a link cannot hide where it goes;
   // an address holding anything outside ASCII is shown whole, each such code point named (`gі[U+0456]thub.com`, `．[U+FF0E]`),
   // so a look-alike cannot pass for the address it imitates.

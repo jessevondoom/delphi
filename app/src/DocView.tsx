@@ -4,6 +4,7 @@ import { Rich } from './Rich.tsx';
 import { spec } from './avatar.ts';
 import type { Bridge } from './bridge.ts';
 import { dayOf, docTarget, frontmatter, sourceWords, titleOf, type Doc, type Hit } from './kb.ts';
+import { rawOf } from './inert.ts';
 import type { Info } from './types.ts';
 
 type Props = { bridge: Bridge | null; info: Info | null; light: boolean; path: string; hit?: Hit; lead?: ReactNode; over?: ReactNode;
@@ -57,7 +58,7 @@ export function DocBody({ bridge, info, light, hit: shownHit, lead, over, doc, b
   const others = Object.entries(meta).filter(([k]) => !SHOWN.has(k));
   const tags = tagsOf(meta.tags);
   const copy = () => { void navigator.clipboard?.writeText(doc.path).then(() => setSaid('Path copied.'), () => setSaid('The path could not be copied.')); };
-  const show = () => { void bridge?.reveal?.(doc.path).then(() => setSaid(''), (e: unknown) => setSaid(String(e))); };
+  const show = () => { void bridge?.reveal?.(rawOf(doc, 'path')).then(() => setSaid(''), (e: unknown) => setSaid(String(e))); };
   return (
     <>
       <div className="row" style={{ fontSize: 12 }}>
@@ -84,7 +85,7 @@ export function DocBody({ bridge, info, light, hit: shownHit, lead, over, doc, b
         {said && <span className="muted" style={{ fontSize: 12 }} role="status">{said}</span>}
       </div>
       {shownHit && <div className="card" style={{ background: 'var(--sel)', fontSize: 14 }}><div className="caps">Matched passage</div><div className="said"><Rich text={shownHit.preview} /></div>{shownHit.note && <div className="muted" style={{ fontSize: 12 }}>{shownHit.note}</div>}</div>}
-      <div className="said doc"><Rich text={body} ctx={{ bridge, docPath: doc.path, openDoc: follow }} /></div>
+      <div className="said doc"><Rich text={body} ctx={{ bridge, docPath: rawOf(doc, 'path'), openDoc: follow }} /></div>
     </>
   );
 }

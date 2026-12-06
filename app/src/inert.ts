@@ -66,12 +66,45 @@ export function hostShown(url: string): string {
   return host ? addressShown(host) : '';
 }
 
+/**
+ * The fields that name an item the window opens or sends back by name (spec 138b §2.5 H3 item 3): a document's path, a card's id.
+ * Escaped for display like every string, they would no longer name the item, so a name holding a bidirectional mark or a control
+ * character would fail to open. Each such field's raw value is kept beside the escaped one, under [`RAW_IDS`].
+ */
+export const OPEN_KEYS = ['path', 'rel_path', 'approval_id'] as const;
+export type OpenKey = (typeof OPEN_KEYS)[number];
+
+/** Where an item keeps the raw values of its [`OPEN_KEYS`]: a symbol, so no view that lists an object's fields
+ * (`Object.entries`, `JSON.stringify`) ever draws them. */
+export const RAW_IDS: unique symbol = Symbol('raw ids');
+type WithRaw = { [RAW_IDS]?: Partial<Record<OpenKey, string>> };
+
+/**
+ * The value to send back for an item's `key`: the raw one the daemon sent when escaping changed it, else the field as it is. Never
+ * drawn: the view draws the field itself, escaped.
+ */
+export function rawOf(item: unknown, key: OpenKey): string {
+  if (!item || typeof item !== 'object') return '';
+  const raw = (item as WithRaw)[RAW_IDS]?.[key];
+  if (typeof raw === 'string') return raw;
+  const v = (item as Record<string, unknown>)[key];
+  return typeof v === 'string' ? v : '';
+}
+
 /** Every string in a value the daemon sent, with its bidirectional and control characters escaped ([`escapeHidden`]): the one
- * place every view's text passes through (`inertBridge`), so no screen draws one raw. Keys are kept as they are. */
+ * place every view's text passes through (`inertBridge`), so no screen draws one raw. Keys are kept as they are, and so, out of
+ * sight, are the raw values of the fields that name an item ([`OPEN_KEYS`], [`rawOf`]). */
 export function escapeDeep<T>(v: T): T {
   if (typeof v === 'string') return escapeHidden(v) as T;
   if (Array.isArray(v)) return v.map(escapeDeep) as T;
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, escapeDeep(x)])) as T;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown> & WithRaw;
+    const out = Object.fromEntries(Object.entries(o).map(([k, x]) => [k, escapeDeep(x)])) as Record<string, unknown> & WithRaw;
+    const raw: Partial<Record<OpenKey, string>> = { ...o[RAW_IDS] };
+    for (const k of OPEN_KEYS) if (typeof o[k] === 'string' && out[k] !== o[k]) raw[k] = o[k] as string;
+    if (Object.keys(raw).length) out[RAW_IDS] = raw;
+    return out as T;
+  }
   return v;
 }
 

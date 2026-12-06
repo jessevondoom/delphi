@@ -11,6 +11,7 @@ import {
 import { EMPTY, annotate, arrive, editNote, exportMarkdown, fresh, lastHere, markRead, newSince, parseMarks, passageKey, pinned, placed, togglePin, type Annotation, type Marks } from '../marks.ts';
 import { blockText, type Block } from '../md.ts';
 import { QUESTION_MAX, againRequest, disputeRequest, followUpRequest, rebuildRequest, sectionNoteRoom, sectionRequest } from '../requests.ts';
+import { rawOf } from '../inert.ts';
 import type { Info } from '../types.ts';
 
 type Props = { bridge: Bridge | null; info: Info | null; light: boolean; searchKb: (q: string) => void };
@@ -318,7 +319,7 @@ function CiteItem({ label, page, bib, bridge, go }: { label: string; page: Topic
           <div className="row"><span className="chip line">{rec.status}</span><span className="muted" style={{ fontSize: 12 }}>{[rec.kind, rec.origin, rec.locator].filter(Boolean).join(' · ')}</span></div>
           <span className="quoted">{rec.text}</span>
           <span className="muted" style={{ fontSize: 12 }}>The passage as it was when the page was built. It is a record of this workspace, not a library source.</span>
-          {rec.rel_path && <button type="button" className="btn small" onClick={() => go({ v: 'doc', path: rec.rel_path })}>Open the document</button>}
+          {rec.rel_path && <button type="button" className="btn small" onClick={() => go({ v: 'doc', path: rawOf(rec, 'rel_path') })}>Open the document</button>}
         </>
       ) : <p className="muted" style={{ fontSize: 13 }}>{row ? `${row.title} (${row.status})` : 'The page holds no record by this label.'}</p>}
     </section>

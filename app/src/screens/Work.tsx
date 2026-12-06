@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
 import type { Asked, Request } from '../requests.ts';
+import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
 import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, noControlWords, PROMPT_MAX, seatLine, stopAllConfirm, stopOne, takenBy, turnArg, workRows, type CardRef, type SeatActs } from '../work.ts';
 
@@ -98,6 +99,8 @@ export function Work({ bridge, state, cards, conn, now, send, openCard, onStoppe
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState('');
   const rows = workRows(state, cards, now);
+  // Spec 138b AC-18: no row moves under the pointer or within 1 s of a click; new tasks wait behind "N new: show".
+  const steady = useSteadyRows(rows, (r) => r.id);
   const running = liveCount(rows);
   const may = !!send && !!bridge && bridge.kind === 'app' && canControl(conn);
   const ask = stopAllConfirm(running);
@@ -136,10 +139,11 @@ export function Work({ bridge, state, cards, conn, now, send, openCard, onStoppe
       {!may && running > 0 && <div className="empty">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to stop.' : noControlWords(conn)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
       <Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />
-      <div className="stack">
-        {rows.length === 0 && <div className="empty">No task in this mission yet.</div>}
-        {rows.map((r) => (
-          <article key={r.id} className="card work-row" data-state={r.state}>
+      <div className="stack" {...steady.listProps}>
+        {rows.length === 0 && steady.rows.length === 0 && <div className="empty">No task in this mission yet.</div>}
+        {steady.waiting > 0 && <button type="button" className="btn small" onClick={steady.show}>{waitingWords(steady.waiting)}</button>}
+        {steady.rows.map((r) => (
+          <article key={r.id} className="card work-row" data-state={r.state} data-gone={steady.gone.has(r.id) ? 'yes' : undefined}>
             <div className="row">
               <strong>{r.role}</strong>
               <span className={STATE_CLASS[r.state] ?? 'chip'}>{r.state}</span>
@@ -147,7 +151,7 @@ export function Work({ bridge, state, cards, conn, now, send, openCard, onStoppe
               {r.elapsed && <span className="time">{r.elapsed}</span>}
               <span className="time">{r.tokens.toLocaleString('en')} tokens</span>
               <span className="push" />
-              {may && LIVE.includes(r.state) && <button type="button" className="btn small" aria-label={`Stop ${r.id}`} onClick={() => stop(r.id)}>Stop</button>}
+              {may && LIVE.includes(r.state) && !steady.gone.has(r.id) && <button type="button" className="btn small" aria-label={`Stop ${r.id}`} onClick={() => stop(r.id)}>Stop</button>}
             </div>
             {r.prompt && <div className="doing">{r.prompt}</div>}
             {r.card && (openCard

@@ -1,5 +1,6 @@
 // What each screen shows, computed from the daemon's state and events (spec 111 §3.3, §5). Pure: state in, rows out.
 import { MARK_ROLES, activityOf } from './avatar.ts';
+import { rawOf } from './inert.ts';
 import type { Council, Envelope, OState } from './types.ts';
 
 /** A model's family, for the roster's seat label: the provider the daemon names, else what the model id says. */
@@ -73,7 +74,7 @@ export function entryOf(e: Envelope, i: number, roleOfTask: (task?: string) => s
       const files = Array.isArray(p.files) ? p.files.filter((f): f is string => typeof f === 'string') : [];
       return { ...base, kind: 'recorded', text: str(p.summary), code: files.length ? files.join('  ') : undefined };
     }
-    case 'approval.requested': return { ...base, kind: 'waiting', text: str(p.summary) || 'Asked for your approval.', card: str(p.approval_id) || undefined };
+    case 'approval.requested': return { ...base, kind: 'waiting', text: str(p.summary) || 'Asked for your approval.', card: rawOf(p, 'approval_id') || undefined };
     case 'approval.resolved': return { ...base, kind: 'answered', text: `Approval ${str(p.resolution) || 'answered'}${str(p.by) ? ` by ${str(p.by)}` : ''}.` };
     case 'agent.block.complete': {
       const b = (p.block ?? {}) as Record<string, unknown>;

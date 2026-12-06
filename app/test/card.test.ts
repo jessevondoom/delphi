@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureInfo } from '../src/bridge.ts';
 import {
-  ClickGuard, GUARD_MS, ability, answerArg, cardsOf, deadlineWords, fieldsOf, offered, outcomeOf, refusedOf, type Card, type Decision,
+  ClickGuard, GUARD_MS, ability, answerArg, daemonLacks, cardsOf, deadlineWords, fieldsOf, offered, outcomeOf, refusedOf, type Card, type Decision,
 } from '../src/card.ts';
 import { FIELD_MAX, HEAD, TAIL, cut, escapeHidden, visible } from '../src/inert.ts';
 import { CardBody, type BodyProps } from '../src/screens/Card.tsx';
@@ -20,7 +20,7 @@ const raw = (over: Record<string, unknown> = {}) => ({
   timeout_secs: 600, similar_allowed: true, session_allowed: true, ...over,
 });
 const card = (over: Record<string, unknown> = {}): Card => cardsOf([raw(over)])[0]!;
-const paired: Conn = { connected: true, detail: 'x', paired: 'app-0a1b2c', grants: ['read', 'answer'] };
+const paired: Conn = { connected: true, detail: 'x', paired: 'app-0a1b2c', grants: ['read', 'answer'], methods: ['answer'] };
 
 const props = (c: Card, over: Partial<BodyProps> = {}): BodyProps => ({
   card: c, info: fixtureInfo(), light: false, deadline: Date.UTC(2026, 11, 4, 9, 14), now: Date.UTC(2026, 11, 4, 9, 10), still: true,
@@ -130,7 +130,7 @@ test('spec 138a AC-5 an older daemon shows update needed and no buttons', () => 
   assert.equal(ability(paired, 'app', true), 'old-daemon');
   for (const html of [draw(card(), { can: 'old-daemon' }), draw(card(), { outcome: { kind: 'old-daemon' } })]) {
     assert.deepEqual(answerButtons(html), []);
-    assert.match(html, /The daemon must be updated to answer cards from the app/);
+    assert.match(html, /update this daemon/);
   }
   // Without the grant, unpaired, or not connected: no buttons either, and why.
   assert.equal(ability({ ...paired, grants: ['read'] }, 'app', false), 'no-grant');
@@ -141,6 +141,24 @@ test('spec 138a AC-5 an older daemon shows update needed and no buttons', () => 
   const lacks = draw(card(), { can: 'no-grant' });
   assert.deepEqual(answerButtons(lacks), []);
   assert.match(lacks, /delphi app grant app-0a1b2c answer/);
+});
+
+test('spec 138b AC-18 a card on a daemon without app.approval_resolve says update this daemon whatever the key holds', () => {
+  // A daemon whose hello names no `methods` predates them: "update", with `answer`, without it, with every grant.
+  const older = { connected: true, detail: 'x', paired: 'app-0a1b2c' };
+  for (const grants of [['read', 'answer'], ['read'], [], ['read', 'request', 'answer', 'control', 'update', 'jobs']]) {
+    assert.equal(ability({ ...older, grants }, 'app', false), 'old-daemon', grants.join(','));
+  }
+  // A daemon that names them and leaves the method out while the key holds `answer`: "update" too.
+  assert.equal(ability({ ...paired, methods: ['research.ask'] }, 'app', false), 'old-daemon');
+  // A daemon that names them, to a key without `answer`: the grant is what is missing, and the card says how to give it.
+  assert.equal(ability({ ...paired, grants: ['read'], methods: [] }, 'app', false), 'no-grant');
+  assert.equal(daemonLacks({ ...paired, grants: ['read'], methods: [] }, 'answer', 'answer'), false);
+  assert.equal(daemonLacks({ ...paired, paired: null }, 'answer', 'answer'), false, 'a window that only reads asks no method');
+  const html = draw(card(), { can: ability({ ...older, grants: ['read'] }, 'app', false) });
+  assert.deepEqual(answerButtons(html), []);
+  assert.match(html, /update this daemon/);
+  assert.doesNotMatch(html, /delphi app grant/);
 });
 
 test('spec 138a the card offers every answer the console offers, Allow similar and Allow for this session on Amber only, with the pattern shown first', () => {

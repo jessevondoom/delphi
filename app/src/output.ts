@@ -1,6 +1,7 @@
 // Work output (spec 111 §5.4): what the team produced, grouped by what is there. Many projects are research and reports, not
 // specifications and code, so nothing here assumes a kind: groups come from where the daemon filed a document and from what
 // agents recorded, and a group with nothing in it is not shown. Pure.
+import { rawOf } from './inert.ts';
 import { titleOf, type DocRow } from './kb.ts';
 import type { OState } from './types.ts';
 
@@ -13,7 +14,7 @@ export type Item = {
   at_ms: number;
   /** Who made it, when the daemon said: a role, or another name a document's front matter gives (the operator, an import). */
   role?: string;
-  /** A document in the workspace: its path there, which the reader and the Finder can open. */
+  /** A document in the workspace: its path there, which the reader and the Finder can open. Raw (spec 138b H3): sent back, never drawn. */
   path?: string;
   /** Files an agent named, relative to the project it worked in. */
   files: string[];
@@ -98,7 +99,7 @@ export function items(rows: DocRow[], state: OState | null): Item[] {
     const sources = paths.has(r.rel_path.replace(/\.md$/, '.bib.md')) && !r.rel_path.endsWith('.bib.md');
     out.push({
       key: `doc:${r.rel_path}`, group, title: titleOf(r.rel_path), detail: [r.kind !== 'other' ? r.kind : '', sources ? 'with its sources' : ''].filter(Boolean).join(' · '),
-      at_ms: Date.parse(r.updated_at) || 0, role: r.author || undefined, path: r.rel_path, files: sources ? [r.rel_path.replace(/\.md$/, '.bib.md')] : [], status: r.status, mission: missionOf(r.rel_path),
+      at_ms: Date.parse(r.updated_at) || 0, role: r.author || undefined, path: rawOf(r, 'rel_path'), files: sources ? [r.rel_path.replace(/\.md$/, '.bib.md')] : [], status: r.status, mission: missionOf(r.rel_path),
     });
   }
   for (const [i, c] of (state?.changes ?? []).entries()) {

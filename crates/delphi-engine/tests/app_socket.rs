@@ -1314,6 +1314,23 @@ async fn spec_138a_ac_2_terminal_pairing_gives_answer_and_control_only_where_the
     assert_eq!(done["grants"], json!(["read"]));
 }
 
+/// `specs/138b` AC-18 (§7): `app.hello`'s reply names the `app.*` methods the key may call on this daemon, read from the key's grants
+/// at that hello: a key holding `read` and `request` is not told of `app.approval_resolve`; given `answer`, its next hello names it.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_18_hello_lists_the_methods_the_key_may_call_here() {
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    let name = f.pair(&A);
+    let mut k = f.knock().unwrap();
+    let hello = k.hello(&A, &name).unwrap();
+    assert_eq!(hello["methods"], json!(["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]));
+    f.console().call("app.grant", json!({"name": name, "grant": "answer"})).unwrap();
+    let mut k = f.knock().unwrap();
+    let hello = k.hello(&A, &name).unwrap();
+    let methods: Vec<&str> = hello["methods"].as_array().unwrap().iter().filter_map(|m| m.as_str()).collect();
+    assert!(methods.contains(&"app.approval_resolve"), "{methods:?}");
+    assert!(!methods.contains(&"app.task_submit"), "no method of a grant the key lacks");
+}
+
 /// Has the daemon of `f` stopped serving? Its console socket refuses connections once its accept loop has ended.
 fn stopped(f: &Fixture) -> bool {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
