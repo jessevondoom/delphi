@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/jessevondoom/delphi/schemas/messenger-envelope.schema.json",
+  "title": "Delphi messenger envelope",
+  "description": "The carrier every message between agents travels in (specs/001 §6E.2, with 001-A7 §6F.1; crates/delphi-core/src/messenger.rs). Written only by the daemon, never by the sender's model: `route`, `xenia_tier` and `provenance` are set by code. It approves nothing and raises no trust. `from` and `to` hold role IDs, never theme names. `content_blake3` is the blake3 of the canonical JSON (sorted keys, no whitespace) of the wrapped payload, which is held by reference (`payload_ref`).",
+  "type": "object",
+  "required": ["schema", "envelope_id", "kind", "route", "xenia_tier", "from", "to", "provenance", "payload_ref", "content_blake3", "scope", "sent_ms"],
+  "properties": {
+    "schema": { "const": 1 },
+    "envelope_id": { "type": "string", "pattern": "^me_[0-7][0-9A-HJKMNP-TV-Z]{25}$", "description": "`me_` and a ULID." },
+    "kind": { "enum": ["delegation", "report", "help_request", "help_answer", "handoff", "coordination_note"] },
+    "route": { "enum": ["internal", "cross_session"], "description": "Set by code from session ids, mission ids and span ancestry, never from what a sender writes (§6E.2)." },
+    "xenia_tier": { "const": "local", "description": "The Xenia tier (specs/011 §13), set by the daemon on every envelope; not a provenance or trust tier (§6F.1)." },
+    "from": {
+      "type": "object",
+      "required": ["role", "session"],
+      "properties": {
+        "role": { "$ref": "#/$defs/role" },
+        "agent_id": { "type": "string", "minLength": 1, "maxLength": 128, "description": "The agent identity of specs/087, when the span has one." },
+        "session": { "$ref": "#/$defs/session" }
+      },
+      "additionalProperties": false
+    },
+    "to": {
+      "type": "object",
+      "required": ["session"],
+      "properties": {
+        "role": { "$ref": "#/$defs/role" },
+        "session": { "$ref": "#/$defs/session" }
+      },
+      "additionalProperties": false
+    },
+    "mission": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Absent on a session-to-session route outside a mission." },
+    "provenance": {
+      "type": "object",
+      "required": ["source"],
+      "properties": {
+        "source": { "enum": ["agent", "operator"] },
+        "record": { "type": "string", "minLength": 1, "maxLength": 256, "description": "Where the daemon recorded the operator's words; required with `operator`, absent with `agent`." }
+      },
+      "additionalProperties": false,
+      "if": { "properties": { "source": { "const": "operator" } } },
+      "then": { "required": ["record"] },
+      "else": { "not": { "required": ["record"] } }
+    },
+    "payload_ref": { "type": "string", "minLength": 1, "maxLength": 256, "description": "The wrapped message, by reference to the event that holds it (e.g. `handoff.sent:<event id>`)." },
+    "content_blake3": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "scope": {
+      "type": "object",
+      "required": ["workspace", "project", "private"],
+      "properties": {
+        "workspace": { "type": "string", "pattern": "^ws_[0-9a-f]{16}$" },
+        "project": { "type": ["string", "null"] },
+        "private": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "sent_ms": { "type": "integer", "minimum": 0 }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "role": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,63}$", "description": "A canonical role ID (specs/001 §6.1)." },
+    "session": { "type": "string", "minLength": 1, "maxLength": 128 }
+  }
+}

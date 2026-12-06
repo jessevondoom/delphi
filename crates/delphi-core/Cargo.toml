@@ -29,4 +29,5 @@ test-support = ["delphi-xenia/test-support"]
 [dev-dependencies]
 delphi-core = { path = ".", features = ["test-support"] }
 tempfile = "3.8"
+jsonschema = { version = "0.30", default-features = false }
 delphi-xenia = { path = "../delphi-xenia", features = ["test-support"] }

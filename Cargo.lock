@@ -883,6 +883,7 @@ dependencies = [
  "delphi-core",
  "delphi-xenia",
  "hmac",
+ "jsonschema",
  "libc",
  "regex",
  "rusqlite",
