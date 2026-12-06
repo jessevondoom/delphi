@@ -1837,3 +1837,24 @@ async fn spec_138b_ac_6_every_private_method_needs_private() {
     assert_eq!(t["grants"], json!(["read", "request"]));
     assert_eq!(con.call("app.keys", json!({})).unwrap()["offers"], json!([]), "nothing is offered where the carrier is off");
 }
+
+/// `specs/138b` OD-4 (second red-team read of #1049): a ticket asked with `private: true` gives `private` only when the carrier guards the
+/// key both when the ticket is made and when it is redeemed. Made while off and redeemed after it turned on: no `private`. Made while on
+/// and redeemed after it turned off: no `private`. On at both: `private`.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_private_needs_the_carrier_at_mint_and_at_redeem() {
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    f.daemon.set_extension(Arc::new(Carrier(on.clone())));
+    let redeem = |seed: &[u8; 32], mint_on: bool, redeem_on: bool| {
+        on.store(mint_on, std::sync::atomic::Ordering::SeqCst);
+        let t = f.console().call("auth.pair_ticket", json!({"private": true})).unwrap();
+        on.store(redeem_on, std::sync::atomic::Ordering::SeqCst);
+        let mut k = f.knock().unwrap();
+        let r = k.pair(seed, t["ticket"].as_str().unwrap()).unwrap();
+        r["grants"].as_array().unwrap().iter().any(|g| g == "private")
+    };
+    assert!(!redeem(&[41u8; 32], false, true), "minted while the carrier was off");
+    assert!(!redeem(&[42u8; 32], true, false), "redeemed after the carrier turned off");
+    assert!(redeem(&[43u8; 32], true, true), "on at both");
+}

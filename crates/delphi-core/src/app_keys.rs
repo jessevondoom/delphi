@@ -366,7 +366,7 @@ mod tests {
         let mut narrator: Vec<&str> = crate::server::NARRATOR_METHODS.iter().chain(ENCYCLOPEDIA_READS.iter()).chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).copied().collect();
         read.sort();
         narrator.sort();
-        assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's and the source reads are not narrator methods");
+        assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
         assert_eq!(read.len(), 26);
         assert_eq!((GRANTS[0].name, read), ("read", narrator));
         assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"][..]));

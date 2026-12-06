@@ -744,6 +744,28 @@ fn spec_146_ac_9_delphi_opens_the_app_through_the_app_start_path() {
     let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
 }
 
+/// `specs/138b` OD-4 (second red-team read of #1049): an agent seat on a terminal (a PTY passes `isatty`) that types Enter for the default
+/// yes neither pairs the app with `private` nor grants it: `delphi app`, `delphi app grant <name> private` and `delphi app approve` are
+/// refused, no daemon is started, no ticket is made and no key is written.
+#[test]
+fn spec_138b_an_agent_seat_on_a_terminal_neither_pairs_with_private_nor_grants_it() {
+    let t = tempfile::Builder::new().prefix("seat").tempdir_in("/tmp").unwrap();
+    let home = t.path().join("h");
+    std::fs::create_dir_all(&home).unwrap();
+    let app = stub_app(&t.path().join("app"), "delphi-app", &format!("cat > '{}'", t.path().join("ticket").display()));
+    for seat in [("DELPHI_BRIDGE_TOKEN", "x"), ("DELPHI_BRIDGE_SOCKET", "/tmp/x.sock")] {
+        for args in [&["app"][..], &["app", "grant", "app-0a1b2c", "private"], &["app", "approve"]] {
+            let mut p = Pty::start(&home, args, &[seat, ("DELPHI_APP", app.to_str().unwrap())]);
+            p.keys("\r");
+            assert_eq!(p.wait_exit(), 2, "{args:?} {seat:?}:\n{}", p.out());
+            let out = p.out();
+            assert!(out.contains("agent seat") && !out.contains("[Y/n]"), "{args:?}:\n{out}");
+        }
+    }
+    assert!(!t.path().join("ticket").exists(), "no ticket reached the app");
+    assert!(delphi_core::app_keys::KeyStore::at(&home).load().unwrap_or_default().is_empty(), "no key was written");
+}
+
 // ── Spec 146-A1 A1-C3: /settings, /pace, /validate and the pipe rule ──────────
 
 /// Each setting with no app path (§12.2, "off-list settings") is changed at a terminal and read back; each change is said once.

@@ -34,6 +34,6 @@ test('spec 138b AC-6 the Notebook shows each entry with its attribution, taint a
   assert.ok(renderToStaticMarkup(createElement(NotesBody, { entries: [] })).includes('Nothing is pinned'));
   const src = readFileSync(new URL('../src/screens/Notes.tsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   assert.match(src, /useEffect\(\(\) => \{\s*setEntries\(null\);/);
-  assert.match(src, /\[bridge, blocked, conn\.connected, conn\.paired, where\]/);
-  assert.ok(src.includes("bridge.privy('notes')") && !src.includes('app.notes_get') && !/notes_pin|kb_save|\.request\(|\.answer\(/.test(src));
+  assert.match(src, /\[bridge, blocked, conn\.connected, conn\.paired, where, mission\]/);
+  assert.ok(src.includes("bridge.privy('notes', mission)") && !src.includes('app.notes_get') && !/notes_pin|kb_save|\.request\(|\.answer\(/.test(src));
 });

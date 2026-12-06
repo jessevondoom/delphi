@@ -941,7 +941,9 @@ fn cmd_app(args: &[String]) -> i32 {
     // `opt-out` and `opt-in` need no terminal (spec 122 §10.3); every other form does.
     let parsed = app_cmd::parse(args);
     let opt = matches!(parsed, Ok(app_cmd::Action::OptOut | app_cmd::Action::OptIn));
-    if let Err(why) = app_cmd::gate(xenia_terminal::inside_an_agent_seat(), opt || chat::is_tty()) {
+    // SAFETY: isatty has no preconditions.
+    let output_is_terminal = unsafe { libc::isatty(1) == 1 };
+    if let Err(why) = app_cmd::gate(xenia_terminal::inside_an_agent_seat(), opt || chat::is_tty(), output_is_terminal, app_cmd::widens(&parsed)) {
         eprintln!("delphi app: {}", why);
         return 2;
     }

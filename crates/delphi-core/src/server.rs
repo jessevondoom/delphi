@@ -1399,7 +1399,7 @@ impl Daemon {
                 }
                 // `specs/138b` OD-4: the operator's answer to the `private` offer, asked by the terminal before it asked for this ticket. A
                 // `true` gives nothing where the carrier does not guard the key: the offer is not made there.
-                let private = req.params["private"] == true;
+                let private = req.params["private"] == true && self.carrier_on();
                 st.tickets.push(Ticket { secret: secret.clone(), name: key_name.clone(), issued: now, private });
                 Response::ok(id, json!({"ticket": secret, "name": key_name, "expires_in": self.cfg.ticket_ttl.as_secs(), "grants": self.pairing_grants(private)}))
             }

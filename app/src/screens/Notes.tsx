@@ -33,7 +33,8 @@ export function NotesBody({ entries }: { entries: NoteEntry[] }) {
 }
 
 /** `where`: the attached workspace (its daemon's hash), so a switch between workspaces clears what was shown and reads again. */
-export function Notes({ bridge, conn, where = '' }: { bridge: Bridge | null; conn: Conn; where?: string }) {
+/** `mission`: the mission the window shows (spec 138b §2.2 P1 item 5, `app.notes_get {mission_id}`); empty for the daemon's open one. */
+export function Notes({ bridge, conn, where = '', mission = '' }: { bridge: Bridge | null; conn: Conn; where?: string; mission?: string }) {
   const [entries, setEntries] = useState<NoteEntry[] | null>(null);
   const [said, setSaid] = useState('');
   const blocked = privateWords(conn, bridge?.kind ?? null);
@@ -44,13 +45,13 @@ export function Notes({ bridge, conn, where = '' }: { bridge: Bridge | null; con
     setSaid('');
     if (!bridge || blocked) return;
     let gone = false;
-    bridge.privy('notes').then((v) => {
+    bridge.privy('notes', mission).then((v) => {
       if (gone) return;
       const got = (v as { entries?: unknown } | null)?.entries;
       setEntries(Array.isArray(got) ? (got as NoteEntry[]) : []);
     }, (e: unknown) => { if (!gone) setSaid(escapeHidden(e instanceof Error ? e.message : String(e))); });
     return () => { gone = true; };
-  }, [bridge, blocked, conn.connected, conn.paired, where]);
+  }, [bridge, blocked, conn.connected, conn.paired, where, mission]);
   return (
     <main className="main">
       <div className="stack" style={{ gap: 6 }}>

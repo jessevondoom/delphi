@@ -39,15 +39,25 @@ pub(crate) enum Action {
     Approve { request: bool },
 }
 
-/// The refusal every form of the command shares, before a workspace is looked up or a daemon is spoken to.
-pub(crate) fn gate(agent_seat: bool, input_is_terminal: bool) -> Result<(), &'static str> {
+/// The refusal every form of the command shares, before a workspace is looked up or a daemon is spoken to: an agent seat (whatever
+/// its terminal), then input that is not a terminal. A form that pairs or gives authority (`widens`: starting and pairing the app,
+/// `approve`, `grant`) also needs its output to be a terminal (`specs/138b` OD-4, red-team read of #1049).
+pub(crate) fn gate(agent_seat: bool, input_is_terminal: bool, output_is_terminal: bool, widens: bool) -> Result<(), &'static str> {
     if agent_seat {
         return Err("refused; the desktop app is paired, granted and revoked by the operator, and this process was started by an agent seat");
     }
     if !input_is_terminal {
         return Err("refused; run it in a terminal (its input is not one). Starting the app from a terminal is what vouches for it");
     }
+    if widens && !output_is_terminal {
+        return Err("refused; run it in a terminal (its output is not one). Pairing and granting are shown to the operator as they happen");
+    }
     Ok(())
+}
+
+/// Whether a form pairs a key or gives it authority: [`gate`] then needs a terminal on output too.
+pub(crate) fn widens(action: &Result<Action, String>) -> bool {
+    matches!(action, Ok(Action::Start | Action::Approve { .. } | Action::Grant { .. }))
 }
 
 /// What was asked, from the arguments after `app`. `--workspace` and `--home` (with their values) are the caller's.
@@ -488,7 +498,11 @@ pub(crate) fn pair(client: &mut Client, exe: &Path, start: &dyn Fn(&Path, &str) 
 /// elsewhere. It is written to the terminal itself, never to the output bare `delphi` keeps to say why the app did not open.
 /// [`private_offer`] only at a terminal: without one (`terminal` false: standard input or output is not a terminal) nothing is read and
 /// `private` is not given. Every `delphi app` form already refuses without a terminal ([`gate`]); this holds the line here too.
-pub(crate) fn private_answer(terminal: bool, input: &mut dyn std::io::BufRead, out: &mut dyn std::io::Write) -> bool {
+pub(crate) fn private_answer(terminal: bool, agent_seat: bool, input: &mut dyn std::io::BufRead, out: &mut dyn std::io::Write) -> bool {
+    if agent_seat {
+        let _ = writeln!(out, "`private` not given: an agent seat started this. `delphi app grant <name> private` gives it later, from your own terminal.");
+        return false;
+    }
     if !terminal {
         let _ = writeln!(out, "`private` not given: this is not a terminal. `delphi app grant <name> private` gives it later.");
         return false;
@@ -728,6 +742,12 @@ fn spawn_options<'a>(home: &'a Path, ws_dir: &'a Path, daemon_exe: &'a Path) -> 
 /// then wait for it to pair. `delphi app` and bare `delphi` (`specs/146` §2.3 item 3) both come here; it is the one place that
 /// starts the app ([`start_with_ticket`]).
 fn start_app(home: &Path, ws_dir: &Path, ws_name: &str, out: &mut dyn std::io::Write, err: &mut dyn std::io::Write) -> i32 {
+    // An agent seat never starts or pairs the app, whatever its terminal (`gate` refuses it for `delphi app`; bare `delphi` never
+    // chooses the app in one, `start::interface`; this holds the line here too).
+    if crate::xenia_terminal::inside_an_agent_seat() {
+        let _ = writeln!(err, "delphi app: {}", gate(true, true, true, true).unwrap_err());
+        return 2;
+    }
     // Find the app before a ticket is asked for: a ticket nobody can use is not issued.
     if !START_ENABLED {
         let _ = writeln!(err, "delphi app: starting the app is not switched on in this build. It adds a place where this program starts a process, which must first be listed in crates/delphi/tests/spawn_sites.toml (specs/120, slice K2). `delphi app list`, `log`, `revoke` and `grant` work.");
@@ -757,7 +777,8 @@ fn start_app(home: &Path, ws_dir: &Path, ws_name: &str, out: &mut dyn std::io::W
     // input and output are a terminal; otherwise declined unasked, so piped input (`echo | delphi app`) can never give it.
     // SAFETY: isatty has no preconditions.
     let terminal = unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 };
-    let mut ask = || private_answer(terminal, &mut std::io::stdin().lock(), &mut std::io::stdout());
+    let seat = crate::xenia_terminal::inside_an_agent_seat();
+    let mut ask = || private_answer(terminal, seat, &mut std::io::stdin().lock(), &mut std::io::stdout());
     pair_to(&mut attached.client, &exe, &|exe, ticket| start_with_ticket(exe, ticket, &daemon), &mut ask, out, err)
 }
 
@@ -792,10 +813,10 @@ mod tests {
     /// AC-2: an agent seat is refused, and so is input that is not a terminal, before anything else happens.
     #[test]
     fn every_form_is_refused_inside_an_agent_seat_or_without_a_terminal() {
-        assert!(gate(true, true).unwrap_err().contains("agent seat"));
-        assert!(gate(true, false).unwrap_err().contains("agent seat"));
-        assert!(gate(false, false).unwrap_err().contains("terminal"));
-        assert_eq!(gate(false, true), Ok(()));
+        assert!(gate(true, true, true, true).unwrap_err().contains("agent seat"));
+        assert!(gate(true, false, false, false).unwrap_err().contains("agent seat"));
+        assert!(gate(false, false, true, false).unwrap_err().contains("terminal"));
+        assert_eq!(gate(false, true, true, true), Ok(()));
     }
 
     #[test]
@@ -1216,12 +1237,25 @@ mod tests {
         for piped in ["", "\n", "y\n", "yes\n"] {
             let mut input = std::io::Cursor::new(piped.as_bytes().to_vec());
             let mut out = Vec::new();
-            assert!(!private_answer(false, &mut input, &mut out), "{piped:?}");
+            assert!(!private_answer(false, false, &mut input, &mut out), "{piped:?}");
             assert_eq!(input.position(), 0, "nothing was read");
             assert!(String::from_utf8(out).unwrap().contains("not a terminal"));
         }
-        assert!(private_answer(true, &mut std::io::Cursor::new(b"\n".to_vec()), &mut Vec::new()));
-        assert!(!private_answer(true, &mut std::io::Cursor::new(Vec::new()), &mut Vec::new()), "end of input declines");
+        assert!(private_answer(true, false, &mut std::io::Cursor::new(b"\n".to_vec()), &mut Vec::new()));
+        assert!(!private_answer(true, false, &mut std::io::Cursor::new(Vec::new()), &mut Vec::new()), "end of input declines");
+        // An agent seat on a terminal (a PTY passes `isatty`), answering Enter for the default yes: not asked, not given, nothing read.
+        let mut input = std::io::Cursor::new(b"\n".to_vec());
+        let mut out = Vec::new();
+        assert!(!private_answer(true, true, &mut input, &mut out));
+        assert_eq!(input.position(), 0);
+        assert!(String::from_utf8(out).unwrap().contains("agent seat"));
+        // The gate: a seat is refused before the terminal is looked at; a form that pairs or grants needs a terminal on output too.
+        assert!(gate(true, true, true, false).unwrap_err().contains("agent seat"));
+        assert!(gate(false, true, false, true).unwrap_err().contains("output"));
+        assert!(gate(false, true, false, false).is_ok(), "`list` and `log` may be piped onward");
+        for (args, w) in [("", true), ("grant app-0a1b2c private", true), ("grant app-0a1b2c --remove private", true), ("approve", true), ("list", false), ("revoke app-0a1b2c", false)] {
+            assert_eq!(widens(&parse(&args.split_whitespace().map(String::from).collect::<Vec<_>>())), w, "{args:?}");
+        }
     }
 
     /// §13.2 item 6: `grant <name> update --auto` records the standing authorization, `list` shows `update (auto)`, `--remove` ends it.

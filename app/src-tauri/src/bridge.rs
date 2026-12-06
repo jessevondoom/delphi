@@ -115,6 +115,17 @@ pub trait Sink: Send + Sync + 'static {
 
 /// What the window is told when it asks for something to be started without a paired key.
 pub const NOT_PAIRED_TO_ASK: &str = "asking from this window needs a paired key: run `delphi app` in a terminal once";
+/// The parameters of a private read for the mission the window names: `{mission_id}` when it is a mission id (lowercase letters, digits
+/// and `-`, at most 64, not starting with `-`, as the daemon's `valid_mission_id` takes it), `{}` with none; anything else is refused and
+/// the daemon is not asked.
+pub fn mission_param(mission: Option<&str>) -> Result<Value, String> {
+    match mission {
+        None | Some("") => Ok(json!({})),
+        Some(m) if m.len() <= 64 && !m.starts_with('-') && m.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') => Ok(json!({ "mission_id": m })),
+        Some(_) => Err("that is not a mission id this app sends".into()),
+    }
+}
+
 /// How to give this key `private`, in words: its name only when it is of the daemon's form (`app-` and six hex digits), single-quoted;
 /// otherwise a placeholder and where to find the name. The name came from the daemon and is never put in a command unchecked.
 pub fn grant_private_words(name: &str) -> String {
@@ -424,15 +435,19 @@ impl Bridge {
     /// One of the `private` grant's reads (spec 138b §2.2 P1 items 4-6): the project history or the mission notebook of the daemon's open
     /// mission. Sent only when this window's key held `private` when its session opened; otherwise the answer is the sentence that says
     /// what the grant is and how to give it, and the daemon is not asked. The daemon reads the key's record again for every call.
-    pub fn private_read(&self, method: Method) -> Result<Value, String> {
+    ///
+    /// `mission`: the mission the window shows (spec 138b §2.2 P1 item 5, `app.notes_get {mission_id}`), checked for a mission id's form
+    /// ([`mission_param`]); without one the daemon reads its open mission's.
+    pub fn private_read(&self, method: Method, mission: Option<&str>) -> Result<Value, String> {
         if !Method::PRIVATE.contains(&method) {
             return Err("that is not a private read this app makes".into());
         }
+        let params = mission_param(mission)?;
         let conn = self.conn();
         match conn.paired {
             None => Err(NOT_PAIRED_TO_ASK.into()),
             Some(name) if !conn.grants.iter().any(|g| g == "private") => Err(format!("{NO_PRIVATE} {}", grant_private_words(&name))),
-            Some(_) => self.call(method, json!({})),
+            Some(_) => self.call(method, params),
         }
     }
 
@@ -1281,10 +1296,16 @@ mod tests {
         wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
         assert_eq!(bridge.call(Method::OwedList, json!({})).unwrap(), json!({"echo": "app.owed_list"}));
         for m in Method::PRIVATE {
-            let said = bridge.private_read(m).unwrap_err();
+            let said = bridge.private_read(m, Some("m-1")).unwrap_err();
             assert!(said.starts_with(NO_PRIVATE) && said.ends_with(&format!("`delphi app grant '{PAIRED_NAME}' private` in a terminal gives it")), "{said}");
         }
-        assert!(bridge.private_read(Method::OwedList).is_err() && bridge.private_read(Method::ApprovalList).is_err(), "only the private reads go this way");
+        assert!(bridge.private_read(Method::OwedList, None).is_err() && bridge.private_read(Method::ApprovalList, None).is_err(), "only the private reads go this way");
+        // The mission the window names (`app.notes_get {mission_id}`): an id of the daemon's form, or none; nothing else is sent.
+        assert_eq!(mission_param(Some("m-2026-12-06")).unwrap(), json!({"mission_id": "m-2026-12-06"}));
+        assert_eq!((mission_param(None).unwrap(), mission_param(Some("")).unwrap()), (json!({}), json!({})));
+        for bad in ["../x", "M1", "-m", "m 1", "m\u{202e}", "m".repeat(65).as_str()] {
+            assert!(mission_param(Some(bad)).is_err(), "{bad}");
+        }
         // A key name not of the daemon's form never reaches the command (red-team read of #1049).
         for bad in ["app-0a1b2c; rm -rf ~", "$(id)", "app-0A1B2C", "app-0a1b2", "x'y"] {
             let w = grant_private_words(bad);
@@ -1301,7 +1322,7 @@ mod tests {
         let (bridge, rx) = start(sock);
         wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
         assert_eq!(bridge.call(Method::OwedList, json!({})).unwrap_err(), crate::client::NOT_PAIRED);
-        assert_eq!(bridge.private_read(Method::NotesGet).unwrap_err(), NOT_PAIRED_TO_ASK);
+        assert_eq!(bridge.private_read(Method::NotesGet, None).unwrap_err(), NOT_PAIRED_TO_ASK);
         assert!(!methods(&seen).iter().any(|m| m == "app.owed_list" || m == "app.notes_get" || m == "history.view"));
         bridge.stop();
     }

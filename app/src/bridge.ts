@@ -57,7 +57,7 @@ export interface Bridge {
   owed(): Promise<unknown>;
   /** One of the `private` grant's reads (P1 items 4-6): the project history (`history`) or the mission notebook (`notes`) of the open
    * mission. Rejected with the sentence to show when the key does not hold `private`. Nothing here exports, copies, pins or saves. */
-  privy(read: 'history' | 'notes'): Promise<unknown>;
+  privy(read: 'history' | 'notes', mission?: string): Promise<unknown>;
   /**
    * Answer one card (spec 138a §2.2): its ids, one of the console's four answers, and for a denial what the operator typed. Sent
    * only when the app's key holds `answer`; otherwise, and for anything the daemon refuses, the promise is rejected with the
@@ -293,7 +293,7 @@ export function inertBridge(b: Bridge): Bridge {
     ency: (r, a) => clean(b.ency(r, a)),
     request: (w, a) => clean(b.request(w, a)),
     owed: () => clean(b.owed()),
-    privy: (r) => clean(b.privy(r)),
+    privy: (r, m) => clean(b.privy(r, m)),
     drive: (take) => clean(b.drive(take)),
     daemons: (s) => clean(b.daemons(s)),
     workspaces: (s) => clean(b.workspaces(s)),

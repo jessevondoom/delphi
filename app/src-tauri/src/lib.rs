@@ -83,15 +83,15 @@ fn owed(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
 }
 
 /// One of the `private` grant's reads (spec 138b §2.2 P1 items 4-6): `history` (`history.view`) or `notes` (`app.notes_get`), of the
-/// daemon's open mission. The window names the read and nothing else; sent only when the key holds `private`.
+/// mission the window shows (`mission`, checked for a mission id's form), else the daemon's open one. Sent only when the key holds `private`.
 #[tauri::command(async)]
-fn private_read(bridge: State<'_, Arc<Bridge>>, read: String) -> Result<Value, String> {
+fn private_read(bridge: State<'_, Arc<Bridge>>, read: String, mission: Option<String>) -> Result<Value, String> {
     let method = match read.as_str() {
         "history" => Method::HistoryView,
         "notes" => Method::NotesGet,
         _ => return Err("that is not a private read this app makes".into()),
     };
-    bridge.private_read(method)
+    bridge.private_read(method, mission.as_deref())
 }
 
 /// Answer one card (spec 138a §2.2): the card's id, its workspace, the hash of the action it showed, the answer and, for a denial,
