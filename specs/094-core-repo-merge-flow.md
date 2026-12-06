@@ -28,6 +28,7 @@ tags: [spec, merge, pull-requests, workflow, approvals, authority, builder, git,
 > **Amendment §19 (operator, 2026-12-02):** batching is the default: `delphi merge` given two or more pull requests (named, or the queue under `--all`) builds a rollup without `--batch`, and `--no-batch` keeps the serial path; the rehearsal S23 is waived in favour of the first real batch. Its item (c) (the strict ruleset stays) is superseded by §20, and its serial path refreshes only a pull request that conflicts (§20.2).
 > **Amendment §20 (operator, 2026-12-03):** GitHub's strict mode is off: a pull request merges on its own green CI on its own head even when `main` has moved, and `delphi merge` refreshes only a pull request that conflicts; pull request CI runs Linux only, macOS runs on pushes to `main` and on rollups; a pull request of specs, compiled views and plain docs takes a fast path; nothing is built on an unmerged spec branch; the gate-changing list narrows to the charter, the rubric, `.github/`, the list itself and the merge command; and the builder's skills take the lessons of 2026-12-02/03.
 > **Amendment §21 (operator, 2026-12-05):** `compiled/specs/index.md` is no longer committed; `delphi specs view index` prints it from the committed JSON, so two pull requests that edit or add specs in one group stop conflicting on neighbouring index rows. No merge driver and no bot commit. Approved as recommended (OQ-37-1 to OQ-37-4).
+> **Amendment 094-A1, §22 (operator, 2026-12-06):** a chat-quote merge may name a spec and its slices instead of a pull request number (`--by-slice`): a range frozen at first use, refused when ambiguous; refused for a gate path, an edit under `specs/`, a missing red-team-read marker, CI not green or a merge already running; a quote expires 24 h after first use and merges at most 6 pull requests, each slice once; recorded as `chat-quote-slice` and listed by `delphi merge quotes`. Approved as recommended (OQ-38-1 to OQ-38-5); OQ-38-6's red-team read moves to the build pull request.
 > **Amends, when approved:** `specs/003` §3.1.2 and `specs/006` §3.1 (the hash pin of an approved spec in `ratified.lock` and the daemon's "blocks Builder unless the hash is ratified" govern work run through a Delphi daemon on specs inside a workspace's tree; Delphi's own repository is built from host-agent sessions as well, and there a spec is approved by its frontmatter and the operator's recorded instruction, with no pin) and `GOVERNANCE.md` §1.1 (how a core-repo merge is approved). Both edits are in this pull request. The `GOVERNANCE.md` edit is a constitutional change (§5.7) and is a gate-changing change under §3.4: the operator reviews it line by line.
 
 ---
@@ -962,9 +963,9 @@ The questions as they were put:
 - **OQ-37-3. `merge=union` for `groups.toml`.** Recommend a probe first: one throwaway pair of pull requests that each append to a file marked `merge=union`, read-only on `mergeStateStatus`, both closed after. Build S37c only if GitHub reports the second one mergeable.
 - **OQ-37-4. The reference.** Recommend no change (§21.4). Keeping `docs/reference/` out of conflicts entirely would mean not committing it, which would break the documented reference on GitHub and defeat the docs drift test; that would need its own amendment.
 
-## 22. Amendment 094-A1 (PROPOSED, 2026-12-06): merge by slice quote (S38)
+## 22. Amendment 094-A1 (operator, 2026-12-06): merge by slice quote (S38)
 
-**Status: PROPOSED, not approved.** Drafted by a builder session on 2026-12-06 at the operator's request; **nothing in it may be built until the operator approves it.** No Council or Panel has read it; a red-team read is suggested before approval (OQ-38-6). Spec 094 keeps its status and its original `approved_by`. The operator's words, in a host session on 2026-12-06 at about 00:15: "what LOE would it take to allow merge instructions by slice OR number, giving you more autonomy for pre-approved build chunks for longer builds without sacrificing much operator oversight?", and, after the proposal this section writes down: "yeah let's draft and queue it. won't help tonight but i can see the real benefit".
+**Status: approved.** `approved_by: operator (2026-12-06)  # on the operator's words, "merge 1024, approve 1025 and merge when ready"` (#1025 is this amendment's pull request; the words were relayed to the drafting session by the orchestrator of the operator's host session). The operator approved it without separate answers, so each open question takes its recommendation, except OQ-38-6 (§22.12). Drafted by a builder session on 2026-12-06 at the operator's request. No Council or Panel has read it; a cross-family red-team read runs on the S38a/S38b build pull request instead. Approval is permission to build S38a and S38b (§22.9) in order. Spec 094 keeps its status and its original `approved_by`. The operator's words, in a host session on 2026-12-06 at about 00:15: "what LOE would it take to allow merge instructions by slice OR number, giving you more autonomy for pre-approved build chunks for longer builds without sacrificing much operator oversight?", and, after the proposal this section writes down: "yeah let's draft and queue it. won't help tonight but i can see the real benefit".
 
 ### 22.1 Why
 
@@ -1077,9 +1078,16 @@ About 15 to 19 hours. Each slice its own commit with its own `Implements-Spec` t
 
 ### 22.11 Build order
 
-Nothing is built until the operator approves this section. Once approved, the build is queued after 138b H2 and H3 have merged: one pull request with two commits, gate-changing, merged by the operator at a terminal. As the operator said, it does not help tonight. For planning: 138b's P and C slices touch `crates/delphi/tests/app_grants.toml`, a terminal-only path (§20.4), so in 138b a slice quote would cover only the slices without a gate file (H4, K1, K2, and H5 unless it touches `.github/`).
+Approved 2026-12-06. The build is queued after 138b H2 and H3 have merged: one pull request with two commits, gate-changing, merged by the operator at a terminal, with a cross-family red-team read on it (OQ-38-6). As the operator said, it does not help tonight. For planning: 138b's P and C slices touch `crates/delphi/tests/app_grants.toml`, a terminal-only path (§20.4), so in 138b a slice quote would cover only the slices without a gate file (H4, K1, K2, and H5 unless it touches `.github/`).
 
-### 22.12 Open questions for the operator
+### 22.12 Decisions
+
+**Decided** by the operator on 2026-12-06 ("merge 1024, approve 1025 and merge when ready"): approved without separate answers.
+
+- **OQ-38-1 to OQ-38-5: resolved as recommended at approval (2026-12-06).** 24 h and 6 pull requests per quote; the explicit `--by-slice` flag; the marker comment plus the tracker record now, a seat receipt later; the bundle rule's size bound (so OQ-38-4's refusal is part of S38a); exclusions refused.
+- **OQ-38-6: approved without it; a cross-family red-team read runs on the S38a/S38b build PRs instead.**
+
+The questions as they were put:
 
 - **OQ-38-1. Defaults.** Recommend 24 h and 6 pull requests per quote. Shorter (an evening, 8 h) is tighter; much longer defeats asking again.
 - **OQ-38-2. An explicit flag.** Recommend `--by-slice`: the agent says it is using a slice quote, and a bad quote gets an exact error. The alternative, trying slices when no number binds, is shorter to type and blurs the two kinds.
