@@ -1,0 +1,605 @@
+//! A per-item nonce for every bound act (spec 138b §2.5 H2, AC-17; A2 red-team #14).
+//!
+//! When the window draws an item that can be acted on (a card, later a decision, a rule, a handoff), or opens the typed-lesson or
+//! settings form, it asks the bridge for a nonce bound to the item's id and the daemon's content hash, or to the form. The bridge
+//! keeps 128 random bits in memory with what they are bound to and when they were issued; never on disk, never in a log, never in
+//! a refusal's words. An act carries its nonce back; the bridge takes it out of the arguments ([`strip`]) and checks it
+//! ([`Nonces::take`]) before anything reaches the daemon, which never sees it and binds by the content hash instead.
+//!
+//! The act is refused when the nonce is unknown or used, issued for another item or hash, past the item's deadline, or issued less
+//! than [`GUARD`] before. A nonce is used once: presenting it spends it, whatever the outcome. [`Nonces::rearm`] (the window's
+//! `guard_rearm`) voids an item's nonce and issues a new one after a layout change (a tick, a "show all"), so the 500 ms wait starts
+//! again where the view cannot shorten it.
+//!
+//! **What it is not:** code running in the main window can ask for a nonce and wait. The nonce makes an act need a drawn item and a
+//! wait; it does not prove a human clicked, and the daemon cannot tell (spec 138b §1.1, §3: hardening, not a boundary).
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+/// The least time between a nonce's issue and the act it allows.
+pub const GUARD: Duration = Duration::from_millis(500);
+
+/// The longest a nonce lives when its item gives no nearer deadline (a form, a card without a timeout).
+pub const LIFETIME: Duration = Duration::from_secs(60 * 60);
+
+/// The most item nonces held at once; issuing past it drops the oldest item's. One per drawn item, so a window holds a few. The
+/// forms' nonces (two at most) are not counted and never dropped for an item.
+pub const MAX_LIVE: usize = 64;
+
+/// The forms a nonce may be bound to (spec 138b §2.5 H2 item 1): the typed lesson and the settings form.
+pub const FORMS: [&str; 2] = ["lesson", "settings"];
+
+/// What a nonce is bound to.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Bound {
+    /// An item the daemon sent with its content hash: its id and that hash.
+    Item { id: String, hash: String },
+    /// A form the operator types into, by its name in [`FORMS`].
+    Form(&'static str),
+}
+
+impl Bound {
+    /// The item or form this is, without the hash: one live nonce each.
+    fn slot(&self) -> String {
+        match self {
+            Bound::Item { id, .. } => format!("item:{id}"),
+            Bound::Form(f) => format!("form:{f}"),
+        }
+    }
+
+    /// What the window sent for the item: `{"id", "hash"}` (an id of letters, digits, `_`, `-` and `:`; 64 lower-case hex digits), or
+    /// `{"form"}` from [`FORMS`]. Anything else is no item.
+    pub fn of(arg: &Value) -> Option<Bound> {
+        if let Some(f) = arg["form"].as_str() {
+            return FORMS.iter().find(|n| **n == f).map(|n| Bound::Form(n));
+        }
+        let id = arg["id"].as_str().filter(|s| !s.is_empty() && s.len() <= 96 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-:".contains(&b)))?;
+        let hash = arg["hash"].as_str().filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))?;
+        Some(Bound::Item { id: id.into(), hash: hash.into() })
+    }
+}
+
+struct Issued {
+    bound: Bound,
+    at: Instant,
+    until: Instant,
+}
+
+/// Why an act's nonce was refused. The words never hold the nonce.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refused {
+    /// No nonce came with the act.
+    Missing,
+    /// Never issued, already used, or voided by a re-arm.
+    Unknown,
+    /// Issued for another item, another hash of it, or another form.
+    OtherItem,
+    /// Past the item's deadline.
+    Expired,
+    /// Issued less than [`GUARD`] before the act.
+    TooSoon,
+}
+
+impl Refused {
+    pub fn words(self) -> &'static str {
+        match self {
+            Refused::Missing => "the act came without the nonce of a drawn item: the bridge refused it and asked the daemon nothing",
+            Refused::Unknown => "the act's nonce is unknown or already used: the bridge refused it and asked the daemon nothing",
+            Refused::OtherItem => "the act's nonce was issued for another item or another version of it: the bridge refused it and asked the daemon nothing",
+            Refused::Expired => "the act's nonce is past the item's deadline: the bridge refused it and asked the daemon nothing",
+            Refused::TooSoon => "the act came too soon after the item was drawn: the bridge refused it and asked the daemon nothing",
+        }
+    }
+}
+
+/// Why no nonce was issued. The two are told apart: a generator that failed is not an item that was never drawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotIssued {
+    /// The system's generator gave nothing. The item's last nonce is void all the same.
+    Random(String),
+    /// `guard_rearm` for an item or form that holds no live nonce: only a drawn item is re-armed.
+    NotDrawn,
+    /// A newer request for the same item's nonce began while this one waited on the daemon: the newer one issues, this one does not.
+    Superseded,
+}
+
+impl NotIssued {
+    pub fn words(&self) -> String {
+        match self {
+            NotIssued::Random(e) => format!("the system's random generator failed ({e}): no nonce was issued, and the item's last one is void"),
+            NotIssued::NotDrawn => "that item holds no live nonce to re-arm: it was not drawn, or its nonce was used or expired".into(),
+            NotIssued::Superseded => "a newer request for this item's nonce replaced this one".into(),
+        }
+    }
+}
+
+/// A request for an item's nonce that has begun: its slot's sequence number when it began. Only the newest request for a slot may
+/// issue ([`Nonces::finish`]).
+pub struct Ticket {
+    slot: String,
+    seq: u64,
+}
+
+struct State {
+    live: HashMap<[u8; 16], Issued>,
+    /// Each slot's newest request.
+    seq: HashMap<String, u64>,
+    next: u64,
+}
+
+/// The nonces the bridge holds: in this process's memory only.
+pub struct Nonces {
+    state: Mutex<State>,
+    random: fn() -> Result<[u8; 16], String>,
+}
+
+impl Default for Nonces {
+    fn default() -> Self {
+        Nonces::new()
+    }
+}
+
+/// 128 bits from the system's generator (`getentropy` on macOS, `getrandom` on Linux): no file descriptor, and an error, never a
+/// weaker source, when it fails.
+fn system_random() -> Result<[u8; 16], String> {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).map_err(|e| e.to_string())?;
+    Ok(b)
+}
+
+fn hex(b: &[u8; 16]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<[u8; 16]> {
+    if s.len() != 32 || !s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        return None;
+    }
+    let mut out = [0u8; 16];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()?;
+    }
+    Some(out)
+}
+
+impl Nonces {
+    pub fn new() -> Nonces {
+        Nonces { state: Mutex::new(State { live: HashMap::new(), seq: HashMap::new(), next: 0 }), random: system_random }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Begin a request for `bound`'s nonce, before the daemon is read: the slot's nonce is voided now, so none is spendable while
+    /// the read is under way, and this request becomes the slot's newest. `rearm` (`guard_rearm`): refused for a slot that holds no
+    /// live nonce (never drawn, used, voided or expired); an expired slot is dropped, never revived.
+    pub fn begin(&self, bound: &Bound, rearm: bool, now: Instant) -> Result<Ticket, NotIssued> {
+        let mut st = self.lock();
+        let slot = bound.slot();
+        st.live.retain(|_, v| v.until > now);
+        if rearm && !st.live.values().any(|v| v.bound.slot() == slot) {
+            return Err(NotIssued::NotDrawn);
+        }
+        st.live.retain(|_, v| v.bound.slot() != slot);
+        st.next += 1;
+        let seq = st.next;
+        st.seq.insert(slot.clone(), seq);
+        Ok(Ticket { slot, seq })
+    }
+
+    /// Issue the nonce a [`Nonces::begin`] asked for, as 32 hex digits, living until `deadline` or [`LIFETIME`], whichever is nearer.
+    /// `now` is taken after the daemon was read, so the 500 ms count from here. Refused when a newer request for the slot began
+    /// meanwhile, so an older request that finishes last never replaces the newer one's nonce.
+    pub fn finish(&self, ticket: Ticket, bound: Bound, deadline: Option<Instant>, now: Instant) -> Result<String, NotIssued> {
+        let mut st = self.lock();
+        let slot = bound.slot();
+        if slot != ticket.slot || st.seq.get(&slot) != Some(&ticket.seq) {
+            return Err(NotIssued::Superseded);
+        }
+        let live = &mut st.live;
+        // Void the slot and every expired nonce before anything can fail.
+        live.retain(|_, v| v.bound.slot() != slot && v.until > now);
+        let bits = (self.random)().map_err(NotIssued::Random)?;
+        // Items make room among items, oldest first; a form's slot (two at most) is never evicted by drawing items. An evicted
+        // nonce is simply gone: an act that presents it is refused as unknown.
+        if matches!(bound, Bound::Item { .. }) {
+            while live.values().filter(|v| matches!(v.bound, Bound::Item { .. })).count() >= MAX_LIVE {
+                let Some(oldest) = live.iter().filter(|(_, v)| matches!(v.bound, Bound::Item { .. })).min_by_key(|(_, v)| v.at).map(|(k, _)| *k) else { break };
+                live.remove(&oldest);
+            }
+        }
+        let until = deadline.map_or(now + LIFETIME, |d| d.min(now + LIFETIME));
+        live.insert(bits, Issued { bound, at: now, until });
+        Ok(hex(&bits))
+    }
+
+    /// A fresh nonce for `bound` with nothing to read in between: [`Nonces::begin`] then [`Nonces::finish`].
+    pub fn issue(&self, bound: Bound, deadline: Option<Instant>, now: Instant) -> Result<String, NotIssued> {
+        let t = self.begin(&bound, false, now)?;
+        self.finish(t, bound, deadline, now)
+    }
+
+    /// `guard_rearm {item}` with nothing to read in between: the item's nonce is void and a new one waits its own 500 ms.
+    pub fn rearm(&self, bound: Bound, deadline: Option<Instant>, now: Instant) -> Result<String, NotIssued> {
+        let t = self.begin(&bound, true, now)?;
+        self.finish(t, bound, deadline, now)
+    }
+
+    /// Spend `nonce` on an act on `bound`: it is gone after this call, whatever the answer.
+    pub fn take(&self, nonce: Option<&str>, bound: &Bound, now: Instant) -> Result<(), Refused> {
+        let key = unhex(nonce.ok_or(Refused::Missing)?).ok_or(Refused::Unknown)?;
+        let issued = self.lock().live.remove(&key).ok_or(Refused::Unknown)?;
+        if issued.bound != *bound {
+            return Err(Refused::OtherItem);
+        }
+        if now >= issued.until {
+            return Err(Refused::Expired);
+        }
+        if now.saturating_duration_since(issued.at) < GUARD {
+            return Err(Refused::TooSoon);
+        }
+        Ok(())
+    }
+}
+
+/// The deadline of the card `bound` names, from `approval.list` as the daemon sent it: refused unless the daemon still holds a card
+/// with that id and that hash, so a nonce is issued only for what the daemon would bind the act to. The card's age is not on the
+/// list, so its timeout counts from now: a bound the daemon's own expiry tightens. A form has no deadline but [`LIFETIME`].
+pub fn deadline_of(list: &Value, bound: &Bound, now: Instant) -> Result<Option<Instant>, &'static str> {
+    let Bound::Item { id, hash } = bound else { return Ok(None) };
+    if !id.starts_with("ap_") {
+        return Err("this app draws no item of that kind yet");
+    }
+    let card = list.as_array().and_then(|a| a.iter().find(|c| c["approval_id"].as_str() == Some(id)));
+    let Some(card) = card else { return Err("the daemon no longer holds that card") };
+    if card["payload_blake3"].as_str() != Some(hash) {
+        return Err("the card changed since it was drawn");
+    }
+    Ok(card["timeout_secs"].as_u64().filter(|s| *s > 0).map(|s| now + Duration::from_secs(s)))
+}
+
+/// The `nonce` and `guard_rearm` commands: `item` as the window sent it, `read` the daemon's `approval.list` (called for a card
+/// only), `clock` the time. The slot's nonce is void from the start, the 500 ms count from when the read returned, and a card the
+/// daemon cannot vouch for (the read failed, the card is gone or changed) is left with no nonce at all.
+pub fn issue_for(nonces: &Nonces, item: &Value, rearm: bool, read: impl FnOnce() -> Result<Value, String>, clock: &dyn Fn() -> Instant) -> Result<String, String> {
+    let bound = Bound::of(item).ok_or("that is not an item or a form this app binds an act to")?;
+    let ticket = nonces.begin(&bound, rearm, clock()).map_err(|e| e.words())?;
+    let list = match bound {
+        Bound::Item { .. } => read()?,
+        Bound::Form(_) => Value::Null,
+    };
+    let now = clock();
+    let deadline = deadline_of(&list, &bound, now)?;
+    nonces.finish(ticket, bound, deadline, now).map_err(|e| e.words())
+}
+
+/// The card an answer's arguments name, as they came (not yet checked for shape): what its nonce is spent against before the
+/// parameters are built, so a malformed answer uses its nonce up too.
+pub fn answer_bound(arg: &Value) -> Bound {
+    let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
+    Bound::Item { id: s("approval_id"), hash: s("payload_blake3") }
+}
+
+/// Take the nonce out of an act's arguments, so it never reaches the daemon.
+pub fn strip(arg: &mut Value) -> Option<String> {
+    let n = arg.as_object_mut()?.remove("nonce")?;
+    n.as_str().map(String::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const H: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const H2: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+    fn card(id: &str, hash: &str) -> Bound {
+        Bound::Item { id: id.into(), hash: hash.into() }
+    }
+
+    #[test]
+    fn spec_138b_ac_17_an_act_needs_a_fresh_nonce_for_its_item_used_once() {
+        let n = Nonces::new();
+        let t0 = Instant::now();
+        let later = t0 + GUARD;
+        let a = n.issue(card("ap_1", H), None, t0).unwrap();
+        assert_eq!(a.len(), 32);
+        // Without a nonce, with one never issued, or one not of the shape: refused.
+        assert_eq!(n.take(None, &card("ap_1", H), later), Err(Refused::Missing));
+        assert_eq!(n.take(Some("00112233445566778899aabbccddeeff"), &card("ap_1", H), later), Err(Refused::Unknown));
+        assert_eq!(n.take(Some("not a nonce"), &card("ap_1", H), later), Err(Refused::Unknown));
+        // The right one works once.
+        assert_eq!(n.take(Some(&a), &card("ap_1", H), later), Ok(()));
+        assert_eq!(n.take(Some(&a), &card("ap_1", H), later), Err(Refused::Unknown), "a replayed nonce");
+        // Another item, another hash of it, or a form: refused, and the nonce is spent by the try.
+        for other in [card("ap_2", H), card("ap_1", H2), Bound::Form("lesson")] {
+            let b = n.issue(card("ap_1", H), None, t0).unwrap();
+            assert_eq!(n.take(Some(&b), &other, later), Err(Refused::OtherItem));
+            assert_eq!(n.take(Some(&b), &card("ap_1", H), later), Err(Refused::Unknown));
+        }
+        // Past the item's deadline.
+        let c = n.issue(card("ap_1", H), Some(t0 + Duration::from_secs(2)), t0).unwrap();
+        assert_eq!(n.take(Some(&c), &card("ap_1", H), t0 + Duration::from_secs(2)), Err(Refused::Expired));
+        let d = n.issue(Bound::Form("settings"), None, t0).unwrap();
+        assert_eq!(n.take(Some(&d), &Bound::Form("settings"), t0 + LIFETIME), Err(Refused::Expired));
+        // One live nonce per item: a new issue voids the last.
+        let e = n.issue(card("ap_1", H), None, t0).unwrap();
+        let f = n.issue(card("ap_1", H), None, t0).unwrap();
+        assert_ne!(e, f);
+        assert_eq!(n.take(Some(&e), &card("ap_1", H), later), Err(Refused::Unknown));
+        assert_eq!(n.take(Some(&f), &card("ap_1", H), later), Ok(()));
+        // The window names an item as an id and a hash, or a form from the list, and nothing else.
+        assert!(Bound::of(&json!({"id": "ap_1", "hash": H})) == Some(card("ap_1", H)));
+        assert!(Bound::of(&json!({"form": "lesson"})) == Some(Bound::Form("lesson")));
+        for bad in [json!({"id": "ap_1"}), json!({"id": "../x", "hash": H}), json!({"id": "ap_1", "hash": H.to_uppercase()}), json!({"form": "rules"}), json!(null)] {
+            assert!(Bound::of(&bad).is_none(), "{bad}");
+        }
+        // A failed generator issues nothing, and says so as a generator failure.
+        let dead = Nonces { random: || Err("no entropy".into()), ..Nonces::new() };
+        assert!(matches!(dead.issue(card("ap_1", H), None, t0), Err(NotIssued::Random(_))));
+    }
+
+    /// Red-team read of #1029, P1: a generator that fails on a re-arm or a re-issue leaves the item with no spendable nonce, and is
+    /// reported as a generator failure, not as an item that was never drawn.
+    #[test]
+    fn spec_138b_ac_17_a_generator_failure_on_rearm_leaves_no_spendable_nonce() {
+        fn fails() -> Result<[u8; 16], String> {
+            Err("getentropy failed".into())
+        }
+        fn works() -> Result<[u8; 16], String> {
+            system_random()
+        }
+        let mut n = Nonces::new();
+        let t0 = Instant::now();
+        let a = n.issue(card("ap_1", H), None, t0).unwrap();
+        let b = n.issue(Bound::Form("lesson"), None, t0).unwrap();
+        n.random = fails;
+        let t1 = t0 + Duration::from_secs(2);
+        let r = n.rearm(card("ap_1", H), None, t1);
+        assert!(matches!(&r, Err(NotIssued::Random(_))), "{r:?}");
+        assert!(r.unwrap_err().words().contains("random generator failed"));
+        assert!(matches!(n.issue(Bound::Form("lesson"), None, t1), Err(NotIssued::Random(_))));
+        n.random = works;
+        assert_eq!(n.take(Some(&a), &card("ap_1", H), t1 + GUARD), Err(Refused::Unknown), "the aged nonce was voided before the generator failed");
+        assert_eq!(n.take(Some(&b), &Bound::Form("lesson"), t1 + GUARD), Err(Refused::Unknown), "the same for a re-issue");
+        assert_eq!(n.rearm(card("ap_1", H), None, t1), Err(NotIssued::NotDrawn), "nothing is left to re-arm: the view asks afresh");
+        // A card the daemon no longer vouches for (the read failed, the card is gone or changed) is left with no nonce.
+        let item = json!({"id": "ap_2", "hash": H});
+        let clock = move || t1;
+        let list = json!([{"approval_id": "ap_2", "payload_blake3": H, "timeout_secs": 60}]);
+        for read in [Err("not connected to the daemon".to_string()), Ok(json!([])), Ok(json!([{"approval_id": "ap_2", "payload_blake3": H2}]))] {
+            let c = issue_for(&n, &item, false, || Ok(list.clone()), &clock).unwrap();
+            assert!(issue_for(&n, &item, true, || read.clone(), &clock).is_err());
+            assert_eq!(n.take(Some(&c), &card("ap_2", H), t1 + GUARD), Err(Refused::Unknown), "{read:?}");
+            assert_eq!(n.rearm(card("ap_2", H), None, t1), Err(NotIssued::NotDrawn));
+        }
+        // `issue_nonce` is `issue_for` with the daemon's list and the real clock.
+        let lib = include_str!("lib.rs");
+        let body = lib.split("fn issue_nonce(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        assert!(body.contains("nonce::issue_for(nonces, &item.unwrap_or(Value::Null), rearm, || bridge.call(Method::ApprovalList, json!({})), &std::time::Instant::now)"));
+    }
+
+    /// Second red-team read of #1029, P2-2: the 500 ms count from when the daemon's read returned, not from when it was asked, and a
+    /// re-arm voids the old nonce before the read, not after.
+    #[test]
+    fn spec_138b_ac_17_the_guard_counts_from_after_a_slow_read_and_rearm_voids_before_it() {
+        use std::cell::Cell;
+        let n = Nonces::new();
+        let t0 = Instant::now();
+        let now = Cell::new(t0);
+        let clock = || now.get();
+        let item = json!({"id": "ap_1", "hash": H});
+        let list = json!([{"approval_id": "ap_1", "payload_blake3": H, "timeout_secs": 60}]);
+        // A read that takes 600 ms: the nonce is not spendable the moment it comes back.
+        let slow = || {
+            now.set(now.get() + Duration::from_millis(600));
+            Ok(list.clone())
+        };
+        let a = issue_for(&n, &item, false, slow, &clock).unwrap();
+        assert_eq!(n.take(Some(&a), &card("ap_1", H), now.get()), Err(Refused::TooSoon));
+        let b = issue_for(&n, &item, false, || Ok(list.clone()), &clock).unwrap();
+        now.set(now.get() + GUARD);
+        // During a re-arm's read, the old nonce is already void.
+        let during = Cell::new(None);
+        let c = issue_for(&n, &item, true, || {
+            during.set(Some(n.take(Some(&b), &card("ap_1", H), now.get())));
+            Ok(list.clone())
+        }, &clock)
+        .unwrap();
+        assert_eq!(during.get(), Some(Err(Refused::Unknown)));
+        now.set(now.get() + GUARD);
+        assert_eq!(n.take(Some(&c), &card("ap_1", H), now.get()), Ok(()));
+    }
+
+    /// Second red-team read of #1029, P2-1: of two requests for one card's nonce, an older one that finishes last does not replace
+    /// the newer one's nonce.
+    #[test]
+    fn spec_138b_ac_17_an_older_request_finishing_last_never_replaces_the_newer_nonce() {
+        let n = Nonces::new();
+        let t0 = Instant::now();
+        let first = n.issue(card("ap_1", H), None, t0).unwrap();
+        let older = n.begin(&card("ap_1", H), true, t0).unwrap();
+        // The older request's read is slow; a newer re-arm begins: the slot is still drawn (its sequence), so it may.
+        let newer = n.begin(&card("ap_1", H), false, t0).unwrap();
+        let fresh = n.finish(newer, card("ap_1", H), None, t0).unwrap();
+        assert_eq!(n.finish(older, card("ap_1", H), None, t0), Err(NotIssued::Superseded));
+        assert_eq!(n.take(Some(&first), &card("ap_1", H), t0 + GUARD), Err(Refused::Unknown));
+        assert_eq!(n.take(Some(&fresh), &card("ap_1", H), t0 + GUARD), Ok(()), "the newer nonce survives the older request's finish");
+        // Sequences are per slot: another card's request is not superseded by this one's.
+        let other = n.begin(&card("ap_2", H), false, t0).unwrap();
+        n.issue(card("ap_1", H), None, t0).unwrap();
+        assert!(n.finish(other, card("ap_2", H), None, t0).is_ok());
+    }
+
+    /// Red-team read of #1029, P2 (a) and (b): drawing many items never evicts a form's nonce; an evicted item's nonce is refused;
+    /// and an expired slot is not revived by a re-arm.
+    #[test]
+    fn spec_138b_ac_17_eviction_spares_forms_and_fails_closed_and_rearm_never_revives_an_expired_slot() {
+        let n = Nonces::new();
+        let t0 = Instant::now();
+        let lesson = n.issue(Bound::Form("lesson"), None, t0).unwrap();
+        let settings = n.issue(Bound::Form("settings"), None, t0).unwrap();
+        let first = n.issue(card("ap_first", H), None, t0).unwrap();
+        for i in 0..(MAX_LIVE * 2) {
+            n.issue(card(&format!("ap_{i}"), H), None, t0 + Duration::from_millis(1 + i as u64)).unwrap();
+        }
+        let items = n.lock().live.values().filter(|v| matches!(v.bound, Bound::Item { .. })).count();
+        assert_eq!(items, MAX_LIVE);
+        let later = t0 + Duration::from_secs(1);
+        assert_eq!(n.take(Some(&first), &card("ap_first", H), later), Err(Refused::Unknown), "an evicted nonce is refused");
+        assert_eq!(n.take(Some(&lesson), &Bound::Form("lesson"), later), Ok(()));
+        assert_eq!(n.take(Some(&settings), &Bound::Form("settings"), later), Ok(()));
+        // An expired slot: a re-arm refuses it rather than issue a fresh nonce for it.
+        let deadline = t0 + Duration::from_secs(2);
+        n.issue(card("ap_x", H), Some(deadline), t0).unwrap();
+        assert_eq!(n.rearm(card("ap_x", H), Some(deadline), deadline), Err(NotIssued::NotDrawn));
+        assert!(n.rearm(card("ap_x", H), Some(deadline), t0 + Duration::from_secs(1)).is_err(), "and the slot stays gone");
+    }
+
+    /// Red-team read of #1029, (d): no command but `answer` names the daemon's answer method, so nothing reaches it without the nonce.
+    #[test]
+    fn spec_138b_ac_17_only_the_answer_command_reaches_the_answer_method() {
+        // Every source file of the bridge, present and future (second read: not a fixed list). `client.rs` defines the method.
+        fn walk(d: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, out);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    out.push(p);
+                }
+            }
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        walk(&dir, &mut files);
+        assert!(files.len() >= 13, "the bridge's sources were found: {files:?}");
+        for f in files {
+            let file = f.strip_prefix(&dir).unwrap().to_string_lossy().replace('\\', "/");
+            if file == "client.rs" {
+                continue;
+            }
+            let src = std::fs::read_to_string(&f).unwrap();
+            let prod = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
+            let uses = prod.matches("ApprovalResolve").count() + prod.matches("\"app.approval_resolve\"").count();
+            assert_eq!(uses, usize::from(file == "lib.rs"), "{file} names the answer method");
+        }
+        let lib = include_str!("lib.rs");
+        let at = lib.find("Method::ApprovalResolve").unwrap();
+        assert!(lib[..at].rfind("\nfn ").is_some_and(|f| lib[f..].starts_with("\nfn answer(")), "the one use is in `answer`");
+    }
+
+    #[test]
+    fn spec_138b_ac_17_a_nonce_under_500_ms_is_refused() {
+        let n = Nonces::new();
+        let t0 = Instant::now();
+        let a = n.issue(card("ap_1", H), None, t0).unwrap();
+        assert_eq!(n.take(Some(&a), &card("ap_1", H), t0 + GUARD - Duration::from_millis(1)), Err(Refused::TooSoon));
+        assert_eq!(n.take(Some(&a), &card("ap_1", H), t0 + GUARD), Err(Refused::Unknown), "a too-early try spends the nonce");
+        // `guard_rearm`: after a layout change the item's nonce is void and the new one waits its own 500 ms.
+        let b = n.issue(card("ap_1", H), None, t0).unwrap();
+        let t1 = t0 + Duration::from_secs(3);
+        let c = n.rearm(card("ap_1", H), None, t1).unwrap();
+        assert_eq!(n.take(Some(&b), &card("ap_1", H), t1 + GUARD), Err(Refused::Unknown));
+        assert_eq!(n.take(Some(&c), &card("ap_1", H), t1 + Duration::from_millis(100)), Err(Refused::TooSoon));
+        // The too-early try spent `c`, so the item holds none to re-arm: the view asks afresh.
+        assert_eq!(n.rearm(card("ap_1", H), None, t1), Err(NotIssued::NotDrawn));
+        let d = n.issue(card("ap_1", H), None, t1).unwrap();
+        let e = n.rearm(card("ap_1", H), None, t1 + Duration::from_millis(400)).unwrap();
+        assert_eq!(n.take(Some(&d), &card("ap_1", H), t1 + GUARD), Err(Refused::Unknown), "re-armed: the old nonce is void");
+        assert_eq!(n.take(Some(&e), &card("ap_1", H), t1 + GUARD), Err(Refused::TooSoon), "the wait starts again at the re-arm");
+        let f = n.issue(card("ap_1", H), None, t1).unwrap();
+        assert_eq!(n.take(Some(&f), &card("ap_1", H), t1 + GUARD), Ok(()));
+        // Only a drawn item is re-armed.
+        assert_eq!(n.rearm(card("ap_9", H), None, t1), Err(NotIssued::NotDrawn));
+    }
+
+    #[test]
+    fn spec_138b_ac_17_a_nonce_is_issued_only_for_a_card_the_daemon_holds_with_that_hash() {
+        let t0 = Instant::now();
+        let list = json!([{"approval_id": "ap_1", "payload_blake3": H, "timeout_secs": 30}, {"approval_id": "ap_2", "payload_blake3": H, "timeout_secs": 0}]);
+        assert_eq!(deadline_of(&list, &card("ap_1", H), t0), Ok(Some(t0 + Duration::from_secs(30))));
+        assert_eq!(deadline_of(&list, &card("ap_2", H), t0), Ok(None));
+        assert!(deadline_of(&list, &card("ap_1", H2), t0).is_err(), "a changed card");
+        assert!(deadline_of(&list, &card("ap_3", H), t0).is_err(), "a card that is gone");
+        assert!(deadline_of(&list, &card("raised:x", H), t0).is_err(), "a kind this app does not draw yet");
+        assert_eq!(deadline_of(&json!("not a list"), &Bound::Form("lesson"), t0), Ok(None));
+    }
+
+    #[test]
+    fn spec_138b_ac_17_the_nonce_is_stripped_and_never_reaches_disk_or_a_log() {
+        let n = Nonces::new();
+        let t0 = Instant::now();
+        let a = n.issue(card("ap_1", H), None, t0).unwrap();
+        let mut arg = json!({"approval_id": "ap_1", "workspace": "ws_test", "payload_blake3": H, "decision": "allow", "nonce": a});
+        assert_eq!(strip(&mut arg).as_deref(), Some(a.as_str()));
+        assert!(arg.get("nonce").is_none());
+        assert!(!arg.to_string().contains(&a));
+        // The daemon's parameters never carry it, even when it is left in.
+        let left = json!({"approval_id": "ap_1", "workspace": "ws_test", "payload_blake3": H, "decision": "allow", "nonce": a});
+        assert!(!crate::answer::params(&left).unwrap().to_string().contains(&a));
+        // No refusal's words hold it.
+        for r in [Refused::Missing, Refused::Unknown, Refused::OtherItem, Refused::Expired, Refused::TooSoon] {
+            assert!(!r.words().contains(&a) && !r.words().is_empty());
+        }
+        // Nothing in this file or in the commands that handle a nonce opens a file or writes a log line.
+        let own = include_str!("nonce.rs");
+        let own = &own[..own.find("#[cfg(test)]").unwrap()];
+        for w in ["println!", "eprintln!", "dbg!", "log::", "tracing::", "std::fs", "File::", "OpenOptions", "Debug for Nonces", "derive(Debug)]\npub struct Nonces"] {
+            assert!(!own.contains(w), "nonce.rs: {w}");
+        }
+        let lib = include_str!("lib.rs");
+        for name in ["nonce", "guard_rearm", "answer"] {
+            let body = lib.split(&format!("fn {name}(")).nth(1).and_then(|s| s.split("\n}\n").next()).unwrap_or_else(|| panic!("fn {name} is gone"));
+            for w in ["println!", "eprintln!", "dbg!", "log::", "std::fs", "{:?}"] {
+                assert!(!body.contains(w), "lib.rs fn {name}: {w}");
+            }
+        }
+    }
+
+    #[test]
+    fn spec_138b_ac_17_a_decision_or_digest_answer_without_a_fresh_nonce_is_refused() {
+        // The answer command (the one bound act on main; decisions and digest answers take this path from P2) strips the nonce and
+        // spends it before it builds the daemon's parameters, and refuses without asking the daemon.
+        let lib = include_str!("lib.rs");
+        let body = lib.split("fn answer(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("`{s}` is gone from answer"));
+        let (strip_at, take_at, params_at, call_at) = (at("nonce::strip("), at(".take("), at("answer::params("), at("bridge.request("));
+        // Red-team P2 (c): the nonce is spent before the arguments are checked, so a malformed answer still uses it up.
+        assert!(strip_at < take_at && take_at < params_at && params_at < call_at, "the nonce is stripped and spent before the parameters are built and the daemon is asked");
+        // An answer with each kind of bad nonce is refused; a fresh one for the same card and hash passes once.
+        let n = Nonces::new();
+        let t0 = Instant::now();
+        let ok = n.issue(card("ap_1", H), None, t0).unwrap();
+        let other = n.issue(card("ap_2", H), None, t0).unwrap();
+        let arg = |nonce: Option<&str>| {
+            let mut a = json!({"approval_id": "ap_1", "workspace": "ws_test", "payload_blake3": H, "decision": "allow"});
+            if let Some(x) = nonce {
+                a["nonce"] = json!(x);
+            }
+            a
+        };
+        // As `answer` does it: strip, spend against the card the arguments name, then build the parameters.
+        let act = |mut a: Value, now: Instant| {
+            let nonce = strip(&mut a);
+            n.take(nonce.as_deref(), &answer_bound(&a), now).map_err(|r| r.words().to_string())?;
+            crate::answer::params(&a).ok_or_else(|| "not an answer".to_string())
+        };
+        assert_eq!(act(arg(None), t0 + GUARD), Err(Refused::Missing.words().into()));
+        assert_eq!(act(arg(Some(&other)), t0 + GUARD), Err(Refused::OtherItem.words().into()));
+        assert!(act(arg(Some(&ok)), t0 + GUARD).is_ok());
+        assert_eq!(act(arg(Some(&ok)), t0 + GUARD), Err(Refused::Unknown.words().into()));
+        // A malformed answer still spends the nonce it carried.
+        let fresh = n.issue(card("ap_1", H), None, t0).unwrap();
+        let mut bad = arg(Some(&fresh));
+        bad["decision"] = json!("approve");
+        assert_eq!(act(bad, t0 + GUARD), Err("not an answer".into()));
+        assert_eq!(act(arg(Some(&fresh)), t0 + GUARD), Err(Refused::Unknown.words().into()));
+    }
+}

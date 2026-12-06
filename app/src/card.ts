@@ -96,11 +96,38 @@ export function raisedWords(card: Card): string {
 export const REASON_MAX = 500;
 
 /** What the window sends for an answer: the card's ids, the answer, and for a denial what the operator typed in the reason field. */
-export type AnswerArg = { approval_id: string; workspace: string; payload_blake3: string; decision: Decision; reason?: string };
-export function answerArg(card: Card, decision: Decision, typed: string): AnswerArg {
-  const base = { approval_id: card.approval_id, workspace: card.workspace, payload_blake3: card.payload_blake3, decision };
+export type AnswerArg = { approval_id: string; workspace: string; payload_blake3: string; decision: Decision; reason?: string; nonce?: string };
+/** `nonce`: the card's nonce from the bridge (spec 138b §2.5 H2); the bridge checks it and takes it out before the daemon is asked. */
+export function answerArg(card: Card, decision: Decision, typed: string, nonce?: string | null): AnswerArg {
+  const base: AnswerArg = { approval_id: card.approval_id, workspace: card.workspace, payload_blake3: card.payload_blake3, decision };
   const reason = decision === 'deny' ? typedLine(typed, REASON_MAX) : '';
-  return reason ? { ...base, reason } : base;
+  if (reason) base.reason = reason;
+  if (nonce) base.nonce = nonce;
+  return base;
+}
+
+/** What a nonce is bound to (spec 138b §2.5 H2 item 1): a drawn item's id and the daemon's content hash, or an opened form. */
+export type NonceItem = { id: string; hash: string } | { form: 'lesson' | 'settings' };
+export const nonceItem = (card: Card): NonceItem => ({ id: card.approval_id, hash: card.payload_blake3 });
+
+/**
+ * One card's nonce requests, one at a time and in order (second red-team read of #1029, P2-1). A burst of re-arms (resize events,
+ * focus with visibility) runs as one: a request still queued when a newer one is asked for is skipped, and only the newest request's
+ * answer is applied, so the view never keeps a nonce the bridge has already voided. `cancel` drops whatever is queued or in flight.
+ */
+export class NonceQueue {
+  private chain: Promise<void> = Promise.resolve();
+  private gen = 0;
+  ask(request: () => Promise<string>, apply: (nonce: string | null) => void): void {
+    const mine = ++this.gen;
+    this.chain = this.chain.then(async () => {
+      if (mine !== this.gen) return;
+      let n: string | null = null;
+      try { n = await request(); } catch { n = null; }
+      if (mine === this.gen) apply(n);
+    });
+  }
+  cancel(): void { this.gen++; }
 }
 
 /** When the card was raised: what `observe.state` says, else the time of its `approval.requested` event. */
@@ -196,7 +223,9 @@ export type Outcome =
   | { kind: 'committed'; words: string }
   | { kind: 'refused'; words: string }
   | { kind: 'old-daemon' }
-  | { kind: 'not-connected'; words: string };
+  | { kind: 'not-connected'; words: string }
+  /** The bridge refused the act before the daemon was asked (spec 138b H2: the nonce): nothing was answered, the card stays. */
+  | { kind: 'held'; words: string };
 
 /** What the daemon's reply to an answer means, in words (spec 138a §2.2 item 6). */
 export function outcomeOf(reply: unknown, decision: Decision): Outcome {
@@ -212,6 +241,7 @@ export function refusedOf(e: unknown): Outcome {
   const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
   const text = raw.replace(/^the daemon refused \(-?\d+\): /, '');
   if (/unknown method|is listed under no grant/.test(text)) return { kind: 'old-daemon' };
+  if (/the bridge refused it and asked the daemon nothing/.test(raw)) return { kind: 'held', words: 'Not sent: the card was not on screen long enough, or it changed. Nothing was answered; answer again in a moment.' };
   if (/^not connected to the daemon|closed the connection/.test(raw)) return { kind: 'not-connected', words: 'Not connected to the daemon: nothing was answered.' };
   const by = /already answered by ([^:\s]{1,80}): (\w+)/.exec(text);
   if (by) return by[1] === 'timeout' || by[2] === 'TimedOut' ? { kind: 'refused', words: 'Refused: the card expired.' } : { kind: 'refused', words: `Refused: it was answered elsewhere, by ${by[1]}.` };

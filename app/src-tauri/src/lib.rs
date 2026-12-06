@@ -17,6 +17,7 @@ pub mod key;
 pub mod locate;
 pub mod marks;
 pub mod nap;
+pub mod nonce;
 pub mod sink;
 pub mod start;
 
@@ -79,15 +80,45 @@ fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
 /// sent only when this app proved a paired key that holds `answer`, otherwise the answer is the sentence that says so and the daemon
 /// is not asked. The daemon binds the answer to the card (`Broker::resolve_bound`), so a stale, changed or already answered card is
 /// refused there, whatever is sent.
+///
+/// The act carries the card's nonce (spec 138b §2.5 H2, AC-17): it is taken out of the arguments and spent here, and the daemon is
+/// asked nothing unless it was issued for this card and hash at least 500 ms before and is not past the card's deadline.
 #[tauri::command(async)]
-fn answer(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, arg: Option<Value>) -> Result<Value, String> {
+fn answer(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, arg: Option<Value>) -> Result<Value, String> {
     if !answer::from_main_window(window.label()) {
         return Err("a card is answered from the main window only".into());
     }
-    let Some(params) = answer::params(&arg.unwrap_or(Value::Null)) else {
+    let mut arg = arg.unwrap_or(Value::Null);
+    let presented = nonce::strip(&mut arg);
+    // Spent first, against the card the arguments name: a malformed answer uses its nonce up too.
+    nonces.take(presented.as_deref(), &nonce::answer_bound(&arg), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
+    let Some(params) = answer::params(&arg) else {
         return Err("that is not an answer this app sends, or one of its fields is not of the shape it takes".into());
     };
     bridge.request(Method::ApprovalResolve, params)
+}
+
+/// A nonce for an item the window drew, or a form it opened (spec 138b §2.5 H2): `{id, hash}` or `{form}`. For a card the daemon is
+/// read again and must still hold it with that hash. `rearm`: `guard_rearm`, for an item that already holds one.
+fn issue_nonce(window: &tauri::WebviewWindow, bridge: &Bridge, nonces: &nonce::Nonces, item: Option<Value>, rearm: bool) -> Result<String, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("an item is acted on from the main window only".into());
+    }
+    // The slot's nonce is void before the daemon is read, the 500 ms count from after the read, and only the newest request for a
+    // card issues (`nonce::issue_for`).
+    nonce::issue_for(nonces, &item.unwrap_or(Value::Null), rearm, || bridge.call(Method::ApprovalList, json!({})), &std::time::Instant::now)
+}
+
+/// The nonce for an item when the window draws it (spec 138b §2.5 H2 item 1). The main window only.
+#[tauri::command(async)]
+fn nonce(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, item: Option<Value>) -> Result<String, String> {
+    issue_nonce(&window, &bridge, &nonces, item, false)
+}
+
+/// `guard_rearm {item}` (spec 138b §2.5 H2 item 2): after a layout change, the item's nonce is void and a new one waits its 500 ms.
+#[tauri::command(async)]
+fn guard_rearm(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, item: Option<Value>) -> Result<String, String> {
+    issue_nonce(&window, &bridge, &nonces, item, true)
 }
 
 #[tauri::command]
@@ -444,6 +475,8 @@ pub fn run() {
                 None => Bridge::new(env!("CARGO_PKG_VERSION"), locator),
             };
             app.manage(bridge.clone());
+            // The nonces of drawn items: in this process's memory only (spec 138b §2.5 H2).
+            app.manage(nonce::Nonces::new());
             let sink: Arc<dyn Sink> = Arc::new(Window(app.handle().clone(), Arc::new(nap::Nap::new())));
             let (handle, refreshed) = (app.handle().clone(), bridge.clone());
             std::thread::spawn(move || refresh_loop(handle, refreshed));
@@ -474,7 +507,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, drive, needs, approvals, answer, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, drive, needs, approvals, answer, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }
