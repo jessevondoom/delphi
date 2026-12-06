@@ -83,6 +83,13 @@ fn same_capture(answer: &[u8], original: &str, ts: &str) -> bool {
     echo && capture
 }
 
+/// Is the page an archive lookup is about on a host the operator rejected (`specs/098` §20.9 P1 2)? The lookup goes to the archive, not
+/// to that host, so the fetcher's own check would not see it: the copy of a rejected page is refused before anything is sent.
+fn original_rejected(policy: &FetchPolicy, original: &str) -> bool {
+    let host = Url::parse(original).ok().and_then(|u| u.host_str().map(str::to_string));
+    policy.operator_home.as_deref().zip(host).is_some_and(|(home, h)| crate::operator_sources::fetch_refusal(home, &h).is_some())
+}
+
 /// What a lookup came to. Nothing in it carries text from a page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArchiveOutcome {
@@ -277,7 +284,11 @@ impl Library {
         if !cfg.enabled {
             return RunLookup::Word("archive_off");
         }
+        let policy = &self.guarded(policy);
         let Some(original) = public_original(url) else { return RunLookup::Word("archive_refused") };
+        if original_rejected(policy, &original) {
+            return RunLookup::Word("archive_refused");
+        }
         if Url::parse(&original).map_or(true, |u| u.query().is_some()) || url.contains('?') {
             return RunLookup::Word("archive_refused");
         }
@@ -353,6 +364,10 @@ impl Library {
     /// `id` is the source the copy becomes a version of: the one the caller named, or the one the URL maps to.
     #[allow(clippy::too_many_arguments)]
     async fn capture_archived(&self, policy: &FetchPolicy, cfg: &ArchiveConfig, id: &str, original: &str, existing: Option<Value>, opts: Option<&AddOpts>, budgets: &Budgets) -> ArchiveOutcome {
+        let policy = &self.guarded(policy);
+        if original_rejected(policy, original) {
+            return ArchiveOutcome::Refused(crate::operator_sources::REJECTED);
+        }
         let Some(ask) = lookup_url(&cfg.endpoint, original) else { return ArchiveOutcome::Unavailable("the endpoint is not a URL".into()) };
         let answer = match fetch_catalog(policy, &ask).await {
             Ok(b) => b,

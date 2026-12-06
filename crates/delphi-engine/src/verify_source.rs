@@ -215,7 +215,7 @@ impl Engine {
             return f;
         }
         let trusted = crate::research_setup::lists(&self.ws.dir, &self.ws.home).ok().is_some_and(|l| l.allows_url(url).is_some());
-        (FetchPolicy::default(), trusted)
+        (FetchPolicy::default().with_operator_home(&self.ws.home), trusted)
     }
 
     pub(crate) async fn exec_verify_source(self: &Arc<Self>, sc: &mut SpanCtx, args: &Value) -> Result<tools::ToolResult, EngineError> {

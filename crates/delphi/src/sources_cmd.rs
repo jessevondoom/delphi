@@ -30,7 +30,8 @@ const USAGE: &str = "usage:
   delphi sources cache list [--json] | purge [<id>...] [--older-than <days>] [--home <dir>]
   delphi sources pin|unpin <id> [--home <dir>]   (also `sources cache pin|unpin <id>`)
   delphi sources private list [--json] [--home <dir>]
-  delphi sources private purge [--older-than <days>] [--home <dir>]";
+  delphi sources private purge [--older-than <days>] [--home <dir>]
+  delphi sources trust <host> --kind <kind> | reject <host> | untrust <host> | unblock <host> [--home <dir>]";
 
 /// A line for a terminal: external titles never carry control characters into it.
 fn clean(s: &str, n: usize) -> String {
@@ -121,6 +122,7 @@ pub fn cli(args: &[String], home: &Path) -> i32 {
         Some("bib") => bibliography(&lib, rest),
         Some("acquire") => crate::sources_acquire_cmd::acquire(home, rest),
         Some("reading-list") => crate::sources_acquire_cmd::reading_list(home, rest),
+        Some(w @ ("trust" | "reject" | "untrust" | "unblock")) => crate::sources_trust_cmd::cli(w, rest, home),
         _ => {
             eprintln!("{}", USAGE);
             2

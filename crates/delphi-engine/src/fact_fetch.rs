@@ -47,17 +47,33 @@ pub struct FetchPolicy {
     pub max_redirects: usize,
     /// Tests only: addresses of a fixture server, which may be loopback and plain `http` on any port.
     exempt: HashSet<SocketAddr>,
+    /// The home whose operator list may refuse a host (`specs/098` §20.3 R6): checked before the first request and every redirect hop
+    /// ([`crate::operator_sources::fetch_refusal`]). The default is the home this process installed; `None` only where none was.
+    pub operator_home: Option<std::path::PathBuf>,
 }
 
 impl Default for FetchPolicy {
     fn default() -> Self {
-        FetchPolicy { max_bytes: 2 * 1024 * 1024, timeout: Duration::from_secs(20), connect_timeout: Duration::from_secs(8), max_redirects: 3, exempt: HashSet::new() }
+        FetchPolicy {
+            max_bytes: 2 * 1024 * 1024,
+            timeout: Duration::from_secs(20),
+            connect_timeout: Duration::from_secs(8),
+            max_redirects: 3,
+            exempt: HashSet::new(),
+            operator_home: crate::operator_sources::installed(),
+        }
     }
 }
 
 impl FetchPolicy {
     pub fn with_max_bytes(mut self, n: usize) -> FetchPolicy {
         self.max_bytes = n;
+        self
+    }
+
+    /// Refuse hosts `home`'s operator rejected: what a caller that knows its home sets (the library, a host's run, the validator).
+    pub fn with_operator_home(mut self, home: &std::path::Path) -> FetchPolicy {
+        self.operator_home = Some(home.to_path_buf());
         self
     }
 
@@ -264,6 +280,10 @@ async fn vet(policy: &FetchPolicy, url: &Url) -> Result<(String, Vec<SocketAddr>
         return Err(Refusal::BadUrl("credentials in the url"));
     }
     let host = url.host_str().filter(|h| !h.is_empty()).ok_or(Refusal::BadUrl("no host"))?.to_string();
+    // `specs/098` §20.9 P1 2: the operator's reject is checked live, before the name is even resolved, on every request and hop.
+    if let Some(why) = policy.operator_home.as_deref().and_then(|home| crate::operator_sources::fetch_refusal(home, &host)) {
+        return Err(Refusal::Blocked(why));
+    }
     let port = url.port_or_known_default().ok_or(Refusal::BadUrl("no port"))?;
     if url.scheme() != "https" && url.scheme() != "http" {
         return Err(Refusal::BadUrl("scheme is not https"));
@@ -596,6 +616,48 @@ mod tests {
         }
         assert!(matches!(fetch_snapshot(&policy, "https://user:pw@example.org/").await.unwrap_err().refusal, Refusal::BadUrl(_)));
         assert!(matches!(fetch_snapshot(&policy, "file:///etc/passwd").await.unwrap_err().refusal, Refusal::BadUrl(_)));
+    }
+
+    /// `specs/098` §20.3 R6, §20.9 P1 1-2 (AC 6, AC 10): a host the operator rejected, or one under it, gets no request at all: not the
+    /// first, not a redirect hop, and the check reads the file as it is now. A list that does not parse refuses every source fetch.
+    #[tokio::test]
+    async fn a_host_the_operator_rejected_gets_no_request_first_or_at_a_redirect_hop() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let home = tempfile::tempdir().unwrap();
+        let block = |host: &str| std::fs::write(crate::operator_sources::file(home.path()), format!("[[source]]\nhost = \"{host}\"\nreuse = \"full\"\nblock = true\n")).unwrap();
+        std::fs::create_dir_all(home.path().join("operator")).unwrap();
+        let other_hits = Arc::new(AtomicUsize::new(0));
+        let oh = other_hits.clone();
+        let other = serve(Arc::new(move |_, _| {
+            oh.fetch_add(1, Ordering::SeqCst);
+            html("<p>elsewhere</p>")
+        }));
+        let hits = Arc::new(AtomicUsize::new(0));
+        let h = hits.clone();
+        let addr = serve(Arc::new(move |path, _| {
+            h.fetch_add(1, Ordering::SeqCst);
+            match path {
+                "/away" => response("302 Found", &[("Location", &format!("http://localhost:{}/", other.port()))], b""),
+                _ => html("<title>t</title><p>here</p>"),
+            }
+        }));
+        let policy = policy_for(&[addr, other]).with_operator_home(home.path());
+        block("127.0.0.1");
+        let e = fetch_snapshot(&policy, &format!("http://{}/", addr)).await.unwrap_err();
+        assert_eq!(e.refusal, Refusal::Blocked(crate::operator_sources::REJECTED));
+        assert_eq!(hits.load(Ordering::SeqCst), 0, "nothing was sent");
+        // The reject is read live: lifted, the same policy fetches; a redirect to a rejected host ends before its request.
+        block("localhost");
+        fetch_snapshot(&policy, &format!("http://{}/", addr)).await.unwrap();
+        let e = fetch_snapshot(&policy, &format!("http://{}/away", addr)).await.unwrap_err();
+        assert_eq!(e.refusal, Refusal::Blocked(crate::operator_sources::REJECTED), "{:?}", e.refusal);
+        assert_eq!(other_hits.load(Ordering::SeqCst), 0);
+        std::fs::write(crate::operator_sources::file(home.path()), "[[source]\nnot toml").unwrap();
+        let before = hits.load(Ordering::SeqCst);
+        assert_eq!(fetch_snapshot(&policy, &format!("http://{}/", addr)).await.unwrap_err().refusal, Refusal::Blocked(crate::operator_sources::UNREADABLE));
+        assert_eq!(hits.load(Ordering::SeqCst), before);
+        // A policy with no home (a test's, or a process that installed none) is not affected by any home's list.
+        fetch_snapshot(&policy_for(&[addr]), &format!("http://{}/", addr)).await.unwrap();
     }
 
     #[tokio::test]
