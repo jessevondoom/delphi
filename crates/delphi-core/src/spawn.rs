@@ -29,6 +29,9 @@ pub const LAUNCH_WAIT: Duration = Duration::from_secs(5);
 /// How long a start attempt may take to become ready, and how long its secret is good for (`specs/137` §4.2 item 4). Longer than
 /// [`READY_TIMEOUT`]: a service manager adds its own start-up.
 pub const START_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a start waits for a daemon that was told to stop to let go of the workspace lock. It closes its sockets first and exits
+/// only after it has ended a running apply and removed its files, so for a moment no daemon answers and the lock is still held.
+pub const RELEASE_WAIT: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct Layout {
@@ -106,6 +109,57 @@ fn flock(file: &File, op: libc::c_int) -> io::Result<()> {
     } else {
         Err(io::Error::last_os_error())
     }
+}
+
+/// Is the workspace lock free, that is, does no daemon process hold it? A probe only: when it is free it is let go again at once.
+/// A missing lock file is free; nothing is created.
+pub fn workspace_lock_free(l: &Layout) -> io::Result<bool> {
+    let f = match OpenOptions::new().read(true).write(true).open(&l.lock) {
+        Ok(f) => f,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(e),
+    };
+    match flock(&f, libc::LOCK_EX | libc::LOCK_NB) {
+        Ok(()) => Ok(true),
+        Err(e) if e.raw_os_error() == Some(libc::EWOULDBLOCK) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// What [`wait_lock_released`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Released {
+    /// No process holds the workspace lock.
+    Free,
+    /// A daemon answers on the socket (one started meanwhile).
+    Answering,
+    /// Something still held the lock at the deadline and no daemon answered.
+    Held,
+}
+
+/// Wait until a daemon that was told to stop has let go of the workspace lock (`specs/146` C2: a restart started its new daemon while
+/// the old one, its sockets already closed, still held the lock, and the new one exited 4), or until a daemon answers, or `deadline`.
+pub fn wait_lock_released(l: &Layout, deadline: Instant) -> io::Result<Released> {
+    loop {
+        if workspace_lock_free(l)? {
+            return Ok(Released::Free);
+        }
+        if Client::connect(&l.sock).is_ok() {
+            return Ok(Released::Answering);
+        }
+        if Instant::now() >= deadline {
+            return Ok(Released::Held);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// The words for a lock that stayed held with no daemon answering.
+fn lock_held_error(l: &Layout, waited: Duration) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        format!("a daemon process still holds this workspace's lock ({}) after {} s but answers on no socket: it is still shutting down, or it hangs. Nothing was started; try again, or stop that process", l.lock.display(), waited.as_secs()),
+    )
 }
 
 fn clear_cloexec(fd: RawFd) {
@@ -309,6 +363,16 @@ fn start_inner(opts: &SpawnOptions, launcher: &[(String, String)], want: Want, b
     // A daemon may have become ready between the first connect and taking the lock.
     if Client::connect(&l.sock).is_ok() {
         return Ok(Start::Running);
+    }
+    // A daemon that was just told to stop (a restart, a release replaced) closes its sockets before it exits and lets go of the
+    // workspace lock: a daemon started in that gap finds the lock taken and exits 4. Wait for the lock first, under the start lock.
+    match wait_lock_released(&l, Instant::now() + RELEASE_WAIT)? {
+        Released::Free => {}
+        Released::Answering => return Ok(Start::Running),
+        Released::Held => {
+            crate::elog::error("daemon", "lock_still_held", "a stopping daemon still held the workspace lock and answered on no socket", json!({"phase": "launch", "kind": "timeout"}));
+            return Err(lock_held_error(&l, RELEASE_WAIT).into());
+        }
     }
     let (id, secret) = crate::handoff::new_attempt()?;
     let env = crate::daemon_env::for_workspace(opts.workspace, launcher);

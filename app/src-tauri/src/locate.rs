@@ -600,6 +600,9 @@ pub struct Workspace {
     pub version: Option<String>,
     /// Approvals, agents waiting on the operator and escalations; `None` when the daemon was not asked or is not running.
     pub needs_you: Option<u32>,
+    /// Agents running, from the summary (spec 138b H4, OD-5: Stop on a workspace the window is not attached to confirms once with
+    /// this count when it is not 0); `None` when the daemon was not asked or is not running.
+    pub running: Option<u32>,
     pub started_from: Option<String>,
     pub pid: Option<u64>,
     pub selector: Option<String>,
@@ -678,6 +681,7 @@ pub fn workspaces_from(home: &Path, default_home: Option<&Path>, uid: u32, found
             path,
             version: (!f.version.is_empty()).then(|| f.version.clone()),
             needs_you: if f.state == State::Running { summary.map(needs) } else { None },
+            running: if f.state == State::Running { summary.map(|s| s.running) } else { None },
             started_from: (f.state != State::Older).then(|| f.started_from.clone()),
             pid: (f.pid != 0).then_some(f.pid),
             command: command(&selector),
@@ -689,7 +693,7 @@ pub fn workspaces_from(home: &Path, default_home: Option<&Path>, uid: u32, found
         let unread = cut.contains(&hash);
         cut_shown += unread as usize;
         let selector = selector(&name, true, home, default_home);
-        out.push(Workspace { hash, name, state: if unread { "not checked" } else { "not running" }, path: path.to_string_lossy().into_owned(), version: None, needs_you: None, started_from: None, pid: None, command: command(&selector), selector });
+        out.push(Workspace { hash, name, state: if unread { "not checked" } else { "not running" }, path: path.to_string_lossy().into_owned(), version: None, needs_you: None, running: None, started_from: None, pid: None, command: command(&selector), selector });
     }
     out.sort_by(|a, b| {
         let rank = |w: &Workspace| WORKSPACE_STATES.iter().position(|s| *s == w.state).unwrap_or(WORKSPACE_STATES.len());

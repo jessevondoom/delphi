@@ -414,7 +414,9 @@ test('spec 138b AC-14 the confirmation and the outcome are the app\'s words; an 
   assert.ok(!drawSource(c, { armed: false }).includes('data-kind="stale"'));
   assert.match(html, /<button type="button" class="btn">Reject<\/button>/, 'the card can still be finished');
   // The daemon's other refusals, by shape.
-  assert.equal(sourceRefusedOf(new Error('the daemon refused (-32004): no outstanding decision `raised:rd_001` (a card is answered once)')).kind, 'refused');
+  for (const e of ['the daemon refused (-32004): no outstanding decision `raised:rd_001` (a card is answered once)', 'the daemon refused (-32004): no outstanding decision `raised:rd_001` in mission `m-research-1` (a card is answered once)']) {
+    assert.match((sourceRefusedOf(new Error(e)) as { words: string }).words, /no longer waiting/, e);
+  }
   assert.match((sourceRefusedOf(new Error('the daemon refused (-32602): the card changed since it was shown; open it again')) as { words: string }).words, /counts changed/);
   assert.equal(sourceRefusedOf(new Error('the act came too soon after the item was drawn: the bridge refused it and asked the daemon nothing')).kind, 'held');
   // Without the `answer` grant, or against an older daemon, no button: the sentence that says why.

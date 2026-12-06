@@ -383,6 +383,39 @@ impl Bridge {
         Ok(())
     }
 
+    /// Stop on a workspace this window is not attached to (spec 138b §2.5 H4, AC-19): a running daemon of the last list, named by
+    /// its hash. A short-lived connection to that daemon's app socket proves the home's key with a plain `app.hello` (no `driver`, so
+    /// no seat is claimed), sends `app.daemon_stop {}` and nothing else, and is closed when this returns. Refused, with nothing sent,
+    /// for a hash not in the list, a daemon that is not running, the one this window is attached to (its Stop workspace is on the
+    /// session it has), with no key, and when the key does not hold `control` there (the grants that daemon's hello gave). The
+    /// confirmation naming the running tasks (OD-5) is the window's, before this is called. Not a bound act (§3: stops or narrows),
+    /// so no nonce; the daemon reads the key's grants again at the call.
+    pub fn stop_elsewhere(&self, hash: &str) -> Result<Value, String> {
+        let found = self.listed.lock().unwrap().iter().find(|f| f.hash == hash).cloned().ok_or("that is not a workspace in the list this window was given")?;
+        if found.state != locate::State::Running || !found.answers {
+            return Err("that workspace's daemon is not running".into());
+        }
+        if self.current().as_deref() == Some(hash) {
+            return Err("this window is attached to that workspace: use Stop workspace".into());
+        }
+        let key = self.home_key().ok_or(NOT_PAIRED_TO_ASK)?;
+        let (mut c, hello) = Client::attach_app(&found.app_socket, &self.version, &key).map_err(|e| format!("that workspace's daemon did not take this app's key ({e})"))?;
+        if !hello.grants.iter().any(|g| g == "control") {
+            return Err(format!("this app's key does not hold `control` there: `delphi app grant {} control` in a terminal gives it", key.name));
+        }
+        c.set_read_timeout(Some(CALL_TIMEOUT));
+        c.call(Method::DaemonStop, json!({})).map_err(|e| e.to_string())
+        // `c` is dropped here: the connection closes.
+    }
+
+    /// The home's key: the one this window loaded, or the store's. `None` when there is none, or it could not be read.
+    fn home_key(&self) -> Option<AppKey> {
+        if let Some(Ok(Some(k))) = self.key.lock().unwrap().clone() {
+            return Some(k);
+        }
+        self.keys.as_deref()?.load().ok().flatten()
+    }
+
     pub fn stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
     }
@@ -1901,5 +1934,71 @@ mod tests {
         assert_ne!(app2.claims()[0]["instance"], app.claims()[0]["instance"]);
         assert_ne!(other.instance, bridge.instance);
         other.stop();
+    }
+
+    // ── Spec 138b H4: Stop on a workspace the window is not attached to. ─────────────────────────────────────────────────────
+
+    /// A running daemon of the list, as `daemons` would find it, whose app socket is `app`.
+    fn running_at(hash: &str, app: &Path) -> Found {
+        Found {
+            hash: hash.into(), state: locate::State::Running, answers: true, workspace_name: "other".into(), workspace: "/w/other".into(), home: String::new(), version: String::new(),
+            pid: 1, started: String::new(), narrator_socket: app.with_extension("narrator"), app_socket: app.to_path_buf(), summary: None, update_available: None, restart_pending: false, started_from: "launchd".into(),
+        }
+    }
+
+    /// Spec 138b AC-19: Stop on a running workspace the window is not attached to opens one connection to that daemon's app socket,
+    /// proves the home's key with a hello that carries no `driver` (no seat is claimed), sends `app.daemon_stop {}` and nothing else,
+    /// and closes it. A hash not in the list, one that is not running, the attached one, no key, and a key without `control` there are
+    /// refused with nothing sent.
+    #[test]
+    fn spec_138b_ac_19_stop_elsewhere_sends_daemon_stop_only_and_claims_no_seat() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, asock) = (t.path().join("home"), t.path().join("other-a.sock"));
+        key::FileStore::under(&home).save(&AppKey::new(PAIRED_NAME, [9u8; 32]).unwrap()).unwrap();
+        let app = seat_socket(&asock);
+        let bridge = Bridge::with_keys("9.9.9", Box::new(|| None), Box::new(key::FileStore::under(&home)));
+        let (other, attached, gone) = ("eeeeeeeeeeee", "ffffffffffff", "dddddddddddd");
+        let mut stopped = running_at(gone, &t.path().join("gone.sock"));
+        stopped.state = locate::State::Stopped;
+        stopped.answers = false;
+
+        // Before any list, nothing is reached.
+        assert!(bridge.stop_elsewhere(other).is_err());
+        *bridge.listed.lock().unwrap() = vec![running_at(other, &asock), running_at(attached, &asock), stopped];
+        *bridge.current.lock().unwrap() = Some(PathBuf::from(format!("/run/{attached}.narrator.sock")));
+        for refused in ["aaaaaaaaaaaa", "../etc/passwd", "", gone, attached] {
+            assert!(bridge.stop_elsewhere(refused).is_err(), "{refused}");
+        }
+        assert!(app.seen.lock().unwrap().is_empty(), "a refused stop opens no connection");
+
+        // The stop: one hello without `driver`, then `app.daemon_stop` with nothing in it; no seat is held after it.
+        assert_eq!(bridge.stop_elsewhere(other).unwrap(), json!({"echo": "app.daemon_stop"}));
+        let seen = app.seen.lock().unwrap().clone();
+        assert_eq!(seen.iter().map(|r| r["method"].as_str().unwrap()).collect::<Vec<_>>(), ["app.hello", "app.daemon_stop"]);
+        assert!(seen[0]["params"].get("driver").is_none(), "{seen:?}");
+        assert_eq!(seen[1]["params"], json!({}));
+        assert!(app.claims().is_empty() && app.state.lock().unwrap().holder.is_none());
+        // The connection is closed once the stop is answered: the daemon's side reads its end.
+        let (_, stream) = app.state.lock().unwrap().streams.remove(0);
+        // macOS refuses a socket option (EINVAL) once the other end has gone, which is itself the sign; the read below must then end.
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut rest = String::new();
+        assert_eq!(std::io::Read::read_to_string(&mut &stream, &mut rest).unwrap(), 0, "{rest}");
+        // Nothing of this touched the window's own session: no calls connection, no seat, still attached to the same daemon.
+        assert!(bridge.calls.lock().unwrap().is_none() && bridge.conn().seat.is_none());
+        assert_eq!(bridge.current().as_deref(), Some(attached));
+
+        // A key without `control` at that daemon: the hello is made, and nothing after it.
+        let (lsock, seed) = (t.path().join("low-a.sock"), [9u8; 32]);
+        let low = app_socket(&lsock, None, vec![(PAIRED_NAME.to_string(), key::public_hex(&seed))]);
+        *bridge.listed.lock().unwrap() = vec![running_at(other, &lsock)];
+        assert!(bridge.stop_elsewhere(other).unwrap_err().contains("does not hold `control`"));
+        assert_eq!(methods(&low.seen), ["app.hello"]);
+
+        // No key in the home: refused before any connection.
+        let bare = Bridge::with_keys("9.9.9", Box::new(|| None), Box::new(key::FileStore::under(&t.path().join("empty"))));
+        *bare.listed.lock().unwrap() = vec![running_at(other, &lsock)];
+        assert_eq!(bare.stop_elsewhere(other).unwrap_err(), NOT_PAIRED_TO_ASK);
+        assert_eq!(methods(&low.seen), ["app.hello"]);
     }
 }

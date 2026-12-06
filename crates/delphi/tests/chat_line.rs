@@ -649,6 +649,44 @@ fn spec_146_ac_8_chat_reattaches_after_a_daemon_restart() {
     let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
 }
 
+/// Spec 146 C2 (the flake in AC-8): a daemon told to stop closes its sockets before its process exits and lets go of the workspace
+/// lock. A start in that gap used to launch a daemon that found the lock taken and exited 4. Here the test holds the lock, as the
+/// stopping daemon would, with no socket answering: the start waits for it and then starts; a lock that stays held is a clear error.
+#[test]
+fn spec_146_c2_a_start_waits_for_a_stopping_daemon_to_release_the_workspace_lock() {
+    use std::os::unix::io::AsRawFd;
+    let e = setup(vec![reply_text("unused")], 60);
+    let l = delphi_core::spawn::layout(&e.home, &e.ws).unwrap();
+    std::fs::create_dir_all(&l.run_dir).unwrap();
+    let hold = || {
+        let f = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&l.lock).unwrap();
+        assert_eq!(unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
+        f
+    };
+    // Released 800 ms after the start begins: the start waits, then starts the new daemon.
+    let held = hold();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(800));
+        drop(held);
+    });
+    let began = Instant::now();
+    let (code, said) = on_a_terminal(&e.home, &["daemon", "start", "--workspace", "line"]);
+    release.join().unwrap();
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("daemon started") && began.elapsed() >= Duration::from_millis(800), "{said}");
+    let (code, said) = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+    assert_eq!(code, 0, "{said}");
+    let probe = std::fs::OpenOptions::new().read(true).write(true).open(&l.lock).unwrap();
+    assert_eq!(unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0, "`daemon stop` returns once the lock is let go: {said}");
+    drop(probe);
+    // Never released: after the bounded wait the start says why, and nothing was started.
+    let _held = hold();
+    let (code, said) = on_a_terminal(&e.home, &["daemon", "start", "--workspace", "line"]);
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("still holds this workspace's lock") && said.contains("Nothing was started"), "{said}");
+    assert!(delphi_core::client::Client::connect(&l.sock).is_err());
+}
+
 // ── Spec 146 O1: bare `delphi` opens the app ─────────────────────────────────
 
 /// A stand-in app at `dir/name`, which only its owner can change (as `delphi app` requires of the program it hands a ticket to).

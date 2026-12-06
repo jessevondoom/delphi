@@ -380,7 +380,7 @@ export function sourceOutcomeOf(reply: unknown, card: SourceCard, choice: Source
  * these words, such as text an agent wrote, is not taken for it. */
 const SOURCE_REFUSALS = {
   recorded: /^this card was already answered `(trust|reject|not_now)`(?: as `(standards|government|journal|encyclopedia|documentation|news)`)?; only that answer can finish it$/,
-  gone: /^no outstanding decision `raised:[A-Za-z0-9_-]{1,64}` \(a card is answered once\)$/,
+  gone: /^no outstanding decision `raised:[A-Za-z0-9_-]{1,64}`(?: in mission `[a-z0-9][a-z0-9-]{0,63}`)? \(a card is answered once\)$/,
   changed: /^the card changed since it was shown; open it again$/,
   shape: /^(?:`trust` needs a `kind`, one of [a-z, ]{1,120}|`kind` goes with `trust` only|a source card's `decision` is trust, reject or not_now|this answer is a source card's; the card is not one)$/,
 };

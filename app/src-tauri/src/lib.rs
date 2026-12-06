@@ -269,6 +269,18 @@ fn start_workspace(bridge: State<'_, Arc<Bridge>>, hash: String) -> Result<Strin
     said
 }
 
+/// Stop on a running workspace this window is not attached to (spec 138b §2.5 H4, AC-19): the window names the row by its hash;
+/// the bridge opens a short-lived connection to that daemon with the home's key, sends `app.daemon_stop {}` only, claims no seat and
+/// closes it (`Bridge::stop_elsewhere`). The `main` window only, as every control is. The one confirmation, naming the running
+/// tasks when the row's summary shows any (OD-5), is the window's, before this.
+#[tauri::command(async)]
+fn stop_elsewhere(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, hash: String) -> Result<Value, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("work is stopped from the main window only".into());
+    }
+    bridge.stop_elsewhere(&hash)
+}
+
 /// Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2): the bridge attaches to it again. Any other
 /// hash is refused and nothing changes.
 #[tauri::command(async)]
@@ -522,7 +534,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, answer, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, answer, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

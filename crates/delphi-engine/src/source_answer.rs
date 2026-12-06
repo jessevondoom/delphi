@@ -27,6 +27,13 @@ pub(crate) static ANSWER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new
 /// since every `app.approval_resolve` parameter is a string).
 pub const SOURCE_CHOICES: [&str; 3] = ["trust", "reject", "not_now"];
 
+/// The refusal for a second, different answer to an interrupted card. It names the recorded choice and, for `trust`, its kind
+/// ("already answered `trust` as `journal`"), the form the app parses to show what was recorded.
+fn answered_already(was: &str, kind: Option<&str>) -> String {
+    let as_kind = kind.map(|k| format!(" as `{k}`")).unwrap_or_default();
+    format!("this card was already answered `{was}`{as_kind}; only that answer can finish it")
+}
+
 impl EngineService {
     /// `app.approval_resolve` for a raised `source` card: `approval_id` (`raised:<id>`), `mission_id`, `payload_blake3`, `decision`
     /// (one of [`SOURCE_CHOICES`]) and, with `trust` only, `kind` from the closed list (028 §10.3), never defaulted.
@@ -46,6 +53,12 @@ impl EngineService {
             _ => {}
         }
         let _one = ANSWER.lock().await;
+        // The card's mission comes from the daemon's own record of the card, never from the request alone: an id for a mission that
+        // does not hold this card is refused before any mission is opened, so an answer cannot create one.
+        let state = crate::source_triage::State::load(&self.engine.ws.dir);
+        if !state.hosts.values().any(|seen| matches!(&seen.card, Some((c, m, _)) if c == id && m == mission)) {
+            return Err(err(code::NOT_FOUND, format!("no outstanding decision `raised:{id}` in mission `{mission}` (a card is answered once)")));
+        }
         let m = self.mission(Some(mission)).await?;
         let events = m.replay().map_err(|e| err(-32000, e.to_string()))?;
         let Some(rec) = crate::decision_raised::fold(&events).into_iter().find(|r| r.id == id && r.resolved.is_none()) else {
@@ -64,7 +77,7 @@ impl EngineService {
         // may finish it (`specs/098` §20.9 P1 3).
         if let Some((was, was_kind)) = crate::operator_sources::recorded_for_card(&self.engine.ws.home, &format!("raised:{id}")) {
             if was != choice || was_kind.as_deref() != kind {
-                return bad(&format!("this card was already answered `{was}`; only that answer can finish it"));
+                return bad(&answered_already(&was, was_kind.as_deref()));
             }
         }
         let change = match (choice, kind) {
@@ -126,5 +139,14 @@ impl EngineService {
     /// `sources.blocked`: the hosts the operator rejected, ASCII, each covering its subdomains; what the app marks links with.
     pub(crate) fn sources_blocked(&self) -> RpcOutcome {
         crate::operator_sources::blocked_hosts(&self.engine.ws.home).map(|hosts| json!({"hosts": hosts, "covers_subdomains": true})).map_err(|e| err(-32000, e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_refusal_names_the_recorded_choice_and_its_kind() {
+        assert_eq!(super::answered_already("trust", Some("journal")), "this card was already answered `trust` as `journal`; only that answer can finish it");
+        assert_eq!(super::answered_already("reject", None), "this card was already answered `reject`; only that answer can finish it");
     }
 }
