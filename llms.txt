@@ -42,6 +42,7 @@ Start with the README, then the guides. The specs are the design and say, in a `
 - [source-meta.schema.json](schemas/source-meta.schema.json): `meta.json` of a bundle source
 - [event-envelope.schema.json](schemas/event-envelope.schema.json): mission event log lines and `delphi run --jsonl`
 - [handoff-envelope.schema.json](schemas/handoff-envelope.schema.json): handoffs between agents
+- [messenger-envelope.schema.json](schemas/messenger-envelope.schema.json): the envelope every message between agents travels in (spec 001 §6E)
 - [research-result.schema.json](schemas/research-result.schema.json): what a host agent gets back from research
 - [prompt-log.schema.json](schemas/prompt-log.schema.json): one entry of the artifact prompt log (spec 070)
 - [seat-receipt.schema.json](schemas/seat-receipt.schema.json): payload of a `seat.receipt` event (spec 091)

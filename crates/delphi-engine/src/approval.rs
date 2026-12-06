@@ -73,44 +73,10 @@ impl Tier {
     }
 }
 
-/// Compact JSON with every object's keys sorted, whatever order the map held them in.
-fn canonical_json(v: &Value, out: &mut String) {
-    match v {
-        Value::Object(m) => {
-            let mut keys: Vec<&String> = m.keys().collect();
-            keys.sort();
-            out.push('{');
-            for (i, k) in keys.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                out.push_str(&serde_json::to_string(k).expect("string serializes"));
-                out.push(':');
-                canonical_json(&m[k.as_str()], out);
-            }
-            out.push('}');
-        }
-        Value::Array(a) => {
-            out.push('[');
-            for (i, x) in a.iter().enumerate() {
-                if i > 0 {
-                    out.push(',');
-                }
-                canonical_json(x, out);
-            }
-            out.push(']');
-        }
-        other => out.push_str(&serde_json::to_string(other).expect("scalar serializes")),
-    }
-}
-
 /// `blake3` of the canonical JSON of the payload shown on the card. Canonical means sorted keys and no
-/// whitespace, so the same payload hashes the same wherever and however it was built or reloaded.
-pub fn payload_blake3(payload: &Value) -> String {
-    let mut s = String::new();
-    canonical_json(payload, &mut s);
-    blake3::hash(s.as_bytes()).to_hex().to_string()
-}
+/// whitespace, so the same payload hashes the same wherever and however it was built or reloaded. It lives in
+/// `delphi_core::canonical` so the messenger envelope (`specs/001` §6E.2 item 2) binds its content by the same function.
+pub use delphi_core::canonical::payload_blake3;
 
 /// The id a card names its workspace by (`specs/137` AC-20): `ws_` and 16 hex of the blake3 of the workspace's
 /// canonical path. Stable across daemon restarts; the path itself never goes into a card, so a relay message does not
