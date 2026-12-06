@@ -268,43 +268,43 @@
     },
     {
       "level": 3,
-      "line": 660,
+      "line": 663,
       "number": "20.4",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 673,
+      "line": 676,
       "number": "20.5",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 685,
+      "line": 688,
       "number": "20.6",
       "title": "Slices (one pull request each; none before approval)"
     },
     {
       "level": 3,
-      "line": 708,
+      "line": 711,
       "number": "20.7",
       "title": "Acceptance criteria and measures"
     },
     {
       "level": 3,
-      "line": 732,
+      "line": 735,
       "number": "20.8",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 755,
+      "line": 758,
       "number": "20.9",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 823,
+      "line": 826,
       "number": "20.10",
       "title": "Scope added: D1 and D2 (operator, 2026-12-05)"
     }
@@ -312,7 +312,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md",
-    "sha256": "557cd94cac895bcfe6ba6083d3c83d3bc5747b1bdec77cac0ecf578723aa5922"
+    "sha256": "1ba016bf0d336b74724623eae7d6c6c077a37ab49d1f7dde01e1d85bcc0daff9"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +325,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-10 (\"approve spec 098\"): the text as written. OD-1 to OD-6 and OD-8 to OD-11 of section 14 take their recommendations. OD-7 (inside fetch) was decided by the operator the same day (\"7a yes, 7b off\"): 7a is approved, 7b is off and not built. A review with a completed red-team Round 2 (section 17) was not run before approval. The text takes effect when this pull request merges."
     },
-    "sha256": "557cd94cac895bcfe6ba6083d3c83d3bc5747b1bdec77cac0ecf578723aa5922",
+    "sha256": "1ba016bf0d336b74724623eae7d6c6c077a37ab49d1f7dde01e1d85bcc0daff9",
     "word": "approved"
   },
   "spec": {
