@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from './bridge.ts';
 import { drawDiagram, isMermaid, type Drawn } from './diagram.ts';
 import { anchorOf, pieces } from './ency.ts';
-import { escapeHidden } from './inert.ts';
+import { addressShown, escapeHidden, hostShown } from './inert.ts';
 import { isWeb, parse, plain, resolvePath, type Block, type Inline } from './md.ts';
 
 /** Where a piece of Markdown came from, so its links and pictures can be followed. Without it they are shown, not followed. */
@@ -183,11 +183,16 @@ function Link({ href, ctx, children }: { href: string; ctx: RichContext; childre
   const page = /^page:([a-z0-9]+(?:-[a-z0-9]+)*)$/.exec(href)?.[1];
   if (page && ctx.openPage) { act = () => ctx.openPage!(page); hint = `the topic page ${page}`; }
   else if (ctx.anchors && /^#[^\s#]+$/.test(href)) { act = () => toSection(href.slice(1)); hint = 'a section of this page'; }
-  else if (isWeb(href) && ctx.bridge?.openUrl) { act = () => void ctx.bridge!.openUrl!(href).catch(() => {}); hint = 'opens in your browser'; }
+  else if (isWeb(href) && ctx.bridge?.openUrl) { act = () => void ctx.bridge!.openUrl!(href).catch(() => {}); hint = `opens in your browser: ${addressShown(href)}`; }
   else if (path && isDocument(path) && ctx.openDoc) { act = () => ctx.openDoc!(path); hint = path; }
   else if (path && ctx.bridge?.open) { act = () => void ctx.bridge!.open!(path).catch(() => {}); hint = `${path} (opens outside)`; }
-  if (!act) return <span className="md-ref" title={href}>{children}</span>;
-  return <button type="button" className="md-link" title={hint} onClick={act}>{children}</button>;
+  // Spec 138b H1: an outside link names its host in the open, beside the link, so the words of a link cannot hide where it goes;
+  // an address holding anything outside ASCII is shown whole, each such code point named (`gі[U+0456]thub.com`, `．[U+FF0E]`),
+  // so a look-alike cannot pass for the address it imitates.
+  const odd = addressShown(href) !== escapeHidden(href);
+  const where = odd ? <span className="md-addr"> (address: {addressShown(href)})</span> : isWeb(href) && hostShown(href) ? <span className="md-addr"> ({hostShown(href)})</span> : null;
+  if (!act) return <><span className="md-ref" title={addressShown(href)}>{children}</span>{where}</>;
+  return <><button type="button" className="md-link" title={hint} onClick={act}>{children}</button>{where}</>;
 }
 
 function Spans({ c, ctx }: { c: Inline[]; ctx: RichContext }) {

@@ -22,11 +22,13 @@ const FOLD_AT = 600;
 /** An agent's words, drawn as Markdown. A long reply shows its start, with a button for the rest. */
 function Said({ text, bridge }: { text: string; bridge: Bridge | null }) {
   const [open, setOpen] = useState(false);
-  if (text.length <= FOLD_AT) return <div className="said"><Rich text={text} ctx={{ bridge }} /></div>;
+  // Counted and cut by code point, as a card's field is (spec 138b H1): a cut never splits a character in two.
+  const chars = Array.from(text);
+  if (chars.length <= FOLD_AT) return <div className="said"><Rich text={text} ctx={{ bridge }} /></div>;
   return (
     <>
-      <div className="said"><Rich text={open ? text : text.slice(0, FOLD_AT).trimEnd() + '…'} ctx={{ bridge }} /></div>
-      <button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : `Show all (${text.length.toLocaleString('en')} characters)`}</button>
+      <div className="said"><Rich text={open ? text : chars.slice(0, FOLD_AT).join('').trimEnd() + '…'} ctx={{ bridge }} /></div>
+      <button type="button" className="btn small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : `Show all (${chars.length.toLocaleString('en')} characters)`}</button>
     </>
   );
 }

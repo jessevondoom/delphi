@@ -400,9 +400,43 @@ pub fn web_address(url: &str) -> bool {
     url.len() <= 2048 && rest.is_some_and(|r| r.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())) && !url.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '`' | '\\' | '<' | '>'))
 }
 
+/// Spec 138b H1 (AC-16): whether the window may go to `url`. Only the app's own origin: `tauri://localhost`, on Windows and
+/// Android the `http(s)://tauri.localhost` form Tauri serves it from there, and in a development run the dev server the
+/// configuration names. Anything else, a web page or a `javascript:`, `file:`, `data:` or `about:` address included, is refused;
+/// an outside page opens only through `open_url`, in the system's browser.
+pub fn own_origin(url: &tauri::Url, dev: Option<&tauri::Url>) -> bool {
+    origin_allowed(url, dev, cfg!(any(windows, target_os = "android")))
+}
+
+/// [`own_origin`], with whether this platform serves the app from `http(s)://tauri.localhost` (`localhost_form`) named.
+fn origin_allowed(url: &tauri::Url, dev: Option<&tauri::Url>, localhost_form: bool) -> bool {
+    if !url.username().is_empty() || url.password().is_some() {
+        return false;
+    }
+    let host = url.host_str();
+    let same = |d: &tauri::Url| d.scheme() == url.scheme() && d.host_str() == host && d.port_or_known_default() == url.port_or_known_default();
+    (url.scheme() == "tauri" && host == Some("localhost") && url.port().is_none())
+        || (localhost_form && matches!(url.scheme(), "http" | "https") && host == Some("tauri.localhost") && url.port().is_none())
+        || dev.is_some_and(same)
+}
+
+/// The `main` window, built here rather than by the configuration (`"create": false`) so that it carries the navigation guard: it
+/// stays on the app's own origin ([`own_origin`]) and opens no other window (spec 138b H1 item 2).
+fn main_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let conf = app.config().app.windows.iter().find(|w| w.label == answer::MAIN_WINDOW).cloned().ok_or("the main window is not configured")?;
+    let dev = if tauri::is_dev() { app.config().build.dev_url.clone() } else { None };
+    tauri::WebviewWindowBuilder::from_config(app.handle(), &conf)?
+        .on_navigation(move |url| own_origin(url, dev.as_ref()))
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .build()?;
+    Ok(())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
+            // The guarded window first, so the bridge's first notification has a window to reach.
+            main_window(app)?;
             let locator: bridge::Locator = Box::new(|| locate::locate().map(|l| (l.info, l.narrator)));
             // The key is kept per Delphi home (spec 120 §2 item 4): the keychain on macOS, a file only the operator reads elsewhere.
             let bridge = match locate::delphi_home() {
@@ -447,7 +481,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{badge_for, reduce_motion, title_for, web_address};
+    use super::{badge_for, origin_allowed, own_origin, reduce_motion, title_for, web_address};
     use crate::locate::{self, Found, NeedsYou, State, WorkspaceList};
     use serde_json::json;
 
@@ -491,6 +525,42 @@ mod tests {
         assert!(!reduce_motion(env(&[])));
         assert!(!reduce_motion(env(&[("DELPHI_REDUCE_MOTION", "0")])));
         assert!(!reduce_motion(env(&[("DELPHI_REDUCE_MOTION", ""), ("NO_COLOR", "")])));
+    }
+
+    /// Spec 138b AC-16: the window stays on the app's own origin and opens no other window; an outside page goes to the browser.
+    #[test]
+    fn spec_138b_ac_16_navigation_away_and_new_windows_are_refused() {
+        let url = |s: &str| tauri::Url::parse(s).unwrap();
+        let dev = url("http://localhost:5199");
+        for ok in ["tauri://localhost", "tauri://localhost/index.html#/work"] {
+            assert!(own_origin(&url(ok), None), "{ok}");
+        }
+        // `http(s)://tauri.localhost` is the app's own origin only where Tauri serves it from there (red-team P2 #4).
+        for form in ["http://tauri.localhost/", "https://tauri.localhost/assets/x.js"] {
+            assert!(origin_allowed(&url(form), None, true), "{form}");
+            assert!(!origin_allowed(&url(form), None, false), "{form}");
+            assert_eq!(own_origin(&url(form), None), cfg!(any(windows, target_os = "android")), "{form}");
+        }
+        assert!(own_origin(&url("http://localhost:5199/src/main.tsx"), Some(&dev)), "the dev server, in a development run");
+        for bad in [
+            "https://example.com", "http://localhost:5199/", "http://localhost:5200/", "https://tauri.localhost.example.com/", "http://tauri.localhost:8080/",
+            "tauri://example.com", "tauri://localhost:1/", "https://user@tauri.localhost/", "javascript:alert(1)", "file:///etc/hosts", "data:text/html,<b>x</b>",
+            "about:blank", "blob:tauri://localhost/1", "ipc://localhost/answer",
+        ] {
+            assert!(!origin_allowed(&url(bad), None, true), "{bad}");
+        }
+        assert!(!own_origin(&url("http://localhost:5200/"), Some(&dev)) && !own_origin(&url("https://localhost:5199/"), Some(&dev)));
+        // The window is built with the guard and a refusal of every new window, first; the configuration does not build it unguarded.
+        let lib = include_str!("lib.rs");
+        let body = lib.split("fn main_window(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap_or_default();
+        assert!(body.contains(".on_navigation(move |url| own_origin(url, dev.as_ref()))"), "{body}");
+        assert!(body.contains(".on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)"), "{body}");
+        let setup = lib.split(".setup(|app| {").nth(1).unwrap_or_default();
+        assert!(setup.find("main_window(app)?;").is_some_and(|at| at < setup.find("let locator").unwrap_or(0)), "the guarded window is built first");
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(conf["app"]["windows"][0]["create"], json!(false));
+        // The way out stays: `open_url` hands a plain web address to the system's browser.
+        assert!(lib.contains("handed_over(system_open(std::ffi::OsStr::new(&url)), \"the address\")"));
     }
 
     #[test]

@@ -111,10 +111,16 @@ function AllByDate({ bridge, info, light, roles, episodes, open }: Props & { rol
 
 function RolePage({ bridge, info, light, role, episodes, back, open }: Props & { role: string; episodes: DocRow[]; back: () => void; open: (path: string) => void }) {
   const got = useRead<RoleMemory>(bridge, 'memory.role', { role });
-  const m = got.data;
-  const lately = useMemo(() => (m ? learned(m, episodes) : []), [m, episodes]);
-  const way = <button type="button" className="btn back" onClick={back}><span aria-hidden="true">←</span> Back to agent memory</button>;
-  if (!m) return <main className="main page"><div className="row">{way}</div><Problem problem={got.problem} waiting="Reading this role's memory." /></main>;
+  if (!got.data) return <main className="main page"><div className="row"><BackToMemory back={back} /></div><Problem problem={got.problem} waiting="Reading this role's memory." /></main>;
+  return <RoleBody bridge={bridge} info={info} light={light} role={role} episodes={episodes} back={back} open={open} m={got.data} />;
+}
+
+const BackToMemory = ({ back }: { back: () => void }) => <button type="button" className="btn back" onClick={back}><span aria-hidden="true">←</span> Back to agent memory</button>;
+
+/** A role's page once its memory is read: drawn from what the daemon sent, through the window's bridge (spec 138b H1 draws it whole). */
+export function RoleBody({ info, light, role, episodes, back, open, m }: Props & { role: string; episodes: DocRow[]; back: () => void; open: (path: string) => void; m: RoleMemory }) {
+  const lately = useMemo(() => learned(m, episodes), [m, episodes]);
+  const way = <BackToMemory back={back} />;
   const lines = lessonLines(m.lessons);
   return (
     <main className="main page">
