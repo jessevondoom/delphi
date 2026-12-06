@@ -29,6 +29,9 @@ export function appBridge(): Bridge {
     approvals: () => invoke<unknown>('approvals').catch(said),
     // The card's ids, the answer and a typed reason; the bridge checks each field's shape (`src-tauri/src/answer.rs`).
     answer: (arg) => invoke<unknown>('answer', { arg }).catch(said),
+    // Spec 138b §2.5 H2: the nonce of a drawn item, kept and checked by the bridge (`src-tauri/src/nonce.rs`).
+    nonce: (item) => invoke<string>('nonce', { item }).catch(said),
+    guardRearm: (item) => invoke<string>('guard_rearm', { item }).catch(said),
     marks: () => invoke<unknown>('marks_load').catch(said),
     saveMarks: (marks) => invoke<void>('marks_save', { marks }).catch(said),
     // The Rust side reads the page again and acts on the daemon's decision (spec 141 §2.4; `src-tauri/src/sink.rs`).

@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureInfo } from '../src/bridge.ts';
 import {
-  ClickGuard, GUARD_MS, ability, answerArg, cardsOf, deadlineWords, fieldsOf, offered, outcomeOf, refusedOf, type Card, type Decision,
+  ClickGuard, GUARD_MS, ability, answerArg, cardsOf, deadlineWords, fieldsOf, nonceItem, offered, outcomeOf, refusedOf, type Card, type Decision,
 } from '../src/card.ts';
 import { FIELD_MAX, HEAD, TAIL, cut, escapeHidden, visible } from '../src/inert.ts';
 import { CardBody, type BodyProps } from '../src/screens/Card.tsx';
@@ -194,4 +194,34 @@ test('spec 138a the sample bridge lists its waiting cards and answers none', asy
   const cards = cardsOf(await b.approvals());
   assert.ok(cards.length >= 1 && cards.every((c) => c.payload_blake3.length === 64));
   await assert.rejects(b.answer(answerArg(cards[0]!, 'allow', '')), /sample data/);
+});
+
+test('spec 138b AC-17 an answer carries the card\'s nonce, a nonce refusal leaves the card answerable, and the sample bridge issues none', async () => {
+  const c = card();
+  const n = '0123456789abcdef0123456789abcdef';
+  assert.deepEqual(answerArg(c, 'allow', '', n), { approval_id: c.approval_id, workspace: c.workspace, payload_blake3: H, decision: 'allow', nonce: n });
+  assert.deepEqual(answerArg(c, 'deny', ' no ', n), { approval_id: c.approval_id, workspace: c.workspace, payload_blake3: H, decision: 'deny', reason: 'no', nonce: n });
+  assert.equal(answerArg(c, 'allow', '', null).nonce, undefined);
+  // The nonce is bound to the card's id and the daemon's hash, nothing the agent wrote.
+  assert.deepEqual(nonceItem(card({ summary: 'x', pattern: 'shell *' })), { id: c.approval_id, hash: H });
+  // The bridge refused before the daemon was asked: said in the app's words, and the buttons stay.
+  for (const why of ['too soon after the item was drawn', 'unknown or already used', 'issued for another item or another version of it', 'past the item\'s deadline', 'came without the nonce of a drawn item']) {
+    const o = refusedOf(new Error(`the act's nonce ${why}: the bridge refused it and asked the daemon nothing`));
+    assert.equal(o.kind, 'held', why);
+    const html = draw(c, { outcome: o });
+    assert.match(html, /Not sent: the card was not on screen long enough, or it changed\. Nothing was answered/);
+    assert.deepEqual(answerButtons(html), ['Allow', 'Allow similar', 'Allow for this session', 'Deny'], 'a held answer leaves the card answerable');
+  }
+  // Unarmed (no nonce yet, or within the wait): every button says it waits.
+  assert.equal((draw(c, { armed: false }).match(/data-guard="wait"/g) ?? []).length, 4);
+  const b = await fixtureBridge();
+  await assert.rejects(b.nonce(nonceItem(c)), /sample data/);
+  await assert.rejects(b.guardRearm(nonceItem(c)), /sample data/);
+  // The view: a click counts only with a nonce, the nonce is spent by the answer, and it is re-armed on a layout change or a move.
+  const view = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
+  assert.match(view, /const armed = guard\.current\.accepts\(\) && !!nonce;/);
+  assert.match(view, /setNonce\(null\);\n\s+bridge\.answer\(answerArg\(card, d, reason, nonce\)\)/);
+  assert.match(view, /\}, \[layout, actable, shift\]\);/);
+  assert.match(view, /const moved = \(\) => \{ guard\.current\?\.moved\(\); setShift\(/);
+  assert.match(view, /outcome\?\.kind !== 'sending';/, 'never re-armed while an answer carrying the nonce is on its way');
 });

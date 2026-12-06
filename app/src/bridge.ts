@@ -4,7 +4,7 @@
 import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
-import type { AnswerArg } from './card.ts';
+import type { AnswerArg, NonceItem } from './card.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkspaceList } from './workspaces.ts';
@@ -58,6 +58,13 @@ export interface Bridge {
    * sentence to show. Called from the card view alone (`screens/Card.tsx`; `test/call-sites.test.ts`).
    */
   answer(arg: AnswerArg): Promise<unknown>;
+  /**
+   * A nonce for an item the window drew or a form it opened (spec 138b §2.5 H2): every bound act carries one, issued at least 500 ms
+   * before. The bridge keeps it in memory, checks it on the act and takes it out before the daemon is asked. `guardRearm` voids the
+   * item's nonce and gives a new one after a layout change. Neither proves a human acted (§1.1).
+   */
+  nonce(item: NonceItem): Promise<string>;
+  guardRearm(item: NonceItem): Promise<string>;
   /** The operator's own marks (spec 117 §5), as kept in the app's folder; never sent to the daemon. */
   marks(): Promise<unknown>;
   saveMarks(marks: unknown): Promise<void>;
@@ -224,6 +231,8 @@ export async function fixtureBridge(): Promise<Bridge> {
       similar_allowed: i % 2 === 0, session_allowed: i % 2 === 0,
     })),
     answer: async () => { throw new Error('sample data: there is no daemon to answer'); },
+    nonce: async () => { throw new Error('sample data: there is no daemon to answer'); },
+    guardRearm: async () => { throw new Error('sample data: there is no daemon to answer'); },
     ...fixtureMarks(),
     exportPage: download,
     print: async () => { globalThis.print?.(); },
