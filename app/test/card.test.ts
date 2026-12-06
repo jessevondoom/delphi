@@ -224,4 +224,9 @@ test('spec 138b AC-17 an answer carries the card\'s nonce, a nonce refusal leave
   assert.match(view, /\}, \[layout, actable, shift\]\);/);
   assert.match(view, /const moved = \(\) => \{ guard\.current\?\.moved\(\); setShift\(/);
   assert.match(view, /outcome\?\.kind !== 'sending';/, 'never re-armed while an answer carrying the nonce is on its way');
+  // Red-team read of #1029 (e): what re-arms is not the card's content. The card is read once, when the operator opens it, and its
+  // layout key holds the daemon's id and hash, the answers offered, the key's ability, the operator's own outcome, one answered-
+  // elsewhere flag and the fields the operator opened: no agent-written text and nothing a later event can keep changing.
+  assert.match(view, /bridge\.approvals\(\)\.then\([\s\S]{0,400}\}, \[bridge, id\]\);/);
+  assert.match(view, /const layout = card && card !== 'gone' \? JSON\.stringify\(\[card\.approval_id, card\.payload_blake3, offered\(card\), can, outcome\?\.kind \?\? '', !!elsewhere, Object\.keys\(open\)\.filter\(\(k\) => open\[k\]\)\.sort\(\)\]\) : String\(card\);/);
 });

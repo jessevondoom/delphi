@@ -26,7 +26,8 @@ pub const GUARD: Duration = Duration::from_millis(500);
 /// The longest a nonce lives when its item gives no nearer deadline (a form, a card without a timeout).
 pub const LIFETIME: Duration = Duration::from_secs(60 * 60);
 
-/// The most nonces held at once; issuing past it drops the oldest. One per drawn item, so a window holds a few.
+/// The most item nonces held at once; issuing past it drops the oldest item's. One per drawn item, so a window holds a few. The
+/// forms' nonces (two at most) are not counted and never dropped for an item.
 pub const MAX_LIVE: usize = 64;
 
 /// The forms a nonce may be bound to (spec 138b §2.5 H2 item 1): the typed lesson and the settings form.
@@ -95,10 +96,28 @@ impl Refused {
     }
 }
 
+/// Why no nonce was issued. The two are told apart: a generator that failed is not an item that was never drawn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotIssued {
+    /// The system's generator gave nothing. The item's last nonce is void all the same.
+    Random(String),
+    /// `guard_rearm` for an item or form that holds no live nonce: only a drawn item is re-armed.
+    NotDrawn,
+}
+
+impl NotIssued {
+    pub fn words(&self) -> String {
+        match self {
+            NotIssued::Random(e) => format!("the system's random generator failed ({e}): no nonce was issued, and the item's last one is void"),
+            NotIssued::NotDrawn => "that item holds no live nonce to re-arm: it was not drawn, or its nonce was used or expired".into(),
+        }
+    }
+}
+
 /// The nonces the bridge holds: in this process's memory only.
 pub struct Nonces {
     live: Mutex<HashMap<[u8; 16], Issued>>,
-    random: fn() -> [u8; 16],
+    random: fn() -> Result<[u8; 16], String>,
 }
 
 impl Default for Nonces {
@@ -107,14 +126,12 @@ impl Default for Nonces {
     }
 }
 
-/// 128 bits from the system's generator. Should it fail, no nonce is issued from a weaker source: the act stays refused.
-fn system_random() -> [u8; 16] {
-    use std::io::Read;
+/// 128 bits from the system's generator (`getentropy` on macOS, `getrandom` on Linux): no file descriptor, and an error, never a
+/// weaker source, when it fails.
+fn system_random() -> Result<[u8; 16], String> {
     let mut b = [0u8; 16];
-    if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_err() {
-        b = [0; 16];
-    }
-    b
+    getrandom::fill(&mut b).map_err(|e| e.to_string())?;
+    Ok(b)
 }
 
 fn hex(b: &[u8; 16]) -> String {
@@ -138,33 +155,47 @@ impl Nonces {
     }
 
     /// A fresh nonce for `bound`, as 32 hex digits, living until `deadline` or [`LIFETIME`], whichever is nearer. Any nonce the
-    /// item or form held is voided: one live nonce each. `None` when the system's generator gave nothing.
-    pub fn issue(&self, bound: Bound, deadline: Option<Instant>, now: Instant) -> Option<String> {
-        let bits = (self.random)();
-        if bits == [0; 16] {
-            return None;
-        }
-        let until = deadline.map_or(now + LIFETIME, |d| d.min(now + LIFETIME));
+    /// item or form held is voided first: one live nonce each, and none left behind should the generator fail.
+    pub fn issue(&self, bound: Bound, deadline: Option<Instant>, now: Instant) -> Result<String, NotIssued> {
         let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
-        let slot = bound.slot();
-        live.retain(|_, v| v.bound.slot() != slot && v.until > now);
-        while live.len() >= MAX_LIVE {
-            let Some(oldest) = live.iter().min_by_key(|(_, v)| v.at).map(|(k, _)| *k) else { break };
-            live.remove(&oldest);
-        }
-        live.insert(bits, Issued { bound, at: now, until });
-        Some(hex(&bits))
+        self.issue_locked(&mut live, bound, deadline, now)
     }
 
-    /// `guard_rearm {item}`: void the item's nonce and issue a new one, after a layout change. Refused (`None`) for an item that holds
-    /// no nonce: only a drawn item is re-armed.
-    pub fn rearm(&self, bound: Bound, deadline: Option<Instant>, now: Instant) -> Option<String> {
+    /// `guard_rearm {item}`: void the item's nonce and issue a new one, after a layout change, under one lock. Refused for an item
+    /// that holds no live nonce (never drawn, used, voided or expired): an expired slot is not revived.
+    pub fn rearm(&self, bound: Bound, deadline: Option<Instant>, now: Instant) -> Result<String, NotIssued> {
+        let mut live = self.live.lock().unwrap_or_else(|p| p.into_inner());
         let slot = bound.slot();
-        let held = self.live.lock().unwrap_or_else(|p| p.into_inner()).values().any(|v| v.bound.slot() == slot);
-        if !held {
-            return None;
+        // Expired nonces go first, so a slot found past its deadline is gone, not left to be found again.
+        live.retain(|_, v| v.until > now);
+        if !live.values().any(|v| v.bound.slot() == slot) {
+            return Err(NotIssued::NotDrawn);
         }
-        self.issue(bound, deadline, now)
+        self.issue_locked(&mut live, bound, deadline, now)
+    }
+
+    /// Void the nonce `bound`'s item or form holds, if any: the daemon could not vouch for the item.
+    pub fn void(&self, bound: &Bound) {
+        let slot = bound.slot();
+        self.live.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, v| v.bound.slot() != slot);
+    }
+
+    fn issue_locked(&self, live: &mut HashMap<[u8; 16], Issued>, bound: Bound, deadline: Option<Instant>, now: Instant) -> Result<String, NotIssued> {
+        // Void the slot and every expired nonce before anything can fail.
+        let slot = bound.slot();
+        live.retain(|_, v| v.bound.slot() != slot && v.until > now);
+        let bits = (self.random)().map_err(NotIssued::Random)?;
+        // Items make room among items, oldest first; a form's slot (two at most) is never evicted by drawing items. An evicted
+        // nonce is simply gone: an act that presents it is refused as unknown.
+        if matches!(bound, Bound::Item { .. }) {
+            while live.values().filter(|v| matches!(v.bound, Bound::Item { .. })).count() >= MAX_LIVE {
+                let Some(oldest) = live.iter().filter(|(_, v)| matches!(v.bound, Bound::Item { .. })).min_by_key(|(_, v)| v.at).map(|(k, _)| *k) else { break };
+                live.remove(&oldest);
+            }
+        }
+        let until = deadline.map_or(now + LIFETIME, |d| d.min(now + LIFETIME));
+        live.insert(bits, Issued { bound, at: now, until });
+        Ok(hex(&bits))
     }
 
     /// Spend `nonce` on an act on `bound`: it is gone after this call, whatever the answer.
@@ -198,6 +229,13 @@ pub fn deadline_of(list: &Value, bound: &Bound, now: Instant) -> Result<Option<I
         return Err("the card changed since it was drawn");
     }
     Ok(card["timeout_secs"].as_u64().filter(|s| *s > 0).map(|s| now + Duration::from_secs(s)))
+}
+
+/// The card an answer's arguments name, as they came (not yet checked for shape): what its nonce is spent against before the
+/// parameters are built, so a malformed answer uses its nonce up too.
+pub fn answer_bound(arg: &Value) -> Bound {
+    let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
+    Bound::Item { id: s("approval_id"), hash: s("payload_blake3") }
 }
 
 /// Take the nonce out of an act's arguments, so it never reaches the daemon.
@@ -255,14 +293,80 @@ mod tests {
         for bad in [json!({"id": "ap_1"}), json!({"id": "../x", "hash": H}), json!({"id": "ap_1", "hash": H.to_uppercase()}), json!({"form": "rules"}), json!(null)] {
             assert!(Bound::of(&bad).is_none(), "{bad}");
         }
-        // A failed generator issues nothing.
-        let dead = Nonces { live: Mutex::new(HashMap::new()), random: || [0; 16] };
-        assert!(dead.issue(card("ap_1", H), None, t0).is_none());
-        // The live set is bounded.
-        for i in 0..(MAX_LIVE * 2) {
-            n.issue(card(&format!("ap_{i}"), H), None, t0);
+        // A failed generator issues nothing, and says so as a generator failure.
+        let dead = Nonces { live: Mutex::new(HashMap::new()), random: || Err("no entropy".into()) };
+        assert!(matches!(dead.issue(card("ap_1", H), None, t0), Err(NotIssued::Random(_))));
+    }
+
+    /// Red-team read of #1029, P1: a generator that fails on a re-arm or a re-issue leaves the item with no spendable nonce, and is
+    /// reported as a generator failure, not as an item that was never drawn.
+    #[test]
+    fn spec_138b_ac_17_a_generator_failure_on_rearm_leaves_no_spendable_nonce() {
+        fn fails() -> Result<[u8; 16], String> {
+            Err("getentropy failed".into())
         }
-        assert!(n.live.lock().unwrap().len() <= MAX_LIVE);
+        fn works() -> Result<[u8; 16], String> {
+            system_random()
+        }
+        let mut n = Nonces::new();
+        let t0 = Instant::now();
+        let a = n.issue(card("ap_1", H), None, t0).unwrap();
+        let b = n.issue(Bound::Form("lesson"), None, t0).unwrap();
+        n.random = fails;
+        let t1 = t0 + Duration::from_secs(2);
+        let r = n.rearm(card("ap_1", H), None, t1);
+        assert!(matches!(&r, Err(NotIssued::Random(_))), "{r:?}");
+        assert!(r.unwrap_err().words().contains("random generator failed"));
+        assert!(matches!(n.issue(Bound::Form("lesson"), None, t1), Err(NotIssued::Random(_))));
+        n.random = works;
+        assert_eq!(n.take(Some(&a), &card("ap_1", H), t1 + GUARD), Err(Refused::Unknown), "the aged nonce was voided before the generator failed");
+        assert_eq!(n.take(Some(&b), &Bound::Form("lesson"), t1 + GUARD), Err(Refused::Unknown), "the same for a re-issue");
+        assert_eq!(n.rearm(card("ap_1", H), None, t1), Err(NotIssued::NotDrawn), "nothing is left to re-arm: the view asks afresh");
+        // A card the daemon no longer vouches for (gone, changed, or the read failed) loses its nonce, whatever hash it was for.
+        let c = n.issue(card("ap_2", H), None, t0).unwrap();
+        n.void(&card("ap_2", H2));
+        assert_eq!(n.take(Some(&c), &card("ap_2", H), t1), Err(Refused::Unknown));
+        let lib = include_str!("lib.rs");
+        let body = lib.split("fn issue_nonce(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        assert!(body.contains("nonces.void(&bound);\n            return Err(e);"), "issue_nonce voids the item when the daemon cannot vouch for it");
+    }
+
+    /// Red-team read of #1029, P2 (a) and (b): drawing many items never evicts a form's nonce; an evicted item's nonce is refused;
+    /// and an expired slot is not revived by a re-arm.
+    #[test]
+    fn spec_138b_ac_17_eviction_spares_forms_and_fails_closed_and_rearm_never_revives_an_expired_slot() {
+        let n = Nonces::new();
+        let t0 = Instant::now();
+        let lesson = n.issue(Bound::Form("lesson"), None, t0).unwrap();
+        let settings = n.issue(Bound::Form("settings"), None, t0).unwrap();
+        let first = n.issue(card("ap_first", H), None, t0).unwrap();
+        for i in 0..(MAX_LIVE * 2) {
+            n.issue(card(&format!("ap_{i}"), H), None, t0 + Duration::from_millis(1 + i as u64)).unwrap();
+        }
+        let items = n.live.lock().unwrap().values().filter(|v| matches!(v.bound, Bound::Item { .. })).count();
+        assert_eq!(items, MAX_LIVE);
+        let later = t0 + Duration::from_secs(1);
+        assert_eq!(n.take(Some(&first), &card("ap_first", H), later), Err(Refused::Unknown), "an evicted nonce is refused");
+        assert_eq!(n.take(Some(&lesson), &Bound::Form("lesson"), later), Ok(()));
+        assert_eq!(n.take(Some(&settings), &Bound::Form("settings"), later), Ok(()));
+        // An expired slot: a re-arm refuses it rather than issue a fresh nonce for it.
+        let deadline = t0 + Duration::from_secs(2);
+        n.issue(card("ap_x", H), Some(deadline), t0).unwrap();
+        assert_eq!(n.rearm(card("ap_x", H), Some(deadline), deadline), Err(NotIssued::NotDrawn));
+        assert!(n.rearm(card("ap_x", H), Some(deadline), t0 + Duration::from_secs(1)).is_err(), "and the slot stays gone");
+    }
+
+    /// Red-team read of #1029, (d): no command but `answer` names the daemon's answer method, so nothing reaches it without the nonce.
+    #[test]
+    fn spec_138b_ac_17_only_the_answer_command_reaches_the_answer_method() {
+        for (file, src) in [("lib.rs", include_str!("lib.rs")), ("bridge.rs", include_str!("bridge.rs")), ("ask.rs", include_str!("ask.rs")), ("ency.rs", include_str!("ency.rs")), ("start.rs", include_str!("start.rs")), ("sink.rs", include_str!("sink.rs")), ("key.rs", include_str!("key.rs")), ("locate.rs", include_str!("locate.rs"))] {
+            let prod = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
+            let uses = prod.matches("Method::ApprovalResolve").count() + prod.matches("\"app.approval_resolve\"").count();
+            assert_eq!(uses, usize::from(file == "lib.rs"), "{file} names the answer method");
+        }
+        let lib = include_str!("lib.rs");
+        let at = lib.find("Method::ApprovalResolve").unwrap();
+        assert!(lib[..at].rfind("\nfn ").is_some_and(|f| lib[f..].starts_with("\nfn answer(")), "the one use is in `answer`");
     }
 
     #[test]
@@ -279,7 +383,7 @@ mod tests {
         assert_eq!(n.take(Some(&b), &card("ap_1", H), t1 + GUARD), Err(Refused::Unknown));
         assert_eq!(n.take(Some(&c), &card("ap_1", H), t1 + Duration::from_millis(100)), Err(Refused::TooSoon));
         // The too-early try spent `c`, so the item holds none to re-arm: the view asks afresh.
-        assert!(n.rearm(card("ap_1", H), None, t1).is_none());
+        assert_eq!(n.rearm(card("ap_1", H), None, t1), Err(NotIssued::NotDrawn));
         let d = n.issue(card("ap_1", H), None, t1).unwrap();
         let e = n.rearm(card("ap_1", H), None, t1 + Duration::from_millis(400)).unwrap();
         assert_eq!(n.take(Some(&d), &card("ap_1", H), t1 + GUARD), Err(Refused::Unknown), "re-armed: the old nonce is void");
@@ -287,7 +391,7 @@ mod tests {
         let f = n.issue(card("ap_1", H), None, t1).unwrap();
         assert_eq!(n.take(Some(&f), &card("ap_1", H), t1 + GUARD), Ok(()));
         // Only a drawn item is re-armed.
-        assert!(n.rearm(card("ap_9", H), None, t1).is_none());
+        assert_eq!(n.rearm(card("ap_9", H), None, t1), Err(NotIssued::NotDrawn));
     }
 
     #[test]
@@ -318,11 +422,10 @@ mod tests {
         for r in [Refused::Missing, Refused::Unknown, Refused::OtherItem, Refused::Expired, Refused::TooSoon] {
             assert!(!r.words().contains(&a) && !r.words().is_empty());
         }
-        // Nothing in this file or in the commands that handle a nonce writes a file or a log line. (`std::fs` is read once: the
-        // system's generator.)
+        // Nothing in this file or in the commands that handle a nonce opens a file or writes a log line.
         let own = include_str!("nonce.rs");
         let own = &own[..own.find("#[cfg(test)]").unwrap()];
-        for w in ["println!", "eprintln!", "dbg!", "log::", "tracing::", "std::fs::write", "File::create", "OpenOptions", "Debug for Nonces", "derive(Debug)]\npub struct Nonces"] {
+        for w in ["println!", "eprintln!", "dbg!", "log::", "tracing::", "std::fs", "File::", "OpenOptions", "Debug for Nonces", "derive(Debug)]\npub struct Nonces"] {
             assert!(!own.contains(w), "nonce.rs: {w}");
         }
         let lib = include_str!("lib.rs");
@@ -340,8 +443,10 @@ mod tests {
         // spends it before it builds the daemon's parameters, and refuses without asking the daemon.
         let lib = include_str!("lib.rs");
         let body = lib.split("fn answer(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
-        let (strip_at, take_at, call_at) = (body.find("nonce::strip(").unwrap(), body.find(".take(").unwrap(), body.find("bridge.request(").unwrap());
-        assert!(strip_at < take_at && take_at < call_at, "the nonce is stripped and checked before the daemon is asked");
+        let at = |s: &str| body.find(s).unwrap_or_else(|| panic!("`{s}` is gone from answer"));
+        let (strip_at, take_at, params_at, call_at) = (at("nonce::strip("), at(".take("), at("answer::params("), at("bridge.request("));
+        // Red-team P2 (c): the nonce is spent before the arguments are checked, so a malformed answer still uses it up.
+        assert!(strip_at < take_at && take_at < params_at && params_at < call_at, "the nonce is stripped and spent before the parameters are built and the daemon is asked");
         // An answer with each kind of bad nonce is refused; a fresh one for the same card and hash passes once.
         let n = Nonces::new();
         let t0 = Instant::now();
@@ -354,14 +459,21 @@ mod tests {
             }
             a
         };
+        // As `answer` does it: strip, spend against the card the arguments name, then build the parameters.
         let act = |mut a: Value, now: Instant| {
             let nonce = strip(&mut a);
-            let p = crate::answer::params(&a).ok_or(Refused::Unknown)?;
-            n.take(nonce.as_deref(), &card(p["approval_id"].as_str().unwrap(), p["payload_blake3"].as_str().unwrap()), now)
+            n.take(nonce.as_deref(), &answer_bound(&a), now).map_err(|r| r.words().to_string())?;
+            crate::answer::params(&a).ok_or_else(|| "not an answer".to_string())
         };
-        assert_eq!(act(arg(None), t0 + GUARD), Err(Refused::Missing));
-        assert_eq!(act(arg(Some(&other)), t0 + GUARD), Err(Refused::OtherItem));
-        assert_eq!(act(arg(Some(&ok)), t0 + GUARD), Ok(()));
-        assert_eq!(act(arg(Some(&ok)), t0 + GUARD), Err(Refused::Unknown));
+        assert_eq!(act(arg(None), t0 + GUARD), Err(Refused::Missing.words().into()));
+        assert_eq!(act(arg(Some(&other)), t0 + GUARD), Err(Refused::OtherItem.words().into()));
+        assert!(act(arg(Some(&ok)), t0 + GUARD).is_ok());
+        assert_eq!(act(arg(Some(&ok)), t0 + GUARD), Err(Refused::Unknown.words().into()));
+        // A malformed answer still spends the nonce it carried.
+        let fresh = n.issue(card("ap_1", H), None, t0).unwrap();
+        let mut bad = arg(Some(&fresh));
+        bad["decision"] = json!("approve");
+        assert_eq!(act(bad, t0 + GUARD), Err("not an answer".into()));
+        assert_eq!(act(arg(Some(&fresh)), t0 + GUARD), Err(Refused::Unknown.words().into()));
     }
 }

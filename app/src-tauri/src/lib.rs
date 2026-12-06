@@ -90,11 +90,11 @@ fn answer(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: 
     }
     let mut arg = arg.unwrap_or(Value::Null);
     let presented = nonce::strip(&mut arg);
+    // Spent first, against the card the arguments name: a malformed answer uses its nonce up too.
+    nonces.take(presented.as_deref(), &nonce::answer_bound(&arg), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
     let Some(params) = answer::params(&arg) else {
         return Err("that is not an answer this app sends, or one of its fields is not of the shape it takes".into());
     };
-    let bound = nonce::Bound::Item { id: params["approval_id"].as_str().unwrap_or_default().into(), hash: params["payload_blake3"].as_str().unwrap_or_default().into() };
-    nonces.take(presented.as_deref(), &bound, std::time::Instant::now()).map_err(|r| r.words().to_string())?;
     bridge.request(Method::ApprovalResolve, params)
 }
 
@@ -105,14 +105,21 @@ fn issue_nonce(window: &tauri::WebviewWindow, bridge: &Bridge, nonces: &nonce::N
         return Err("an item is acted on from the main window only".into());
     }
     let bound = nonce::Bound::of(&item.unwrap_or(Value::Null)).ok_or("that is not an item or a form this app binds an act to")?;
-    let list = match bound {
-        nonce::Bound::Item { .. } => bridge.call(Method::ApprovalList, json!({}))?,
-        nonce::Bound::Form(_) => Value::Null,
-    };
     let now = std::time::Instant::now();
-    let deadline = nonce::deadline_of(&list, &bound, now)?;
+    let list = match bound {
+        nonce::Bound::Item { .. } => bridge.call(Method::ApprovalList, json!({})),
+        nonce::Bound::Form(_) => Ok(Value::Null),
+    };
+    // A card the daemon cannot vouch for now (unread, gone or changed) keeps no nonce: its last one is void too.
+    let deadline = match list.and_then(|l| nonce::deadline_of(&l, &bound, now).map_err(String::from)) {
+        Ok(d) => d,
+        Err(e) => {
+            nonces.void(&bound);
+            return Err(e);
+        }
+    };
     let issued = if rearm { nonces.rearm(bound, deadline, now) } else { nonces.issue(bound, deadline, now) };
-    issued.ok_or_else(|| if rearm { "that item was not drawn".to_string() } else { "the system's random generator gave nothing".to_string() })
+    issued.map_err(|e| e.words())
 }
 
 /// The nonce for an item when the window draws it (spec 138b §2.5 H2 item 1). The main window only.
