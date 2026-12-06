@@ -7,7 +7,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureInfo } from '../src/bridge.ts';
 import {
-  ClickGuard, GUARD_MS, ability, answerArg, cardsOf, deadlineWords, fieldsOf, nonceItem, offered, outcomeOf, refusedOf, type Card, type Decision,
+  ClickGuard, GUARD_MS, ability, answerArg, cardsOf, deadlineWords, fieldsOf, NonceQueue, nonceItem, offered, outcomeOf, refusedOf, type Card, type Decision,
 } from '../src/card.ts';
 import { FIELD_MAX, HEAD, TAIL, cut, escapeHidden, visible } from '../src/inert.ts';
 import { CardBody, type BodyProps } from '../src/screens/Card.tsx';
@@ -194,6 +194,56 @@ test('spec 138a the sample bridge lists its waiting cards and answers none', asy
   const cards = cardsOf(await b.approvals());
   assert.ok(cards.length >= 1 && cards.every((c) => c.payload_blake3.length === 64));
   await assert.rejects(b.answer(answerArg(cards[0]!, 'allow', '')), /sample data/);
+});
+
+test('spec 138b AC-17 nonce requests for a card run one at a time and only the newest is kept (second red-team read, P2-1)', async () => {
+  let running = 0;
+  let most = 0;
+  const started: string[] = [];
+  const applied: (string | null)[] = [];
+  const release: (() => void)[] = [];
+  const request = (name: string) => () => {
+    started.push(name);
+    running += 1; most = Math.max(most, running);
+    return new Promise<string>((done) => release.push(() => { running -= 1; done(name); }));
+  };
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  const q = new NonceQueue();
+  // A burst (resize, focus, visibility in one tick): one request runs, the newest.
+  q.ask(request('a'), (n) => applied.push(n));
+  q.ask(request('b'), (n) => applied.push(n));
+  q.ask(request('c'), (n) => applied.push(n));
+  await settle();
+  assert.deepEqual(started, ['c']);
+  release.shift()!();
+  await settle();
+  assert.deepEqual([...applied], ['c']);
+  // A re-arm while one is in flight waits for it, and the older answer is dropped: the view keeps the newest nonce only.
+  q.ask(request('d'), (n) => applied.push(n));
+  await settle();
+  q.ask(request('e'), (n) => applied.push(n));
+  await settle();
+  assert.deepEqual(started, ['c', 'd'], 'the newer request waits for the one in flight');
+  release.shift()!();
+  await settle();
+  assert.deepEqual(started, ['c', 'd', 'e']);
+  release.shift()!();
+  await settle();
+  assert.deepEqual([...applied], ['c', 'e'], 'the older answer (d) is never applied');
+  assert.equal(most, 1, 'never two requests at once');
+  // A refused request applies no nonce; `cancel` drops what is in flight.
+  q.ask(() => Promise.reject(new Error('the daemon no longer holds that card')), (n) => applied.push(n));
+  await settle();
+  assert.deepEqual([...applied], ['c', 'e', null]);
+  q.ask(request('f'), (n) => applied.push(n));
+  await settle();
+  q.cancel();
+  release.shift()!();
+  await settle();
+  assert.deepEqual([...applied], ['c', 'e', null]);
+  const view = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
+  assert.match(view, /q\.ask\(ask, \(n\) => \{/);
+  assert.match(view, /return \(\) => q\.cancel\(\);\n\s+\}, \[layout, actable, shift\]\);/);
 });
 
 test('spec 138b AC-17 an answer carries the card\'s nonce, a nonce refusal leaves the card answerable, and the sample bridge issues none', async () => {

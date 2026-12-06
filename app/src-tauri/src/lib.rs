@@ -104,22 +104,9 @@ fn issue_nonce(window: &tauri::WebviewWindow, bridge: &Bridge, nonces: &nonce::N
     if !answer::from_main_window(window.label()) {
         return Err("an item is acted on from the main window only".into());
     }
-    let bound = nonce::Bound::of(&item.unwrap_or(Value::Null)).ok_or("that is not an item or a form this app binds an act to")?;
-    let now = std::time::Instant::now();
-    let list = match bound {
-        nonce::Bound::Item { .. } => bridge.call(Method::ApprovalList, json!({})),
-        nonce::Bound::Form(_) => Ok(Value::Null),
-    };
-    // A card the daemon cannot vouch for now (unread, gone or changed) keeps no nonce: its last one is void too.
-    let deadline = match list.and_then(|l| nonce::deadline_of(&l, &bound, now).map_err(String::from)) {
-        Ok(d) => d,
-        Err(e) => {
-            nonces.void(&bound);
-            return Err(e);
-        }
-    };
-    let issued = if rearm { nonces.rearm(bound, deadline, now) } else { nonces.issue(bound, deadline, now) };
-    issued.map_err(|e| e.words())
+    // The slot's nonce is void before the daemon is read, the 500 ms count from after the read, and only the newest request for a
+    // card issues (`nonce::issue_for`).
+    nonce::issue_for(nonces, &item.unwrap_or(Value::Null), rearm, || bridge.call(Method::ApprovalList, json!({})), &std::time::Instant::now)
 }
 
 /// The nonce for an item when the window draws it (spec 138b §2.5 H2 item 1). The main window only.

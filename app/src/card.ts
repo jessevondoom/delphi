@@ -110,6 +110,26 @@ export function answerArg(card: Card, decision: Decision, typed: string, nonce?:
 export type NonceItem = { id: string; hash: string } | { form: 'lesson' | 'settings' };
 export const nonceItem = (card: Card): NonceItem => ({ id: card.approval_id, hash: card.payload_blake3 });
 
+/**
+ * One card's nonce requests, one at a time and in order (second red-team read of #1029, P2-1). A burst of re-arms (resize events,
+ * focus with visibility) runs as one: a request still queued when a newer one is asked for is skipped, and only the newest request's
+ * answer is applied, so the view never keeps a nonce the bridge has already voided. `cancel` drops whatever is queued or in flight.
+ */
+export class NonceQueue {
+  private chain: Promise<void> = Promise.resolve();
+  private gen = 0;
+  ask(request: () => Promise<string>, apply: (nonce: string | null) => void): void {
+    const mine = ++this.gen;
+    this.chain = this.chain.then(async () => {
+      if (mine !== this.gen) return;
+      let n: string | null = null;
+      try { n = await request(); } catch { n = null; }
+      if (mine === this.gen) apply(n);
+    });
+  }
+  cancel(): void { this.gen++; }
+}
+
 /** When the card was raised: what `observe.state` says, else the time of its `approval.requested` event. */
 export function raisedAt(id: string, state: OState | null, events: Envelope[]): number {
   const s = state?.approvals?.[id]?.since_ms;

@@ -11,7 +11,7 @@ import { Agent } from '../Badge.tsx';
 import type { Bridge } from '../bridge.ts';
 import {
   ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardFields, cardsOf, coversWords, deadlineOf,
-  deadlineWords, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, type Ability, type Card, type Decision, type Outcome,
+  deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, type Ability, type Card, type Decision, type Outcome,
 } from '../card.ts';
 import { SUMMARY_HEAD, SUMMARY_MAX, SUMMARY_TAIL, cut, hiddenWords, visible } from '../inert.ts';
 import type { Conn, Envelope, Info, OState } from '../types.ts';
@@ -209,23 +209,25 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
   guard.current.relayout(layout);
   // The card's nonce (spec 138b §2.5 H2): asked for when the card is drawn with its buttons, and re-armed (`guardRearm`) on every
   // layout change and every move, so the bridge's own 500 ms starts again where this view cannot shorten it. Never while an answer
-  // is on its way: that answer spends the nonce it carries. A click counts only with a nonce in hand.
+  // is on its way: that answer spends the nonce it carries. A click counts only with a nonce in hand. The requests go one at a time
+  // through `NonceQueue`, and only the newest one's nonce is kept.
   const [nonce, setNonce] = useState<string | null>(null);
   const [shift, setShift] = useState(0);
   const issued = useRef<string | null>(null);
+  const queue = useRef<NonceQueue | null>(null);
+  queue.current ??= new NonceQueue();
   const actable = !!bridge && !!card && card !== 'gone' && can === 'answer' && !elsewhere && outcome?.kind !== 'committed' && outcome?.kind !== 'refused' && outcome?.kind !== 'sending';
   useEffect(() => {
-    if (!actable || !bridge || !card) return;
-    let late = false;
+    const q = queue.current;
+    if (!actable || !bridge || !card || !q) return;
     const item = nonceItem(card);
-    const first = issued.current !== card.approval_id;
     setNonce(null);
-    const ask = first ? bridge.nonce(item) : bridge.guardRearm(item).catch(() => bridge.nonce(item));
-    ask.then(
-      (n) => { if (late) return; issued.current = card.approval_id; guard.current?.moved(); setNonce(n); },
-      () => { if (!late) setNonce(null); },
-    );
-    return () => { late = true; };
+    const ask = () => (issued.current !== card.approval_id ? bridge.nonce(item) : bridge.guardRearm(item).catch(() => bridge.nonce(item)));
+    q.ask(ask, (n) => {
+      if (n) { issued.current = card.approval_id; guard.current?.moved(); }
+      setNonce(n);
+    });
+    return () => q.cancel();
   }, [layout, actable, shift]);
   const armed = guard.current.accepts() && !!nonce;
   useEffect(() => {
