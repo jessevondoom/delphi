@@ -601,6 +601,138 @@ jobs:
           path: target
           key: cargo-target-${{ runner.os }}-ui-${{ hashFiles('**/Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/config.toml') }}
 
+  # The desktop app (`app/`, spec 111; spec 138b H5: "the app's tests in Linux CI"): the window's dependency gate, type check,
+  # tests and build, then the bridge's (`app/src-tauri`) tests and Clippy, as `app/dev/build.sh` runs them locally. The bridge is
+  # outside the Cargo workspace (its own lock file), so no other job builds it; #1046 and #1049 each passed CI and together broke
+  # it on main. Its tests read daemon sources under `crates/` (`include_str!`), so a path filter would miss a break: it runs on
+  # every pull request off the fast path. The window is built first because `tauri::generate_context!` needs `app/dist`. Linux
+  # needs WebKitGTK and friends (Tauri 2's prerequisites); no display is opened. The bundled app, the headless-Chrome diagram
+  # check and the smoke test stay local and in release.yml (macOS).
+  # Spec 094 §20.3: on the fast path every step is skipped and the job passes, so `ci_gate.sh` needs no new skip rule.
+  app:
+    name: app (node, tauri bridge)
+    needs: changes
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: needs.changes.outputs.fast != 'true'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: needs.changes.outputs.fast != 'true'
+        with:
+          node-version: 26.4.0
+      - name: Install the window (pinned, no install scripts)
+        if: needs.changes.outputs.fast != 'true'
+        run: |
+          node --version
+          # A download from the npm registry can fail for a moment; 3 attempts, 20 seconds apart.
+          for attempt in 1 2 3; do
+            if npm ci --ignore-scripts --no-audit --no-fund; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "npm ci failed after 3 attempts"
+              exit 1
+            fi
+            echo "npm ci failed (attempt $attempt of 3); retrying in 20s"
+            sleep 20
+          done
+      - name: Dependency gate
+        if: needs.changes.outputs.fast != 'true'
+        run: npm run check-deps
+      - name: Typecheck
+        if: needs.changes.outputs.fast != 'true'
+        run: npm run typecheck
+      - name: Test
+        if: needs.changes.outputs.fast != 'true'
+        run: npm test
+      - name: Build the window
+        if: needs.changes.outputs.fast != 'true'
+        run: npm run build
+      - name: Install Tauri's Linux build packages
+        if: needs.changes.outputs.fast != 'true'
+        run: |
+          # Tauri 2's Linux prerequisites (https://v2.tauri.app/start/prerequisites/#linux). Ubuntu's package hosts have failed
+          # to resolve from the runners for an hour at a time (see linux-sandbox): after a first failure apt uses public DNS
+          # resolvers, after the next a mirror on an unrelated domain. 3 retries, 20 seconds apart; apt checks every signature.
+          PKGS="libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev pkg-config"
+          APT_OPTS="-o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=0"
+          use_mirror() {
+            for f in /etc/apt/sources.list /etc/apt/sources.list.d/*.sources /etc/apt/sources.list.d/*.list; do
+              if [ -f "$f" ]; then
+                sudo sed -i -E "s#mirror\+file:/etc/apt/apt-mirrors\.txt#$1#g; s#https?://[a-z0-9.-]+/ubuntu/?([[:space:]]|\$)#$1\1#g" "$f"
+              fi
+            done
+          }
+          use_public_dns() {
+            iface="$(ip route show default | awk '{print $5; exit}')"
+            if [ -n "$iface" ] && command -v resolvectl >/dev/null 2>&1; then
+              sudo resolvectl dns "$iface" 1.1.1.1 8.8.8.8 || true
+              sudo resolvectl flush-caches || true
+            fi
+          }
+          for attempt in 1 2 3 4; do
+            # Word splitting is intended: a list of options and of packages.
+            # shellcheck disable=SC2086
+            if sudo apt-get $APT_OPTS update -qq && sudo apt-get $APT_OPTS install -y -qq --no-install-recommends $PKGS; then
+              break
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "apt could not install Tauri's packages after 3 retries"
+              exit 1
+            fi
+            case "$attempt" in
+              1) echo "pointing the runner at public DNS resolvers"; use_public_dns ;;
+              2) echo "switching apt to mirrors.edge.kernel.org"; use_mirror https://mirrors.edge.kernel.org/ubuntu/ ;;
+              3) echo "switching apt to mirrors.ocf.berkeley.edu"; use_mirror https://mirrors.ocf.berkeley.edu/ubuntu/ ;;
+            esac
+            echo "apt failed (attempt $attempt of 4); retrying in 20s"
+            sleep 20
+          done
+          pkg-config --modversion webkit2gtk-4.1
+      - name: Rust toolchain
+        if: needs.changes.outputs.fast != 'true'
+        run: rustup show active-toolchain && rustc --version
+      # The bridge's own caches: its lock file is not the workspace's, so the registry the other jobs keep lacks Tauri's crates.
+      - name: Cache the Cargo registry (the bridge's)
+        if: needs.changes.outputs.fast != 'true'
+        uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-registry-app-${{ runner.os }}-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+          restore-keys: |
+            cargo-registry-app-${{ runner.os }}-
+      - name: Restore the build directory
+        if: needs.changes.outputs.fast != 'true'
+        id: target
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: app/src-tauri/target
+          key: cargo-target-${{ runner.os }}-app-${{ hashFiles('app/src-tauri/Cargo.lock', 'app/src-tauri/Cargo.toml', 'rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-target-${{ runner.os }}-app-
+      - name: Test the bridge
+        if: needs.changes.outputs.fast != 'true'
+        working-directory: app/src-tauri
+        run: cargo test --locked
+      - name: Clippy on the bridge
+        if: needs.changes.outputs.fast != 'true'
+        working-directory: app/src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Save the build directory
+        if: needs.changes.outputs.fast != 'true' && github.event_name == 'push' && steps.target.outputs.cache-hit != 'true'
+        uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+        with:
+          path: app/src-tauri/target
+          key: cargo-target-${{ runner.os }}-app-${{ hashFiles('app/src-tauri/Cargo.lock', 'app/src-tauri/Cargo.toml', 'rust-toolchain.toml') }}
+
   # The Linux sandbox (bubblewrap) is only exercised where it exists: install it, allow unprivileged user
   # namespaces (Ubuntu 24.04 restricts them by default), and require the sandbox tests to really run. Spec 094 §20.3:
   # skipped on the fast path.
@@ -803,13 +935,14 @@ jobs:
   # job it needs failed or was cancelled. The allowed skips (spec 094 §14.2.4 and §20.3; the rule and its cases are in
   # `.github/scripts/ci_gate.sh`, whose self-test `changes` runs): the macOS jobs on a pull request that is a draft, is not
   # a rollup, or takes the fast path; `test-linux-lib`, `ui` and `linux-sandbox` on a pull request on the fast path; and
-  # `commits` on a push to main. So an ordinary pull request passes on Linux alone, a rollup pull request needs macOS, and a
-  # push to main needs every job but `commits`. `changes` itself must succeed. A pull request that conflicts with main runs
-  # no workflow at all, so it has no `ci-gate` and cannot merge.
+  # `commits` on a push to main. (`app` is never skipped: on the fast path it skips its steps and succeeds.) So an ordinary
+  # pull request passes on Linux alone, a rollup pull request needs macOS, and a push to main needs every job but `commits`.
+  # `changes` itself must succeed. A pull request that conflicts with main runs no workflow at all, so it has no `ci-gate`
+  # and cannot merge.
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, test-linux-lib, test-linux-integration, build-macos, clippy-macos, test-macos, lint, deny, ui, linux-sandbox, commits]
+    needs: [changes, test-linux-lib, test-linux-integration, build-macos, clippy-macos, test-macos, lint, deny, ui, app, linux-sandbox, commits]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
