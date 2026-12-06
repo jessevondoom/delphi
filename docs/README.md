@@ -20,6 +20,7 @@ Delphi is a team of AI agents for research, strategy and product work. The agent
 | watch the team, a council, the knowledge base and what was produced in a window | [The desktop app](guides/desktop-app.md) |
 | share knowledge, skills and goals across a team | [Org bundles](guides/org-bundles.md) |
 | build a bundle with an agent and an operator | [Building a bundle with an operator](guides/building-a-bundle.md) |
+| understand Xenia's two tiers: agents coordinating on one machine, and signed sharing between installs | [Xenia overview](xenia/README.md) |
 | join, run or troubleshoot the org's shared memory store (Xenia) | [Xenia operator guide](guides/xenia-operator.md), or `delphi xenia help` |
 | learn what the console's colours and glyphs mean | [The console's visual language](console-visual-language.md) |
 | find out why something does not work | [Troubleshooting](troubleshooting.md) |
