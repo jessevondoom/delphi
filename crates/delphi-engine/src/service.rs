@@ -3977,6 +3977,14 @@ impl EngineService {
         need_console(&ctx)?;
         // One answer at a time, the app's source answers included (`source_answer::ANSWER`).
         let _one = source_answer::ANSWER.lock().await;
+        // An answer names a mission that holds the decision; it never opens a new one (`specs/098` A1-S3 follow-up, as for the app's
+        // `resolve_source_card`): a mission neither open nor on disk is refused before anything is created.
+        if let Some(mid) = p["mission_id"].as_str() {
+            let open = self.missions.lock().unwrap().contains_key(mid);
+            if !open && !delphi_core::sessions::dir(&self.engine.ws.dir, mid).exists() {
+                return Err(err(code::NOT_FOUND, format!("no mission `{}`: an answer never opens one", crate::observe::sanitize(mid))));
+            }
+        }
         let m = self.mission(p["mission_id"].as_str()).await?;
         let (Some(id), Some(choice), Some(hash)) = (p["id"].as_str(), p["choice_id"].as_str(), p["payload_blake3"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`id`, `choice_id` and `payload_blake3` are required"));
@@ -11312,6 +11320,7 @@ mod tests {
         let s = serve(&f).await;
         let (sock, tok, n_sock, n_tok, r_sock, r_tok) = (s.sock.clone(), s.console.clone(), s.narrator_sock.clone(), s.narrator.clone(), s.relay_sock.clone(), s.relay.clone());
         let id = "raised:rd_001";
+        let ws = f.engine.ws.dir.clone();
         blocking(move || {
             let mut c = Client::connect(&sock).unwrap();
             c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
@@ -11325,6 +11334,9 @@ mod tests {
             assert_eq!(rpc_code(c.call("decision.resolve", json!({"id": id, "choice_id": "brave", "payload_blake3": "stale"}))), Some(code::INVALID_PARAMS), "an answer is bound to what was shown");
             assert_eq!(rpc_code(c.call("decision.resolve", json!({"id": id, "choice_id": "approve_everything", "payload_blake3": hash}))), Some(code::INVALID_PARAMS), "a choice that is not the decision's own");
             assert_eq!(rpc_code(c.call("decision.resolve", json!({"id": "raised:rd_099", "choice_id": "brave", "payload_blake3": hash}))), Some(code::NOT_FOUND));
+            // A well-formed mission that does not exist is refused, and no mission is created for it.
+            assert_eq!(rpc_code(c.call("decision.resolve", json!({"mission_id": "no-such-mission", "id": id, "choice_id": "brave", "payload_blake3": hash}))), Some(code::NOT_FOUND));
+            assert!(!delphi_core::sessions::dir(&ws, "no-such-mission").exists(), "an answer never creates a mission");
             assert_eq!(rpc_code(c.call("decision.resolve", json!({"id": "provisional:dec_a", "choice_id": "ratified", "payload_blake3": hash}))), Some(code::INVALID_PARAMS), "other sources have their own calls");
             for (sock, tok) in [(&n_sock, &n_tok), (&r_sock, &r_tok)] {
                 let mut other = Client::connect(sock).unwrap();
