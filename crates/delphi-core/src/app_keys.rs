@@ -77,7 +77,8 @@ pub struct Grant {
 /// * `control` (`specs/138a` §2.1, §2.3, §2.5): stopping and driving work ([`CONTROL_METHODS`]), and the driver seat. `answer` and `control` are answered by
 ///   [`crate::server::Extension::app_act`], which keeps the per-call read of the key's grants and the `app.request` record and skips only
 ///   the request grant's rate tally (§2.1 item 6).
-pub const GRANTS: [Grant; 6] = [
+/// * `private` (`specs/138b` §3, OD-4): the operator's private records ([`PRIVATE_METHODS`]); reads, answered by the engine for the app scope.
+pub const GRANTS: [Grant; 7] = [
     Grant {
         name: "read",
         methods: &[
@@ -108,6 +109,8 @@ pub const GRANTS: [Grant; 6] = [
             // `specs/098` §20.3 R4, R6 (slice A1-S3): the open source cards (counts and fixed labels only) and the rejected hosts.
             "sources.cards",
             "sources.blocked",
+            // `specs/138b` §2.2 P1 item 1: what the operator owes, as kinds, ids, ages, counts and daemon-built labels; no body.
+            "app.owed_list",
         ],
     },
     Grant { name: "request", methods: &REQUEST_METHODS },
@@ -115,7 +118,28 @@ pub const GRANTS: [Grant; 6] = [
     Grant { name: "jobs", methods: &JOB_METHODS },
     Grant { name: "answer", methods: &ANSWER_METHODS },
     Grant { name: "control", methods: &CONTROL_METHODS },
+    Grant { name: "private", methods: &PRIVATE_METHODS },
 ];
+
+/// The `private` grant's methods (`specs/138b` §3, OD-4; slice P1): the operator's private records and every body that can quote the
+/// operator. P1 adds the history (`history.view`, 102 §5.1) and the mission notebook (`app.notes_get`); later slices add the rest of
+/// §3's row, each with its gate-file row. Never given by an upgrade or at pairing by code; terminal pairing on a setup whose carrier guards
+/// the key offers it with a question that defaults to yes ([`pairing_grants_with`]); `delphi app grant <name> private` gives it to any key.
+pub const PRIVATE_METHODS: [&str; 2] = ["history.view", "app.notes_get"];
+
+/// The grant terminal pairing offers with a question (`specs/138b` OD-4, option B).
+pub const OFFERED_GRANT: &str = "private";
+
+/// The grants a key paired from a terminal is given, with the operator's answer to the `private` offer (`specs/138b` OD-4): the offer is
+/// made only where the carrier guards the key, so `private` is added only there and only on a yes. A key paired by code, or paired before,
+/// never gains it here.
+pub fn pairing_grants_with(carrier_sandbox_on: bool, private_yes: bool) -> Vec<&'static str> {
+    let mut out = terminal_pairing_grants(carrier_sandbox_on).to_vec();
+    if carrier_sandbox_on && private_yes {
+        out.push(OFFERED_GRANT);
+    }
+    out
+}
 
 /// The `answer` grant's one method (`specs/138a` §2.2): a card answered as the console answers it, bound by `Broker::resolve_bound`.
 pub const ANSWER_METHODS: [&str; 1] = ["app.approval_resolve"];
@@ -146,6 +170,9 @@ pub const UPDATE_METHODS: [&str; 1] = ["app.update_apply"];
 /// `specs/098` §20.3 R4 and R6 (slice A1-S3): the app lists the open source cards it answers and the hosts the operator rejected. Both
 /// write nothing, and the daemon refuses them to a host seat, a relay and the narrator.
 pub const SOURCE_READS: [&str; 2] = ["sources.cards", "sources.blocked"];
+
+/// `specs/138b` §2.2 P1 item 1: the `read` grant's list of what the operator owes, with no body. Answered by the engine for the app alone.
+pub const OWED_READS: [&str; 1] = ["app.owed_list"];
 
 pub const ENCYCLOPEDIA_READS: [&str; 11] = ["pages.list", "pages.get", "pages.versions", "pages.links", "topics.list", "topics.get", "library.source", "library.claim", "memory.roles", "memory.role", "changes.since"];
 
@@ -336,11 +363,11 @@ mod tests {
     #[test]
     fn the_read_grant_is_the_narrator_list_and_request_is_its_four_methods() {
         let mut read: Vec<&str> = GRANTS[0].methods.to_vec();
-        let mut narrator: Vec<&str> = crate::server::NARRATOR_METHODS.iter().chain(ENCYCLOPEDIA_READS.iter()).chain(SOURCE_READS.iter()).copied().collect();
+        let mut narrator: Vec<&str> = crate::server::NARRATOR_METHODS.iter().chain(ENCYCLOPEDIA_READS.iter()).chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).copied().collect();
         read.sort();
         narrator.sort();
-        assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's and the source reads are not narrator methods");
-        assert_eq!(read.len(), 25);
+        assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
+        assert_eq!(read.len(), 26);
         assert_eq!((GRANTS[0].name, read), ("read", narrator));
         assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"][..]));
         // No acting method is a read, and none answers a card, changes a setting, a grant or a key (§5 item 3, §8).
@@ -360,8 +387,10 @@ mod tests {
         // `specs/138a` §2.1: the answer, and the control grant that C1 fills.
         assert_eq!((GRANTS[4].name, GRANTS[4].methods, GRANTS[5].name), ("answer", &["app.approval_resolve"][..], "control"));
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
-        assert_eq!(all_methods().len(), 39, "25 reads, 4 requests, 1 update, 4 jobs, 1 answer and 4 controls; another method needs an approved spec and the gate file");
-        assert_eq!(GRANTS.len(), 6, "a seventh grant needs an approved spec (specs/120 §5 item 1)");
+        // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
+        assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
+        assert_eq!(all_methods().len(), 42, "26 reads, 4 requests, 1 update, 4 jobs, 1 answer, 4 controls and 2 private reads; another method needs an approved spec and the gate file");
+        assert_eq!(GRANTS.len(), 7, "an eighth grant needs an approved spec (specs/120 §5 item 1)");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
         let mut once = all.clone();
@@ -427,6 +456,52 @@ mod tests {
         }
         assert_eq!(check_call(&GRANTS, &held(&["control"]), "app.approval_resolve"), Err(CallRefused::Lacks("answer")));
         assert!(!PAIRING_GRANTS.contains(&"control") && !CODE_GRANTS.contains(&"control"));
+    }
+
+    /// `specs/138b` AC-1 (P1's rows): each method P1 adds is listed under the grant §3 names and under no other, and a key without that
+    /// grant is refused it, whatever else it holds.
+    #[test]
+    fn spec_138b_ac_1_each_method_is_under_its_grant_only() {
+        let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let under = |m: &str| GRANTS.iter().filter(|g| g.methods.contains(&m)).map(|g| g.name).collect::<Vec<_>>();
+        assert_eq!(under("app.owed_list"), ["read"]);
+        assert_eq!(PRIVATE_METHODS, ["history.view", "app.notes_get"]);
+        for m in PRIVATE_METHODS {
+            assert_eq!(under(m), ["private"], "{m}");
+            assert_eq!(check_call(&GRANTS, &held(&["read", "request", "update", "jobs", "answer", "control"]), m), Err(CallRefused::Lacks("private")), "{m}");
+            assert_eq!(check_call(&GRANTS, &held(&["private"]), m), Ok(()));
+            assert!(!is_act_method(m), "{m} is a read");
+        }
+        assert_eq!(check_call(&GRANTS, &held(&["private"]), "app.owed_list"), Err(CallRefused::Lacks("read")), "`private` is not `read`");
+        assert!(is_grant("private") && !PAIRING_GRANTS.contains(&"private") && !TERMINAL_PAIRING_GRANTS.contains(&"private") && !CODE_GRANTS.contains(&"private"));
+    }
+
+    /// `specs/138b` AC-1: a key record written before this spec holds none of the new grants after an upgrade; its grants are its record's.
+    #[test]
+    fn spec_138b_ac_1_an_old_key_record_gains_no_new_grant_on_upgrade() {
+        let t = tempfile::tempdir().unwrap();
+        let store = KeyStore::at(t.path());
+        // A record as a 138a release wrote it: every grant a terminal pairing gave in its day.
+        store.save(&[key("app-00000b", &["read", "request", "answer", "control"], "2026-12-01T00:00:00.000Z")]).unwrap();
+        let keys = store.load().unwrap();
+        assert_eq!(keys[0].grants, ["read", "request", "answer", "control"]);
+        for m in PRIVATE_METHODS {
+            assert_eq!(check_call(&GRANTS, &keys[0].grants, m), Err(CallRefused::Lacks("private")), "{m}");
+        }
+        // What it holds under `read` grows with the table (§3, "What existing keys inherit"): the owed list, which carries no body.
+        assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.owed_list"), Ok(()));
+    }
+
+    /// `specs/138b` AC-1, OD-4 option B: terminal pairing offers `private` only where the carrier guards the key; a yes (the default) gives
+    /// it, a no does not; where the carrier is off it is never given, whatever the answer.
+    #[test]
+    fn spec_138b_ac_1_pairing_offers_private_only_on_an_explicit_yes() {
+        assert_eq!(pairing_grants_with(true, true), ["read", "request", "answer", "control", "private"]);
+        assert_eq!(pairing_grants_with(true, false), ["read", "request", "answer", "control"]);
+        assert_eq!(pairing_grants_with(false, true), ["read", "request"]);
+        assert_eq!(pairing_grants_with(false, false), ["read", "request"]);
+        assert_eq!(OFFERED_GRANT, "private");
+        assert!(!CODE_GRANTS.contains(&OFFERED_GRANT));
     }
 
     /// AC-11: a table that grows gives the new grant to no recorded key. The key's grants are the ones written in its record.
@@ -561,8 +636,9 @@ mod code_tests {
     #[test]
     fn spec_138b_ac_18_app_methods_are_the_app_methods_of_the_grants_held() {
         let held = |g: &[&str]| app_methods(&g.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert!(held(&["read"]).is_empty(), "`read` holds no `app.*` method");
-        assert_eq!(held(&["read", "answer"]), ["app.approval_resolve"]);
+        assert_eq!(held(&["read"]), ["app.owed_list"], "`read`'s one `app.*` method is the owed list (`specs/138b` P1)");
+        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.approval_resolve"]);
+        assert_eq!(held(&["private"]), ["app.notes_get"], "`history.view` is not an `app.*` method");
         assert_eq!(held(&["control", "request"]), [&REQUEST_METHODS[..], &CONTROL_METHODS[..]].concat());
         assert!(held(&["no-such-grant"]).is_empty());
         let all: Vec<String> = GRANTS.iter().map(|g| g.name.to_string()).collect();

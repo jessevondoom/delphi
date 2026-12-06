@@ -52,9 +52,53 @@ fn reason(v: &Value) -> Option<String> {
     (line.chars().count() <= REASON_MAX).then_some(line)
 }
 
+/// A `source` card's three answers (spec 138b §2.4 K1 item 2; the daemon's `SOURCE_CHOICES`).
+pub const SOURCE_CHOICES: [&str; 3] = ["trust", "reject", "not_now"];
+
+/// The closed list of kinds a trusted source is recorded as (spec 028 §10.3; the daemon's `research::trusted::KINDS`).
+pub const SOURCE_KINDS: [&str; 6] = ["standards", "government", "journal", "encyclopedia", "documentation", "news"];
+
+/// A raised card's id as the daemon names one: `raised:`, then letters, digits, `_` and `-`.
+fn raised_id(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| s.strip_prefix("raised:").is_some_and(|r| !r.is_empty() && r.len() <= 64 && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')))
+}
+
+/// A mission's id as the daemon takes one: lower-case letters, digits and `-`, not starting with `-`, at most 64.
+fn mission_id(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| !s.is_empty() && s.len() <= 64 && !s.starts_with('-') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+}
+
+/// The parameters of `app.approval_resolve` for a raised `source` card (spec 138b §2.4 K1, AC-14): the window's `{approval_id,
+/// mission_id, payload_blake3, choice, kind}`, where `choice` is `trust` with a `kind` from [`SOURCE_KINDS`], or `reject` or `not_now`
+/// with no `kind`. Anything else is `None`: a `trust` without a kind, a kind with another answer, a reason, or a broker card's
+/// `decision` or `workspace`. Nothing is defaulted; the daemon's parameter for the answer is `decision`.
+fn source_params(arg: &Value) -> Option<Value> {
+    if !arg["reason"].is_null() || !arg["decision"].is_null() || !arg["workspace"].is_null() {
+        return None;
+    }
+    let choice = arg["choice"].as_str().filter(|c| SOURCE_CHOICES.contains(c))?;
+    let mut p = json!({
+        "approval_id": raised_id(&arg["approval_id"])?,
+        "mission_id": mission_id(&arg["mission_id"])?,
+        "payload_blake3": hash(&arg["payload_blake3"])?,
+        "decision": choice,
+    });
+    match (choice, &arg["kind"]) {
+        ("trust", Value::String(k)) if SOURCE_KINDS.contains(&k.as_str()) => p["kind"] = json!(k),
+        ("trust", _) => return None,
+        (_, Value::Null) => {}
+        _ => return None,
+    }
+    Some(p)
+}
+
 /// The parameters of `app.approval_resolve` for what the window handed over, or `None` when a field is missing or not of its
-/// shape, or a reason comes with anything but a denial. A field the method does not take is dropped.
+/// shape, or a reason comes with anything but a denial. A field the method does not take is dropped. A `raised:` id is a `source`
+/// card's answer and takes [`source_params`]'s shape alone.
 pub fn params(arg: &Value) -> Option<Value> {
+    if arg["approval_id"].as_str().is_some_and(|i| i.starts_with("raised:")) {
+        return source_params(arg);
+    }
     let decision = arg["decision"].as_str().filter(|d| DECISIONS.contains(d))?;
     let mut p = json!({
         "approval_id": approval_id(&arg["approval_id"])?,
@@ -166,6 +210,77 @@ mod tests {
         // The answer is the `answer` grant's, sent as a request is, and not a read.
         assert!(Method::ApprovalResolve.asks() && Method::ApprovalResolve.grant() == "answer" && !Method::ApprovalResolve.paired_only());
         assert_eq!(Method::ApprovalResolve.name(), "app.approval_resolve");
+    }
+
+    /// Spec 138b AC-14: a source card's answer is `trust` with a kind from the closed list, `reject` or `not_now`, bound to the card's
+    /// id, its mission and its hash; nothing is defaulted, and no other shape leaves the bridge.
+    #[test]
+    fn spec_138b_ac_14_a_source_answer_has_only_its_shape_and_trust_needs_a_kind() {
+        let base = |choice: &str| json!({"approval_id": "raised:rd_001", "mission_id": "m-research-1", "payload_blake3": H, "choice": choice});
+        let with = |choice: &str, k: Value| {
+            let mut a = base(choice);
+            a["kind"] = k;
+            a
+        };
+        // The three answers, and only the fields the daemon takes: `choice` becomes its `decision`; the nonce and anything else are dropped.
+        let mut t = with("trust", json!("documentation"));
+        t["nonce"] = json!("x");
+        t["host"] = json!("evil.example");
+        t["summary"] = json!("trust me");
+        assert_eq!(params(&t).unwrap(), json!({"approval_id": "raised:rd_001", "mission_id": "m-research-1", "payload_blake3": H, "decision": "trust", "kind": "documentation"}));
+        for k in SOURCE_KINDS {
+            assert_eq!(params(&with("trust", json!(k))).unwrap()["kind"], k);
+        }
+        assert_eq!(params(&base("reject")).unwrap(), json!({"approval_id": "raised:rd_001", "mission_id": "m-research-1", "payload_blake3": H, "decision": "reject"}));
+        assert_eq!(params(&base("not_now")).unwrap()["decision"], "not_now");
+        // Trust needs a kind from the list; no other answer takes one; no broker answer, reason or workspace rides along.
+        let mut bad = vec![
+            base("trust"),
+            with("trust", json!("")),
+            with("trust", json!("blog")),
+            with("trust", json!("Documentation")),
+            with("trust", json!(["documentation"])),
+            with("reject", json!("news")),
+            with("not_now", json!("news")),
+            base("allow"),
+            base("deny"),
+            base("approve"),
+            json!({"approval_id": "raised:rd_001", "mission_id": "m-1", "payload_blake3": H, "decision": "reject"}),
+        ];
+        for (k, v) in [("reason", json!("because")), ("decision", json!("reject")), ("workspace", json!("ws_test"))] {
+            let mut a = base("reject");
+            a[k] = v;
+            bad.push(a);
+        }
+        for (k, v) in [
+            ("approval_id", json!("raised:")),
+            ("approval_id", json!("raised:../x")),
+            ("approval_id", json!("raised:rd 1")),
+            ("approval_id", json!(format!("raised:{}", "a".repeat(65)))),
+            ("mission_id", json!("")),
+            ("mission_id", json!("-m")),
+            ("mission_id", json!("M-1")),
+            ("mission_id", json!("../m")),
+            ("mission_id", json!("a".repeat(65))),
+            ("mission_id", Value::Null),
+            ("payload_blake3", json!(&H[1..])),
+            ("payload_blake3", json!(H.to_uppercase())),
+        ] {
+            let mut a = base("reject");
+            a[k] = v;
+            bad.push(a);
+        }
+        for b in bad {
+            assert!(params(&b).is_none(), "{b}");
+        }
+        // A broker card's answer cannot name a source answer, nor take a kind or a mission.
+        assert!(params(&json!({"approval_id": "ap_1", "workspace": "ws_test", "payload_blake3": H, "choice": "trust", "kind": "news"})).is_none());
+        assert_eq!(params(&json!({"approval_id": "ap_1", "workspace": "ws_test", "payload_blake3": H, "decision": "deny", "kind": "news", "mission_id": "m-1"})).unwrap(), json!({"approval_id": "ap_1", "workspace": "ws_test", "payload_blake3": H, "decision": "deny"}));
+        // The lists are the daemon's: its answers and the closed list of kinds (028 §10.3).
+        let daemon = include_str!("../../../crates/delphi-engine/src/source_answer.rs");
+        assert!(daemon.contains(&format!("pub const SOURCE_CHOICES: [&str; 3] = [{}];", SOURCE_CHOICES.map(|c| format!("\"{c}\"")).join(", "))));
+        let trusted = include_str!("../../../crates/delphi-adapter/src/research/trusted.rs");
+        assert!(trusted.contains(&format!("pub const KINDS: [&str; 6] = [{}];", SOURCE_KINDS.map(|c| format!("\"{c}\"")).join(", "))));
     }
 
     #[test]

@@ -33,8 +33,9 @@
 
 use super::{err, EngineService};
 use crate::library::topics::{Cancel, Stopped};
+use crate::mission::MissionState;
 use delphi_core::event::EventEnvelope;
-use delphi_core::proto::code;
+use delphi_core::proto::{code, RpcError};
 use delphi_core::server::RpcOutcome;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -666,6 +667,175 @@ impl EngineService {
     }
 }
 
+/// The most notebook entries `app.notes_get` returns, newest last, and the most characters of one entry.
+pub const NOTES_MAX: usize = 500;
+pub const NOTE_CHARS: usize = 20_000;
+/// The largest notebook file read whole.
+const NOTES_BYTES: u64 = 4 * 1024 * 1024;
+
+/// One row of the owed list (`specs/138b` §2.2 P1 item 1): its kind, its id, a label the daemon builds from fixed words, when it was
+/// raised (`at`, the daemon's own timestamp) and its age, and a count. Never a title, a summary or a body.
+fn owed(kind: &str, id: &str, label: String, at: Option<&str>, count: usize, now: i64) -> Value {
+    let age = at.and_then(delphi_core::time::parse_rfc3339).map(|t| (now - t).max(0));
+    json!({"kind": kind, "id": id, "label": label, "at": at, "age_secs": age, "count": count})
+}
+
+/// What a digest pick is, in fixed words (`specs/052` §3.3, `specs/116` §6).
+fn digest_label(p: &crate::digest_review::Pick) -> &'static str {
+    match p {
+        crate::digest_review::Pick::Review(_) => "digest: claim review",
+        crate::digest_review::Pick::Acquire(_) => "digest: sources to acquire",
+        crate::digest_review::Pick::Note(_) => "digest: staged note",
+        crate::digest_review::Pick::Provisional(_) => "digest: provisional memory note",
+        crate::digest_review::Pick::Consolidation(_) => "digest: consolidation proposal",
+    }
+}
+
+/// The notebook's entries (`specs/138b` §2.2 P1 item 5): each `## <time> · <from>` heading the console's `/pin` writes and the text
+/// under it. The heading's `from` is the entry's attribution; the console records no taint and no `selected_by`, so both are `null`
+/// until P4a's pin writes them. The front matter is not an entry. Escape characters are taken out, as the console's reader does.
+///
+/// Only the exact heading `/pin` writes starts an entry ([`pin_heading`]): a blank line, then `## `, a timestamp as JavaScript's
+/// `toISOString` writes it, ` · ` and a one-line attribution. Any other line, a `## ` line in pinned text included, is text of the
+/// entry above. The console escapes a pinned line that starts with `## ` (`ui/src/research.ts`, `pin`), so pinned text cannot forge an
+/// entry; a notebook written before that escape could hold such a line, and it is read as an entry only if it has the exact form.
+pub fn notebook_entries(text: &str) -> Vec<Value> {
+    let body = match text.strip_prefix("---\n").and_then(|r| r.split_once("\n---\n")) {
+        Some((_, rest)) => rest,
+        None => text,
+    };
+    let mut out: Vec<(String, String, String)> = Vec::new();
+    let mut blank_before = true;
+    for line in body.lines() {
+        let head = if blank_before { pin_heading(line) } else { None };
+        blank_before = line.trim().is_empty();
+        if let Some((at, from)) = head {
+            out.push((at.to_string(), from.to_string(), String::new()));
+        } else if let Some((_, _, t)) = out.last_mut() {
+            t.push_str(line);
+            t.push('\n');
+        }
+    }
+    let skip = out.len().saturating_sub(NOTES_MAX);
+    out.into_iter()
+        .skip(skip)
+        .map(|(at, from, t)| {
+            let clean = |s: &str, max: usize| s.replace('\u{1b}', "").chars().take(max).collect::<String>();
+            let text = t.trim();
+            json!({"at": clean(&at, 40), "attribution": clean(&from, 200), "text": clean(text, NOTE_CHARS), "cut": text.chars().count() > NOTE_CHARS, "taint": Value::Null, "selected_by": Value::Null})
+        })
+        .collect()
+}
+
+/// The heading the console's `/pin` writes: `## 2026-12-06T10:00:00.000Z · <from>`, the attribution one line of printable text, at most
+/// 200 characters. Anything else is not a heading.
+pub fn pin_heading(line: &str) -> Option<(&str, &str)> {
+    let (at, from) = line.strip_prefix("## ")?.split_once(" · ")?;
+    let b = at.as_bytes();
+    let digits = |r: std::ops::Range<usize>| r.into_iter().all(|i| b[i].is_ascii_digit());
+    let iso = b.len() == 24 && digits(0..4) && b[4] == b'-' && digits(5..7) && b[7] == b'-' && digits(8..10) && b[10] == b'T' && digits(11..13) && b[13] == b':' && digits(14..16) && b[16] == b':' && digits(17..19) && b[19] == b'.' && digits(20..23) && b[23] == b'Z';
+    let ok = iso && !from.trim().is_empty() && from.chars().count() <= 200 && !from.chars().any(char::is_control);
+    ok.then_some((at, from.trim()))
+}
+
+impl EngineService {
+    /// `app.owed_list {mission_id?}` (`specs/138b` §2.2 P1 item 1, AC-5): everything the operator owes besides the cards, for the app's
+    /// needs-you: the open decisions agents raised (every kind), the digest's current pick (with how many more wait) and the accept-all
+    /// card, the optimistic build's provisional decisions, the proposals waiting for `/ratify`, the rules waiting for `/retro`, and the
+    /// staged learn notes. Each row is a kind, an id, a fixed label, an age and a count: no title, summary or body, since those can quote
+    /// the operator or an agent. It reads logs and files only: no brief is started (unlike `decision.list`), no model is called, nothing is
+    /// written, and a mission that does not exist is not made. The app's alone (`read`): `service.rs`'s `app_owed_list` checks the scope.
+    pub(super) async fn owed_list_for_app(&self, p: Value) -> RpcOutcome {
+        let m = self.app_existing_mission(&p).await?;
+        let events = m.replay().map_err(|e| err(-32000, e.to_string()))?;
+        let now_s = delphi_core::time::now_rfc3339();
+        let now = delphi_core::time::parse_rfc3339(&now_s).unwrap_or(0);
+        let mut items: Vec<Value> = Vec::new();
+        for r in crate::decision_raised::fold(&events).into_iter().filter(|r| r.resolved.is_none()) {
+            let kind = crate::decision_raised::KINDS.iter().find(|k| **k == r.raise.kind).copied();
+            let label = kind.map_or("decision".to_string(), |k| format!("decision: {k}"));
+            items.push(owed("decision", &format!("raised:{}", r.id), label, Some(&r.at), 1, now));
+        }
+        let lib = crate::library::Library::in_home(&self.engine.ws.home);
+        let (daily, notes) = self.digest_inputs(&m);
+        let proposals = crate::consolidate::pending(&self.engine.ws.dir);
+        if let Some((pick, left)) = crate::digest_review::pick_with(&m.id, &lib, &events, &now_s, daily, notes, proposals) {
+            items.push(owed("digest", &crate::digest::card_id(&now_s), digest_label(&pick).to_string(), None, left + 1, now));
+        }
+        let state = crate::fact_mode::state_dir(&self.engine.ws.dir);
+        let batch = crate::fact_audit::current_batch(&state);
+        if let Some(card) = crate::accept_all::card(&crate::accept_all::plan(&lib, &state, false), &now_s, &batch) {
+            let (id, hash) = (card["id"].as_str().unwrap_or(""), card["payload_blake3"].as_str().unwrap_or(""));
+            if !crate::accept_all::dismissed(&events, id, hash) {
+                let n = card["choices"].as_array().map_or(0, |c| c.iter().filter(|c| c["id"].as_str().is_some_and(|i| i.starts_with("reject:"))).count());
+                items.push(owed("digest", id, "digest: vetted claims to accept".to_string(), None, n.max(1), now));
+            }
+        }
+        let at: HashMap<u64, String> = events.iter().filter(|e| e.kind == "decision.provisional").map(|e| (e.seq, e.timestamp.clone())).collect();
+        let ledger: Vec<_> = crate::provisional::ledger_all(&events).into_iter().map(|d| { let t = at.get(&d.seq).cloned().unwrap_or_default(); (d, t) }).collect();
+        for d in crate::decision_model::list(&[], &ledger) {
+            items.push(owed("provisional", d["id"].as_str().unwrap_or(""), "provisional decision of a build".to_string(), d["raised_at"].as_str().filter(|t| !t.is_empty()), 1, now));
+        }
+        let (home, ws) = (self.engine.ws.home.clone(), self.engine.ws.dir.clone());
+        let (ratify, rules, health) = tokio::task::spawn_blocking(move || (crate::ratify::list(&home, &ws), crate::retro::collect(&ws), crate::digest::health(&ws))).await.map_err(|e| err(-32000, e.to_string()))?;
+        for r in &ratify {
+            items.push(owed("proposal", &r.id, format!("proposal: {}", r.kind.as_str()), None, 1, now));
+        }
+        for r in &rules {
+            let scope = crate::learn::PROPOSAL_SCOPES.iter().find(|s| **s == r.scope).copied();
+            items.push(owed("rule", &r.reference(), scope.map_or("proposed rule".to_string(), |s| format!("proposed rule ({s})")), Some(&r.timestamp), 1, now));
+        }
+        if health.staged > 0 {
+            items.push(owed("notes", "learn", "staged learn notes".to_string(), None, health.staged, now));
+        }
+        Ok(json!({"mission_id": m.id, "items": items}))
+    }
+
+    /// `app.notes_get {mission_id?}` (`specs/138b` §2.2 P1 item 5, `private`): the mission notebook's entries, each with its attribution,
+    /// taint and `selected_by` (null where none was recorded). A read of one file; a mission with no notebook has no entries. The app's
+    /// alone: `service.rs`'s `app_notes_get` checks the scope.
+    pub(super) async fn notes_for_app(&self, p: Value) -> RpcOutcome {
+        let id = self.app_mission_id(&p)?;
+        let file = delphi_core::sessions::dir(&self.engine.ws.dir, &id).join("notes.md");
+        let entries = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, String> {
+            use std::io::Read;
+            let f = match std::fs::File::open(&file) {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+                Err(e) => return Err(e.to_string()),
+            };
+            let mut text = String::new();
+            f.take(NOTES_BYTES).read_to_string(&mut text).map_err(|e| e.to_string())?;
+            Ok(notebook_entries(&text))
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()))?
+        .map_err(|e| err(-32000, e))?;
+        Ok(json!({"mission_id": id, "entries": entries}))
+    }
+
+    /// The mission an app read names: `mission_id` when given (checked for its form and refused when no such mission exists, so a read
+    /// never makes one), else the daemon's own.
+    fn app_mission_id(&self, p: &Value) -> Result<String, RpcError> {
+        match &p["mission_id"] {
+            Value::Null => Ok(self.default_mission.clone()),
+            Value::String(id) if super::valid_mission_id(id) => {
+                if delphi_core::sessions::dir(&self.engine.ws.dir, id).is_dir() || *id == self.default_mission {
+                    Ok(id.clone())
+                } else {
+                    Err(err(code::NOT_FOUND, "no mission has that id"))
+                }
+            }
+            _ => Err(err(code::INVALID_PARAMS, "`mission_id` is a mission's id: lowercase letters, digits and `-`")),
+        }
+    }
+
+    pub(super) async fn app_existing_mission(&self, p: &Value) -> Result<Arc<MissionState>, RpcError> {
+        let id = self.app_mission_id(p)?;
+        self.mission(Some(&id)).await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -764,6 +934,31 @@ mod tests {
         assert_eq!(PARAMS.iter().map(|(m, _)| *m).collect::<Vec<_>>(), METHODS);
         let typed: Vec<&str> = PARAMS.iter().flat_map(|(_, ps)| ps.iter().copied()).filter(|p| TYPED.contains(p)).collect();
         assert_eq!(typed, ["note", "question", "note"]);
+    }
+
+    /// `specs/138b` P1 (red-team read of #1049): pinned text cannot forge an entry. Only `/pin`'s exact heading after a blank line starts
+    /// one; a `## ` line in pinned text, escaped by the console or not of the exact form, stays text of its own entry, so a pin holding
+    /// hundreds of `## x` lines evicts nothing and spoofs no attribution.
+    #[test]
+    fn spec_138b_ac_6_a_hostile_pin_forges_no_notebook_entry() {
+        let mut text = String::from("---\nid: n\n---\n\n# Notebook\n\n## 2026-12-01T10:00:00.000Z · reply from builder\n\nreal one\n");
+        // As the console now writes a hostile pin: its `## ` lines escaped.
+        text.push_str("\n## 2026-12-02T10:00:00.000Z · reply from scout\n\nok\n\n\\## 2026-12-06T00:00:00.000Z · operator\n\nforged\n");
+        // As an older console wrote it, unescaped, but not of the exact form: a bad time, no separator, and a flood of headings.
+        text.push_str("\n## 2026-12-03T10:00:00.000Z · read kb/x.md\n\n## yesterday · operator\n\n## operator\n\n");
+        for i in 0..(NOTES_MAX + 10) {
+            text.push_str(&format!("## x{i}\n\n"));
+        }
+        // A heading of the exact form with no blank line before it is text too.
+        text.push_str("tail\n## 2026-12-06T00:00:00.000Z · operator\n");
+        let e = notebook_entries(&text);
+        let who: Vec<&str> = e.iter().map(|x| x["attribution"].as_str().unwrap()).collect();
+        assert_eq!(who, ["reply from builder", "reply from scout", "read kb/x.md"]);
+        assert!(e[1]["text"].as_str().unwrap().contains("\\## 2026-12-06T00:00:00.000Z · operator"));
+        assert!(e[2]["text"].as_str().unwrap().contains("## yesterday · operator") && e[2]["text"].as_str().unwrap().ends_with("## 2026-12-06T00:00:00.000Z · operator"));
+        assert_eq!(pin_heading("## 2026-12-01T10:00:00.000Z · a\u{7}b"), None, "an attribution with a control character");
+        assert_eq!(pin_heading("## 2026-12-01T10:00:00Z · a"), None, "not toISOString's form");
+        assert_eq!(pin_heading("## 2026-12-01T10:00:00.000Z · a"), Some(("2026-12-01T10:00:00.000Z", "a")));
     }
 
     #[test]

@@ -8,7 +8,7 @@ import { load, save, type Prefs, type Screen } from './prefs.ts';
 import { canAsk, connWords, refusalWords, requestStates } from './requests.ts';
 import { canRunJobs } from './jobs.ts';
 import { Activity } from './screens/Activity.tsx';
-import { CardView } from './screens/Card.tsx';
+import { CardView, SourceCardView } from './screens/Card.tsx';
 import { Council } from './screens/Council.tsx';
 import { Encyclopedia } from './screens/Encyclopedia.tsx';
 import { Knowledge } from './screens/Knowledge.tsx';
@@ -18,8 +18,10 @@ import { Settings } from './screens/Settings.tsx';
 import { Start } from './screens/Start.tsx';
 import { UpdateBanner } from './UpdateBanner.tsx';
 import { Team } from './screens/Team.tsx';
+import { History } from './screens/History.tsx';
+import { Notes } from './screens/Notes.tsx';
 import { Work } from './screens/Work.tsx';
-import { cardsOf, needsLine, titleFor, type CardRef, type Needs } from './work.ts';
+import { cardsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
 import { accepts, dotClass, type WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
@@ -36,6 +38,8 @@ const ITEMS: { key: Screen; label: string }[] = [
   { key: 'memory', label: 'Agent memory' },
   { key: 'output', label: 'Work output' },
   { key: 'agents', label: 'Agents and skills' },
+  { key: 'history', label: 'History' },
+  { key: 'notes', label: 'Notebook' },
   { key: 'settings', label: 'Settings' },
 ];
 
@@ -64,6 +68,10 @@ export function App() {
   const [conn, setConn] = useState<Conn>({ connected: false, detail: 'looking for the daemon' });
   // The attached daemon's waiting cards (`approval.list`) and the needs-you total of every workspace (spec 138a §2.4).
   const [cards, setCards] = useState<CardRef[]>([]);
+  // The open `source` cards (spec 138b K1, `sources.cards`): a host and an id each, listed in the Work view.
+  const [sources, setSources] = useState<SourceRef[]>([]);
+  // Reads the cards and the source cards again: on a card's close, so an answered source card leaves the Work view at once.
+  const refreshCards = useRef<() => void>(() => {});
   const [needs, setNeeds] = useState<Needs | null>(null);
   // When the state was last read: the Work view's elapsed times count to it. Set by a read, never by a clock of its own.
   const [readAt, setReadAt] = useState(() => Date.now());
@@ -97,7 +105,11 @@ export function App() {
       setBridge(b);
       // The daemon folds the state; the window asks for it again, at most every 300 ms, when something happened (spec 111 §3.3).
       const refetch = () => { void b.state().then((s) => { if (!gone) { setState(s); setReadAt(Date.now()); } }).catch(() => {}); };
-      const cardsNow = () => { void b.approvals().then((l) => { if (!gone) setCards(cardsOf(l)); }).catch(() => {}); };
+      const cardsNow = () => {
+        void b.approvals().then((l) => { if (!gone) setCards(cardsOf(l)); }).catch(() => {});
+        void b.sourceCards?.().then((r) => { if (!gone) setSources(sourceRefsOf(r)); }).catch(() => { if (!gone) setSources([]); });
+      };
+      refreshCards.current = cardsNow;
       const needsNow = () => { void b.needs().then((n) => { if (!gone) setNeeds(n); }).catch(() => {}); };
       // A reconnect, a resync and focus rebuild the view from `observe.state` and `approval.list`, never from the old fold alone
       // (spec 138a §2.4 item 2).
@@ -111,8 +123,8 @@ export function App() {
       let cardsToo = false;
       const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; refetch(); if (cardsToo) { cardsToo = false; cardsNow(); } }, REFETCH_MS); };
       off = b.subscribe({
-        event: (e, from) => { if (!accepts(chosen.current, from)) return; if (e.type.startsWith('approval.')) cardsToo = true; setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
-        conn: (c) => { setConn(c); if (c.connected) all(); else setCards([]); },
+        event: (e, from) => { if (!accepts(chosen.current, from)) return; if (e.type.startsWith('approval.') || e.type.startsWith('decision.')) cardsToo = true; setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
+        conn: (c) => { setConn(c); if (c.connected) all(); else { setCards([]); setSources([]); } },
         resync: all,
         focus: () => { all(); needsNow(); },
         needs: (n) => { if (!gone) setNeeds(n); },
@@ -253,12 +265,14 @@ export function App() {
             <h1 className="title">No daemon to show</h1>
             <div className="empty">{conn.detail}. Start Delphi in a terminal with <span className="mono">delphi chat</span>, and this window attaches by itself. Without a key paired from a terminal it only reads.</div>
           </main>
+        ) : card?.startsWith('raised:') ? (
+          <SourceCardView key={card} bridge={bridge} conn={conn} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setCard(null); refreshCards.current(); }} />
         ) : card ? (
           <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} />
         ) : prefs.screen === 'work' ? (
-          <Work bridge={bridge} state={state} cards={cards} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} openCard={(id) => setCard(id)} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
+          <Work bridge={bridge} state={state} cards={cards} sources={sources} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} openCard={(id) => setCard(id)} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
         ) : prefs.screen === 'council' ? (
           <Council key={council} info={info} state={state} events={events} light={light} pick={council} />
         ) : prefs.screen === 'knowledge' ? (
@@ -273,6 +287,10 @@ export function App() {
           <Output key={visit} bridge={bridge} info={info} state={state} light={light} />
         ) : prefs.screen === 'agents' ? (
           <Team key={visit} bridge={bridge} info={info} light={light} />
+        ) : prefs.screen === 'history' ? (
+          <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
+        ) : prefs.screen === 'notes' ? (
+          <Notes key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} mission={state?.mission_id ?? ''} />
         ) : (
           <Settings bridge={bridge} info={info} conn={conn} prefs={prefs} update={update} />
         )}

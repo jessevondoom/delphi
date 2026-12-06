@@ -338,6 +338,12 @@ pub fn parse_line(line: &str) -> Vec<Event> {
 /// The id prefix of Delphi's own `mcp_status` requests, so their answers are told from the CLI's other replies.
 const MCP_STATUS_ID: &str = "delphi-mcp-";
 
+/// How long the settle loop waits for one `mcp_status` answer before it stops asking and sends the first turn: 3 seconds in the
+/// daemon, as before, and 30 in this crate's own tests, whose stand-in answers with a shell script that starts `sed` per line and on
+/// a loaded machine took longer than 3 seconds, so the loop gave up early and the test's count of answers came up short
+/// (`specs/125` R11).
+const MCP_ANSWER_WAIT: Duration = Duration::from_secs(if cfg!(test) { 30 } else { 3 });
+
 /// Tool names from a list that holds either strings or objects with a `name`.
 fn names_of(v: &Value) -> Vec<String> {
     v.as_array().into_iter().flatten().filter_map(|t| t.as_str().or_else(|| t["name"].as_str()).map(String::from)).collect()
@@ -1361,7 +1367,7 @@ async fn settle_connectors(stdin: &mut ChildStdin, rx: &mut mpsc::Receiver<Event
             return;
         }
         let answer = loop {
-            match tokio::time::timeout(Duration::from_secs(3), rx.recv()).await {
+            match tokio::time::timeout(MCP_ANSWER_WAIT, rx.recv()).await {
                 Ok(Some(Event::McpStatus(s))) => break Some(s),
                 Ok(Some(_)) => continue,
                 _ => break None,
@@ -2295,10 +2301,11 @@ done
         std::fs::set_permissions(&prog, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut l = launch(prog.display().to_string(), d.path());
         l.tools = Tools::None;
-        l.profile = LaunchProfile { claudeai_connectors: true, settle: Duration::from_secs(20), ..Default::default() };
+        // The settle cap only bounds the wait: the loop ends as soon as three equal answers agree, so a generous cap costs nothing.
+        l.profile = LaunchProfile { claudeai_connectors: true, settle: Duration::from_secs(120), ..Default::default() };
         let mut s = Session::start(&l).await.unwrap();
         let mut saw_init = false;
-        while let Some(ev) = s.next(Duration::from_secs(10)).await {
+        while let Some(ev) = s.next(Duration::from_secs(120)).await {
             match ev {
                 Event::Init { mcp_servers, .. } => saw_init = mcp_servers.is_some_and(|m| m == vec![("claude.ai Docs".to_string(), "connected".to_string())]),
                 Event::Exit { .. } => break,
@@ -2310,21 +2317,31 @@ done
         // pending, pending, connected, then two more equal answers; only then the first turn.
         assert!(log.contains("status 5 connected") && log.trim_end().ends_with("first turn after 5 status answers"), "{}", log);
 
-        // Without account connectors, or with no wait configured, the first turn goes out at once.
+        // Without account connectors, or with no wait configured, the first turn goes out at once: the first line the CLI reads is
+        // the user turn, not a status request (read from what arrived, not from a wall clock a loaded machine can overrun).
         let d2 = tempfile::tempdir().unwrap();
-        let quick = fake_cli(d2.path(), r#"echo '{"type":"system","subtype":"init","session_id":"s2"}'
-echo '{"type":"result","subtype":"success","result":"fin","usage":{}}'"#);
-        for profile in [LaunchProfile { claudeai_connectors: false, settle: Duration::from_secs(20), ..Default::default() }, LaunchProfile { claudeai_connectors: true, settle: Duration::ZERO, ..Default::default() }] {
+        let first = d2.path().join("first.txt");
+        let quick = fake_cli(
+            d2.path(),
+            &format!(
+                r#"printf '%s\n' "$first" > '{}'
+echo '{{"type":"system","subtype":"init","session_id":"s2"}}'
+echo '{{"type":"result","subtype":"success","result":"fin","usage":{{}}}}'"#,
+                first.display()
+            ),
+        );
+        for (connectors, settle) in [(false, Duration::from_secs(20)), (true, Duration::ZERO)] {
+            let _ = std::fs::remove_file(&first);
             let mut l = launch(quick.clone(), d2.path());
-            l.profile = profile;
-            let started = std::time::Instant::now();
+            l.profile = LaunchProfile { claudeai_connectors: connectors, settle, ..Default::default() };
             let mut s = Session::start(&l).await.unwrap();
-            while let Some(ev) = s.next(Duration::from_secs(10)).await {
+            while let Some(ev) = s.next(Duration::from_secs(120)).await {
                 if matches!(ev, Event::Exit { .. }) {
                     break;
                 }
             }
-            assert!(started.elapsed() < Duration::from_secs(5), "no wait: {:?}", started.elapsed());
+            let got = std::fs::read_to_string(&first).unwrap();
+            assert!(got.contains(r#""type":"user""#) && !got.contains("mcp_status"), "no wait (connectors {connectors}, settle {settle:?}): {got}");
         }
     }
 
@@ -2707,20 +2724,22 @@ read never
     async fn an_idle_cli_is_killed_with_everything_it_started() {
         let d = tempfile::tempdir().unwrap();
         let pidfile = d.path().join("pid");
-        let prog = fake_cli(d.path(), &format!("sleep 60 &\necho $! > {}\nsleep 60", pidfile.display()));
+        // The stand-in says it is ready (one event) only once its background process is started and its pid is on disk, and then
+        // goes quiet. The idle clock is started only after that event: under load the script could take longer than any fixed idle
+        // wait to reach its `echo`, and was then killed before it wrote its pid (`specs/125` R11).
+        let prog = fake_cli(d.path(), &format!("sleep 60 &\necho $! > {}\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s-idle\"}}'\nsleep 60", pidfile.display()));
         let mut s = Session::start(&launch(prog, d.path())).await.unwrap();
-        let ev = s.next(Duration::from_secs(3)).await;
-        assert!(matches!(ev, Some(Event::Exit { code: None })), "{:?}", ev);
-        // Under load the script can be slow to write its pid, and a killed process stays visible to `kill(pid, 0)` until it is reaped.
-        let mut pid: Option<i32> = None;
-        for _ in 0..100 {
-            pid = pid.or_else(|| std::fs::read_to_string(&pidfile).ok().and_then(|s| s.trim().parse().ok()));
-            if pid.is_some_and(|p| unsafe { libc::kill(p, 0) } != 0) {
-                break;
-            }
+        let ready = s.next(Duration::from_secs(120)).await;
+        assert!(matches!(ready, Some(Event::Init { .. })), "the stand-in did not start: {:?}", ready);
+        let pid: i32 = std::fs::read_to_string(&pidfile).expect("the script wrote its pid").trim().parse().expect("a pid");
+        assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "the background process runs before the idle kill");
+        let ev = s.next(Duration::from_millis(500)).await;
+        assert!(matches!(ev, Some(Event::Exit { code: None })) && s.idle_killed(), "{:?}", ev);
+        // A killed process stays visible to `kill(pid, 0)` until it is reaped (it was reparented, so init reaps it): a liveness bound.
+        let gone = std::time::Instant::now();
+        while unsafe { libc::kill(pid, 0) } == 0 && gone.elapsed() < Duration::from_secs(60) {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        let pid = pid.expect("the script wrote its pid");
         assert_ne!(unsafe { libc::kill(pid, 0) }, 0, "the background process must be gone");
         assert!(s.next(Duration::from_millis(50)).await.is_none());
     }

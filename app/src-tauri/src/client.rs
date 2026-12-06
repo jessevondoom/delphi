@@ -79,6 +79,15 @@ pub enum Method {
     /// The one method of the daemon's `answer` grant (spec 138a §2.2): the console's answer to a card, bound to the card's id, its
     /// workspace and the hash of the action it showed. Sent only on a connection whose key holds `answer`, and only by the card view.
     ApprovalResolve,
+    /// `sources.cards` (spec 138b §2.4 K1; `delphi_core::app_keys::SOURCE_READS`): the open `source` cards, counts and fixed labels
+    /// only, a row of the daemon's `read` grant that is not a narrator method. Sent only on a connection that proved a paired key.
+    SourcesCards,
+    /// `specs/138b` §2.2 P1: what the operator owes besides the cards, by kind, id, label, age and count (the `read` grant); and the
+    /// operator's private records, the project history and the mission notebook (the `private` grant). Reads, sent only on a connection
+    /// that proved a paired key; the private ones only when that key holds `private` ([`crate::bridge::Bridge::private_read`]).
+    OwedList,
+    HistoryView,
+    NotesGet,
 }
 
 impl Method {
@@ -108,7 +117,13 @@ impl Method {
         Method::MemoryRole,
         Method::ChangesSince,
     ];
-    pub const ALL: [Method; 34] = [
+    /// The source-card read the app makes (spec 138b K1), one of the daemon's `SOURCE_READS`: paired-only, as the encyclopedia's are.
+    pub const SOURCE_READS: [Method; 1] = [Method::SourcesCards];
+    /// `specs/138b` §2.2 P1 item 1: the `read` grant's owed list (`delphi_core::app_keys::OWED_READS`).
+    pub const OWED: [Method; 1] = [Method::OwedList];
+    /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
+    pub const PRIVATE: [Method; 2] = [Method::HistoryView, Method::NotesGet];
+    pub const ALL: [Method; 38] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -143,11 +158,15 @@ impl Method {
         Method::TaskSubmit,
         Method::SeatRelease,
         Method::ApprovalResolve,
+        Method::SourcesCards,
+        Method::OwedList,
+        Method::HistoryView,
+        Method::NotesGet,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
     pub fn paired_only(self) -> bool {
-        Method::PAIRED_ONLY.contains(&self)
+        Method::PAIRED_ONLY.contains(&self) || Method::SOURCE_READS.contains(&self) || Method::OWED.contains(&self) || Method::PRIVATE.contains(&self)
     }
 
     /// Whether this is one of the four requests, the update or a job: a method that asks the daemon to start something (the preflight
@@ -208,6 +227,10 @@ impl Method {
             Method::TaskSubmit => "app.task_submit",
             Method::SeatRelease => "app.seat_release",
             Method::ApprovalResolve => "app.approval_resolve",
+            Method::SourcesCards => "sources.cards",
+            Method::OwedList => "app.owed_list",
+            Method::HistoryView => "history.view",
+            Method::NotesGet => "app.notes_get",
         }
     }
 }

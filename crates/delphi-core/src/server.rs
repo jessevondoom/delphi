@@ -156,6 +156,9 @@ struct Ticket {
     /// The short name the key will have, decided when the ticket is made so the terminal can print it.
     name: String,
     issued: Instant,
+    /// The operator's answer to the `private` offer (`specs/138b` OD-4), typed at the terminal that asked for the ticket. It gives
+    /// `private` only where the carrier guards the key ([`app_keys::pairing_grants_with`]).
+    private: bool,
 }
 
 /// What became of a pairing request by code, until the connection that filed it is told.
@@ -528,12 +531,18 @@ impl Daemon {
         }
     }
 
-    /// What a key paired from a terminal is given now (`specs/138a` §2.1 item 1): the extension is asked at each ticket and each pairing
-    /// whether every unattended seat runs under the carrier sandbox ([`Extension::carrier_sandbox_on`]); with no extension, no. Keys
-    /// already paired keep their records.
-    fn terminal_pairing_grants(&self) -> &'static [&'static str] {
+    /// Does every unattended seat run under the carrier sandbox now (`specs/138a` §2.1 item 1)? The extension is asked at each ticket, each
+    /// pairing and each `app.keys` ([`Extension::carrier_sandbox_on`]); with no extension, no. It decides what a key paired from a terminal
+    /// is given and whether `private` is offered; keys already paired keep their records.
+    fn carrier_on(&self) -> bool {
         let ext = self.extension.lock().unwrap().clone();
-        app_keys::terminal_pairing_grants(ext.is_some_and(|e| e.carrier_sandbox_on()))
+        ext.is_some_and(|e| e.carrier_sandbox_on())
+    }
+
+    /// The grants a terminal pairing gives with the operator's answer to the `private` offer (`specs/138b` OD-4): `private` only where the
+    /// carrier guards the key and the answer was yes.
+    fn pairing_grants(&self, private: bool) -> Vec<&'static str> {
+        app_keys::pairing_grants_with(self.carrier_on(), private)
     }
 
     pub fn request_shutdown(&self) {
@@ -1259,7 +1268,7 @@ impl Daemon {
             return Err("key_record_full");
         }
         let at = crate::time::now_rfc3339();
-        let key = AppKey { name: t.name.clone(), public_key: public_key.to_string(), paired_at: at.clone(), last_used: at, app_version: app_keys::clean_version(app_version), grants: self.terminal_pairing_grants().iter().map(|g| g.to_string()).collect(), update_auto: false };
+        let key = AppKey { name: t.name.clone(), public_key: public_key.to_string(), paired_at: at.clone(), last_used: at, app_version: app_keys::clean_version(app_version), grants: self.pairing_grants(t.private).iter().map(|g| g.to_string()).collect(), update_auto: false };
         keys.push(key.clone());
         self.keys.save(&keys).map_err(|_| "key_record_unwritable")?;
         Ok(json!({"name": key.name, "grants": key.grants, "app_version": key.app_version}))
@@ -1388,8 +1397,11 @@ impl Daemon {
                 if keys.iter().any(|k| k.name == key_name) || st.tickets.iter().any(|t| t.name == key_name) {
                     return Response::err(id, code::INTERNAL, "the new key's name is taken; ask again");
                 }
-                st.tickets.push(Ticket { secret: secret.clone(), name: key_name.clone(), issued: now });
-                Response::ok(id, json!({"ticket": secret, "name": key_name, "expires_in": self.cfg.ticket_ttl.as_secs(), "grants": self.terminal_pairing_grants()}))
+                // `specs/138b` OD-4: the operator's answer to the `private` offer, asked by the terminal before it asked for this ticket. A
+                // `true` gives nothing where the carrier does not guard the key: the offer is not made there.
+                let private = req.params["private"] == true && self.carrier_on();
+                st.tickets.push(Ticket { secret: secret.clone(), name: key_name.clone(), issued: now, private });
+                Response::ok(id, json!({"ticket": secret, "name": key_name, "expires_in": self.cfg.ticket_ttl.as_secs(), "grants": self.pairing_grants(private)}))
             }
             // The requests waiting for a code (`specs/120` §13.1 item 3). Never the codes: a terminal is told what to ask for, not given it.
             "app.pair_pending" => {
@@ -1470,7 +1482,10 @@ impl Daemon {
                     let now = Instant::now();
                     let pending: Vec<&str> = st.tickets.iter().filter(|t| now.duration_since(t.issued) <= self.cfg.ticket_ttl).map(|t| t.name.as_str()).collect();
                     let spent: Vec<Value> = st.spent.iter().map(|(t, how, key)| json!({"ticket": t, "outcome": how, "key": key})).collect();
-                    Response::ok(id, json!({"keys": rows, "pending": pending, "spent": spent, "grants": app_keys::GRANTS.iter().map(|g| json!({"name": g.name, "methods": g.methods})).collect::<Vec<_>>()}))
+                    // `offers`: the grants a terminal pairing here asks the operator about (`specs/138b` OD-4): `private`, where the carrier
+                    // guards the key, and nothing elsewhere.
+                    let offers: Vec<&str> = if self.carrier_on() { vec![app_keys::OFFERED_GRANT] } else { vec![] };
+                    Response::ok(id, json!({"keys": rows, "pending": pending, "spent": spent, "offers": offers, "grants": app_keys::GRANTS.iter().map(|g| json!({"name": g.name, "methods": g.methods})).collect::<Vec<_>>()}))
                 }
                 Err(e) => Response::err(id, code::INTERNAL, &e),
             },

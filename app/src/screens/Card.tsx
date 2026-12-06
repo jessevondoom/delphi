@@ -6,12 +6,14 @@
 // daemon-built action, labelled. The answer buttons ignore input for 500 ms after the card is drawn and after its layout changes;
 // the card never opens itself (the operator opens it) and nothing has the keyboard focus when it opens. Against a daemon without
 // `app.approval_resolve` it says the daemon must be updated and shows no buttons. Under reduce motion its deadline is a time alone.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Agent } from '../Badge.tsx';
 import type { Bridge } from '../bridge.ts';
 import {
   ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardFields, cardsOf, coversWords, deadlineOf,
   deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, type Ability, type Card, type Decision, type Outcome,
+  SOURCE_CHOICES, SOURCE_COUNTS, SOURCE_LABEL, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceConfirm, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf,
+  type SourceCard, type SourceChoice, type SourceKind, type SourceOutcome,
 } from '../card.ts';
 import { SUMMARY_HEAD, SUMMARY_MAX, SUMMARY_TAIL, cut, hiddenWords, visible } from '../inert.ts';
 import type { Conn, Envelope, Info, OState } from '../types.ts';
@@ -22,10 +24,10 @@ import { clock } from '../view.ts';
  * is drawn by the style sheet from `data-mark` while the real whitespace stays in the page unseen, so a copy holds the field as
  * it is. `letters`: mark every letter or digit outside ASCII with its code point (the tool, the pattern, the arguments).
  */
-export function Inert({ s, letters }: { s: string; letters?: boolean }) {
+export function Inert({ s, letters, host }: { s: string; letters?: boolean; host?: boolean }) {
   return (
     <>
-      {visible(s, { letters }).map((p, i) => {
+      {visible(s, { letters, host }).map((p, i) => {
         switch (p.t) {
           case 'text': return <span key={i}>{p.s}</span>;
           case 'ws': return <span key={i} className="ws-mark" data-mark={p.mark} title={p.title}><span className="ws-real">{p.real}</span></span>;
@@ -276,6 +278,195 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
             outcome={outcome} elsewhere={elsewhere} open={open} reason={reason} armed={armed}
             onShowAll={(f) => setOpen((o) => ({ ...o, [f]: true }))} onReason={setReason} onAnswer={send} />
         )}
+    </main>
+  );
+}
+
+// ── Spec 138b §2.4 K1: the `source` card. ────────────────────────────────────────────────────────────────────────────────────────
+
+/** Enter never answers (spec 138b K1 item 3): a button that has the focus is pressed with Space or a click, not Enter. */
+export const noEnter = (e: { key: string; preventDefault(): void }) => { if (e.key === 'Enter') e.preventDefault(); };
+
+export type SourceBodyProps = {
+  card: SourceCard; can: Ability; keyName?: string | null;
+  outcome: SourceOutcome | null;
+  /** The answer this window sent, for the confirmation drawn by the app. */
+  sent: { choice: SourceChoice; kind: SourceKind | null } | null;
+  /** The kind the operator picked; `null` until one is: nothing is preselected. */
+  kind: SourceKind | null;
+  armed: boolean;
+  /** The bridge would not issue the card's nonce: the daemon no longer holds it as drawn (answered, changed) or could not be read. */
+  stale?: boolean;
+  onKind: (k: SourceKind) => void;
+  onAnswer: (c: SourceChoice) => void;
+};
+
+/** The source card as drawn: pure, from its props. The host and the counts are the daemon's; every other word is this app's. */
+export function SourceCardBody(p: SourceBodyProps) {
+  const { card } = p;
+  const ended = p.outcome?.kind === 'committed' || p.outcome?.kind === 'refused';
+  const can = p.outcome?.kind === 'old-daemon' ? 'old-daemon' : p.can;
+  const sending = p.outcome?.kind === 'sending';
+  const buttons = can === 'answer' && !ended;
+  const guard = { 'aria-disabled': !p.armed || sending ? true : undefined, 'data-guard': p.armed ? undefined : 'wait' } as const;
+  return (
+    <article className="card answer-card source-card tier-amber" aria-label="A source asking for your trust">
+      <section className="stack" aria-label="The host">
+        <h2 className="caps">The host, as the daemon names it (the answer is bound to this form)</h2>
+        <div className="mono host-ascii"><Inert s={card.host} host /></div>
+        {card.host_unicode !== null && (
+          <div className="host-unicode">
+            <div className="caps">Its Unicode form (an internationalized name): every character outside ASCII is marked with its code point</div>
+            <div className="mono"><Inert s={card.host_unicode} host /></div>
+          </div>
+        )}
+      </section>
+      <section className="stack" aria-label="What research found">
+        <h2 className="caps">What research found, counted by the daemon</h2>
+        <dl className="card-facts">
+          {SOURCE_COUNTS.map(([k, label]) => (
+            <Fragment key={k}>
+              <dt>{label}</dt>
+              <dd className="mono">{card.counts[k].toLocaleString('en')}{card.inexact.includes(k) && <span className="arg-cut" role="note"> (a number this window may not show to the last digit)</span>}</dd>
+            </Fragment>
+          ))}
+        </dl>
+        <div className="muted">No page text is shown here. The counts and the host are what the answer is bound to.</div>
+        <div className="muted hash">bound by hash <span className="mono">{card.payload_blake3}</span></div>
+      </section>
+
+      {/* Only for an answer the daemon took (red-team read of #1047, P2 c): never for one refused, held or still to be sent again. */}
+      {p.sent && p.outcome?.kind === 'committed' && (
+        <section className="stack confirm" aria-label="Your answer">
+          <div className="caps">Your answer, as this app sent it</div>
+          <div>{sourceConfirm(card, p.sent.choice, p.sent.kind)}</div>
+        </section>
+      )}
+      {p.outcome && p.outcome.kind !== 'sending' && p.outcome.kind !== 'old-daemon' && <div className="outcome" role="status" data-kind={p.outcome.kind}><Inert s={p.outcome.words} /></div>}
+      {sending && <div className="outcome" role="status">Sending.</div>}
+
+      {!ended && !buttons && <div className="empty cannot" role="note">{abilityWords(can, p.keyName)}</div>}
+      {buttons && p.stale && <div className="outcome" role="status" data-kind="stale">This card could not be confirmed with the daemon: it was answered or changed, or the daemon could not be read. Nothing was sent. Go back and open it again.</div>}
+      {buttons && (
+        <div className="answers" role="group" aria-label="Answer">
+          <fieldset className="kinds" disabled={sending}>
+            <legend className="caps">Trust it as (needed to trust; none is picked for you)</legend>
+            {card.kinds.map((k) => (
+              <label key={k} className="kind">
+                <input type="radio" name={`kind-${card.id}`} value={k} checked={p.kind === k} onChange={() => p.onKind(k)} onKeyDown={noEnter} /> {k}
+              </label>
+            ))}
+          </fieldset>
+          {SOURCE_CHOICES.map((c) => {
+            const off = sending || (c === 'trust' && !p.kind);
+            return (
+              <div key={c} className="answer">
+                <button type="button" className="btn" {...guard} disabled={off} onKeyDown={noEnter} onClick={() => p.onAnswer(c)}>{SOURCE_LABEL[c]}</button>
+                <span className="covers">{SOURCE_SCOPE[c]}{c === 'trust' && !p.kind ? ' (pick a kind first)' : ''}</span>
+              </div>
+            );
+          })}
+          {!p.armed && <span className="sr-only">The buttons take a click in a moment.</span>}
+        </div>
+      )}
+    </article>
+  );
+}
+
+type SourceProps = {
+  bridge: Bridge | null; conn: Conn; id: string;
+  oldDaemon: boolean; onOldDaemon: () => void;
+  onClose: () => void;
+};
+
+/** The source card the operator opened, read from `sources.cards`, and its answer. */
+export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClose }: SourceProps) {
+  const [card, setCard] = useState<SourceCard | null | 'gone'>(null);
+  const [readError, setReadError] = useState('');
+  const [kind, setKind] = useState<SourceKind | null>(null);
+  const [outcome, setOutcome] = useState<SourceOutcome | null>(null);
+  const [sent, setSent] = useState<{ choice: SourceChoice; kind: SourceKind | null } | null>(null);
+  const [, tick] = useState(0);
+  const guard = useRef<ClickGuard | null>(null);
+  guard.current ??= new ClickGuard(now);
+  const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (!bridge) return;
+    let gone = false;
+    if (!bridge.sourceCards) { setReadError('This window cannot read source cards.'); return; }
+    bridge.sourceCards().then(
+      (r) => { if (!gone) setCard(sourceCardsOf(r).find((c) => c.id === id) ?? 'gone'); },
+      (e: unknown) => { if (!gone) setReadError(e instanceof Error ? e.message : String(e)); },
+    );
+    return () => { gone = true; };
+  }, [bridge, id]);
+
+  const can = ability(conn, bridge?.kind, oldDaemon);
+  // A kind picked, an outcome shown: the layout changed, so the buttons wait again and the nonce is re-armed.
+  const layout = card && card !== 'gone' ? JSON.stringify([card.id, card.payload_blake3, can, kind, outcome?.kind ?? '']) : String(card);
+  guard.current.relayout(layout);
+  const [nonce, setNonce] = useState<string | null>(null);
+  // The bridge refused the newest nonce request (a failed re-arm, then a failed issue): the card is drawn as stale, not left waiting.
+  const [stale, setStale] = useState(false);
+  const [shift, setShift] = useState(0);
+  const issued = useRef<string | null>(null);
+  const queue = useRef<NonceQueue | null>(null);
+  queue.current ??= new NonceQueue();
+  const actable = !!bridge && !!card && card !== 'gone' && can === 'answer' && outcome?.kind !== 'committed' && outcome?.kind !== 'refused' && outcome?.kind !== 'sending';
+  useEffect(() => {
+    const q = queue.current;
+    if (!actable || !bridge || !card || !q) return;
+    const item = sourceNonceItem(card);
+    setNonce(null);
+    const ask = () => (issued.current !== card.id ? bridge.nonce(item) : bridge.guardRearm(item).catch(() => bridge.nonce(item)));
+    q.ask(ask, (n) => {
+      if (n) { issued.current = card.id; guard.current?.moved(); }
+      setNonce(n);
+      setStale(!n);
+    });
+    return () => q.cancel();
+  }, [layout, actable, shift]);
+  const armed = guard.current.accepts() && !!nonce;
+  useEffect(() => {
+    if (armed) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.max(GUARD_MS, guard.current?.wait() ?? GUARD_MS));
+    return () => clearTimeout(t);
+  }, [layout, armed, nonce, shift]);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const moved = () => { guard.current?.moved(); setShift((n) => n + 1); };
+    window.addEventListener('resize', moved);
+    window.addEventListener('focus', moved);
+    document.addEventListener('visibilitychange', moved);
+    return () => { window.removeEventListener('resize', moved); window.removeEventListener('focus', moved); document.removeEventListener('visibilitychange', moved); };
+  }, []);
+
+  const sendSource = (choice: SourceChoice) => {
+    if (!bridge || !card || card === 'gone' || !guard.current?.accepts() || !nonce || inFlight.current || outcome?.kind === 'sending') return;
+    const arg = sourceAnswerArg(card, choice, kind, nonce);
+    if (!arg) return;
+    inFlight.current = true;
+    const picked = choice === 'trust' ? kind : null;
+    setSent({ choice, kind: picked });
+    setOutcome({ kind: 'sending' });
+    setNonce(null);
+    bridge.answer(arg).then(
+      (reply) => { inFlight.current = false; setOutcome(sourceOutcomeOf(reply, card, choice, picked)); },
+      (e: unknown) => { inFlight.current = false; const o = sourceRefusedOf(e); if (o.kind === 'old-daemon') onOldDaemon(); setOutcome(o); },
+    );
+  };
+
+  return (
+    <main className="main">
+      <div className="head-row">
+        <h1 className="title">Trust this source?</h1>
+        <button type="button" className="btn back" onClick={onClose}>Back</button>
+      </div>
+      {readError ? <div className="empty" role="alert"><Inert s={readError} /></div>
+        : card === null ? <div className="empty" role="status">Reading the card.</div>
+        : card === 'gone' ? <div className="empty" role="status">This card is no longer waiting: it was answered.</div>
+        : <SourceCardBody card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} kind={kind} armed={armed} stale={stale} onKind={setKind} onAnswer={sendSource} />}
     </main>
   );
 }

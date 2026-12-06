@@ -1,6 +1,6 @@
 ---
 name: user-joy-heuristics
-description: "Audit software interfaces, TUI screens, and CLI interactions against emotional design levels, Kahneman's Peak-End Rule, and Nielsen's heuristics to maximize user joy and eliminate friction."
+description: "Audit interfaces, TUI screens and CLI flows against emotional design levels, Kahneman's Peak-End Rule and Nielsen's heuristics, for joy without friction. Use when designing or reviewing terminal UX."
 authorized_agents:
   - advocate
 input_schema:

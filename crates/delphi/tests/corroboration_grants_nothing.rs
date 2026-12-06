@@ -767,7 +767,8 @@ fn the_operators_history_view_only_reads_draws_and_counts_nothing_that_grants() 
     // non-test code names no socket, process or model call; (2) it writes nothing (no file is created, written, renamed or removed, and no key
     // is made: it reads `rec::read`, which only reads); (3) it names no promotion, trust, tool-access or approval path; (4) the only counts it
     // makes are how many records verified, did not, or are hidden by the list's length; the outcome is drawn as a word and never counted;
-    // (5) the daemon method that serves it is for the console scope alone.
+    // (5) the daemon method that serves it is for the console scope and, since `specs/138b` §2.2 P1 item 4 (which amends 102 §5.1), the
+    // desktop app on a key holding `private`; no other scope.
     let root = root();
     let rel = "crates/delphi-engine/src/history_view.rs";
     let src = std::fs::read_to_string(root.join(rel)).unwrap();
@@ -787,11 +788,12 @@ fn the_operators_history_view_only_reads_draws_and_counts_nothing_that_grants() 
     for l in code.lines().filter(|l| l.contains("outcome")) {
         assert!(!doing.is_match(l), "{rel} does something with the outcome besides draw it: {l}");
     }
-    // Only the daemon method for the console scope reaches the view.
+    // Only the daemon method for the console and the app scope reaches the view; every other scope is refused.
     let service = std::fs::read_to_string(root.join("crates/delphi-engine/src/service.rs")).unwrap();
     let at = service.find("async fn history_view(").expect("the method exists");
     let method: String = service[at..].lines().take(8).collect::<Vec<_>>().join("\n");
-    assert!(method.contains("need_console(&ctx)?;"), "history.view is for the console scope alone");
+    assert!(method.contains("Scope::Console =>") && method.contains("Scope::App =>") && method.contains("_ => return Err(err(code::FORBIDDEN"), "history.view is for the console and the app scope alone");
+    assert_eq!(method.matches("Scope::").count(), 2, "no other scope is named");
     let callers = service.matches("history_view::view(").count();
     assert_eq!(callers, 1, "the view is reached by the one daemon method: {callers}");
 }

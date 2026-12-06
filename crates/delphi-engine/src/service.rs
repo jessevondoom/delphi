@@ -3993,6 +3993,14 @@ impl EngineService {
         need_console(&ctx)?;
         // One answer at a time, the app's source answers included (`source_answer::ANSWER`).
         let _one = source_answer::ANSWER.lock().await;
+        // An answer names a mission that holds the decision; it never opens a new one (`specs/098` A1-S3 follow-up, as for the app's
+        // `resolve_source_card`): a mission neither open nor on disk is refused before anything is created.
+        if let Some(mid) = p["mission_id"].as_str() {
+            let open = self.missions.lock().unwrap().contains_key(mid);
+            if !open && !delphi_core::sessions::dir(&self.engine.ws.dir, mid).exists() {
+                return Err(err(code::NOT_FOUND, format!("no mission `{}`: an answer never opens one", crate::observe::sanitize(mid))));
+            }
+        }
         let m = self.mission(p["mission_id"].as_str()).await?;
         let (Some(id), Some(choice), Some(hash)) = (p["id"].as_str(), p["choice_id"].as_str(), p["payload_blake3"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`id`, `choice_id` and `payload_blake3` are required"));
@@ -5243,12 +5251,15 @@ impl EngineService {
         let sources = crate::fact_sources::SourceList::new(self.engine.cfg.get().validator.sources.clone());
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let refresh = self.engine.settings.research_refresh;
+        let snooze_days = self.engine.settings.triage.snooze_days;
         let due = tokio::task::spawn_blocking(move || {
             // Held pages the operator's list now trusts go in first (the automatic pass, default scope only), so they are not counted as waiting.
             let _ = run_pass(&ws, &home, &crate::research_pending::Held::Pending, &sources);
             let mut d = crate::research_digest::collect(&ws);
             // Research topics that are due (`specs/112` §5.2) are said in the same message. They are only listed: nothing is run.
             d.due_topics = crate::research_record::due_topics(&ws, &home, &refresh).len();
+            // Source triage's measures (`specs/098` §20.3 R9), said in the same weekly message.
+            d.triage = crate::research_digest_triage::collect(&ws, &home, now as i64, snooze_days);
             crate::research_digest::due(&ws, &d, now).then(|| {
                 crate::research_digest::mark(&ws, now);
                 d
@@ -5277,11 +5288,35 @@ impl EngineService {
     /// `history.view` `{mission_id?}` (`specs/102` §5.1, S5): the operator's read-only view of the exchange records of the open mission's
     /// project and the project report. Console scope only; it calls no model, reads the store and the mission log, and writes nothing
     /// (no key, no file). Every string in the answer is cleaned and cut again at read time (`history_view`).
+    ///
+    /// The desktop app reads it too, on a key that holds `private` (`specs/138b` §2.2 P1 item 4; the server lets an app session reach it
+    /// only then): the open mission's, or one that exists, never a new one.
     async fn history_view(&self, p: Value, ctx: CallContext) -> RpcOutcome {
-        need_console(&ctx)?;
-        let m = self.mission(p["mission_id"].as_str()).await?;
+        let m = match ctx.scope {
+            Scope::Console => self.mission(p["mission_id"].as_str()).await?,
+            Scope::App => self.app_existing_mission(&p).await?,
+            _ => return Err(err(code::FORBIDDEN, "this method requires the console scope, or the app on a key that holds `private`")),
+        };
         let (ws, settings, dir) = (self.engine.ws.dir.clone(), self.engine.settings.history.clone(), m.dir.clone());
         tokio::task::spawn_blocking(move || crate::history_view::view(&ws, &settings, &dir)).await.map_err(|e| err(-32000, e.to_string()))
+    }
+
+    /// `app.owed_list {mission_id?}` (`specs/138b` §2.2 P1 item 1, `read`): what the operator owes besides the cards, by kind, id, fixed
+    /// label, age and count, with no body. The desktop app's alone; the list itself is [`app_requests`]'s.
+    async fn app_owed_list(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        if ctx.scope != Scope::App {
+            return Err(err(code::FORBIDDEN, "`app.owed_list` is the desktop app's"));
+        }
+        self.owed_list_for_app(p).await
+    }
+
+    /// `app.notes_get {mission_id?}` (`specs/138b` §2.2 P1 item 5, `private`): the mission notebook's entries. The desktop app's alone
+    /// (the console reads the file itself); the read is [`app_requests`]'s.
+    async fn app_notes_get(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        if ctx.scope != Scope::App {
+            return Err(err(code::FORBIDDEN, "`app.notes_get` is the desktop app's"));
+        }
+        self.notes_for_app(p).await
     }
 
     /// `history.notice` `{}` (`specs/102` §7 item 7, S8): the first-run notice of the project history, **once**. After a person has answered
@@ -6548,6 +6583,9 @@ impl Extension for ServiceExt {
                 "research.continue" => svc.research_continue(params, ctx).await,
                 "projects.list" => svc.projects_list(ctx).await,
                 "history.view" => svc.history_view(params, ctx).await,
+                // `specs/138b` §2.2 P1: the app's owed list (`read`) and the mission notebook (`private`), the app scope's alone.
+                "app.owed_list" => svc.app_owed_list(params, ctx).await,
+                "app.notes_get" => svc.app_notes_get(params, ctx).await,
                 "history.notice" => svc.history_notice(params, ctx).await,
                 "pending.pass" => svc.pending_pass(params, ctx).await,
                 "pending.list" => svc.pending_list(params, ctx).await,
@@ -11337,6 +11375,7 @@ mod tests {
         let s = serve(&f).await;
         let (sock, tok, n_sock, n_tok, r_sock, r_tok) = (s.sock.clone(), s.console.clone(), s.narrator_sock.clone(), s.narrator.clone(), s.relay_sock.clone(), s.relay.clone());
         let id = "raised:rd_001";
+        let ws = f.engine.ws.dir.clone();
         blocking(move || {
             let mut c = Client::connect(&sock).unwrap();
             c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
@@ -11350,6 +11389,9 @@ mod tests {
             assert_eq!(rpc_code(c.call("decision.resolve", json!({"id": id, "choice_id": "brave", "payload_blake3": "stale"}))), Some(code::INVALID_PARAMS), "an answer is bound to what was shown");
             assert_eq!(rpc_code(c.call("decision.resolve", json!({"id": id, "choice_id": "approve_everything", "payload_blake3": hash}))), Some(code::INVALID_PARAMS), "a choice that is not the decision's own");
             assert_eq!(rpc_code(c.call("decision.resolve", json!({"id": "raised:rd_099", "choice_id": "brave", "payload_blake3": hash}))), Some(code::NOT_FOUND));
+            // A well-formed mission that does not exist is refused, and no mission is created for it.
+            assert_eq!(rpc_code(c.call("decision.resolve", json!({"mission_id": "no-such-mission", "id": id, "choice_id": "brave", "payload_blake3": hash}))), Some(code::NOT_FOUND));
+            assert!(!delphi_core::sessions::dir(&ws, "no-such-mission").exists(), "an answer never creates a mission");
             assert_eq!(rpc_code(c.call("decision.resolve", json!({"id": "provisional:dec_a", "choice_id": "ratified", "payload_blake3": hash}))), Some(code::INVALID_PARAMS), "other sources have their own calls");
             for (sock, tok) in [(&n_sock, &n_tok), (&r_sock, &r_tok)] {
                 let mut other = Client::connect(sock).unwrap();
@@ -12818,6 +12860,121 @@ mod tests {
         let id = crate::scope::resolve(&ws, &root.join("src")).project.unwrap();
         assert_eq!(crate::scope::project_root(&ws, &id), Some(root));
         assert_eq!(crate::scope::project_root(&ws, &crate::scope::ProjectId::default_project()), None);
+    }
+
+    /// `specs/138b` AC-5: the app's owed list names every open raised decision (each kind), the digest's pick and the staged notes by kind,
+    /// id, fixed label, age and count; no title, summary, change, choice or note of an agent or the operator reaches it (a marker in each is
+    /// absent from the reply); reading it starts no brief and calls no model; it is the app scope's alone.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_5_owed_list_carries_no_body_lists_every_raised_and_digest_decision_and_starts_no_brief() {
+        const MARK: &str = "MARKER-7f3a";
+        let kinds = ["spec", "question", "council", "release", "budget"];
+        let mut steps: Vec<Step> = kinds
+            .iter()
+            .enumerate()
+            .map(|(i, k)| {
+                let raise = json!({"kind": k, "title": format!("{MARK} title {i}"), "summary": format!("{MARK} summary"), "changes": [format!("{MARK} change")],
+                                   "choices": [{"id": "a", "label": format!("{MARK} A"), "reversible": true}, {"id": "b", "label": "B", "reversible": true}],
+                                   "recommendation": {"choice_id": "a", "why": format!("{MARK} why")}, "related": "specs/028.md"});
+                Step::tool(&format!("r{i}"), "raise_decision", raise)
+            })
+            .collect();
+        steps.push(Step::text("Raised."));
+        let f = setup(steps, 5.0, |_| {});
+        f.engine.run_task(&f.m, "orchestrator", "raise five").await.unwrap();
+        assert_eq!(events_of(&f, "decision.raised").len(), 5);
+        let mut staged = EventEnvelope::new(&f.m.id, "learn.staged", json!({"id": "ln_1", "trigger": "research_run", "summary": format!("{MARK} staged"), "event_seqs": [], "tier": "L0"}));
+        staged.task_id = Some("t_1".into());
+        f.m.append(staged).await.unwrap();
+        let _ = seed_decision(&f, "dec_a", true).await;
+        // A changed rules file waiting for /ratify, its text poisoned.
+        std::fs::write(f.root.join("workspaces/w/team/context/team-heuristics.md"), format!("---\nid: t\n---\n### [T-001] {MARK} rule\n- {MARK} be thorough\n")).unwrap();
+        // Rules waiting for /retro: agent-written text, rationale and target poisoned, one with a scope no list holds.
+        for scope in ["workspace", MARK] {
+            f.m.append(EventEnvelope::new(&f.m.id, "learn.proposed", json!({"op": "add", "scope": scope, "text": format!("{MARK} text for {scope}"), "rationale": format!("{MARK} why"), "target": format!("{MARK}-role"), "tier": "L3"}))).await.unwrap();
+        }
+        // The accept-all card over vetted claims whose text is poisoned.
+        let fx = crate::accept_all::tests::fixture_in(&f.engine.ws.home, &f.engine.ws.dir);
+        let _ = crate::accept_all::tests::vetted(&fx, "a", &format!("{MARK} the harbour closes at dusk."));
+        let _ = crate::accept_all::tests::vetted(&fx, "b", &format!("{MARK} the lamp is lit by hand."));
+        // The operator's daily digest limit, so the digest offers its pick.
+        f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}\n[memory]\ndigest_daily = 3\n", crate::testkit::CONFIG)).unwrap());
+        let before = f.model.requests().len();
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        let ext = svc.extension();
+        let app = || CallContext { scope: Scope::App, client_id: 7 };
+        let got = ext.call("app.owed_list", json!({}), app()).await.unwrap().unwrap();
+        let text = got.to_string();
+        assert!(!text.contains(MARK), "no body reaches the list: {got}");
+        let items = got["items"].as_array().unwrap();
+        let raised: Vec<&str> = items.iter().filter(|i| i["kind"] == "decision").map(|i| i["label"].as_str().unwrap()).collect();
+        assert_eq!(raised, kinds.iter().map(|k| format!("decision: {k}")).collect::<Vec<_>>(), "{got}");
+        assert!(items.iter().filter(|i| i["kind"] == "decision").all(|i| i["id"].as_str().unwrap().starts_with("raised:") && i["age_secs"].is_i64() && i["count"] == 1), "{got}");
+        assert!(items.iter().any(|i| i["kind"] == "digest" && i["label"] == "digest: staged note" && i["id"].as_str().unwrap().starts_with("digest:")), "the digest's pick: {got}");
+        assert!(items.iter().any(|i| i["kind"] == "notes" && i["count"] == 1), "the staged notes: {got}");
+        assert!(items.iter().any(|i| i["kind"] == "provisional" && i["id"] == "provisional:dec_a"), "the build's provisional decision: {got}");
+        assert!(items.iter().any(|i| i["kind"] == "proposal" && i["label"] == "proposal: changed" && i["id"].as_str().unwrap().ends_with("team-heuristics.md")), "the /ratify proposal: {got}");
+        let rules: Vec<&str> = items.iter().filter(|i| i["kind"] == "rule").map(|i| i["label"].as_str().unwrap()).collect();
+        // The proposal whose scope no list holds is either not live or listed without its scope: never with its words.
+        assert!(rules.contains(&"proposed rule (workspace)") && rules.iter().all(|l| ["proposed rule (workspace)", "proposed rule"].contains(l)), "{got}");
+        assert!(items.iter().any(|i| i["kind"] == "digest" && i["label"] == "digest: vetted claims to accept" && i["id"].as_str().unwrap().starts_with("accept-all-")), "the accept-all card: {got}");
+        // Every label is one of the daemon's fixed words.
+        for i in items {
+            let l = i["label"].as_str().unwrap();
+            let fixed = l.starts_with("decision: ") || l.starts_with("digest: ") || l.starts_with("proposal: ") || l.starts_with("proposed rule") || ["provisional decision of a build", "staged learn notes"].contains(&l);
+            assert!(fixed && l.chars().all(|c| c.is_ascii_lowercase() || " :()-".contains(c)), "{l}");
+        }
+        for i in items {
+            let keys: Vec<&str> = i.as_object().unwrap().keys().map(String::as_str).collect();
+            assert_eq!(keys, ["age_secs", "at", "count", "id", "kind", "label"], "{i}");
+        }
+        assert_eq!(f.model.requests().len(), before, "reading the list called no model");
+        assert!(svc.briefs.lock().unwrap().inflight.is_empty(), "and started no brief");
+        // The app's alone, and a read of an existing mission only.
+        for scope in [Scope::Console, Scope::Narrator, Scope::Relay, Scope::Host] {
+            assert_eq!(ext.call("app.owed_list", json!({}), CallContext { scope, client_id: 7 }).await.unwrap().unwrap_err().code, code::FORBIDDEN, "{scope:?}");
+        }
+        assert_eq!(ext.call("app.owed_list", json!({"mission_id": "no-such-mission"}), app()).await.unwrap().unwrap_err().code, code::NOT_FOUND);
+        assert!(!delphi_core::sessions::dir(&f.engine.ws.dir, "no-such-mission").exists(), "a read makes no mission");
+        assert_eq!(ext.call("app.owed_list", json!({"mission_id": "../x"}), app()).await.unwrap().unwrap_err().code, code::INVALID_PARAMS);
+    }
+
+    /// `specs/138b` AC-6 (the daemon's half): the notebook's entries, each with its attribution and with its taint and `selected_by` (null:
+    /// the console records neither); history for the app scope as for the console; both refused to every other scope but the console's
+    /// history. The grant check itself is the server's (`app_socket.rs`).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_6_the_notebook_and_history_are_read_for_the_app_and_write_nothing() {
+        let f = setup(vec![Step::text("unused")], 5.0, |s| s.history.enabled = false);
+        let notes = "---\nid: notes-m1\nauthor: operator\n---\n\n# Notebook\n\nPinned by the operator from the console.\n\n## 2026-12-01T10:00:00.000Z · reply from builder\n\nThe build passed.\n\u{1b}[31mred\n\n## 2026-12-02T10:00:00.000Z · read kb/notes.md\n\nkb/notes.md\nsha256:abc\n";
+        std::fs::write(f.m.dir.join("notes.md"), notes).unwrap();
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        let ext = svc.extension();
+        let app = || CallContext { scope: Scope::App, client_id: 7 };
+        let got = ext.call("app.notes_get", json!({}), app()).await.unwrap().unwrap();
+        let e = got["entries"].as_array().unwrap();
+        assert_eq!(e.len(), 2, "{got}");
+        assert_eq!((e[0]["at"].as_str(), e[0]["attribution"].as_str(), e[0]["text"].as_str()), (Some("2026-12-01T10:00:00.000Z"), Some("reply from builder"), Some("The build passed.\n[31mred")));
+        assert_eq!((e[1]["attribution"].as_str(), e[1]["taint"].clone(), e[1]["selected_by"].clone()), (Some("read kb/notes.md"), Value::Null, Value::Null));
+        assert!(!got.to_string().contains("author"), "the front matter is not an entry");
+        // A mission with no notebook has none; one that does not exist is refused and not made.
+        std::fs::remove_file(f.m.dir.join("notes.md")).unwrap();
+        assert_eq!(ext.call("app.notes_get", json!({}), app()).await.unwrap().unwrap()["entries"], json!([]));
+        assert_eq!(ext.call("app.notes_get", json!({"mission_id": "nope"}), app()).await.unwrap().unwrap_err().code, code::NOT_FOUND);
+        assert!(!delphi_core::sessions::dir(&f.engine.ws.dir, "nope").exists());
+        // History for the app: the same answer the console gets, history off here, and nothing written.
+        let h = ext.call("history.view", json!({}), app()).await.unwrap().unwrap();
+        assert_eq!((h["state"].as_str(), h["read_only"].clone()), (Some("off"), json!(true)));
+        assert!(!f.engine.ws.dir.join("local/history.key").exists() && !f.engine.ws.dir.join("local/history").exists());
+        assert_eq!(ext.call("history.view", json!({"mission_id": "nope"}), app()).await.unwrap().unwrap_err().code, code::NOT_FOUND);
+        for scope in [Scope::Narrator, Scope::Relay, Scope::Host] {
+            for m in ["history.view", "app.notes_get"] {
+                assert_eq!(ext.call(m, json!({}), CallContext { scope, client_id: 7 }).await.unwrap().unwrap_err().code, code::FORBIDDEN, "{m} {scope:?}");
+            }
+        }
+        assert_eq!(ext.call("app.notes_get", json!({}), CallContext { scope: Scope::Console, client_id: 7 }).await.unwrap().unwrap_err().code, code::FORBIDDEN);
+        assert!(f.model.requests().is_empty());
     }
 
     #[tokio::test(flavor = "multi_thread")]

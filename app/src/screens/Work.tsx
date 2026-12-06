@@ -6,15 +6,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
+import { daemonLacks } from '../card.ts';
+import { owedRows, owedWhere, type OwedRow } from '../owed.ts';
 import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
-import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, noControlWords, PROMPT_MAX, seatLine, stopAllConfirm, stopOne, takenBy, turnArg, workRows, type CardRef, type SeatActs } from '../work.ts';
+import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, noControlWords, PROMPT_MAX, seatLine, stopAllConfirm, stopOne, takenBy, turnArg, workRows, type CardRef, type SeatActs, type SourceRef } from '../work.ts';
 
 /** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
  * sent. `openCard`: opens a waiting task's card in the card view (spec 138a §2.2), on the operator's click only; it answers nothing.
- * `events`: the daemon's events, for the composer to name who took the seat (`driver.taken`). */
-type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; onStopped?: () => void; events?: Envelope[] };
+ * `events`: the daemon's events, for the composer to name who took the seat (`driver.taken`). `sources`: the open `source` cards
+ * (spec 138b K1), each opened in the card view by `openCard` on the operator's click; the host is drawn as plain text. */
+type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; onStopped?: () => void; events?: Envelope[] };
 
 const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
 
@@ -91,16 +94,62 @@ export function Composer({ bridge, conn, send, events, onSent }: { bridge: Bridg
   );
 }
 
+/**
+ * What the operator owes besides the cards (spec 138b §2.2 P1, AC-5): each row's daemon-built label, id, age and count, and where it
+ * is acted on: a command as copyable text (its id checked and quoted, `owed.ts`), or what answers it. No row carries a body. The rows
+ * hold their places under the pointer and after a click (`useSteadyRows`, H3). The badge and the title still count cards only.
+ * Exported so the inert suite draws it.
+ */
+export function OwedList({ rows, note }: { rows: OwedRow[]; note?: string }) {
+  const steady = useSteadyRows(rows, (r) => `${r.kind}:${r.id}`);
+  if (note) return <section className="card" aria-label="Also waiting on you"><div className="time">{note}</div></section>;
+  if (rows.length === 0 && steady.rows.length === 0) return null;
+  return (
+    <section className="stack" aria-label="Also waiting on you" {...steady.listProps}>
+      <strong>Also waiting on you</strong>
+      {steady.waiting > 0 && <button type="button" className="btn small" onClick={steady.show}>{waitingWords(steady.waiting)}</button>}
+      {steady.rows.map((r) => {
+        const where = owedWhere(r);
+        const gone = steady.gone.has(`${r.kind}:${r.id}`);
+        return (
+          <article key={`${r.kind}:${r.id}`} className="card owed-row" data-kind={r.kind} data-gone={gone ? 'yes' : undefined}>
+            <div className="row">
+              <strong>{r.label}</strong>
+              {r.count > 1 && <span className="chip line">{r.count}</span>}
+              <span className="time mono">{r.id}</span>
+              {r.age && <span className="time">{r.age}</span>}
+            </div>
+            {gone
+              ? <div className="time">No longer waiting.</div>
+              : <div className="time">{where.words}{where.command && <> <span className="mono">{where.command}</span></>}</div>}
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
 /** Words only: the state is never told by a colour or a motion alone. */
 const STATE_CLASS: Record<string, string> = { 'waiting on a card': 'chip warn', running: 'chip strong', queued: 'chip line', blocked: 'chip warn' };
 
-export function Work({ bridge, state, cards, conn, now, send, openCard, onStopped, events }: Props) {
+export function Work({ bridge, state, cards, sources, conn, now, send, openCard, onStopped, events }: Props) {
   // Stop all's one confirmation is open; what the last Stop came back with.
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState('');
+  // Spec 138b P1: the owed list, read when the view is shown and again with each read of the state (`now`); a read starts nothing.
+  const [owed, setOwed] = useState<OwedRow[]>([]);
+  const owedNote = bridge?.kind === 'app' && daemonLacks(conn, 'owed.list', 'read') ? 'This daemon must be updated to list what else waits on you: `delphi update`, then restart it.' : '';
+  useEffect(() => {
+    if (!bridge || owedNote || (bridge.kind === 'app' && !conn.paired)) return;
+    let gone = false;
+    bridge.owed().then((v) => { if (!gone) setOwed(owedRows(v)); }, () => {});
+    return () => { gone = true; };
+  }, [bridge, owedNote, conn.paired, now]);
   const rows = workRows(state, cards, now);
   // Spec 138b AC-18: no row moves under the pointer or within 1 s of a click; new tasks wait behind "N new: show".
   const steady = useSteadyRows(rows, (r) => r.id);
+  // The source cards (138b K1) keep still the same way: no button moves under the pointer or within 1 s of a click.
+  const steadySources = useSteadyRows(sources ?? [], (s) => s.id);
   const running = liveCount(rows);
   const may = !!send && !!bridge && bridge.kind === 'app' && canControl(conn);
   const ask = stopAllConfirm(running);
@@ -139,6 +188,22 @@ export function Work({ bridge, state, cards, conn, now, send, openCard, onStoppe
       {!may && running > 0 && <div className="empty">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to stop.' : noControlWords(conn)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
       <Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />
+      <OwedList rows={owed} note={owedNote} />
+      {(steadySources.rows.length > 0 || steadySources.waiting > 0) && (
+        <section className="stack" aria-label="Sources asking for your trust" {...steadySources.listProps}>
+          <h2 className="caps">Sources asking for your trust</h2>
+          {steadySources.waiting > 0 && <button type="button" className="btn small" onClick={steadySources.show}>{waitingWords(steadySources.waiting)}</button>}
+          {steadySources.rows.map((s) => (
+            <article key={s.id} className="card work-row" data-gone={steadySources.gone.has(s.id) ? 'yes' : undefined}>
+              <div className="row">
+                <span className="mono">{escapeHidden(s.host)}</span>
+                <span className="push" />
+                {openCard && !steadySources.gone.has(s.id) && <button type="button" className="btn small" onClick={() => openCard(s.id)}>Open the card</button>}
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
       <div className="stack" {...steady.listProps}>
         {rows.length === 0 && steady.rows.length === 0 && <div className="empty">No task in this mission yet.</div>}
         {steady.waiting > 0 && <button type="button" className="btn small" onClick={steady.show}>{waitingWords(steady.waiting)}</button>}

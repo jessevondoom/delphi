@@ -76,247 +76,247 @@
     },
     {
       "level": 3,
-      "line": 137,
+      "line": 139,
       "number": "9.1",
       "title": "G2: the subagent-start hook, established and run (2026-11-14)"
     },
     {
       "level": 3,
-      "line": 145,
+      "line": 147,
       "number": "9.2",
       "title": "G6: a role's colour in the host (2026-11-14)"
     },
     {
       "level": 3,
-      "line": 155,
+      "line": 157,
       "number": "9.3",
       "title": "The subagent line, seen live (2026-11-14)"
     },
     {
       "level": 2,
-      "line": 159,
+      "line": 161,
       "number": "10",
       "title": "Amendments from review (2026-11-13)"
     },
     {
       "level": 2,
-      "line": 171,
+      "line": 173,
       "number": "11",
       "title": "Follow-up: a worker that always has its pack, and an orchestrator pack inside its bound (operator, 2026-11-14)"
     },
     {
       "level": 2,
-      "line": 192,
+      "line": 194,
       "number": "12",
       "title": "Follow-up: a role's colour and weight in the host (operator, 2026-11-14)"
     },
     {
       "level": 2,
-      "line": 227,
+      "line": 229,
       "number": "13",
       "title": "Amendment 106-A6: role-named subagents in Claude Code (operator, 2026-12-02)"
     },
     {
       "level": 3,
-      "line": 233,
+      "line": 235,
       "number": "13.1",
       "title": "What the operator asked, and what Claude Code allows"
     },
     {
       "level": 3,
-      "line": 243,
+      "line": 245,
       "number": "13.2",
       "title": "The change (A6)"
     },
     {
       "level": 3,
-      "line": 262,
+      "line": 264,
       "number": "13.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 266,
+      "line": 268,
       "number": "13.4",
       "title": "Not possible (out of scope)"
     },
     {
       "level": 3,
-      "line": 270,
+      "line": 272,
       "number": "13.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 284,
+      "line": 286,
       "number": "13.6",
       "title": "Slice"
     },
     {
       "level": 3,
-      "line": 292,
+      "line": 294,
       "number": "13.7",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 305,
+      "line": 307,
       "number": "14",
       "title": "Amendment 106-A1: the builder's context, loaded just in time (2026-12-03)"
     },
     {
       "level": 3,
-      "line": 311,
+      "line": 313,
       "number": "14.1",
       "title": "What a builder loads today (main `98f01331`, 2026-12-03)"
     },
     {
       "level": 3,
-      "line": 324,
+      "line": 326,
       "number": "14.2",
       "title": "J1: a trigger on a skill, and a body that loads on match"
     },
     {
       "level": 3,
-      "line": 331,
+      "line": 333,
       "number": "14.3",
       "title": "J2: the two splits"
     },
     {
       "level": 3,
-      "line": 336,
+      "line": 338,
       "number": "14.4",
       "title": "J3: lessons as records looked up by topic"
     },
     {
       "level": 3,
-      "line": 342,
+      "line": 344,
       "number": "14.5",
       "title": "J4: the merge, CI and pull request skills around the commands"
     },
     {
       "level": 3,
-      "line": 346,
+      "line": 348,
       "number": "14.6",
       "title": "J5: a size budget"
     },
     {
       "level": 3,
-      "line": 359,
+      "line": 361,
       "number": "14.7",
       "title": "How we know the builder uses it"
     },
     {
       "level": 3,
-      "line": 367,
+      "line": 369,
       "number": "14.8",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 377,
+      "line": 379,
       "number": "14.9",
       "title": "Verification plan"
     },
     {
       "level": 3,
-      "line": 388,
+      "line": 390,
       "number": "14.10",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 402,
+      "line": 404,
       "number": "14.11",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 406,
+      "line": 408,
       "number": "14.12",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 413,
+      "line": 415,
       "number": "14.13",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 424,
+      "line": 426,
       "number": "15",
       "title": "Amendment 106-A7: skills and lessons delivered when a matching command is about to run (2026-12-05)"
     },
     {
       "level": 3,
-      "line": 428,
+      "line": 430,
       "number": "15.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 432,
+      "line": 434,
       "number": "15.2",
       "title": "C1: a command trigger on a skill and on a lesson"
     },
     {
       "level": 3,
-      "line": 438,
+      "line": 440,
       "number": "15.3",
       "title": "C2: the match"
     },
     {
       "level": 3,
-      "line": 446,
+      "line": 448,
       "number": "15.4",
       "title": "C2: what is delivered"
     },
     {
       "level": 3,
-      "line": 456,
+      "line": 458,
       "number": "15.5",
       "title": "C3: the triggers this repository ships"
     },
     {
       "level": 3,
-      "line": 469,
+      "line": 471,
       "number": "15.6",
       "title": "Hooks and the files they touch"
     },
     {
       "level": 3,
-      "line": 476,
+      "line": 478,
       "number": "15.7",
       "title": "Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 491,
+      "line": 493,
       "number": "15.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 503,
+      "line": 505,
       "number": "15.9",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 511,
+      "line": 513,
       "number": "15.10",
       "title": "Decisions (decided 2026-12-05, as recommended)"
     },
     {
       "level": 3,
-      "line": 531,
+      "line": 533,
       "number": "15.11",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 538,
+      "line": 540,
       "number": "15.12",
       "title": "Prior art"
     }
@@ -324,7 +324,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md",
-    "sha256": "1d6e7d07c7bbfc5ab9e5b2f5d5c60922ee3b314920a54531825188f3afd49062"
+    "sha256": "159e1fe81cd60ac51720b9d94a001c59f9108c456e787e67bcb96dab3bf355f6"
   },
   "source_status_at_hash": {
     "line": {
@@ -337,7 +337,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text."
     },
-    "sha256": "1d6e7d07c7bbfc5ab9e5b2f5d5c60922ee3b314920a54531825188f3afd49062",
+    "sha256": "159e1fe81cd60ac51720b9d94a001c59f9108c456e787e67bcb96dab3bf355f6",
     "word": "approved"
   },
   "spec": {

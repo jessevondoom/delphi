@@ -247,15 +247,35 @@ impl Nonces {
     }
 }
 
-/// The deadline of the card `bound` names, from `approval.list` as the daemon sent it: refused unless the daemon still holds a card
-/// with that id and that hash, so a nonce is issued only for what the daemon would bind the act to. The card's age is not on the
-/// list, so its timeout counts from now: a bound the daemon's own expiry tightens. A form has no deadline but [`LIFETIME`].
+/// Which list the daemon is read again from before a nonce is issued: a broker card's (`approval.list`), or a raised `source` card's
+/// (`sources.cards`, spec 138b §2.4 K1), by the item's id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListOf {
+    Approvals,
+    SourceCards,
+}
+
+/// The list an item's id is read again from, or `None` for an id of no kind this app draws an act for (and for a form).
+pub fn list_of(bound: &Bound) -> Option<ListOf> {
+    match bound {
+        Bound::Item { id, .. } if id.starts_with("ap_") => Some(ListOf::Approvals),
+        Bound::Item { id, .. } if id.starts_with("raised:") => Some(ListOf::SourceCards),
+        _ => None,
+    }
+}
+
+/// The deadline of the card `bound` names, from the list the daemon sent (`approval.list`, or `sources.cards` for a `raised:` id):
+/// refused unless the daemon still holds a card with that id and that hash, so a nonce is issued only for what the daemon would bind
+/// the act to. A broker card's age is not on the list, so its timeout counts from now: a bound the daemon's own expiry tightens. A
+/// source card carries no timeout, and a form has no deadline: [`LIFETIME`] for both.
 pub fn deadline_of(list: &Value, bound: &Bound, now: Instant) -> Result<Option<Instant>, &'static str> {
     let Bound::Item { id, hash } = bound else { return Ok(None) };
-    if !id.starts_with("ap_") {
-        return Err("this app draws no item of that kind yet");
-    }
-    let card = list.as_array().and_then(|a| a.iter().find(|c| c["approval_id"].as_str() == Some(id)));
+    let (cards, id_key) = match list_of(bound) {
+        Some(ListOf::Approvals) => (list.as_array(), "approval_id"),
+        Some(ListOf::SourceCards) => (list["cards"].as_array(), "id"),
+        None => return Err("this app draws no item of that kind yet"),
+    };
+    let card = cards.and_then(|a| a.iter().find(|c| c[id_key].as_str() == Some(id)));
     let Some(card) = card else { return Err("the daemon no longer holds that card") };
     if card["payload_blake3"].as_str() != Some(hash) {
         return Err("the card changed since it was drawn");
@@ -263,15 +283,16 @@ pub fn deadline_of(list: &Value, bound: &Bound, now: Instant) -> Result<Option<I
     Ok(card["timeout_secs"].as_u64().filter(|s| *s > 0).map(|s| now + Duration::from_secs(s)))
 }
 
-/// The `nonce` and `guard_rearm` commands: `item` as the window sent it, `read` the daemon's `approval.list` (called for a card
-/// only), `clock` the time. The slot's nonce is void from the start, the 500 ms count from when the read returned, and a card the
+/// The `nonce` and `guard_rearm` commands: `item` as the window sent it, `read` the daemon's list for it ([`list_of`]; called for a
+/// card only), `clock` the time. The slot's nonce is void from the start, the 500 ms count from when the read returned, and a card the
 /// daemon cannot vouch for (the read failed, the card is gone or changed) is left with no nonce at all.
-pub fn issue_for(nonces: &Nonces, item: &Value, rearm: bool, read: impl FnOnce() -> Result<Value, String>, clock: &dyn Fn() -> Instant) -> Result<String, String> {
+pub fn issue_for(nonces: &Nonces, item: &Value, rearm: bool, read: impl FnOnce(ListOf) -> Result<Value, String>, clock: &dyn Fn() -> Instant) -> Result<String, String> {
     let bound = Bound::of(item).ok_or("that is not an item or a form this app binds an act to")?;
     let ticket = nonces.begin(&bound, rearm, clock()).map_err(|e| e.words())?;
-    let list = match bound {
-        Bound::Item { .. } => read()?,
-        Bound::Form(_) => Value::Null,
+    let list = match (&bound, list_of(&bound)) {
+        (Bound::Form(_), _) => Value::Null,
+        (Bound::Item { .. }, Some(which)) => read(which)?,
+        (Bound::Item { .. }, None) => return Err("this app draws no item of that kind yet".into()),
     };
     let now = clock();
     let deadline = deadline_of(&list, &bound, now)?;
@@ -374,15 +395,17 @@ mod tests {
         let clock = move || t1;
         let list = json!([{"approval_id": "ap_2", "payload_blake3": H, "timeout_secs": 60}]);
         for read in [Err("not connected to the daemon".to_string()), Ok(json!([])), Ok(json!([{"approval_id": "ap_2", "payload_blake3": H2}]))] {
-            let c = issue_for(&n, &item, false, || Ok(list.clone()), &clock).unwrap();
-            assert!(issue_for(&n, &item, true, || read.clone(), &clock).is_err());
+            let c = issue_for(&n, &item, false, |_| Ok(list.clone()), &clock).unwrap();
+            assert!(issue_for(&n, &item, true, |_| read.clone(), &clock).is_err());
             assert_eq!(n.take(Some(&c), &card("ap_2", H), t1 + GUARD), Err(Refused::Unknown), "{read:?}");
             assert_eq!(n.rearm(card("ap_2", H), None, t1), Err(NotIssued::NotDrawn));
         }
         // `issue_nonce` is `issue_for` with the daemon's list and the real clock.
         let lib = include_str!("lib.rs");
         let body = lib.split("fn issue_nonce(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
-        assert!(body.contains("nonce::issue_for(nonces, &item.unwrap_or(Value::Null), rearm, || bridge.call(Method::ApprovalList, json!({})), &std::time::Instant::now)"));
+        assert!(body.contains("nonce::issue_for(nonces, &item.unwrap_or(Value::Null), rearm, |which| bridge.call(list_method(which), json!({})), &std::time::Instant::now)"), "{body}");
+        let list_method = lib.split("fn list_method(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        assert!(list_method.contains("nonce::ListOf::Approvals => Method::ApprovalList") && list_method.contains("nonce::ListOf::SourceCards => Method::SourcesCards"), "{list_method}");
     }
 
     /// Second red-team read of #1029, P2-2: the 500 ms count from when the daemon's read returned, not from when it was asked, and a
@@ -397,17 +420,17 @@ mod tests {
         let item = json!({"id": "ap_1", "hash": H});
         let list = json!([{"approval_id": "ap_1", "payload_blake3": H, "timeout_secs": 60}]);
         // A read that takes 600 ms: the nonce is not spendable the moment it comes back.
-        let slow = || {
+        let slow = |_| {
             now.set(now.get() + Duration::from_millis(600));
             Ok(list.clone())
         };
         let a = issue_for(&n, &item, false, slow, &clock).unwrap();
         assert_eq!(n.take(Some(&a), &card("ap_1", H), now.get()), Err(Refused::TooSoon));
-        let b = issue_for(&n, &item, false, || Ok(list.clone()), &clock).unwrap();
+        let b = issue_for(&n, &item, false, |_| Ok(list.clone()), &clock).unwrap();
         now.set(now.get() + GUARD);
         // During a re-arm's read, the old nonce is already void.
         let during = Cell::new(None);
-        let c = issue_for(&n, &item, true, || {
+        let c = issue_for(&n, &item, true, |_| {
             during.set(Some(n.take(Some(&b), &card("ap_1", H), now.get())));
             Ok(list.clone())
         }, &clock)
@@ -528,8 +551,48 @@ mod tests {
         assert_eq!(deadline_of(&list, &card("ap_2", H), t0), Ok(None));
         assert!(deadline_of(&list, &card("ap_1", H2), t0).is_err(), "a changed card");
         assert!(deadline_of(&list, &card("ap_3", H), t0).is_err(), "a card that is gone");
-        assert!(deadline_of(&list, &card("raised:x", H), t0).is_err(), "a kind this app does not draw yet");
+        assert!(deadline_of(&list, &card("raised:x", H), t0).is_err(), "a source card is not on the broker's list");
+        assert!(deadline_of(&list, &card("rd_1", H), t0).is_err(), "a kind this app does not draw yet");
         assert_eq!(deadline_of(&json!("not a list"), &Bound::Form("lesson"), t0), Ok(None));
+    }
+
+    /// Spec 138b K1 (AC-14): a `source` card's nonce is issued only after `sources.cards` is read again and holds the card with that
+    /// id and hash; `approval.list` is never what vouches for it, and a broker card is never vouched for by `sources.cards`.
+    #[test]
+    fn spec_138b_ac_14_a_source_cards_nonce_needs_the_card_on_sources_cards() {
+        let t0 = Instant::now();
+        let cards = json!({"cards": [{"id": "raised:rd_001", "mission_id": "m-1", "payload_blake3": H}]});
+        assert_eq!(list_of(&card("raised:rd_001", H)), Some(ListOf::SourceCards));
+        assert_eq!(list_of(&card("ap_1", H)), Some(ListOf::Approvals));
+        assert_eq!(list_of(&Bound::Form("lesson")), None);
+        assert_eq!(deadline_of(&cards, &card("raised:rd_001", H), t0), Ok(None), "no timeout: the lifetime bounds it");
+        assert!(deadline_of(&cards, &card("raised:rd_001", H2), t0).is_err(), "the counts changed");
+        assert!(deadline_of(&cards, &card("raised:rd_002", H), t0).is_err(), "answered, or never raised");
+        assert!(deadline_of(&json!([{"approval_id": "raised:rd_001", "payload_blake3": H}]), &card("raised:rd_001", H), t0).is_err(), "only `sources.cards` vouches");
+        assert!(deadline_of(&cards, &card("ap_1", H), t0).is_err(), "a broker card is not a source card");
+        // The bridge reads the list the id names, and issues nothing when the read fails.
+        let n = Nonces::new();
+        let item = json!({"id": "raised:rd_001", "hash": H});
+        let clock = move || t0;
+        let asked = std::cell::Cell::new(None);
+        let a = issue_for(&n, &item, false, |w| { asked.set(Some(w)); Ok(cards.clone()) }, &clock).unwrap();
+        assert_eq!(asked.get(), Some(ListOf::SourceCards));
+        assert!(issue_for(&n, &item, true, |_| Err("unknown method".to_string()), &clock).is_err());
+        assert_eq!(n.take(Some(&a), &card("raised:rd_001", H), t0 + GUARD), Err(Refused::Unknown), "voided by the failed re-arm");
+        let b = issue_for(&n, &item, false, |_| Ok(cards.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&b), &card("raised:rd_001", H), t0 + Duration::from_millis(499)), Err(Refused::TooSoon), "the 500 ms guard holds");
+        let c = issue_for(&n, &item, false, |_| Ok(cards.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&c), &card("raised:rd_001", H), t0 + GUARD), Ok(()));
+        assert_eq!(n.take(Some(&c), &card("raised:rd_001", H), t0 + GUARD), Err(Refused::Unknown), "used once");
+        // The answer command spends the nonce against the card its arguments name, a source card's as any other's (red-team read of
+        // #1047): the id and the hash, before the parameters are built.
+        assert!(answer_bound(&json!({"approval_id": "raised:rd_001", "mission_id": "m-1", "payload_blake3": H, "choice": "reject", "nonce": "x"})) == card("raised:rd_001", H));
+        let lib = include_str!("lib.rs");
+        let answer = lib.split("fn answer(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        let (strip, take, build) = (answer.find("nonce::strip(&mut arg)").unwrap(), answer.find("nonces.take(presented.as_deref(), &nonce::answer_bound(&arg)").unwrap(), answer.find("answer::params(&arg)").unwrap());
+        assert!(strip < take && take < build && !answer.contains("raised:"), "one path for every card: {answer}");
+        // An item of no kind this app acts on is not read for at all.
+        assert!(issue_for(&n, &json!({"id": "rd_001", "hash": H}), false, |_| panic!("no read for an unknown kind"), &clock).is_err());
     }
 
     #[test]
