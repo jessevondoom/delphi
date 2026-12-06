@@ -1107,6 +1107,20 @@ impl Engine {
         Ok(())
     }
 
+    /// `specs/001` §6E.3 for a message the engine carries inside a mission: wrap it (`messenger.sent`), check what the receiver
+    /// is handed (`delivered`) against what was wrapped, and log either `messenger.delivered` or `messenger.mismatch`. Returns
+    /// the fixed line when nothing may be delivered: a refusal at wrapping, or a payload that changed in transit.
+    pub(crate) async fn messenger_carry(&self, m: &Arc<MissionState>, post: &crate::messenger_route::Post<'_>, delivered: &Value, reader: &str) -> Result<Option<String>, EngineError> {
+        let env = match crate::messenger_route::wrap(&self.ws.dir, post) {
+            Ok(env) => env,
+            Err(refused) => return Ok(Some(refused)),
+        };
+        m.append(crate::messenger_route::sent_event(&m.id, &env)).await?;
+        let d = crate::messenger_route::deliver(&m.id, &env, delivered, reader);
+        m.append(d.event().clone()).await?;
+        Ok(d.refusal().map(str::to_string))
+    }
+
     /// Record a task's final output and completion.
     pub(crate) async fn finish_task(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, outcome: SpanOutcome) -> Result<TaskOutcome, EngineError> {
         let mut out = EventEnvelope::new(&m.id, "task.output", json!({"status": match &outcome.status { Status::Done => "done", Status::Escalated(_) => "escalated" }, "text": outcome.text}));
@@ -1127,6 +1141,11 @@ impl Engine {
         Box::pin(async move {
             // Who this span is, and (when resuming) what it had already done.
             let new_nonce = || delphi_core::server::random_token().map(|t| t[..12].to_string()).unwrap_or_else(|_| "nonce".into());
+            // The span that dispatched this one, when it is a delegation (`specs/001` §6E.2): its handoff travels in an envelope.
+            let delegated_by = match &start {
+                Start::Fresh { parent: Some(p), .. } => Some(p.id.clone()),
+                _ => None,
+            };
             let (handoff, span_id, depth, span, mut history, mut pending, mut known, mut interruptions, rec, fresh, nonce) = match start {
                 Start::Fresh { handoff, parent, depth } => {
                     let handoff = *handoff;
@@ -1192,6 +1211,16 @@ impl Engine {
                 open.push(sc.ev("snapshot.loaded", json!({"rules": snapshot.loaded.iter().map(|l| json!({"scope": l.scope, "id": l.id})).collect::<Vec<_>>()})));
                 m.append_batch(open).await?;
             }
+            // `specs/001` §6E.3: a delegation travels in a messenger envelope, wrapped as the dispatch is accepted and checked as the
+            // child receives it. A refusal (a changed payload) ends the child before its first turn, with the fixed line.
+            let mut messenger_refusal = None;
+            if let (true, Some(parent_id)) = (fresh, delegated_by.as_deref()) {
+                let payload = serde_json::to_value(&handoff).expect("handoff serializes");
+                let ancestry = [parent_id.to_string()];
+                let here = delphi_core::messenger::Place { workspace: "", session: &m.id, mission: Some(&m.id) };
+                let post = crate::messenger_route::Post { kind: delphi_core::messenger::Kind::Delegation, from_role: &handoff.caller_agent, from_agent_id: Some(parent_id), to_role: Some(&role), facts: delphi_core::messenger::RouteFacts::downward(here, here, parent_id, &ancestry), payload_ref: format!("handoff.sent:{}", handoff.handoff_id), payload: &payload, project: None, private: false, leaves_scope: None, sent_ms: (self.clock_unix)().max(0) as u64 * 1000 };
+                messenger_refusal = self.messenger_carry(m, &post, &serde_json::to_value(&handoff).expect("handoff serializes"), &m.id).await?;
+            }
 
             if sc.readonly {
                 sc.manifest.write = Vec::new();
@@ -1211,7 +1240,7 @@ impl Engine {
                 sc.guard.zones.worktree = Some(w.path.clone());
             }
             // A role that writes to `@worktree/**` works in its task's worktree, cut from the project's HEAD.
-            let mut setup_error: Option<String> = bundle_err;
+            let mut setup_error: Option<String> = bundle_err.or(messenger_refusal);
             // Spec 092 TA-5: a run that holds a grant gives NO role a worktree. Its project is the read-only snapshot (no `.git`), nothing
             // may be written, and the spec gate's card would only be denied; a Builder there is a bridge-only seat (`harness_run`) whose
             // one way to act is Delphi's `run_command`, which the daemon check approves or denies.
@@ -1610,6 +1639,22 @@ impl Engine {
             }
             m.append(sc.ev("dag.node.state", state)).await?;
             self.name_release(&m.id, &sc.span_id);
+            // `specs/001` §6E.3: a dispatched span's hand-back travels in a messenger envelope to the span that dispatched it. What the
+            // parent is handed is checked against what this span sent; a changed report is not delivered and both get the fixed line.
+            let (mut status, mut text) = (status, text);
+            if let Some(parent_id) = delegated_by.as_deref() {
+                let report = |s: &Status, t: &str| match s {
+                    Status::Done => json!({"status": "done", "text": t}),
+                    Status::Escalated(r) => json!({"status": "escalated", "reason": r, "text": t}),
+                };
+                let payload = report(&status, &text);
+                let ancestry = [parent_id.to_string()];
+                let here = delphi_core::messenger::Place { workspace: "", session: &m.id, mission: Some(&m.id) };
+                let post = crate::messenger_route::Post { kind: delphi_core::messenger::Kind::Report, from_role: &role, from_agent_id: Some(&sc.span_id), to_role: Some(&handoff.caller_agent), facts: delphi_core::messenger::RouteFacts::upward(here, here, &ancestry, Some(parent_id)), payload_ref: format!("dag.node.state:{}", sc.span_id), payload: &payload, project: None, private: false, leaves_scope: None, sent_ms: (self.clock_unix)().max(0) as u64 * 1000 };
+                if let Some(line) = self.messenger_carry(m, &post, &report(&status, &text), &m.id).await? {
+                    (status, text) = (Status::Escalated(line.clone()), line);
+                }
+            }
             Ok(SpanOutcome { status, text, turns, ceiling: sc.span.ceiling() })
         })
     }
