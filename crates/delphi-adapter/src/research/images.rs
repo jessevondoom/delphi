@@ -282,7 +282,7 @@ fn host_of(url: &str) -> String {
 pub fn get_bytes(transport: &dyn Transport, list: &TrustedList, url: &str, accept: &str, max: usize) -> Result<Vec<u8>, ImgError> {
     let mut at = url.to_string();
     for _ in 0..=MAX_HOPS {
-        list.allows_url(&at).ok_or_else(|| ImgError::OffList(host_of(&at)))?;
+        list.reach_url(&at).ok_or_else(|| ImgError::OffList(host_of(&at)))?;
         let r = transport.get(&at, &[("Accept", accept)], max, TIMEOUT).map_err(ImgError::Network)?;
         match r.status {
             200 if r.truncated || r.body.len() > max => return Err(ImgError::TooLarge),
@@ -366,7 +366,7 @@ pub const EVIDENCE_HOST_ENTRY: &str = "host_entry";
 /// its licence. `Err` says why there is none or why it does not allow keeping the picture. `page_url` is the page that shows it.
 pub fn resolve(transport: &dyn Transport, list: &TrustedList, img: &ImageRef, host_entry: &Source, page_url: &str) -> Result<Resolved, String> {
     if let Some(title) = &img.file_title {
-        if let Some(api) = commons_api_url(title).filter(|u| list.allows_url(u).is_some()) {
+        if let Some(api) = commons_api_url(title).filter(|u| list.reach_url(u).is_some()) {
             if let Ok(body) = get_bytes(transport, list, &api, "application/json", MAX_JSON_BYTES) {
                 if let Some(c) = parse_commons(&String::from_utf8_lossy(&body)) {
                     if c.non_free {

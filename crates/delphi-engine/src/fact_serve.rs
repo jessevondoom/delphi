@@ -121,7 +121,7 @@ impl Engine {
             m.append(event(m, "validator.event", json!({"kind": "refused", "caller": caller, "why": "the validator is off", "mode": eff.mode.as_str()}))).await.map_err(|e| e.to_string())?;
             return Ok(());
         }
-        let policy = FetchPolicy::default();
+        let policy = FetchPolicy::default().with_operator_home(&self.ws.home);
         let store = SnapshotStore::in_home(&self.ws.home);
         let list = SourceList::new(cfg.validator.sources.clone());
         let judge = EngineJudge { engine: self.clone(), author_family: Some(author_family.to_string()).filter(|f| !f.is_empty()), author_model: None };

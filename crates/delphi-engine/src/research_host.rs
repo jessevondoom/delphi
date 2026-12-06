@@ -98,11 +98,19 @@ pub struct LiveWeb {
     pub held: Arc<Held>,
     allowance: Allowance,
     queries: AtomicUsize,
+    /// The home whose operator list may refuse a host, read live before every request and hop (`specs/098` §20.3 R6).
+    operator_home: Option<std::path::PathBuf>,
 }
 
 impl LiveWeb {
     pub fn new(transport: Arc<dyn Transport>, list: Arc<TrustedList>, engines: Vec<ProviderSpec>, wider: WiderFetch) -> LiveWeb {
-        LiveWeb { transport, list, engines, allowance: Allowance::new(wider.clone()), wider, observed: Arc::new(Observed::new()), held: Arc::new(Held::default()), queries: AtomicUsize::new(0) }
+        LiveWeb { transport, list, engines, allowance: Allowance::new(wider.clone()), wider, observed: Arc::new(Observed::new()), held: Arc::new(Held::default()), queries: AtomicUsize::new(0), operator_home: crate::operator_sources::installed() }
+    }
+
+    /// Refuse the hosts `home`'s operator rejected, read live (`specs/098` §20.3 R6).
+    pub fn with_operator_home(mut self, home: &std::path::Path) -> LiveWeb {
+        self.operator_home = Some(home.to_path_buf());
+        self
     }
 
     /// The one place a provider search is run, and so the one place its results are remembered (`specs/112` §4.5): [`Web::search`] and
@@ -117,13 +125,17 @@ impl LiveWeb {
 
     /// One fetch of one address through the daemon's own fetcher ([`crate::fact_fetch`]: https on 443, public addresses only, the
     /// connection pinned, a redirect to another origin not followed, a size cap, text only, and the cloaking check).
-    fn snapshot(&self, url: &str) -> Result<crate::fact_fetch::Snapshot, crate::fact_fetch::FetchError> {
+    fn snapshot(&self, url: &str, follow: bool) -> Result<crate::fact_fetch::Snapshot, crate::fact_fetch::FetchError> {
         // Tests only: a canned page stands in for the network, after the list, the observed-set test and the caps have run.
         #[cfg(test)]
         if let Some(answer) = canned::serve(url) {
             return answer;
         }
-        let policy = crate::fact_fetch::FetchPolicy::default();
+        let mut policy = crate::fact_fetch::FetchPolicy::default();
+        policy.operator_home = self.operator_home.clone();
+        if !follow {
+            policy.max_redirects = 0;
+        }
         blocking(|| run_async(crate::fact_fetch::fetch_snapshot_checked(&policy, url))).map(|(snap, _)| snap)
     }
 
@@ -134,10 +146,10 @@ impl LiveWeb {
         use delphi_adapter::research::fetch::{FetchError, MAX_HOPS};
         let mut at = url.to_string();
         for _ in 0..=MAX_HOPS {
-            if self.list.allows_url(&at).is_none() {
+            if self.list.reach_url(&at).is_none() {
                 return Err(format!("{:?}", FetchError::OffList(crate::research_run::host_of(&at))));
             }
-            match self.snapshot(&at) {
+            match self.snapshot(&at, true) {
                 Ok(snap) => return Ok(snap),
                 Err(e) if e.refusal == crate::fact_fetch::Refusal::CrossOriginRedirect => match e.redirects.for_daemon().last() {
                     Some(r) => at = r.to.clone(),
@@ -169,7 +181,10 @@ impl LiveWeb {
     fn fetch_offlist(&self, url: &str) -> Result<crate::fact_fetch::Snapshot, String> {
         let prov = self.observed.get(url).ok_or_else(|| "not_observed".to_string())?;
         self.allowance.take(&prov.url).map_err(|w| w.to_string())?;
-        let snap = self.snapshot(&prov.url).map_err(|e| e.to_string())?;
+        // A host the operator trusted by triage is reached only at the address the search returned: a redirect is not an
+        // observation (`specs/098` §20.9 P1 1), so not even one on the same origin is followed.
+        let follow = self.list.allows_url(&prov.url).is_none();
+        let snap = self.snapshot(&prov.url, follow).map_err(|e| e.to_string())?;
         if snap.cloaked {
             return Err("cloaked".to_string());
         }
@@ -255,8 +270,10 @@ impl Web for LiveWeb {
         self.list.allows_url(url).is_some()
     }
 
+    /// A host the operator trusted by triage (`fetch = "observed"`, `specs/098` §20.3 R5) is trusted but reached only like any other
+    /// observed page: [`TrustedList::reach_url`] leaves it out.
     fn can_fetch(&self, url: &str) -> bool {
-        self.is_trusted(url) || self.reaches(url)
+        self.list.reach_url(url).is_some() || self.reaches(url)
     }
 
     fn search_returned(&self, url: &str) -> bool {
@@ -273,7 +290,7 @@ impl Web for LiveWeb {
     /// The one fetch of a page in a run (`specs/112` §4.3). What it returns is what the scout reads, and the snapshot behind it is held
     /// for the library's capture, so the stored hash is of the text that was read. Nothing later in the run fetches the page again.
     fn fetch(&self, url: &str) -> Result<Page, String> {
-        let snap = if !self.is_trusted(url) && self.reaches(url) { self.fetch_offlist(url)? } else { self.fetch_listed(url)? };
+        let snap = if self.list.reach_url(url).is_none() && self.reaches(url) { self.fetch_offlist(url)? } else { self.fetch_listed(url)? };
         let page = Page { url: snap.final_url.for_daemon().clone(), text: snap.text.for_daemon().clone() };
         self.held.put(&page.url, snap);
         Ok(page)

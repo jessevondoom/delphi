@@ -56,7 +56,7 @@ fn is_text(ct: &str) -> bool {
 pub fn fetch(transport: &dyn Transport, list: &TrustedList, url: &str) -> Result<Page, FetchError> {
     let mut at = url.to_string();
     for _ in 0..=MAX_HOPS {
-        let source = list.allows_url(&at).ok_or_else(|| FetchError::OffList(host_of(&at)))?.clone();
+        let source = list.reach_url(&at).ok_or_else(|| FetchError::OffList(host_of(&at)))?.clone();
         let r = transport.get(&at, &[("Accept", "text/html, text/plain, text/markdown;q=0.9")], MAX_PAGE_BYTES, FETCH_TIMEOUT).map_err(FetchError::Network)?;
         match r.status {
             200 => {
@@ -117,7 +117,7 @@ pub fn extract_links(html: &str, base: &str) -> Vec<String> {
 pub fn followable(links: Vec<String>, list: &TrustedList) -> (Vec<String>, Vec<String>) {
     let (mut yes, mut no) = (Vec::new(), Vec::<String>::new());
     for l in links {
-        if list.allows_url(&l).is_some() {
+        if list.reach_url(&l).is_some() {
             yes.push(l);
         } else {
             let h = host_of(&l);

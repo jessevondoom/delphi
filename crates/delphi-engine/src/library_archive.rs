@@ -83,6 +83,13 @@ fn same_capture(answer: &[u8], original: &str, ts: &str) -> bool {
     echo && capture
 }
 
+/// Is the page an archive lookup is about on a host the operator rejected (`specs/098` §20.9 P1 2)? The lookup goes to the archive, not
+/// to that host, so the fetcher's own check would not see it: the copy of a rejected page is refused before anything is sent.
+fn original_rejected(policy: &FetchPolicy, original: &str) -> bool {
+    let host = Url::parse(original).ok().and_then(|u| u.host_str().map(str::to_string));
+    policy.operator_home.as_deref().zip(host).is_some_and(|(home, h)| crate::operator_sources::fetch_refusal(home, &h).is_some())
+}
+
 /// What a lookup came to. Nothing in it carries text from a page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArchiveOutcome {
@@ -277,7 +284,11 @@ impl Library {
         if !cfg.enabled {
             return RunLookup::Word("archive_off");
         }
+        let policy = &self.guarded(policy);
         let Some(original) = public_original(url) else { return RunLookup::Word("archive_refused") };
+        if original_rejected(policy, &original) {
+            return RunLookup::Word("archive_refused");
+        }
         if Url::parse(&original).map_or(true, |u| u.query().is_some()) || url.contains('?') {
             return RunLookup::Word("archive_refused");
         }
@@ -305,7 +316,7 @@ impl Library {
         if let Err(w) = record() {
             return RunLookup::Word(w);
         }
-        if !send_ok(&original) {
+        if !send_ok(&original) || original_rejected(policy, &original) {
             return RunLookup::Word("archive_refused");
         }
         let answer = match fetch_catalog(&strict, &ask).await {
@@ -326,7 +337,8 @@ impl Library {
             Ok(m) => m,
             Err(w) => return RunLookup::Word(w),
         };
-        if !send_ok(&original) {
+        // A reject that landed while the availability request was out stops the copy's request too (`specs/098` §20.9 P1 2).
+        if !send_ok(&original) || original_rejected(policy, &original) {
             return RunLookup::Word("archive_refused");
         }
         let (snap, _) = match fetch_snapshot_checked(&strict, &copy).await {
@@ -353,6 +365,10 @@ impl Library {
     /// `id` is the source the copy becomes a version of: the one the caller named, or the one the URL maps to.
     #[allow(clippy::too_many_arguments)]
     async fn capture_archived(&self, policy: &FetchPolicy, cfg: &ArchiveConfig, id: &str, original: &str, existing: Option<Value>, opts: Option<&AddOpts>, budgets: &Budgets) -> ArchiveOutcome {
+        let policy = &self.guarded(policy);
+        if original_rejected(policy, original) {
+            return ArchiveOutcome::Refused(crate::operator_sources::REJECTED);
+        }
         let Some(ask) = lookup_url(&cfg.endpoint, original) else { return ArchiveOutcome::Unavailable("the endpoint is not a URL".into()) };
         let answer = match fetch_catalog(policy, &ask).await {
             Ok(b) => b,
@@ -365,6 +381,9 @@ impl Library {
         };
         let mut copy_policy = policy.clone();
         copy_policy.max_bytes = budgets.text as usize;
+        if original_rejected(policy, original) {
+            return ArchiveOutcome::Refused(crate::operator_sources::REJECTED);
+        }
         let (snap, _) = match fetch_snapshot_checked(&copy_policy, &copy_url(&cfg.raw_base, &ts, original)).await {
             Ok(x) => x,
             Err(e) => return ArchiveOutcome::Unavailable(format!("the copy could not be read: {}", e)),
@@ -837,5 +856,25 @@ mod tests {
         let once = |_: &str| calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
         assert_eq!(look(&l, &policy, &cfg, ASKED, &once), RunLookup::Word("archive_refused"));
         assert_eq!(seen.lock().unwrap().len(), 1, "the mark set between the two requests stops the second");
+
+        // `specs/098` §20.9 P1 2: the operator rejects the page's host while the availability request is out; the copy is not asked for.
+        let (seen, policy, cfg) = serve(matching);
+        let (home, l) = lib();
+        let host = Url::parse(ASKED).unwrap().host_str().unwrap().to_string();
+        let ops = home.path().join("operator");
+        let asked = std::sync::atomic::AtomicUsize::new(0);
+        let reject = |_: &str| {
+            // The guard runs before each request: the reject lands after the first went out.
+            if asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                return true;
+            }
+            std::fs::create_dir_all(&ops).unwrap();
+            std::fs::write(ops.join("trusted-sources.toml"), format!("[[source]]\nhost = \"{host}\"\nreuse = \"full\"\nblock = true\n")).unwrap();
+            true
+        };
+        assert_eq!(look(&l, &policy, &cfg, ASKED, &reject), RunLookup::Word("archive_refused"));
+        assert_eq!(seen.lock().unwrap().len(), 1, "the reject between the two requests stops the copy's");
+        assert_eq!(look(&l, &policy, &cfg, ASKED, &|_| true), RunLookup::Word("archive_refused"), "and a rejected page sends nothing at all");
+        assert_eq!(seen.lock().unwrap().len(), 1);
     }
 }

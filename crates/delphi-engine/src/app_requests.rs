@@ -383,7 +383,8 @@ impl EngineService {
         let Some(obj) = params.as_object() else { return bad("the parameters are one object") };
         let allowed: &[&str] = match method {
             // The answer and its card's ids; never a pattern: `allow_similar` uses the one the daemon built and the card showed (AC-4).
-            "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason"],
+            // A raised `source` card (`specs/098` §20.10) names its mission and, with `trust`, the kind; a broker card takes neither.
+            "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason", "mission_id", "kind"],
             // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace.
             "app.task_cancel" => &["task_id", "all"],
             // `specs/138a` §2.5 item 5: the role and the operator's typed text, and nothing else (AC-11).
@@ -400,6 +401,12 @@ impl EngineService {
                     return bad("every parameter is a string");
                 }
                 let ids = json!({"approval_id": params["approval_id"], "workspace": params["workspace"]});
+                if params["approval_id"].as_str().is_some_and(|i| i.starts_with("raised:")) {
+                    return (ids, self.resolve_source_card(params, by).await);
+                }
+                if obj.contains_key("mission_id") || obj.contains_key("kind") {
+                    return bad("`mission_id` and `kind` go with a raised source card only");
+                }
                 (ids, self.resolve_card(params, by))
             }
             "app.task_cancel" => match (&params["task_id"], &params["all"]) {

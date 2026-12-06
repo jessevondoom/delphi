@@ -890,11 +890,21 @@ impl Library {
         Ok((canonical, id, meta))
     }
 
+    /// `policy`, refusing the hosts this library's operator rejected (`specs/098` §20.3 R6) when the caller set no home of its own:
+    /// every fetch the library makes (a capture, a re-check, an archive lookup) goes through it.
+    pub(crate) fn guarded(&self, policy: &FetchPolicy) -> FetchPolicy {
+        let mut p = policy.clone();
+        if p.operator_home.is_none() {
+            p.operator_home = Some(self.root.parent().unwrap_or(&self.root).to_path_buf());
+        }
+        p
+    }
+
     /// Capture a URL through the V2a fetcher (`specs/055` §3.4).
     pub async fn add_url(&self, policy: &FetchPolicy, url: &str, opts: &AddOpts, budgets: &Budgets) -> Result<Stored, String> {
         let b = Budgets { text: opts.raise_text.unwrap_or(budgets.text), source: opts.raise_source.unwrap_or(budgets.source), ..*budgets };
         let (canonical, id, meta) = Self::url_record(url, opts)?;
-        let mut policy = policy.clone();
+        let mut policy = self.guarded(policy);
         policy.max_bytes = b.text as usize;
         match fetch_snapshot_checked(&policy, &canonical).await {
             Err(e) if e.refusal == Refusal::TooLarge => {

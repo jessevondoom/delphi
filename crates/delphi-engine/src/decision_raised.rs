@@ -98,6 +98,15 @@ pub fn payload_hash(r: &Raise) -> String {
     blake3::hash(serde_json::to_vec(&json!([r.kind, r.title, r.summary, r.changes, r.choices, r.recommendation, r.related])).unwrap_or_default().as_slice()).to_hex().to_string()
 }
 
+/// The hash an answer is bound to: [`payload_hash`], and for a `source` card its evidence as well (`specs/098` §20.3 R7: an answer is
+/// bound to the evidence snapshot the card showed), so an update that changes only a count still changes it.
+pub fn record_hash(r: &Raise, evidence: &Value) -> String {
+    if evidence.is_null() {
+        return payload_hash(r);
+    }
+    blake3::hash(serde_json::to_vec(&json!([payload_hash(r), evidence])).unwrap_or_default().as_slice()).to_hex().to_string()
+}
+
 /// Tier by kind (`specs/044` §4.3).
 pub fn tier_of(kind: &str) -> &'static str {
     match kind {
@@ -159,10 +168,10 @@ pub fn fold(events: &[EventEnvelope]) -> Vec<Rec> {
             "decision.raised" => {
                 let (Some(id), Some(raise)) = (e.payload["id"].as_str(), raise_of(&e.payload)) else { continue };
                 let k = key(&raise);
-                let hash = payload_hash(&raise);
                 let requester = e.agent.clone().unwrap_or_default();
                 let task = e.task_id.clone().unwrap_or_default();
                 let evidence = evidence_of(&raise, &e.payload["evidence"]);
+                let hash = record_hash(&raise, &evidence);
                 if let Some(open) = out.iter_mut().find(|r| r.key == k && r.resolved.is_none()) {
                     open.raise = raise;
                     open.payload_blake3 = hash;
@@ -315,6 +324,24 @@ mod tests {
         let mut none = args();
         none["recommendation"] = Value::Null;
         assert_eq!(parse(&none).unwrap().recommendation, None);
+    }
+
+    #[test]
+    /// `specs/098` §20.3 R7: a source card's hash changes when its host, choices or any count changes, and is what `sources.cards`
+    /// lists and an answer is checked against (both read `Rec::payload_blake3`).
+    fn a_source_cards_hash_covers_its_evidence_host_and_choices() {
+        let raised = |related: &str, claims: u64, choices: Value| {
+            let p = json!({"id": "rd_001", "kind": "source", "title": "Trust this source?", "summary": "counts", "choices": choices, "related": related,
+                "evidence": {"runs": 2, "pages": 1, "claims": claims, "quotes_found": 1, "contested": 0, "disproved": 0}});
+            fold(&[EventEnvelope::new("m1", "decision.raised", p)])[0].payload_blake3.clone()
+        };
+        let three = json!([{"id": "trust", "label": "Trust this source", "reversible": true}, {"id": "reject", "label": "Reject", "reversible": true}, {"id": "not_now", "label": "Not now", "reversible": true}]);
+        let two = json!([{"id": "reject", "label": "Reject", "reversible": true}, {"id": "not_now", "label": "Not now", "reversible": true}]);
+        let base = raised("a.example", 3, three.clone());
+        assert_eq!(base, raised("a.example", 3, three.clone()), "stable");
+        for (other, why) in [(raised("a.example", 4, three.clone()), "a count"), (raised("b.example", 3, three.clone()), "the host"), (raised("a.example", 3, two), "the choices")] {
+            assert_ne!(base, other, "{why}");
+        }
     }
 
     #[test]

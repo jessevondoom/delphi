@@ -1183,6 +1183,66 @@ impl Library {
         out
     }
 
+    /// Is the address on a host the operator rejected (or under one), read live (`crate::operator_sources::rejects`)?
+    fn rejected_url(&self, url: &str) -> bool {
+        let home = self.root.parent().unwrap_or(&self.root);
+        crate::source_triage::host_of(url).is_some_and(|h| crate::operator_sources::rejects(home, &h))
+    }
+
+    /// The operator rejected or unblocked a host (`specs/098` §20.3 R6): every claim is looked at again, with `extra` counted as rejected
+    /// ahead of the file (`crate::operator_sources::with_overlay`). A claim no live source off a rejected host supports reads `contested`,
+    /// reason `rejected_source`; a mark whose host is no longer rejected, or that another live source outweighs, is cleared; every such
+    /// claim's support is recomputed, so a rejected host stops counting as an independent origin. Nothing is deleted. Returns how many
+    /// claims were looked at again.
+    pub fn recheck_rejected(&self, extra: &[String], touched: &str) -> usize {
+        let touched = touched.trim().trim_end_matches('.').to_ascii_lowercase();
+        let under = |h: &str| !touched.is_empty() && (h == touched || h.ends_with(&format!(".{touched}")));
+        crate::operator_sources::with_overlay(extra, || {
+            let mut n = 0;
+            for mut c in self.claims() {
+                let (mut rejected, mut other, mut touches) = (Vec::<String>::new(), false, false);
+                for a in anchors_of(&c).iter().filter(|a| active(a)) {
+                    let Some(sid) = a["source_id"].as_str() else { continue };
+                    let Some(meta) = self.read_meta(sid) else { continue };
+                    if !live_origin(&meta) {
+                        continue;
+                    }
+                    let host = meta["canonical_url"].as_str().and_then(crate::source_triage::host_of);
+                    touches |= host.as_deref().is_some_and(under);
+                    if meta["canonical_url"].as_str().is_some_and(|u| self.rejected_url(u)) {
+                        rejected.push(sid.to_string());
+                    } else {
+                        other = true;
+                    }
+                }
+                let marks: Vec<Value> = c["contested_by"].as_array().cloned().unwrap_or_default();
+                let had = marks.iter().any(|m| m["reason"] == "rejected_source");
+                if rejected.is_empty() && !had && !touches {
+                    continue;
+                }
+                n += 1;
+                let kept: Vec<Value> = marks.iter().filter(|m| m["reason"] != "rejected_source" || !other && rejected.iter().any(|s| m["source"] == s.as_str())).cloned().collect();
+                let mut changed = kept.len() != marks.len();
+                c["contested_by"] = Value::Array(kept);
+                if !other {
+                    for sid in &rejected {
+                        let before = c["contested_by"].as_array().map_or(0, Vec::len);
+                        self.contest(&mut c, "rejected_source", sid, json!("the operator rejected this source's host"));
+                        if c["contested_by"].as_array().map_or(0, Vec::len) != before {
+                            changed = true;
+                            self.log("claim_contested", json!({"id": c["id"], "source": sid, "reason": "rejected_source"}));
+                        }
+                    }
+                }
+                if changed {
+                    let _ = self.save_claim(&c);
+                }
+                self.retract_support(&c);
+            }
+            n
+        })
+    }
+
     /// A source was retired (gone or moved): the claims it alone supports become contested; a claim another live source
     /// also anchors keeps standing (`specs/055` §3.5).
     pub(super) fn source_retired(&self, source_id: &str) {
@@ -1370,6 +1430,10 @@ impl Library {
             }
             let derived = meta["derived"].as_bool() == Some(true) || meta["origin"].as_str().is_some_and(|o| o.starts_with("page:"));
             let (Some(url), Some(origin), true) = (meta["canonical_url"].as_str(), meta["origin"].as_str(), meta["content_hash"].is_string()) else { continue };
+            // `specs/098` §20.3 R6: a host the operator rejected counts for no origin. Nothing is deleted; an unblock brings it back.
+            if self.rejected_url(url) {
+                continue;
+            }
             let held = std::fs::read(self.source_dir(sid).join("source.md")).ok().map(|b| String::from_utf8_lossy(&b[..b.len().min(SUPPORT_TEXT_MAX)]).into_owned()).unwrap_or_default();
             let listed_in_scope = meta["trusted_entry"].as_object().is_some_and(|e| {
                 let topics: Vec<String> = e.get("topics").and_then(Value::as_array).map(|t| t.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();

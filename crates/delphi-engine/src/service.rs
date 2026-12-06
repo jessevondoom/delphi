@@ -24,6 +24,8 @@ mod service_xenia;
 /// console's own methods run.
 #[path = "app_requests.rs"]
 pub mod app_requests;
+#[path = "source_answer.rs"]
+pub mod source_answer;
 #[path = "app_update.rs"]
 pub mod app_update;
 
@@ -824,7 +826,7 @@ impl EngineService {
                 let none = |_: &str| Err("not fetched".to_string());
                 return Ok((claims.iter().map(|c| n::decide(c, rung, &none)).collect(), vec![]));
             }
-            let web = crate::research_host::LiveWeb::new(Arc::new(delphi_adapter::research::transport::HttpTransport::new()?), Arc::new(crate::research_setup::lists(&wsd, &home)?), crate::research_setup::engines(&e), wider);
+            let web = crate::research_host::LiveWeb::new(Arc::new(delphi_adapter::research::transport::HttpTransport::new()?), Arc::new(crate::research_setup::lists(&wsd, &home)?), crate::research_setup::engines(&e), wider).with_operator_home(&home);
             web.observed.restore(observed_before);
             use crate::research_run::Web;
             let fetch = |u: &str| web.fetch(u).map(|pg| pg.text);
@@ -1202,7 +1204,7 @@ impl EngineService {
             if let Some(r) = &recorder {
                 let _ = r.topic.running(&r.run_id);
             }
-            let web = Arc::new(crate::research_host::LiveWeb::new(transport.clone(), Arc::new(list), engines, wider.clone()));
+            let web = Arc::new(crate::research_host::LiveWeb::new(transport.clone(), Arc::new(list), engines, wider.clone()).with_operator_home(&home));
             let sites = web.list.site_filters();
             let scout = crate::research_host::LiveScout(engine.clone());
             let validator = crate::research_host::LiveValidator;
@@ -1354,7 +1356,7 @@ impl EngineService {
             let reply = if any_public {
                 let transport = Arc::new(delphi_adapter::research::transport::HttpTransport::new()?);
                 let list = Arc::new(crate::research_setup::lists(&wsd, &home)?);
-                let web = crate::research_host::LiveWeb::new(transport.clone(), list.clone(), crate::research_setup::engines(&e), wider);
+                let web = crate::research_host::LiveWeb::new(transport.clone(), list.clone(), crate::research_setup::engines(&e), wider).with_operator_home(&home);
                 // `specs/118` §3 item 3: the pictures the host named are judged by the daemon's own gates and licence decision, on the
                 // daemon's transport, inside the run limits of `[research.limits]`. Off with `[research] images = false`.
                 let limits = e.settings.research_limits.clone();
@@ -1451,7 +1453,7 @@ impl EngineService {
             if wants_web {
                 let transport = Arc::new(delphi_adapter::research::transport::HttpTransport::new()?);
                 let list = Arc::new(crate::research_setup::lists(&wsd, &home)?);
-                let web = crate::research_host::LiveWeb::new(transport, list, crate::research_setup::engines(&e), wider);
+                let web = crate::research_host::LiveWeb::new(transport, list, crate::research_setup::engines(&e), wider).with_operator_home(&home);
                 web.observed.restore(observed);
                 let fetch = |u: &str| -> Result<crate::host_research::Fetched, String> {
                     use crate::research_run::Web;
@@ -3908,6 +3910,8 @@ impl EngineService {
     /// cannot resolve what it raised.
     async fn decision_resolve(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
+        // One answer at a time, the app's source answers included (`source_answer::ANSWER`).
+        let _one = source_answer::ANSWER.lock().await;
         let m = self.mission(p["mission_id"].as_str()).await?;
         let (Some(id), Some(choice), Some(hash)) = (p["id"].as_str(), p["choice_id"].as_str(), p["payload_blake3"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "`id`, `choice_id` and `payload_blake3` are required"));
@@ -4474,7 +4478,7 @@ impl EngineService {
             let opts = crate::library::AddOpts { keep_closed_held: keep == "local_text", keep_closed_privately: keep == "private_text", ..Default::default() };
             let transport = Arc::new(delphi_adapter::research::transport::HttpTransport::new()?);
             let list = Arc::new(crate::research_setup::lists(&wsd, &home)?);
-            let web = crate::research_host::LiveWeb::new(transport, list, crate::research_setup::engines(&e), wider);
+            let web = crate::research_host::LiveWeb::new(transport, list, crate::research_setup::engines(&e), wider).with_operator_home(&home);
             let fetch = |u: &str| -> Result<crate::host_research::Fetched, String> {
                 use crate::research_run::Web;
                 let page = web.fetch(u)?;
@@ -6280,7 +6284,7 @@ pub struct ServiceExt(pub Arc<EngineService>);
 pub(crate) static TRANSCRIPT_ROOT: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 
 /// The workspace's source triage state is read, changed and written by one writer at a time.
-static SOURCE_TRIAGE: Mutex<()> = Mutex::new(());
+pub(crate) static SOURCE_TRIAGE: Mutex<()> = Mutex::new(());
 
 /// Source triage at the end of a run (`specs/098` §20.3 R4, R8): count each untrusted host the run kept pages from as seen, and raise
 /// a `source` card for each host due one, in the mission the run belongs to. Counts and fixed words only; the raise goes through the
@@ -6478,6 +6482,16 @@ impl Extension for ServiceExt {
                 "decision.confirm" => svc.decision_confirm(params, ctx).await,
                 "decision.retry_brief" => svc.decision_retry_brief(params, ctx).await,
                 "decision.resolve" => svc.decision_resolve(params, ctx).await,
+                // `specs/098` §20.3 R4, R7: the console and the app read source cards and rejected hosts; a host seat, a relay and the
+                // narrator do not (no agent sees the triage it may not answer).
+                "sources.cards" => match ctx.scope {
+                    Scope::Console | Scope::App => svc.sources_cards().await,
+                    _ => Err(err(code::FORBIDDEN, "source cards are read by the console and the app")),
+                },
+                "sources.blocked" => match ctx.scope {
+                    Scope::Console | Scope::App => svc.sources_blocked(),
+                    _ => Err(err(code::FORBIDDEN, "rejected hosts are read by the console and the app")),
+                },
                 "pages.results" => svc.pages_results(params, ctx).await,
                 "pages.search" => svc.pages_search(params, ctx).await,
                 "pages.expand" => svc.pages_expand(params, ctx).await,
@@ -14070,6 +14084,66 @@ mod tests {
         let (_w, id, hash, ws) = raise(&f, T::Amber, "write_file", "write_file specs/**", json!({"path": "specs/009-b.md"}), Duration::from_millis(1));
         tokio::time::sleep(Duration::from_millis(30)).await;
         assert_eq!(app_answers(&svc, answer(&id, &ws, &hash, "allow")).await.unwrap_err().code, code::NOT_FOUND, "expired");
+    }
+
+    /// `specs/098` §20.3 R5-R7, §20.9 P1 3, §20.10 (AC 8): the app answers a source card by its id, mission and hash, with a kind from the
+    /// closed list for `trust`; a malformed or stale answer is refused whole and writes nothing; of two answers sent at once exactly one
+    /// commits; a card is answered once; and an answer after a crash that wrote the list but not the card completes it without a second
+    /// change.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_098_a1_s3_the_app_answers_a_source_card_once_bound_to_what_it_showed() {
+        use crate::operator_sources as ops;
+        use crate::source_triage::{HostCount, Thresholds};
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "answer"]);
+        let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        let counts = std::collections::BTreeMap::from([
+            ("farm.example".to_string(), HostCount { pages: 2, claims: 4, quotes_found: 4, contested: 0, disproved: 0 }),
+            ("pub.example".to_string(), HostCount { pages: 1, claims: 3, quotes_found: 3, ..Default::default() }),
+        ]);
+        raise_source_cards(&f.m, &ws, "r-t_0001", &counts, &Thresholds::default(), &|_| true).await;
+        let cards = svc.sources_cards().await.unwrap();
+        let card = |h: &str| cards["cards"].as_array().unwrap().iter().find(|c| c["host"] == h).cloned().unwrap_or_else(|| panic!("{cards}"));
+        let farm = card("farm.example");
+        assert_eq!((farm["evidence"]["claims"].as_u64(), farm["choices"].as_array().map(Vec::len), farm["kinds"].as_array().map(Vec::len)), (Some(4), Some(3), Some(6)), "{farm}");
+        assert!(!farm.to_string().contains("snippet") && farm["mission_id"].is_string());
+        let ans = |c: &Value, extra: Value| {
+            let mut p = json!({"approval_id": c["id"], "mission_id": c["mission_id"], "payload_blake3": c["payload_blake3"], "workspace": "ws"});
+            p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            p
+        };
+        for (bad, why) in [
+            (ans(&farm, json!({"decision": "trust"})), "trust needs a kind"),
+            (ans(&farm, json!({"decision": "trust", "kind": "blog"})), "a kind off the closed list"),
+            (ans(&farm, json!({"decision": "reject", "kind": "news"})), "a kind with reject"),
+            (ans(&farm, json!({"decision": "allow"})), "a broker card's word"),
+            (ans(&farm, json!({"decision": "reject", "payload_blake3": "00".repeat(32)})), "a changed card"),
+            (json!({"approval_id": farm["id"], "payload_blake3": farm["payload_blake3"], "decision": "reject"}), "no mission"),
+            (json!({"approval_id": "ap_1", "workspace": "ws", "payload_blake3": "x", "decision": "deny", "kind": "news"}), "a kind on a broker card"),
+        ] {
+            assert_eq!(app_answers(&svc, bad).await.unwrap_err().code, code::INVALID_PARAMS, "{why}");
+        }
+        assert!(!ops::file(&home).exists() && !ops::log_file(&home).exists(), "a refused answer writes nothing");
+        // Two answers at once: exactly one commits.
+        let (a, b) = tokio::join!(app_answers(&svc, ans(&farm, json!({"decision": "reject"}))), app_answers(&svc, ans(&farm, json!({"decision": "trust", "kind": "news"}))));
+        assert_eq!(a.is_ok() as u8 + b.is_ok() as u8, 1, "{a:?} {b:?}");
+        assert_eq!(a.as_ref().err().or(b.as_ref().err()).map(|e| e.code), Some(code::NOT_FOUND));
+        let log: Vec<Value> = std::fs::read_to_string(ops::log_file(&home)).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(log.len(), 1);
+        assert_eq!((log[0]["card"].as_str(), log[0]["by"].as_str()), (farm["id"].as_str(), Some("app:app-0a1b2c")));
+        assert_eq!(app_answers(&svc, ans(&farm, json!({"decision": "not_now"}))).await.unwrap_err().code, code::NOT_FOUND, "answered once");
+        // A crash after the list was written, before the card was closed: answering again closes it and changes nothing more.
+        let publ = card("pub.example");
+        ops::apply_to_home(&home, &ops::Change::Reject { host: "pub.example".into() }, &ops::Via { by: "app:app-0a1b2c", card: publ["id"].as_str() }).unwrap();
+        let other = app_answers(&svc, ans(&publ, json!({"decision": "trust", "kind": "news"}))).await.unwrap_err();
+        assert!(other.code == code::INVALID_PARAMS && other.message.contains("already answered"), "only the recorded answer finishes the card: {other:?}");
+        let ok = app_answers(&svc, ans(&publ, json!({"decision": "reject"}))).await.unwrap();
+        assert_eq!((ok["changed"].as_bool(), ok["host"].as_str()), (Some(false), Some("pub.example")));
+        assert!(svc.sources_cards().await.unwrap()["cards"].as_array().unwrap().is_empty());
+        let blocked = svc.sources_blocked().unwrap();
+        assert!(blocked["hosts"].as_array().unwrap().iter().any(|h| h == "pub.example"), "{blocked}");
     }
 
     /// AC-3: of a console answer and an app answer sent at once, exactly one commits (20 rounds).
