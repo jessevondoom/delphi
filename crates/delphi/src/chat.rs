@@ -2100,6 +2100,13 @@ pub fn daemon(home: &Path, ws_dir: &Path, action: &str, names: &HashMap<String, 
                     }
                     std::thread::sleep(Duration::from_millis(50));
                 }
+                // Its sockets close before the process exits and lets go of the workspace lock (`specs/146` C2): "stopped" is said,
+                // and a restart starts the new daemon, only once the lock is free.
+                let waited = delphi_core::spawn::RELEASE_WAIT;
+                if let Ok(delphi_core::spawn::Released::Held) = delphi_core::spawn::wait_lock_released(&l, Instant::now() + waited) {
+                    eprintln!("delphi daemon {action}: the daemon closed its sockets but its process still holds this workspace's lock ({}) after {} s: it is still shutting down, or it hangs. Nothing else was done; try again, or stop that process", l.lock.display(), waited.as_secs());
+                    return 1;
+                }
                 println!("daemon stopped");
             } _ => if action == "stop" {
                 println!("not running");
