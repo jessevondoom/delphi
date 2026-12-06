@@ -50,6 +50,8 @@ pub fn run(args: Vec<String>) -> ! {
     }
     let workspace = PathBuf::from(arg(&args, "--workspace").unwrap_or_else(|| die("--workspace is required")));
     let home = PathBuf::from(arg(&args, "--home").unwrap_or_else(|| die("--home is required")));
+    // Every source fetch this daemon makes refuses the hosts this home's operator rejected, read live (`specs/098` §20.3 R6).
+    crate::operator_sources::install(&home);
     let l = layout(&home, &workspace).unwrap_or_else(|e| die(&format!("workspace: {}", e)));
     // Spec 137 §4.2 item 4: the attempt's handoff file, read once (and deleted) before anything else runs in this process. A
     // service-started daemon's environment arrives in it, so it is applied while this process has one thread.

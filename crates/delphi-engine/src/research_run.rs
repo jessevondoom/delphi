@@ -3882,6 +3882,28 @@ mod tests {
     /// AC-5, through the runner and the live web: a search of this run returns one address off the trusted list and the runner fetches
     /// it (`specs/098` §7.5 item 7a now takes effect, because `search_via` remembers); an address no search of the run returned is
     /// never fetched, and is not reachable from the next run either.
+    /// `specs/098` §20.3 R5, §20.9 P1 1 (AC 6): a host the operator trusted by triage (`fetch = "observed"`) is trusted, but reached only at
+    /// an address a search of this run returned: a path a model wrote, a subdomain and a redirect are not observations.
+    #[test]
+    fn a_host_trusted_by_triage_is_trusted_but_fetched_only_at_an_address_a_search_returned() {
+        use crate::research_host::{canned, LiveWeb};
+        use crate::research_observed::WiderFetch;
+        let (returned, written) = ("https://s3-journal.example/returned", "https://s3-journal.example/written");
+        for u in [returned, written] {
+            canned::PAGES.lock().unwrap().push((u.to_string(), "a journal page".to_string()));
+        }
+        let list = delphi_adapter::research::trusted::TrustedList::parse("", Some("[[source]]\nhost = \"s3-journal.example\"\nkind = \"journal\"\nreuse = \"summary-only\"\nfetch = \"observed\"\nexact = true\n")).unwrap();
+        let web = LiveWeb::new(Arc::new(canned::Engine(vec![returned.to_string()])), Arc::new(list), vec![canned::engine_spec()], WiderFetch { per_host: 2, per_run: 10 });
+        assert!(web.is_trusted(written) && !web.can_fetch(written), "trusted for labels, not reachable at a written path");
+        assert!(!web.can_fetch("https://sub.s3-journal.example/returned"));
+        web.search("journal").unwrap();
+        assert!(web.can_fetch(returned) && !web.can_fetch(written));
+        assert!(web.fetch(written).is_err());
+        assert_eq!(canned::served(written), 0);
+        web.fetch(returned).unwrap();
+        assert_eq!(canned::served(returned), 1);
+    }
+
     #[tokio::test]
     async fn the_runner_fetches_an_off_list_result_of_its_own_search_and_nothing_no_search_returned() {
         use crate::research_host::{canned, LiveWeb};

@@ -717,6 +717,31 @@ mod claims {
         assert_eq!((status(&c), c["support"]["origins"].clone()), (Status::Substantiated, json!(3)), "{c}");
     }
 
+    /// `specs/098` §20.3 R6 (AC 10): a host the operator rejected, subdomains included, stops counting as an origin; a claim it alone
+    /// supports reads contested, reason `rejected_source`; an unblock restores both. Nothing is deleted.
+    #[test]
+    fn a_rejected_host_stops_counting_and_contests_what_it_alone_supports_and_an_unblock_restores_it() {
+        use crate::operator_sources::{apply_to_home, Change, Via};
+        let (d, l) = lib();
+        let (_, id) = three_fetched(d.path(), &l);
+        let only = source(d.path(), &l, "only.md", &page("moorings"));
+        fetched(&l, &only, "www.c.example", "reputable_secondary");
+        let lone = l.add_claim("At moorings the moon drives the tides.", &ClaimOpts::default(), &[spec(&only, "the moon drives the tides")]).unwrap()["id"].as_str().unwrap().to_string();
+        let via = Via { by: "terminal", card: None };
+        assert!(apply_to_home(d.path(), &Change::Reject { host: "c.example".into() }, &via).unwrap().claims >= 2);
+        let c = l.claim(&id).unwrap();
+        assert_eq!((status(&c), c["support"]["origins"].clone()), (Status::Noted, json!(2)), "c.example no longer counts: {c}");
+        assert!(c["contested_by"].as_array().is_none_or(|m| m.is_empty()), "two other sources still stand: {c}");
+        let c = l.claim(&lone).unwrap();
+        assert_eq!((status(&c), c["support"]["origins"].clone()), (Status::Contested, json!(0)), "{c}");
+        assert!(c["contested_by"].as_array().unwrap().iter().any(|m| m["reason"] == "rejected_source" && m["source"] == only.as_str()), "{c}");
+        assert_eq!(c["anchors"].as_array().unwrap().len(), 1, "nothing is deleted");
+        apply_to_home(d.path(), &Change::Unblock { host: "c.example".into() }, &via).unwrap();
+        assert_eq!(l.claim(&id).unwrap()["support"]["origins"], 3);
+        let c = l.claim(&lone).unwrap();
+        assert!(c["contested_by"].as_array().is_none_or(|m| m.is_empty()) && status(&c) != Status::Contested, "{c}");
+    }
+
     #[test]
     fn a_claim_only_a_retracted_source_supports_becomes_contested_and_a_correction_does_not() {
         let (d, l) = lib();

@@ -14,6 +14,19 @@ pub enum Reuse {
     SummaryOnly,
 }
 
+/// How a trusted host may be reached (`specs/098` §20.3 R5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+pub enum Fetch {
+    /// At any path: the shipped list and entries the operator writes by hand.
+    #[default]
+    #[serde(rename = "any")]
+    Any,
+    /// Only at an address a search of this run returned (the observed set): what a triage answer writes. The host counts as a trusted
+    /// origin for corroboration and reuse, but no model-written path reaches it.
+    #[serde(rename = "observed")]
+    Observed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {
@@ -43,6 +56,13 @@ pub struct Source {
     /// listed (`specs/098` §7.6 "no self-reinforcement"); an entry with no date predates every claim.
     #[serde(default)]
     pub added: Option<String>,
+    /// `observed`: reached only through the observed set (`specs/098` §20.3 R5). Absent means `any`.
+    #[serde(default)]
+    pub fetch: Fetch,
+    /// The entry covers this host only, not its subdomains (`specs/098` §20.9 P1 4: trust is for the exact host). A `block` entry
+    /// always covers subdomains.
+    #[serde(default)]
+    pub exact: bool,
 }
 
 /// Do `topics` cover `text`? No topics (or only blank ones) cover every text; otherwise any one topic word must appear in the text as a
@@ -77,7 +97,8 @@ struct File {
     source: Vec<Source>,
 }
 
-const KINDS: [&str; 6] = ["standards", "government", "journal", "encyclopedia", "documentation", "news"];
+/// The closed list of source kinds (`specs/028` §10.3).
+pub const KINDS: [&str; 6] = ["standards", "government", "journal", "encyclopedia", "documentation", "news"];
 
 fn parse_file(text: &str, what: &str, operator: bool) -> Result<Vec<Source>, String> {
     let f: File = toml::from_str(text).map_err(|e| format!("{}: {}", what, e))?;
@@ -112,6 +133,53 @@ fn covers(pat: &str, host: &str) -> bool {
         Some(rest) => host.ends_with(&format!(".{}", rest)),
         None => host == pat || host.ends_with(&format!(".{}", pat)),
     }
+}
+
+/// Does the (non-block) entry `s` cover `host`? An `exact` entry covers that host alone.
+fn entry_covers(s: &Source, host: &str) -> bool {
+    if s.exact {
+        s.host.trim().eq_ignore_ascii_case(host.trim_end_matches('.'))
+    } else {
+        covers(&s.host, host)
+    }
+}
+
+/// Suffixes under which unrelated parties register names: never a host to trust or block on its own.
+pub const PUBLIC_SUFFIXES: [&str; 17] = ["co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "edu.au", "gov.au", "co.jp", "co.nz", "co.za", "com.br", "com.cn", "com.mx", "co.in", "co.kr"];
+
+/// Hosts whose subdomains belong to unrelated tenants: trusted only as a named sub-host (`alice.github.io`), never as the suffix.
+pub const SHARED_SUBDOMAIN_HOSTS: [&str; 15] = [
+    "github.io", "gitlab.io", "blogspot.com", "herokuapp.com", "pages.dev", "netlify.app", "vercel.app", "wordpress.com", "web.app", "firebaseapp.com", "s3.amazonaws.com", "substack.com", "medium.com", "tumblr.com", "notion.site",
+];
+
+/// Hosts that serve many tenants by path (`medium.com/@x`, `github.com/x`): never trusted host-wide (`specs/098` §20.9 P1 4).
+pub const PATH_TENANT_HOSTS: [&str; 18] = [
+    "medium.com", "substack.com", "github.com", "gitlab.com", "bitbucket.org", "sites.google.com", "docs.google.com", "drive.google.com", "dropbox.com", "linkedin.com", "x.com", "twitter.com", "facebook.com", "reddit.com", "youtube.com", "scribd.com", "academia.edu", "researchgate.net",
+];
+
+/// Why `host` (ASCII, lower case) may not be written to the operator's list by a triage answer or `delphi sources trust|reject`, or
+/// `None`. `trust` adds the tenant rules; a reject refuses only names that would block unrelated parties wholesale.
+pub fn entry_refusal(host: &str, trust: bool) -> Option<&'static str> {
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if h.is_empty() || h.contains(['*', '/', ':', ' ', '@', '[', ']']) || !h.is_ascii() || h.starts_with('.') || h.contains("..") {
+        return Some("not an exact host name (no wildcards, paths or ports; an IDN in its xn-- form)");
+    }
+    if is_internal_host(&h) {
+        return Some("an address or a local name");
+    }
+    if PUBLIC_SUFFIXES.contains(&h.as_str()) {
+        return Some("a public suffix");
+    }
+    if trust {
+        if SHARED_SUBDOMAIN_HOSTS.contains(&h.as_str()) {
+            return Some("a shared-hosting suffix: trust a named sub-host instead");
+        }
+        let bare = h.strip_prefix("www.").unwrap_or(&h);
+        if PATH_TENANT_HOSTS.contains(&bare) {
+            return Some("a host that serves many tenants by path, never trusted host-wide");
+        }
+    }
+    None
 }
 
 /// How specific an entry is for a host: an entry naming a longer domain beats a shorter one, and an exact name beats a wildcard.
@@ -163,6 +231,14 @@ impl TrustedList {
         self.sources.iter().any(|s| s.block && covers(&s.host, host))
     }
 
+    /// The hosts the operator blocked, as written (each covers its subdomains).
+    pub fn blocked_hosts(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.sources.iter().filter(|s| s.block).map(|s| s.host.trim().to_ascii_lowercase()).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
     /// The entry that governs `host`, or `None` when the host is not trusted (not listed, blocked, or an internal address).
     pub fn lookup(&self, host: &str) -> Option<&Source> {
         if is_internal_host(host) {
@@ -174,7 +250,7 @@ impl TrustedList {
         self.sources
             .iter()
             .zip(&self.from_operator)
-            .filter(|(s, _)| !s.block && covers(&s.host, host))
+            .filter(|(s, _)| !s.block && entry_covers(s, host))
             .max_by_key(|(s, op)| (specificity(&s.host), **op))
             .map(|(s, _)| s)
     }
@@ -186,6 +262,13 @@ impl TrustedList {
             return None;
         }
         self.lookup(u.host_str()?)
+    }
+
+    /// The entry for a URL the job may fetch at any path: as [`TrustedList::allows_url`], but not an entry the operator trusted by
+    /// triage (`fetch = "observed"`, `specs/098` §20.3 R5), which is reached only through the observed set. A redirect is not an
+    /// observation, so a hop to such a host ends a listed fetch.
+    pub fn reach_url(&self, url: &str) -> Option<&Source> {
+        self.allows_url(url).filter(|s| s.fetch == Fetch::Any)
     }
 
     /// The domains to put in `site:` filters, with the wildcard entries as their bare suffix (`gov`).
@@ -322,6 +405,30 @@ block = true
         assert!(bad("[[source]]\nhost = \"x.org\"\nreuse = \"full\"\nkind = \"blog\"\n", false).contains("kind"));
         assert!(bad("[[source]]\nhost = \"x.org\"\nreuse = \"full\"\nblock = true\n", false).contains("operator's list"));
         assert!(bad("[[source]]\nhost = \"x.org\"\nreuse = \"full\"\nextra = 1\n", true).contains("operator/trusted-sources.toml"));
+    }
+
+    #[test]
+    fn an_observed_entry_is_trusted_but_reached_only_through_the_observed_set_and_an_exact_one_covers_no_subdomain() {
+        let l = list(Some("[[source]]\nhost = \"journal.example\"\nkind = \"journal\"\nreuse = \"summary-only\"\nfetch = \"observed\"\nexact = true\n"));
+        assert!(l.allows_url("https://journal.example/a").is_some(), "a trusted origin for labels and corroboration");
+        assert!(l.reach_url("https://journal.example/a").is_none(), "but no reach at a path a model wrote");
+        assert!(l.allows_url("https://sub.journal.example/a").is_none(), "trust is for the exact host");
+        assert!(l.reach_url("https://en.wikipedia.org/wiki/X").is_some(), "a hand-written or shipped entry still reaches any path");
+        assert!(TrustedList::parse("", Some("[[source]]\nhost = \"a.example\"\nreuse = \"full\"\nfetch = \"everywhere\"\n")).is_err());
+    }
+
+    #[test]
+    fn triage_refuses_wildcards_suffixes_and_tenant_hosts_and_a_reject_only_the_wholesale_names() {
+        for h in ["*.example.org", "co.uk", "com", "localhost", "10.0.0.1", "a.example/x", "b\u{fc}cher.example", "a..example"] {
+            assert!(entry_refusal(h, true).is_some() && entry_refusal(h, false).is_some(), "{h}");
+        }
+        for h in ["github.io", "substack.com", "medium.com", "www.medium.com", "github.com", "docs.google.com"] {
+            assert!(entry_refusal(h, true).is_some(), "{h} is never trusted host-wide");
+            assert!(entry_refusal(h, false).is_none(), "{h} may be rejected");
+        }
+        for h in ["alice.github.io", "journal.example", "xn--bcher-kva.example"] {
+            assert_eq!(entry_refusal(h, true), None, "{h}");
+        }
     }
 
     #[test]
