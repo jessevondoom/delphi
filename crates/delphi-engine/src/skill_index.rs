@@ -750,14 +750,15 @@ pub(crate) mod tests {
     }
 
     // Spec 106 A7-AC9 (C3): the four skills of §15.5 carry their command triggers, every one names a section the skill has, and the
-    // bodies below the frontmatter are byte for byte those of main 94a21b53 (only frontmatter was added).
+    // bodies below the frontmatter are byte for byte those of main 94a21b53 (only frontmatter was added), except the three that
+    // the J5 trim (spec 106 §9, 2026-12-06) shortened without dropping a rule: their hashes are of the trimmed bodies.
     #[test]
     fn the_shipped_command_triggers_are_in_the_four_skills_and_their_bodies_are_unchanged() {
         let shipped = [
             ("spec-driven-build", "0980d0c7c607c20b609aec96400373e4ae7b5db4c1aa751a6caee1ce23675624", &["git commit"][..]),
-            ("git-pr-packaging", "85e61914dc49256bd1378ebaff12bb9388cfb2a8141586a058e2de6ed8466822", &["gh pr create", "gh pr ready", "delphi forge finish", "delphi merge"][..]),
-            ("git-merge-and-conflict-resolution", "a8440f92e91f63c716a64832454820040d0073caa60c37efc38a28a2a7b7a042", &["git merge", "git rebase", "delphi forge sync"][..]),
-            ("ci-triage", "f0598c803b3a03d89359d3f3e1e4db87e9f948679c6cdc37c5cef0f6a10ceb4a", &["gh run view", "gh run rerun", "gh pr checks"][..]),
+            ("git-pr-packaging", "4efd57826159ec1b3743d749455b49913599132ee331e81f957c191c4d95efe7", &["gh pr create", "gh pr ready", "delphi forge finish", "delphi merge"][..]),
+            ("git-merge-and-conflict-resolution", "2ddb6943a8dbdf4eef8cc3c4d0f5fff8157897b954c1849351f129afaf90dc16", &["git merge", "git rebase", "delphi forge sync"][..]),
+            ("ci-triage", "04b497b3388988197f2172346c8993abf5fd4ea4ff115b6a96f94a823ddd13f2", &["gh run view", "gh run rerun", "gh pr checks"][..]),
         ];
         for (name, body_hash, commands) in shipped {
             let text = shipped_skill(name);

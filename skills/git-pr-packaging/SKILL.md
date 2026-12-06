@@ -40,7 +40,7 @@ A reviewer should be able to understand the change from the commits and the desc
 - Pushing, opening a PR and merging are outward-facing: do them only when the task or the operator authorizes it.
 
 ## In this repository: run the command, act on its `next`
-Before you open the pull request run `delphi forge finish --body` (it regenerates, checks your tracker file and prints the body). After every push run `delphi forge preflight <PR>` and do what its `next` says. Do not read `gh pr view` or `gh pr checks` by hand first. It checks, in order, the `Implements-Spec` paths (exactly one), the spec's approval on `main`, the base branch, gate paths mixed with code, `mergeStateStatus`, whether checks exist on the head and passed, and `delphi merge <PR> --dry-run`'s refusals; it exits 0 ready, 1 blocked, 3 waiting (`specs/135` §15.2). With `--json`, `next` is `{run, say, who}`:
+Before you open the pull request run `delphi forge finish --body` (it regenerates, checks your tracker file and prints the body). After every push run `delphi forge preflight <PR>` and do what its `next` says, before reading `gh pr view` or `gh pr checks` by hand. It checks, in order, the `Implements-Spec` paths (exactly one), the spec's approval on `main`, the base branch, gate paths mixed with code, `mergeStateStatus`, whether checks exist on the head and passed, and `delphi merge <PR> --dry-run`'s refusals; it exits 0 ready, 1 blocked, 3 waiting (`specs/135` §15.2). With `--json`, `next` is `{run, say, who}`:
 
 | `who` (exit) | Do |
 | :-- | :-- |
@@ -78,7 +78,7 @@ To leave draft run `delphi forge ready <PR>` (preflight says when), not a bare `
    - `Follow-ups:` ideas outside this slice.
 6. Report failures plainly. Do not describe a check as passing unless you ran it and read the output.
 7. Record the slice's state in its own file, `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md` (`specs/135` §14.10): frontmatter `state` (`not-built`, `approved`, `built`, `merged`, `run`, `deferred` or `superseded`), `date` (`YYYY-MM-DD`), optional `pr` and `title`, then prose on what was built, verified and left. Never add a row to `spec-tracker.md` (lesson topic `tracker`); `delphi forge tracker --spec <spec>` shows a spec's slices.
-8. Push, then follow "In this repository: run the command, act on its `next`" above.
+8. Push, then follow the opening section ("In this repository").
 
 ## When the command cannot run
 Only when preflight cannot run (exit 4: `gh` missing or failing, or another repository): read `gh pr view <PR> --json statusCheckRollup,mergeStateStatus` yourself. An empty check list means untested, not green (a pull request that conflicts runs no CI); `DIRTY` needs the base merged in; `BEHIND` alone needs nothing (`specs/094` §20.2).
@@ -87,6 +87,4 @@ Only when preflight cannot run (exit 4: `gh` missing or failing, or another repo
 The diff contains only intended changes, each commit stands alone, and the description's verification claims are all true.
 
 ## Pitfalls
-- A giant commit titled "fixes".
-- Leaving out the test you did not run.
-- Pushing to a protected branch or force-pushing.
+- A giant commit titled "fixes"; leaving out the test you did not run; pushing to a protected branch or force-pushing.
