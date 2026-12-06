@@ -743,6 +743,21 @@ mod claims {
     }
 
     #[test]
+    fn claims_of_a_host_are_those_citing_that_exact_host_newest_first() {
+        let (d, l) = lib();
+        let a = source(d.path(), &l, "a.md", &page("harbours"));
+        fetched(&l, &a, "pub.example", "reputable_secondary");
+        let b = source(d.path(), &l, "b.md", &page("moorings"));
+        fetched(&l, &b, "www.pub.example", "reputable_secondary");
+        let one = l.add_claim("At harbours the moon drives the tides.", &ClaimOpts::default(), &[spec(&a, "the moon drives the tides")]).unwrap()["id"].as_str().unwrap().to_string();
+        l.add_claim("At moorings the moon drives the tides.", &ClaimOpts::default(), &[spec(&b, "the moon drives the tides")]).unwrap();
+        let got = l.claims_of_host("pub.example");
+        assert_eq!(got.iter().map(|(c, u)| (c["id"].as_str().unwrap().to_string(), u.clone())).collect::<Vec<_>>(), vec![(one, "https://pub.example/page".to_string())], "a subdomain is another host");
+        assert_eq!(l.claims_of_host("www.pub.example").len(), 1);
+        assert!(l.claims_of_host("other.example").is_empty());
+    }
+
+    #[test]
     fn a_claim_only_a_retracted_source_supports_becomes_contested_and_a_correction_does_not() {
         let (d, l) = lib();
         let only = source(d.path(), &l, "only.md", &page("harbours"));
