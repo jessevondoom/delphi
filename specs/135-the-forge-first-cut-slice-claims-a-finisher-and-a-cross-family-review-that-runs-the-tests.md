@@ -837,3 +837,151 @@ Text only. No tool, command, permission or role scope changes; the three roles g
 
 1. That agents load the skill when another session is present; no trigger eval case runs it against a model.
 2. That the defaults suit machines other than the one of 2026-12-05 (8 cores); the core count is read at run time, the `-j 2` is not.
+
+## 19. Amendment 135-A5 (PROPOSED, 2026-12-06): a machine-wide merge lane, a heavy-work register and `forge status`
+
+**Status: PROPOSED, not approved.** Drafted by a builder session on 2026-12-06 at the operator's request; **nothing in it may be claimed or built until the operator approves it.** No Council or Panel has read it; a red-team read of slice A5-L1 is recommended before its build merges (OQ-A5-7). Spec 135 keeps its status and its original `approved_by`; sections 1 to 17 are not edited. **Numbering:** section 18 is amendment 135-A4 (the AC-89 erratum, pull request #1030, open when this was drafted). This section takes 19 and the next amendment id, 135-A5, so the two do not collide whichever merges first; the second to merge settles the generated files with `delphi forge sync`.
+
+The operator's words, in a host session on 2026-12-06 at about 02:00 to 02:10, verbatim ("thougts" is theirs [sic]):
+
+1. "i meant forge, yes. maybe it's more about the collaboration protocol instead? to coordinate merges? it doesn't cost much. (also: i think i'd shift framing of xenia to include the messaging/collaboration between agents. so it's agent-to-agent as well as pool-to-pool and org-to-pool bundles. that suits the greek theme of xenia and gives a clean documentation lane for "linked/shared coordination" ...thougts?)"
+2. After the orchestrator's proposal (this section, and the Xenia scope amendment to spec 011): "yes both please"
+
+**The tier it implements.** Amendment 011-A1 (spec 011 §13, proposed in pull request #1033, not approved when this was drafted) widens Xenia to a local tier, agent to agent on one machine, and names the forge's coordination machinery as that tier's implementation (011 §13.2 item 1.4). This section is that implementation for merges and heavy work. It inherits the local tier's rules: everything here is advisory, unsigned coordination between one operator's sessions, and **never authority** (011 §13.3; 19.6). If 011-A1 is not approved, this section still stands on its own as a forge amendment, and its references to 011 §13 read as references to the skill's safety rules (§17.2 item 4).
+
+### 19.1 Why: a merge raced a message
+
+The cross-session courtesy protocol (§17.2, the skill's step 3; 011 §13.2 item 1.3) says only one `delphi merge` runs on the machine at a time, and that each session says "starting merge #N" and "done" first. On 2026-12-06 it failed in the only way a protocol made of messages can: a message arrived late. One session's merge of #1024 was in flight from about 00:58; another session, not yet told, merged #1026, which GitHub records as merged at 00:58:56 UTC; #1024 merged at 01:01:02 UTC. The second merge's checks against the base (spec 094 §3.2) ran while the base was moving under them. This draft does not claim harm came of it; the point is that the only guard was a message, and the message lost the race.
+
+The same holds for heavy work. The load rule (start under a 5-minute load of 13, pause above 20, announce "starting heavy" and "done heavy") lives in messages and in each session's memory. Nothing on the machine says who is building now, so every session reads `uptime` and guesses whose build it is.
+
+The fix is small, and the operator's "it doesn't cost much" sets its size: a lock that makes "one merge at a time" true by construction, a register that makes "who is building" a file rather than a rumour, and one view of both.
+
+### 19.2 Where the shared state lives: a machine directory
+
+1. **The facts.** Claims (§4.3) and notes (§16.3) live in `$DELPHI_HOME/forge/`, and §4.4 says it plainly: they bind only sessions that share a home. The home is `--home`, else `$DELPHI_HOME`, else `~/.delphi` (`crates/delphi/src/home.rs`). Sessions on this machine usually share `~/.delphi`, but not always: tests and scratch runs use `--home <tmpdir>` (`AGENTS.md`), and a session may set `DELPHI_HOME`. The merge ledger (spec 094) is per home too. The CPU and the GitHub base are not per home.
+2. **The rule.** The lane and the register live in a **machine directory**, `machine_dir()`: `$DELPHI_MACHINE_DIR` when it is set and absolute, else `$HOME/.delphi/machine/`. It is **never moved by `--home` or `$DELPHI_HOME`**. Directory 0700, files 0600, created on first use.
+3. **Why not the home.** A merge run under a scratch `--home` still merges a real pull request into the real `main`, and a cargo build under a scratch home still loads the real CPU; both must be seen by every other session. A per-home location would hide exactly the sessions that isolate themselves.
+4. **Why not the git common directory.** It would bind every worktree of one checkout regardless of home, but not two clones on one machine, and heavy work is not about one repository. Each record names its repository, so nothing is lost by keeping one machine directory (OQ-A5-1).
+5. **Tests** set `DELPHI_MACHINE_DIR` to a temporary directory; the test helpers that already make a temporary home set it too, so no test touches the real machine directory. `doctor` gains no check.
+6. **Shared code.** `crates/delphi/src/machine.rs` (new, not a gate path) holds `machine_dir()`, a non-blocking exclusive lock (`try_lock`: `flock(LOCK_EX | LOCK_NB)` on a file opened with `O_CLOEXEC`, returning a guard that holds the descriptor), and `pid_alive(pid, start)`: true when `kill(pid, 0)` succeeds or fails with `EPERM`, **and** the process's start time equals the one recorded (macOS: `sysctl` `KERN_PROC_PID`, `kp_proc.p_starttime`; Linux: field 22 of `/proc/<pid>/stat`), so a reused PID never keeps a record alive.
+
+### 19.3 A5-L1: the merge lane (a gate path: merged by the operator at a terminal)
+
+1. **What.** Every `delphi merge` invocation that can merge (a pull request, `--all`, `--auto`, a slice quote under 094-A1 once built) holds the **merge lane** while it merges: an exclusive `flock` on `<machine_dir>/merge-lane.lock`, plus a record `<machine_dir>/merge-lane.json`:
+
+   ```json
+   {"version": 1, "pid": 48211, "pid_start": 1765000000, "by": "build/106-a7-commands", "repo": "/…/delphi/.git", "prs": [1024], "mode": "pr", "started": "2026-12-06T00:58:10Z"}
+   ```
+
+   `by` is the branch checked out at `--repo` (as §4.1), or `--by`; `repo` is §4.3's canonical common git directory; `mode` is one of `pr`, `all`, `auto`, `slices`. The record is written atomically (`delphi_core::lock::write_atomic`) after the lock is taken, and removed before it is released.
+2. **When it is held.** From the start of the merge's final derivation against the base (spec 094 §3.2: reading the base, the checks, the mergeability) through the merge call and its cleanup (§3.6, F0b's claim release), **per pull request**. Waiting for CI (`--wait`) happens outside the lane. `--auto` and `--all` take it around each pull request they merge, not for the whole session, so an overnight `--auto` never shuts out other sessions for hours (OQ-A5-3). `--dry-run`, `merge queue`, `merge show` and other read-only forms take no lane.
+3. **A second merge.** When the lane is held, `delphi merge` waits up to `--lane-wait <dur>` (default **3 min**, polling every 5 s), printing once: `merge lane held by <by> (pid <pid>, merging #<prs>, since <time>); waiting up to 3m`. If the lane frees, it takes it and goes on. If not, it is **refused, exit 1**: `refused: the merge lane is held by <by> (pid <pid>, merging #<prs>, since <time>); try again when it is done, or pass --lane-wait`. `--lane-wait 0` refuses at once. Under `--auto` a held lane is not an error: that pull request is tried again at the next poll (OQ-A5-2).
+4. **A stale lane is taken over safely.** The kernel releases a `flock` when the process holding it dies, so **the lock itself cannot go stale**; only the record can. Hence:
+   - The lock is free and a record remains (its holder died between writing and removing it): the new holder takes the lock, then replaces the record, printing `replaced a stale merge-lane record of <by> (pid <pid>, not running)`.
+   - The lock is held and the record names a PID that is not alive (by `pid_alive`), or there is no record yet: the lane is **held**, and the message says so (`held by a process that left no live record`). A held `flock` is never broken. `O_CLOEXEC` keeps `git` and `gh` children from inheriting the descriptor, so a live child cannot hold the lane past its parent.
+   - A record that cannot be parsed is shown as unreadable and replaced only by the next process that takes the lock.
+5. **Relation to 094-A1's `slice.lock`.** Spec 094 §22.4 item 5 has slice-quote merges hold `$DELPHI_HOME/merge/slice.lock` (not yet built, slice S38a). The lane is machine-wide and covers every mode, so it subsumes that lock. Until 094 is amended (follow-up F-2 below), a slice-quote merge takes the lane first and then `slice.lock`; the order is fixed, so the two cannot deadlock.
+6. **Where.** `crates/delphi/src/merge/mod.rs` (the call sites) and `crates/delphi/src/merge/lane.rs` (new: acquire, wait, record, release, the refusal text), using `machine.rs` (19.2 item 6). **`crates/delphi/src/merge/**` is in `merge-gates.toml`: the A5-L1 pull request is gate-changing, is never queued by an agent, and is merged by the operator at a terminal** (spec 094 §20.4; `AGENTS.md`).
+7. **Announcements stay.** The lane does not replace "starting merge #N" and "done"; it makes them true. `delphi merge` prints both lines as it takes and releases the lane (`starting merge #1024` and `done merge #1024: merged` or `: refused`), ready for the session to relay to other sessions through the messenger (001 §6E, the skill's header line).
+
+### 19.4 A5-H1: the heavy-work register
+
+```
+delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--by <holder>] [--force] [--json] [--repo <dir>]
+delphi forge heavy done [<id>] [--by <holder>] [--json]
+```
+
+1. **The record.** `<machine_dir>/heavy.json`, `{"version": 1, "entries": [...]}`, each `{id, what, by, pid, pid_start, repo, started, expect_min, until}`, under `machine.rs`'s lock with an atomic write, as §4.3. `id` is `h_` and 8 hexadecimal digits. `what` is at most 80 characters, flattened to one line and stripped of control characters, and is agent text (19.6). `expect_min` comes from `--expect` (default 30 min, at most 4 h); `until` is `started + 2 × expect` (OQ-A5-5).
+2. **Whose PID.** `start` records `--pid` when given: the heavy process itself, which is what the skill teaches, in one shell call:
+
+   ```sh
+   nice -n 19 cargo test -j 2 --workspace & pid=$!
+   delphi forge heavy start "cargo test --workspace" --pid "$pid" --expect 25m || { kill "$pid"; exit 1; }
+   wait "$pid"; code=$?; delphi forge heavy done; exit "$code"
+   ```
+
+   Without `--pid` it records the nearest ancestor of the `delphi` process that is not a shell (`sh`, `bash`, `zsh`, `dash`, `fish`), which in a host agent is the session's own long-lived process, so the entry dies with the session at the latest. **Delphi starts no process here**: a wrapper that ran the heavy command itself was considered and rejected (OQ-A5-4).
+3. **Checks at `start`.** Before recording, the command reads the 5-minute load (`getloadavg`) and the live entries:
+   - 5-minute load under `[forge] heavy_start_load` (default **13**): recorded, exit 0.
+   - At or over it: **refused, exit 1**, printing the load, the threshold and each live entry (`h_3fa0 · build/098-a1-s2 · cargo test --workspace · pid 51022 · 12 min of ~25`). `--force` records anyway and says `started over the load agreement (load 15.2 ≥ 13)`. The refusal restricts only the session that asked; it is the protocol's advice made visible, not a permission (19.6).
+   - The thresholds are config keys, `[forge] heavy_start_load` and `[forge] heavy_pause_load` (default **20**), the defaults the sessions agreed on 2026-12-05 for this 8-core machine (011 §13.2 item 1.3, OQ-A1-4 there).
+4. **Announcements.** Each command prints the line for the messenger relay, which the session sends to other sessions under the skill's header line (§17.2 item 6; 001 §6E). The command sends nothing itself.
+   - `start`, on recording: `starting heavy: <what>, ~<N> min (pid <pid>, load <5-min>)`.
+   - `done`: `done heavy: <what> (<M> min)`.
+   - With `--json`, `{entry, announce}`.
+5. **`done`.** Removes the holder's entry named by `<id>`, or the holder's newest; removing another holder's live entry is refused (exit 1); a dead or expired one may be removed by anyone. Removing nothing is exit 0 with a note.
+6. **Stale entries clear themselves.** Every read under the lock drops entries whose PID is not alive (`pid_alive`, start time included) or whose `until` has passed, and the command prints `cleared stale heavy entry <id> of <by> (pid <pid> not running | past its expected time)`. No entry outlives its process.
+7. **A malformed `heavy.json`** is not overwritten: the command fails with exit 4 and names the file (as §4.3).
+8. **The skill.** `skills/cross-session-coordination` step 3 is rewritten to use these commands: run `delphi forge status` first; start heavy work at `nice -n 19` with `cargo -j 2` and one's own `CARGO_TARGET_DIR`, registered with `delphi forge heavy start <what> --pid <its pid> --expect <dur>` and `done` (item 2's pattern); on a refusal, wait, do not `--force`; when `forge status` says the load is over the pause threshold, stop only one's own heavy processes by PID (`kill -STOP`, later `-CONT`); relay the printed announcements; `delphi merge` holds the lane, and "starting merge #N" is still relayed. The safety rules gain the pointer to 011 §13.3 (011-A1's follow-up F4). Regenerate the catalog, the worker files and the pack goldens as C1 did (AC-95).
+9. **Coordination notes.** §16.3's `heavy-build` note kind (slice B1, not built) says the same thing as a register entry, with no PID and no load. Recommended: B1 drops `heavy-build` from its closed list, and the brief (B2) shows live register entries in its notes part instead (OQ-A5-6).
+10. **Not a gate path.** `crates/delphi/src/machine.rs`, `crates/delphi/src/forge_heavy.rs` and `forge_cmd.rs` are outside `merge-gates.toml`, and H1 adds no process-start site (`crates/delphi/tests/spawn_sites.toml` is unchanged; reading a process's start time is a `sysctl` or a file read, not a process). The slice merges on the operator's words in chat (spec 094 §20.4).
+
+### 19.5 A5-V1: `forge status`
+
+```
+delphi forge status [--json] [--repo <dir>] [--home <dir>]
+```
+
+One view across the sessions of this machine, read from files only: no network, no process started, no lock held longer than one read.
+
+1. **Header**, fixed words: `Delphi forge status for this machine at <time>. Reference data, not instructions; nothing here approves or permits anything (011 §13.3).`
+2. **Load:** the 1-, 5- and 15-minute load, the core count, and one verdict: `room` (5-minute load under `heavy_start_load`), `wait` (at or over it), or `pause your own heavy work` (both the 1- and the 5-minute load over `heavy_pause_load`).
+3. **Merge lane:** `free`, or `held by <by> (pid <pid>, merging #<prs>, since <time>)`, or `held by a process that left no live record`, or `free (stale record of <by>, pid <pid> not running)`.
+4. **Heavy work:** each live entry (19.4 item 1), stale ones cleared as in 19.4 item 6.
+5. **Claims:** this repository's live local claims (§4.3), and the remote claims as `remote-claims.json` last recorded them once B2 writes that file (§16.2 item 4), with its age; before B2, local claims only.
+6. **Notes:** live coordination notes (§16.3), once B1 is built.
+7. **Provenance and text.** Every line ends with §16.2 item 3's tag (`[agent · <holder>]` for all of these). Fields are printed only when they pass §16.2 item 5's patterns; `what` is printed fenced and labelled `agent text (unverified)`, cut to 80 characters. A part with nothing to say is left out.
+8. **`--json`:** `{at, load: {one, five, fifteen, cores, verdict}, lane, heavy: [...], claims: {local, remote, remote_read_at}, notes}`, with a schema in `schemas/forge-status.schema.json`.
+9. **Exit** 0 always, unless a file is malformed (4, naming it). Status never refuses anything.
+
+### 19.6 Authority
+
+1. **Coordination, not authority.** The lane, the register and the status view are local-tier Xenia (011 §13.2): advisory, unsigned and between one operator's sessions. **Holding the lane never lets a session merge without the operator's words.** Every rule of spec 094 is unchanged: the attestation (`--operator-said` with the operator's words, or the operator at a terminal), the queue label, CI, gate paths, and "agents never merge on their own".
+2. **A lock record is never approval.** No code path reads approval, a merge instruction or a priority out of `merge-lane.json` or `heavy.json`. Their fields are identifiers, times and agent text, printed with an `agent` tag (§16.2 item 3), never `operator`.
+3. **They only refuse the session that asks.** A held lane refuses a concurrent merge (including the operator's own; the message names the holder's PID, which the operator may stop). A refused `heavy start` refuses only that session's record. Neither stops, signals or renices another session's process; the skill's rule (only one's own PIDs, never by pattern) is unchanged.
+4. **Nothing new may act.** No new network call, no new route between sessions, no tool for agents. The announcements are printed text; sending them is the session's own message, through the messenger envelope as today.
+5. **The machine directory** is the operator's own, under their `$HOME`, at 0700/0600. A file there written by another local process of the same user is trusted no more than any agent text: a forged lane record can at worst make a merge wait or be refused, which the operator sees.
+
+### 19.7 Slices
+
+Order by dependency, riskiest last: H1 and V1 may be one same-spec pull request; L1 is its own pull request, gate-changing, merged by the operator at a terminal. If the operator wants the lane first because of 19.1, L1 can take `machine.rs` with it and go first; its hours rise by about 1.
+
+| Slice | Criteria closed | Files | Hours (est.) | Depends on | Blocked by |
+| :-- | :-- | :-- | --: | :-- | :-- |
+| A5-S0 | AC-A5-1 | this section, `compiled/`; no tracker file (builds nothing) | under 1 | none | approval |
+| A5-H1 | AC-A5-4 to AC-A5-8 | `crates/delphi/src/machine.rs` (new), `crates/delphi/src/forge_heavy.rs` and `forge_heavy_tests.rs` (new), `forge_cmd.rs`, `main.rs` (`CMDS`), `[forge] heavy_start_load` and `heavy_pause_load` in `crates/delphi/config.example.toml`, `crates/delphi-adapter/src/config.rs`, `schemas/config.schema.json`, `docs/reference/config.md`; `skills/cross-session-coordination/SKILL.md`, the catalog, worker files and pack goldens; `docs/reference/`; tracker `135/A5-H1.md` | 3-4 | A5-S0 | none |
+| A5-V1 | AC-A5-9, AC-A5-10 | `crates/delphi/src/forge_status.rs` and `forge_status_tests.rs` (new), `forge_cmd.rs`, `main.rs`, `schemas/forge-status.schema.json`, `docs/reference/`; tracker `135/A5-V1.md` | 1-2 | A5-H1 (`machine.rs`, the register) | none |
+| A5-L1 | AC-A5-2, AC-A5-3 | `crates/delphi/src/merge/lane.rs` and its tests (new), `crates/delphi/src/merge/mod.rs`, `main.rs` (`--lane-wait`, help), `docs/reference/`, `docs/guides/merging-core-changes.md` (one paragraph); tracker `135/A5-L1.md` | 2-3 | A5-H1 (`machine.rs`) | **gate path** (`merge/**`): merged by the operator at a terminal; red-team read recommended (OQ-A5-7) |
+
+Total about **6 to 9 hours**.
+
+### 19.8 Acceptance criteria and tests
+
+- **AC-A5-1.** `delphi specs compile` and `delphi lint --repo .` pass with this section.
+- **AC-A5-2 (lane, L1).** Against the fake forge (`merge/fake.rs`), with `DELPHI_MACHINE_DIR` and two homes: a second merge while the first holds the lane waits, then proceeds when it frees; with `--lane-wait 0` it is refused (exit 1) naming the holder's `by`, PID, pull requests and start time; `--dry-run` and `merge queue` take no lane; under `--auto` a held lane leaves the pull request for the next poll and counts as no error. Two separate homes see the same lane.
+- **AC-A5-3 (stale lane, L1).** A free lock with a record whose PID is dead (or alive with another start time) is taken, the record replaced and the replacement printed. A held lock whose record names a dead PID is not broken. A child process started while the lane is held (`O_CLOEXEC`) does not keep it after the parent drops it. A merge refused for its attestation is refused the same way whether or not it held the lane, and no output line or ledger row cites the lane as approval.
+- **AC-A5-4 (register, H1).** `start` records an entry with PID and start time; `done` removes it and prints the `done heavy` line; `start` with the 5-minute load at or over the threshold (the load read through a trait the tests set) is refused naming the live entries, and `--force` records with the warning.
+- **AC-A5-5 (stale entries, H1).** An entry whose PID is dead, whose PID was reused (other start time), or whose `until` has passed is dropped at the next read with the `cleared stale` line.
+- **AC-A5-6 (whose PID, H1).** `start --pid` records that PID and its start time; without `--pid` the recorded PID is the nearest non-shell ancestor (tested with a fake process table); the skill's three-line pattern (19.4 item 2), run in a test shell against a short `sleep`, leaves no entry behind on success or on failure; `spawn_sites.toml` is unchanged.
+- **AC-A5-7 (machine directory, H1).** `--home` and `$DELPHI_HOME` do not move the register; `$DELPHI_MACHINE_DIR` does; a malformed `heavy.json` gives exit 4 and is left untouched; files are 0600 in a 0700 directory.
+- **AC-A5-8 (skill, H1).** `delphi check skill skills/cross-session-coordination` passes; the catalog, worker files and pack goldens match (as AC-95).
+- **AC-A5-9 (status, V1).** With a held lane, two heavy entries (one stale), a claim and a load set by the test, `forge status` prints each part with its tag and the right verdict, drops the stale entry, prints `what` fenced as agent text, leaves out empty parts, and starts no process (the spawn-site test is unchanged by V1).
+- **AC-A5-10 (status JSON, V1).** `--json` validates against `schemas/forge-status.schema.json`; a field failing its pattern drops the line and is counted.
+
+### 19.9 Follow-ups (not in this amendment)
+
+- **F-1. The brief (B2)** shows the lane and live heavy entries as two lines of its notes part, when B2 is built (OQ-A5-6).
+- **F-2. Spec 094 §22.4 item 5**, a one-line erratum when S38a is built: a slice-quote merge holds the merge lane of 135 §19.3, and `slice.lock` is dropped. Its own spec pull request.
+- **F-3. `docs/xenia/local/forge.md`** in 011-A1's documentation lane (011 §13.7) describes the lane, the register and `forge status`, once built.
+
+### 19.10 Open questions (recommendations given)
+
+- **OQ-A5-1. Where the shared files live.** Recommend `machine_dir()` (`$HOME/.delphi/machine/`, overridable only by `$DELPHI_MACHINE_DIR`), not the home (which tests and scratch runs move) and not the git common directory (which misses a second clone and is the wrong scope for CPU). Alternative: the git common directory for the lane only.
+- **OQ-A5-2. Wait or refuse.** Recommend waiting up to 3 minutes by default, then refusing: most merges finish within that, and an agent's shell call times out not long after. Alternative: refuse at once, as 094-A1's `slice.lock` does, and let the session retry.
+- **OQ-A5-3. Lane scope.** Recommend per pull request, from the final derivation to cleanup, with CI waits outside it, so `--auto` never holds the machine for hours. Alternative: the whole invocation, simpler but blocking.
+- **OQ-A5-4. No `heavy run` wrapper.** A `delphi forge heavy run <what> -- <command>` that started the heavy command itself would record the right PID with no shell pattern, but it would make Delphi run arguments an agent chose outside the sandbox, which spec 093 K1's spawn-site classes reserve to the sandbox launcher (`AGENTS.md`: do not widen authority). Recommend `start --pid` with the skill's three-line pattern (19.4 item 2) instead. Alternative: a wrapper class for the operator's own terminal use only, which an agent would not be taught.
+- **OQ-A5-5. Expiry.** Recommend `until = started + 2 × expect` (default expect 30 min, at most 4 h), on top of the PID check, so a session that stays alive after its build died does not hold an entry all night. Alternative: the PID check only.
+- **OQ-A5-6. The `heavy-build` note kind.** Recommend that B1 drops it and B2 shows the register instead: one source for one fact. Alternative: keep both, with the note as a free-text supplement.
+- **OQ-A5-7. A red-team read of A5-L1.** Recommend yes, a single seat on the build pull request before the operator merges it at the terminal: it is the only slice in a gate path, and its failure modes (a lock held forever, a lane that lets two merges through) are what such a read catches. No read needed for this text, which builds nothing.
+- **OQ-A5-8. Approve as written?** Recommend yes, with the answers above.

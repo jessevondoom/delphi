@@ -475,12 +475,78 @@
       "line": 836,
       "number": "17.7",
       "title": "What is not verified"
+    },
+    {
+      "level": 2,
+      "line": 841,
+      "number": "19",
+      "title": "Amendment 135-A5 (PROPOSED, 2026-12-06): a machine-wide merge lane, a heavy-work register and `forge status`"
+    },
+    {
+      "level": 3,
+      "line": 852,
+      "number": "19.1",
+      "title": "Why: a merge raced a message"
+    },
+    {
+      "level": 3,
+      "line": 860,
+      "number": "19.2",
+      "title": "Where the shared state lives: a machine directory"
+    },
+    {
+      "level": 3,
+      "line": 869,
+      "number": "19.3",
+      "title": "A5-L1: the merge lane (a gate path: merged by the operator at a terminal)"
+    },
+    {
+      "level": 3,
+      "line": 888,
+      "number": "19.4",
+      "title": "A5-H1: the heavy-work register"
+    },
+    {
+      "level": 3,
+      "line": 920,
+      "number": "19.5",
+      "title": "A5-V1: `forge status`"
+    },
+    {
+      "level": 3,
+      "line": 938,
+      "number": "19.6",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 946,
+      "number": "19.7",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 959,
+      "number": "19.8",
+      "title": "Acceptance criteria and tests"
+    },
+    {
+      "level": 3,
+      "line": 972,
+      "number": "19.9",
+      "title": "Follow-ups (not in this amendment)"
+    },
+    {
+      "level": 3,
+      "line": 978,
+      "number": "19.10",
+      "title": "Open questions (recommendations given)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "12f3e9039e7d845059cf4f72f3ebc1e70240365627d0c54cf36d9d48daa3e8da"
+    "sha256": "d013d35d33e56688da7d37b82637eabf25ebc675408111b8972cb881731b2485"
   },
   "source_status_at_hash": {
     "line": {
@@ -493,7 +559,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "12f3e9039e7d845059cf4f72f3ebc1e70240365627d0c54cf36d9d48daa3e8da",
+    "sha256": "d013d35d33e56688da7d37b82637eabf25ebc675408111b8972cb881731b2485",
     "word": "approved"
   },
   "spec": {
