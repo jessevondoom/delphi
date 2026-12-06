@@ -6591,6 +6591,11 @@ impl Extension for ServiceExt {
                     Scope::Console | Scope::App => svc.sources_cards().await,
                     _ => Err(err(code::FORBIDDEN, "source cards are read by the console and the app")),
                 },
+                // `specs/098` §20.11 F1: an open card's claims, for the app's "Show claims" (drawn there as untrusted text).
+                "sources.claims" => match ctx.scope {
+                    Scope::Console | Scope::App => svc.sources_claims(&params).await,
+                    _ => Err(err(code::FORBIDDEN, "a source card's claims are read by the console and the app")),
+                },
                 "sources.blocked" => match ctx.scope {
                     Scope::Console | Scope::App => svc.sources_blocked(),
                     _ => Err(err(code::FORBIDDEN, "rejected hosts are read by the console and the app")),
@@ -14402,6 +14407,12 @@ mod tests {
         let farm = card("farm.example");
         assert_eq!((farm["evidence"]["claims"].as_u64(), farm["choices"].as_array().map(Vec::len), farm["kinds"].as_array().map(Vec::len)), (Some(4), Some(3), Some(6)), "{farm}");
         assert!(!farm.to_string().contains("snippet") && farm["mission_id"].is_string());
+        // `specs/098` §20.11 F1: an open card's claims are read; a host with no open card, a bad host or cursor is refused.
+        let read = svc.sources_claims(&json!({"host": "farm.example"})).await.unwrap();
+        assert_eq!((read["trust"].as_str(), read["total"].as_u64(), read["next_cursor"].clone()), (Some("untrusted"), Some(0), Value::Null), "{read}");
+        assert_eq!(svc.sources_claims(&json!({"host": "other.example"})).await.unwrap_err().code, code::NOT_FOUND);
+        assert_eq!(svc.sources_claims(&json!({"host": "Farm.Example"})).await.unwrap_err().code, code::INVALID_PARAMS);
+        assert_eq!(svc.sources_claims(&json!({"host": "farm.example", "cursor": "50"})).await.unwrap_err().code, code::INVALID_PARAMS);
         let ans = |c: &Value, extra: Value| {
             let mut p = json!({"approval_id": c["id"], "mission_id": c["mission_id"], "payload_blake3": c["payload_blake3"], "workspace": "ws"});
             p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
@@ -14433,6 +14444,7 @@ mod tests {
         assert_eq!(log.len(), 1);
         assert_eq!((log[0]["card"].as_str(), log[0]["by"].as_str()), (farm["id"].as_str(), Some("app:app-0a1b2c")));
         assert_eq!(app_answers(&svc, ans(&farm, json!({"decision": "not_now"}))).await.unwrap_err().code, code::NOT_FOUND, "answered once");
+        assert_eq!(svc.sources_claims(&json!({"host": "farm.example"})).await.unwrap_err().code, code::NOT_FOUND, "an answered card's claims are not shown");
         // A crash after the list was written, before the card was closed: answering again closes it and changes nothing more.
         let publ = card("pub.example");
         ops::apply_to_home(&home, &ops::Change::Reject { host: "pub.example".into() }, &ops::Via { by: "app:app-0a1b2c", card: publ["id"].as_str() }).unwrap();

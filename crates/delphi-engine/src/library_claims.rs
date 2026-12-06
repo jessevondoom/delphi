@@ -384,6 +384,20 @@ impl Library {
         self.root().join("claims")
     }
 
+    /// The claims that cite a source whose canonical URL is on exactly `host` (ASCII, lowercase), newest first, each with that
+    /// source's canonical URL (`specs/098` §20.11 F1). A subdomain is another host. Read only.
+    pub fn claims_of_host(&self, host: &str) -> Vec<(Value, String)> {
+        let mut out: Vec<(Value, String)> = Vec::new();
+        for c in self.claims() {
+            let url = c["anchors"].as_array().into_iter().flatten().filter_map(|a| a["source_id"].as_str()).filter_map(|sid| self.read_meta(sid)).filter_map(|m| m["canonical_url"].as_str().map(str::to_string)).find(|u| crate::source_triage::host_of(u).as_deref() == Some(host));
+            if let Some(u) = url {
+                out.push((c, u));
+            }
+        }
+        out.sort_by(|a, b| b.0["created"].as_str().cmp(&a.0["created"].as_str()).then_with(|| a.0["id"].as_str().cmp(&b.0["id"].as_str())));
+        out
+    }
+
     pub fn claim(&self, id: &str) -> Option<Value> {
         if !valid_claim_id(id) {
             return None;
