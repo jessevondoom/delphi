@@ -8,6 +8,9 @@
 //!
 //! The command is the `main` window's only ([`MAIN_WINDOW`]), as the control commands are, and in the window it is called from the
 //! card view alone (`app/src/screens/Card.tsx`; `app/test/call-sites.test.ts` finds every call site).
+//!
+//! An answer is a bound act (spec 138b §2.1 rule 8): the window sends the card's nonce with it, and the command takes it out and
+//! spends it (`nonce`) before these parameters are built. A `nonce` field is never among them, whatever the window sends.
 
 use serde_json::{json, Value};
 

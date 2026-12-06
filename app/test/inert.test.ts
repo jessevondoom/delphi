@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureDaemons, fixtureInfo, inertBridge, type Bridge } from '../src/bridge.ts';
-import { cardsOf as cardList } from '../src/card.ts';
+import { cardsOf as cardList, refusedOf } from '../src/card.ts';
 import { addressShown, escapeDeep, escapeHidden, hostShown, visible } from '../src/inert.ts';
 import { Rich } from '../src/Rich.tsx';
 import { UpdateBanner } from '../src/UpdateBanner.tsx';
@@ -95,7 +95,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // Every member of the bridge, by what it hands the window: a read (escaped here), the cards (drawn by the card view's own
   // marks, tested below), the operator's own marks, or an act that hands back no text of another's.
   const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces'] as const;
-  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'answer', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace'];
+  // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
+  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'answer', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -132,6 +133,12 @@ test('spec 138b AC-22 the card draws the fixture inert, marks the look-alike and
   assert.match(html, /characters hidden/);
   assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(html), 'no half of a character is drawn');
   assertInert(draw(createElement(CardBody, { ...props, open: { long: true, '\u0000summary': true } })), 'card, shown whole');
+  // H2's new path: the bridge held an answer for its nonce. A refusal that carries the fixture draws the app's own words only.
+  const held = refusedOf(new Error(`${HOSTILE}: the bridge refused it and asked the daemon nothing`));
+  assert.equal(held.kind, 'held');
+  const heldHtml = draw(createElement(CardBody, { ...props, outcome: held }));
+  assertInert(heldHtml, 'card, an answer held by the bridge');
+  assert.match(heldHtml, /data-kind="held"><span>Not sent: /);
   // Everything a card escapes is escaped in every other view too.
   for (const p of visible(HOSTILE)) if (p.t === 'esc') assert.ok(!escapeHidden(HOSTILE).includes(String.fromCodePoint(parseInt(p.s.slice(3, -1), 16))) || /[‌‍︎️]/.test(String.fromCodePoint(parseInt(p.s.slice(3, -1), 16))), p.s);
 });
