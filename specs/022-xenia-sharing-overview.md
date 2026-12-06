@@ -16,6 +16,8 @@ tags: [spec, xenia, bundles, plan, index, post-v1]
 
 > **Status: approved by the operator 2026-10-25** (decisions OD-1..OD-9 and every recommendation of the set, relayed by the parent session; the text as written is approved when this pull request merges). Per-slice build plans with module touch lists live in each spec: `023` §14, `024` §10, `025` §10, `026` §11, `027` §10; §6 below is the master sequence. This is the index for the sharing-layer set: `specs/022` (this overview and plan), [`023`](023-org-bundle-standard.md) (the org bundle standard), [`024`](024-bundle-trust-adoption-and-precedence.md) (provenance, adding, precedence, lifecycle), [`025`](025-plugin-skill-and-tool-compatibility.md) (plugin, skill, agent and tool compatibility), [`026`](026-team-alignment-and-strategist-integration.md) (team alignment and the strategist) and [`027`](027-bundle-authoring-distribution-and-evaluation.md) (authoring, transports, vectors, evaluation). It builds on the **approved** xenia trust model and record schema ([`011`](011-xenia-trust-model.md), [`012`](012-xenia-record-schema.md); Phase 1 in build, milestone X1 merged) and changes neither. The spec text is still a draft for the operator to approve; the operator's decisions in §7 are settled.
 
+> **Amendment 022-A1 (§10) is approved** (operator, 2026-12-06, in the words "approve and merge 1037, 1038, and 1039 when you're ready"). One line in §2: Xenia has two tiers, and the local one is defined in `specs/011` §13.
+
 ## 1. Scope & Objectives
 The operator's intent (2026-10-24 and 2026-10-25): Delphi is not a replacement for Claude Code. It accelerates humans working in a specific collaborative environment; with knowledge and understanding shared across a team, results get better, and the strategist can help a team cut through with ideas driven by consistent knowledge and goals. The critical chore is a **standard by which an organization's knowledge and skills are bundled for Delphi**, so a bundle can be defined as a plugin carrying one organization's knowledge and expertise, and teams can work against it, aligning on knowledge, perspective and strategy. Alongside it: define **xenia** (cross-install sharing of memory, knowledge, context and skills) more carefully, and make skill, agent and tool plugins **as widely compatible as possible** rather than inventing an incompatible format.
 
@@ -71,6 +73,8 @@ This document:
 | Xenia records, roster, freshness, sync, publish, endorse, admin | **approved, in build (X2–X11)** | `specs/011`, `012`, `xenia-phase-1-plan.md` |
 | Xenia `skill` kind, pointer resolver, invites, multi-store | approved as provisional (Phase 2) | `specs/011` §11, `012` §11 |
 | Org bundle format, adding, precedence, compatibility, alignment, vectors, authoring skill, evaluation, MCP serving | **approved and ratified (2026-10-28)** | `specs/023`–`027`, `skills/org-bundle-authoring/` |
+
+Xenia has two tiers. Everything in this set is the **federated** tier (signed records and org bundles between installs), unchanged. The **local** tier, agents of one operator coordinating on one machine (the messenger envelope, the cross-session coordination skill, the forge), is defined in `specs/011` §13; one rule holds across both, a guest cannot grant the host's authority (011 §13.3).
 
 ---
 
@@ -207,3 +211,11 @@ This document is verified by the set it indexes: every slice in §6 names the ac
 
 ## 9. What Exists Today, Stated Once More
 As of 2026-10-25 the install identity, strict verification, signing domains and `delphi xenia whoami` exist (X1); the hybrid index with preloaded vectors, provenance stamps, the release-ratifies-by-update rule, skills import/export, the MCP client and the harness bridge exist and are the seams this set attaches to; **no bundle code, no `bundle` record, no vector verification, no org-context slice, no `/org`, no `distill`, no `serve`, no bundle evaluation and no authoring skill exist** (the skill's `SKILL.md` is drafted in this PR as text only), and the xenia store itself (X2–X11) is still being built.
+
+## 10. Amendment 022-A1 (approved 2026-12-06): Xenia has two tiers
+
+**Status: approved.** `approved_by: operator (2026-12-06)  # on the operator's words, "approve and merge 1037, 1038, and 1039 when you're ready"`, recorded by the orchestrator session that holds the operator's turn, at the operator's direct confirmation ("yes") that it should record it. Spec 022's own frontmatter is unchanged. Drafted by a builder session on 2026-12-06 as follow-up F2 of amendment 011-A1 (`specs/011` §13.8), which the operator approved on 2026-12-06. The operator asked for it in a host session at about 02:55 on 2026-12-06, in the words "add the xenia follow-ups to tonight's build if you can" (relayed to the drafting session by the orchestrator of the operator's host session). It changes no decision, slice or layer of this set and builds nothing.
+
+§2's layer map gains one line, below its table (applied there at approval):
+
+> Xenia has two tiers. Everything in this set is the **federated** tier (signed records and org bundles between installs), unchanged. The **local** tier, agents of one operator coordinating on one machine (the messenger envelope, the cross-session coordination skill, the forge), is defined in `specs/011` §13; one rule holds across both, a guest cannot grant the host's authority (011 §13.3).
