@@ -72,6 +72,10 @@ pub enum Input {
     Stop,
     /// `/reduce-motion`: accepted; nothing in `delphi chat` moves (`specs/146` §2.2 item 9).
     ReduceMotion,
+    /// `/new` (or `/clear`): a new session (`session.new`, `specs/146` §2.2 item 6); the screen is not cleared.
+    New,
+    /// `/context [full]`: what the next task is told of this conversation (`session.context`); `full` adds the text itself.
+    Context(bool),
     Unknown(String),
 }
 
@@ -118,6 +122,12 @@ pub fn parse_input(line: &str) -> Input {
             "more" => Input::More,
             "stop" => Input::Stop,
             "reduce-motion" => Input::ReduceMotion,
+            "new" | "clear" => Input::New,
+            "context" => match rest.first().copied() {
+                None => Input::Context(false),
+                Some("full") => Input::Context(true),
+                Some(x) => Input::Unknown(format!("/context takes nothing or `full`, not `{}`", flat(x, 40))),
+            },
             "decisions" => Input::Decisions(rest.iter().map(|s| s.to_string()).collect()),
             "timer" | "timers" => Input::Timer(rest.iter().map(|s| s.to_string()).collect()),
             "merge" => match rest.first() {
@@ -148,7 +158,10 @@ pub fn parse_input(line: &str) -> Input {
                 Some("d") => Input::Answer(Decision::View),
                 _ => Input::Unknown("/approve takes y, a, s, n or d".into()),
             },
-            other => Input::Unknown(format!("unknown command /{} (try /help)", other)),
+            other => Input::Unknown(match not_in_chat(other) {
+                Some(place) => format!("not in delphi chat: {place}"),
+                None => format!("unknown command /{} (try /help)", flat(other, 40)),
+            }),
         };
     }
     if let Some(rest) = line.strip_prefix('@') {
@@ -250,7 +263,88 @@ fn help_text(list: &[Value]) -> String {
 const CHAT_ONLY: &[(&str, &str)] = &[
     ("/stop", "stop this console's running tasks (Ctrl+C does the same while a task runs; twice at idle leaves)"),
     ("/reduce-motion", "accepted: nothing in delphi chat moves, so there is nothing to reduce"),
+    ("/new", "start a new session: the team is no longer told this conversation, only a line about it (/clear does the same)"),
+    ("/context", "[full] what the next task is told of this conversation; full adds the text itself"),
 ];
+
+/// Where each command of the full-screen console that `delphi chat` does not have is (`specs/146` §2.2 item 10, the rows of §5):
+/// the app screen or the terminal command. `(name without the slash, where)`.
+const NOT_IN_CHAT: &[(&str, &str)] = &[
+    ("export", "`delphi sessions --full` prints a mission's sessions at a terminal"),
+    ("history", "`delphi history status` at a terminal says what the project history keeps"),
+    ("search", "the app's Knowledge screen, or `delphi kb search <query>` at a terminal"),
+    ("sources", "the app's Activity shows what each agent read and cited"),
+    ("pin", "the mission notebook is not in the app yet (spec 138b); `delphi chat --full-screen` has it until the full-screen console is retired"),
+    ("notes", "the mission notebook is not in the app yet (spec 138b); `delphi chat --full-screen` has it until the full-screen console is retired"),
+    ("attest", "`delphi chat --full-screen` until the app has it (spec 138b)"),
+    ("save", "`delphi kb import <file | dir>` at a terminal"),
+    ("xenia", "`delphi xenia` at a terminal"),
+    ("org", "`delphi bundle` at a terminal"),
+    ("connectors", "`delphi connectors status` at a terminal"),
+    ("mouse", "delphi chat prints plain lines, so your terminal selects text itself"),
+    ("pictures", "the app's reader draws pictures"),
+    ("follow", "`delphi chat --full-screen` until the app's Council screen has it (spec 138b)"),
+    ("settings", "the app's Settings screen shows them; `delphi chat --full-screen` changes them until the app does (spec 138b)"),
+    ("teach", "`delphi teach` at a terminal"),
+    ("mcp", "`delphi mcp --check <host>` at a terminal"),
+    ("resume-host", "`delphi chat --full-screen` until the app has it (spec 138b)"),
+    ("pace", "`delphi chat --full-screen` until the app's settings have it (spec 138b)"),
+    ("retro", "`delphi retro` at a terminal"),
+    ("projects", "the app's workspace switcher, or `delphi chat --workspace <name>`"),
+    ("research", "the app's Knowledge screen, or `delphi research` at a terminal"),
+    ("validate", "`delphi validation` at a terminal"),
+];
+
+/// Where a command of the full-screen console is, when `delphi chat` does not have it.
+pub fn not_in_chat(name: &str) -> Option<&'static str> {
+    NOT_IN_CHAT.iter().find(|(n, _)| *n == name).map(|(_, w)| *w)
+}
+
+/// `s_0003` as the operator sees it: `session 3` (`s_0000` is the log before any `/new`: `this session`).
+pub fn session_name(id: &str) -> String {
+    match id.chars().filter(char::is_ascii_digit).collect::<String>().parse::<u64>() {
+        Ok(n) if n > 0 => format!("session {n}"),
+        _ => "this session".to_string(),
+    }
+}
+
+/// What `/context` prints from `session.context` (`specs/030`, as the full-screen console said it). `full` adds the text the next task
+/// is told, each line flattened (`flat`), so a model's words in it cannot draw a card or a prompt.
+pub fn render_context(r: &Value, full: bool) -> String {
+    let n = |k: &str| r[k].as_u64().unwrap_or(0);
+    let kilo = |v: u64| if v >= 1000 { format!("{:.1}k", v as f64 / 1000.0) } else { v.to_string() };
+    let name = session_name(r["session"].as_str().unwrap_or(""));
+    if n("budget_tokens") == 0 {
+        return "the team is told nothing of the conversation: [session] conversation_tokens is 0\n".into();
+    }
+    if n("turns") == 0 && n("earlier") == 0 {
+        return format!("{name}: nothing is carried, the next task starts clean\n");
+    }
+    let (turns, digested, omitted, earlier) = (n("turns"), n("digested"), n("omitted"), n("earlier"));
+    let mut parts = vec![format!("{turns} message{}", if turns == 1 { "" } else { "s" })];
+    if digested + omitted > 0 {
+        parts.push(format!("{} whole, {digested} as lines, {omitted} left out", turns.saturating_sub(digested + omitted)));
+    }
+    parts.push(format!("about {} of {} tokens", kilo(n("tokens")), kilo(n("budget_tokens"))));
+    if earlier > 0 {
+        parts.push(format!("{earlier} earlier session{} in a line each", if earlier == 1 { "" } else { "s" }));
+    }
+    let ceiling = r["ceiling"].as_str().unwrap_or("L5");
+    if ceiling != "L5" {
+        parts.push(format!("starts below full trust ({}): an earlier reply read content that is only noted, not validated; /new clears it", flat(ceiling, 10)));
+    }
+    let mut out = format!("{name} · the next task is told {}\n", parts.join(" · "));
+    let text = r["text"].as_str().unwrap_or("");
+    if full && !text.is_empty() {
+        out.push('\n');
+        for l in text.lines() {
+            out.push_str(&format!("  {}\n", flat(l, usize::MAX)));
+        }
+    } else if !text.is_empty() {
+        out.push_str("(/context full shows the text)\n");
+    }
+    out
+}
 
 /// The help every Rust console prints for `/help` and `?`.
 pub fn help() -> &'static str {
@@ -831,6 +925,52 @@ pub fn render_recovery(r: &Value) -> Option<String> {
     Some(s)
 }
 
+/// The most exchanges of the current session printed on attach; older ones are counted, not shown.
+const HISTORY_ITEMS: usize = 20;
+
+/// The current session so far, from the mission's events (`specs/146` §2.2 item 8, AC-8): each prompt (`› …`, flattened) and what
+/// came of it, as the live console prints it, since the last `session.started`. `None` when the session has nothing yet.
+pub fn render_history(events: &[Value], names: &HashMap<String, String>) -> Option<String> {
+    let start = events.iter().rposition(|e| e["type"] == "session.started").map_or(0, |i| i + 1);
+    let mut r = Renderer::new(names.clone());
+    let mut items: Vec<String> = Vec::new();
+    for e in &events[start..] {
+        match e["type"].as_str() {
+            Some("task.created") => {
+                if let Some(p) = e["payload"]["prompt"].as_str().filter(|p| !p.trim().is_empty()) {
+                    items.push(format!("\n› {}\n", flat(p, 300)));
+                }
+            }
+            Some("dag.node.added") => {
+                r.event(e);
+            }
+            Some("task.output" | "task.failed" | "task.cancelled") => {
+                if let Some(s) = r.event(e) {
+                    items.push(s);
+                }
+            }
+            _ => {}
+        }
+    }
+    if items.is_empty() {
+        return None;
+    }
+    let skipped = items.len().saturating_sub(HISTORY_ITEMS);
+    let mut out = String::from("── this session so far");
+    if skipped > 0 {
+        out.push_str(&format!(" ({skipped} earlier line(s) not shown)"));
+    }
+    out.push_str(" ──");
+    for i in &items[skipped..] {
+        out.push_str(i);
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str("──\n");
+    Some(out)
+}
+
 pub fn render_usage(v: &Value) -> String {
     let mut s = format!("usage for mission {}\n", v["mission_id"].as_str().unwrap_or("?"));
     s.push_str(&format!("{:<22} {:>5} {:>10} {:>10} {:>10} {:>9}\n", "", "calls", "in", "cache", "out", "cost"));
@@ -884,6 +1024,10 @@ pub(crate) struct Shared {
     seat: Mutex<DriverSeat>,
     /// Set when the console must stop (a seat refusal, or reconnects used up): its exit code and the words that say why.
     pub(crate) stopped: Mutex<Option<(i32, String)>>,
+    /// The mission this console opened, for reopening it after the daemon restarts (`specs/146` §2.2 item 8).
+    mission_id: String,
+    /// A command connection the reader opened after a daemon restart, taken by the next input in place of the dead one.
+    fresh_cmd: Mutex<Option<Client>>,
 }
 
 impl Shared {
@@ -1113,14 +1257,37 @@ fn attach_error(home: &Path, ws_dir: &Path, e: &ClientError) -> String {
     }
 }
 
+/// The events connection is back (`specs/146` §2.2 item 8): one line says so. After a daemon restart (a new daemon instance) the
+/// command connection is dead too: a new one is opened, the mission reopened on it (what the restart recovered is said, as on
+/// attach), and the next input uses it, so nothing typed after the restart is lost to the old connection.
+fn reattached(shared: &Shared, restarted: bool) {
+    if !restarted {
+        return shared.say("\n(reconnected to the daemon)\n");
+    }
+    let mut note = None;
+    match reclaim(&shared.seat, delphi_core::seat::Role::Command) {
+        Ok(mut c) => {
+            if let Ok(opened) = c.call("mission.open", json!({"mission_id": shared.mission_id})) {
+                note = render_recovery(&opened["recovery"]);
+            }
+            *shared.fresh_cmd.lock().unwrap() = Some(c);
+        }
+        Err(words) => return stop_console(shared, 4, words),
+    }
+    shared.say(&format!("\n(the daemon restarted; reattached to mission {}, where a restart begins a new session)\n{}", shared.mission_id, note.unwrap_or_default()));
+}
+
 fn reader(mut ev: Client, shared: Arc<Shared>) {
     loop {
         if ev.is_closed() {
+            let before = shared.seat.lock().unwrap().daemon.clone();
             // A closed connection always means "reconnect" (`specs/136` §3.2 item 8); a refusal ends the console (item 9).
             match reclaim(&shared.seat, delphi_core::seat::Role::Events) {
                 Ok(c) => {
                     ev = c;
                     let _ = ev.call("events.subscribe", json!({}));
+                    let after = shared.seat.lock().unwrap().daemon.clone();
+                    reattached(&shared, before.is_some() && before != after);
                 }
                 Err(words) => return stop_console(&shared, 4, words),
             }
@@ -1283,7 +1450,9 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
     let mut cmd = attached.client;
     // What the header and footer need: the roles, and history so a console opened mid-mission is not blank.
     let mut obs = delphi_engine::observe::ObserverState::new(&[]);
+    let mut history = None;
     if let Ok(snap) = cmd.call("observe.snapshot", json!({"mission_id": mission_id})) {
+        history = render_history(snap["events"].as_array().map(Vec::as_slice).unwrap_or_default(), &names);
         let roles: Vec<String> = snap["enabled_agents"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
         obs = delphi_engine::observe::ObserverState::new(&roles);
         // A one-off agent's label may not pass for a defined role under the theme's name either (`specs/087` §4.3 item 4).
@@ -1293,7 +1462,7 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
         }
     }
     let screen = Screen::new(is_tty(), inline());
-    let shared = Arc::new(Shared { screen: Mutex::new(screen), obs: Mutex::new(obs), renderer: Mutex::new(Renderer::new(names.clone())), names, more: Mutex::new(Vec::new()), running: AtomicUsize::new(0), failures: AtomicUsize::new(0), closed: AtomicBool::new(false), seat: Mutex::new(seat), stopped: Mutex::new(None) });
+    let shared = Arc::new(Shared { screen: Mutex::new(screen), obs: Mutex::new(obs), renderer: Mutex::new(Renderer::new(names.clone())), names, more: Mutex::new(Vec::new()), running: AtomicUsize::new(0), failures: AtomicUsize::new(0), closed: AtomicBool::new(false), seat: Mutex::new(seat), stopped: Mutex::new(None), mission_id: mission_id.clone(), fresh_cmd: Mutex::new(None) });
     let s2 = shared.clone();
     std::thread::spawn(move || reader(ev, s2));
     // The stream's writer: whatever reply text arrived is written at most once each 16 ms (`specs/146` §2.2 item 4), and held
@@ -1305,6 +1474,9 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
     });
 
     say(&format!("delphi · mission {} · budget ${:.2} · daemon pid {}{}\n/help for commands\n", mission_id, opened["budget"]["cap_usd"].as_f64().unwrap_or(0.0), attached.daemon_pid, if attached.spawned { " (started)" } else { "" }));
+    if let Some(h) = history {
+        shared.say(&h);
+    }
     if let Ok(list) = cmd.call("approval.list", json!({})) {
         for card in list.as_array().cloned().unwrap_or_default() {
             add_card(&shared, &card);
@@ -1346,6 +1518,10 @@ impl Session {
 
     /// Run one parsed input. `false` means the operator asked to quit.
     pub(crate) fn handle(&mut self, input: Input) -> bool {
+        // The reader reattached after a daemon restart and opened the command connection again: use it.
+        if let Some(c) = self.shared.fresh_cmd.lock().unwrap().take() {
+            self.cmd = c;
+        }
         // The command connection closed since the last input: reconnect before this one is sent. What was sent before the close is
         // not sent again; its error was shown, and the operator may send it again (`specs/136` 136-A1 F5).
         if self.cmd.is_closed() {
@@ -1441,6 +1617,18 @@ impl Session {
             Input::Ratify(args) => self.shared.say(&crate::ratify_console::handle(&mut self.cmd, &args, &mut self.last_ratify)),
             Input::Stop => self.cancel(),
             Input::ReduceMotion => self.shared.say("nothing in delphi chat moves (no spinner, no live line, no clock), so there is nothing to reduce\n"),
+            // The line is printed only once the daemon has begun the session; a failure leaves the session as it was and says so.
+            Input::New => match self.cmd.call("session.new", json!({"mission_id": self.mission_id})) {
+                Ok(v) => {
+                    self.shared.more.lock().unwrap().clear();
+                    self.shared.say(&format!("{} began\n", session_name(v["session_id"].as_str().unwrap_or(""))));
+                }
+                Err(e) => self.shared.say(&format!("no new session: {}; this one goes on\n", rpc_error(&e))),
+            },
+            Input::Context(full) => match self.cmd.call("session.context", json!({"mission_id": self.mission_id})) {
+                Ok(v) => self.shared.say(&render_context(&v, full)),
+                Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
+            },
             Input::Answer(d) => {
                 // The card being answered is the one at the front, shown with its id in the prompt. A line read before it was shown
                 // (plus the guard) answers nothing, so a `y` meant for one card never answers the next.
@@ -2513,5 +2701,69 @@ mod tests {
             "budget": {"cap_usd": 5.0, "reserved_usd": 0.0, "available_usd": 4.92}});
         let s = render_usage(&v);
         assert!(s.contains("orchestrator") && s.contains("$0.0600") && s.contains("total $0.0800 of $5.00 ceiling"), "{}", s);
+    }
+
+    #[test]
+    fn spec_146_ac_7_new_and_context_parse_and_are_in_the_help() {
+        assert_eq!(parse_input("/new"), Input::New);
+        assert_eq!(parse_input("/clear"), Input::New);
+        assert_eq!(parse_input("/context"), Input::Context(false));
+        assert_eq!(parse_input("/context full"), Input::Context(true));
+        assert!(matches!(parse_input("/context everything"), Input::Unknown(m) if m.contains("`full`")));
+        for c in ["/new", "/context", "/stop", "/reduce-motion"] {
+            assert!(help().contains(&format!("\n  {c} ")), "{c} is in the help:\n{}", help());
+        }
+        assert_eq!((session_name("s_0003"), session_name("s_0000"), session_name("")), ("session 3".to_string(), "this session".to_string(), "this session".to_string()));
+    }
+
+    #[test]
+    fn spec_146_ac_7_context_report() {
+        let r = json!({"session": "s_0002", "budget_tokens": 8000, "turns": 4, "digested": 1, "omitted": 0, "earlier": 1, "tokens": 1200, "trimmed": true, "ceiling": "L5", "text": "operator: list two queue options\nassistant: one\u{202e}two"});
+        let short = render_context(&r, false);
+        assert_eq!(short, "session 2 · the next task is told 4 messages · 3 whole, 1 as lines, 0 left out · about 1.2k of 8.0k tokens · 1 earlier session in a line each\n(/context full shows the text)\n");
+        let full = render_context(&r, true);
+        assert!(full.starts_with("session 2 · the next task is told 4 messages") && full.contains("\n  operator: list two queue options\n"), "{full}");
+        assert!(!full.contains('\u{202e}'), "a model's words are printed as data: {full}");
+        assert_eq!(render_context(&json!({"session": "s_0001", "budget_tokens": 8000, "turns": 0, "earlier": 0, "text": ""}), true), "session 1: nothing is carried, the next task starts clean\n");
+        assert!(render_context(&json!({"budget_tokens": 0}), false).contains("conversation_tokens is 0"));
+        assert!(render_context(&json!({"session": "s_0001", "budget_tokens": 8000, "turns": 2, "tokens": 10, "ceiling": "L3", "text": "x"}), false).contains("starts below full trust (L3)"));
+    }
+
+    #[test]
+    fn spec_146_every_command_of_the_other_console_says_where_it_is() {
+        for (name, aliases, rust) in command_names() {
+            if rust || CHAT_ONLY.iter().any(|(n, _)| *n == name) {
+                continue;
+            }
+            for typed in std::iter::once(&name).chain(aliases.iter()) {
+                match parse_input(typed) {
+                    Input::Unknown(m) => assert!(m.starts_with("not in delphi chat: ") && m.len() > 25, "{typed}: {m}"),
+                    other => panic!("{typed} is not a delphi chat command, but parses as {other:?}"),
+                }
+            }
+        }
+        assert!(matches!(parse_input("/nonsense"), Input::Unknown(m) if m.starts_with("unknown command /nonsense")));
+    }
+
+    #[test]
+    fn spec_146_ac_8_history_is_the_current_session_so_far() {
+        let ev = |t: &str, task: &str, p: Value| json!({"type": t, "task_id": task, "payload": p});
+        let events = vec![
+            ev("task.created", "t_0001", json!({"prompt": "the old session"})),
+            ev("task.output", "t_0001", json!({"text": "Old reply.", "status": "done"})),
+            ev("session.started", "", json!({"session_id": "s_0001"})),
+            ev("task.created", "t_0002", json!({"prompt": "list two\nqueue options"})),
+            ev("dag.node.added", "t_0002", json!({"node_id": "n_1", "role": "orchestrator", "depth": 0})),
+            ev("task.output", "t_0002", json!({"text": "Reply one.", "status": "done"})),
+        ];
+        let names: HashMap<String, String> = [("orchestrator".to_string(), "Athena".to_string())].into();
+        let h = render_history(&events, &names).unwrap();
+        assert!(h.starts_with("── this session so far ──") && h.ends_with("──\n"), "{h}");
+        assert!(h.contains("› list two\\nqueue options") && h.contains("Athena: Reply one.") && h.contains("✓ t_0002 done"), "{h}");
+        assert!(!h.contains("Old reply.") && !h.contains("the old session"), "only the session it joins: {h}");
+        assert_eq!(render_history(&events[..3], &names), None, "a new session with nothing in it prints nothing");
+        let many: Vec<Value> = (0..30).map(|i| ev("task.created", "t", json!({"prompt": format!("p{i}")}))).collect();
+        let h = render_history(&many, &names).unwrap();
+        assert!(h.contains("(10 earlier line(s) not shown)") && !h.contains("› p9\n") && h.contains("› p29"), "{h}");
     }
 }

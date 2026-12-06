@@ -246,11 +246,25 @@ fn start_with_ticket(exe: &Path, ticket: &str, daemon: &[(&str, String)]) -> std
     pipe.write_all(b"\n")?;
     drop(pipe);
     let pid = child.id();
-    // The app is its own program from here; do not leave a zombie behind while this one waits for the pairing.
+    // The app is its own program from here; do not leave a zombie behind while this one waits for the pairing. An app that exits
+    // with a failure before it pairs is noted, so the wait for its pairing ends at once (`specs/146` §2.3 item 4); one that exits
+    // cleanly may have handed over to a running copy, and its pairing is watched as usual.
     std::thread::spawn(move || {
-        let _ = child.wait();
+        if let Ok(st) = child.wait() {
+            if !st.success() {
+                FAILED.lock().unwrap_or_else(|e| e.into_inner()).push((pid, st.to_string()));
+            }
+        }
     });
     Ok(pid)
+}
+
+/// Apps this process started that exited with a failure: `(pid, status)`.
+static FAILED: std::sync::Mutex<Vec<(u32, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// How the app started as `pid` failed, if it exited with a failure.
+fn failed(pid: u32) -> Option<String> {
+    FAILED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(p, _)| *p == pid).map(|(_, s)| s.clone())
 }
 
 fn day(ts: &str) -> &str {
@@ -460,27 +474,40 @@ fn fail(e: &ClientError) -> i32 {
 }
 
 /// Ask for a ticket, start the app with it, and say what became of it. `started` starts the app (a test gives its own).
+#[cfg(test)]
 pub(crate) fn pair(client: &mut Client, exe: &Path, start: &dyn Fn(&Path, &str) -> std::io::Result<u32>, out: &mut dyn std::io::Write) -> i32 {
+    pair_to(client, exe, start, out, &mut std::io::stderr())
+}
+
+/// [`pair`], with what went wrong written to `err` (so bare `delphi` can say it in one line, `specs/146` §2.3 item 4).
+fn pair_to(client: &mut Client, exe: &Path, start: &dyn Fn(&Path, &str) -> std::io::Result<u32>, out: &mut dyn std::io::Write, err: &mut dyn std::io::Write) -> i32 {
+    fn fail(err: &mut dyn std::io::Write, e: &ClientError) -> i32 {
+        let _ = writeln!(err, "delphi app: {}", crate::chat::rpc_error(e));
+        1
+    }
     let t = match client.call("auth.pair_ticket", json!({})) {
         Ok(t) => t,
-        Err(e) => return fail(&e),
+        Err(e) => return fail(err, &e),
     };
     let (Some(ticket), Some(name)) = (t["ticket"].as_str(), t["name"].as_str()) else {
-        eprintln!("delphi app: the daemon gave no ticket");
+        let _ = writeln!(err, "delphi app: the daemon gave no ticket");
         return 1;
     };
     let secs = t["expires_in"].as_u64().unwrap_or(60);
-    if let Err(e) = start(exe, ticket) {
-        eprintln!("delphi app: {} could not be started: {}", exe.display(), e);
-        return 1;
-    }
+    let pid = match start(exe, ticket) {
+        Ok(pid) => pid,
+        Err(e) => {
+            let _ = writeln!(err, "delphi app: {} could not be started: {}", exe.display(), e);
+            return 1;
+        }
+    };
     let _ = writeln!(out, "started {} with a pairing ticket (good once, for {} seconds)", exe.display(), secs);
     // The app pairs on its own; watch for what became of the ticket. Nothing is asked of the operator (§2 item 6).
     let deadline = Instant::now() + Duration::from_secs(secs + 5);
     loop {
         let listed = match client.call("app.keys", json!({})) {
             Ok(v) => v,
-            Err(e) => return fail(&e),
+            Err(e) => return fail(err, &e),
         };
         let spent = listed["spent"].as_array().and_then(|s| s.iter().find(|s| s["ticket"] == name).cloned());
         if let Some(s) = spent {
@@ -496,14 +523,18 @@ pub(crate) fn pair(client: &mut Client, exe: &Path, start: &dyn Fn(&Path, &str) 
                     0
                 }
                 other => {
-                    eprintln!("delphi app: the pairing was refused ({}); `delphi app log` shows it", other.unwrap_or("?"));
+                    let _ = writeln!(err, "delphi app: the pairing was refused ({}); `delphi app log` shows it", other.unwrap_or("?"));
                     1
                 }
             };
         }
+        if let Some(st) = failed(pid) {
+            let _ = writeln!(err, "delphi app: {} exited at once ({}) without pairing", exe.display(), st);
+            return 1;
+        }
         let pending = listed["pending"].as_array().is_some_and(|p| p.iter().any(|p| p == name));
         if !pending || Instant::now() >= deadline {
-            eprintln!("delphi app: the app did not pair within {} seconds, and the ticket is no longer good. Run `delphi app` again.", secs);
+            let _ = writeln!(err, "delphi app: the app did not pair within {} seconds, and the ticket is no longer good. Run `delphi app` again.", secs);
             return 1;
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -632,42 +663,74 @@ pub(crate) fn run(action: Action, home: &Path, ws_dir: &Path, ws_name: &str) -> 
         print!("{}", render_stats(ws_dir, days, now));
         return 0;
     }
-    // Find the app before a ticket is asked for: a ticket nobody can use is not issued.
-    let exe = if action == Action::Start {
-        if !START_ENABLED {
-            eprintln!("delphi app: starting the app is not switched on in this build. It adds a place where this program starts a process, which must first be listed in crates/delphi/tests/spawn_sites.toml (specs/120, slice K2). `delphi app list`, `log`, `revoke` and `grant` work.");
-            return 1;
-        }
-        let this = std::env::current_exe().ok();
-        match find_app(std::env::var("DELPHI_APP").ok().as_deref(), this.as_deref(), std::env::var_os("HOME").map(PathBuf::from).as_deref()) {
-            Ok(p) => Some(p),
-            Err(e) => {
-                eprintln!("delphi app: {}", e);
-                return 1;
-            }
-        }
-    } else {
-        None
-    };
+    if action == Action::Start {
+        return start_app(home, ws_dir, ws_name, &mut out, &mut std::io::stderr());
+    }
     let Some(daemon_exe) = crate::chat::daemon_exe() else {
         eprintln!("delphi app: cannot locate this program to start the daemon");
         return 1;
     };
-    // Attach as a terminal client on the console socket (§2 item 2), starting the daemon if none is running.
-    let mut attached = match delphi_core::spawn::connect_or_spawn(&delphi_core::spawn::SpawnOptions { home, workspace: ws_dir, daemon_exe: &daemon_exe, extra_args: vec![], prefix_args: vec!["__core".into()], own_version: Some(env!("CARGO_PKG_VERSION")) }) {
+    let mut attached = match delphi_core::spawn::connect_or_spawn(&spawn_options(home, ws_dir, &daemon_exe)) {
         Ok(a) => a,
         Err(e) => return fail(&e),
     };
-    match exe {
-        Some(exe) => {
-            let daemon = [("DELPHI_EXE", daemon_exe.display().to_string()), ("DELPHI_HOME", home.display().to_string()), ("DELPHI_WORKSPACE", ws_name.to_string())];
-            pair(&mut attached.client, &exe, &|exe, ticket| start_with_ticket(exe, ticket, &daemon), &mut out)
-        }
-        None => match action {
-            Action::Approve { request } => approve(&mut attached.client, request, &mut std::io::stdin().lock(), &mut out),
-            _ => act(&mut attached.client, &action, &mut out),
-        },
+    match action {
+        Action::Approve { request } => approve(&mut attached.client, request, &mut std::io::stdin().lock(), &mut out),
+        _ => act(&mut attached.client, &action, &mut out),
     }
+}
+
+fn spawn_options<'a>(home: &'a Path, ws_dir: &'a Path, daemon_exe: &'a Path) -> delphi_core::spawn::SpawnOptions<'a> {
+    delphi_core::spawn::SpawnOptions { home, workspace: ws_dir, daemon_exe, extra_args: vec![], prefix_args: vec!["__core".into()], own_version: Some(env!("CARGO_PKG_VERSION")) }
+}
+
+/// The start path (§2): find the app, attach to the daemon (starting it if none runs), ask for a ticket and start the app with it,
+/// then wait for it to pair. `delphi app` and bare `delphi` (`specs/146` §2.3 item 3) both come here; it is the one place that
+/// starts the app ([`start_with_ticket`]).
+fn start_app(home: &Path, ws_dir: &Path, ws_name: &str, out: &mut dyn std::io::Write, err: &mut dyn std::io::Write) -> i32 {
+    // Find the app before a ticket is asked for: a ticket nobody can use is not issued.
+    if !START_ENABLED {
+        let _ = writeln!(err, "delphi app: starting the app is not switched on in this build. It adds a place where this program starts a process, which must first be listed in crates/delphi/tests/spawn_sites.toml (specs/120, slice K2). `delphi app list`, `log`, `revoke` and `grant` work.");
+        return 1;
+    }
+    let exe = match located() {
+        Ok(p) => p,
+        Err(e) => {
+            let _ = writeln!(err, "delphi app: {}", e);
+            return 1;
+        }
+    };
+    let Some(daemon_exe) = crate::chat::daemon_exe() else {
+        let _ = writeln!(err, "delphi app: cannot locate this program to start the daemon");
+        return 1;
+    };
+    // Attach as a terminal client on the console socket (§2 item 2), starting the daemon if none is running.
+    let mut attached = match delphi_core::spawn::connect_or_spawn(&spawn_options(home, ws_dir, &daemon_exe)) {
+        Ok(a) => a,
+        Err(e) => {
+            let _ = writeln!(err, "delphi app: {}", crate::chat::rpc_error(&e));
+            return 1;
+        }
+    };
+    let daemon = [("DELPHI_EXE", daemon_exe.display().to_string()), ("DELPHI_HOME", home.display().to_string()), ("DELPHI_WORKSPACE", ws_name.to_string())];
+    pair_to(&mut attached.client, &exe, &|exe, ticket| start_with_ticket(exe, ticket, &daemon), out, err)
+}
+
+/// [`find_app`] for this process: `DELPHI_APP`, this program's path and the user's home.
+pub(crate) fn located() -> Result<PathBuf, String> {
+    let this = std::env::current_exe().ok();
+    find_app(std::env::var("DELPHI_APP").ok().as_deref(), this.as_deref(), std::env::var_os("HOME").map(PathBuf::from).as_deref())
+}
+
+/// Bare `delphi` opening the app (`specs/146` §2.3 items 3 and 4): `delphi app`'s start path, the same ticket and pairing. `Err` is
+/// why it did not open, in one line.
+pub(crate) fn open(home: &Path, ws_dir: &Path, ws_name: &str) -> Result<(), String> {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    if start_app(home, ws_dir, ws_name, &mut out, &mut err) == 0 {
+        return Ok(());
+    }
+    let why: Vec<String> = String::from_utf8_lossy(&err).lines().map(|l| l.trim_start_matches("delphi app: ").trim().to_string()).filter(|l| !l.is_empty()).collect();
+    Err(if why.is_empty() { "the app did not pair".to_string() } else { why.join("; ") })
 }
 
 #[cfg(test)]
