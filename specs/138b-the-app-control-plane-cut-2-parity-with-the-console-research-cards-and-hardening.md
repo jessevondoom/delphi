@@ -579,9 +579,9 @@ The questions as they were put:
 
 No slice is added or changed, and no tracker file is written: this section builds nothing and moves no slice's state.
 
-## 14. Amendment 138b-A3 (DRAFT, not approved): K1's "Show claims" deferred, and links to rejected hosts marked
+## 14. Amendment 138b-A3 (operator, 2026-12-06): K1's "Show claims" deferred, and links to rejected hosts marked
 
-**Status: DRAFT, for the operator's approval.** Not approved; nothing here may be built until the operator approves it. Drafted on 2026-12-06 by the orchestrator session that holds the operator's turn, after slice K1 (#1047) was built and red-team read. As in §12 and §13, sections 1 to 11 are not edited: where they differ, this section's text governs once it is approved.
+**Status: approved.** `approved_by: operator (2026-12-06)  # on the operator's words, "merge #1045, #1046 and #1047, approve and merge 1048"`, recorded by the orchestrator session that holds the operator's turn. Drafted on 2026-12-06 by the orchestrator session that holds the operator's turn, after slice K1 (#1047) was built and red-team read. As in §12 and §13, sections 1 to 11 are not edited: where they differ, this section's text governs once it is approved.
 
 ### 14.1 Why
 
