@@ -22,6 +22,7 @@ tags: [spec, app, control-plane, parity, console-retirement, grants, cards, hard
 > **Amends, on approval:** spec 120 §5 (three new grants, `settings`, `review` and `private`, named with their methods, as its item 1 requires; OD-3, OD-4); spec 138a §2.5 item 5 (a connection that never claimed the seat is refused `driver_seat_required`, as D1 built); spec 138a §2.2 A2 item 7 (one non-typed string may reach the composer: a checked pointer the operator chose, P4b); spec 138a §10 (replaced by this spec and by spec 138c, section 10); spec 102 §5.1 (the operator's own read-only history view may also be drawn by the app, under `private`); spec 116 §6 (consolidation proposals, which move memory notes, may be answered from the app under `review`) and spec 052 §3.3 (the daily digest's items, acquisitions and the accept-all card among them, may be answered from the app, split between `answer` and `review` by what each choice does, section 2.2 P2); spec 129 OD-8 (the operator's typed lesson may come from the app, as 138a §10 foresaw).
 > **Leaves for spec 138c:** section 10 (notifications, the activity feed and undo, batch answers, the execute preview, the merge classifier), written after 138a §2.7's counts (OD-1, OD-2).
 > **Amendment 138b-A1, §12 (operator, 2026-12-06):** the five corrections spec 146 §12.7 lists: chat `/attest` is `delphi kb attest`, not the Xenia signing card; row 28's terminal fallback is chat `/validate`; a halt at the checkpoint leaves rows 34, 35 and 37 closed; `private` is needed for all six no-fallback rows; C1's `SETTINGS_FROM_APP` is `settings_narrow::allowed`, shared with chat. §12 governs where it differs from sections 1 to 11.
+> **Amendment 138b-A2, §13 (operator, 2026-12-06):** §2.3 C3 item 3's last sentence about row 27 now matches §12.2 item 1: `delphi chat` has no `/attest` yet, and `delphi kb attest` is its terminal command. Resolves OQ-A1-2. §13 governs where it differs from sections 1 to 12.
 
 ---
 
@@ -550,7 +551,7 @@ No build slice is added. C1's row in §4 gains one file (item 5); section 4's to
 **Decided** by the operator on 2026-12-06 ("1028 is approved please merge it").
 
 - **OQ-A1-1: approved as written (2026-12-06).**
-- **OQ-A1-2: left open at approval; not adopted.** The row-27 sentence of §2.3 C3 item 3 is a candidate for a later erratum.
+- **OQ-A1-2: left open at approval; not adopted.** The row-27 sentence of §2.3 C3 item 3 is a candidate for a later erratum. **Resolved by 138b-A2 (§13, 2026-12-06),** which corrects that sentence as recommended here.
 - **OQ-A1-3: resolved as recommended at approval:** §§1-11 stay as written, §12 governs.
 
 The questions as they were put:
@@ -558,3 +559,22 @@ The questions as they were put:
 - **OQ-A1-1. Approve as written?** Recommend yes: four items correct text only, and the fifth moves C1's check into a shared function at no added cost.
 - **OQ-A1-2. §2.3 C3 item 3's last sentence.** It says of row 27 "Today no terminal command reaches it (section 6, P9)". With item 1, `delphi kb attest` reaches it at a terminal. 146 §12.7 does not list this sentence, so this amendment does not change it. Recommend reading it, on approval, as "Today `delphi chat` has no `/attest`; `delphi kb attest` is its terminal command (section 6, P9)". Alternative: leave it to a later erratum.
 - **OQ-A1-3. Folding the text in.** Recommend that sections 1 to 11 stay as they are and this section governs where they differ, as spec 094's amendments do. Alternative: once approved, a follow-up pull request edits §1, §2.3, §2.5, §2.6, §4 and §6 in place.
+
+## 13. Amendment 138b-A2 (operator, 2026-12-06): row 27's terminal command (erratum)
+
+**Status: approved.** `approved_by: operator (2026-12-06)  # on the operator's words, "2 yes fix it. 3 follow your recommendation."` (item 2 of those words, which approves this fix; relayed to the drafting session by the orchestrator of the operator's host session). It resolves OQ-A1-2 (§12.6). Drafted by a builder session on 2026-12-06. No Council or Panel has read it. Spec 138b keeps its status and its original `approved_by`. As in §12, the text of sections 1 to 11 is not edited: the item below says what the named text reads as, and where they differ this section's text governs.
+
+### 13.1 Why
+
+§12.2 item 1 (138b-A1) corrected what chat `/attest` is: the console's `/attest` is the key-fact check, `delphi kb attest --list [<page-id>]` and `delphi kb attest --yes|--no <claim-id>`, which is on main. §2.3 C3 item 3 still ends "Today no terminal command reaches it (section 6, P9)" of row 27, which item 1 made untrue: `delphi kb attest` reaches it at a terminal. 146 §12.7 did not list the sentence, so 138b-A1 left it open as OQ-A1-2.
+
+### 13.2 The correction
+
+1. **§2.3 C3 item 3's last sentence** reads: "Today `delphi chat` has no `/attest`; `delphi kb attest` is its terminal command (section 6, P9, as corrected by §12.2 item 1)." The rest of the item stands: row 27 is not built in 138b (OD-6), and chat `/attest` is 146's slice A1-C3 (146 §12.5 item 4).
+   - **Lands in:** no slice; this text only.
+   - **Slices' files, hours, criteria, red-team reads:** none changed.
+   - **Gate paths:** none.
+
+### 13.3 Slice
+
+No slice is added or changed, and no tracker file is written: this section builds nothing and moves no slice's state.
