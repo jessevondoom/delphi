@@ -95,11 +95,14 @@ const TASK_SKILLS: [&str; 4] = ["git-pr-packaging", "git-merge-and-conflict-reso
 /// frontmatter-only changes fit and the text does not grow. An entry goes (with §9's row) once it is within its bound; the test
 /// fails on an entry that already is, so the list only shrinks. Bringing these within the bounds is a skill rewrite that §14.12
 /// item 2 leaves to a slice that can cut at natural places; J5 asserts and records, it does not cut.
+///
+/// The trim of 2026-12-06 (spec 106 §9; the operator: "trim as much as you can and raise the limit rather than risk worse
+/// outcomes") shortened the four skills without dropping a rule and split §A into three sections, each now within 8 KiB, so
+/// the section entry left the list; the two skills and the task are held again at their trimmed sizes by the same rounding.
 const OVER_AT_J5: &[(&str, usize)] = &[
-    ("skill git-merge-and-conflict-resolution", 13_312),                // 12,505 measured
-    ("skill agentic-ci-cd-strategy", 16_384),                           // 15,291 measured
-    ("section agentic-ci-cd-strategy#A. Delphi's own repository", 13_312), // 12,387 measured (A0 to A9 under one heading)
-    ("the merge, CI and pull request task", 59_392),                    // 58,135 measured
+    ("skill git-merge-and-conflict-resolution", 12_288), // 11,818 measured after the trim (12,505 at J5)
+    ("skill agentic-ci-cd-strategy", 15_360),            // 14,910 measured after the trim (15,291 at J5)
+    ("the merge, CI and pull request task", 59_392),     // 57,699 measured after the trim (58,135 at J5)
 ];
 
 /// One measured budget: what, its bytes, its bound.

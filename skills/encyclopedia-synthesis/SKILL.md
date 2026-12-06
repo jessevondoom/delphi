@@ -1,6 +1,6 @@
 ---
 name: encyclopedia-synthesis
-description: "Write an encyclopedia-style summary page in Markdown from gathered records: lead, infobox, contents, inline figures, citations, hatnotes, and a cache lifetime."
+description: "Write an encyclopedia-style Markdown page from records: lead, infobox, contents, inline figures, citations, hatnotes, cache lifetime. Use when a search needs a page built or refreshed from records."
 authorized_agents:
   - writer
 input_schema:
