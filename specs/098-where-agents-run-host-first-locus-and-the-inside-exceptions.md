@@ -902,3 +902,49 @@ The autonomous design below is kept as the record of what the review rejected.
   - **A grant never becomes reusable.** It stays out of observed-set restoration (`research_observed.rs` restores earlier session URLs as `search:earlier`). Neither a restart nor a later run can turn it into search provenance or a reusable permission.
   - **Tests:** timeout, stale or concurrent replay, wrong card or kind, a reordered snapshot, malformed indices, and a mismatch between what was shown and what is sent. Unselected targets receive zero requests.
 - **P2.** Recall decisions are logged as counts and provenance only. Raw query text is not kept by default.
+
+### 20.11 Follow-ups to S3: a source card's claims, and the block in a host's own fetch (PROPOSED, 2026-12-06)
+
+**Status: proposed.** Nothing here is built until the operator approves this section.
+
+Two gaps were found while S3 and 138b K1 were built:
+- **A source card's claims have no read.** 138b-A3 deferred K1's "Show claims" to a slice K1b, because the daemon has no read that lists a source card's claims. 138b-A3 leaves the shape of that read to this spec.
+- **A host's own WebFetch ignores the block.** A host-run worker fetches with the host's own WebFetch, so a host the operator rejected is still fetched there. R6's block covers Delphi's fetch paths only.
+
+**F1. `sources.claims` (slice A1-F1).**
+- **Shape.** `sources.claims {host, cursor?}` returns `{host, claims: [{id, text, status, source_url}], total, next_cursor?}`.
+  - `host` is the exact ASCII host of an **open** source card. Any other host is refused, with nothing read.
+  - The list holds the claims that cite a source whose canonical URL is on that exact host, newest first.
+  - `text` is the claim's text, cut at 600 characters. The reply marks it `"trust": "untrusted"`, and a client draws it inert (138b's untrusted-text suite).
+  - `status` is the claim's derived status (§7.6 ladder).
+  - At most 50 claims per page. `next_cursor` is opaque, and `total` is counted.
+- **Who may call it.** A read for the console and the app only. A host seat, the relay and the narrator are refused. It writes nothing.
+- **The app's grant row.** The app's `read` grant gains `sources.claims` in its own gate PR (`app_grants.toml`), merged at a terminal after the code, as #1042 was.
+
+**F2. The block in a host's own fetch (slice A1-F2).**
+- **Claude Code.** The plugin's `PreToolUse` hook, which today matches `Bash` and runs `delphi mcp --hook pre-tool`, also matches `WebFetch`.
+  - For a WebFetch, the hook reads the URL's host and checks it against the operator's file, read live (the same check as `fact_fetch::vet`).
+  - **A rejected host is denied**, and so is a subdomain it covers. The hook says why: "the operator rejected this host; `delphi sources unblock <host>` reverses it".
+  - **A file that does not parse denies every WebFetch**, the same fail-closed rule as R6.
+  - **Any other URL passes untouched.** The hook adds no other check: the host's own approvals still apply (§7.2).
+- **Copilot CLI, Codex and other hosts.** Their hooks are not shown to reach the model ("Host adapters and what each host was shown to do" in `docs/guides/using-delphi-from-other-tools.md`; spec 110 §8). So the session brief lists the rejected hosts as an instruction, labelled advisory: "do not fetch these; the operator rejected them". **This is not enforced, and the spec says so.**
+- **Stated limits.**
+  - A host's shell (`curl` in Bash) is not covered.
+  - A host's web *search* is not filtered.
+  - Where a host has no hook, the block is advice only.
+
+**Acceptance criteria.**
+16. `sources.claims` for the host of an open card returns its claims, at most 50 a page, each marked untrusted. A host with no open card is refused. A narrator, relay or host-seat call is refused.
+17. In Claude Code, a WebFetch of a rejected host or one of its subdomains is denied by the hook, before any request. A WebFetch of any other host passes. An unreadable operator file denies every WebFetch.
+18. A Copilot or Codex session's brief names the rejected hosts as advisory.
+
+**Slices.**
+
+| Slice | What | Estimate |
+| :-- | :-- | :-- |
+| A1-F1 | `sources.claims`, plus the app grant row as its own gate PR | 2-3 h |
+| A1-F2 | the `WebFetch` hook in Claude Code and the advisory brief for other hosts | 2-3 h |
+
+**Decision for the operator (OD-7).** When the operator's file does not parse, should the hook deny every host WebFetch?
+- **Recommended:** yes, the same fail-closed rule as R6.
+- **Alternative:** let it pass and warn, so that a broken file does not stop a host's ordinary browsing.
