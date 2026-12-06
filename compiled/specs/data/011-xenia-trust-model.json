@@ -10,307 +10,307 @@
     },
     {
       "level": 2,
-      "line": 23,
+      "line": 25,
       "number": "1",
       "title": "Scope & Objectives"
     },
     {
       "level": 3,
-      "line": 32,
+      "line": 34,
       "number": "1.1",
       "title": "Non-Goals"
     },
     {
       "level": 3,
-      "line": 38,
+      "line": 40,
       "number": "1.2",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 3,
-      "line": 43,
+      "line": 45,
       "number": "1.3",
       "title": "Design Principles"
     },
     {
       "level": 3,
-      "line": 51,
+      "line": 53,
       "number": "1.4",
       "title": "Phase Mapping & Go/No-Go"
     },
     {
       "level": 2,
-      "line": 76,
+      "line": 78,
       "number": "2",
       "title": "Principals, Identity & Roles"
     },
     {
       "level": 3,
-      "line": 85,
+      "line": 87,
       "number": "2.1",
       "title": "Person identity"
     },
     {
       "level": 3,
-      "line": 88,
+      "line": 90,
       "number": "2.2",
       "title": "Role matrix (checked by `delphi-core`)"
     },
     {
       "level": 3,
-      "line": 98,
+      "line": 100,
       "number": "2.3",
       "title": "Area matching"
     },
     {
       "level": 2,
-      "line": 103,
+      "line": 105,
       "number": "3",
       "title": "Write Authority"
     },
     {
       "level": 3,
-      "line": 104,
+      "line": 106,
       "number": "3.1",
       "title": "The store is untrusted"
     },
     {
       "level": 3,
-      "line": 107,
+      "line": 109,
       "number": "3.2",
       "title": "The roster chain"
     },
     {
       "level": 3,
-      "line": 116,
+      "line": 118,
       "number": "3.3",
       "title": "Joining and pinning (O-4)"
     },
     {
       "level": 3,
-      "line": 123,
+      "line": 125,
       "number": "3.4",
       "title": "Record validity and standing"
     },
     {
       "level": 3,
-      "line": 134,
+      "line": 136,
       "number": "3.5",
       "title": "Sticky state"
     },
     {
       "level": 2,
-      "line": 144,
+      "line": 146,
       "number": "4",
       "title": "Freshness: Detecting a Store That Withholds or Rewrites"
     },
     {
       "level": 3,
-      "line": 147,
+      "line": 149,
       "number": "4.1",
       "title": "The freshness statement"
     },
     {
       "level": 3,
-      "line": 153,
+      "line": 155,
       "number": "4.2",
       "title": "What an install checks on every sync"
     },
     {
       "level": 3,
-      "line": 158,
+      "line": 160,
       "number": "4.3",
       "title": "Failure behavior"
     },
     {
       "level": 2,
-      "line": 166,
+      "line": 168,
       "number": "5",
       "title": "Trust Classes and the Taint Lattice"
     },
     {
       "level": 3,
-      "line": 167,
+      "line": 169,
       "number": "5.1",
       "title": "Mapping"
     },
     {
       "level": 3,
-      "line": 182,
+      "line": 184,
       "number": "5.2",
       "title": "Why steward endorsement must lift to $L_2$"
     },
     {
       "level": 3,
-      "line": 187,
+      "line": 189,
       "number": "5.3",
       "title": "What each tier may do"
     },
     {
       "level": 3,
-      "line": 194,
+      "line": 196,
       "number": "5.4",
       "title": "Visibility is not trust"
     },
     {
       "level": 2,
-      "line": 199,
+      "line": 201,
       "number": "6",
       "title": "Pointers (display-only in Phase 1)"
     },
     {
       "level": 2,
-      "line": 210,
+      "line": 212,
       "number": "7",
       "title": "Gates"
     },
     {
       "level": 3,
-      "line": 211,
+      "line": 213,
       "number": "7.1",
       "title": "Publishing (outbound, Red-tier)"
     },
     {
       "level": 3,
-      "line": 219,
+      "line": 221,
       "number": "7.2",
       "title": "Ingestion"
     },
     {
       "level": 3,
-      "line": 224,
+      "line": 226,
       "number": "7.3",
       "title": "Endorsement"
     },
     {
       "level": 3,
-      "line": 229,
+      "line": 231,
       "number": "7.4",
       "title": "Tombstones"
     },
     {
       "level": 2,
-      "line": 234,
+      "line": 236,
       "number": "8",
       "title": "Rotation, Removal & Compromise"
     },
     {
       "level": 3,
-      "line": 237,
+      "line": 239,
       "number": "8.1",
       "title": "Routine rotation"
     },
     {
       "level": 3,
-      "line": 245,
+      "line": 247,
       "number": "8.2",
       "title": "Compromise"
     },
     {
       "level": 3,
-      "line": 248,
+      "line": 250,
       "number": "8.3",
       "title": "Removal and departure"
     },
     {
       "level": 3,
-      "line": 251,
+      "line": 253,
       "number": "8.4",
       "title": "Break-glass re-pin and rewrite recovery"
     },
     {
       "level": 2,
-      "line": 256,
+      "line": 258,
       "number": "9",
       "title": "Threat Table"
     },
     {
       "level": 2,
-      "line": 288,
+      "line": 290,
       "number": "10",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 323,
+      "line": 325,
       "number": "11",
       "title": "Deferred to Later Phases (provisional, not binding)"
     },
     {
       "level": 2,
-      "line": 337,
+      "line": 339,
       "number": "12",
       "title": "Open Decisions for the Operator"
     },
     {
       "level": 2,
-      "line": 352,
+      "line": 354,
       "number": "13",
-      "title": "Amendment 011-A1 (PROPOSED, 2026-12-06): Xenia's scope widens to two tiers, local (agent to agent) and federated (pool to pool, org to pool)"
+      "title": "Amendment 011-A1 (operator, 2026-12-06): Xenia's scope widens to two tiers, local (agent to agent) and federated (pool to pool, org to pool)"
     },
     {
       "level": 3,
-      "line": 361,
+      "line": 363,
       "number": "13.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 367,
+      "line": 369,
       "number": "13.2",
       "title": "The two tiers"
     },
     {
       "level": 3,
-      "line": 380,
+      "line": 382,
       "number": "13.3",
       "title": "The invariant across both tiers: a guest cannot grant the host's authority"
     },
     {
       "level": 3,
-      "line": 392,
+      "line": 394,
       "number": "13.4",
       "title": "Every message names its tier"
     },
     {
       "level": 3,
-      "line": 401,
+      "line": 403,
       "number": "13.5",
       "title": "What each tier may do"
     },
     {
       "level": 3,
-      "line": 413,
+      "line": 415,
       "number": "13.6",
       "title": "Why the name fits"
     },
     {
       "level": 3,
-      "line": 417,
+      "line": 419,
       "number": "13.7",
       "title": "A documentation lane: `docs/xenia/` (described, not created)"
     },
     {
       "level": 3,
-      "line": 437,
+      "line": 439,
       "number": "13.8",
       "title": "What changes in code"
     },
     {
       "level": 3,
-      "line": 447,
+      "line": 449,
       "number": "13.9",
-      "title": "Open questions"
+      "title": "Decisions"
     },
     {
       "level": 3,
-      "line": 455,
+      "line": 463,
       "number": "13.10",
       "title": "Slice"
     },
     {
       "level": 3,
-      "line": 461,
+      "line": 469,
       "number": "13.11",
       "title": "Acceptance criteria"
     }
@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/011-xenia-trust-model.md",
-    "sha256": "4ac73bb0afe04a1d73c53813425987abbc6f677eb37d49ebb010186c783c6151"
+    "sha256": "4edac8fe41388ba5ebce3dc2ab17e0f4f56c5fc5ee85cc639df432d51f17f065"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-24 (\"ratify all\"); whole document"
     },
-    "sha256": "4ac73bb0afe04a1d73c53813425987abbc6f677eb37d49ebb010186c783c6151",
+    "sha256": "4edac8fe41388ba5ebce3dc2ab17e0f4f56c5fc5ee85cc639df432d51f17f065",
     "word": "approved"
   },
   "spec": {
@@ -346,10 +346,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2654,
-      "end_line": 30,
-      "line": 24,
-      "start": 1962
+      "end": 3306,
+      "end_line": 32,
+      "line": 26,
+      "start": 2614
     },
     "text": "Operators in one **org** publish compact signed **records** to a shared git **store** and pull each other's records into their own Delphi installs. Phase 1 shares one kind of knowledge (`memory`) with human endorsement. This spec defines:\n1. **Principals**, their identity and the role matrix (§2).\n2. **Write authority**: the roster chain, quorum, joining, and record validity (§3).\n3. **Freshness**: how an install notices a store that withholds or rewrites history (§4).\n4. **Trust classes** mapped onto the existing taint lattice (§5).\n5. **Pointers** (§6), **gates** (§7) and **rotation, removal and compromise** (§8).\n6. A **threat table** (§9) and **verification plan** (§10)."
   }

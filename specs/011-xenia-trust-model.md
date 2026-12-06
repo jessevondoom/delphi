@@ -19,6 +19,8 @@ tags: [spec, xenia, security, post-v1]
 > **Ratification record (D-29, 2026-10-24; superseded in part 2026-10-25).** The operator ratified the design basis of this spec and of [`specs/012`](012-xenia-record-schema.md) on 2026-10-24, and approved both documents as written ("ratify all", which waived the two-family confirming read). On 2026-10-25 the operator confirmed that this direction is approved, ratified amendments 007-A1 and 007-A2, and directed that implementation start without waiting for the core editor and harness (D-29 item 4 is lifted). The plan is [`xenia-phase-1-plan.md`](../missions/2026-10-23-foundational-design/xenia-phase-1-plan.md).
 >
 > **Status: v2.1, approved, Phase 1 in build.** Xenia is the org-level sharing layer (memory, and later skills and requests) described by the operator on 2026-10-24. This revision follows Council 008 (Gemini, three rounds) and Council 009 (Claude Opus and Sonnet), see `missions/2026-10-23-foundational-design/councils/008-verdict.md` and `009-verdict.md`. Its main change is a **smaller Phase 1**: the normative text covers only what Phase 1 builds; everything else is in §11 as provisional and is re-reviewed when its phase starts.
+>
+> **Amendment 011-A1, §13 (operator, 2026-12-06):** Xenia's scope has two tiers: a local tier (agent to agent on one machine: the messenger envelope, the cross-session coordination skill, the CPU and merge courtesy protocol, the forge; advisory, unsigned, never authority) and the federated tier (signed records and bundles, unchanged). One invariant across both, a guest cannot grant the host's authority (§13.3, the home of the permission-laundering rule); every message names its tier (`xenia_tier: local` in the envelope; federated records by their signature). §13 governs where it differs from sections 1 to 12 about messages between agents.
 
 ## 1. Scope & Objectives
 Operators in one **org** publish compact signed **records** to a shared git **store** and pull each other's records into their own Delphi installs. Phase 1 shares one kind of knowledge (`memory`) with human endorsement. This spec defines:
@@ -349,9 +351,9 @@ O-1 to O-5 are **ratified as the design basis** (D-29) with the positions in the
 
 ---
 
-## 13. Amendment 011-A1 (PROPOSED, 2026-12-06): Xenia's scope widens to two tiers, local (agent to agent) and federated (pool to pool, org to pool)
+## 13. Amendment 011-A1 (operator, 2026-12-06): Xenia's scope widens to two tiers, local (agent to agent) and federated (pool to pool, org to pool)
 
-**Status: PROPOSED, not approved.** Drafted by a builder session on 2026-12-06 at the operator's request; **nothing in it may be built, and no other text may cite it as Xenia's scope, until the operator approves it.** No Council or Panel has read it. Spec 011 keeps its status and its ratification record (D-29); sections 1 to 12 are not edited, and where this section differs from them about messages between agents, this section governs. It changes nothing about signed records, stores, rosters, endorsement or the taint lattice of the federated tier. It builds nothing and renames nothing.
+**Status: approved.** `approved_by: operator (2026-12-06)  # on the operator's words, "approve and merge 1033 and 1034 when ready"` (#1033 is this amendment's pull request; the words, said at about 02:40 and confirming an earlier "approve and merge 1033 and 134 when ready" at about 02:35, were relayed to the drafting session by the orchestrator of the operator's host session). The operator approved it without separate answers, so each open question takes its recommendation (13.9). Drafted by a builder session on 2026-12-06 at the operator's request. No Council or Panel has read it. Spec 011 keeps its status and its ratification record (D-29); its frontmatter is unchanged; sections 1 to 12 are not edited, and where this section differs from them about messages between agents, this section governs. It changes nothing about signed records, stores, rosters, endorsement or the taint lattice of the federated tier. It builds nothing and renames nothing.
 
 The operator's words, in a host session on 2026-12-06 at about 02:00 to 02:10, verbatim ("thougts" is theirs [sic]):
 
@@ -440,11 +442,17 @@ docs/xenia/
 
 - **F1. The envelope's tier field** (spec 001 §6E, slice A6-S1, not yet built): `xenia_tier: local` in `MessengerEnvelope` and `schemas/messenger-envelope.schema.json`, set by the daemon, with a test that a sender cannot set or change it. Needs a one-line amendment to 001 §6E.2's field list, as its own spec pull request; under an hour on top of A6-S1.
 - **F2. Spec 022, one line** in §1 or §2's layer map: Xenia has two tiers, and the local one is defined in 011 §13. Its own spec pull request.
-- **F3. Spec 135, the companion amendment**: the merge lane, the heavy-work register and `forge status`, citing this section as the tier they implement. Its own spec pull request, drafted next.
+- **F3. Spec 135, the companion amendment**: the merge lane, the heavy-work register and `forge status`, citing this section as the tier they implement. Its own spec pull request: amendment 135-A5, spec 135 §19 (#1034).
 - **F4. Pointers to the invariant's home**: `AGENTS.md` (the "Agents never merge on their own" rule), `skills/cross-session-coordination` (its safety rules) and 001 §6E.5 each gain a reference to 011 §13.3, wording otherwise unchanged. The skill edit fits F3's heavy-register slice; `AGENTS.md` is a plain-docs change; 001 §6E.5's pointer rides with F1.
 - **F5. The documentation lane** of 13.7, as a plain-docs pull request after approval.
 
-### 13.9 Open questions
+### 13.9 Decisions
+
+**Decided** by the operator on 2026-12-06 ("approve and merge 1033 and 1034 when ready"): approved without separate answers.
+
+- **OQ-A1-1 to OQ-A1-5: resolved as recommended at approval (2026-12-06).** Approved as written; the field is `xenia_tier: local`; claim refs on the shared remote are local-tier coordination data; 13 and 20 are this machine's defaults, configurable, not constants; no Council or red-team read of this text (the red-team read belongs to 135's merge-lane slice).
+
+The questions as they were put:
 
 - **OQ-A1-1. Approve as written?** Recommend yes: it renames nothing, builds nothing, leaves the federated tier untouched, and gives the rule that already governs agent-to-agent messages one home.
 - **OQ-A1-2. The field's name.** Recommend `xenia_tier: local` (13.4 item 4), not the `tier: local` first proposed in the host session, because "tier" already means a trust tier in this spec and spec 012 refuses records that state their own. Alternative: `tier: local`, with a note in 001 §6E that it is not a trust tier.
