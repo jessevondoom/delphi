@@ -4,9 +4,9 @@ import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../src/App.tsx';
 import { fixtureBridge } from '../src/bridge.ts';
-import { Workspaces } from '../src/screens/Workspaces.tsx';
+import { StopElsewhereView, Workspaces } from '../src/screens/Workspaces.tsx';
 import type { Conn } from '../src/types.ts';
-import { ANSWER_IN_CONSOLE, accepts, dotClass, footerWords, rows, startedFromShown, type WorkspaceEntry, type WorkspaceList } from '../src/workspaces.ts';
+import { ANSWER_IN_CONSOLE, accepts, dotClass, footerWords, rows, startedFromShown, stopElsewhereConfirm, type WorkspaceEntry, type WorkspaceList } from '../src/workspaces.ts';
 
 const H = '/Users/me/.delphi';
 const ws = (name: string, state: string, extra: Partial<WorkspaceEntry> = {}): WorkspaceEntry => {
@@ -88,6 +88,45 @@ test('spec 138a AC-7: Stop workspace is on the attached workspace only, for a ke
   const start = src.slice(src.indexOf('export function StartButton'), src.indexOf('export function StopWorkspaceButton'));
   assert.match(start, /start\(hash\)/);
   assert.ok(!/dangerouslySetInnerHTML/.test(src));
+});
+
+test('spec 138b AC-19: Stop shows on every running row the window is not attached to, for a key holding control, and confirms once with the count only when tasks run', async () => {
+  const sent: string[] = [];
+  const b = { ...(await appLike()), stopElsewhere: async (hash: string) => { sent.push(hash); return {}; } };
+  const l = of([ws('calm', 'idle', { running: 0 }), ws('busy', 'working', { running: 3 }), ws('far', 'not checked', { needs_you: null }), ws('notes', 'not running'), ws('cut', 'not checked', { pid: null })]);
+  const control: Conn = { connected: true, detail: '', paired: 'app-7f3k2q', grants: ['read', 'control'] };
+  const stops = (html: string) => buttons(html).filter((x) => x === 'Stop').length;
+  // Attached to calm: Stop on busy and far (running, not attached); calm keeps its Stop workspace; none on a row with no daemon.
+  const html = drawWith(l, b, control, 'h-calm-idle');
+  assert.equal(stops(html), 2);
+  assert.equal(buttons(html).filter((x) => x === 'Stop workspace').length, 1);
+  assert.equal(stops(drawWith(l, b, control, null)), 3, 'attached to none of them: every running row');
+  assert.equal(stops(drawWith(l, b, { ...control, grants: ['read', 'request', 'answer'] }, 'h-calm-idle')), 0, 'not without control');
+  assert.equal(stops(drawWith(l, b, { connected: true, detail: '' }, 'h-calm-idle')), 0, 'not read-only');
+  assert.equal(stops(drawWith(l, b, { ...control, connected: false }, null)), 0, 'not while detached');
+  assert.equal(stops(drawWith(l, await appLike(), control, null)), 0, 'not from a bridge without it');
+  assert.equal(stops(draw(l, control, null)), 0, 'not in a browser');
+
+  // The count comes from the summary of a running row only, and only a whole, non-negative number.
+  assert.deepEqual(rows(l, null).map((r) => [r.name, r.running]), [['cut', null], ['far', null], ['busy', 3], ['calm', 0], ['notes', null]]);
+  assert.equal(rows(of([ws('x', 'working', { running: -1 })]), null)[0]!.running, null);
+  assert.equal(rows(of([ws('x', 'working', { running: 1.5 })]), null)[0]!.running, null);
+  // One confirmation naming the count when tasks run; none when none runs or the summary was not read (OD-5).
+  assert.equal(stopElsewhereConfirm(1), 'Stop it and its 1 running task');
+  assert.equal(stopElsewhereConfirm(3), 'Stop it and its 3 running tasks');
+  for (const n of [0, null]) assert.equal(stopElsewhereConfirm(n), null);
+  const view = (confirming: boolean) => renderToStaticMarkup(<StopElsewhereView ask={stopElsewhereConfirm(3)} s={{ confirming, busy: false, said: '' }} onStop={() => {}} onAsk={() => {}} onKeep={() => {}} />);
+  assert.deepEqual(buttons(view(false)), ['Stop']);
+  assert.deepEqual(buttons(view(true)), ['Stop it and its 3 running tasks', 'Keep it running']);
+
+  // The view's source: the first click asks only when there is a count; the stop sends the row's hash to the bridge and nothing else,
+  // and the list never names a daemon method.
+  const src = readFileSync(new URL('../src/screens/Workspaces.tsx', import.meta.url), 'utf8');
+  assert.match(src, /onClick=\{ask \? onAsk : onStop\}/);
+  assert.match(src, /stopElsewhere\(hash\)\.then\(/);
+  assert.ok(!/daemon\.stop|app\.daemon_stop|bridge\.request\(/.test(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')));
+  assert.match(readFileSync(new URL('../src/bridge-app.ts', import.meta.url), 'utf8'), /stopElsewhere: \(hash\) => invoke<unknown>\('stop_elsewhere', \{ hash \}\)/);
+  assert.deepEqual(sent, [], 'drawing sends nothing');
 });
 
 test('specs 136 AC-13: a shared name shows the path, a unique one does not', () => {

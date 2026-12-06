@@ -193,12 +193,36 @@
       "line": 578,
       "number": "13.3",
       "title": "Slice"
+    },
+    {
+      "level": 2,
+      "line": 582,
+      "number": "14",
+      "title": "Amendment 138b-A3 (operator, 2026-12-06): K1's \"Show claims\" deferred, and links to rejected hosts marked"
+    },
+    {
+      "level": 3,
+      "line": 586,
+      "number": "14.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 591,
+      "number": "14.2",
+      "title": "The changes"
+    },
+    {
+      "level": 3,
+      "line": 605,
+      "number": "14.3",
+      "title": "What it changes"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "cdcf895061d7fe33cfc4884cc85ae0d08e1e48b6399c9c82a39f9cb688e2df1e"
+    "sha256": "5c75293ebcccbbc86e9be73f0f1253908a45dc35a4b00834c49cb1c744c56eb1"
   },
   "source_status_at_hash": {
     "line": {
@@ -211,7 +235,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "cdcf895061d7fe33cfc4884cc85ae0d08e1e48b6399c9c82a39f9cb688e2df1e",
+    "sha256": "5c75293ebcccbbc86e9be73f0f1253908a45dc35a4b00834c49cb1c744c56eb1",
     "word": "approved"
   },
   "spec": {

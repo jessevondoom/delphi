@@ -14,6 +14,8 @@ export type WorkspaceEntry = {
   version: string | null;
   /** Approvals, agents waiting on the operator and escalations; null when the daemon was not asked or is not running. */
   needs_you: number | null;
+  /** Agents running, from the summary; null when the daemon was not asked or is not running. Absent from an older bridge. */
+  running?: number | null;
   started_from: string | null;
   pid: number | null;
   selector: string | null;
@@ -44,6 +46,8 @@ export type Row = {
   /** `1 waiting on you`, `started by launchd`, …: the row's small print. */
   lines: string[];
   needsYou: string | null;
+  /** Agents running in a running daemon whose summary was read; null otherwise (spec 138b H4: Stop's confirmation names it). */
+  running: number | null;
   /** For a workspace with no daemon: the command to copy. Null for one outside `<home>/workspaces/`, which no command reaches. */
   command: string | null;
   attachable: boolean;
@@ -77,12 +81,29 @@ export function rows(list: WorkspaceList, current: string | null): Row[] {
       path: (count.get(w.name) ?? 0) > 1 || w.selector === null ? clean(tilde(w.path)) : null,
       lines,
       needsYou: w.state === 'needs you' ? ANSWER_IN_CONSOLE : null,
+      running: running && typeof w.running === 'number' && Number.isSafeInteger(w.running) && w.running >= 0 ? w.running : null,
       command: running ? null : w.command,
       attachable: running,
       current: w.hash === current,
       startable: !running && STARTABLE.includes(w.state) && w.selector !== null && list.paired_key === true,
     };
   });
+}
+
+/**
+ * Stop on a workspace this window is not attached to (spec 138b §2.5 H4, AC-19): a running row other than the attached one, for a
+ * window attached with a key that holds `control`. The bridge proves the same home's key to that daemon, and the daemon reads its
+ * grants again, so this decides only what is drawn.
+ */
+export const canStopElsewhere = (r: Row, conn: Conn | null): boolean => r.attachable && !r.current && !!conn?.connected && !!conn.paired && (conn.grants ?? []).includes('control');
+
+/**
+ * Its one confirmation (OD-5): asked only when the row's summary shows running tasks, with one button that names how many. `null`:
+ * none runs, or the summary was not read, and one click stops it. Built from the count alone: no name or text of the workspace's.
+ */
+export function stopElsewhereConfirm(running: number | null): string | null {
+  if (running === null || running <= 0) return null;
+  return running === 1 ? 'Stop it and its 1 running task' : `Stop it and its ${running} running tasks`;
 }
 
 /** The list's footer: the key this window proved and its grants, or that it reads without one (the key's name moved here, §3.6). */
