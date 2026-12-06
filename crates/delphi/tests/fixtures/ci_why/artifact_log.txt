@@ -1,0 +1,21 @@
+macos build	UNKNOWN STEP	2026-12-05T13:39:55.4325480Z (node:43650) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+macos build	UNKNOWN STEP	2026-12-05T13:39:55.4326020Z (Use `node --trace-deprecation ...` to show where the warning was created)
+macos build	UNKNOWN STEP	2026-12-05T13:39:55.4354170Z With the provided path, there will be 1 file uploaded
+macos build	UNKNOWN STEP	2026-12-05T13:39:55.4356630Z Artifact name is valid!
+macos build	UNKNOWN STEP	2026-12-05T13:39:55.4356860Z Root directory input is valid!
+macos build	UNKNOWN STEP	2026-12-05T13:40:00.4545820Z Attempt 1 of 5 failed with error: Request timeout: /twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact. Retrying request in 3000 ms...
+macos build	UNKNOWN STEP	2026-12-05T13:40:08.4696280Z Attempt 2 of 5 failed with error: Request timeout: /twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact. Retrying request in 5753 ms...
+macos build	UNKNOWN STEP	2026-12-05T13:40:19.2377760Z Attempt 3 of 5 failed with error: Request timeout: /twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact. Retrying request in 7319 ms...
+macos build	UNKNOWN STEP	2026-12-05T13:40:31.5618810Z Attempt 4 of 5 failed with error: Request timeout: /twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact. Retrying request in 13492 ms...
+macos build	UNKNOWN STEP	2026-12-05T13:40:50.0813830Z ##[error]Failed to CreateArtifact: Failed to make request after 5 attempts: Request timeout: /twirp/github.actions.results.api.v1.ArtifactService/CreateArtifact
+macos build	UNKNOWN STEP	2026-12-05T13:41:17.4125900Z Post job cleanup.
+macos build	UNKNOWN STEP	2026-12-05T13:41:17.5055850Z [command]/opt/homebrew/bin/git version
+macos build	UNKNOWN STEP	2026-12-05T13:41:17.5241590Z git version 2.56.1
+ci-gate	UNKNOWN STEP	2026-12-05T13:41:23.8852348Z linux-sandbox: success
+ci-gate	UNKNOWN STEP	2026-12-05T13:41:23.8853593Z commits: skipped
+ci-gate	UNKNOWN STEP	2026-12-05T13:41:23.8885827Z not every job passed:
+ci-gate	UNKNOWN STEP	2026-12-05T13:41:23.8887145Z build-macos (failure)
+ci-gate	UNKNOWN STEP	2026-12-05T13:41:23.8887958Z test-macos (skipped)
+ci-gate	UNKNOWN STEP	2026-12-05T13:41:23.8908200Z ##[error]Process completed with exit code 1.
+ci-gate	UNKNOWN STEP	2026-12-05T13:41:23.9105966Z Post job cleanup.
+ci-gate	UNKNOWN STEP	2026-12-05T13:41:23.9989958Z [command]/usr/bin/git version

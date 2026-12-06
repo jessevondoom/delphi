@@ -20,6 +20,7 @@ authorized_skills:
   - spec-driven-build
   - tui-design
   - systems-pattern-catalog
+  - cross-session-coordination
 memory_scope: "memory/agents/builder/"
 max_turn_budget: 40
 ---

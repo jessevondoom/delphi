@@ -146,7 +146,7 @@
   },
   "additionalProperties": false,
   "$defs": {
-    "empty_reason": { "enum": ["claims_not_stored", "no_model_seat", "scout_call_failed", "no_claims_on_pages", "pages_refused", "trusted_fetch_failed", "fetch_failed", "leads_unread", "not_fetchable", "nothing_new", "budget", "host_fed_nothing", "queries_withheld", "no_search_provider", "credential_unresolved", "search_failed", "no_results", "no_search_run", "no_local_sources", "plan_no_model_seat", "plan_unusable", "plan_timed_out"] },
+    "empty_reason": { "enum": ["claims_not_stored", "no_model_seat", "scout_call_failed", "no_claims_on_pages", "pages_refused", "trusted_fetch_failed", "fetch_failed", "host_skipped", "leads_unread", "not_fetchable", "nothing_new", "budget", "host_fed_nothing", "queries_withheld", "no_search_provider", "credential_unresolved", "search_failed", "no_results", "no_search_run", "no_local_sources", "plan_no_model_seat", "plan_unusable", "plan_timed_out"] },
     "search_log": {
       "type": "object",
       "description": "What the run searched, of whom, when, and how much came back (specs/101 section 3). Written by the daemon: a host cannot add, edit or delete a line. It is private when any claim it served is, and a private log never leaves the install. It is information; nothing reads it as a reason to trust, promote or permit anything.",
@@ -175,7 +175,7 @@
         "hits": { "type": "integer", "minimum": 0 },
         "kept": { "type": "integer", "minimum": 0 },
         "duplicates": { "type": "integer", "minimum": 0 },
-        "not_kept": { "type": "object", "propertyNames": { "enum": ["page_cap", "budget", "refused", "fetch_failed", "capture_failed", "lead_not_stored", "not_followed", "lead"] }, "additionalProperties": { "type": "integer", "minimum": 0 } },
+        "not_kept": { "type": "object", "propertyNames": { "enum": ["page_cap", "budget", "refused", "fetch_failed", "host_skipped", "capture_failed", "lead_not_stored", "not_followed", "lead"] }, "additionalProperties": { "type": "integer", "minimum": 0 } },
         "via": { "type": "string", "description": "The provider that answered a trusted-list search." },
         "failed": { "enum": ["no_search_provider", "credential_unresolved", "search_failed", "no_results"], "description": "The search itself failed, in one word of the fixed list." },
         "declared": { "const": true, "description": "Reported by the host, not made by the daemon. Its kept is 0 and it counts as nothing." },
@@ -192,7 +192,7 @@
       "required": ["found", "duplicates_removed", "kept", "not_kept", "searches", "withheld", "declared"],
       "properties": {
         "found": { "type": "integer", "minimum": 0 }, "duplicates_removed": { "type": "integer", "minimum": 0 }, "kept": { "type": "integer", "minimum": 0 },
-        "not_kept": { "type": "object", "propertyNames": { "enum": ["page_cap", "budget", "refused", "fetch_failed", "capture_failed", "lead_not_stored", "not_followed", "lead"] }, "additionalProperties": { "type": "integer", "minimum": 0 } },
+        "not_kept": { "type": "object", "propertyNames": { "enum": ["page_cap", "budget", "refused", "fetch_failed", "host_skipped", "capture_failed", "lead_not_stored", "not_followed", "lead"] }, "additionalProperties": { "type": "integer", "minimum": 0 } },
         "searches": { "type": "integer", "minimum": 0 }, "withheld": { "type": "integer", "minimum": 0 }, "declared": { "type": "integer", "minimum": 0 }
       },
       "additionalProperties": false

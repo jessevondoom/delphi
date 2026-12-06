@@ -19,6 +19,7 @@ authorized_skills:
   - contradiction-pruning
   - lesson-promotion
   - delphi-attribution
+  - cross-session-coordination
 memory_scope: "memory/agents/orchestrator/"
 max_turn_budget: 40
 ---

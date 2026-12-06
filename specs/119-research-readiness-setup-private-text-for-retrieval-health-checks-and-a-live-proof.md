@@ -3,7 +3,7 @@ id: spec-119-research-readiness-setup-private-text-for-retrieval-health-checks-a
 title: "119: Research readiness: setup, private text for retrieval, health checks, and a live proof"
 author: architect
 timestamp: 2026-11-14T00:00:00Z
-status: approved   # by the operator, 2026-11-14, in a host session: "119: let's make excerpts the default between pointers and full private text". Section 3 was changed to that default after those words. Later the same day, on search engines: "your choices sound good, but also add the host default tools as well, like claud's ewb search in a claude environment, etc." (the operator's words as typed: Claude's web search); section 2.1 was written after those words and has not been read. Section 13 (2026-11-15) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request. Section 14 (2026-11-15) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request. Section 15 (2026-11-15) is an amendment written from the operator's words of that day, as relayed to the builder by the coordinating session; it takes effect when the operator merges its pull request. Section 16 (2026-11-16) is an amendment written from the operator's words of that day, as relayed to the builder by the coordinating session, with the result of a live check; it takes effect when the operator merges its pull request. Section 17 (2026-11-21) is an amendment written from a defect found in an experiment and the operator's words of 2026-11-20, as relayed by the coordinating session; it takes effect when the operator merges its pull request.
+status: approved   # by the operator, 2026-11-14, in a host session: "119: let's make excerpts the default between pointers and full private text". Section 3 was changed to that default after those words. Later the same day, on search engines: "your choices sound good, but also add the host default tools as well, like claud's ewb search in a claude environment, etc." (the operator's words as typed: Claude's web search); section 2.1 was written after those words and has not been read. Section 13 (2026-11-15) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request. Section 14 (2026-11-15) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request. Section 15 (2026-11-15) is an amendment written from the operator's words of that day, as relayed to the builder by the coordinating session; it takes effect when the operator merges its pull request. Section 16 (2026-11-16) is an amendment written from the operator's words of that day, as relayed to the builder by the coordinating session, with the result of a live check; it takes effect when the operator merges its pull request. Section 17 (2026-11-21) is an amendment written from a defect found in an experiment and the operator's words of 2026-11-20, as relayed by the coordinating session; it takes effect when the operator merges its pull request. Section 18 (2026-12-05) is an amendment written from the operator's answer of that day ("1: yes", on looking up the archived copy of a page a publisher blocks during a run); it takes effect when the operator merges its pull request.
 approved_by: operator (2026-11-14)
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -279,3 +279,76 @@ Found: Delphi's runner reads each page, plans and writes its answer with the sco
 3. **Any other request.** It is not refused (§13.2 item 6 stands): it runs as before, and its reply carries `scout: "no_model_seat"` and one fixed sentence: Delphi's runner will read no page and keep no claim, so the host should read the sources the result lists with its own tools and hand them over with `record_research` ([`specs/113`](113-host-led-research-ingest-a-record-tool-and-workers-that-can-capture.md) §2).
 4. **The doctor.** `delphi doctor` check 17 states, as a fact read from the configuration alone, when no configured endpoint can serve the scout's single calls.
 5. **Not in this section.** A scout that runs on a harness seat (the three single calls through a toolless harness launch) is not built: page text from the web would reach a command-line tool that has native tools, so it needs its own spec, with a toolless launch as in [`specs/128`](128-round-2-without-tools-one-retry-for-an-empty-finish-and-a-guard-that-knows-delphis-own-writes.md) S1.
+
+## 18. Amendment (operator, 2026-12-05): the archived copy of a page a publisher blocks during a run
+
+Written from the 2026-12-05 day-1 research run and from slice 098-A1 S1. The operator was asked whether a run should look up the archived copy of a new page a publisher blocks, and answered "1: yes". The operator approves this section by merging the pull request that adds it.
+
+**Found.**
+- **The loss.** In run `r-t_0004`, 9 of 15 steps went on pages a search returned that the publisher refused to serve (McKinsey ×4, Emerald ×3, INFORMS, openinnovation.eu). Slice 098-A1 S1 stops a run spending further steps on such a host.
+- **What the archive covers today.** The page itself still goes unread. §4 lets a run ask the archive only for a source a claim already rests on (`Library::archive_gone_page`). Any other lookup is the operator's own act (`delphi sources archive`).
+- **The result.** A new page a publisher blocks is never read, even when an archived copy exists.
+
+1. **When a run asks.**
+   - **Switch:** `[research] archive_fallback` is on.
+   - **Failure:** the fetch fails with a block or a gone page: HTTP 401, 403, 404, 410 or 429, or a bot challenge (`cloaked`).
+   - **Address:** the exact address in the daemon's failed-fetch record, and only one this run's search returned (its observed set, 098 §7.5 item 7a). A trusted host alone does not qualify an address, because on the trusted list a path can be model-written. An address that appears only in model text is never looked up, here or anywhere.
+   - **Never automatic:** an address with a query string or with userinfo (`user@`). The archive would learn whatever the query carries.
+   - **Where the request goes:** the run asks the configured `archive_endpoint` for a copy of **that exact address**, once per address.
+   - **Not asked:** an off-host redirect (`redirect`). The page the redirect named was never the one the search returned.
+2. **What it costs.**
+   - A lookup is two requests, the availability check and the read of the copy, so it costs two steps of the run's budget.
+   - At most `[research] archive_per_run` lookups per run (default 3).
+   - A host that 098 §20.3 R1 has stopped is still eligible, within the same cap. The lookup goes to the archive, not to the host.
+3. **What is sent, and what is not.**
+   - **Only the address is sent:** the archive endpoint receives the address, which a search provider or the trusted list supplied. No query, page text, claim or model text goes with it.
+   - **No lookup for a private session:** under the private-read mark (§15), no lookup is made.
+   - **No lookup for a private address:** an address that contains a workspace private identifier (§2 item 7, the query guard) is not looked up.
+   - **No lookup for a private library entry:** an address that matches a private library source is not looked up. This is the same guard `add_archived_copy` applies.
+   - **Checked when sent, not when queued.** Every guard runs again just before each of the two requests: the private-read mark, private identifiers (including percent-encoded forms) and the private-source match. If any of them cannot be read, nothing is sent.
+   - **One fixed destination, no redirects.** Both requests go to the configured endpoint and follow no redirect, on either leg. A replay address the archive supplies is ignored, and the copy is read from the address Delphi builds from the original address and the snapshot's timestamp.
+   - **A mismatched copy is rejected.** If the copy's original address or timestamp does not match what was asked for, the copy is dropped and recorded as `archive_mismatch`. This checks which capture was read, not whether it is authentic: a planted capture can still be a real one, which is why item 4 keeps the copy's claims noted.
+4. **What the copy is.**
+   - **How it is read:** a copy the archive returns is read like a fetched page, with provenance `archive:<endpoint host>`. The source records the original address and the snapshot's date (`archived_copy`, as an operator-run lookup records it).
+   - **Trust:** it follows the rule an operator-run copy already follows. An archived copy **adds no origin and no trusted source** to any claim. Its claims are kept as **noted**, and they read "checked against an archived copy". A claim that rests only on a copy cannot become corroborated from that copy.
+   - **Freshness:** each claim's freshness shows the snapshot date, not the day of the run.
+5. **What the status says.** The run's status gains `archived`, a list of `{url, snapshot}`, and its tail shows "scout archive copy". An archive that has no copy is recorded with the fixed word `archive_none`. An archive that fails is recorded as `archive_failed`, with no provider text.
+6. **Not in this section.**
+   - Looking up an address the run never fetched.
+   - Following links inside an archived copy (098 §7.5 item 7b stays off).
+   - Any change to the operator-run lookup.
+   - Archives other than the one configured endpoint.
+
+**Acceptance criteria.**
+
+- **A1.** With `archive_fallback` on, a run whose fetch of a search-result address returns 403 asks the endpoint once for that exact address. It reads the copy, keeps its claims as noted with the snapshot date, and spends two steps on the lookup.
+- **A2.** With the switch off, or under the private-read mark, nothing is sent. An address holding a private identifier is not sent either.
+- **A3.** An address that no search returned, and that is not on the trusted list, is never looked up.
+- **A4.** A fourth eligible failure in one run makes no lookup, with the default cap of 3.
+- **A5.** A redirect failure makes no lookup.
+- **A6.** An archive with no copy records `archive_none`. An archive that fails records `archive_failed`. Neither records provider text.
+- **A7.** A copy adds no origin and no trusted source to any claim, even when the original host is on the trusted list. Its claims read "checked against an archived copy".
+- **A8.** Zero outbound requests for each of these:
+  - an address with a query string or userinfo;
+  - an address on a trusted host that no search returned;
+  - a lookup queued before the private-read mark was set and sent after it;
+  - an identifier in a percent-encoded form;
+  - a privacy state that cannot be read.
+- **A9.** A redirect on either leg, to the same host or another, is refused. A copy whose original address or timestamp differs is dropped as `archive_mismatch`. The cap of 3 holds across retries and across the existing gone-page path. Neither the status nor the error log holds a raw URL or the provider's text.
+
+**Slice.**
+- **119-A18-S1:** the lookup in the run, the cap, the guards, the status field and the tail word. About 4-6 h.
+- It builds after 098-A1 S1 (PR #1016), whose per-host stop it reads.
+- Measure: re-run the day-1 question with the switch on, after 098-A1 S1's own measure, so each change shows separately.
+
+**Decisions for the operator.**
+- **OD-A. The cap per run.** Recommended: 3. Alternative: tie it to depth: 2, 4 and 8 for quick, survey and deep.
+- **OD-B. Is a 404 or 410 included?** Recommended: yes, since a page that is gone is as unread as a blocked one. Alternative: blocks only.
+- **OD-C. Should setup turn the switch on?** Recommended: setup offers it as §4 already does, with no change. Alternative: on by default whenever an archive endpoint is configured.
+
+**Review.** A second-family read (`ask_family` `t_0009`, 2026-12-05, gpt-6.2-sol, on the full text of this section) found no P0. Its P1s are folded in above:
+
+- the lookup is a separate disclosure, so no address with a query string or userinfo is looked up, and only one a search returned is;
+- every privacy guard runs when the request is sent, and nothing is sent when the privacy state cannot be read;
+- both requests are pinned, follow no redirect, and the capture is checked against the request;
+- the acceptance criteria are observable (A8, A9).

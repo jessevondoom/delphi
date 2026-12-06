@@ -655,8 +655,11 @@ pub fn run(ui: &mut dyn Ui, env: &dyn Env, o: &Opts) -> Result<Outcome> {
         return Ok(Outcome::default());
     }
 
-    let cfg_path = ws_dir.join("config.toml");
-    let mut doc: DocumentMut = std::fs::read_to_string(&cfg_path)?.parse().map_err(|e| anyhow!("config.toml is not valid TOML: {}", e))?;
+    // `specs/058` §23.2 R6 (A11 S3 follow-up): the questions and logins below take minutes, so no lock is held while they run. The
+    // file is read here (a symbolic link refused), and at the end only what setup changed is merged, under the registry locks, into
+    // the file as it is then: a relink or another writer in between keeps its change.
+    let base: DocumentMut = delphi_core::registry_lock::read_config(&ws_dir.join("config.toml")).map_err(|e| anyhow!(e))?.parse().map_err(|e| anyhow!("config.toml is not valid TOML: {}", e))?;
+    let mut doc = base.clone();
     let mut added: Vec<String> = Vec::new();
 
     ui.say("\nHow do you want to reach models?");
@@ -692,7 +695,7 @@ pub fn run(ui: &mut dyn Ui, env: &dyn Env, o: &Opts) -> Result<Outcome> {
         }
     }
     if let Some(e) = late {
-        std::fs::write(&cfg_path, doc.to_string())?;
+        home::merge_changes(&ws_dir, &base, &doc)?;
         ui.say(&format!("\nStopped: {}\nWhat was set up before that is saved ({}), but not yet ratified: run `delphi setup` again to continue.", e, if added.is_empty() { "nothing".to_string() } else { added.join(", ") }));
         return Err(e);
     }
@@ -713,7 +716,7 @@ pub fn run(ui: &mut dyn Ui, env: &dyn Env, o: &Opts) -> Result<Outcome> {
     // `[exec]` is one of the ratified access blocks (`lock::ACCESS_KEYS`): these defaults are shown in the diff
     // below and are inactive until the operator ratifies them.
     exec_defaults(&mut doc, &kind);
-    std::fs::write(&cfg_path, doc.to_string())?;
+    home::merge_changes(&ws_dir, &base, &doc)?;
     if added.is_empty() && !has_claude && !has_gemini {
         ui.say("\nNothing to connect yet. Sign in to Claude Code (`claude auth login`), install agy, or run `delphi setup` again and choose a key.");
     }
@@ -880,6 +883,9 @@ mod tests {
         }
     }
 
+    /// Run once when setup says the text: something another command does while setup is asking.
+    type OnSay = (&'static str, Box<dyn FnOnce()>);
+
     #[derive(Default)]
     struct Script {
         yes: VecDeque<bool>,
@@ -888,11 +894,15 @@ mod tests {
         said: Vec<String>,
         opened: Vec<String>,
         asked: Vec<String>,
+        on_say: Option<OnSay>,
     }
 
     impl Ui for Script {
         fn say(&mut self, t: &str) {
             self.said.push(t.to_string());
+            if self.on_say.as_ref().is_some_and(|(at, _)| t.contains(at)) {
+                (self.on_say.take().unwrap().1)();
+            }
         }
         fn yes_no(&mut self, q: &str, default: bool) -> bool {
             self.asked.push(q.to_string());
@@ -938,8 +948,16 @@ mod tests {
         Opts { home: t.join("home"), cwd: proj.to_path_buf(), workspace: None, yes: false, check: false }
     }
 
+    /// The one workspace setup made or used under `t/home`. `workspaces/` also holds the registry lock (`.projects.lock`, `specs/058`
+    /// §23.2 R6) once a write has taken it, so the workspace is the one directory there, not the first entry of any kind.
+    fn ws_of(t: &Path) -> PathBuf {
+        let dirs: Vec<PathBuf> = std::fs::read_dir(t.join("home/workspaces")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_dir()).collect();
+        assert_eq!(dirs.len(), 1, "{dirs:?}");
+        dirs.into_iter().next().unwrap()
+    }
+
     fn config(t: &Path) -> String {
-        let ws = std::fs::read_dir(t.join("home/workspaces")).unwrap().next().unwrap().unwrap().path();
+        let ws = ws_of(t);
         std::fs::read_to_string(ws.join("config.toml")).unwrap()
     }
 
@@ -1066,11 +1084,60 @@ mod tests {
         assert!(cfg.contains("# DELPHI WORKSPACE CONFIGURATION TEMPLATE"), "the operator's comments survive the edit");
         assert!(env.stored.borrow().is_empty(), "subscriptions need no secret");
         // The access change really is ratified: the daemon's effective config sees the endpoints.
-        let ws = t.path().join("home/workspaces").read_dir().unwrap().next().unwrap().unwrap().path();
+        let ws = ws_of(t.path());
         let (eff, _) = delphi_engine::boot::effective_config(&ws, &cfg).unwrap();
         assert!(eff.contains("claude-sub") && eff.contains("agy-sub"));
         // Nothing was written into the project.
         assert!(!proj.join(".delphi").exists());
+    }
+
+    /// specs/058 A11 (§23.2 R6, the S3 follow-up to S2's red-team P3): setup holds no lock while it asks; a relink that rewrites the
+    /// project list between setup's read and its write keeps its list, and setup's own endpoints still land.
+    #[test]
+    fn a_relink_while_setup_asks_keeps_the_project_list() {
+        let t = tempfile::tempdir().unwrap();
+        let proj = project(t.path(), true);
+        let ws = home::init(&InitOptions { home: t.path().join("home"), workspace: "default".into(), projects: vec![], theme: "greek".into() }).unwrap().dir;
+        let relinked = t.path().join("moved/p").display().to_string();
+        let relink: Box<dyn FnOnce()> = Box::new({
+            let (ws, relinked) = (ws.clone(), relinked.clone());
+            move || {
+                delphi_core::registry_lock::update_config(&ws, |text| {
+                    let mut doc: DocumentMut = text.parse().unwrap();
+                    let mut list = toml_edit::Array::new();
+                    list.push(relinked.as_str());
+                    doc["workspace"]["projects"] = value(list);
+                    Ok(doc.to_string())
+                })
+                .expect("the relink is not blocked by setup's questions");
+            }
+        });
+        let mut ui = Script { on_say: Some(("How do you want to reach models?", relink)), ..Default::default() };
+        let out = run(&mut ui, &machine(true, true, false), &opts(t.path(), &proj)).unwrap();
+        assert!(ui.on_say.is_none(), "the relink ran while setup was asking");
+        assert_eq!(out.added, ["claude-sub"]);
+        let cfg = std::fs::read_to_string(ws.join("config.toml")).unwrap();
+        let parsed = delphi_adapter::config::Config::parse(&cfg).expect("valid");
+        assert!(parsed.is_allowed("claude-sub"), "{cfg}");
+        let v: toml::Value = toml::from_str(&cfg).unwrap();
+        assert_eq!(v["workspace"]["projects"].as_array().unwrap().iter().filter_map(|p| p.as_str()).collect::<Vec<_>>(), [relinked.as_str()], "{cfg}");
+        assert!(cfg.contains("# DELPHI WORKSPACE CONFIGURATION TEMPLATE"), "the operator's comments survive the merge");
+    }
+
+    /// specs/058 A11 (the S3 follow-up): setup refuses a symbolic-linked `config.toml`, as the other writers do, and writes nothing
+    /// through it.
+    #[test]
+    fn setup_refuses_a_linked_config() {
+        let t = tempfile::tempdir().unwrap();
+        let proj = project(t.path(), true);
+        let ws = home::init(&InitOptions { home: t.path().join("home"), workspace: "default".into(), projects: vec![], theme: "greek".into() }).unwrap().dir;
+        let target = t.path().join("elsewhere.toml");
+        std::fs::rename(ws.join("config.toml"), &target).unwrap();
+        std::os::unix::fs::symlink(&target, ws.join("config.toml")).unwrap();
+        let before = std::fs::read(&target).unwrap();
+        let e = run(&mut Script::default(), &machine(true, true, false), &opts(t.path(), &proj)).unwrap_err();
+        assert!(format!("{e:#}").contains("symbolic link"), "{e:#}");
+        assert_eq!(std::fs::read(&target).unwrap(), before, "the link's target is untouched");
     }
 
     #[test]
@@ -1255,7 +1322,7 @@ mod tests {
         ui.yes = VecDeque::from([true, true, false, false, false, true, false]);
         let out = run(&mut ui, &env, &o).unwrap();
         assert!(!out.ratified);
-        let ws = t.path().join("home/workspaces").read_dir().unwrap().next().unwrap().unwrap().path();
+        let ws = ws_of(t.path());
         let (eff, notices) = delphi_engine::boot::effective_config(&ws, &config(t.path())).unwrap();
         assert!(!eff.contains("claude-sub"), "an unratified endpoint is not active");
         assert!(notices.iter().any(|n| n.contains("ratif")));

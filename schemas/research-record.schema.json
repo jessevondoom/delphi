@@ -139,7 +139,7 @@
         "properties": {
           "run": { "$ref": "#/$defs/run_id" },
           "url": { "type": "string", "maxLength": 300 },
-          "reason": { "enum": ["not_fetchable", "refused", "fetch_failed", "capture_failed", "weak_source", "excluded_source"] }
+          "reason": { "enum": ["not_fetchable", "refused", "fetch_failed", "skipped_after_host_failure", "capture_failed", "weak_source", "excluded_source"] }
         },
         "additionalProperties": false
       }

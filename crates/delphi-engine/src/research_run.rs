@@ -23,7 +23,7 @@ use delphi_core::knowledge_status::{raise_for_tags, tier_detail, tier_params, St
 use delphi_core::redact::Redactor;
 use delphi_core::research::{capture_policy, claim_status, ClaimState, Depth};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
 
@@ -1092,6 +1092,52 @@ struct State {
     yields: Vec<PageYield>,
     /// What stopped a result short of a claim, counted as the run goes: read only when the run ends with none (`specs/124` S11).
     tally: Tally,
+    /// Hosts whose fetches failed in this run, and the ones the run stopped fetching from (`specs/098` §20.3 R1). Run-local.
+    hosts: HostFailures,
+}
+
+/// How a run reacts to a host that refuses its fetches (`specs/098` §20.3 R1). A failure that says the whole host refuses (HTTP 429,
+/// a bot challenge, a redirect to another host) stops the run fetching from that host at once. A path-specific refusal (HTTP 401
+/// or 403) allows one more distinct page from the host before it stops. Any other failure (a 404, a timeout, a page that is not
+/// text) says nothing about the host. Nothing here is remembered after the run.
+#[derive(Debug, Default)]
+struct HostFailures {
+    strikes: HashMap<String, u8>,
+    stopped: HashMap<String, String>,
+}
+
+impl HostFailures {
+    /// Whether the run no longer fetches from `host`.
+    fn is_stopped(&self, host: &str) -> bool {
+        self.stopped.contains_key(host)
+    }
+
+    /// Count one failed fetch from `host`, given the fixed word for why (`research_empty::fetch_word`). Returns the word when this
+    /// failure is the one that stops the host.
+    fn failed(&mut self, host: &str, word: &str) -> Option<String> {
+        if self.stopped.contains_key(host) {
+            return None;
+        }
+        let stop = match word {
+            "http_429" | "cloaked" | "redirect" => true,
+            "http_401" | "http_403" => {
+                let n = self.strikes.entry(host.to_string()).or_insert(0);
+                *n += 1;
+                *n >= 2
+            }
+            _ => false,
+        };
+        stop.then(|| {
+            self.stopped.insert(host.to_string(), word.to_string());
+            word.to_string()
+        })
+    }
+}
+
+/// The host a result's address names, as the run compares hosts: lower case, without a trailing dot. `None` for an address that
+/// names none (the fetcher refuses those anyway).
+fn host_key(url: &str) -> Option<String> {
+    crate::verify_source::host_of(url).map(|h| h.trim_end_matches('.').to_ascii_lowercase()).filter(|h| !h.is_empty())
 }
 
 /// One page the run kept as a source: the search-log line whose query led to it, its address, whether its source is private, and
@@ -1372,6 +1418,20 @@ async fn read_row(ctx: &JobCtx, deps: &Deps<'_>, question: &str, st: &mut State,
             (Page { url: row.url.clone(), text: h.text }, Some(h.source_id))
         }
         None => {
+            // A host that refused an earlier fetch of this run is not asked again: its results are kept as leads, with no fetch and
+            // no step (`specs/098` §20.3 R1).
+            let host = host_key(&row.url);
+            if host.as_deref().is_some_and(|h| st.hosts.is_stopped(h)) {
+                st.tally.host_skipped += 1;
+                note(deps, |r| r.refused(&row.url, "skipped_after_host_failure"));
+                if main && !from_trusted_host && deps.library.note_lead(row).is_ok() {
+                    st.cov.leads += 1;
+                    st.log.kept(li);
+                } else {
+                    st.log.dropped(li, "host_skipped", 1);
+                }
+                return false;
+            }
             if let Err(e) = ctx.egress("scout", Egress::Fetch, &row.url) {
                 if e.contains("budget") {
                     st.spent = true;
@@ -1390,11 +1450,17 @@ async fn read_row(ctx: &JobCtx, deps: &Deps<'_>, question: &str, st: &mut State,
                     let _ = deps.library.page_gone(&row.url, &e).await;
                     // Why the fetch failed, as one fixed word: a run that ends with no claim reports it (`specs/124` S11).
                     st.tally.fetch_failed(from_trusted_host, &e);
+                    if let Some(h) = host.as_deref() {
+                        if let Some(why) = st.hosts.failed(h, &crate::research_empty::fetch_word(&e)) {
+                            ctx.host_skipped(h, &why);
+                        }
+                    }
                     None
                 }
             };
             let Some(page) = page else {
-                ctx.refused(&row.url);
+                // A fetch that went out and failed is `fetch_failed` in the status, never `refused` (`specs/098` §20.3 R2).
+                ctx.fetch_failed(&row.url);
                 note(deps, |r| r.refused(&row.url, "fetch_failed"));
                 if main && !from_trusted_host && deps.library.note_lead(row).is_ok() {
                     st.cov.leads += 1;
@@ -1543,7 +1609,7 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
             }
         }
     };
-    let mut st = State { set: ClaimSet::new(deps.library.known_fingerprints()), seen: Seen::default(), claims: Vec::new(), read: Vec::new(), library_claims: Vec::new(), pages_read: 0, trusted_kept: 0, cov: Rungs::default(), log: SearchLog::new(), last_provider: None, spent: false, retrieved: day(), from_library: Vec::new(), subs, found_again: Vec::new(), yields: Vec::new(), tally };
+    let mut st = State { set: ClaimSet::new(deps.library.known_fingerprints()), seen: Seen::default(), claims: Vec::new(), read: Vec::new(), library_claims: Vec::new(), pages_read: 0, trusted_kept: 0, cov: Rungs::default(), log: SearchLog::new(), last_provider: None, spent: false, retrieved: day(), from_library: Vec::new(), subs, found_again: Vec::new(), yields: Vec::new(), tally, hosts: HostFailures::default() };
     // The search log (`specs/101` §3): the host's declared searches first (they happened before the request), then every search the
     // daemon runs. It only records; no branch below reads it.
     for h in deps.host_searches {
@@ -1909,6 +1975,8 @@ mod tests {
         pages: HashMap<String, String>,
         /// Addresses the fetcher reaches and finds gone (`http status 404`).
         gone: BTreeSet<String>,
+        /// Addresses the fetcher reaches and gets this error for, as `LiveWeb::fetch` words it (`http status 403`, `cloaked`, ...).
+        errs: HashMap<String, &'static str>,
         trusted: Vec<&'static str>,
         searched: Mutex<Vec<String>>,
         /// URLs `fetch` was called with.
@@ -1949,12 +2017,15 @@ mod tests {
         }
         /// The fake reaches any URL it holds a page for, trusted or not; a row with no page is one the fetcher will not reach.
         fn can_fetch(&self, url: &str) -> bool {
-            self.pages.contains_key(url) || self.gone.contains(url)
+            self.pages.contains_key(url) || self.gone.contains(url) || self.errs.contains_key(url)
         }
         fn fetch(&self, url: &str) -> Result<Page, String> {
             self.fetched.lock().unwrap().push(url.to_string());
             if self.gone.contains(url) {
                 return Err("http status 404".to_string());
+            }
+            if let Some(e) = self.errs.get(url) {
+                return Err(e.to_string());
             }
             self.pages.get(url).map(|t| Page { url: url.into(), text: t.clone() }).ok_or_else(|| "off list".to_string())
         }
@@ -2475,6 +2546,75 @@ mod tests {
         let c = ctx(Depth::Survey);
         run_research(&c, "does aspirin reduce fever", Depth::Survey, &f.deps()).await.unwrap();
         assert_eq!(*f.lib.gone.lock().unwrap(), [("https://who.int/gone".to_string(), "http status 404".to_string())]);
+    }
+
+    /// `specs/098` §20.3 R1 and R2, acceptance criterion 3: a host that refuses the whole run (HTTP 429) costs one step. Its other
+    /// results are kept as leads with no fetch and no step, the status names the host, and the failed fetch is `fetch_failed`,
+    /// never `refused`.
+    #[tokio::test]
+    async fn a_host_that_refuses_once_with_429_costs_one_step_and_its_other_results_become_leads() {
+        let mut f = Fixture::new(Verdict::Inconclusive);
+        f.web.rows = vec![row("https://who.int/a"), row("https://pub.example/one"), row("https://pub.example/two"), row("https://PUB.example./three")];
+        f.web.pages = HashMap::from([("https://who.int/a".to_string(), "who text".to_string())]);
+        f.web.errs = HashMap::from([
+            ("https://pub.example/one".to_string(), "http status 429"),
+            ("https://pub.example/two".to_string(), "http status 429"),
+            ("https://PUB.example./three".to_string(), "http status 429"),
+        ]);
+        let c = ctx(Depth::Survey);
+        let (_, v) = value(run_research(&c, "does aspirin reduce fever", Depth::Survey, &f.deps()).await.unwrap());
+        let fetched = f.web.fetched.lock().unwrap().clone();
+        assert_eq!(fetched.iter().filter(|u| u.to_ascii_lowercase().contains("pub.example")).count(), 1, "one fetch for the host: {fetched:?}");
+        let searched = f.web.searched.lock().unwrap().len();
+        assert_eq!(c.steps() as usize, searched + fetched.len(), "a step per search and per fetch; none for a skipped result");
+        let leads = f.lib.leads.lock().unwrap().clone();
+        assert!(leads.contains(&"https://pub.example/two".to_string()) && leads.contains(&"https://PUB.example./three".to_string()), "{leads:?}");
+        let (failed, skipped, refused) = c.failed_skipped_refused();
+        assert_eq!(skipped, [("pub.example".to_string(), "http_429".to_string())]);
+        assert_eq!(failed, ["https://pub.example/one"]);
+        assert!(!refused.iter().any(|u| u.contains("pub.example")), "a failed fetch is not refused: {refused:?}");
+        let told = f.record.as_ref().map(|r| r.0.lock().unwrap().clone()).unwrap_or_default();
+        assert!(told.is_empty() || told.contains(&"refused https://pub.example/two skipped_after_host_failure".to_string()), "{told:?}");
+        assert_balanced(&v);
+    }
+
+    /// `specs/098` §20.3 R1: a path-specific refusal (HTTP 403) allows one more distinct page from the host before the run stops
+    /// asking it. A failure that says nothing about the host (a 404) stops nothing.
+    #[tokio::test]
+    async fn a_host_that_refuses_with_403_gets_one_more_try_and_a_404_stops_nothing() {
+        let mut f = Fixture::new(Verdict::Inconclusive);
+        f.web.rows = vec![row("https://pub.example/one"), row("https://pub.example/two"), row("https://pub.example/three"), row("https://gone.example/a"), row("https://gone.example/b")];
+        f.web.errs = HashMap::from([
+            ("https://pub.example/one".to_string(), "http status 403"),
+            ("https://pub.example/two".to_string(), "http status 403"),
+            ("https://pub.example/three".to_string(), "http status 403"),
+            ("https://gone.example/a".to_string(), "http status 404"),
+            ("https://gone.example/b".to_string(), "http status 404"),
+        ]);
+        let c = ctx(Depth::Survey);
+        run_research(&c, "does aspirin reduce fever", Depth::Survey, &f.deps()).await.unwrap();
+        let fetched = f.web.fetched.lock().unwrap().clone();
+        assert_eq!(fetched.iter().filter(|u| u.contains("pub.example")).count(), 2, "two tries, then stopped: {fetched:?}");
+        assert_eq!(fetched.iter().filter(|u| u.contains("gone.example")).count(), 2, "a 404 says nothing about the host: {fetched:?}");
+        assert_eq!(c.failed_skipped_refused().1, [("pub.example".to_string(), "http_403".to_string())]);
+    }
+
+    #[test]
+    fn host_failures_stop_a_host_for_whole_host_words_at_once_and_for_401_or_403_on_the_second() {
+        let mut h = HostFailures::default();
+        for word in ["http_429", "cloaked", "redirect"] {
+            assert_eq!(h.failed(word, word), Some(word.to_string()), "{word}");
+            assert!(h.is_stopped(word));
+        }
+        assert_eq!(h.failed("a.example", "http_403"), None);
+        assert_eq!(h.failed("a.example", "http_401"), Some("http_401".to_string()));
+        assert_eq!(h.failed("a.example", "http_429"), None, "a stopped host is reported once");
+        for word in ["http_404", "network", "not_text", "too_large", "other"] {
+            assert_eq!(h.failed("b.example", word), None, "{word}");
+        }
+        assert!(!h.is_stopped("b.example"));
+        assert_eq!(host_key("https://Example.COM./x?q=1"), Some("example.com".to_string()));
+        assert_eq!(host_key("not a url"), None);
     }
 
     /// `specs/119` §6 item 1: each claim carries its sources' real licence and capture level (`unknown` when the library cannot say),

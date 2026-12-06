@@ -2641,14 +2641,16 @@ mod tests {
         assert!(never.findings.iter().any(|f| f.location == "native sandbox" && f.message.contains("claude, agy")), "{:?}", never.findings);
     }
 
-    /// `specs/138a` red-team P2 item 3: a key holding `answer` or `control` while the carrier sandbox is not proven is a warning naming it;
-    /// keys holding neither, or no keys, say nothing.
+    /// `specs/138a` red-team P2 item 3: a key holding `answer` or `control` while the carrier sandbox does not guard the key is a warning
+    /// naming it; keys holding neither, or no keys, say nothing. Since the proof (2026-12-05) a Claude seat with its sandbox on guards the
+    /// key on macOS and Linux, so the warning needs a carrier that does not: here Claude's sandbox switched off.
     #[test]
     fn spec_138a_doctor_warns_of_an_acting_app_key_while_the_carrier_sandbox_is_not_proven() {
         let t = tempfile::tempdir().unwrap();
         let store = delphi_core::app_keys::KeyStore::at(t.path());
         let key = |name: &str, grants: &[&str]| delphi_core::app_keys::AppKey { name: name.into(), public_key: "ab".repeat(32), paired_at: "2026-12-01T00:00:00.000Z".into(), last_used: "2026-12-01T00:00:00.000Z".into(), app_version: String::new(), grants: grants.iter().map(|g| g.to_string()).collect(), update_auto: false };
-        let cfg = "[[endpoints]]\nid=\"c\"\nfamily=\"claude\"\npath=\"harness\"\nharness=\"claude\"\ncredential=\"harness-login\"\n";
+        let guarded = "[[endpoints]]\nid=\"c\"\nfamily=\"claude\"\npath=\"harness\"\nharness=\"claude\"\ncredential=\"harness-login\"\n";
+        let cfg = &format!("{guarded}[harness.claude]\nnative_sandbox = \"never\"\n");
         let mut r = Report::default();
         check_app_key_grants(t.path(), cfg, &mut r);
         assert!(r.findings.is_empty(), "no keys, no line");
@@ -2657,6 +2659,11 @@ mod tests {
         check_app_key_grants(t.path(), cfg, &mut r);
         assert_eq!(r.findings.len(), 1, "{:?}", r.findings);
         assert!(r.findings[0].level == Level::Warn && r.findings[0].message.contains("app-00000b") && !r.findings[0].message.contains("app-00000a"), "{:?}", r.findings);
+        // The proved carrier, its sandbox on: no warning where Claude Code's sandbox runs.
+        let mut r = Report::default();
+        check_app_key_grants(t.path(), guarded, &mut r);
+        let on_platform = cfg!(target_os = "macos") || cfg!(target_os = "linux");
+        assert_eq!(r.findings.is_empty(), on_platform, "{:?}", r.findings);
     }
 
     /// specs/132 AC-12: doctor reads the conformance record for the installed CLI version only; a moved CLI is an unprobed version.

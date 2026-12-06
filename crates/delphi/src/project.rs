@@ -358,26 +358,29 @@ fn private(home_dir: &Path, cwd: &Path, explicit: Option<String>, name: &str, wo
 }
 
 fn scope(home_dir: &Path, cwd: &Path, explicit: Option<String>) -> Result<()> {
-    let Some(ws) = workspace_for_inspection(home_dir, cwd, explicit)? else {
+    let found = workspace_for_inspection(home_dir, cwd, explicit)?;
+    // `specs/058` §23.2 R4, §23.3.3: a held folder is said first, with the operator's line (paths included) naming the fix, also
+    // when the folder's workspace (the default one) is not initialized: the marker is judged against every workspace's registry.
+    let default = named_workspace(home_dir, crate::start::DEFAULT_WORKSPACE);
+    let probe = found.as_ref().unwrap_or(&default);
+    if let Some(held) = delphi_engine::scope::resolve(&probe.dir, cwd).held {
+        println!(
+            "Workspace: {}\nHome: {}\nProject: none (held: {})\nMarker: {}\n{}\nDelphi uses the home layer here, read-only, until the project's registration matches this folder.",
+            if found.is_some() { probe.name.clone() } else { format!("{} (not initialized)", probe.name) },
+            home_dir.display(),
+            held.kind.as_str(),
+            held.marker_dir.join(".delphi-project").display(),
+            delphi_engine::scope::operator_line(&probe.dir, &held)
+        );
+        return Ok(());
+    }
+    let Some(ws) = found else {
         println!(
             "Home: {}\nProject: default (workspace not initialized)",
             home_dir.display()
         );
         return Ok(());
     };
-    // `specs/058` §23.2 R4: a held folder is said first, with the operator's detail (paths included). S1's wording names no command;
-    // the line naming `delphi relink` comes with A11-S3, after the command exists.
-    if let Some(held) = delphi_engine::scope::resolve(&ws.dir, cwd).held {
-        println!(
-            "Workspace: {}\nHome: {}\nProject: none (held: {})\nMarker: {}\n{}\nDelphi uses the home layer here, read-only, until the project's registration matches this folder.",
-            ws.name,
-            home_dir.display(),
-            held.kind.as_str(),
-            held.marker_dir.join(".delphi-project").display(),
-            held.why
-        );
-        return Ok(());
-    }
     match active_record(&ws, cwd)? {
         Some(record) => {
             println!(

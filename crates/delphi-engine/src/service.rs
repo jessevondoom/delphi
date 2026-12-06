@@ -8046,7 +8046,9 @@ mod tests {
                 continue;
             }
             assert_eq!(*code, Some(code::FORBIDDEN), "{session} {method}: {message}");
-            assert!(message.ends_with("ask the operator") && !message.contains('/') && !message.contains("nalpha") && !message.contains("relink"), "{session} {method}: {message}");
+            // specs/058 A11 AC-24: since S3 the Moved line names `delphi relink` as the operator's to run; still no path, no private name.
+            let ask = message.ends_with("ask the operator") || message.ends_with("ask the operator to run `delphi relink` in this folder");
+            assert!(ask && !message.contains('/') && !message.contains("nalpha"), "{session} {method}: {message}");
         }
         assert!(refused.iter().any(|(s, _, _, m)| *s == "a11nested0000001" && m.contains("a copy of a project registered elsewhere")));
         let after = tree(&watched);
@@ -14603,6 +14605,9 @@ mod tests {
         let f = setup(vec![], 5.0, |_| {});
         let claim = library_with_a_claim(&f);
         let s = serve_app(&f).await;
+        // `specs/138a` §2.1 item 1: terminal pairing adds `answer` and `control` where the carrier sandbox guards the key (proved
+        // 2026-12-05), so what the key holds is what this configuration earns, read as the daemon reads it.
+        let grants = json!(delphi_core::app_keys::terminal_pairing_grants(crate::native_sandbox::guards_the_app_key(&f.engine.cfg.get())));
         let (sock, app_sock, token, instance, c) = (s.sock.clone(), s.app_sock.clone(), s.console.clone(), s.instance.clone(), claim.clone());
         let (name, request) = blocking(move || {
             let socket = app_sock.to_string_lossy().into_owned();
@@ -14617,12 +14622,12 @@ mod tests {
             let (mut first, nonce) = knock(&app_sock).unwrap();
             let paired = first.call("app.pair", json!({"ticket": ticket["ticket"], "public_key": sign(&seed, &nonce).0, "app_version": "0.1.0"})).unwrap();
             let name = paired["name"].as_str().unwrap().to_string();
-            assert_eq!(paired["grants"], json!(["read", "request"]), "AC-1: the key holds read and request");
+            assert_eq!(paired["grants"], grants, "AC-1: the key holds read and request (and 138a's two where the carrier guards the key)");
             drop(first);
             // The app, started again from the Finder: no ticket, the key alone.
             let (mut app, nonce) = knock(&app_sock).unwrap();
             let recorded_hello = json!({"name": name, "signature": sign(&seed, &nonce).1, "protocol_version": 1});
-            assert_eq!(app.call("app.hello", recorded_hello.clone()).unwrap()["grants"], json!(["read", "request"]));
+            assert_eq!(app.call("app.hello", recorded_hello.clone()).unwrap()["grants"], grants);
             app.call("events.subscribe", json!({})).unwrap();
             // It asks, and the record of the request arrives on its own session, as every event does.
             let asked = app.call("app.page_dispute", json!({"claim": c, "note": "not twice everywhere"})).unwrap();

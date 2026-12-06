@@ -1,5 +1,5 @@
 # Delphi agent pack: orchestrator
-- pack_hash: e55ec520ab20f04ba1cdd2495770aafa
+- pack_hash: a59fa7b88bef3a4a703849eadc73629e
 - delphi_version: {version}
 - locus: either
 - search_use: explore (the default `use` of search_kb and kb_retrieve while this role is adopted; a call's own `use` wins)
@@ -114,3 +114,4 @@ Use your host's own tool for each. If your host has none, say so and go on witho
 - contradiction-pruning
 - lesson-promotion
 - delphi-attribution
+- cross-session-coordination

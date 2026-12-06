@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 pub const NO_SCOUT_MODEL: &str = "no model is available for the scout right now";
 
 /// Every word `empty.reason` and `empty.causes[].reason` can be, from the step nearest a claim to the one furthest from it.
-pub const REASONS: [&str; 22] = [
+pub const REASONS: [&str; 23] = [
     "claims_not_stored",
     "no_model_seat",
     "scout_call_failed",
@@ -21,6 +21,7 @@ pub const REASONS: [&str; 22] = [
     "pages_refused",
     "trusted_fetch_failed",
     "fetch_failed",
+    "host_skipped",
     "leads_unread",
     "not_fetchable",
     "nothing_new",
@@ -58,6 +59,8 @@ pub struct Tally {
     pub fetch_failed: usize,
     pub trusted_fetch_why: BTreeMap<String, usize>,
     pub fetch_why: BTreeMap<String, usize>,
+    /// Results kept as leads without a fetch because their host refused an earlier fetch of this run (`specs/098` §20.3 R1).
+    pub host_skipped: usize,
     /// Results the fetcher will not reach (not on the trusted list, not returned by a search of this run).
     pub not_fetchable: usize,
     /// Pages a continued run found unchanged since the topic last read them. A repeat inside one run is not counted.
@@ -171,6 +174,7 @@ fn says(c: &Value, t: &Tally, e: &Ended) -> String {
         "pages_refused" => format!("the library kept none of {n} page(s) fetched"),
         "trusted_fetch_failed" => format!("{n} page(s) on the trusted list could not be fetched{}", why_words(&t.trusted_fetch_why)),
         "fetch_failed" => format!("{n} page(s) a search returned could not be fetched{}", why_words(&t.fetch_why)),
+        "host_skipped" => format!("{n} result(s) from a host that refused an earlier fetch of this run were kept as leads, not fetched"),
         "leads_unread" if e.leads_marked => format!("the session is under the private-read mark, so Delphi fetched none of the {n} address(es) the host handed back"),
         "leads_unread" => format!("{n} address(es) the host handed back are not on the trusted list, so Delphi did not fetch them"),
         "not_fetchable" => format!("{n} result(s) are outside what the fetcher reaches and were kept as leads"),
@@ -200,7 +204,7 @@ fn next_for(reason: &str) -> &'static str {
         "scout_call_failed" | "plan_unusable" | "plan_timed_out" => "Rerun the request; if it fails again, read the sources yourself and hand over what you find with record_research.",
         "no_claims_on_pages" => "Ask a narrower question, or read the pages yourself and hand over what you find with record_research.",
         "pages_refused" => "Name other sources, or ask the operator whether these sources belong on the trusted list.",
-        "trusted_fetch_failed" | "fetch_failed" => "Read those pages with your own tool and hand over what you find with record_research, or rerun later.",
+        "trusted_fetch_failed" | "fetch_failed" | "host_skipped" => "Read those pages with your own tool and hand over what you find with record_research, or rerun later.",
         "not_fetchable" => "Read the leads with your own tool and hand over what you find with record_research, or ask the operator to widen the trusted list.",
         "nothing_new" => "Nothing changed since the topic was last read: ask a different question, or continue the topic with a note that narrows it.",
         "budget" => "Rerun at a deeper depth.",
@@ -236,6 +240,7 @@ pub fn empty(t: &Tally, e: &Ended) -> Value {
     count("pages_refused", t.pages_refused);
     count("trusted_fetch_failed", t.trusted_fetch_failed);
     count("fetch_failed", t.fetch_failed);
+    count("host_skipped", t.host_skipped);
     count("leads_unread", e.host_leads);
     count("not_fetchable", t.not_fetchable);
     count("nothing_new", t.nothing_new);
