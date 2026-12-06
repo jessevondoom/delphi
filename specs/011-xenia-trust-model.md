@@ -4,6 +4,7 @@ title: "011: Xenia Trust Model: Identity, Roster, Freshness, Trust Classes & Gat
 author: architect
 timestamp: 2026-10-24T00:00:00Z
 status: approved   # by the operator, 2026-10-24 ("ratify all"); whole document
+approved_by: operator (2026-10-24, "ratify all"; 011-A1 approved 2026-12-06; formal approval 2026-12-06)   # line added on the operator's words, 2026-12-06 - "approve 011 formally and merge 1031"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
