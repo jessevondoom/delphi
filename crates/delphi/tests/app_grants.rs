@@ -42,6 +42,8 @@ const EXPECTED: [(&str, &[&str]); 6] = [
             "memory.roles",
             "memory.role",
             "changes.since",
+            "sources.cards",
+            "sources.blocked",
         ],
     ),
     ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]),
@@ -106,7 +108,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (37, 37));
+    assert_eq!((all.len(), once.len()), (39, 39));
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

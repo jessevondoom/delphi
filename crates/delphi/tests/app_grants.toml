@@ -37,6 +37,9 @@ methods = [
     "memory.roles",
     "memory.role",
     "changes.since",
+    # spec 098 section 20.3 R4 and R6 (slice A1-S3): the open source cards (counts and fixed labels only) and the rejected hosts.
+    "sources.cards",
+    "sources.blocked",
 ]
 
 # The first acting grant (spec 120 section 4.2). Each asks the daemon to start something the operator could start from a
