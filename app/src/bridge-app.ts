@@ -27,6 +27,10 @@ export function appBridge(): Bridge {
     // Spec 138a §2.5 (D2): the claim of the driver seat, `take` only for "Take over"; the instance id and the hello are the bridge's (`src-tauri/src/bridge.rs`).
     drive: (take) => invoke<Conn>('drive', { take }).catch(said),
     approvals: () => invoke<unknown>('approvals').catch(said),
+    // Spec 138b P1: the owed list (`read`) and the private reads (`private`); the bridge names the daemon's method (`src-tauri/src/lib.rs`).
+    owed: () => invoke<unknown>('owed').catch(said),
+    // The mission is the one the window shows; the bridge checks its form and sends nothing else (`src-tauri/src/bridge.rs`, `mission_param`).
+    privy: (read, mission) => invoke<unknown>('private_read', { read, mission: mission || null }).catch(said),
     // The card's ids, the answer and a typed reason; the bridge checks each field's shape (`src-tauri/src/answer.rs`).
     answer: (arg) => invoke<unknown>('answer', { arg }).catch(said),
     // Spec 138b §2.5 H2: the nonce of a drawn item, kept and checked by the bridge (`src-tauri/src/nonce.rs`).

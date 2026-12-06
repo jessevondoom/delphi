@@ -366,7 +366,7 @@ pub enum AppCommand {
 
 /// Every command the app's window can invoke, by name. The registry test fails on a command that is not here, and on a row whose
 /// command is gone.
-pub const APP_COMMANDS: [(&str, AppCommand); 26] = [
+pub const APP_COMMANDS: [(&str, AppCommand); 28] = [
     ("info", AppCommand::NotASink { why: "where the daemon's sockets are, to the window" }),
     ("conn", AppCommand::NotASink { why: "the connection's state, to the window" }),
     ("state", AppCommand::NotASink { why: "a daemon read shown in the window on this machine: the operator's own view (§2.4 item 1)" }),
@@ -383,6 +383,8 @@ pub const APP_COMMANDS: [(&str, AppCommand); 26] = [
     ("drive", AppCommand::NotASink { why: "claims the driver seat on the daemon of this machine (specs/138a §2.5, D2): a signed `app.hello` with an instance id and `take`; no entry text" }),
     ("needs", AppCommand::NotASink { why: "counts of waiting cards across this machine's workspaces, to the window, the Dock badge and the window title: numbers only, no entry text (specs/138a §2.4 item 4)" }),
     ("approvals", AppCommand::NotASink { why: "`approval.list`: the waiting cards, shown in the window on this machine (specs/138a §2.2, §2.4 item 2)" }),
+    ("owed", AppCommand::NotASink { why: "`app.owed_list`: what the operator owes, as kinds, ids, fixed labels, ages and counts, shown in the window on this machine; no body (specs/138b §2.2 P1)" }),
+    ("private_read", AppCommand::NotASink { why: "`history.view` or `app.notes_get`: the operator's own private records, shown in the window on this machine to a key holding `private`; no export, copy, pin or save (specs/138b §2.2 P1)" }),
     ("answer", AppCommand::NotASink { why: "answers a card on the daemon of this machine: the card's ids, the answer and a typed reason only (specs/138a §2.2)" }),
     ("nonce", AppCommand::NotASink { why: "a random nonce for an item the window drew, kept in the app's memory and handed to the window only; reads `approval.list` and sends no entry text (specs/138b §2.5 H2)" }),
     ("guard_rearm", AppCommand::NotASink { why: "voids a drawn item's nonce and hands the window a new one; reads `approval.list` and sends no entry text (specs/138b §2.5 H2)" }),

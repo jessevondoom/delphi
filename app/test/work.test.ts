@@ -5,7 +5,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { inertBridge, type Bridge, type Listener } from '../src/bridge.ts';
 import type { DaemonList, Summary } from '../src/daemons.ts';
-import { Work } from '../src/screens/Work.tsx';
+import { OwedList, Work } from '../src/screens/Work.tsx';
+import { owedRows, owedWhere, shellQuote, UNUSUAL_ID, type OwedRow } from '../src/owed.ts';
 import type { Conn, Envelope, OState } from '../src/types.ts';
 import { badgeFor, canControl, cardsOf, composer, composerMode, elapsedWords, holderWords, interactiveRoles, liveCount, needsFromDaemons, needsLine, needsOf, PROMPT_MAX, seatLine, sinceWords, stopAllConfirm, stopOne, takenBy, titleFor, turnArg, workRows, type SeatActs } from '../src/work.ts';
 
@@ -275,4 +276,60 @@ test('spec 138a AC-5 the seat holder the daemon names renders inert in the compo
   const raw = { kind: 'app', drive: async () => ({ ...controlled, seat: { state: 'held', holder: hostile, since: '' } }) } as unknown as Bridge;
   const got = await inertBridge(raw).drive(false);
   assert.ok(!got.seat!.holder.includes('‮') && got.seat!.holder.includes('\\u{202E}'), got.seat!.holder);
+});
+
+// ── Spec 138b P1 (AC-5): what the operator owes besides the cards. ──────────────────────────────────────────────────────────
+
+const OWED = { mission_id: 'm-1', items: [
+  { kind: 'decision', id: 'raised:rd_001', label: 'decision: release', at: '2026-12-04T11:00:00Z', age_secs: 3600, count: 1 },
+  { kind: 'digest', id: 'digest:2026-12-04', label: 'digest: claim review', at: null, age_secs: null, count: 3 },
+  { kind: 'digest', id: 'accept-all-b1', label: 'digest: vetted claims to accept', at: null, age_secs: null, count: 2 },
+  { kind: 'provisional', id: 'provisional:dec_a', label: 'provisional decision of a build', at: null, age_secs: 90, count: 1 },
+  { kind: 'proposal', id: 'ws:agents/builder/AGENT.md', label: 'proposal: changed', at: null, age_secs: null, count: 1 },
+  { kind: 'rule', id: 'm-1/lp_7', label: 'proposed rule (workspace)', at: null, age_secs: 200_000, count: 1 },
+  { kind: 'notes', id: 'learn', label: 'staged learn notes', at: null, age_secs: null, count: 4 },
+  // Not of the daemon's shape: left out.
+  { kind: 'card', id: 'ap_1', label: 'x' }, { kind: 'rule', id: 7, label: 'x' }, { kind: 'rule', id: 'm-1/x', label: 'x', title: 'a body that must not be drawn', summary: 'nor this' },
+] };
+
+test('spec 138b AC-5 the owed list draws every kind with its label, id, age and count, and where it is acted on', () => {
+  const rows = owedRows(OWED);
+  assert.deepEqual(rows.map((r) => [r.kind, r.id, r.age, r.count]), [
+    ['decision', 'raised:rd_001', '1h', 1], ['digest', 'digest:2026-12-04', '', 3], ['digest', 'accept-all-b1', '', 2], ['provisional', 'provisional:dec_a', '1m', 1],
+    ['proposal', 'ws:agents/builder/AGENT.md', '', 1], ['rule', 'm-1/lp_7', '2d', 1], ['notes', 'learn', '', 4], ['rule', 'm-1/x', '', 1],
+  ]);
+  assert.ok(rows.every((r) => Object.keys(r).join() === 'kind,id,label,age,count'), 'no other field of a row is kept');
+  const html = renderToStaticMarkup(createElement(OwedList, { rows }));
+  assert.ok(!html.includes('a body that must not be drawn') && !html.includes('nor this'));
+  for (const w of ['decision: release', 'digest: claim review', 'digest: vetted claims to accept', 'proposed rule (workspace)', 'staged learn notes']) assert.ok(html.includes(w), w);
+  assert.ok(html.includes("delphi retro show &#x27;m-1/lp_7&#x27;") && html.includes("delphi decisions show &#x27;dec_a&#x27;") && html.includes('delphi learn list'), html);
+  assert.equal(owedWhere(rows[0]!).command, null, 'a raised decision is answered in the app (P2), not by a command');
+  // The badge and the title count the cards only, whatever is owed.
+  assert.equal(badgeFor({ cards: 0, not_checked: 0 }), null);
+  assert.equal(titleFor({ cards: 2, not_checked: 0 }), 'Delphi (2)');
+  // In the Work view, beside the tasks; with nothing owed, nothing is drawn.
+  assert.equal(renderToStaticMarkup(createElement(OwedList, { rows: [] })), '');
+  assert.ok(renderToStaticMarkup(createElement(OwedList, { rows: [], note: 'This daemon must be updated' })).includes('This daemon must be updated'));
+});
+
+test('spec 138b AC-5 a hostile id never reaches a copyable command', () => {
+  const hostile = ['$(rm -rf ~)', 'm-1/lp_1;rm -rf ~', "m-1/lp_1'x", 'm-1/lp_1\nrm -rf ~', 'm-1/`id`', 'm-1/lp 1', '../m-1/lp_1', 'M-1/lp_1', 'm-1/lp_1/x', 'm-1/', '/lp_1', `m-1/${'a'.repeat(65)}`];
+  for (const id of hostile) {
+    for (const kind of ['rule', 'provisional'] as const) {
+      const row: OwedRow = { kind, id: kind === 'provisional' ? `provisional:${id}` : id, label: 'x', age: '', count: 1 };
+      const w = owedWhere(row);
+      assert.equal(w.command, null, `${kind} ${JSON.stringify(id)}`);
+      assert.equal(w.words, UNUSUAL_ID);
+    }
+  }
+  // A proposal's id is never put in a command at all; a decision's or a digest item's neither.
+  for (const kind of ['proposal', 'decision', 'digest', 'notes'] as const) {
+    const w = owedWhere({ kind, id: '$(rm -rf ~)', label: 'x', age: '', count: 1 });
+    assert.ok(!w.command?.includes('rm -rf') && !w.words.includes('rm -rf'), kind);
+  }
+  // An id that passes is single-quoted, and a quote is closed and escaped (never reached by a checked id).
+  assert.equal(owedWhere({ kind: 'rule', id: 'm-1/lp_1.a-b', label: 'x', age: '', count: 1 }).command, "delphi retro show 'm-1/lp_1.a-b'");
+  assert.equal(shellQuote("a'b"), "'a'\\''b'");
+  const html = renderToStaticMarkup(createElement(OwedList, { rows: owedRows({ items: hostile.map((id) => ({ kind: 'rule', id, label: 'proposed rule', count: 1 })) }) }));
+  assert.ok(!html.includes('delphi retro show') && html.includes('(unusual id: copy from `delphi chat`)'), html);
 });
