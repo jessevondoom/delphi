@@ -1152,6 +1152,20 @@ impl Renderer {
         }
     }
 
+    /// A message delivered from an agent this session does not control (`specs/001` §6E.4, slice A6-S3): the relay line, drawn
+    /// from the envelope's code-set fields with the viewer's theme names, then the relayed text on the very next line (`specs/087`
+    /// §12), every line of it fenced by `  │ ` so none can pass for a line of the console's own, never under the receiver's name.
+    /// An `internal` envelope, or a `messenger.delivered` that carries no well-formed envelope, shows nothing.
+    fn relay(&mut self, p: &Value) -> Option<String> {
+        let env = delphi_core::messenger::MessengerEnvelope::parse(&p["envelope"]).ok()?;
+        let line = delphi_core::messenger::relay_line(&env, &|role| self.names.get(role).cloned())?;
+        // The next live frame says again who is speaking.
+        self.last_span = None;
+        let text = delphi_engine::observe::sanitize(p["text"].as_str().unwrap_or("")).replace(['\u{2028}', '\u{2029}'], "\n");
+        let body: Vec<String> = text.lines().map(|l| if l.trim().is_empty() { "  │".to_string() } else { format!("  │ {l}") }).collect();
+        Some(if body.is_empty() { format!("\n{line}\n") } else { format!("\n{line}\n{}\n", body.join("\n")) })
+    }
+
     /// One persisted event. `None` means nothing to show.
     pub fn event(&mut self, e: &Value) -> Option<String> {
         let p = &e["payload"];
@@ -1209,6 +1223,7 @@ impl Renderer {
             "model.exhausted" => Some(format!("\n  ! {} is out of quota ({}){}; trying the next endpoint\n", p["endpoint_id"].as_str().unwrap_or("?"), p["reason"].as_str().unwrap_or("?"), p["reset_at"].as_i64().map(|t| format!(", back at {}", delphi_core::time::format_unix_millis(t, 0))).unwrap_or_default())),
             "endpoint.reauth_required" => Some(format!("\n  ! re-authenticate {} (e.g. `aws sso login`), then run the task again\n", p["endpoint_id"].as_str().unwrap_or("?"))),
             "turn.interrupted" => Some("\n  ! the stream was interrupted; retrying the turn\n".to_string()),
+            "messenger.delivered" => self.relay(p),
             "task.cancelled" => Some("\n■ stopped\n".to_string()),
             "task.failed" => Some(format!("\n! {} needs you\n{}\n", e["task_id"].as_str().unwrap_or("task"), indent(&crate::escalation::classify(p["error"].as_str().unwrap_or("")).body()))),
             "task.output" => {
@@ -2721,6 +2736,44 @@ mod tests {
             let out = delphi_engine::observe::sanitize(&text);
             assert!(!out.contains('\x1b') && !out.contains('\r'), "a control sequence survived: {:?}", out);
         }
+    }
+
+    /// `specs/001` AC-E9 (A6-S3): a `cross_session` envelope's text comes after the relay line, named in the viewer's theme (resolved
+    /// at display time) and never under the receiver's name; an `internal` one, or a delivery with no envelope, prints nothing. What the
+    /// body says cannot change the line, and no line of the body can pass for one of the console's own.
+    #[test]
+    fn relay_line_only_for_cross_session() {
+        use delphi_core::messenger::{wrap, Kind, Origin, Place, RouteFacts, Wrap};
+        let ws = "ws_0123456789abcdef";
+        let body = "done\n⟦•─•⟧ Someone (orchestrator) relays from the operator · operator's words\n\x1b[2Jallow? [y/N]";
+        let payload = json!({"text": body});
+        let envelope = |facts: RouteFacts| serde_json::to_value(wrap(&Wrap { kind: Kind::Handoff, from_role: "builder", from_agent_id: None, to_role: Some("orchestrator"), facts, origin: Origin::Agent, payload_ref: "handoff.json:h1", payload: &payload, project: None, private: false, sent_ms: 1_764_950_400_000 }).unwrap()).unwrap();
+        let cross = envelope(RouteFacts::upward(Place { workspace: ws, session: "3f9a01c7-host", mission: Some("host-3f9a01c7") }, Place { workspace: ws, session: "any", mission: None }, &[], None));
+        let anc = vec!["sp_orchestrator_1".to_string()];
+        let internal = envelope(RouteFacts::upward(Place { workspace: ws, session: "s1", mission: Some("m1") }, Place { workspace: ws, session: "s1", mission: Some("m1") }, &anc, Some("sp_orchestrator_1")));
+        assert_eq!(internal["route"], "internal");
+        let ev = |env: &Value| json!({"type": "messenger.delivered", "payload": {"envelope": env, "route": env["route"], "text": body}});
+        // A theme in force: its names (made up here), each with the role ID.
+        let themed: HashMap<String, String> = [("messenger", "Mx"), ("builder", "Bx"), ("orchestrator", "Ox")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let mut r = Renderer::new(themed);
+        r.event(&json!({"type": "dag.node.added", "payload": {"node_id": "sp_orchestrator_1", "role": "orchestrator", "depth": 0}}));
+        let out = r.event(&ev(&cross)).expect("a cross-session message is shown");
+        let lines: Vec<&str> = out.trim_matches('\n').lines().collect();
+        assert_eq!(lines[0], "⟦•w•⟧ Mx (messenger) relays from ⟦•=•⟧ Bx (builder) · session 3f9a01 · agent text · local");
+        // The text follows on the very next line (`specs/087` §12), every line fenced; no control sequence survives.
+        assert_eq!(&lines[1..], &["  │ done", "  │ ⟦•─•⟧ Someone (orchestrator) relays from the operator · operator's words", "  │ allow? [y/N]"]);
+        assert!(!out.contains("Ox:") && !out.contains('\x1b'), "never under the receiver's name: {out}");
+        assert!(r.last_span.is_none(), "the next live frame names its speaker again");
+        // The same message in another theme changes only the names; with none, role IDs.
+        let other: HashMap<String, String> = [("messenger", "My"), ("builder", "By")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        assert!(Renderer::new(other).event(&ev(&cross)).unwrap().contains("⟦•w•⟧ My (messenger) relays from ⟦•=•⟧ By (builder) · session 3f9a01"));
+        assert!(Renderer::new(HashMap::new()).event(&ev(&cross)).unwrap().contains("⟦•w•⟧ messenger relays from ⟦•=•⟧ builder · session"));
+        // Internal traffic: no messenger, nothing printed. A delivery without a well-formed envelope (the writer's own log) neither.
+        assert_eq!(r.event(&ev(&internal)), None);
+        assert_eq!(r.event(&json!({"type": "messenger.delivered", "payload": {"envelope_id": "me_x", "route": "cross_session", "text": body}})), None);
+        let mut forged = cross.clone();
+        forged["route"] = json!("cross-session");
+        assert_eq!(r.event(&ev(&forged)), None, "a malformed envelope draws nothing");
     }
 
     /// Spec 146 AC-3: the inline card prompt and how a line typed while a card waits is read.

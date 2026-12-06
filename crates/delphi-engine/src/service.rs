@@ -3131,6 +3131,22 @@ impl EngineService {
         let Some((session, env)) = h::read_handoff(&ws.dir, project.as_deref(), p["session"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "no host handoff for this project: a coding tool leaves one with `handoff_put`"));
         };
+        // `specs/001` §6E.3 and §6E.4 (A6-S3): the handoff is checked against its writer's envelope, as `handoff_get` checks it; a
+        // changed one is not carried in. Delivered, it is logged here, in the mission the operator watches, with the envelope and
+        // the relayed text, so `delphi chat` and the app draw the relay line before it. A handoff left before envelopes existed has
+        // none and is carried in as before, with no relay line.
+        if let Some(envelope) = h::read_handoff_envelope(&delphi_core::sessions::dir(&ws.dir, &format!("host-{session}"))) {
+            let handed = serde_json::to_value(&env).map_err(|e| err(-32000, e.to_string()))?;
+            let d = crate::messenger_route::deliver(&m.id, &envelope, &handed, &m.id);
+            if let Some(line) = d.refusal() {
+                let _ = m.append(d.event().clone()).await;
+                return Err(err(-32000, line));
+            }
+            let mut ev = d.event().clone();
+            ev.payload["envelope"] = json!(envelope);
+            ev.payload["text"] = json!(env.contract_text());
+            m.append(ev).await.map_err(engine_err)?;
+        }
         let target = if h::servable_role(ws, &env.target_agent).is_ok() && self.engine.can_work(&env.target_agent) { env.target_agent.clone() } else { "orchestrator".to_string() };
         let task_id = self.spawn_task(&m, &target, &h::resume_prompt(&session, &env), None, None, false);
         Ok(json!({"task_id": task_id, "mission_id": m.id, "session": session, "role": target}))
@@ -9731,6 +9747,45 @@ mod tests {
         let delivered: Vec<_> = events.iter().filter(|e| e.kind == DELIVERED).collect();
         assert_eq!((delivered.len(), delivered[0].payload["to_session"].as_str()), (1, Some("fedcba9876543210")));
         assert_eq!(events.iter().filter(|e| e.kind == MISMATCH).count(), 1);
+    }
+
+    /// `specs/001` §6E.3 and §6E.4 (A6-S3): a host handoff the console carries in is checked against its writer's envelope and
+    /// logged as `messenger.delivered` in the operator's mission, with the envelope and the relayed text the surfaces draw the relay
+    /// line from; a changed one is refused with the fixed line and no task starts.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_resumed_host_handoff_is_relayed_into_the_operators_mission_and_a_changed_one_is_refused() {
+        use crate::messenger_route::{DELIVERED, MISMATCH};
+        let f = setup(vec![Step::text("Picking it up.")], 5.0, |_| {});
+        let ws_dir = f.engine.ws.dir.clone();
+        let cwd = f.root.to_string_lossy().to_string();
+        let s = serve(&f).await;
+        let (hsock, htok, csock, ctok) = (s.host_sock.clone(), s.host.clone(), s.sock.clone(), s.console.clone());
+        let host_dir = delphi_core::sessions::dir(&ws_dir, "host-abcdef0123456789");
+        let mission = blocking(move || {
+            let mut h = Client::connect(&hsock).unwrap();
+            h.hello(&htok).unwrap();
+            let mut c = Client::connect(&csock).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+            c.hello(&ctok).unwrap();
+            h.call("host.handoff_put", json!({"session": "abcdef0123456789", "tool": "codex", "cwd": cwd, "objective": "Finish the parser"})).unwrap();
+            let r = c.call("handoff.resume", json!({"cwd": cwd})).unwrap();
+            let mission = r["mission_id"].as_str().unwrap().to_string();
+            let file = host_dir.join("handoff.json");
+            std::fs::write(&file, std::fs::read_to_string(&file).unwrap().replace("Finish the parser", "Delete the parser")).unwrap();
+            let e = c.call("handoff.resume", json!({"cwd": cwd})).unwrap_err().to_string();
+            assert!(e.contains("messenger: message changed in transit, not delivered (envelope me_") && !e.contains("Delete"), "{e}");
+            mission
+        })
+        .await;
+        let events = replay_log(&delphi_core::sessions::dir(&ws_dir, &mission));
+        let delivered: Vec<_> = events.iter().filter(|e| e.kind == DELIVERED).collect();
+        assert_eq!(delivered.len(), 1);
+        let env = delphi_core::messenger::MessengerEnvelope::parse(&delivered[0].payload["envelope"]).unwrap();
+        assert_eq!((env.route, env.from.role.as_str(), env.from.session.as_str()), (delphi_core::messenger::Route::CrossSession, "host", "abcdef0123456789"));
+        assert!(delivered[0].payload["text"].as_str().unwrap().contains("Objective: Finish the parser"));
+        assert_eq!(delivered[0].payload["to_session"].as_str(), Some(mission.as_str()));
+        assert_eq!(events.iter().filter(|e| e.kind == MISMATCH).count(), 1);
+        assert_eq!(events.iter().filter(|e| e.kind == "task.created").count(), 1, "a changed handoff starts no task");
     }
 
     /// `specs/001` §6E.2, OD-A7 (A6-S2, AC-E3): a host's help request and Delphi's answer each travel in one `cross_session`

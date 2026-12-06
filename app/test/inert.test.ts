@@ -32,7 +32,7 @@ import { docTarget, listAll, type Doc } from '../src/kb.ts';
 import { RoleBody, episodesOf } from '../src/screens/Memory.tsx';
 import { TeamBody } from '../src/screens/Team.tsx';
 import { skillRows, teamRows } from '../src/team.ts';
-import { HOSTILE, LOOK_ALIKE_URL, assertEscaped, assertInert } from './hostile.ts';
+import { HOSTILE, LOOK_ALIKE_URL, assertEscaped, assertInert, hostileRelay } from './hostile.ts';
 import { parseXml, serializeXml } from './mini-dom.ts';
 
 const sim = JSON.parse(readFileSync(new URL('../src/fixture/sim.json', import.meta.url), 'utf8')) as { state: OState; events: Envelope[] };
@@ -182,6 +182,12 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   const skills = skillRows(await listed({ kind: 'skill' }, `skills/${folder}/SKILL.md`));
   assert.ok(agents.length > 0 && skills.length > 0, 'the fixture lists agents and skills');
   assertInert(draw(createElement(TeamBody, { info, light: false, agents, skills, problem: '', filter: '', setFilter: nothing, open: nothing })), 'Team');
+  // Spec 001 A6-S3: a message relayed from another session, the fixture in its text, its session and its record, through the gate.
+  for (const source of ['agent', 'operator'] as const) {
+    const relayed = draw(createElement(Activity, { bridge: null, info, state, events: escapeDeep([hostileRelay('cross_session', source)]) as Envelope[], light: false }));
+    assertInert(relayed, `a relayed message (${source})`);
+    assert.match(relayed, /relays from/);
+  }
   // A long reply is folded by character, with the count of characters.
   const reply: Envelope = { type: 'task.output', timestamp: '2026-12-05T00:00:00Z', task_id: task.id, agent: 'builder', payload: { text: escapeHidden(`${'😀'.repeat(700)}${HOSTILE}`) } };
   const folded = draw(createElement(Activity, { bridge: null, info: fixtureInfo(), state, events: [reply], light: false }));

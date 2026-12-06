@@ -1,6 +1,7 @@
 // What each screen shows, computed from the daemon's state and events (spec 111 §3.3, §5). Pure: state in, rows out.
 import { MARK_ROLES, activityOf } from './avatar.ts';
 import { rawOf } from './inert.ts';
+import { relayOf, type Relay } from './relay.ts';
 import type { Council, Envelope, OState } from './types.ts';
 
 /** A model's family, for the roster's seat label: the provider the daemon names, else what the model id says. */
@@ -37,8 +38,9 @@ export function waiting(state: OState): WaitingRow[] {
 
 export type Entry = {
   key: string; at_ms: number; role: string; slot?: string;
-  /** `said` an agent's words; `asked` what a task was given; `read` a tool call; `recorded` a change; `waiting`/`answered` an approval; `council` a council's step. */
-  kind: 'said' | 'asked' | 'read' | 'recorded' | 'waiting' | 'answered' | 'council';
+  /** `said` an agent's words; `asked` what a task was given; `read` a tool call; `recorded` a change; `waiting`/`answered` an approval; `council` a council's step;
+   * `relayed` a message from an agent in another session, under the messenger (spec 001 §6E.4). */
+  kind: 'said' | 'asked' | 'read' | 'recorded' | 'waiting' | 'answered' | 'council' | 'relayed';
   text: string; code?: string; task?: string;
   /** For `asked`: who was asked. */
   to?: string;
@@ -46,6 +48,8 @@ export type Entry = {
   sealed?: boolean;
   /** For `waiting`: the card's id, so the operator can open it (spec 138a §2.2). */
   card?: string;
+  /** For `relayed`: who sent it, from the envelope's code-set fields; the view draws the relay line from it. */
+  relay?: Relay;
 };
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -85,6 +89,8 @@ export function entryOf(e: Envelope, i: number, roleOfTask: (task?: string) => s
     case 'council.started': return { ...base, role: 'orchestrator', kind: 'council', text: `Council opened: ${str(p.proposition)}` };
     case 'council.barrier.released': return { ...base, role: 'orchestrator', kind: 'council', text: 'Every seat has answered. The barrier is released.' };
     case 'council.verdict': return { ...base, role: 'orchestrator', kind: 'council', text: 'The council has a verdict.' };
+    // Spec 001 §6E.4 (A6-S3): a `cross_session` message is the messenger's to show; an `internal` one shows nothing.
+    case 'messenger.delivered': { const r = relayOf(e); return r ? { ...base, role: 'messenger', kind: 'relayed', text: r.text, relay: r } : null; }
     default: return null;
   }
 }

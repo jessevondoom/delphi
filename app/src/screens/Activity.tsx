@@ -3,7 +3,8 @@ import { Agent, Plate } from '../Badge.tsx';
 import { Rich } from '../Rich.tsx';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import { escapeHidden } from '../inert.ts';
-import { fillOf, spec } from '../avatar.ts';
+import { faceOf, fillOf, spec } from '../avatar.ts';
+import { relayLine } from '../relay.ts';
 import type { Bridge } from '../bridge.ts';
 import type { Envelope, Info, OState } from '../types.ts';
 import { clock, roster, stream, waiting, type Entry } from '../view.ts';
@@ -13,11 +14,11 @@ type Props = { bridge: Bridge | null; info: Info | null; state: OState | null; e
 
 const FILTERS: { key: string; label: string; kinds: Entry['kind'][] | null }[] = [
   { key: 'all', label: 'Everything', kinds: null },
-  { key: 'said', label: 'Replies', kinds: ['said', 'asked'] },
+  { key: 'said', label: 'Replies', kinds: ['said', 'asked', 'relayed'] },
   { key: 'read', label: 'Tool calls', kinds: ['read'] },
   { key: 'recorded', label: 'Recorded changes', kinds: ['recorded'] },
 ];
-const KIND_LABEL: Record<Entry['kind'], string> = { said: 'said', asked: 'asked', read: 'tool', recorded: 'recorded', waiting: 'waiting on you', answered: 'answered', council: 'council' };
+const KIND_LABEL: Record<Entry['kind'], string> = { said: 'said', asked: 'asked', read: 'tool', recorded: 'recorded', waiting: 'waiting on you', answered: 'answered', council: 'council', relayed: 'relayed' };
 const FOLD_AT = 600;
 
 /** An agent's words, drawn as Markdown. A long reply shows its start, with a button for the rest. */
@@ -65,6 +66,17 @@ export function Activity({ bridge, info, state, events, light, openCard }: Props
           {entries.length === 0 && <div className="empty">Nothing to show yet. Activity appears here as agents work.</div>}
           {entries.map((e) => {
             const one = pool(e.slot);
+            // Spec 001 §6E.4 (A6-S3): the relay line, drawn by code from the envelope's fields and this window's theme names, then
+            // the relayed words as plain text, set apart; never under the receiver's name, never as Markdown.
+            if (e.kind === 'relayed' && e.relay) return (
+              <article key={e.key} className="card tint" style={tint('messenger')}>
+                <div className="row">
+                  <span className="relay-line">{relayLine(e.relay, (r) => info?.roles[r]?.name, (r) => faceOf(info, r, 'idle').cells.join(''))}</span>
+                  <span className="time push">{clock(e.at_ms)}</span>
+                </div>
+                {e.text && <div className="relayed">{e.text}</div>}
+              </article>
+            );
             return (
               <article key={e.key} className="card tint" style={tint(e.role)}>
                 <div className="row">
