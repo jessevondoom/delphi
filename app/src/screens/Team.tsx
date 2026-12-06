@@ -48,6 +48,15 @@ export function Team({ bridge, info, light }: Props) {
     );
   }
 
+  return <TeamBody info={info} light={light} agents={agents} skills={skillList} problem={problem} filter={filter} setFilter={setFilter} open={setOpen} />;
+}
+
+/** The roles and skills once read: drawn from what the daemon sent, through the window's bridge (spec 138b H1 draws it whole). */
+export function TeamBody({ info, light, agents, skills: skillList, problem, filter, setFilter, open: setOpen }: {
+  info: Info | null; light: boolean; agents: ReturnType<typeof teamRows>; skills: ReturnType<typeof skillRows>; problem: string;
+  filter: string; setFilter: (s: string) => void; open: (path: string) => void;
+}) {
+  const known = spec(info).roles;
   return (
     <main className="main">
       <div className="stack" style={{ gap: 6 }}>

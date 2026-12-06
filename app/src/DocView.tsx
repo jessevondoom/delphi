@@ -45,9 +45,15 @@ export function DocView({ bridge, info, light, path, hit, lead, over, back: from
     ? <button type="button" className="btn back" onClick={() => setTrail(trail.slice(0, -1))}><span aria-hidden="true">←</span> Back to the previous document</button>
     : from && <button type="button" className="btn back" onClick={from.go}><span aria-hidden="true">←</span> {from.label}</button>;
   if (!doc) return <><div className="row">{back}</div><div className="empty">{problem || 'Opening the document.'}</div></>;
+  return <DocBody bridge={bridge} info={info} light={light} hit={trail.length === 0 ? hit : undefined} lead={trail.length === 0 ? lead : undefined} over={over} doc={doc} back={back} said={said} setSaid={setSaid} follow={(p) => setTrail([...trail, p])} />;
+}
+
+/** A document once it is read: drawn from what the daemon sent, through the window's bridge (spec 138b H1 draws it whole). */
+export function DocBody({ bridge, info, light, hit: shownHit, lead, over, doc, back, said, setSaid, follow }: Omit<Props, 'path' | 'back'> & {
+  doc: Doc; back: ReactNode; said: string; setSaid: (s: string) => void; follow: (path: string) => void;
+}) {
   const { meta, body } = frontmatter(doc.text);
   const author = meta.author && meta.author in spec(info).roles ? meta.author : '';
-  const shownHit = trail.length === 0 ? hit : undefined;
   const others = Object.entries(meta).filter(([k]) => !SHOWN.has(k));
   const tags = tagsOf(meta.tags);
   const copy = () => { void navigator.clipboard?.writeText(doc.path).then(() => setSaid('Path copied.'), () => setSaid('The path could not be copied.')); };
@@ -61,7 +67,7 @@ export function DocView({ bridge, info, light, path, hit, lead, over, back: from
         {doc.stale && <span className="chip warn">changed since it was indexed</span>}
         <span className="time" style={{ overflowWrap: 'anywhere' }}>{shownHit?.pointer ?? doc.path}</span>
       </div>
-      {lead && trail.length === 0 ? <div className="lead">{lead}<div className="stack">{over}<h1 className="question" style={{ fontSize: 26 }}>{titleOf(doc.path, doc.text)}</h1></div></div> : <h1 className="question" style={{ fontSize: 26 }}>{titleOf(doc.path, doc.text)}</h1>}
+      {lead ? <div className="lead">{lead}<div className="stack">{over}<h1 className="question" style={{ fontSize: 26 }}>{titleOf(doc.path, doc.text)}</h1></div></div> : <h1 className="question" style={{ fontSize: 26 }}>{titleOf(doc.path, doc.text)}</h1>}
       <dl className="facts">
         {(author || meta.author) && <div><dt>Author</dt><dd>{author ? <Agent info={info} role={author} light={light} /> : meta.author}</dd></div>}
         {meta.source_type && <div><dt>Source</dt><dd>{sourceWords(meta.source_type)}</dd></div>}
@@ -78,7 +84,7 @@ export function DocView({ bridge, info, light, path, hit, lead, over, back: from
         {said && <span className="muted" style={{ fontSize: 12 }} role="status">{said}</span>}
       </div>
       {shownHit && <div className="card" style={{ background: 'var(--sel)', fontSize: 14 }}><div className="caps">Matched passage</div><div className="said"><Rich text={shownHit.preview} /></div>{shownHit.note && <div className="muted" style={{ fontSize: 12 }}>{shownHit.note}</div>}</div>}
-      <div className="said doc"><Rich text={body} ctx={{ bridge, docPath: doc.path, openDoc: (p) => setTrail([...trail, p]) }} /></div>
+      <div className="said doc"><Rich text={body} ctx={{ bridge, docPath: doc.path, openDoc: follow }} /></div>
     </>
   );
 }

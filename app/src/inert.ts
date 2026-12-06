@@ -5,15 +5,36 @@
 // every line end is drawn as a mark (`␠×N`, `⏎`), and a field cut for length says how much is hidden.
 
 /**
- * Shown escaped in every view: characters that reorder text or control the terminal, the line and paragraph separators, and
- * (spec 138b H1) the characters that take no space and hide or smuggle text: zero-width spaces and joiners other than the two
- * that written languages and emoji need (U+200C, U+200D), the word joiner and invisible operators, the byte-order mark, the
- * soft hyphen, the Mongolian vowel separator, the Hangul fillers, the combining grapheme joiner, the blank Braille pattern, the
- * variation selectors other than the two that choose text or emoji (U+FE0E, U+FE0F), and the tag characters.
+ * Shown escaped in every view: control characters (but a line end and a tab), and (spec 138b H1, as on a card) every format
+ * character but the two joiners that written languages and emoji need (U+200C, U+200D): the bidirectional marks, zero-width
+ * spaces, the word joiner and invisible operators, the byte-order mark, the soft hyphen, the tag characters and the rest. Also
+ * the line and paragraph separators, the Hangul fillers, the combining grapheme joiner, the blank Braille pattern and the
+ * variation selectors other than the two that choose text or emoji (U+FE0E, U+FE0F).
  */
-const HIDDEN_ANYWHERE = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\u2028\u2029\u200B\u2060-\u2064\u206A-\u206F\uFEFF\u00AD\u180E\u115F\u1160\u3164\uFFA0\u034F\u2800\uFE00-\uFE0D\u{E0000}-\u{E007F}\u{E0100}-\u{E01EF}]|(?![\n\t])\p{Cc}/gu;
-/** A run of combining marks: escaped whole in every view when it encloses, stacks more than [`MARKS_MAX`] or has no letter under it. */
-const MARK_RUN = /[\p{Mn}\p{Me}]+/gu;
+const HIDDEN_ANYWHERE = /(?![\u200C\u200D])\p{Cf}|[\u2028\u2029\u115F\u1160\u3164\uFFA0\u034F\u2800\uFE00-\uFE0D\u{E0100}-\u{E01EF}]|(?![\n\t])\p{Cc}/gu;
+const MARK = /[\p{Mn}\p{Me}]/u;
+const JOINER = /[\u200C\u200D\uFE0E\uFE0F]/u;
+const GRAPHEMES = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter('en', { granularity: 'grapheme' }) : null;
+
+/**
+ * Whether a character as drawn (one grapheme cluster) carries marks that must be escaped: one that encloses, a mark with no
+ * letter under it, or more than [`MARKS_MAX`] on one letter. A joiner between marks does not end the count (`e\u0336\u200D\u0336\u200D\u0336` is three
+ * on one letter); another letter does, so a conjunct of several letters keeps its marks.
+ */
+function marksHidden(cluster: string): boolean {
+  let on = 0;
+  let base = false;
+  for (const c of cluster) {
+    if (JOINER.test(c)) continue;
+    if (MARK.test(c)) {
+      if (!base || ENCLOSING.test(c) || ++on > MARKS_MAX) return true;
+    } else {
+      base = !/\s/u.test(c);
+      on = 0;
+    }
+  }
+  return false;
+}
 
 /** `\u{202E}`: how an escaped character is written. */
 export const escaped = (ch: string): string => `\\u{${(ch.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`;
@@ -24,19 +45,25 @@ export const escaped = (ch: string): string => `\\u{${(ch.codePointAt(0) ?? 0).t
  * (`Rich.tsx`) for documents, pages, memory and diagrams alike, and by `inertBridge` for everything the daemon sends.
  */
 export function escapeHidden(s: string): string {
-  return s.replace(/\r\n/g, '\n').replace(HIDDEN_ANYWHERE, escaped).replace(MARK_RUN, (run, at: number, all: string) => {
-    const marks = Array.from(run);
-    const bare = at === 0 || /\s/u.test(all[at - 1]!);
-    return marks.length > MARKS_MAX || bare || marks.some((m) => ENCLOSING.test(m)) ? marks.map(escaped).join('') : run;
-  });
+  const plain = s.replace(/\r\n/g, '\n').replace(HIDDEN_ANYWHERE, escaped);
+  if (!MARK.test(plain)) return plain;
+  const clusters = GRAPHEMES ? Array.from(GRAPHEMES.segment(plain), (g) => g.segment) : Array.from(plain);
+  return clusters.map((g) => (MARK.test(g) && (!GRAPHEMES || marksHidden(g)) ? Array.from(g, (c) => (MARK.test(c) && !JOINER.test(c) ? escaped(c) : c)).join('') : g)).join('');
 }
 
 /**
- * An address as a view may show it beside a link (spec 138b H1): hidden characters escaped ([`escapeHidden`]) and every letter
- * or digit outside ASCII written as its code point after it (`g\u0456[U+0456]thub.com`), so a look-alike host cannot pass for another.
+ * An address as a view shows it beside a link (spec 138b H1): hidden characters escaped ([`escapeHidden`]) and every code point
+ * outside ASCII, letters and punctuation alike (`g\u0456[U+0456]thub.com`, `example\uff0ecom` with U+FF0E), written as its code point
+ * after it, so a look-alike host or a look-alike dot or slash cannot pass for another.
  */
 export function addressShown(s: string): string {
-  return Array.from(escapeHidden(s)).map((c) => (c.codePointAt(0)! > 0x7f && NOT_ASCII_LETTER.test(c) ? `${c}[${codeOf(c)}]` : c)).join('');
+  return Array.from(escapeHidden(s)).map((c) => (c.codePointAt(0)! > 0x7f ? `${c}[${codeOf(c)}]` : c)).join('');
+}
+
+/** The host of a web address, as [`addressShown`] writes it; `''` when there is none. */
+export function hostShown(url: string): string {
+  const host = /^https?:\/\/(?:[^/?#@]*@)?([^/?#:]+)/i.exec(url)?.[1];
+  return host ? addressShown(host) : '';
 }
 
 /** Every string in a value the daemon sent, with its bidirectional and control characters escaped ([`escapeHidden`]): the one

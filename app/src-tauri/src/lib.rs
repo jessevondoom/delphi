@@ -400,18 +400,23 @@ pub fn web_address(url: &str) -> bool {
     url.len() <= 2048 && rest.is_some_and(|r| r.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())) && !url.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '`' | '\\' | '<' | '>'))
 }
 
-/// Spec 138b H1 (AC-16): whether the window may go to `url`. Only the app's own origin: `tauri://localhost`, the
-/// `http(s)://tauri.localhost` form some platforms use for it, and in a development run the dev server the configuration names.
-/// Anything else, a web page or a `javascript:`, `file:`, `data:` or `about:` address included, is refused; an outside page opens
-/// only through `open_url`, in the system's browser.
+/// Spec 138b H1 (AC-16): whether the window may go to `url`. Only the app's own origin: `tauri://localhost`, on Windows and
+/// Android the `http(s)://tauri.localhost` form Tauri serves it from there, and in a development run the dev server the
+/// configuration names. Anything else, a web page or a `javascript:`, `file:`, `data:` or `about:` address included, is refused;
+/// an outside page opens only through `open_url`, in the system's browser.
 pub fn own_origin(url: &tauri::Url, dev: Option<&tauri::Url>) -> bool {
+    origin_allowed(url, dev, cfg!(any(windows, target_os = "android")))
+}
+
+/// [`own_origin`], with whether this platform serves the app from `http(s)://tauri.localhost` (`localhost_form`) named.
+fn origin_allowed(url: &tauri::Url, dev: Option<&tauri::Url>, localhost_form: bool) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
         return false;
     }
     let host = url.host_str();
     let same = |d: &tauri::Url| d.scheme() == url.scheme() && d.host_str() == host && d.port_or_known_default() == url.port_or_known_default();
     (url.scheme() == "tauri" && host == Some("localhost") && url.port().is_none())
-        || (matches!(url.scheme(), "http" | "https") && host == Some("tauri.localhost") && url.port().is_none())
+        || (localhost_form && matches!(url.scheme(), "http" | "https") && host == Some("tauri.localhost") && url.port().is_none())
         || dev.is_some_and(same)
 }
 
@@ -476,7 +481,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{badge_for, own_origin, reduce_motion, title_for, web_address};
+    use super::{badge_for, origin_allowed, own_origin, reduce_motion, title_for, web_address};
     use crate::locate::{self, Found, NeedsYou, State, WorkspaceList};
     use serde_json::json;
 
@@ -527,8 +532,14 @@ mod tests {
     fn spec_138b_ac_16_navigation_away_and_new_windows_are_refused() {
         let url = |s: &str| tauri::Url::parse(s).unwrap();
         let dev = url("http://localhost:5199");
-        for ok in ["tauri://localhost", "tauri://localhost/index.html#/work", "http://tauri.localhost/", "https://tauri.localhost/assets/x.js"] {
+        for ok in ["tauri://localhost", "tauri://localhost/index.html#/work"] {
             assert!(own_origin(&url(ok), None), "{ok}");
+        }
+        // `http(s)://tauri.localhost` is the app's own origin only where Tauri serves it from there (red-team P2 #4).
+        for form in ["http://tauri.localhost/", "https://tauri.localhost/assets/x.js"] {
+            assert!(origin_allowed(&url(form), None, true), "{form}");
+            assert!(!origin_allowed(&url(form), None, false), "{form}");
+            assert_eq!(own_origin(&url(form), None), cfg!(any(windows, target_os = "android")), "{form}");
         }
         assert!(own_origin(&url("http://localhost:5199/src/main.tsx"), Some(&dev)), "the dev server, in a development run");
         for bad in [
@@ -536,7 +547,7 @@ mod tests {
             "tauri://example.com", "tauri://localhost:1/", "https://user@tauri.localhost/", "javascript:alert(1)", "file:///etc/hosts", "data:text/html,<b>x</b>",
             "about:blank", "blob:tauri://localhost/1", "ipc://localhost/answer",
         ] {
-            assert!(!own_origin(&url(bad), None), "{bad}");
+            assert!(!origin_allowed(&url(bad), None, true), "{bad}");
         }
         assert!(!own_origin(&url("http://localhost:5200/"), Some(&dev)) && !own_origin(&url("https://localhost:5199/"), Some(&dev)));
         // The window is built with the guard and a refusal of every new window, first; the configuration does not build it unguarded.

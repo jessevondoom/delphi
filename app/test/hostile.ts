@@ -41,7 +41,7 @@ export const HOSTILE = [
 
 /** Script, a frame, a form, a link the page would follow, an event handler or the fixture's picture: none may come out of a view.
  * (The app's own pictures and icons are its markup, not the fixture's, and are not matched.) */
-const LIVE_MARKUP = /<(script|iframe|object|embed|form|base|a|link|meta)[\s>/]|<[a-z][^>]*\s(on[a-z]+|href|srcdoc|action|formaction|xlink:href)=|<img[^>]*\ssrc="x"/i;
+const LIVE_MARKUP = /<(script|iframe|object|embed|form|base|a|link|meta)[\s>/]|<[a-z][\w-]*(?:\s+[\w:-]+(?:="[^"]*")?)*\s+(on[a-z]+|href|srcdoc|action|formaction|xlink:href)=|<img(?:\s+[\w:-]+(?:="[^"]*")?)*\s+src="x"/i;
 
 /** What a view drew from the fixture is inert: no live markup, no hidden character raw and each written escaped (when `seen`). */
 export function assertInert(html: string, where: string, seen = true): void {
