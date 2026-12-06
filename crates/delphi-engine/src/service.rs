@@ -14137,6 +14137,8 @@ mod tests {
         // A crash after the list was written, before the card was closed: answering again closes it and changes nothing more.
         let publ = card("pub.example");
         ops::apply_to_home(&home, &ops::Change::Reject { host: "pub.example".into() }, &ops::Via { by: "app:app-0a1b2c", card: publ["id"].as_str() }).unwrap();
+        let other = app_answers(&svc, ans(&publ, json!({"decision": "trust", "kind": "news"}))).await.unwrap_err();
+        assert!(other.code == code::INVALID_PARAMS && other.message.contains("already answered"), "only the recorded answer finishes the card: {other:?}");
         let ok = app_answers(&svc, ans(&publ, json!({"decision": "reject"}))).await.unwrap();
         assert_eq!((ok["changed"].as_bool(), ok["host"].as_str()), (Some(false), Some("pub.example")));
         assert!(svc.sources_cards().await.unwrap()["cards"].as_array().unwrap().is_empty());

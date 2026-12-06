@@ -51,10 +51,12 @@ pub fn installed() -> Option<PathBuf> {
     HOME.get().cloned()
 }
 
-type Stamp = (u64, i128, u64);
+/// What the file held when it was last parsed: `None` for no file. The file is small and read on every check, so the cache is keyed
+/// by its content, never by metadata an in-place edit could leave unchanged.
+type Stamp = Option<String>;
 
 struct Seen {
-    stamp: Option<Stamp>,
+    stamp: Stamp,
     now: Result<Arc<TrustedList>, ()>,
     last_good: Arc<TrustedList>,
 }
@@ -64,10 +66,9 @@ fn cache() -> &'static Mutex<HashMap<PathBuf, Seen>> {
     C.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn stamp(path: &Path) -> Result<Option<Stamp>, ()> {
-    use std::os::unix::fs::MetadataExt;
-    match std::fs::metadata(path) {
-        Ok(m) => Ok(Some((m.ino(), i128::from(m.mtime()) * 1_000_000_000 + i128::from(m.mtime_nsec()), m.len()))),
+fn stamp(path: &Path) -> Result<Stamp, ()> {
+    match std::fs::read_to_string(path) {
+        Ok(t) => Ok(Some(t)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(()),
     }
@@ -79,14 +80,14 @@ fn current(home: &Path) -> (Result<Arc<TrustedList>, ()>, Arc<TrustedList>) {
     let st = stamp(&path);
     let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
     if let (Ok(s), Some(seen)) = (&st, c.get(&path)) {
-        if seen.stamp == *s && s.is_some() || seen.stamp.is_none() && s.is_none() {
+        if seen.stamp == *s {
             return (seen.now.clone(), seen.last_good.clone());
         }
     }
-    let now: Result<Arc<TrustedList>, ()> = match st {
+    let now: Result<Arc<TrustedList>, ()> = match &st {
         Err(()) => Err(()),
         Ok(None) => Ok(Arc::new(TrustedList::default())),
-        Ok(Some(_)) => std::fs::read_to_string(&path).map_err(|_| ()).and_then(|t| TrustedList::parse("", Some(&t)).map_err(|_| ())).map(Arc::new),
+        Ok(Some(t)) => TrustedList::parse("", Some(t)).map_err(|_| ()).map(Arc::new),
     };
     let last_good = match (&now, c.get(&path)) {
         (Ok(l), _) => l.clone(),
@@ -280,18 +281,28 @@ pub fn apply(home: &Path, change: &Change, via: &Via, recompute: &dyn Fn(&[Strin
         // Parsed by the reader the research job uses before it replaces anything.
         let after = TrustedList::parse("", Some(&new)).map_err(|e| format!("the change would not parse, so nothing was written: {e}"))?;
         let rejecting = matches!(change, Change::Reject { .. });
-        if rejecting && changed {
+        // A card's answer is recorded before the file changes, so a crash between the two leaves the answer on record: answering the
+        // card again finishes that choice ([`recorded_for_card`]) and no other.
+        append_log(home, &json!({"at": delphi_core::time::now_rfc3339(), "host": host, "choice": change.word(), "kind": match change { Change::Trust { kind, .. } => json!(kind), _ => json!(null) }, "by": via.by, "card": via.card, "changed": changed}))?;
+        // A reject or an unblock always recomputes, changed or not: a retry after a crash finishes what the first attempt began.
+        if rejecting {
             recompute(std::slice::from_ref(&host), &host);
         }
         if changed {
             delphi_core::lock::write_atomic(&path, new.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
         }
         debug_assert!(!rejecting || after.blocks(&host));
-        append_log(home, &json!({"at": delphi_core::time::now_rfc3339(), "host": host, "choice": change.word(), "kind": match change { Change::Trust { kind, .. } => json!(kind), _ => json!(null) }, "by": via.by, "card": via.card, "changed": changed}))?;
-        let claims = if changed && matches!(change, Change::Reject { .. } | Change::Unblock { .. }) { recompute(&[], &host) } else { 0 };
+        let claims = if matches!(change, Change::Reject { .. } | Change::Unblock { .. }) { recompute(&[], &host) } else { 0 };
         Ok(Applied { changed, claims })
     })
     .map_err(|e| format!("{}: {e}", lock_file(home).display()))?
+}
+
+/// The choice (and kind) the log records for a card, if one was applied: a card is answered once, so a later answer to the same card
+/// may only finish this one.
+pub fn recorded_for_card(home: &Path, card: &str) -> Option<(String, Option<String>)> {
+    let text = std::fs::read_to_string(log_file(home)).ok()?;
+    text.lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|v| v["card"] == card).map(|v| (v["choice"].as_str().unwrap_or("").to_string(), v["kind"].as_str().map(str::to_string))).next()
 }
 
 fn append_log(home: &Path, line: &serde_json::Value) -> Result<(), String> {

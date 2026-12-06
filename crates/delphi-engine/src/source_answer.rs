@@ -60,6 +60,13 @@ impl EngineService {
         let Some(host) = crate::source_triage::host_of(&format!("https://{}/", rec.raise.related)) else {
             return bad("the card names no host");
         };
+        // A card answered once and interrupted before it was closed (the list written, `decision.resolved` not): only that answer
+        // may finish it (`specs/098` §20.9 P1 3).
+        if let Some((was, was_kind)) = crate::operator_sources::recorded_for_card(&self.engine.ws.home, &format!("raised:{id}")) {
+            if was != choice || was_kind.as_deref() != kind {
+                return bad(&format!("this card was already answered `{was}`; only that answer can finish it"));
+            }
+        }
         let change = match (choice, kind) {
             ("trust", Some(k)) => Some(crate::operator_sources::Change::Trust { host: host.clone(), kind: k.to_string() }),
             ("reject", _) => Some(crate::operator_sources::Change::Reject { host: host.clone() }),

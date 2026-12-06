@@ -125,7 +125,7 @@ impl LiveWeb {
 
     /// One fetch of one address through the daemon's own fetcher ([`crate::fact_fetch`]: https on 443, public addresses only, the
     /// connection pinned, a redirect to another origin not followed, a size cap, text only, and the cloaking check).
-    fn snapshot(&self, url: &str) -> Result<crate::fact_fetch::Snapshot, crate::fact_fetch::FetchError> {
+    fn snapshot(&self, url: &str, follow: bool) -> Result<crate::fact_fetch::Snapshot, crate::fact_fetch::FetchError> {
         // Tests only: a canned page stands in for the network, after the list, the observed-set test and the caps have run.
         #[cfg(test)]
         if let Some(answer) = canned::serve(url) {
@@ -133,6 +133,9 @@ impl LiveWeb {
         }
         let mut policy = crate::fact_fetch::FetchPolicy::default();
         policy.operator_home = self.operator_home.clone();
+        if !follow {
+            policy.max_redirects = 0;
+        }
         blocking(|| run_async(crate::fact_fetch::fetch_snapshot_checked(&policy, url))).map(|(snap, _)| snap)
     }
 
@@ -146,7 +149,7 @@ impl LiveWeb {
             if self.list.reach_url(&at).is_none() {
                 return Err(format!("{:?}", FetchError::OffList(crate::research_run::host_of(&at))));
             }
-            match self.snapshot(&at) {
+            match self.snapshot(&at, true) {
                 Ok(snap) => return Ok(snap),
                 Err(e) if e.refusal == crate::fact_fetch::Refusal::CrossOriginRedirect => match e.redirects.for_daemon().last() {
                     Some(r) => at = r.to.clone(),
@@ -178,7 +181,10 @@ impl LiveWeb {
     fn fetch_offlist(&self, url: &str) -> Result<crate::fact_fetch::Snapshot, String> {
         let prov = self.observed.get(url).ok_or_else(|| "not_observed".to_string())?;
         self.allowance.take(&prov.url).map_err(|w| w.to_string())?;
-        let snap = self.snapshot(&prov.url).map_err(|e| e.to_string())?;
+        // A host the operator trusted by triage is reached only at the address the search returned: a redirect is not an
+        // observation (`specs/098` §20.9 P1 1), so not even one on the same origin is followed.
+        let follow = self.list.allows_url(&prov.url).is_none();
+        let snap = self.snapshot(&prov.url, follow).map_err(|e| e.to_string())?;
         if snap.cloaked {
             return Err("cloaked".to_string());
         }
