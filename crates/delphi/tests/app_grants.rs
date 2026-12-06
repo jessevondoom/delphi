@@ -7,7 +7,7 @@
 //! absent and `merge-gates.toml` does not name it; this test then holds the table to the copy below, so the table is
 //! pinned either way. Once `merge-gates.toml` names the file, its absence fails.
 
-use delphi_core::app_keys::{all_methods, ANSWER_METHODS, CODE_GRANTS, CONTROL_METHODS, GRANTS, JOB_METHODS, PAIRING_GRANTS, REQUEST_METHODS, UPDATE_METHODS};
+use delphi_core::app_keys::{all_methods, ANSWER_METHODS, CODE_GRANTS, CONTROL_METHODS, GRANTS, JOB_METHODS, PAIRING_GRANTS, PRIVATE_METHODS, REQUEST_METHODS, TERMINAL_PAIRING_GRANTS, UPDATE_METHODS};
 use std::path::{Path, PathBuf};
 
 const FILE: &str = "crates/delphi/tests/app_grants.toml";
@@ -15,7 +15,7 @@ const FILE: &str = "crates/delphi/tests/app_grants.toml";
 /// The table as the spec approved it: `read` is the narrator's twelve reads and the encyclopedia's eleven (spec 117 §3);
 /// `request` is the four methods of spec 120 §4.2; `update` is the one method of §13.2 (no parameter). A row is added here, and in the gate file, only with the approved spec
 /// or amendment that names it (§5 item 1).
-const EXPECTED: [(&str, &[&str]); 6] = [
+const EXPECTED: [(&str, &[&str]); 7] = [
     (
         "read",
         &[
@@ -44,6 +44,8 @@ const EXPECTED: [(&str, &[&str]); 6] = [
             "changes.since",
             "sources.cards",
             "sources.blocked",
+            // `specs/138b` §2.2 P1 item 1: the owed list, no bodies.
+            "app.owed_list",
         ],
     ),
     ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]),
@@ -53,6 +55,8 @@ const EXPECTED: [(&str, &[&str]); 6] = [
     // `specs/138a` §2.1: answering a card; and `control`: stopping a task or the daemon (C1), sending a turn and releasing the seat (D1).
     ("answer", &["app.approval_resolve"]),
     ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release"]),
+    // `specs/138b` §3 (OD-4), slice P1: the operator's private records, the history and the mission notebook.
+    ("private", &["history.view", "app.notes_get"]),
 ];
 
 fn root() -> PathBuf {
@@ -108,7 +112,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (39, 39));
+    assert_eq!((all.len(), once.len()), (42, 42));
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);
@@ -118,6 +122,9 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     // `update` is never given at pairing, by ticket or by code (spec 120 §13.2 item 1).
     assert!(!PAIRING_GRANTS.contains(&"update") && !CODE_GRANTS.contains(&"update"));
     assert!(PAIRING_GRANTS.iter().all(|p| GRANTS.iter().any(|g| g.name == *p)));
+    // `specs/138b` OD-4: `private` is never in a pairing's own list, by ticket or by code; terminal pairing only offers it.
+    assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
+    assert!(!PAIRING_GRANTS.contains(&"private") && !TERMINAL_PAIRING_GRANTS.contains(&"private") && !CODE_GRANTS.contains(&"private"));
 }
 
 /// AC-6's second half, shown on the comparison itself: a file that lacks a method the code has, lists one the code lacks,

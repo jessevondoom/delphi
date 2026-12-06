@@ -1,0 +1,60 @@
+// The mission notebook, read (spec 138b §2.2 P1 item 5, AC-6): the entries `app.notes_get` returns for the open mission, oldest first,
+// each with where it came from (its attribution), its taint and who selected it (`selected_by`), and "not recorded" where the console
+// that pinned it recorded neither. Under the `private` grant: without it the view says what the grant is and how to give it, and
+// shows nothing else. Every string is the daemon's, escaped by the bridge and drawn as text; nothing here pins, saves or exports.
+import { useEffect, useState } from 'react';
+import type { Bridge } from '../bridge.ts';
+import { escapeHidden } from '../inert.ts';
+import { privateWords } from '../owed.ts';
+import type { Conn } from '../types.ts';
+
+export type NoteEntry = { at?: string; attribution?: string; text?: string; cut?: boolean; taint?: string | null; selected_by?: string | null };
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const NOT_RECORDED = 'not recorded';
+
+/** The entries of one `app.notes_get` reply, drawn. Exported so the inert suite draws it. */
+export function NotesBody({ entries }: { entries: NoteEntry[] }) {
+  if (entries.length === 0) return <div className="empty">Nothing is pinned in this mission's notebook yet.</div>;
+  return (
+    <div className="stack">
+      {entries.map((e, i) => (
+        <article key={i} className="card">
+          <div className="row">
+            <strong>{str(e.attribution) || 'unattributed'}</strong>
+            <span className="time">{str(e.at)}</span>
+          </div>
+          <div className="time">taint: {str(e.taint) || NOT_RECORDED} · selected by: {str(e.selected_by) || NOT_RECORDED}</div>
+          <div className="doing" style={{ whiteSpace: 'pre-wrap' }}>{str(e.text)}{e.cut ? ' … (cut)' : ''}</div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+export function Notes({ bridge, conn }: { bridge: Bridge | null; conn: Conn }) {
+  const [entries, setEntries] = useState<NoteEntry[] | null>(null);
+  const [said, setSaid] = useState('');
+  const blocked = privateWords(conn, bridge?.kind ?? null);
+  // Read once when the view is shown, and again when the connection changes; never on a timer.
+  useEffect(() => {
+    if (!bridge || blocked) return;
+    let gone = false;
+    setSaid('');
+    bridge.privy('notes').then((v) => {
+      if (gone) return;
+      const got = (v as { entries?: unknown } | null)?.entries;
+      setEntries(Array.isArray(got) ? (got as NoteEntry[]) : []);
+    }, (e: unknown) => { if (!gone) setSaid(escapeHidden(e instanceof Error ? e.message : String(e))); });
+    return () => { gone = true; };
+  }, [bridge, blocked, conn.connected]);
+  return (
+    <main className="main">
+      <div className="stack" style={{ gap: 6 }}>
+        <h1 className="title">Notebook</h1>
+        <div className="sub">What was pinned in this mission, each entry with where it came from.</div>
+      </div>
+      {blocked ? <div className="empty">{blocked}</div> : said ? <div className="daemon-line" role="status">{said}</div> : entries ? <NotesBody entries={entries} /> : <div className="empty">Reading the notebook.</div>}
+    </main>
+  );
+}

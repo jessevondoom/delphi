@@ -192,8 +192,8 @@ start the desktop app and pair it; list, revoke and grant its keys.
 .fi
 .PP
 Run it in a terminal (opt\-out/opt\-in need none): that vouches for the app. `approve` takes the code an app shows.
-A key holds only its grants: read, request, update, jobs, answer, control. `grant <name> update \-\-auto` skips asking.
-The app is DELPHI_APP, else the build beside this one, else /Applications. opt\-out: update skips it; opt\-in undoes.
+Grants: read, request, update, jobs, answer, control, private (asked at sandboxed pairing). opt\-out: update skips it.
+`grant <name> update \-\-auto` skips asking; opt\-in undoes. App: DELPHI_APP, else beside this build, else /Applications.
 .SS delphi hooks
 run your observe hooks on events.
 .PP

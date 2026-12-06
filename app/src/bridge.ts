@@ -52,6 +52,12 @@ export interface Bridge {
   /** `approval.list`: the cards waiting on the operator, with the daemon-built fields the card view draws (spec 138a §2.2). A read.
    * The Work view is rebuilt from it and `observe.state` (§2.4 item 2). */
   approvals(): Promise<unknown>;
+  /** `app.owed_list` (spec 138b §2.2 P1 item 1): what the operator owes besides the cards, as kinds, ids, fixed labels, ages and counts;
+   * no body. A read of the `read` grant, on a paired key. */
+  owed(): Promise<unknown>;
+  /** One of the `private` grant's reads (P1 items 4-6): the project history (`history`) or the mission notebook (`notes`) of the open
+   * mission. Rejected with the sentence to show when the key does not hold `private`. Nothing here exports, copies, pins or saves. */
+  privy(read: 'history' | 'notes'): Promise<unknown>;
   /**
    * Answer one card (spec 138a §2.2): its ids, one of the console's four answers, and for a denial what the operator typed. Sent
    * only when the app's key holds `answer`; otherwise, and for anything the daemon refuses, the promise is rejected with the
@@ -231,6 +237,9 @@ export async function fixtureBridge(): Promise<Bridge> {
       similar_allowed: i % 2 === 0, session_allowed: i % 2 === 0,
     })),
     answer: async () => { throw new Error('sample data: there is no daemon to answer'); },
+    // Sample data owes nothing beyond its cards, and holds no private records.
+    owed: async () => ({ mission_id: sim.state.mission_id, items: [] }),
+    privy: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },
     nonce: async () => { throw new Error('sample data: there is no daemon to answer'); },
     guardRearm: async () => { throw new Error('sample data: there is no daemon to answer'); },
     ...fixtureMarks(),
@@ -283,6 +292,8 @@ export function inertBridge(b: Bridge): Bridge {
     kb: (t) => clean(b.kb(t)),
     ency: (r, a) => clean(b.ency(r, a)),
     request: (w, a) => clean(b.request(w, a)),
+    owed: () => clean(b.owed()),
+    privy: (r) => clean(b.privy(r)),
     drive: (take) => clean(b.drive(take)),
     daemons: (s) => clean(b.daemons(s)),
     workspaces: (s) => clean(b.workspaces(s)),

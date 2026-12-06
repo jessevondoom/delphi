@@ -18,7 +18,10 @@ import { Council } from '../src/screens/Council.tsx';
 import { Orphans, SourceText } from '../src/screens/Encyclopedia.tsx';
 import { Settings } from '../src/screens/Settings.tsx';
 import { Cards } from '../src/screens/Start.tsx';
-import { Work } from '../src/screens/Work.tsx';
+import { OwedList, Work } from '../src/screens/Work.tsx';
+import { HistoryBody, type HistoryView } from '../src/screens/History.tsx';
+import { NotesBody, type NoteEntry } from '../src/screens/Notes.tsx';
+import { owedRows } from '../src/owed.ts';
 import { Workspaces } from '../src/screens/Workspaces.tsx';
 import type { Envelope, OState } from '../src/types.ts';
 import { cardsOf } from '../src/work.ts';
@@ -58,6 +61,7 @@ const conn = { connected: true, detail: `attached\n${HOSTILE}`, paired: 'mac', g
 const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/Card.tsx': 'drawn', 'screens/Work.tsx': 'drawn', 'screens/Activity.tsx': 'drawn', 'screens/Council.tsx': 'drawn',
   'screens/Encyclopedia.tsx': 'drawn', 'DocView.tsx': 'drawn', 'screens/Memory.tsx': 'drawn', 'Rich.tsx': 'drawn',
+  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn',
   'screens/Settings.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
   'EncyParts.tsx': 'reads', 'Jobs.tsx': 'reads', 'App.tsx': 'reads',
@@ -95,7 +99,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   const reply = () => Promise.resolve(poison({ text: 'x', nested: [{ summary: 'y', files: ['z'] }], name: 'n' }));
   // Every member of the bridge, by what it hands the window: a read (escaped here), the cards (drawn by the card view's own
   // marks, tested below), the operator's own marks, or an act that hands back no text of another's.
-  const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces'] as const;
+  // `owed` and `privy` (138b P1): the owed list and the private reads, escaped as every read is.
+  const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'answer', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
@@ -204,6 +209,32 @@ test('spec 138b AC-22 the Encyclopedia, DocView, Memory and Mermaid draw the fix
   assertInert(draw(createElement(SourceText, { text: shown({ text: 'source' }).text, quote: 'source' })), 'a source');
   assertInert(draw(createElement(Orphans, { orphans: [shown({ claim: 'c-0123456789ab', quote: 'q', version: '1', date: '', why: 'x', text: 'q' })].map((o) => ({ ...o, quote: o.text })) })), 'orphaned anchors');
 });
+
+test('spec 138b AC-22 the owed list, History and the Notebook (P1) draw the fixture inert', () => {
+  // The owed list: a label, an id and a count, each a string a hostile daemon could have filled.
+  const rows = owedRows(shown({ items: [
+    { kind: 'decision', id: `raised:rd_1${HOSTILE}`, label: `decision: spec${HOSTILE}`, at: null, age_secs: 30, count: 1 },
+    { kind: 'rule', id: `m-1/lp_1${HOSTILE}`, label: HOSTILE, at: null, age_secs: 7200, count: 2 },
+    { kind: 'proposal', id: HOSTILE, label: HOSTILE, at: null, age_secs: null, count: 1 },
+  ] }));
+  assert.equal(rows.length, 3);
+  const owed = draw(createElement(OwedList, { rows }));
+  assertInert(owed, 'the owed list');
+  assert.ok(owed.includes('(unusual id: copy from `delphi chat`)') && !owed.includes('delphi retro show'), 'a hostile id is never put in a command');
+  const view: HistoryView = shown({ state: 'records', message: 'capture is off', project: 'p', capture: 'off', total: 1, verified: 1, chain_broken: 0, unverifiable: 0, hidden: 0,
+    records: [{ id: 'r1', at: '2026-12-01', mission: 'm', trigger: 'merge', kind: 'exchange', status: 'verified', prompt: { text: 'x', cut: true }, reply: { label: 'reply', asked: 'a', did: 'd', open: 'o' }, outcome: { value: 'done', provenance: 'observed' }, artifacts: [{ artifact: 'x', log: 'y' }] }],
+    report: { text: 'x', error: null } });
+  assertInert(draw(createElement(HistoryBody, { view: poisonAll(view) })), 'History');
+  assertInert(draw(createElement(HistoryBody, { view: poisonAll({ state: 'off', message: 'x' }) })), 'History, off');
+  const entries: NoteEntry[] = [poisonAll({ at: 'x', attribution: 'x', text: 'x', cut: false, taint: 'x', selected_by: 'x' }), poisonAll({ at: 'x', attribution: 'x', text: 'x', cut: true, taint: null, selected_by: null })];
+  assertInert(draw(createElement(NotesBody, { entries })), 'the Notebook');
+});
+
+/** Every string of a value with the fixture added, through `inertBridge`'s gate: for views whose fields are not in `TEXT`. */
+function poisonAll<T>(v: T): T {
+  const go = (x: unknown): unknown => (typeof x === 'string' ? `${x}\n${HOSTILE}` : Array.isArray(x) ? x.map(go) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).map(([k, y]) => [k, go(y)])) : x);
+  return escapeDeep(go(v)) as T;
+}
 
 test('spec 138b AC-22 Settings, the start screen, the workspace list and the update banner draw the fixture inert', () => {
   const info = shown({ ...fixtureInfo(), workspace: '~/w', workspace_name: 'w', version: '0.7.0' });

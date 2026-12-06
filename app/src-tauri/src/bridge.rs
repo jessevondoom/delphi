@@ -115,6 +115,8 @@ pub trait Sink: Send + Sync + 'static {
 
 /// What the window is told when it asks for something to be started without a paired key.
 pub const NOT_PAIRED_TO_ASK: &str = "asking from this window needs a paired key: run `delphi app` in a terminal once";
+/// What the window is told of a private read on a key without `private` (spec 138b §2.2 P1 item 6): what the grant is, then how to give it.
+pub const NO_PRIVATE: &str = "this app's key does not hold `private`, the grant for your private records (the project history, the mission notebook, and the bodies that can quote what you typed):";
 
 /// The knowledge base reads the window may ask for through `kb.get` (spec 111 §2.2): search, listings, one document, and a
 /// picture beside a document (the daemon decodes it and sends pixels, never the file), and the golden set's retrieval-quality history
@@ -405,6 +407,21 @@ impl Bridge {
                 }
                 Err(e)
             }
+        }
+    }
+
+    /// One of the `private` grant's reads (spec 138b §2.2 P1 items 4-6): the project history or the mission notebook of the daemon's open
+    /// mission. Sent only when this window's key held `private` when its session opened; otherwise the answer is the sentence that says
+    /// what the grant is and how to give it, and the daemon is not asked. The daemon reads the key's record again for every call.
+    pub fn private_read(&self, method: Method) -> Result<Value, String> {
+        if !Method::PRIVATE.contains(&method) {
+            return Err("that is not a private read this app makes".into());
+        }
+        let conn = self.conn();
+        match conn.paired {
+            None => Err(NOT_PAIRED_TO_ASK.into()),
+            Some(name) if !conn.grants.iter().any(|g| g == "private") => Err(format!("{NO_PRIVATE} `delphi app grant {name} private` in a terminal gives it")),
+            Some(_) => self.call(method, json!({})),
         }
     }
 
@@ -1132,9 +1149,11 @@ mod tests {
         }
         let names: std::collections::BTreeSet<&str> = Method::ALL.iter().map(|m| m.name()).collect();
         assert_eq!(names.len(), Method::ALL.len());
-        // No read the app can name starts work, answers an approval or changes a setting.
+        // No read the app can name starts work, answers an approval or changes a setting. Spec 138b P1's three are reads by name
+        // (the owed list, the notebook, the history), checked against their grants below.
         let reads: Vec<Method> = Method::ALL.iter().copied().filter(|m| !m.asks()).collect();
-        for m in &reads {
+        let named = |m: &Method| Method::OWED.contains(m) || Method::PRIVATE.contains(m);
+        for m in reads.iter().filter(|m| !named(m)) {
             let n = m.name();
             assert!(!["task.", "approval.resolve", "permissions.set", "settings.", "decision.", "ratify.", "budget.set", "shell.", "app.", "auth.", "pages.promote", "pages.dispute", "pages.save", "pages.refresh", "pages.open", "pages.search", "research."].iter().any(|p| n.starts_with(p)), "{n}");
         }
@@ -1144,11 +1163,19 @@ mod tests {
         // are the only methods here that are not reads.
         // Spec 143 §2.8 item 2 adds the four methods of the daemon's `jobs` grant, sent as requests are.
         // Spec 138a §2.3 (C1) adds the two methods of the daemon's `control` grant, sent as requests are, and §2.5 (D1) its other two.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::ALL.len()), (9, 11, 4, 4, 4, 1, 34));
-        assert_eq!(reads.len(), 20);
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::ALL.len()), (9, 11, 4, 4, 4, 1, 37));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (23, 1, 2));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
-        for m in &reads {
+        // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is
+        // under `read`; the owed list is `read`'s.
+        let private = grants.lines().find(|l| l.contains("pub const PRIVATE_METHODS")).and_then(|l| l.split_once('=')).map(|(_, r)| r.trim().trim_end_matches(';').to_string()).expect("the private list is where it was");
+        assert_eq!(private, format!("[{}]", Method::PRIVATE.iter().map(|m| format!("\"{}\"", m.name())).collect::<Vec<_>>().join(", ")));
+        assert!(grants.contains("Grant { name: \"private\", methods: &PRIVATE_METHODS }"), "the `private` grant is that list");
+        for m in Method::PRIVATE {
+            assert!(m.paired_only() && !m.asks() && !read.contains(&format!("\"{}\"", m.name())), "{} is a private read, not `read`'s", m.name());
+        }
+        for m in reads.iter().filter(|m| !Method::PRIVATE.contains(m)) {
             assert!(read.contains(&format!("\"{}\"", m.name())), "{} is not under the daemon's `read` grant", m.name());
         }
         // The requests are exactly the daemon's `REQUEST_METHODS`, in its order, and that list is the `request` grant's row.
@@ -1225,6 +1252,41 @@ mod tests {
         }
         assert!(methods(&narrator_seen).is_empty());
         assert_eq!(methods(&app.seen)[3..], Method::PAIRED_ONLY.map(|m| m.name().to_string()));
+        bridge.stop();
+    }
+
+    /// Spec 138b P1 (AC-6, the bridge's half): the owed list goes over a paired connection as `read`'s other reads do; a private read
+    /// on a key without `private` is answered by the bridge with what the grant is and how to give it, and the daemon is not asked; on
+    /// the narrator socket neither is sent.
+    #[test]
+    fn spec_138b_ac_6_a_private_read_needs_private_and_the_daemon_is_not_asked_without_it() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, nsock, asock) = (t.path().join("home"), t.path().join("n.sock"), t.path().join("a.sock"));
+        let seed = [6u8; 32];
+        key::FileStore::under(&home).save(&AppKey::new(PAIRED_NAME, seed).unwrap()).unwrap();
+        daemon(&nsock, Arc::default(), vec![], false);
+        let app = app_socket(&asock, None, vec![(PAIRED_NAME.to_string(), key::public_hex(&seed))]);
+        let (bridge, rx) = start_with_keys(&home, nsock, &asock, None);
+        wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        assert_eq!(bridge.call(Method::OwedList, json!({})).unwrap(), json!({"echo": "app.owed_list"}));
+        for m in Method::PRIVATE {
+            let said = bridge.private_read(m).unwrap_err();
+            assert!(said.starts_with(NO_PRIVATE) && said.ends_with(&format!("`delphi app grant {PAIRED_NAME} private` in a terminal gives it")), "{said}");
+        }
+        assert!(bridge.private_read(Method::OwedList).is_err() && bridge.private_read(Method::ApprovalList).is_err(), "only the private reads go this way");
+        let sent = methods(&app.seen);
+        assert!(sent.iter().any(|m| m == "app.owed_list") && !sent.iter().any(|m| m == "history.view" || m == "app.notes_get"), "{sent:?}");
+        bridge.stop();
+
+        // No key: neither the owed list nor a private read reaches the narrator socket.
+        let sock = t.path().join("n2.sock");
+        let seen: Seen = Arc::default();
+        daemon(&sock, seen.clone(), vec![], false);
+        let (bridge, rx) = start(sock);
+        wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        assert_eq!(bridge.call(Method::OwedList, json!({})).unwrap_err(), crate::client::NOT_PAIRED);
+        assert_eq!(bridge.private_read(Method::NotesGet).unwrap_err(), NOT_PAIRED_TO_ASK);
+        assert!(!methods(&seen).iter().any(|m| m == "app.owed_list" || m == "app.notes_get" || m == "history.view"));
         bridge.stop();
     }
 

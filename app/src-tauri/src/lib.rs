@@ -75,6 +75,25 @@ fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
     bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields)
 }
 
+/// `app.owed_list` (spec 138b §2.2 P1 item 1): what the operator owes besides the cards, as kinds, ids, fixed labels, ages and counts,
+/// for the window's needs-you. A read of the `read` grant, sent only on a paired key; it carries no body.
+#[tauri::command(async)]
+fn owed(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
+    bridge.call(Method::OwedList, json!({}))
+}
+
+/// One of the `private` grant's reads (spec 138b §2.2 P1 items 4-6): `history` (`history.view`) or `notes` (`app.notes_get`), of the
+/// daemon's open mission. The window names the read and nothing else; sent only when the key holds `private`.
+#[tauri::command(async)]
+fn private_read(bridge: State<'_, Arc<Bridge>>, read: String) -> Result<Value, String> {
+    let method = match read.as_str() {
+        "history" => Method::HistoryView,
+        "notes" => Method::NotesGet,
+        _ => return Err("that is not a private read this app makes".into()),
+    };
+    bridge.private_read(method)
+}
+
 /// Answer one card (spec 138a §2.2): the card's id, its workspace, the hash of the action it showed, the answer and, for a denial,
 /// the reason the operator typed. `answer::params` builds the daemon's parameters from those fields alone. The `main` window only;
 /// sent only when this app proved a paired key that holds `answer`, otherwise the answer is the sentence that says so and the daemon
@@ -507,7 +526,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, drive, needs, approvals, answer, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, drive, needs, approvals, owed, private_read, answer, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

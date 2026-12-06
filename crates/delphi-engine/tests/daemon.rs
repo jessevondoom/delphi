@@ -711,6 +711,13 @@ async fn spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method() 
             for m in acting {
                 assert!(matches!(rpc_code(c.call(m, p.clone())), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)), "{m} on the {where_} socket");
             }
+            // `specs/138b` P1: the app's owed list and notebook are the app socket's alone; the history is the console's and the app's.
+            for m in ["app.owed_list", "app.notes_get"] {
+                assert!(matches!(rpc_code(c.call(m, json!({}))), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)), "{m} on the {where_} socket");
+            }
+            if where_ != "console" {
+                assert!(matches!(rpc_code(c.call("history.view", json!({}))), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)), "history.view on the {where_} socket");
+            }
             // Pairing and grants: the console's at a terminal (this test has none), never the others'.
             for (m, args) in [("auth.pair_ticket", json!({})), ("app.grant", json!({"name": "app-0a1b2c", "grant": "answer"})), ("app.pair_approve", json!({"code": "ABC-DEF"}))] {
                 assert!(rpc_code(c.call(m, args)).is_some(), "{m} on the {where_} socket");

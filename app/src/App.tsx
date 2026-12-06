@@ -18,6 +18,8 @@ import { Settings } from './screens/Settings.tsx';
 import { Start } from './screens/Start.tsx';
 import { UpdateBanner } from './UpdateBanner.tsx';
 import { Team } from './screens/Team.tsx';
+import { History } from './screens/History.tsx';
+import { Notes } from './screens/Notes.tsx';
 import { Work } from './screens/Work.tsx';
 import { cardsOf, needsLine, titleFor, type CardRef, type Needs } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
@@ -36,6 +38,8 @@ const ITEMS: { key: Screen; label: string }[] = [
   { key: 'memory', label: 'Agent memory' },
   { key: 'output', label: 'Work output' },
   { key: 'agents', label: 'Agents and skills' },
+  { key: 'history', label: 'History' },
+  { key: 'notes', label: 'Notebook' },
   { key: 'settings', label: 'Settings' },
 ];
 
@@ -273,6 +277,10 @@ export function App() {
           <Output key={visit} bridge={bridge} info={info} state={state} light={light} />
         ) : prefs.screen === 'agents' ? (
           <Team key={visit} bridge={bridge} info={info} light={light} />
+        ) : prefs.screen === 'history' ? (
+          <History key={visit} bridge={bridge} conn={conn} />
+        ) : prefs.screen === 'notes' ? (
+          <Notes key={visit} bridge={bridge} conn={conn} />
         ) : (
           <Settings bridge={bridge} info={info} conn={conn} prefs={prefs} update={update} />
         )}

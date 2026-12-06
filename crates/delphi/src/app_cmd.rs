@@ -475,17 +475,47 @@ fn fail(e: &ClientError) -> i32 {
 
 /// Ask for a ticket, start the app with it, and say what became of it. `started` starts the app (a test gives its own).
 #[cfg(test)]
-pub(crate) fn pair(client: &mut Client, exe: &Path, start: &dyn Fn(&Path, &str) -> std::io::Result<u32>, out: &mut dyn std::io::Write) -> i32 {
-    pair_to(client, exe, start, out, &mut std::io::stderr())
+pub(crate) fn pair(client: &mut Client, exe: &Path, start: &dyn Fn(&Path, &str) -> std::io::Result<u32>, input: &mut dyn std::io::BufRead, out: &mut dyn std::io::Write) -> i32 {
+    let mut asked: Vec<u8> = Vec::new();
+    let code = pair_to(client, exe, start, &mut || private_offer(input, &mut asked), out, &mut std::io::stderr());
+    let _ = out.write_all(&asked);
+    code
+}
+
+/// The `private` offer (`specs/138b` OD-4, option B), asked before the ticket where the daemon makes it: where the carrier guards the key
+/// (`app.keys`' `offers`). The default is yes: Enter, `y` or `yes` gives it; `n` or `no` declines; anything else asks again, at most
+/// three times, and then declines. End of input declines. It is asked only where the daemon offers it ([`pair_to`]); nothing is given
+/// elsewhere. It is written to the terminal itself, never to the output bare `delphi` keeps to say why the app did not open.
+pub(crate) fn private_offer(input: &mut dyn std::io::BufRead, out: &mut dyn std::io::Write) -> bool {
+    let _ = writeln!(out, "The app can also read your private records: the project history, the mission notebook, and later the bodies of decisions and handoffs, which can quote what you typed (grant `private`).");
+    for _ in 0..3 {
+        let _ = write!(out, "Give this key `private`? [Y/n] ");
+        let _ = out.flush();
+        let mut line = String::new();
+        match input.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        match line.trim().to_ascii_lowercase().as_str() {
+            "" | "y" | "yes" => return true,
+            "n" | "no" => break,
+            _ => {}
+        }
+    }
+    let _ = writeln!(out, "not given; `delphi app grant <name> private` gives it later.");
+    false
 }
 
 /// [`pair`], with what went wrong written to `err` (so bare `delphi` can say it in one line, `specs/146` §2.3 item 4).
-fn pair_to(client: &mut Client, exe: &Path, start: &dyn Fn(&Path, &str) -> std::io::Result<u32>, out: &mut dyn std::io::Write, err: &mut dyn std::io::Write) -> i32 {
+fn pair_to(client: &mut Client, exe: &Path, start: &dyn Fn(&Path, &str) -> std::io::Result<u32>, ask_private: &mut dyn FnMut() -> bool, out: &mut dyn std::io::Write, err: &mut dyn std::io::Write) -> i32 {
     fn fail(err: &mut dyn std::io::Write, e: &ClientError) -> i32 {
         let _ = writeln!(err, "delphi app: {}", crate::chat::rpc_error(e));
         1
     }
-    let t = match client.call("auth.pair_ticket", json!({})) {
+    // `specs/138b` OD-4: the daemon says what a terminal pairing offers here; an older daemon says nothing, and nothing is asked.
+    let offered = client.call("app.keys", json!({})).ok().and_then(|v| v["offers"].as_array().map(|o| o.iter().any(|g| g == app_keys::OFFERED_GRANT))).unwrap_or(false);
+    let private = offered && ask_private();
+    let t = match client.call("auth.pair_ticket", json!({"private": private})) {
         Ok(t) => t,
         Err(e) => return fail(err, &e),
     };
@@ -713,7 +743,9 @@ fn start_app(home: &Path, ws_dir: &Path, ws_name: &str, out: &mut dyn std::io::W
         }
     };
     let daemon = [("DELPHI_EXE", daemon_exe.display().to_string()), ("DELPHI_HOME", home.display().to_string()), ("DELPHI_WORKSPACE", ws_name.to_string())];
-    pair_to(&mut attached.client, &exe, &|exe, ticket| start_with_ticket(exe, ticket, &daemon), out, err)
+    // The `private` question goes to the terminal itself: bare `delphi` keeps `out` to itself (`open`).
+    let mut ask = || private_offer(&mut std::io::stdin().lock(), &mut std::io::stdout());
+    pair_to(&mut attached.client, &exe, &|exe, ticket| start_with_ticket(exe, ticket, &daemon), &mut ask, out, err)
 }
 
 /// [`find_app`] for this process: `DELPHI_APP`, this program's path and the user's home.
@@ -780,8 +812,9 @@ mod tests {
             assert!(parse(&args(bad)).is_err(), "{bad:?} must not parse");
         }
         for g in ["drive", "settings", "review", "curate", "console", "*", "Read"] {
-            assert!(parse(&args(&format!("grant app-0a1b2c {g}"))).unwrap_err().contains("the grants are: read, request, update, jobs, answer, control"), "{g}");
+            assert!(parse(&args(&format!("grant app-0a1b2c {g}"))).unwrap_err().contains("the grants are: read, request, update, jobs, answer, control, private"), "{g}");
         }
+        assert_eq!(parse(&args("grant app-0a1b2c private")), Ok(Action::Grant { name: "app-0a1b2c".into(), grant: "private".into(), remove: false, auto: false }));
         assert_eq!(parse(&args("opt-out --home /h")), Ok(Action::OptOut));
         assert_eq!(parse(&args("opt-in")), Ok(Action::OptIn));
         for bad in ["opt-out now", "opt-in --remove", "revoke", "revoke ../x", "revoke app-XYZ", "grant app-0a1b2c", "grant request", "pair", "list extra", "list --remove", "--remove", "revoke app-0a1b2c --yes", "start"] {
@@ -953,7 +986,7 @@ mod tests {
             app_pairs(&sock, ticket, [5u8; 32]).map_err(|e| std::io::Error::other(e.to_string()))?;
             Ok(1)
         };
-        assert_eq!(pair(&mut s.console, exe, &start, &mut out), 0);
+        assert_eq!(pair(&mut s.console, exe, &start, &mut std::io::empty(), &mut out), 0);
         let ticket = handed.lock().unwrap().clone();
         assert_eq!(ticket.len(), 64);
         let keys = app_keys::KeyStore::at(&s.home).load().unwrap();
@@ -967,11 +1000,11 @@ mod tests {
         let sock = s.app_sock.clone();
         let mut out: Vec<u8> = Vec::new();
         let again = move |_: &Path, ticket: &str| app_pairs(&sock, ticket, [5u8; 32]).map(|_| 1).map_err(|e| std::io::Error::other(e.to_string()));
-        assert_eq!(pair(&mut s.console, exe, &again, &mut out), 0);
+        assert_eq!(pair(&mut s.console, exe, &again, &mut std::io::empty(), &mut out), 0);
         assert!(String::from_utf8(out).unwrap().contains(&format!("already holds a paired key, {} (read, request); nothing was changed", name)));
         // An app that could not be started: no key, and the command fails.
         let mut out: Vec<u8> = Vec::new();
-        assert_eq!(pair(&mut s.console, exe, &|_, _| Err(std::io::Error::other("no such file")), &mut out), 1);
+        assert_eq!(pair(&mut s.console, exe, &|_, _| Err(std::io::Error::other("no such file")), &mut std::io::empty(), &mut out), 1);
         assert_eq!(app_keys::KeyStore::at(&s.home).load().unwrap().len(), 1);
 
         let mut out: Vec<u8> = Vec::new();
@@ -1110,13 +1143,66 @@ mod tests {
         s.daemon.request_shutdown();
     }
 
+    /// A daemon whose unattended seats all run under the carrier sandbox (`specs/138a` §2.1 item 1): a proven setup.
+    struct Guarded;
+
+    impl delphi_core::server::Extension for Guarded {
+        fn call(&self, _m: &str, _p: Value, _c: delphi_core::server::CallContext) -> delphi_core::server::RpcFuture {
+            Box::pin(async { None })
+        }
+
+        fn carrier_sandbox_on(&self) -> bool {
+            true
+        }
+    }
+
+    /// `specs/138b` AC-1, OD-4 option B (the terminal's half): on a proven setup the terminal asks about `private` before the ticket, and
+    /// Enter (the default) gives it; `n` declines it; where the carrier is off nothing is asked and nothing is given, even on a yes typed
+    /// ahead. A key already paired keeps its record whatever is answered.
+    #[test]
+    fn spec_138b_ac_1_terminal_pairing_offers_private_defaulting_to_yes_and_a_no_declines_it() {
+        let mut s = serve();
+        let pair_seed = |s: &mut Served, seed: u8, typed: &str| {
+            let sock = s.app_sock.clone();
+            let start = move |_: &Path, ticket: &str| app_pairs(&sock, ticket, [seed; 32]).map(|_| 1).map_err(|e| std::io::Error::other(e.to_string()));
+            let mut out: Vec<u8> = Vec::new();
+            assert_eq!(pair(&mut s.console, Path::new("/the/app"), &start, &mut std::io::Cursor::new(typed.as_bytes().to_vec()), &mut out), 0);
+            let said = String::from_utf8(out).unwrap();
+            let keys = app_keys::KeyStore::at(&s.home).load().unwrap();
+            let (public_key, _) = app_keys::test_sign(&[seed; 32], &"00".repeat(32), &"00".repeat(16), 1, "/s");
+            (said, keys.into_iter().find(|k| k.public_key == public_key).unwrap().grants)
+        };
+        // Carrier off: no question, and a `y` typed ahead gives nothing.
+        let (said, grants) = pair_seed(&mut s, 1, "y\n");
+        assert!(!said.contains("[Y/n]"), "{said}");
+        assert_eq!(grants, ["read", "request"]);
+        // A proven setup: the question, and Enter gives it.
+        s.daemon.set_extension(Arc::new(Guarded));
+        let (said, grants) = pair_seed(&mut s, 2, "\n");
+        assert!(said.contains("Give this key `private`? [Y/n]"), "{said}");
+        assert_eq!(grants, ["read", "request", "answer", "control", "private"]);
+        // `n` declines; so does `no`, and an unclear answer asks again.
+        let (said, grants) = pair_seed(&mut s, 3, "maybe\nno\n");
+        assert_eq!(said.matches("[Y/n]").count(), 2, "{said}");
+        assert!(said.contains("not given; `delphi app grant <name> private` gives it later"), "{said}");
+        assert_eq!(grants, ["read", "request", "answer", "control"]);
+        // End of input declines.
+        let (_, grants) = pair_seed(&mut s, 4, "");
+        assert!(!grants.contains(&"private".to_string()));
+        // A key paired before keeps its record: the app with seed 3 started again, answering yes, still lacks `private`.
+        let (said, grants) = pair_seed(&mut s, 3, "y\n");
+        assert!(said.contains("already holds a paired key"), "{said}");
+        assert_eq!(grants, ["read", "request", "answer", "control"]);
+        s.daemon.request_shutdown();
+    }
+
     /// §13.2 item 6: `grant <name> update --auto` records the standing authorization, `list` shows `update (auto)`, `--remove` ends it.
     #[test]
     fn a_standing_authorization_is_recorded_listed_and_ended_with_the_grant() {
         let mut s = serve();
         let sock = s.app_sock.clone();
         let start = move |_: &Path, ticket: &str| app_pairs(&sock, ticket, [4u8; 32]).map(|_| 1).map_err(|e| std::io::Error::other(e.to_string()));
-        assert_eq!(pair(&mut s.console, Path::new("/the/app"), &start, &mut Vec::new()), 0);
+        assert_eq!(pair(&mut s.console, Path::new("/the/app"), &start, &mut std::io::empty(), &mut Vec::new()), 0);
         let name = app_keys::KeyStore::at(&s.home).load().unwrap()[0].name.clone();
         let grant = |s: &mut Served, remove: bool, auto: bool| {
             let mut out: Vec<u8> = Vec::new();

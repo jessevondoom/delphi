@@ -1322,7 +1322,7 @@ async fn spec_138b_ac_18_hello_lists_the_methods_the_key_may_call_here() {
     let name = f.pair(&A);
     let mut k = f.knock().unwrap();
     let hello = k.hello(&A, &name).unwrap();
-    assert_eq!(hello["methods"], json!(["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]));
+    assert_eq!(hello["methods"], json!(["app.owed_list", "app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]), "`read`'s owed list (138b P1) and `request`'s four");
     f.console().call("app.grant", json!({"name": name, "grant": "answer"})).unwrap();
     let mut k = f.knock().unwrap();
     let hello = k.hello(&A, &name).unwrap();
@@ -1781,4 +1781,59 @@ async fn spec_138a_ac_10_a_revoke_during_a_submit_keeps_the_fence() {
         assert_eq!(g, generation + 1, "revoke {revoke}");
         assert_eq!(*ext.acts.lock().unwrap(), [("app.task_submit".to_string(), generation)], "revoke {revoke}: the turn committed under its own generation, before the take");
     }
+}
+
+/// An engine stand-in that answers every ordinary call with the method's name and records it.
+struct Reads {
+    called: Arc<Mutex<Vec<String>>>,
+}
+
+impl delphi_core::server::Extension for Reads {
+    fn call(&self, method: &str, _params: Value, _ctx: delphi_core::server::CallContext) -> delphi_core::server::RpcFuture {
+        self.called.lock().unwrap().push(method.to_string());
+        let m = method.to_string();
+        Box::pin(async move { Some(Ok(json!({"read": m}))) })
+    }
+}
+
+/// `specs/138b` AC-6 and AC-1 (P1's rows): every method under `private` is refused to a key without it, even one holding `read`, `answer`
+/// and `control`, before the engine hears of it; given `private` with `delphi app grant`, the same connection reads at its next call, and
+/// with the grant taken away it is refused again. `app.owed_list` is `read`'s. No other socket reaches the app's own reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_6_every_private_method_needs_private() {
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    let called = Arc::new(Mutex::new(Vec::new()));
+    f.daemon.set_extension(Arc::new(Reads { called: called.clone() }));
+    let name = f.pair(&A);
+    let mut con = f.console();
+    for g in ["answer", "control"] {
+        con.call("app.grant", json!({"name": name, "grant": g})).unwrap();
+    }
+    let mut s = f.session(&A, &name);
+    assert_eq!(s.call("app.owed_list", json!({})).unwrap()["read"], "app.owed_list", "`read` lists what is owed");
+    for m in delphi_core::app_keys::PRIVATE_METHODS {
+        match s.call(m, json!({})) {
+            Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("`private` grant"), "{m}: {message}"),
+            other => panic!("{m} needs `private`, got {other:?}"),
+        }
+    }
+    assert_eq!(called.lock().unwrap().clone(), ["app.owed_list"], "no refused read reached the engine");
+    // Given at a terminal: the same connection reads at its next call.
+    assert_eq!(con.call("app.grant", json!({"name": name, "grant": "private"})).unwrap()["changed"], true);
+    for m in delphi_core::app_keys::PRIVATE_METHODS {
+        assert_eq!(s.call(m, json!({})).unwrap()["read"], m);
+    }
+    // Taken away between two calls on one open connection: the open session ends with it, and a new one is refused.
+    con.call("app.grant", json!({"name": name, "grant": "private", "remove": true})).unwrap();
+    let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+    assert!(s.call("app.notes_get", json!({})).is_err(), "the second call after the grant was taken away is refused");
+    let mut again = f.session(&A, &name);
+    assert_eq!(rpc_code(again.call("history.view", json!({}))), Some(code::FORBIDDEN));
+    assert_eq!(called.lock().unwrap().len(), 3, "the refused calls did not reach the engine");
+    // The key never held `private` by pairing: carrier off here, and no ticket was asked with a yes.
+    assert!(!f.keys()[0].grants.contains(&"private".to_string()));
+    // A ticket asked with `private: true` where the carrier does not guard the key gives a key without it.
+    let t = con.call("auth.pair_ticket", json!({"private": true})).unwrap();
+    assert_eq!(t["grants"], json!(["read", "request"]));
+    assert_eq!(con.call("app.keys", json!({})).unwrap()["offers"], json!([]), "nothing is offered where the carrier is off");
 }

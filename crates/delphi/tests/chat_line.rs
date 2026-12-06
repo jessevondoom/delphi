@@ -683,12 +683,14 @@ fn spec_146_ac_9_delphi_opens_the_app_through_the_app_start_path() {
     let envs = [("DELPHI_HOME", home), ("DELPHI_APP", app.to_str().unwrap()), ("DISPLAY", ":0")];
     let mut d = Pty::launch(&["--no-onboard", "--workspace", "line"], &envs);
     let deadline = Instant::now() + Duration::from_secs(40);
-    let mut asked = false;
+    let mut answered = 0;
     while !ticket.exists() {
-        // The install question of the project history comes first, once (spec 102 §7).
-        if !asked && d.out().contains("[Y/n]") {
-            d.keys("n\r");
-            asked = true;
+        // The install question of the project history comes first, once (spec 102 §7), answered no; on a proven setup the pairing's
+        // `private` offer follows (spec 138b OD-4), answered with Enter, its default.
+        let asked = d.out().matches("[Y/n]").count();
+        if asked > answered {
+            d.keys(if answered == 0 { "n\r" } else { "\r" });
+            answered = asked;
         }
         assert!(Instant::now() < deadline, "the app was not started with a ticket:\n{}", d.out());
         std::thread::sleep(Duration::from_millis(40));
@@ -705,12 +707,23 @@ fn spec_146_ac_9_delphi_opens_the_app_through_the_app_start_path() {
     assert_eq!(keys.len(), 1, "paired as `delphi app` pairs");
     // With `delphi app`'s grants: `read` and `request`, plus `answer` and `control` on a proven setup (spec 138a, #1010).
     assert!(["read", "request"].iter().all(|g| keys[0].grants.iter().any(|k| k == g)), "{:?}", keys[0].grants);
+    // `private` exactly when the pairing offered it and Enter took the default (spec 138b OD-4).
+    assert_eq!(keys[0].grants.iter().any(|k| k == "private"), out.contains("Give this key `private`? [Y/n]"), "{:?}\n{out}", keys[0].grants);
 
     // An app that fails at once: one line says why, and `delphi chat` runs.
     let broken = stub_app(&dir, "broken-app", "cat > /dev/null\nexit 3");
     let envs = [("DELPHI_HOME", home), ("DELPHI_APP", broken.to_str().unwrap()), ("DISPLAY", ":0")];
     let mut d = Pty::launch(&["--no-onboard", "--workspace", "line"], &envs);
-    d.wait_for("/help for commands");
+    // On a proven setup the pairing asks about `private` before it starts the app (spec 138b OD-4): declined here.
+    let deadline = Instant::now() + Duration::from_secs(40);
+    while !d.out().contains("/help for commands") {
+        if d.out().contains("[Y/n]") && !d.out().contains("not given") {
+            d.keys("n\r");
+            d.wait_for("not given");
+        }
+        assert!(Instant::now() < deadline, "delphi chat did not start:\n{}", d.out());
+        std::thread::sleep(Duration::from_millis(40));
+    }
     let out = d.out();
     assert!(out.contains("delphi: the app did not open (") && out.contains("exited at once") && out.contains("so this is delphi chat"), "{out}");
     d.keys("/quit\r");
