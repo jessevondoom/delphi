@@ -641,7 +641,10 @@ Including untrusted *sources* needs no change, since §7.5 already includes them
 - **R7. Who may answer: an allowlist.** A trust or reject answer is accepted only as an operator keystroke, in one of three places:
   - the app's card view;
   - `delphi sources trust|reject|untrust|unblock <host>` at a TTY;
-  - `delphi chat`'s own card prompt.
+  - `delphi chat`'s own card prompt. **Erratum (operator, 2026-12-06, slice A1-S4):** `delphi chat` shows the card and answers `not now` only. For trust and reject it prints the exact `delphi sources trust|reject <host>` command to type at a terminal.
+    - **Why:** a second-family read of the design (`ask_family` `t_0015`, gpt-6.2-sol) found a P0. The only channel that could tell chat's keystroke apart from other callers was the driver seat, and a same-user process holding the console token can claim the seat and answer with no prompt.
+    - **The operator's choice:** of three options (show plus the command, the driver seat with a stated limit, or deferring chat), they chose "Show + command".
+    - **The rule of this R7 stands:** an answer comes only from the app's card view or from `delphi sources` at a TTY.
   
   A model tool call never answers, even one made inside `delphi chat`. Every other caller is refused and writes nothing: an agent seat, a host MCP call, `delphi run`, a timer and the relay.
 
