@@ -66,6 +66,8 @@ export function App() {
   const [cards, setCards] = useState<CardRef[]>([]);
   // The open `source` cards (spec 138b K1, `sources.cards`): a host and an id each, listed in the Work view.
   const [sources, setSources] = useState<SourceRef[]>([]);
+  // Reads the cards and the source cards again: on a card's close, so an answered source card leaves the Work view at once.
+  const refreshCards = useRef<() => void>(() => {});
   const [needs, setNeeds] = useState<Needs | null>(null);
   // When the state was last read: the Work view's elapsed times count to it. Set by a read, never by a clock of its own.
   const [readAt, setReadAt] = useState(() => Date.now());
@@ -103,6 +105,7 @@ export function App() {
         void b.approvals().then((l) => { if (!gone) setCards(cardsOf(l)); }).catch(() => {});
         void b.sourceCards?.().then((r) => { if (!gone) setSources(sourceRefsOf(r)); }).catch(() => { if (!gone) setSources([]); });
       };
+      refreshCards.current = cardsNow;
       const needsNow = () => { void b.needs().then((n) => { if (!gone) setNeeds(n); }).catch(() => {}); };
       // A reconnect, a resync and focus rebuild the view from `observe.state` and `approval.list`, never from the old fold alone
       // (spec 138a §2.4 item 2).
@@ -259,7 +262,7 @@ export function App() {
             <div className="empty">{conn.detail}. Start Delphi in a terminal with <span className="mono">delphi chat</span>, and this window attaches by itself. Without a key paired from a terminal it only reads.</div>
           </main>
         ) : card?.startsWith('raised:') ? (
-          <SourceCardView key={card} bridge={bridge} conn={conn} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
+          <SourceCardView key={card} bridge={bridge} conn={conn} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setCard(null); refreshCards.current(); }} />
         ) : card ? (
           <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
         ) : prefs.screen === 'activity' ? (

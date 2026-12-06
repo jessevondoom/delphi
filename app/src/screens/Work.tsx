@@ -102,6 +102,8 @@ export function Work({ bridge, state, cards, sources, conn, now, send, openCard,
   const rows = workRows(state, cards, now);
   // Spec 138b AC-18: no row moves under the pointer or within 1 s of a click; new tasks wait behind "N new: show".
   const steady = useSteadyRows(rows, (r) => r.id);
+  // The source cards (138b K1) keep still the same way: no button moves under the pointer or within 1 s of a click.
+  const steadySources = useSteadyRows(sources ?? [], (s) => s.id);
   const running = liveCount(rows);
   const may = !!send && !!bridge && bridge.kind === 'app' && canControl(conn);
   const ask = stopAllConfirm(running);
@@ -140,15 +142,16 @@ export function Work({ bridge, state, cards, sources, conn, now, send, openCard,
       {!may && running > 0 && <div className="empty">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to stop.' : noControlWords(conn)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
       <Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />
-      {!!sources?.length && (
-        <section className="stack" aria-label="Sources asking for your trust">
+      {(steadySources.rows.length > 0 || steadySources.waiting > 0) && (
+        <section className="stack" aria-label="Sources asking for your trust" {...steadySources.listProps}>
           <h2 className="caps">Sources asking for your trust</h2>
-          {sources.map((s) => (
-            <article key={s.id} className="card work-row">
+          {steadySources.waiting > 0 && <button type="button" className="btn small" onClick={steadySources.show}>{waitingWords(steadySources.waiting)}</button>}
+          {steadySources.rows.map((s) => (
+            <article key={s.id} className="card work-row" data-gone={steadySources.gone.has(s.id) ? 'yes' : undefined}>
               <div className="row">
                 <span className="mono">{escapeHidden(s.host)}</span>
                 <span className="push" />
-                {openCard && <button type="button" className="btn small" onClick={() => openCard(s.id)}>Open the card</button>}
+                {openCard && !steadySources.gone.has(s.id) && <button type="button" className="btn small" onClick={() => openCard(s.id)}>Open the card</button>}
               </div>
             </article>
           ))}

@@ -340,7 +340,7 @@ test('spec 138b AC-14 the source card draws the counts and the host forms, no pa
   // While the guard holds, every button says it waits.
   assert.equal([...drawSource(source(), { kind: 'journal', armed: false }).matchAll(/data-guard="wait"/g)].length, 3);
   // An IDN: the ASCII form the answer binds, and its Unicode form beside it with each character outside ASCII marked.
-  const idn = drawSource(source({ host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example', evidence: { ...sourceRaw().evidence, host: 'xn--mnchen-3ya.example' } }));
+  const idn = drawSource(source({ host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example', evidence: { ...sourceRaw().evidence, host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example' } }));
   assert.match(idn, /xn--mnchen-3ya\.example/);
   assert.match(idn, /Its Unicode form/);
   assert.match(idn, /data-code="U\+00FC"/);
@@ -392,6 +392,26 @@ test('spec 138b AC-14 the confirmation and the outcome are the app\'s words; an 
   assert.match(html, /role="status" data-kind="recorded"/);
   assert.ok(!/role="alert"/.test(html));
   assert.match(html, /Already answered: Reject was recorded before an interruption/);
+  // Red-team read of #1047, P2 c: the confirmation is for an answer the daemon took, never one it refused or the bridge held.
+  assert.ok(!html.includes('Your answer, as this app sent it'), 'no confirmation of the unsent choice');
+  for (const e of ['the act came too soon after the item was drawn: the bridge refused it and asked the daemon nothing', 'the daemon refused (-32602): the card changed since it was shown; open it again']) {
+    assert.ok(!drawSource(c, { sent: { choice: 'trust', kind: 'news' }, outcome: sourceRefusedOf(new Error(e)) }).includes('Your answer, as this app sent it'), e);
+  }
+  // An interrupted Trust names its kind when the daemon says it, and says it did not when it does not; the kind is not preselected.
+  const trusted = sourceRefusedOf(new Error('the daemon refused (-32602): this card was already answered `trust` as `journal`; only that answer can finish it'));
+  assert.deepEqual([trusted.kind, (trusted as { recordedKind?: string }).recordedKind], ['recorded', 'journal']);
+  assert.match((trusted as { words: string }).words, /Trust this source, as journal, was recorded/);
+  assert.match((sourceRefusedOf(new Error('this card was already answered `trust`; only that answer can finish it')) as { words: string }).words, /did not say with which kind/);
+  assert.ok(!/checked=""/.test(drawSource(c, { outcome: trusted })));
+  // Matched whole: the daemon's words inside other text are not taken for them.
+  for (const e of ['x this card was already answered `reject`; only that answer can finish it', 'this card was already answered `reject`; only that answer can finish it. Trust it instead', 'note: the card changed since it was shown; open it again']) {
+    assert.notEqual(sourceRefusedOf(new Error(e)).kind, 'recorded', e);
+    assert.ok(!/counts changed/.test((sourceRefusedOf(new Error(e)) as { words: string }).words), e);
+  }
+  // P2 e: a card whose nonce the bridge would not issue says so instead of waiting for ever.
+  const stale = drawSource(c, { armed: false, stale: true });
+  assert.match(stale, /role="status" data-kind="stale">This card could not be confirmed with the daemon/);
+  assert.ok(!drawSource(c, { armed: false }).includes('data-kind="stale"'));
   assert.match(html, /<button type="button" class="btn">Reject<\/button>/, 'the card can still be finished');
   // The daemon's other refusals, by shape.
   assert.equal(sourceRefusedOf(new Error('the daemon refused (-32004): no outstanding decision `raised:rd_001` (a card is answered once)')).kind, 'refused');

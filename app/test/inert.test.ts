@@ -153,27 +153,53 @@ test('spec 138b AC-22 the source card (K1) draws the fixture inert: a hostile ho
     assert.deepEqual(sourceCardsOf({ cards: [one({ host, evidence: ev(host, 1) })] }), [], JSON.stringify(host));
   }
   assert.deepEqual(sourceCardsOf({ cards: [one({ evidence: ev('other.example', 1) })] }), []);
-  // The Unicode form of an IDN is the daemon's, untrusted: drawn with every character outside ASCII marked, the hostile fixture inert.
-  // A Unicode form longer than any host (253) is refused with its card; the fixture's characters fit in one that is not.
-  assert.deepEqual(sourceCardsOf({ cards: [one({ host: 'xn--gthub-n4a.com', host_unicode: `gіthub.com ${HOSTILE}`, evidence: ev('xn--gthub-n4a.com', 1) })] }), []);
+  // The Unicode form of an IDN (red-team read of #1047, P1 a) is shown only when it is outside ASCII, the evidence's own, and the
+  // host once turned back into punycode. Otherwise only the ASCII host is shown: a hostile, spoofed or ASCII "Unicode form" never is.
+  const idn = (uni: string, n = 1, evUni: string | null = uni) => {
+    const host = new URL(`http://${uni}/`).hostname;
+    return one({ host, host_unicode: uni, evidence: { ...ev(host, n), host_unicode: evUni } });
+  };
   const evil = `gіthub．com${HIDDEN.map(([c]) => c).join('')}${MARKS.map(([s]) => s).join('')}<img src=x onerror="invoke('answer')"><script>x</script>`;
-  const card = sourceCardsOf({ cards: [one({ host: 'xn--gthub-n4a.com', host_unicode: evil, evidence: ev('xn--gthub-n4a.com', Number.MAX_SAFE_INTEGER + 2) })] })[0]!;
-  assert.ok(card, 'the card is kept');
+  const spoofs: [string, Record<string, unknown>][] = [
+    ['the hostile fixture', one({ host: 'xn--gthub-n2e.com', host_unicode: evil, evidence: { ...ev('xn--gthub-n2e.com', 1), host_unicode: evil } })],
+    ['the hostile fixture, longer than any host', one({ host: 'xn--gthub-n2e.com', host_unicode: `gіthub.com ${HOSTILE}`, evidence: { ...ev('xn--gthub-n2e.com', 1), host_unicode: `gіthub.com ${HOSTILE}` } })],
+    ['an ASCII name for an xn-- host', one({ host: 'xn--gthub-n2e.com', host_unicode: 'github.com', evidence: { ...ev('xn--gthub-n2e.com', 1), host_unicode: 'github.com' } })],
+    ['another host\'s Unicode form', one({ host: 'xn--gthub-n2e.com', host_unicode: 'münchen.example', evidence: { ...ev('xn--gthub-n2e.com', 1), host_unicode: 'münchen.example' } })],
+    ['a form the evidence does not hold', idn('gіthub.com', 1, 'github.com')],
+    ['userinfo before the host', one({ host: 'xn--mnchen-3ya.example', host_unicode: 'gіthub.com@münchen.example', evidence: { ...ev('xn--mnchen-3ya.example', 1), host_unicode: 'gіthub.com@münchen.example' } })],
+  ];
+  for (const [what, raw] of spoofs) {
+    const c = sourceCardsOf({ cards: [raw] })[0]!;
+    assert.ok(c, `${what}: the card is still listed, by its ASCII host`);
+    assert.equal(c.host_unicode, null, what);
+    const html = draw(createElement(SourceCardBody, { card: c, can: 'answer', outcome: null, sent: null, kind: null, armed: true, onKind: () => {}, onAnswer: () => {} }));
+    assertInert(html, `source card, ${what}`, false);
+    assert.ok(!html.includes('Its Unicode form') && !html.includes('github.com') && !html.includes('gіthub'), `${what}: only the ASCII host is drawn`);
+  }
+  // A round-tripping look-alike is shown, every code point outside ASCII marked: a Cyrillic і, a fullwidth dot, a combining dot (P1 b).
+  const card = sourceCardsOf({ cards: [idn('gіthub．com', Number.MAX_SAFE_INTEGER + 2)] })[0]!;
+  assert.ok(card?.host_unicode, 'the look-alike is shown, marked');
   const props = { card, can: 'answer' as const, outcome: null, sent: null, kind: null, armed: true, onKind: () => {}, onAnswer: () => {} };
   const html = draw(createElement(SourceCardBody, props));
-  assertInert(html, 'source card');
+  assertInert(html, 'source card', false);
   assert.match(html, /data-code="U\+0456"/, 'the look-alike letter is marked');
   assert.match(html, /data-code="U\+FF0E"/, 'the look-alike dot is marked');
-  assert.match(html, /xn--gthub-n4a\.com/);
+  assert.match(html, /xn--gthub-n2e\.com/);
   assert.match(html, /9,007,199,254,740,992.*may not show to the last digit/s, 'a huge count is drawn with its mark');
+  const dotted = sourceCardsOf({ cards: [idn('i̇.example')] })[0]!;
+  assert.equal(dotted.host_unicode, 'i̇.example');
+  const dottedHtml = draw(createElement(SourceCardBody, { ...props, card: dotted }));
+  assert.match(dottedHtml, /data-code="U\+0307"/, 'a combining mark in a host is marked');
+  assert.deepEqual(visible('i̇', { host: true }).map((x) => x.t), ['text', 'letter']);
   // The daemon's summary and title are never drawn: no page text, no model text.
-  const plain = sourceCardsOf({ cards: [one({ host: 'xn--gthub-n4a.com', host_unicode: 'gіthub.com', evidence: ev('xn--gthub-n4a.com', 3) })] })[0]!;
-  const plainHtml = draw(createElement(SourceCardBody, { ...props, card: plain }));
-  assertInert(plainHtml, 'source card, no fixture in its fields', false);
-  assert.ok(!plainHtml.includes('Reorder') && !plainHtml.includes('script'), 'no summary or title text on the card');
-  // A refusal carrying the fixture draws the app's own words.
-  for (const e of [`${HOSTILE} this card was already answered \`reject\`; only that answer can finish it`, `${HOSTILE}: the bridge refused it and asked the daemon nothing`]) {
-    assertInert(draw(createElement(SourceCardBody, { ...props, outcome: sourceRefusedOf(new Error(e)), sent: { choice: 'reject', kind: null } })), 'source card, refused');
+  assert.ok(!html.includes('Reorder') && !html.includes('script'), 'no summary or title text on the card');
+  // A refusal carrying the fixture draws the app's own words, and one that only contains the daemon's words is not taken for them.
+  const posing = sourceRefusedOf(new Error(`${HOSTILE} this card was already answered \`reject\`; only that answer can finish it`));
+  assert.equal(posing.kind, 'refused');
+  for (const outcome of [posing, sourceRefusedOf(new Error(`${HOSTILE}: the bridge refused it and asked the daemon nothing`))]) {
+    const refused = draw(createElement(SourceCardBody, { ...props, outcome, sent: { choice: 'reject', kind: null } }));
+    assertInert(refused, 'source card, refused', false);
+    assert.ok(!refused.includes('Your answer, as this app sent it'), 'no confirmation of an answer the daemon did not take');
   }
 });
 

@@ -584,6 +584,13 @@ mod tests {
         let c = issue_for(&n, &item, false, |_| Ok(cards.clone()), &clock).unwrap();
         assert_eq!(n.take(Some(&c), &card("raised:rd_001", H), t0 + GUARD), Ok(()));
         assert_eq!(n.take(Some(&c), &card("raised:rd_001", H), t0 + GUARD), Err(Refused::Unknown), "used once");
+        // The answer command spends the nonce against the card its arguments name, a source card's as any other's (red-team read of
+        // #1047): the id and the hash, before the parameters are built.
+        assert!(answer_bound(&json!({"approval_id": "raised:rd_001", "mission_id": "m-1", "payload_blake3": H, "choice": "reject", "nonce": "x"})) == card("raised:rd_001", H));
+        let lib = include_str!("lib.rs");
+        let answer = lib.split("fn answer(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        let (strip, take, build) = (answer.find("nonce::strip(&mut arg)").unwrap(), answer.find("nonces.take(presented.as_deref(), &nonce::answer_bound(&arg)").unwrap(), answer.find("answer::params(&arg)").unwrap());
+        assert!(strip < take && take < build && !answer.contains("raised:"), "one path for every card: {answer}");
         // An item of no kind this app acts on is not read for at all.
         assert!(issue_for(&n, &json!({"id": "rd_001", "hash": H}), false, |_| panic!("no read for an unknown kind"), &clock).is_err());
     }

@@ -295,6 +295,8 @@ export type SourceBodyProps = {
   /** The kind the operator picked; `null` until one is: nothing is preselected. */
   kind: SourceKind | null;
   armed: boolean;
+  /** The bridge would not issue the card's nonce: the daemon no longer holds it as drawn (answered, changed) or could not be read. */
+  stale?: boolean;
   onKind: (k: SourceKind) => void;
   onAnswer: (c: SourceChoice) => void;
 };
@@ -333,7 +335,8 @@ export function SourceCardBody(p: SourceBodyProps) {
         <div className="muted hash">bound by hash <span className="mono">{card.payload_blake3}</span></div>
       </section>
 
-      {p.sent && p.outcome && p.outcome.kind !== 'old-daemon' && (
+      {/* Only for an answer the daemon took (red-team read of #1047, P2 c): never for one refused, held or still to be sent again. */}
+      {p.sent && p.outcome?.kind === 'committed' && (
         <section className="stack confirm" aria-label="Your answer">
           <div className="caps">Your answer, as this app sent it</div>
           <div>{sourceConfirm(card, p.sent.choice, p.sent.kind)}</div>
@@ -343,6 +346,7 @@ export function SourceCardBody(p: SourceBodyProps) {
       {sending && <div className="outcome" role="status">Sending.</div>}
 
       {!ended && !buttons && <div className="empty cannot" role="note">{abilityWords(can, p.keyName)}</div>}
+      {buttons && p.stale && <div className="outcome" role="status" data-kind="stale">This card could not be confirmed with the daemon: it was answered or changed, or the daemon could not be read. Nothing was sent. Go back and open it again.</div>}
       {buttons && (
         <div className="answers" role="group" aria-label="Answer">
           <fieldset className="kinds" disabled={sending}>
@@ -403,6 +407,8 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
   const layout = card && card !== 'gone' ? JSON.stringify([card.id, card.payload_blake3, can, kind, outcome?.kind ?? '']) : String(card);
   guard.current.relayout(layout);
   const [nonce, setNonce] = useState<string | null>(null);
+  // The bridge refused the newest nonce request (a failed re-arm, then a failed issue): the card is drawn as stale, not left waiting.
+  const [stale, setStale] = useState(false);
   const [shift, setShift] = useState(0);
   const issued = useRef<string | null>(null);
   const queue = useRef<NonceQueue | null>(null);
@@ -417,6 +423,7 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
     q.ask(ask, (n) => {
       if (n) { issued.current = card.id; guard.current?.moved(); }
       setNonce(n);
+      setStale(!n);
     });
     return () => q.cancel();
   }, [layout, actable, shift]);
@@ -459,7 +466,7 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
       {readError ? <div className="empty" role="alert"><Inert s={readError} /></div>
         : card === null ? <div className="empty" role="status">Reading the card.</div>
         : card === 'gone' ? <div className="empty" role="status">This card is no longer waiting: it was answered.</div>
-        : <SourceCardBody card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} kind={kind} armed={armed} onKind={setKind} onAnswer={sendSource} />}
+        : <SourceCardBody card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} kind={kind} armed={armed} stale={stale} onKind={setKind} onAnswer={sendSource} />}
     </main>
   );
 }

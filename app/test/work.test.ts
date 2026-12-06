@@ -276,3 +276,19 @@ test('spec 138a AC-5 the seat holder the daemon names renders inert in the compo
   const got = await inertBridge(raw).drive(false);
   assert.ok(!got.seat!.holder.includes('‮') && got.seat!.holder.includes('\\u{202E}'), got.seat!.holder);
 });
+
+test('spec 138b K1 the Work view lists the open source cards by host, steady as its task rows are (AC-18)', () => {
+  const conn: Conn = { connected: true, detail: 'x' };
+  const sources = [{ id: 'raised:rd_001', host: 'pub.example' }, { id: 'raised:rd_002', host: 'xn--mnchen-3ya.example' }];
+  const html = renderToStaticMarkup(createElement(Work, { bridge: null, state: state([]), cards: [], sources, conn, now: NOW, openCard: () => {} }));
+  assert.match(html, /aria-label="Sources asking for your trust"/);
+  assert.equal([...html.matchAll(/>Open the card</g)].length, 2);
+  assert.match(html, /pub\.example[\s\S]*xn--mnchen-3ya\.example/);
+  assert.ok(!renderToStaticMarkup(createElement(Work, { bridge: null, state: state([]), cards: [], sources: [], conn, now: NOW })).includes('Sources asking'));
+  // The rows go through H3's `useSteadyRows`, so a source card raised or answered never moves a button under the pointer.
+  const view = readFileSync(new URL('../src/screens/Work.tsx', import.meta.url), 'utf8');
+  assert.match(view, /const steadySources = useSteadyRows\(sources \?\? \[\], \(s\) => s\.id\);/);
+  assert.match(view, /\{\.\.\.steadySources\.listProps\}/);
+  assert.match(view, /steadySources\.rows\.map\(/);
+  assert.ok(!/\bsources\.map\(/.test(view), 'no source row is drawn but through the steady list');
+});

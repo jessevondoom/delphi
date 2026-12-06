@@ -178,6 +178,10 @@ export function visible(s: string, opts: { letters?: boolean; host?: boolean } =
     } else if (CARD_HIDDEN.test(c)) {
       esc(c);
       i++;
+    } else if (opts.host && c.codePointAt(0)! > 0x7f) {
+      // A host's Unicode form: every code point outside ASCII is marked, a combining mark too (`i` and U+0307 must not pass for `i`).
+      out.push({ t: 'letter', s: c, code: codeOf(c), title: `${codeOf(c)}: ${NOT_ASCII_LETTER.test(c) ? 'a letter or digit' : COMBINING.test(c) ? 'a combining mark' : 'a character'} that is not ASCII` });
+      i++;
     } else if (COMBINING.test(c)) {
       // A run of combining marks on one character: kept when short and none encloses, escaped whole otherwise.
       let j = i;
@@ -186,8 +190,8 @@ export function visible(s: string, opts: { letters?: boolean; host?: boolean } =
       if (run.length > MARKS_MAX || run.some((m) => ENCLOSING.test(m)) || i === 0) run.forEach(esc);
       else run.forEach((m) => text(m));
       i = j;
-    } else if ((opts.letters || opts.host) && c.codePointAt(0)! > 0x7f && (opts.host || NOT_ASCII_LETTER.test(c))) {
-      out.push({ t: 'letter', s: c, code: codeOf(c), title: `${codeOf(c)}: ${NOT_ASCII_LETTER.test(c) ? 'a letter or digit' : 'a character'} that is not ASCII` });
+    } else if (opts.letters && c.codePointAt(0)! > 0x7f && NOT_ASCII_LETTER.test(c)) {
+      out.push({ t: 'letter', s: c, code: codeOf(c), title: `${codeOf(c)}: a letter or digit that is not ASCII` });
       i++;
     } else {
       text(c);
