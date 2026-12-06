@@ -111,6 +111,7 @@ mod project;
 mod project_index;
 mod sources_acquire_cmd;
 mod route_cmd;
+mod sources_chat;
 mod sources_cmd;
 mod sources_trust_cmd;
 mod start;

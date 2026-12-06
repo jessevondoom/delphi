@@ -241,6 +241,7 @@ pub mod research_empty;
 pub mod research_run;
 pub mod research_note;
 pub mod research_digest;
+pub mod research_digest_triage;
 pub mod research_pending;
 pub mod research_setup;
 pub mod route;
