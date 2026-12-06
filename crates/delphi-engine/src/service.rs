@@ -14268,6 +14268,12 @@ mod tests {
             assert_eq!(app_answers(&svc, bad).await.unwrap_err().code, code::INVALID_PARAMS, "{why}");
         }
         assert!(!ops::file(&home).exists() && !ops::log_file(&home).exists(), "a refused answer writes nothing");
+        // A well-formed mission that does not hold the card is refused, and no mission is created for it.
+        let mut elsewhere = ans(&farm, json!({"decision": "reject"}));
+        elsewhere["mission_id"] = json!("no-such-mission");
+        assert_eq!(app_answers(&svc, elsewhere).await.unwrap_err().code, code::NOT_FOUND);
+        assert!(!delphi_core::sessions::dir(&ws, "no-such-mission").exists(), "an answer never creates a mission");
+        assert!(!ops::file(&home).exists() && !ops::log_file(&home).exists());
         // Two answers at once: exactly one commits.
         let (a, b) = tokio::join!(app_answers(&svc, ans(&farm, json!({"decision": "reject"}))), app_answers(&svc, ans(&farm, json!({"decision": "trust", "kind": "news"}))));
         assert_eq!(a.is_ok() as u8 + b.is_ok() as u8, 1, "{a:?} {b:?}");
@@ -14280,7 +14286,7 @@ mod tests {
         let publ = card("pub.example");
         ops::apply_to_home(&home, &ops::Change::Reject { host: "pub.example".into() }, &ops::Via { by: "app:app-0a1b2c", card: publ["id"].as_str() }).unwrap();
         let other = app_answers(&svc, ans(&publ, json!({"decision": "trust", "kind": "news"}))).await.unwrap_err();
-        assert!(other.code == code::INVALID_PARAMS && other.message.contains("already answered"), "only the recorded answer finishes the card: {other:?}");
+        assert!(other.code == code::INVALID_PARAMS && other.message.contains("already answered `reject`;"), "only the recorded answer finishes the card: {other:?}");
         let ok = app_answers(&svc, ans(&publ, json!({"decision": "reject"}))).await.unwrap();
         assert_eq!((ok["changed"].as_bool(), ok["host"].as_str()), (Some(false), Some("pub.example")));
         assert!(svc.sources_cards().await.unwrap()["cards"].as_array().unwrap().is_empty());
