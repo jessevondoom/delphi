@@ -442,7 +442,7 @@ docs/xenia/
 
 - **F1. The envelope's tier field** (spec 001 §6E, slice A6-S1, not yet built): `xenia_tier: local` in `MessengerEnvelope` and `schemas/messenger-envelope.schema.json`, set by the daemon, with a test that a sender cannot set or change it. Needs a one-line amendment to 001 §6E.2's field list, as its own spec pull request; under an hour on top of A6-S1.
 - **F2. Spec 022, one line** in §1 or §2's layer map: Xenia has two tiers, and the local one is defined in 011 §13. Its own spec pull request.
-- **F3. Spec 135, the companion amendment**: the merge lane, the heavy-work register and `forge status`, citing this section as the tier they implement. Its own spec pull request: amendment 135-A5, spec 135 §19 (#1034).
+- **F3. Spec 135, the companion amendment**: the merge lane, the heavy-work register and `forge status`, citing this section as the tier they implement. Its own spec pull request (#1034).
 - **F4. Pointers to the invariant's home**: `AGENTS.md` (the "Agents never merge on their own" rule), `skills/cross-session-coordination` (its safety rules) and 001 §6E.5 each gain a reference to 011 §13.3, wording otherwise unchanged. The skill edit fits F3's heavy-register slice; `AGENTS.md` is a plain-docs change; 001 §6E.5's pointer rides with F1.
 - **F5. The documentation lane** of 13.7, as a plain-docs pull request after approval.
 

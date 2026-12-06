@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/011-xenia-trust-model.md",
-    "sha256": "4edac8fe41388ba5ebce3dc2ab17e0f4f56c5fc5ee85cc639df432d51f17f065"
+    "sha256": "f09e84ac1c36f118704eb6e6d6d4eceb590a5853c1d0d941e230c364cf60ba78"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-24 (\"ratify all\"); whole document"
     },
-    "sha256": "4edac8fe41388ba5ebce3dc2ab17e0f4f56c5fc5ee85cc639df432d51f17f065",
+    "sha256": "f09e84ac1c36f118704eb6e6d6d4eceb590a5853c1d0d941e230c364cf60ba78",
     "word": "approved"
   },
   "spec": {
