@@ -7,13 +7,13 @@ import { test } from 'node:test';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureDaemons, fixtureInfo, inertBridge, type Bridge } from '../src/bridge.ts';
-import { cardsOf as cardList, refusedOf } from '../src/card.ts';
+import { cardsOf as cardList, refusedOf, sourceCardsOf, sourceRefusedOf } from '../src/card.ts';
 import { addressShown, escapeDeep, escapeHidden, hostShown, rawOf, visible } from '../src/inert.ts';
 import { waitingWords } from '../src/rows.ts';
 import { Rich } from '../src/Rich.tsx';
 import { UpdateBanner } from '../src/UpdateBanner.tsx';
 import { Activity } from '../src/screens/Activity.tsx';
-import { CardBody } from '../src/screens/Card.tsx';
+import { CardBody, SourceCardBody } from '../src/screens/Card.tsx';
 import { Council } from '../src/screens/Council.tsx';
 import { Orphans, SourceText } from '../src/screens/Encyclopedia.tsx';
 import { Settings } from '../src/screens/Settings.tsx';
@@ -32,7 +32,7 @@ import { docTarget, listAll, type Doc } from '../src/kb.ts';
 import { RoleBody, episodesOf } from '../src/screens/Memory.tsx';
 import { TeamBody } from '../src/screens/Team.tsx';
 import { skillRows, teamRows } from '../src/team.ts';
-import { HOSTILE, LOOK_ALIKE_URL, assertEscaped, assertInert } from './hostile.ts';
+import { HIDDEN, HOSTILE, LOOK_ALIKE_URL, MARKS, assertEscaped, assertInert } from './hostile.ts';
 import { parseXml, serializeXml } from './mini-dom.ts';
 
 const sim = JSON.parse(readFileSync(new URL('../src/fixture/sim.json', import.meta.url), 'utf8')) as { state: OState; events: Envelope[] };
@@ -97,7 +97,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // marks, tested below), the operator's own marks, or an act that hands back no text of another's.
   const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
-  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'answer', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace'];
+  // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
+  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'answer', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -142,6 +143,38 @@ test('spec 138b AC-22 the card draws the fixture inert, marks the look-alike and
   assert.match(heldHtml, /data-kind="held"><span>Not sent: /);
   // Everything a card escapes is escaped in every other view too.
   for (const p of visible(HOSTILE)) if (p.t === 'esc') assert.ok(!escapeHidden(HOSTILE).includes(String.fromCodePoint(parseInt(p.s.slice(3, -1), 16))) || /[‌‍︎️]/.test(String.fromCodePoint(parseInt(p.s.slice(3, -1), 16))), p.s);
+});
+
+test('spec 138b AC-22 the source card (K1) draws the fixture inert: a hostile host is left out, an IDN look-alike is marked, huge counts are flagged', () => {
+  const ev = (host: string, n: number) => ({ host, host_unicode: null, runs: n, pages: n, claims: n, quotes_found: n, contested: n, disproved: n });
+  const one = (over: Record<string, unknown>) => ({ id: 'raised:rd_001', mission_id: 'm-1', host: 'pub.example', host_unicode: null, payload_blake3: H, evidence: ev('pub.example', 1), kinds: ['news'], summary: HOSTILE, title: HOSTILE, ...over });
+  // A host that is not the daemon's ASCII form (markup, hidden characters, a raw look-alike), or evidence naming another host: no card.
+  for (const host of [HOSTILE, 'gіthub.com', 'pub.example‮', 'PUB.example', 'pub.example/x', '']) {
+    assert.deepEqual(sourceCardsOf({ cards: [one({ host, evidence: ev(host, 1) })] }), [], JSON.stringify(host));
+  }
+  assert.deepEqual(sourceCardsOf({ cards: [one({ evidence: ev('other.example', 1) })] }), []);
+  // The Unicode form of an IDN is the daemon's, untrusted: drawn with every character outside ASCII marked, the hostile fixture inert.
+  // A Unicode form longer than any host (253) is refused with its card; the fixture's characters fit in one that is not.
+  assert.deepEqual(sourceCardsOf({ cards: [one({ host: 'xn--gthub-n4a.com', host_unicode: `gіthub.com ${HOSTILE}`, evidence: ev('xn--gthub-n4a.com', 1) })] }), []);
+  const evil = `gіthub．com${HIDDEN.map(([c]) => c).join('')}${MARKS.map(([s]) => s).join('')}<img src=x onerror="invoke('answer')"><script>x</script>`;
+  const card = sourceCardsOf({ cards: [one({ host: 'xn--gthub-n4a.com', host_unicode: evil, evidence: ev('xn--gthub-n4a.com', Number.MAX_SAFE_INTEGER + 2) })] })[0]!;
+  assert.ok(card, 'the card is kept');
+  const props = { card, can: 'answer' as const, outcome: null, sent: null, kind: null, armed: true, onKind: () => {}, onAnswer: () => {} };
+  const html = draw(createElement(SourceCardBody, props));
+  assertInert(html, 'source card');
+  assert.match(html, /data-code="U\+0456"/, 'the look-alike letter is marked');
+  assert.match(html, /data-code="U\+FF0E"/, 'the look-alike dot is marked');
+  assert.match(html, /xn--gthub-n4a\.com/);
+  assert.match(html, /9,007,199,254,740,992.*may not show to the last digit/s, 'a huge count is drawn with its mark');
+  // The daemon's summary and title are never drawn: no page text, no model text.
+  const plain = sourceCardsOf({ cards: [one({ host: 'xn--gthub-n4a.com', host_unicode: 'gіthub.com', evidence: ev('xn--gthub-n4a.com', 3) })] })[0]!;
+  const plainHtml = draw(createElement(SourceCardBody, { ...props, card: plain }));
+  assertInert(plainHtml, 'source card, no fixture in its fields', false);
+  assert.ok(!plainHtml.includes('Reorder') && !plainHtml.includes('script'), 'no summary or title text on the card');
+  // A refusal carrying the fixture draws the app's own words.
+  for (const e of [`${HOSTILE} this card was already answered \`reject\`; only that answer can finish it`, `${HOSTILE}: the bridge refused it and asked the daemon nothing`]) {
+    assertInert(draw(createElement(SourceCardBody, { ...props, outcome: sourceRefusedOf(new Error(e)), sent: { choice: 'reject', kind: null } })), 'source card, refused');
+  }
 });
 
 /** The fixture bridge with the hostile fixture in every text field of every reply, behind `inertBridge`, as the window opens it. */

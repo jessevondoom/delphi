@@ -4,7 +4,7 @@
 import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
-import type { AnswerArg, NonceItem } from './card.ts';
+import type { AnswerArg, NonceItem, SourceAnswerArg } from './card.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkspaceList } from './workspaces.ts';
@@ -52,12 +52,16 @@ export interface Bridge {
   /** `approval.list`: the cards waiting on the operator, with the daemon-built fields the card view draws (spec 138a §2.2). A read.
    * The Work view is rebuilt from it and `observe.state` (§2.4 item 2). */
   approvals(): Promise<unknown>;
+  /** `sources.cards` (spec 138b K1): the open `source` cards, each with its host, its counts and the hash an answer binds. A read of
+   * a paired key; the card view draws each hidden character as a mark of its own, as it does for `approvals`. Absent: no such read. */
+  sourceCards?(): Promise<unknown>;
   /**
-   * Answer one card (spec 138a §2.2): its ids, one of the console's four answers, and for a denial what the operator typed. Sent
+   * Answer one card (spec 138a §2.2): its ids, one of the console's four answers, and for a denial what the operator typed; or a
+   * `source` card (spec 138b K1): its ids and trust with a kind, reject or not now. Sent
    * only when the app's key holds `answer`; otherwise, and for anything the daemon refuses, the promise is rejected with the
    * sentence to show. Called from the card view alone (`screens/Card.tsx`; `test/call-sites.test.ts`).
    */
-  answer(arg: AnswerArg): Promise<unknown>;
+  answer(arg: AnswerArg | SourceAnswerArg): Promise<unknown>;
   /**
    * A nonce for an item the window drew or a form it opened (spec 138b §2.5 H2): every bound act carries one, issued at least 500 ms
    * before. The bridge keeps it in memory, checks it on the act and takes it out before the daemon is asked. `guardRearm` voids the
@@ -230,6 +234,12 @@ export async function fixtureBridge(): Promise<Bridge> {
       summary: w.summary, payload: { command: w.summary, cwd: '.' }, payload_blake3: '0'.repeat(64), workspace: 'ws_0000000000000000', timeout_secs: 600,
       similar_allowed: i % 2 === 0, session_allowed: i % 2 === 0,
     })),
+    // One sample source card (spec 138b K1), an IDN with its two forms; there is no daemon to answer it.
+    sourceCards: async () => ({ cards: [{
+      id: 'raised:rd_001', mission_id: 'm-tides', host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example', payload_blake3: '0'.repeat(64),
+      evidence: { host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example', runs: 2, pages: 2, claims: 4, quotes_found: 4, contested: 1, disproved: 0 },
+      choices: ['trust', 'reject', 'not_now'], kinds: ['standards', 'government', 'journal', 'encyclopedia', 'documentation', 'news'], raised: '2026-12-05T10:00:00Z',
+    }] }),
     answer: async () => { throw new Error('sample data: there is no daemon to answer'); },
     nonce: async () => { throw new Error('sample data: there is no daemon to answer'); },
     guardRearm: async () => { throw new Error('sample data: there is no daemon to answer'); },

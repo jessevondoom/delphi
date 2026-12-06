@@ -106,7 +106,22 @@ fn issue_nonce(window: &tauri::WebviewWindow, bridge: &Bridge, nonces: &nonce::N
     }
     // The slot's nonce is void before the daemon is read, the 500 ms count from after the read, and only the newest request for a
     // card issues (`nonce::issue_for`).
-    nonce::issue_for(nonces, &item.unwrap_or(Value::Null), rearm, || bridge.call(Method::ApprovalList, json!({})), &std::time::Instant::now)
+    nonce::issue_for(nonces, &item.unwrap_or(Value::Null), rearm, |which| bridge.call(list_method(which), json!({})), &std::time::Instant::now)
+}
+
+/// The daemon's list an item is read again from before its nonce is issued: a broker card's, or a raised `source` card's (spec 138b K1).
+fn list_method(which: nonce::ListOf) -> Method {
+    match which {
+        nonce::ListOf::Approvals => Method::ApprovalList,
+        nonce::ListOf::SourceCards => Method::SourcesCards,
+    }
+}
+
+/// `sources.cards` (spec 138b §2.4 K1): the open `source` cards, each with its host, its counts, its mission and the hash an answer is
+/// bound to. A read of the `read` grant, sent only on a connection that proved a paired key; it writes nothing.
+#[tauri::command(async)]
+fn source_cards(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
+    bridge.call(Method::SourcesCards, json!({}))
 }
 
 /// The nonce for an item when the window draws it (spec 138b §2.5 H2 item 1). The main window only.
@@ -507,7 +522,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, drive, needs, approvals, answer, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, answer, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

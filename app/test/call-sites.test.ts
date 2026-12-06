@@ -85,15 +85,20 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
     assert.match(work, new RegExp(`const ${handler} = \\(\\) => run\\(ctl\\.current\\.${act}\\(mode`), handler);
   }
   assert.equal([...work.matchAll(/onClick=\{takeOver\}/g)].length, 1, 'one Take over button');
-  // In the card view, the one call is in the click handler that the guard opens.
+  // In the card view, the two calls are in the click handlers that the guard opens: a broker card's, and a source card's (138b K1),
+  // which sends only what `sourceAnswerArg` built from the card, the choice, the kind picked and the nonce.
   const card = all.find((f) => f.name === 'screens/Card.tsx')!.text;
-  assert.equal([...card.matchAll(/\bbridge\.answer\(/g)].length, 1);
+  assert.equal([...card.matchAll(/\bbridge\.answer\(/g)].length, 2);
   assert.match(card, /const send = \(d: Decision\) => \{[\s\S]{0,200}guard\.current\?\.accepts\(\) \|\| !nonce[\s\S]{0,200}bridge\.answer\(answerArg\(card, d, reason, nonce\)\)/);
+  assert.match(card, /const sendSource = \(choice: SourceChoice\) => \{[\s\S]{0,200}guard\.current\?\.accepts\(\) \|\| !nonce[\s\S]{0,120}const arg = sourceAnswerArg\(card, choice, kind, nonce\);\s*if \(!arg\) return;[\s\S]{0,300}bridge\.answer\(arg\)/);
+  assert.equal([...card.matchAll(/\bsendSource\b/g)].length, 2, 'defined once and handed to the source card body once');
   // Spec 138b H2: the nonce is asked for and re-armed from the card view alone; no renderer of text holds either call.
   const nonces = all.filter((f) => /\.\s*(nonce|guardRearm)\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`](nonce|guard_rearm)['"`]/.test(f.text)).map((f) => f.name);
   assert.deepEqual(nonces.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Card.tsx']);
   assert.match(card, /const ask = \(\) => \(issued\.current !== card\.approval_id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
-  assert.match(card, /q\.ask\(ask, /, 'every nonce request goes through the queue');
+  assert.match(card, /const ask = \(\) => \(issued\.current !== card\.id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
+  assert.equal([...card.matchAll(/q\.ask\(ask, /g)].length, 2, 'every nonce request goes through the queue');
+  assert.equal([...card.matchAll(/\bbridge\.(nonce|guardRearm)\(/g)].length, 6, 'and from those two `ask`s alone');
   // The renderers of text the operator did not type never hold the bridge's answer or a control.
   for (const r of ['Rich.tsx', 'md.ts', 'diagram.ts', 'mermaid-load.ts', 'DocView.tsx', 'EncyParts.tsx', 'screens/Encyclopedia.tsx', 'screens/Memory.tsx', 'screens/Activity.tsx', 'inert.ts', 'card.ts']) {
     const text = all.find((f) => f.name === r)?.text ?? '';

@@ -9,12 +9,13 @@ import { escapeHidden } from '../inert.ts';
 import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
-import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, noControlWords, PROMPT_MAX, seatLine, stopAllConfirm, stopOne, takenBy, turnArg, workRows, type CardRef, type SeatActs } from '../work.ts';
+import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, noControlWords, PROMPT_MAX, seatLine, stopAllConfirm, stopOne, takenBy, turnArg, workRows, type CardRef, type SeatActs, type SourceRef } from '../work.ts';
 
 /** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
  * sent. `openCard`: opens a waiting task's card in the card view (spec 138a §2.2), on the operator's click only; it answers nothing.
- * `events`: the daemon's events, for the composer to name who took the seat (`driver.taken`). */
-type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; onStopped?: () => void; events?: Envelope[] };
+ * `events`: the daemon's events, for the composer to name who took the seat (`driver.taken`). `sources`: the open `source` cards
+ * (spec 138b K1), each opened in the card view by `openCard` on the operator's click; the host is drawn as plain text. */
+type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; onStopped?: () => void; events?: Envelope[] };
 
 const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
 
@@ -94,7 +95,7 @@ export function Composer({ bridge, conn, send, events, onSent }: { bridge: Bridg
 /** Words only: the state is never told by a colour or a motion alone. */
 const STATE_CLASS: Record<string, string> = { 'waiting on a card': 'chip warn', running: 'chip strong', queued: 'chip line', blocked: 'chip warn' };
 
-export function Work({ bridge, state, cards, conn, now, send, openCard, onStopped, events }: Props) {
+export function Work({ bridge, state, cards, sources, conn, now, send, openCard, onStopped, events }: Props) {
   // Stop all's one confirmation is open; what the last Stop came back with.
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState('');
@@ -139,6 +140,20 @@ export function Work({ bridge, state, cards, conn, now, send, openCard, onStoppe
       {!may && running > 0 && <div className="empty">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to stop.' : noControlWords(conn)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
       <Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />
+      {!!sources?.length && (
+        <section className="stack" aria-label="Sources asking for your trust">
+          <h2 className="caps">Sources asking for your trust</h2>
+          {sources.map((s) => (
+            <article key={s.id} className="card work-row">
+              <div className="row">
+                <span className="mono">{escapeHidden(s.host)}</span>
+                <span className="push" />
+                {openCard && <button type="button" className="btn small" onClick={() => openCard(s.id)}>Open the card</button>}
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
       <div className="stack" {...steady.listProps}>
         {rows.length === 0 && steady.rows.length === 0 && <div className="empty">No task in this mission yet.</div>}
         {steady.waiting > 0 && <button type="button" className="btn small" onClick={steady.show}>{waitingWords(steady.waiting)}</button>}

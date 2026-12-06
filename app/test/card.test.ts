@@ -8,9 +8,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureInfo } from '../src/bridge.ts';
 import {
   ClickGuard, GUARD_MS, ability, answerArg, cardsOf, daemonLacks, deadlineWords, fieldsOf, NonceQueue, nonceItem, offered, outcomeOf, refusedOf, type Card, type Decision,
+  SOURCE_CHOICES, SOURCE_KINDS, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf, type SourceCard,
 } from '../src/card.ts';
 import { FIELD_MAX, HEAD, TAIL, cut, escapeHidden, visible } from '../src/inert.ts';
-import { CardBody, type BodyProps } from '../src/screens/Card.tsx';
+import { CardBody, SourceCardBody, noEnter, type BodyProps, type SourceBodyProps } from '../src/screens/Card.tsx';
+import { sourceRefsOf } from '../src/work.ts';
 import type { Conn } from '../src/types.ts';
 
 const H = 'ab'.repeat(32);
@@ -297,4 +299,109 @@ test('spec 138b AC-17 an answer carries the card\'s nonce, a nonce refusal leave
   // elsewhere flag and the fields the operator opened: no agent-written text and nothing a later event can keep changing.
   assert.match(view, /bridge\.approvals\(\)\.then\([\s\S]{0,400}\}, \[bridge, id\]\);/);
   assert.match(view, /const layout = card && card !== 'gone' \? JSON\.stringify\(\[card\.approval_id, card\.payload_blake3, offered\(card\), can, outcome\?\.kind \?\? '', !!elsewhere, Object\.keys\(open\)\.filter\(\(k\) => open\[k\]\)\.sort\(\)\]\) : String\(card\);/);
+});
+
+// ── Spec 138b §2.4 K1, AC-14: the `source` card. ─────────────────────────────────────────────────────────────────────────────────
+
+const SH = 'cd'.repeat(32);
+const sourceRaw = (over: Record<string, unknown> = {}) => ({
+  id: 'raised:rd_001', mission_id: 'm-research-1', host: 'pub.example', host_unicode: null, payload_blake3: SH,
+  evidence: { host: 'pub.example', host_unicode: null, runs: 2, pages: 3, claims: 4, quotes_found: 5, contested: 1, disproved: 0 },
+  choices: ['trust', 'reject', 'not_now'], kinds: [...SOURCE_KINDS], scope: { trust: 'daemon words', reject: 'daemon words' }, raised: '2026-12-06T01:00:00Z',
+  title: 'Trust pub.example as a source?', summary: 'PAGE TEXT the model wrote', ...over,
+});
+const source = (over: Record<string, unknown> = {}): SourceCard => sourceCardsOf({ cards: [sourceRaw(over)] })[0]!;
+const sourceProps = (c: SourceCard, over: Partial<SourceBodyProps> = {}): SourceBodyProps => ({
+  card: c, can: 'answer', keyName: 'app-0a1b2c', outcome: null, sent: null, kind: null, armed: true, onKind: () => {}, onAnswer: () => {}, ...over,
+});
+const drawSource = (c: SourceCard, over: Partial<SourceBodyProps> = {}): string => renderToStaticMarkup(createElement(SourceCardBody, sourceProps(c, over)));
+
+test('spec 138b AC-14 the source card draws the counts and the host forms, no page text, and no kind picked', () => {
+  const html = drawSource(source());
+  for (const [label, n] of [['Research runs that met it', 2], ['Pages kept', 3], ['Claims kept', 4], ['Quotes found in their page', 5], ['Claims contested', 1], ['Claims disproved', 0]] as const) {
+    assert.match(html, new RegExp(`<dt>${label}</dt><dd class="mono">${n}</dd>`), label);
+  }
+  assert.match(html, /pub\.example/);
+  // Neither the daemon's summary or title (model or page words) nor its scope text is drawn: the app's own words are.
+  assert.ok(!html.includes('PAGE TEXT') && !html.includes('Trust pub.example as a source?') && !html.includes('daemon words'), html);
+  assert.ok(!html.includes('Its Unicode form'), 'no Unicode form for a plain host');
+  for (const c of SOURCE_CHOICES) assert.ok(html.includes(SOURCE_SCOPE[c]), c);
+  // The closed list of kinds, none checked; Trust disabled until one is; nothing has the focus or is a default; nothing is a form.
+  assert.equal([...html.matchAll(/type="radio"/g)].length, SOURCE_KINDS.length);
+  assert.ok(!/checked=""/.test(html) && !/autofocus|autoFocus/i.test(html) && !/<form/.test(html) && !/type="submit"/.test(html), html);
+  assert.match(html, /<button type="button" class="btn" disabled="">Trust this source<\/button>/);
+  assert.match(html, /<button type="button" class="btn">Reject<\/button>/);
+  assert.match(html, /<button type="button" class="btn">Not now<\/button>/);
+  // A kind picked: it alone is checked, and Trust takes a click.
+  const picked = drawSource(source(), { kind: 'journal' });
+  assert.equal([...picked.matchAll(/checked=""/g)].length, 1);
+  assert.match(picked, /checked="" value="journal"/);
+  assert.match(picked, /<button type="button" class="btn">Trust this source<\/button>/);
+  // While the guard holds, every button says it waits.
+  assert.equal([...drawSource(source(), { kind: 'journal', armed: false }).matchAll(/data-guard="wait"/g)].length, 3);
+  // An IDN: the ASCII form the answer binds, and its Unicode form beside it with each character outside ASCII marked.
+  const idn = drawSource(source({ host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example', evidence: { ...sourceRaw().evidence, host: 'xn--mnchen-3ya.example' } }));
+  assert.match(idn, /xn--mnchen-3ya\.example/);
+  assert.match(idn, /Its Unicode form/);
+  assert.match(idn, /data-code="U\+00FC"/);
+  // Enter never answers: the buttons' key handler stops it, and Space is left to the system.
+  const keys: string[] = [];
+  for (const key of ['Enter', ' ', 'Tab']) noEnter({ key, preventDefault: () => keys.push(key) });
+  assert.deepEqual(keys, ['Enter']);
+  const view = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
+  const body = view.split('export function SourceCardBody(')[1]!.split('\nexport ')[0]!;
+  assert.equal([...body.matchAll(/<button /g)].length, [...body.matchAll(/onKeyDown=\{noEnter\}/g)].length - 1, 'every answer button, and the kinds, stop Enter');
+});
+
+test('spec 138b AC-14 only trust with a kind from the closed list, reject or not_now is sent, bound to the card', () => {
+  const c = source();
+  assert.equal(sourceAnswerArg(c, 'trust', null, 'n'), null, 'Trust cannot be sent without a kind');
+  assert.deepEqual(sourceAnswerArg(c, 'trust', 'documentation', 'n'), { approval_id: 'raised:rd_001', mission_id: 'm-research-1', payload_blake3: SH, choice: 'trust', kind: 'documentation', nonce: 'n' });
+  assert.deepEqual(sourceAnswerArg(c, 'reject', 'documentation', 'n'), { approval_id: 'raised:rd_001', mission_id: 'm-research-1', payload_blake3: SH, choice: 'reject', nonce: 'n' }, 'a kind goes with Trust only');
+  assert.deepEqual(sourceAnswerArg(c, 'not_now', null), { approval_id: 'raised:rd_001', mission_id: 'm-research-1', payload_blake3: SH, choice: 'not_now' });
+  // A kind the daemon does not offer is not sent; a kind the daemon names and this app does not know is never offered.
+  const narrow = source({ kinds: ['news', 'blog'] });
+  assert.deepEqual(narrow.kinds, ['news']);
+  assert.equal(sourceAnswerArg(narrow, 'trust', 'journal'), null);
+  assert.deepEqual(sourceNonceItem(c), { id: 'raised:rd_001', hash: SH });
+  // A card not of the daemon's shape is not listed, so it cannot be answered.
+  for (const over of [{ id: 'rd_001' }, { id: 'raised:../x' }, { mission_id: 'M-1' }, { mission_id: '-m' }, { payload_blake3: 'x' }, { host: 'pub.example.' }, { evidence: { ...sourceRaw().evidence, runs: -1 } }, { evidence: { ...sourceRaw().evidence, claims: 1.5 } }, { evidence: { ...sourceRaw().evidence, pages: '3' } }, { evidence: null }]) {
+    assert.deepEqual(sourceCardsOf({ cards: [sourceRaw(over)] }), [], JSON.stringify(over));
+  }
+  assert.deepEqual(sourceCardsOf(null), []);
+  assert.deepEqual(sourceCardsOf({ cards: 'x' }), []);
+  // The Work view lists the same cards, by id and ASCII host.
+  assert.deepEqual(sourceRefsOf({ cards: [sourceRaw(), sourceRaw({ id: 'bad' })] }), [{ id: 'raised:rd_001', host: 'pub.example' }]);
+});
+
+test('spec 138b AC-14 the confirmation and the outcome are the app\'s words; an interrupted card shows its recorded answer as a result', () => {
+  const c = source();
+  // The operator's answer, drawn by the app beside the daemon's reply.
+  const sent = drawSource(c, { sent: { choice: 'trust', kind: 'standards' }, outcome: sourceOutcomeOf({ ok: true, id: c.id, choice_id: 'trust', host: '<b>evil</b>', changed: true }, c, 'trust', 'standards') });
+  assert.match(sent, /Your answer, as this app sent it/);
+  assert.match(sent, /Trust this source, as standards: pub\.example, exact host only/);
+  assert.match(sent, /Trusted pub\.example as standards: the exact host only\./);
+  assert.ok(!sent.includes('evil'), 'the reply\'s host is not drawn');
+  assert.ok(!/<button/.test(sent), 'a committed answer leaves no button');
+  assert.match(drawSource(c, { sent: { choice: 'reject', kind: null }, outcome: sourceOutcomeOf({ changed: false }, c, 'reject', null) }), /Rejected pub\.example and its subdomains\. The list already held it\./);
+  assert.match(drawSource(c, { sent: { choice: 'not_now', kind: null }, outcome: sourceOutcomeOf({}, c, 'not_now', null) }), /Put off: nothing was recorded about the host\./);
+  // The interrupted card: a result, the card stays answerable, and it names the recorded answer in the app's words.
+  const was = sourceRefusedOf(new Error('the daemon refused (-32602): this card was already answered `reject`; only that answer can finish it'));
+  assert.equal(was.kind, 'recorded');
+  const html = drawSource(c, { sent: { choice: 'trust', kind: 'news' }, outcome: was });
+  assert.match(html, /role="status" data-kind="recorded"/);
+  assert.ok(!/role="alert"/.test(html));
+  assert.match(html, /Already answered: Reject was recorded before an interruption/);
+  assert.match(html, /<button type="button" class="btn">Reject<\/button>/, 'the card can still be finished');
+  // The daemon's other refusals, by shape.
+  assert.equal(sourceRefusedOf(new Error('the daemon refused (-32004): no outstanding decision `raised:rd_001` (a card is answered once)')).kind, 'refused');
+  assert.match((sourceRefusedOf(new Error('the daemon refused (-32602): the card changed since it was shown; open it again')) as { words: string }).words, /counts changed/);
+  assert.equal(sourceRefusedOf(new Error('the act came too soon after the item was drawn: the bridge refused it and asked the daemon nothing')).kind, 'held');
+  // Without the `answer` grant, or against an older daemon, no button: the sentence that says why.
+  assert.ok(!/<button/.test(drawSource(c, { can: 'no-grant' })) && drawSource(c, { can: 'no-grant' }).includes('delphi app grant app-0a1b2c answer'));
+  // The view: read once from `sources.cards` when opened; its layout key is the daemon's id and hash, the ability, the kind picked
+  // and the outcome, so a kind picked re-arms the nonce and the 500 ms wait.
+  const view = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
+  assert.match(view, /bridge\.sourceCards\(\)\.then\([\s\S]{0,300}\}, \[bridge, id\]\);/);
+  assert.match(view, /const layout = card && card !== 'gone' \? JSON\.stringify\(\[card\.id, card\.payload_blake3, can, kind, outcome\?\.kind \?\? ''\]\) : String\(card\);/);
 });

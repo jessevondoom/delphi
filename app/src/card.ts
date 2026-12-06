@@ -267,6 +267,119 @@ export function refusedOf(e: unknown): Outcome {
   return { kind: 'refused', words: `Refused: ${text.slice(0, 300)}` };
 }
 
+// ── Spec 138b §2.4 K1: the `source` card ("Trust this source?"). ────────────────────────────────────────────────────────────────
+//
+// The daemon raises one for a host that is not on the trusted list (spec 098 R4-R8) and lists it on `sources.cards`: the host in
+// ASCII (what the answer binds), its Unicode form for an IDN, and counts. The card is drawn from those counts and the host alone,
+// never from a summary and never with page text. The answer is `trust` with a kind from the closed list (no kind is preselected),
+// `reject` or `not_now`, bound to the card's id, its mission and the daemon's hash of the host, the counts and the choices. What each
+// answer covers, and the operator's answer once sent, are words of this file, never the daemon's or a model's.
+
+/** The closed list of kinds a trusted source is recorded as (spec 028 §10.3; the bridge's `answer::SOURCE_KINDS`). */
+export const SOURCE_KINDS = ['standards', 'government', 'journal', 'encyclopedia', 'documentation', 'news'] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+export type SourceChoice = 'trust' | 'reject' | 'not_now';
+export const SOURCE_CHOICES: readonly SourceChoice[] = ['trust', 'reject', 'not_now'];
+export const SOURCE_LABEL: Record<SourceChoice, string> = { trust: 'Trust this source', reject: 'Reject', not_now: 'Not now' };
+/** What each answer covers, in the app's words (spec 098 §20.9 P1 3): drawn by code beside its button. */
+export const SOURCE_SCOPE: Record<SourceChoice, string> = {
+  trust: 'exact host only: this host, not its subdomains',
+  reject: 'host and subdomains: never fetched again',
+  not_now: 'nothing is recorded about the host; the card is put off',
+};
+
+/** The counts a source card is drawn from, in the order they are drawn. */
+export const SOURCE_COUNTS = [
+  ['runs', 'Research runs that met it'], ['pages', 'Pages kept'], ['claims', 'Claims kept'], ['quotes_found', 'Quotes found in their page'],
+  ['contested', 'Claims contested'], ['disproved', 'Claims disproved'],
+] as const;
+export type SourceCount = (typeof SOURCE_COUNTS)[number][0];
+
+/** One open `source` card as `sources.cards` gives it, checked for shape. `inexact`: counts JavaScript may not hold to the last digit. */
+export type SourceCard = {
+  id: string; mission_id: string; host: string; host_unicode: string | null; payload_blake3: string;
+  counts: Record<SourceCount, number>; inexact: SourceCount[];
+  /** The kinds offered: the closed list, less any the daemon does not list. Never one the daemon names and this app does not know. */
+  kinds: SourceKind[];
+};
+
+const RAISED_ID = /^raised:[A-Za-z0-9_-]{1,64}$/;
+const MISSION_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+/** A host as the daemon gives it: ASCII, lower case, its IDN labels in punycode. */
+const ASCII_HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+
+/** The cards of a `sources.cards` reply. A card not of the daemon's shape (an id, a mission, a hash or a host of another shape, a
+ * count that is not a whole number, evidence that names another host) is left out, so nothing malformed can be answered. */
+export function sourceCardsOf(reply: unknown): SourceCard[] {
+  const list = (reply as { cards?: unknown } | null)?.cards;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((x): SourceCard[] => {
+    const c = (x ?? {}) as Record<string, unknown>;
+    const ev = (c.evidence ?? {}) as Record<string, unknown>;
+    const host = str(c.host);
+    if (!RAISED_ID.test(str(c.id)) || !MISSION_ID.test(str(c.mission_id)) || !/^[0-9a-f]{64}$/.test(str(c.payload_blake3)) || !ASCII_HOST.test(host) || ev.host !== host) return [];
+    const uni = c.host_unicode;
+    if (!(uni === null || uni === undefined || (typeof uni === 'string' && uni.length > 0 && Array.from(uni).length <= 253))) return [];
+    const counts = {} as Record<SourceCount, number>;
+    const inexact: SourceCount[] = [];
+    for (const [k] of SOURCE_COUNTS) {
+      const n = ev[k];
+      if (typeof n !== 'number' || !Number.isInteger(n) || n < 0) return [];
+      counts[k] = n;
+      if (!Number.isSafeInteger(n)) inexact.push(k);
+    }
+    const listed = Array.isArray(c.kinds) ? c.kinds.filter((k): k is string => typeof k === 'string') : [];
+    return [{ id: str(c.id), mission_id: str(c.mission_id), host, host_unicode: typeof uni === 'string' ? uni : null, payload_blake3: str(c.payload_blake3), counts, inexact, kinds: SOURCE_KINDS.filter((k) => listed.includes(k)) }];
+  });
+}
+
+/** What the window sends for a source card's answer; the bridge checks each field's shape (`answer::source_params`). */
+export type SourceAnswerArg = { approval_id: string; mission_id: string; payload_blake3: string; choice: SourceChoice; kind?: SourceKind; nonce?: string };
+/** The answer for `choice`, or `null` for a `trust` with no kind picked: Trust cannot be sent without one. A kind goes with Trust only. */
+export function sourceAnswerArg(card: SourceCard, choice: SourceChoice, kind: SourceKind | null, nonce?: string | null): SourceAnswerArg | null {
+  if (choice === 'trust' && (!kind || !card.kinds.includes(kind))) return null;
+  const base: SourceAnswerArg = { approval_id: card.id, mission_id: card.mission_id, payload_blake3: card.payload_blake3, choice };
+  if (choice === 'trust' && kind) base.kind = kind;
+  if (nonce) base.nonce = nonce;
+  return base;
+}
+
+export const sourceNonceItem = (card: SourceCard): NonceItem => ({ id: card.id, hash: card.payload_blake3 });
+
+/** The operator's answer as the card confirms it: the app's own words, the kind picked and the card's ASCII host. */
+export function sourceConfirm(card: SourceCard, choice: SourceChoice, kind: SourceKind | null): string {
+  if (choice === 'trust') return `${SOURCE_LABEL.trust}, as ${kind ?? '(no kind)'}: ${card.host}, ${SOURCE_SCOPE.trust}.`;
+  if (choice === 'reject') return `Reject: ${card.host}, ${SOURCE_SCOPE.reject}.`;
+  return `Not now: ${SOURCE_SCOPE.not_now}.`;
+}
+
+/** A source answer's outcome: an `Outcome`, or `recorded`: the card was interrupted after an earlier answer was recorded, and only
+ * that answer finishes it. A result, not an error: the card stays, and the operator may send that answer again. */
+export type SourceOutcome = Exclude<Outcome, { kind: 'sending' }> | { kind: 'sending' } | { kind: 'recorded'; words: string; choice: SourceChoice };
+
+/** The daemon's reply to a source answer, in the app's words; `changed: false` says the list already held it. */
+export function sourceOutcomeOf(reply: unknown, card: SourceCard, choice: SourceChoice, kind: SourceKind | null): SourceOutcome {
+  const r = (reply ?? {}) as Record<string, unknown>;
+  const already = r.changed === false && choice !== 'not_now' ? ' The list already held it.' : '';
+  if (choice === 'trust') return { kind: 'committed', words: `Trusted ${card.host} as ${kind ?? 'its kind'}: the exact host only.${already}` };
+  if (choice === 'reject') return { kind: 'committed', words: `Rejected ${card.host} and its subdomains.${already}` };
+  return { kind: 'committed', words: 'Put off: nothing was recorded about the host.' };
+}
+
+/** A refusal of a source answer, in words. The daemon's text is data: only its shape decides which words are shown. */
+export function sourceRefusedOf(e: unknown): SourceOutcome {
+  const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
+  const was = /this card was already answered `(trust|reject|not_now)`/.exec(raw);
+  if (was) {
+    const choice = was[1] as SourceChoice;
+    return { kind: 'recorded', choice, words: `Already answered: ${SOURCE_LABEL[choice]} was recorded before an interruption. Only that answer${choice === 'trust' ? ', with the kind it was recorded with,' : ''} finishes this card; send it again to finish.` };
+  }
+  if (/no outstanding decision/.test(raw)) return { kind: 'refused', words: 'Refused: the card is no longer waiting (it was answered).' };
+  if (/changed since it was shown/.test(raw)) return { kind: 'refused', words: "Refused: the source's counts changed since this card was drawn. Open it again." };
+  if (/needs a `kind`|`kind` goes with|is trust, reject or not_now|card is not one/.test(raw)) return { kind: 'refused', words: 'Refused: this card does not take that answer.' };
+  return refusedOf(e);
+}
+
 /** Who answered a card elsewhere, from the event stream: the `by` of its `approval.resolved`, or `null` while it waits. */
 export function answeredElsewhere(events: Envelope[], id: string): { by: string; resolution: string } | null {
   for (let i = events.length - 1; i >= 0; i--) {
