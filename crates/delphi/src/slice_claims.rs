@@ -364,6 +364,12 @@ pub fn others_on_spec(home: &Path, repo_id: &str, spec_path: &str, branch: &str,
     Ok(f.claims.iter().filter(|c| c.repo == repo_id && c.spec == stem && c.live(now) && c.branch.as_deref() != Some(branch)).map(|c| describe(c, now)).collect())
 }
 
+/// The live claims in repository `repo_id`, read without the lock (it only informs), for `forge status` (spec 135 §19.5). A
+/// missing file is none; a malformed one is an error naming it.
+pub fn live_in_repo(home: &Path, repo_id: &str, now: i64) -> Result<Vec<Claim>, String> {
+    Ok(load(home)?.claims.into_iter().filter(|c| c.repo == repo_id && c.live(now)).collect())
+}
+
 /// The live claim of a branch in this repository, for the finisher (§5.3) and its renewal (§5.4).
 pub fn claim_of_branch(repo: &Path, home: &Path, now: i64) -> Option<Claim> {
     claims_of_branch(repo, home, now).into_iter().next()

@@ -168,6 +168,8 @@ per_watch_max_wakes_per_day = 10
 # review_diff_chars = 40000          # the most diff the reviewer is shown (1000 to 200000); whole files past it are left out and named
 # review_context_chars = 12000       # call sites and what the reviewer asks to see in Round 0, found in the copy (0 to 100000; 0 turns both off)
 # stop_check = true                 # a builder subagent that stops with its claimed slice unfinished is refused once (specs/135 section 16.4); false turns it off. Read at each stop
+# heavy_start_load = 13             # `delphi forge heavy start` is refused at a 5-minute load at or over this (specs/135 section 19.4; 1 to 1024); --force records anyway
+# heavy_pause_load = 20             # over this (1- and 5-minute load) hold new heavy starts; pause your own build or clippy between steps, never a running cargo test (1 to 1024)
 # The reviewer's own read tools on the copy (specs/135 section 14.7), per CLI. Unset: the defaults below. A list can only pick from the
 # CLI's read tools (anything else is dropped); [] turns them off. Each call is checked by Delphi's gate (on the list, every path inside the
 # copy) before it runs. A CLI version gets them once a background probe passed, or for 5 days after an update while the daemon probes it

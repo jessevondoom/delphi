@@ -741,3 +741,44 @@ fn specs_136_ac_7_delphi_workspaces_lists_the_home_and_writes_nothing() {
     assert_eq!(o.status.code(), Some(2));
     assert!(text(&o.stderr).contains("unknown option `--all`"), "{}", text(&o.stderr));
 }
+
+/// specs/135 AC-A5-6 and AC-A5-7: the skill's three-line pattern (§19.4 item 2), run in a shell against a short process, leaves
+/// no heavy entry behind on success or on failure and keeps the heavy process's exit code; the register is in
+/// `$DELPHI_MACHINE_DIR`, never in `--home` or `$HOME`.
+#[test]
+fn specs_135_ac_a5_6_the_skills_heavy_pattern_leaves_no_entry_behind() {
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    let machine = t.path().join("machine");
+    std::fs::create_dir_all(home.join("workspaces/default")).unwrap();
+    // The thresholds are the workspace's: set high so the machine's real load never refuses the test.
+    std::fs::write(home.join("workspaces/default/config.toml"), "[forge]\nheavy_start_load = 1024\n").unwrap();
+    let script = r#"
+sh -c 'sleep 1; exit "$0"' "$CODE" & pid=$!
+"$DELPHI" forge heavy start "cargo test --workspace" --pid "$pid" --expect 1m --home "$H" || { kill "$pid"; exit 1; }
+wait "$pid"; code=$?; "$DELPHI" forge heavy done; exit "$code"
+"#;
+    for code in [0, 3] {
+        let o = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(script)
+            .env("DELPHI", DELPHI)
+            .env("H", &home)
+            .env("CODE", code.to_string())
+            .env("HOME", t.path())
+            .env("DELPHI_MACHINE_DIR", &machine)
+            .env_remove("DELPHI_HOME")
+            .env_remove("DELPHI_WORKSPACE")
+            .stdin(Stdio::null())
+            .current_dir(t.path())
+            .output()
+            .unwrap();
+        let out = text(&o.stdout);
+        assert_eq!(o.status.code(), Some(code), "{out}{}", text(&o.stderr));
+        assert!(out.contains("starting heavy: cargo test --workspace, ~1 min (pid ") && out.contains("done heavy: cargo test --workspace ("), "{out}{}", text(&o.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(machine.join("heavy.json")).unwrap()).unwrap();
+        assert_eq!(v["entries"].as_array().map(Vec::len), Some(0), "no entry is left behind: {v}");
+    }
+    assert!(!t.path().join(".delphi").exists(), "$HOME/.delphi is not used when DELPHI_MACHINE_DIR is set");
+    assert!(!home.join("forge").exists() && !home.join("machine").exists(), "--home does not move the register");
+}
