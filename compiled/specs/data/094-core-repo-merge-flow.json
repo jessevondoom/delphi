@@ -673,12 +673,90 @@
       "line": 948,
       "number": "21.8",
       "title": "Decisions"
+    },
+    {
+      "level": 2,
+      "line": 965,
+      "number": "22",
+      "title": "Amendment 094-A1 (PROPOSED, 2026-12-06): merge by slice quote (S38)"
+    },
+    {
+      "level": 3,
+      "line": 969,
+      "number": "22.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 973,
+      "number": "22.2",
+      "title": "The target and its grammar (S38a)"
+    },
+    {
+      "level": 3,
+      "line": 1002,
+      "number": "22.3",
+      "title": "Binding (S38a)"
+    },
+    {
+      "level": 3,
+      "line": 1013,
+      "number": "22.4",
+      "title": "Refusals under a slice quote (S38a)"
+    },
+    {
+      "level": 3,
+      "line": 1028,
+      "number": "22.5",
+      "title": "Bounds: the slice-quote ledger (S38b)"
+    },
+    {
+      "level": 3,
+      "line": 1039,
+      "number": "22.6",
+      "title": "Record and visibility (S38b)"
+    },
+    {
+      "level": 3,
+      "line": 1044,
+      "number": "22.7",
+      "title": "Agent rules and docs (S38b; described here, not edited in this pull request)"
+    },
+    {
+      "level": 3,
+      "line": 1050,
+      "number": "22.8",
+      "title": "Threats (for the red-team read)"
+    },
+    {
+      "level": 3,
+      "line": 1060,
+      "number": "22.9",
+      "title": "Slices (one same-spec bundle of two; gate-changing, merged by the operator at a terminal)"
+    },
+    {
+      "level": 3,
+      "line": 1069,
+      "number": "22.10",
+      "title": "Acceptance criteria (each mapped to its test when built, spec 133)"
+    },
+    {
+      "level": 3,
+      "line": 1078,
+      "number": "22.11",
+      "title": "Build order"
+    },
+    {
+      "level": 3,
+      "line": 1082,
+      "number": "22.12",
+      "title": "Open questions for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/094-core-repo-merge-flow.md",
-    "sha256": "ff77ab6ca3bdf83f6a74f4bbc9c37a58750710aafa88c579e9370db5e5196285"
+    "sha256": "2e99a654b5720ba31b5e9d2ef9b0f54b48adb7471348792ec133a70aa083512f"
   },
   "source_status_at_hash": {
     "line": {
@@ -691,7 +769,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-07 (\"approve the outstanding draft specs in this workstream\"); OD-1 to OD-5 take the recommendations, as when the operator approved the plan"
     },
-    "sha256": "ff77ab6ca3bdf83f6a74f4bbc9c37a58750710aafa88c579e9370db5e5196285",
+    "sha256": "2e99a654b5720ba31b5e9d2ef9b0f54b48adb7471348792ec133a70aa083512f",
     "word": "approved"
   },
   "spec": {
