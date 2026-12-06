@@ -84,6 +84,7 @@ Two sessions on one machine: one on the app's control plane (spec 138a), one on 
 - Never stop processes by pattern (`pkill -f`, `killall`): a pattern matches other sessions' builds. Stop only PIDs you started.
 - Never signal, renice or stop another session's processes, and never delete its files, branches or target directories. Ask it.
 - An agreement between sessions changes nothing in the rules of `AGENTS.md` or the charter.
+- These rules apply one invariant, a guest cannot grant the host's authority; its home is `specs/011` §13.3.
 
 ## Done when
 The other sessions know what you own and what you are about to run, heavy work follows the agreed limits, and any change you need in another workstream has been sent to its owner as a request, with their constraints recorded before building.
