@@ -9180,7 +9180,7 @@ mod tests {
             assert!(card.contains("**Panel ruling**") && card.contains("isolation: host-reported") && card.contains("opus") && card.contains("Delphi spent none"), "{card}");
             // Spec 087 §5.2: the identity line leads the card in `display`, and `signature` is that line alone.
             // This Panel is the host's family alone, so the card says first that it is not an independent review (spec 104 §12 A8, amended 2026-11-21).
-            assert!(card.starts_with("⟦") && card.contains("(orchestrator, via delphi)\n\nThis Panel does not count as an independent review: only one model family gave stances (single family), so its seats may share blind spots.\n\n**Panel ruling**"), "{card}");
+            assert!(card.starts_with("⟦") && card.contains("(orchestrator, via delphi)\nThis Panel does not count as an independent review: only one model family gave stances (single family), so its seats may share blind spots.\n\n**Panel ruling**"), "{card}");
             assert!(card.contains("**Options:** source not stated (host-reported)") && !card.contains("Foreign seat confirmed"), "{card}");
             assert!(got["signature"].as_str().unwrap().ends_with("(orchestrator, via delphi)") && !got["signature"].as_str().unwrap().contains('\n'), "{got}");
             assert!(got["ruling"]["dissent"].as_str().unwrap().contains("Unanimous"), "{got}");
@@ -13504,8 +13504,8 @@ mod tests {
         // Spec 104 section 13 G5: the uncounted Panel's card opens with the fixed line, naming each reason.
         let family_line = "This Panel does not count as an independent review: only one model family gave stances (single family), so its seats may share blind spots.";
         let both_line = "This Panel does not count as an independent review: its seats' first answers were submitted together and the moderator did not witness that they ran apart; and only one model family gave stances (single family), so its seats may share blind spots.";
-        // It opens the card: the identity line, then this line, then the ruling.
-        let opens = |v: &Value, line: &str| v["display"].as_str().is_some_and(|c| c.matches(line).count() == 1 && c.find(line) < c.find("**Panel ruling**") && c.split("\n\n").nth(1) == Some(line));
+        // It opens the card: the identity line, then this line on the very next line (087-A1), then the ruling.
+        let opens = |v: &Value, line: &str| v["display"].as_str().is_some_and(|c| c.matches(line).count() == 1 && c.find(line) < c.find("**Panel ruling**") && c.split("\n\n").next().and_then(|p| p.lines().nth(1)) == Some(line));
         assert!(opens(&single, family_line), "{single}");
         assert!(opens(&batch, family_line), "{batch}");
         assert!(opens(&unwitnessed, both_line), "{unwitnessed}");

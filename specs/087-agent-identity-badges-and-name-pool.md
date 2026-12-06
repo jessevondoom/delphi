@@ -18,6 +18,7 @@ tags: [spec, identity, badge, avatar, theme, dynamic-agents, mcp, outside]
 > **Status: approved by the operator, 2026-11-06.** Written from an operator conversation on 2026-11-06. The operator chose the 28 badge faces (30 offered, #2 and #14 dropped as too wide), kept all 36 names, and approved the twin and core-role proposals in §3. Decisions OD-1 and OD-5 were answered (§10); OD-2 to OD-4 take the recommendations. Slices follow §9, one per pull request. Nothing here is built.
 > **Extends:** [`specs/005a`](005a-terminal-avatar-system.md) (badges and mascots), [`specs/073`](073-console-adaptive-contrast-and-dual-mode-palette.md) (light and dark palettes), [`specs/066`](066-mcp-research-endpoint-and-role-identity.md) §7 and [`specs/072`](072-host-cognitive-parity-and-external-orchestration.md) §3.1 (the signature line outside).
 > **Number:** 086 is a draft in PR #498, so this is 087.
+> **Amendment 087-A1 (§12) is approved.** The operator asked for it and approved it on 2026-12-05 (the quotes are in §12). The spec keeps its status and its original `approved_by`; slice S7 may be built.
 
 ---
 
@@ -289,3 +290,40 @@ OD-1 and OD-5 were answered by the operator on 2026-11-06, and OD-6 was added by
 - A defined agent's name, badge and role read the same inside and outside, and a one-off agent's label (its specialization, or its bundle agent id) is the same inside and outside and is never a defined role's name; the only outside difference is `, via delphi` after the role or label. A Delphi answer is never unsigned when a signature exists.
 - Every new color passes the existing contrast gate in both modes; every new animation takes its timing from `motion.ts` and honours reduce motion.
 - The core table is the only place a core face is defined; the fixture is regenerated from `avatar.rs`.
+
+---
+
+## 12. Amendment 087-A1: one agent header format (2026-12-05)
+
+**Status: approved.** Requested and approved by the operator on 2026-12-05, in a host session. The request, on a screenshot of a role's answer in a host: "minor point — check the screenshot on the desktop. is it possible to bold the agent name/role line and remove the extra line break after it? not a big deal if not, but that would provide some consistency with the other agent notifications". The approval, after seeing the new format: "that looks perfect. is it possible to specify in delphi so it's consistent?". The same day the operator asked "the other session does not show the agent names and roles as you do — will the work you're building now in the delphi plugin help change that?", and, agreeing to add the rule of §12.2 item 5: "yes please. i believe the names/roles provide visual distinction, making it easier to parse for the operator, as well as provenance so context is clarified before reading the message. it makes human computer interactions far more natural for the operator". Spec 087 stays approved, with its original `approved_by`. Written by a builder agent on 2026-12-05; no Council has read it. It changes text formatting only: no authority, gate or permission.
+
+### 12.1 Why
+
+§5.2 made the identity line a ready-made `display`, and §5.3 fixed its words. How the line sits above the text was left open: a Council result's `display` put a blank line after it, the markdown form put only the name in bold (`` `⟦face⟧` **Name** (role, via delphi) ``), and hosts printed a blank line of their own. Other agent notifications in a host read as one bold header with the text directly under it. The operator wants every place Delphi shows an agent's name and role to read the same way.
+
+### 12.2 The format
+
+1. **Markdown.** The agent header is the whole §5.3 line in bold, badge, name, role and notice: `**⟦•─•⟧ <display name> (orchestrator, via delphi)**`. It ends in a hard line break (two trailing spaces), and the text starts on the very next line, with no blank line. `identity.markdown`, and `display` when `[mcp] badge_style = "markdown"`, carry this bold line. The badge's markdown characters (`*`, `_`, `~`, brackets; §6.2 allows some as face cells) are escaped, so a face cannot end the bold early; the name keeps §4's stripping and a label keeps its escaping.
+2. **Terminals (plain and ANSI).** No markdown: the line, a newline, the text on the next line, no blank line. The ANSI form keeps its colours (§5.1).
+3. **One string.** A result whose `display` already held text (a Council or Panel ruling card, spec 086) becomes the header and that text in this format: in markdown the bold line, two spaces and a newline, then the card; otherwise the line, a newline, the card. `signature` stays the line alone.
+4. **The skill says it.** The `delphi-attribution` skill documents the format, that a role speaks in its own voice for its own work (with its header), and that the messenger's relay line is used only for messages from agents the session does not directly control, pointing to the `cross-session-coordination` skill (spec 135 §17) for that rule rather than repeating it.
+5. **A coordinating agent speaks under its header.** An agent coordinating work for the operator opens each reply with its role's display line in bold (badge, name and role, from the active theme), the text directly under it with no blank line: the names and roles give the operator visual distinction and provenance before the message is read. A message from another session is shown as a messenger relay; a session's own subagents' results are reported in its own voice. `AGENTS.md` states it under Rules, and the plugin's always-available `delphi` host skill (generated from `mcp_hosts.rs`) states it in one line with the reason.
+6. **Unchanged.** The words of the line (§5.3), the turn-boundary and roster lines (§5.4), the brief's roster, and the console's own screens, which show agents by name, not by this line.
+
+### 12.3 Acceptance criteria (each with its test, spec 133)
+
+1. The markdown form is one bold span holding badge, name, role and notice; a face with `*`, `_` or `~` and the ASCII badge stay inside it (`delphi-core` `research::tests::the_agent_header_is_one_bold_line_and_the_text_starts_on_the_next_line`).
+2. `Identity::header_block` puts the text on the next line in every form, with a hard break in markdown and no blank line in any form (the same test).
+3. A ruling card follows the header on the next line, plain and markdown (`delphi-engine` `research_host` identity tests; the Panel card test in `service.rs`).
+4. The skill passes `delphi check skill`, and the catalog and ecosystem files are regenerated (`cargo test -p delphi --test docs`).
+5. The host `delphi` skill carries the header rule of §12.2 item 5 and the ecosystem copy matches its source (`cargo test -p delphi --test docs`, the ecosystem drift check).
+
+### 12.4 Slice
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| S7 | 087-A1: `Identity::markdown` bold as a whole, `Identity::header_block`, the Council card joined with it; the `delphi-attribution` skill; the header rule in `AGENTS.md` and the host `delphi` skill; tests; regenerated files | 2 |
+
+### 12.5 What is not verified
+
+Whether a given host's model prints the header in this format is the host's choice (§5.5); the skill asks for it and nothing checks it. The app shows no agent header today, so it has nothing to change; when it does, it follows §12.2.

@@ -174,7 +174,7 @@ pub fn one_off_label(label: &str, core_names: &[String]) -> Option<String> {
 fn md_escape(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
-        if matches!(c, '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '>' | '|' | '#') {
+        if matches!(c, '\\' | '*' | '_' | '`' | '~' | '[' | ']' | '<' | '>' | '|' | '#') {
             out.push('\\');
         }
         out.push(c);
@@ -325,11 +325,12 @@ impl Identity {
         format!("{c}{}\u{1b}[0m {c}\u{1b}[1m{}\u{1b}[0m ({}, via delphi)", self.badge, self.display_name, self.shown_role())
     }
 
-    /// The markdown variant: the badge in code, the name in bold, the role and the notice in parentheses.
+    /// The markdown variant: the whole line in bold, badge, name, role and notice (`specs/087` §12, 087-A1).
     pub fn markdown(&self) -> String {
-        // A role id is plain; a label is text we did not write, so its markdown characters are escaped.
+        // A role id is plain; a label is text we did not write, so its markdown characters are escaped. The badge's are escaped
+        // too (`*`, `_` and `~` are allowed face cells, §6.2), so a face cannot end the bold early or strike text out.
         let shown = if self.label.is_some() { md_escape(self.shown_role()) } else { self.role.clone() };
-        format!("`{}` **{}** ({}, via delphi)", self.badge.replace('`', ""), self.display_name.replace(['*', '`', '_'], ""), shown)
+        format!("**{} {} ({}, via delphi)**", md_escape(&self.badge), self.display_name.replace(['*', '`', '_'], ""), shown)
     }
 
     /// The line a host prints: the form `style` names (`plain`, `ansi` or `markdown`), in the colour pair `light` names.
@@ -339,6 +340,18 @@ impl Identity {
             "markdown" => self.markdown(),
             _ => self.signature(),
         }
+    }
+
+    /// The agent header and what the agent said, as one block (`specs/087` §12, 087-A1): the header line of [`Self::display`],
+    /// then the text on the very next line, with no blank line between. In markdown the line ends in a hard break (two spaces),
+    /// so a renderer keeps the two lines apart; plain and ANSI end it with a newline only. An empty `text` is the header alone.
+    pub fn header_block(&self, style: &str, light: bool, text: &str) -> String {
+        let header = self.display(style, light);
+        if text.is_empty() {
+            return header;
+        }
+        let brk = if style == "markdown" { "  \n" } else { "\n" };
+        format!("{header}{brk}{text}")
     }
 
     /// `── Name (role) takes over: reason ──`, served when the speaker changes (`specs/087` §5.4). The reason is the host's or
@@ -464,7 +477,7 @@ mod tests {
         assert_eq!(id.label.as_deref(), Some("flaky-test-hunter"));
         assert_eq!(id.signature(), "⟦×_×⟧ Quill (flaky-test-hunter, via delphi)");
         assert!(id.styled(false).ends_with("Quill\u{1b}[0m (flaky-test-hunter, via delphi)"), "{:?}", id.styled(false));
-        assert_eq!(id.markdown(), "`⟦×_×⟧` **Quill** (flaky-test-hunter, via delphi)");
+        assert_eq!(id.markdown(), "**⟦×\\_×⟧ Quill (flaky-test-hunter, via delphi)**");
         assert!(id.boundary_line("chase it").starts_with("── Quill (flaky-test-hunter) takes over"));
         assert_eq!(id.return_line(), "── Quill (flaky-test-hunter) hands back ──");
         assert_eq!(roster_line("Now speaking", std::slice::from_ref(&id)), "Now speaking: ⟦×_×⟧ Quill (flaky-test-hunter)");
@@ -502,7 +515,7 @@ mod tests {
         let own = Identity::new("red-team", "Ares", "⟦¬_¬⟧", "#ef4444", 203, None);
         assert_eq!(adopted.signature(), "⟦¬_¬⟧ Ares (red-team, via delphi)");
         assert_eq!(adopted.signature(), own.signature(), "OD-5: an adopted role reads the same");
-        assert_eq!(adopted.markdown(), "`⟦¬_¬⟧` **Ares** (red-team, via delphi)");
+        assert_eq!(adopted.markdown(), "**⟦¬\\_¬⟧ Ares (red-team, via delphi)**");
         assert_eq!(adopted.display("plain", false), adopted.signature());
         assert_eq!(adopted.display("markdown", true), adopted.markdown());
         assert_eq!(adopted.display("anything else", false), adopted.signature(), "an unknown style is plain");
@@ -523,6 +536,27 @@ mod tests {
     }
 
     #[test]
+    fn the_agent_header_is_one_bold_line_and_the_text_starts_on_the_next_line() {
+        // Spec 087 §12 (087-A1): bold header, a hard break, the text on the very next line; no blank line in any form.
+        let id = Identity::new("orchestrator", "Name", "⟦•─•⟧", "#38bdf8", 39, None);
+        assert_eq!(id.markdown(), "**⟦•─•⟧ Name (orchestrator, via delphi)**");
+        assert_eq!(id.header_block("markdown", false, "text"), "**⟦•─•⟧ Name (orchestrator, via delphi)**  \ntext");
+        assert_eq!(id.header_block("plain", false, "text"), "⟦•─•⟧ Name (orchestrator, via delphi)\ntext");
+        let ansi = id.header_block("ansi", false, "text");
+        assert!(ansi.starts_with(&id.styled(false)) && ansi.ends_with(")\ntext"), "{ansi:?}");
+        for style in ["plain", "ansi", "markdown"] {
+            assert!(!id.header_block(style, false, "a\nb").contains("\n\n"), "{style}");
+            assert_eq!(id.header_block(style, false, ""), id.display(style, false), "no text, the header alone");
+        }
+        // A face with markdown characters cannot end the bold early or strike text out; the ASCII badge stays readable.
+        let starry = Identity::new("builder", "Name", "⟦*~*⟧", "#f59e0b", 214, None);
+        assert_eq!(starry.markdown(), "**⟦\\*\\~\\*⟧ Name (builder, via delphi)**");
+        let ascii = Identity::new("red-team", "Name", "⟦¬_¬⟧", "#ef4444", 203, None).ascii();
+        assert_eq!(ascii.markdown(), "**\\[\\~\\_\\~\\] Name (red-team, via delphi)**");
+        assert_eq!(ascii.markdown().matches("**").count(), 2, "one bold span: {}", ascii.markdown());
+    }
+
+    #[test]
     fn an_ascii_identity_has_an_ascii_badge_in_every_form_and_keeps_the_name_and_role() {
         // Spec 087 §6.2: the same five columns, no Unicode in the badge; the notice and the name are unchanged.
         for role in ["orchestrator", "builder", "red-team", "validator", "scout", "writer", "investigator", "messenger"] {
@@ -530,7 +564,8 @@ mod tests {
             let id = Identity::new(role, "Name", badge, hex, ansi, Some("host")).ascii();
             assert!(id.badge.is_ascii() && id.badge.chars().count() == 5, "{role}: {}", id.badge);
             for line in [id.display("plain", false), id.display("ansi", false), id.display("markdown", false)] {
-                assert!(line.contains(&id.badge), "{role}: {line}");
+                // The markdown form escapes the badge's markdown characters (087-A1); unescaped, it is the same badge.
+                assert!(line.replace('\\', "").contains(&id.badge), "{role}: {line}");
                 assert!(line.contains("Name") && line.contains(&format!("({role}, via delphi)")), "{role}: {line}");
             }
         }

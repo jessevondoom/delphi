@@ -881,11 +881,9 @@ pub fn attach_identity(result: &mut Value, id: &Identity, style: &str, mode: &st
     let light = mode == "light";
     let display = id.display(style, light);
     // A Council result already has a `display`: its ruling card (`specs/086`), meant to be printed whole. The identity line goes
-    // first and the card follows, so there is still one string to print and the card is never lost.
-    result["display"] = match result["display"].as_str() {
-        Some(card) if !card.is_empty() => json!(format!("{display}\n\n{card}")),
-        _ => json!(display),
-    };
+    // first and the card follows on the very next line (`specs/087` §12, 087-A1: a hard break in markdown, no blank line), so
+    // there is still one string to print and the card is never lost.
+    result["display"] = json!(id.header_block(style, light, result["display"].as_str().unwrap_or("")));
     result["signature"] = json!(display);
     result["identity"] = json!({
         "role": id.role, "display_name": id.display_name, "badge": id.badge, "color": id.hex, "color_light": id.hex_light,
@@ -989,7 +987,7 @@ mod tests {
         assert_eq!(v["signature"], "⟦•••⟧ Hermes (scout, via delphi)");
         assert_eq!(v["display"], v["signature"], "display is the line to print; signature is the same string");
         assert!(v.get("boundary_line").is_none(), "no reason, no turn-boundary lines");
-        assert!(v["identity"]["ansi"].as_str().unwrap().contains("\u{1b}[38;5;226m") && v["identity"]["markdown"].as_str().unwrap().contains("**Hermes**"));
+        assert!(v["identity"]["ansi"].as_str().unwrap().contains("\u{1b}[38;5;226m") && v["identity"]["markdown"].as_str().unwrap() == "**⟦•••⟧ Hermes (scout, via delphi)**");
         assert!(!v["signature"].as_str().unwrap().contains('\u{1b}'));
         // Spec 087 §5.1: the light pair for a light terminal, in the ANSI form only.
         let (mut dark, mut light) = (json!({}), json!({}));
@@ -1006,8 +1004,11 @@ mod tests {
         // A result that already has a `display` (a Council's ruling card) keeps it: the identity line leads and the card follows.
         let mut ruled = json!({"display": "**Council ruling** · daemon Council\n\n**Decision:** x"});
         attach_identity(&mut ruled, &scout, "plain", "dark", None);
-        assert_eq!(ruled["display"], "⟦•••⟧ Hermes (scout, via delphi)\n\n**Council ruling** · daemon Council\n\n**Decision:** x");
+        assert_eq!(ruled["display"], "⟦•••⟧ Hermes (scout, via delphi)\n**Council ruling** · daemon Council\n\n**Decision:** x", "087-A1: the card starts on the next line");
         assert_eq!(ruled["signature"], "⟦•••⟧ Hermes (scout, via delphi)", "signature is the identity line alone");
+        let mut md = json!({"display": "**Council ruling**"});
+        attach_identity(&mut md, &scout, "markdown", "dark", None);
+        assert_eq!(md["display"], "**⟦•••⟧ Hermes (scout, via delphi)**  \n**Council ruling**", "markdown: the bold header, a hard break, the card");
         std::fs::write(ws.path().join("config.toml"), "[theme]\nname = \"../evil\"\n").unwrap();
         assert_eq!(display_name(ws.path(), home.path(), "scout"), "scout");
     }
