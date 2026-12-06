@@ -24,6 +24,9 @@ regex = "1.9"
 unicode-normalization = "0.1"
 tiny_http = "0.12"
 blake3 = "1.5"
+# The Unicode form of an internationalised host on a source triage card (`specs/098` §20.3 R4). Already in the tree (through
+# `url`); the default features only.
+idna = "1.1"
 # SVG pictures drawn to PNG at capture (`specs/118` §4 item 2): the one new parser of untrusted input. No default features: no
 # text (no font database, no system font read), no raster images inside an SVG, no SVGZ. Every `<image>` reference is refused
 # by our own resolver (`research_svg.rs`), so it reads no file and makes no request. Apache-2.0 OR MIT.

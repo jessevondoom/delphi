@@ -157,6 +157,12 @@ impl TrustedList {
         self.sources.iter().filter(|s| !s.block)
     }
 
+    /// Whether an operator's `block = true` entry covers `host` (`specs/098` §20.3 R6): such a host is never offered for triage and,
+    /// from slice S3, never fetched.
+    pub fn blocks(&self, host: &str) -> bool {
+        self.sources.iter().any(|s| s.block && covers(&s.host, host))
+    }
+
     /// The entry that governs `host`, or `None` when the host is not trusted (not listed, blocked, or an internal address).
     pub fn lookup(&self, host: &str) -> Option<&Source> {
         if is_internal_host(host) {

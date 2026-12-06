@@ -387,6 +387,14 @@ providers = ["parallel"]   # parallel | brave | mojeek | searxng | kagi | google
 # [research]
 # thin_below = 3
 #
+# Source triage (specs/098 section 20.3 R4 and R8). At the end of a research run, a card for each host not on the trusted list whose
+# pages the run kept (at most 5 a run): counts only, never text from the page. Trust it, reject it, or not now. A host is offered once
+# it has kept pages in triage_min_runs runs or kept triage_min_claims claims in all; not now silences it for triage_snooze_days; an
+# unanswered card expires after 14 days.
+# triage_min_runs = 2
+# triage_min_claims = 3
+# triage_snooze_days = 30
+#
 # Archived copies (specs/101 section 5). On by default (specs/119 section 14); archive_fallback = false turns it off. When `delphi sources
 # show` or a research run finds a PUBLIC source the daemon
 # fetched itself gone and holds no readable text, the daemon asks one web archive whether it has a copy and keeps it as a labelled version

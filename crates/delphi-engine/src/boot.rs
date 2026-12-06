@@ -146,6 +146,17 @@ pub fn settings_from(root: &toml::Value) -> Settings {
     if let Some(n) = root.get("research").and_then(|r| r.get("thin_below")).and_then(|v| v.as_integer()).filter(|v| *v >= 1) {
         s.thin_below = n.min(50) as usize;
     }
+    // `specs/098` §20.3 R8: a positive integer each, capped; anything else keeps the default.
+    let research_int = |k: &str| root.get("research").and_then(|r| r.get(k)).and_then(|v| v.as_integer()).filter(|v| *v >= 1);
+    if let Some(n) = research_int("triage_min_runs") {
+        s.triage.min_runs = n.min(100) as u32;
+    }
+    if let Some(n) = research_int("triage_min_claims") {
+        s.triage.min_claims = n.min(1000) as u32;
+    }
+    if let Some(n) = research_int("triage_snooze_days") {
+        s.triage.snooze_days = n.min(365);
+    }
     // `specs/114` §3 item 3: when a new question continues a topic Delphi has. A share of the question's content words (above 0, at
     // most 1) and a retrieval score (0 to 1); anything else keeps the default.
     let bar = |key: &str| root.get("research").and_then(|r| r.get(key)).and_then(|v| v.as_float().or_else(|| v.as_integer().map(|n| n as f64)));
@@ -961,6 +972,11 @@ mod tests {
         let w = tempfile::tempdir().unwrap();
         let (eff, _) = effective_config(w.path(), "[access]\nstanding_foreign_tokens = 40000\n").unwrap();
         assert_eq!(settings_from(&toml::from_str(&eff).unwrap()).standing_foreign_tokens, 0, "an unratified edit counts for nothing");
+        // `[research] triage_*` (specs/098 §20.3 R8): defaults 2, 3 and 30; positive integers, capped; anything else keeps the default.
+        assert_eq!(settings_from(&toml::from_str("").unwrap()).triage, crate::source_triage::Thresholds { min_runs: 2, min_claims: 3, snooze_days: 30 });
+        let t = settings_from(&toml::from_str("[research]\ntriage_min_runs = 4\ntriage_min_claims = 9\ntriage_snooze_days = 900\n").unwrap()).triage;
+        assert_eq!((t.min_runs, t.min_claims, t.snooze_days), (4, 9, 365));
+        assert_eq!(settings_from(&toml::from_str("[research]\ntriage_min_runs = 0\ntriage_min_claims = \"x\"\n").unwrap()).triage, Default::default());
         // `[research] thin_below` (specs/098 §7.5 item 4): default 3, a positive integer, capped at 50; anything else keeps the default.
         assert_eq!(settings_from(&toml::from_str("").unwrap()).thin_below, 3);
         assert_eq!(settings_from(&toml::from_str("[research]\nthin_below = 5\n").unwrap()).thin_below, 5);

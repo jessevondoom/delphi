@@ -8,7 +8,7 @@
 //!
 //! Pure functions: the fetcher and the trusted-list test are passed in, so this file does no I/O.
 
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::host_rpc::HostErr;
 
@@ -17,8 +17,6 @@ pub const MAX_CLAIMS: usize = 20;
 pub const MAX_CLAIM_TEXT: usize = 500;
 pub const MAX_URL: usize = 200;
 pub const MAX_QUOTE: usize = 400;
-/// At most this many trusted-list candidates are raised from one call (one run).
-pub const MAX_CANDIDATES: usize = 5;
 /// Fields a host may send that the daemon decides; they are dropped, never read (§12 item 12).
 pub const HOST_DECIDED: [&str; 6] = ["taint", "status", "private", "author", "source_type", "confidence"];
 /// The label a noted entry shows in a search result, and the heading its document carries.
@@ -140,34 +138,11 @@ pub fn fingerprint(text: &str) -> String {
     blake3::hash(folded(text).as_bytes()).to_hex()[..32].to_string()
 }
 
-/// Sites that supplied PUBLIC, daemon-verified evidence and are not on the trusted list: one per bare hostname, at most
-/// `MAX_CANDIDATES`, each with the claims (by position) it supported. Adding one to the list stays the operator's own act.
-pub fn candidates(verdicts: &[Verdict], is_trusted: &dyn Fn(&str) -> bool) -> Vec<(String, Vec<usize>)> {
-    let mut out: Vec<(String, Vec<usize>)> = Vec::new();
-    for (i, v) in verdicts.iter().enumerate() {
-        let Some(h) = v.host.as_ref().filter(|_| !v.private && v.verified) else { continue };
-        if is_trusted(h) {
-            continue;
-        }
-        if let Some((_, at)) = out.iter_mut().find(|(x, _)| x == h) {
-            at.push(i);
-        } else if out.len() < MAX_CANDIDATES {
-            out.push((h.clone(), vec![i]));
-        }
-    }
-    out
-}
-
-/// The arguments of the `decision.raised` event for one candidate (kind `source`, `specs/044`).
-pub fn source_card(host: &str, claims: &[&Claim]) -> Value {
-    let cited: Vec<String> = claims.iter().take(3).map(|c| crate::research::clip(&c.text, 90)).collect();
-    json!({
-        "kind": "source",
-        "title": format!("Trust {host} as a source?"),
-        "summary": format!("{host} supplied public evidence the daemon verified for {} claim(s) and is not on the trusted list: {}", claims.len(), cited.join(" | ")),
-        "choices": [{"id": "add", "label": "Add it to the trusted list", "reversible": true}, {"id": "not_now", "label": "Not now", "reversible": true}],
-        "related": host,
-    })
+/// The claims that supplied PUBLIC evidence the daemon verified, as source triage counts them (`specs/098` §20.3 R4): each one's
+/// address and the quote the daemon found there. Which hosts are offered, and how, is `source_triage`'s; adding one to the list stays
+/// the operator's own act.
+pub fn verified_public(claims: &[Claim], verdicts: &[Verdict]) -> Vec<(Vec<String>, Vec<String>)> {
+    claims.iter().zip(verdicts).filter(|(_, v)| v.verified && !v.private).filter_map(|(c, _)| Some((vec![c.source_url.clone()?], vec![c.quote.clone().unwrap_or_default()]))).collect()
 }
 
 /// What a seat is told when it asks for a tool after reading a `noted` entry (`specs/098` §12 item 13).
@@ -240,6 +215,7 @@ pub fn body(parsed: &Parsed, verdicts: &[Verdict]) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use serde_json::json;
 
     fn id(s: &str) -> String {
         s.to_string()
@@ -287,14 +263,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn candidates_are_public_off_list_one_per_host_and_capped() {
+    fn only_verified_public_claims_count_for_source_triage() {
         let pub_ = |h: &str| Verdict { private: false, verified: true, host: Some(h.into()), reason: "verified" };
         let priv_ = Verdict { private: true, verified: false, host: Some("secret.example".into()), reason: "unfetchable" };
-        let v = vec![pub_("a.example.com"), pub_("a.example.com"), priv_, pub_("trusted.example.com"), pub_("b.example.com")];
-        let got = candidates(&v, &|h| h == "trusted.example.com");
-        assert_eq!(got, vec![("a.example.com".to_string(), vec![0, 1]), ("b.example.com".to_string(), vec![4])]);
-        let many: Vec<Verdict> = (0..9).map(|i| pub_(&format!("h{i}.example.com"))).collect();
-        assert_eq!(candidates(&many, &|_| false).len(), MAX_CANDIDATES);
+        let c = |u: Option<&str>| Claim { text: "x".into(), source_url: u.map(str::to_string), quote: Some("a quote".into()), retrieved_at: None };
+        let claims = [c(Some("https://a.example.com/1")), c(Some("https://secret.example/2")), c(None)];
+        let got = verified_public(&claims, &[pub_("a.example.com"), priv_, pub_("x.example")]);
+        assert_eq!(got, vec![(vec!["https://a.example.com/1".to_string()], vec!["a quote".to_string()])], "a private claim and one with no address do not count");
     }
 
     #[test]

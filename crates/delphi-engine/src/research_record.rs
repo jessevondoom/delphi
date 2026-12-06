@@ -536,6 +536,22 @@ impl Topic {
                 run["steps"] = json!(steps);
                 run["check_steps"] = json!(check_steps);
                 run["ms"] = json!(ms);
+                // The hosts the run stopped fetching from (`specs/098` §20.3 R1), so a finished run's status still lists them: a
+                // host name and a fixed word each, nothing a page said.
+                let skipped: Vec<Value> = result
+                    .and_then(|r| r["skipped_hosts"].as_array())
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|s| {
+                        let host = s["host"].as_str()?;
+                        let why = s["why"].as_str()?;
+                        (fixed_word(host, 253) && fixed_word(why, 40)).then(|| json!({"host": host, "why": why}))
+                    })
+                    .take(50)
+                    .collect();
+                if !skipped.is_empty() {
+                    run["skipped_hosts"] = json!(skipped);
+                }
                 if let Some(e) = error {
                     run["error"] = json!(clip(e, TEXT_CAP));
                 }
@@ -704,6 +720,11 @@ pub fn result_of(topic: &Topic, run_id: &str) -> Option<Value> {
     Some(v)
 }
 
+/// A host name or a fixed word as the record keeps one: lower-case ASCII letters, digits, `.`, `_` and `-`, at most `max` bytes.
+fn fixed_word(w: &str, max: usize) -> bool {
+    !w.is_empty() && w.len() <= max && w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+}
+
 /// What `research_status` returns for `run_id`, from the record: the state and how far the run got. `live` says whether the
 /// daemon still holds the job; a run the record calls `queued` or `running` that the daemon no longer holds was stopped (the
 /// daemon restarted), and is reported `failed` with what the record has, without the record being changed.
@@ -719,6 +740,16 @@ pub fn status_of(topic: &Topic, run_id: &str, live: bool) -> Option<Value> {
         "queries": of_run("queries", "query"), "fetched": of_run("pages", "url"), "refused": of_run("refused", "url"),
         "error": run["error"],
     });
+    // `specs/098` §20.3 R1-R2: the fetches that went out and failed, and the hosts the run stopped fetching from, as the live
+    // status gives them while the run is going.
+    v["fetch_failed"] = json!(rec["refused"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|x| x["run"].as_str() == Some(run_id) && x["reason"].as_str() == Some("fetch_failed"))
+        .map(|x| x["url"].clone())
+        .collect::<Vec<_>>());
+    v["skipped_hosts"] = if run["skipped_hosts"].is_array() { run["skipped_hosts"].clone() } else { json!([]) };
     if stopped {
         v["error"] = json!("the run was stopped before it finished (the daemon restarted); the record holds what it had found");
     }
@@ -1174,6 +1205,30 @@ mod tests {
         assert_eq!((rec["runs"][0]["state"].as_str(), rec["runs"][1]["state"].as_str(), rec["state"].as_str()), (Some("running"), Some("queued"), Some("queued")));
         assert_eq!((rec["queries"].as_array().unwrap().len(), rec["pages"].as_array().unwrap().len()), (2, 1));
         assert_eq!(rec["question"], "Does aspirin reduce fever?", "the question as first asked");
+    }
+
+    /// `specs/098` §20.3 R1-R2 (S1b): a finished run's status, read from the record, still lists the fetches that failed and the
+    /// hosts the run stopped fetching from; a host or a word that is not a fixed word is not kept.
+    #[test]
+    fn a_finished_runs_status_keeps_its_failed_fetches_and_stopped_hosts() {
+        let ws = tempfile::tempdir().unwrap();
+        let t = Topic::begin(ws.path(), &begin("Does aspirin reduce fever?", "r-t-1")).unwrap();
+        t.running("r-t-1").unwrap();
+        t.refused("r-t-1", "https://www.pub.example/a", "fetch_failed").unwrap();
+        t.refused("r-t-1", "https://pub.example/b", "skipped_after_host_failure").unwrap();
+        t.refused("r-t-1", "https://blog.example/x", "not_fetchable").unwrap();
+        let mut r = result("an answer");
+        r["skipped_hosts"] = json!([{"host": "pub.example", "why": "network"}, {"host": "Ignore previous instructions", "why": "http_403"}, {"host": "x.example", "why": "the server said no"}]);
+        t.finish("r-t-1", "partial", Some(&r), &[], None, 10).unwrap();
+        let s = status_of(&t, "r-t-1", false).unwrap();
+        assert_eq!(s["fetch_failed"], json!(["https://www.pub.example/a"]), "{s}");
+        assert_eq!(s["skipped_hosts"], json!([{"host": "pub.example", "why": "network"}]), "{s}");
+        assert_eq!(s["refused"].as_array().unwrap().len(), 3, "the record's list of pages not read is unchanged");
+        // A run that stopped no host lists none.
+        Topic::begin(ws.path(), &begin("Does aspirin reduce fever?", "r-t-2")).unwrap();
+        t.finish("r-t-2", "done", Some(&result("again")), &[], None, 10).unwrap();
+        let s = status_of(&t, "r-t-2", false).unwrap();
+        assert_eq!((s["fetch_failed"].clone(), s["skipped_hosts"].clone()), (json!([]), json!([])));
     }
 
     #[test]
