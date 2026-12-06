@@ -37,7 +37,7 @@ Red does not mean broken. Classify it before acting.
 - A CI job or local test run failed and the cause is not obvious.
 
 ## In this repository: run `delphi ci why`, act on its class and `next`
-Run `delphi ci why <run|PR>` first and act on its class and `next`: `starvation` and `outage` are never debugged, `flake` is rerun once and recorded, `failure` names the test to reproduce (`specs/135` §15.4). For each class:
+Run `delphi ci why <run|PR>` first and act on its class and `next` (`specs/135` §15.4):
 
 | Class | Do |
 | :-- | :-- |
@@ -65,5 +65,4 @@ Classify by hand (below) only when it exits 1 (no class fits) or 4 (`gh` missing
 The diagnosis names a class, cites the log lines and reruns behind it, and gives one next action.
 
 ## Pitfalls
-- Rerunning until green without reading the failure.
-- Waiting on a hung job instead of rerunning it.
+- Rerunning until green without reading the failure; waiting on a hung job instead of rerunning it.
