@@ -28,6 +28,7 @@ tags: [spec, merge, pull-requests, workflow, approvals, authority, builder, git,
 > **Amendment §19 (operator, 2026-12-02):** batching is the default: `delphi merge` given two or more pull requests (named, or the queue under `--all`) builds a rollup without `--batch`, and `--no-batch` keeps the serial path; the rehearsal S23 is waived in favour of the first real batch. Its item (c) (the strict ruleset stays) is superseded by §20, and its serial path refreshes only a pull request that conflicts (§20.2).
 > **Amendment §20 (operator, 2026-12-03):** GitHub's strict mode is off: a pull request merges on its own green CI on its own head even when `main` has moved, and `delphi merge` refreshes only a pull request that conflicts; pull request CI runs Linux only, macOS runs on pushes to `main` and on rollups; a pull request of specs, compiled views and plain docs takes a fast path; nothing is built on an unmerged spec branch; the gate-changing list narrows to the charter, the rubric, `.github/`, the list itself and the merge command; and the builder's skills take the lessons of 2026-12-02/03.
 > **Amendment §21 (operator, 2026-12-05):** `compiled/specs/index.md` is no longer committed; `delphi specs view index` prints it from the committed JSON, so two pull requests that edit or add specs in one group stop conflicting on neighbouring index rows. No merge driver and no bot commit. Approved as recommended (OQ-37-1 to OQ-37-4).
+> **Amendment 094-A1, §22 (operator, 2026-12-06):** a chat-quote merge may name a spec and its slices instead of a pull request number (`--by-slice`): a range frozen at first use, refused when ambiguous; refused for a gate path, an edit under `specs/`, a missing red-team-read marker, CI not green or a merge already running; a quote expires 24 h after first use and merges at most 6 pull requests, each slice once; recorded as `chat-quote-slice` and listed by `delphi merge quotes`. Approved as recommended (OQ-38-1 to OQ-38-5); OQ-38-6's red-team read moves to the build pull request.
 > **Amends, when approved:** `specs/003` §3.1.2 and `specs/006` §3.1 (the hash pin of an approved spec in `ratified.lock` and the daemon's "blocks Builder unless the hash is ratified" govern work run through a Delphi daemon on specs inside a workspace's tree; Delphi's own repository is built from host-agent sessions as well, and there a spec is approved by its frontmatter and the operator's recorded instruction, with no pin) and `GOVERNANCE.md` §1.1 (how a core-repo merge is approved). Both edits are in this pull request. The `GOVERNANCE.md` edit is a constitutional change (§5.7) and is a gate-changing change under §3.4: the operator reviews it line by line.
 
 ---
@@ -961,3 +962,136 @@ The questions as they were put:
 - **OQ-37-2. Is losing the index on GitHub acceptable?** Recommend yes: `delphi specs list` and `delphi specs show` are what agents are told to use (`AGENTS.md`), and the group pages went the same way on 2026-11-22 with no complaint recorded. If a browsable page matters, a release step could publish it outside the repository; that is not proposed here.
 - **OQ-37-3. `merge=union` for `groups.toml`.** Recommend a probe first: one throwaway pair of pull requests that each append to a file marked `merge=union`, read-only on `mergeStateStatus`, both closed after. Build S37c only if GitHub reports the second one mergeable.
 - **OQ-37-4. The reference.** Recommend no change (§21.4). Keeping `docs/reference/` out of conflicts entirely would mean not committing it, which would break the documented reference on GitHub and defeat the docs drift test; that would need its own amendment.
+
+## 22. Amendment 094-A1 (operator, 2026-12-06): merge by slice quote (S38)
+
+**Status: approved.** `approved_by: operator (2026-12-06)  # on the operator's words, "merge 1024, approve 1025 and merge when ready"` (#1025 is this amendment's pull request; the words were relayed to the drafting session by the orchestrator of the operator's host session). The operator approved it without separate answers, so each open question takes its recommendation, except OQ-38-6 (§22.12). Drafted by a builder session on 2026-12-06 at the operator's request. No Council or Panel has read it; a cross-family red-team read runs on the S38a/S38b build pull request instead. Approval is permission to build S38a and S38b (§22.9) in order. Spec 094 keeps its status and its original `approved_by`. The operator's words, in a host session on 2026-12-06 at about 00:15: "what LOE would it take to allow merge instructions by slice OR number, giving you more autonomy for pre-approved build chunks for longer builds without sacrificing much operator oversight?", and, after the proposal this section writes down: "yeah let's draft and queue it. won't help tonight but i can see the real benefit".
+
+### 22.1 Why
+
+Today a chat-quote merge names its pull request by number (§3.2, `Target::Pr`) or the whole queue (`Target::Batch`); `--auto` is never run by an agent (§3.8). In a long build the operator approves a spec and its slice order, then has to come back for every pull request number, often hours apart. The number adds little oversight the slice name does not already give: the operator approved what the slice is, and §3.2 re-derives everything else at merge time. A slice quote lets the operator say once, by slice, which approved work may land, and see the pull request numbers afterwards (§22.6). It is narrower than `--auto` (one spec, named slices, a cap, an expiry) and narrower than a number quote in what the pull request may contain (§22.4).
+
+### 22.2 The target and its grammar (S38a)
+
+A new `Target::Slices`, used only when the caller asks for it: `delphi merge <PR> --operator-said "<words>" --by-slice`. Without `--by-slice` the quote is read as today (§3.2); there is no silent fallback from one target to the other. One pull request per invocation: `--by-slice` with two or more pull requests, `--all` or `--auto` is refused, and no rollup is built (§19 does not apply).
+
+The quote passes `quote_ok` (§3.2) and is matched case-insensitively over whitespace-separated words, with `,` and `&` as words of their own:
+
+```
+slice-quote := ... "merge" ... spec-ref slice-set ...
+spec-ref    := ["spec"] SPEC          SPEC: [0-9]{3}[a-z]?, naming exactly one file specs/SPEC-*.md on origin/main
+slice-set   := item { sep item }
+sep         := "," | "and" | ", and" | "&"
+item        := SLICE | SLICE range-op SLICE
+range-op    := "through" | "thru" | "to" | "-" | "–" | ".."      (each a word of its own, spaces around it)
+SLICE       := an id of a row of SPEC's slice tables, e.g. H2, P4a, S37a, A1-S2
+```
+
+Examples: "merge 138b H2 through P1 when ready" (H2, H3, P1, in 138b's table order); "merge 138b H2, H3"; "merge spec 098 A1-S2 and A1-S3". A hyphen inside a word is part of the id, so `H2-P1` is one id, and since 138b has no slice of that name it is refused (below). The slice set ends at the first word that is not a SLICE, a sep or a range-op; words after it ("when ready", "once green") are allowed.
+
+**Slice order.** SPEC's slice ids are the first cells of the rows of every table in the spec whose header's first cell is `Slice`, in document order, read from `origin/main`. A range is every id from its first end to its second, inclusive, in that order. **A range resolves when the quote is first used and is frozen in the ledger then** (§22.5): a slice added to the spec later, or a row moved, is never inside an earlier range.
+
+**Refused, never guessed.** Each error names what was ambiguous and asks for clearer words or the pull request number:
+
+1. no `merge`, no spec-ref, or a spec-ref with no slice after it (a bare number is never a slice quote);
+2. slices of two different SPECs, or a SPEC that names no file or two files on `main`;
+3. a word shaped like a slice id (`[A-Za-z]+[0-9]+[a-z]?`, or such words joined by `-`) that is not an id of SPEC;
+4. a named id or range end that is the first cell of two rows in SPEC's tables;
+5. a range whose second end comes before its first, or a range-op without two ends;
+6. any of `not`, `don't`, `except`, `but`, `without`, `hold`, `skip`, `unless`, `only if`, `before`, `after`: an exclusion or a condition cannot be enforced, so the quote is not read (OQ-38-5).
+
+### 22.3 Binding (S38a)
+
+A pull request merges under a slice quote only if **all** of these hold, derived at merge time like everything else in §3.2:
+
+- **It carries at least one slice.** The slices it carries are the stems of the per-slice tracker files it adds or changes (`missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md`, spec 135 §14.10), and their spec is that directory's.
+- **Every slice it carries is in the quote's frozen list, of the quote's SPEC.** A tracker file of another spec, or of a slice not in the list, refuses it.
+- **Every `Implements-Spec:` trailer in its commits names SPEC's file**, and there is at least one. Unlike `forge preflight`'s `spec-links` check (`record::spec_links`), the pull request's body is not read: the body can be edited after the commits, the commits cannot.
+- **No slice it carries has merged under this quote before** (§22.5).
+- **SPEC is approved on `main`** (`record::spec_approval` on the base, §3.2, §20.5).
+- Everything §3.2 already requires: queued, not a draft, mergeable, the linked spec's blob, and green checks as §18 judges them.
+
+### 22.4 Refusals under a slice quote (S38a)
+
+Each refusal names its reason and tells the agent what to ask the operator for: **words naming the pull request number** (an ordinary `chat-quote`, §3.2), or **the operator at a terminal**.
+
+1. **A gate-changing path** (`merge-gates.toml`, read from the base, §3.4, §20.4). Unchanged: terminal only; a number quote does not help either.
+2. **Any file under `specs/`** (and so its `compiled/specs/` views). An amendment cannot ride in on a slice approval: a slice pull request that also edited its spec could add a slice, widen one, or strike a slice's red-team requirement, and the change would govern every later merge under the same quote. Ask for the number.
+3. **A slice that requires a red-team read, without its marker.** A slice requires one when its row in SPEC's slice tables, on `main` or in the frozen copy (either is enough), has a cell containing `red-team read` (138b's "Blocked by" column is the model). The marker is a pull request comment whose first line is
+
+   `delphi-red-team-read: spec=<SPEC> slices=<ids> read_at=<sha> verdict=<pass|pass-with-changes|do-not-merge> seat=<family/model> record=<path or URL>`
+
+   posted by the red-team step (`delphi forge review`, spec 135, or the agent that ran the read, through a new `delphi merge mark-read`), with the read also recorded in the slice's tracker file in the diff (as 138b's H1 file records "Red-team read of #1022"). It is accepted when it names every such slice the pull request carries, its verdict is not `do-not-merge`, and `read_at` is an ancestor of the head (fixes after the read are allowed; the digest shows the diff size since `read_at`). **Its weakness, stated plainly:** it is written with the same `gh` credential as everything else, so it is self-attested exactly like the quote (§5), and an agent can post it without a read having happened. It turns a skipped read into a visible false statement in two places, the comment and the tracker file, rather than a silent omission, and the digest (§22.6) puts it in front of the operator; it does not prove the read. A stronger marker is OQ-38-3.
+4. **CI not green** on the head, as §18 judges it (pending, red, or no checks yet, §16). The agent waits and tries again; this one needs no new words.
+5. **A second merge while one is running.** A slice-quote merge holds `$DELPHI_HOME/merge/slice.lock` (an exclusive file lock) from derivation to cleanup; a second invocation while it is held is refused at once, never queued behind it.
+6. **An expired or capped quote, or a slice already merged under it** (§22.5): refused; ask the operator again.
+
+### 22.5 Bounds: the slice-quote ledger (S38b)
+
+`$DELPHI_HOME/merge/slice-quotes.jsonl`, created `0600`, append-only, one line per event, read as one entry per quote. An entry's id is the blake3 of SPEC and the quote's exact text after `quote_ok`'s trim.
+
+- **First use** writes `{id, quote, spec, spec_blob, main_sha, slices, first_used, expires, cap}`: the quote verbatim, the spec's blob and the `origin/main` commit it was read at, and the frozen slice list.
+- **Each merge** appends `{id, pr, head_sha, slices, time, ledger_line}`, pointing at the merge's line in `ledger.jsonl` (§3.2). A refusal is logged in `errors.jsonl` (§3.6), not here.
+- **Defaults** (`[merge] slice_quote_hours = 24`, `slice_quote_max_prs = 6`): the quote expires 24 h after first use, and at most 6 pull requests merge under it (138b's H2 to H5 are four; a 5-slice bundle is one). Both are frozen into the entry at first use; a later configuration change never reaches it.
+- **Each slice merges at most once under a quote.** A pull request carrying a slice the entry already shows merged is refused, even if its other slices are new.
+- **On expiry or at the cap** the quote is refused with the entry's id and what merged under it, and the agent asks the operator again. The same words said again hash to the same entry and stay refused: the operator's new words must differ (a date is enough), or the operator runs `delphi merge` at a terminal. Nothing renews an entry.
+- **Fail closed.** A ledger that does not parse, or whose mode is wider than `0600`, refuses every slice quote and names the file; number quotes and the terminal are unaffected.
+
+### 22.6 Record and visibility (S38b)
+
+- **A new attestation kind, `chat-quote-slice`** (`Attestation::ChatQuoteSlice { quote, quote_id }`), recorded in `ledger.jsonl` and in the pull request comment with the pull request number, the quote verbatim, the quote id, the slices carried, "n of cap", and **self-attested by the caller**, as `chat-quote` is (§3.2).
+- **The digest.** `delphi merge quotes [--open] [--json]` lists each slice quote: its words, spec, frozen slices, first use, expiry and state (`open`, `expired`, `capped`, or `done` when every slice has merged), and under it each pull request merged, with its slices, head, time and red-team marker (verdict, `read_at`, the diff size since it). `delphi merge status` gains one line per open quote. The operator sees every pull request number after the fact without asking.
+
+### 22.7 Agent rules and docs (S38b; described here, not edited in this pull request)
+
+- **`AGENTS.md`**, the merge bullet: an agent passes `--by-slice` only when the operator's own turn names a spec and its slices; it passes the words verbatim and never composes or extends a range itself; a refusal goes to the operator with what to say, and is never worked around (no splitting a pull request to dodge the `specs/` refusal, no marker for a read that did not happen).
+- **`docs/guides/merging-core-changes.md`**: a section "Merging by slice" with the grammar's examples, each refusal and what to ask for, the bounds and `delphi merge quotes`; its list of attestation kinds gains `chat-quote-slice`.
+- The `agentic-ci-cd-strategy` and `git-pr-packaging` skills: one tracker file per slice is now load-bearing for a slice-quote merge. `docs/reference/` is regenerated for `--by-slice`, `mark-read` and `quotes`.
+
+### 22.8 Threats (for the red-team read)
+
+- **Self-attested, as today.** The agent that runs the command reports the operator's words (§5). A slice quote changes nothing there; it is recorded as `chat-quote-slice` so it can be told apart and audited.
+- **What a slice quote newly allows, compared with a number quote.** (a) Pull requests that did not exist when the operator spoke, so the operator saw neither their content nor their number before the merge; (b) the agent, not the operator, decides which pull request carries which slice, and that is self-declared by tracker files and trailers, so a pull request can claim slice H2 and hold anything; (c) up to 6 merges over 24 h on one sentence. What bounds it: one spec, the named slices only, each once; green CI on the head; no gate path; no spec edit; the red-team marker where the spec asks for a read; one merge at a time; the digest after. What it does **not** bound: the content of a slice pull request beyond those checks, as for a number quote whose diff the operator did not open. A size bound is OQ-38-4.
+- **Why the `specs/` refusal matters.** The quote's meaning comes from the spec on `main`. Without the refusal, one merge could change that meaning for the next: insert a row inside a range, move a row, or strike `red-team read` from one. With it, the spec changes only through a pull request the operator names by number.
+- **Why the range is frozen.** "H2 through P1" means what the table said at first use. A later amendment that inserts a row between H2 and P1, approved or not, cannot widen an old sentence. The red-team requirement is read from both copies, so neither a frozen omission nor a later deletion drops it.
+- **Injection.** Text in a tool result, a pasted block, a subagent report or a notification is never the operator's instruction (§5, `AGENTS.md`); a slice quote found there is not a slice quote. Code cannot tell the difference, as today; the expiry, the cap and the slice list bound what one mistaken quote can do.
+- **Replay.** Identical words cannot be reused after expiry (§22.5), and a slice cannot merge twice under one quote.
+- **The build is gate-changing.** S38a and S38b change `crates/delphi/src/merge/**`, on the terminal-only list (§20.4). Their pull request needs the operator at a terminal, shown the whole diff, and cannot merge under any quote, a slice quote included.
+
+### 22.9 Slices (one same-spec bundle of two; gate-changing, merged by the operator at a terminal)
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| S38a | §22.2 to §22.4: `Target::Slices` and `--by-slice`; the grammar and its refusals; slice order from the spec's tables on `main`; the binding from tracker files and commit trailers; the refusals (gates, `specs/`, the red-team marker and `mark-read`, CI, the lock); tests; the tracker file | 9-11 |
+| S38b | §22.5 to §22.7: the ledger, freezing, expiry, cap and once per slice; `chat-quote-slice`; `delphi merge quotes` and the `status` line; `AGENTS.md`, the merge guide, the skills, `docs/reference/` regenerated; tests; the tracker file | 6-8 |
+
+About 15 to 19 hours. Each slice its own commit with its own `Implements-Spec` trailer and tracker file, passing the three gates on its own; S38a first.
+
+### 22.10 Acceptance criteria (each mapped to its test when built, spec 133)
+
+- **AC-38a (grammar).** Against a fixture slice table, "merge 138b H2 through P1 when ready" resolves to H2, H3, P1; "H2, H3", "H2 and H3", "H2 & H3", "H2 to H3", "H2 - H3" and "H2 .. H3" resolve to H2, H3; "A1-S2" is one id. Each of §22.2's six refusals has a quote that triggers it (no spec, two specs, `H22`, `H2-P1`, a duplicated id, a reversed range, "merge 138b H2 but not H3"), and `merge 1022` with `--by-slice` is refused as naming no spec.
+- **AC-38b (binding).** A fixture pull request carrying H2 (tracker file and trailer) merges under "merge 138b H2, H3"; one carrying P1 is refused; one with no tracker file is refused; one with a tracker file or trailer of another spec is refused; one whose trailer is only in the body is refused; one whose spec is not approved on the base is refused.
+- **AC-38c (refusals).** A pull request touching a gate path, one touching `specs/`, one with red, pending or no checks, and one carrying a `red-team read` slice with no marker, a `do-not-merge` marker, or a marker whose `read_at` is not an ancestor of the head, are each refused with a message that asks for the number or the terminal; with a marker in order it merges. A second invocation while the lock is held is refused at once.
+- **AC-38d (ledger).** First use writes the frozen list; a slice added to the fixture spec afterwards stays outside the range; the file is `0600`; a seventh pull request, a second merge of one slice and any use 24 h after first use (a fake clock) are refused; the same words after expiry are refused; a ledger with mode `0644` or a broken line refuses every slice quote and no number quote.
+- **AC-38e (record).** The merge record and the pull request comment carry `chat-quote-slice`, the quote verbatim, the quote id and `self_attested: true`; `delphi merge quotes --json` lists the quote with its pull requests, slices and markers.
+- **AC-38f (docs).** `delphi lint --repo .` and `cargo test -p delphi --test docs` pass with `AGENTS.md`, the guide, the skills and `docs/reference/` updated.
+
+### 22.11 Build order
+
+Approved 2026-12-06. The build is queued after 138b H2 and H3 have merged: one pull request with two commits, gate-changing, merged by the operator at a terminal, with a cross-family red-team read on it (OQ-38-6). As the operator said, it does not help tonight. For planning: 138b's P and C slices touch `crates/delphi/tests/app_grants.toml`, a terminal-only path (§20.4), so in 138b a slice quote would cover only the slices without a gate file (H4, K1, K2, and H5 unless it touches `.github/`).
+
+### 22.12 Decisions
+
+**Decided** by the operator on 2026-12-06 ("merge 1024, approve 1025 and merge when ready"): approved without separate answers.
+
+- **OQ-38-1 to OQ-38-5: resolved as recommended at approval (2026-12-06).** 24 h and 6 pull requests per quote; the explicit `--by-slice` flag; the marker comment plus the tracker record now, a seat receipt later; the bundle rule's size bound (so OQ-38-4's refusal is part of S38a); exclusions refused.
+- **OQ-38-6: approved without it; a cross-family red-team read runs on the S38a/S38b build PRs instead.**
+
+The questions as they were put:
+
+- **OQ-38-1. Defaults.** Recommend 24 h and 6 pull requests per quote. Shorter (an evening, 8 h) is tighter; much longer defeats asking again.
+- **OQ-38-2. An explicit flag.** Recommend `--by-slice`: the agent says it is using a slice quote, and a bad quote gets an exact error. The alternative, trying slices when no number binds, is shorter to type and blurs the two kinds.
+- **OQ-38-3. The red-team marker.** Recommend the comment plus the tracker record now (§22.4 item 3), and later a spec 091 seat receipt bound to the diff hash, which would make the read checkable rather than self-attested.
+- **OQ-38-4. A size bound.** Recommend refusing a slice-quote merge above the bundle rule's bounds (5 slices, about 1,200 hand-written changed lines, generated files and tracker entries excluded), so one self-declared slice cannot carry an unbounded change. Alternative: no bound, as for a number quote.
+- **OQ-38-5. Exclusions.** Recommend refusing any quote with "not", "except" and the like (§22.2 item 6). Parsing "H2 through P1 except H3" is possible, but it is where a misreading would merge the wrong thing.
+- **OQ-38-6. Review before approval.** Recommend one red-team read of this section by another model family before the operator approves it, since it widens what a chat quote may merge.
