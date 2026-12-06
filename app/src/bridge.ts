@@ -92,6 +92,12 @@ export interface Bridge {
    * when the start was refused or failed. Only the app has it; a browser starts nothing.
    */
   startWorkspace?(hash: string): Promise<string>;
+  /**
+   * Stop, on a running row of the last `workspaces` list the window is not attached to (spec 138b §2.5 H4): the bridge looks the row
+   * up by its hash, opens a short-lived connection to that daemon with the home's key, sends `app.daemon_stop` only, claims no seat and
+   * closes it. Rejected, with the sentence to show, when refused. Only the app has it.
+   */
+  stopElsewhere?(hash: string): Promise<unknown>;
   /** Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2). Any other hash is refused, with the sentence to show. */
   attach(hash: string): Promise<void>;
   subscribe(l: Listener): () => void;

@@ -57,6 +57,14 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   const start = all.find((f) => f.name === 'screens/Start.tsx')!.text;
   assert.equal([...start.matchAll(/['"`]daemon\.stop['"`]/g)].length, 1);
   assert.match(start, /export function StopWorkspaceButton[\s\S]*?const stop = \(\) => \{[\s\S]{0,120}bridge\.request\('daemon\.stop', \{\}\)/);
+  // Spec 138b H4: Stop on a workspace the window is not attached to is the bridge's `stopElsewhere`, called from that button's
+  // handler in the workspace list alone, with the row's hash and nothing else.
+  const elsewhere = all.filter((f) => /\.\s*stopElsewhere\b|\bstopElsewhere\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]stop_elsewhere['"`]/.test(f.text)).map((f) => f.name);
+  assert.deepEqual(elsewhere.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Workspaces.tsx']);
+  const list = all.find((f) => f.name === 'screens/Workspaces.tsx')!.text;
+  assert.equal([...list.matchAll(/\bstopElsewhere\(/g)].length, 1);
+  assert.match(list, /const onStop = \(\) => \{[\s\S]{0,120}stopElsewhere\(hash\)\.then\(/);
+  assert.ok(!/['"`](task\.cancel|daemon\.stop|task\.submit|seat\.release)['"`]/.test(list), 'the list sends no other control');
   // In the Work view (L1), the two sends are the Stop and Stop all handlers, through the frame's `send`; it never stops the daemon.
   const work = all.find((f) => f.name === 'screens/Work.tsx')!.text;
   assert.equal([...work.matchAll(/['"`]task\.cancel['"`]/g)].length, 2);

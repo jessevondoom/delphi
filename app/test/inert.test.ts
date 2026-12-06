@@ -18,10 +18,10 @@ import { Orphans, SourceText } from '../src/screens/Encyclopedia.tsx';
 import { Settings } from '../src/screens/Settings.tsx';
 import { Cards } from '../src/screens/Start.tsx';
 import { Work } from '../src/screens/Work.tsx';
-import { Workspaces } from '../src/screens/Workspaces.tsx';
+import { StopElsewhereView, Workspaces, stopRefusal } from '../src/screens/Workspaces.tsx';
 import type { Envelope, OState } from '../src/types.ts';
 import { cardsOf } from '../src/work.ts';
-import type { WorkspaceList } from '../src/workspaces.ts';
+import { stopElsewhereConfirm, type WorkspaceList } from '../src/workspaces.ts';
 import { DEFAULTS } from '../src/prefs.ts';
 import { DocBody } from '../src/DocView.tsx';
 import { appBridge } from '../src/bridge-app.ts';
@@ -96,7 +96,7 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // marks, tested below), the operator's own marks, or an act that hands back no text of another's.
   const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
-  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'answer', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace'];
+  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'answer', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace', 'stopElsewhere'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -211,6 +211,14 @@ test('spec 138b AC-22 Settings, the start screen, the workspace list and the upd
   assertInert(draw(createElement(Cards, { list: list as never, now: 0, current: null, conn: null, onChoose: () => {} })), 'the start screen');
   const ws: WorkspaceList = shown({ home: '~/.delphi', not_shown: 0, overflow: null, workspaces: [{ hash: 'h1', name: 'w', state: 'running', path: '~/.delphi/workspaces/w', version: '0.7.0', needs_you: 1, started_from: 'launchd', pid: 4, selector: '--workspace w', command: 'delphi --workspace w' }] });
   assertInert(draw(createElement(Workspaces, { list: ws, current: null, conn: null, onChoose: () => {} })), 'the workspace list');
+  // Spec 138b H4: the list with Stop on a workspace the window is not attached to, and Stop's confirmation with a refusal that
+  // carries the fixture (as the bridge's error would): fixed words and the count only, and the refusal as text.
+  const stopping = { ...ws, workspaces: ws.workspaces.map((w) => ({ ...w, state: 'working', running: 2 })) };
+  const withStop = { kind: 'app' as const, stopElsewhere: async () => ({}) } as unknown as Bridge;
+  assertInert(draw(createElement(Workspaces, { list: stopping, current: 'other', conn: shown(conn), onChoose: () => {}, bridge: withStop })), 'the workspace list with Stop');
+  assertInert(draw(createElement(StopElsewhereView, { ask: stopElsewhereConfirm(2), s: { confirming: true, busy: false, said: stopRefusal(new Error(`refused: ${HOSTILE}`)) }, onStop: () => {}, onAsk: () => {}, onKeep: () => {} })), 'Stop\'s confirmation', false);
+  // The refusal is cut at 300 characters (`refusalWords`); what is kept of the fixture is shown as marks, never raw.
+  assert.ok(stopRefusal(new Error(`refused: ${HOSTILE}`)).includes('<'), 'markup is kept as text');
   assertInert(draw(createElement(UpdateBanner, { d: { ...list.daemons[0]!, update_available: '0.7.1' }, attached: false, paired: false })), 'the update banner', false);
 });
 

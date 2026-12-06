@@ -135,7 +135,7 @@ mod tests {
     use crate::locate::Workspace;
 
     fn row(name: &str, state: &'static str, selector: bool) -> Workspace {
-        Workspace { hash: format!("h-{name}"), name: name.into(), state, path: format!("/h/workspaces/{name}"), version: None, needs_you: None, started_from: None, pid: None, selector: selector.then(|| format!("--workspace {name}")), command: None }
+        Workspace { hash: format!("h-{name}"), name: name.into(), state, path: format!("/h/workspaces/{name}"), version: None, needs_you: None, running: None, started_from: None, pid: None, selector: selector.then(|| format!("--workspace {name}")), command: None }
     }
 
     fn list(rows: Vec<Workspace>) -> WorkspaceList {
