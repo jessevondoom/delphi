@@ -17,7 +17,7 @@
         "five": { "type": ["number", "null"] },
         "fifteen": { "type": ["number", "null"], "description": "The 1-, 5- and 15-minute load; null when it cannot be read." },
         "cores": { "type": "integer", "minimum": 1 },
-        "verdict": { "enum": ["room", "wait", "pause", "unknown"], "description": "room: the 5-minute load is under [forge] heavy_start_load; wait: at or over it; pause: the 1- and the 5-minute load are over [forge] heavy_pause_load (pause your own heavy work); unknown: no load." },
+        "verdict": { "enum": ["room", "wait", "pause", "unknown"], "description": "room: the 5-minute load is under [forge] heavy_start_load; wait: at or over it (hold new heavy starts); pause: the 1- and the 5-minute load are over [forge] heavy_pause_load (hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test); unknown: no load." },
         "start_load": { "type": "number" },
         "pause_load": { "type": "number" }
       }

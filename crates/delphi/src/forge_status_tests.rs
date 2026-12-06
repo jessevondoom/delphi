@@ -67,7 +67,7 @@ fn ac_a5_9_status_prints_each_part_with_its_tag_and_drops_the_stale_entry() {
     assert_eq!(o.code, 0, "{}", o.err);
     let lines: Vec<&str> = o.out.lines().collect();
     assert!(lines[0].starts_with("Delphi forge status for this machine at ") && lines[0].ends_with(HEADER), "{}", o.out);
-    assert!(lines[1].starts_with("load 25.00 21.00 12.00 (1, 5, 15 min) on 8 cores: pause your own heavy work"), "{}", o.out);
+    assert!(lines[1].starts_with("load 25.00 21.00 12.00 (1, 5, 15 min) on 8 cores: hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test"), "{}", o.out);
     assert!(o.out.contains("merge lane: not built yet"), "{}", o.out);
     let h: Vec<&&str> = lines.iter().filter(|l| l.trim_start().starts_with("h_")).collect();
     assert_eq!(h.len(), 1, "the stale entry is dropped: {}", o.out);
@@ -83,7 +83,7 @@ fn ac_a5_9_empty_parts_are_left_out_and_the_room_verdict_shows() {
     let m = Fake::new(3.0);
     let o = run(&fx, &m, false);
     assert_eq!(o.code, 0, "{}", o.err);
-    assert!(o.out.contains(": room (heavy work starts under 13; pause your own over 20)"), "{}", o.out);
+    assert!(o.out.contains(": room (new heavy work starts under 13; pause between steps over 20)"), "{}", o.out);
     assert!(!o.out.contains("heavy work (") && !o.out.contains("claims on"), "{}", o.out);
     assert!(!fx.machine.exists() && !fx.home.exists(), "a status with nothing to read writes nothing");
 }

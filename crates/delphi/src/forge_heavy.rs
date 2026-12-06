@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 
 /// `[forge] heavy_start_load`: refuse a `start` at a 5-minute load at or over it (agreed 2026-12-05 for this 8-core machine).
 pub const DEFAULT_START_LOAD: f64 = 13.0;
-/// `[forge] heavy_pause_load`: over it (1- and 5-minute load), a session pauses its own heavy work.
+/// `[forge] heavy_pause_load`: over it (1- and 5-minute load), a session holds new heavy starts and may pause its own build or
+/// clippy between steps, never a running `cargo test` (its timed calls fail when stopped).
 pub const DEFAULT_PAUSE_LOAD: f64 = 20.0;
 pub const DEFAULT_EXPECT_MIN: u32 = 30;
 pub const MAX_EXPECT_MIN: u32 = 240;
@@ -288,7 +289,7 @@ pub fn start(r: &StartReq, m: &dyn Machine) -> Out {
             }
             notes.push(format!("started over the load agreement (load {:.1} ≥ {})", l, r.thresholds.start));
             if l > r.thresholds.pause {
-                notes.push(format!("the load is over {} ([forge] heavy_pause_load): the agreement is to pause your own heavy work, not to start more", r.thresholds.pause));
+                notes.push(format!("the load is over {} ([forge] heavy_pause_load): the agreement is to hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test", r.thresholds.pause));
             }
         }
         let e = Entry {

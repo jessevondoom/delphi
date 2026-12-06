@@ -46,11 +46,11 @@ Other sessions build on this machine at the same time. Coordinate for three reas
      delphi forge heavy start "cargo test --workspace" --pid "$pid" --expect 25m || { kill "$pid"; exit 1; }
      wait "$pid"; code=$?; delphi forge heavy done; exit "$code"
      ```
-   - `heavy start` is refused at a 5-minute load at or over `[forge] heavy_start_load` (default 13) and names the work registered. Wait; do not pass `--force`.
-   - When the 1- and 5-minute load stay over `[forge] heavy_pause_load` (default 20), pause only your own heavy processes, by PID (`kill -STOP <pid>`, later `-CONT`).
-   - Relay the lines `heavy start` and `heavy done` print ("starting heavy: ...", "done heavy: ...") to the other sessions, under the messenger header. The commands send nothing.
+   - At a 5-minute load at or over `[forge] heavy_start_load` (default 13), hold new heavy starts: `heavy start` refuses and names the work registered. Wait; no `--force`.
+   - Never `kill -STOP` a running `cargo test`: paused tests time out (git calls with 60 s limits). Let it finish. Over `[forge] heavy_pause_load` (default 20) you may pause your own build or clippy between steps, by PID.
+   - Relay the `starting heavy` and `done heavy` lines to the other sessions under the messenger header; the commands send nothing.
    - Neither touches the other's target directory or worktree.
-   - Only one `delphi merge` runs at a time on the machine; say "starting merge #N" and "done" first. A machine-wide merge lane that enforces this is specified (`specs/135` §19.3) but not built yet.
+   - One `delphi merge` at a time on the machine; say "starting merge #N" and "done" first (the merge lane, `specs/135` §19.3, is not built yet).
 4. **Ask, do not reach in.** When your work needs a change in another workstream, do not make it yourself. Send its owner a request with the exact shape (the fields, the behaviour, where it appears) and your constraints, and ask for theirs back before either of you builds.
 5. **Fold their constraints in.** Change your own design when the owner's answer requires it, and say so in your spec or pull request. Share any decision that affects both sides.
 

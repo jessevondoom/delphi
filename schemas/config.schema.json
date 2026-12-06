@@ -119,7 +119,7 @@
         "review_diff_chars": { "type": "integer", "minimum": 1000, "maximum": 200000, "description": "The most diff the reviewer is shown (default 40000); whole files past it are left out and named." },
         "review_context_chars": { "type": "integer", "minimum": 0, "maximum": 100000, "description": "The most characters of call sites and Round 0 excerpts, found in the copy, the reviewer is shown (default 12000; specs/135 section 14.3). 0 turns both off." },
         "heavy_start_load": { "type": "number", "minimum": 1, "maximum": 1024, "description": "The heavy-work register (specs/135 section 19.4): `delphi forge heavy start` is refused at a 5-minute load at or over this; --force records anyway. Default 13. Coordination between sessions, not a permission." },
-        "heavy_pause_load": { "type": "number", "minimum": 1, "maximum": 1024, "description": "Over this 1- and 5-minute load, `delphi forge status` says to pause your own heavy work (specs/135 section 19.5). Default 20." },
+        "heavy_pause_load": { "type": "number", "minimum": 1, "maximum": 1024, "description": "Over this 1- and 5-minute load, `delphi forge status` says to hold new heavy starts and pause only your own build or clippy between steps, never a running cargo test (specs/135 section 19.5). Default 20." },
         "stop_check": { "type": "boolean", "description": "The session hooks' stop check (specs/135 section 16.4): a builder subagent, or one on a branch with a live claim, that stops with its slice unfinished is refused once, then always let through. Default true; false turns it off. Read at each stop." },
         "tools": {
           "type": "object",

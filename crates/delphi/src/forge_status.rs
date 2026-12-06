@@ -23,7 +23,7 @@ pub struct Req<'a> {
     pub now: i64,
 }
 
-/// The verdict of §19.5 item 2: `pause` (both the 1- and the 5-minute load over the pause threshold), `wait` (the 5-minute
+/// The verdict of §19.5 item 2 (its words: never pause a running `cargo test`, whose timed calls then fail): `pause` (both the 1- and the 5-minute load over the pause threshold), `wait` (the 5-minute
 /// load at or over the start threshold), `room`, or `unknown` when the load cannot be read.
 pub fn verdict(load: Option<[f64; 3]>, t: Thresholds) -> &'static str {
     match load {
@@ -36,8 +36,8 @@ pub fn verdict(load: Option<[f64; 3]>, t: Thresholds) -> &'static str {
 
 fn verdict_words(v: &str) -> &'static str {
     match v {
-        "pause" => "pause your own heavy work",
-        "wait" => "wait",
+        "pause" => "hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test",
+        "wait" => "wait (hold new heavy starts)",
         "room" => "room",
         _ => "unknown (the load cannot be read)",
     }
@@ -120,7 +120,7 @@ pub fn status(r: &Req, m: &dyn Machine) -> Out {
     }
     let mut out = format!("Delphi forge status for this machine at {}. {}\n", at, HEADER);
     match load {
-        Some([a, b, c]) => out.push_str(&format!("load {:.2} {:.2} {:.2} (1, 5, 15 min) on {} cores: {} (heavy work starts under {}; pause your own over {})\n", a, b, c, r.cores, verdict_words(v), t.start, t.pause)),
+        Some([a, b, c]) => out.push_str(&format!("load {:.2} {:.2} {:.2} (1, 5, 15 min) on {} cores: {} (new heavy work starts under {}; pause between steps over {})\n", a, b, c, r.cores, verdict_words(v), t.start, t.pause)),
         None => out.push_str(&format!("load: {} on {} cores\n", verdict_words(v), r.cores)),
     }
     out.push_str("merge lane: not built yet (spec 135 A5-L1); one delphi merge at a time is still kept by announcing it\n");
