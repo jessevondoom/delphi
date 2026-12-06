@@ -19,6 +19,8 @@ tags: [spec]
 
 > **Amendment 001-A6 (§6E) is approved.** Approved by the operator on 2026-12-05 ("for 138b and 1015 follow the current recommendations"), with every open question decided as recommended (§6E.7). Its slices (§6E.9) may be claimed and built once this text is on `main`. The rest of this spec keeps its approval.
 
+> **Amendment 001-A7 (§6F) is approved** (operator, 2026-12-06, in the words "approve and merge 1037, 1038, and 1039 when you're ready"). It adds `xenia_tier: local` to the messenger envelope (§6E.2) and a pointer from §6E.5 to `specs/011` §13.3.
+
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
 1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).
@@ -450,6 +452,42 @@ Total: about 26-37 hours (OD-A6 was decided yes, so the 21-31 hour variant does 
 ### 6E.10 Not verified
 
 Nothing is built. The hours are estimates from the size of `handoff.rs`, `chat.rs` and the app's transcript view, not measured. Whether host models print the `relay` line reliably, and whether the orchestrator reliably names the source role when it passes on a worker's result, is unmeasured, as the `display` line's uptake was (062).
+
+## 6F. Amendment 001-A7 (approved 2026-12-06): the messenger envelope names its Xenia tier
+
+**Status: approved.** `approved_by: operator (2026-12-06)  # on the operator's words, "approve and merge 1037, 1038, and 1039 when you're ready"`, recorded by the orchestrator session that holds the operator's turn, at the operator's direct confirmation ("yes") that it should record it. Drafted by a builder session on 2026-12-06 as follow-ups F1 and F4 (the 001 part) of amendment 011-A1 (`specs/011` §13.8), which the operator approved on 2026-12-06. The operator asked for it in a host session at about 02:55 on 2026-12-06, in the words "add the xenia follow-ups to tonight's build if you can" (relayed to the drafting session by the orchestrator of the operator's host session). No Council or Panel has read it. Spec 001 keeps its approval and §6E keeps its own; this section changes §6E.2's field list and adds one item to §6E.5, nothing else.
+
+**Why.** Spec 011 §13 gives Xenia two tiers, local (agent to agent on one machine) and federated (signed records between installs), and requires that a receiver never mistake one for the other (011 §13.4). The tier is set by code, never by text inside a message. For the local tier, that is one field in this spec's messenger envelope.
+
+### 6F.1 The field
+
+§6E.2's field list (schema 1) gains one field, after `route`:
+
+```yaml
+xenia_tier: local           # closed: local; set by the daemon when it wraps the message, never by the sender
+```
+
+1. **Set by code.** The daemon writes `xenia_tier: local` on every envelope it makes, on both routes (`internal` and `cross_session`). The sender cannot write it: a sender-supplied value is ignored and the daemon's value stands, as for `route` (§6E.2) and `provenance` (§6E.2 item 3).
+2. **Not a signature, not a trust tier.** The envelope stays unsigned; its hash detects change in transit only. `xenia_tier` names the Xenia tier and nothing else: it is not a provenance tier ($L_0$ to $L_5$, §5.1), raises no trust and decides no display beyond item 4. The name is `xenia_tier`, not `tier`, because spec 012 refuses any key by which a record states its own trust tier (011 §13.4 item 4).
+3. **No crossing.** A payload inside the envelope that is shaped like a signed record (a pasted Xenia record, a bundle manifest, a signature block) is local agent text, read as data. Nothing in this spec upgrades a local message to a federated record; the only way into the federated tier is a signature checked by 011 sections 3 and 4. Federated records carry no `xenia_tier` key (011 §13.4 item 2).
+4. **Display.** A surface that shows the relay line (§6E.4 item 1) may add `· local` to it; nothing else changes on screen.
+
+### 6F.2 Authority: a pointer
+
+§6E.5 gains a fifth item:
+
+5. **The invariant's home.** The items above apply one rule, a guest cannot grant the host's authority, whose home is `specs/011` §13.3. A later change to the rule is made there first, and this section follows.
+
+### 6F.3 Code, acceptance and slice
+
+The code lands with slice **A6-S1** (§6E.9; not built): `xenia_tier` in `MessengerEnvelope` (`crates/delphi-core/src/messenger.rs`) and in `schemas/messenger-envelope.schema.json` as a required, closed field. It adds under an hour to A6-S1 and no slice of its own.
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| AC-E14 | Every envelope the daemon makes has `xenia_tier: local`; a sender-supplied value is ignored; the schema rejects a missing or other value | `messenger::tests::xenia_tier_is_set_by_code` |
+| AC-E15 | A record-shaped payload (a signed Xenia record) inside a local envelope is delivered as local agent text, `source: agent`, and never read as a record | `messenger::tests::record_shaped_payload_stays_local` |
+
+AC-E14 and AC-E15 are 011's AC-A1-2. Hours: under 1, on top of A6-S1. Nothing is built; nothing here is verified.
 
 ## 7. Verification Plan
 1. **Schema Linter (`delphi lint`, compiled in per D-02):** validates all `agents/*/AGENT.md`, any `skills/*/SKILL.md`, and the §5 frontmatter of every Markdown file. It applies the §2.3 skill-reference and narrowing rules, and fails if any manifest, governance file or spec names an agent by anything other than its canonical role ID. Historical council records under `missions/**/councils/` are exempt from the name check only.
