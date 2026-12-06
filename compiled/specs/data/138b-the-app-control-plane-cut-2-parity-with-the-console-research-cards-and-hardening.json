@@ -127,12 +127,54 @@
       "line": 472,
       "number": "11",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 492,
+      "number": "12",
+      "title": "Amendment 138b-A1 (PROPOSED, 2026-12-05): the five corrections spec 146 §12.7 lists (erratum)"
+    },
+    {
+      "level": 3,
+      "line": 496,
+      "number": "12.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 500,
+      "number": "12.2",
+      "title": "The corrections"
+    },
+    {
+      "level": 3,
+      "line": 528,
+      "number": "12.3",
+      "title": "Against what is built and being built"
+    },
+    {
+      "level": 3,
+      "line": 534,
+      "number": "12.4",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 542,
+      "number": "12.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 547,
+      "number": "12.6",
+      "title": "Decisions for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "59ad279014552e82be95dd1dab48b47939e330800f87ec910757d1df1f227d6b"
+    "sha256": "d5d31925fbeb49e0e8e871dde9bd5a026295c6aa6f0e41d88a7f2772141f0a9c"
   },
   "source_status_at_hash": {
     "line": {
@@ -145,7 +187,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "59ad279014552e82be95dd1dab48b47939e330800f87ec910757d1df1f227d6b",
+    "sha256": "d5d31925fbeb49e0e8e871dde9bd5a026295c6aa6f0e41d88a7f2772141f0a9c",
     "word": "approved"
   },
   "spec": {

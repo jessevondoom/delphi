@@ -488,3 +488,64 @@ Written after 138a §2.7's counts (the forecast is checked on 2027-01-15), with 
 **Red-team re-check of 46bd83f9, 2026-12-05** ("approve once one P1 is fixed"). Folded in: `digest.act` split by effect into `app.digest_answer` (`answer`: claim reviews and staged notes, record-only choices) and `app.digest_review` (`review`, seat-required and fenced: acquisitions, which start a capture; consolidation and provisional notes, which move memory; the accept-all card's reject, which changes validation), with 116 §6 and 052 §3.3 in the Amends line and the `accept-all-…` card named; `private` required for five of the six no-fallback rows, recorded in H6; the engine-facts count; "private-scope items" for the content label; AC-7's nonce case moved to the bridge's AC-17 test; what a halt at the checkpoint leaves; the digest id form for `app.decision_get`. **Settled by the operator** ("B, keep private, approve 138b"): the `private` offer at terminal pairing defaults to yes; the name `private` stands; the spec is approved.
 
 **Review trail:** Council t_0013 (first draft) → red-team read of the full text at ded0c990 → red-team re-check of 46bd83f9 → the operator's approval, 2026-12-05: "B, keep private, approve 138b".
+
+## 12. Amendment 138b-A1 (PROPOSED, 2026-12-05): the five corrections spec 146 §12.7 lists (erratum)
+
+**Status: PROPOSED, not approved.** Drafted by a builder session on 2026-12-05, at the request of the operator's host session, to carry out spec 146 §12.7, whose OQ-6 the operator decided ("1020 decisions as recommended", 2026-12-05): 138b is corrected by an erratum, sent as its own pull request on 138b after the 146 amendment. **Nothing in it takes effect until the operator approves it.** No Council or Panel has read it. Spec 138b keeps its status and its original `approved_by`. The text of sections 1 to 11 is not edited in this pull request: each item below says what the named text reads as once this amendment is approved, and where they differ this section's text governs. It holds exactly the five items of 146 §12.7 and nothing else.
+
+### 12.1 Why
+
+Spec 146's amendment 146-A1 (146 §12) read main at 8913ed0c and found five places where 138b's text misstates what is on main or what 138b itself orders. 146 did not edit 138b (one spec per pull request) and listed the five in its §12.7. Two would misdirect a builder (the `/attest` and `delphi validation` fallbacks), two misstate 138b's own order and grants (the checkpoint's rows, `private` on row 33), and one names the function C1 must share with chat. 146 OQ-6 records that the corrections change no 138b slice; item 5 is the one exception, stated below.
+
+### 12.2 The corrections
+
+1. **Chat `/attest` is the key-fact check, not the Xenia signing card** (146 §12.7 item 1; 146 §12.1 item 3).
+   - **The change.** §2.6 item 1's words "and `/attest` (the console's `xenia.attest.prepare` and `xenia.attest.decide`, with its code). On main none exists in `delphi chat` and no CLI command covers them" read: "and `/attest` (the console's `/attest`, which is `delphi kb attest --list [<page-id>]` and `delphi kb attest --yes|--no <claim-id>`: the key-fact check). On main none of the three exists in `delphi chat`; `delphi kb attest` covers `/attest` at a terminal, and no CLI command covers `/settings` or `/pace`." §6 P9 reads: "`delphi chat` has `/solo` and `/decisions` but no `/settings`, `/pace` or `/attest`; there is no `delphi settings`; the console's `/attest` is `delphi kb attest` (on main); `xenia.attest.prepare` and `xenia.attest.decide` are the steward's signing card, reached by the console's `/xenia` (146 row 25, `terminal: delphi xenia`), not by `/attest`; `delphi decisions`, `delphi validation`, `delphi retro` exist", with `ui/src/save.ts` (`attestCommand`) and `crates/delphi-engine/src/kb_extract.rs` (`attest_cmd`) added to its "Where".
+   - **Lands in:** no slice; this text only. 138b builds nothing for row 27 (OD-6; §2.3 C3 item 3), and the chat command is 146's slice A1-C3 (146 §12.5 item 4).
+   - **Slices' files, hours, criteria, red-team reads:** none changed.
+   - **Gate paths:** none.
+2. **Row 28's terminal fallback is chat `/validate`, not `delphi validation`** (146 §12.7 item 2; 146 §12.1 item 4).
+   - **The change.** §2.6 item 3's last sentence reads: "Row 22 keeps its terminal fallback (`delphi decisions`, on main); row 28's is chat `/validate`, which 146's slice A1-C3 adds (`delphi validation` works on validated facts and the claim queue and does not reach held research); both gain C3."
+   - **Lands in:** no slice; this text only. C3 (§2.3 item 2) is unchanged; chat `/validate` is 146's A1-C3 (146 §12.5 item 5).
+   - **Slices' files, hours, criteria, red-team reads:** none changed.
+   - **Gate paths:** none.
+3. **A halt at the checkpoint does not leave rows 34, 35 and 37 open** (146 §12.7 item 3; 146 §12.4 item 1).
+   - **The change.** In §4 item 3, the rows a halt leaves open read: "(3, 7, 8, 9, 11, 26, 49, 52, and C's rows 10, 22, 28, 29, 30, 41, 43)". P3, which closes rows 34, 35 and 37 with row 46, comes before the checkpoint (§4 item 2).
+   - **Lands in:** no slice; this text only. §4's order is unchanged.
+   - **Slices' files, hours, criteria, red-team reads:** none changed.
+   - **Gate paths:** none.
+4. **`private` is needed for six of the six no-fallback rows** (146 §12.7 item 4; 146 §12.3 item 2).
+   - **The change.** §1's paragraph opens: "**The `private` grant is required for all six no-fallback rows** (19, 33, 36, 39, 46, 51: the decision bodies, a Council's choice, the export, History, the handoff body and the notebook). Row 33's Follow works without it, but its Choose opens the Council's decision through `app.decision_get`, which is under `private` (§2.2 P2 item 1)." The rest of the paragraph stands. H6 (§2.5) gains, after item 2: "All six need `private`, row 33's Choose included; the tracker row records whether the key held it, as below." (H6's own text never gave a count; the "five of six" it recorded came from §1 and §11's note of the red-team re-check, which stays as the record of that read.)
+   - **Lands in:** no build slice; H6's guide (`docs/guides/app-live-checks.md`) says it when H6 writes it. P2 already puts `app.decision_get` under `private`; no grant moves.
+   - **Slices' files, hours, criteria, red-team reads:** none changed. AC-21 already requires a pass on each of the six; 146 §12.3 item 2 adds, on 146's side, that a run with `private: no` leaves the row open.
+   - **Gate paths:** none. `app_grants.toml` gains nothing from this item: P2 lists `app.decision_get` under `private` as already designed.
+5. **C1 names `settings_narrow::allowed` as the one function behind `SETTINGS_FROM_APP`, shared with chat** (146 §12.7 item 5; 146 §12.5 item 3).
+   - **The change.** §2.3 C1 item 1 gains: "`SETTINGS_FROM_APP` is `settings_narrow::allowed(current, key, value)` in `crates/delphi-core` (spec 146 §12.5 item 3): the one function that decides which settings move narrows, shared with `delphi chat`'s `/settings` and `/pace` (146 slice A1-C3). It allows `reduce_motion` (either value), `pace` toward `frugal` from the current value, and `solo` on, and refuses every other move and any key it does not list. Whichever of C1 and 146 A1-C3 lands first writes it; the other uses it."
+   - **Lands in:** C1.
+   - **Slices' files, hours, criteria, red-team reads:** **C1's files change**: `crates/delphi-core/src/settings_narrow.rs` (new, unless 146 A1-C3 wrote it first) joins C1's row in §4, and `SETTINGS_FROM_APP` in `service.rs` calls it rather than holding its own list. C1's hours (6-8) and lines are unchanged: the check was already C1's, and only its home moves. AC-12 is unchanged; 146's AC-15 checks that the two callers share the function. C1's red-team read is unchanged in count and reads the shared function as part of C1's boundary (§3's `SETTINGS_FROM_APP` row).
+   - **Gate paths:** none added by this item. C1 already changes `app_grants.toml` for its own methods (§4); this item adds nothing to it or to `merge-gates.toml`.
+
+### 12.3 Against what is built and being built
+
+- **H1 (built, #1022):** none of the five touches the policy, the navigation guard or the inert suite. No conflict.
+- **H2 (§2.5, being built):** none touches the nonce, `guard_rearm` or the bridge. Item 5 changes where C1's settings check lives, not the settings form's nonce, which H2 issues as designed. No conflict.
+- **146 A1-C3 (not built; tracker `146/A1-C3.md`):** item 5 makes C1 and A1-C3 share one file; whichever lands second must use it, not write a second copy. An ordering note, not a conflict.
+
+### 12.4 Slice
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| A1-S0 | this section and `compiled/`; no tracker file, since it builds nothing and moves no slice's state | under 1 |
+
+No build slice is added. C1's row in §4 gains one file (item 5); section 4's total is unchanged.
+
+### 12.5 Acceptance criteria
+
+- **AC-A1-1.** `delphi specs compile` and `delphi lint --repo .` pass with this section.
+- **AC-A1-2.** When C1 is built, its tracker row names `settings_narrow::allowed` as the function behind `SETTINGS_FROM_APP`, and `service.rs` holds no second list of keys settable from the app (C1's red-team read and 146's AC-15).
+
+### 12.6 Decisions for the operator
+
+- **OQ-A1-1. Approve as written?** Recommend yes: four items correct text only, and the fifth moves C1's check into a shared function at no added cost.
+- **OQ-A1-2. §2.3 C3 item 3's last sentence.** It says of row 27 "Today no terminal command reaches it (section 6, P9)". With item 1, `delphi kb attest` reaches it at a terminal. 146 §12.7 does not list this sentence, so this amendment does not change it. Recommend reading it, on approval, as "Today `delphi chat` has no `/attest`; `delphi kb attest` is its terminal command (section 6, P9)". Alternative: leave it to a later erratum.
+- **OQ-A1-3. Folding the text in.** Recommend that sections 1 to 11 stay as they are and this section governs where they differ, as spec 094's amendments do. Alternative: once approved, a follow-up pull request edits §1, §2.3, §2.5, §2.6, §4 and §6 in place.
