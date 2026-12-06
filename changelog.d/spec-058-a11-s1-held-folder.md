@@ -1,4 +1,0 @@
----
-section: Changed
----
-- **A moved or copied project's folder is held at home scope** (spec 058-A11, slice S1): a folder whose `.delphi-project` marker names a project registered at a folder that is gone (moved), still present elsewhere (a copy), or that cannot be judged (an unreadable or unmounted old root, a changed marker, a malformed marker) no longer falls silently to the `default` project. Delphi uses the home layer there, read-only: a host's notes, findings, summaries, handoffs, Council, review and research requests are refused with a line that says to ask the operator, and a session opened there stays read-only. A marker never selects a workspace or a project; it only narrows. Markers are now read and written by one bounded reader and writer (no link is followed or written through), and no agent may write a `.delphi-project` file. The command that re-points a moved project comes in a later slice.
