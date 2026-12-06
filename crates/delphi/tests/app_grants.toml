@@ -40,6 +40,8 @@ methods = [
     # spec 098 section 20.3 R4 and R6 (slice A1-S3): the open source cards (counts and fixed labels only) and the rejected hosts.
     "sources.cards",
     "sources.blocked",
+    # spec 098 section 20.11 F1: an open source card's claims, marked untrusted, paged; URLs never fetched.
+    "sources.claims",
     # spec 138b section 2.2 P1 item 1: what the operator owes, as kinds, ids, ages, counts and daemon-built labels; no title, summary or body.
     "app.owed_list",
 ]

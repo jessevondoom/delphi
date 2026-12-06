@@ -44,6 +44,7 @@ const EXPECTED: [(&str, &[&str]); 7] = [
             "changes.since",
             "sources.cards",
             "sources.blocked",
+            "sources.claims",
             // `specs/138b` §2.2 P1 item 1: the owed list, no bodies.
             "app.owed_list",
         ],
@@ -112,7 +113,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (42, 42));
+    assert_eq!((all.len(), once.len()), (43, 43));
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

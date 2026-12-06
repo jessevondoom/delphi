@@ -109,6 +109,8 @@ pub const GRANTS: [Grant; 7] = [
             // `specs/098` §20.3 R4, R6 (slice A1-S3): the open source cards (counts and fixed labels only) and the rejected hosts.
             "sources.cards",
             "sources.blocked",
+            // `specs/098` §20.11 F1: an open source card's claims, marked untrusted, paged; URLs never fetched.
+            "sources.claims",
             // `specs/138b` §2.2 P1 item 1: what the operator owes, as kinds, ids, ages, counts and daemon-built labels; no body.
             "app.owed_list",
         ],
@@ -169,7 +171,7 @@ pub const UPDATE_METHODS: [&str; 1] = ["app.update_apply"];
 /// The encyclopedia's reads (`specs/117` §3 item 1), rows of the `read` grant and of no other list.
 /// `specs/098` §20.3 R4 and R6 (slice A1-S3): the app lists the open source cards it answers and the hosts the operator rejected. Both
 /// write nothing, and the daemon refuses them to a host seat, a relay and the narrator.
-pub const SOURCE_READS: [&str; 2] = ["sources.cards", "sources.blocked"];
+pub const SOURCE_READS: [&str; 3] = ["sources.cards", "sources.blocked", "sources.claims"];
 
 /// `specs/138b` §2.2 P1 item 1: the `read` grant's list of what the operator owes, with no body. Answered by the engine for the app alone.
 pub const OWED_READS: [&str; 1] = ["app.owed_list"];
@@ -367,7 +369,7 @@ mod tests {
         read.sort();
         narrator.sort();
         assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
-        assert_eq!(read.len(), 26);
+        assert_eq!(read.len(), 27);
         assert_eq!((GRANTS[0].name, read), ("read", narrator));
         assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"][..]));
         // No acting method is a read, and none answers a card, changes a setting, a grant or a key (§5 item 3, §8).
@@ -389,7 +391,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 42, "26 reads, 4 requests, 1 update, 4 jobs, 1 answer, 4 controls and 2 private reads; another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 43, "27 reads, 4 requests, 1 update, 4 jobs, 1 answer, 4 controls and 2 private reads; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 7, "an eighth grant needs an approved spec (specs/120 §5 item 1)");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
