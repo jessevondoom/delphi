@@ -343,50 +343,91 @@ fn spec_146_ac_3_a_card_is_answered_inline_bound_to_its_payload() {
     assert!(out.contains("? [y/N]  a = all \""), "the prompt shows the pattern `a` would allow:\n{out}");
 }
 
+/// `delphi chat` with a pipe as its standard input (not a terminal), its output and error read together.
+struct Piped {
+    child: Child,
+    stdin: Option<std::process::ChildStdin>,
+    out: Arc<Mutex<String>>,
+}
+
+impl Piped {
+    fn start(home: &Path) -> Piped {
+        let mut child = Command::new(DELPHI).args(["chat", "--workspace", "line", "--home"]).arg(home).env("DELPHI_E2E_KEY", KEY).env_remove("DELPHI_SEAT").env_remove("DELPHI_BRIDGE_SOCKET").env_remove("DELPHI_BRIDGE_TOKEN").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let out = Arc::new(Mutex::new(String::new()));
+        for mut r in [Box::new(child.stdout.take().unwrap()) as Box<dyn Read + Send>, Box::new(child.stderr.take().unwrap())] {
+            let out = out.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                while let Ok(n) = r.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    out.lock().unwrap().push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+            });
+        }
+        let stdin = child.stdin.take();
+        Piped { child, stdin, out }
+    }
+
+    fn send(&mut self, line: &str) {
+        writeln!(self.stdin.as_mut().unwrap(), "{line}").unwrap();
+    }
+
+    fn out(&self) -> String {
+        self.out.lock().unwrap().clone()
+    }
+
+    fn wait_n(&self, needle: &str, n: usize) {
+        let deadline = Instant::now() + Duration::from_secs(40);
+        while self.out().matches(needle).count() < n {
+            assert!(Instant::now() < deadline, "timed out waiting for `{needle}` (x{n}):\n{}", self.out());
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    }
+
+    fn wait_for(&self, needle: &str) {
+        self.wait_n(needle, 1);
+    }
+
+    /// Close standard input and wait for the console to leave: its exit code and everything it wrote.
+    fn finish(mut self) -> (i32, String) {
+        drop(self.stdin.take());
+        let status = self.child.wait().unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        (status.code().unwrap_or(-1), self.out())
+    }
+}
+
+/// Ratify the mock endpoint at a terminal, then stop that daemon: a piped console refuses `/ratify apply` (spec 146 §12.5 item 6),
+/// and a daemon started for a terminal talks only to terminals, so the piped console starts its own.
+fn ratified_at_a_terminal(e: &Env) {
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    let (code, said) = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+    assert_eq!(code, 0, "{said}");
+}
+
 #[test]
 fn spec_146_ac_4_no_card_is_answered_from_a_pipe() {
     let e = setup(vec![draft_spec(), reply_text("The write was not allowed.")], 3);
-    let mut child = Command::new(DELPHI).args(["chat", "--workspace", "line", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let out = Arc::new(Mutex::new(String::new()));
-    for mut r in [Box::new(child.stdout.take().unwrap()) as Box<dyn Read + Send>, Box::new(child.stderr.take().unwrap())] {
-        let out = out.clone();
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 4096];
-            while let Ok(n) = r.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                out.lock().unwrap().push_str(&String::from_utf8_lossy(&buf[..n]));
-            }
-        });
-    }
-    let wait_for = |needle: &str| {
-        let deadline = Instant::now() + Duration::from_secs(40);
-        while !out.lock().unwrap().contains(needle) {
-            assert!(Instant::now() < deadline, "timed out waiting for `{needle}`:\n{}", out.lock().unwrap());
-            std::thread::sleep(Duration::from_millis(40));
-        }
-    };
-    let mut stdin = child.stdin.take().unwrap();
-    wait_for("/help for commands");
-    writeln!(stdin, "/ratify").unwrap();
-    wait_for("pending proposal");
-    writeln!(stdin, "/ratify apply 1").unwrap();
-    wait_for("ratified ws:config.toml#access");
-    writeln!(stdin, "@architect Draft a spec called 009-line").unwrap();
-    wait_for("answer it in the app, or run delphi chat at a terminal");
+    ratified_at_a_terminal(&e);
+    let mut p = Piped::start(&e.home);
+    p.wait_for("/help for commands");
+    p.send("@architect Draft a spec called 009-line");
+    p.wait_for("answer it in the app, or run delphi chat at a terminal");
     std::thread::sleep(Duration::from_millis(400));
     for answer in ["y", "/y", "/approve y", "yes"] {
-        writeln!(stdin, "{answer}").unwrap();
+        p.send(answer);
     }
-    wait_for("no card is answered from a pipe");
+    p.wait_for("no card is answered from a pipe");
     // Nobody else answers it, so it times out and is denied; the file is never written.
-    wait_for(": timed_out");
-    wait_for("✓ t_0001 done");
-    drop(stdin);
-    let status = child.wait().unwrap();
-    let all = out.lock().unwrap().clone();
-    assert!(status.success(), "{all}");
+    p.wait_for(": timed_out");
+    p.wait_for("✓ t_0001 done");
+    let (code, all) = p.finish();
+    assert_eq!(code, 0, "{all}");
     assert!(!all.contains(": approved") && !all.contains("? [y/N]"), "{all}");
     assert_eq!(all.matches("no card is answered from a pipe").count(), 4, "{all}");
     assert!(!e.ws.join("team/specs/009-line.md").exists());
@@ -687,5 +728,109 @@ fn spec_146_ac_9_delphi_opens_the_app_through_the_app_start_path() {
         assert_eq!(d.wait_exit(), 0, "{}", d.out());
         assert!(!ticket.exists() && !d.out().contains("opened the Delphi app"), "{args:?}:\n{}", d.out());
     }
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
+
+// ── Spec 146-A1 A1-C3: /settings, /pace, /validate and the pipe rule ──────────
+
+/// Each setting with no app path (§12.2, "off-list settings") is changed at a terminal and read back; each change is said once.
+#[test]
+fn spec_146_ac_14_each_off_list_setting_changed_at_a_terminal_reads_back() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.wait_for("/help for commands");
+    // `pace` away from `frugal`.
+    c.keys("/pace frugal\r");
+    c.wait_for("Frugal: subscription and local providers are used first");
+    c.keys("/pace balanced\r");
+    c.wait_for("The pace is balanced again");
+    c.keys("/pace\r");
+    c.wait_for("pace: balanced · /pace sprint");
+    // `role_tier.<role>` and `reset <role>`.
+    c.keys("/settings set role_tier.architect frontier\r");
+    c.wait_for("architect now starts on frontier");
+    c.keys("/settings\r");
+    c.wait_for("→ frontier  (yours)");
+    c.keys("/settings reset architect\r");
+    c.wait_for("architect is back to its shipped default");
+    // `mission_budget_usd`.
+    c.keys("/settings set mission_budget_usd 7\r");
+    c.wait_for("budget ceiling is now $7.00");
+    c.keys("/settings\r");
+    c.wait_for("budget ceiling $7.00 · spent");
+    // `solo` off.
+    c.keys("/solo on\r");
+    c.wait_for("solo mode on");
+    c.keys("/solo off\r");
+    c.wait_for("solo mode off");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    let out = c.out();
+    for said in ["architect now starts on frontier", "budget ceiling is now $7.00", "The pace is balanced again"] {
+        assert_eq!(out.matches(said).count(), 1, "said once, from the daemon's event: {said}\n{out}");
+    }
+    assert_lines_only(&out);
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
+
+#[test]
+fn spec_146_ac_15_a_piped_pace_sprint_is_refused_and_nothing_changes() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let mut p = Piped::start(&e.home);
+    p.wait_for("/help for commands");
+    p.send("/pace sprint");
+    p.wait_for("/pace sprint is refused from a pipe");
+    p.send("/pace");
+    p.wait_for("pace: balanced");
+    // A move toward frugal narrows, and is sent from a pipe too.
+    p.send("/pace frugal");
+    p.wait_for("Frugal: subscription and local providers are used first");
+    p.send("/pace balanced");
+    p.wait_for("/pace balanced is refused from a pipe");
+    p.send("/pace");
+    p.wait_for("pace: frugal");
+    let (code, out) = p.finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("Sprint: work goes") && !out.contains("The pace is balanced again"), "nothing changed: {out}");
+}
+
+#[test]
+fn spec_146_ac_22_a_piped_permissions_set_is_refused_and_the_mode_is_unchanged() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let mut p = Piped::start(&e.home);
+    p.wait_for("/help for commands");
+    p.send("/permissions mission-auto");
+    p.wait_for("/permissions <mode> is refused from a pipe (standard input is not a terminal)");
+    p.send("/solo");
+    p.wait_for("from a pipe, say /solo on");
+    p.send("/permissions");
+    p.wait_for("mode: default");
+    let (code, out) = p.finish();
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("mode is now") && !out.contains("solo mode"), "nothing was sent: {out}");
+}
+
+#[test]
+fn spec_146_ac_17_a_held_entry_is_ratified_by_its_number_and_is_noted_not_validated() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let held = e.ws.join("local/pending/web/example.org/held-page.md");
+    std::fs::create_dir_all(held.parent().unwrap()).unwrap();
+    std::fs::write(&held, "---\ntitle: \"A held page\"\nsource_url: \"https://example.org/held\"\nsource_class: \"blog\"\nretrieved: \"2026-12-01\"\n---\nThe held page's body.\n").unwrap();
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.wait_for("/help for commands");
+    c.keys("/validate ratify 1\r");
+    c.wait_for("run /validate first to list held research");
+    c.keys("/validate\r");
+    c.wait_for("1 held entry. None is in the knowledge base until you ratify it.");
+    c.wait_for("  1. [blog] A held page · https://example.org/held");
+    c.keys("/validate ratify 2\r");
+    c.wait_for("no held entry #2");
+    c.keys("/validate ratify 1\r");
+    c.wait_for("ratified (now searchable, noted, not validated) example.org/held-page.md");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert!(!held.exists(), "the held page left the pending folder");
+    let kept = std::fs::read_to_string(e.ws.join("local/knowledge/web/example.org/held-page.md")).unwrap();
+    assert!(kept.contains("The held page's body."), "{kept}");
     let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
 }

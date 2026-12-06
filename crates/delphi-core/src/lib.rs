@@ -37,6 +37,7 @@ pub mod research;
 pub mod seat;
 pub mod server;
 pub mod sessions;
+pub mod settings_narrow;
 pub mod spawn;
 pub mod starter;
 pub mod specdoc;

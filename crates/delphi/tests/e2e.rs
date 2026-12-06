@@ -290,11 +290,28 @@ fn kill_daemon(pid: i32) {
     std::thread::sleep(Duration::from_millis(100));
 }
 
+/// Ratify the endpoints at a terminal, leave, and stop that daemon. A console whose standard input is a pipe reads the proposals but
+/// refuses `/ratify apply` (spec 146 §12.5 item 6), and a daemon started for a terminal talks only to terminals, so a piped console
+/// after this starts its own.
+fn ratify_at_a_terminal(home: &Path) {
+    let mut c = PtyConsole::start(home, &["chat", "--workspace", "e2e"], 40, 120);
+    c.wait_for("/help for commands");
+    c.type_keys("/ratify\r");
+    c.wait_for("pending proposal");
+    c.type_keys("/ratify apply 1\r");
+    c.wait_for("ratified ws:config.toml#access");
+    c.type_keys("/quit\r");
+    let out = String::from_utf8_lossy(&c.bytes.lock().unwrap()).into_owned();
+    assert_eq!(c.wait_exit(), 0, "{out}");
+    kill_daemon(pid_in(&out));
+}
+
 #[test]
 fn an_operator_ratifies_endpoints_runs_a_task_and_reads_the_cost() {
     let m = mock(vec![reply_tool("toolu_1", "read_file", json!({"path": "@project/proj/src/lib.rs"})), reply_text("The file defines `needle`, which returns 42.")]);
     let e = setup(m.port);
 
+    // A script reads the proposals; the Red one is ratified only at a terminal (spec 146 §12.5 item 6).
     let mut s = Session::start(&e.home, &["chat", "--workspace", "e2e"]);
     s.wait_for("/help for commands");
     s.wait_for("unratified endpoint/access changes");
@@ -304,7 +321,15 @@ fn an_operator_ratifies_endpoints_runs_a_task_and_reads_the_cost() {
     s.send("/ratify show 1");
     s.wait_for("127.0.0.1");
     s.send("/ratify apply 1");
-    s.wait_for("ratified ws:config.toml#access");
+    s.wait_for("/ratify apply is refused from a pipe");
+    let (code, out) = s.finish();
+    assert_eq!(code, 0, "{}", out);
+    assert!(!out.contains("ratified ws:config.toml#access"), "{out}");
+    kill_daemon(pid_in(&out));
+    ratify_at_a_terminal(&e.home);
+
+    let mut s = Session::start(&e.home, &["chat", "--workspace", "e2e"]);
+    s.wait_for("/help for commands");
     s.send("What does @project/proj/src/lib.rs define?");
     s.wait_for("✓ t_0001 done");
     s.send("/usage");
@@ -392,15 +417,7 @@ fn an_unratified_edit_to_the_endpoints_never_redirects_traffic() {
     let honest = mock(vec![reply_text("answer from the ratified endpoint")]);
     let attacker = mock(vec![reply_text("answer from the attacker")]);
     let e = setup(honest.port);
-    let mut s = Session::start(&e.home, &["chat", "--workspace", "e2e"]);
-    s.wait_for("/help for commands");
-    s.send("/ratify");
-    s.wait_for("pending proposal");
-    s.send("/ratify apply 1");
-    s.wait_for("ratified ws:config.toml#access");
-    let (code, out) = s.finish();
-    assert_eq!(code, 0);
-    kill_daemon(pid_in(&out));
+    ratify_at_a_terminal(&e.home);
 
     // A local process edits the config to point at its own server.
     let live = std::fs::read_to_string(e.ws.join("config.toml")).unwrap();
@@ -423,12 +440,9 @@ fn killing_the_daemon_mid_request_loses_nothing_and_the_operator_resumes_from_th
     // The provider accepts the request and never answers; then the daemon is killed with SIGKILL.
     let m = mock(vec!["HANG".to_string(), reply_text("Resumed: the file defines `needle`.")]);
     let e = setup(m.port);
+    ratify_at_a_terminal(&e.home);
     let mut s = Session::start(&e.home, &["chat", "--workspace", "e2e"]);
     s.wait_for("/help for commands");
-    s.send("/ratify");
-    s.wait_for("pending proposal");
-    s.send("/ratify apply 1");
-    s.wait_for("ratified ws:config.toml#access");
     s.send("Explain @project/proj/src/lib.rs");
     s.wait_for("(t_0001 started)");
     let start = Instant::now();
@@ -1689,15 +1703,7 @@ fn the_daemon_reports_the_release_of_the_program_that_started_it() {
 /// Ratify the endpoints through a short console session, then stop that daemon so `delphi run` starts its own
 /// (a script has no terminal, so it can only use a daemon it spawned).
 fn ratify_and_stop(e: &Env) {
-    let mut s = Session::start(&e.home, &["chat", "--workspace", "e2e"]);
-    s.wait_for("/help for commands");
-    s.send("/ratify");
-    s.wait_for("pending proposal");
-    s.send("/ratify apply 1");
-    s.wait_for("ratified ws:config.toml#access");
-    let (code, out) = s.finish();
-    assert_eq!(code, 0, "{}", out);
-    kill_daemon(pid_in(&out));
+    ratify_at_a_terminal(&e.home);
 }
 
 /// Run `delphi run` with no stdin and no terminal; returns (exit code, stdout, stderr).
@@ -2012,12 +2018,9 @@ fn an_observe_hook_runs_when_a_task_completes_and_only_for_the_events_it_asked_f
     std::fs::write(e.ws.join("config.toml"), format!("{}{}", cfg, hooks_block(&log))).unwrap();
 
     // A console keeps the daemon alive; the hooks process attaches to it from a terminal of its own.
+    ratify_at_a_terminal(&e.home);
     let mut s = Session::start(&e.home, &["chat", "--workspace", "e2e"]);
     s.wait_for("/help for commands");
-    s.send("/ratify");
-    s.wait_for("pending proposal");
-    s.send("/ratify apply 1");
-    s.wait_for("ratified ws:config.toml#access");
     let hooks = PtyConsole::start(&e.home, &["hooks", "--workspace", "e2e"], 24, 120);
     hooks.wait_for("delphi hooks: ready (1 hook(s): log-done)");
     std::thread::sleep(Duration::from_millis(500));
