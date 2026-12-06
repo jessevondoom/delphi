@@ -248,9 +248,122 @@ fn onboard(ui: &mut dyn Ui, home: &Path, ws: &Workspace, cwd: &Path) {
     }
 }
 
+/// What bare `delphi` opens after the preflight (`specs/146` §2.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Interface {
+    /// The desktop app, through `delphi app`'s start path.
+    App,
+    /// `delphi chat`, the line-mode terminal interface.
+    Chat,
+}
+
+/// What [`interface`] reads from the process: the platform, whether this is an SSH session, whether a display is named, whether
+/// standard input and output are a terminal, and whether an agent seat started it.
+#[derive(Debug, Clone, Default)]
+pub struct Env {
+    pub os: String,
+    pub ssh: bool,
+    pub display: bool,
+    pub terminal: bool,
+    pub agent_seat: bool,
+}
+
+impl Env {
+    pub fn of_process() -> Env {
+        let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+        Env {
+            os: std::env::consts::OS.to_string(),
+            ssh: ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].iter().any(|k| set(k)),
+            display: set("DISPLAY") || set("WAYLAND_DISPLAY"),
+            // SAFETY: isatty has no preconditions.
+            terminal: unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 },
+            agent_seat: crate::xenia_terminal::inside_an_agent_seat(),
+        }
+    }
+}
+
+/// What [`interface`] reads from the arguments: a console-only flag, and a `--home` other than the default one.
+#[derive(Debug, Clone, Default)]
+pub struct Flags {
+    pub console_flag: bool,
+    pub other_home: bool,
+}
+
+/// The flags that keep bare `delphi` in the terminal (§2.3 item 2): they mean something only to `delphi chat`.
+pub const CONSOLE_FLAGS: &[&str] = &["--take", "--mission", "--plain", "--inline", "--no-mouse", "--full-screen"];
+
+impl Flags {
+    /// `default_home` is the home `delphi` would use with no `--home` (`DELPHI_HOME`, else `~/.delphi`). A `--home` naming that
+    /// same folder counts as the default (OD-3); any other is a scratch run, which stays in the terminal.
+    pub fn of_args(args: &[String], default_home: &Path) -> Flags {
+        let home = args.iter().position(|a| a == "--home").map(|i| args.get(i + 1).map(PathBuf::from).unwrap_or_default());
+        let same = |p: &Path| p == default_home || std::fs::canonicalize(p).ok().zip(std::fs::canonicalize(default_home).ok()).is_some_and(|(a, b)| a == b);
+        Flags { console_flag: args.iter().any(|a| CONSOLE_FLAGS.contains(&a.as_str())), other_home: home.is_some_and(|h| !same(&h)) }
+    }
+}
+
+/// Bare `delphi` opens the app only when every condition of §2.3 item 2 holds (AC-10): the app is found and starting it is on in
+/// this build (`found`), the operator has not opted out, a display is available (macOS: no SSH session; Linux: `DISPLAY` or
+/// `WAYLAND_DISPLAY` and no SSH session; anything else: never), standard input and output are a terminal, no console-only flag
+/// was given, and the home is the default one. An agent seat never opens it either (`delphi app` refuses one). Otherwise `Chat`.
+pub fn interface(env: &Env, flags: &Flags, found: bool, opted_out: bool) -> Interface {
+    let display = match env.os.as_str() {
+        "macos" => !env.ssh,
+        "linux" => env.display && !env.ssh,
+        _ => false,
+    };
+    if found && !opted_out && display && env.terminal && !env.agent_seat && !flags.console_flag && !flags.other_home {
+        Interface::App
+    } else {
+        Interface::Chat
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spec_146_ac_10_the_interface_is_the_app_only_when_every_condition_holds() {
+        let mac = Env { os: "macos".into(), ssh: false, display: false, terminal: true, agent_seat: false };
+        let linux = Env { os: "linux".into(), display: true, ..mac.clone() };
+        let none = Flags::default();
+        assert_eq!(interface(&mac, &none, true, false), Interface::App, "macOS needs no DISPLAY");
+        assert_eq!(interface(&linux, &none, true, false), Interface::App);
+        let cases: Vec<(&str, Env, Flags, bool, bool)> = vec![
+            ("no app", mac.clone(), none.clone(), false, false),
+            ("opted out", mac.clone(), none.clone(), true, true),
+            ("SSH on macOS", Env { ssh: true, ..mac.clone() }, none.clone(), true, false),
+            ("SSH on Linux", Env { ssh: true, ..linux.clone() }, none.clone(), true, false),
+            ("Linux without DISPLAY or WAYLAND_DISPLAY", Env { display: false, ..linux.clone() }, none.clone(), true, false),
+            ("another system", Env { os: "freebsd".into(), display: true, ..mac.clone() }, none.clone(), true, false),
+            ("a pipe", Env { terminal: false, ..mac.clone() }, none.clone(), true, false),
+            ("an agent seat", Env { agent_seat: true, ..mac.clone() }, none.clone(), true, false),
+            ("a console flag", mac.clone(), Flags { console_flag: true, ..none.clone() }, true, false),
+            ("a home other than the default", mac.clone(), Flags { other_home: true, ..none.clone() }, true, false),
+        ];
+        for (why, env, flags, found, opted_out) in cases {
+            assert_eq!(interface(&env, &flags, found, opted_out), Interface::Chat, "{why}");
+        }
+    }
+
+    #[test]
+    fn spec_146_od_3_console_flags_and_a_scratch_home_keep_delphi_in_the_terminal() {
+        let t = tempfile::tempdir().unwrap();
+        let default = t.path().join("home-default");
+        std::fs::create_dir_all(&default).unwrap();
+        let a = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        assert!(!Flags::of_args(&a("--workspace w"), &default).console_flag);
+        assert!(!Flags::of_args(&a("--workspace w"), &default).other_home, "no --home is the default home");
+        for f in CONSOLE_FLAGS {
+            assert!(Flags::of_args(&a(&format!("--workspace w {f}")), &default).console_flag, "{f}");
+        }
+        assert!(!Flags::of_args(&a(&format!("--home {}", default.display())), &default).other_home, "--home naming the default home");
+        let dotted = format!("--home {}/../home-default", default.display());
+        assert!(!Flags::of_args(&a(&dotted), &default).other_home, "the same folder by another path");
+        assert!(Flags::of_args(&a(&format!("--home {}", t.path().join("scratch").display())), &default).other_home);
+        assert!(Flags::of_args(&a("--home"), &default).other_home, "a --home without a value is not the default");
+    }
 
     fn git_dir(parent: &Path, name: &str) -> PathBuf {
         let d = parent.join(name);

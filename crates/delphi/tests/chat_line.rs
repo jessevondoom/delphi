@@ -607,3 +607,85 @@ fn spec_146_ac_8_chat_reattaches_after_a_daemon_restart() {
     assert_lines_only(&c.out());
     let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
 }
+
+// ── Spec 146 O1: bare `delphi` opens the app ─────────────────────────────────
+
+/// A stand-in app at `dir/name`, which only its owner can change (as `delphi app` requires of the program it hands a ticket to).
+fn stub_app(dir: &Path, name: &str, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir).unwrap();
+    let p = dir.join(name);
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+/// What the app does with the ticket on its standard input (spec 120 K3): answer the app socket's challenge with `app.pair`.
+fn app_pairs(app_sock: &Path, ticket: &str) -> Value {
+    use delphi_core::client::Client;
+    let mut c = Client::connect(app_sock).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let ch = c.next_notification().unwrap();
+    let (public_key, _) = delphi_core::app_keys::test_sign(&[9u8; 32], ch["params"]["nonce"].as_str().unwrap(), ch["params"]["instance"].as_str().unwrap(), 1, &app_sock.to_string_lossy());
+    c.call("app.pair", json!({"ticket": ticket, "public_key": public_key, "app_version": "0.0.0"})).unwrap()
+}
+
+#[test]
+fn spec_146_ac_9_delphi_opens_the_app_through_the_app_start_path() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let dir = std::fs::canonicalize(e._t.path()).unwrap().join("app");
+    let ticket = dir.join("ticket");
+    // The app writes its ticket down for the test to pair with, and stays up as an app does.
+    let app = stub_app(&dir, "delphi-app", &format!("cat > '{t}.part' && mv '{t}.part' '{t}'\nsleep 20", t = ticket.display()));
+    let home = e.home.to_str().unwrap();
+    // No `--home`: the home is the default one (`DELPHI_HOME`); a display is named for Linux.
+    let envs = [("DELPHI_HOME", home), ("DELPHI_APP", app.to_str().unwrap()), ("DISPLAY", ":0")];
+    let mut d = Pty::launch(&["--no-onboard", "--workspace", "line"], &envs);
+    let deadline = Instant::now() + Duration::from_secs(40);
+    let mut asked = false;
+    while !ticket.exists() {
+        // The install question of the project history comes first, once (spec 102 §7).
+        if !asked && d.out().contains("[Y/n]") {
+            d.keys("n\r");
+            asked = true;
+        }
+        assert!(Instant::now() < deadline, "the app was not started with a ticket:\n{}", d.out());
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    let t = std::fs::read_to_string(&ticket).unwrap();
+    let app_sock = delphi_core::spawn::layout(&e.home, &e.ws).unwrap().app_sock;
+    let paired = app_pairs(&app_sock, t.trim());
+    assert!(paired.to_string().contains("app-"), "{paired}");
+    assert_eq!(d.wait_exit(), 0, "{}", d.out());
+    let out = d.out();
+    assert!(out.contains("opened the Delphi app on workspace \"line\"; delphi chat is the terminal interface"), "{out}");
+    assert!(!out.contains("/help for commands"), "no console ran:\n{out}");
+    let keys = delphi_core::app_keys::KeyStore::at(&e.home).load().unwrap();
+    assert_eq!(keys.len(), 1, "paired as `delphi app` pairs");
+    // With `delphi app`'s grants: `read` and `request`, plus `answer` and `control` on a proven setup (spec 138a, #1010).
+    assert!(["read", "request"].iter().all(|g| keys[0].grants.iter().any(|k| k == g)), "{:?}", keys[0].grants);
+
+    // An app that fails at once: one line says why, and `delphi chat` runs.
+    let broken = stub_app(&dir, "broken-app", "cat > /dev/null\nexit 3");
+    let envs = [("DELPHI_HOME", home), ("DELPHI_APP", broken.to_str().unwrap()), ("DISPLAY", ":0")];
+    let mut d = Pty::launch(&["--no-onboard", "--workspace", "line"], &envs);
+    d.wait_for("/help for commands");
+    let out = d.out();
+    assert!(out.contains("delphi: the app did not open (") && out.contains("exited at once") && out.contains("so this is delphi chat"), "{out}");
+    d.keys("/quit\r");
+    assert_eq!(d.wait_exit(), 0);
+
+    // A `--home` other than the default one (a scratch run), or a console flag, stays in the terminal and never starts the app.
+    std::fs::remove_file(&ticket).unwrap();
+    let elsewhere = dir.join("default-home");
+    let cases: [(&[&str], &str); 2] = [(&["--no-onboard", "--workspace", "line", "--home", home], elsewhere.to_str().unwrap()), (&["--no-onboard", "--take", "--workspace", "line"], home)];
+    for (args, default_home) in cases {
+        let envs = [("DELPHI_HOME", default_home), ("DELPHI_APP", app.to_str().unwrap()), ("DISPLAY", ":0")];
+        let mut d = Pty::launch(args, &envs);
+        d.wait_for("› ");
+        d.keys("/quit\r");
+        assert_eq!(d.wait_exit(), 0, "{}", d.out());
+        assert!(!ticket.exists() && !d.out().contains("opened the Delphi app"), "{args:?}:\n{}", d.out());
+    }
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}

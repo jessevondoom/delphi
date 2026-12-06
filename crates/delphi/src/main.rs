@@ -140,7 +140,7 @@ struct Cmd {
 
 /// The one table behind `delphi --help`, `delphi help <command>` and the unknown-command message.
 const CMDS: &[Cmd] = &[
-    Cmd { group: "Start", name: "", about: "set up whatever is missing, then open the console", synopsis: "  delphi [--no-onboard] [--plain] [--take] [--workspace <name>] [--home <dir>]", detail: "`--take` takes the console over from another terminal that has it open." },
+    Cmd { group: "Start", name: "", about: "set up whatever is missing, then open the desktop app (or delphi chat)", synopsis: "  delphi [--no-onboard] [--take] [--mission <id>] [--workspace <name>] [--home <dir>]", detail: "Opens the desktop app, pairing it as `delphi app` does, when it is installed, a display is there and this is a terminal;\notherwise, or with `--take`, `--mission` or a `--home` other than the default, it runs `delphi chat`.\n`--take` takes the console over from another terminal that has it open." },
     Cmd { group: "Start", name: "chat", about: "the line-mode terminal console, on today's mission or one you name", synopsis: "  delphi chat [--take] [--workspace <name>] [--mission <id>] [--home <dir>]\n      [--full-screen | --inline | --plain] [--no-mouse]", detail: "Whole lines, no colour or animation; a card is answered inline, never from a pipe. /stop or Ctrl+C stops tasks." },
     Cmd { group: "Start", name: "run", about: "one task without a terminal, then a summary", synopsis: "  delphi run \"<task>\" [--on-card deny|policy:<file>|authorization:<id> --auth-run <run>]\n    [--permissions <mode>] [--budget <usd>] [--timeout <dur>]\n    [--json|--jsonl] [--mission <id>] [--keep-daemon] [--workspace <name>] [--home <dir>]", detail: "Exit codes: 0 ok · 1 gates failed · 2 a card was denied · 3 budget · 4 infrastructure ·\n5 an optimistic build awaits decision review.\n`--on-card authorization:<id> --auth-run <run>` (spec 092): approves only a Red `run_command` that\nexactly matches the record's entry, as `/bin/bash <pinned script>` in the sandbox, network off (macOS);\nevery other card is denied. A fresh authenticator code is asked at launch." },
     Cmd { group: "Set up", name: "setup", about: "find the model tools you have and connect them", synopsis: "  delphi setup [--yes] [--check] [--workspace <name>] [--home <dir>]", detail: "" },
@@ -1738,14 +1738,22 @@ fn cmd_start(args: &[String]) -> i32 {
     if on_terminal {
         history_cmd::ask_at_install(&ws.dir);
     }
-    // From here it is `delphi chat` on the workspace that was just resolved.
+    // Then the app, when it is found, a display is there, this is a terminal, no console flag was given and the home is the default
+    // one (`specs/146` §2.3); otherwise `delphi chat` on the workspace that was just resolved.
+    let flags = start::Flags::of_args(args, &home::delphi_home(None));
+    let found = app_cmd::START_ENABLED && app_cmd::located().is_ok();
+    if start::interface(&start::Env::of_process(), &flags, found, app_cmd::opted_out(&home)) == start::Interface::App {
+        match app_cmd::open(&home, &ws.dir, &ws.name) {
+            Ok(()) => {
+                println!("opened the Delphi app on workspace \"{}\"; delphi chat is the terminal interface", ws.name);
+                return 0;
+            }
+            Err(why) => eprintln!("delphi: the app did not open ({why}), so this is delphi chat"),
+        }
+    }
     let mut rest: Vec<String> = args.iter().filter(|a| *a != "--no-onboard").cloned().collect();
     if flag(&rest, "--workspace").is_none() {
         rest.extend(["--workspace".into(), ws.name]);
-    }
-    // Bare `delphi` keeps the full-screen console (or the inline one without it) until spec 146's slice O1 makes it open the app.
-    if !rest.iter().any(|a| a == "--plain" || a == "--inline") {
-        rest.push("--full-screen".into());
     }
     cmd_chat(&rest)
 }

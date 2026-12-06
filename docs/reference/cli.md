@@ -8,12 +8,14 @@
 
 ### `delphi`
 
-Set up whatever is missing, then open the console.
+Set up whatever is missing, then open the desktop app (or delphi chat).
 
 ```
-  delphi [--no-onboard] [--plain] [--take] [--workspace <name>] [--home <dir>]
+  delphi [--no-onboard] [--take] [--mission <id>] [--workspace <name>] [--home <dir>]
 ```
 
+Opens the desktop app, pairing it as `delphi app` does, when it is installed, a display is there and this is a terminal;
+otherwise, or with `--take`, `--mission` or a `--home` other than the default, it runs `delphi chat`.
 `--take` takes the console over from another terminal that has it open.
 
 ### `delphi chat`

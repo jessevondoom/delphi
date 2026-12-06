@@ -8,12 +8,14 @@ delphi \- a terminal-first multi-agent working environment
 With no command, delphi sets up whatever is missing and opens the console. The options \fB\-\-home\fR \fIdir\fR and \fB\-\-workspace\fR \fIname\fR apply to every command that touches a workspace.
 .SH START
 .SS delphi
-set up whatever is missing, then open the console.
+set up whatever is missing, then open the desktop app (or delphi chat).
 .PP
 .nf
-  delphi [\-\-no\-onboard] [\-\-plain] [\-\-take] [\-\-workspace <name>] [\-\-home <dir>]
+  delphi [\-\-no\-onboard] [\-\-take] [\-\-mission <id>] [\-\-workspace <name>] [\-\-home <dir>]
 .fi
 .PP
+Opens the desktop app, pairing it as `delphi app` does, when it is installed, a display is there and this is a terminal;
+otherwise, or with `\-\-take`, `\-\-mission` or a `\-\-home` other than the default, it runs `delphi chat`.
 `\-\-take` takes the console over from another terminal that has it open.
 .SS delphi chat
 the line\-mode terminal console, on today's mission or one you name.
