@@ -105,6 +105,9 @@ pub const GRANTS: [Grant; 6] = [
             "memory.roles",
             "memory.role",
             "changes.since",
+            // `specs/098` §20.3 R4, R6 (slice A1-S3): the open source cards (counts and fixed labels only) and the rejected hosts.
+            "sources.cards",
+            "sources.blocked",
         ],
     },
     Grant { name: "request", methods: &REQUEST_METHODS },
@@ -140,6 +143,10 @@ pub const REQUEST_METHODS: [&str; 4] = ["app.research_continue", "app.research_a
 pub const UPDATE_METHODS: [&str; 1] = ["app.update_apply"];
 
 /// The encyclopedia's reads (`specs/117` §3 item 1), rows of the `read` grant and of no other list.
+/// `specs/098` §20.3 R4 and R6 (slice A1-S3): the app lists the open source cards it answers and the hosts the operator rejected. Both
+/// write nothing, and the daemon refuses them to a host seat, a relay and the narrator.
+pub const SOURCE_READS: [&str; 2] = ["sources.cards", "sources.blocked"];
+
 pub const ENCYCLOPEDIA_READS: [&str; 11] = ["pages.list", "pages.get", "pages.versions", "pages.links", "topics.list", "topics.get", "library.source", "library.claim", "memory.roles", "memory.role", "changes.since"];
 
 /// Every method the app socket can reach, with its grant, in the table's order: what the gate file is held equal to.
@@ -329,11 +336,11 @@ mod tests {
     #[test]
     fn the_read_grant_is_the_narrator_list_and_request_is_its_four_methods() {
         let mut read: Vec<&str> = GRANTS[0].methods.to_vec();
-        let mut narrator: Vec<&str> = crate::server::NARRATOR_METHODS.iter().chain(ENCYCLOPEDIA_READS.iter()).copied().collect();
+        let mut narrator: Vec<&str> = crate::server::NARRATOR_METHODS.iter().chain(ENCYCLOPEDIA_READS.iter()).chain(SOURCE_READS.iter()).copied().collect();
         read.sort();
         narrator.sort();
-        assert!(ENCYCLOPEDIA_READS.iter().all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's reads are not narrator methods");
-        assert_eq!(read.len(), 23);
+        assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's and the source reads are not narrator methods");
+        assert_eq!(read.len(), 25);
         assert_eq!((GRANTS[0].name, read), ("read", narrator));
         assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"][..]));
         // No acting method is a read, and none answers a card, changes a setting, a grant or a key (§5 item 3, §8).
@@ -353,7 +360,7 @@ mod tests {
         // `specs/138a` §2.1: the answer, and the control grant that C1 fills.
         assert_eq!((GRANTS[4].name, GRANTS[4].methods, GRANTS[5].name), ("answer", &["app.approval_resolve"][..], "control"));
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
-        assert_eq!(all_methods().len(), 37, "23 reads, 4 requests, 1 update, 4 jobs, 1 answer and 4 controls; another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 39, "25 reads, 4 requests, 1 update, 4 jobs, 1 answer and 4 controls; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 6, "a seventh grant needs an approved spec (specs/120 §5 item 1)");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
