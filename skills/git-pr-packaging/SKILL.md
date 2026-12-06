@@ -24,6 +24,12 @@ required_permissions:
   - read:all
   - write:worktree
   - shell:scoped_scripts
+load_when:
+  commands:
+    - "gh pr create#In this repository: run the command, act on its `next`"
+    - "gh pr ready#In this repository: run the command, act on its `next`"
+    - "delphi forge finish#In this repository: run the command, act on its `next`"
+    - "delphi merge#In this repository: run the command, act on its `next`"
 ---
 # Git and PR Packaging
 

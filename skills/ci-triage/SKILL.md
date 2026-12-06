@@ -23,6 +23,11 @@ output_schema:
 required_permissions:
   - read:all
   - shell:scoped_scripts
+load_when:
+  commands:
+    - "gh run view#In this repository: run `delphi ci why`, act on its class and `next`"
+    - "gh run rerun#In this repository: run `delphi ci why`, act on its class and `next`"
+    - "gh pr checks#In this repository: run `delphi ci why`, act on its class and `next`"
 ---
 # CI Triage
 

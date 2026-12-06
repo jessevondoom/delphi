@@ -15,10 +15,11 @@
     "locus": { "enum": ["host", "inside", "either"], "description": "Where the skill runs (specs/098 §3.2): in the host, inside Delphi, or either. Absent means either." },
     "load_when": {
       "type": "object",
-      "description": "When the skill applies (specs/106 §14.2): its index line says `<name> (only when …)`, and a daemon seat whose handoff names paths that none of `paths` matches lists it as not for this task. Advice only: every skill the role holds stays readable. Absent means any task.",
+      "description": "When the skill applies (specs/106 §14.2): its index line says `<name> (only when …)`, and a daemon seat whose handoff names paths that none of `paths` matches lists it as not for this task; with `commands` (specs/106 §15) the line adds `on <command>` and a host hook delivers the named section before such a command runs. Advice only: every skill the role holds stays readable. Absent means any task.",
       "properties": {
         "paths": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[^/\\\\?][^\\\\?]*$", "not": { "pattern": "(^|/)\\.{0,2}(/|$)" } }, "description": "Repository-relative globs in the merge-gates.toml syntax: `*` inside a segment, `**` across segments, case-insensitive. No leading `/`, no `.` or `..` segment, no `\\` or `?`." },
-        "topics": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "maxLength": 40, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }, "description": "Lower-case topic words, for example `new-project`." }
+        "topics": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "type": "string", "maxLength": 40, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }, "description": "Lower-case topic words, for example `new-project`." },
+        "commands": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "type": "string", "pattern": "^(git|gh|delphi|cargo|npm|npx|node|python3|make)( [a-z0-9][a-z0-9._-]{0,31}){0,2}(#\\S([^\\u0000-\\u001f]{0,78}\\S)?)?$" }, "description": "Commands before which a host hook delivers a section of this skill (specs/106 §15): 1 to 3 lower-case words, the first one of git, gh, delphi, cargo, npm, npx, node, python3, make, optionally followed by `#` and a section (a heading's number or its exact text, at most 80 characters); with no section, the skill's \"When to use\" is delivered. `delphi check skill` also refuses a section the skill does not have. Advice only: it grants no permission." }
       },
       "minProperties": 1,
       "additionalProperties": false

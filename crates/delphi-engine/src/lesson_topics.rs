@@ -12,6 +12,46 @@ pub const MAX_TOPIC: usize = 32;
 /// The prefix of a lesson's topic line.
 pub const TOPICS_LINE: &str = "- **Topics:**";
 
+/// The prefix of a lesson's command line (spec 106 §15.2 item 2): `- **Commands:** git commit, gh pr create`, after its `Topics:` line.
+pub const COMMANDS_LINE: &str = "- **Commands:**";
+
+/// The command triggers of one lesson block, in the order written, without repeats; an entry that is not a valid trigger is left out
+/// here ([`command_line_errors`] names it).
+pub fn commands_of(block: &str) -> Vec<crate::skill_index::CommandTrigger> {
+    let mut out: Vec<crate::skill_index::CommandTrigger> = Vec::new();
+    for l in block.lines() {
+        let Some(rest) = l.trim_start().strip_prefix(COMMANDS_LINE) else { continue };
+        for e in rest.split(',') {
+            if let Ok(c) = crate::skill_index::parse_command(e.trim(), false) {
+                if !out.contains(&c) {
+                    out.push(c);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every fault of the `Commands:` lines of a lessons file, named (spec 106 §15.2 item 2): the word rule and the program list of a
+/// skill's trigger, and no section. Run with the Rule of 25 caps (`checks::cap_errors`), so `delphi check rules` and the lint refuse it.
+pub fn command_line_errors(text: &str) -> Vec<String> {
+    let mut errs = Vec::new();
+    for l in text.lines() {
+        let Some(rest) = l.trim_start().strip_prefix(COMMANDS_LINE) else { continue };
+        let entries: Vec<&str> = rest.split(',').map(str::trim).collect();
+        if entries.iter().all(|e| e.is_empty()) || entries.len() > crate::skill_index::MAX_COMMANDS {
+            errs.push(format!("a lesson's Commands line lists 1 to {} commands", crate::skill_index::MAX_COMMANDS));
+            continue;
+        }
+        for e in entries {
+            if let Err(m) = crate::skill_index::parse_command(e, false) {
+                errs.push(format!("lesson Commands: {m}"));
+            }
+        }
+    }
+    errs
+}
+
 /// Whether `w` is a topic word: lower-case ASCII letters, digits and hyphens, at most [`MAX_TOPIC`] characters.
 pub fn is_topic(w: &str) -> bool {
     !w.is_empty() && w.len() <= MAX_TOPIC && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
@@ -59,6 +99,11 @@ fn parts(text: &str) -> Vec<Part> {
         }
     }
     out
+}
+
+/// Every whole rule of a lessons text (its `### ` heading and the lines up to the next heading), in order.
+pub fn rules(text: &str) -> Vec<String> {
+    parts(text).into_iter().filter_map(|p| if let Part::Rule(r) = p { Some(r) } else { None }).collect()
 }
 
 /// The lessons block of a compact pack: `lessons` without the lessons that carry topics, ending with one line that names each topic

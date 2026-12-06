@@ -189,3 +189,32 @@ fn the_builders_context_stays_within_the_budgets_of_spec_106_section_14_6() {
     let faults = budget_faults(&measures, OVER_AT_J5);
     assert!(faults.is_empty(), "{} (spec 106 §14.6; §9 records the sizes)", faults.join("; "));
 }
+
+/// Spec 106 A7-AC7 (106-A7 C2): on a workspace `delphi init` seeds from this repository, each section a shipped command trigger
+/// delivers fits J5's 8 KiB bound, and a command line that matches every trigger is answered in at most 10 KiB.
+#[test]
+fn every_shipped_command_section_and_the_largest_delivery_are_within_their_bounds() {
+    use delphi_engine::command_trigger as ct;
+    let t = tempfile::tempdir().unwrap();
+    let home = t.path().join("home");
+    init(&InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap();
+    let ws = WorkspacePaths::new(&home, "w");
+    let packs = Packs::new(WorkspacePaths::new(&home, "w"));
+    let table = ct::build_table(&packs, &ws.dir, ct::DEFAULT_ROLE);
+    assert!(table.skills.len() >= 4 && !table.lessons.is_empty(), "{table:?}");
+    let mut report = Vec::new();
+    for s in &table.skills {
+        for c in &s.commands {
+            let section = c.section.clone().unwrap_or_else(|| ct::WHEN_TO_USE.to_string());
+            let text = delphi_engine::skill_index::section(&std::fs::read_to_string(ws.dir.join("base/skills").join(&s.name).join("SKILL.md")).unwrap(), &section).unwrap();
+            report.push(format!("| `{}` on `{}` | {} |", s.name, c.words.join(" "), text.len()));
+            assert!(text.len() <= ct::MAX_SECTION, "{} `{}`: {} bytes", s.name, section, text.len());
+            assert!(ct::deliver(&packs, &table, std::slice::from_ref(&c.words), &[]).is_some(), "{} on {}: nothing delivered", s.name, c.written());
+        }
+    }
+    let every: Vec<Vec<String>> = table.skills.iter().flat_map(|s| s.commands.iter()).chain(table.lessons.iter().flat_map(|l| l.commands.iter())).map(|c| c.words.clone()).collect();
+    let (all, keys) = ct::deliver(&packs, &table, &every, &[]).unwrap();
+    report.push(format!("every trigger at once: {} bytes, {} pieces", all.len(), keys.len()));
+    eprintln!("{}", report.join("\n"));
+    assert!(all.len() <= ct::MAX_OUTPUT);
+}

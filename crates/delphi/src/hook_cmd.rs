@@ -38,7 +38,15 @@ pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io
     // Spec 110 §4 item 3: counts only from a transcript format Delphi reads (Claude Code's); another host's marker has none.
     let root = if host == "claude-code" { host_hooks::claude_projects_root() } else { None };
     let text = match event {
-        "session-start" => host_hooks::brief(&ws, &cwd, input.session_id.as_deref(), &host_hooks::nonce()),
+        "session-start" => {
+            // Spec 106 §15.4 item 4 (OD-A7-1): after a compaction, command advice may come back once.
+            if let (Some("compact"), Some(id)) = (input.source.as_deref(), input.session_id.as_deref()) {
+                host_hooks::clear_commands(&ws, host, id);
+            }
+            host_hooks::brief(&ws, &cwd, input.session_id.as_deref(), &host_hooks::nonce())
+        }
+        // Spec 106 §15 (C2): ratified advice before a matching shell command; context only, never a permission decision.
+        "pre-tool" => host_hooks::pre_tool(&ws, &input, host, &cwd)?,
         "prompt" => {
             // A4: the counter is the one workspace file besides the config a prompt with no `@` touches.
             let mut lines: Vec<String> = host_hooks::count_prompt(&ws, &input, host, &cwd, root.as_deref()).map(String::from).into_iter().collect();
@@ -285,6 +293,41 @@ mod tests {
         assert_eq!(run("[mcp]\nenabled = false\n"), None, "[mcp] enabled = false silences the hooks although the default is on");
         assert_eq!(run("[mcp]\nbadge_style = \"neon\"\n"), None, "an unreadable [mcp] is silent");
         assert_eq!(run("[mcp\n"), None, "a config that cannot be parsed is silent");
+    }
+
+    /// Spec 106 A7-AC4/AC6 through the command line: the pre-tool hook prints context only, once per session; a compact session start
+    /// lets it come back; bad input and `command_skills = false` print nothing.
+    #[test]
+    fn the_pre_tool_hook_prints_a_section_once_and_a_compaction_brings_it_back() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = delphi_engine::workspace::make_test_workspace(t.path());
+        let skill = "---\nname: demo\ndescription: d\nload_when: {commands: ['git commit#Commit']}\n---\n# Demo\n\n## When to use\n- Commits.\n\n## Commit\nWrite the trailer.\n";
+        std::fs::create_dir_all(ws.dir.join("base/skills/demo")).unwrap();
+        std::fs::write(ws.dir.join("base/skills/demo/SKILL.md"), skill).unwrap();
+        let mut lock: serde_json::Value = serde_json::from_slice(&std::fs::read(ws.dir.join("base/manifest.lock")).unwrap()).unwrap();
+        lock["files"]["skills/demo/SKILL.md"] = delphi_core::lock::hash(skill.as_bytes()).into();
+        std::fs::write(ws.dir.join("base/manifest.lock"), lock.to_string()).unwrap();
+        std::fs::write(ws.dir.join("config.toml"), "").unwrap();
+        let home = t.path().to_str().unwrap();
+        let args = a(&["--home", home, "--workspace", "w"]);
+        let bash = |cmd: &str| format!("{{\"session_id\": \"s1\", \"cwd\": \"{home}\", \"hook_event_name\": \"PreToolUse\", \"tool_name\": \"Bash\", \"tool_input\": {{\"command\": \"{cmd}\"}}}}");
+        let out = hook_output(&args, "pre-tool", "claude-code", bash("git commit -m x").as_bytes()).expect("the section");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v.as_object().unwrap().len(), 1);
+        assert_eq!(v["hookSpecificOutput"].as_object().unwrap().len(), 2);
+        assert_eq!(v["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert!(v["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("## Commit\nWrite the trailer."), "{out}");
+        assert_eq!(hook_output(&args, "pre-tool", "claude-code", bash("git commit -m y").as_bytes()), None, "once per session");
+        let start = |source: &str| format!("{{\"session_id\": \"s1\", \"cwd\": \"{home}\", \"hook_event_name\": \"SessionStart\", \"source\": \"{source}\"}}");
+        let _ = hook_output(&args, "session-start", "claude-code", start("resume").as_bytes());
+        assert_eq!(hook_output(&args, "pre-tool", "claude-code", bash("git commit").as_bytes()), None, "a resume clears nothing");
+        let _ = hook_output(&args, "session-start", "claude-code", start("compact").as_bytes());
+        assert!(hook_output(&args, "pre-tool", "claude-code", bash("git commit").as_bytes()).is_some(), "after a compaction, once more");
+        assert_eq!(hook_output(&args, "pre-tool", "claude-code", &b"{\"tool_name\": 3}"[..]), None);
+        assert_eq!(hook_output(&args, "pre-tool", "claude-code", &b"garbage"[..]), None);
+        std::fs::write(ws.dir.join("config.toml"), "[mcp]\ncommand_skills = false\n").unwrap();
+        let _ = hook_output(&args, "session-start", "claude-code", start("compact").as_bytes());
+        assert_eq!(hook_output(&args, "pre-tool", "claude-code", bash("git commit").as_bytes()), None, "the switch is off");
     }
 
     #[test]
