@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { Agent, Plate } from '../Badge.tsx';
 import { Rich } from '../Rich.tsx';
+import { useSteadyRows, waitingWords } from '../rows.ts';
 import { escapeHidden } from '../inert.ts';
 import { fillOf, spec } from '../avatar.ts';
 import type { Bridge } from '../bridge.ts';
@@ -36,12 +37,15 @@ function Said({ text, bridge }: { text: string; bridge: Bridge | null }) {
 /** Screen 1 (spec 111 §5.1): what agents said, read and recorded, who is working, and what waits on the operator. */
 export function Activity({ bridge, info, state, events, light, openCard }: Props) {
   const [filter, setFilter] = useState('all');
+  // Spec 138b AC-18: the cards waiting on the operator never move under the pointer or within 1 s of a click; new ones wait behind
+  // "N new: show", and one answered meanwhile stays, marked, until the list is let go.
+  const steady = useSteadyRows(state ? waiting(state) : [], (w) => w.id);
   if (!state) return <main className="main"><h1 className="title">Activity</h1><div className="empty">Waiting for the daemon's state.</div></main>;
   const kinds = FILTERS.find((f) => f.key === filter)?.kinds ?? null;
   const known = spec(info).roles;
   const entries = stream(events, state, 200, (r) => r in known).filter((e) => !kinds || kinds.includes(e.kind));
   const agents = roster(state);
-  const waits = waiting(state);
+  const waits = steady.rows;
   const pool = (slot?: string) => (slot ? info?.pool?.[slot] : undefined);
   const tint = (role: string) => ({ '--c': fillOf(info, role, light) }) as CSSProperties;
 
@@ -77,19 +81,21 @@ export function Activity({ bridge, info, state, events, light, openCard }: Props
         </div>
       </main>
       <aside className="aside" aria-label="Agents and attention">
-        {waits.length > 0 && (
-          <section className="card gold">
+        {(waits.length > 0 || steady.waiting > 0) && (
+          <section className="card gold" {...steady.listProps}>
             <div className="row">
-              <Plate info={info} role={waits[0]!.role} light={light} activity="waiting_approval" size={13} />
+              {waits[0] && <Plate info={info} role={waits[0].role} light={light} activity="waiting_approval" size={13} />}
               <strong>{waits.length === 1 ? '1 decision is waiting on you' : `${waits.length} decisions are waiting on you`}</strong>
             </div>
-            {/* Oldest first, as they came: a new card is added at the end and none moves (spec 138a §2.2 item 3). */}
+            {/* Oldest first, as they came: a new card is added at the end and none moves (spec 138a §2.2 item 3, 138b AC-18). */}
             {waits.map((w) => (
-              <div key={w.id} className="stack" style={{ gap: 4, fontSize: 13 }}>
+              <div key={w.id} className="stack" style={{ gap: 4, fontSize: 13 }} data-gone={steady.gone.has(w.id) ? 'yes' : undefined}>
                 <Agent info={info} role={w.role} light={light} /><span>{escapeHidden(w.summary)}</span>
-                {openCard && <button type="button" className="btn small" onClick={() => openCard(w.id)}>Open the card</button>}
+                {steady.gone.has(w.id) ? <span className="time">No longer waiting: answered or expired.</span>
+                  : openCard && <button type="button" className="btn small" onClick={() => openCard(w.id)}>Open the card</button>}
               </div>
             ))}
+            {steady.waiting > 0 && <button type="button" className="btn small" onClick={steady.show}>{waitingWords(steady.waiting)}</button>}
             <div style={{ fontSize: 12, color: 'var(--text2)' }}>Open a card to see the exact action and answer it here, or answer in the console:</div>
             <div className="code">delphi chat</div>
           </section>

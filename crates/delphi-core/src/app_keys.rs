@@ -147,6 +147,14 @@ pub fn all_methods() -> Vec<(&'static str, &'static str)> {
     GRANTS.iter().flat_map(|g| g.methods.iter().map(move |m| (g.name, *m))).collect()
 }
 
+/// The `app.*` methods a key holding `held` may call on this daemon (`specs/138b` §2.5 H3 item 1), in the table's order: what
+/// `app.hello`'s reply names as `methods`. A method this daemon does not serve is absent, so the app can say "update this daemon"
+/// for a button whose method is missing. The reads that are not `app.*` (`session.ping`, the encyclopedia's) are not named: `grants`
+/// says who holds `read`.
+pub fn app_methods(held: &[String]) -> Vec<&'static str> {
+    GRANTS.iter().filter(|g| held.iter().any(|h| h == g.name)).flat_map(|g| g.methods.iter().copied()).filter(|m| m.starts_with("app.")).collect()
+}
+
 /// Is `name` a grant the table defines?
 pub fn is_grant(name: &str) -> bool {
     GRANTS.iter().any(|g| g.name == name)
@@ -539,5 +547,20 @@ mod code_tests {
         assert_eq!(f.len(), 12);
         assert_eq!(f, blake3::hash(&[7u8; 32]).to_hex()[..12]);
         assert!(fingerprint("zz").is_none());
+    }
+
+    /// `specs/138b` AC-18 (the daemon's half): `methods` names the `app.*` methods of the grants held, only those, in the table's
+    /// order; a key without `answer` is not told about `app.approval_resolve`, and one with it is.
+    #[test]
+    fn spec_138b_ac_18_app_methods_are_the_app_methods_of_the_grants_held() {
+        let held = |g: &[&str]| app_methods(&g.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert!(held(&["read"]).is_empty(), "`read` holds no `app.*` method");
+        assert_eq!(held(&["read", "answer"]), ["app.approval_resolve"]);
+        assert_eq!(held(&["control", "request"]), [&REQUEST_METHODS[..], &CONTROL_METHODS[..]].concat());
+        assert!(held(&["no-such-grant"]).is_empty());
+        let all: Vec<String> = GRANTS.iter().map(|g| g.name.to_string()).collect();
+        let every = app_methods(&all);
+        assert!(every.iter().all(|m| m.starts_with("app.")));
+        assert_eq!(every.len(), all_methods().iter().filter(|(_, m)| m.starts_with("app.")).count());
     }
 }

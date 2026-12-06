@@ -5,6 +5,7 @@ import { Jobs } from '../Jobs.tsx';
 import type { Asked, Request } from '../requests.ts';
 import type { Bridge } from '../bridge.ts';
 import { dayOf, docInAddress, headingOf, listTarget, searchTarget, sourceWords, titleOf, type Collection, type DocRow, type Hit, type SearchBody } from '../kb.ts';
+import { rawOf } from '../inert.ts';
 import type { Info, OState } from '../types.ts';
 
 type Props = { bridge: Bridge | null; info: Info | null; state: OState | null; light: boolean; /** A search handed over from another screen: it runs at once. */ ask?: string; /** The job buttons (spec 143 §2.8 item 2): whether the window's key holds `jobs`, and the frame's way to ask. */ jobs?: { can: boolean; send: (r: Request) => Promise<Asked> } };
@@ -95,7 +96,7 @@ export function Knowledge({ bridge, info, state, light, ask, jobs }: Props) {
           <section className="stack">
             <h2 className="caps">Changed most recently</h2>
             {recent.map((d) => (
-              <button key={d.rel_path} type="button" className="card link" onClick={() => setOpen({ path: d.rel_path })}>
+              <button key={d.rel_path} type="button" className="card link" onClick={() => setOpen({ path: rawOf(d, 'rel_path') })}>
                 <span style={{ fontWeight: 600 }}>{titleOf(d.rel_path)}</span>
                 <span className="row" style={{ fontSize: 12, color: 'var(--text2)' }}><span className="chip line">{d.zone}</span><span>{sourceWords(d.source_type)}</span><span className="time push">{dayOf(d.updated_at)}</span></span>
                 <span className="time" style={{ overflowWrap: 'anywhere' }}>{d.rel_path}</span>
@@ -135,7 +136,7 @@ export function Knowledge({ bridge, info, state, light, ask, jobs }: Props) {
           {found?.results.map((h) => {
             const { title, above } = headingOf(h.heading);
             return (
-              <button key={h.pointer} type="button" className="card link" onClick={() => setOpen({ path: h.path, hit: h })}>
+              <button key={h.pointer} type="button" className="card link" onClick={() => setOpen({ path: rawOf(h, 'path'), hit: h })}>
                 <span className="row" style={{ fontSize: 11 }}><span className="chip line">{h.collection}</span>{h.project && <span className="chip line" title="the project whose research this is">project {h.project}</span>}<span className={h.label === 'validated' ? 'chip ok' : 'chip warn'}>{h.label}</span>{h.status !== 'active' && <span className="chip">{h.status}</span>}<span className="time push" style={{ overflowWrap: 'anywhere' }}>{h.pointer}</span></span>
                 <span style={{ fontWeight: 600, fontSize: 15, lineHeight: 1.35 }}>{title}</span>
                 {above && <span className="muted" style={{ fontSize: 12 }}>{above}</span>}

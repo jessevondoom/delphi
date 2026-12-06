@@ -7,6 +7,7 @@ import { spec } from '../avatar.ts';
 import type { Bridge } from '../bridge.ts';
 import { byDay, learned, lessonLines, roleInAddress, type Learned, type RoleCount, type RoleMemory } from '../ency.ts';
 import { listAll, type DocRow } from '../kb.ts';
+import { rawOf } from '../inert.ts';
 import type { Info } from '../types.ts';
 
 type Props = { bridge: Bridge | null; info: Info | null; light: boolean };
@@ -178,7 +179,7 @@ export function RoleBody({ info, light, role, episodes, back, open, m }: Props &
       <section className="stack" aria-label="Recent episodes">
         <h2 className="caps">Recent episodes · {episodes.length}</h2>
         {episodes.length === 0 ? <div className="muted" style={{ fontSize: 13 }}>The knowledge base lists no episode for this role.</div> : episodes.slice(0, 30).map((d) => (
-          <button key={d.rel_path} type="button" className="card link" onClick={() => open(d.rel_path)}>
+          <button key={d.rel_path} type="button" className="card link" onClick={() => open(rawOf(d, 'rel_path'))}>
             <span className="row"><span style={{ fontWeight: 600 }}>{d.rel_path.split('/').pop()?.replace(/\.md$/, '')}</span><span className="chip line">{d.status}</span><span className="time push">{d.updated_at.slice(0, 10)}</span></span>
             <span className="time" style={{ overflowWrap: 'anywhere' }}>{d.rel_path}</span>
           </button>

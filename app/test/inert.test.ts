@@ -8,7 +8,8 @@ import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureDaemons, fixtureInfo, inertBridge, type Bridge } from '../src/bridge.ts';
 import { cardsOf as cardList, refusedOf } from '../src/card.ts';
-import { addressShown, escapeDeep, escapeHidden, hostShown, visible } from '../src/inert.ts';
+import { addressShown, escapeDeep, escapeHidden, hostShown, rawOf, visible } from '../src/inert.ts';
+import { waitingWords } from '../src/rows.ts';
 import { Rich } from '../src/Rich.tsx';
 import { UpdateBanner } from '../src/UpdateBanner.tsx';
 import { Activity } from '../src/screens/Activity.tsx';
@@ -262,4 +263,19 @@ test('spec 138b AC-22 a drawn Mermaid diagram is cleaned of script, handlers, li
   // What it drew stays: the labels, a link's content as a plain group, a reference inside the drawing, and the stillness rule.
   for (const kept of ['a label', 'html label', 'url(#ok)', '<g>', 'animation:none']) assert.ok(out.includes(kept), `${kept}: ${out}`);
   assert.equal(cleanSvg(parseXml('<html xmlns="http://www.w3.org/1999/xhtml"><script>pwn()</script></html>'), false), false, 'not a drawing: refused');
+});
+
+// Spec 138b H3 joins the suite: the raw names kept beside the escaped ones for opening (`rawOf`) are never drawn, and the words a
+// held list adds ("N new: show", "No longer waiting") are the window's own.
+test('spec 138b AC-22 a raw name kept for opening is never drawn', async () => {
+  const bridge = await hostileBridge();
+  const episodes = (await listAll((t) => bridge.kb(t), { collection: 'episodes' })).rows;
+  assert.ok(episodes.some((d) => rawOf(d, 'rel_path') !== d.rel_path), 'the hostile names are kept raw for opening');
+  const m = (await bridge.ency('memory.role', { role: 'scout' })) as RoleMemory;
+  assertInert(draw(createElement(RoleBody, { bridge, info: fixtureInfo(), light: false, role: 'scout', episodes: episodesOf(episodes, 'scout'), back: () => {}, open: () => {}, m })), 'Memory, with raw names kept');
+  for (const file of ['screens/Work.tsx', 'screens/Activity.tsx', 'screens/Knowledge.tsx', 'screens/Memory.tsx', 'screens/Encyclopedia.tsx', 'DocView.tsx']) {
+    const src = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+    assert.ok(!/>\{rawOf\(|\{rawOf\([^)]*\)\}</.test(src), `${file} draws no raw name`);
+  }
+  assert.equal(waitingWords(3), '3 new: show');
 });

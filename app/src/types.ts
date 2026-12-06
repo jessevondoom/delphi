@@ -75,9 +75,11 @@ export type Envelope = {
 /**
  * `paired`: the short name of the key this window proved (spec 120), when it is attached on the app socket; `grants`: what
  * that key holds; `unpaired_because`: why a window that has a key, or was handed a ticket, is reading without one;
- * `pair_code`: the code this window asked its operator to type at a terminal (spec 120 §13.1), while the request waits.
+ * `pair_code`: the code this window asked its operator to type at a terminal (spec 120 §13.1), while the request waits;
+ * `methods`: the `app.*` methods the key's grants reach on this daemon, as its `app.hello` named them, in the window's words (`answer`, `task.cancel`; spec 138b §2.5 H3 item 1),
+ * absent from a daemon that predates the list.
  */
-export type Conn = { connected: boolean; detail: string; paired?: string | null; grants?: string[]; unpaired_because?: string; pair_code?: string; seat?: Seat };
+export type Conn = { connected: boolean; detail: string; paired?: string | null; grants?: string[]; methods?: string[]; unpaired_because?: string; pair_code?: string; seat?: Seat };
 
 /**
  * The driver seat as this window stands with it (spec 138a §2.5, slice D2), from the bridge: `driving` (this app holds it), `held`
