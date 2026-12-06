@@ -259,6 +259,10 @@ impl Web for LiveWeb {
         self.is_trusted(url) || self.reaches(url)
     }
 
+    fn search_returned(&self, url: &str) -> bool {
+        self.reaches(url)
+    }
+
     fn provenance(&self, url: &str) -> Option<String> {
         if self.is_trusted(url) {
             return Some("trusted".to_string());
@@ -688,13 +692,40 @@ impl Library for LiveLibrary {
 
     /// `specs/119` §4: a page gone that a claim rests on is looked up in the archive (`Library::archive_gone_page`), through the
     /// daemon's validation fetcher, only with `[research] archive_fallback` on.
-    fn page_gone<'a>(&'a self, url: &'a str, error: &'a str) -> BoxFut<'a, Option<String>> {
+    fn copy_cap(&self) -> usize {
+        if self.keep.archive.enabled {
+            self.keep.archive.per_run
+        } else {
+            0
+        }
+    }
+
+    /// `specs/119` §18: the run's own lookup (`Library::archive_for_run`), through the daemon's validation fetcher with no redirect.
+    fn copy_of<'a>(&'a self, url: &'a str, send_ok: &'a (dyn Fn(&str) -> bool + Sync)) -> BoxFut<'a, crate::research_run::CopyRead> {
         Box::pin(async move {
+            use crate::library::RunLookup;
+            let lib = crate::library::Library::in_home(&self.home);
+            match lib.archive_for_run(&crate::fact_fetch::FetchPolicy::default(), &self.keep.archive, url, send_ok, &crate::library::Budgets::default()).await {
+                RunLookup::Read { id, text, archived_at } => crate::research_run::CopyRead::Read { source_id: id, text, snapshot: archived_at },
+                RunLookup::Word(w) => crate::research_run::CopyRead::Word(w),
+            }
+        })
+    }
+
+    fn page_gone<'a>(&'a self, url: &'a str, error: &'a str) -> BoxFut<'a, crate::research_run::GoneLookup> {
+        Box::pin(async move {
+            use crate::library::ArchiveOutcome;
+            use crate::research_run::GoneLookup;
             if !self.keep.archive.enabled {
-                return None;
+                return GoneLookup::NotSent;
             }
             let lib = crate::library::Library::in_home(&self.home);
-            lib.archive_gone_page(&crate::fact_fetch::FetchPolicy::default(), &self.keep.archive, url, error, &crate::library::Budgets::default()).await
+            match lib.archive_gone_lookup(&crate::fact_fetch::FetchPolicy::default(), &self.keep.archive, url, error, &crate::library::Budgets::default()).await {
+                Some((_, ArchiveOutcome::Captured { .. })) => GoneLookup::Kept,
+                // No copy, or a lookup or read that failed: a request may have gone out, so it counts (`specs/119` §18 item 2).
+                Some((_, ArchiveOutcome::NoCopy | ArchiveOutcome::Unavailable(_))) => GoneLookup::Sent,
+                _ => GoneLookup::NotSent,
+            }
         })
     }
 
