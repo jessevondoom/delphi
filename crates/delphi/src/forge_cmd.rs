@@ -1,4 +1,5 @@
-//! `delphi forge ...` (spec 135): slice claims (F0), the finisher (F1) and the heavy-work register (A5-H1, `forge_heavy.rs`). No
+//! `delphi forge ...` (spec 135): slice claims (F0), the finisher (F1) and the heavy-work register (A5-H1, `forge_heavy.rs`) and
+//! `forge status` (A5-V1, `forge_status.rs`). No
 //! daemon; a process only with `finish --gates` (F1b, `finisher_gates.rs`).
 
 use crate::slice_claims::{self, Out};
@@ -27,7 +28,7 @@ fn has(args: &[String], f: &str) -> bool {
 }
 
 pub fn usage() -> &'static str {
-    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]"
+    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]\n       delphi forge status [--json] [--repo <dir>] [--home <dir>]"
 }
 
 fn now() -> i64 {
@@ -112,6 +113,10 @@ pub fn exec(args: &[String]) -> Out {
             crate::forge_sync::cli(&crate::forge_sync::Req { repo: &repo, home: &home, pr, mode, push: has(rest, "--push"), now: now() }, has(rest, "--json"))
         }
         Some("stops") if pos.is_empty() => crate::stop_check::list(&repo, &home, has(rest, "--all"), has(rest, "--json")),
+        Some("status") if pos.is_empty() => crate::forge_status::status(
+            &crate::forge_status::Req { repo: &repo, home: &home, machine_dir: &crate::machine::machine_dir(), cores: crate::machine::cores(), json: has(rest, "--json"), now: now() },
+            &crate::forge_heavy::RealMachine,
+        ),
         Some("heavy") => heavy(rest, &pos, &repo, &home, by.as_deref(), &usage_err),
         _ => usage_err("name a subcommand"),
     }
@@ -215,5 +220,6 @@ mod tests {
         assert_eq!(exec(&v(&["heavy", "start", "x", "--expect", "soon"])).code, 2);
         assert_eq!(exec(&v(&["heavy", "start", "x", "--pid", "-3"])).code, 2);
         assert_eq!(exec(&v(&["heavy", "done", "a", "b"])).code, 2);
+        assert_eq!(exec(&v(&["status", "x"])).code, 2);
     }
 }

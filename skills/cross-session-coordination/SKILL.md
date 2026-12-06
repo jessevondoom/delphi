@@ -36,7 +36,7 @@ Other sessions build on this machine at the same time. Coordinate for three reas
 - When your work needs a change in someone else's workstream.
 
 ## Steps
-1. **Look first.** Read the claims (`delphi forge tracker`), the open pull requests (`gh pr list`), the machine's load (`uptime`, against the core count from `sysctl -n hw.ncpu` or `nproc`). Claim your slice (`delphi forge claim <spec> <slice>`); a refusal names the holder.
+1. **Look first.** Run `delphi forge status` (load verdict, heavy work, claims). Read the claims (`delphi forge tracker`), the open pull requests (`gh pr list`), the machine's load (`uptime`, against the core count from `sysctl -n hw.ncpu` or `nproc`). Claim your slice (`delphi forge claim <spec> <slice>`); a refusal names the holder.
 2. **Announce.** Send the other session the specs, slices and files you own, and ask for theirs. Ask it to avoid yours, and avoid its.
 3. **Share the machine.** The heavy-work register (`delphi forge heavy`, `specs/135` §19.4) records who builds now, machine-wide. Defaults, unless the sessions agree otherwise:
    - The session that was there first has priority.

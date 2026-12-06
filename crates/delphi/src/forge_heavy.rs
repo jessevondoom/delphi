@@ -169,7 +169,6 @@ fn clear_stale(f: &mut File, now: i64, m: &dyn Machine) -> Vec<String> {
 }
 
 /// The live entries, stale ones cleared (and the `cleared stale` lines), for `forge status` (§19.5 item 4).
-#[cfg_attr(not(test), allow(dead_code))] // `forge status` (A5-V1) reads it
 pub fn live(dir: &Path, now: i64, m: &dyn Machine) -> Result<(Vec<Entry>, Vec<String>), String> {
     if !file_path(dir).exists() {
         return Ok((Vec::new(), Vec::new()));

@@ -137,7 +137,6 @@ pub fn loadavg() -> Option<[f64; 3]> {
     (n == 3).then_some(l)
 }
 
-#[cfg_attr(not(test), allow(dead_code))] // `forge status` (A5-V1) prints it
 pub fn cores() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
 }
