@@ -21,6 +21,7 @@ tags: [spec, app, control-plane, parity, console-retirement, grants, cards, hard
 > **Waits on (not on main):** spec 098 A1-S2 and A1-S3 (built together, after S1) for slice K1; 098 A1-S6 (into which S5, recall queries, is folded) for K2. **A spec 146 amendment** (section 2.6), as its own spec pull request: chat gains `/settings`, `/pace` and `/attest`, row 19 is corrected, and 146 R1's gate gains per-row evidence and an operator rehearsal.
 > **Amends, on approval:** spec 120 §5 (three new grants, `settings`, `review` and `private`, named with their methods, as its item 1 requires; OD-3, OD-4); spec 138a §2.5 item 5 (a connection that never claimed the seat is refused `driver_seat_required`, as D1 built); spec 138a §2.2 A2 item 7 (one non-typed string may reach the composer: a checked pointer the operator chose, P4b); spec 138a §10 (replaced by this spec and by spec 138c, section 10); spec 102 §5.1 (the operator's own read-only history view may also be drawn by the app, under `private`); spec 116 §6 (consolidation proposals, which move memory notes, may be answered from the app under `review`) and spec 052 §3.3 (the daily digest's items, acquisitions and the accept-all card among them, may be answered from the app, split between `answer` and `review` by what each choice does, section 2.2 P2); spec 129 OD-8 (the operator's typed lesson may come from the app, as 138a §10 foresaw).
 > **Leaves for spec 138c:** section 10 (notifications, the activity feed and undo, batch answers, the execute preview, the merge classifier), written after 138a §2.7's counts (OD-1, OD-2).
+> **Amendment 138b-A1, §12 (operator, 2026-12-06):** the five corrections spec 146 §12.7 lists: chat `/attest` is `delphi kb attest`, not the Xenia signing card; row 28's terminal fallback is chat `/validate`; a halt at the checkpoint leaves rows 34, 35 and 37 closed; `private` is needed for all six no-fallback rows; C1's `SETTINGS_FROM_APP` is `settings_narrow::allowed`, shared with chat. §12 governs where it differs from sections 1 to 11.
 
 ---
 
@@ -489,9 +490,9 @@ Written after 138a §2.7's counts (the forecast is checked on 2027-01-15), with 
 
 **Review trail:** Council t_0013 (first draft) → red-team read of the full text at ded0c990 → red-team re-check of 46bd83f9 → the operator's approval, 2026-12-05: "B, keep private, approve 138b".
 
-## 12. Amendment 138b-A1 (PROPOSED, 2026-12-05): the five corrections spec 146 §12.7 lists (erratum)
+## 12. Amendment 138b-A1 (operator, 2026-12-06): the five corrections spec 146 §12.7 lists (erratum)
 
-**Status: PROPOSED, not approved.** Drafted by a builder session on 2026-12-05, at the request of the operator's host session, to carry out spec 146 §12.7, whose OQ-6 the operator decided ("1020 decisions as recommended", 2026-12-05): 138b is corrected by an erratum, sent as its own pull request on 138b after the 146 amendment. **Nothing in it takes effect until the operator approves it.** No Council or Panel has read it. Spec 138b keeps its status and its original `approved_by`. The text of sections 1 to 11 is not edited in this pull request: each item below says what the named text reads as once this amendment is approved, and where they differ this section's text governs. It holds exactly the five items of 146 §12.7 and nothing else.
+**Status: approved.** `approved_by: operator (2026-12-06)  # on the operator's words, "1028 is approved please merge it"` (#1028 is this amendment's pull request; the words were relayed to the drafting session by the coordinator of the operator's host session). OQ-A1-1 and OQ-A1-3 are resolved; OQ-A1-2 is left open (§12.6). Drafted by a builder session on 2026-12-05, at the request of the operator's host session, to carry out spec 146 §12.7, whose OQ-6 the operator decided ("1020 decisions as recommended", 2026-12-05): 138b is corrected by an erratum, sent as its own pull request on 138b after the 146 amendment. No Council or Panel has read it. Spec 138b keeps its status and its original `approved_by`. The text of sections 1 to 11 is not edited in this pull request: each item below says what the named text reads as once this amendment is approved, and where they differ this section's text governs. It holds exactly the five items of 146 §12.7 and nothing else.
 
 ### 12.1 Why
 
@@ -544,7 +545,15 @@ No build slice is added. C1's row in §4 gains one file (item 5); section 4's to
 - **AC-A1-1.** `delphi specs compile` and `delphi lint --repo .` pass with this section.
 - **AC-A1-2.** When C1 is built, its tracker row names `settings_narrow::allowed` as the function behind `SETTINGS_FROM_APP`, and `service.rs` holds no second list of keys settable from the app (C1's red-team read and 146's AC-15).
 
-### 12.6 Decisions for the operator
+### 12.6 Decisions
+
+**Decided** by the operator on 2026-12-06 ("1028 is approved please merge it").
+
+- **OQ-A1-1: approved as written (2026-12-06).**
+- **OQ-A1-2: left open at approval; not adopted.** The row-27 sentence of §2.3 C3 item 3 is a candidate for a later erratum.
+- **OQ-A1-3: resolved as recommended at approval:** §§1-11 stay as written, §12 governs.
+
+The questions as they were put:
 
 - **OQ-A1-1. Approve as written?** Recommend yes: four items correct text only, and the fifth moves C1's check into a shared function at no added cost.
 - **OQ-A1-2. §2.3 C3 item 3's last sentence.** It says of row 27 "Today no terminal command reaches it (section 6, P9)". With item 1, `delphi kb attest` reaches it at a terminal. 146 §12.7 does not list this sentence, so this amendment does not change it. Recommend reading it, on approval, as "Today `delphi chat` has no `/attest`; `delphi kb attest` is its terminal command (section 6, P9)". Alternative: leave it to a later erratum.
