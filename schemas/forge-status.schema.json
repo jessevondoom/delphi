@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://delphi.dev/schemas/forge-status.schema.json",
+  "title": "delphi forge status --json",
+  "description": "What `delphi forge status --json` prints (specs/135 section 19.5): the machine's load and a verdict, the merge lane, the heavy work registered, this repository's live claims and the coordination notes. Read from files only; reference data between one operator's sessions, never authority (section 19.6). Exit 0, or 4 when a file is malformed. Implemented by `crates/delphi/src/forge_status.rs`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["at", "load", "lane", "heavy", "claims", "notes", "dropped"],
+  "properties": {
+    "at": { "type": "string", "description": "When it was read (RFC 3339)." },
+    "load": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["one", "five", "fifteen", "cores", "verdict", "start_load", "pause_load"],
+      "properties": {
+        "one": { "type": ["number", "null"] },
+        "five": { "type": ["number", "null"] },
+        "fifteen": { "type": ["number", "null"], "description": "The 1-, 5- and 15-minute load; null when it cannot be read." },
+        "cores": { "type": "integer", "minimum": 1 },
+        "verdict": { "enum": ["room", "wait", "pause", "unknown"], "description": "room: the 5-minute load is under [forge] heavy_start_load; wait: at or over it (hold new heavy starts); pause: the 1- and the 5-minute load are over [forge] heavy_pause_load (hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test); unknown: no load." },
+        "start_load": { "type": "number" },
+        "pause_load": { "type": "number" }
+      }
+    },
+    "lane": {
+      "type": "object",
+      "required": ["state"],
+      "properties": {
+        "state": { "enum": ["not-built", "free", "held", "held-no-record", "stale"], "description": "The merge lane of section 19.3; `not-built` until slice A5-L1 is built." }
+      }
+    },
+    "heavy": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "by", "pid", "what", "started", "expect_min", "until", "minutes"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^h_[0-9a-f]{8}$" },
+          "by": { "type": "string", "pattern": "^[A-Za-z0-9._/-]{1,80}$" },
+          "pid": { "type": "integer", "minimum": 1 },
+          "what": { "type": "string", "maxLength": 80, "description": "Agent text (unverified): one line, no backticks." },
+          "started": { "type": "string" },
+          "expect_min": { "type": "integer", "minimum": 1, "maximum": 240 },
+          "until": { "type": "string" },
+          "minutes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "claims": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["local", "remote", "remote_read_at"],
+      "properties": {
+        "local": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["spec", "slice", "by", "branch", "expires"],
+            "properties": {
+              "spec": { "type": "string", "pattern": "^[0-9]{3}[a-z]?$" },
+              "slice": { "type": "string" },
+              "by": { "type": "string", "pattern": "^[A-Za-z0-9._/-]{1,80}$" },
+              "branch": { "type": ["string", "null"] },
+              "expires": { "type": "string" }
+            }
+          }
+        },
+        "remote": { "type": "array", "description": "The remote claims as remote-claims.json last recorded them (section 16.2 item 4); empty until slice B2 writes that file." },
+        "remote_read_at": { "type": ["string", "null"] }
+      }
+    },
+    "notes": { "type": "array", "description": "Live coordination notes (section 16.3); empty until slice B1 is built." },
+    "dropped": { "type": "integer", "minimum": 0, "description": "Lines left out because a field failed its pattern (section 16.2 item 5)." }
+  }
+}

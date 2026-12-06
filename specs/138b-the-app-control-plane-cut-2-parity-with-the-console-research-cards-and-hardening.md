@@ -578,3 +578,32 @@ The questions as they were put:
 ### 13.3 Slice
 
 No slice is added or changed, and no tracker file is written: this section builds nothing and moves no slice's state.
+
+## 14. Amendment 138b-A3 (operator, 2026-12-06): K1's "Show claims" deferred, and links to rejected hosts marked
+
+**Status: approved.** `approved_by: operator (2026-12-06)  # on the operator's words, "merge #1045, #1046 and #1047, approve and merge 1048"`, recorded by the orchestrator session that holds the operator's turn. Drafted on 2026-12-06 by the orchestrator session that holds the operator's turn, after slice K1 (#1047) was built and red-team read. As in §12 and §13, sections 1 to 11 are not edited: where they differ, this section's text governs once it is approved.
+
+### 14.1 Why
+
+1. **"Show claims" (§2.4 K1 item 1) cannot be built in K1.** The daemon has no read that lists a source card's claims. Spec 098-A1 S3 (#1041) shipped `sources.cards` and `sources.blocked` only. Adding a read also needs an app-grant row, which is a gate path (`crates/delphi/tests/app_grants.toml`) and is merged on its own at a terminal, as #1042 was. K1 was built without it, and its tracker file says so. The red-team read of #1047 flagged the gap as spec drift.
+2. **Links to rejected hosts.** 098-A1 S3 refuses every fetch from a rejected host and its subdomains, but the app still draws links to them like any other link. On 2026-12-06 the orchestrator and the 098-A1 builder agreed that the app should mark such links. S3 shipped the read for it (`sources.blocked` → `{hosts, covers_subdomains}`), and #1042 granted it under `read`.
+
+### 14.2 The changes
+
+1. **K1 item 1 ("Show claims") moves to a new slice, K1b.** K1 is complete without it. K1b adds a "Show claims" view that opens a source card's claims in their own view, drawn as untrusted text (inert, H1's suite). It reads a daemon method that spec 098 adds. The 098-A1 builder proposed `sources.claims {host}` → `{claims:[{id, text, status, source_url}], total}`, capped and paged; that spec's own amendment fixes the shape.
+   - **Blocked by:** the daemon read on main, and its app-grant row merged at a terminal.
+   - **Red-team read:** required, because it draws text from outside.
+   - **Estimate:** 2-3 h.
+2. **A new slice, K3, marks links to rejected hosts.** Wherever the app draws an outside link (Rich, card links, the Encyclopedia, DocView), a link whose host is in `sources.blocked` (or is a subdomain of a listed host) is drawn with a "rejected source" mark. `open_url` asks once before opening it. The list is read once per attach and again on a source event. A failure to read it marks nothing and is shown in the view's footer; it never blocks a link silently.
+   - **Files:** `app/src/inert.ts` or a new `app/src/blocked.ts`, `Rich.tsx`, `app/src-tauri/src/lib.rs` (`open_url`'s confirmation), `app/test/`.
+   - **Depends on:** H1 and K1.
+   - **Blocked by:** none; `sources.blocked` is already granted.
+   - **Red-team read:** required.
+   - **Estimate:** 2-3 h.
+3. **§4's table and totals** gain K1b (2-3 h) and K3 (2-3 h), off the critical path, like K1 and K2.
+
+### 14.3 What it changes
+
+- **Hours:** +4-6 h in all.
+- **Criteria:** AC-14's "Show claims" part moves to K1b. K3 gets one new criterion: a link to a rejected host, or a subdomain of one, is marked and asks before opening, and a link to any other host is drawn as before.
+- **Gate paths:** none here. K1b's grant row is a separate terminal PR in spec 098's work.

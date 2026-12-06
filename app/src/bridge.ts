@@ -55,6 +55,12 @@ export interface Bridge {
   /** `sources.cards` (spec 138b K1): the open `source` cards, each with its host, its counts and the hash an answer binds. A read of
    * a paired key; the card view draws each hidden character as a mark of its own, as it does for `approvals`. Absent: no such read. */
   sourceCards?(): Promise<unknown>;
+  /** `app.owed_list` (spec 138b §2.2 P1 item 1): what the operator owes besides the cards, as kinds, ids, fixed labels, ages and counts;
+   * no body. A read of the `read` grant, on a paired key. */
+  owed(): Promise<unknown>;
+  /** One of the `private` grant's reads (P1 items 4-6): the project history (`history`) or the mission notebook (`notes`) of the open
+   * mission. Rejected with the sentence to show when the key does not hold `private`. Nothing here exports, copies, pins or saves. */
+  privy(read: 'history' | 'notes', mission?: string): Promise<unknown>;
   /**
    * Answer one card (spec 138a §2.2): its ids, one of the console's four answers, and for a denial what the operator typed; or a
    * `source` card (spec 138b K1): its ids and trust with a kind, reject or not now. Sent
@@ -247,6 +253,9 @@ export async function fixtureBridge(): Promise<Bridge> {
       choices: ['trust', 'reject', 'not_now'], kinds: ['standards', 'government', 'journal', 'encyclopedia', 'documentation', 'news'], raised: '2026-12-05T10:00:00Z',
     }] }),
     answer: async () => { throw new Error('sample data: there is no daemon to answer'); },
+    // Sample data owes nothing beyond its cards, and holds no private records.
+    owed: async () => ({ mission_id: sim.state.mission_id, items: [] }),
+    privy: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },
     nonce: async () => { throw new Error('sample data: there is no daemon to answer'); },
     guardRearm: async () => { throw new Error('sample data: there is no daemon to answer'); },
     ...fixtureMarks(),
@@ -299,6 +308,8 @@ export function inertBridge(b: Bridge): Bridge {
     kb: (t) => clean(b.kb(t)),
     ency: (r, a) => clean(b.ency(r, a)),
     request: (w, a) => clean(b.request(w, a)),
+    owed: () => clean(b.owed()),
+    privy: (r, m) => clean(b.privy(r, m)),
     drive: (take) => clean(b.drive(take)),
     daemons: (s) => clean(b.daemons(s)),
     workspaces: (s) => clean(b.workspaces(s)),

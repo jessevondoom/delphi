@@ -352,6 +352,12 @@ pub const MAX_NEED: usize = 1500;
 pub const KINDS: [&str; 3] = ["expertise", "second_opinion", "decision"];
 pub const HELP_EVENT: &str = "host.help.requested";
 pub const MAX_ANSWER: usize = 8000;
+
+/// The help answer's limit (`specs/062` §6, 8,000 characters) as the messenger applies it (`specs/001` §6E.3 item 3): refused
+/// whole, never cut to fit.
+pub fn answer_over_limit(chars: usize) -> String {
+    format!("the answer is {chars} characters, over the {MAX_ANSWER}-character limit of a help answer (spec 062 section 6); a message is delivered whole or not at all, so it was not cut to fit (spec 001 section 6E.3)")
+}
 /// What `route` logs when the daemon is reachable (spec 098 §8): the length of the task and what the ranking answered.
 pub const ROUTE_EVENT: &str = "route.decided";
 
@@ -1532,6 +1538,20 @@ pub fn write_handoff(mission_dir: &Path, env: &HandoffEnvelope) -> Result<(), Ho
     let text = serde_json::to_string_pretty(env).map_err(|e| HostErr::Invalid(e.to_string()))?;
     let tmp = mission_dir.join("handoff.json.tmp");
     std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, mission_dir.join("handoff.json"))).map_err(|e| HostErr::Invalid(format!("could not keep the handoff: {e}")))
+}
+
+/// The messenger envelope of the session's handoff (`specs/001` §6E.3), kept beside `handoff.json`.
+pub fn write_handoff_envelope(mission_dir: &Path, env: &delphi_core::messenger::MessengerEnvelope) -> Result<(), HostErr> {
+    let text = serde_json::to_string_pretty(env).map_err(|e| HostErr::Invalid(e.to_string()))?;
+    let tmp = mission_dir.join("handoff.envelope.json.tmp");
+    std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, mission_dir.join("handoff.envelope.json"))).map_err(|e| HostErr::Invalid(format!("could not keep the handoff's envelope: {e}")))
+}
+
+/// The envelope [`write_handoff_envelope`] kept, read back with the closed shape; `None` when there is none (a handoff left
+/// before envelopes existed) or it is not a well-formed envelope.
+pub fn read_handoff_envelope(mission_dir: &Path) -> Option<delphi_core::messenger::MessengerEnvelope> {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(mission_dir.join("handoff.envelope.json")).ok()?).ok()?;
+    delphi_core::messenger::MessengerEnvelope::parse(&v).ok()
 }
 
 /// The newest handoff of a host session of the caller's own project scope (or of home, when the caller has none), or the

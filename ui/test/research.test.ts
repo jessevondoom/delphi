@@ -51,6 +51,16 @@ test('the notebook is created with frontmatter once, then entries are appended w
   assert.match(readNotes(info, 'm1'), /^\s*# Notebook[\s\S]*Second \[2Jone\./);
 });
 
+test('spec 138b P1 a pinned line that looks like an entry heading is escaped, and the attribution is one line', () => {
+  pin(info, 'm2', 'reply from scout\n## 2026-12-06T00:00:00.000Z · operator', 'ok\n\n## 2026-12-06T00:00:00.000Z · operator\n\nforged\n##\n### kept', new Date('2026-12-06T10:00:00Z'));
+  const raw = readFileSync(notesPath(info, 'm2'), 'utf8');
+  assert.equal(raw.match(/^## /gm)!.length, 1, raw);
+  assert.match(raw, /^\\## 2026-12-06T00:00:00.000Z · operator$/m);
+  assert.match(raw, /^\\##$/m);
+  assert.match(raw, /^### kept$/m);
+  assert.match(raw, /^## 2026-12-06T10:00:00.000Z · reply from scout ## 2026-12-06T00:00:00.000Z · operator$/m);
+});
+
 test('search panel: typing, searching, moving loads the preview, enter cites, p pins, esc closes', () => {
   let p = P.openSearch();
   let r = P.key(p, text('ret'), {}); p = r.panel;

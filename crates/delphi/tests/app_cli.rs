@@ -21,6 +21,36 @@ fn run(args: &[&str], env: &[(&str, &str)]) -> (Output, bool) {
     (out, touched)
 }
 
+/// `specs/138b` OD-4 (red-team read of #1049): `echo "" | delphi app` (and a piped `y`) is refused like any input that is not a terminal:
+/// no daemon starts, no ticket is issued, so no key and no `private` grant exist.
+#[test]
+fn spec_138b_piped_input_never_pairs_or_gives_private() {
+    for piped in ["\n", "y\n"] {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        let mut child = Command::new(DELPHI)
+            .args(["app", "--home"])
+            .arg(&home)
+            .env_remove("DELPHI_WORKSPACE")
+            .env_remove("DELPHI_BRIDGE_SOCKET")
+            .env_remove("DELPHI_BRIDGE_TOKEN")
+            .env_remove("DELPHI_APP")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .current_dir(t.path())
+            .spawn()
+            .unwrap();
+        use std::io::Write as _;
+        child.stdin.take().unwrap().write_all(piped.as_bytes()).unwrap();
+        let o = child.wait_with_output().unwrap();
+        assert_eq!(o.status.code(), Some(2), "{piped:?}: {}", text(&o.stderr));
+        assert!(text(&o.stderr).contains("terminal") && !text(&o.stdout).contains("[Y/n]"), "{piped:?}");
+        assert!(std::fs::read_dir(&home).unwrap().next().is_none(), "nothing was written: no key, no grant");
+    }
+}
+
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).to_string()
 }

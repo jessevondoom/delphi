@@ -1,0 +1,100 @@
+// What the operator owes besides the cards (spec 138b §2.2 P1, AC-5): the rows of `app.owed_list`, where each is acted on, and the
+// private reads' grant (P1 items 4-6). Pure: the daemon's reply in, rows and words out. A row is a kind, an id, a daemon-built label,
+// an age and a count; it carries no title, summary or body, so nothing here can quote the operator or an agent. An id goes into a
+// copyable command only when it passes its kind's form check, single-quoted; any other id is never put in a command.
+import { daemonLacks } from './card.ts';
+import type { Conn } from './types.ts';
+
+/** The kinds the daemon lists (`app.owed_list`). */
+export type OwedKind = 'decision' | 'digest' | 'provisional' | 'proposal' | 'rule' | 'notes';
+export type OwedRow = { kind: OwedKind; id: string; label: string; age: string; count: number };
+
+const KINDS: OwedKind[] = ['decision', 'digest', 'provisional', 'proposal', 'rule', 'notes'];
+
+/** `45s`, `12m`, `3h`, `2d`: how long an item has waited, from the daemon's own count of seconds. */
+export function ageWords(secs: unknown): string {
+  if (typeof secs !== 'number' || !Number.isFinite(secs) || secs < 0) return '';
+  if (secs < 60) return `${Math.floor(secs)}s`;
+  if (secs < 3600) return `${Math.floor(secs / 60)}m`;
+  if (secs < 86_400) return `${Math.floor(secs / 3600)}h`;
+  return `${Math.floor(secs / 86_400)}d`;
+}
+
+/** The rows of an `app.owed_list` reply; anything not of the daemon's shape is left out. Only the listed fields are kept. */
+export function owedRows(reply: unknown): OwedRow[] {
+  const items = (reply as { items?: unknown } | null)?.items;
+  if (!Array.isArray(items)) return [];
+  return items.flatMap((x) => {
+    const o = (x ?? {}) as Record<string, unknown>;
+    if (!KINDS.includes(o.kind as OwedKind) || typeof o.id !== 'string' || typeof o.label !== 'string') return [];
+    const count = typeof o.count === 'number' && Number.isFinite(o.count) && o.count > 0 ? Math.floor(o.count) : 1;
+    return [{ kind: o.kind as OwedKind, id: o.id, label: o.label, age: ageWords(o.age_secs), count }];
+  });
+}
+
+/** The form of each kind's id, as the command it goes into takes it. Letters, digits, `.`, `_`, `-`, and `/` or `:` where the form has one. */
+const FORMS: Partial<Record<OwedKind, RegExp>> = {
+  rule: /^[a-z0-9][a-z0-9-]{0,63}\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
+  provisional: /^provisional:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/,
+};
+
+/** Single-quote a string for a POSIX shell. Only ever given an id that passed its form check, which holds no quote. */
+export const shellQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** What a row whose id fails its form check says in place of a command. */
+export const UNUSUAL_ID = '(unusual id: copy from `delphi chat`)';
+
+/**
+ * Where a row is acted on (P1 item 2): the exact command, as copyable text, or what answers it. Raised and digest decisions are
+ * answered from a later slice of this app (P2); the rest have a command. An id is put in a command only when it passes its form check,
+ * shell-quoted; otherwise the row says `UNUSUAL_ID` and gives no command.
+ */
+export function owedWhere(row: OwedRow): { command: string | null; words: string } {
+  switch (row.kind) {
+    case 'decision':
+    case 'digest':
+      return { command: null, words: 'Answered in this app from its next slice; until then in the console\'s decisions pane.' };
+    case 'provisional': {
+      if (!FORMS.provisional!.test(row.id)) return { command: null, words: UNUSUAL_ID };
+      return { command: `delphi decisions show ${shellQuote(row.id.slice('provisional:'.length))}`, words: 'Review it at a terminal:' };
+    }
+    case 'rule': {
+      if (!FORMS.rule!.test(row.id)) return { command: null, words: UNUSUAL_ID };
+      return { command: `delphi retro show ${shellQuote(row.id)}`, words: 'Review it at a terminal:' };
+    }
+    case 'proposal':
+      return { command: 'delphi chat', words: 'Review it with /ratify in' };
+    case 'notes':
+      return { command: 'delphi learn list', words: 'Keep, drop or mark them at a terminal:' };
+  }
+}
+
+/** A key's name as the daemon makes it: `app-` and six hex digits. */
+const KEY_NAME = /^app-[0-9a-f]{6}$/;
+
+/** The command that gives this key `private`: the key's name only when it is of the daemon's form, shell-quoted; otherwise a command
+ * with a placeholder and where to find the name. The name came from the daemon and is never put in a command unchecked. */
+export function grantPrivateCommand(name: string | null | undefined): string {
+  return name && KEY_NAME.test(name)
+    ? `\`delphi app grant ${shellQuote(name)} private\` in a terminal gives it.`
+    : '`delphi app list` in a terminal names this key, and `delphi app grant <name> private` gives it.';
+}
+
+/** Whether the window's key holds `private` (spec 138b §3). */
+export const holdsPrivate = (conn: Conn): boolean => !!conn.paired && (conn.grants ?? []).includes('private');
+
+/**
+ * What the History, Notebook and decision views say in place of their content (P1 item 6, §2.1 rule 11): nothing (`''`) when the key
+ * holds `private` on a daemon that has it; otherwise what the grant is and how to give it, or that the daemon must be updated, or that
+ * the window has no paired key.
+ */
+export function privateWords(conn: Conn, kind: 'fixture' | 'app' | null): string {
+  if (kind === 'fixture') return 'Sample data: there is no daemon to read your private records from.';
+  if (!conn.connected) return 'Not connected to the daemon.';
+  if (!conn.paired) return 'This window only reads what any paired key may: it has no paired key. `delphi app` in a terminal pairs it.';
+  if (daemonLacks(conn, 'notes.get', 'private')) return 'This daemon must be updated for this: `delphi update`, then restart it.';
+  if (!holdsPrivate(conn)) {
+    return `Your project history and the mission notebook are private records: this app reads them only with the \`private\` grant, which this key does not hold. ${grantPrivateCommand(conn.paired)}`;
+  }
+  return '';
+}

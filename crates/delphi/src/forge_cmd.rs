@@ -1,11 +1,12 @@
-//! `delphi forge ...` (spec 135): slice claims (F0) and the finisher (F1). No daemon; a process only with `finish --gates`
-//! (F1b, `finisher_gates.rs`).
+//! `delphi forge ...` (spec 135): slice claims (F0), the finisher (F1) and the heavy-work register (A5-H1, `forge_heavy.rs`) and
+//! `forge status` (A5-V1, `forge_status.rs`). No
+//! daemon; a process only with `finish --gates` (F1b, `finisher_gates.rs`).
 
 use crate::slice_claims::{self, Out};
 use std::path::PathBuf;
 
 /// Flags that take a value, so a value is never read as a positional word.
-const VALUE_FLAGS: [&str; 8] = ["--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section"];
+const VALUE_FLAGS: [&str; 10] = ["--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid"];
 
 fn positionals(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -27,7 +28,7 @@ fn has(args: &[String], f: &str) -> bool {
 }
 
 pub fn usage() -> &'static str {
-    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]"
+    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]\n       delphi forge status [--json] [--repo <dir>] [--home <dir>]"
 }
 
 fn now() -> i64 {
@@ -112,7 +113,51 @@ pub fn exec(args: &[String]) -> Out {
             crate::forge_sync::cli(&crate::forge_sync::Req { repo: &repo, home: &home, pr, mode, push: has(rest, "--push"), now: now() }, has(rest, "--json"))
         }
         Some("stops") if pos.is_empty() => crate::stop_check::list(&repo, &home, has(rest, "--all"), has(rest, "--json")),
+        Some("status") if pos.is_empty() => crate::forge_status::status(
+            &crate::forge_status::Req { repo: &repo, home: &home, machine_dir: &crate::machine::machine_dir(), cores: crate::machine::cores(), json: has(rest, "--json"), now: now() },
+            &crate::forge_heavy::RealMachine,
+        ),
+        Some("heavy") => heavy(rest, &pos, &repo, &home, by.as_deref(), &usage_err),
         _ => usage_err("name a subcommand"),
+    }
+}
+
+/// `forge heavy start|done` (spec 135 §19.4): the machine-wide heavy-work register, in the machine directory (never the home).
+fn heavy(rest: &[String], pos: &[String], repo: &std::path::Path, home: &std::path::Path, by: Option<&str>, usage_err: &dyn Fn(&str) -> Out) -> Out {
+    use crate::forge_heavy as h;
+    let m = h::RealMachine;
+    let facts = slice_claims::git_facts(repo).ok();
+    let holder = match h::holder(by, facts.as_ref().and_then(|f| f.branch.as_deref()), &m) {
+        Ok(b) => b,
+        Err(e) => return usage_err(&e),
+    };
+    let dir = crate::machine::machine_dir();
+    let json = has(rest, "--json");
+    match pos.first().map(String::as_str) {
+        Some("start") => {
+            let [_, what] = pos else { return usage_err("heavy start takes one <what> (quote it)") };
+            let expect_min = match crate::flag(rest, "--expect").map(|t| crate::run::parse_duration(&t)) {
+                None => h::DEFAULT_EXPECT_MIN,
+                Some(Ok(d)) => d.as_secs().div_ceil(60).min(u32::MAX as u64) as u32,
+                Some(Err(e)) => return usage_err(&e),
+            };
+            let pid = match crate::flag(rest, "--pid").map(|p| p.parse::<i32>()) {
+                None => None,
+                Some(Ok(p)) if p > 0 => Some(p),
+                Some(_) => return usage_err("--pid takes a process id"),
+            };
+            let thresholds = h::thresholds(home, repo);
+            h::start(&h::StartReq { dir: &dir, what, expect_min, pid, by: holder, repo: facts.map(|f| f.common.display().to_string()), force: has(rest, "--force"), json, thresholds, now: now() }, &m)
+        }
+        Some("done") => {
+            let id = match pos {
+                [_] => None,
+                [_, id] => Some(id.as_str()),
+                _ => return usage_err("heavy done takes at most one id"),
+            };
+            h::done(&dir, id, &holder, json, now(), &m)
+        }
+        _ => usage_err("heavy takes start or done"),
     }
 }
 
@@ -169,5 +214,12 @@ mod tests {
         assert_eq!(exec(&v(&["sync", "--continue", "--abort"])).code, 2);
         assert_eq!(exec(&v(&["sync", "x7"])).code, 2);
         assert_eq!(exec(&v(&["sync", "7", "8"])).code, 2);
+        assert_eq!(exec(&v(&["heavy"])).code, 2);
+        assert_eq!(exec(&v(&["heavy", "start"])).code, 2);
+        assert_eq!(exec(&v(&["heavy", "start", "a", "b"])).code, 2);
+        assert_eq!(exec(&v(&["heavy", "start", "x", "--expect", "soon"])).code, 2);
+        assert_eq!(exec(&v(&["heavy", "start", "x", "--pid", "-3"])).code, 2);
+        assert_eq!(exec(&v(&["heavy", "done", "a", "b"])).code, 2);
+        assert_eq!(exec(&v(&["status", "x"])).code, 2);
     }
 }
