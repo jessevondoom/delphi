@@ -463,7 +463,16 @@ impl Packs {
         Ok(out)
     }
 
-    fn skill_text(&self, name: &str) -> Result<String, String> {
+    /// The ratified lessons of `role` as whole rules (each its `### ` heading and lines), from the same hash-checked files the pack is
+    /// built from (spec 106 §15.4 item 3). Empty when the role is not served to hosts or cannot be read.
+    pub fn lesson_blocks(&self, role: &str) -> Vec<String> {
+        if self.check_servable(role).is_err() {
+            return vec![];
+        }
+        self.ws.load_snapshot_with(role, false).map(|s| crate::lesson_topics::rules(&s.lessons)).unwrap_or_default()
+    }
+
+    pub(crate) fn skill_text(&self, name: &str) -> Result<String, String> {
         let logical = format!("skills/{}/SKILL.md", name);
         let lock = read_lock(&self.ws.dir.join("base/manifest.lock")).map_err(|e| e.to_string())?;
         let want = lock.get(&logical).filter(|_| valid_name(name)).ok_or_else(|| format!("unknown skill `{}`: call list_skills", one_line(name, 64)))?;

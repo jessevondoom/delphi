@@ -1322,6 +1322,10 @@ pub struct McpConfig {
     /// OD-1 on 2026-11-14); `session_hooks = false`, set with `delphi mcp --hooks off`, turns them off. `enabled = false` silences
     /// the hooks whatever this says.
     pub session_hooks: bool,
+    /// Whether the shell-command hook (`delphi mcp --hook pre-tool`) adds the ratified skill section or lesson for a command about to
+    /// run (`specs/106` §15.4 item 7). On by default; `false` turns only that hook's output off. `session_hooks = false` and
+    /// `enabled = false` silence it too.
+    pub command_skills: bool,
 }
 
 /// `[mcp] badge_mode`: the terminal background the ANSI identity is coloured for.
@@ -1363,7 +1367,7 @@ impl BadgeStyle {
 
 impl Default for McpConfig {
     fn default() -> McpConfig {
-        McpConfig { enabled: true, allow_remote: false, badge_style: BadgeStyle::Plain, badge_mode: BadgeMode::Dark, badge_ascii: false, max_packs_per_task: 5, max_packs_per_session: 20, session_hooks: true }
+        McpConfig { enabled: true, allow_remote: false, badge_style: BadgeStyle::Plain, badge_mode: BadgeMode::Dark, badge_ascii: false, max_packs_per_task: 5, max_packs_per_session: 20, session_hooks: true, command_skills: true }
     }
 }
 
@@ -2539,6 +2543,10 @@ pub(crate) mod tests {
         assert!(McpConfig::read("[mcp]\nsession_hooks = true\n").unwrap().session_hooks);
         assert!(!McpConfig::read("[mcp]\nsession_hooks = false\n").unwrap().session_hooks);
         assert!(McpConfig::read("[mcp]\nsession_hooks = \"yes\"\n").is_none());
+        // Spec 106 §15.4 item 7: the command hook's own switch, on by default.
+        assert!(McpConfig::read("").unwrap().command_skills && McpConfig::read("[mcp]\nsession_hooks = true\n").unwrap().command_skills);
+        assert!(!McpConfig::read("[mcp]\ncommand_skills = false\n").unwrap().command_skills);
+        assert!(McpConfig::read("[mcp]\ncommand_skills = 1\n").is_none());
         assert!(McpConfig::read("[mcp]\nmax_packs_per_task = -1\n").is_none() && McpConfig::read("[mcp]\nmax_packs_per_session = \"many\"\n").is_none());
     }
 

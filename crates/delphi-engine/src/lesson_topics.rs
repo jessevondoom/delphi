@@ -101,6 +101,11 @@ fn parts(text: &str) -> Vec<Part> {
     out
 }
 
+/// Every whole rule of a lessons text (its `### ` heading and the lines up to the next heading), in order.
+pub fn rules(text: &str) -> Vec<String> {
+    parts(text).into_iter().filter_map(|p| if let Part::Rule(r) = p { Some(r) } else { None }).collect()
+}
+
 /// The lessons block of a compact pack: `lessons` without the lessons that carry topics, ending with one line that names each topic
 /// (in the order first met) with its count and says how to fetch them. Unchanged when no lesson carries a topic.
 pub fn compact(lessons: &str, role: &str) -> String {
