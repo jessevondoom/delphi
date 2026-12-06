@@ -56,7 +56,30 @@ pub trait Web: Send + Sync {
     fn provenance(&self, _url: &str) -> Option<String> {
         None
     }
+    /// Whether this run's search returned exactly this address (`specs/119` §18 item 1, the observed set of `specs/098` §7.5 item
+    /// 7a). Being on the trusted list does not count. Only an address answered yes here is ever looked up in an archive. The default
+    /// says no.
+    fn search_returned(&self, _url: &str) -> bool {
+        false
+    }
     fn fetch(&self, url: &str) -> Result<Page, String>;
+}
+
+/// What a run's archive lookup came to (`specs/119` §18): the copy, kept in the library as a version of the page's source, or one
+/// fixed word (`archive_none`, `archive_failed`, `archive_mismatch`, `archive_refused`, `archive_held`, `archive_off`).
+/// What [`Library::page_gone`] came to: whether a request may have gone to the archive (`specs/119` §18 item 2 counts it), and whether
+/// a copy was kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoneLookup {
+    NotSent,
+    Sent,
+    Kept,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CopyRead {
+    Read { source_id: String, text: String, snapshot: String },
+    Word(&'static str),
 }
 
 /// One assertion the scout read out of a page.
@@ -130,8 +153,20 @@ pub trait Library: Send + Sync {
     /// on: the library asks one web archive for a copy and keeps it as a labelled version (`specs/119` §4, `[research] archive_fallback`;
     /// `specs/101` §5). Returns the source id when a copy was kept. The copy is not read by this run and adds no origin. The default
     /// asks nothing.
-    fn page_gone<'a>(&'a self, _url: &'a str, _error: &'a str) -> BoxFut<'a, Option<String>> {
-        Box::pin(async { None })
+    fn page_gone<'a>(&'a self, _url: &'a str, _error: &'a str) -> BoxFut<'a, GoneLookup> {
+        Box::pin(async { GoneLookup::NotSent })
+    }
+    /// How many archive lookups this run may make (`specs/119` §18 item 2, `[research] archive_per_run`): those for a page a publisher
+    /// refused and those of [`Library::page_gone`] together. 0 when `[research] archive_fallback` is off. The default is 0.
+    fn copy_cap(&self) -> usize {
+        0
+    }
+    /// Ask the configured archive for a copy of `url`, a page this run's search returned whose fetch was refused or found it gone
+    /// (`specs/119` §18). `send_ok` is asked, with the exact address, just before each of the two requests (it also pays the request's
+    /// step), and a no sends nothing. A copy is kept as a
+    /// version of the page's source: it adds no origin and no trusted source. The default asks nothing.
+    fn copy_of<'a>(&'a self, _url: &'a str, _send_ok: &'a (dyn Fn(&str) -> bool + Sync)) -> BoxFut<'a, CopyRead> {
+        Box::pin(async { CopyRead::Word("archive_off") })
     }
     /// Keep a search result the fetcher will not reach as a `noted` lead: its address, title and snippet, dated, with where it came
     /// from, and nothing more (`specs/098` §7.5 item 1). It is never validated and is not a page. The default keeps nothing.
@@ -345,6 +380,10 @@ pub struct Deps<'a> {
     /// Whoever asked is under the private-read mark of `specs/103` (`specs/119` §15). Nothing the run does differs: every query is
     /// cleaned and guarded as always. The result says the run was planned under the mark.
     pub marked: bool,
+    /// The guard run just before each archive request, on the exact address about to be sent (`specs/119` §18 item 3): the asker's
+    /// private-read mark and the workspace's private identifiers, read again then. False sends nothing, and so does a mark or a config
+    /// that cannot be read. `None` checks only what the run read when it was queued.
+    pub send_guard: Option<&'a (dyn Fn(&str) -> bool + Sync)>,
     /// The host's turn, for a run whose source is the host ([`Sources::Host`]).
     pub host: Option<&'a HostTurn>,
     pub scout: &'a dyn Scout,
@@ -1066,7 +1105,16 @@ async fn read_chained(ctx: &JobCtx, deps: &Deps<'_>, plan: &crate::research_chai
 }
 
 /// What a run holds as it goes.
+/// The run's archive lookups (`specs/119` §18): how many it made, for which addresses, and the sources its copies were kept as.
+#[derive(Default)]
+struct Copies {
+    used: usize,
+    asked: BTreeSet<String>,
+    sources: BTreeSet<String>,
+}
+
 struct State {
+    copies: Copies,
     set: ClaimSet,
     seen: Seen,
     claims: Vec<ClaimRec>,
@@ -1389,8 +1437,126 @@ fn sendable(ctx: &JobCtx, redactor: &Redactor, query: &str) -> Result<Option<Str
 /// planned query's result, which counts on its rung and against the page cap; the corroboration pass's results do neither.
 /// `tag` is what the claims read on the page take from the query that returned it. `true` when the step budget ran out and the
 /// run must stop sending.
+/// How a claim resting only on archived copies reads (`specs/119` §18 item 4, `specs/101` §5).
+pub const CHECKED_AGAINST_COPY: &str = "checked against an archived copy";
+
+/// Every source the claim rests on is an archived copy this run read.
+fn only_copies(c: &ClaimRec, copies: &Copies) -> bool {
+    !c.source_ids.is_empty() && c.source_ids.iter().all(|s| copies.sources.contains(s))
+}
+
+/// The fetch words after which a run asks the archive for a copy (`specs/119` §18 item 1, OD-B): a block or a page gone. Not a redirect.
+const COPY_AFTER: [&str; 6] = ["http_401", "http_403", "http_404", "http_410", "http_429", "cloaked"];
+
+/// An address with no query string and no user name: an archive would learn whatever a query carries (`specs/119` §18 item 1).
+fn plain_address(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    matches!(scheme, "https" | "http") && !url.contains('?') && !authority.contains('@')
+}
+
+/// `%XX` sequences decoded, three times over so a doubly encoded one is read too; anything that is not valid UTF-8 after is replaced.
+fn percent_decoded(s: &str) -> String {
+    let mut cur = s.to_string();
+    for _ in 0..3 {
+        let b = cur.as_bytes();
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            let hex = |c: u8| (c as char).to_digit(16);
+            if b[i] == b'%' && i + 2 < b.len() {
+                if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                    out.push((h * 16 + l) as u8);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(b[i]);
+            i += 1;
+        }
+        let next = String::from_utf8_lossy(&out).into_owned();
+        if next == cur {
+            break;
+        }
+        cur = next;
+    }
+    cur
+}
+
+/// The address, percent-decoded, and its words.
+fn address_forms(url: &str) -> (String, String) {
+    let decoded = percent_decoded(url);
+    let words: String = decoded.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+    (decoded, words)
+}
+
+/// Whether an address, percent-decoded and as words, names one of `identifiers` (`specs/119` §18 item 3, §2 item 7).
+pub(crate) fn address_names(url: &str, identifiers: &[String]) -> bool {
+    let (decoded, words) = address_forms(url);
+    crate::query_guard::names_identifier(&words, identifiers) || crate::query_guard::names_identifier(&decoded, identifiers)
+}
+
+/// The address, percent-decoded and as words, names none of the private identifiers the run was given (`specs/119` §18 item 3).
+fn names_nothing_private(ctx: &JobCtx, url: &str) -> bool {
+    use crate::query_guard::Guarded;
+    let (decoded, words) = address_forms(url);
+    matches!(ctx.guard(&words), Guarded::Clean) && matches!(ctx.guard(&decoded), Guarded::Clean)
+}
+
+/// Every guard on an archive request for `address`, read now: the mark the run was queued under, the identifiers it was given, and
+/// the send guard (the mark and the identifiers read again).
+fn may_send(ctx: &JobCtx, deps: &Deps<'_>, address: &str) -> bool {
+    !deps.marked && names_nothing_private(ctx, address) && deps.send_guard.is_none_or(|g| g(address))
+}
+
+/// After the fetch of `url` failed with `error`, read the archive's copy instead, when every condition of `specs/119` §18 holds:
+/// - the run's cap of lookups is not reached, and this address was not asked about before;
+/// - the failure is a block or a page gone ([`COPY_AFTER`]);
+/// - this run's search returned exactly this address, and it has no query string and no user name;
+/// - whoever asked is not under the private-read mark, and the address names no private identifier;
+/// - two steps of the budget are left: a lookup is two requests.
+///
+/// Every guard runs again just before each request, on the exact address sent, and each request that goes out pays one step. A
+/// lookup counts against the cap once anything was sent.
+async fn copy_page(ctx: &JobCtx, deps: &Deps<'_>, st: &mut State, url: &str, error: &str) -> Option<(Page, String, String)> {
+    let cap = deps.library.copy_cap();
+    if cap == 0 || st.copies.used >= cap || st.copies.asked.contains(url) {
+        return None;
+    }
+    if !COPY_AFTER.contains(&crate::research_empty::fetch_word(error).as_str()) || !deps.web.search_returned(url) || !plain_address(url) {
+        return None;
+    }
+    if ctx.steps_left() < 2 || !may_send(ctx, deps, url) {
+        return None;
+    }
+    st.copies.asked.insert(url.to_string());
+    let sent = std::sync::atomic::AtomicUsize::new(0);
+    let send_ok = |address: &str| {
+        let ok = may_send(ctx, deps, address) && ctx.step().is_ok();
+        if ok {
+            sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        ok
+    };
+    let read = deps.library.copy_of(url, &send_ok).await;
+    if sent.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+        st.copies.used += 1;
+    }
+    match read {
+        CopyRead::Read { source_id, text, snapshot } => {
+            ctx.archived(url, &snapshot);
+            Some((Page { url: url.to_string(), text }, source_id, snapshot))
+        }
+        CopyRead::Word(w) => {
+            ctx.archive_missed(w);
+            None
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn read_row(ctx: &JobCtx, deps: &Deps<'_>, question: &str, st: &mut State, li: usize, row: &Row, main: bool, left: usize, tag: Tag) -> bool {
+    let mut copy: Option<(String, String)> = None;
     if !st.seen.url(&row.url) {
         st.log.duplicate(li);
         return false;
@@ -1458,7 +1624,23 @@ async fn read_row(ctx: &JobCtx, deps: &Deps<'_>, question: &str, st: &mut State,
                 Ok(page) => Some(page),
                 Err(e) => {
                     // A page gone that a claim rests on: the run asks for an archived copy (`specs/119` §4), off unless `archive_fallback`.
-                    let _ = deps.library.page_gone(&row.url, &e).await;
+                    // It goes through the same guards as a §18 lookup, counts against the run's cap of lookups and costs two steps when
+                    // it may have sent anything (`specs/119` §18 items 2-3), and the address is not asked about again.
+                    let cap = deps.library.copy_cap();
+                    let mut looked = false;
+                    if cap > 0
+                        && st.copies.used < cap
+                        && !st.copies.asked.contains(&row.url)
+                        && ctx.steps_left() >= 2
+                        && plain_address(&row.url)
+                        && may_send(ctx, deps, &row.url)
+                        && deps.library.page_gone(&row.url, &e).await != GoneLookup::NotSent
+                    {
+                        st.copies.used += 1;
+                        st.copies.asked.insert(row.url.clone());
+                        let _ = (ctx.step(), ctx.step());
+                        looked = true;
+                    }
                     // Why the fetch failed, as one fixed word: a run that ends with no claim reports it (`specs/124` S11).
                     st.tally.fetch_failed(from_trusted_host, &e);
                     if let Some(h) = host.as_deref() {
@@ -1466,7 +1648,15 @@ async fn read_row(ctx: &JobCtx, deps: &Deps<'_>, question: &str, st: &mut State,
                             ctx.host_skipped(h, &why);
                         }
                     }
-                    None
+                    // A page this run's search returned that the publisher refused or found gone: the archive's copy, when there is
+                    // one and every guard allows asking (`specs/119` §18).
+                    match if looked { None } else { copy_page(ctx, deps, st, &row.url, &e).await } {
+                        Some((page, id, snapshot)) => {
+                            copy = Some((id, snapshot));
+                            Some(page)
+                        }
+                        None => None,
+                    }
                 }
             };
             let Some(page) = page else {
@@ -1482,10 +1672,10 @@ async fn read_row(ctx: &JobCtx, deps: &Deps<'_>, question: &str, st: &mut State,
                 return false;
             };
             // The status shows where each page came from: the trusted list, or the search that returned its URL (`specs/098` §7.5 item 7a).
-            if main {
+            if main && copy.is_none() {
                 ctx.fetched_via(&row.url, &if from_trusted_host { "trusted".to_string() } else { deps.web.provenance(&row.url).unwrap_or_else(|| "unknown".to_string()) });
             }
-            (page, None)
+            (page, copy.as_ref().map(|(id, _)| id.clone()))
         }
     };
     if !st.seen.text(&page.text) {
@@ -1499,20 +1689,31 @@ async fn read_row(ctx: &JobCtx, deps: &Deps<'_>, question: &str, st: &mut State,
         st.tally.nothing_new += 1;
         return false;
     }
-    let trusted = deps.web.is_trusted(&page.url);
+    // A copy is never a trusted source, whatever host the page was on (`specs/119` §18 item 4).
+    let trusted = copy.is_none() && deps.web.is_trusted(&page.url);
     if main {
         st.pages_read += 1;
         if trusted {
             st.trusted_kept += 1;
         }
     }
+    let before = st.claims.len();
     match ingest(deps, question, &page, trusted, held.as_deref(), tag, li, st).await {
         Some(anchored) => {
             st.log.kept(li);
-            if held.is_some() {
-                st.from_library.push(page.url.clone());
+            if let Some((id, snapshot)) = &copy {
+                // The copy's claims show the snapshot's date, not the day of the run (`specs/119` §18 item 4). The copy is not handed
+                // to the check, so its claims stay noted.
+                for c in st.claims[before..].iter_mut().filter(|c| c.source_ids.len() == 1 && &c.source_ids[0] == id) {
+                    c.retrieved = snapshot.chars().take(10).collect();
+                }
+                st.copies.sources.insert(id.clone());
+            } else {
+                if held.is_some() {
+                    st.from_library.push(page.url.clone());
+                }
+                st.read.push(page);
             }
-            st.read.push(page);
             st.library_claims.extend(anchored);
         }
         None => st.log.dropped(li, "capture_failed", 1),
@@ -1620,7 +1821,7 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
             }
         }
     };
-    let mut st = State { set: ClaimSet::new(deps.library.known_fingerprints()), seen: Seen::default(), claims: Vec::new(), read: Vec::new(), library_claims: Vec::new(), pages_read: 0, trusted_kept: 0, cov: Rungs::default(), log: SearchLog::new(), last_provider: None, spent: false, retrieved: day(), from_library: Vec::new(), subs, found_again: Vec::new(), yields: Vec::new(), tally, hosts: HostFailures::default() };
+    let mut st = State { copies: Copies::default(), set: ClaimSet::new(deps.library.known_fingerprints()), seen: Seen::default(), claims: Vec::new(), read: Vec::new(), library_claims: Vec::new(), pages_read: 0, trusted_kept: 0, cov: Rungs::default(), log: SearchLog::new(), last_provider: None, spent: false, retrieved: day(), from_library: Vec::new(), subs, found_again: Vec::new(), yields: Vec::new(), tally, hosts: HostFailures::default() };
     // The search log (`specs/101` §3): the host's declared searches first (they happened before the request), then every search the
     // daemon runs. It only records; no branch below reads it.
     for h in deps.host_searches {
@@ -1822,7 +2023,7 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
     }
     // Coverage as the run ends, the pass's claims included: what the result and the record report, and what a later run continues from.
     let sub_report = subs_report(&st.subs, &coverage(&st.subs, &tagged(&st)));
-    let State { set, mut seen, mut claims, read, mut library_claims, mut cov, mut log, mut spent, retrieved, from_library, subs, found_again, yields, mut tally, .. } = st;
+    let State { set, mut seen, mut claims, read, mut library_claims, mut cov, mut log, mut spent, retrieved, from_library, subs, found_again, yields, mut tally, copies, .. } = st;
 
     // Citation chaining (`specs/101` §6): off unless the run was given an index. After the pass and before the validator, inside the same
     // step budget; it keeps leads and moves no claim.
@@ -1835,6 +2036,10 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
     for i in validation_order(&claims) {
         if check_spent {
             break;
+        }
+        // A claim resting only on archived copies stays noted: a copy is not checked, and it cannot lift a claim (`specs/119` §18 item 4).
+        if only_copies(&claims[i], &copies) {
+            continue;
         }
         claims[i].state = ClaimState::Queued;
         let pages: Vec<&Page> = read.iter().filter(|p| claims[i].source_urls.contains(&p.url)).collect();
@@ -1860,7 +2065,17 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
     library_claims.extend(staged.iter().flatten().cloned());
     let mut once = BTreeSet::new();
     library_claims.retain(|id| once.insert(id.clone()));
-    let claim_values: Vec<Value> = claims.iter().zip(&staged).map(|(c, id)| with_terms(claim_json(c, c.contested, id.as_deref()), &c.source_ids, deps.library)).collect();
+    let claim_values: Vec<Value> = claims
+        .iter()
+        .zip(&staged)
+        .map(|(c, id)| {
+            let mut v = with_terms(claim_json(c, c.contested, id.as_deref()), &c.source_ids, deps.library);
+            if only_copies(c, &copies) {
+                v["checked"] = json!(CHECKED_AGAINST_COPY);
+            }
+            v
+        })
+        .collect();
     // The written answer (`specs/114` §5). What it is written from: the run's kept claims by their library ids, the claims the
     // library held that a page of the run stated again, and the claims known before the run. A claim the library kept no record
     // of has no id to cite and is left out.
@@ -1934,6 +2149,7 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
         "freshness": {"retrieved": retrieved, "last_checked": delphi_core::time::now_rfc3339()},
         "budget_used": {"steps": ctx.steps(), "check_steps": ctx.check_steps()},
         "skipped_hosts": ctx.skipped_hosts_json(),
+        "archived": ctx.archive_json().0, "archive_missed": ctx.archive_json().1,
         "answered_by": "scout", "consulted": ["scout", "validator"],
     });
     // The host's turn (`specs/119` §2.1): how many queries it was asked and handed back, and the addresses off the trusted list,
@@ -2003,12 +2219,17 @@ mod tests {
         extra: Vec<(&'static str, Vec<Row>)>,
         /// Where an off-list URL came from, as `LiveWeb::provenance` would say (`search:<provider>#<n>`).
         via: HashMap<String, String>,
+        /// Rows that reached the run some other way than this run's search (`specs/119` §18 item 1): never looked up in an archive.
+        unreturned: BTreeSet<String>,
         /// The provider `search_via` names, as the live transport does.
         provider: Option<&'static str>,
     }
     impl Web for FakeWeb {
         fn provenance(&self, url: &str) -> Option<String> {
             self.via.get(url).cloned()
+        }
+        fn search_returned(&self, url: &str) -> bool {
+            !self.unreturned.contains(url) && self.rows.iter().chain(self.extra.iter().flat_map(|(_, r)| r.iter())).any(|r| r.url == url)
         }
         fn search_via(&self, q: &str) -> Result<(Vec<Row>, Option<String>), String> {
             self.search(q).map(|rows| (rows, self.provider.map(String::from)))
@@ -2166,15 +2387,43 @@ mod tests {
         rejects: Option<(&'static str, &'static str)>,
         /// The library keeps no record of a staged claim (`stage_claim` returns no id).
         no_record: bool,
+        /// `[research] archive_per_run`, 0 when the switch is off (`specs/119` §18).
+        copy_cap: usize,
+        /// The archive's copies by address; an address it has none for answers `copy_word`.
+        copies: BTreeMap<String, String>,
+        copy_word: Option<&'static str>,
+        /// Every address a lookup was asked for, and every one the guard let go out.
+        copy_asked: Mutex<Vec<String>>,
+        copy_sent: Mutex<Vec<String>>,
+        /// `page_gone` keeps a copy (as the live library does for a cited source), so it counts against the cap.
+        gone_kept: bool,
     }
     impl Library for FakeLib {
         /// As the live library says when it says what it kept: a page kept whole under an open licence.
         fn terms(&self, source_id: &str) -> Option<(String, String)> {
             (self.says_kept && source_id == "src-who.int").then(|| ("CC-BY-4.0".to_string(), "full".to_string()))
         }
-        fn page_gone<'a>(&'a self, url: &'a str, error: &'a str) -> BoxFut<'a, Option<String>> {
+        fn page_gone<'a>(&'a self, url: &'a str, error: &'a str) -> BoxFut<'a, GoneLookup> {
             self.gone.lock().unwrap().push((url.to_string(), error.to_string()));
-            Box::pin(async { None })
+            let kept = if self.gone_kept { GoneLookup::Kept } else { GoneLookup::NotSent };
+            Box::pin(async move { kept })
+        }
+        fn copy_cap(&self) -> usize {
+            self.copy_cap
+        }
+        /// As the live library does: the guard is asked again before each of the two requests, and a no sends nothing.
+        fn copy_of<'a>(&'a self, url: &'a str, send_ok: &'a (dyn Fn(&str) -> bool + Sync)) -> BoxFut<'a, CopyRead> {
+            Box::pin(async move {
+                self.copy_asked.lock().unwrap().push(url.to_string());
+                if !send_ok(url) || !send_ok(url) {
+                    return CopyRead::Word("archive_refused");
+                }
+                self.copy_sent.lock().unwrap().push(url.to_string());
+                match self.copies.get(url) {
+                    Some(text) => CopyRead::Read { source_id: format!("copy-{}", host_of(url)), text: text.clone(), snapshot: "2015-01-02T00:01:31Z".into() },
+                    None => CopyRead::Word(self.copy_word.unwrap_or("archive_none")),
+                }
+            })
         }
         /// As the live library does: a private source gives no seed, and neither does one that names no DOI.
         fn chainable_doi(&self, source_id: &str) -> Option<String> {
@@ -2388,7 +2637,7 @@ mod tests {
             Fixture { sources: Sources::Engines, host: None, record: None, retractions: None, cites: None, bounds: (1, 2, 10, 30), pages: 0, web, scout, validator: FakeValidator { verdict, asked: Default::default(), handed: Default::default() }, lib: FakeLib::default(), redactor: Redactor::new(), sites: vec!["who.int".into(), "nih.gov".into()], thin_below: 3, support: Params::default(), host_searches: Vec::new(), limits: Limits::default(), resume: None, known: None }
         }
         fn deps(&self) -> Deps<'_> {
-            Deps { sources: self.sources, marked: false, host: self.host.as_ref(), web: &self.web, scout: &self.scout, validator: &self.validator, library: &self.lib, redactor: &self.redactor, sites: &self.sites, thin_below: self.thin_below, support: &self.support, host_searches: &self.host_searches, retractions: self.retractions, chain: self.cites.as_ref().map(|c| ChainPlan { cites: c, depth: self.bounds.0, fanout: self.bounds.1, max_per_seed: self.bounds.2, max_calls: self.bounds.3, max_pages: self.pages }), record: self.record.as_ref().map(|r| r as &dyn Recorder), limits: &self.limits, resume: self.resume.as_ref(), known: self.known.as_ref().map(|k| k as &dyn KnownFirst), planned_with: None }
+            Deps { sources: self.sources, marked: false, send_guard: None, host: self.host.as_ref(), web: &self.web, scout: &self.scout, validator: &self.validator, library: &self.lib, redactor: &self.redactor, sites: &self.sites, thin_below: self.thin_below, support: &self.support, host_searches: &self.host_searches, retractions: self.retractions, chain: self.cites.as_ref().map(|c| ChainPlan { cites: c, depth: self.bounds.0, fanout: self.bounds.1, max_per_seed: self.bounds.2, max_calls: self.bounds.3, max_pages: self.pages }), record: self.record.as_ref().map(|r| r as &dyn Recorder), limits: &self.limits, resume: self.resume.as_ref(), known: self.known.as_ref().map(|k| k as &dyn KnownFirst), planned_with: None }
         }
     }
 
@@ -2554,8 +2803,158 @@ mod tests {
     /// `specs/119` §4: a page the fetcher finds gone is handed to the library, which may ask the archive for a copy; a page that was
     /// read, and one the fetcher never reaches, are not.
     #[tokio::test]
+    async fn a_refused_search_result_is_read_from_the_archive_once_for_two_steps_and_its_claim_stays_noted() {
+        a1().await;
+    }
+
+    /// A run whose search returned an address a publisher refused, with the archive switch on.
+    fn refused_page(err: &'static str) -> Fixture {
+        let mut f = Fixture::new(Verdict::Supports);
+        f.web.rows = vec![row("https://who.int/a"), row("https://pub.example/harbour")];
+        f.web.pages = HashMap::from([("https://who.int/a".to_string(), "who text".to_string())]);
+        f.web.errs = HashMap::from([("https://pub.example/harbour".to_string(), err)]);
+        let mut tides = x("the second step");
+        (tides.subject, tides.predicate) = ("spring tides".into(), "reach".into());
+        f.scout.0.insert("https://pub.example/harbour".to_string(), vec![tides]);
+        f.lib.copy_cap = 3;
+        f.lib.describe = true;
+        f.lib.copies = BTreeMap::from([("https://pub.example/harbour".to_string(), "archived harbour text".to_string())]);
+        f
+    }
+
+    fn asked(f: &Fixture) -> Vec<String> {
+        f.lib.copy_sent.lock().unwrap().clone()
+    }
+
+    /// `specs/119` §18 A1, A7: a search result a publisher refuses (403) is asked about once, for that exact address, and two steps.
+    /// The copy is read; its claim stays noted, carries the snapshot's date, reads "checked against an archived copy", adds no origin,
+    /// and the status lists it as `archived`.
+    async fn a1() {
+        let f = refused_page("http status 403");
+        let c = ctx(Depth::Survey);
+        let (_, v) = value(run_research(&c, "how high do spring tides reach", Depth::Survey, &f.deps()).await.unwrap());
+        assert_eq!(asked(&f), ["https://pub.example/harbour"]);
+        let searched = f.web.searched.lock().unwrap().len();
+        let fetched = f.web.fetched.lock().unwrap().len();
+        assert_eq!(c.steps() as usize, searched + fetched + 2, "a lookup is two steps");
+        assert_eq!(v["archived"], json!([{"url": "https://pub.example/harbour", "snapshot": "2015-01-02T00:01:31Z"}]), "{v}");
+        let tides = v["claims"].as_array().unwrap().iter().find(|c| c["assertion"].as_str().unwrap().contains("tides")).expect("the copy's claim");
+        assert_eq!(tides["checked"], CHECKED_AGAINST_COPY);
+        assert_eq!(tides["retrieved"], "2015-01-02");
+        assert_eq!(tides["knowledge_status"], "noted", "{tides}");
+        assert_eq!((tides["corroboration"]["origins"].clone(), tides["from_trusted_source"].clone()), (json!(0), json!(false)));
+        assert!(!f.validator.asked.lock().unwrap().iter().any(|a| a.contains("tides")), "a copy's claim is not handed to the check");
+    }
+
+    /// A7: a copy adds no trusted source even when the page's host is on the trusted list.
+    #[tokio::test]
+    async fn a_copy_of_a_page_on_a_trusted_host_is_not_a_trusted_source() {
+        let mut f = refused_page("http status 403");
+        f.web.trusted.push("pub.example");
+        let (_, v) = value(run_research(&ctx(Depth::Survey), "how high do spring tides reach", Depth::Survey, &f.deps()).await.unwrap());
+        assert_eq!(asked(&f), ["https://pub.example/harbour"]);
+        let tides = v["claims"].as_array().unwrap().iter().find(|c| c["assertion"].as_str().unwrap().contains("tides")).unwrap();
+        assert_eq!((tides["from_trusted_source"].clone(), tides["corroboration"]["trusted_sources"].clone()), (json!(false), json!(0)), "{tides}");
+    }
+
+    /// A2: with the switch off, or under the private-read mark (at queue time or set later), or for an address naming a private
+    /// identifier (percent-encoded too), nothing is sent.
+    #[tokio::test]
+    async fn nothing_is_sent_with_the_switch_off_under_the_mark_or_for_a_private_identifier() {
+        let mut off = refused_page("http status 403");
+        off.lib.copy_cap = 0;
+        run_research(&ctx(Depth::Survey), "q", Depth::Survey, &off.deps()).await.unwrap();
+        assert!(off.lib.copy_asked.lock().unwrap().is_empty());
+
+        let f = refused_page("http status 403");
+        let mut d = f.deps();
+        d.marked = true;
+        run_research(&ctx(Depth::Survey), "q", Depth::Survey, &d).await.unwrap();
+        assert!(asked(&f).is_empty());
+
+        // The mark set after the run was queued, or unreadable: read again before the request.
+        let f = refused_page("http status 403");
+        let marked_now = |_: &str| false;
+        let mut d = f.deps();
+        d.send_guard = Some(&marked_now);
+        run_research(&ctx(Depth::Survey), "q", Depth::Survey, &d).await.unwrap();
+        assert!(asked(&f).is_empty());
+
+        for url in ["https://pub.example/heron-nest", "https://pub.example/%68eron", "https://pub.example/%2568eron"] {
+            let mut f = refused_page("http status 403");
+            f.web.rows = vec![row("https://who.int/a"), row(url)];
+            f.web.errs = HashMap::from([(url.to_string(), "http status 403")]);
+            f.lib.copies = BTreeMap::from([(url.to_string(), "t".to_string())]);
+            let c = ctx(Depth::Survey);
+            c.set_identifiers(vec!["heron".into()]);
+            run_research(&c, "q", Depth::Survey, &f.deps()).await.unwrap();
+            assert!(asked(&f).is_empty(), "{url}");
+        }
+    }
+
+    /// A3, A5, A8: an address the run's search did not return (a trusted host's included), one with a query string or a user name,
+    /// and a redirect failure are never looked up.
+    #[tokio::test]
+    async fn an_address_no_search_returned_one_with_a_query_or_a_user_and_a_redirect_are_never_looked_up() {
+        let mut f = refused_page("http status 403");
+        f.web.trusted.push("pub.example");
+        f.web.unreturned.insert("https://pub.example/harbour".to_string());
+        run_research(&ctx(Depth::Survey), "q", Depth::Survey, &f.deps()).await.unwrap();
+        assert!(f.lib.copy_asked.lock().unwrap().is_empty());
+
+        for url in ["https://pub.example/harbour?id=7", "https://user@pub.example/harbour"] {
+            let mut f = refused_page("http status 403");
+            f.web.rows = vec![row("https://who.int/a"), row(url)];
+            f.web.errs = HashMap::from([(url.to_string(), "http status 403")]);
+            run_research(&ctx(Depth::Survey), "q", Depth::Survey, &f.deps()).await.unwrap();
+            assert!(f.lib.copy_asked.lock().unwrap().is_empty(), "{url}");
+        }
+
+        let f = refused_page("fetch refused: cross-origin redirect");
+        run_research(&ctx(Depth::Survey), "q", Depth::Survey, &f.deps()).await.unwrap();
+        assert!(f.lib.copy_asked.lock().unwrap().is_empty());
+    }
+
+    /// A4, A9: the cap of 3 holds: a fourth eligible failure is not looked up, a lookup the gone-page path made counts against it,
+    /// and an address is asked about once.
+    #[tokio::test]
+    async fn the_cap_holds_across_failures_and_the_gone_page_path() {
+        let mut f = refused_page("http status 403");
+        let urls: Vec<String> = (1..=4).map(|i| format!("https://p{i}.example/x")).collect();
+        f.web.rows = std::iter::once(row("https://who.int/a")).chain(urls.iter().map(|u| row(u))).collect();
+        f.web.errs = urls.iter().map(|u| (u.clone(), "http status 403")).collect();
+        f.web.gone.clear();
+        run_research(&ctx(Depth::Survey), "q", Depth::Survey, &f.deps()).await.unwrap();
+        assert_eq!(f.lib.copy_asked.lock().unwrap().len(), 3);
+
+        let mut f = refused_page("http status 403");
+        f.lib.copy_cap = 1;
+        f.lib.gone_kept = true;
+        f.web.rows = vec![row("https://who.int/gone"), row("https://pub.example/harbour")];
+        f.web.gone = BTreeSet::from(["https://who.int/gone".to_string()]);
+        run_research(&ctx(Depth::Survey), "q", Depth::Survey, &f.deps()).await.unwrap();
+        assert!(f.lib.copy_asked.lock().unwrap().is_empty(), "the gone page's lookup used the only one");
+    }
+
+    /// A6, A9: an archive with no copy, or one that fails, is counted under its fixed word, with no address and no provider text.
+    #[tokio::test]
+    async fn no_copy_and_a_failed_archive_are_counted_by_word_alone() {
+        for word in ["archive_none", "archive_failed", "archive_mismatch"] {
+            let mut f = refused_page("http status 429");
+            f.lib.copies.clear();
+            f.lib.copy_word = Some(word);
+            let c = ctx(Depth::Survey);
+            let (_, v) = value(run_research(&c, "q", Depth::Survey, &f.deps()).await.unwrap());
+            assert_eq!(v["archive_missed"], json!({word: 1}), "{v}");
+            assert_eq!(v["archived"], json!([]));
+            assert!(!v["archive_missed"].to_string().contains("pub.example"));
+        }
+    }
+
+    #[tokio::test]
     async fn a_page_found_gone_is_handed_to_the_library_to_ask_for_an_archived_copy() {
         let mut f = Fixture::new(Verdict::Inconclusive);
+        f.lib.copy_cap = 3;
         f.web.rows = vec![row("https://who.int/a"), row("https://who.int/gone"), row("https://blog.example/z")];
         f.web.pages = HashMap::from([("https://who.int/a".to_string(), "who text".to_string())]);
         f.web.gone = BTreeSet::from(["https://who.int/gone".to_string()]);

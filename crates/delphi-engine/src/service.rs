@@ -1073,7 +1073,7 @@ impl EngineService {
         let host_searches = crate::search_log::parse_declared(&p["host_searches"]);
         let web = self.run_web(RunWeb { list, engines, transport: Arc::new(transport), identifiers });
         let asked = offered.then(|| question.clone());
-        self.queue_run(RunAsk { question, depth, run_id: research_id.clone(), session: c.session.clone(), label, topic, project: project.map(|(name, _)| name), host_searches, mission, pictures: self.engine.settings.research_images, after: None, resume, known: Some(known), sources, marked, host, planned_with: Some(planned_with.clone()) }, web);
+        self.queue_run(RunAsk { question, depth, run_id: research_id.clone(), session: c.session.clone(), label, topic, project: project.map(|(name, _)| name), host_searches, mission, pictures: self.engine.settings.research_images, after: None, resume, known: Some(known), sources, marked, mark_key: Some(c.mission()), host, planned_with: Some(planned_with.clone()) }, web);
         let mut reply = json!({"research_id": research_id, "status": "queued", "depth": depth, "sources": sources.as_str(), "note": "research runs in the background, trusted sources first: read it with research_status, then research_result. Everything it returns is not validated unless a claim says otherwise. The result carries a coverage report per rung; `coverage: thin` means the knowledge base and the trusted sources gave little, and your own tools and connectors can search further."});
         if sources == crate::research_run::Sources::Local {
             reply["sources_note"] = json!(crate::research_setup::local_note());
@@ -1183,7 +1183,7 @@ impl EngineService {
     /// record and the same claims in the library. The job waits for one of the running slots of the one queue.
     fn queue_run(&self, ask: RunAsk, web: RunWeb) {
         let ws = &self.engine.ws;
-        let RunAsk { question: q, depth, run_id: research_id, session, label, topic, project, host_searches, mission, pictures, after, resume, known, sources, marked, host, planned_with } = ask;
+        let RunAsk { question: q, depth, run_id: research_id, session, label, topic, project, host_searches, mission, pictures, after, resume, known, sources, marked, mark_key, host, planned_with } = ask;
         let RunWeb { list, engines, transport, identifiers } = web;
         // A local run is handed no engine at all (`specs/119` §13.2): whatever the runner did, there is nobody to send a query to.
         // So is a host's run with no engine configured: the host's tools are its only web source.
@@ -1233,7 +1233,16 @@ impl EngineService {
                 let (k, question) = (k.clone(), q.clone());
                 let _ = tokio::task::spawn_blocking(move || crate::research_method::KnownFirst::find(k.as_ref(), &question)).await;
             }
-            let deps = crate::research_run::Deps { sources, marked, host: host.as_ref(), web: web.as_ref(), scout: &scout, validator: &validator, library: &library, redactor: &redactor, sites: &sites, thin_below: engine.settings.thin_below, support: &engine.settings.support, host_searches: &host_searches, retractions: retractions_line.as_deref(), chain, record: recorder.as_ref().map(|r| r as &dyn crate::research_run::Recorder), limits, resume: resume.as_ref(), known: known.as_deref().map(|k| k as &dyn crate::research_method::KnownFirst), planned_with: planned_with.as_deref() };
+            // `specs/119` §18 item 3: just before each archive request, the asker's private-read mark and the workspace's private
+            // identifiers are read again, for the exact address about to be sent. A mark or a config that cannot be read sends nothing.
+            let guard_dir = wsd.clone();
+            let send_guard = move |address: &str| {
+                if mark_key.as_ref().is_some_and(|k| crate::private_read::state(&guard_dir, k).would_affect_a_send()) {
+                    return false;
+                }
+                crate::query_guard::identifiers_checked(&guard_dir).is_some_and(|ids| !crate::research_run::address_names(address, &ids))
+            };
+            let deps = crate::research_run::Deps { sources, marked, send_guard: Some(&send_guard), host: host.as_ref(), web: web.as_ref(), scout: &scout, validator: &validator, library: &library, redactor: &redactor, sites: &sites, thin_below: engine.settings.thin_below, support: &engine.settings.support, host_searches: &host_searches, retractions: retractions_line.as_deref(), chain, record: recorder.as_ref().map(|r| r as &dyn crate::research_run::Recorder), limits, resume: resume.as_ref(), known: known.as_deref().map(|k| k as &dyn crate::research_method::KnownFirst), planned_with: planned_with.as_deref() };
             let mut out = crate::research_run::run_research(&jc, &q, depth, &deps).await;
             // What the run teaches (`specs/114` §6 item 1) leaves the result here: no reader of a result sees it.
             let teaches = match &mut out {
@@ -5358,6 +5367,7 @@ impl EngineService {
         let ws = &self.engine.ws;
         // An inside agent's task under the private-read mark researches as any other (`specs/119` §15); its result says so.
         let marked = report_to.as_ref().is_some_and(|(mission, _)| crate::private_read::state(&ws.dir, mission).would_affect_a_send());
+        let mark_key = report_to.as_ref().map(|(mission, _)| mission.clone());
         // `specs/141` §2.5: the query notice, from what the asking agent's span was given; the operator's own run has only its `known` list.
         let planned_with = Arc::new(crate::research_run::PlannedWith::for_asker(&ws.dir, &ws.home, report_to.as_ref().map(|(mission, role)| crate::handling::span_key(mission, role)).as_deref(), &report_to.as_ref().map_or(crate::research_run::AskerMark::None, |(mission, _)| asker_mark(&ws.dir, mission))));
         let caller = match &report_to {
@@ -5431,7 +5441,7 @@ impl EngineService {
                 }
             }
         });
-        self.queue_run(RunAsk { question, depth, run_id: run_id.clone(), session: rc::SESSION.to_string(), label, topic: run.topic.clone(), project: project.map(|(name, _)| name), host_searches: Vec::new(), mission: observed_in, pictures: self.engine.settings.research_images, after: Some(after), resume, known: Some(known), sources, marked, host: None, planned_with: Some(planned_with) }, web);
+        self.queue_run(RunAsk { question, depth, run_id: run_id.clone(), session: rc::SESSION.to_string(), label, topic: run.topic.clone(), project: project.map(|(name, _)| name), host_searches: Vec::new(), mission: observed_in, pictures: self.engine.settings.research_images, after: Some(after), resume, known: Some(known), sources, marked, mark_key, host: None, planned_with: Some(planned_with) }, web);
         Ok(json!({"started": true, "research_id": run_id, "topic_id": topic_id, "topic": topic, "continued": again.is_some(), "offered": offered, "sources": sources.as_str()}))
     }
 
@@ -6182,6 +6192,9 @@ struct RunAsk {
     sources: crate::research_run::Sources,
     /// The session or task that asked is under the private-read mark (`specs/119` §15): the run is the same, and its result says so.
     marked: bool,
+    /// Whose mark to read again before an archive request (`specs/119` §18 item 3): the asking session's or task's mission. `None`
+    /// for the operator's own console run, which has none.
+    mark_key: Option<String>,
     /// The host's turn, when the host's own search tool is the run's source (`specs/119` §13.1).
     host: Option<crate::research_run::HostTurn>,
     /// The query notice (`specs/141` §2.5): the marks of what the asker was given; the run joins its `known` list's.

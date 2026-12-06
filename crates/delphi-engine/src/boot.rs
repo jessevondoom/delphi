@@ -186,6 +186,10 @@ pub fn settings_from(root: &toml::Value) -> Settings {
         if let Some(e) = r.get("archive_endpoint").and_then(|v| v.as_str()).map(str::trim).filter(|e| e.starts_with("https://") && e.len() <= 300 && delphi_adapter::reqwest::Url::parse(e).is_ok()) {
             s.archive.endpoint = e.to_string();
         }
+        // `specs/119` §18 item 2: lookups one research run may make, 1 to 20; anything else keeps the default of 3.
+        if let Some(n) = r.get("archive_per_run").and_then(|v| v.as_integer()).filter(|v| (1..=20).contains(v)) {
+            s.archive.per_run = n as usize;
+        }
     }
     // Citation chaining (`specs/101` §6, §8; on by default, `specs/119` §14 item 3): a boolean, off only when it is exactly `false`; the endpoint must be an https URL with no
     // credentials, query or fragment, else the pinned default stays; the bounds are counts in a range, and a value of the wrong kind or

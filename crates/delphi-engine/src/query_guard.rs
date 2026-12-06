@@ -49,6 +49,18 @@ pub fn identifiers(ws_dir: &Path) -> Vec<String> {
     crate::distill::privacy(ws_dir).identifiers.into_iter().map(|i| i.trim().to_lowercase()).filter(|i| !i.is_empty()).collect()
 }
 
+/// [`identifiers`], read again for a request about to be sent (`specs/119` §18 item 3). `None` when `config.toml` is missing or cannot
+/// be read or parsed, or its list is not a list of strings: the caller then sends nothing, where [`identifiers`] would read "none".
+pub fn identifiers_checked(ws_dir: &Path) -> Option<Vec<String>> {
+    let text = std::fs::read_to_string(ws_dir.join("config.toml")).ok()?;
+    let v = toml::from_str::<toml::Value>(&text).ok()?;
+    let list = match v.get("privacy").and_then(|p| p.get("identifiers")) {
+        None => Vec::new(),
+        Some(a) => a.as_array()?.iter().map(|x| x.as_str().map(|s| s.trim().to_lowercase())).collect::<Option<Vec<_>>>()?,
+    };
+    Some(list.into_iter().filter(|i| !i.is_empty()).collect())
+}
+
 const FILLERS: &[&str] = &[
     "a", "an", "and", "are", "as", "at", "be", "by", "can", "did", "do", "does", "for", "from", "has", "have", "how", "in", "is", "it", "its", "not", "of", "on", "or", "that", "the", "their", "this", "to", "was", "were", "what", "when", "where", "which", "who", "why", "will", "with",
 ];
@@ -131,6 +143,20 @@ pub fn guard(query: &str, identifiers: &[String]) -> Guarded {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn identifiers_read_for_a_send_fail_closed() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(super::identifiers_checked(d.path()), None, "no config.toml");
+        std::fs::write(d.path().join("config.toml"), "[privacy\nidentifiers = 3").unwrap();
+        assert_eq!(super::identifiers_checked(d.path()), None, "a config that does not parse");
+        std::fs::write(d.path().join("config.toml"), "[privacy]\nidentifiers = \"Heron\"\n").unwrap();
+        assert_eq!(super::identifiers_checked(d.path()), None, "a list that is not a list");
+        std::fs::write(d.path().join("config.toml"), "[privacy]\nidentifiers = [\" Heron \", \"\"]\n").unwrap();
+        assert_eq!(super::identifiers_checked(d.path()), Some(vec!["heron".to_string()]));
+        std::fs::write(d.path().join("config.toml"), "[workspace]\nname = \"w\"\n").unwrap();
+        assert_eq!(super::identifiers_checked(d.path()), Some(vec![]));
+    }
+
     use super::*;
 
     fn ids(v: &[&str]) -> Vec<String> {

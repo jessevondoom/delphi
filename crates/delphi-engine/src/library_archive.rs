@@ -41,12 +41,46 @@ pub struct ArchiveConfig {
     pub endpoint: String,
     /// Where copies are read from; fixed in the code, set apart only by tests.
     pub raw_base: String,
+    /// `[research] archive_per_run` (`specs/119` §18 item 2): at most this many lookups in one research run, the ones for a page a
+    /// publisher blocked and the ones for a cited page found gone together.
+    pub per_run: usize,
 }
+
+/// The default of `[research] archive_per_run` (`specs/119` §18, OD-A).
+pub const DEFAULT_PER_RUN: usize = 3;
 
 impl Default for ArchiveConfig {
     fn default() -> ArchiveConfig {
-        ArchiveConfig { enabled: false, endpoint: DEFAULT_ENDPOINT.into(), raw_base: DEFAULT_RAW_BASE.into() }
+        ArchiveConfig { enabled: false, endpoint: DEFAULT_ENDPOINT.into(), raw_base: DEFAULT_RAW_BASE.into(), per_run: DEFAULT_PER_RUN }
     }
+}
+
+/// What a research run's own lookup came to (`specs/119` §18): the copy, kept as a version of the page's source, or one fixed word
+/// (`archive_none`, `archive_failed`, `archive_mismatch`, `archive_refused`, `archive_held`, `archive_off`). A word carries no address
+/// and no text from the archive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunLookup {
+    Read { id: String, text: String, archived_at: String },
+    Word(&'static str),
+}
+
+/// The capture the archive's answer names is a capture of the page asked about, at the time the answer gives (`specs/119` §18 item 3).
+/// Both the answer's top-level `url` and the original address inside `closest.url` (`.../<timestamp>/<original>`) must be the address
+/// asked about, compared without the scheme, the case of the host or a trailing `/`. `closest.url` must carry the same timestamp.
+/// An answer that names no capture, or another page or time, is not the page asked about. `closest.url` is only compared, never
+/// fetched.
+fn same_capture(answer: &[u8], original: &str, ts: &str) -> bool {
+    let Ok(v) = serde_json::from_slice::<Value>(answer) else { return false };
+    let bare = |u: &str| -> String {
+        let u = u.trim();
+        let rest = u.split_once("://").map_or(u, |(_, r)| r);
+        let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+        format!("{}/{}", host.trim_end_matches('.').to_ascii_lowercase(), path.trim_end_matches('/'))
+    };
+    let want = bare(original);
+    let echo = v.get("url").and_then(Value::as_str).is_some_and(|e| bare(e) == want);
+    let capture = v.pointer("/archived_snapshots/closest/url").and_then(Value::as_str).and_then(|c| c.split_once(&format!("/{ts}/"))).is_some_and(|(_, rest)| bare(rest) == want);
+    echo && capture
 }
 
 /// What a lookup came to. Nothing in it carries text from a page.
@@ -188,16 +222,24 @@ impl Library {
     /// `automatic`, so `[research] archive_fallback` must be on, and a private source, a purged one and one whose text is held send
     /// nothing). Returns the source id when a copy was kept.
     pub async fn archive_gone_page(&self, policy: &FetchPolicy, cfg: &ArchiveConfig, url: &str, error: &str, budgets: &Budgets) -> Option<String> {
+        match self.archive_gone_lookup(policy, cfg, url, error, budgets).await {
+            Some((id, ArchiveOutcome::Captured { .. })) => Some(id),
+            _ => None,
+        }
+    }
+
+    /// [`Library::archive_gone_page`] with what the lookup came to: `None` when the library looked for nothing (the switch off, not a
+    /// failure that counts, or no cited source at that address). A run counts every lookup that may have sent a request against its
+    /// cap (`specs/119` §18 item 2).
+    pub async fn archive_gone_lookup(&self, policy: &FetchPolicy, cfg: &ArchiveConfig, url: &str, error: &str, budgets: &Budgets) -> Option<(String, ArchiveOutcome)> {
         let e = error.trim_end();
         let gone = ["http status 404", "http status 410", "http status 401", "http status 403", "http status 429"].iter().any(|w| e.ends_with(w));
         if !cfg.enabled || !gone {
             return None;
         }
         let (id, _) = self.list().into_iter().find(|(_, m)| m["canonical_url"].as_str() == Some(url) && m["cited_by"].as_array().is_some_and(|c| !c.is_empty()))?;
-        match self.add_archived_copy(policy, cfg, &id, budgets, true).await {
-            ArchiveOutcome::Captured { .. } => Some(id),
-            _ => None,
-        }
+        let outcome = self.add_archived_copy(policy, cfg, &id, budgets, true).await;
+        Some((id, outcome))
     }
 
     /// Capture a copy of a public URL the operator names, as a new source (or the next version of the one already held, when that one
@@ -220,6 +262,94 @@ impl Library {
         self.capture_archived(policy, cfg, &id, &original, None, Some(opts), budgets).await
     }
 
+    /// `specs/119` §18: a research run asks for a copy of a page its search returned and the publisher refused (or found gone). Only
+    /// the address is sent, to the configured endpoint, and only when:
+    /// - `[research] archive_fallback` is on;
+    /// - the address looks public and has no query string and no userinfo;
+    /// - the library holds no private source for it, nor one whose record cannot be read (read again before each request);
+    /// - `send_ok(address)` says yes just before EACH of the two requests, for the exact address sent (the run's private-read mark and
+    ///   identifier guard, read again, and its step budget).
+    ///
+    /// Neither request follows a redirect. An answer about another address, or a copy read from anywhere but the address built from
+    /// the original and the answer's timestamp, is dropped as `archive_mismatch`. A copy kept here is a version of the original page's
+    /// source, exactly as an operator-run lookup keeps one: it adds no origin and no trusted source to any claim.
+    pub async fn archive_for_run(&self, policy: &FetchPolicy, cfg: &ArchiveConfig, url: &str, send_ok: &(dyn Fn(&str) -> bool + Sync), budgets: &Budgets) -> RunLookup {
+        if !cfg.enabled {
+            return RunLookup::Word("archive_off");
+        }
+        let Some(original) = public_original(url) else { return RunLookup::Word("archive_refused") };
+        if Url::parse(&original).map_or(true, |u| u.query().is_some()) || url.contains('?') {
+            return RunLookup::Word("archive_refused");
+        }
+        let id = source_id(&original);
+        // The library's record of the page, read before each request: a private record, or one that cannot be read, sends nothing; a
+        // readable capture already held needs no lookup.
+        let record = || -> Result<Option<Value>, &'static str> {
+            if !self.source_dir(&id).join("meta.json").exists() {
+                return Ok(None);
+            }
+            match self.read_meta(&id) {
+                Some(meta) if crate::egress::check(&meta, Channel::ArchiveLookup).is_ok() => {
+                    if self.source_dir(&id).join("source.md").is_file() {
+                        Err("archive_held")
+                    } else {
+                        Ok(Some(meta))
+                    }
+                }
+                _ => Err("archive_refused"),
+            }
+        };
+        let mut strict = policy.clone();
+        strict.max_redirects = 0;
+        let Some(ask) = lookup_url(&cfg.endpoint, &original) else { return RunLookup::Word("archive_failed") };
+        if let Err(w) = record() {
+            return RunLookup::Word(w);
+        }
+        if !send_ok(&original) {
+            return RunLookup::Word("archive_refused");
+        }
+        let answer = match fetch_catalog(&strict, &ask).await {
+            Ok(b) => b,
+            Err(_) => return RunLookup::Word("archive_failed"),
+        };
+        let ts = match parse_availability(&answer) {
+            Ok(Some(ts)) => ts,
+            Ok(None) => return RunLookup::Word("archive_none"),
+            Err(_) => return RunLookup::Word("archive_failed"),
+        };
+        if !same_capture(&answer, &original, &ts) {
+            return RunLookup::Word("archive_mismatch");
+        }
+        let copy = copy_url(&cfg.raw_base, &ts, &original);
+        strict.max_bytes = budgets.text as usize;
+        let existing = match record() {
+            Ok(m) => m,
+            Err(w) => return RunLookup::Word(w),
+        };
+        if !send_ok(&original) {
+            return RunLookup::Word("archive_refused");
+        }
+        let (snap, _) = match fetch_snapshot_checked(&strict, &copy).await {
+            Ok(x) => x,
+            Err(_) => return RunLookup::Word("archive_failed"),
+        };
+        if *snap.final_url.for_daemon() != copy {
+            return RunLookup::Word("archive_mismatch");
+        }
+        if snap.cloaked || snap.truncated {
+            return RunLookup::Word("archive_failed");
+        }
+        let archived_at = rfc3339_of(&ts);
+        let opts = AddOpts::default();
+        let new = existing.is_none();
+        let (outcome, text) = self.store_copy(cfg, &id, &original, existing, new.then_some(&opts), &snap, &archived_at, budgets);
+        match outcome {
+            ArchiveOutcome::Captured { .. } => RunLookup::Read { id, text, archived_at },
+            ArchiveOutcome::NotNeeded(_) => RunLookup::Word("archive_held"),
+            _ => RunLookup::Word("archive_failed"),
+        }
+    }
+
     /// `id` is the source the copy becomes a version of: the one the caller named, or the one the URL maps to.
     #[allow(clippy::too_many_arguments)]
     async fn capture_archived(&self, policy: &FetchPolicy, cfg: &ArchiveConfig, id: &str, original: &str, existing: Option<Value>, opts: Option<&AddOpts>, budgets: &Budgets) -> ArchiveOutcome {
@@ -233,7 +363,6 @@ impl Library {
             Ok(None) => return ArchiveOutcome::NoCopy,
             Err(why) => return ArchiveOutcome::Unavailable(why.to_string()),
         };
-        let archived_at = rfc3339_of(&ts);
         let mut copy_policy = policy.clone();
         copy_policy.max_bytes = budgets.text as usize;
         let (snap, _) = match fetch_snapshot_checked(&copy_policy, &copy_url(&cfg.raw_base, &ts, original)).await {
@@ -246,6 +375,14 @@ impl Library {
         if snap.truncated {
             return ArchiveOutcome::Unavailable("the copy is over the size limit".into());
         }
+        self.store_copy(cfg, id, original, existing, opts, &snap, &rfc3339_of(&ts), budgets).0
+    }
+
+    /// Keep a copy read from the archive as a version of source `id` (the record `existing` has, or a new one made from `opts`), and
+    /// return what came of it with the text kept.
+    #[allow(clippy::too_many_arguments)]
+    fn store_copy(&self, cfg: &ArchiveConfig, id: &str, original: &str, existing: Option<Value>, opts: Option<&AddOpts>, snap: &crate::fact_fetch::Snapshot, archived_at: &str, budgets: &Budgets) -> (ArchiveOutcome, String) {
+        let archived_at = archived_at.to_string();
         let host = Url::parse(&cfg.raw_base).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_else(|| "the archive".into());
         let live_host = Url::parse(original).ok().and_then(|u| u.host_str().map(String::from)).unwrap_or_default();
         let id = id.to_string();
@@ -262,7 +399,7 @@ impl Library {
                 m.insert("tags".into(), json!([]));
                 (m, o.level)
             }
-            _ => return ArchiveOutcome::Refused("no source to attach a copy to"),
+            _ => return (ArchiveOutcome::Refused("no source to attach a copy to"), String::new()),
         };
         let title = meta.get("title").and_then(Value::as_str).filter(|t| !t.is_empty() && *t != live_host).map(String::from).unwrap_or_else(|| snap.title.for_daemon().clone());
         if !title.is_empty() {
@@ -272,15 +409,16 @@ impl Library {
         meta.insert("content_hash".into(), json!(format!("sha256:{}", snap.id)));
         meta.insert("archived_copy".into(), json!({"archive": host, "archived_at": archived_at, "retrieved_at": snap.retrieved, "live_url": original}));
         let text = document(&title, &archived_at, original, &host, snap.text.for_daemon());
-        let prepared = Prepared { id: id.clone(), meta, text: Some(text), assets: None, requested, excerpts: None, imported: false, capture: None };
-        match self.store(prepared, budgets) {
+        let prepared = Prepared { id: id.clone(), meta, text: Some(text.clone()), assets: None, requested, excerpts: None, imported: false, capture: None };
+        let outcome = match self.store(prepared, budgets) {
             Ok(s) => match s.outcome {
                 Outcome::Added => self.captured(&id, 1, archived_at),
                 Outcome::NewVersion(n) => self.captured(&id, n, archived_at),
                 _ => ArchiveOutcome::NotNeeded("the library already holds the same or a richer capture"),
             },
             Err(e) => ArchiveOutcome::Unavailable(e),
-        }
+        };
+        (outcome, text)
     }
 
     fn captured(&self, id: &str, version: u64, archived_at: String) -> ArchiveOutcome {
@@ -323,7 +461,7 @@ mod tests {
                 let _ = st.write_all(r.as_bytes());
             }
         });
-        let cfg = ArchiveConfig { enabled: true, endpoint: format!("http://127.0.0.1:{}/wayback/available", addr.port()), raw_base: format!("http://127.0.0.1:{}/web/", addr.port()) };
+        let cfg = ArchiveConfig { enabled: true, endpoint: format!("http://127.0.0.1:{}/wayback/available", addr.port()), raw_base: format!("http://127.0.0.1:{}/web/", addr.port()), per_run: DEFAULT_PER_RUN };
         (addr, seen, FetchPolicy::default().with_fixture_addrs([addr]), cfg)
     }
 
@@ -542,5 +680,162 @@ mod tests {
             assert!(o.line().starts_with("archive: "), "{}", o.line());
         }
         assert_eq!(ArchiveOutcome::Unavailable("z".into()).line(), "archive: unavailable (z)");
+    }
+
+    /// A loopback archive for a run's lookup (`specs/119` §18): `answer(path)` gives the whole HTTP response. Every request path is
+    /// recorded.
+    fn serve(answer: fn(&str) -> String) -> (Arc<Mutex<Vec<String>>>, FetchPolicy, ArchiveConfig) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for mut st in listener.incoming().flatten() {
+                let mut buf = [0u8; 4096];
+                let n = st.read(&mut buf).unwrap_or(0);
+                let path = String::from_utf8_lossy(&buf[..n]).split_whitespace().nth(1).unwrap_or("").to_string();
+                log.lock().unwrap().push(path.clone());
+                let _ = st.write_all(answer(&path).as_bytes());
+            }
+        });
+        let cfg = ArchiveConfig { enabled: true, endpoint: format!("http://127.0.0.1:{}/wayback/available", addr.port()), raw_base: format!("http://127.0.0.1:{}/web/", addr.port()), per_run: DEFAULT_PER_RUN };
+        (seen, FetchPolicy::default().with_fixture_addrs([addr]), cfg)
+    }
+
+    fn ok(ct: &str, body: &str) -> String {
+        format!("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: {}\r\nContent-Length: {}\r\n\r\n{}", ct, body.len(), body)
+    }
+
+    fn moved(to: &str) -> String {
+        format!("HTTP/1.1 302 Found\r\nConnection: close\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n")
+    }
+
+    const ASKED: &str = "https://old.example.org/harbour";
+
+    fn answer_for(echo: &str) -> String {
+        ok("application/json", &format!(r#"{{"url":"{echo}","archived_snapshots":{{"closest":{{"status":"200","available":true,"url":"http://web.archive.org/web/20150102000131/{echo}","timestamp":"20150102000131"}}}}}}"#))
+    }
+
+    fn matching(path: &str) -> String {
+        if path.starts_with("/wayback/available") { answer_for(ASKED) } else { ok("text/html", PAGE) }
+    }
+
+    fn look(l: &Library, policy: &FetchPolicy, cfg: &ArchiveConfig, url: &str, send_ok: &(dyn Fn(&str) -> bool + Sync)) -> RunLookup {
+        rt().block_on(l.archive_for_run(policy, cfg, url, send_ok, &Budgets::default()))
+    }
+
+    /// A1, A9: the address, and nothing else, goes to the endpoint; the copy is read from the address built from the original and
+    /// the answer's timestamp (the replay address offered is ignored), and kept as a labelled version that adds no origin.
+    #[test]
+    fn a_runs_lookup_reads_the_copy_from_the_address_it_builds_and_keeps_it_as_a_labelled_version() {
+        let (seen, policy, cfg) = serve(matching);
+        let (_home, l) = lib();
+        let sent = Mutex::new(Vec::new());
+        let guard = |a: &str| {
+            sent.lock().unwrap().push(a.to_string());
+            true
+        };
+        let RunLookup::Read { id, text, archived_at } = look(&l, &policy, &cfg, ASKED, &guard) else { panic!("no copy") };
+        assert_eq!(*sent.lock().unwrap(), [ASKED, ASKED], "the guard is asked before each request, about the exact address sent");
+        assert_eq!(archived_at, "2015-01-02T00:01:31Z");
+        assert!(text.contains("Archived copy from 2015-01-02") && text.contains("harbour wall"), "{text}");
+        let paths = seen.lock().unwrap().clone();
+        assert!(paths[0].starts_with("/wayback/available?url=https%3A%2F%2Fold.example.org%2Fharbour") && !paths[0].contains('&'), "{paths:?}");
+        assert!(paths[1..].iter().all(|p| p == "/web/20150102000131id_/https://old.example.org/harbour"), "{paths:?}");
+        let m = l.read_meta(&id).unwrap();
+        assert_eq!((m["archived_copy"]["live_url"].clone(), m["origin"].clone()), (json!(ASKED), json!("example.org")), "{m}");
+    }
+
+    /// A9: an answer about another address is dropped as `archive_mismatch`, and the copy is never read.
+    #[test]
+    fn an_answer_about_another_address_is_a_mismatch_and_reads_nothing() {
+        fn other(path: &str) -> String {
+            if path.starts_with("/wayback/available") { answer_for("https://old.example.org/elsewhere") } else { ok("text/html", PAGE) }
+        }
+        let (seen, policy, cfg) = serve(other);
+        let (_home, l) = lib();
+        assert_eq!(look(&l, &policy, &cfg, ASKED, &|_| true), RunLookup::Word("archive_mismatch"));
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    /// A9: an answer that echoes the address but names a capture of another page, or at another time, is a mismatch.
+    #[test]
+    fn a_capture_of_another_page_or_time_is_a_mismatch() {
+        fn other_page(path: &str) -> String {
+            if path.starts_with("/wayback/available") {
+                ok("application/json", r#"{"url":"https://old.example.org/harbour","archived_snapshots":{"closest":{"status":"200","available":true,"url":"http://web.archive.org/web/20150102000131/https://old.example.org/elsewhere","timestamp":"20150102000131"}}}"#)
+            } else {
+                ok("text/html", PAGE)
+            }
+        }
+        fn other_time(path: &str) -> String {
+            if path.starts_with("/wayback/available") {
+                ok("application/json", r#"{"url":"https://old.example.org/harbour","archived_snapshots":{"closest":{"status":"200","available":true,"url":"http://web.archive.org/web/20160101000000/https://old.example.org/harbour","timestamp":"20150102000131"}}}"#)
+            } else {
+                ok("text/html", PAGE)
+            }
+        }
+        for answer in [other_page as fn(&str) -> String, other_time] {
+            let (seen, policy, cfg) = serve(answer);
+            let (_home, l) = lib();
+            assert_eq!(look(&l, &policy, &cfg, ASKED, &|_| true), RunLookup::Word("archive_mismatch"));
+            assert_eq!(seen.lock().unwrap().len(), 1);
+        }
+    }
+
+    /// A9: a redirect on either leg, to the same host, is refused and not followed.
+    #[test]
+    fn a_redirect_on_either_leg_is_refused_and_not_followed() {
+        fn lookup_moves(path: &str) -> String {
+            if path.starts_with("/wayback/available") { moved("/wayback/available2") } else { ok("text/html", PAGE) }
+        }
+        fn copy_moves(path: &str) -> String {
+            if path.starts_with("/wayback/available") { answer_for(ASKED) } else { moved("/web/20160101000000id_/https://old.example.org/harbour") }
+        }
+        for (answer, requests) in [(lookup_moves as fn(&str) -> String, 1), (copy_moves, 2)] {
+            let (seen, policy, cfg) = serve(answer);
+            let (_home, l) = lib();
+            assert_eq!(look(&l, &policy, &cfg, ASKED, &|_| true), RunLookup::Word("archive_failed"));
+            assert_eq!(seen.lock().unwrap().len(), requests, "{:?}", seen.lock().unwrap());
+        }
+    }
+
+    /// A6: no copy is `archive_none`.
+    #[test]
+    fn no_copy_is_archive_none() {
+        fn none(_: &str) -> String {
+            ok("application/json", r#"{"url":"https://old.example.org/harbour","archived_snapshots":{}}"#)
+        }
+        let (_seen, policy, cfg) = serve(none);
+        let (_home, l) = lib();
+        assert_eq!(look(&l, &policy, &cfg, ASKED, &|_| true), RunLookup::Word("archive_none"));
+    }
+
+    /// A8: zero requests for an address with a query string or a user name, for a private or unreadable record of the page, with
+    /// the switch off, and when the guard says no; a guard that turns to no after the first request stops the second.
+    #[test]
+    fn nothing_is_sent_for_a_query_a_user_a_private_or_unreadable_record_the_switch_off_or_a_guard_that_says_no() {
+        let (seen, policy, cfg) = serve(matching);
+        let (home, l) = lib();
+        for url in ["https://old.example.org/harbour?id=7", "https://u@old.example.org/harbour"] {
+            assert_eq!(look(&l, &policy, &cfg, url, &|_| true), RunLookup::Word("archive_refused"), "{url}");
+        }
+        assert_eq!(look(&l, &policy, &ArchiveConfig { enabled: false, ..cfg.clone() }, ASKED, &|_| true), RunLookup::Word("archive_off"));
+        assert_eq!(look(&l, &policy, &cfg, ASKED, &|_| false), RunLookup::Word("archive_refused"));
+        let private = pointer_source(&l, home.path(), true);
+        let dir = l.source_dir(&crate::library::source_id(ASKED));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(l.source_dir(&private).join("meta.json"), dir.join("meta.json")).unwrap();
+        assert_eq!(look(&l, &policy, &cfg, ASKED, &|_| true), RunLookup::Word("archive_refused"), "a private record of the page");
+        std::fs::write(dir.join("meta.json"), "not json").unwrap();
+        assert_eq!(look(&l, &policy, &cfg, ASKED, &|_| true), RunLookup::Word("archive_refused"), "a record that cannot be read");
+        assert!(seen.lock().unwrap().is_empty(), "{:?}", seen.lock().unwrap());
+
+        let (seen, policy, cfg) = serve(matching);
+        let (_home, l) = lib();
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let once = |_: &str| calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+        assert_eq!(look(&l, &policy, &cfg, ASKED, &once), RunLookup::Word("archive_refused"));
+        assert_eq!(seen.lock().unwrap().len(), 1, "the mark set between the two requests stops the second");
     }
 }
