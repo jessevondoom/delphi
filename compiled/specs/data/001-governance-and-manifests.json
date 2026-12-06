@@ -222,7 +222,7 @@
       "level": 2,
       "line": 456,
       "number": null,
-      "title": "6F. Amendment 001-A7 (DRAFT, not approved): the messenger envelope names its Xenia tier"
+      "title": "6F. Amendment 001-A7 (approved 2026-12-06): the messenger envelope names its Xenia tier"
     },
     {
       "level": 3,
@@ -252,7 +252,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "396bb8b0532077257df67fd74698cb1abbc2ac184218dcd0241579613110641f"
+    "sha256": "81a0a83ea2a55c1450780c788facee5c16619038f62cb38853b197332fbe608c"
   },
   "source_status_at_hash": {
     "line": {
@@ -265,7 +265,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "396bb8b0532077257df67fd74698cb1abbc2ac184218dcd0241579613110641f",
+    "sha256": "81a0a83ea2a55c1450780c788facee5c16619038f62cb38853b197332fbe608c",
     "word": "approved"
   },
   "spec": {
@@ -280,10 +280,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2000,
+      "end": 2024,
       "end_line": 30,
       "line": 25,
-      "start": 1509
+      "start": 1533
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }

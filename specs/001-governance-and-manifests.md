@@ -19,7 +19,7 @@ tags: [spec]
 
 > **Amendment 001-A6 (§6E) is approved.** Approved by the operator on 2026-12-05 ("for 138b and 1015 follow the current recommendations"), with every open question decided as recommended (§6E.7). Its slices (§6E.9) may be claimed and built once this text is on `main`. The rest of this spec keeps its approval.
 
-> **Amendment 001-A7 (§6F) is a DRAFT, not approved.** It adds `xenia_tier: local` to the messenger envelope (§6E.2) and a pointer from §6E.5 to `specs/011` §13.3. Nothing in it may be built until the operator approves it.
+> **Amendment 001-A7 (§6F) is approved** (operator, 2026-12-06, in the words "approve and merge 1037, 1038, and 1039 when you're ready"). It adds `xenia_tier: local` to the messenger envelope (§6E.2) and a pointer from §6E.5 to `specs/011` §13.3.
 
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
@@ -453,9 +453,9 @@ Total: about 26-37 hours (OD-A6 was decided yes, so the 21-31 hour variant does 
 
 Nothing is built. The hours are estimates from the size of `handoff.rs`, `chat.rs` and the app's transcript view, not measured. Whether host models print the `relay` line reliably, and whether the orchestrator reliably names the source role when it passes on a worker's result, is unmeasured, as the `display` line's uptake was (062).
 
-## 6F. Amendment 001-A7 (DRAFT, not approved): the messenger envelope names its Xenia tier
+## 6F. Amendment 001-A7 (approved 2026-12-06): the messenger envelope names its Xenia tier
 
-**Status: DRAFT, for the operator's approval.** Not approved; nothing here may be built until the operator approves it. Drafted by a builder session on 2026-12-06 as follow-ups F1 and F4 (the 001 part) of amendment 011-A1 (`specs/011` §13.8), which the operator approved on 2026-12-06. The operator asked for it in a host session at about 02:55 on 2026-12-06, in the words "add the xenia follow-ups to tonight's build if you can" (relayed to the drafting session by the orchestrator of the operator's host session). No Council or Panel has read it. Spec 001 keeps its approval and §6E keeps its own; this section changes §6E.2's field list and adds one item to §6E.5, nothing else.
+**Status: approved.** `approved_by: operator (2026-12-06)  # on the operator's words, "approve and merge 1037, 1038, and 1039 when you're ready"`, recorded by the orchestrator session that holds the operator's turn, at the operator's direct confirmation ("yes") that it should record it. Drafted by a builder session on 2026-12-06 as follow-ups F1 and F4 (the 001 part) of amendment 011-A1 (`specs/011` §13.8), which the operator approved on 2026-12-06. The operator asked for it in a host session at about 02:55 on 2026-12-06, in the words "add the xenia follow-ups to tonight's build if you can" (relayed to the drafting session by the orchestrator of the operator's host session). No Council or Panel has read it. Spec 001 keeps its approval and §6E keeps its own; this section changes §6E.2's field list and adds one item to §6E.5, nothing else.
 
 **Why.** Spec 011 §13 gives Xenia two tiers, local (agent to agent on one machine) and federated (signed records between installs), and requires that a receiver never mistake one for the other (011 §13.4). The tier is set by code, never by text inside a message. For the local tier, that is one field in this spec's messenger envelope.
 
