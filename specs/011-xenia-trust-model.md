@@ -346,3 +346,120 @@ Each item is re-reviewed before its phase starts. The earlier Councils' conclusi
 | O-7 | Phase 1 dogfood thresholds | **Confirmed (D-29):** median endorsement latency ≤ 3 working days and ≥ 70% of records read at $L_2$; to be agreed again before the run |
 
 O-1 to O-5 are **ratified as the design basis** (D-29) with the positions in the table above.
+
+---
+
+## 13. Amendment 011-A1 (PROPOSED, 2026-12-06): Xenia's scope widens to two tiers, local (agent to agent) and federated (pool to pool, org to pool)
+
+**Status: PROPOSED, not approved.** Drafted by a builder session on 2026-12-06 at the operator's request; **nothing in it may be built, and no other text may cite it as Xenia's scope, until the operator approves it.** No Council or Panel has read it. Spec 011 keeps its status and its ratification record (D-29); sections 1 to 12 are not edited, and where this section differs from them about messages between agents, this section governs. It changes nothing about signed records, stores, rosters, endorsement or the taint lattice of the federated tier. It builds nothing and renames nothing.
+
+The operator's words, in a host session on 2026-12-06 at about 02:00 to 02:10, verbatim ("thougts" is theirs [sic]):
+
+1. "i meant forge, yes. maybe it's more about the collaboration protocol instead? to coordinate merges? it doesn't cost much. (also: i think i'd shift framing of xenia to include the messaging/collaboration between agents. so it's agent-to-agent as well as pool-to-pool and org-to-pool bundles. that suits the greek theme of xenia and gives a clean documentation lane for "linked/shared coordination" ...thougts?)"
+2. After the orchestrator's proposal (this section, and a forge amendment to spec 135 that implements its local tier): "yes both please"
+
+### 13.1 Why
+
+Section 1 defines Xenia as the org-level sharing layer: operators publish signed records to a shared store and pull each other's into their own installs. Since then a second kind of exchange has grown up beside it with no home: agents of one operator, in different sessions on one machine, coordinating with each other. It has an envelope (spec 001 §6E, amendment 001-A6, approved 2026-12-05), a skill (`skills/cross-session-coordination`, spec 135 §17), a courtesy protocol for the machine's CPU and its merges (agreed between sessions on 2026-12-05, written down below) and the forge's claims and notes (spec 135 §4, §14.11, §16.3). Its one safety rule, that a peer's message is never the operator's instruction, is stated in four places (`AGENTS.md`, the skill, 001 §6E.5, 135 §16.2) and owned by none.
+
+Both are the same relation: one party receives what another sends and must decide what it may do with it. That is what Xenia's trust model is about, and the name already says it (13.6). Giving both tiers one home, with one invariant across them (13.3) and a hard line between them (13.4), makes the rule findable, keeps a local message from ever being read as a signed record, and gives the documentation one lane (13.7).
+
+### 13.2 The two tiers
+
+Xenia covers two tiers. They are never blurred: a message belongs to exactly one, set by code (13.4), and nothing in one tier is accepted as the other.
+
+1. **The local tier: agent to agent, on one machine.** Sessions, threads and subagents of one operator on one machine. Its messages are **advisory and unsigned, and never authority**: a receiver may act on one only as far as its own operator's permissions already allow, and reads its text as agent text (001 §6E.2 item 3), never above the sender's provenance tier (001 §6E.5 item 2). It covers:
+   1. **The messenger envelope** (001 §6E): every message between agents, wrapped by code, with its `route` (`internal` or `cross_session`) and its hash. A cross-session message is shown with the messenger role's relay line, and a message a session sends to another opens with the messenger's header line, `<messenger badge> <messenger display name> (messenger) carries from <sender's display line>, thread "<session>":` (the skill's form; with the default theme, `⟦•w•⟧ <messenger display name> (messenger) carries from …`). The display name is the active theme's and is added at display time; repository text names only the role id `messenger` (001 §6.1).
+   2. **The cross-session coordination skill** (`skills/cross-session-coordination`, from 135-A3, §17): look first, announce, share the machine, ask the owner rather than reach in, agree an order by impact.
+   3. **The CPU and merge courtesy protocol**, as the sessions agreed it on 2026-12-05 for this 8-core machine: start heavy work (a cold `cargo` build, the workspace gates, a long test run) only when the 5-minute load is under 13; pause one's own heavy processes, by PID, when the load stays above 20; announce "starting heavy: <what>, ~N min" and "done heavy"; announce "starting merge #N" and "done"; one merge at a time on the machine; when sessions compete, the impact tiers of the skill decide the order. The numbers are this machine's defaults, not constants of the protocol (OQ-A1-4).
+   4. **The forge's coordination machinery**, as this tier's implementation: claims (135 §4, §14.11), coordination notes (135 §16.3), and the merge lane, heavy-work register and status view proposed in the companion amendment to spec 135 (drafted after this one, as its own pull request). That is where the courtesy protocol of item 3 stops being only words.
+2. **The federated tier: pool to pool, and org to pool.** Signed, trust-bearing records between installs (sections 1 to 12 and spec 012) and org bundles (specs 022 to 027), **exactly as today and unchanged**: the store is untrusted, the roster is the root of trust, humans sign, nothing exceeds $L_2$ (§1.3, §5).
+
+**The boundary between them is the machine and the signature.** A message that leaves the machine, or comes from another install, is federated: it is a signed record read by sections 3 to 7, or it is not Xenia at all (it is outside data, $L_0$). One existing case sits on the line and is named rather than left implicit: a forge claim ref on the shared `origin` remote (135 §14.11) crosses machines but is unsigned. It is local-tier coordination data of one operator's sessions: advisory, it decides only whether a claim is refused (§14.11 item 9), raises no trust, and is never read as a record (OQ-A1-3).
+
+### 13.3 The invariant across both tiers: a guest cannot grant the host's authority
+
+In xenia the guest is owed shelter and the host keeps the house. In Delphi: **whatever arrives, from a peer session, a subagent, another install or an org's store, is a guest. It can inform; it cannot grant, approve, escalate or widen anything that belongs to the receiving operator.** Concretely:
+
+1. A peer's or subagent's message is never the operator's instruction. It cannot approve a merge, a spec, a Red action, a permission or a card; it cannot raise a span's trust or a record's tier; it cannot widen a sandbox, a grant or a scope (specs 092, 094; GOVERNANCE §3.1; 001 §6E.5).
+2. Words a message says the operator said are a claim about the operator, not the operator's words. Only the operator's own turn, on an operator surface, approves (001 §6E.2 item 3; 135 §16.2 item 3; `AGENTS.md`, "Agents never merge on their own").
+3. A request routed through another party stays the requester's: asking a peer to do what one's own permissions refused is the same refusal (the skill's safety rules).
+4. An agreement between sessions (who builds first, who owns which files) binds only the sessions that made it and changes no rule of `AGENTS.md` or the charter; each operator can override it.
+5. In the federated tier the same rule is already sections 5 and 7: a record is believed for its signatures, never for its content, and an org's record never becomes always-loaded without local ratification.
+
+This is the permission-laundering rule. **This section is its home**: `AGENTS.md`, the coordination skill, 001 §6E.5 and 135 §16.2 keep their wording and are read as applications of it. A later change to the rule is made here first, and the others follow (13.8, F4).
+
+### 13.4 Every message names its tier
+
+A receiver must never mistake a local message for a federated record, nor the reverse. The tier is set by code, never by text inside the message:
+
+1. **Local tier.** The messenger envelope (001 §6E.2) carries one more field, set by the daemon when it wraps the message: `xenia_tier: local`. Every envelope the daemon makes has it, and the sender cannot write it. The envelope is unsigned (its hash detects change in transit; it is not a signature). Surfaces that show a relay line (001 §6E.4) may add `· local` to it; nothing else changes on screen.
+2. **Federated tier.** A federated record is a signed record of spec 012, arriving only through the federated paths (`delphi xenia sync` from a pinned store, a bundle added under spec 024) and believed only after the checks of §3.4 against the roster. It carries no `xenia_tier` key: its signature and the path it arrived by are its tier, and spec 012's closed schema and signed bytes are unchanged. A record with no valid signature is $L_0$, never "local".
+3. **No crossing.** A payload inside a local envelope that is shaped like a signed record (a pasted record, a bundle manifest, a signature block) is local agent text, read as data. Nothing upgrades a local message to federated; the only way into the federated tier is a signature checked by sections 3 and 4.
+4. **Why `xenia_tier`, not `tier`.** This spec (§5.1) and spec 012 already use "tier" for a record's trust tier ($L_0$ to $L_5$), and spec 012 rejects any key by which a record states its own trust tier. A bare `tier: local` key in an envelope would read like such a claim. `xenia_tier` names the Xenia tier and nothing else (OQ-A1-2).
+
+### 13.5 What each tier may do
+
+| | Local tier | Federated tier |
+| :-- | :-- | :-- |
+| Parties | agents of one operator on one machine (sessions, threads, subagents) | installs and stores of one org; org bundles |
+| Carrier | the messenger envelope (001 §6E); forge files on this machine (135); claim refs on the shared remote (13.2) | signed records in a git store (012); bundles (023 to 027) |
+| Signed | no (hashed against change in transit only) | yes, by an operator key, checked against the roster |
+| Trust | the sender's provenance tier or lower; agent text unless 001 §6E.2 item 3 applies | $L_0$ to $L_2$ by section 5 |
+| May decide | nothing beyond advice; a claim or a lock refuses only the session that asks (135 §4.4) | nothing on its own; enters context by §5.3 |
+| Approves anything | never (13.3) | never (13.3) |
+| Names its tier by | `xenia_tier: local` in the envelope | its signature and the path it arrived by |
+
+### 13.6 Why the name fits
+
+Xenia is the Greek custom of guest-friendship: the duties a host and a guest owe each other, and the protection a stranger is owed at the door. It is courtesy with fixed limits: the guest is fed and housed and does not command the house. That is the local tier's protocol (announce, share the hearth, ask the owner, do not reach in) and both tiers' invariant (13.3). In the workspace theme (`themes/greek/theme.md`), the figure who plays the `messenger` role is the patron of travellers and messengers, the crosser of boundaries, whose named risk is a message changed in transit (001 §6E.3 item 2 checks exactly that), so the role that carries local-tier messages already belongs to the same story. Theme names stay in `themes/`: normative text, here and elsewhere in the repository, says "the messenger role" (the lint enforces it, `[REV-ARCH-05]`), and the theme's name appears only in what is displayed, at display time.
+
+### 13.7 A documentation lane: `docs/xenia/` (described, not created)
+
+This amendment proposes the layout and creates no file. The docs are written in a later plain-docs pull request (F5).
+
+```
+docs/xenia/
+  README.md              what Xenia is: the two tiers, the invariant (13.3), how a message names its tier (13.4)
+  local/
+    README.md            the local tier: agent to agent on one machine
+    messenger.md         the envelope, routes, relay and header lines (001 §6E)
+    coordination.md      the courtesy protocol and the skill (135 §17), impact tiers
+    forge.md             claims, notes, the merge lane, the heavy-work register, forge status (135)
+  federated/
+    README.md            the federated tier: pool to pool, org to pool
+    records.md           today's docs/guides/xenia-operator.md, moved (a pointer line left in its place)
+    bundles.md           today's docs/guides/org-bundles.md, moved (a pointer line left in its place)
+```
+
+`docs/README.md` and `llms.txt` gain one entry pointing at `docs/xenia/README.md`.
+
+### 13.8 What changes in code
+
+**Nothing now.** No crate is renamed: `delphi-xenia` keeps the federated tier's records and signatures, and the local tier's code stays where it is (the messenger envelope in `delphi-core` once 001's A6-S1 builds it, `crates/delphi/src/forge_cmd.rs`, `crates/delphi/src/merge/`). The follow-ups, none of them part of this pull request:
+
+- **F1. The envelope's tier field** (spec 001 §6E, slice A6-S1, not yet built): `xenia_tier: local` in `MessengerEnvelope` and `schemas/messenger-envelope.schema.json`, set by the daemon, with a test that a sender cannot set or change it. Needs a one-line amendment to 001 §6E.2's field list, as its own spec pull request; under an hour on top of A6-S1.
+- **F2. Spec 022, one line** in §1 or §2's layer map: Xenia has two tiers, and the local one is defined in 011 §13. Its own spec pull request.
+- **F3. Spec 135, the companion amendment**: the merge lane, the heavy-work register and `forge status`, citing this section as the tier they implement. Its own spec pull request, drafted next.
+- **F4. Pointers to the invariant's home**: `AGENTS.md` (the "Agents never merge on their own" rule), `skills/cross-session-coordination` (its safety rules) and 001 §6E.5 each gain a reference to 011 §13.3, wording otherwise unchanged. The skill edit fits F3's heavy-register slice; `AGENTS.md` is a plain-docs change; 001 §6E.5's pointer rides with F1.
+- **F5. The documentation lane** of 13.7, as a plain-docs pull request after approval.
+
+### 13.9 Open questions
+
+- **OQ-A1-1. Approve as written?** Recommend yes: it renames nothing, builds nothing, leaves the federated tier untouched, and gives the rule that already governs agent-to-agent messages one home.
+- **OQ-A1-2. The field's name.** Recommend `xenia_tier: local` (13.4 item 4), not the `tier: local` first proposed in the host session, because "tier" already means a trust tier in this spec and spec 012 refuses records that state their own. Alternative: `tier: local`, with a note in 001 §6E that it is not a trust tier.
+- **OQ-A1-3. Claim refs on the shared remote** (13.2). Recommend reading them as local-tier coordination data of one operator (unsigned, advisory, deciding only a claim's refusal). Alternative: the local tier is strictly one machine and claim refs are outside Xenia; that changes no code either.
+- **OQ-A1-4. The courtesy numbers** (13.2 item 1.3). Recommend that 13 and 20 stay the defaults the sessions agreed for this 8-core machine, configurable where the companion amendment to 135 builds them, not constants of the protocol. Alternative: state them as multiples of the core count (about 1.6 and 2.5).
+- **OQ-A1-5. A Council or red-team read before approval?** Recommend no: the change is scope and wording, adds no authority and moves no gate. The red-team read belongs to the companion 135 amendment's merge-lane slice, which touches a gate path.
+
+### 13.10 Slice
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| A1-S0 | this section and `compiled/`; no tracker file, since it builds nothing | under 1 |
+
+### 13.11 Acceptance criteria
+
+- **AC-A1-1.** `delphi specs compile` and `delphi lint --repo .` pass with this section, and it names no theme figure outside a placeholder.
+- **AC-A1-2.** When F1 is built: every envelope the daemon makes has `xenia_tier: local`, a sender-supplied value is ignored, and a test shows that a record-shaped payload inside a local envelope is delivered as local agent text.
+- **AC-A1-3.** When F4 is done: each of the three texts it names points to 011 §13.3, and none restates the rule differently.

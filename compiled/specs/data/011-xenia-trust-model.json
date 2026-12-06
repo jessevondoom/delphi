@@ -241,12 +241,84 @@
       "line": 337,
       "number": "12",
       "title": "Open Decisions for the Operator"
+    },
+    {
+      "level": 2,
+      "line": 352,
+      "number": "13",
+      "title": "Amendment 011-A1 (PROPOSED, 2026-12-06): Xenia's scope widens to two tiers, local (agent to agent) and federated (pool to pool, org to pool)"
+    },
+    {
+      "level": 3,
+      "line": 361,
+      "number": "13.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 367,
+      "number": "13.2",
+      "title": "The two tiers"
+    },
+    {
+      "level": 3,
+      "line": 380,
+      "number": "13.3",
+      "title": "The invariant across both tiers: a guest cannot grant the host's authority"
+    },
+    {
+      "level": 3,
+      "line": 392,
+      "number": "13.4",
+      "title": "Every message names its tier"
+    },
+    {
+      "level": 3,
+      "line": 401,
+      "number": "13.5",
+      "title": "What each tier may do"
+    },
+    {
+      "level": 3,
+      "line": 413,
+      "number": "13.6",
+      "title": "Why the name fits"
+    },
+    {
+      "level": 3,
+      "line": 417,
+      "number": "13.7",
+      "title": "A documentation lane: `docs/xenia/` (described, not created)"
+    },
+    {
+      "level": 3,
+      "line": 437,
+      "number": "13.8",
+      "title": "What changes in code"
+    },
+    {
+      "level": 3,
+      "line": 447,
+      "number": "13.9",
+      "title": "Open questions"
+    },
+    {
+      "level": 3,
+      "line": 455,
+      "number": "13.10",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 461,
+      "number": "13.11",
+      "title": "Acceptance criteria"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/011-xenia-trust-model.md",
-    "sha256": "29fddeba0c3c98d1ce453f2019820c64baf72c5bc12a62d58ad95128a1209a21"
+    "sha256": "4ac73bb0afe04a1d73c53813425987abbc6f677eb37d49ebb010186c783c6151"
   },
   "source_status_at_hash": {
     "line": {
@@ -259,7 +331,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-24 (\"ratify all\"); whole document"
     },
-    "sha256": "29fddeba0c3c98d1ce453f2019820c64baf72c5bc12a62d58ad95128a1209a21",
+    "sha256": "4ac73bb0afe04a1d73c53813425987abbc6f677eb37d49ebb010186c783c6151",
     "word": "approved"
   },
   "spec": {
