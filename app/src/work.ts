@@ -2,6 +2,7 @@
 // made into rows. Pure: state in, rows out. Every string here came from the daemon or an agent, never from the operator: it is
 // shown as text and never sent anywhere. What a Stop sends is built from a task id the daemon made and nothing else. The composer's
 // part (slice D2) is the one exception: a turn's prompt is what the operator typed, sent as typed, to a role the daemon listed.
+import { sourceCardsOf } from './card.ts';
 import type { DaemonList } from './daemons.ts';
 import type { Conn, Envelope, OState, Tokens } from './types.ts';
 import { clock } from './view.ts';
@@ -37,6 +38,11 @@ export function cardsOf(list: unknown): CardRef[] {
     return typeof o.approval_id === 'string' && typeof o.task_id === 'string' ? [{ approval_id: o.approval_id, task_id: o.task_id }] : [];
   });
 }
+
+/** An open `source` card as the Work view lists it (spec 138b K1): its id and its ASCII host, from `sources.cards` as the card view
+ * checks it (`card.ts`, `sourceCardsOf`), so a card the view would refuse is not listed. */
+export type SourceRef = { id: string; host: string };
+export const sourceRefsOf = (reply: unknown): SourceRef[] => sourceCardsOf(reply).map((c) => ({ id: c.id, host: c.host }));
 
 const sum = (t?: Partial<Tokens>): number => (t ? (t.input ?? 0) + (t.cache_read ?? 0) + (t.cache_write ?? 0) + (t.output ?? 0) + (t.thinking ?? 0) : 0);
 

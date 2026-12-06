@@ -146,9 +146,11 @@ const codeOf = (c: string): string => `U+${(c.codePointAt(0) ?? 0).toString(16).
  * A field of a card, in pieces: runs of plain spaces of two or more (or any at the start or end) as `␠×N`, each line end as
  * `⏎`, each tab run as `⇥×N`, and every hidden character escaped; combining marks escaped when a character carries more than
  * [`MARKS_MAX`] or one encloses. With `letters`, every letter or digit outside ASCII is marked with its code point (the tool,
- * the pattern and the arguments: where `gіthub.com` must not pass for `github.com`). A single space between two words is a space.
+ * the pattern and the arguments: where `gіthub.com` must not pass for `github.com`). With `host` (a host's Unicode form, spec 138b
+ * K1), every code point outside ASCII is marked, punctuation too, so a look-alike dot (`U+FF0E`) is marked as a look-alike letter is.
+ * A single space between two words is a space.
  */
-export function visible(s: string, opts: { letters?: boolean } = {}): Piece[] {
+export function visible(s: string, opts: { letters?: boolean; host?: boolean } = {}): Piece[] {
   const out: Piece[] = [];
   const text = (x: string) => { const last = out[out.length - 1]; if (last && last.t === 'text') last.s += x; else out.push({ t: 'text', s: x }); };
   const esc = (c: string) => out.push({ t: 'esc', s: escaped(c), title: ESCAPED_TITLE });
@@ -175,6 +177,10 @@ export function visible(s: string, opts: { letters?: boolean } = {}): Piece[] {
       i++;
     } else if (CARD_HIDDEN.test(c)) {
       esc(c);
+      i++;
+    } else if (opts.host && c.codePointAt(0)! > 0x7f) {
+      // A host's Unicode form: every code point outside ASCII is marked, a combining mark too (`i` and U+0307 must not pass for `i`).
+      out.push({ t: 'letter', s: c, code: codeOf(c), title: `${codeOf(c)}: ${NOT_ASCII_LETTER.test(c) ? 'a letter or digit' : COMBINING.test(c) ? 'a combining mark' : 'a character'} that is not ASCII` });
       i++;
     } else if (COMBINING.test(c)) {
       // A run of combining marks on one character: kept when short and none encloses, escaped whole otherwise.

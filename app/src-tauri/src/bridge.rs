@@ -423,8 +423,8 @@ impl Bridge {
             return Err("this window is attached to that workspace: use Stop workspace".into());
         }
         let key = self.home_key().ok_or(NOT_PAIRED_TO_ASK)?;
-        let (mut c, grants) = Client::attach_app(&found.app_socket, &self.version, &key).map_err(|e| format!("that workspace's daemon did not take this app's key ({e})"))?;
-        if !grants.iter().any(|g| g == "control") {
+        let (mut c, hello) = Client::attach_app(&found.app_socket, &self.version, &key).map_err(|e| format!("that workspace's daemon did not take this app's key ({e})"))?;
+        if !hello.grants.iter().any(|g| g == "control") {
             return Err(format!("this app's key does not hold `control` there: `delphi app grant {} control` in a terminal gives it", key.name));
         }
         c.set_read_timeout(Some(CALL_TIMEOUT));
@@ -1222,8 +1222,9 @@ mod tests {
         // are the only methods here that are not reads.
         // Spec 143 §2.8 item 2 adds the four methods of the daemon's `jobs` grant, sent as requests are.
         // Spec 138a §2.3 (C1) adds the two methods of the daemon's `control` grant, sent as requests are, and §2.5 (D1) its other two.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::ALL.len()), (9, 11, 4, 4, 4, 1, 37));
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (23, 1, 2));
+        // Spec 138b K1 adds `sources.cards`, a paired-only read of the daemon's `read` grant, listed in its `SOURCE_READS`.
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::ALL.len()), (9, 11, 1, 4, 4, 4, 1, 38));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (24, 1, 2));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is
@@ -1274,6 +1275,10 @@ mod tests {
         let listed = grants.lines().find(|l| l.contains("pub const ENCYCLOPEDIA_READS")).and_then(|l| l.split_once('=')).map(|(_, r)| r.trim().trim_end_matches(';').to_string()).expect("the encyclopedia's list is where it was");
         let ours = format!("[{}]", Method::PAIRED_ONLY.iter().map(|m| format!("\"{}\"", m.name())).collect::<Vec<_>>().join(", "));
         assert_eq!(listed, ours);
+        let sources = grants.lines().find(|l| l.contains("pub const SOURCE_READS")).and_then(|l| l.split_once('=')).map(|(_, r)| r.trim().to_string()).expect("the source reads are where they were");
+        for m in Method::SOURCE_READS {
+            assert!(sources.contains(&format!("\"{}\"", m.name())) && m.paired_only() && !m.asks(), "{} is not one of the daemon's source reads", m.name());
+        }
     }
 
     /// Spec 117 §3 with spec 120: an encyclopedia read is sent on a connection that proved a paired key and on no other.

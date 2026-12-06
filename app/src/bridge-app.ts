@@ -27,6 +27,8 @@ export function appBridge(): Bridge {
     // Spec 138a §2.5 (D2): the claim of the driver seat, `take` only for "Take over"; the instance id and the hello are the bridge's (`src-tauri/src/bridge.rs`).
     drive: (take) => invoke<Conn>('drive', { take }).catch(said),
     approvals: () => invoke<unknown>('approvals').catch(said),
+    // Spec 138b K1: the open source cards, a paired read (`src-tauri/src/lib.rs`, `source_cards`).
+    sourceCards: () => invoke<unknown>('source_cards').catch(said),
     // Spec 138b P1: the owed list (`read`) and the private reads (`private`); the bridge names the daemon's method (`src-tauri/src/lib.rs`).
     owed: () => invoke<unknown>('owed').catch(said),
     // The mission is the one the window shows; the bridge checks its form and sends nothing else (`src-tauri/src/bridge.rs`, `mission_param`).
