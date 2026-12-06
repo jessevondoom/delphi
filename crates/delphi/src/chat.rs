@@ -76,6 +76,15 @@ pub enum Input {
     New,
     /// `/context [full]`: what the next task is told of this conversation (`session.context`); `full` adds the text itself.
     Context(bool),
+    /// `/settings [set <key> <value> | accept <n> | dismiss <n> | reset <role>]`: what each role starts on and what waits for a yes
+    /// (`settings.*`, the console's calls; `specs/146` §12.5 item 1).
+    Settings(Vec<String>),
+    /// `/pace [sprint | balanced | frugal]`: the daemon's pace (`settings.set {key: "pace"}`; §12.5 item 2).
+    Pace(Option<String>),
+    /// `/attest [<page-id> | y <claim-id> | n <claim-id>]`: the key-fact check of `delphi kb attest`, in process (§12.5 item 4).
+    Attest(Vec<String>),
+    /// `/validate [list | pass | ratify <n…> | discard <n…>] [project=<name>]`: research held back from the knowledge base (§12.5 item 5).
+    Validate(Vec<String>),
     Unknown(String),
 }
 
@@ -128,6 +137,10 @@ pub fn parse_input(line: &str) -> Input {
                 Some("full") => Input::Context(true),
                 Some(x) => Input::Unknown(format!("/context takes nothing or `full`, not `{}`", flat(x, 40))),
             },
+            "settings" => Input::Settings(rest.iter().map(|s| s.to_string()).collect()),
+            "pace" => Input::Pace(rest.first().map(|s| s.to_ascii_lowercase())),
+            "attest" => Input::Attest(rest.iter().map(|s| s.to_string()).collect()),
+            "validate" => Input::Validate(rest.iter().map(|s| s.to_string()).collect()),
             "decisions" => Input::Decisions(rest.iter().map(|s| s.to_string()).collect()),
             "timer" | "timers" => Input::Timer(rest.iter().map(|s| s.to_string()).collect()),
             "merge" => match rest.first() {
@@ -265,6 +278,10 @@ const CHAT_ONLY: &[(&str, &str)] = &[
     ("/reduce-motion", "accepted: nothing in delphi chat moves, so there is nothing to reduce"),
     ("/new", "start a new session: the team is no longer told this conversation, only a line about it (/clear does the same)"),
     ("/context", "[full] what the next task is told of this conversation; full adds the text itself"),
+    ("/settings", "[set <key> <value> | accept <n> | dismiss <n> | reset <role>] what each role starts on and what waits for your yes; change one"),
+    ("/pace", "[sprint | balanced | frugal] spread work for fastest progress or token efficiency; no model is lowered; resets when the daemon stops"),
+    ("/attest", "[<page-id> | y <claim-id> | n <claim-id>] the key facts taken from saved summaries: list them, then confirm or reject one"),
+    ("/validate", "[list | pass | ratify <n…> | discard <n…>] [project=<name>] research held back from the knowledge base"),
 ];
 
 /// Where each command of the full-screen console that `delphi chat` does not have is (`specs/146` §2.2 item 10, the rows of §5):
@@ -276,7 +293,6 @@ const NOT_IN_CHAT: &[(&str, &str)] = &[
     ("sources", "the app's Activity shows what each agent read and cited"),
     ("pin", "the mission notebook is not in the app yet (spec 138b); `delphi chat --full-screen` has it until the full-screen console is retired"),
     ("notes", "the mission notebook is not in the app yet (spec 138b); `delphi chat --full-screen` has it until the full-screen console is retired"),
-    ("attest", "`delphi chat --full-screen` until the app has it (spec 138b)"),
     ("save", "`delphi kb import <file | dir>` at a terminal"),
     ("xenia", "`delphi xenia` at a terminal"),
     ("org", "`delphi bundle` at a terminal"),
@@ -284,15 +300,12 @@ const NOT_IN_CHAT: &[(&str, &str)] = &[
     ("mouse", "delphi chat prints plain lines, so your terminal selects text itself"),
     ("pictures", "the app's reader draws pictures"),
     ("follow", "`delphi chat --full-screen` until the app's Council screen has it (spec 138b)"),
-    ("settings", "the app's Settings screen shows them; `delphi chat --full-screen` changes them until the app does (spec 138b)"),
     ("teach", "`delphi teach` at a terminal"),
     ("mcp", "`delphi mcp --check <host>` at a terminal"),
     ("resume-host", "`delphi chat --full-screen` until the app has it (spec 138b)"),
-    ("pace", "`delphi chat --full-screen` until the app's settings have it (spec 138b)"),
     ("retro", "`delphi retro` at a terminal"),
     ("projects", "the app's workspace switcher, or `delphi chat --workspace <name>`"),
     ("research", "the app's Knowledge screen, or `delphi research` at a terminal"),
-    ("validate", "`delphi validation` at a terminal"),
 ];
 
 /// Where a command of the full-screen console is, when `delphi chat` does not have it.
@@ -493,6 +506,324 @@ pub fn resolve_params(card: &Card, d: Decision) -> Value {
         _ => "deny",
     };
     json!({"approval_id": card.approval_id, "workspace": card.workspace, "payload_blake3": card.payload_blake3, "decision": decision})
+}
+
+// ── /settings, /pace, /attest, /validate (`specs/146` §12.5) ────────────────
+
+use crate::decisions::Rpc;
+
+const SETTINGS_USAGE: &str = "/settings · /settings accept <n> · /settings dismiss <n> · /settings set <role_tier.role | mission_budget_usd | pace | reduce_motion> <value> · /settings reset <role>";
+
+/// What a `/settings` line asks for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingsAct {
+    Show,
+    Set { key: String, value: String },
+    Accept(String),
+    Dismiss(String),
+    Reset(String),
+    Usage,
+}
+
+pub fn settings_act(args: &[String]) -> SettingsAct {
+    match (args.first().map(String::as_str), args.get(1)) {
+        (None, _) => SettingsAct::Show,
+        (Some("accept"), Some(id)) => SettingsAct::Accept(id.clone()),
+        (Some("dismiss"), Some(id)) => SettingsAct::Dismiss(id.clone()),
+        (Some("reset"), Some(role)) => SettingsAct::Reset(role.clone()),
+        (Some("set"), Some(key)) if args.len() >= 3 => SettingsAct::Set { key: key.clone(), value: args[2..].join(" ") },
+        _ => SettingsAct::Usage,
+    }
+}
+
+/// What `/settings` prints from `settings.get`, as the full-screen console's `renderSettings` does. A proposal's key, value and reason
+/// can be an agent's words, so each passes [`flat`] and cannot draw a prompt or a card.
+pub fn render_settings(v: &Value) -> String {
+    let s = |x: &Value| x.as_str().map(String::from).unwrap_or_else(|| if x.is_null() { String::new() } else { x.to_string() });
+    let mut out = String::from("what each role starts on (the shipped tier, then yours if you changed it):\n");
+    for r in v["roles"].as_array().into_iter().flatten() {
+        let (role, shipped) = (flat(&s(&r["role"]), 40), flat(&s(&r["shipped"]), 20));
+        out.push_str(&match r["override"].as_str() {
+            Some(o) => format!("  {role:<13} {shipped} → {}  (yours)\n", flat(o, 20)),
+            None => format!("  {role:<13} {shipped}\n"),
+        });
+    }
+    if let Some(cap) = v["budget"]["cap_usd"].as_f64() {
+        out.push_str(&format!("budget ceiling ${:.2} · spent ${:.4}\n", cap, v["budget"]["spent_usd"].as_f64().unwrap_or(0.0)));
+    }
+    out.push_str(&format!("pace {}  (/pace)\n", flat(v["pace"].as_str().unwrap_or("balanced"), 20)));
+    out.push_str(&format!("reduce motion {}\n", if v["reduce_motion"].as_bool().unwrap_or(false) { "on" } else { "off" }));
+    let pending = v["pending"].as_array().cloned().unwrap_or_default();
+    if !pending.is_empty() {
+        out.push_str("waiting for your yes:\n");
+        for p in &pending {
+            out.push_str(&format!(
+                "  {}  {} → {}   {}{}\n",
+                flat(s(&p["id"]).trim_start_matches("sg_"), 20),
+                flat(&s(&p["key"]), 60),
+                flat(&s(&p["value"]), 60),
+                flat(&s(&p["reason"]), 300),
+                if p["by"] == "usage" { "  (Delphi noticed)" } else { "" }
+            ));
+        }
+        out.push_str("  /settings accept <n> · /settings dismiss <n>\n");
+    }
+    out.push_str("change one: /settings set role_tier.architect frontier · /settings reset architect · or just ask, for example \"start the architect on frontier\".\n");
+    out
+}
+
+/// `/settings`: the console's calls, each with the mission (`specs/146` §12.1 item 2). A change is said once, from the daemon's
+/// `setting.changed` event, so nothing is printed here when one is made.
+pub fn settings_cmd(rpc: &mut dyn Rpc, mission: &str, args: &[String]) -> String {
+    let res = |r: Result<Value, ClientError>| match r {
+        Ok(_) => String::new(),
+        Err(e) => format!("{}\n", rpc_error(&e)),
+    };
+    match settings_act(args) {
+        SettingsAct::Show => match rpc.call("settings.get", json!({"mission_id": mission})) {
+            Ok(v) => render_settings(&v),
+            Err(e) => format!("{}\n", rpc_error(&e)),
+        },
+        SettingsAct::Set { key, value } => res(rpc.call("settings.set", json!({"mission_id": mission, "key": key, "value": value}))),
+        SettingsAct::Reset(role) => res(rpc.call("settings.set", json!({"mission_id": mission, "key": format!("role_tier.{role}"), "value": "default"}))),
+        SettingsAct::Accept(id) => res(rpc.call("settings.accept", json!({"mission_id": mission, "id": id}))),
+        SettingsAct::Dismiss(id) => match rpc.call("settings.dismiss", json!({"mission_id": mission, "id": id})) {
+            Ok(v) => format!("dismissed {}\n", flat(v["dismissed"].as_str().unwrap_or(&id), 40)),
+            Err(e) => format!("{}\n", rpc_error(&e)),
+        },
+        SettingsAct::Usage => format!("{SETTINGS_USAGE}\n"),
+    }
+}
+
+/// `/pace`: with no word, the pace and the three words; with one, `settings.set {key: "pace"}`, said once from the daemon's event.
+pub fn pace_cmd(rpc: &mut dyn Rpc, mission: &str, word: Option<&str>) -> String {
+    match word {
+        None => match rpc.call("settings.get", json!({"mission_id": mission})) {
+            Ok(v) => format!("pace: {} · /pace sprint (fastest progress) · /pace frugal (token efficiency) · /pace balanced\n", flat(v["pace"].as_str().unwrap_or("balanced"), 20)),
+            Err(e) => format!("{}\n", rpc_error(&e)),
+        },
+        Some(w) => match rpc.call("settings.set", json!({"mission_id": mission, "key": "pace", "value": w})) {
+            Ok(_) => String::new(),
+            Err(e) => format!("{}\n", rpc_error(&e)),
+        },
+    }
+}
+
+/// `/attest`: `delphi kb attest`'s key-fact check through the same library functions, in this process (no daemon method, no new
+/// process; `specs/146` §12.5 item 4). The card text passes [`flat`].
+pub fn attest_cmd(home: &Path, args: &[String]) -> String {
+    let lib = delphi_engine::library::Library::in_home(home);
+    match (args.first().map(String::as_str), args.get(1)) {
+        (Some("y" | "n"), Some(id)) => match delphi_engine::kb_extract::attest_answer(&lib, id, args[0] == "y") {
+            Ok(line) => format!("{}\n", flat(&line, 200)),
+            Err(e) => format!("{}\n", flat(&e, 300)),
+        },
+        (Some("y" | "n"), None) => "/attest y <claim-id> confirms one key fact, /attest n <claim-id> rejects it (/attest lists them)\n".into(),
+        (page, _) => delphi_engine::kb_extract::attest_list(&lib, page, &flat),
+    }
+}
+
+/// The last `/validate` list, so `ratify <n>` and `discard <n>` name an entry of it: the project it was for, and its entries (each
+/// with `done` once decided here).
+#[derive(Debug, Default)]
+pub struct HeldList {
+    project: Option<String>,
+    items: Vec<(Value, bool)>,
+}
+
+/// `/validate`: `pending.list`, `pending.pass`, `pending.ratify` and `pending.discard` with the entry's `rel`, as the full-screen
+/// console's `validate` does (`specs/146` §12.5 item 5; `specs/058` §14). A number not in the last list of the same project is refused.
+pub fn validate_cmd(rpc: &mut dyn Rpc, args: &[String], last: &mut HeldList) -> String {
+    let proj = args.iter().find_map(|a| a.strip_prefix("project=")).filter(|p| !p.is_empty()).map(String::from);
+    let rest: Vec<&str> = args.iter().map(String::as_str).filter(|a| !a.starts_with("project=")).collect();
+    let act = rest.first().copied().unwrap_or("list");
+    let where_ = proj.as_deref().map(|p| format!(" in project {}", flat(p, 60))).unwrap_or_default();
+    let with_project = |mut v: Value| {
+        if let Some(p) = &proj {
+            v["project"] = json!(p);
+        }
+        v
+    };
+    match act {
+        "list" => match rpc.call("pending.list", with_project(json!({}))) {
+            Ok(v) => {
+                *last = HeldList { project: proj.clone(), items: v["items"].as_array().cloned().unwrap_or_default().into_iter().map(|i| (i, false)).collect() };
+                if last.items.is_empty() {
+                    return format!("no held research{where_}. Pages from sources that are not trusted wait here instead of entering the knowledge base.\n");
+                }
+                let n = last.items.len();
+                let mut out = format!("{n} held entr{}{where_}. None is in the knowledge base until you ratify it.\n", if n == 1 { "y" } else { "ies" });
+                for (i, (p, _)) in last.items.iter().enumerate() {
+                    let class = p["class"].as_str().filter(|c| !c.is_empty()).unwrap_or("unclassed");
+                    out.push_str(&format!("{:>3}. [{}] {} · {}\n", i + 1, flat(class, 40), flat(p["title"].as_str().unwrap_or(""), 200), flat(p["url"].as_str().unwrap_or(""), 200)));
+                }
+                out.push_str(&format!("/validate ratify <n…> · {}add project=<name> for a project's own research\n", if proj.is_some() { "" } else { "discard <n…> · " }));
+                out
+            }
+            Err(e) => format!("{}\n", rpc_error(&e)),
+        },
+        "pass" => match rpc.call("pending.pass", with_project(json!({}))) {
+            Ok(v) => {
+                *last = HeldList::default();
+                let moved: Vec<String> = v["promoted"].as_array().into_iter().flatten().map(|r| flat(r.as_str().unwrap_or(""), 200)).collect();
+                if moved.is_empty() {
+                    format!("the validator pass found nothing{where_} whose source the list trusts; weak pages stay held until you ratify them\n")
+                } else {
+                    format!("the validator pass promoted {} page{}{where_} whose source the list now trusts (searchable, noted, not validated): {}\n", moved.len(), if moved.len() == 1 { "" } else { "s" }, moved.join(", "))
+                }
+            }
+            Err(e) => format!("{}\n", rpc_error(&e)),
+        },
+        "ratify" | "discard" => {
+            let nums: Vec<usize> = rest[1..].iter().filter_map(|a| a.parse::<usize>().ok()).collect();
+            if nums.is_empty() || nums.contains(&0) || nums.len() != rest.len() - 1 {
+                return format!("usage: /validate {act} <number…>\n");
+            }
+            if last.items.is_empty() || last.project != proj {
+                let list = proj.as_deref().map(|p| format!(" project={}", flat(p, 60))).unwrap_or_default();
+                return format!("run /validate{list} first to list held research (asked for #{})\n", nums.iter().map(usize::to_string).collect::<Vec<_>>().join(", #"));
+            }
+            let method = if act == "ratify" { "pending.ratify" } else { "pending.discard" };
+            let (mut done, mut failed) = (Vec::new(), Vec::new());
+            for n in nums {
+                let Some((p, decided)) = last.items.get(n - 1) else {
+                    failed.push(format!("no held entry #{n}"));
+                    continue;
+                };
+                if *decided {
+                    failed.push(format!("#{n}: already decided"));
+                    continue;
+                }
+                let rel = p["rel"].as_str().unwrap_or("").to_string();
+                match rpc.call(method, with_project(json!({"rel": rel}))) {
+                    Ok(_) => {
+                        last.items[n - 1].1 = true;
+                        done.push(flat(&rel, 200));
+                    }
+                    Err(e) => failed.push(format!("#{n}: {}", rpc_error(&e))),
+                }
+            }
+            let mut out = String::new();
+            if !done.is_empty() {
+                out.push_str(&format!("{} {}\n", if act == "ratify" { "ratified (now searchable, noted, not validated)" } else { "discarded" }, done.join(", ")));
+            }
+            for f in failed {
+                out.push_str(&format!("{f}\n"));
+            }
+            out
+        }
+        other => format!("unknown /validate action `{}` (list, pass, ratify, discard)\n", flat(other, 40)),
+    }
+}
+
+// ── one pipe rule for every act that widens (`specs/146` §12.5 items 6 and 7, AC-22) ──
+
+/// What the daemon says now, for the acts whose check needs it: the mission's budget ceiling (`budget.get`; C-B4) and, from
+/// `settings.get`, the pace and the proposals waiting as (id, key, value). `None` where it could not be read: the act is then refused.
+#[derive(Debug, Default, Clone)]
+pub struct Now {
+    pub cap_usd: Option<f64>,
+    pub pace: Option<String>,
+    pub proposals: Option<Vec<(String, String, String)>>,
+}
+
+/// Where an act refused here can be done.
+pub const ACT_AT_A_TERMINAL: &str = "run delphi chat at a terminal, or use the app";
+
+/// The settings move a `/settings` or `/pace` line makes, as (key, value), and whether it narrows (`settings_narrow::allowed`). `None`
+/// for a reading form or a usage line. A proposal not among those waiting is not known to narrow, so it does not.
+fn settings_move(input: &Input, now: &Now) -> Option<(String, bool)> {
+    let allowed = |key: &str, value: &str| delphi_core::settings_narrow::allowed(if key == "pace" { now.pace.as_deref() } else { None }, key, value);
+    match input {
+        Input::Pace(Some(w)) => Some((format!("/pace {}", flat(w, 20)), allowed("pace", w))),
+        Input::Settings(args) => match settings_act(args) {
+            SettingsAct::Set { key, value } => Some((format!("/settings set {}", flat(&key, 60)), allowed(&key, &value))),
+            SettingsAct::Reset(role) => Some((format!("/settings reset {}", flat(&role, 40)), allowed(&format!("role_tier.{role}"), "default"))),
+            SettingsAct::Accept(id) | SettingsAct::Dismiss(id) => {
+                let want = id.trim_start_matches("sg_");
+                let narrows = now.proposals.iter().flatten().find(|(i, _, _)| i.trim_start_matches("sg_") == want).is_some_and(|(_, k, v)| allowed(k, v));
+                Some((format!("/settings {} {}", args[0], flat(&id, 20)), narrows))
+            }
+            SettingsAct::Show | SettingsAct::Usage => None,
+        },
+        _ => None,
+    }
+}
+
+/// Which facts the check of `input` needs read first: (the budget ceiling, the settings).
+pub fn needs_now(input: &Input) -> (bool, bool) {
+    match input {
+        Input::Budget(Some(_)) => (true, false),
+        Input::Pace(Some(_)) => (false, true),
+        Input::Settings(args) => (false, match settings_act(args) {
+            SettingsAct::Accept(_) | SettingsAct::Dismiss(_) => true,
+            SettingsAct::Set { key, .. } => key == "pace",
+            _ => false,
+        }),
+        _ => (false, false),
+    }
+}
+
+/// The act `input` makes when it widens what the team may do or spend, named, and whether the agent-seat check covers it too
+/// (`specs/146` §12.5 item 7: `/attest` and `/validate` acts, and settings moves that do not narrow). `None`: a reading form, or an
+/// act that narrows, which is always sent.
+pub fn widening(input: &Input, now: &Now) -> Option<(String, bool)> {
+    let act = |s: &str| Some((s.to_string(), false));
+    match input {
+        Input::Budget(Some(usd)) => match now.cap_usd {
+            Some(cap) if *usd <= cap => None,
+            Some(_) => act("/budget above the current ceiling"),
+            None => act("/budget (the current ceiling could not be read)"),
+        },
+        Input::Permissions(Some(m)) if m != "revoke" => act("/permissions <mode>"),
+        Input::Ratify(args) if matches!(args.first().map(String::as_str), Some("apply" | "ratify")) => act("/ratify apply"),
+        Input::Unquarantine(_) => act("/unquarantine"),
+        Input::Solo(m) if !delphi_core::settings_narrow::allowed(None, "solo", m.as_deref().unwrap_or("")) => act(if m.is_none() { "a bare /solo" } else { "/solo off" }),
+        Input::Merge(_) => act("/merge"),
+        Input::Decisions(args) if args.first().map(String::as_str) == Some("ratify") => act("/decisions ratify"),
+        Input::Attest(args) if matches!(args.first().map(String::as_str), Some("y" | "n")) && args.len() > 1 => Some((format!("/attest {}", args[0]), true)),
+        Input::Validate(args) => {
+            let a = args.iter().map(String::as_str).find(|a| !a.starts_with("project=")).unwrap_or("list");
+            matches!(a, "pass" | "ratify" | "discard").then(|| (format!("/validate {a}"), true))
+        }
+        _ => settings_move(input, now).and_then(|(what, narrows)| (!narrows).then_some((what, true))),
+    }
+}
+
+/// Why `input` is not sent, or `None` when it is (`specs/146` §12.5 items 6 and 7). From a standard input that is not a terminal
+/// every act that widens is refused; inside an agent seat, the acts the seat check covers. Reading forms and narrowing acts are
+/// always sent. Hardening, not a boundary: a pseudo-terminal passes, and a command can unset the seat's variables.
+pub fn refusal(input: &Input, now: &Now, at_terminal: bool, in_agent_seat: bool) -> Option<String> {
+    let (what, seat_too) = widening(input, now)?;
+    if !at_terminal {
+        if matches!(input, Input::Solo(_)) {
+            return Some(format!("from a pipe, say /solo on ({what} would turn peer consultations back on); nothing was sent"));
+        }
+        return Some(format!("{what} is refused from a pipe (standard input is not a terminal): {ACT_AT_A_TERMINAL}; nothing was sent"));
+    }
+    if seat_too && in_agent_seat {
+        return Some(format!("{what} is refused: this delphi chat runs inside an agent seat, and the act is the operator's; nothing was sent"));
+    }
+    None
+}
+
+/// Read what the check of `input` needs (only reading methods are called), then decide (`refusal`).
+pub fn gate(rpc: &mut dyn Rpc, mission: &str, input: &Input, at_terminal: bool, in_agent_seat: bool) -> Option<String> {
+    if at_terminal && !in_agent_seat {
+        return None;
+    }
+    let (cap, settings) = needs_now(input);
+    let mut now = Now::default();
+    if cap {
+        now.cap_usd = rpc.call("budget.get", json!({"mission_id": mission})).ok().and_then(|b| b["cap_usd"].as_f64());
+    }
+    if settings {
+        if let Ok(v) = rpc.call("settings.get", json!({"mission_id": mission})) {
+            now.pace = v["pace"].as_str().map(String::from);
+            now.proposals = Some(v["pending"].as_array().into_iter().flatten().map(|p| (p["id"].as_str().unwrap_or("").to_string(), p["key"].as_str().unwrap_or("").to_string(), p["value"].as_str().unwrap_or("").to_string())).collect());
+        }
+    }
+    refusal(input, &now, at_terminal, in_agent_seat)
 }
 
 /// Streamed reply text, written at most once each 16 ms and only ever appended (`specs/146` §2.2 item 4, REVIEW `REV-TRAP-03`).
@@ -858,6 +1189,8 @@ impl Renderer {
             }
             "agent.block.complete" if p["block"]["type"] == "tool_call" => Some(format!("\n  → {}({})", p["block"]["name"].as_str().unwrap_or("?"), brief(&p["block"]["arguments"]))),
             "tool.result" if p["is_error"] == true => Some(format!("\n    ✗ {}", p["content"].as_str().unwrap_or("").lines().next().unwrap_or("").chars().take(120).collect::<String>())),
+            // A settings change is said once, from the daemon's own event, however it was asked for (`specs/146` AC-14).
+            "setting.changed" => Some(format!("\n  {}\n", flat(p["text"].as_str().map(String::from).unwrap_or_else(|| format!("{}: {} → {}", p["key"].as_str().unwrap_or("?"), p["old"].as_str().unwrap_or("?"), p["new"].as_str().unwrap_or("?"))).as_str(), 600))),
             "decision.provisional" => Some(format!("\n  decided provisionally ({}): {}: {}\n", p["outcome"].as_str().unwrap_or("?"), p["summary"].as_str().unwrap_or("?"), p["rationale"].as_str().unwrap_or(""))),
             "decision.deferred" => Some(format!("\n  ! the approver passed this to you ({}): {}\n", p["reason"].as_str().unwrap_or("no reason given"), p["summary"].as_str().unwrap_or("?"))),
             "decisions.review_requested" => Some(format!("\n  ! {} provisional decision(s) await your review before anything can merge: /decisions\n", p["count"].as_u64().unwrap_or(0))),
@@ -1388,7 +1721,11 @@ pub(crate) struct Session {
     pub(crate) mission_id: String,
     pub(crate) shared: Arc<Shared>,
     ws_dir: PathBuf,
+    /// The Delphi home: `/attest` reads the library there, as `delphi kb attest` does.
+    home: PathBuf,
     last_ratify: Vec<Value>,
+    /// The last `/validate` list, which `/validate ratify <n>` and `discard <n>` name entries of.
+    last_held: HeldList,
     /// When the line being handled was read from the terminal (the focus guard counts against it, not against when it is handled).
     pub(crate) line_read_at: Option<Instant>,
 }
@@ -1495,7 +1832,7 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
             say(&format!("{} proposal(s) await your ratification: /ratify\n", pending));
         }
     }
-    Ok(Session { cmd, mission_id, shared, ws_dir: ws_dir.to_path_buf(), last_ratify: Vec::new(), line_read_at: None })
+    Ok(Session { cmd, mission_id, shared, ws_dir: ws_dir.to_path_buf(), home: home.to_path_buf(), last_ratify: Vec::new(), last_held: HeldList::default(), line_read_at: None })
 }
 
 impl Session {
@@ -1536,7 +1873,17 @@ impl Session {
                 }
             }
         }
+        // From a pipe, an act that widens is refused and nothing is sent; inside an agent seat, the operator's acts of `specs/146`
+        // §12.5 item 7 are (both hardening, not a boundary).
+        if let Some(why) = gate(&mut self.cmd, &self.mission_id, &input, is_tty(), crate::xenia_terminal::inside_an_agent_seat()) {
+            self.shared.say(&format!("{why}\n"));
+            return true;
+        }
         match input {
+            Input::Settings(args) => self.shared.say(&settings_cmd(&mut self.cmd, &self.mission_id, &args)),
+            Input::Pace(word) => self.shared.say(&pace_cmd(&mut self.cmd, &self.mission_id, word.as_deref())),
+            Input::Attest(args) => self.shared.say(&attest_cmd(&self.home, &args)),
+            Input::Validate(args) => self.shared.say(&validate_cmd(&mut self.cmd, &args, &mut self.last_held)),
             Input::Empty => {}
             Input::Quit => return false,
             Input::Help => self.shared.say(&format!("{}\n", help())),
@@ -1560,9 +1907,10 @@ impl Session {
                 Err(e) => self.shared.say(&format!("{}\n", rpc_error(&e))),
             },
             Input::Solo(mode) => {
-                let payload = match mode.as_deref() {
-                    Some("on") => json!({"solo": true}),
-                    Some("off") => json!({"solo": false}),
+                // The words `settings_narrow::allowed` takes for "on" set it on, never flip it (the pipe rule lets them through).
+                let payload = match mode.as_deref().map(str::to_ascii_lowercase).as_deref() {
+                    Some("on" | "true") => json!({"solo": true}),
+                    Some("off" | "false") => json!({"solo": false}),
                     _ => json!({}),
                 };
                 match self.cmd.call("session.solo", payload) {
@@ -2765,5 +3113,282 @@ mod tests {
         let many: Vec<Value> = (0..30).map(|i| ev("task.created", "t", json!({"prompt": format!("p{i}")}))).collect();
         let h = render_history(&many, &names).unwrap();
         assert!(h.contains("(10 earlier line(s) not shown)") && !h.contains("› p9\n") && h.contains("› p29"), "{h}");
+    }
+
+    // ── 146-A1 slice A1-C3: /settings, /pace, /attest, /validate and the pipe rule ──
+
+    /// A daemon that records every call and answers the reading methods with what it was given.
+    #[derive(Default)]
+    struct Daemon {
+        calls: Vec<(String, Value)>,
+        settings: Value,
+        cap_usd: Option<f64>,
+        held: Value,
+    }
+
+    impl Rpc for Daemon {
+        fn call(&mut self, method: &str, params: Value) -> Result<Value, ClientError> {
+            self.calls.push((method.into(), params.clone()));
+            match method {
+                "settings.get" => Ok(self.settings.clone()),
+                "budget.get" => self.cap_usd.map(|c| json!({"cap_usd": c})).ok_or(ClientError::Closed),
+                "settings.dismiss" => Ok(json!({"dismissed": format!("sg_{}", params["id"].as_str().unwrap_or("").trim_start_matches("sg_"))})),
+                "pending.list" => Ok(json!({"items": self.held})),
+                "pending.pass" => Ok(json!({"promoted": ["knowledge/web/example.org/a.md"]})),
+                "pending.ratify" => Ok(json!({"ratified": format!("knowledge/web/{}", params["rel"].as_str().unwrap_or(""))})),
+                "pending.discard" => Ok(json!({"discarded": params["rel"]})),
+                _ => Ok(json!({})),
+            }
+        }
+    }
+
+    fn strings(words: &[&str]) -> Vec<String> {
+        words.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn settings_now() -> Value {
+        json!({"roles": [{"role": "architect", "shipped": "workhorse", "override": null}], "pending": [{"id": "sg_1", "key": "pace", "value": "frugal", "reason": "metered spend is high", "by": "usage"}, {"id": "sg_2", "key": "role_tier.architect", "value": "frontier", "reason": "asked", "by": "model"}], "budget": {"cap_usd": 5.0, "spent_usd": 0.1}, "reduce_motion": false, "pace": "balanced"})
+    }
+
+    #[test]
+    fn spec_146_ac_14_settings_and_pace_send_the_consoles_calls() {
+        let m = "m_1";
+        let table: Vec<(&str, &str, Value)> = vec![
+            ("/settings", "settings.get", json!({"mission_id": m})),
+            ("/settings set role_tier.architect frontier", "settings.set", json!({"mission_id": m, "key": "role_tier.architect", "value": "frontier"})),
+            ("/settings set mission_budget_usd 7.5", "settings.set", json!({"mission_id": m, "key": "mission_budget_usd", "value": "7.5"})),
+            ("/settings reset architect", "settings.set", json!({"mission_id": m, "key": "role_tier.architect", "value": "default"})),
+            ("/settings accept 1", "settings.accept", json!({"mission_id": m, "id": "1"})),
+            ("/settings dismiss sg_2", "settings.dismiss", json!({"mission_id": m, "id": "sg_2"})),
+            ("/pace", "settings.get", json!({"mission_id": m})),
+            ("/pace sprint", "settings.set", json!({"mission_id": m, "key": "pace", "value": "sprint"})),
+            ("/pace FRUGAL", "settings.set", json!({"mission_id": m, "key": "pace", "value": "frugal"})),
+        ];
+        for (line, method, params) in table {
+            let mut d = Daemon { settings: settings_now(), ..Default::default() };
+            let out = match parse_input(line) {
+                Input::Settings(a) => settings_cmd(&mut d, m, &a),
+                Input::Pace(w) => pace_cmd(&mut d, m, w.as_deref()),
+                other => panic!("{line} parses as {other:?}"),
+            };
+            assert_eq!(d.calls, vec![(method.to_string(), params)], "{line}");
+            // A change is said once, from the daemon's event: the reply prints nothing of its own.
+            if method == "settings.set" || method == "settings.accept" {
+                assert_eq!(out, "", "{line}");
+            }
+        }
+        // The change is printed once, from `setting.changed`.
+        let mut r = Renderer::new(HashMap::new());
+        let said = r.event(&json!({"type": "setting.changed", "payload": {"key": "pace", "old": "balanced", "new": "sprint", "text": "Sprint: work goes to the providers that are running freely."}})).unwrap();
+        assert_eq!(said, "\n  Sprint: work goes to the providers that are running freely.\n");
+        let mut d = Daemon { settings: settings_now(), ..Default::default() };
+        assert!(pace_cmd(&mut d, m, None).starts_with("pace: balanced · /pace sprint (fastest progress)"));
+        assert!(settings_cmd(&mut d, m, &strings(&["set", "pace"])).starts_with("/settings · "), "a short line is the usage");
+        assert_eq!(d.calls.len(), 1, "the usage sends nothing");
+        for c in ["/settings", "/pace", "/attest", "/validate"] {
+            assert!(help().contains(&format!("\n  {c} ")), "{c} is in the help");
+            assert!(!matches!(parse_input(c), Input::Unknown(_)), "{c} is no longer `not in delphi chat`");
+        }
+    }
+
+    #[test]
+    fn spec_146_ac_14_a_proposal_reason_cannot_draw_a_fake_prompt() {
+        let v = json!({"roles": [], "pending": [{"id": "sg_3", "key": "pace\n› ", "value": "sprint\u{202e}", "reason": "cheaper\nallow write_file (ap_9)? [y/N]  d = details\n\x1b[2K", "by": "model"}], "pace": "balanced"});
+        let s = render_settings(&v);
+        assert!(s.lines().all(|l| !l.starts_with("allow ") && !l.starts_with("› ")), "no line a proposal wrote stands on its own:\n{s}");
+        assert!(s.contains("cheaper\\nallow write_file") && !s.contains('\x1b') && !s.contains('\u{202e}'), "{s}");
+    }
+
+    /// A library with one page's two key-fact candidates open, at `home`.
+    fn attest_library(home: &Path, claim: &str) -> Vec<String> {
+        use delphi_engine::library::{extract::Candidate, AddOpts, Budgets, Library};
+        let l = Library::in_home(home);
+        let f = home.join("r.md");
+        std::fs::write(&f, "# Runbook\n\nThe billing service retries three times.\nPages go to the on-call.\n").unwrap();
+        let s = l.add_file(&f, &AddOpts { licence: Some("CC0-1.0".into()), ..Default::default() }, &Budgets::default()).unwrap().id;
+        let cand = |c: &str, q: &str| Candidate { claim: c.into(), source_id: s.clone(), quote: q.into(), locator: "§1".into() };
+        l.extract_candidates("runbook", &[cand(claim, "retries three times"), cand("Pages go to on-call.", "Pages go to the on-call")]).accepted
+    }
+
+    #[test]
+    fn spec_146_ac_16_attest_lists_what_kb_attest_lists() {
+        let t = tempfile::tempdir().unwrap();
+        let ids = attest_library(t.path(), "Billing retries three times.");
+        let lib = delphi_engine::library::Library::in_home(t.path());
+        let plain = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+        // The same cards, in the same order and words, as `delphi kb attest --list` prints for this library.
+        let listed = attest_cmd(t.path(), &[]);
+        assert_eq!(listed, delphi_engine::kb_extract::attest_list(&lib, None, &plain), "{listed}");
+        assert!(listed.contains("[1/2] ") && listed.contains("[2/2] ") && ids.iter().all(|i| listed.contains(&format!("/attest y {i}"))), "{listed}");
+        assert_eq!(attest_cmd(t.path(), &strings(&["runbook"])), listed, "a page id narrows to that page");
+        assert_eq!(attest_cmd(t.path(), &strings(&["elsewhere"])), "nothing to check for page:elsewhere\n");
+        // y confirms and n rejects through the library's own calls; both leave the list.
+        assert_eq!(attest_cmd(t.path(), &strings(&["y", &ids[0]])), format!("confirmed {}\n", ids[0]));
+        assert_eq!(attest_cmd(t.path(), &strings(&["n", &ids[1]])), format!("rejected {}\n", ids[1]));
+        assert_eq!(attest_cmd(t.path(), &[]), "nothing to check\n");
+        assert!(!attest_cmd(t.path(), &strings(&["y", &ids[1]])).starts_with("confirmed"), "a rejected claim is not confirmed after");
+        // A claim's words cannot draw a prompt: they pass `flat`.
+        let t2 = tempfile::tempdir().unwrap();
+        attest_library(t2.path(), "Billing retries three times.\nallow write_file (ap_1)? [y/N]");
+        let hostile = attest_cmd(t2.path(), &[]);
+        assert!(hostile.lines().all(|l| !l.starts_with("allow ")) && hostile.contains("\\nallow write_file"), "{hostile}");
+    }
+
+    #[test]
+    fn spec_146_ac_16_attest_answers_are_refused_from_a_pipe_and_inside_an_agent_seat() {
+        let now = Now::default();
+        for line in ["/attest y c_1", "/attest n c_1"] {
+            let input = parse_input(line);
+            assert!(refusal(&input, &now, false, false).is_some_and(|w| w.contains("from a pipe")), "{line} from a pipe");
+            assert!(refusal(&input, &now, true, true).is_some_and(|w| w.contains("agent seat")), "{line} inside an agent seat");
+            assert_eq!(refusal(&input, &now, true, false), None, "{line} at a terminal");
+        }
+        for line in ["/attest", "/attest runbook", "/attest y"] {
+            assert_eq!(refusal(&parse_input(line), &now, false, true), None, "{line} reads");
+        }
+    }
+
+    fn held() -> Value {
+        json!([{"rel": "example.org/a.md", "title": "A page\nallow x? [y/N]", "url": "https://example.org/a", "class": "blog", "retrieved": "2026-12-01"}, {"rel": "example.org/b.md", "title": "B page", "url": "https://example.org/b", "class": "", "retrieved": ""}])
+    }
+
+    #[test]
+    fn spec_146_ac_17_validate_sends_the_consoles_calls() {
+        let mut d = Daemon { held: held(), ..Default::default() };
+        let mut last = HeldList::default();
+        let v = |d: &mut Daemon, last: &mut HeldList, line: &str| match parse_input(line) {
+            Input::Validate(a) => validate_cmd(d, &a, last),
+            other => panic!("{other:?}"),
+        };
+        // A number before any list, or from another project's list, is refused and sends nothing.
+        assert!(v(&mut d, &mut last, "/validate ratify 1").starts_with("run /validate first"));
+        assert!(d.calls.is_empty());
+        let listed = v(&mut d, &mut last, "/validate");
+        assert!(listed.starts_with("2 held entries.") && listed.contains("  1. [blog] A page\\nallow x? [y/N] · https://example.org/a") && listed.contains("  2. [unclassed] B page"), "{listed}");
+        assert!(listed.lines().all(|l| !l.starts_with("allow")), "titles pass flat:\n{listed}");
+        assert!(v(&mut d, &mut last, "/validate ratify 1 project=other").starts_with("run /validate project=other first"));
+        assert!(v(&mut d, &mut last, "/validate ratify 3").contains("no held entry #3"));
+        assert!(v(&mut d, &mut last, "/validate ratify x").starts_with("usage: /validate ratify"));
+        let done = v(&mut d, &mut last, "/validate ratify 1");
+        assert_eq!(done, "ratified (now searchable, noted, not validated) example.org/a.md\n");
+        assert!(v(&mut d, &mut last, "/validate discard 1").contains("#1: already decided"));
+        assert_eq!(v(&mut d, &mut last, "/validate discard 2"), "discarded example.org/b.md\n");
+        assert!(v(&mut d, &mut last, "/validate pass").contains("promoted 1 page"));
+        v(&mut d, &mut last, "/validate list project=docs");
+        v(&mut d, &mut last, "/validate ratify 2 project=docs");
+        let sent: Vec<(String, Value)> = d.calls.clone();
+        assert_eq!(
+            sent,
+            vec![
+                ("pending.list".to_string(), json!({})),
+                ("pending.ratify".into(), json!({"rel": "example.org/a.md"})),
+                ("pending.discard".into(), json!({"rel": "example.org/b.md"})),
+                ("pending.pass".into(), json!({})),
+                ("pending.list".into(), json!({"project": "docs"})),
+                ("pending.ratify".into(), json!({"rel": "example.org/b.md", "project": "docs"})),
+            ]
+        );
+    }
+
+    #[test]
+    fn spec_146_ac_17_validate_acts_are_refused_inside_an_agent_seat() {
+        let now = Now::default();
+        for line in ["/validate pass", "/validate ratify 1", "/validate discard 2 project=docs", "/validate project=docs ratify 1"] {
+            let input = parse_input(line);
+            assert!(refusal(&input, &now, true, true).is_some_and(|w| w.contains("agent seat")), "{line} inside an agent seat");
+            assert!(refusal(&input, &now, false, false).is_some_and(|w| w.contains("from a pipe")), "{line} from a pipe");
+            assert_eq!(refusal(&input, &now, true, false), None, "{line} at a terminal");
+        }
+        for line in ["/validate", "/validate list", "/validate project=docs"] {
+            assert_eq!(refusal(&parse_input(line), &now, false, true), None, "{line} reads");
+        }
+        // The settings moves that do not narrow are refused inside an agent seat too; those that narrow are sent.
+        let now = Now { pace: Some("balanced".into()), proposals: Some(vec![("sg_1".into(), "pace".into(), "frugal".into())]), ..Default::default() };
+        assert!(refusal(&parse_input("/pace sprint"), &now, true, true).is_some());
+        assert!(refusal(&parse_input("/settings set role_tier.architect fast"), &now, true, true).is_some());
+        assert_eq!(refusal(&parse_input("/pace frugal"), &now, true, true), None);
+        assert_eq!(refusal(&parse_input("/settings accept 1"), &now, true, true), None);
+        // The seat check covers only those: an existing act is the pipe rule's alone.
+        assert_eq!(refusal(&parse_input("/permissions mission-auto"), &now, true, true), None);
+    }
+
+    #[test]
+    fn spec_146_ac_22_from_a_pipe_each_widening_act_is_refused_and_nothing_is_sent() {
+        const READING: [&str; 2] = ["budget.get", "settings.get"];
+        let refused = [
+            "/budget 9",
+            "/budget $5.01",
+            "/permissions mission-auto",
+            "/permissions accept-edits",
+            "/ratify apply 1",
+            "/ratify ratify 1",
+            "/unquarantine scout",
+            "/solo off",
+            "/solo",
+            "/merge t_0003",
+            "/decisions ratify dec_a",
+            "/decisions ratify all-routine",
+            "/pace sprint",
+            "/settings set pace sprint",
+            "/settings set role_tier.architect frontier",
+            "/settings set mission_budget_usd 9",
+            "/settings set solo off",
+            "/settings set anything else",
+            "/settings reset architect",
+            "/settings accept 2",
+            "/settings dismiss 2",
+            "/settings accept 9",
+            "/attest y c_1",
+            "/attest n c_1",
+            "/validate pass",
+            "/validate ratify 1",
+            "/validate discard 1",
+        ];
+        for line in refused {
+            let mut d = Daemon { settings: settings_now(), cap_usd: Some(5.0), ..Default::default() };
+            let why = gate(&mut d, "m_1", &parse_input(line), false, false).unwrap_or_else(|| panic!("{line} is sent from a pipe"));
+            assert!(!why.contains('\n') && why.contains("nothing was sent"), "{line}: one line: {why}");
+            assert!(d.calls.iter().all(|(m, _)| READING.contains(&m.as_str())), "{line}: only the facts were read: {:?}", d.calls);
+            // At a terminal (a pseudo-terminal included) all are sent, as before.
+            assert_eq!(gate(&mut d, "m_1", &parse_input(line), true, false), None, "{line} at a terminal");
+        }
+        let mut d = Daemon { settings: settings_now(), cap_usd: Some(5.0), ..Default::default() };
+        assert!(gate(&mut d, "m_1", &parse_input("/solo"), false, false).unwrap().starts_with("from a pipe, say /solo on"));
+        let sent = [
+            "/budget 4",
+            "/budget 5",
+            "/budget",
+            "/permissions",
+            "/permissions revoke",
+            "/ratify",
+            "/ratify show 1",
+            "/ratify reject 1",
+            "/quarantine scout",
+            "/solo on",
+            "/decisions",
+            "/decisions reject dec_a too risky",
+            "/pace",
+            "/pace frugal",
+            "/pace balanced",
+            "/settings",
+            "/settings set reduce_motion on",
+            "/settings set reduce_motion off",
+            "/settings set pace frugal",
+            "/settings accept 1",
+            "/settings dismiss sg_1",
+            "/attest",
+            "/validate",
+            "/usage",
+            "/context",
+        ];
+        for line in sent {
+            let mut d = Daemon { settings: settings_now(), cap_usd: Some(5.0), ..Default::default() };
+            assert_eq!(gate(&mut d, "m_1", &parse_input(line), false, false), None, "{line} is sent from a pipe");
+        }
+        // A ceiling that cannot be read refuses a piped /budget (C-B4); a pace that cannot be read leaves only frugal.
+        let mut down = Daemon::default();
+        assert!(gate(&mut down, "m_1", &parse_input("/budget 1"), false, false).is_some());
+        assert!(gate(&mut down, "m_1", &parse_input("/pace balanced"), false, false).is_some());
+        assert_eq!(gate(&mut down, "m_1", &parse_input("/pace frugal"), false, false), None);
     }
 }

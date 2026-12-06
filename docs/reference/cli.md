@@ -27,7 +27,9 @@ The line-mode terminal console, on today's mission or one you name.
       [--full-screen | --inline | --plain] [--no-mouse]
 ```
 
-Whole lines, no colour or animation; a card is answered inline, never from a pipe. /stop or Ctrl+C stops tasks.
+Whole lines, no colour or animation; a card is answered inline, never from a pipe.
+From a pipe, an act that widens (a higher budget, a permission mode, a ratification, a setting that
+does not narrow) is refused and nothing is sent. /stop or Ctrl+C stops tasks.
 
 ### `delphi run`
 

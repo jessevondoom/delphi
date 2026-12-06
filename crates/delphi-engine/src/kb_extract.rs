@@ -75,6 +75,46 @@ pub fn extract_cmd(home: &Path, ws: &Path, args: &[String]) -> i32 {
     0
 }
 
+/// The open key-fact cards for `page` (every page when `None`), as (source id, claim), sorted by source then claim id: the cards
+/// `delphi kb attest` shows, and `delphi chat`'s `/attest` (`specs/146` §12.5 item 4).
+pub fn open_attest_cards(lib: &Library, page: Option<&str>) -> Vec<(String, Value)> {
+    let mut cards: Vec<(String, Value)> = Vec::new();
+    for c in lib.claims() {
+        let Some(origin) = c["origin"].as_str().and_then(|o| o.strip_prefix("page:")) else { continue };
+        if page.is_some_and(|p| p != origin) {
+            continue;
+        }
+        if lib.open_candidates(origin).iter().any(|o| o["id"] == c["id"]) {
+            let source = c["anchors"][0]["source_id"].as_str().unwrap_or("?").to_string();
+            cards.push((source, c));
+        }
+    }
+    cards.sort_by(|a, b| a.0.cmp(&b.0).then(a.1["id"].as_str().cmp(&b.1["id"].as_str())));
+    cards
+}
+
+/// What `delphi kb attest --list [<page-id>]` prints, each claim's words and quote drawn through `flat` (the caller's: `delphi chat`'s
+/// escapes line breaks, so a claim cannot draw a fake prompt).
+pub fn attest_list(lib: &Library, page: Option<&str>, flat: &dyn Fn(&str, usize) -> String) -> String {
+    let cards = open_attest_cards(lib, page);
+    if cards.is_empty() {
+        return format!("nothing to check{}\n", page.map(|p| format!(" for page:{}", flat(p, 80))).unwrap_or_default());
+    }
+    let total = cards.len();
+    let mut out = String::new();
+    for (n, (_, c)) in cards.iter().enumerate() {
+        let a = &c["anchors"][0];
+        let id = flat(c["id"].as_str().unwrap_or(""), 80);
+        out.push_str(&format!("[{}/{}] {}\n  claim: {}\n  quote: \"{}\"\n  /attest y {} · /attest n {}\n", n + 1, total, id, flat(c["text"].as_str().unwrap_or(""), 300), flat(a["quote"].as_str().unwrap_or(""), 300), id, id));
+    }
+    out
+}
+
+/// `delphi kb attest --yes|--no <claim-id>`: confirm (`yes`) or reject one claim through the library; the line to say when it is done.
+pub fn attest_answer(lib: &Library, id: &str, yes: bool) -> Result<String, String> {
+    if yes { lib.attest_claim(id) } else { lib.reject_claim(id) }.map(|_| format!("{} {}", if yes { "confirmed" } else { "rejected" }, id))
+}
+
 /// One card per open candidate, grouped by source: `y` confirm, `n` reject, `s` skip, `q` stop. The daemon has already
 /// confirmed the quote is in the source, so the operator judges only meaning and truth.
 pub fn attest_cmd(home: &Path, args: &[String]) -> i32 {
@@ -82,10 +122,9 @@ pub fn attest_cmd(home: &Path, args: &[String]) -> i32 {
     // One answer without a keyboard loop, for the console: `--yes <claim-id>` or `--no <claim-id>`.
     for (flag, yes) in [("--yes", true), ("--no", false)] {
         if let Some(id) = args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)) {
-            let r = if yes { lib.attest_claim(id) } else { lib.reject_claim(id) };
-            return match r {
-                Ok(_) => {
-                    println!("{} {}", if yes { "confirmed" } else { "rejected" }, id);
+            return match attest_answer(&lib, id, yes) {
+                Ok(line) => {
+                    println!("{line}");
                     0
                 }
                 Err(e) => {
@@ -97,30 +136,16 @@ pub fn attest_cmd(home: &Path, args: &[String]) -> i32 {
     }
     let list_only = args.iter().any(|a| a == "--list");
     let page = args.iter().find(|a| !a.starts_with("--")).cloned();
-    let mut cards: Vec<(String, Value)> = Vec::new();
-    for c in lib.claims() {
-        let Some(origin) = c["origin"].as_str().and_then(|o| o.strip_prefix("page:")) else { continue };
-        if page.as_deref().is_some_and(|p| p != origin) {
-            continue;
-        }
-        if lib.open_candidates(origin).iter().any(|o| o["id"] == c["id"]) {
-            let source = c["anchors"][0]["source_id"].as_str().unwrap_or("?").to_string();
-            cards.push((source, c));
-        }
+    if list_only {
+        print!("{}", attest_list(&lib, page.as_deref(), &flat));
+        return 0;
     }
-    cards.sort_by(|a, b| a.0.cmp(&b.0).then(a.1["id"].as_str().cmp(&b.1["id"].as_str())));
+    let cards = open_attest_cards(&lib, page.as_deref());
     if cards.is_empty() {
         println!("nothing to check{}", page.map(|p| format!(" for page:{}", p)).unwrap_or_default());
         return 0;
     }
     let total = cards.len();
-    if list_only {
-        for (n, (_, c)) in cards.iter().enumerate() {
-            let a = &c["anchors"][0];
-            println!("[{}/{}] {}\n  claim: {}\n  quote: \"{}\"\n  /attest y {} · /attest n {}", n + 1, total, c["id"].as_str().unwrap_or(""), flat(c["text"].as_str().unwrap_or(""), 300), flat(a["quote"].as_str().unwrap_or(""), 300), c["id"].as_str().unwrap_or(""), c["id"].as_str().unwrap_or(""));
-        }
-        return 0;
-    }
     let (mut yes, mut no) = (0, 0);
     let mut last = String::new();
     let mut input = std::io::stdin().lock().lines();
