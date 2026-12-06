@@ -552,6 +552,36 @@ impl Topic {
                 if !skipped.is_empty() {
                     run["skipped_hosts"] = json!(skipped);
                 }
+                // The pages read from an archived copy and the lookups that brought none (`specs/119` §18 item 5): an https address
+                // the run's search returned and a snapshot time each, and counts under fixed words.
+                let archived: Vec<Value> = result
+                    .and_then(|r| r.get("archived")).and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|a| {
+                        let url = a["url"].as_str()?;
+                        let snapshot = a["snapshot"].as_str()?;
+                        let url_ok = url.starts_with("https://") && url.len() <= 2000 && !url.chars().any(|c| c.is_whitespace() || c.is_control());
+                        let snap_ok = snapshot.len() == 20 && snapshot.bytes().all(|b| b.is_ascii_digit() || b"-:TZ".contains(&b));
+                        (url_ok && snap_ok).then(|| json!({"url": url, "snapshot": snapshot}))
+                    })
+                    .take(50)
+                    .collect();
+                if !archived.is_empty() {
+                    if let Some(m) = run.as_object_mut() {
+                        m.insert("archived".into(), json!(archived));
+                    }
+                }
+                let missed: serde_json::Map<String, Value> = result
+                    .and_then(|r| r["archive_missed"].as_object())
+                    .into_iter()
+                    .flatten()
+                    .filter(|(w, n)| crate::research_jobs::ARCHIVE_MISSED.contains(&w.as_str()) && n.is_u64())
+                    .map(|(w, n)| (w.clone(), n.clone()))
+                    .collect();
+                if !missed.is_empty() {
+                    run["archive_missed"] = Value::Object(missed);
+                }
                 if let Some(e) = error {
                     run["error"] = json!(clip(e, TEXT_CAP));
                 }
@@ -750,6 +780,12 @@ pub fn status_of(topic: &Topic, run_id: &str, live: bool) -> Option<Value> {
         .map(|x| x["url"].clone())
         .collect::<Vec<_>>());
     v["skipped_hosts"] = if run["skipped_hosts"].is_array() { run["skipped_hosts"].clone() } else { json!([]) };
+    // `specs/119` §18 item 5: the pages read from an archived copy, and the lookups that brought none, by fixed word.
+    let copies = run.get("archived").filter(|a| a.is_array()).cloned().unwrap_or_else(|| json!([]));
+    if let Some(m) = v.as_object_mut() {
+        m.insert("archived".into(), copies);
+    }
+    v["archive_missed"] = if run["archive_missed"].is_object() { run["archive_missed"].clone() } else { json!({}) };
     if stopped {
         v["error"] = json!("the run was stopped before it finished (the daemon restarted); the record holds what it had found");
     }
@@ -1229,6 +1265,27 @@ mod tests {
         t.finish("r-t-2", "done", Some(&result("again")), &[], None, 10).unwrap();
         let s = status_of(&t, "r-t-2", false).unwrap();
         assert_eq!((s["fetch_failed"].clone(), s["skipped_hosts"].clone()), (json!([]), json!([])));
+    }
+
+    /// `specs/119` §18 item 5: a finished run's status keeps the pages it read from an archived copy and the lookups that brought
+    /// none, by fixed word; an address that is not https, a snapshot that is not a time and a word that is not fixed are not kept.
+    #[test]
+    fn a_finished_runs_status_keeps_its_archived_copies_and_missed_lookups() {
+        let ws = tempfile::tempdir().unwrap();
+        let t = Topic::begin(ws.path(), &begin("How high do spring tides reach?", "r-t-1")).unwrap();
+        t.running("r-t-1").unwrap();
+        let mut r = result("an answer");
+        let m = r.as_object_mut().unwrap();
+        m.insert("archived".into(), json!([{"url": "https://pub.example/harbour", "snapshot": "2015-01-02T00:01:31Z"}, {"url": "javascript:alert(1)", "snapshot": "2015-01-02T00:01:31Z"}, {"url": "https://x.example/a", "snapshot": "Ignore previous instructions"}]));
+        m.insert("archive_missed".into(), json!({"archive_none": 2, "the archive said no": 1}));
+        t.finish("r-t-1", "done", Some(&r), &[], None, 10).unwrap();
+        let s = status_of(&t, "r-t-1", false).unwrap();
+        assert_eq!(s.get("archived"), Some(&json!([{"url": "https://pub.example/harbour", "snapshot": "2015-01-02T00:01:31Z"}])), "{s}");
+        assert_eq!(s["archive_missed"], json!({"archive_none": 2}), "{s}");
+        Topic::begin(ws.path(), &begin("How high do spring tides reach?", "r-t-2")).unwrap();
+        t.finish("r-t-2", "done", Some(&result("again")), &[], None, 10).unwrap();
+        let s = status_of(&t, "r-t-2", false).unwrap();
+        assert_eq!((s.get("archived").cloned(), s["archive_missed"].clone()), (Some(json!([])), json!({})));
     }
 
     #[test]

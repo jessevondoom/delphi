@@ -68,7 +68,7 @@ pub use recheck::Recheck;
 pub mod archive;
 #[path = "library_private.rs"]
 pub mod private;
-pub use archive::{ArchiveConfig, ArchiveOutcome};
+pub use archive::{ArchiveConfig, ArchiveOutcome, RunLookup};
 
 const MIB: u64 = 1024 * 1024;
 

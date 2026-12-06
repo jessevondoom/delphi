@@ -403,8 +403,12 @@ providers = ["parallel"]   # parallel | brave | mojeek | searxng | kagi | google
 # A private source, a record that cannot be read, and an address that is not public send nothing. A copy adds no origin and no trusted
 # source to any claim; a claim resting on it reads "checked against an archived copy". `delphi sources archive <id | url>` does the same on
 # your say-so whether or not this is on. The endpoint must be https.
+# A research run also asks, once per address, when a page ITS SEARCH RETURNED is refused (401, 403, 429, a bot challenge) or gone (404, 410)
+# (specs/119 section 18): only the address is sent, never one with a query string or a user name, never under the private-read mark or
+# when it names a private identifier, and never following a redirect. Each lookup costs two steps; archive_per_run caps them (1-20).
 # archive_fallback = true
 # archive_endpoint = "https://archive.org/wayback/available"
+# archive_per_run = 3
 #
 # Citation chaining (specs/101 section 6). On by default (specs/119 section 14); citation_chaining = false turns it off. A research run
 # (a local one too: only public DOIs are sent) asks ONE citation index
