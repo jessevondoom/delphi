@@ -129,6 +129,9 @@ button.menu-row:hover, button.menu-row.on { background: var(--sel); }
 .src { font: 400 11px/1 var(--mono); color: var(--muted); border: 1px solid var(--line2); border-radius: 4px; padding: 3px 6px; }
 .time { font: 400 12px/1 var(--mono); color: var(--muted); }
 .said { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Spec 001 §6E.4: the relay line, then the relayed words set apart (indented and dimmed), plain text. */
+.relay-line { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.relayed { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; color: var(--text2); border-left: 2px solid var(--line); padding-left: 12px; margin-left: 4px; }
 .code { font: 400 12px/1.5 var(--mono); color: var(--text2); background: var(--inset); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; overflow-wrap: anywhere; }
 .chip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--note-bg); color: var(--note-fg); }
 .chip.line { background: transparent; border: 1px solid var(--line2); color: var(--text2); }
