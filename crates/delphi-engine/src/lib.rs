@@ -172,6 +172,7 @@ mod service_gates_tests;
 pub mod vecext;
 pub mod verify_source;
 pub mod mission;
+pub mod messenger_route;
 pub mod grades;
 pub mod models;
 pub mod calibration;
