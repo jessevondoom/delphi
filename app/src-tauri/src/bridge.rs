@@ -115,6 +115,17 @@ pub trait Sink: Send + Sync + 'static {
 
 /// What the window is told when it asks for something to be started without a paired key.
 pub const NOT_PAIRED_TO_ASK: &str = "asking from this window needs a paired key: run `delphi app` in a terminal once";
+/// How to give this key `private`, in words: its name only when it is of the daemon's form (`app-` and six hex digits), single-quoted;
+/// otherwise a placeholder and where to find the name. The name came from the daemon and is never put in a command unchecked.
+pub fn grant_private_words(name: &str) -> String {
+    let ok = name.len() == 10 && name.starts_with("app-") && name[4..].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    if ok {
+        format!("`delphi app grant '{name}' private` in a terminal gives it")
+    } else {
+        "`delphi app list` in a terminal names this key, and `delphi app grant <name> private` gives it".to_string()
+    }
+}
+
 /// What the window is told of a private read on a key without `private` (spec 138b §2.2 P1 item 6): what the grant is, then how to give it.
 pub const NO_PRIVATE: &str = "this app's key does not hold `private`, the grant for your private records (the project history, the mission notebook, and the bodies that can quote what you typed):";
 
@@ -420,7 +431,7 @@ impl Bridge {
         let conn = self.conn();
         match conn.paired {
             None => Err(NOT_PAIRED_TO_ASK.into()),
-            Some(name) if !conn.grants.iter().any(|g| g == "private") => Err(format!("{NO_PRIVATE} `delphi app grant {name} private` in a terminal gives it")),
+            Some(name) if !conn.grants.iter().any(|g| g == "private") => Err(format!("{NO_PRIVATE} {}", grant_private_words(&name))),
             Some(_) => self.call(method, json!({})),
         }
     }
@@ -1271,9 +1282,14 @@ mod tests {
         assert_eq!(bridge.call(Method::OwedList, json!({})).unwrap(), json!({"echo": "app.owed_list"}));
         for m in Method::PRIVATE {
             let said = bridge.private_read(m).unwrap_err();
-            assert!(said.starts_with(NO_PRIVATE) && said.ends_with(&format!("`delphi app grant {PAIRED_NAME} private` in a terminal gives it")), "{said}");
+            assert!(said.starts_with(NO_PRIVATE) && said.ends_with(&format!("`delphi app grant '{PAIRED_NAME}' private` in a terminal gives it")), "{said}");
         }
         assert!(bridge.private_read(Method::OwedList).is_err() && bridge.private_read(Method::ApprovalList).is_err(), "only the private reads go this way");
+        // A key name not of the daemon's form never reaches the command (red-team read of #1049).
+        for bad in ["app-0a1b2c; rm -rf ~", "$(id)", "app-0A1B2C", "app-0a1b2", "x'y"] {
+            let w = grant_private_words(bad);
+            assert!(!w.contains(bad) && w.contains("<name>"), "{w}");
+        }
         let sent = methods(&app.seen);
         assert!(sent.iter().any(|m| m == "app.owed_list") && !sent.iter().any(|m| m == "history.view" || m == "app.notes_get"), "{sent:?}");
         bridge.stop();

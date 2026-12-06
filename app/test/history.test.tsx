@@ -27,13 +27,18 @@ const records: HistoryView = {
 
 test('spec 138b AC-6 History without `private` says what the grant is and how to give it, and shows nothing else', () => {
   const html = renderToStaticMarkup(createElement(History, { bridge: app, conn: base }));
-  assert.ok(html.includes('`private` grant') && html.includes('delphi app grant app-0a1b2c private'), html);
+  assert.ok(html.includes('`private` grant') && html.includes('delphi app grant &#x27;app-0a1b2c&#x27; private'), html);
   assert.ok(!html.includes('Reading the history') && !html.includes('hr_'), 'nothing is read or drawn without the grant');
   // An older daemon has no `private` at all: update it. No key: pair first. Sample data: nothing to read.
   assert.match(privateWords({ ...held, methods: undefined }, 'app'), /must be updated/);
   assert.match(privateWords({ ...base, paired: null }, 'app'), /no paired key/);
   assert.match(privateWords(held, 'fixture'), /Sample data/);
   assert.equal(privateWords(held, 'app'), '');
+  // A key name not of the daemon's form is never put in the command (red-team read of #1049).
+  for (const bad of ['app-0a1b2c; rm -rf ~', '$(id)', "x'y", 'app-0A1B2C']) {
+    const w = privateWords({ ...base, paired: bad }, 'app');
+    assert.ok(!w.includes(bad) && w.includes('delphi app grant <name> private'), w);
+  }
 });
 
 test('spec 138b AC-6 History with `private` draws the records inert and offers no export, copy, pin or save', () => {
@@ -45,6 +50,9 @@ test('spec 138b AC-6 History with `private` draws the records inert and offers n
   assert.ok(!/export(Page)?\(|\bprint\(|clipboard|\bpin\b|\bsave\b|notes_pin|kb_save|\.request\(|\.answer\(/i.test(src.replace(/export (function|type)/g, '')), 'History holds no export, copy, pin or save');
   // The view reads once through the bridge's private read; the window never names the daemon's method.
   assert.ok(src.includes("bridge.privy('history')") && !src.includes('history.view'));
+  // A switch between workspaces clears what was shown before it reads again, and the read follows the workspace (red-team read of #1049).
+  assert.match(src, /useEffect\(\(\) => \{\s*setView\(null\);/);
+  assert.match(src, /\[bridge, blocked, conn\.connected, conn\.paired, where\]/);
 });
 
 test('spec 138b AC-6 with history off the view says so and nothing else', () => {

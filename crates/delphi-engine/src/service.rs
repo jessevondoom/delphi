@@ -12667,6 +12667,16 @@ mod tests {
         staged.task_id = Some("t_1".into());
         f.m.append(staged).await.unwrap();
         let _ = seed_decision(&f, "dec_a", true).await;
+        // A changed rules file waiting for /ratify, its text poisoned.
+        std::fs::write(f.root.join("workspaces/w/team/context/team-heuristics.md"), format!("---\nid: t\n---\n### [T-001] {MARK} rule\n- {MARK} be thorough\n")).unwrap();
+        // Rules waiting for /retro: agent-written text, rationale and target poisoned, one with a scope no list holds.
+        for scope in ["workspace", MARK] {
+            f.m.append(EventEnvelope::new(&f.m.id, "learn.proposed", json!({"op": "add", "scope": scope, "text": format!("{MARK} text for {scope}"), "rationale": format!("{MARK} why"), "target": format!("{MARK}-role"), "tier": "L3"}))).await.unwrap();
+        }
+        // The accept-all card over vetted claims whose text is poisoned.
+        let fx = crate::accept_all::tests::fixture_in(&f.engine.ws.home, &f.engine.ws.dir);
+        let _ = crate::accept_all::tests::vetted(&fx, "a", &format!("{MARK} the harbour closes at dusk."));
+        let _ = crate::accept_all::tests::vetted(&fx, "b", &format!("{MARK} the lamp is lit by hand."));
         // The operator's daily digest limit, so the digest offers its pick.
         f.engine.cfg.set(delphi_adapter::config::Config::parse(&format!("{}\n[memory]\ndigest_daily = 3\n", crate::testkit::CONFIG)).unwrap());
         let before = f.model.requests().len();
@@ -12684,6 +12694,17 @@ mod tests {
         assert!(items.iter().any(|i| i["kind"] == "digest" && i["label"] == "digest: staged note" && i["id"].as_str().unwrap().starts_with("digest:")), "the digest's pick: {got}");
         assert!(items.iter().any(|i| i["kind"] == "notes" && i["count"] == 1), "the staged notes: {got}");
         assert!(items.iter().any(|i| i["kind"] == "provisional" && i["id"] == "provisional:dec_a"), "the build's provisional decision: {got}");
+        assert!(items.iter().any(|i| i["kind"] == "proposal" && i["label"] == "proposal: changed" && i["id"].as_str().unwrap().ends_with("team-heuristics.md")), "the /ratify proposal: {got}");
+        let rules: Vec<&str> = items.iter().filter(|i| i["kind"] == "rule").map(|i| i["label"].as_str().unwrap()).collect();
+        // The proposal whose scope no list holds is either not live or listed without its scope: never with its words.
+        assert!(rules.contains(&"proposed rule (workspace)") && rules.iter().all(|l| ["proposed rule (workspace)", "proposed rule"].contains(l)), "{got}");
+        assert!(items.iter().any(|i| i["kind"] == "digest" && i["label"] == "digest: vetted claims to accept" && i["id"].as_str().unwrap().starts_with("accept-all-")), "the accept-all card: {got}");
+        // Every label is one of the daemon's fixed words.
+        for i in items {
+            let l = i["label"].as_str().unwrap();
+            let fixed = l.starts_with("decision: ") || l.starts_with("digest: ") || l.starts_with("proposal: ") || l.starts_with("proposed rule") || ["provisional decision of a build", "staged learn notes"].contains(&l);
+            assert!(fixed && l.chars().all(|c| c.is_ascii_lowercase() || " :()-".contains(c)), "{l}");
+        }
         for i in items {
             let keys: Vec<&str> = i.as_object().unwrap().keys().map(String::as_str).collect();
             assert_eq!(keys, ["age_secs", "at", "count", "id", "kind", "label"], "{i}");

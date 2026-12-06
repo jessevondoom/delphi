@@ -278,9 +278,9 @@ export function App() {
         ) : prefs.screen === 'agents' ? (
           <Team key={visit} bridge={bridge} info={info} light={light} />
         ) : prefs.screen === 'history' ? (
-          <History key={visit} bridge={bridge} conn={conn} />
+          <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
         ) : prefs.screen === 'notes' ? (
-          <Notes key={visit} bridge={bridge} conn={conn} />
+          <Notes key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
         ) : (
           <Settings bridge={bridge} info={info} conn={conn} prefs={prefs} update={update} />
         )}

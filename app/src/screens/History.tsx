@@ -62,18 +62,21 @@ export function HistoryBody({ view }: { view: HistoryView }) {
   );
 }
 
-export function History({ bridge, conn }: { bridge: Bridge | null; conn: Conn }) {
+/** `where`: the attached workspace (its daemon's hash), so a switch between workspaces clears what was shown and reads again. */
+export function History({ bridge, conn, where = '' }: { bridge: Bridge | null; conn: Conn; where?: string }) {
   const [view, setView] = useState<HistoryView | null>(null);
   const [said, setSaid] = useState('');
   const blocked = privateWords(conn, bridge?.kind ?? null);
-  // Read once when the view is shown, and again when the connection changes; never on a timer.
+  // Read once when the view is shown, and again when the connection, the key or the workspace changes; never on a timer. What was
+  // shown is cleared first, so another workspace's records are never drawn under this one.
   useEffect(() => {
+    setView(null);
+    setSaid('');
     if (!bridge || blocked) return;
     let gone = false;
-    setSaid('');
     bridge.privy('history').then((v) => { if (!gone) setView((v ?? {}) as HistoryView); }, (e: unknown) => { if (!gone) setSaid(escapeHidden(e instanceof Error ? e.message : String(e))); });
     return () => { gone = true; };
-  }, [bridge, blocked, conn.connected]);
+  }, [bridge, blocked, conn.connected, conn.paired, where]);
   return (
     <main className="main">
       <div className="stack" style={{ gap: 6 }}>

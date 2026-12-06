@@ -486,6 +486,16 @@ pub(crate) fn pair(client: &mut Client, exe: &Path, start: &dyn Fn(&Path, &str) 
 /// (`app.keys`' `offers`). The default is yes: Enter, `y` or `yes` gives it; `n` or `no` declines; anything else asks again, at most
 /// three times, and then declines. End of input declines. It is asked only where the daemon offers it ([`pair_to`]); nothing is given
 /// elsewhere. It is written to the terminal itself, never to the output bare `delphi` keeps to say why the app did not open.
+/// [`private_offer`] only at a terminal: without one (`terminal` false: standard input or output is not a terminal) nothing is read and
+/// `private` is not given. Every `delphi app` form already refuses without a terminal ([`gate`]); this holds the line here too.
+pub(crate) fn private_answer(terminal: bool, input: &mut dyn std::io::BufRead, out: &mut dyn std::io::Write) -> bool {
+    if !terminal {
+        let _ = writeln!(out, "`private` not given: this is not a terminal. `delphi app grant <name> private` gives it later.");
+        return false;
+    }
+    private_offer(input, out)
+}
+
 pub(crate) fn private_offer(input: &mut dyn std::io::BufRead, out: &mut dyn std::io::Write) -> bool {
     let _ = writeln!(out, "The app can also read your private records: the project history, the mission notebook, and later the bodies of decisions and handoffs, which can quote what you typed (grant `private`).");
     for _ in 0..3 {
@@ -743,8 +753,11 @@ fn start_app(home: &Path, ws_dir: &Path, ws_name: &str, out: &mut dyn std::io::W
         }
     };
     let daemon = [("DELPHI_EXE", daemon_exe.display().to_string()), ("DELPHI_HOME", home.display().to_string()), ("DELPHI_WORKSPACE", ws_name.to_string())];
-    // The `private` question goes to the terminal itself: bare `delphi` keeps `out` to itself (`open`).
-    let mut ask = || private_offer(&mut std::io::stdin().lock(), &mut std::io::stdout());
+    // The `private` question goes to the terminal itself: bare `delphi` keeps `out` to itself (`open`). Asked only when both standard
+    // input and output are a terminal; otherwise declined unasked, so piped input (`echo | delphi app`) can never give it.
+    // SAFETY: isatty has no preconditions.
+    let terminal = unsafe { libc::isatty(0) == 1 && libc::isatty(1) == 1 };
+    let mut ask = || private_answer(terminal, &mut std::io::stdin().lock(), &mut std::io::stdout());
     pair_to(&mut attached.client, &exe, &|exe, ticket| start_with_ticket(exe, ticket, &daemon), &mut ask, out, err)
 }
 
@@ -1194,6 +1207,21 @@ mod tests {
         assert!(said.contains("already holds a paired key"), "{said}");
         assert_eq!(grants, ["read", "request", "answer", "control"]);
         s.daemon.request_shutdown();
+    }
+
+    /// `specs/138b` OD-4 (red-team read of #1049): off a terminal the offer reads nothing and gives nothing, whatever is piped in; at a
+    /// terminal an empty line takes the default, and end of input declines.
+    #[test]
+    fn spec_138b_ac_1_private_is_never_given_from_input_that_is_not_a_terminal() {
+        for piped in ["", "\n", "y\n", "yes\n"] {
+            let mut input = std::io::Cursor::new(piped.as_bytes().to_vec());
+            let mut out = Vec::new();
+            assert!(!private_answer(false, &mut input, &mut out), "{piped:?}");
+            assert_eq!(input.position(), 0, "nothing was read");
+            assert!(String::from_utf8(out).unwrap().contains("not a terminal"));
+        }
+        assert!(private_answer(true, &mut std::io::Cursor::new(b"\n".to_vec()), &mut Vec::new()));
+        assert!(!private_answer(true, &mut std::io::Cursor::new(Vec::new()), &mut Vec::new()), "end of input declines");
     }
 
     /// §13.2 item 6: `grant <name> update --auto` records the standing authorization, `list` shows `update (auto)`, `--remove` ends it.

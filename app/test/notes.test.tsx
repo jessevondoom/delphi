@@ -17,7 +17,7 @@ const base: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: 
 
 test('spec 138b AC-6 the Notebook without `private` says what the grant is and how to give it, and shows nothing else', () => {
   const html = renderToStaticMarkup(createElement(Notes, { bridge: app, conn: base }));
-  assert.ok(html.includes('`private` grant') && html.includes('delphi app grant app-0a1b2c private'), html);
+  assert.ok(html.includes('`private` grant') && html.includes('delphi app grant &#x27;app-0a1b2c&#x27; private'), html);
   assert.ok(!html.includes('Reading the notebook'));
 });
 
@@ -33,5 +33,7 @@ test('spec 138b AC-6 the Notebook shows each entry with its attribution, taint a
   assert.ok(!/<button/.test(html), 'an entry carries no button');
   assert.ok(renderToStaticMarkup(createElement(NotesBody, { entries: [] })).includes('Nothing is pinned'));
   const src = readFileSync(new URL('../src/screens/Notes.tsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  assert.match(src, /useEffect\(\(\) => \{\s*setEntries\(null\);/);
+  assert.match(src, /\[bridge, blocked, conn\.connected, conn\.paired, where\]/);
   assert.ok(src.includes("bridge.privy('notes')") && !src.includes('app.notes_get') && !/notes_pin|kb_save|\.request\(|\.answer\(/.test(src));
 });

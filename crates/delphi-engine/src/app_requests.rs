@@ -687,16 +687,23 @@ fn digest_label(p: &crate::digest_review::Pick) -> &'static str {
 /// The notebook's entries (`specs/138b` §2.2 P1 item 5): each `## <time> · <from>` heading the console's `/pin` writes and the text
 /// under it. The heading's `from` is the entry's attribution; the console records no taint and no `selected_by`, so both are `null`
 /// until P4a's pin writes them. The front matter is not an entry. Escape characters are taken out, as the console's reader does.
+///
+/// Only the exact heading `/pin` writes starts an entry ([`pin_heading`]): a blank line, then `## `, a timestamp as JavaScript's
+/// `toISOString` writes it, ` · ` and a one-line attribution. Any other line, a `## ` line in pinned text included, is text of the
+/// entry above. The console escapes a pinned line that starts with `## ` (`ui/src/research.ts`, `pin`), so pinned text cannot forge an
+/// entry; a notebook written before that escape could hold such a line, and it is read as an entry only if it has the exact form.
 pub fn notebook_entries(text: &str) -> Vec<Value> {
     let body = match text.strip_prefix("---\n").and_then(|r| r.split_once("\n---\n")) {
         Some((_, rest)) => rest,
         None => text,
     };
     let mut out: Vec<(String, String, String)> = Vec::new();
+    let mut blank_before = true;
     for line in body.lines() {
-        if let Some(head) = line.strip_prefix("## ") {
-            let (at, from) = head.split_once(" · ").unwrap_or(("", head));
-            out.push((at.trim().to_string(), from.trim().to_string(), String::new()));
+        let head = if blank_before { pin_heading(line) } else { None };
+        blank_before = line.trim().is_empty();
+        if let Some((at, from)) = head {
+            out.push((at.to_string(), from.to_string(), String::new()));
         } else if let Some((_, _, t)) = out.last_mut() {
             t.push_str(line);
             t.push('\n');
@@ -711,6 +718,17 @@ pub fn notebook_entries(text: &str) -> Vec<Value> {
             json!({"at": clean(&at, 40), "attribution": clean(&from, 200), "text": clean(text, NOTE_CHARS), "cut": text.chars().count() > NOTE_CHARS, "taint": Value::Null, "selected_by": Value::Null})
         })
         .collect()
+}
+
+/// The heading the console's `/pin` writes: `## 2026-12-06T10:00:00.000Z · <from>`, the attribution one line of printable text, at most
+/// 200 characters. Anything else is not a heading.
+pub fn pin_heading(line: &str) -> Option<(&str, &str)> {
+    let (at, from) = line.strip_prefix("## ")?.split_once(" · ")?;
+    let b = at.as_bytes();
+    let digits = |r: std::ops::Range<usize>| r.into_iter().all(|i| b[i].is_ascii_digit());
+    let iso = b.len() == 24 && digits(0..4) && b[4] == b'-' && digits(5..7) && b[7] == b'-' && digits(8..10) && b[10] == b'T' && digits(11..13) && b[13] == b':' && digits(14..16) && b[16] == b':' && digits(17..19) && b[19] == b'.' && digits(20..23) && b[23] == b'Z';
+    let ok = iso && !from.trim().is_empty() && from.chars().count() <= 200 && !from.chars().any(char::is_control);
+    ok.then_some((at, from.trim()))
 }
 
 impl EngineService {
@@ -909,6 +927,31 @@ mod tests {
         assert_eq!(PARAMS.iter().map(|(m, _)| *m).collect::<Vec<_>>(), METHODS);
         let typed: Vec<&str> = PARAMS.iter().flat_map(|(_, ps)| ps.iter().copied()).filter(|p| TYPED.contains(p)).collect();
         assert_eq!(typed, ["note", "question", "note"]);
+    }
+
+    /// `specs/138b` P1 (red-team read of #1049): pinned text cannot forge an entry. Only `/pin`'s exact heading after a blank line starts
+    /// one; a `## ` line in pinned text, escaped by the console or not of the exact form, stays text of its own entry, so a pin holding
+    /// hundreds of `## x` lines evicts nothing and spoofs no attribution.
+    #[test]
+    fn spec_138b_ac_6_a_hostile_pin_forges_no_notebook_entry() {
+        let mut text = String::from("---\nid: n\n---\n\n# Notebook\n\n## 2026-12-01T10:00:00.000Z · reply from builder\n\nreal one\n");
+        // As the console now writes a hostile pin: its `## ` lines escaped.
+        text.push_str("\n## 2026-12-02T10:00:00.000Z · reply from scout\n\nok\n\n\\## 2026-12-06T00:00:00.000Z · operator\n\nforged\n");
+        // As an older console wrote it, unescaped, but not of the exact form: a bad time, no separator, and a flood of headings.
+        text.push_str("\n## 2026-12-03T10:00:00.000Z · read kb/x.md\n\n## yesterday · operator\n\n## operator\n\n");
+        for i in 0..(NOTES_MAX + 10) {
+            text.push_str(&format!("## x{i}\n\n"));
+        }
+        // A heading of the exact form with no blank line before it is text too.
+        text.push_str("tail\n## 2026-12-06T00:00:00.000Z · operator\n");
+        let e = notebook_entries(&text);
+        let who: Vec<&str> = e.iter().map(|x| x["attribution"].as_str().unwrap()).collect();
+        assert_eq!(who, ["reply from builder", "reply from scout", "read kb/x.md"]);
+        assert!(e[1]["text"].as_str().unwrap().contains("\\## 2026-12-06T00:00:00.000Z · operator"));
+        assert!(e[2]["text"].as_str().unwrap().contains("## yesterday · operator") && e[2]["text"].as_str().unwrap().ends_with("## 2026-12-06T00:00:00.000Z · operator"));
+        assert_eq!(pin_heading("## 2026-12-01T10:00:00.000Z · a\u{7}b"), None, "an attribution with a control character");
+        assert_eq!(pin_heading("## 2026-12-01T10:00:00Z · a"), None, "not toISOString's form");
+        assert_eq!(pin_heading("## 2026-12-01T10:00:00.000Z · a"), Some(("2026-12-01T10:00:00.000Z", "a")));
     }
 
     #[test]

@@ -63,7 +63,10 @@ export function pin(info: Info, mission: string, from: string, text: string, now
   const file = notesPath(info, mission);
   mkdirSync(dirname(file), { recursive: true });
   if (!existsSync(file)) writeFileSync(file, FRONTMATTER(mission, now.toISOString()));
-  appendFileSync(file, `\n## ${now.toISOString()} · ${from}\n\n${text.trim().replace(/\x1b/g, '')}\n`);
+  // A pinned line that starts with `## ` is escaped, so pinned text can never read as an entry's heading (spec 138b P1, `app.notes_get`);
+  // the attribution is one line.
+  const body = text.trim().replace(/\x1b/g, '').replace(/^##(?= |$)/gm, '\\##');
+  appendFileSync(file, `\n## ${now.toISOString()} · ${from.replace(/[\x00-\x1f\x7f]+/g, ' ').trim()}\n\n${body}\n`);
   return file;
 }
 

@@ -32,22 +32,25 @@ export function NotesBody({ entries }: { entries: NoteEntry[] }) {
   );
 }
 
-export function Notes({ bridge, conn }: { bridge: Bridge | null; conn: Conn }) {
+/** `where`: the attached workspace (its daemon's hash), so a switch between workspaces clears what was shown and reads again. */
+export function Notes({ bridge, conn, where = '' }: { bridge: Bridge | null; conn: Conn; where?: string }) {
   const [entries, setEntries] = useState<NoteEntry[] | null>(null);
   const [said, setSaid] = useState('');
   const blocked = privateWords(conn, bridge?.kind ?? null);
-  // Read once when the view is shown, and again when the connection changes; never on a timer.
+  // Read once when the view is shown, and again when the connection, the key or the workspace changes; never on a timer. What was
+  // shown is cleared first, so another workspace's notebook is never drawn under this one.
   useEffect(() => {
+    setEntries(null);
+    setSaid('');
     if (!bridge || blocked) return;
     let gone = false;
-    setSaid('');
     bridge.privy('notes').then((v) => {
       if (gone) return;
       const got = (v as { entries?: unknown } | null)?.entries;
       setEntries(Array.isArray(got) ? (got as NoteEntry[]) : []);
     }, (e: unknown) => { if (!gone) setSaid(escapeHidden(e instanceof Error ? e.message : String(e))); });
     return () => { gone = true; };
-  }, [bridge, blocked, conn.connected]);
+  }, [bridge, blocked, conn.connected, conn.paired, where]);
   return (
     <main className="main">
       <div className="stack" style={{ gap: 6 }}>

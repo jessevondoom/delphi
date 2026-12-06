@@ -69,6 +69,17 @@ export function owedWhere(row: OwedRow): { command: string | null; words: string
   }
 }
 
+/** A key's name as the daemon makes it: `app-` and six hex digits. */
+const KEY_NAME = /^app-[0-9a-f]{6}$/;
+
+/** The command that gives this key `private`: the key's name only when it is of the daemon's form, shell-quoted; otherwise a command
+ * with a placeholder and where to find the name. The name came from the daemon and is never put in a command unchecked. */
+export function grantPrivateCommand(name: string | null | undefined): string {
+  return name && KEY_NAME.test(name)
+    ? `\`delphi app grant ${shellQuote(name)} private\` in a terminal gives it.`
+    : '`delphi app list` in a terminal names this key, and `delphi app grant <name> private` gives it.';
+}
+
 /** Whether the window's key holds `private` (spec 138b §3). */
 export const holdsPrivate = (conn: Conn): boolean => !!conn.paired && (conn.grants ?? []).includes('private');
 
@@ -83,7 +94,7 @@ export function privateWords(conn: Conn, kind: 'fixture' | 'app' | null): string
   if (!conn.paired) return 'This window only reads what any paired key may: it has no paired key. `delphi app` in a terminal pairs it.';
   if (daemonLacks(conn, 'notes.get', 'private')) return 'This daemon must be updated for this: `delphi update`, then restart it.';
   if (!holdsPrivate(conn)) {
-    return `Your project history and the mission notebook are private records: this app reads them only with the \`private\` grant, which this key does not hold. \`delphi app grant ${conn.paired} private\` in a terminal gives it.`;
+    return `Your project history and the mission notebook are private records: this app reads them only with the \`private\` grant, which this key does not hold. ${grantPrivateCommand(conn.paired)}`;
   }
   return '';
 }
