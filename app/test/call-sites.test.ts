@@ -114,3 +114,26 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
     assert.ok(!answers.includes(r) && !controls.includes(r) && !drives.includes(r), `${r} sends an answer or a control`);
   }
 });
+
+test('spec 138b K1b a source card\'s claims are read from the claims view alone, with no answer, nonce or guard', () => {
+  const all = files(SRC);
+  const reads = all.filter((f) => /\.\s*sourceClaims\s*!?\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]source_claims['"`]/.test(f.text)).map((f) => f.name);
+  assert.deepEqual(reads.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Card.tsx']);
+  assert.ok(all.every((f) => !/['"`]sources\.claims['"`]/.test(f.text)), 'the daemon\'s method is named by the bridge alone');
+  const card = all.find((f) => f.name === 'screens/Card.tsx')!.text;
+  const view = card.slice(card.indexOf('export function SourceClaimsBody'));
+  assert.ok(view.length > 500, 'the claims view was found');
+  assert.ok(!/\.\s*(answer|nonce|guardRearm|request)\s*\(|ClickGuard|NonceQueue/.test(view), 'the claims view acts on nothing: a read');
+  assert.equal([...view.matchAll(/\.sourceClaims\(/g)].length, 2, 'the first page and "Load more"');
+  // An address opens only through the bridge's `open_url`, and only one `claimsOf` kept as a web address.
+  assert.match(view, /onOpen\(c\.url!\)/);
+  assert.match(view, /const open = bridge\?\.openUrl;/);
+  // A workspace switch clears what was shown before it reads again, and a reply from before the switch is dropped (the lesson of
+  // P1's red-team read): the view follows the attached workspace, and the card view that holds it is keyed on it.
+  assert.match(view, /useEffect\(\(\) => \{\s*const g = \+\+gen\.current;\s*setView\(null\);\s*setNotice\(null\);/);
+  assert.match(view, /\}, \[bridge, host, where, connected, paired\]\);/);
+  assert.equal([...view.matchAll(/if \(gen\.current !== g\) return;/g)].length, 4, 'every reply checks it is still for this view');
+  assert.match(card, /useEffect\(\(\) => \{ setClaims\(false\); \}, \[where\]\);/);
+  const app = all.find((f) => f.name === 'App.tsx')!.text;
+  assert.match(app, /<SourceCardView key=\{`\$\{card\}:\$\{list\?\.current \?\? ''\}`\}[^>]*where=\{list\?\.current \?\? ''\}/);
+});

@@ -266,7 +266,7 @@ export function App() {
             <div className="empty">{conn.detail}. Start Delphi in a terminal with <span className="mono">delphi chat</span>, and this window attaches by itself. Without a key paired from a terminal it only reads.</div>
           </main>
         ) : card?.startsWith('raised:') ? (
-          <SourceCardView key={card} bridge={bridge} conn={conn} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setCard(null); refreshCards.current(); }} />
+          <SourceCardView key={`${card}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={card} where={list?.current ?? ''} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setCard(null); refreshCards.current(); }} />
         ) : card ? (
           <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
         ) : prefs.screen === 'activity' ? (

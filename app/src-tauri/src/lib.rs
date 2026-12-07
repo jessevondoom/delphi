@@ -143,6 +143,16 @@ fn source_cards(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
     bridge.call(Method::SourcesCards, json!({}))
 }
 
+/// `sources.claims {host, cursor?}` (spec 098 §20.11 F1, spec 138b K1b): the claims that cite an open source card's exact host, a page at
+/// a time, marked untrusted; the window draws them inert in a view of their own. A read of the `read` grant, sent only on a connection
+/// that proved a paired key, with the host and the cursor checked for shape first (`bridge::claims_params`). No bound act, no nonce; it
+/// writes nothing, and no `source_url` is fetched.
+#[tauri::command(async)]
+fn source_claims(bridge: State<'_, Arc<Bridge>>, host: String, cursor: Option<String>) -> Result<Value, String> {
+    let params = bridge::claims_params(&host, cursor.as_deref())?;
+    bridge.call(Method::SourcesClaims, params)
+}
+
 /// The nonce for an item when the window draws it (spec 138b §2.5 H2 item 1). The main window only.
 #[tauri::command(async)]
 fn nonce(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, item: Option<Value>) -> Result<String, String> {
@@ -553,7 +563,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, owed, private_read, answer, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, owed, private_read, answer, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

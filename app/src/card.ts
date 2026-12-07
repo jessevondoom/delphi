@@ -5,6 +5,7 @@
 // covers, the deadline, why it was raised, and for "Allow similar" the pattern the daemon built. The agent's own summary is drawn
 // under that, as quoted text labelled "agent's description". An answer is the card's ids, one of the console's four answers, and
 // for a denial what the operator typed; never a pattern, never any text of the card.
+import { escapeHidden } from './inert.ts';
 import { typedLine } from './requests.ts';
 import type { Conn, Envelope, OState } from './types.ts';
 
@@ -402,6 +403,76 @@ export function sourceRefusedOf(e: unknown): SourceOutcome {
   if (SOURCE_REFUSALS.shape.test(text)) return { kind: 'refused', words: 'Refused: this card does not take that answer.' };
   return refusedOf(e);
 }
+
+// ── Spec 138b §14.2 K1b: a source card's claims ("Show claims"). ────────────────────────────────────────────────────────────────
+//
+// `sources.claims {host, cursor?}` (spec 098 §20.11 F1) lists the claims that cite an open card's exact host, newest first, at most 50 a
+// page, each claim's text cut at 600 characters and the whole reply marked untrusted. They are drawn in a view of their own, never on
+// the card or in its confirmation, as text: every string is escaped again here (`escapeHidden`), whatever the bridge did. Nothing on
+// this view is bound: it is a read, with no nonce.
+
+/** The derived statuses of a claim (spec 098 §7.6 ladder; `delphi_core::knowledge_status::Status::as_str`): a closed list. */
+export const CLAIM_STATUSES = ['noted', 'corroborated', 'substantiated', 'vetted', 'checking', 'validated', 'contested', 'disproved', 'retired'] as const;
+export type ClaimStatus = (typeof CLAIM_STATUSES)[number];
+/** The most claims a page holds, and the most characters of a claim's text, as the daemon cuts them; held to again here. */
+export const CLAIMS_PAGE_MAX = 50;
+export const CLAIM_TEXT_MAX = 600;
+/** The most claims the view keeps drawn, whatever the daemon's `total` says: past it "Load more" is not offered. */
+export const CLAIMS_SHOWN_MAX = 1_000;
+
+/** One claim as the view draws it. `url`: an address `open_url` takes; `urlText`: an address that is drawn as text only. */
+export type SourceClaim = { id: string; text: string; cut: boolean; status: ClaimStatus | null; url: string | null; urlText: string | null };
+/** One page of `sources.claims`. `total`: the daemon's count, `null` when it is not a whole number this window can show. */
+export type ClaimsPage = { host: string; claims: SourceClaim[]; total: number | null; next: string | null };
+
+/** An address the bridge's `open_url` opens (`lib.rs`, `web_address`): `http://` or `https://`, in lower case, a letter or digit
+ * after it, at most 2,048 characters, and no space, control or format character (a bidirectional mark), quote, backslash or angle
+ * bracket anywhere. Any other is
+ * drawn as text. */
+export function webLink(url: string): boolean {
+  return url.length <= 2048 && /^https?:\/\/[A-Za-z0-9]/.test(url) && !/[\s\p{Cc}\p{Cf}"'`\\<>]/u.test(url);
+}
+
+const CURSOR = /^c\d{1,9}$/;
+const cap = (s: string, n: number): [string, boolean] => { const c = Array.from(s); return c.length > n ? [c.slice(0, n).join(''), true] : [s, false]; };
+
+/** A page of `sources.claims` for `host`, or `null` when the reply is not of the daemon's shape: another host, not marked untrusted,
+ * or no list of claims. A claim with no id is left out; at most [`CLAIMS_PAGE_MAX`] are kept and each text is cut at
+ * [`CLAIM_TEXT_MAX`]. A `source_url` is kept as a link only when `open_url` would take it ([`webLink`]); any other address, and every
+ * `source_url_text`, is text. */
+export function claimsOf(reply: unknown, host: string): ClaimsPage | null {
+  const r = (reply ?? {}) as Record<string, unknown>;
+  if (r.host !== host || r.trust !== 'untrusted' || !Array.isArray(r.claims)) return null;
+  const claims = r.claims.slice(0, CLAIMS_PAGE_MAX).flatMap((x): SourceClaim[] => {
+    const c = (x ?? {}) as Record<string, unknown>;
+    const id = escapeHidden(str(c.id)).slice(0, 128);
+    if (!id) return [];
+    const [text, cut] = cap(escapeHidden(str(c.text)), CLAIM_TEXT_MAX);
+    const status = CLAIM_STATUSES.find((k) => k === c.status) ?? null;
+    const given = typeof c.source_url === 'string' ? c.source_url : null;
+    const url = given !== null && webLink(given) ? given : null;
+    const textual = [given !== null && url === null ? given : null, typeof c.source_url_text === 'string' ? c.source_url_text : null].find((v) => v) ?? null;
+    return [{ id, text, cut, status, url, urlText: textual === null ? null : cap(escapeHidden(textual), 2048)[0] }];
+  });
+  const total = typeof r.total === 'number' && Number.isSafeInteger(r.total) && r.total >= 0 ? r.total : null;
+  const next = typeof r.next_cursor === 'string' && CURSOR.test(r.next_cursor) ? r.next_cursor : null;
+  return { host, claims, total, next };
+}
+
+/** The daemon's refusal of a claims read once the card was answered (spec 098 §20.11 F1), matched whole: a host with no open card. */
+const CLAIMS_ANSWERED = /^this card was answered(?: or is not open)?; its claims are not shown here$/;
+
+/** A refused claims read, in words: the answered card as a plain notice in the app's words, anything else as the bridge said it. */
+export function claimsRefusedOf(e: unknown): { kind: 'answered' | 'refused'; words: string } {
+  const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
+  const text = raw.replace(/^the daemon refused \(-?\d+\): /, '');
+  if (CLAIMS_ANSWERED.test(text)) return { kind: 'answered', words: 'This card was answered, or is no longer open: its claims are not shown here.' };
+  if (/unknown method|no such method|is listed under no grant/.test(text)) return { kind: 'refused', words: 'This daemon cannot list a source card\'s claims: update it (`delphi update`, then restart it).' };
+  return { kind: 'refused', words: escapeHidden(raw) };
+}
+
+/** "the status ..." in the app's words; a status this app does not know is said so, never drawn from the daemon's text. */
+export const claimStatusWords = (s: ClaimStatus | null): string => s ?? 'a status this app does not know';
 
 /** Who answered a card elsewhere, from the event stream: the `by` of its `approval.resolved`, or `null` while it waits. */
 export function answeredElsewhere(events: Envelope[], id: string): { by: string; resolution: string } | null {

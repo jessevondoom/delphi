@@ -55,6 +55,10 @@ export interface Bridge {
   /** `sources.cards` (spec 138b K1): the open `source` cards, each with its host, its counts and the hash an answer binds. A read of
    * a paired key; the card view draws each hidden character as a mark of its own, as it does for `approvals`. Absent: no such read. */
   sourceCards?(): Promise<unknown>;
+  /** `sources.claims` (spec 138b K1b, spec 098 §20.11 F1): one page of the claims citing an open source card's exact `host`, from
+   * `cursor` (the `next_cursor` of an earlier page). A read of a paired key; the reply is marked untrusted and drawn inert, in a view
+   * of its own (`screens/Card.tsx`). The bridge checks the host's and the cursor's shape before it asks. Absent: no such read. */
+  sourceClaims?(host: string, cursor?: string | null): Promise<unknown>;
   /** `app.owed_list` (spec 138b §2.2 P1 item 1): what the operator owes besides the cards, as kinds, ids, fixed labels, ages and counts;
    * no body. A read of the `read` grant, on a paired key. */
   owed(): Promise<unknown>;
@@ -252,6 +256,14 @@ export async function fixtureBridge(): Promise<Bridge> {
       evidence: { host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example', runs: 2, pages: 2, claims: 4, quotes_found: 4, contested: 1, disproved: 0 },
       choices: ['trust', 'reject', 'not_now'], kinds: ['standards', 'government', 'journal', 'encyclopedia', 'documentation', 'news'], raised: '2026-12-05T10:00:00Z',
     }] }),
+    // The sample card's claims (spec 138b K1b), one page; any other host is refused as the daemon refuses it.
+    sourceClaims: async (host) => {
+      if (host !== 'xn--mnchen-3ya.example') throw new Error('the daemon refused (-32004): this card was answered or is not open; its claims are not shown here');
+      return { host, trust: 'untrusted', total: 2, next_cursor: null, claims: [
+        { id: 'cl_001', text: 'The tide tables for the harbour are published each autumn.', status: 'corroborated', source_url: 'https://xn--mnchen-3ya.example/tides', source_url_text: null },
+        { id: 'cl_002', text: 'Spring tides reach 4.2 m.', status: 'noted', source_url: null, source_url_text: 'ftp://xn--mnchen-3ya.example/tides.txt' },
+      ] };
+    },
     answer: async () => { throw new Error('sample data: there is no daemon to answer'); },
     // Sample data owes nothing beyond its cards, and holds no private records.
     owed: async () => ({ mission_id: sim.state.mission_id, items: [] }),
@@ -309,6 +321,8 @@ export function inertBridge(b: Bridge): Bridge {
     ency: (r, a) => clean(b.ency(r, a)),
     request: (w, a) => clean(b.request(w, a)),
     owed: () => clean(b.owed()),
+    // Spec 138b K1b: a source card's claims, untrusted text, escaped as every other read is (the claims view escapes them again).
+    ...(b.sourceClaims ? { sourceClaims: (h: string, c?: string | null) => clean(b.sourceClaims!(h, c)) } : {}),
     privy: (r, m) => clean(b.privy(r, m)),
     drive: (take) => clean(b.drive(take)),
     daemons: (s) => clean(b.daemons(s)),
