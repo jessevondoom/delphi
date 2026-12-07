@@ -82,6 +82,9 @@ pub enum Method {
     /// `sources.cards` (spec 138b §2.4 K1; `delphi_core::app_keys::SOURCE_READS`): the open `source` cards, counts and fixed labels
     /// only, a row of the daemon's `read` grant that is not a narrator method. Sent only on a connection that proved a paired key.
     SourcesCards,
+    /// `sources.claims {host, cursor?}` (spec 098 §20.11 F1, spec 138b K1b): the claims that cite an open source card's exact host, a
+    /// page at a time, marked untrusted. A row of the same `SOURCE_READS`; paired-only. It writes and fetches nothing.
+    SourcesClaims,
     /// `specs/138b` §2.2 P1: what the operator owes besides the cards, by kind, id, label, age and count (the `read` grant); and the
     /// operator's private records, the project history and the mission notebook (the `private` grant). Reads, sent only on a connection
     /// that proved a paired key; the private ones only when that key holds `private` ([`crate::bridge::Bridge::private_read`]).
@@ -135,13 +138,13 @@ impl Method {
         Method::MemoryRole,
         Method::ChangesSince,
     ];
-    /// The source-card read the app makes (spec 138b K1), one of the daemon's `SOURCE_READS`: paired-only, as the encyclopedia's are.
-    pub const SOURCE_READS: [Method; 1] = [Method::SourcesCards];
+    /// The source-card reads the app makes (spec 138b K1 and K1b), of the daemon's `SOURCE_READS`: paired-only, as the encyclopedia's are.
+    pub const SOURCE_READS: [Method; 2] = [Method::SourcesCards, Method::SourcesClaims];
     /// `specs/138b` §2.2 P1 item 1: the `read` grant's owed list (`delphi_core::app_keys::OWED_READS`).
     pub const OWED: [Method; 1] = [Method::OwedList];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
     pub const PRIVATE: [Method; 4] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export];
-    pub const ALL: [Method; 46] = [
+    pub const ALL: [Method; 47] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -177,6 +180,7 @@ impl Method {
         Method::SeatRelease,
         Method::ApprovalResolve,
         Method::SourcesCards,
+        Method::SourcesClaims,
         Method::OwedList,
         Method::HistoryView,
         Method::NotesGet,
@@ -256,6 +260,7 @@ impl Method {
             Method::SeatRelease => "app.seat_release",
             Method::ApprovalResolve => "app.approval_resolve",
             Method::SourcesCards => "sources.cards",
+            Method::SourcesClaims => "sources.claims",
             Method::OwedList => "app.owed_list",
             Method::HistoryView => "history.view",
             Method::NotesGet => "app.notes_get",
