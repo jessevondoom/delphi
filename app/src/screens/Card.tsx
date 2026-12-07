@@ -516,6 +516,9 @@ export type FetchBodyProps = {
   stale?: boolean;
   onTick: (index: number) => void;
   onAnswer: (c: FetchChoice) => void;
+  /** The hosts the operator rejected (spec 138b K3): a web address to one is drawn with the "rejected source" mark. The daemon leaves
+   * rejected hosts off the card when it raises it; a host rejected since is marked here. */
+  blocked?: BlockedList;
 };
 
 /** The fetch card as drawn: pure, from its props. Every item is drawn whole and inert, as text (never a link), with what it is said in
@@ -554,7 +557,7 @@ export function FetchRequestBody(p: FetchBodyProps) {
                   </>
                 )}
                 <dt>The web address, in full</dt>
-                <dd className="mono fetch-url"><Inert s={it.url} letters /></dd>
+                <dd className="mono fetch-url"><Inert s={it.url} letters /> <MarkFor url={it.url} list={p.blocked ?? { kind: 'unread' }} /></dd>
               </dl>
             ) : (
               <dl className="card-facts">
@@ -572,6 +575,7 @@ export function FetchRequestBody(p: FetchBodyProps) {
           </li>
         ))}
       </ol>
+      {card.items.some((it) => it.type === 'url') && <NoticeFor list={p.blocked ?? { kind: 'unread' }} />}
       <div className="muted hash">bound by hash <span className="mono">{card.payload_blake3}</span></div>
 
       {/* Only for an answer the daemon took: never for one refused, held, spent or still to be sent again. */}
@@ -674,6 +678,7 @@ export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onC
     return () => { window.removeEventListener('resize', moved); window.removeEventListener('focus', moved); document.removeEventListener('visibilitychange', moved); };
   }, []);
 
+  const blocked = useBlocked();
   const toggle = (i: number) => { if (outcome?.kind !== 'sending') setTicked((t) => (t.includes(i) ? t.filter((x) => x !== i) : [...t, i])); };
   const sendFetch = (choice: FetchChoice) => {
     if (!bridge || !card || typeof card !== 'object' || !guard.current?.accepts() || !nonce || inFlight.current || outcome?.kind === 'sending') return;
@@ -700,7 +705,7 @@ export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onC
         : card === null ? <div className="empty" role="status">Reading the card.</div>
         : card === 'gone' ? <div className="empty" role="status">This card is no longer waiting: it was answered, or a later research run replaced it.</div>
         : card === 'unreadable' ? <div className="empty" role="note">This card holds an item this app cannot draw whole, so nothing on it can be ticked here. Decline it in the console (`delphi chat`, the decisions pane); nothing is fetched.</div>
-        : <FetchRequestBody card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} ticked={ticked} armed={armed} stale={stale} onTick={toggle} onAnswer={sendFetch} />}
+        : <FetchRequestBody blocked={blocked} card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} ticked={ticked} armed={armed} stale={stale} onTick={toggle} onAnswer={sendFetch} />}
     </main>
   );
 }

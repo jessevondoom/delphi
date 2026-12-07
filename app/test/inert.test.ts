@@ -262,6 +262,12 @@ test('spec 138b AC-22 the fetch card (K2) draws the fixture inert: hostile addre
   assert.ok(html.includes('brave'), 'the provider is drawn as data');
   // A provider that is not a name of the daemon's form (markup, a hidden character) makes the card undrawable.
   assert.deepEqual(drawn([{ index: 0, type: 'query', query: 'x', provider: 'brave\u202e<img src=x onerror="invoke(1)">' }]), []);
+  // K3: a web address to a host the operator rejected since the card was raised is drawn with the "rejected source" mark, and a
+  // list that could not be read is said in the footer.
+  const rejected = draw(createElement(FetchRequestBody, { ...props, blocked: { kind: 'read' as const, hosts: new Set(['pub.example']), subdomains: true, dropped: 0 } }));
+  assert.match(rejected, /data-rejected="pub\.example"/);
+  assert.ok(!draw(createElement(FetchRequestBody, props)).includes('data-rejected'), 'nothing is marked without the list');
+  assert.match(draw(createElement(FetchRequestBody, { ...props, blocked: { kind: 'failed' as const } })), /could not be read, so no link here is marked/);
   // A refusal carrying the fixture draws the app's words, and one that only contains the daemon's words is not taken for them.
   for (const e of [`${HOSTILE} a research run is going; answer this card again when it ends`, `${HOSTILE}: the bridge refused it and asked the daemon nothing`, `the daemon refused (-32000): ${HOSTILE}`]) {
     const outcome = fetchRefusedOf(new Error(e));
