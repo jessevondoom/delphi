@@ -155,6 +155,16 @@ fn fetch_evidence(stored: &Value) -> Value {
     let Some(raw) = stored["items"].as_array().filter(|a| (1..=crate::service::fetch_request::MAX_ITEMS).contains(&a.len())) else { return Value::Null };
     let mut items = Vec::new();
     for (n, i) in raw.iter().enumerate() {
+        // A recall query (`specs/098` §20.10 D1a): exactly a query the daemon builds, to a provider's name; nothing else.
+        if i["type"] == "query" {
+            match (i["index"].as_u64() == Some(n as u64), s(&i["query"], 400), s(&i["provider"], 40)) {
+                (true, Some(q), Some(p)) if crate::research_method::split_recall_query(&q).is_some() && delphi_adapter::research::search::Provider::parse(&p).is_some() => {
+                    items.push(json!({"index": n, "type": "query", "query": q, "provider": p}));
+                    continue;
+                }
+                _ => return Value::Null,
+            }
+        }
         let marks = i["marks"].as_array().filter(|m| m.iter().all(|w| w.as_str().is_some_and(|w| crate::service::fetch_request::MARKS.contains(&w))));
         match (i["index"].as_u64() == Some(n as u64) && i["type"] == "url", s(&i["url"], 2048), s(&i["host"], 253), s(&i["host_unicode"], 253), s(&i["registrable"], 253), marks) {
             (true, Some(url), Some(host), Some(unicode), Some(reg), Some(marks)) if url.starts_with("https://") => {
@@ -309,6 +319,26 @@ pub fn clean_answer(note: &str, conditions: &[String]) -> (String, Vec<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `specs/098` §20.10 D1a: a `fetch_request` card's query item is read back only when it is exactly a query the daemon builds and
+    /// names a provider; a tampered query, a provider that is not one, or a misnumbered item voids the whole evidence.
+    #[test]
+    fn a_fetch_cards_query_item_must_be_one_the_daemon_built_for_a_known_provider() {
+        let q = crate::research_method::recall_query("The Moon & tides", "example.org").unwrap();
+        let ev = |items: Value| fetch_evidence(&json!({"topic_id": "t-1", "run_id": "r-1", "items": items}));
+        let good = json!([{"index": 0, "type": "query", "query": q, "provider": "searxng"}]);
+        assert_eq!(ev(good.clone())["items"], good);
+        for bad in [
+            json!([{"index": 0, "type": "query", "query": format!("{q} OR secret"), "provider": "searxng"}]),
+            json!([{"index": 0, "type": "query", "query": "\"The Moon\" site:10.0.0.1", "provider": "searxng"}]),
+            json!([{"index": 0, "type": "query", "query": q, "provider": "evil"}]),
+            json!([{"index": 1, "type": "query", "query": q, "provider": "searxng"}]),
+            json!([{"index": 0, "type": "query", "query": q}]),
+            json!([{"index": 0, "type": "search", "query": q, "provider": "searxng"}]),
+        ] {
+            assert_eq!(ev(bad.clone()), Value::Null, "{bad}");
+        }
+    }
 
     fn args() -> Value {
         json!({"kind": "spec", "title": "Approve spec 042: chunked bundle streaming", "summary": "Streams manifests in 64 KB chunks.", "changes": ["adds a stream frame", "", "adds a stream frame"],

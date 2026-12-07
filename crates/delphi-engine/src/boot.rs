@@ -146,6 +146,10 @@ pub fn settings_from(root: &toml::Value) -> Settings {
     if let Some(n) = root.get("research").and_then(|r| r.get("thin_below")).and_then(|v| v.as_integer()).filter(|v| *v >= 1) {
         s.thin_below = n.min(50) as usize;
     }
+    // `specs/098` §20.10 D1a: 0 to 10; a negative number or anything not a number keeps the default.
+    if let Some(n) = root.get("research").and_then(|r| r.get("recall_max")).and_then(|v| v.as_integer()).filter(|v| *v >= 0) {
+        s.recall_max = n.min(10) as usize;
+    }
     // `specs/098` §20.3 R8: a positive integer each, capped; anything else keeps the default.
     let research_int = |k: &str| root.get("research").and_then(|r| r.get(k)).and_then(|v| v.as_integer()).filter(|v| *v >= 1);
     if let Some(n) = research_int("triage_min_runs") {
@@ -985,6 +989,13 @@ mod tests {
         assert_eq!(settings_from(&toml::from_str("").unwrap()).thin_below, 3);
         assert_eq!(settings_from(&toml::from_str("[research]\nthin_below = 5\n").unwrap()).thin_below, 5);
         assert_eq!(settings_from(&toml::from_str("[research]\nthin_below = 500\n").unwrap()).thin_below, 50);
+        // `[research] recall_max` (specs/098 §20.10 D1a): default 3, 0 to 10, capped; anything else keeps the default.
+        assert_eq!(settings_from(&toml::from_str("").unwrap()).recall_max, 3);
+        assert_eq!(settings_from(&toml::from_str("[research]\nrecall_max = 0\n").unwrap()).recall_max, 0);
+        assert_eq!(settings_from(&toml::from_str("[research]\nrecall_max = 99\n").unwrap()).recall_max, 10);
+        for bad in ["recall_max = -1", "recall_max = \"three\"", "recall_max = 2.5"] {
+            assert_eq!(settings_from(&toml::from_str(&format!("[research]\n{bad}\n")).unwrap()).recall_max, 3, "{bad}");
+        }
         for bad in ["thin_below = 0", "thin_below = -2", "thin_below = \"many\""] {
             assert_eq!(settings_from(&toml::from_str(&format!("[research]\n{bad}\n")).unwrap()).thin_below, 3, "{bad}");
         }
