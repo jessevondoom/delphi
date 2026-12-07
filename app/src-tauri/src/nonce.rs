@@ -256,6 +256,11 @@ pub enum ListOf {
     Decision,
     /// A Council's verdict (`council:<task id>`), read again from `observe.state`, whose Councils carry the daemon's `verdict_blake3`.
     Council,
+    /// A host handoff the window opened (`handoff:<handoff id>`, spec 138b P3), read again with `app.handoff_get`.
+    Handoff,
+    /// The app's session (`session:<mission id>`) or a mission's row (`mission:<mission id>`), spec 138b P3, read again with
+    /// `app.missions_list`, which carries the daemon's `session_blake3` and each row's `mission_blake3`.
+    Missions,
 }
 
 /// The list an item's id is read again from, or `None` for an id of no kind this app draws an act for (and for a form). A `raised:` id
@@ -266,6 +271,8 @@ pub fn list_of(bound: &Bound) -> Option<ListOf> {
         Bound::Item { id, .. } if id.starts_with("raised:") => Some(ListOf::SourceCards),
         Bound::Item { id, .. } if id.starts_with("digest:") => Some(ListOf::Decision),
         Bound::Item { id, .. } if id.starts_with("council:") => Some(ListOf::Council),
+        Bound::Item { id, .. } if id.starts_with("handoff:") => Some(ListOf::Handoff),
+        Bound::Item { id, .. } if id.starts_with("session:") || id.starts_with("mission:") => Some(ListOf::Missions),
         _ => None,
     }
 }
@@ -301,12 +308,31 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         }
         return Ok(None);
     }
+    // Spec 138b P3: a handoff is vouched for when the daemon's read names that id with that hash; the session and a mission's row when
+    // the missions list carries that hash for that mission. None carries a timeout.
+    if which == Some(ListOf::Handoff) {
+        let h = &list["handoff"];
+        if h["handoff_id"].as_str() != id.strip_prefix("handoff:") {
+            return Err("the daemon no longer holds that handoff");
+        }
+        if h["payload_blake3"].as_str() != Some(hash) {
+            return Err("the handoff changed since it was drawn");
+        }
+        return Ok(None);
+    }
+    if which == Some(ListOf::Missions) {
+        let ok = match (id.strip_prefix("session:"), id.strip_prefix("mission:")) {
+            (Some(m), _) => list["mission_id"].as_str() == Some(m) && list["session_blake3"].as_str() == Some(hash),
+            (_, Some(m)) => list["missions"].as_array().is_some_and(|a| a.iter().any(|r| r["mission_id"].as_str() == Some(m) && r["mission_blake3"].as_str() == Some(hash))),
+            _ => false,
+        };
+        return if ok { Ok(None) } else { Err("the session or the mission changed since it was drawn") };
+    }
     let (cards, id_key) = match which {
         Some(ListOf::Approvals) => (list.as_array().map(|a| a.as_slice()), "approval_id"),
         Some(ListOf::SourceCards) => (list["cards"].as_array().map(|a| a.as_slice()), "id"),
         Some(ListOf::Decision) => (one(), "id"),
-        Some(ListOf::Council) => return Err("this app draws no item of that kind yet"),
-        None => return Err("this app draws no item of that kind yet"),
+        Some(ListOf::Council | ListOf::Handoff | ListOf::Missions) | None => return Err("this app draws no item of that kind yet"),
     };
     let card = cards.and_then(|a| a.iter().find(|c| c[id_key].as_str() == Some(id)));
     let Some(card) = card else { return Err("the daemon no longer holds that card") };
@@ -774,5 +800,40 @@ mod tests {
         let request = lib.split("fn request(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
         let (strip, take, build) = (request.find("nonce::strip(&mut arg)").unwrap(), request.find("nonces.take(presented.as_deref(), &nonce::council_bound(&arg)").unwrap(), request.find("ask::request(&what, &arg)").unwrap());
         assert!(strip < take && take < build, "{request}");
+    }
+
+    /// Spec 138b P3 (AC-17 on its acts): a handoff's, the session's and a mission's nonce is issued only for what the daemon names with
+    /// that hash now, the act spends it before its parameters are built, and a nonce for one item does not serve another.
+    #[test]
+    fn spec_138b_p3_handoff_session_and_mission_acts_are_bound_and_guarded() {
+        let t0 = Instant::now();
+        let h = card("handoff:ho_host_abcdef0123456789", H);
+        assert_eq!(list_of(&h), Some(ListOf::Handoff));
+        let got = |hash: &str| json!({"handoff": {"handoff_id": "ho_host_abcdef0123456789", "payload_blake3": hash}});
+        assert_eq!(deadline_in(&got(H), &h, Some(ListOf::Handoff), t0), Ok(None));
+        assert!(deadline_in(&got(H2), &h, Some(ListOf::Handoff), t0).is_err(), "the handoff changed");
+        assert!(deadline_in(&json!({"handoff": {"handoff_id": "ho_host_ffffffff", "payload_blake3": H}}), &h, Some(ListOf::Handoff), t0).is_err(), "another handoff");
+        let missions = json!({"mission_id": "m-now", "session_blake3": H, "missions": [{"mission_id": "m-earlier", "mission_blake3": H2}]});
+        let (s, m) = (card("session:m-now", H), card("mission:m-earlier", H2));
+        assert_eq!((list_of(&s), list_of(&m)), (Some(ListOf::Missions), Some(ListOf::Missions)));
+        assert_eq!(deadline_in(&missions, &s, Some(ListOf::Missions), t0), Ok(None));
+        assert_eq!(deadline_in(&missions, &m, Some(ListOf::Missions), t0), Ok(None));
+        assert!(deadline_in(&missions, &card("session:m-now", H2), Some(ListOf::Missions), t0).is_err(), "another session began");
+        assert!(deadline_in(&missions, &card("mission:m-earlier", H), Some(ListOf::Missions), t0).is_err(), "the row changed");
+        assert!(deadline_in(&missions, &card("mission:m-gone", H2), Some(ListOf::Missions), t0).is_err(), "no such mission");
+        let n = Nonces::new();
+        let clock = move || t0;
+        let a = issue_for(&n, &json!({"id": "mission:m-earlier", "hash": H2}), false, |_| Ok(missions.clone()), &clock).unwrap();
+        let open = json!({"act": "open_mission", "mission_id": "m-earlier", "payload_blake3": H2});
+        assert_eq!(n.take(Some(&a), &crate::work::bound(&json!({"act": "resume", "handoff_id": "m-earlier", "payload_blake3": H2})), t0 + GUARD), Err(Refused::OtherItem), "another kind of item");
+        let b = issue_for(&n, &json!({"id": "mission:m-earlier", "hash": H2}), false, |_| Ok(missions.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&b), &crate::work::bound(&open), t0 + Duration::from_millis(100)), Err(Refused::TooSoon));
+        let c = issue_for(&n, &json!({"id": "mission:m-earlier", "hash": H2}), false, |_| Ok(missions.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&c), &crate::work::bound(&open), t0 + GUARD), Ok(()));
+        // The command spends the nonce before the parameters are checked.
+        let lib = include_str!("lib.rs");
+        let act = lib.split("fn work_act(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        let (strip, take, build) = (act.find("nonce::strip(&mut arg)").unwrap(), act.find("nonces.take(presented.as_deref(), &work::bound(&arg)").unwrap(), act.find("work::act_params(&arg)").unwrap());
+        assert!(strip < take && take < build, "{act}");
     }
 }

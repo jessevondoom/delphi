@@ -44,6 +44,10 @@ methods = [
     "sources.claims",
     # spec 138b section 2.2 P1 item 1: what the operator owes, as kinds, ids, ages, counts and daemon-built labels; no title, summary or body.
     "app.owed_list",
+    # spec 138b section 2.2 P3 items 1 and 4: the host handoffs waiting for the mission's project (ids, a host word, times, sizes) and
+    # the missions (ids, last activity, open, held, the daemon's hash); no body and no operator text.
+    "app.handoff_list",
+    "app.missions_list",
 ]
 
 # The first acting grant (spec 120 section 4.2). Each asks the daemon to start something the operator could start from a
@@ -107,6 +111,12 @@ methods = [
     # (an option by its number). Both need the driver seat and are fenced at commit.
     "app.council_start",
     "app.council_follow",
+    # spec 138b section 2.2 P3 items 1, 2 and 4: resume an opened host handoff (its id and the daemon's hash; the task goes to the bound
+    # role, under the handoff's taint, with the host as author), start a new session, and reopen an earlier mission (a held one is
+    # refused). Each needs the driver seat and is fenced at commit.
+    "app.handoff_resume",
+    "app.session_new",
+    "app.mission_open",
 ]
 
 # The operator's private records (spec 138b section 3, OD-4; slice P1): the project history (spec 102 section 5.1) and the mission
@@ -120,6 +130,10 @@ methods = [
     "app.notes_get",
     # spec 138b section 2.2 P2 item 1 (138b-A1 item 4): a raised or digest decision's body, built without `decision.list`'s brief.
     "app.decision_get",
+    # spec 138b section 2.2 P3 items 1 and 3: a host handoff's body (with its host, taint, target role and the daemon's hash), and what
+    # the next task would be told of the conversation (`/context`), which quotes the operator's prompts.
+    "app.handoff_get",
+    "app.session_context",
 ]
 
 # Reviews that write rules, the index or memory, or start a capture (spec 138b section 3, OD-3). P2 adds the name with its first method,

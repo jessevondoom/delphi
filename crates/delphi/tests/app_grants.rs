@@ -45,8 +45,10 @@ const EXPECTED: [(&str, &[&str]); 8] = [
             "sources.cards",
             "sources.blocked",
             "sources.claims",
-            // `specs/138b` §2.2 P1 item 1: the owed list, no bodies.
+            // `specs/138b` §2.2 P1 item 1: the owed list, no bodies; P3: the host handoffs waiting and the missions, no bodies.
             "app.owed_list",
+            "app.handoff_list",
+            "app.missions_list",
         ],
     ),
     ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]),
@@ -56,9 +58,11 @@ const EXPECTED: [(&str, &[&str]); 8] = [
     // `specs/138a` §2.1: answering a card; and `control`: stopping a task or the daemon (C1), sending a turn and releasing the seat (D1).
     // `specs/138b` §2.2 P2: a raised decision and a record-only digest answer under `answer`; starting and following a Council under `control`.
     ("answer", &["app.approval_resolve", "app.decision_resolve", "app.digest_answer"]),
-    ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow"]),
-    // `specs/138b` §3 (OD-4), slice P1: the operator's private records, the history and the mission notebook; P2: a decision's body.
-    ("private", &["history.view", "app.notes_get", "app.decision_get"]),
+    // `specs/138b` §2.2 P3: resuming a host handoff, a new session, reopening a mission; each needs the seat.
+    ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.handoff_resume", "app.session_new", "app.mission_open"]),
+    // `specs/138b` §3 (OD-4), slice P1: the operator's private records, the history and the mission notebook; P2: a decision's body;
+    // P3: a host handoff's body and the session's context.
+    ("private", &["history.view", "app.notes_get", "app.decision_get", "app.handoff_get", "app.session_context"]),
     // `specs/138b` §3 (OD-3), slice P2: the digest picks whose answer acts (an acquisition, consolidation, a provisional note, accept-all).
     ("review", &["app.digest_review"]),
 ];
@@ -116,7 +120,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (49, 49));
+    assert_eq!((all.len(), once.len()), (56, 56));
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

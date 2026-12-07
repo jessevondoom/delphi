@@ -7,6 +7,7 @@ import type { EncyRead, PageRef } from './ency.ts';
 import type { AnswerArg, DecideArg, NonceItem, SourceAnswerArg } from './card.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
+import type { WorkAct } from './sessions.ts';
 import type { WorkspaceList } from './workspaces.ts';
 import { needsFromDaemons, needsOf, type Needs } from './work.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
@@ -81,6 +82,17 @@ export interface Bridge {
    * show otherwise. Called from the decision card alone (`screens/Decision.tsx`; `test/call-sites.test.ts`).
    */
   decide(arg: DecideArg): Promise<unknown>;
+  /**
+   * Spec 138b §2.2 P3: the host handoffs waiting for the mission's project and the missions (`read`, lists with no body); one handoff's
+   * body by its id, and the session's context, the text only with `full` (`private`, rejected with the sentence to show without it).
+   * Handed over raw: the Handoff and Missions views draw every string with their own marks (`Inert`), as the decision card does.
+   */
+  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context', arg?: { id?: string; full?: boolean }): Promise<unknown>;
+  /**
+   * Spec 138b §2.2 P3: resume an opened handoff, start a new session, or reopen a mission: ids and the daemon's hash, with the item's
+   * nonce; each needs `control` and the driver seat. Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
+   */
+  workAct(arg: WorkAct): Promise<unknown>;
   /**
    * A nonce for an item the window drew or a form it opened (spec 138b §2.5 H2): every bound act carries one, issued at least 500 ms
    * before. The bridge keeps it in memory, checks it on the act and takes it out before the daemon is asked. `guardRearm` voids the
@@ -268,6 +280,8 @@ export async function fixtureBridge(): Promise<Bridge> {
     answer: async () => { throw new Error('sample data: there is no daemon to answer'); },
     decision: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },
     decide: async () => { throw new Error('sample data: there is no daemon to answer'); },
+    workRead: async () => { throw new Error('sample data: there is no daemon to read handoffs, missions or sessions from'); },
+    workAct: async () => { throw new Error('sample data: there is no daemon to act on'); },
     // Sample data owes nothing beyond its cards, and holds no private records.
     owed: async () => ({ mission_id: sim.state.mission_id, items: [] }),
     privy: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },

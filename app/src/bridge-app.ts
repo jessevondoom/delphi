@@ -39,6 +39,10 @@ export function appBridge(): Bridge {
     // decision's nonce (`src-tauri/src/lib.rs`, `decision` and `decide`; `src-tauri/src/answer.rs`, `decision_params`).
     decision: (id, mission) => invoke<unknown>('decision', { id, mission: mission || null }).catch(said),
     decide: (arg) => invoke<unknown>('decide', { arg }).catch(said),
+    // Spec 138b P3: reads by a fixed word and acts by a fixed act; the bridge builds the daemon's parameters from the ids and hashes
+    // alone and spends the act's nonce first (`src-tauri/src/work.rs`, `src-tauri/src/lib.rs`, `work_read` and `work_act`).
+    workRead: (what, arg) => invoke<unknown>('work_read', { what, arg: arg ?? {} }).catch(said),
+    workAct: (arg) => invoke<unknown>('work_act', { arg }).catch(said),
     // Spec 138b §2.5 H2: the nonce of a drawn item, kept and checked by the bridge (`src-tauri/src/nonce.rs`).
     nonce: (item) => invoke<string>('nonce', { item }).catch(said),
     guardRearm: (item) => invoke<string>('guard_rearm', { item }).catch(said),

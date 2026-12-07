@@ -41,6 +41,9 @@ use std::time::Duration;
 
 pub const PROVIDER: &str = "anthropic";
 
+/// The span a resumed host handoff's task starts under (`specs/138b` §2.2 P3 item 1): its `task.created` says `source: handoff`.
+pub const HANDOFF_SPAN: &str = "handoff";
+
 #[derive(Debug, Clone)]
 pub struct Settings {
     pub approval_timeout: Duration,
@@ -446,6 +449,9 @@ pub struct Engine {
     /// Who sent an operator task that a client other than the console sent, by `<mission id>/<task id>` (`specs/138a` §2.1 item 3: the
     /// app's turn is `app:<key name>`): written as `by` on its `task.created`, and taken out of the map then.
     pub(crate) task_by: Mutex<HashMap<String, String>>,
+    /// Who wrote the content a task was started from when it is not the operator (`specs/138b` §2.1 item 7, AC-23): a resumed host
+    /// handoff's host, by `<mission id>/<task id>`. Written as `author` on its `task.created`, and taken out of the map then.
+    pub(crate) task_author: Mutex<HashMap<String, String>>,
     /// Denial checks of the carrier's sandbox already run by this daemon (`specs/137` §4.3 item 3), by CLI, model and settings: the
     /// verdict, so a check is a model call once per daemon and sandbox configuration, never once per seat.
     pub(crate) sandbox_checks: Mutex<HashMap<String, Result<(), String>>>,
@@ -940,6 +946,13 @@ impl Engine {
         self.start_task(m, task_id, target, prompt, true, Some(Span::with_ceiling("timer", ceiling))).await
     }
 
+    /// A host handoff resumed from the app (`specs/138b` §2.2 P3 item 1, AC-23): the handoff is content a host wrote, so the task starts
+    /// at its taint (`external_untrusted`, [`crate::host_rpc::TAINT`]) under the [`HANDOFF_SPAN`] span, is not recorded as the operator's
+    /// prompt and gets no conversation of the session; its `task.created` says `source: handoff` and names the host as `author`.
+    pub async fn run_task_from_handoff(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str) -> Result<TaskOutcome, EngineError> {
+        self.start_task(m, task_id, target, prompt, true, Some(Span::with_ceiling(HANDOFF_SPAN, delphi_core::provenance::Tier::L0))).await
+    }
+
     /// A task a host agent asked for (`specs/062` §6): read-only throughout, and below full trust from its first turn, since
     /// the request is content from outside. The caller allocated `task_id` so it can say which task is answering.
     pub async fn run_task_for_host(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str) -> Result<TaskOutcome, EngineError> {
@@ -977,6 +990,8 @@ impl Engine {
     async fn start_task(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str, announce: bool, parent: Option<Span>) -> Result<TaskOutcome, EngineError> {
         // Taken out first, so a task that fails before its `task.created` leaves nothing behind in the map.
         let by = self.task_by.lock().unwrap().remove(&readonly_key(&m.id, &task_id));
+        let author = self.task_author.lock().unwrap().remove(&readonly_key(&m.id, &task_id));
+        let from_handoff = parent.as_ref().is_some_and(|p| p.id == HANDOFF_SPAN);
         self.reconcile_bundles(m).await?;
         self.reconcile_xenia(m).await?;
         let operator_task = parent.is_none();
@@ -1060,9 +1075,12 @@ impl Engine {
             // dies before starting is resumed at its inputs' taint, read-only if it was (`Engine::resume_task`), never at full trust.
             let readonly = self.readonly_tasks.lock().unwrap().contains(&readonly_key(&m.id, &task_id));
             let ceiling = parent.as_ref().map(|p| p.ceiling()).unwrap_or(delphi_core::provenance::Tier::L5);
-            let mut created = EventEnvelope::new(&m.id, "task.created", json!({"prompt": prompt, "target": target, "bundle_agent": bundle_agent, "source": if operator_task { "operator" } else if readonly { "host" } else { "timer" }, "ceiling": ceiling.as_str(), "readonly": readonly}));
+            let mut created = EventEnvelope::new(&m.id, "task.created", json!({"prompt": prompt, "target": target, "bundle_agent": bundle_agent, "source": if operator_task { "operator" } else if readonly { "host" } else if from_handoff { "handoff" } else { "timer" }, "ceiling": ceiling.as_str(), "readonly": readonly}));
             if let Some(by) = &by {
                 created.payload["by"] = json!(by);
+            }
+            if let Some(author) = &author {
+                created.payload["author"] = json!(author);
             }
             created.task_id = Some(task_id.clone());
             m.append(created).await?;

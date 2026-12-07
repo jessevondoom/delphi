@@ -28,6 +28,8 @@ pub mod app_requests;
 pub mod source_answer;
 #[path = "app_decisions.rs"]
 pub mod app_decisions;
+#[path = "app_work.rs"]
+pub mod app_work;
 #[path = "app_update.rs"]
 pub mod app_update;
 
@@ -3133,12 +3135,19 @@ impl EngineService {
         let Some((session, env)) = h::read_handoff(&ws.dir, project.as_deref(), p["session"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "no host handoff for this project: a coding tool leaves one with `handoff_put`"));
         };
-        // `specs/001` §6E.3 and §6E.4 (A6-S3): the handoff is checked against its writer's envelope, as `handoff_get` checks it; a
-        // changed one is not carried in. Delivered, it is logged here, in the mission the operator watches, with the envelope and
-        // the relayed text, so `delphi chat` and the app draw the relay line before it. A handoff left before envelopes existed has
-        // none and is carried in as before, with no relay line.
-        if let Some(envelope) = h::read_handoff_envelope(&delphi_core::sessions::dir(&ws.dir, &format!("host-{session}"))) {
-            let handed = serde_json::to_value(&env).map_err(|e| err(-32000, e.to_string()))?;
+        self.deliver_handoff(&m, &session, &env).await?;
+        let target = if h::servable_role(ws, &env.target_agent).is_ok() && self.engine.can_work(&env.target_agent) { env.target_agent.clone() } else { "orchestrator".to_string() };
+        let task_id = self.spawn_task(&m, &target, &h::resume_prompt(&session, &env), None, None, false);
+        Ok(json!({"task_id": task_id, "mission_id": m.id, "session": session, "role": target}))
+    }
+
+    /// `specs/001` §6E.3 and §6E.4 (A6-S3): a host handoff about to be carried into mission `m` is checked against its writer's
+    /// envelope, as `handoff_get` checks it; a changed one is not carried in. Delivered, it is logged in the mission the operator watches,
+    /// with the envelope and the relayed text, so `delphi chat` and the app draw the relay line before it. A handoff left before envelopes
+    /// existed has none and is carried in as before, with no relay line. `handoff.resume` and the app's `app.handoff_resume` both call it.
+    async fn deliver_handoff(&self, m: &Arc<MissionState>, session: &str, env: &crate::handoff::HandoffEnvelope) -> Result<(), RpcError> {
+        if let Some(envelope) = crate::host_rpc::read_handoff_envelope(&delphi_core::sessions::dir(&self.engine.ws.dir, &format!("host-{session}"))) {
+            let handed = serde_json::to_value(env).map_err(|e| err(-32000, e.to_string()))?;
             let d = crate::messenger_route::deliver(&m.id, &envelope, &handed, &m.id);
             if let Some(line) = d.refusal() {
                 let _ = m.append(d.event().clone()).await;
@@ -3149,9 +3158,7 @@ impl EngineService {
             ev.payload["text"] = json!(env.contract_text());
             m.append(ev).await.map_err(engine_err)?;
         }
-        let target = if h::servable_role(ws, &env.target_agent).is_ok() && self.engine.can_work(&env.target_agent) { env.target_agent.clone() } else { "orchestrator".to_string() };
-        let task_id = self.spawn_task(&m, &target, &h::resume_prompt(&session, &env), None, None, false);
-        Ok(json!({"task_id": task_id, "mission_id": m.id, "session": session, "role": target}))
+        Ok(())
     }
 
     /// Tasks of a recovery plan not yet resumed, as JSON for the console.
@@ -5370,6 +5377,24 @@ impl EngineService {
         self.decision_for_app(p).await
     }
 
+    /// `specs/138b` §2.2 P3's reads: the desktop app's alone; each is [`app_work`]'s.
+    async fn app_work_read(&self, method: &str, p: Value, ctx: CallContext) -> RpcOutcome {
+        if ctx.scope != Scope::App {
+            return Err(err(code::FORBIDDEN, format!("`{method}` is the desktop app's")));
+        }
+        // An `if` chain, not a `match` on the names: the gate scan (`service_gates_tests`) reads a line that starts with a method's name
+        // and `=>` as a dispatcher arm.
+        if method == "app.handoff_list" {
+            self.handoff_list_for_app(p).await
+        } else if method == "app.handoff_get" {
+            self.handoff_get_for_app(p).await
+        } else if method == "app.missions_list" {
+            self.missions_list_for_app().await
+        } else {
+            self.session_context_for_app(p).await
+        }
+    }
+
     /// `history.notice` `{}` (`specs/102` §7 item 7, S8): the first-run notice of the project history, **once**. After a person has answered
     /// yes to the install question and while the history is on, the first call returns `{"text": ...}` and records that it was said
     /// (`local/history.noticed`); every later call, and any call while the history is off or unanswered, returns `{"text": null}`. Console
@@ -6091,6 +6116,12 @@ impl EngineService {
     /// log, the new one is announced in the mission log so every client starts from the same place. Returns the new id, or the
     /// current one if nothing has been said since it began and the daemon has just restarted.
     async fn begin_session(&self, m: &Arc<MissionState>, reason: &str) -> Result<String, EngineError> {
+        self.begin_session_by(m, reason, None).await
+    }
+
+    /// [`Self::begin_session`], naming who began it (`by`, on `session.started`): `app:<key name>` for the app's `app.session_new`
+    /// (`specs/138b` §2.1 item 1).
+    async fn begin_session_by(&self, m: &Arc<MissionState>, reason: &str, by: Option<&str>) -> Result<String, EngineError> {
         let events = m.replay()?;
         let (id, session) = crate::session::current(&events);
         let said = crate::session::has_content(session);
@@ -6122,7 +6153,11 @@ impl EngineService {
             }
         }
         let next = crate::session::next_id(&events);
-        m.append(EventEnvelope::new(&m.id, "session.started", json!({"session_id": next, "reason": reason, "previous": id}))).await?;
+        let mut started = EventEnvelope::new(&m.id, "session.started", json!({"session_id": next, "reason": reason, "previous": id}));
+        if let Some(by) = by {
+            started.payload["by"] = json!(by);
+        }
+        m.append(started).await?;
         Ok(next)
     }
 
@@ -6140,10 +6175,15 @@ impl EngineService {
     async fn session_context(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         let m = self.mission(p["mission_id"].as_str()).await?;
+        self.context_of(&m)
+    }
+
+    /// The `/context` report of mission `m`: the console's `session.context`, and the app's `app.session_context` (`specs/138b` P3).
+    fn context_of(&self, m: &Arc<MissionState>) -> RpcOutcome {
         let events = m.replay().map_err(engine_err)?;
         let (session, _) = crate::session::current(&events);
         let budget = self.engine.settings.conversation_tokens;
-        Ok(match self.engine.conversation_for(&m) {
+        Ok(match self.engine.conversation_for(m) {
             None => json!({"session": session, "budget_tokens": budget, "turns": 0, "digested": 0, "omitted": 0, "earlier": 0, "tokens": 0, "trimmed": false, "ceiling": "L5", "text": ""}),
             Some(p) => json!({"session": session, "budget_tokens": budget, "turns": p.turns, "digested": p.digested, "omitted": p.omitted, "earlier": p.earlier, "tokens": p.text.len() / 4, "trimmed": p.digested + p.omitted > 0, "ceiling": p.ceiling.as_str(), "text": p.text}),
         })
@@ -6585,6 +6625,8 @@ impl Extension for ServiceExt {
                     return Some(Err(refused));
                 }
             }
+            // `specs/138b` §2.2 P3 item 4: an app session's state reads show the mission the app reopened.
+            let params = svc.app_scoped(&method, params, ctx.scope);
             Some(match method.as_str() {
                 "mission.open" => match need_console(&ctx) {
                     Err(e) => Err(e),
@@ -6657,6 +6699,11 @@ impl Extension for ServiceExt {
                 "app.owed_list" => svc.app_owed_list(params, ctx).await,
                 "app.notes_get" => svc.app_notes_get(params, ctx).await,
                 "app.decision_get" => svc.app_decision_get(params, ctx).await,
+                // `specs/138b` §2.2 P3: the handoffs and the missions (`read`), a handoff's body and the session's context (`private`).
+                "app.handoff_list" => svc.app_work_read("app.handoff_list", params, ctx).await,
+                "app.handoff_get" => svc.app_work_read("app.handoff_get", params, ctx).await,
+                "app.missions_list" => svc.app_work_read("app.missions_list", params, ctx).await,
+                "app.session_context" => svc.app_work_read("app.session_context", params, ctx).await,
                 "history.notice" => svc.history_notice(params, ctx).await,
                 "pending.pass" => svc.pending_pass(params, ctx).await,
                 "pending.list" => svc.pending_list(params, ctx).await,

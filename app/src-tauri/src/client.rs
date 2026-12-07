@@ -97,6 +97,16 @@ pub enum Method {
     DigestReview,
     CouncilStart,
     CouncilFollow,
+    /// `specs/138b` §2.2 P3: the host handoffs waiting and the missions (`read`, lists with no body); a handoff's body and the session's
+    /// context (`private`); resuming an opened handoff, a new session and reopening a mission (`control`, with the seat). The acts are
+    /// sent only by the Handoff and Missions views.
+    HandoffList,
+    MissionsList,
+    HandoffGet,
+    SessionContext,
+    HandoffResume,
+    SessionNew,
+    MissionOpen,
 }
 
 impl Method {
@@ -107,14 +117,24 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 6] = [Method::TaskCancel, Method::DaemonStop, Method::TaskSubmit, Method::SeatRelease, Method::CouncilStart, Method::CouncilFollow];
+    pub const CONTROLS: [Method; 9] = [
+        Method::TaskCancel,
+        Method::DaemonStop,
+        Method::TaskSubmit,
+        Method::SeatRelease,
+        Method::CouncilStart,
+        Method::CouncilFollow,
+        Method::HandoffResume,
+        Method::SessionNew,
+        Method::MissionOpen,
+    ];
     /// The `answer` grant's methods (spec 138a §2.2, spec 138b P2; `delphi_core::app_keys::ANSWER_METHODS`).
     pub const ANSWERS: [Method; 3] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer];
     /// The `review` grant's methods (spec 138b §3, P2; `delphi_core::app_keys::REVIEW_METHODS`).
     pub const REVIEWS: [Method; 1] = [Method::DigestReview];
     /// The methods the daemon refuses without the driver seat (`delphi_core::seat::SEAT_ONLY`'s `app.*` rows): sent on the seat's
     /// connection only ([`crate::bridge::Bridge::request`]).
-    pub const SEATED: [Method; 4] = [Method::TaskSubmit, Method::CouncilStart, Method::CouncilFollow, Method::DigestReview];
+    pub const SEATED: [Method; 7] = [Method::TaskSubmit, Method::CouncilStart, Method::CouncilFollow, Method::DigestReview, Method::HandoffResume, Method::SessionNew, Method::MissionOpen];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -134,10 +154,11 @@ impl Method {
     /// The source-card read the app makes (spec 138b K1), one of the daemon's `SOURCE_READS`: paired-only, as the encyclopedia's are.
     pub const SOURCE_READS: [Method; 1] = [Method::SourcesCards];
     /// `specs/138b` §2.2 P1 item 1: the `read` grant's owed list (`delphi_core::app_keys::OWED_READS`).
-    pub const OWED: [Method; 1] = [Method::OwedList];
+    /// P3 adds the host handoffs waiting and the missions, lists with no body.
+    pub const OWED: [Method; 3] = [Method::OwedList, Method::HandoffList, Method::MissionsList];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
-    pub const PRIVATE: [Method; 3] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet];
-    pub const ALL: [Method; 44] = [
+    pub const PRIVATE: [Method; 5] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::HandoffGet, Method::SessionContext];
+    pub const ALL: [Method; 51] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -182,6 +203,13 @@ impl Method {
         Method::DigestReview,
         Method::CouncilStart,
         Method::CouncilFollow,
+        Method::HandoffList,
+        Method::MissionsList,
+        Method::HandoffGet,
+        Method::SessionContext,
+        Method::HandoffResume,
+        Method::SessionNew,
+        Method::MissionOpen,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -259,6 +287,13 @@ impl Method {
             Method::DigestReview => "app.digest_review",
             Method::CouncilStart => "app.council_start",
             Method::CouncilFollow => "app.council_follow",
+            Method::HandoffList => "app.handoff_list",
+            Method::MissionsList => "app.missions_list",
+            Method::HandoffGet => "app.handoff_get",
+            Method::SessionContext => "app.session_context",
+            Method::HandoffResume => "app.handoff_resume",
+            Method::SessionNew => "app.session_new",
+            Method::MissionOpen => "app.mission_open",
         }
     }
 }

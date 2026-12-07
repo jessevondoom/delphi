@@ -277,7 +277,7 @@ impl EngineService {
             }
             _ => return Err(err(code::INVALID_PARAMS, "`tier` is fast, workhorse or frontier")),
         };
-        let m = self.mission(None).await?;
+        let m = self.mission(Some(&self.app_mission())).await?;
         let opts = crate::council::CouncilOpts { tier, ..Default::default() };
         self.council_start_in(m, proposition, opts)
     }
@@ -301,7 +301,7 @@ impl EngineService {
             Value::Bool(b) => *b,
             _ => return Err(err(code::INVALID_PARAMS, "`again` is true or false")),
         };
-        let m = self.mission(None).await?;
+        let m = self.mission(Some(&self.app_mission())).await?;
         self.council_follow_in(&m, &option, again, Some((council, hash))).await
     }
 }

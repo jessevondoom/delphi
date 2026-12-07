@@ -20,6 +20,8 @@ import { Start } from './screens/Start.tsx';
 import { UpdateBanner } from './UpdateBanner.tsx';
 import { Team } from './screens/Team.tsx';
 import { History } from './screens/History.tsx';
+import { Handoffs } from './screens/Handoff.tsx';
+import { Missions } from './screens/Missions.tsx';
 import { Notes } from './screens/Notes.tsx';
 import { Work } from './screens/Work.tsx';
 import { cardsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type Needs, type SourceRef } from './work.ts';
@@ -41,6 +43,8 @@ const ITEMS: { key: Screen; label: string }[] = [
   { key: 'agents', label: 'Agents and skills' },
   { key: 'history', label: 'History' },
   { key: 'notes', label: 'Notebook' },
+  { key: 'missions', label: 'Sessions and missions' },
+  { key: 'handoffs', label: 'Host handoffs' },
   { key: 'settings', label: 'Settings' },
 ];
 
@@ -294,6 +298,10 @@ export function App() {
           <Team key={visit} bridge={bridge} info={info} light={light} />
         ) : prefs.screen === 'history' ? (
           <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
+        ) : prefs.screen === 'missions' ? (
+          <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} events={events} onOpened={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
+        ) : prefs.screen === 'handoffs' ? (
+          <Handoffs key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
         ) : prefs.screen === 'notes' ? (
           <Notes key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} mission={state?.mission_id ?? ''} />
         ) : (
