@@ -123,6 +123,10 @@ pub fn settings_from(root: &toml::Value) -> Settings {
         if let Some(n) = fg.get("review_context_chars").and_then(|v| v.as_integer()).filter(|v| (0..=100_000).contains(v)) {
             s.review_context_chars = n as usize;
         }
+        // §20.6 item 3 (OQ-A6-2): raised by the operator in config only; out of range keeps the default.
+        if let Some(n) = fg.get("pr_read_max_batches").and_then(|v| v.as_integer()).filter(|v| (1..=16).contains(v)) {
+            s.pr_read_max_batches = n as usize;
+        }
         // §14.7 rule 1: `[forge.tools.<harness>] read`, a list of names; `forge_tools::read_list` keeps only the carrier's read tools,
         // so a list can narrow or turn off (`[]`) a carrier's read tools, never widen them. A value of the wrong shape is ignored.
         if let Some(t) = fg.get("tools").and_then(|v| v.as_table()) {
@@ -145,6 +149,10 @@ pub fn settings_from(root: &toml::Value) -> Settings {
     }
     if let Some(n) = root.get("research").and_then(|r| r.get("thin_below")).and_then(|v| v.as_integer()).filter(|v| *v >= 1) {
         s.thin_below = n.min(50) as usize;
+    }
+    // `specs/098` §20.10 D1a: 0 to 10; a negative number or anything not a number keeps the default.
+    if let Some(n) = root.get("research").and_then(|r| r.get("recall_max")).and_then(|v| v.as_integer()).filter(|v| *v >= 0) {
+        s.recall_max = n.min(10) as usize;
     }
     // `specs/098` §20.3 R8: a positive integer each, capped; anything else keeps the default.
     let research_int = |k: &str| root.get("research").and_then(|r| r.get(k)).and_then(|v| v.as_integer()).filter(|v| *v >= 1);
@@ -957,6 +965,11 @@ mod tests {
         assert_eq!((d.review_context_chars, settings_from(&toml::from_str("[forge]\nreview_context_chars = 0\n").unwrap()).review_context_chars), (12_000, 0));
         assert_eq!(settings_from(&toml::from_str("[forge]\nreview_context_chars = 999999\n").unwrap()).review_context_chars, 12_000, "out of range keeps the default");
         assert_eq!(settings_from(&toml::from_str("[forge]\nreview_commands = []\n").unwrap()).review_commands, Some(vec![]), "an empty list runs nothing");
+        // Spec 135 §20.6 item 3: the batch cap of a diff read, 4 by default, 1 to 16.
+        assert_eq!((d.pr_read_max_batches, settings_from(&toml::from_str("[forge]\npr_read_max_batches = 2\n").unwrap()).pr_read_max_batches), (4, 2));
+        for bad in ["0", "17", "\"8\""] {
+            assert_eq!(settings_from(&toml::from_str(&format!("[forge]\npr_read_max_batches = {bad}\n")).unwrap()).pr_read_max_batches, 4, "{bad}");
+        }
         for bad in ["review_commands = [[]]", "review_commands = [\"cargo test\"]", "review_commands = [[1]]", "review_diff_chars = 10", "review_diff_chars = 9000000"] {
             let s = settings_from(&toml::from_str(&format!("[forge]\n{bad}\n")).unwrap());
             assert_eq!((s.review_commands, s.review_diff_chars), (None, 40_000), "{bad}");
@@ -986,6 +999,13 @@ mod tests {
         assert_eq!(settings_from(&toml::from_str("").unwrap()).thin_below, 3);
         assert_eq!(settings_from(&toml::from_str("[research]\nthin_below = 5\n").unwrap()).thin_below, 5);
         assert_eq!(settings_from(&toml::from_str("[research]\nthin_below = 500\n").unwrap()).thin_below, 50);
+        // `[research] recall_max` (specs/098 §20.10 D1a): default 3, 0 to 10, capped; anything else keeps the default.
+        assert_eq!(settings_from(&toml::from_str("").unwrap()).recall_max, 3);
+        assert_eq!(settings_from(&toml::from_str("[research]\nrecall_max = 0\n").unwrap()).recall_max, 0);
+        assert_eq!(settings_from(&toml::from_str("[research]\nrecall_max = 99\n").unwrap()).recall_max, 10);
+        for bad in ["recall_max = -1", "recall_max = \"three\"", "recall_max = 2.5"] {
+            assert_eq!(settings_from(&toml::from_str(&format!("[research]\n{bad}\n")).unwrap()).recall_max, 3, "{bad}");
+        }
         for bad in ["thin_below = 0", "thin_below = -2", "thin_below = \"many\""] {
             assert_eq!(settings_from(&toml::from_str(&format!("[research]\n{bad}\n")).unwrap()).thin_below, 3, "{bad}");
         }

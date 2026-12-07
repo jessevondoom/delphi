@@ -14,7 +14,8 @@ export type SearchBody = { query: string; mode?: string; candidates?: number; ca
 export type DocRow = { rel_path: string; kind: string; zone: string; status: string; source_type: string; updated_at: string; author?: string | null };
 export type Collection = { name: string; documents: number; updated: string };
 /** One document (`/v1/doc`). */
-export type Doc = { path: string; collection: string; status: string; stale: boolean; text: string };
+/** `blake3`: the daemon's hash of `text` as served, what a pin of the document is bound to (spec 138b P4a); absent from an older daemon. */
+export type Doc = { path: string; collection: string; status: string; stale: boolean; text: string; blake3?: string };
 
 /** A search, with every project's research (`projects=all`) or only the `project` named (spec 115 §4 item 1). */
 export const searchTarget = (q: string, kind?: string, limit = 20, project?: string): string =>

@@ -117,10 +117,23 @@ impl LiveWeb {
     /// [`Web::search_via`] both come here, so whichever the runner calls, an address the search returned may be fetched under the rule
     /// of `specs/098` §7.5 item 7a, and the run's `research.observed` event has something to record.
     fn provider_search(&self, query: &str) -> Result<delphi_adapter::research::search::Found, String> {
+        self.run_search(&self.engines, query, true)
+    }
+
+    /// The provider search itself, over `engines` in order. Only [`LiveWeb::provider_search`] remembers what it returns; the one other
+    /// caller, [`Web::search_once`] (an operator-approved recall query, `specs/098` §20.10 D1a), does not.
+    fn run_search(&self, engines: &[ProviderSpec], query: &str, keep: bool) -> Result<delphi_adapter::research::search::Found, String> {
         let n = self.queries.fetch_add(1, Ordering::SeqCst) + 1;
-        let found = blocking(|| search(self.transport.as_ref(), &self.engines, query)).map_err(|e| search_failure_token(&e).to_string())?;
-        self.remember(n, &found);
+        let found = blocking(|| search(self.transport.as_ref(), engines, query)).map_err(|e| search_failure_token(&e).to_string())?;
+        if keep {
+            self.remember(n, &found);
+        }
         Ok(found)
+    }
+
+    /// The engine a recall query goes to: the first configured one that can answer (needs no key, or has one).
+    fn recall_engine(&self) -> Option<&ProviderSpec> {
+        self.engines.iter().find(|s| !s.provider.needs_key() || s.key.is_some())
     }
 
     /// One fetch of one address through the daemon's own fetcher ([`crate::fact_fetch`]: https on 443, public addresses only, the
@@ -129,6 +142,7 @@ impl LiveWeb {
         // Tests only: a canned page stands in for the network, after the list, the observed-set test and the caps have run.
         #[cfg(test)]
         if let Some(answer) = canned::serve(url) {
+            canned::FOLLOWED.lock().unwrap().push((url.to_string(), follow));
             return answer;
         }
         let mut policy = crate::fact_fetch::FetchPolicy::default();
@@ -179,7 +193,21 @@ impl LiveWeb {
     /// a size cap, text only, and the cloaking check), inside the per-host and per-run caps. A page that shows the daemon something
     /// other than it shows a browser is refused. Nothing a page says becomes a URL to fetch.
     fn fetch_offlist(&self, url: &str) -> Result<crate::fact_fetch::Snapshot, String> {
+        // `specs/098` §20.10 D1b: a URL the operator ticked is a one-shot grant. It is taken out of the set before its one request, so a
+        // failed fetch is not retried and nothing can ask for it again; it is outside the wider fetch's caps (the card holds at most 10),
+        // and no redirect is followed, not even on the same origin: a redirect could reach a target the operator did not approve.
+        if let Some(granted) = self.observed.take_grant(url) {
+            let snap = self.snapshot(&granted.url, false).map_err(|e| e.to_string())?;
+            if snap.cloaked {
+                return Err("cloaked".to_string());
+            }
+            return Ok(snap);
+        }
         let prov = self.observed.get(url).ok_or_else(|| "not_observed".to_string())?;
+        // An org bundle's block holds in the daemon's own fetch (`specs/098` §20.10 D2); the operator's is checked live by the fetcher.
+        if self.list.blocks(&crate::research_run::host_of(&prov.url)) {
+            return Err("rejected".to_string());
+        }
         self.allowance.take(&prov.url).map_err(|w| w.to_string())?;
         // A host the operator trusted by triage is reached only at the address the search returned: a redirect is not an
         // observation (`specs/098` §20.9 P1 1), so not even one on the same origin is followed.
@@ -201,6 +229,9 @@ pub(crate) mod canned {
     /// Every address a canned page was served for, once per fetch: what a test counts to see that a page is fetched once per run.
     #[cfg(test)]
     pub(crate) static SERVED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    /// Every canned fetch with whether the fetcher was allowed to follow a redirect: what a test reads to see a grant follows none.
+    #[cfg(test)]
+    pub(crate) static FOLLOWED: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
 
     /// The canned page for `url`, as the fetcher would have answered, and one more entry in [`SERVED`]. A canned text that starts
     /// `REDIRECT ` stands for a redirect to the address after it on another origin, which the daemon's fetcher refuses to follow.
@@ -224,6 +255,35 @@ pub(crate) mod canned {
         fn get(&self, _url: &str, _headers: &[(&str, &str)], _max_bytes: usize, _timeout: std::time::Duration) -> Result<delphi_adapter::research::transport::Response, String> {
             let rows: Vec<serde_json::Value> = self.0.iter().map(|u| serde_json::json!({"title": "t", "url": u, "content": "s"})).collect();
             Ok(delphi_adapter::research::transport::Response { status: 200, location: None, content_type: Some("application/json".into()), body: serde_json::json!({"results": rows}).to_string().into_bytes(), truncated: false })
+        }
+    }
+
+    /// The `q=` of every request a [`Recording`] engine received, by the engine's tag.
+    #[cfg(test)]
+    pub(crate) static ASKED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+    /// A canned engine that also records each request's query (`specs/098` §20.10 D1a: what is sent, and to whom): `(tag, q)` in [`ASKED`].
+    #[cfg(test)]
+    pub(crate) struct Recording(pub &'static str, pub Vec<String>);
+
+    #[cfg(test)]
+    impl delphi_adapter::research::transport::Transport for Recording {
+        fn get(&self, url: &str, headers: &[(&str, &str)], max_bytes: usize, timeout: std::time::Duration) -> Result<delphi_adapter::research::transport::Response, String> {
+            let raw = url.split_once('?').map(|(_, q)| q).unwrap_or("").split('&').find_map(|kv| kv.strip_prefix("q=")).unwrap_or("");
+            let (mut bytes, mut it) = (Vec::new(), raw.bytes());
+            while let Some(c) = it.next() {
+                match c {
+                    b'+' => bytes.push(b' '),
+                    b'%' => {
+                        let hex: String = it.by_ref().take(2).map(char::from).collect();
+                        bytes.push(u8::from_str_radix(&hex, 16).unwrap_or(b'?'));
+                    }
+                    c => bytes.push(c),
+                }
+            }
+            let q = String::from_utf8_lossy(&bytes).into_owned();
+            ASKED.lock().unwrap().push((self.0.to_string(), q));
+            Engine(self.1.clone()).get(url, headers, max_bytes, timeout)
         }
     }
 
@@ -266,6 +326,17 @@ impl Web for LiveWeb {
         self.provider_search(query).map(|found| (found.rows, Some(found.provider.name().to_string())))
     }
 
+    /// An operator-approved recall query (`specs/098` §20.10 D1a): to the one engine named, which must still be configured and able to
+    /// answer, with no fallback; its results are not remembered, so none joins the observed set.
+    fn search_once(&self, provider: &str, query: &str) -> Result<Vec<Row>, String> {
+        let spec = self.engines.iter().find(|s| s.provider.name() == provider && (!s.provider.needs_key() || s.key.is_some())).ok_or_else(|| "no_search_provider".to_string())?;
+        self.run_search(std::slice::from_ref(spec), query, false).map(|found| found.rows)
+    }
+
+    fn recall_provider(&self) -> Option<String> {
+        self.recall_engine().map(|s| s.provider.name().to_string())
+    }
+
     fn is_trusted(&self, url: &str) -> bool {
         self.list.allows_url(url).is_some()
     }
@@ -297,7 +368,13 @@ impl Web for LiveWeb {
     }
 }
 
-pub struct LiveScout(pub Arc<Engine>);
+pub struct LiveScout(pub Arc<Engine>, pub std::sync::Mutex<Vec<crate::research_method::RecallAsk>>);
+
+impl LiveScout {
+    pub fn new(engine: Arc<Engine>) -> LiveScout {
+        LiveScout(engine, std::sync::Mutex::new(Vec::new()))
+    }
+}
 
 /// The contract of the page-reading call. With a plan, the call is also handed the plan's sub-questions and tags each claim with
 /// the number of the one it bears on (`specs/114` §4 item 3). The sub-questions are the plan call's words: data, like the question.
@@ -361,8 +438,15 @@ impl Scout for LiveScout {
             let role = crate::role_call::load(e, crate::role_call::Step::Plan).await?;
             let ipr = crate::research::scout_call(crate::research::PLAN_LINE, &role, crate::research_method::plan_contract(question, known));
             let raw = e.one_shot_raw(&key, &ipr, PLAN_OUTPUT, None).await.map_err(|e| format!("the scout's plan call failed: {e}"))?;
-            crate::research_method::parse_plan(&e.secrets.redact(&raw.text), known)
+            let text = e.secrets.redact(&raw.text);
+            // `specs/098` §20.10 D1a: the pages the plan call remembers, by title and host. Proposals only: nothing is sent for them here.
+            *self.1.lock().unwrap_or_else(|p| p.into_inner()) = crate::research_method::parse_recall(&text);
+            crate::research_method::parse_plan(&text, known)
         })
+    }
+
+    fn recall(&self) -> Vec<crate::research_method::RecallAsk> {
+        self.1.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     fn extract<'a>(&'a self, question: &'a str, page: &'a Page, subs: &'a [SubQuestion]) -> BoxFut<'a, Result<Vec<Extracted>, String>> {
@@ -613,6 +697,15 @@ impl KeepStep {
     }
 }
 
+/// A recall title folded shorter than this matches nothing private: too short to say anything (`specs/098` §20.10 D1a).
+pub const RECALL_FOLD_MIN: usize = 8;
+
+/// Lower-case letters and digits, every other run of characters one space, trimmed.
+fn fold(s: &str) -> String {
+    let mapped: String = s.chars().flat_map(char::to_lowercase).map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+    mapped.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub struct LiveLibrary {
     pub home: PathBuf,
     pub ledger: PathBuf,
@@ -782,6 +875,36 @@ impl Library for LiveLibrary {
 
     fn is_private(&self, source_id: &str) -> bool {
         crate::library::Library::in_home(&self.home).read_meta(source_id).is_some_and(|m| crate::library::is_private(&m))
+    }
+
+    /// `specs/098` §20.10 D1a: a recall title names private knowledge when, folded to lower-case letters, digits and single spaces, it
+    /// is in, or holds, the title of a private source, is in the text of a private source, or is in, or holds, the text of a claim that
+    /// rests on a private source. A title shorter than [`RECALL_FOLD_MIN`] folded characters matches nothing. A library that cannot be
+    /// read is no reason to send: the error case says yes.
+    fn names_private(&self, text: &str) -> bool {
+        let t = fold(text);
+        if t.chars().count() < RECALL_FOLD_MIN {
+            return false;
+        }
+        let both = |other: &str| {
+            let o = fold(other);
+            o.chars().count() >= RECALL_FOLD_MIN && (o.contains(&t) || t.contains(&o))
+        };
+        let lib = self.library();
+        for (id, meta) in lib.list() {
+            if !crate::library::is_private(&meta) {
+                continue;
+            }
+            if both(meta["title"].as_str().unwrap_or("")) {
+                return true;
+            }
+            if let Ok(body) = std::fs::read_to_string(lib.source_dir(&id).join("source.md")) {
+                if fold(&body).contains(&t) {
+                    return true;
+                }
+            }
+        }
+        lib.claims().iter().any(|c| lib.rests_on_private(c) && both(c["text"].as_str().unwrap_or("")))
     }
 
     /// The hash a capture of the page this run read would record (`Library::store_snapshot`), for a continued run's comparison
@@ -1122,6 +1245,22 @@ mod tests {
         delphi_adapter::research::search::Found { provider, rows: urls.iter().map(|u| Row { title: "t".into(), url: u.to_string(), snippet: "s".into() }).collect(), passed_over: vec![] }
     }
 
+    // `specs/098` §20.10 D2: an org bundle's block holds in the daemon's own fetch, even for an address a search returned.
+    #[test]
+    fn an_org_block_refuses_an_observed_page_and_an_org_trust_is_reached_only_through_the_observed_set() {
+        let list = TrustedList::parse("", None).unwrap().with_org("acme", "[[host]]\nhost = \"s7-blocked.example\"\nblock = true\n[[host]]\nhost = \"s7-trusted.example\"\nkind = \"journal\"\n").unwrap();
+        let w = LiveWeb::new(Arc::new(delphi_adapter::research::transport::HttpTransport::new().unwrap()), Arc::new(list), vec![], WiderFetch { per_host: 2, per_run: 10 });
+        let (blocked, trusted, unseen) = ("https://www.s7-blocked.example/a", "https://s7-trusted.example/a", "https://s7-trusted.example/other");
+        w.remember(1, &found(delphi_adapter::research::search::Provider::Searxng, &[blocked, trusted]));
+        for u in [blocked, trusted, unseen] {
+            canned(u, "page text");
+        }
+        assert_eq!(w.fetch(blocked).unwrap_err(), "rejected");
+        assert_eq!(canned::served(blocked), 0, "nothing was sent");
+        assert_eq!(w.fetch(trusted).unwrap().text, "page text");
+        assert!(w.fetch(unseen).is_err(), "an org's trust is never reached at a path no search returned");
+    }
+
     #[test]
     fn only_a_url_a_search_returned_is_reachable_and_it_is_fetched_as_given() {
         let w = live(2, 10);
@@ -1236,6 +1375,31 @@ mod tests {
         LiveWeb::new(Arc::new(canned::Engine(urls.iter().map(|u| u.to_string()).collect())), Arc::new(list), vec![canned::engine_spec()], WiderFetch { per_host: 2, per_run: 10 })
     }
 
+    /// `specs/098` §20.10 D1a (AC 13, 14): an approved recall query reaches the one engine the card named, exactly once and exactly as
+    /// built; a provider no longer configured, or one that needs a key it lacks, sends nothing; and its results are not remembered, so
+    /// an address off the trusted list that only it returned is not reachable. The runner's own search still remembers.
+    #[test]
+    fn an_approved_recall_query_goes_once_to_its_one_engine_and_its_results_stay_unreachable() {
+        use delphi_adapter::research::search::{Provider, ProviderSpec};
+        let (tag, off) = ("s6b-recall-engine", "https://s6b-recall.example/page");
+        canned(off, "a page only the recall query returned");
+        let list = TrustedList::parse("[[source]]\nhost = \"who.int\"\nreuse = \"full\"\n", None).unwrap();
+        let keyless = ProviderSpec { provider: Provider::Brave, key: None, base_url: None, cx: None };
+        let w = LiveWeb::new(Arc::new(canned::Recording(tag, vec![off.to_string()])), Arc::new(list), vec![keyless, canned::engine_spec()], WiderFetch { per_host: 2, per_run: 10 });
+        let asked = || canned::ASKED.lock().unwrap().iter().filter(|(t, _)| *t == tag).map(|(_, q)| q.clone()).collect::<Vec<_>>();
+        assert_eq!(w.recall_provider().as_deref(), Some("searxng"), "the first engine that can answer");
+        let q = crate::research_method::recall_query("The Moon & tides", "example.org").unwrap();
+        assert!(asked().is_empty(), "nothing is sent before an approval");
+        assert!(w.search_once("brave", &q).is_err() && w.search_once("kagi", &q).is_err(), "no key, or not configured");
+        assert!(asked().is_empty(), "a provider that cannot answer sends nothing, and nothing falls through to another");
+        let rows = w.search_once("searxng", &q).unwrap();
+        assert_eq!(rows.iter().map(|r| r.url.as_str()).collect::<Vec<_>>(), vec![off]);
+        assert_eq!(asked(), vec![q.clone()], "exactly the approved query, once, to that engine");
+        assert!(!w.can_fetch(off) && !w.search_returned(off) && w.observed.snapshot().is_empty(), "a recall result joins no observed set");
+        w.search_via("aspirin fever").unwrap();
+        assert!(w.can_fetch(off), "the runner's own search still remembers");
+    }
+
     /// AC-5, both directions, on the live web: `search_via` (the call the runner makes) records what it returned, so that address may
     /// be fetched; an address no search of this run returned may not, whoever asks and however close it is to one that was.
     #[test]
@@ -1301,6 +1465,30 @@ mod tests {
         let unheld = LiveLibrary { held: None, ..LiveLibrary { home: home.path().to_path_buf(), ledger: home.path().join("l.jsonl"), label: "t".into(), retractions: crate::retractions::Policy::off(), held: None, topic: None, project: None, keep: Default::default() } };
         assert!(unheld.capture(&page.url, &page.text, false).await.is_err());
         assert_eq!(canned::served(url), 1);
+    }
+
+    /// `specs/098` §20.10 D1b: a URL the operator ticked is fetched once, with no redirect followed, outside the caps; the grant is gone
+    /// after that one request, even when it failed, and was never in what the run records.
+    #[test]
+    fn an_operators_grant_is_fetched_once_with_no_redirect_and_then_is_gone() {
+        let w = LiveWeb::new(Arc::new(canned::Engine(Vec::new())), Arc::new(TrustedList::default()), vec![canned::engine_spec()], WiderFetch { per_host: 1, per_run: 1 });
+        let (a, b, moved) = ("https://s6-grant.example/a?x=1", "https://s6-grant.example/b", "https://s6-grant.example/moved");
+        canned(a, "the page the operator approved");
+        canned(b, "a second page on the same host, past the per-host cap");
+        canned(moved, "REDIRECT https://s6-grant.example/elsewhere");
+        for u in [a, b, moved] {
+            w.observed.grant(u, "rd_001");
+        }
+        assert!(w.observed.snapshot().is_empty(), "a grant is never in the run's `research.observed` event");
+        assert_eq!(w.fetch(a).unwrap().text, "the page the operator approved");
+        assert_eq!(w.fetch(b).unwrap().text, "a second page on the same host, past the per-host cap", "the caps do not apply to what the operator ticked");
+        assert!(w.fetch(a).is_err(), "the grant was used");
+        assert_eq!(canned::served(a), 1);
+        assert!(w.fetch(moved).is_err());
+        assert!(w.fetch(moved).is_err() && canned::served(moved) == 1, "a failed fetch is not retried");
+        let follows: Vec<bool> = canned::FOLLOWED.lock().unwrap().iter().filter(|(u, _)| u.starts_with("https://s6-grant.example/")).map(|(_, f)| *f).collect();
+        assert!(!follows.is_empty() && follows.iter().all(|f| !f), "no redirect is followed for a grant: {follows:?}");
+        assert_eq!(w.allowance.used(), 0);
     }
 
     /// A trusted page is read through the daemon's fetcher too. A redirect to another listed host is followed one hop at a time, each

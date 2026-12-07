@@ -57,14 +57,21 @@ fn valid_time(s: &str) -> bool {
 
 /// A heavy entry as a line and a JSON row, or `None` when a field fails its pattern.
 fn heavy_row(e: &Entry, now: i64) -> Option<(String, Value)> {
-    if !valid_id(&e.id) || !forge_heavy::valid_holder(&e.by) || e.pid <= 0 || !valid_time(&e.started) || !valid_time(&e.until) || e.expect_min == 0 || e.expect_min > forge_heavy::MAX_EXPECT_MIN {
+    if !valid_id(&e.id) || !forge_heavy::valid_holder(&e.by) || e.pid <= 0 || !valid_time(&e.started) || !valid_time(&e.until) || e.expect_min == 0 || e.expect_min > forge_heavy::MAX_EXPECT_MIN || e.tier.is_some_and(|t| !forge_heavy::TIERS.contains(&t)) {
         return None;
     }
     let what = forge_heavy::clean_what(&e.what);
     let mins = delphi_core::time::parse_rfc3339(&e.started).map(|s| (now - s).max(0) / 60).unwrap_or(0);
-    let line = format!("{} · pid {} · {} min of ~{} · until {} · agent text (unverified): `{}` {}", e.id, e.pid, mins, e.expect_min, e.until, what, tag(&e.by));
-    let row = json!({"id": e.id, "by": e.by, "pid": e.pid, "what": what, "started": e.started, "expect_min": e.expect_min, "until": e.until, "minutes": mins});
+    let tier = e.tier.map(|t| format!("tier {} · ", t)).unwrap_or_default();
+    let line = format!("{} · {}pid {} · {} min of ~{} · until {} · agent text (unverified): `{}` {}", e.id, tier, e.pid, mins, e.expect_min, e.until, what, tag(&e.by));
+    let row = json!({"id": e.id, "by": e.by, "pid": e.pid, "what": what, "started": e.started, "expect_min": e.expect_min, "until": e.until, "minutes": mins, "tier": e.tier});
     Some((line, row))
+}
+
+/// The order of §20.5 item 2: by tier (1 first, entries without one last), then start time (oldest first).
+fn by_tier(heavy: &mut [Entry]) {
+    let started = |e: &Entry| delphi_core::time::parse_rfc3339(&e.started).unwrap_or(i64::MAX);
+    heavy.sort_by_key(|e| (e.tier.unwrap_or(u8::MAX), started(e)));
 }
 
 /// A claim as a line and a JSON row, or `None` when a field fails its pattern.
@@ -83,10 +90,11 @@ pub fn status(r: &Req, m: &dyn Machine) -> Out {
     let t = forge_heavy::thresholds(r.home, r.repo);
     let load = m.load();
     let v = verdict(load, t);
-    let (heavy, cleared) = match forge_heavy::live(r.machine_dir, r.now, m) {
+    let (mut heavy, cleared) = match forge_heavy::live(r.machine_dir, r.now, m) {
         Ok(x) => x,
         Err(e) => return Out { code: 4, out: String::new(), err: format!("delphi forge status: {}", e) },
     };
+    by_tier(&mut heavy);
     let repo_id = slice_claims::git_facts(r.repo).ok().map(|f| f.common.display().to_string());
     let claims = match &repo_id {
         Some(id) => match slice_claims::live_in_repo(r.home, id, r.now) {

@@ -31,6 +31,8 @@ export function appBridge(): Bridge {
     sourceCards: () => invoke<unknown>('source_cards').catch(said),
     // Spec 138b K1b: an open source card's claims, a page at a time; the bridge checks the host and the cursor (`src-tauri/src/bridge.rs`, `claims_params`).
     sourceClaims: (host, cursor) => invoke<unknown>('source_claims', { host, cursor: cursor ?? null }).catch(said),
+    // Spec 138b K3: the hosts the operator rejected, a paired read (`src-tauri/src/lib.rs`, `sources_blocked`).
+    sourcesBlocked: () => invoke<unknown>('sources_blocked').catch(said),
     // Spec 138b P1: the owed list (`read`) and the private reads (`private`); the bridge names the daemon's method (`src-tauri/src/lib.rs`).
     owed: () => invoke<unknown>('owed').catch(said),
     // The mission is the one the window shows; the bridge checks its form and sends nothing else (`src-tauri/src/bridge.rs`, `mission_param`).
@@ -41,6 +43,10 @@ export function appBridge(): Bridge {
     // decision's nonce (`src-tauri/src/lib.rs`, `decision` and `decide`; `src-tauri/src/answer.rs`, `decision_params`).
     decision: (id, mission) => invoke<unknown>('decision', { id, mission: mission || null }).catch(said),
     decide: (arg) => invoke<unknown>('decide', { arg }).catch(said),
+    // Spec 138b P4a: the export (the bridge asks the daemon for it and writes the file) and the pin, each with its nonce
+    // (`src-tauri/src/lib.rs`, `export_mission` and `pin`; `src-tauri/src/export.rs`).
+    exportMission: (arg) => invoke<string>('export_mission', { arg }).catch(said),
+    pin: (arg) => invoke<unknown>('pin', { arg }).catch(said),
     // Spec 138b P3: reads by a fixed word and acts by a fixed act; the bridge builds the daemon's parameters from the ids and hashes
     // alone and spends the act's nonce first (`src-tauri/src/work.rs`, `src-tauri/src/lib.rs`, `work_read` and `work_act`).
     workRead: (what, arg) => invoke<unknown>('work_read', { what, arg: arg ?? {} }).catch(said),
@@ -55,7 +61,9 @@ export function appBridge(): Bridge {
     print: (page, confirmed) => invoke<void>('print_page', { slug: page.slug, version: page.version ?? null, confirmed }).catch(said),
     reveal: (path: string) => invoke<void>('reveal', { path }),
     open: (path: string) => invoke<void>('open_file', { path }),
-    openUrl: (url: string) => invoke<void>('open_url', { url }),
+    // Spec 138b K3: with the token of the question when one was asked; a refusal that asks is passed on as its sentence (`blocked.ts`).
+    openUrl: (url: string, token?: string | null) => invoke<void>('open_url', { url, token: token ?? null }).catch(said),
+    openAsk: (url: string) => invoke<string>('open_ask', { url }).catch(said),
     // The bridge reads the run folder and names the daemons; `attach` takes a hash from its last list and nothing else (`src-tauri/src/bridge.rs`).
     daemons: (summaries) => invoke<DaemonList>('daemons', { summaries }).catch(said),
     workspaces: (summaries) => invoke<WorkspaceList>('workspaces', { summaries }).catch(said),

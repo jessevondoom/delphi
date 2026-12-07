@@ -166,6 +166,7 @@ per_watch_max_wakes_per_day = 10
 # With a runner configured, only a runner's result makes `tests_run` true (a lint's exit 0 never does); with none, the exit status
 # counts. One that started and showed no result is `tests_run: false`, `reason: "setup"`.
 # review_diff_chars = 40000          # the most diff the reviewer is shown (1000 to 200000); whole files past it are left out and named
+# pr_read_max_batches = 4           # ask_family with `diff`: the most batches (one seat each) a branch's diff is split into (1 to 16); the rest is listed in `cut` (specs/135 section 20.6)
 # review_context_chars = 12000       # call sites and what the reviewer asks to see in Round 0, found in the copy (0 to 100000; 0 turns both off)
 # stop_check = true                 # a builder subagent that stops with its claimed slice unfinished is refused once (specs/135 section 16.4); false turns it off. Read at each stop
 # heavy_start_load = 13             # `delphi forge heavy start` is refused at a 5-minute load at or over this (specs/135 section 19.4; 1 to 1024); --force records anyway
@@ -389,6 +390,12 @@ providers = ["parallel"]   # parallel | brave | mojeek | searxng | kagi | google
 # base and the trusted sources together make the answer say "coverage: thin" and name the host rungs that can take over. Default 3.
 # [research]
 # thin_below = 3
+#
+# Recall queries (specs/098 section 20.10 D1a). A fresh run's plan call may name a few pages the scout remembers, by title and host.
+# The daemon builds one query for each ("<title>" site:<host>), drops any whose title names something private, and puts at most
+# recall_max of them on the operator's fetch_request card. Nothing is sent until the operator ticks one; 0 proposes none. Default 3.
+# [research]
+# recall_max = 3
 #
 # Source triage (specs/098 section 20.3 R4 and R8). At the end of a research run, a card for each host not on the trusted list whose
 # pages the run kept (at most 5 a run): counts only, never text from the page. Trust it, reject it, or not now. A host is offered once

@@ -31,7 +31,8 @@ const USAGE: &str = "usage:
   delphi sources pin|unpin <id> [--home <dir>]   (also `sources cache pin|unpin <id>`)
   delphi sources private list [--json] [--home <dir>]
   delphi sources private purge [--older-than <days>] [--home <dir>]
-  delphi sources trust <host> --kind <kind> | reject <host> | untrust <host> | unblock <host> [--home <dir>]";
+  delphi sources trust <host> --kind <kind> | reject <host> | untrust <host> | unblock <host> [--home <dir>]
+  delphi sources hosts [--workspace <name>] [--home <dir>]";
 
 /// A line for a terminal: external titles never carry control characters into it.
 fn clean(s: &str, n: usize) -> String {
@@ -123,9 +124,65 @@ pub fn cli(args: &[String], home: &Path) -> i32 {
         Some("acquire") => crate::sources_acquire_cmd::acquire(home, rest),
         Some("reading-list") => crate::sources_acquire_cmd::reading_list(home, rest),
         Some(w @ ("trust" | "reject" | "untrust" | "unblock")) => crate::sources_trust_cmd::cli(w, rest, home),
+        Some("hosts") => hosts(rest, home),
         _ => {
             eprintln!("{}", USAGE);
             2
+        }
+    }
+}
+
+/// The lines of `delphi sources hosts`: your own list's entries, then each org bundle's (`specs/098` §20.10 D2), as the composed list
+/// decides them. Hosts are printed only when ASCII.
+pub fn hosts_lines(ws: &Path, home: &Path) -> Result<Vec<String>, String> {
+    let list = delphi_engine::research_setup::lists(ws, home)?;
+    let own = std::fs::read_to_string(delphi_engine::operator_sources::file(home)).ok();
+    let own = delphi_adapter::research::trusted::TrustedList::parse("", own.as_deref()).map_err(|e| format!("your own list does not parse: {e}"))?;
+    let safe = |h: &str| h.is_ascii() && !h.chars().any(|c| c.is_ascii_control());
+    let mut out = Vec::new();
+    for h in own.blocked_hosts().into_iter().filter(|h| safe(h)) {
+        out.push(format!("{h}  blocked · by you"));
+    }
+    for s in own.sources().filter(|s| safe(&s.host)) {
+        out.push(format!("{}  trusted · by you", s.host.trim()));
+    }
+    for (host, org, block) in list.org_entries().into_iter().filter(|(h, o, _)| safe(h) && safe(o)) {
+        let line = if block {
+            match list.blocked_by_org(host) {
+                Some(_) => format!("{host}  blocked · by {org}"),
+                None => format!("{host}  blocked by {org}, overridden by your own list"),
+            }
+        } else {
+            match list.vouched_by(host) {
+                Some(by) if by == org => format!("{host}  trusted · vouched by {org}"),
+                _ => format!("{host}  vouched by {org}, decided by your own list or another entry"),
+            }
+        };
+        out.push(line);
+    }
+    Ok(out)
+}
+
+fn hosts(rest: &[String], home: &Path) -> i32 {
+    let named = rest.iter().position(|a| a == "--workspace").and_then(|i| rest.get(i + 1)).cloned();
+    let Some(ws) = crate::bundle_cmd::label_workspace(home, named) else {
+        eprintln!("delphi sources hosts: no workspace");
+        return 2;
+    };
+    match hosts_lines(&ws, home) {
+        Ok(lines) if lines.is_empty() => {
+            println!("no hosts on your own list or in an org bundle; the shipped list applies");
+            0
+        }
+        Ok(lines) => {
+            for l in lines {
+                println!("{l}");
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("delphi sources hosts: {e}");
+            1
         }
     }
 }
@@ -819,6 +876,27 @@ fn bibliography(lib: &Library, args: &[String]) -> i32 {
         Err(e) => {
             eprintln!("delphi sources bib: {}", clean(&e, 200));
             1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // `specs/098` §20.10 D2: the display names who decided each host: you, or the org that vouches for it.
+    #[test]
+    fn hosts_lines_say_who_vouches_and_who_overrides() {
+        let t = tempfile::tempdir().unwrap();
+        let (ws, home) = (t.path().join("ws"), t.path().join("home"));
+        std::fs::create_dir_all(home.join("operator")).unwrap();
+        std::fs::write(delphi_engine::operator_sources::file(&home), "[[source]]\nhost = \"mine.example\"\nkind = \"news\"\nreuse = \"summary-only\"\nexact = true\n[[source]]\nhost = \"bad.example\"\nreuse = \"full\"\nblock = true\n").unwrap();
+        let cache = delphi_core::bundles::cache_dir(&home, "acme", "hosts", "blake3:abc");
+        std::fs::create_dir_all(cache.join("sources")).unwrap();
+        std::fs::write(cache.join(delphi_core::source_hosts::ORG_HOSTS_FILE), "[[host]]\nhost = \"journal.example.org\"\nkind = \"journal\"\n[[host]]\nhost = \"spam.example\"\nblock = true\n[[host]]\nhost = \"mine.example\"\nblock = true\n").unwrap();
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        std::fs::write(delphi_core::bundles::lock_path(&ws), "[[bundle]]\norg = \"acme\"\nname = \"hosts\"\nversion = \"1.0.0\"\nhash = \"blake3:abc\"\npublisher_kid = \"unsigned\"\nprovenance = \"p\"\nadded_at = \"2026-12-07\"\norder = 1\nstatus = \"active\"\nreview_by = \"2027-01-01\"\ntitle = \"t\"\n[bundle.source]\nkind = \"directory\"\npath = \"/x\"\n").unwrap();
+        let lines = super::hosts_lines(&ws, &home).unwrap();
+        for want in ["bad.example  blocked · by you", "mine.example  trusted · by you", "journal.example.org  trusted · vouched by acme", "spam.example  blocked · by acme", "mine.example  blocked by acme, overridden by your own list"] {
+            assert!(lines.iter().any(|l| l == want), "{want} not in {lines:?}");
         }
     }
 }

@@ -4,7 +4,8 @@
 import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
-import type { AnswerArg, DecideArg, NonceItem, SourceAnswerArg } from './card.ts';
+import type { AnswerArg, DecideArg, ExportArg, NonceItem, PinArg, SourceAnswerArg } from './card.ts';
+import { openChecked } from './blocked.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkAct } from './sessions.ts';
@@ -56,6 +57,9 @@ export interface Bridge {
   /** `sources.cards` (spec 138b K1): the open `source` cards, each with its host, its counts and the hash an answer binds. A read of
    * a paired key; the card view draws each hidden character as a mark of its own, as it does for `approvals`. Absent: no such read. */
   sourceCards?(): Promise<unknown>;
+  /** `sources.blocked` (spec 138b K3, spec 098-A1 S3): the hosts the operator rejected, `{hosts, covers_subdomains}`, ASCII. A read of a
+   * paired key; the window marks links to them and asks before opening one (`blocked.ts`). Absent: no such read, and nothing is marked. */
+  sourcesBlocked?(): Promise<unknown>;
   /** `sources.claims` (spec 138b K1b, spec 098 §20.11 F1): one page of the claims citing an open source card's exact `host`, from
    * `cursor` (the `next_cursor` of an earlier page). A read of a paired key; the reply is marked untrusted and drawn inert, in a view
    * of its own (`screens/Card.tsx`). The bridge checks the host's and the cursor's shape before it asks. Absent: no such read. */
@@ -87,6 +91,17 @@ export interface Bridge {
    */
   decide(arg: DecideArg): Promise<unknown>;
   /**
+   * Export the latest session or the whole mission (spec 138b §2.2 P4a item 1, `app.export` under `private`): the daemon builds the
+   * Markdown, and the bridge writes it, unchanged, into Downloads under a name of its own and says where. Called from the export buttons
+   * alone (`screens/Pin.tsx`; `test/call-sites.test.ts`).
+   */
+  exportMission(arg: ExportArg): Promise<string>;
+  /**
+   * Pin a finished reply or a document to the mission notebook (spec 138b §2.2 P4a item 2, `app.notes_pin` under `control`), bound by
+   * the daemon's hash of what was drawn, with its nonce. Called from the pin buttons alone (`screens/Pin.tsx`).
+   */
+  pin(arg: PinArg): Promise<unknown>;
+  /**
    * Spec 138b §2.2 P3: the host handoffs waiting for the mission's project and the missions (`read`, lists with no body); one handoff's
    * body by its id, and the session's context, the text only with `full` (`private`, rejected with the sentence to show without it).
    * Handed over raw: the Handoff and Missions views draw every string with their own marks (`Inert`), as the decision card does.
@@ -117,7 +132,10 @@ export interface Bridge {
   /** Open a deck, a page, a picture or a recording of the workspace or a registered project in the system's browser or viewer. */
   open?(path: string): Promise<void>;
   /** Open an `http` or `https` address in the system's browser. */
-  openUrl?(url: string): Promise<void>;
+  openUrl?(url: string, token?: string | null): Promise<void>;
+  /** Spec 138b K3: the one-time token for the question the window draws before it opens `url`, which `openUrl` then carries; `open_url`
+   * refuses a link to a rejected host without it. Absent: no such command (a browser), and nothing to carry. */
+  openAsk?(url: string): Promise<string>;
   /**
    * The daemons on this machine (spec 130 §3): read from the Delphi home's run folder, probed, and, when `summaries` is
    * asked for (the start screen and the switcher are showing), each running one with what `observe.state` says.
@@ -281,6 +299,8 @@ export async function fixtureBridge(): Promise<Bridge> {
       evidence: { host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example', runs: 2, pages: 2, claims: 4, quotes_found: 4, contested: 1, disproved: 0 },
       choices: ['trust', 'reject', 'not_now'], kinds: ['standards', 'government', 'journal', 'encyclopedia', 'documentation', 'news'], raised: '2026-12-05T10:00:00Z',
     }] }),
+    // One sample rejected host (spec 138b K3), so a link to it, or to a subdomain of it, is drawn marked.
+    sourcesBlocked: async () => ({ hosts: ['content-farm.example'], covers_subdomains: true }),
     // The sample card's claims (spec 138b K1b), one page; any other host is refused as the daemon refuses it.
     sourceClaims: async (host) => {
       if (host !== 'xn--mnchen-3ya.example') throw new Error('the daemon refused (-32004): this card was answered or is not open; its claims are not shown here');
@@ -292,6 +312,8 @@ export async function fixtureBridge(): Promise<Bridge> {
     answer: async () => { throw new Error('sample data: there is no daemon to answer'); },
     decision: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },
     decide: async () => { throw new Error('sample data: there is no daemon to answer'); },
+    exportMission: async () => { throw new Error('sample data: there is no daemon to export from'); },
+    pin: async () => { throw new Error('sample data: there is no daemon to pin to'); },
     workRead: async () => { throw new Error('sample data: there is no daemon to read handoffs, missions or sessions from'); },
     workAct: async () => { throw new Error('sample data: there is no daemon to act on'); },
     // Sample data owes nothing beyond its cards, and holds no private records.
@@ -353,6 +375,9 @@ export function inertBridge(b: Bridge): Bridge {
     // Spec 138b K1b: a source card's claims, untrusted text, escaped as every other read is (the claims view escapes them again).
     ...(b.sourceClaims ? { sourceClaims: (h: string, c?: string | null) => clean(b.sourceClaims!(h, c)) } : {}),
     privy: (r, m) => clean(b.privy(r, m)),
+    // Spec 138b K3: an address whose host the operator rejected is opened only once the operator said so in the window's one
+    // confirmation (`blocked.ts`, `openChecked`); any other goes to `open_url` as before, which keeps its own checks.
+    ...(b.openUrl ? { openUrl: (url: string) => openChecked(url, (u, t) => b.openUrl!(u, t), b.openAsk ? (u) => b.openAsk!(u) : undefined) } : {}),
     drive: (take) => clean(b.drive(take)),
     daemons: (s) => clean(b.daemons(s)),
     workspaces: (s) => clean(b.workspaces(s)),

@@ -350,3 +350,7 @@ details.card > summary { cursor: pointer; }
   .main { padding: 0; }
   .cite { border: none; background: none; padding: 0; color: inherit; }
 }
+
+/* Spec 138b K3: the "rejected source" mark beside a link, and the one question before such a link opens. */
+.rejected-mark { margin-left: 6px; font-size: 11px; padding: 0 6px; vertical-align: baseline; white-space: nowrap; }
+.open-ask { position: fixed; top: 56px; left: 50%; transform: translateX(-50%); z-index: 60; width: min(640px, calc(100vw - 32px)); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); }

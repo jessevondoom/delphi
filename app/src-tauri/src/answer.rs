@@ -281,7 +281,8 @@ mod tests {
         // The lists are the daemon's: its answers and the closed list of kinds (028 §10.3).
         let daemon = include_str!("../../../crates/delphi-engine/src/source_answer.rs");
         assert!(daemon.contains(&format!("pub const SOURCE_CHOICES: [&str; 3] = [{}];", SOURCE_CHOICES.map(|c| format!("\"{c}\"")).join(", "))));
-        let trusted = include_str!("../../../crates/delphi-adapter/src/research/trusted.rs");
+        // 098-A1-S7 moved the closed list into delphi-core, where the bundle validator and the research lists share it.
+        let trusted = include_str!("../../../crates/delphi-core/src/source_hosts.rs");
         assert!(trusted.contains(&format!("pub const KINDS: [&str; 6] = [{}];", SOURCE_KINDS.map(|c| format!("\"{c}\"")).join(", "))));
     }
 

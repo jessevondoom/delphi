@@ -22,6 +22,12 @@ const NARRATIVE_CAP: usize = 300;
 const TEXT_CAP: usize = 6000;
 
 /// A model's words made safe to print: control characters and escape sequences removed, newlines and tabs kept.
+/// A reply as the narrator's state shows it (`Task::output`): sanitized and cut to [`TEXT_CAP`] characters. An app's pin of the reply
+/// writes exactly this, and binds it by its hash (`specs/138b` §2.2 P4a item 2).
+pub fn shown_output(text: &str) -> String {
+    sanitize(text).chars().take(TEXT_CAP).collect()
+}
+
 pub fn sanitize(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars().peekable();
@@ -161,6 +167,9 @@ pub struct Task {
     /// `running`, `done`, `escalated`, `failed`.
     pub status: String,
     pub output: String,
+    /// The daemon's hash (BLAKE3, hex) of `output` as shown here, once there is one: what an app's pin of the reply is bound to
+    /// (`specs/138b` §2.2 P4a item 2, AC-24). Empty before the reply.
+    pub output_blake3: String,
     /// The session it was asked in (`specs/030`); empty before the first `session.started`.
     pub session: String,
     /// Everything its agents used, counted as the mission's total is (so the tasks add up to it): the epic pane sums
@@ -700,7 +709,7 @@ impl ObserverState {
                 if let Some(s) = self.sessions.last_mut() {
                     s.turns += 1;
                 }
-                self.tasks.insert(task.clone(), Task { id: task, flow, prompt, status: "running".into(), output: String::new(), session, tokens: Tokens::default(), started_ms: ts_ms(e), ended_ms: None });
+                self.tasks.insert(task.clone(), Task { id: task, flow, prompt, status: "running".into(), output: String::new(), output_blake3: String::new(), session, tokens: Tokens::default(), started_ms: ts_ms(e), ended_ms: None });
             }
             "session.started" => {
                 let clip = |v: &Value, n: usize| -> String { sanitize(v.as_str().unwrap_or("")).split_whitespace().collect::<Vec<_>>().join(" ").chars().take(n).collect() };
@@ -802,7 +811,8 @@ impl ObserverState {
             }
             "task.output" => {
                 if let Some(t) = self.tasks.get_mut(&task) {
-                    t.output = sanitize(p["text"].as_str().unwrap_or("")).chars().take(TEXT_CAP).collect();
+                    t.output = shown_output(p["text"].as_str().unwrap_or(""));
+                    t.output_blake3 = blake3::hash(t.output.as_bytes()).to_hex().to_string();
                 }
                 if let Some(c) = self.council_mut(&task) {
                     c.synthesis = sanitize(p["text"].as_str().unwrap_or("")).chars().take(TEXT_CAP).collect();

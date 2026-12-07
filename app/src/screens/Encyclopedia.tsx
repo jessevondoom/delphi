@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { DocView } from '../DocView.tsx';
 import { Ask, CopyCommand, Problem, useRead } from '../EncyParts.tsx';
+import { BlockedNotice, RejectedMark } from '../BlockedMark.tsx';
 import { Rich, toSection } from '../Rich.tsx';
 import type { Bridge } from '../bridge.ts';
 import {
@@ -652,7 +653,14 @@ function SourcePage({ bridge, go, way, id, quote }: Shared & { id: string; quote
         {sourceFacts(v).map((f) => <div key={f.label}><dt>{f.label}</dt><dd style={{ overflowWrap: 'anywhere' }}>{f.value}</dd></div>)}
         {others.map(([k, x]) => <div key={k}><dt>{k.replace(/_/g, ' ')}</dt><dd style={{ overflowWrap: 'anywhere' }}>{shownValue(x)}</dd></div>)}
       </dl>
-      {/^https?:\/\//i.test(address) && bridge?.openUrl && <div className="row"><button type="button" className="btn small" onClick={() => { void bridge.openUrl!(address).catch(() => {}); }}>Open its address in your browser</button></div>}
+      {/* Spec 138b K3: its address on a rejected host is marked, opened or not; a list that could not be read is said here. */}
+      {/^https?:\/\//i.test(address) && (
+        <div className="row">
+          {bridge?.openUrl && <button type="button" className="btn small" onClick={() => { void bridge.openUrl!(address).catch(() => {}); }}>Open its address in your browser</button>}
+          <RejectedMark url={address} />
+          <BlockedNotice />
+        </div>
+      )}
 
       <section className="stack" aria-label="Claims citing it">
         <h2 className="caps">Claims citing it · {citing.length}</h2>

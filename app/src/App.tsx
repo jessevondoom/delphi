@@ -3,6 +3,8 @@ import { Asking, type Asker } from './EncyParts.tsx';
 import { PairCode, pairCodeOf } from './PairCode.tsx';
 import { MARK_ROLES, fillOf } from './avatar.ts';
 import { openBridge, type Bridge } from './bridge.ts';
+import { forgetBlocked, isSourceEvent, readBlocked } from './blocked.ts';
+import { OpenAsk } from './BlockedMark.tsx';
 import { showStart, type DaemonList } from './daemons.ts';
 import { load, save, type Prefs, type Screen } from './prefs.ts';
 import { canAsk, connWords, refusalWords, requestStates } from './requests.ts';
@@ -117,6 +119,9 @@ export function App() {
         void b.sourceCards?.().then((r) => { if (!gone) setSources(sourceRefsOf(r)); }).catch(() => { if (!gone) setSources([]); });
       };
       refreshCards.current = cardsNow;
+      // Spec 138b K3: the hosts the operator rejected, read once per attach and again on a source event; a failed read marks nothing
+      // and is said in the views' footers (`blocked.ts`).
+      const blockedRead = () => { void readBlocked(b.sourcesBlocked ? () => b.sourcesBlocked!() : undefined); };
       const needsNow = () => { void b.needs().then((n) => { if (!gone) setNeeds(n); }).catch(() => {}); };
       // A reconnect, a resync and focus rebuild the view from `observe.state` and `approval.list`, never from the old fold alone
       // (spec 138a §2.4 item 2).
@@ -125,13 +130,15 @@ export function App() {
         void b.snapshot().then((ev) => { if (!gone) setEvents(ev.slice(-MAX_EVENTS)); }).catch(() => {});
         refetch();
         cardsNow();
+        // Spec 138b K3: the rejected hosts too, on an attach, a resync and focus (red-team read of #1073, P1).
+        blockedRead();
       };
       // A card raised or answered reads `approval.list` again too, so a task is never left waiting on a card that is gone.
       let cardsToo = false;
       const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; refetch(); if (cardsToo) { cardsToo = false; cardsNow(); } }, REFETCH_MS); };
       off = b.subscribe({
-        event: (e, from) => { if (!accepts(chosen.current, from)) return; if (e.type.startsWith('approval.') || e.type.startsWith('decision.')) cardsToo = true; setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
-        conn: (c) => { setConn(c); if (c.connected) all(); else { setCards([]); setSources([]); } },
+        event: (e, from) => { if (!accepts(chosen.current, from)) return; if (e.type.startsWith('approval.') || e.type.startsWith('decision.')) cardsToo = true; if (isSourceEvent(e)) blockedRead(); setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
+        conn: (c) => { setConn(c); if (c.connected) all(); else { setCards([]); setSources([]); forgetBlocked(); } },
         resync: all,
         focus: () => { all(); needsNow(); },
         needs: (n) => { if (!gone) setNeeds(n); },
@@ -173,6 +180,7 @@ export function App() {
     chosen.current = hash;
     setChooseError('');
     setCard(null); setDecision(null); setOldDaemon(false);
+    forgetBlocked();
     setState(null); setEvents([]); setInfo(null);
     bridge.attach(hash).then(
       () => { setSwitcher(false); setList((l) => (l ? { ...l, held: false, current: hash } : l)); },
@@ -237,6 +245,8 @@ export function App() {
           <button type="button" className="btn small" onClick={() => setSwitcher(false)}>Close</button>
         </div>
       )}
+      {/* Spec 138b K3: the one question before a link to a rejected host opens. */}
+      <OpenAsk />
       {pairCodeOf(conn) && <PairCode code={pairCodeOf(conn) as string} />}
       {/* Spec 120 §13.2 item 12: the attached daemon's presence file says whether a newer release exists or a restart is due. */}
       {!startShown && attachedDaemon && <UpdateBanner d={attachedDaemon} attached={conn.connected} grants={conn.grants} paired={!!conn.paired} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} />}
@@ -285,7 +295,7 @@ export function App() {
         ) : prefs.screen === 'council' ? (
           <Council key={`${council}:${list?.current ?? ''}`} info={info} state={state} events={events} light={light} pick={council} bridge={bridge} conn={conn} send={bridge?.kind === 'app' ? asker.send : undefined} fixture={bridge?.kind === 'fixture'} />
         ) : prefs.screen === 'knowledge' ? (
-          <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} ask={ask} jobs={{ can: !!bridge && bridge.kind === 'app' && canRunJobs(conn), send: asker.send }} />
+          <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} conn={conn} ask={ask} jobs={{ can: !!bridge && bridge.kind === 'app' && canRunJobs(conn), send: asker.send }} />
         ) : prefs.screen === 'encyclopedia' ? (
           <Asking.Provider value={asker}>
             <Encyclopedia key={visit} bridge={bridge} info={info} light={light} searchKb={(q) => { setAsk(q); setVisit((v) => v + 1); update({ screen: 'knowledge' }); }} />

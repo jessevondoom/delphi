@@ -30,8 +30,9 @@ pub const LIFETIME: Duration = Duration::from_secs(60 * 60);
 /// forms' nonces (two at most) are not counted and never dropped for an item.
 pub const MAX_LIVE: usize = 64;
 
-/// The forms a nonce may be bound to (spec 138b §2.5 H2 item 1): the typed lesson and the settings form.
-pub const FORMS: [&str; 2] = ["lesson", "settings"];
+/// The forms a nonce may be bound to (spec 138b §2.5 H2 item 1): the typed lesson and the settings form; and (spec 138b P4a) the export
+/// buttons, an act with no item hash to bind.
+pub const FORMS: [&str; 3] = ["lesson", "settings", "export"];
 
 /// What a nonce is bound to.
 #[derive(Clone, PartialEq, Eq)]
@@ -145,13 +146,13 @@ impl Default for Nonces {
 
 /// 128 bits from the system's generator (`getentropy` on macOS, `getrandom` on Linux): no file descriptor, and an error, never a
 /// weaker source, when it fails.
-fn system_random() -> Result<[u8; 16], String> {
+pub(crate) fn system_random() -> Result<[u8; 16], String> {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).map_err(|e| e.to_string())?;
     Ok(b)
 }
 
-fn hex(b: &[u8; 16]) -> String {
+pub(crate) fn hex(b: &[u8; 16]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
@@ -256,6 +257,12 @@ pub enum ListOf {
     Decision,
     /// A Council's verdict (`council:<task id>`), read again from `observe.state`, whose Councils carry the daemon's `verdict_blake3`.
     Council,
+    /// A finished reply to pin (`reply:<mission>:<task id>`, spec 138b P4a), read again from `observe.state`, whose tasks carry
+    /// `output_blake3`; the state must be of that mission.
+    Reply,
+    /// A document to pin (`doc:<mission>:<hash of the pointer>`, spec 138b P4a), read again with `kb.get`, whose reply carries the
+    /// document's `blake3`. The bridge builds the id ([`crate::export::pin_item`]), so a nonce names one mission and one pointer.
+    Doc,
     /// A host handoff the window opened (`handoff:<handoff id>`, spec 138b P3), read again with `app.handoff_get`.
     Handoff,
     /// The app's session (`session:<mission id>`) or a mission's row (`mission:<mission id>`), spec 138b P3, read again with
@@ -271,6 +278,8 @@ pub fn list_of(bound: &Bound) -> Option<ListOf> {
         Bound::Item { id, .. } if id.starts_with("raised:") => Some(ListOf::SourceCards),
         Bound::Item { id, .. } if id.starts_with("digest:") => Some(ListOf::Decision),
         Bound::Item { id, .. } if id.starts_with("council:") => Some(ListOf::Council),
+        Bound::Item { id, .. } if id.starts_with("reply:") => Some(ListOf::Reply),
+        Bound::Item { id, .. } if id.starts_with("doc:") => Some(ListOf::Doc),
         Bound::Item { id, .. } if id.starts_with("handoff:") => Some(ListOf::Handoff),
         Bound::Item { id, .. } if id.starts_with("session:") || id.starts_with("mission:") => Some(ListOf::Missions),
         _ => None,
@@ -328,11 +337,31 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         };
         return if ok { Ok(None) } else { Err("the session or the mission changed since it was drawn") };
     }
+    // A reply (spec 138b P4a): the task the daemon holds must carry that hash of its reply as shown. No deadline.
+    if which == Some(ListOf::Reply) {
+        let (mission, task) = id.strip_prefix("reply:").and_then(|r| r.split_once(':')).unwrap_or(("", ""));
+        if list["mission_id"].as_str() != Some(mission) {
+            return Err("the daemon's open mission is not the one the reply was drawn in");
+        }
+        return match list["tasks"][task]["output_blake3"].as_str() {
+            None | Some("") => Err("the daemon holds no finished reply for that task"),
+            Some(h) if h != hash => Err("the reply changed since it was drawn"),
+            Some(_) => Ok(None),
+        };
+    }
+    // A document (spec 138b P4a): `kb.get` served it, and with that hash.
+    if which == Some(ListOf::Doc) {
+        return match (list["status"].as_u64(), list["body"]["blake3"].as_str()) {
+            (Some(200), Some(h)) if h == hash => Ok(None),
+            (Some(200), Some(_)) => Err("the document changed since it was drawn"),
+            _ => Err("the knowledge base no longer serves that document"),
+        };
+    }
     let (cards, id_key) = match which {
         Some(ListOf::Approvals) => (list.as_array().map(|a| a.as_slice()), "approval_id"),
         Some(ListOf::SourceCards) => (list["cards"].as_array().map(|a| a.as_slice()), "id"),
         Some(ListOf::Decision) => (one(), "id"),
-        Some(ListOf::Council | ListOf::Handoff | ListOf::Missions) | None => return Err("this app draws no item of that kind yet"),
+        Some(ListOf::Council | ListOf::Reply | ListOf::Doc | ListOf::Handoff | ListOf::Missions) | None => return Err("this app draws no item of that kind yet"),
     };
     let card = cards.and_then(|a| a.iter().find(|c| c[id_key].as_str() == Some(id)));
     let Some(card) = card else { return Err("the daemon no longer holds that card") };
@@ -800,6 +829,44 @@ mod tests {
         let request = lib.split("fn request(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
         let (strip, take, build) = (request.find("nonce::strip(&mut arg)").unwrap(), request.find("nonces.take(presented.as_deref(), &nonce::council_bound(&arg)").unwrap(), request.find("ask::request(&what, &arg)").unwrap());
         assert!(strip < take && take < build, "{request}");
+    }
+
+    /// Spec 138b P4a (AC-17, AC-24): a pin of a reply or a document is bound like an answer. Its nonce is issued only while the daemon holds
+    /// that reply in that mission (`observe.state`'s `mission_id` and `output_blake3`) or serves that document (`kb.get`'s `blake3`) with
+    /// the hash drawn; the export is a form, and there is no typed-pin form (red-team read of #1071). The `pin` and `export_mission`
+    /// commands spend the nonce before they check anything else.
+    #[test]
+    fn spec_138b_p4a_a_pin_needs_a_fresh_nonce_for_the_reply_or_document_drawn() {
+        let t0 = Instant::now();
+        let state = |m: &str, h: &str| json!({"mission_id": m, "tasks": {"t_0003": {"output_blake3": h}}});
+        let r = card("reply:m-1:t_0003", H);
+        assert_eq!(list_of(&r), Some(ListOf::Reply));
+        assert_eq!(deadline_in(&state("m-1", H), &r, Some(ListOf::Reply), t0), Ok(None));
+        assert!(deadline_in(&state("m-1", H2), &r, Some(ListOf::Reply), t0).is_err(), "the reply changed");
+        assert!(deadline_in(&state("m-2", H), &r, Some(ListOf::Reply), t0).is_err(), "another mission");
+        assert!(deadline_in(&state("m-1", ""), &r, Some(ListOf::Reply), t0).is_err(), "no finished reply");
+        let d = card("doc:m-1:0123456789abcdef01234567", H);
+        assert_eq!(list_of(&d), Some(ListOf::Doc));
+        assert_eq!(deadline_in(&json!({"status": 200, "body": {"blake3": H}}), &d, Some(ListOf::Doc), t0), Ok(None));
+        assert!(deadline_in(&json!({"status": 200, "body": {"blake3": H2}}), &d, Some(ListOf::Doc), t0).is_err());
+        assert!(deadline_in(&json!({"status": 404, "body": {}}), &d, Some(ListOf::Doc), t0).is_err());
+        assert!(Bound::of(&json!({"form": "export"})) == Some(Bound::Form("export")));
+        assert!(Bound::of(&json!({"form": "pin"})).is_none(), "no typed-pin form");
+        let n = Nonces::new();
+        let clock = move || t0;
+        let a = issue_for(&n, &json!({"id": "reply:m-1:t_0003", "hash": H}), false, |_| Ok(state("m-1", H)), &clock).unwrap();
+        assert_eq!(n.take(Some(&a), &card("reply:m-2:t_0003", H), t0 + GUARD), Err(Refused::OtherItem), "a reply's nonce names its mission");
+        assert!(issue_for(&n, &json!({"id": "reply:m-1:t_0003", "hash": H}), false, |_| Ok(state("m-1", H2)), &clock).is_err(), "no nonce for a changed reply");
+        let lib = include_str!("lib.rs");
+        for (cmd, bound) in [("fn pin(", "nonces.take(presented.as_deref(), &export::pin_bound(&arg)"), ("fn export_mission(", "nonces.take(presented.as_deref(), &nonce::Bound::Form(\"export\")")] {
+            let body = lib.split(cmd).nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+            let (strip, take) = (body.find("nonce::strip(&mut arg)").unwrap(), body.find(bound).unwrap_or_else(|| panic!("{cmd}: {body}")));
+            let first_check = ["export::pin_params(", "arg[\"scope\"]"].iter().filter_map(|c| body.find(c)).min().unwrap();
+            assert!(strip < take && take < first_check, "{cmd}: {body}");
+        }
+        // The window's pin item is rebuilt by the bridge before a nonce is issued: the id is never the window's.
+        let issue = lib.split("fn issue_nonce(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        assert!(issue.contains("export::pin_item(&item)"), "{issue}");
     }
 
     /// Spec 138b P3 (AC-17 on its acts): a handoff's, the session's and a mission's nonce is issued only for what the daemon names with

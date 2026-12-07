@@ -8,7 +8,9 @@ import { escapeHidden } from '../inert.ts';
 import { privateWords } from '../owed.ts';
 import type { Conn } from '../types.ts';
 
-export type NoteEntry = { at?: string; attribution?: string; text?: string; cut?: boolean; taint?: string | null; selected_by?: string | null };
+/** `verified` (spec 138b P4a): the daemon holds the app's own record of this entry in the mission's log; anything else (the console's
+ * pins, an entry written or changed in the file) is unverified, its attribution only what the file claims. */
+export type NoteEntry = { at?: string; attribution?: string; text?: string; cut?: boolean; taint?: string | null; selected_by?: string | null; written_by?: string | null; verified?: boolean };
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const NOT_RECORDED = 'not recorded';
@@ -21,10 +23,11 @@ export function NotesBody({ entries }: { entries: NoteEntry[] }) {
       {entries.map((e, i) => (
         <article key={i} className="card">
           <div className="row">
-            <strong>{str(e.attribution) || 'unattributed'}</strong>
+            {e.verified === true ? <strong>{str(e.attribution) || 'unattributed'}</strong> : <span className="chip warn">unverified</span>}
+            {e.verified !== true && <span className="muted">the file says: {str(e.attribution) || 'nothing'}</span>}
             <span className="time">{str(e.at)}</span>
           </div>
-          <div className="time">taint: {str(e.taint) || NOT_RECORDED} · selected by: {str(e.selected_by) || NOT_RECORDED}</div>
+          <div className="time">{e.verified === true ? `written by: ${str(e.written_by) || NOT_RECORDED} · ` : ''}taint: {str(e.taint) || NOT_RECORDED} · selected by: {str(e.selected_by) || NOT_RECORDED}</div>
           <div className="doing" style={{ whiteSpace: 'pre-wrap' }}>{str(e.text)}{e.cut ? ' … (cut)' : ''}</div>
         </article>
       ))}

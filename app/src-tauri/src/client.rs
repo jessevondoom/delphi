@@ -85,6 +85,9 @@ pub enum Method {
     /// `sources.claims {host, cursor?}` (spec 098 §20.11 F1, spec 138b K1b): the claims that cite an open source card's exact host, a
     /// page at a time, marked untrusted. A row of the same `SOURCE_READS`; paired-only. It writes and fetches nothing.
     SourcesClaims,
+    /// `sources.blocked` (spec 098-A1 S3, spec 138b K3): the hosts the operator rejected, ASCII, each covering its subdomains; the
+    /// window marks links to them. A row of the same `SOURCE_READS`; paired-only. It writes and fetches nothing.
+    SourcesBlocked,
     /// `specs/138b` §2.2 P1: what the operator owes besides the cards, by kind, id, label, age and count (the `read` grant); and the
     /// operator's private records, the project history and the mission notebook (the `private` grant). Reads, sent only on a connection
     /// that proved a paired key; the private ones only when that key holds `private` ([`crate::bridge::Bridge::private_read`]).
@@ -100,6 +103,10 @@ pub enum Method {
     DigestReview,
     CouncilStart,
     CouncilFollow,
+    /// `specs/138b` §2.2 P4a: the daemon-built export of a session or the mission (`private`, a read sent only when the key holds it and
+    /// written by the bridge, unchanged, into Downloads); and a pin to the mission notebook (`control`, no seat), sent only by its buttons.
+    Export,
+    NotesPin,
     /// `specs/138b` §2.2 P3: the host handoffs waiting and the missions (`read`, lists with no body); a handoff's body and the session's
     /// context (`private`); resuming an opened handoff, a new session and reopening a mission (`control`, with the seat). The acts are
     /// sent only by the Handoff and Missions views.
@@ -120,13 +127,14 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 9] = [
+    pub const CONTROLS: [Method; 10] = [
         Method::TaskCancel,
         Method::DaemonStop,
         Method::TaskSubmit,
         Method::SeatRelease,
         Method::CouncilStart,
         Method::CouncilFollow,
+        Method::NotesPin,
         Method::HandoffResume,
         Method::SessionNew,
         Method::MissionOpen,
@@ -154,14 +162,14 @@ impl Method {
         Method::MemoryRole,
         Method::ChangesSince,
     ];
-    /// The source-card reads the app makes (spec 138b K1 and K1b), of the daemon's `SOURCE_READS`: paired-only, as the encyclopedia's are.
-    pub const SOURCE_READS: [Method; 2] = [Method::SourcesCards, Method::SourcesClaims];
+    /// The source reads the app makes (spec 138b K1, K1b and K3), of the daemon's `SOURCE_READS`: paired-only, as the encyclopedia's are.
+    pub const SOURCE_READS: [Method; 3] = [Method::SourcesCards, Method::SourcesClaims, Method::SourcesBlocked];
     /// `specs/138b` §2.2 P1 item 1: the `read` grant's owed list (`delphi_core::app_keys::OWED_READS`).
     /// P3 adds the host handoffs waiting and the missions, lists with no body.
     pub const OWED: [Method; 3] = [Method::OwedList, Method::HandoffList, Method::MissionsList];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
-    pub const PRIVATE: [Method; 5] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::HandoffGet, Method::SessionContext];
-    pub const ALL: [Method; 52] = [
+    pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
+    pub const ALL: [Method; 55] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -198,6 +206,7 @@ impl Method {
         Method::ApprovalResolve,
         Method::SourcesCards,
         Method::SourcesClaims,
+        Method::SourcesBlocked,
         Method::OwedList,
         Method::HistoryView,
         Method::NotesGet,
@@ -207,6 +216,8 @@ impl Method {
         Method::DigestReview,
         Method::CouncilStart,
         Method::CouncilFollow,
+        Method::Export,
+        Method::NotesPin,
         Method::HandoffList,
         Method::MissionsList,
         Method::HandoffGet,
@@ -283,6 +294,7 @@ impl Method {
             Method::ApprovalResolve => "app.approval_resolve",
             Method::SourcesCards => "sources.cards",
             Method::SourcesClaims => "sources.claims",
+            Method::SourcesBlocked => "sources.blocked",
             Method::OwedList => "app.owed_list",
             Method::HistoryView => "history.view",
             Method::NotesGet => "app.notes_get",
@@ -292,6 +304,8 @@ impl Method {
             Method::DigestReview => "app.digest_review",
             Method::CouncilStart => "app.council_start",
             Method::CouncilFollow => "app.council_follow",
+            Method::Export => "app.export",
+            Method::NotesPin => "app.notes_pin",
             Method::HandoffList => "app.handoff_list",
             Method::MissionsList => "app.missions_list",
             Method::HandoffGet => "app.handoff_get",

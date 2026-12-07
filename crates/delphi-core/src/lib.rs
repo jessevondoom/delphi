@@ -37,6 +37,7 @@ pub mod redact;
 pub mod registry_lock;
 pub mod research;
 pub mod seat;
+pub mod source_hosts;
 pub mod server;
 pub mod sessions;
 pub mod settings_narrow;

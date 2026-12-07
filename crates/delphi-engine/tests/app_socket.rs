@@ -1851,6 +1851,25 @@ async fn spec_138b_ac_6_every_private_method_needs_private() {
     assert_eq!(con.call("app.keys", json!({})).unwrap()["offers"], json!([]), "nothing is offered where the carrier is off");
 }
 
+/// `specs/138b` AC-9 (P4a): `app.export` holds the operator's prompts and the replies, so it is `private`'s: a key with `read`, `answer`
+/// and `control` and no `private` is refused it before the engine hears of it; with `private` given it reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_9_export_is_refused_to_control_without_private() {
+    let f = start(TtyPolicy::Disabled, |_| {}).await;
+    let called = Arc::new(Mutex::new(Vec::new()));
+    f.daemon.set_extension(Arc::new(Reads { called: called.clone() }));
+    let name = f.pair(&A);
+    let mut con = f.console();
+    for g in ["answer", "control"] {
+        con.call("app.grant", json!({"name": name, "grant": g})).unwrap();
+    }
+    let mut s = f.session(&A, &name);
+    assert_eq!(rpc_code(s.call("app.export", json!({"scope": "mission"}))), Some(code::FORBIDDEN));
+    assert!(called.lock().unwrap().is_empty(), "the refused export did not reach the engine");
+    con.call("app.grant", json!({"name": name, "grant": "private"})).unwrap();
+    assert_eq!(s.call("app.export", json!({"scope": "mission"})).unwrap()["read"], "app.export");
+}
+
 /// `specs/138b` OD-4 (second red-team read of #1049): a ticket asked with `private: true` gives `private` only when the carrier guards the
 /// key both when the ticket is made and when it is redeemed. Made while off and redeemed after it turned on: no `private`. Made while on
 /// and redeemed after it turned off: no `private`. On at both: `private`.

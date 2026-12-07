@@ -6,9 +6,10 @@ import type { Asked, Request } from '../requests.ts';
 import type { Bridge } from '../bridge.ts';
 import { dayOf, docInAddress, headingOf, listTarget, searchTarget, sourceWords, titleOf, type Collection, type DocRow, type Hit, type SearchBody } from '../kb.ts';
 import { rawOf } from '../inert.ts';
-import type { Info, OState } from '../types.ts';
+import type { Conn, Info, OState } from '../types.ts';
+import { DocPin } from './Pin.tsx';
 
-type Props = { bridge: Bridge | null; info: Info | null; state: OState | null; light: boolean; /** A search handed over from another screen: it runs at once. */ ask?: string; /** The job buttons (spec 143 §2.8 item 2): whether the window's key holds `jobs`, and the frame's way to ask. */ jobs?: { can: boolean; send: (r: Request) => Promise<Asked> } };
+type Props = { bridge: Bridge | null; info: Info | null; state: OState | null; light: boolean; /** The connection, for the pin's grant (spec 138b P4a); absent: no pin is offered. */ conn?: Conn; /** A search handed over from another screen: it runs at once. */ ask?: string; /** The job buttons (spec 143 §2.8 item 2): whether the window's key holds `jobs`, and the frame's way to ask. */ jobs?: { can: boolean; send: (r: Request) => Promise<Asked> } };
 
 /** Ask the bridge for one read and take its body when the daemon said 200; anything else is a sentence for the screen. */
 async function read<T>(bridge: Bridge, target: string): Promise<T> {
@@ -21,7 +22,7 @@ async function read<T>(bridge: Bridge, target: string): Promise<T> {
  * Screen 3 (spec 111 §5.3): a start page (search, what is on the shelf, what changed last), a page of results, and a document
  * across the full width with a way back. One of the three shows at a time; there is no column beside a document.
  */
-export function Knowledge({ bridge, info, state, light, ask, jobs }: Props) {
+export function Knowledge({ bridge, info, state, light, conn, ask, jobs }: Props) {
   // A search named in the address (`?q=`) runs at once: a link to a search, for a browser and for looking at the page.
   const asked = ask?.trim() || (typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('q') ?? '').trim() : '');
   const [text, setText] = useState(asked);
@@ -65,7 +66,8 @@ export function Knowledge({ bridge, info, state, light, ask, jobs }: Props) {
   if (open) {
     return (
       <main className="main page">
-        <DocView bridge={bridge} info={info} light={light} path={open.path} hit={open.hit} back={{ label: query ? `Back to results for “${query}”` : 'Back to the knowledge base', go: () => setOpen(null) }} />
+        <DocView bridge={bridge} info={info} light={light} path={open.path} hit={open.hit} back={{ label: query ? `Back to results for “${query}”` : 'Back to the knowledge base', go: () => setOpen(null) }}
+          act={conn && bridge?.kind === 'app' ? (doc) => <DocPin bridge={bridge} conn={conn} mission={state?.mission_id ?? ''} path={rawOf(doc, 'path')} hash={doc.blake3} /> : undefined} />
       </main>
     );
   }

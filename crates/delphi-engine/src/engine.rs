@@ -136,12 +136,17 @@ pub struct Settings {
     pub review_diff_chars: usize,
     /// `[forge] review_context_chars` (`specs/135` §14.3 item 1): the most call sites and Round 0 excerpts a review's seat is shown.
     pub review_context_chars: usize,
+    /// `[forge] pr_read_max_batches` (`specs/135` §20.6 item 3): the most seats one `ask_family` read of a diff runs (1 to 16).
+    pub pr_read_max_batches: usize,
     /// `[forge.tools.<harness>] read` (`specs/135` §14.7 rule 1): a carrier's read list for forge seats, when configured; the shipped
     /// default otherwise (`forge_tools::read_list`, which keeps only the carrier's known read tools).
     pub forge_tools: BTreeMap<String, Vec<String>>,
     /// `[research] thin_below` (`specs/098` §7.5 item 4): fewer kept, cited claims than this from the knowledge base and the trusted
     /// sources together make a research answer `coverage: thin`. Default 3.
     pub thin_below: usize,
+    /// `[research] recall_max` (`specs/098` §20.10 D1a): the most recall queries a fresh run proposes for the operator's
+    /// `fetch_request` card. 0 proposes none. Default 3, at most 10 (the plan call is asked for at most 3).
+    pub recall_max: usize,
     /// `[research] triage_min_runs`, `triage_min_claims` and `triage_snooze_days` (`specs/098` §20.3 R8): when a host the research
     /// runs keep pages from is first offered to the operator as a source, and how long `not now` silences it. Defaults 2, 3 and 30.
     pub triage: crate::source_triage::Thresholds,
@@ -268,8 +273,10 @@ impl Default for Settings {
             review_commands: None,
             review_diff_chars: crate::review_job::DEFAULT_DIFF_CHARS,
             review_context_chars: crate::review_job::DEFAULT_CONTEXT_CHARS,
+            pr_read_max_batches: crate::review_job::DEFAULT_PR_READ_BATCHES,
             forge_tools: Default::default(),
             thin_below: 3,
+            recall_max: 3,
             triage: Default::default(),
             continue_bar: Default::default(),
             archive: Default::default(),

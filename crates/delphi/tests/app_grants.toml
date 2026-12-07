@@ -111,6 +111,9 @@ methods = [
     # (an option by its number). Both need the driver seat and are fenced at commit.
     "app.council_start",
     "app.council_follow",
+    # spec 138b section 2.2 P4a item 2: pin a finished reply, a document or a passage (bound by the daemon's hash of what was drawn), or
+    # typed text, to the mission notebook, with its source's author and most-tainted level. No seat: a record of the operator's selection.
+    "app.notes_pin",
     # spec 138b section 2.2 P3 items 1, 2 and 4: resume an opened host handoff (its id and the daemon's hash; the task goes to the bound
     # role, under the handoff's taint, with the host as author), start a new session, and reopen an earlier mission (a held one is
     # refused). Each needs the driver seat and is fenced at commit.
@@ -130,6 +133,8 @@ methods = [
     "app.notes_get",
     # spec 138b section 2.2 P2 item 1 (138b-A1 item 4): a raised or digest decision's body, built without `decision.list`'s brief.
     "app.decision_get",
+    # spec 138b section 2.2 P4a item 1 (138b-A1 item 4): the daemon-built export of a session or the mission, through the label gate.
+    "app.export",
     # spec 138b section 2.2 P3 items 1 and 3: a host handoff's body (with its host, taint, target role and the daemon's hash), and what
     # the next task would be told of the conversation (`/context`), which quotes the operator's prompts.
     "app.handoff_get",

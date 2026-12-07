@@ -1635,6 +1635,16 @@ impl Engine {
         self.run_seat(m, task_id, h, slices, schema, self.settings.council_seat_timeout).await
     }
 
+    /// One tool-less Round 1 seat that reads `slices` besides its pointers: a batch of a branch's diff for `ask_family` (`specs/135`
+    /// §20.6). The slices come from a pointer's kind of source (the project's git), so the carrier's budget may shorten them and records
+    /// `context_cut`; they are fenced as data like every slice.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn panel_foreign_run_seat_slices(self: &Arc<Self>, m: &Arc<MissionState>, task_id: &str, panel_brief: String, proposition: &str, role: &str, family: &str, slices: Vec<ContextSlice>) -> Stance {
+        let plan = SeatPlan { role: role.to_string(), family: family.to_string(), avoid: vec![], tier: Some(self.role_default_tier(role)) };
+        let h = self.council_handoff(m, task_id, role, "r1", &plan, panel_brief, pointers_from_prompt(proposition));
+        self.run_seat_toolless(m, task_id, h, slices, None, self.settings.council_seat_timeout).await
+    }
+
     /// A host Panel's Round 1 has released (`specs/086` §4): the stances join the log as a daemon Council's do, and the plan is recorded
     /// as host-reported (the daemon cannot know the family or prove the isolation of a seat a host ran itself).
     #[allow(clippy::too_many_arguments)]

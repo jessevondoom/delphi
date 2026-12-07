@@ -985,6 +985,39 @@ fn sk0_meta_json_is_checked_and_the_layout_is_closed() {
 }
 
 #[test]
+fn d2_the_org_host_list_is_checked_on_its_own_and_is_never_a_source() {
+    // `specs/098` §20.10 D2, acceptance 15: a wildcard, a public suffix or a shared-hosting suffix fails validate.
+    const HOSTS: &str = "sources/trusted-hosts.toml";
+    let t = bundle();
+    put(&t, HOSTS, "[[host]]\nhost = \"journal.example.org\"\nkind = \"journal\"\n\n[[host]]\nhost = \"spam.example\"\nblock = true\n");
+    let r = check(&t);
+    assert!(r.passed(), "{}", r.render("hosts"));
+    let tree = crate::tree::scan(t.path(), &mut Report::default());
+    assert!(crate::sources::list(&tree).iter().all(|s| s.id != "trusted-hosts.toml"), "not listed as a source");
+    for (text, word) in [
+        ("[[host]]\nhost = \"*.example.org\"\nkind = \"news\"\n", "not an exact host name"),
+        ("[[host]]\nhost = \"co.uk\"\nblock = true\n", "a public suffix"),
+        ("[[host]]\nhost = \"github.io\"\nkind = \"news\"\n", "shared-hosting suffix"),
+        ("[[host]]\nhost = \"a.example\"\nkind = \"news\"\nfetch = \"any\"\n", "unknown key `fetch`"),
+        ("[[host]]\nhost = \"a.example\"\n", "needs a `kind`"),
+        ("[[host]]\nhost = \"a.example\"\nkind = \"news\"\n[[host]]\nhost = \"a.example\"\nkind = \"news\"\n", "listed twice"),
+    ] {
+        let t = bundle();
+        put(&t, HOSTS, text);
+        one_fail(&check(&t), 7, word);
+    }
+    // A bundle may ship the host list and no source at all.
+    let t = bundle();
+    for e in fs::read_dir(t.path().join("sources")).unwrap() {
+        fs::remove_dir_all(e.unwrap().path()).unwrap();
+    }
+    edit(&t, "knowledge/architecture/overview.md", "sources: [oecd-2024-report]\n", "");
+    put(&t, HOSTS, "[[host]]\nhost = \"journal.example.org\"\nkind = \"journal\"\n");
+    let r = check(&t);
+    assert!(r.passed(), "{}", r.render("hosts only"));
+}
+
+#[test]
 fn sk0_assets_are_limited_to_their_content_types_and_signatures() {
     let t = bundle();
     put(&t, "sources/oecd-2024-report/assets/run.sh", "echo\n");
