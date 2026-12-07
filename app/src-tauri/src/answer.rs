@@ -14,6 +14,8 @@
 
 use serde_json::{json, Value};
 
+use crate::client::Method;
+
 /// The one window that may answer a card or stop work (spec 138a §2.2 item 7): the window `tauri.conf.json` names and
 /// `capabilities/default.json` grants to.
 pub const MAIN_WINDOW: &str = "main";
@@ -376,5 +378,114 @@ mod tests {
         assert!(body("answer").contains("answer::from_main_window(window.label())"), "the answer command checks its window");
         assert!(body("request").contains("answer::from_main_window(window.label())"), "the request command checks its window for a control");
         assert!(body("drive").contains("answer::from_main_window(window.label())"), "the claim of the driver seat checks its window");
+    }
+}
+
+// ── Spec 138b §2.2 P2: the generic decision card's answers. ──────────────────────────────────────────────────────────────────────
+
+/// The longest typed note an answer to a raised decision carries, in characters: what the daemon keeps of it (`app_decisions::NOTE_MAX`).
+pub const NOTE_MAX: usize = 400;
+
+/// A decision's id as the app opens one (spec 138b §2.2 P2 items 1-2): `raised:` and a raised decision's id, or `digest:` and a digest
+/// pick's id (letters, digits, `.`, `_`, `-`; at most 128; the accept-all card's `accept-all-…` among them).
+pub fn decision_id(v: &Value) -> Option<&str> {
+    let s = v.as_str()?;
+    let ok = match (s.strip_prefix("raised:"), s.strip_prefix("digest:")) {
+        (Some(r), _) => !r.is_empty() && r.len() <= 64 && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
+        (_, Some(d)) => !d.is_empty() && d.len() <= 128 && d.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')),
+        _ => false,
+    };
+    ok.then_some(s)
+}
+
+/// A choice's id as the daemon names one: a raised decision's (letters, digits, `_`, `-`; at most 40), or a digest pick's, which may be
+/// `reject:` and a claim's id (at most 160).
+fn choice_id(v: &Value, digest: bool) -> Option<&str> {
+    let s = v.as_str()?;
+    let ok = if digest {
+        !s.is_empty() && s.len() <= 160 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'.' | b'_' | b'-'))
+    } else {
+        !s.is_empty() && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    };
+    ok.then_some(s)
+}
+
+/// The acts of the decision card, by the word the window names them with, and the daemon's method for each.
+pub const DECISION_ACTS: [(&str, Method); 3] = [("resolve", Method::DecisionResolve), ("answer", Method::DigestAnswer), ("review", Method::DigestReview)];
+
+/// The method and parameters of a decision card's answer (spec 138b §2.2 P2 items 1-2), from the window's `{act, id, mission_id?,
+/// choice_id, payload_blake3, conditions?}`: `act` `resolve` for a raised decision (`app.decision_resolve`, with what the operator typed
+/// as `conditions`, one line of at most [`NOTE_MAX`] characters), `answer` or `review` for a digest pick (`app.digest_answer`,
+/// `app.digest_review`, no typed text). `None` when a field is missing or not of its shape, or the id is not the act's kind. A field the
+/// method does not take is dropped; never a label, a title or any text the card drew.
+pub fn decision_params(arg: &Value) -> Option<(Method, Value)> {
+    let act = arg["act"].as_str()?;
+    let method = DECISION_ACTS.iter().find(|(a, _)| *a == act).map(|(_, m)| *m)?;
+    let id = decision_id(&arg["id"])?;
+    let raised = id.starts_with("raised:");
+    if raised != (method == Method::DecisionResolve) {
+        return None;
+    }
+    let mut p = json!({"id": id, "choice_id": choice_id(&arg["choice_id"], !raised)?, "payload_blake3": hash(&arg["payload_blake3"])?});
+    match &arg["mission_id"] {
+        Value::Null => {}
+        v => p["mission_id"] = json!(mission_id(v)?),
+    }
+    match (&arg["conditions"], raised) {
+        (Value::Null, _) => {}
+        (v, true) => {
+            let s = v.as_str()?;
+            let line = s.chars().map(|c| if c.is_control() || c == '\u{2028}' || c == '\u{2029}' { ' ' } else { c }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+            if line.chars().count() > NOTE_MAX {
+                return None;
+            }
+            if !line.is_empty() {
+                p["conditions"] = json!(line);
+            }
+        }
+        _ => return None,
+    }
+    Some((method, p))
+}
+
+#[cfg(test)]
+mod decision_tests {
+    use super::*;
+
+    const H: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /// Spec 138b AC-7 (the bridge's half): a decision answer is the card's ids, the daemon's hash, a choice id and, for a raised decision,
+    /// one typed line; never a label, a title or a field the method does not take; the act matches the id's kind.
+    #[test]
+    fn spec_138b_ac_7_a_decision_answer_is_ids_a_hash_a_choice_and_a_typed_line() {
+        let full = json!({"act": "resolve", "id": "raised:rd_001", "mission_id": "m-tides", "choice_id": "ask_red_team", "payload_blake3": H, "conditions": " only\nafter\u{7} review ",
+            "label": "Approve <script>", "title": "x", "nonce": "00", "kind": "spec"});
+        let (m, p) = decision_params(&full).unwrap();
+        assert_eq!(m, Method::DecisionResolve);
+        assert_eq!(p, json!({"id": "raised:rd_001", "mission_id": "m-tides", "choice_id": "ask_red_team", "payload_blake3": H, "conditions": "only after review"}));
+        let (m, p) = decision_params(&json!({"act": "answer", "id": "digest:ln_1", "choice_id": "keep", "payload_blake3": H})).unwrap();
+        assert_eq!((m, p), (Method::DigestAnswer, json!({"id": "digest:ln_1", "choice_id": "keep", "payload_blake3": H})));
+        let (m, p) = decision_params(&json!({"act": "review", "id": "digest:accept-all-2026-12-06", "choice_id": "reject:c-0a1b.2", "payload_blake3": H})).unwrap();
+        assert_eq!((m, p["choice_id"].as_str()), (Method::DigestReview, Some("reject:c-0a1b.2")));
+        assert!(decision_params(&json!({"act": "resolve", "id": "raised:rd_1", "choice_id": "a", "payload_blake3": H, "conditions": "x".repeat(NOTE_MAX)})).is_some());
+        for bad in [
+            json!({"act": "resolve", "id": "raised:rd_1", "choice_id": "a", "payload_blake3": H, "conditions": "x".repeat(NOTE_MAX + 1)}),
+            json!({"act": "answer", "id": "digest:ln_1", "choice_id": "keep", "payload_blake3": H, "conditions": "typed"}),
+            json!({"act": "resolve", "id": "digest:ln_1", "choice_id": "keep", "payload_blake3": H}),
+            json!({"act": "answer", "id": "raised:rd_1", "choice_id": "a", "payload_blake3": H}),
+            json!({"act": "accept", "id": "digest:ln_1", "choice_id": "keep", "payload_blake3": H}),
+            json!({"act": "answer", "id": "digest:../x", "choice_id": "keep", "payload_blake3": H}),
+            json!({"act": "answer", "id": "digest:ln 1", "choice_id": "keep", "payload_blake3": H}),
+            json!({"act": "answer", "id": "ap_0001", "choice_id": "keep", "payload_blake3": H}),
+            json!({"act": "resolve", "id": "raised:rd_1", "choice_id": "Approve it", "payload_blake3": H}),
+            json!({"act": "resolve", "id": "raised:rd_1", "choice_id": "a", "payload_blake3": "00"}),
+            json!({"act": "resolve", "id": "raised:rd_1", "choice_id": "a", "payload_blake3": H, "mission_id": "../m"}),
+            json!({"act": "answer", "id": "digest:ln_1", "choice_id": "keep;rm", "payload_blake3": H}),
+            json!({"act": "answer", "id": "digest:ln_1", "payload_blake3": H}),
+        ] {
+            assert!(decision_params(&bad).is_none(), "{bad}");
+        }
+        assert_eq!(decision_id(&json!("digest:accept-all-x.y_z")), Some("digest:accept-all-x.y_z"));
+        assert!(decision_id(&json!(format!("digest:{}", "a".repeat(129)))).is_none() && decision_id(&json!("raised:")).is_none() && decision_id(&json!(7)).is_none());
     }
 }

@@ -107,7 +107,7 @@ export function answerArg(card: Card, decision: Decision, typed: string, nonce?:
 }
 
 /** What a nonce is bound to (spec 138b §2.5 H2 item 1): a drawn item's id and the daemon's content hash, or an opened form. */
-export type NonceItem = { id: string; hash: string } | { form: 'lesson' | 'settings' };
+export type NonceItem = { id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; mission?: string } | { form: 'lesson' | 'settings' };
 export const nonceItem = (card: Card): NonceItem => ({ id: card.approval_id, hash: card.payload_blake3 });
 
 /**
@@ -224,7 +224,7 @@ export function abilityWords(a: Ability, keyName?: string | null): string {
   switch (a) {
     case 'answer': return '';
     case 'old-daemon': return 'This daemon is older than the app and cannot take an answer from it: update this daemon (`delphi update`, then restart it). Until then, answer this card in the console (`delphi chat`).';
-    case 'no-grant': return `This app's key does not hold \`answer\`. \`delphi app grant ${keyName || '<name>'} answer\` in a terminal gives it; until then, answer in the console (\`delphi chat\`).`;
+    case 'no-grant': return `This app's key does not hold \`answer\`. ${grantCommand(keyName, 'answer')} Until then, answer in the console (\`delphi chat\`).`;
     case 'read-only': return 'This window only reads: it has no paired key. `delphi app` in a terminal pairs it; until then, answer in the console (`delphi chat`).';
     case 'not-connected': return 'Not connected to the daemon, so nothing can be answered from here.';
     default: return 'Sample data: there is no daemon to answer.';
@@ -410,4 +410,126 @@ export function answeredElsewhere(events: Envelope[], id: string): { by: string;
     if (e.type === 'approval.resolved' && e.payload?.approval_id === id) return { by: str(e.payload.by) || 'someone', resolution: str(e.payload.resolution) || str(e.payload.decision) || 'answered' };
   }
   return null;
+}
+
+// ── Spec 138b §2.2 P2: the generic decision card. ────────────────────────────────────────────────────────────────────────────────
+//
+// Any open raised decision (`raised:<id>`: a spec, a question, a Council's choice, a release, a budget) or the digest's current pick
+// (`digest:<pick id>`, the accept-all card among them) opens one card, read with `app.decision_get` under `private` (no brief is
+// started). Everything on it but this file's words was written by an agent or the daemon: drawn as text with its hidden characters
+// marked, labelled with who wrote it. An answer is the decision's id, its mission, the daemon's hash, a choice's id and, for a raised
+// decision, one line the operator typed; never a label, a title or any text the card drew. The daemon says which method answers it and
+// with which choices; the card offers those alone.
+
+/** One choice as the daemon lists it. */
+export type DecisionChoice = { id: string; label: string; reversible: boolean };
+/** How the card is answered: `resolve` (`app.decision_resolve`, `answer`), `answer` (`app.digest_answer`, `answer`), `review`
+ * (`app.digest_review`, `review` and the seat), or `source` (a source card, answered on its own card). */
+export type DecideAct = 'resolve' | 'answer' | 'review' | 'source';
+export type DecisionView = {
+  id: string; mission_id: string; source: 'raised' | 'digest'; kind: string; tier: string; title: string; requester: string; raised_at: string;
+  summary: string; changes: string[]; recommendation: { choice_id: string; why: string } | null; choices: DecisionChoice[];
+  /** Fields the hash covers that the card draws as they came: a raised decision's `related`, a digest pick's items, a source's counts. */
+  related: string; items: string; evidence: string;
+  payload_blake3: string;
+  act: DecideAct; grant: 'answer' | 'review'; seat: boolean; offered: string[];
+};
+
+const DECISION_ID = /^(raised:[A-Za-z0-9_-]{1,64}|digest:[A-Za-z0-9._-]{1,128})$/;
+const ACTS: readonly DecideAct[] = ['resolve', 'answer', 'review', 'source'];
+/** The kinds the daemon names, each drawn as this app's own words. Any other kind is drawn as "a decision". */
+export const DECISION_KIND: Record<string, string> = {
+  spec: 'a spec', question: 'a question', council: "a Council's choice", release: 'a release', budget: 'a budget', source: 'a source to trust',
+  claim_review: 'a claim to review', staged_note: 'a staged learn note', acquisition: 'sources to acquire', provisional_note: 'a provisional memory note',
+  consolidation: 'a consolidation proposal', accept_all: 'vetted claims to accept',
+};
+/** Whether `id` is a decision id this card opens and sends back. */
+export const isDecisionId = (id: string): boolean => DECISION_ID.test(id);
+
+const jsonText = (v: unknown): string => (v === null || v === undefined ? '' : typeof v === 'string' ? v : canonical(v));
+
+/** The decision of an `app.decision_get` reply, checked for shape; `null` when it is not one this card can draw and answer. */
+export function decisionOf(reply: unknown): DecisionView | null {
+  const r = (reply ?? {}) as Record<string, unknown>;
+  const d = (r.decision ?? {}) as Record<string, unknown>;
+  const a = (r.answer ?? {}) as Record<string, unknown>;
+  const act = ACTS.find((x) => x === a.act);
+  if (!DECISION_ID.test(str(d.id)) || !/^[0-9a-f]{64}$/.test(str(d.payload_blake3)) || !MISSION_ID.test(str(r.mission_id)) || !act) return null;
+  const choices = Array.isArray(d.choices) ? d.choices.flatMap((c): DecisionChoice[] => {
+    const o = (c ?? {}) as Record<string, unknown>;
+    return str(o.id) ? [{ id: str(o.id), label: str(o.label), reversible: o.reversible === true }] : [];
+  }) : [];
+  const rec = (d.recommendation ?? null) as Record<string, unknown> | null;
+  const offered = Array.isArray(a.choices) ? a.choices.filter((c): c is string => typeof c === 'string' && choices.some((x) => x.id === c)) : [];
+  return {
+    id: str(d.id), mission_id: str(r.mission_id), source: str(d.id).startsWith('raised:') ? 'raised' : 'digest', kind: str(d.kind), tier: str(d.tier),
+    title: str(d.title), requester: str(d.requester), raised_at: str(d.raised_at), summary: str(d.summary),
+    changes: Array.isArray(d.changes) ? d.changes.filter((c): c is string => typeof c === 'string') : [],
+    recommendation: rec && str(rec.choice_id) ? { choice_id: str(rec.choice_id), why: str(rec.why) } : null,
+    choices, related: jsonText(d.related), items: jsonText(d.items), evidence: jsonText(d.evidence), payload_blake3: str(d.payload_blake3),
+    act, grant: a.grant === 'review' ? 'review' : 'answer', seat: a.seat === true, offered,
+  };
+}
+
+/** The longest typed note an answer to a raised decision carries (the daemon keeps 400 characters of a note). */
+export const NOTE_MAX = 400;
+
+/** What the window sends for a decision's answer; the bridge checks each field's shape (`answer::decision_params`). */
+export type DecideArg = { act: 'resolve' | 'answer' | 'review'; id: string; mission_id: string; choice_id: string; payload_blake3: string; conditions?: string; nonce?: string };
+/** The answer for `choice`, or `null` when the card does not offer it (a choice the console keeps, or a source card). */
+export function decideArg(d: DecisionView, choice: string, typed: string, nonce?: string | null): DecideArg | null {
+  if (d.act === 'source' || !d.offered.includes(choice)) return null;
+  const base: DecideArg = { act: d.act, id: d.id, mission_id: d.mission_id, choice_id: choice, payload_blake3: d.payload_blake3 };
+  const note = d.act === 'resolve' ? typedLine(typed, NOTE_MAX) : '';
+  if (note) base.conditions = note;
+  if (nonce) base.nonce = nonce;
+  return base;
+}
+
+/** The decision's nonce item: its id and the daemon's hash, read again with `app.decision_get` (`of`) in its mission. */
+export const decisionNonceItem = (d: DecisionView): NonceItem => ({ id: d.id, hash: d.payload_blake3, of: 'decision', mission: d.mission_id });
+
+/** The window's word for the method that answers the decision, as `daemonLacks` compares it. */
+const ACT_METHOD: Record<'resolve' | 'answer' | 'review', string> = { resolve: 'decision.resolve', answer: 'digest.answer', review: 'digest.review' };
+
+/** What stands between this window and answering the decision: nothing (`''`), or the words to show instead of the buttons. */
+export function decideWords(d: DecisionView, conn: Conn, kind: 'app' | 'fixture' | undefined, keyName?: string | null): string {
+  if (kind !== 'app') return 'Sample data: there is no daemon to answer.';
+  if (!conn.connected) return 'Not connected to the daemon, so nothing can be answered from here.';
+  if (!conn.paired) return 'This window only reads: it has no paired key. `delphi app` in a terminal pairs it; until then, answer in the console (`delphi chat`).';
+  if (d.act === 'source') return 'This is a source asking for your trust: answer it on its own card, from "Sources asking for your trust" in the Work view.';
+  if (daemonLacks(conn, ACT_METHOD[d.act], d.grant)) return 'This daemon is older than the app and cannot take this answer from it: update this daemon (`delphi update`, then restart it). Until then, answer it in the console\'s decisions pane.';
+  if (!(conn.grants ?? []).includes(d.grant)) return `This answer needs the \`${d.grant}\` grant, which this app's key does not hold. ${grantCommand(keyName, d.grant)} Until then, answer it in the console's decisions pane.`;
+  if (d.seat && conn.seat?.state !== 'driving') return 'This answer starts or changes work, so it needs the driver seat: press Drive here in the Work view, then come back. Until then, answer it in the console\'s decisions pane.';
+  if (d.offered.length === 0) return 'The app offers none of this decision\'s choices: answer it in the console\'s decisions pane.';
+  return '';
+}
+
+/** `delphi app grant '<name>' <grant>` when the key's name is of the daemon's form, single-quoted; otherwise where to find the name. */
+export function grantCommand(name: string | null | undefined, grant: 'answer' | 'review' | 'control' | 'private'): string {
+  return name && /^app-[0-9a-f]{6}$/.test(name) ? `\`delphi app grant '${name}' ${grant}\` in a terminal gives it.` : `\`delphi app list\` in a terminal names this key, and \`delphi app grant <name> ${grant}\` gives it.`;
+}
+
+/** The daemon's refusals of a decision answer, each matched whole: text that only contains these words is not taken for them. */
+const DECIDE_REFUSALS: [RegExp, string][] = [
+  [/^(?:the (?:decision|digest item) changed since you looked at it; open it again|the accept-all card changed, or does not take that answer; open it again)$/, 'Refused: the decision changed since this card was drawn, or does not take that answer. Go back and open it again.'],
+  [/^(?:no outstanding decision `(?:raised|digest):[A-Za-z0-9._:-]{1,140}`|no digest item is waiting|that digest item is not the one waiting now; open what is waiting again|that accept-all card is not open|that card was left for now; it is not waiting)$/, 'Refused: this decision is no longer waiting (it was answered, or the digest moved on).'],
+  [/^(?:`choice_id` is not one of this decision's choices|from the app this digest item takes [a-z ]{1,40}; its other choices are the console's)$/, 'Refused: this decision does not take that answer from the app.'],
+  [/^(?:this digest item acts when answered: it is answered with `app\.digest_review`, which needs the `review` grant and the driver seat|this digest item only records a reading: it is answered with `app\.digest_answer`)$/, 'Refused: this digest item is answered by the other method; go back and open it again.'],
+  [/^(?:this app does not hold the driver seat: press Drive here in the Work view first|`app\.digest_review` needs the driver seat: claim it with `driver` in `app\.hello`|another client holds the driver seat(?: now)?)$/, 'Refused: this answer needs the driver seat. Press Drive here in the Work view, then answer again.'],
+  [/^(?:`app\.digest_review` needs the `review` grant, which this key does not hold|this key no longer holds `review`|this app's key does not hold `review`: [^\n]{0,200})$/, "Refused: this app's key does not hold `review`."],
+];
+
+/** A refusal of a decision answer, in words. The daemon's text is data: only its whole shape decides which words are shown. */
+export function decideRefusedOf(e: unknown): Outcome {
+  const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
+  const text = raw.replace(/^the daemon refused \(-?\d+\): /, '');
+  for (const [re, words] of DECIDE_REFUSALS) if (re.test(text)) return { kind: 'refused', words };
+  return refusedOf(e);
+}
+
+/** What the daemon's reply to a decision answer means, in this app's words: the choice sent, by its number and id. */
+export function decidedWords(d: DecisionView, choice: string): string {
+  const n = d.choices.findIndex((c) => c.id === choice) + 1;
+  return n > 0 ? `Answered: choice ${n} was recorded.` : 'Answered.';
 }

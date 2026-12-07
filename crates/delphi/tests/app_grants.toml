@@ -86,6 +86,10 @@ methods = [
 name = "answer"
 methods = [
     "app.approval_resolve",
+    # spec 138b section 2.2 P2 items 1-2: a raised decision answered as `decision.resolve` answers it, and a digest pick whose choices
+    # only record a reading (keep, dismiss); each bound by the daemon's hash of what the app drew, with the bridge's nonce.
+    "app.decision_resolve",
+    "app.digest_answer",
 ]
 
 # Stopping and driving work (spec 138a sections 2.1, 2.3 and 2.5): cancel one task or every running task, and stop the daemon as
@@ -99,6 +103,10 @@ methods = [
     "app.daemon_stop",
     "app.task_submit",
     "app.seat_release",
+    # spec 138b section 2.2 P2 items 3-4: start a Council (a typed proposition and the console's tier) and follow its verdict's next steps
+    # (an option by its number). Both need the driver seat and are fenced at commit.
+    "app.council_start",
+    "app.council_follow",
 ]
 
 # The operator's private records (spec 138b section 3, OD-4; slice P1): the project history (spec 102 section 5.1) and the mission
@@ -110,4 +118,16 @@ name = "private"
 methods = [
     "history.view",
     "app.notes_get",
+    # spec 138b section 2.2 P2 item 1 (138b-A1 item 4): a raised or digest decision's body, built without `decision.list`'s brief.
+    "app.decision_get",
+]
+
+# Reviews that write rules, the index or memory, or start a capture (spec 138b section 3, OD-3). P2 adds the name with its first method,
+# as 138a A1 added `control` before C1: the digest picks whose answer starts a capture (an acquisition), moves memory (a consolidation
+# proposal, a provisional note) or changes validation (the accept-all card's reject). It needs the driver seat. Never given at pairing by
+# P2; `delphi app grant <name> review` gives it. C2 and C3 add the rest of section 3's row.
+[[grant]]
+name = "review"
+methods = [
+    "app.digest_review",
 ]

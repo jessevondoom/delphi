@@ -21,6 +21,35 @@ fn run(args: &[&str], env: &[(&str, &str)]) -> (Output, bool) {
     (out, touched)
 }
 
+/// `specs/138b` §3 (P2, red-team read of #1068): `delphi app grant <name> review` with piped input, or with its output not a terminal, is
+/// refused before a workspace is looked up or a daemon is spoken to, as `private` is: nothing is written.
+#[test]
+fn spec_138b_review_is_never_granted_from_piped_input_or_without_a_terminal() {
+    for piped in ["\n", "y\n", ""] {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path().join("home");
+        std::fs::create_dir(&home).unwrap();
+        let mut child = Command::new(DELPHI)
+            .args(["app", "grant", "app-0a1b2c", "review", "--home"])
+            .arg(&home)
+            .env_remove("DELPHI_WORKSPACE")
+            .env_remove("DELPHI_BRIDGE_SOCKET")
+            .env_remove("DELPHI_BRIDGE_TOKEN")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .current_dir(t.path())
+            .spawn()
+            .unwrap();
+        use std::io::Write as _;
+        child.stdin.take().unwrap().write_all(piped.as_bytes()).unwrap();
+        let o = child.wait_with_output().unwrap();
+        assert_eq!(o.status.code(), Some(2), "{piped:?}: {}", text(&o.stderr));
+        assert!(text(&o.stderr).contains("terminal"), "{piped:?}: {}", text(&o.stderr));
+        assert!(std::fs::read_dir(&home).unwrap().next().is_none(), "nothing was written");
+    }
+}
+
 /// `specs/138b` OD-4 (red-team read of #1049): `echo "" | delphi app` (and a piped `y`) is refused like any input that is not a terminal:
 /// no daemon starts, no ticket is issued, so no key and no `private` grant exist.
 #[test]

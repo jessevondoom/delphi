@@ -115,8 +115,44 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
         // giving the seat back, which takes no parameter. The seat itself is claimed in `app.hello`, never here.
         "task.submit" => (Method::TaskSubmit, json!({ "target": word(&arg["target"], ROLE_MAX)?, "prompt": prompt(&arg["prompt"])? })),
         "seat.release" => (Method::SeatRelease, json!({})),
+        // Spec 138b §2.2 P2 items 3-4 (the `control` grant, the seat): a Council on the proposition the operator typed (passed on as
+        // typed, 1 to 4,000 characters) with one of the console's tiers; and following the last verdict, an option by its number only.
+        "council.start" => {
+            let mut p = json!({ "proposition": proposition(&arg["proposition"])? });
+            if let Some(t) = optional("tier", &|v| v.as_str().filter(|t| TIERS.contains(t)).map(String::from))? {
+                p["tier"] = json!(t);
+            }
+            (Method::CouncilStart, p)
+        }
+        "council.follow" => {
+            let council = arg["council_id"].as_str().filter(|t| t.len() > 2 && t.len() <= 24 && t.starts_with("t_") && t[2..].bytes().all(|b| b.is_ascii_digit()))?;
+            let hash = arg["verdict_blake3"].as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))?;
+            let mut p = json!({ "council_id": council, "verdict_blake3": hash });
+            match &arg["option"] {
+                Value::Null => {}
+                Value::Number(n) if n.as_u64().is_some_and(|k| (1..=5).contains(&k)) => p["option"] = arg["option"].clone(),
+                _ => return None,
+            }
+            match &arg["again"] {
+                Value::Null | Value::Bool(false) => {}
+                Value::Bool(true) => p["again"] = json!(true),
+                _ => return None,
+            }
+            (Method::CouncilFollow, p)
+        }
         _ => return None,
     })
+}
+
+/// The console's Council tiers (spec 003 §4.2): what `--tier` takes.
+pub const TIERS: [&str; 3] = ["fast", "workhorse", "frontier"];
+/// The most a Council's proposition holds from the app, in characters (spec 138b §2.2 P2 item 3).
+pub const PROPOSITION_MAX: usize = 4_000;
+
+/// A proposition as the operator typed it: passed on unchanged, or `None` when it is not text, holds nothing but whitespace, or is longer
+/// than [`PROPOSITION_MAX`] characters.
+fn proposition(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| !s.trim().is_empty() && s.chars().count() <= PROPOSITION_MAX)
 }
 
 /// The longest role id a turn names (the daemon cuts the target to 64 characters in its records).
@@ -268,5 +304,32 @@ mod tests {
         assert!(typed(&json!("é".repeat(TEXT_MAX + 1))).is_none() && typed(&json!(7)).is_none() && typed(&Value::Null).is_none());
         let (_, p) = request("page.dispute", &json!({"claim": "c-1", "note": "a\nb"})).unwrap();
         assert_eq!(p["note"], "a b");
+    }
+
+    /// Spec 138b §2.2 P2 items 3-4: a Council's start is the proposition as typed and one of the console's tiers; a follow is an option by
+    /// its number and `again`. Nothing else the window hands over (seats, a family, lenses, an option's label) is passed on.
+    #[test]
+    fn spec_138b_a_council_is_a_typed_proposition_and_a_tier_and_a_follow_an_option_number() {
+        let extra = json!({"seats": ["builder"], "author_family": "x", "lenses": true, "mission_id": "m"});
+        let with = |k: &str, v: Value| { let mut a = extra.clone(); a[k] = v; a };
+        assert_eq!(request("council.start", &with("proposition", json!("Ship it?\nWhy not?"))).unwrap(), (Method::CouncilStart, json!({"proposition": "Ship it?\nWhy not?"})));
+        let mut t = with("proposition", json!("q"));
+        t["tier"] = json!("frontier");
+        assert_eq!(request("council.start", &t).unwrap().1, json!({"proposition": "q", "tier": "frontier"}));
+        for bad in [json!({"proposition": ""}), json!({"proposition": "  "}), json!({"proposition": "x".repeat(PROPOSITION_MAX + 1)}), json!({"proposition": "q", "tier": "huge"}), json!({"proposition": 1})] {
+            assert!(request("council.start", &bad).is_none(), "{bad}");
+        }
+        assert!(request("council.start", &json!({"proposition": "x".repeat(PROPOSITION_MAX)})).is_some());
+        let h = "ab".repeat(32);
+        let at = |extra: Value| { let mut a = json!({"council_id": "t_0001", "verdict_blake3": h}); for (k, v) in extra.as_object().unwrap() { a[k] = v.clone(); } a };
+        assert_eq!(request("council.follow", &at(json!({}))).unwrap(), (Method::CouncilFollow, json!({"council_id": "t_0001", "verdict_blake3": h})));
+        assert_eq!(request("council.follow", &at(json!({"option": 2, "again": true, "label": "Ship"}))).unwrap().1, json!({"council_id": "t_0001", "verdict_blake3": h, "option": 2, "again": true}));
+        for bad in [json!({"option": "Ship"}), json!({"option": 0}), json!({"option": 6}), json!({"option": 1.5}), json!({"again": "yes"})] {
+            assert!(request("council.follow", &at(bad.clone())).is_none(), "{bad}");
+        }
+        for bad in [json!({}), json!({"council_id": "t_0001"}), json!({"council_id": "../x", "verdict_blake3": h}), json!({"council_id": "t_0001", "verdict_blake3": "00"})] {
+            assert!(request("council.follow", &bad).is_none(), "{bad}");
+        }
+        assert!([Method::CouncilStart, Method::CouncilFollow].iter().all(|m| m.asks() && m.grant() == "control" && Method::SEATED.contains(m)));
     }
 }

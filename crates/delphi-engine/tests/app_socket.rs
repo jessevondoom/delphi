@@ -237,6 +237,9 @@ async fn a_ticket_is_issued_only_to_a_console_client_at_a_terminal() {
         assert!(out.contains(&format!("PROBE {} rpc {}", m, code::TTY_REQUIRED)), "{m}: expected TTY_REQUIRED, got {out}");
     }
     assert!(out.contains("PROBE app.keys ok") && out.contains("PROBE app.pair_pending ok"), "listing changes nothing and needs no terminal: {out}");
+    for g in ["review", "private"] {
+        assert!(out.contains(&format!("PROBE grant.{} rpc {}", g, code::TTY_REQUIRED)), "{g}: {out}");
+    }
     // The narrator socket does not offer the methods at all.
     let mut n = Client::connect(&f.narrator_sock).unwrap();
     n.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -272,6 +275,14 @@ fn pair_probe_child() {
             Ok(_) => println!("PROBE {} ok", m),
             Err(ClientError::Rpc { code, .. }) => println!("PROBE {} rpc {}", m, code),
             Err(e) => println!("PROBE {} err {}", m, e),
+        }
+    }
+    // `specs/138b` §3 (red-team read of #1068): giving `review` or `private` needs the terminal too.
+    for g in ["review", "private"] {
+        match c.call("app.grant", json!({"name": "app-000000", "grant": g})) {
+            Ok(_) => println!("PROBE grant.{} ok", g),
+            Err(ClientError::Rpc { code, .. }) => println!("PROBE grant.{} rpc {}", g, code),
+            Err(e) => println!("PROBE grant.{} err {}", g, e),
         }
     }
 }
@@ -1298,10 +1309,10 @@ async fn spec_138a_ac_2_terminal_pairing_gives_answer_and_control_only_where_the
 
     on.store(true, std::sync::atomic::Ordering::SeqCst);
     let ticket = f.console().call("auth.pair_ticket", json!({})).unwrap();
-    assert_eq!(ticket["grants"], json!(["read", "request", "answer", "control"]), "the terminal is told what the key will hold");
+    assert_eq!(ticket["grants"], json!(["read", "request", "answer", "control", "review"]), "the terminal is told what the key will hold (`review`: 138b §3)");
     let mut k = f.knock().unwrap();
     let new = k.pair(&B, ticket["ticket"].as_str().unwrap()).unwrap();
-    assert_eq!(new["grants"], json!(["read", "request", "answer", "control"]));
+    assert_eq!(new["grants"], json!(["read", "request", "answer", "control", "review"]));
     // The same key paired again keeps its record: an earlier key gains nothing without `delphi app grant`.
     let again = f.console().call("auth.pair_ticket", json!({})).unwrap();
     let mut k = f.knock().unwrap();
@@ -1439,7 +1450,7 @@ impl delphi_core::server::Extension for Driver {
     fn app_act(&self, _key: &str, method: &str, _params: Value) -> delphi_core::server::RpcFuture {
         let (me, method) = (self.clone(), method.to_string());
         Box::pin(async move {
-            if method == "app.task_submit" {
+            if delphi_core::seat::SEAT_ONLY.contains(&method.as_str()) {
                 if let Some(tx) = me.entered.lock().unwrap().as_ref() {
                     let _ = tx.send(());
                 }
@@ -1818,6 +1829,8 @@ async fn spec_138b_ac_6_every_private_method_needs_private() {
         }
     }
     assert_eq!(called.lock().unwrap().clone(), ["app.owed_list"], "no refused read reached the engine");
+    // `specs/138b` P2 (red-team read of #1068): a decision's body by name, refused FORBIDDEN to a key without `private`.
+    assert_eq!(rpc_code(s.call("app.decision_get", json!({"id": "raised:rd_001"}))), Some(code::FORBIDDEN));
     // Given at a terminal: the same connection reads at its next call.
     assert_eq!(con.call("app.grant", json!({"name": name, "grant": "private"})).unwrap()["changed"], true);
     for m in delphi_core::app_keys::PRIVATE_METHODS {
@@ -1829,7 +1842,7 @@ async fn spec_138b_ac_6_every_private_method_needs_private() {
     assert!(s.call("app.notes_get", json!({})).is_err(), "the second call after the grant was taken away is refused");
     let mut again = f.session(&A, &name);
     assert_eq!(rpc_code(again.call("history.view", json!({}))), Some(code::FORBIDDEN));
-    assert_eq!(called.lock().unwrap().len(), 3, "the refused calls did not reach the engine");
+    assert_eq!(called.lock().unwrap().len(), 1 + delphi_core::app_keys::PRIVATE_METHODS.len(), "the refused calls did not reach the engine");
     // The key never held `private` by pairing: carrier off here, and no ticket was asked with a yes.
     assert!(!f.keys()[0].grants.contains(&"private".to_string()));
     // A ticket asked with `private: true` where the carrier does not guard the key gives a key without it.
@@ -1857,4 +1870,64 @@ async fn spec_138b_private_needs_the_carrier_at_mint_and_at_redeem() {
     assert!(!redeem(&[41u8; 32], false, true), "minted while the carrier was off");
     assert!(!redeem(&[42u8; 32], true, false), "redeemed after the carrier turned off");
     assert!(redeem(&[43u8; 32], true, true), "on at both");
+}
+
+/// `specs/138b` AC-2 (P2's seat methods): for each, an act in flight when a console takes the seat commits before the take (which waits
+/// for it), and the next one on the same connection is refused `driver_seat_lost` and never reaches the engine. For `app.digest_review`
+/// accepting an acquisition, the engine's capture starts inside the act, so a refused act starts none.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_2_a_take_between_call_and_commit_fails_each_seat_method() {
+    let calls = [
+        ("app.council_start", "control", json!({"proposition": "Ship the table?"})),
+        ("app.council_follow", "control", json!({"option": 1})),
+        ("app.digest_review", "review", json!({"id": "digest:acq-1", "choice_id": "accept", "payload_blake3": "0".repeat(64)})),
+    ];
+    for (method, grant, params) in calls {
+        let (f, ext, name) = driving(Duration::from_millis(300), &["control", grant]).await;
+        let (tx, rx) = std::sync::mpsc::channel();
+        *ext.entered.lock().unwrap() = Some(tx);
+        let (mut s, lines, generation) = raw_app_claim(&f, &name, &app_driver(f.daemon.instance(), 'a', None, false));
+        writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 2, "method": method, "params": params})).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        let (sock, token) = (f.sock.clone(), f.daemon.console_token().to_string());
+        let take = std::thread::spawn(move || console_claim_at(&sock, &token, 'c', true));
+        std::thread::sleep(Duration::from_millis(50));
+        writeln!(s, "{}", json!({"jsonrpc": "2.0", "id": 3, "method": method, "params": params})).unwrap();
+        let answers: Vec<Value> = lines.map_while(Result::ok).map(|l| serde_json::from_str(&l).unwrap()).collect();
+        assert_eq!((answers[0]["id"].as_u64(), answers[0]["result"]["committed"].as_str()), (Some(2), Some(method)), "{method}: the act in flight committed before the take: {answers:?}");
+        assert_eq!((answers[1]["id"].as_u64(), answers[1]["error"]["data"]["reason"].as_str()), (Some(3), Some("driver_seat_lost")), "{method}: {answers:?}");
+        let (_console, g) = take.join().unwrap().unwrap();
+        assert_eq!(g, generation + 1);
+        assert_eq!(*ext.acts.lock().unwrap(), [(method.to_string(), generation)], "{method}: the queued act never reached the engine");
+    }
+}
+
+/// `specs/138b` AC-7 and AC-2 (the server's half): `app.digest_review` needs `review` and the seat; `app.digest_answer` and
+/// `app.decision_resolve` need `answer` and no seat; the Councils need `control` and the seat. Each refusal is the server's, before the
+/// engine hears of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn spec_138b_ac_7_digest_review_needs_review_and_the_seat() {
+    let (f, ext, name) = driving(Duration::ZERO, &["answer", "control"]).await;
+    let review = json!({"id": "digest:acq-1", "choice_id": "accept", "payload_blake3": "0".repeat(64)});
+    let mut s = f.session(&A, &name);
+    match s.call("app.digest_review", review.clone()) {
+        Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("`review` grant"), "{message}"),
+        other => panic!("`review` is needed: {other:?}"),
+    }
+    f.console().call("app.grant", json!({"name": name, "grant": "review"})).unwrap();
+    assert_eq!(seat_refusal(s.call("app.digest_review", review.clone())).1, "driver_seat_required");
+    for m in ["app.council_start", "app.council_follow"] {
+        assert_eq!(seat_refusal(s.call(m, json!({}))).1, "driver_seat_required", "{m}");
+    }
+    // The answers need no seat.
+    for m in ["app.digest_answer", "app.decision_resolve"] {
+        assert_eq!(s.call(m, json!({})).unwrap()["committed"], m);
+    }
+    assert_eq!(ext.acts.lock().unwrap().iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), ["app.digest_answer", "app.decision_resolve"], "nothing refused reached the engine");
+    let (mut app, _) = app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'a', None, false)).unwrap();
+    assert_eq!(app.call("app.digest_review", review).unwrap()["committed"], "app.digest_review");
+    // Taken away between two calls on the seat's connection: the session ends and the second is refused.
+    f.console().call("app.grant", json!({"name": name, "grant": "review", "remove": true})).unwrap();
+    assert!(app.call("app.digest_review", json!({})).is_err());
+    assert_eq!(ext.acts.lock().unwrap().len(), 3);
 }

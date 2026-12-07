@@ -21,7 +21,7 @@ function files(dir: URL, base = ''): { name: string; text: string }[] {
  * (the list's cards, `StopWorkspaceButton` in `screens/Start.tsx`) and the composer (D2). `requests.ts` names the controls in the
  * `AskWhat` type only and sends nothing. */
 const ANSWER_SITES = ['screens/Card.tsx'];
-const CONTROL_SITES: string[] = ['requests.ts', 'screens/Start.tsx', 'screens/Work.tsx'];
+const CONTROL_SITES: string[] = ['requests.ts', 'screens/Council.tsx', 'screens/Start.tsx', 'screens/Work.tsx'];
 /** The bridge's own plumbing: the interface, the sample bridge and the app's `invoke` of the command. */
 const PLUMBING = ['bridge.ts', 'bridge-app.ts'];
 
@@ -37,9 +37,9 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
     const calls = [...text.matchAll(/\.\s*answer\s*\(|\[\s*['"`]answer['"`]\s*\]|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]answer['"`]/g)].length;
     if (calls) answers.push(name);
     // The daemon's method is never named in the window: only the bridge's Rust side does.
-    assert.ok(!/['"`](app\.approval_resolve|approval\.resolve|app\.task_cancel|app\.daemon_stop|daemon\.shutdown|app\.task_submit|app\.seat_release|task_submit|seat_release|app\.hello)['"`]/.test(text), `${name} names a daemon method`);
+    assert.ok(!/['"`](app\.approval_resolve|approval\.resolve|app\.task_cancel|app\.daemon_stop|daemon\.shutdown|app\.task_submit|app\.seat_release|task_submit|seat_release|app\.hello|app\.decision_get|app\.decision_resolve|app\.digest_answer|app\.digest_review|app\.council_start|app\.council_follow|digest\.act)['"`]/.test(text), `${name} names a daemon method`);
     // A control is the request the bridge knows as `task.cancel`, `daemon.stop`, `task.submit` or `seat.release` (D2).
-    if (/['"`](task\.cancel|daemon\.stop|task\.submit|seat\.release)['"`]/.test(text)) controls.push(name);
+    if (/['"`](task\.cancel|daemon\.stop|task\.submit|seat\.release|council\.start|council\.follow)['"`]/.test(text)) controls.push(name);
     // The claim of the driver seat (D2): the bridge's `drive`, by any name, or an `invoke` of the command.
     if (/\.\s*drive\s*\(|\[\s*['"`]drive['"`]\s*\]|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]drive['"`]/.test(text)) drives.push(name);
     // The Tauri internals are reached by the bridge's loader only.
@@ -102,7 +102,7 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   assert.equal([...card.matchAll(/\bsendSource\b/g)].length, 2, 'defined once and handed to the source card body once');
   // Spec 138b H2: the nonce is asked for and re-armed from the card view alone; no renderer of text holds either call.
   const nonces = all.filter((f) => /\.\s*(nonce|guardRearm)\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`](nonce|guard_rearm)['"`]/.test(f.text)).map((f) => f.name);
-  assert.deepEqual(nonces.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Card.tsx']);
+  assert.deepEqual(nonces.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Card.tsx', 'screens/Council.tsx', 'screens/Decision.tsx']);
   assert.match(card, /const ask = \(\) => \(issued\.current !== card\.approval_id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
   assert.match(card, /const ask = \(\) => \(issued\.current !== card\.id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
   assert.equal([...card.matchAll(/q\.ask\(ask, /g)].length, 2, 'every nonce request goes through the queue');
@@ -113,4 +113,26 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
     assert.ok(text, `${r} was read`);
     assert.ok(!answers.includes(r) && !controls.includes(r) && !drives.includes(r), `${r} sends an answer or a control`);
   }
+});
+
+test('spec 138b AC-7 a decision is answered from the decision card alone, and a Council started and followed from the Council view alone', () => {
+  const all = files(SRC);
+  const decides = all.filter((f) => /\.\s*decide\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]decide['"`]/.test(f.text)).map((f) => f.name);
+  assert.deepEqual(decides.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Decision.tsx']);
+  assert.ok(decides.includes('bridge-app.ts'));
+  const d = all.find((f) => f.name === 'screens/Decision.tsx')!.text;
+  assert.equal([...d.matchAll(/\bbridge\.decide\(/g)].length, 1);
+  // The one call is in the click handler the guard and the nonce open, with what `decideArg` built from the decision, a choice id,
+  // the typed note and the nonce.
+  assert.match(d, /const choose = \(choice: string\) => \{[\s\S]{0,200}guard\.current\?\.accepts\(\) \|\| !nonce[\s\S]{0,120}const arg = decideArg\(d, choice, note, nonce\);\s*if \(!arg\) return;[\s\S]{0,200}bridge\.decide\(arg\)/);
+  assert.match(d, /const ask = \(\) => \(issued\.current !== d\.id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
+  // The Council view: one start, from the form's handler, and one follow, from the follow handler, through the frame's `send`.
+  const c = all.find((f) => f.name === 'screens/Council.tsx')!.text;
+  assert.equal([...c.matchAll(/['"`]council\.start['"`]/g)].length, 1);
+  assert.equal([...c.matchAll(/['"`]council\.follow['"`]/g)].length, 1);
+  assert.equal([...c.matchAll(/\bsend\(/g)].length, 2);
+  assert.match(c, /const start = \(\) => \{[\s\S]{0,200}send\(req\)/);
+  // The follow is bound (red-team read of #1068): sent only with the nonce in hand and the guard open, built by `councilFollow` from the
+  // Council's id, its verdict's hash, the option's number and the nonce.
+  assert.match(c, /const follow = \(option: number \| null, twice: boolean\) => \{\s*if \(!send \|\| busy \|\| cannot \|\| !nonce \|\| !guard\.current\?\.accepts\(\)\) return;\s*const req = councilFollow\(council, verdict, option, twice, nonce\);[\s\S]{0,120}send\(req\)/);
 });

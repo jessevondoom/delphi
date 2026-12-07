@@ -48,6 +48,8 @@ export type Council = {
   critiques: { role: string; recommendation: string; concur: boolean | null; findings: [string, string][]; text: string }[];
   escalation: string | null; path: string; unresolved: [string, string, string][]; options: [string, string[]][];
   synthesis: string; lenses: [string, string][]; lens_note: string;
+  /** The daemon's hash of the verdict (spec 138b P2): what a follow is bound to. Absent from an older daemon, and before the verdict. */
+  verdict_blake3?: string;
 };
 
 /** `observe.state`: the daemon's folded picture of a mission. */

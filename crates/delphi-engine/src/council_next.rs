@@ -183,6 +183,14 @@ pub fn options_of(steps: &[Step]) -> Vec<String> {
     out
 }
 
+/// The hash of a Council's verdict as the app binds a follow to it (`specs/138b` §2.2 P2 item 4, red-team read of #1068): its record,
+/// its decision, its escalation, the options it offered and its next steps. Computed by the daemon from the `council.verdict` event and
+/// sent with the Council in `observe.state`; a follow that names another verdict, or this one changed, is refused.
+pub fn verdict_hash(p: &Value) -> String {
+    let shown = json!([p["n"], p["path"], p["decision"], p["escalated"], p["options"], p["steps"]]);
+    blake3::hash(serde_json::to_vec(&shown).unwrap_or_default().as_slice()).to_hex().to_string()
+}
+
 pub fn steps_json(steps: &[Step]) -> Value {
     Value::Array(steps.iter().map(|s| json!({"option": s.option, "role": s.role, "objective": s.objective})).collect())
 }

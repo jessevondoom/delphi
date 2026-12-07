@@ -129,11 +129,18 @@ pub fn mission_param(mission: Option<&str>) -> Result<Value, String> {
 /// How to give this key `private`, in words: its name only when it is of the daemon's form (`app-` and six hex digits), single-quoted;
 /// otherwise a placeholder and where to find the name. The name came from the daemon and is never put in a command unchecked.
 pub fn grant_private_words(name: &str) -> String {
+    grant_words(name, "private")
+}
+
+/// How to give this key `grant`, in words, as [`grant_private_words`] says it: the key's name only when it is of the daemon's form,
+/// single-quoted; the grant is one of this app's fixed words.
+pub fn grant_words(name: &str, grant: &str) -> String {
     let ok = name.len() == 10 && name.starts_with("app-") && name[4..].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let grant = if grant.bytes().all(|b| b.is_ascii_lowercase()) && !grant.is_empty() && grant.len() <= 12 { grant } else { "<grant>" };
     if ok {
-        format!("`delphi app grant '{name}' private` in a terminal gives it")
+        format!("`delphi app grant '{name}' {grant}` in a terminal gives it")
     } else {
-        "`delphi app list` in a terminal names this key, and `delphi app grant <name> private` gives it".to_string()
+        format!("`delphi app list` in a terminal names this key, and `delphi app grant <name> {grant}` gives it")
     }
 }
 
@@ -425,7 +432,7 @@ impl Bridge {
         let key = self.home_key().ok_or(NOT_PAIRED_TO_ASK)?;
         let (mut c, hello) = Client::attach_app(&found.app_socket, &self.version, &key).map_err(|e| format!("that workspace's daemon did not take this app's key ({e})"))?;
         if !hello.grants.iter().any(|g| g == "control") {
-            return Err(format!("this app's key does not hold `control` there: `delphi app grant {} control` in a terminal gives it", key.name));
+            return Err(format!("this app's key does not hold `control` there: {}", grant_words(&key.name, "control")));
         }
         c.set_read_timeout(Some(CALL_TIMEOUT));
         c.call(Method::DaemonStop, json!({})).map_err(|e| e.to_string())
@@ -472,10 +479,23 @@ impl Bridge {
     /// `mission`: the mission the window shows (spec 138b §2.2 P1 item 5, `app.notes_get {mission_id}`), checked for a mission id's form
     /// ([`mission_param`]); without one the daemon reads its open mission's.
     pub fn private_read(&self, method: Method, mission: Option<&str>) -> Result<Value, String> {
-        if !Method::PRIVATE.contains(&method) {
+        if !Method::PRIVATE.contains(&method) || method == Method::DecisionGet {
             return Err("that is not a private read this app makes".into());
         }
-        let params = mission_param(mission)?;
+        self.private_call(method, mission_param(mission)?)
+    }
+
+    /// `app.decision_get` (spec 138b §2.2 P2 items 1-2, `private`): one raised decision (`raised:<id>`) or digest pick (`digest:<pick
+    /// id>`) of the mission the window shows, the id checked for its form ([`crate::answer::decision_id`]). Sent as the other private
+    /// reads are: only when the key holds `private`.
+    pub fn decision_read(&self, id: &str, mission: Option<&str>) -> Result<Value, String> {
+        let id = crate::answer::decision_id(&Value::String(id.to_string())).ok_or("that is not a decision id this app sends")?.to_string();
+        let mut params = mission_param(mission)?;
+        params["id"] = Value::String(id);
+        self.private_call(Method::DecisionGet, params)
+    }
+
+    fn private_call(&self, method: Method, params: Value) -> Result<Value, String> {
         let conn = self.conn();
         match conn.paired {
             None => Err(NOT_PAIRED_TO_ASK.into()),
@@ -494,12 +514,12 @@ impl Bridge {
         let conn = self.conn();
         match conn.paired {
             None => return Err(NOT_PAIRED_TO_ASK.into()),
-            Some(name) if !conn.grants.iter().any(|g| g == method.grant()) => return Err(format!("this app's key does not hold `{g}`: `delphi app grant {name} {g}` in a terminal gives it", g = method.grant())),
+            Some(name) if !conn.grants.iter().any(|g| g == method.grant()) => return Err(format!("this app's key does not hold `{g}`: {}", grant_words(&name, method.grant()), g = method.grant())),
             Some(_) => {}
         }
         match method {
-            Method::TaskSubmit => self.submit(params),
             Method::SeatRelease => self.release(),
+            m if Method::SEATED.contains(&m) => self.seated(m, params),
             _ => self.call(method, params),
         }
     }
@@ -514,7 +534,7 @@ impl Bridge {
         let conn = self.conn();
         let Some(name) = conn.paired.clone().filter(|_| conn.connected) else { return Err(NOT_PAIRED_TO_ASK.into()) };
         if !conn.grants.iter().any(|g| g == "control") {
-            return Err(format!("this app's key does not hold `control`: `delphi app grant {name} control` in a terminal gives it"));
+            return Err(format!("this app's key does not hold `control`: {}", grant_words(&name, "control")));
         }
         if !take && conn.seat.as_ref().is_some_and(|s| s.state == "driving") {
             return Ok(conn);
@@ -540,7 +560,7 @@ impl Bridge {
                 self.set_seat(Some(Seat::lost()), None);
                 Err("someone else took the driver seat".into())
             }
-            Err(Error::Rpc { code: DRIVER_NOT_ALLOWED, .. }) => Err(format!("this app's key does not hold `control`: `delphi app grant {name} control` in a terminal gives it")),
+            Err(Error::Rpc { code: DRIVER_NOT_ALLOWED, .. }) => Err(format!("this app's key does not hold `control`: {}", grant_words(&name, "control"))),
             Err(e) => Err(format!("the driver seat could not be claimed: {e}")),
         }
     }
@@ -550,11 +570,11 @@ impl Bridge {
     /// or a closed connection is a seat a console took; `driver_seat_held` names the holder; `driver_seat_required` leaves the window
     /// reading (never a cue to claim, OD-6). A refusal for want of `control` (P3-5: the grant was taken at another daemon of the home)
     /// gives the seat back by closing the connection that holds it.
-    fn submit(&self, params: Value) -> Result<Value, String> {
+    fn seated(&self, method: Method, params: Value) -> Result<Value, String> {
         if !self.conn().seat.as_ref().is_some_and(|s| s.state == "driving") {
-            return Err("this app does not hold the driver seat: press Drive here, or send the turn from the composer".into());
+            return Err(if method == Method::TaskSubmit { "this app does not hold the driver seat: press Drive here, or send the turn from the composer" } else { "this app does not hold the driver seat: press Drive here in the Work view first" }.into());
         }
-        match self.call_err(Method::TaskSubmit, params) {
+        match self.call_err(method, params) {
             Ok(v) => Ok(v),
             Err(e) => {
                 let text = e.to_string();
@@ -562,7 +582,9 @@ impl Bridge {
                     Error::Rpc { code: DRIVER_SEAT_LOST, .. } => self.drop_seat(Some(Seat::lost())),
                     Error::Rpc { code: DRIVER_SEAT_HELD, data, .. } => self.drop_seat(Some(Seat::held(data))),
                     Error::Rpc { code: DRIVER_SEAT_REQUIRED, .. } => self.drop_seat(None),
-                    Error::Rpc { code: FORBIDDEN, .. } => self.drop_seat(None),
+                    // A refusal of the grant drops the seat only when the grant refused is `control`, the seat's own (red-team read of
+                    // #1068): a key without `review` keeps the seat it holds.
+                    Error::Rpc { code: FORBIDDEN, .. } if method.grant() == "control" => self.drop_seat(None),
                     e if e.is_disconnect() => self.drop_seat(Some(Seat::lost())),
                     _ => {}
                 }
@@ -1223,8 +1245,9 @@ mod tests {
         // Spec 143 §2.8 item 2 adds the four methods of the daemon's `jobs` grant, sent as requests are.
         // Spec 138a §2.3 (C1) adds the two methods of the daemon's `control` grant, sent as requests are, and §2.5 (D1) its other two.
         // Spec 138b K1 adds `sources.cards`, a paired-only read of the daemon's `read` grant, listed in its `SOURCE_READS`.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::ALL.len()), (9, 11, 1, 4, 4, 4, 1, 38));
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (24, 1, 2));
+        // Spec 138b P2 adds a private read (a decision's body), two answers, two controls (the Councils) and the `review` grant's one.
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 1, 4, 4, 6, 3, 1, 44));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (25, 1, 3));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is
@@ -1270,6 +1293,17 @@ mod tests {
         assert_eq!(answers, format!("[{}]", Method::ANSWERS.iter().map(|m| format!("\"{}\"", m.name())).collect::<Vec<_>>().join(", ")));
         assert!(grants.contains("Grant { name: \"answer\", methods: &ANSWER_METHODS }"), "the `answer` grant is that list");
         assert!(Method::ApprovalResolve.asks() && Method::ApprovalResolve.grant() == "answer" && !read.contains("\"app.approval_resolve\""));
+        // Spec 138b P2: the `review` grant's methods are exactly the daemon's `REVIEW_METHODS`, sent as requests are; each method the daemon
+        // refuses without the seat is on the bridge's `SEATED` list, and no other.
+        let reviews = grants.lines().find(|l| l.contains("pub const REVIEW_METHODS")).and_then(|l| l.split_once('=')).map(|(_, r)| r.trim().trim_end_matches(';').to_string()).expect("the review list is where it was");
+        assert_eq!(reviews, format!("[{}]", Method::REVIEWS.iter().map(|m| format!("\"{}\"", m.name())).collect::<Vec<_>>().join(", ")));
+        assert!(grants.contains("Grant { name: \"review\", methods: &REVIEW_METHODS }"), "the `review` grant is that list");
+        assert!(Method::REVIEWS.iter().all(|m| m.asks() && m.grant() == "review"));
+        let seat = include_str!("../../../crates/delphi-core/src/seat.rs");
+        let seat_only = seat.split("pub const SEAT_ONLY").nth(1).and_then(|s| s.split("];").next()).expect("the seat list is where it was");
+        for m in Method::ALL {
+            assert_eq!(seat_only.contains(&format!("\"{}\"", m.name())), Method::SEATED.contains(&m), "{} and the seat", m.name());
+        }
         // The paired-only reads are exactly the daemon's `ENCYCLOPEDIA_READS`, in its order: one added there, or one here
         // that the daemon does not list, fails.
         let listed = grants.lines().find(|l| l.contains("pub const ENCYCLOPEDIA_READS")).and_then(|l| l.split_once('=')).map(|(_, r)| r.trim().trim_end_matches(';').to_string()).expect("the encyclopedia's list is where it was");
@@ -1334,10 +1368,15 @@ mod tests {
         wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
         assert_eq!(bridge.call(Method::OwedList, json!({})).unwrap(), json!({"echo": "app.owed_list"}));
         for m in Method::PRIVATE {
-            let said = bridge.private_read(m, Some("m-1")).unwrap_err();
+            // `app.decision_get` (138b P2) is read by its own call, with the decision's id; the refusal is the same.
+            let said = if m == Method::DecisionGet { bridge.decision_read("raised:rd_001", Some("m-1")) } else { bridge.private_read(m, Some("m-1")) }.unwrap_err();
             assert!(said.starts_with(NO_PRIVATE) && said.ends_with(&format!("`delphi app grant '{PAIRED_NAME}' private` in a terminal gives it")), "{said}");
         }
         assert!(bridge.private_read(Method::OwedList, None).is_err() && bridge.private_read(Method::ApprovalList, None).is_err(), "only the private reads go this way");
+        assert!(bridge.private_read(Method::DecisionGet, None).is_err(), "a decision is read with its id");
+        for bad in ["ap_0001", "raised:../x", "digest:a b", "raised:", "digest:$(id)"] {
+            assert_eq!(bridge.decision_read(bad, None).unwrap_err(), "that is not a decision id this app sends", "{bad}");
+        }
         // The mission the window names (`app.notes_get {mission_id}`): an id of the daemon's form, or none; nothing else is sent.
         assert_eq!(mission_param(Some("m-2026-12-06")).unwrap(), json!({"mission_id": "m-2026-12-06"}));
         assert_eq!((mission_param(None).unwrap(), mission_param(Some("")).unwrap()), (json!({}), json!({})));
@@ -1350,7 +1389,7 @@ mod tests {
             assert!(!w.contains(bad) && w.contains("<name>"), "{w}");
         }
         let sent = methods(&app.seen);
-        assert!(sent.iter().any(|m| m == "app.owed_list") && !sent.iter().any(|m| m == "history.view" || m == "app.notes_get"), "{sent:?}");
+        assert!(sent.iter().any(|m| m == "app.owed_list") && !sent.iter().any(|m| m == "history.view" || m == "app.notes_get" || m == "app.decision_get"), "{sent:?}");
         bridge.stop();
 
         // No key: neither the owed list nor a private read reaches the narrator socket.
@@ -1690,12 +1729,12 @@ mod tests {
         let before = app.seen.lock().unwrap().len();
         bridge.conn.lock().unwrap().grants = vec!["read".to_string()];
         let said = bridge.request(Method::PageRebuild, json!({"slug": "tides"})).unwrap_err();
-        assert_eq!(said, format!("this app's key does not hold `request`: `delphi app grant {PAIRED_NAME} request` in a terminal gives it"));
+        assert_eq!(said, format!("this app's key does not hold `request`: `delphi app grant '{PAIRED_NAME}' request` in a terminal gives it"));
         assert_eq!(app.seen.lock().unwrap().len(), before);
         // The update (spec 120 §13.2) needs its own grant: `request` is not enough, and nothing is sent without it.
         bridge.conn.lock().unwrap().grants = vec!["read".to_string(), "request".to_string()];
         let said = bridge.request(Method::UpdateApply, json!({})).unwrap_err();
-        assert_eq!(said, format!("this app's key does not hold `update`: `delphi app grant {PAIRED_NAME} update` in a terminal gives it"));
+        assert_eq!(said, format!("this app's key does not hold `update`: `delphi app grant '{PAIRED_NAME}' update` in a terminal gives it"));
         assert_eq!(app.seen.lock().unwrap().len(), before);
         // With it, the call goes over the app socket carrying no parameter at all, whatever the window handed over.
         bridge.conn.lock().unwrap().grants = vec!["read".to_string(), "update".to_string()];
