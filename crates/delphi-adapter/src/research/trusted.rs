@@ -97,8 +97,8 @@ struct File {
     source: Vec<Source>,
 }
 
-/// The closed list of source kinds (`specs/028` §10.3).
-pub const KINDS: [&str; 6] = ["standards", "government", "journal", "encyclopedia", "documentation", "news"];
+// The host rules live in `delphi_core::source_hosts` so the bundle validator applies the same ones (`specs/098` §20.10 D2).
+pub use delphi_core::source_hosts::{entry_refusal, is_internal_host, KINDS, PATH_TENANT_HOSTS, PUBLIC_SUFFIXES, SHARED_SUBDOMAIN_HOSTS};
 
 fn parse_file(text: &str, what: &str, operator: bool) -> Result<Vec<Source>, String> {
     let f: File = toml::from_str(text).map_err(|e| format!("{}: {}", what, e))?;
@@ -118,12 +118,33 @@ fn parse_file(text: &str, what: &str, operator: bool) -> Result<Vec<Source>, Str
     Ok(f.source)
 }
 
-/// The union of the default list and the operator's.
+/// Which list an entry came from (`specs/098` §20.10 D2). Precedence, highest first: the operator's block, the operator's trust, an
+/// org's block, an org's trust, the shipped list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tier {
+    Shipped,
+    /// An installed org bundle's `sources/trusted-hosts.toml`, vouched by adding the bundle; the org's name.
+    Org(String),
+    Operator,
+}
+
+impl Tier {
+    /// The tie-break among trust entries of equal specificity: the operator's, then an org's, then the shipped list's.
+    fn rank(&self) -> u8 {
+        match self {
+            Tier::Shipped => 0,
+            Tier::Org(_) => 1,
+            Tier::Operator => 2,
+        }
+    }
+}
+
+/// The union of the default list, the operator's and any org bundles'.
 #[derive(Debug, Clone, Default)]
 pub struct TrustedList {
     sources: Vec<Source>,
-    /// Which list each entry came from: the operator's entries win over the default's for the same host.
-    from_operator: Vec<bool>,
+    /// Which list each entry came from.
+    tier: Vec<Tier>,
 }
 
 /// Is `host` covered by the entry `pat` (`example.org` covers itself and its subdomains; `*.gov` covers any host ending `.gov`)?
@@ -144,56 +165,9 @@ fn entry_covers(s: &Source, host: &str) -> bool {
     }
 }
 
-/// Suffixes under which unrelated parties register names: never a host to trust or block on its own.
-pub const PUBLIC_SUFFIXES: [&str; 17] = ["co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "edu.au", "gov.au", "co.jp", "co.nz", "co.za", "com.br", "com.cn", "com.mx", "co.in", "co.kr"];
-
-/// Hosts whose subdomains belong to unrelated tenants: trusted only as a named sub-host (`alice.github.io`), never as the suffix.
-pub const SHARED_SUBDOMAIN_HOSTS: [&str; 15] = [
-    "github.io", "gitlab.io", "blogspot.com", "herokuapp.com", "pages.dev", "netlify.app", "vercel.app", "wordpress.com", "web.app", "firebaseapp.com", "s3.amazonaws.com", "substack.com", "medium.com", "tumblr.com", "notion.site",
-];
-
-/// Hosts that serve many tenants by path (`medium.com/@x`, `github.com/x`): never trusted host-wide (`specs/098` §20.9 P1 4).
-pub const PATH_TENANT_HOSTS: [&str; 18] = [
-    "medium.com", "substack.com", "github.com", "gitlab.com", "bitbucket.org", "sites.google.com", "docs.google.com", "drive.google.com", "dropbox.com", "linkedin.com", "x.com", "twitter.com", "facebook.com", "reddit.com", "youtube.com", "scribd.com", "academia.edu", "researchgate.net",
-];
-
-/// Why `host` (ASCII, lower case) may not be written to the operator's list by a triage answer or `delphi sources trust|reject`, or
-/// `None`. `trust` adds the tenant rules; a reject refuses only names that would block unrelated parties wholesale.
-pub fn entry_refusal(host: &str, trust: bool) -> Option<&'static str> {
-    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    if h.is_empty() || h.contains(['*', '/', ':', ' ', '@', '[', ']']) || !h.is_ascii() || h.starts_with('.') || h.contains("..") {
-        return Some("not an exact host name (no wildcards, paths or ports; an IDN in its xn-- form)");
-    }
-    if is_internal_host(&h) {
-        return Some("an address or a local name");
-    }
-    if PUBLIC_SUFFIXES.contains(&h.as_str()) {
-        return Some("a public suffix");
-    }
-    if trust {
-        if SHARED_SUBDOMAIN_HOSTS.contains(&h.as_str()) {
-            return Some("a shared-hosting suffix: trust a named sub-host instead");
-        }
-        let bare = h.strip_prefix("www.").unwrap_or(&h);
-        if PATH_TENANT_HOSTS.contains(&bare) {
-            return Some("a host that serves many tenants by path, never trusted host-wide");
-        }
-    }
-    None
-}
-
 /// How specific an entry is for a host: an entry naming a longer domain beats a shorter one, and an exact name beats a wildcard.
 fn specificity(pat: &str) -> usize {
     pat.trim_start_matches("*.").len() * 2 + usize::from(!pat.starts_with("*."))
-}
-
-/// A host the job may never fetch whatever the lists say: addresses, single-label names and local-network suffixes.
-pub fn is_internal_host(host: &str) -> bool {
-    let h = host.trim_end_matches('.').to_ascii_lowercase();
-    h.parse::<std::net::IpAddr>().is_ok()
-        || h.starts_with('[')
-        || !h.contains('.')
-        || ["localhost", "local", "internal", "lan", "home", "corp", "intranet", "localdomain"].iter().any(|s| h == *s || h.ends_with(&format!(".{}", s)))
 }
 
 impl TrustedList {
@@ -202,15 +176,87 @@ impl TrustedList {
         let mut list = TrustedList::default();
         for s in parse_file(default, "context/sources/trusted.toml", false)? {
             list.sources.push(s);
-            list.from_operator.push(false);
+            list.tier.push(Tier::Shipped);
         }
         if let Some(text) = operator {
             for s in parse_file(text, "operator/trusted-sources.toml", true)? {
                 list.sources.push(s);
-                list.from_operator.push(true);
+                list.tier.push(Tier::Operator);
             }
         }
         Ok(list)
+    }
+
+    /// Add an installed org bundle's hosts (`specs/098` §20.10 D2), as `org`'s tier. Every entry is observed-only and exact, stored
+    /// summary-only with an unknown licence: the file cannot say otherwise. A block covers the host and its subdomains.
+    pub fn with_org(mut self, org: &str, text: &str) -> Result<TrustedList, String> {
+        let hosts = delphi_core::source_hosts::parse_org_hosts(text).map_err(|e| e.join("; "))?;
+        for h in hosts {
+            self.sources.push(Source {
+                host: h.host,
+                publisher: String::new(),
+                kind: h.kind.unwrap_or_default(),
+                licence: unknown(),
+                reuse: Reuse::SummaryOnly,
+                share_alike: false,
+                images: false,
+                block: h.block,
+                topics: Vec::new(),
+                added: None,
+                fetch: Fetch::Observed,
+                exact: !h.block,
+            });
+            self.tier.push(Tier::Org(org.to_string()));
+        }
+        Ok(self)
+    }
+
+    fn block_by(&self, host: &str, pick: impl Fn(&Tier) -> bool) -> bool {
+        self.sources.iter().zip(&self.tier).any(|(s, t)| s.block && pick(t) && covers(&s.host, host))
+    }
+
+    /// The trust entry that governs `host` among the tiers `pick` keeps, with its tier.
+    fn best(&self, host: &str, pick: impl Fn(&Tier) -> bool) -> Option<(&Source, &Tier)> {
+        self.sources.iter().zip(&self.tier).filter(|(s, t)| !s.block && pick(t) && entry_covers(s, host)).max_by_key(|(s, t)| (specificity(&s.host), t.rank()))
+    }
+
+    /// The governing entry and its tier (see [`TrustedList::lookup`]).
+    fn govern(&self, host: &str) -> Option<(&Source, &Tier)> {
+        if is_internal_host(host) || self.block_by(host, |t| *t == Tier::Operator) {
+            return None;
+        }
+        // An org's block is beaten only by the operator's own trust.
+        if self.block_by(host, |t| matches!(t, Tier::Org(_))) {
+            return self.best(host, |t| *t == Tier::Operator);
+        }
+        self.best(host, |_| true)
+    }
+
+    /// The org that vouches for `host`: the org whose entry governs it, or `None` (shipped, the operator's own, or not trusted).
+    pub fn vouched_by(&self, host: &str) -> Option<&str> {
+        match self.govern(host)?.1 {
+            Tier::Org(o) => Some(o.as_str()),
+            _ => None,
+        }
+    }
+
+    /// The org whose block keeps `host` off the list, when no operator entry decides it first.
+    pub fn blocked_by_org(&self, host: &str) -> Option<&str> {
+        if self.block_by(host, |t| *t == Tier::Operator) || self.best(host, |t| *t == Tier::Operator).is_some() {
+            return None;
+        }
+        self.sources.iter().zip(&self.tier).find_map(|(s, t)| match t {
+            Tier::Org(o) if s.block && covers(&s.host, host) => Some(o.as_str()),
+            _ => None,
+        })
+    }
+
+    /// The org-tier entries, as `(host, org, block)`, for display.
+    pub fn org_entries(&self) -> Vec<(&str, &str, bool)> {
+        self.sources.iter().zip(&self.tier).filter_map(|(s, t)| match t {
+            Tier::Org(o) => Some((s.host.as_str(), o.as_str(), s.block)),
+            _ => None,
+        }).collect()
     }
 
     pub fn len(&self) -> usize {
@@ -228,7 +274,8 @@ impl TrustedList {
     /// Whether an operator's `block = true` entry covers `host` (`specs/098` §20.3 R6): such a host is never offered for triage and,
     /// from slice S3, never fetched.
     pub fn blocks(&self, host: &str) -> bool {
-        self.sources.iter().any(|s| s.block && covers(&s.host, host))
+        // An org's block counts unless the operator trusts the host (`specs/098` §20.10 D2 precedence).
+        self.block_by(host, |t| *t == Tier::Operator) || self.blocked_by_org(host).is_some()
     }
 
     /// The hosts the operator blocked, as written (each covers its subdomains).
@@ -241,18 +288,7 @@ impl TrustedList {
 
     /// The entry that governs `host`, or `None` when the host is not trusted (not listed, blocked, or an internal address).
     pub fn lookup(&self, host: &str) -> Option<&Source> {
-        if is_internal_host(host) {
-            return None;
-        }
-        if self.sources.iter().any(|s| s.block && covers(&s.host, host)) {
-            return None;
-        }
-        self.sources
-            .iter()
-            .zip(&self.from_operator)
-            .filter(|(s, _)| !s.block && entry_covers(s, host))
-            .max_by_key(|(s, op)| (specificity(&s.host), **op))
-            .map(|(s, _)| s)
+        self.govern(host).map(|(s, _)| s)
     }
 
     /// The entry for a URL the job may fetch: HTTPS, the default port, no credentials in the address, and a trusted host.
@@ -435,5 +471,31 @@ block = true
     fn site_filters_drop_the_wildcard_marker() {
         let f = list(None).site_filters();
         assert!(f.contains(&"gov".to_string()) && f.contains(&"en.wikipedia.org".to_string()));
+    }
+
+    #[test]
+    fn org_hosts_sit_between_the_operator_and_the_shipped_list_and_are_observed_only() {
+        let shipped = "[[source]]\nhost = \"shipped.example\"\nreuse = \"full\"\n[[source]]\nhost = \"both.example\"\nreuse = \"full\"\n";
+        let operator = "[[source]]\nhost = \"optrust.example\"\nreuse = \"full\"\n[[source]]\nhost = \"opblock.example\"\nreuse = \"full\"\nblock = true\n";
+        let org = "[[host]]\nhost = \"journal.example\"\nkind = \"journal\"\n[[host]]\nhost = \"both.example\"\nblock = true\n[[host]]\nhost = \"optrust.example\"\nblock = true\n[[host]]\nhost = \"opblock.example\"\nkind = \"news\"\n";
+        let before = TrustedList::parse(shipped, Some(operator)).unwrap();
+        let l = before.clone().with_org("acme", org).unwrap();
+        // operator block > org trust
+        assert!(l.lookup("opblock.example").is_none() && l.blocks("opblock.example") && l.blocked_by_org("opblock.example").is_none());
+        // operator trust > org block
+        assert!(l.lookup("optrust.example").is_some() && !l.blocks("optrust.example") && l.vouched_by("optrust.example").is_none());
+        // org block > shipped trust, and covers subdomains
+        assert!(l.lookup("both.example").is_none() && l.blocks("www.both.example") && l.blocked_by_org("both.example") == Some("acme"));
+        // org trust: exact, observed-only, vouched
+        let j = l.lookup("journal.example").unwrap();
+        assert_eq!((j.kind.as_str(), j.fetch, j.reuse, j.exact), ("journal", Fetch::Observed, Reuse::SummaryOnly, true));
+        assert_eq!(l.vouched_by("journal.example"), Some("acme"));
+        assert!(l.lookup("sub.journal.example").is_none(), "an org trust is for the exact host");
+        assert!(l.allows_url("https://journal.example/a").is_some() && l.reach_url("https://journal.example/a").is_none(), "never reached at any path");
+        // shipped unchanged
+        assert!(l.lookup("shipped.example").is_some() && l.vouched_by("shipped.example").is_none());
+        assert_eq!(l.org_entries().len(), 4);
+        assert!(before.org_entries().is_empty() && before.blocks("opblock.example") && before.lookup("both.example").is_some(), "a list with no org tier is as before");
+        assert!(TrustedList::default().with_org("acme", "[[host]]\nhost = \"*.example\"\nkind = \"news\"\n").is_err());
     }
 }
