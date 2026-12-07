@@ -5,7 +5,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { HandoffBody, HandoffList, resumeWords } from '../src/screens/Handoff.tsx';
 import { actWords, MissionRows, ReopenPanel } from '../src/screens/Missions.tsx';
-import { handoffItem, handoffOf, handoffRows, missionCommand, missionItem, missionsOf, newSessionArg, openArg, refusalOf, resumeArg, sessionItem } from '../src/sessions.ts';
+import { handoffItem, handoffOf, sessionBegan, handoffRows, missionCommand, missionItem, missionsOf, newSessionArg, openArg, refusalOf, resumeArg, sessionItem } from '../src/sessions.ts';
 import { UNUSUAL_ID } from '../src/owed.ts';
 
 const H = 'ab'.repeat(32);
@@ -70,4 +70,21 @@ test('spec 138b AC-8 the acts need control, the daemon that has them and the dri
   const forged = 'the daemon refused (-32000): x the handoff changed since it was drawn: open it again';
   assert.equal(refusalOf(new Error(forged)), forged);
   assert.equal(refusalOf(new Error(`the daemon refused (-32602): the handoff changed since it was drawn: open it again\nmore`)), `the daemon refused (-32602): the handoff changed since it was drawn: open it again\nmore`);
+});
+
+test('spec 138b AC-8 the view waits for its own mission\'s session.started, and a handoff with a field not of its form is not drawn', () => {
+  const ev = (mission: string, session: string) => ({ type: 'session.started', mission_id: mission, payload: { session_id: session } });
+  // The console's mission begins a session with the same id: the app's view does not clear (red-team read of #1072).
+  assert.equal(sessionBegan([ev('m-console', 's3')], 'm-app', 's3'), false);
+  assert.equal(sessionBegan([ev('m-app', 's2')], 'm-app', 's3'), false);
+  assert.equal(sessionBegan([ev('m-console', 's3'), ev('m-app', 's3')], 'm-app', 's3'), true);
+  assert.equal(sessionBegan([{ type: 'session.started', payload: { session_id: 's3' } }], 'm-app', 's3'), false, 'an event with no mission is not the app\'s');
+  const ok = { handoff_id: ID, host: 'codex', taint: 'external_untrusted', target_agent: 'builder', runs_as: 'builder', falls_back: false, body: 'x', payload_blake3: H };
+  assert.ok(handoffOf({ handoff: ok }));
+  for (const bad of [{ host: 'co dex' }, { host: '' }, { taint: '' }, { taint: 'External' }, { runs_as: 'orchestrator' }, { falls_back: 'no' }, { target_agent: '../x' }]) {
+    assert.equal(handoffOf({ handoff: { ...ok, ...bad } }), null, JSON.stringify(bad));
+  }
+  assert.ok(handoffOf({ handoff: { ...ok, runs_as: 'orchestrator', falls_back: true } }), 'a fallback said by the daemon is drawn');
+  assert.equal(refusalOf(new Error('the daemon refused (-32601): this handoff was already resumed')), 'This handoff was already resumed. Nothing was started.');
+  assert.equal(refusalOf(new Error('the daemon refused (-32602): the mission changed since it was drawn: read the missions again')), 'The mission changed since it was drawn. Nothing was opened: read again.');
 });

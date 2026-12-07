@@ -520,7 +520,9 @@ test('spec 138b AC-22 and AC-8 the handoff and missions views (P3) draw what a h
   const rows = handoffRows({ handoffs: [{ handoff_id: id, host: `codex${HOSTILE}`, at: `2026-12-07T10:00:00Z${HOSTILE}`, size_bytes: 2048 }, { handoff_id: `${id}${HOSTILE}`, host: 'x', at: '', size_bytes: 1 }] });
   assert.deepEqual(rows.map((r) => [r.id, r.host]), [[id, 'unknown']], 'a hostile id is left out, a hostile host word is not drawn');
   assertInert(draw(createElement(HandoffList, { rows, onOpen: () => {} })), 'the handoff list', false);
-  const h = handoffOf({ handoff: { handoff_id: id, host: 'codex', taint: `external_untrusted${HOSTILE}`, target_agent: `builder${HOSTILE}`, runs_as: `orchestrator${HOSTILE}`, falls_back: true, body: `Objective: <b>ship</b>\n${HOSTILE}`, payload_blake3: H } })!;
+  // A host, taint or role not of its form makes the whole handoff undrawable (no stand-in word), so Resume is never armed on it.
+  assert.equal(handoffOf({ handoff: { handoff_id: id, host: 'codex', taint: `external_untrusted${HOSTILE}`, target_agent: 'builder', runs_as: 'orchestrator', falls_back: true, body: 'x', payload_blake3: H } }), null);
+  const h = handoffOf({ handoff: { handoff_id: id, host: 'codex', taint: 'external_untrusted', target_agent: 'builder', runs_as: 'orchestrator', falls_back: true, body: `Objective: <b>ship</b>\n${HOSTILE}`, payload_blake3: H } })!;
   assert.ok(h && h.body.includes(HOSTILE), 'the body is kept whole');
   const body = draw(createElement(HandoffBody, { h, cannot: '', armed: true, said: `the daemon refused (-32000): ${HOSTILE}`, sent: false, busy: false, onResume: () => {} }));
   assertInert(body, 'an opened handoff');

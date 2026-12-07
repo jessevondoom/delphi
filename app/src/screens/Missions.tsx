@@ -9,7 +9,7 @@ import { useArmed } from '../armed.ts';
 import type { Bridge } from '../bridge.ts';
 import { daemonLacks } from '../card.ts';
 import { privateWords } from '../owed.ts';
-import { missionCommand, missionItem, missionsOf, newSessionArg, openArg, refusalOf, sessionItem, type MissionRow, type Missions as MissionList } from '../sessions.ts';
+import { missionCommand, missionItem, missionsOf, newSessionArg, openArg, refusalOf, sessionBegan, sessionItem, type MissionRow, type Missions as MissionList } from '../sessions.ts';
 import type { Conn, Envelope } from '../types.ts';
 import { canControl, noControlWords } from '../work.ts';
 import { Inert, noEnter } from './Card.tsx';
@@ -101,7 +101,8 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened }: { 
   const noContext = bridge ? privateWords(conn, kind, 'session.context', CONTEXT_PRIVATE) : 'Not connected to the daemon.';
 
   // The new session the view waits for began: the daemon said so with its `session.started`. Only then is the view cleared.
-  const began = waitFor !== null && events.some((e) => e.type === 'session.started' && e.payload?.session_id === waitFor);
+  const [waitIn, setWaitIn] = useState('');
+  const began = waitFor !== null && sessionBegan(events, waitIn, waitFor);
   useEffect(() => {
     if (!began) return;
     setNewSaid('A new session began. What came before is a past session now.');
@@ -148,7 +149,7 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened }: { 
       (r) => {
         setBusy(false);
         const id = (r as { session_id?: unknown } | null)?.session_id;
-        if (typeof id === 'string') { setWaitFor(id); setNewSaid('Starting a new session: this view clears when the daemon says it began.'); } else setReads((n) => n + 1);
+        if (typeof id === 'string') { setWaitIn(list.mission); setWaitFor(id); setNewSaid('Starting a new session: this view clears when the daemon says it began.'); } else setReads((n) => n + 1);
       },
       (e: unknown) => { setBusy(false); setNewSaid(refusalOf(e)); },
     );

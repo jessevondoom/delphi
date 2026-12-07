@@ -34,8 +34,9 @@ export function useArmed(bridge: Bridge | null, item: NonceItem | null, actable:
   const id = item && 'id' in item ? item.id : '';
   useEffect(() => {
     const q = queue.current;
-    if (!actable || !bridge || !item || !q) { setNonce(null); return; }
+    if (!actable || !bridge || !item || !q) { setNonce(null); setStale(false); return; }
     setNonce(null);
+    setStale(false);
     const ask = () => (issued.current !== id ? bridge.nonce(item) : bridge.guardRearm(item).catch(() => bridge.nonce(item)));
     q.ask(ask, (n) => {
       if (n) { issued.current = id; guard.current?.moved(); }

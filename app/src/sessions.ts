@@ -34,12 +34,25 @@ export function handoffRows(reply: unknown): HandoffRow[] {
 
 export type HandoffView = { id: string; host: string; taint: string; target: string; runsAs: string; fallsBack: boolean; body: string; hash: string };
 
+/** A taint level as the daemon names one (`external_untrusted`), and a role id. */
+const TAINT = /^[a-z_]{1,40}$/;
+const ROLE = /^[a-z][a-z0-9_-]{0,63}$/;
+
 /** One handoff of an `app.handoff_get` reply, or `null` when it is not of the daemon's shape. Every field the daemon's hash covers is
- * kept whole, so the view draws all of it (§2.1 rule 6). */
+ * kept whole and as sent, so the view draws exactly what the hash binds (§2.1 rule 6): a field not of its form is never replaced by a
+ * word of this app's; the whole handoff is not drawn, and Resume is not armed (red-team read of #1072). */
 export function handoffOf(reply: unknown): HandoffView | null {
   const h = ((reply ?? {}) as { handoff?: unknown }).handoff as Record<string, unknown> | undefined;
-  if (!h || !HANDOFF_ID.test(str(h.handoff_id)) || !HASH.test(str(h.payload_blake3)) || typeof h.body !== 'string' || !str(h.target_agent) || !str(h.runs_as)) return null;
-  return { id: str(h.handoff_id), host: HOST.test(str(h.host)) ? str(h.host) : 'unknown', taint: str(h.taint), target: str(h.target_agent), runsAs: str(h.runs_as), fallsBack: h.falls_back === true, body: h.body, hash: str(h.payload_blake3) };
+  if (!h || !HANDOFF_ID.test(str(h.handoff_id)) || !HASH.test(str(h.payload_blake3)) || typeof h.body !== 'string') return null;
+  if (!HOST.test(str(h.host)) || !TAINT.test(str(h.taint)) || !ROLE.test(str(h.target_agent)) || !ROLE.test(str(h.runs_as)) || typeof h.falls_back !== 'boolean') return null;
+  if (h.falls_back !== (h.runs_as !== h.target_agent)) return null;
+  return { id: str(h.handoff_id), host: str(h.host), taint: str(h.taint), target: str(h.target_agent), runsAs: str(h.runs_as), fallsBack: h.falls_back, body: h.body, hash: str(h.payload_blake3) };
+}
+
+/** Whether the daemon said the session the view waits for began: a `session.started` of the app's mission with that id. An event of
+ * another mission (the console's, a host session's) never ends the wait, whatever its session id (red-team read of #1072). */
+export function sessionBegan(events: { type: string; mission_id?: string; payload?: Record<string, unknown> }[], mission: string, session: string): boolean {
+  return events.some((e) => e.type === 'session.started' && e.mission_id === mission && e.payload?.session_id === session);
 }
 
 export type MissionRow = { id: string; last: string; open: boolean; held: boolean; current: boolean; hash: string };
@@ -82,6 +95,9 @@ export const openArg = (r: MissionRow, nonce: string): WorkAct | null => (MISSIO
  * is shown as the bridge gave it, inert. */
 const REFUSALS: [RegExp, string][] = [
   [/^the daemon refused \(-?\d+\): the handoff changed since it was drawn: open it again$/, 'The handoff changed since it was drawn. Nothing was started: open it again.'],
+  [/^the daemon refused \(-?\d+\): this handoff was already resumed$/, 'This handoff was already resumed. Nothing was started.'],
+  [/^the daemon refused \(-?\d+\): this handoff has no envelope from its host, so it cannot be checked: resume it at a terminal with \/resume-host$/, 'This handoff has no envelope from its host, so this app cannot check it: resume it at a terminal with /resume-host.'],
+  [/^the daemon refused \(-?\d+\): `handoff_id` is required: the app resumes the handoff it opened, and there is no "latest"$/, 'Open a handoff first: nothing resumes "the latest".'],
   [/^the daemon refused \(-?\d+\): this handoff was changed after its host left it: it is not shown or resumed$/, 'This handoff was changed after its host left it. It is not shown or resumed.'],
   [/^the daemon refused \(-?\d+\): no host handoff with that id waits for this mission's project$/, 'That handoff no longer waits for this mission\'s project.'],
   [/^the daemon refused \(-?\d+\): the session changed since it was drawn: read the missions again$/, 'Another session began since this was drawn. Nothing was started: read again.'],

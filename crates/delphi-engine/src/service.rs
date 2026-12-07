@@ -3135,7 +3135,15 @@ impl EngineService {
         let Some((session, env)) = h::read_handoff(&ws.dir, project.as_deref(), p["session"].as_str()) else {
             return Err(err(code::INVALID_PARAMS, "no host handoff for this project: a coding tool leaves one with `handoff_put`"));
         };
+        // One resume of a handoff, by the console or the app (`app_work`, red-team read of #1072): checked and recorded under the host
+        // gate, which `handoff_put` holds too.
+        let _gate = self.host_gate.lock().await;
+        let host_dir = delphi_core::sessions::dir(&ws.dir, &format!("host-{session}"));
+        if app_work::handoff_consumed(&host_dir) {
+            return Err(err(code::INVALID_PARAMS, app_work::HANDOFF_CONSUMED));
+        }
         self.deliver_handoff(&m, &session, &env).await?;
+        app_work::mark_consumed(&host_dir).map_err(|e| err(-32000, format!("the handoff could not be marked resumed, so it was not resumed: {e}")))?;
         let target = if h::servable_role(ws, &env.target_agent).is_ok() && self.engine.can_work(&env.target_agent) { env.target_agent.clone() } else { "orchestrator".to_string() };
         let task_id = self.spawn_task(&m, &target, &h::resume_prompt(&session, &env), None, None, false);
         Ok(json!({"task_id": task_id, "mission_id": m.id, "session": session, "role": target}))
