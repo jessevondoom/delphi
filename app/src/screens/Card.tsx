@@ -396,6 +396,8 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
   const [card, setCard] = useState<SourceCard | null | 'gone'>(null);
   const [claims, setClaims] = useState(false);
   useEffect(() => { setClaims(false); }, [where]);
+  // Coming back from the claims view reads the card again (red-team read of #1069, P2): one answered meanwhile is drawn as gone.
+  const [reread, setReread] = useState(0);
   const [readError, setReadError] = useState('');
   const [kind, setKind] = useState<SourceKind | null>(null);
   const [outcome, setOutcome] = useState<SourceOutcome | null>(null);
@@ -414,7 +416,7 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
       (e: unknown) => { if (!gone) setReadError(e instanceof Error ? e.message : String(e)); },
     );
     return () => { gone = true; };
-  }, [bridge, id]);
+  }, [bridge, id, reread]);
 
   const can = ability(conn, bridge?.kind, oldDaemon);
   // A kind picked, an outcome shown: the layout changed, so the buttons wait again and the nonce is re-armed.
@@ -476,7 +478,7 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
       <main className="main">
         <div className="head-row">
           <h1 className="title">Claims citing <span className="mono">{card.host}</span></h1>
-          <button type="button" className="btn back" onClick={() => setClaims(false)}>Back to the card</button>
+          <button type="button" className="btn back" onClick={() => { setClaims(false); setReread((n) => n + 1); }}>Back to the card</button>
         </div>
         <SourceClaims key={`${card.host}:${where}`} bridge={bridge} host={card.host} where={where} connected={conn.connected} paired={conn.paired ?? null} />
       </main>
@@ -543,8 +545,8 @@ export function SourceClaimsBody({ host, view, notice, loading, onOpen, onMore }
                 {c.url && (
                   <div className="claim-source">
                     <span className="caps">Source </span>
-                    {onOpen
-                      ? <button type="button" className="md-link" title={`opens in your browser: ${addressShown(c.url)}`} onClick={() => onOpen(c.url!)}>{hostShown(c.url) || 'its address'}</button>
+                    {onOpen && hostShown(c.url)
+                      ? <button type="button" className="md-link" title={`opens in your browser: ${addressShown(c.url)}`} onClick={() => onOpen(c.url!)}>{hostShown(c.url)}</button>
                       : <span className="mono">{hostShown(c.url)}</span>}
                     <span className="md-addr"> (address: {addressShown(c.url)})</span>
                   </div>
@@ -589,7 +591,7 @@ export function SourceClaims({ bridge, host, where, connected, paired }: ClaimsP
     if (!bridge?.sourceClaims) { setNotice({ kind: 'refused', words: "This window cannot read a source card's claims." }); return; }
     setLoading(true);
     bridge.sourceClaims(host, null).then(
-      (r) => { if (gen.current !== g) return; setLoading(false); const p = claimsOf(r, host); if (p) setView(p); else setNotice(NOT_CLAIMS); },
+      (r) => { if (gen.current !== g) return; setLoading(false); const p = claimsOf(r, host); if (p) setView(p.claims.length ? p : { ...p, next: null }); else setNotice(NOT_CLAIMS); },
       (e: unknown) => { if (gen.current !== g) return; setLoading(false); failed(e); },
     );
     return () => { gen.current++; };
@@ -599,15 +601,17 @@ export function SourceClaims({ bridge, host, where, connected, paired }: ClaimsP
     if (!cursor || loading || !bridge?.sourceClaims) return;
     const g = gen.current;
     setLoading(true);
+    setNotice(null);
     bridge.sourceClaims(host, cursor).then(
       (r) => {
         if (gen.current !== g) return;
         setLoading(false);
         const p = claimsOf(r, host);
-        if (!p) { setNotice(NOT_CLAIMS); return; }
+        // A reply not of the daemon's shape, or an empty page, ends the paging: no cursor is followed in a loop (#1069, P2).
+        if (!p) { setNotice(NOT_CLAIMS); setView((v) => (v ? { ...v, next: null } : v)); return; }
         setView((v) => {
           const claims = [...(v?.claims ?? []), ...p.claims].slice(0, CLAIMS_SHOWN_MAX);
-          return { host, claims, total: p.total, next: claims.length >= CLAIMS_SHOWN_MAX ? null : p.next };
+          return { host, claims, total: p.total, next: claims.length >= CLAIMS_SHOWN_MAX || p.claims.length === 0 ? null : p.next };
         });
       },
       (e: unknown) => { if (gen.current !== g) return; setLoading(false); failed(e); },

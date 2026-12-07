@@ -252,7 +252,17 @@ test('spec 138b K1b a source card\'s claims are drawn inert, in their own view; 
     assert.ok(html.startsWith('<section') && html.includes('Untrusted'), 'labelled untrusted');
     assert.deepEqual(opened, [], 'drawing opens nothing');
   }
-  for (const u of ['https://a.example/x', 'http://1.2.3.4/']) assert.ok(webLink(u), u);
+  for (const u of ['https://a.example/x', 'http://1.2.3.4/', 'https://medium.com/@someone', 'https://a.example:8443/']) assert.ok(webLink(u), u);
+  // Red-team read of #1069 (P1): userinfo, a bad port or no host is never a link; such an address is drawn as text.
+  for (const u of ['https://trusted.gov@evil.example/x', 'https://user:pw@a.example/', 'https://@a.example/', 'https://a.example:99999/', 'https://a.example:/', 'https://:80/', 'https://.example/', 'https://[::1]/']) assert.ok(!webLink(u), u);
+  const spoof = claimsOf({ host, trust: 'untrusted', total: 2, next_cursor: null, claims: [
+    { id: 'u1', text: 't', status: 'noted', source_url: 'https://trusted.gov@evil.example/x', source_url_text: null },
+    { id: 'u2', text: 't', status: 'noted', source_url: 'https://pub.example/a', source_url_text: 'https://other.example/also' },
+  ] }, host)!;
+  assert.deepEqual(spoof.claims.map((c) => [c.url, c.urlText]), [[null, 'https://trusted.gov@evil.example/x'], ['https://pub.example/a', null]], 'one source row: a link, or else text');
+  const spoofHtml = draw(createElement(SourceClaimsBody, { host, view: spoof, notice: null, loading: false, onOpen: () => {}, onMore: () => {} }));
+  assert.equal([...spoofHtml.matchAll(/class="md-link"/g)].length, 1, 'a userinfo address is not a link');
+  assert.ok(!spoofHtml.includes('its address') && !spoofHtml.includes('other.example'));
   for (const u of ['javascript:alert(1)', 'HTTPS://a.example', 'https://', 'https:// a', 'https://a.example/\u202E', 'https://a.example/<x>', 'file:///etc/passwd', 'data:text/html,x', `https://a.example/${'x'.repeat(2048)}`]) assert.ok(!webLink(u), u);
   // A reply for another host, or one not marked untrusted, is not drawn at all.
   assert.equal(claimsOf({ ...reply, host: 'other.example' }, host), null);

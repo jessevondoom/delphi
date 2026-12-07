@@ -128,6 +128,10 @@ test('spec 138b K1b a source card\'s claims are read from the claims view alone,
   // An address opens only through the bridge's `open_url`, and only one `claimsOf` kept as a web address.
   assert.match(view, /onOpen\(c\.url!\)/);
   assert.match(view, /const open = bridge\?\.openUrl;/);
+  // Paging (red-team read of #1069, P2): "Load more" clears a notice, and a malformed or empty page ends it.
+  assert.match(view, /setLoading\(true\);\s*setNotice\(null\);\s*bridge\.sourceClaims\(host, cursor\)/);
+  assert.match(view, /if \(!p\) \{ setNotice\(NOT_CLAIMS\); setView\(\(v\) => \(v \? \{ \.\.\.v, next: null \} : v\)\); return; \}/);
+  assert.match(view, /p\.claims\.length === 0 \? null : p\.next/);
   // A workspace switch clears what was shown before it reads again, and a reply from before the switch is dropped (the lesson of
   // P1's red-team read): the view follows the attached workspace, and the card view that holds it is keyed on it.
   assert.match(view, /useEffect\(\(\) => \{\s*const g = \+\+gen\.current;\s*setView\(null\);\s*setNotice\(null\);/);

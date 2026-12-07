@@ -5,7 +5,7 @@
 // covers, the deadline, why it was raised, and for "Allow similar" the pattern the daemon built. The agent's own summary is drawn
 // under that, as quoted text labelled "agent's description". An answer is the card's ids, one of the console's four answers, and
 // for a denial what the operator typed; never a pattern, never any text of the card.
-import { escapeHidden } from './inert.ts';
+import { escapeHidden, hostShown } from './inert.ts';
 import { typedLine } from './requests.ts';
 import type { Conn, Envelope, OState } from './types.ts';
 
@@ -425,12 +425,21 @@ export type SourceClaim = { id: string; text: string; cut: boolean; status: Clai
 /** One page of `sources.claims`. `total`: the daemon's count, `null` when it is not a whole number this window can show. */
 export type ClaimsPage = { host: string; claims: SourceClaim[]; total: number | null; next: string | null };
 
-/** An address the bridge's `open_url` opens (`lib.rs`, `web_address`): `http://` or `https://`, in lower case, a letter or digit
- * after it, at most 2,048 characters, and no space, control or format character (a bidirectional mark), quote, backslash or angle
- * bracket anywhere. Any other is
- * drawn as text. */
+/** An address the bridge's `open_url` opens (`lib.rs`, `web_address`): `http://` or `https://`, in lower case, at most 2,048
+ * characters, no space, control or format character (a bidirectional mark), quote, backslash or angle bracket anywhere, and an
+ * authority that is a host alone, with a port of at most 65535 and no userinfo (red-team read of #1069, P1: `https://trusted.gov@evil.example`
+ * must not pass for `trusted.gov`). It must parse as a URL with that host, and have a host to show beside the link ([`hostShown`]).
+ * Any other is drawn as text. */
 export function webLink(url: string): boolean {
-  return url.length <= 2048 && /^https?:\/\/[A-Za-z0-9]/.test(url) && !/[\s\p{Cc}\p{Cf}"'`\\<>]/u.test(url);
+  if (url.length > 2048 || !/^https?:\/\//.test(url) || /[\s\p{Cc}\p{Cf}"'`\\<>]/u.test(url)) return false;
+  const authority = url.replace(/^https?:\/\//, '').split(/[/?#]/)[0] ?? '';
+  const parts = /^([A-Za-z0-9][\p{L}\p{N}.-]*)(?::(\d{1,5}))?$/u.exec(authority);
+  if (!parts || (parts[2] !== undefined && Number(parts[2]) > 65535)) return false;
+  try {
+    const u = new URL(url);
+    if (u.username || u.password || !u.hostname) return false;
+  } catch { return false; }
+  return hostShown(url) !== '';
 }
 
 const CURSOR = /^c\d{1,9}$/;
@@ -451,7 +460,8 @@ export function claimsOf(reply: unknown, host: string): ClaimsPage | null {
     const status = CLAIM_STATUSES.find((k) => k === c.status) ?? null;
     const given = typeof c.source_url === 'string' ? c.source_url : null;
     const url = given !== null && webLink(given) ? given : null;
-    const textual = [given !== null && url === null ? given : null, typeof c.source_url_text === 'string' ? c.source_url_text : null].find((v) => v) ?? null;
+    // One source row: a link, or else the address as text (red-team read of #1069, P2): never both.
+    const textual = url !== null ? null : [given, typeof c.source_url_text === 'string' ? c.source_url_text : null].find((v) => v) ?? null;
     return [{ id, text, cut, status, url, urlText: textual === null ? null : cap(escapeHidden(textual), 2048)[0] }];
   });
   const total = typeof r.total === 'number' && Number.isSafeInteger(r.total) && r.total >= 0 ? r.total : null;
