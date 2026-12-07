@@ -7,17 +7,18 @@ import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
 import { daemonLacks } from '../card.ts';
-import { isSourceRow, opensHere, owedRows, owedWhere, type OwedRow } from '../owed.ts';
+import { isFetchRow, isSourceRow, opensHere, owedRows, owedWhere, type OwedRow } from '../owed.ts';
 import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
-import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, noControlWords, PROMPT_MAX, seatLine, stopAllConfirm, stopOne, takenBy, turnArg, workRows, type CardRef, type SeatActs, type SourceRef } from '../work.ts';
+import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, noControlWords, PROMPT_MAX, seatLine, stopAllConfirm, stopOne, takenBy, turnArg, workRows, type CardRef, type FetchRef, type SeatActs, type SourceRef } from '../work.ts';
 
 /** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
  * sent. `openCard`: opens a waiting task's card in the card view (spec 138a §2.2), on the operator's click only; it answers nothing.
  * `events`: the daemon's events, for the composer to name who took the seat (`driver.taken`). `sources`: the open `source` cards
- * (spec 138b K1), each opened in the card view by `openCard` on the operator's click; the host is drawn as plain text. */
-type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; /** Opens a raised decision or digest pick on the decision card (spec 138b P2), on the operator's click only. */ openDecision?: (id: string) => void; onStopped?: () => void; events?: Envelope[] };
+ * (spec 138b K1), each opened in the card view by `openCard` on the operator's click; the host is drawn as plain text. `fetches`: the
+ * open `fetch_request` cards (spec 138b K2), each opened by `openFetch` on the operator's click; only a count of items is drawn. */
+type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; fetches?: FetchRef[]; openFetch?: (id: string) => void; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; /** Opens a raised decision or digest pick on the decision card (spec 138b P2), on the operator's click only. */ openDecision?: (id: string) => void; onStopped?: () => void; events?: Envelope[] };
 
 const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
 
@@ -133,7 +134,7 @@ export function OwedList({ rows, note, onOpen }: { rows: OwedRow[]; note?: strin
 /** Words only: the state is never told by a colour or a motion alone. */
 const STATE_CLASS: Record<string, string> = { 'waiting on a card': 'chip warn', running: 'chip strong', queued: 'chip line', blocked: 'chip warn' };
 
-export function Work({ bridge, state, cards, sources, conn, now, send, openCard, openDecision, onStopped, events }: Props) {
+export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, now, send, openCard, openDecision, onStopped, events }: Props) {
   // Stop all's one confirmation is open; what the last Stop came back with.
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState('');
@@ -151,6 +152,8 @@ export function Work({ bridge, state, cards, sources, conn, now, send, openCard,
   const steady = useSteadyRows(rows, (r) => r.id);
   // The source cards (138b K1) keep still the same way: no button moves under the pointer or within 1 s of a click.
   const steadySources = useSteadyRows(sources ?? [], (s) => s.id);
+  // The fetch cards (138b K2) the same way.
+  const steadyFetches = useSteadyRows(fetches ?? [], (f) => f.id);
   const running = liveCount(rows);
   const may = !!send && !!bridge && bridge.kind === 'app' && canControl(conn);
   const ask = stopAllConfirm(running);
@@ -189,7 +192,22 @@ export function Work({ bridge, state, cards, sources, conn, now, send, openCard,
       {!may && running > 0 && <div className="empty">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to stop.' : noControlWords(conn)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
       <Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />
-      <OwedList rows={owed} note={owedNote} onOpen={openDecision ? (r) => (isSourceRow(r) ? openCard?.(r.id) : openDecision(r.id)) : undefined} />
+      <OwedList rows={owed} note={owedNote} onOpen={openDecision ? (r) => (isSourceRow(r) ? openCard?.(r.id) : isFetchRow(r) ? openFetch?.(r.id) : openDecision(r.id)) : undefined} />
+      {(steadyFetches.rows.length > 0 || steadyFetches.waiting > 0) && (
+        <section className="stack" aria-label="Pages and searches waiting for your approval" {...steadyFetches.listProps}>
+          <h2 className="caps">Pages and searches waiting for your approval</h2>
+          {steadyFetches.waiting > 0 && <button type="button" className="btn small" onClick={steadyFetches.show}>{waitingWords(steadyFetches.waiting)}</button>}
+          {steadyFetches.rows.map((f) => (
+            <article key={f.id} className="card work-row" data-gone={steadyFetches.gone.has(f.id) ? 'yes' : undefined}>
+              <div className="row">
+                <span>{f.items} {f.items === 1 ? 'item' : 'items'} research proposed, none ticked</span>
+                <span className="push" />
+                {openFetch && !steadyFetches.gone.has(f.id) && <button type="button" className="btn small" onClick={() => openFetch(f.id)}>Open the card</button>}
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
       {(steadySources.rows.length > 0 || steadySources.waiting > 0) && (
         <section className="stack" aria-label="Sources asking for your trust" {...steadySources.listProps}>
           <h2 className="caps">Sources asking for your trust</h2>

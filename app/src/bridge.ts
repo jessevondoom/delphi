@@ -4,7 +4,7 @@
 import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
-import type { AnswerArg, DecideArg, NonceItem, SourceAnswerArg } from './card.ts';
+import type { AnswerArg, DecideArg, FetchAnswerArg, NonceItem, SourceAnswerArg } from './card.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkspaceList } from './workspaces.ts';
@@ -71,7 +71,7 @@ export interface Bridge {
    * only when the app's key holds `answer`; otherwise, and for anything the daemon refuses, the promise is rejected with the
    * sentence to show. Called from the card view alone (`screens/Card.tsx`; `test/call-sites.test.ts`).
    */
-  answer(arg: AnswerArg | SourceAnswerArg): Promise<unknown>;
+  answer(arg: AnswerArg | SourceAnswerArg | FetchAnswerArg): Promise<unknown>;
   /**
    * One raised decision (`raised:<id>`) or digest pick (`digest:<pick id>`) of the mission the window shows (spec 138b §2.2 P2,
    * `app.decision_get` under `private`): its body as an agent or the daemon wrote it, the daemon's hash, and which method and choices
@@ -268,6 +268,15 @@ export async function fixtureBridge(): Promise<Bridge> {
       id: 'raised:rd_001', mission_id: 'm-tides', host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example', payload_blake3: '0'.repeat(64),
       evidence: { host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example', runs: 2, pages: 2, claims: 4, quotes_found: 4, contested: 1, disproved: 0 },
       choices: ['trust', 'reject', 'not_now'], kinds: ['standards', 'government', 'journal', 'encyclopedia', 'documentation', 'news'], raised: '2026-12-05T10:00:00Z',
+    }],
+    // One sample fetch card (spec 138b K2): two web addresses, one marked, and a recall query; none ticked.
+    fetch_requests: [{
+      id: 'raised:rd_002', mission_id: 'm-tides', topic_id: 'tp_tides', payload_blake3: '0'.repeat(64), raised_at: 1765000000,
+      items: [
+        { index: 0, type: 'url', url: 'https://www.tides.example/tables/2026', host: 'www.tides.example', host_unicode: 'www.tides.example', registrable: 'tides.example', marks: [] },
+        { index: 1, type: 'url', url: 'https://xn--mnchen-3ya.example/pegel?station=12', host: 'xn--mnchen-3ya.example', host_unicode: 'münchen.example', registrable: 'xn--mnchen-3ya.example', marks: ['query_string'] },
+        { index: 2, type: 'query', query: '"Harbour tide tables 2026" site:tides.example', provider: 'brave' },
+      ],
     }] }),
     // The sample card's claims (spec 138b K1b), one page; any other host is refused as the daemon refuses it.
     sourceClaims: async (host) => {

@@ -247,8 +247,8 @@ impl Nonces {
     }
 }
 
-/// Which list the daemon is read again from before a nonce is issued: a broker card's (`approval.list`), a raised `source` card's
-/// (`sources.cards`, spec 138b §2.4 K1), or one decision of the generic card (`app.decision_get`, spec 138b §2.2 P2), by the item's id.
+/// Which list the daemon is read again from before a nonce is issued: a broker card's (`approval.list`), a raised `source` or
+/// `fetch_request` card's (`sources.cards`, its `cards` or its `fetch_requests`, spec 138b §2.4 K1 and K2), or one decision of the generic card (`app.decision_get`, spec 138b §2.2 P2), by the item's id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListOf {
     Approvals,
@@ -308,7 +308,10 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         Some(ListOf::Council) => return Err("this app draws no item of that kind yet"),
         None => return Err("this app draws no item of that kind yet"),
     };
-    let card = cards.and_then(|a| a.iter().find(|c| c[id_key].as_str() == Some(id)));
+    // `sources.cards` lists the raised `fetch_request` cards beside the source cards (spec 138b K2, 098 A1-S6a): a `raised:` id is
+    // vouched for by either list, by its id and its hash alike. The two share the daemon's one numbering of raised decisions.
+    let fetches = if which == Some(ListOf::SourceCards) { list["fetch_requests"].as_array().map(|a| a.as_slice()) } else { None };
+    let card = cards.into_iter().chain(fetches).flatten().find(|c| c[id_key].as_str() == Some(id));
     let Some(card) = card else { return Err("the daemon no longer holds that card") };
     if card["payload_blake3"].as_str() != Some(hash) {
         return Err("the card changed since it was drawn");
@@ -640,6 +643,45 @@ mod tests {
         assert!(strip < take && take < build && !answer.contains("raised:"), "one path for every card: {answer}");
         // An item of no kind this app acts on is not read for at all.
         assert!(issue_for(&n, &json!({"id": "rd_001", "hash": H}), false, |_| panic!("no read for an unknown kind"), &clock).is_err());
+    }
+
+    /// Spec 138b K2 (AC-15): a `fetch_request` card's nonce is issued only when `sources.cards` lists it under `fetch_requests` with that
+    /// id and hash (a later run that updated the card in place changed its hash), and each tick re-arms: `guard_rearm` voids the nonce
+    /// the window held and the new one waits its 500 ms, so the act after a tick waits too.
+    #[test]
+    fn spec_138b_ac_15_a_tick_rearms_the_guard() {
+        let t0 = Instant::now();
+        let listed = json!({"cards": [], "fetch_requests": [{"id": "raised:rd_002", "mission_id": "m-1", "topic_id": "tp_1", "payload_blake3": H, "items": []}]});
+        assert_eq!(list_of(&card("raised:rd_002", H)), Some(ListOf::SourceCards));
+        assert_eq!(deadline_of(&listed, &card("raised:rd_002", H), t0), Ok(None), "no timeout: the lifetime bounds it");
+        assert!(deadline_of(&listed, &card("raised:rd_002", H2), t0).is_err(), "a later run updated the card: the hash changed");
+        assert!(deadline_of(&listed, &card("raised:rd_003", H), t0).is_err(), "answered, or never raised");
+        assert!(deadline_in(&listed, &card("raised:rd_002", H), Some(ListOf::Approvals), t0).is_err(), "only `sources.cards` vouches");
+        assert!(deadline_of(&json!({"cards": [], "fetch_requests": [{"approval_id": "raised:rd_002", "payload_blake3": H}]}), &card("raised:rd_002", H), t0).is_err(), "by its `id` only");
+        // The answer spends its nonce against the id and the hash its arguments name, as every card's does.
+        assert!(answer_bound(&json!({"approval_id": "raised:rd_002", "mission_id": "m-1", "payload_blake3": H, "choice": "approve", "selected": [0], "nonce": "x"})) == card("raised:rd_002", H));
+        // The window draws the card: a nonce, good after 500 ms.
+        let n = Nonces::new();
+        let item = json!({"id": "raised:rd_002", "hash": H});
+        let at = std::cell::Cell::new(t0);
+        let clock = || at.get();
+        let first = issue_for(&n, &item, false, |w| { assert_eq!(w, ListOf::SourceCards); Ok(listed.clone()) }, &clock).unwrap();
+        // A tick, 2 s later: the window calls `guard_rearm`. The nonce it held is void, and the new one is refused until 500 ms pass.
+        at.set(t0 + Duration::from_secs(2));
+        let after_tick = issue_for(&n, &item, true, |_| Ok(listed.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&first), &card("raised:rd_002", H), t0 + Duration::from_secs(3)), Err(Refused::Unknown), "the tick voided it");
+        // A second tick: the nonce of the first is void in turn.
+        at.set(t0 + Duration::from_secs(4));
+        let again = issue_for(&n, &item, true, |_| Ok(listed.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&after_tick), &card("raised:rd_002", H), t0 + Duration::from_secs(5)), Err(Refused::Unknown), "the second tick voided it");
+        // The act right after a tick waits 500 ms: one sent sooner is refused, and its nonce is spent.
+        assert_eq!(n.take(Some(&again), &card("raised:rd_002", H), t0 + Duration::from_secs(4) + Duration::from_millis(499)), Err(Refused::TooSoon), "the next act waits 500 ms");
+        assert!(issue_for(&n, &item, true, |_| Ok(listed.clone()), &clock).is_err(), "a spent nonce is not re-armed: the window asks for a new one");
+        let fresh = issue_for(&n, &item, false, |_| Ok(listed.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&fresh), &card("raised:rd_002", H), t0 + Duration::from_secs(4) + GUARD), Ok(()));
+        // A re-arm for a card the daemon no longer lists as drawn leaves no nonce at all.
+        let gone = json!({"cards": [], "fetch_requests": []});
+        assert!(issue_for(&n, &item, true, |_| Ok(gone.clone()), &clock).is_err());
     }
 
     #[test]

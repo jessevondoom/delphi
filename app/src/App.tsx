@@ -8,7 +8,7 @@ import { load, save, type Prefs, type Screen } from './prefs.ts';
 import { canAsk, connWords, refusalWords, requestStates } from './requests.ts';
 import { canRunJobs } from './jobs.ts';
 import { Activity } from './screens/Activity.tsx';
-import { CardView, SourceCardView } from './screens/Card.tsx';
+import { CardView, FetchRequestView, SourceCardView } from './screens/Card.tsx';
 import { DecisionCard } from './screens/Decision.tsx';
 import { Council } from './screens/Council.tsx';
 import { Encyclopedia } from './screens/Encyclopedia.tsx';
@@ -22,7 +22,7 @@ import { Team } from './screens/Team.tsx';
 import { History } from './screens/History.tsx';
 import { Notes } from './screens/Notes.tsx';
 import { Work } from './screens/Work.tsx';
-import { cardsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type Needs, type SourceRef } from './work.ts';
+import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
 import { accepts, dotClass, type WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
@@ -71,6 +71,8 @@ export function App() {
   const [cards, setCards] = useState<CardRef[]>([]);
   // The open `source` cards (spec 138b K1, `sources.cards`): a host and an id each, listed in the Work view.
   const [sources, setSources] = useState<SourceRef[]>([]);
+  // The open `fetch_request` cards (spec 138b K2, the same read): an id and a count of items each, listed in the Work view.
+  const [fetches, setFetches] = useState<FetchRef[]>([]);
   // Reads the cards and the source cards again: on a card's close, so an answered source card leaves the Work view at once.
   const refreshCards = useRef<() => void>(() => {});
   const [needs, setNeeds] = useState<Needs | null>(null);
@@ -94,6 +96,8 @@ export function App() {
   const [card, setCard] = useState<string | null>(null);
   // The decision the operator opened from what they owe (spec 138b P2): set by a click on its row only, cleared on a workspace switch.
   const [decision, setDecision] = useState<string | null>(null);
+  // The fetch card the operator opened (spec 138b K2): set by a click on its row only, cleared on a workspace switch.
+  const [fetchCard, setFetchCard] = useState<string | null>(null);
   const [oldDaemon, setOldDaemon] = useState(false);
   const light = useLight(prefs.theme);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -110,7 +114,7 @@ export function App() {
       const refetch = () => { void b.state().then((s) => { if (!gone) { setState(s); setReadAt(Date.now()); } }).catch(() => {}); };
       const cardsNow = () => {
         void b.approvals().then((l) => { if (!gone) setCards(cardsOf(l)); }).catch(() => {});
-        void b.sourceCards?.().then((r) => { if (!gone) setSources(sourceRefsOf(r)); }).catch(() => { if (!gone) setSources([]); });
+        void b.sourceCards?.().then((r) => { if (!gone) { setSources(sourceRefsOf(r)); setFetches(fetchRefsOf(r)); } }).catch(() => { if (!gone) { setSources([]); setFetches([]); } });
       };
       refreshCards.current = cardsNow;
       const needsNow = () => { void b.needs().then((n) => { if (!gone) setNeeds(n); }).catch(() => {}); };
@@ -127,7 +131,7 @@ export function App() {
       const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; refetch(); if (cardsToo) { cardsToo = false; cardsNow(); } }, REFETCH_MS); };
       off = b.subscribe({
         event: (e, from) => { if (!accepts(chosen.current, from)) return; if (e.type.startsWith('approval.') || e.type.startsWith('decision.')) cardsToo = true; setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
-        conn: (c) => { setConn(c); if (c.connected) all(); else { setCards([]); setSources([]); } },
+        conn: (c) => { setConn(c); if (c.connected) all(); else { setCards([]); setSources([]); setFetches([]); } },
         resync: all,
         focus: () => { all(); needsNow(); },
         needs: (n) => { if (!gone) setNeeds(n); },
@@ -168,7 +172,7 @@ export function App() {
     const kept = { state, events, info, chosen: chosen.current };
     chosen.current = hash;
     setChooseError('');
-    setCard(null); setDecision(null); setOldDaemon(false);
+    setCard(null); setDecision(null); setFetchCard(null); setFetches([]); setOldDaemon(false);
     setState(null); setEvents([]); setInfo(null);
     bridge.attach(hash).then(
       () => { setSwitcher(false); setList((l) => (l ? { ...l, held: false, current: hash } : l)); },
@@ -241,7 +245,7 @@ export function App() {
           <nav className="menu" aria-label="Sections">
             <div className="menu-items">
               {ITEMS.map((it) => (
-                <button key={it.key} type="button" className="menu-item" aria-current={prefs.screen === it.key ? 'page' : undefined} onClick={() => { setVisit((v) => v + 1); setAsk(''); setCard(null); setDecision(null); update({ screen: it.key }); }}>
+                <button key={it.key} type="button" className="menu-item" aria-current={prefs.screen === it.key ? 'page' : undefined} onClick={() => { setVisit((v) => v + 1); setAsk(''); setCard(null); setDecision(null); setFetchCard(null); update({ screen: it.key }); }}>
                   <span>{it.label}</span>
                   {notes[it.key] && <small>{notes[it.key]}</small>}
                 </button>
@@ -270,6 +274,8 @@ export function App() {
           </main>
         ) : decision ? (
           <DecisionCard key={`${decision}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={decision} mission={state?.mission_id ?? ''} onClose={() => setDecision(null)} />
+        ) : fetchCard ? (
+          <FetchRequestView key={`${fetchCard}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={fetchCard} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setFetchCard(null); refreshCards.current(); }} />
         ) : card?.startsWith('raised:') ? (
           <SourceCardView key={`${card}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={card} where={list?.current ?? ''} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setCard(null); refreshCards.current(); }} />
         ) : card ? (
@@ -277,7 +283,7 @@ export function App() {
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} />
         ) : prefs.screen === 'work' ? (
-          <Work bridge={bridge} state={state} cards={cards} sources={sources} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} openCard={(id) => setCard(id)} openDecision={(id) => setDecision(id)} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
+          <Work bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openFetch={(id) => setFetchCard(id)} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} openCard={(id) => setCard(id)} openDecision={(id) => setDecision(id)} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
         ) : prefs.screen === 'council' ? (
           <Council key={`${council}:${list?.current ?? ''}`} info={info} state={state} events={events} light={light} pick={council} bridge={bridge} conn={conn} send={bridge?.kind === 'app' ? asker.send : undefined} fixture={bridge?.kind === 'fixture'} />
         ) : prefs.screen === 'knowledge' ? (
