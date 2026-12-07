@@ -53,7 +53,9 @@ export function appBridge(): Bridge {
     print: (page, confirmed) => invoke<void>('print_page', { slug: page.slug, version: page.version ?? null, confirmed }).catch(said),
     reveal: (path: string) => invoke<void>('reveal', { path }),
     open: (path: string) => invoke<void>('open_file', { path }),
-    openUrl: (url: string) => invoke<void>('open_url', { url }),
+    // Spec 138b K3: with the token of the question when one was asked; a refusal that asks is passed on as its sentence (`blocked.ts`).
+    openUrl: (url: string, token?: string | null) => invoke<void>('open_url', { url, token: token ?? null }).catch(said),
+    openAsk: (url: string) => invoke<string>('open_ask', { url }).catch(said),
     // The bridge reads the run folder and names the daemons; `attach` takes a hash from its last list and nothing else (`src-tauri/src/bridge.rs`).
     daemons: (summaries) => invoke<DaemonList>('daemons', { summaries }).catch(said),
     workspaces: (summaries) => invoke<WorkspaceList>('workspaces', { summaries }).catch(said),

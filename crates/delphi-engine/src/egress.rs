@@ -366,7 +366,7 @@ pub enum AppCommand {
 
 /// Every command the app's window can invoke, by name. The registry test fails on a command that is not here, and on a row whose
 /// command is gone.
-pub const APP_COMMANDS: [(&str, AppCommand); 33] = [
+pub const APP_COMMANDS: [(&str, AppCommand); 34] = [
     ("info", AppCommand::NotASink { why: "where the daemon's sockets are, to the window" }),
     ("conn", AppCommand::NotASink { why: "the connection's state, to the window" }),
     ("state", AppCommand::NotASink { why: "a daemon read shown in the window on this machine: the operator's own view (§2.4 item 1)" }),
@@ -399,6 +399,7 @@ pub const APP_COMMANDS: [(&str, AppCommand); 33] = [
     ("print_page", AppCommand::Sink { sink: Sink::PageExport, asks: "page_gate(" }),
     ("reveal", AppCommand::NotASink { why: "shows a workspace file in the Finder; copies and sends nothing" }),
     ("open_file", AppCommand::NotASink { why: "opens a workspace file in the system's viewer on this machine; copies and sends nothing" }),
+    ("open_ask", AppCommand::NotASink { why: "a one-time confirmation token for one web address, kept in the app's memory and handed to the window that draws the question before opening a link to a rejected host; sends nothing (specs/138b §14.2 K3)" }),
     ("open_url", AppCommand::NotASink { why: "opens a web address in the browser: a web query, not a sink (ruling 2)" }),
 ];
 

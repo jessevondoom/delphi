@@ -38,7 +38,7 @@ import { TeamBody } from '../src/screens/Team.tsx';
 import { skillRows, teamRows } from '../src/team.ts';
 import { HIDDEN, HOSTILE, LOOK_ALIKE_URL, MARKS, REJECTED, assertEscaped, assertInert, hostileRelay } from './hostile.ts';
 import { blockedOf, forgetBlocked, readBlocked } from '../src/blocked.ts';
-import { AskBody, NoticeFor, NOT_READ, markWords } from '../src/BlockedMark.tsx';
+import { AskBody, NoticeFor, NOT_READ, UNREAD_WORDS, droppedWords, markWords } from '../src/BlockedMark.tsx';
 import { parseXml, serializeXml } from './mini-dom.ts';
 
 const sim = JSON.parse(readFileSync(new URL('../src/fixture/sim.json', import.meta.url), 'utf8')) as { state: OState; events: Envelope[] };
@@ -111,7 +111,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
   // hands back the daemon's `{ok}` only, never drawn.
   // `sourcesBlocked` (138b K3) is checked by `blockedOf`, which keeps only hosts of a host's shape; a view draws only the one a link matched.
-  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace', 'stopElsewhere'];
+  // `openAsk` (138b K3) hands back a token the bridge made, never drawn.
+  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -522,13 +523,15 @@ test('spec 138b K3 links to rejected hosts are marked, inert, and only the match
     const html = draw(createElement(Rich, { text: md, ctx }));
     assertInert(html, `Rich with rejected links, ${how}`);
     const marks = [...html.matchAll(/data-rejected="([^"]*)"/g)].map((m) => m[1]);
-    // Every marked link, and the picture on a subdomain when it can be opened; no near miss, no look-alike from another script.
-    assert.deepEqual(marks, [...REJECTED.marked.map(([, h]) => h), ...(how === 'followed' ? ['evil.example'] : [])], how);
+    // Every marked link, and the picture on a subdomain, opened or not; no near miss, no look-alike from another script.
+    assert.deepEqual(marks, [...REJECTED.marked.map(([, h]) => h), 'evil.example'], how);
     assert.equal([...html.matchAll(/rejected source: /g)].length, marks.length);
     // Nothing of the list is drawn but a matched host: its entries that are not hosts never are.
     assert.ok(!html.includes('elpmaxe') && !html.includes('&lt;script&gt;alert(1)&lt;/script&gt;.example') && !html.includes('ev il.example'), how);
     assert.match(html, /е\[U\+0435\]vil\.example/, 'the Cyrillic look-alike is shown with its code point, unmarked');
-    assert.ok(!html.includes(NOT_READ), 'a read list says nothing at the foot');
+    assert.ok(!html.includes(NOT_READ), 'a read list is not said to be unread');
+    // Entries of the reply left out are never left out silently (red-team read of #1073, P2).
+    assert.ok(html.includes(droppedWords(REJECTED.reply.hosts.length - REJECTED.listed.length)), 'the foot says what was left out');
   }
   // A failed read: nothing marked, and the foot of a text with a link says so; a text without a link says nothing.
   await readBlocked(async () => { throw new Error(HOSTILE); });
@@ -536,7 +539,8 @@ test('spec 138b K3 links to rejected hosts are marked, inert, and only the match
   assert.ok(!failed.includes('data-rejected') && failed.includes(NOT_READ), 'a failed read is said, never silent');
   assert.ok(!draw(createElement(Rich, { text: 'no links here' })).includes(NOT_READ));
   assertInert(failed, 'Rich, the list unread');
-  assert.equal(draw(createElement(NoticeFor, { list: { kind: 'read', hosts: new Set<string>(), subdomains: true } })), '');
+  assert.equal(draw(createElement(NoticeFor, { list: { kind: 'read', hosts: new Set<string>(), subdomains: true, dropped: 0 } })), '');
+  assert.ok(draw(createElement(NoticeFor, { list: { kind: 'read', hosts: new Set<string>(), subdomains: true, dropped: 1 } })).includes(droppedWords(1)));
   // The claims view: a claim's address on a rejected host is marked; a failed read is said at its foot.
   const page = claimsOf({ host: 'evil.example', trust: 'untrusted', total: 2, next_cursor: null, claims: [
     { id: 'c1', text: HOSTILE, status: 'noted', source_url: 'https://www.evil.example/a', source_url_text: null },
@@ -557,6 +561,10 @@ test('spec 138b K3 links to rejected hosts are marked, inert, and only the match
     assert.deepEqual(buttons, ['Open it in your browser', 'Do not open it'], 'the buttons are the app\'s own words');
     assert.equal(/aria-disabled="true"/.test(ask), !armed, 'open takes a click only once armed');
   }
+  // The bridge could not read its list: the question names no host and says why.
+  const unread = draw(createElement(AskBody, { url, host: null, armed: true, onOpen: () => {}, onCancel: () => {} }));
+  assertInert(unread, 'the question, the list unread', false);
+  assert.ok(unread.includes(UNREAD_WORDS) && !unread.includes('Rejected host') && !unread.includes('This link goes to a host you rejected'));
   assert.equal(markWords('evil.example'), 'rejected source: evil.example');
   forgetBlocked();
 });

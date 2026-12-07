@@ -125,18 +125,22 @@ function Picture({ src, alt, ctx }: { src: string; alt: string; ctx: RichContext
 
   const open = () => { if (path) void ctx.bridge?.open?.(path).catch(() => {}); else if (isWeb(src)) void ctx.bridge?.openUrl?.(src).catch(() => {}); };
   const can = (path && ctx.bridge?.open) || (isWeb(src) && ctx.bridge?.openUrl);
-  if (state === 'none' && refused) return <span className="md-alt">{alt || src} (picture not shown: {refused})</span>;
+  // Spec 138b K3: a picture on a rejected host is marked, as a link to one is, in every way it is drawn (red-team read of #1073, P2).
+  const mark = isWeb(src) ? <RejectedMark url={src} /> : null;
+  if (state === 'none' && refused) return <><span className="md-alt">{alt || src} (picture not shown: {refused})</span>{mark}</>;
   if (state === 'none') {
     // A picture the window cannot draw (an address on the web, a kind the daemon does not decode) is named, and opens outside.
-    // Spec 138b K3: a picture on a rejected host is marked, as a link to one is.
-    return can ? <><button type="button" className="md-link" onClick={open}>{alt || src} (picture, opens outside)</button>{isWeb(src) && <RejectedMark url={src} />}</> : <span className="md-alt">{alt || src}</span>;
+    return can ? <><button type="button" className="md-link" onClick={open}>{alt || src} (picture, opens outside)</button>{mark}</> : <><span className="md-alt">{alt || src}</span>{mark}</>;
   }
   return (
-    <button ref={frame} type="button" className="md-picture" onClick={open} disabled={!can} aria-label={alt ? `${alt}: open the picture` : 'Open the picture'}>
-      <canvas ref={canvas} role="img" aria-label={alt} style={{ visibility: state === 'shown' ? 'visible' : 'hidden' }} />
-      {alt && <span className="md-caption">{alt}</span>}
-      {credit && <span className="md-caption md-credit">Picture credit: {credit}</span>}
-    </button>
+    <>
+      <button ref={frame} type="button" className="md-picture" onClick={open} disabled={!can} aria-label={alt ? `${alt}: open the picture` : 'Open the picture'}>
+        <canvas ref={canvas} role="img" aria-label={alt} style={{ visibility: state === 'shown' ? 'visible' : 'hidden' }} />
+        {alt && <span className="md-caption">{alt}</span>}
+        {credit && <span className="md-caption md-credit">Picture credit: {credit}</span>}
+      </button>
+      {mark}
+    </>
   );
 }
 

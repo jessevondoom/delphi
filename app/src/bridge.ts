@@ -109,7 +109,10 @@ export interface Bridge {
   /** Open a deck, a page, a picture or a recording of the workspace or a registered project in the system's browser or viewer. */
   open?(path: string): Promise<void>;
   /** Open an `http` or `https` address in the system's browser. */
-  openUrl?(url: string): Promise<void>;
+  openUrl?(url: string, token?: string | null): Promise<void>;
+  /** Spec 138b K3: the one-time token for the question the window draws before it opens `url`, which `openUrl` then carries; `open_url`
+   * refuses a link to a rejected host without it. Absent: no such command (a browser), and nothing to carry. */
+  openAsk?(url: string): Promise<string>;
   /**
    * The daemons on this machine (spec 130 §3): read from the Delphi home's run folder, probed, and, when `summaries` is
    * asked for (the start screen and the switcher are showing), each running one with what `observe.state` says.
@@ -347,7 +350,7 @@ export function inertBridge(b: Bridge): Bridge {
     privy: (r, m) => clean(b.privy(r, m)),
     // Spec 138b K3: an address whose host the operator rejected is opened only once the operator said so in the window's one
     // confirmation (`blocked.ts`, `openChecked`); any other goes to `open_url` as before, which keeps its own checks.
-    ...(b.openUrl ? { openUrl: (url: string) => openChecked(url, b.openUrl!) } : {}),
+    ...(b.openUrl ? { openUrl: (url: string) => openChecked(url, (u, t) => b.openUrl!(u, t), b.openAsk ? (u) => b.openAsk!(u) : undefined) } : {}),
     drive: (take) => clean(b.drive(take)),
     daemons: (s) => clean(b.daemons(s)),
     workspaces: (s) => clean(b.workspaces(s)),

@@ -126,13 +126,15 @@ export function App() {
         void b.snapshot().then((ev) => { if (!gone) setEvents(ev.slice(-MAX_EVENTS)); }).catch(() => {});
         refetch();
         cardsNow();
+        // Spec 138b K3: the rejected hosts too, on an attach, a resync and focus (red-team read of #1073, P1).
+        blockedRead();
       };
       // A card raised or answered reads `approval.list` again too, so a task is never left waiting on a card that is gone.
       let cardsToo = false;
       const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; refetch(); if (cardsToo) { cardsToo = false; cardsNow(); } }, REFETCH_MS); };
       off = b.subscribe({
         event: (e, from) => { if (!accepts(chosen.current, from)) return; if (e.type.startsWith('approval.') || e.type.startsWith('decision.')) cardsToo = true; if (isSourceEvent(e)) blockedRead(); setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
-        conn: (c) => { setConn(c); if (c.connected) all(); else { setCards([]); setSources([]); forgetBlocked(); } if (c.connected) blockedRead(); },
+        conn: (c) => { setConn(c); if (c.connected) all(); else { setCards([]); setSources([]); forgetBlocked(); } },
         resync: all,
         focus: () => { all(); needsNow(); },
         needs: (n) => { if (!gone) setNeeds(n); },

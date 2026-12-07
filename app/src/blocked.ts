@@ -2,14 +2,18 @@
 // daemon then refuses every fetch from it and its subdomains (spec 098-A1 S3). The window still draws links to such hosts, in pages,
 // documents, claims and the encyclopedia: each one is drawn with a "rejected source" mark, and opening one asks first, once.
 //
-// The list is the daemon's `sources.blocked` read (`{hosts, covers_subdomains}`), read once per attach and again on a source event
-// (`App.tsx`). A failure to read it marks nothing and says so in the view's footer ([`BlockedNotice`]); it never blocks a link
-// silently. Nothing from the list is ever drawn but the one host a link matched, and that only once it passed [`listedHost`].
+// The list is the daemon's `sources.blocked` read (`{hosts, covers_subdomains}`), read once per attach, on a resync or focus, and
+// again on a source event (`App.tsx`). A failure to read it marks nothing and says so in the view's footer ([`BlockedNotice`]); it
+// never blocks a link silently. Nothing from the list is ever drawn but the one host a link matched, and that only once it passed
+// [`listedHost`]. The window's list decides the marks; the bridge's own copy (`src-tauri/src/open_gate.rs`) decides what `open_url`
+// opens: a link to a rejected host, or any link while the bridge could not read its list, opens there only with the one-time token
+// `open_ask` issued for it when the question was drawn.
 
-/** What the window knows of the rejected hosts: not read yet (or no daemon that has the read), read, or a read that failed. */
+/** What the window knows of the rejected hosts: not read yet (or no daemon that has the read), read, or a read that failed. `dropped`:
+ * the entries of the reply left out (not a host this app can match, or past [`BLOCKED_MAX`]), said in the footer. */
 export type BlockedList =
   | { kind: 'unread' }
-  | { kind: 'read'; hosts: ReadonlySet<string>; subdomains: boolean }
+  | { kind: 'read'; hosts: ReadonlySet<string>; subdomains: boolean; dropped: number }
   | { kind: 'failed' };
 
 /** The most hosts the window keeps from one reply. */
@@ -26,18 +30,21 @@ export function listedHost(h: unknown): string | null {
   return s.length > 0 && s.length <= HOST_MAX && LISTED.test(s) ? s : null;
 }
 
-/** The list from a `sources.blocked` reply; `failed` when the reply is not of the daemon's shape. A host not of a host's shape is left
- * out (it could match nothing a browser opens); at most [`BLOCKED_MAX`] are kept. `covers_subdomains` other than `false` covers them:
- * the daemon's own rule is that a rejection does, and a reply that says less is not taken to say they are allowed. */
+/** The list from a `sources.blocked` reply; `failed` when the reply is not of the daemon's shape. An entry not of a host's shape is left
+ * out, and so is every one past [`BLOCKED_MAX`], but never silently: `dropped` counts them, and the views' footers say so (red-team
+ * read of #1073, P2). `covers_subdomains` other than `false` covers them: the daemon's own rule is that a rejection does, and a reply
+ * that says less is not taken to say they are allowed. */
 export function blockedOf(reply: unknown): BlockedList {
   const r = (reply ?? {}) as Record<string, unknown>;
   if (!reply || typeof reply !== 'object' || !Array.isArray(r.hosts)) return { kind: 'failed' };
   const hosts = new Set<string>();
+  let dropped = Math.max(0, r.hosts.length - BLOCKED_MAX);
   for (const h of r.hosts.slice(0, BLOCKED_MAX)) {
     const s = listedHost(h);
     if (s) hosts.add(s);
+    else dropped++;
   }
-  return { kind: 'read', hosts, subdomains: r.covers_subdomains !== false };
+  return { kind: 'read', hosts, subdomains: r.covers_subdomains !== false, dropped };
 }
 
 /**
@@ -86,10 +93,14 @@ export function rejectedHost(url: string, list: BlockedList): string | null {
 // The window's one copy of the list, and the one address waiting for the operator's answer. Both are kept here, outside React, so the
 // bridge's `openUrl` (wrapped in `bridge.ts`, `inertBridge`) and every view read the same list.
 
-type Ask = { view: { url: string; host: string }; reply: (open: boolean) => void };
+/** The question as the window draws it: the address, the listed host it matched (`null` when the list could not be read), whether
+ * the token to open it has come (the button waits for it), and a number new with each question (the dialog's key). */
+export type Asking = { id: number; url: string; host: string | null; ready: boolean };
+type Ask = { view: Asking; token: string | null; reply: (open: boolean) => void };
 
 let list: BlockedList = { kind: 'unread' };
 let asking: Ask | null = null;
+let asked = 0;
 const listeners = new Set<() => void>();
 const told = () => listeners.forEach((l) => l());
 
@@ -99,7 +110,7 @@ export function watchBlocked(l: () => void): () => void {
   return () => { listeners.delete(l); };
 }
 export const blockedNow = (): BlockedList => list;
-export const askingNow = (): { url: string; host: string } | null => asking?.view ?? null;
+export const askingNow = (): Asking | null => asking?.view ?? null;
 
 function setBlocked(next: BlockedList): void {
   list = next;
@@ -108,6 +119,8 @@ function setBlocked(next: BlockedList): void {
 
 /** Counts the reads, so that of two in flight only the newest one's answer is kept, and none once the list was forgotten. */
 let generation = 0;
+/** The read in flight, which an open waits for rather than judge by a list not yet read (red-team read of #1073, P1). */
+let inflight: Promise<void> | null = null;
 
 /**
  * Read the list through the bridge: `read` on the daemon's reply, `failed` on a refusal or a reply of another shape. A bridge with no
@@ -115,17 +128,20 @@ let generation = 0;
  */
 export function readBlocked(read: (() => Promise<unknown>) | undefined): Promise<void> {
   const g = ++generation;
-  if (!read) { setBlocked({ kind: 'unread' }); return Promise.resolve(); }
-  return read().then(
+  if (!read) { inflight = null; setBlocked({ kind: 'unread' }); return Promise.resolve(); }
+  const p: Promise<void> = read().then(
     (r) => { if (g === generation) setBlocked(blockedOf(r)); },
     () => { if (g === generation) setBlocked({ kind: 'failed' }); },
-  );
+  ).finally(() => { if (inflight === p) inflight = null; });
+  inflight = p;
+  return p;
 }
 
 /** Forget the list (the window left the daemon, or is choosing another): nothing is marked until the next read, and a read still in
  * flight for the last daemon is not kept. A question still waiting is answered "do not open". */
 export function forgetBlocked(): void {
   generation++;
+  inflight = null;
   asking?.reply(false);
   setBlocked({ kind: 'unread' });
 }
@@ -140,23 +156,48 @@ export function isSourceEvent(e: { type: string; payload?: unknown }): boolean {
   return kind === undefined || kind === 'source';
 }
 
+/** `open_url`'s refusal that asks (`open_gate::ASK`), matched whole: a listed host, or the bridge's list unread. */
+const ASKS = /^ask before opening: (?:rejected host ([a-z0-9_.-]{1,253})|the rejected-source list could not be read)$/;
+
+/** Opens an address (`open_url`), with the token of its question when it was asked. */
+export type Opener = (url: string, token?: string | null) => Promise<void>;
+
 /**
- * Open an address, asking first when its host is rejected (spec 138b K3: "`open_url` asks once before opening it"). An address whose
- * host is not on the list goes straight to `open`, as before. One whose host is waits for the operator's answer in the window's one
- * confirmation ([`askingNow`], drawn by `OpenAsk` in `BlockedMark.tsx`); a second such address replaces the first, which is then not
- * opened. `open` is the bridge's own `open_url`, which keeps its own checks; this adds a question, never a way around them.
+ * Open an address, asking first when it must (spec 138b K3: "`open_url` asks once before opening it"): when the window's list says its
+ * host is rejected (or a subdomain of one), when that list could not be read, or when `open_url` itself refuses it with the words that
+ * ask (the bridge judges by its own copy, and it is the bridge that decides). A read in flight is waited for first. Any other address
+ * opens as before. The question is the window's one confirmation ([`askingNow`], drawn by `OpenAsk` in `BlockedMark.tsx`); its token
+ * is asked of the bridge (`issue`, `open_ask`) when it is drawn, and `open_url` spends it on "Open it". A second question replaces the
+ * first, which is then not opened.
  */
-export function openChecked(url: string, open: (url: string) => Promise<void>): Promise<void> {
+export async function openChecked(url: string, open: Opener, issue?: (url: string) => Promise<string>): Promise<void> {
+  if (inflight) await inflight;
   const host = rejectedHost(url, list);
-  if (!host) return open(url);
-  return new Promise<boolean>((resolve) => {
-    asking?.reply(false);
-    asking = { view: { url, host }, reply: (yes) => { asking = null; told(); resolve(yes); } };
-    told();
-  }).then((yes) => (yes ? open(url) : undefined));
+  if (!host && list.kind !== 'failed') {
+    try {
+      return await open(url, null);
+    } catch (e) {
+      const said = ASKS.exec(e instanceof Error ? e.message : String(e));
+      if (!said) throw e;
+      return ask(url, said[1] ?? null, open, issue);
+    }
+  }
+  return ask(url, host, open, issue);
 }
 
-/** The operator's answer to the address waiting: open it, or not. Nothing when none waits. */
+function ask(url: string, host: string | null, open: Opener, issue?: (url: string) => Promise<string>): Promise<void> {
+  return new Promise<{ yes: boolean; token: string | null }>((resolve) => {
+    asking?.reply(false);
+    const me: Ask = { view: { id: ++asked, url, host, ready: !issue }, token: null, reply: (yes) => { if (asking === me) asking = null; told(); resolve({ yes, token: me.token }); } };
+    asking = me;
+    told();
+    // The token, issued now that the question is drawn; the button waits for it, and its 500 ms count from its coming.
+    issue?.(url).then((t) => { if (asking === me) { me.token = t; me.view = { ...me.view, ready: true }; told(); } }, () => {});
+  }).then(({ yes, token }) => (yes ? open(url, token) : undefined));
+}
+
+/** The operator's answer to the address waiting: open it, or not. "Open" counts only once its token has come. */
 export function answerAsk(open: boolean): void {
+  if (open && asking && !asking.view.ready) return;
   asking?.reply(open);
 }

@@ -29,10 +29,14 @@ export function RejectedMark({ url }: { url: string }) {
   return <MarkFor url={url} list={useBlocked()} />;
 }
 
-/** The view's footer line when the list could not be read; nothing otherwise. Pure. */
+/** The footer words when entries of the list were left out (red-team read of #1073, P2): never dropped silently. */
+export const droppedWords = (n: number): string => `${n.toLocaleString('en')} ${n === 1 ? 'entry' : 'entries'} of the list of hosts you rejected could not be matched by this app, so links to ${n === 1 ? 'it' : 'them'} are not marked.`;
+
+/** The view's footer line when the list could not be read, or when entries of it were left out; nothing otherwise. Pure. */
 export function NoticeFor({ list }: { list: BlockedList }) {
-  if (list.kind !== 'failed') return null;
-  return <div className="muted blocked-notice" role="note" style={{ fontSize: 12 }}>{NOT_READ}</div>;
+  const words = list.kind === 'failed' ? NOT_READ : list.kind === 'read' && list.dropped > 0 ? droppedWords(list.dropped) : null;
+  if (!words) return null;
+  return <div className="muted blocked-notice" role="note" style={{ fontSize: 12 }}>{words}</div>;
 }
 
 /** [`NoticeFor`] with the window's own list. */
@@ -40,7 +44,9 @@ export function BlockedNotice() {
   return <NoticeFor list={useBlocked()} />;
 }
 
-export type AskProps = { url: string; host: string; armed: boolean; onOpen: () => void; onCancel: () => void };
+/** `host`: the listed host the link matched; `null` when the bridge could not read the list, and every link asks. */
+export type AskProps = { url: string; host: string | null; armed: boolean; onOpen: () => void; onCancel: () => void };
+export const UNREAD_WORDS = 'The list of hosts you rejected as sources could not be read, so this app cannot tell whether this link goes to one.';
 
 /**
  * The question before a link to a rejected host opens, as drawn: pure, from its props. Fixed words, the rejected host, the host the
@@ -50,14 +56,14 @@ export type AskProps = { url: string; host: string; armed: boolean; onOpen: () =
 export function AskBody({ url, host, armed, onOpen, onCancel }: AskProps) {
   const guard = { 'aria-disabled': !armed ? true : undefined, 'data-guard': armed ? undefined : 'wait' } as const;
   return (
-    <div className="card gold open-ask" role="alertdialog" aria-label="Open a link to a host you rejected?" onKeyDown={(e) => { if (e.key === 'Escape') onCancel(); }}>
-      <strong>This link goes to a host you rejected as a source.</strong>
+    <div className="card gold open-ask" role="alertdialog" aria-label={host ? 'Open a link to a host you rejected?' : 'Open a link while the rejected-source list could not be read?'} onKeyDown={(e) => { if (e.key === 'Escape') onCancel(); }}>
+      <strong>{host ? 'This link goes to a host you rejected as a source.' : UNREAD_WORDS}</strong>
       <dl className="facts">
-        <div><dt>Rejected host</dt><dd className="mono">{host}</dd></div>
+        {host && <div><dt>Rejected host</dt><dd className="mono">{host}</dd></div>}
         <div><dt>The link's host</dt><dd className="mono">{hostShown(url) || '(none)'}</dd></div>
         <div><dt>Whole address</dt><dd className="mono" style={{ overflowWrap: 'anywhere' }}>{addressShown(url)}</dd></div>
       </dl>
-      <div className="muted" style={{ fontSize: 12 }}>Delphi does not fetch from this host. Opening the link shows the page in your browser; nothing is fetched into Delphi.</div>
+      <div className="muted" style={{ fontSize: 12 }}>{host ? 'Delphi does not fetch from this host. ' : ''}Opening the link shows the page in your browser; nothing is fetched into Delphi.</div>
       <div className="row">
         <button type="button" className="btn small" {...guard} onClick={() => { if (armed) onOpen(); }}>Open it in your browser</button>
         <button type="button" className="btn small" autoFocus onClick={onCancel}>Do not open it</button>
@@ -72,13 +78,15 @@ export function OpenAsk() {
   const waiting = useSyncExternalStore(watchBlocked, askingNow, askingNow);
   const guard = useRef(new ClickGuard(() => Date.now()));
   const [, tick] = useState(0);
-  guard.current.relayout(waiting ? `${waiting.host}\n${waiting.url}` : '');
-  const armed = !!waiting && guard.current.accepts();
+  // The question, and whether its token has come: each change starts the 500 ms again, so "Open it" waits past the bridge's own count.
+  guard.current.relayout(waiting ? `${waiting.id}\n${waiting.ready}` : '');
+  const armed = !!waiting && waiting.ready && guard.current.accepts();
   useEffect(() => {
     if (!waiting || armed) return;
     const t = setTimeout(() => tick((n) => n + 1), Math.max(GUARD_MS, guard.current.wait()));
     return () => clearTimeout(t);
   }, [waiting, armed]);
   if (!waiting) return null;
-  return <AskBody url={waiting.url} host={waiting.host} armed={armed} onOpen={() => answerAsk(true)} onCancel={() => answerAsk(false)} />;
+  // Keyed on the question: a second one is a new dialog, so its focus and Escape work again (red-team read of #1073, P2).
+  return <AskBody key={waiting.id} url={waiting.url} host={waiting.host} armed={armed} onOpen={() => answerAsk(true)} onCancel={() => answerAsk(false)} />;
 }
