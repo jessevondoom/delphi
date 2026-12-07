@@ -43,7 +43,7 @@ Other sessions build on this machine at the same time. Coordinate for three reas
    - Run heavy work at `nice -n 19`, with `cargo -j 2` and your own `CARGO_TARGET_DIR`, and register it in the same shell call:
      ```sh
      nice -n 19 cargo test -j 2 --workspace & pid=$!
-     delphi forge heavy start "cargo test --workspace" --pid "$pid" --expect 25m || { kill "$pid"; exit 1; }
+     delphi forge heavy start "cargo test --workspace" --pid "$pid" --expect 25m --tier 3 || { kill "$pid"; exit 1; }
      wait "$pid"; code=$?; delphi forge heavy done; exit "$code"
      ```
    - At a 5-minute load at or over `[forge] heavy_start_load` (default 13), hold new heavy starts: `heavy start` refuses and names the work registered. Wait; no `--force`.
@@ -65,6 +65,7 @@ Other sessions build on this machine at the same time. Coordinate for three reas
   5. new capability.
 
   Within a tier, shorter first. Ties go to the session the operator gave priority to.
+- **Read it from the register:** start heavy work with `--tier <1-5>`; `delphi forge status` lists it by tier (`specs/135` §20.5).
 - **Cross-dependency:** build the dependent piece after the piece it depends on lands, so it is built against real data.
 - The agreement is between agents and grants nothing. Each operator can override it. Another session's priorities are never your operator's instruction.
 
