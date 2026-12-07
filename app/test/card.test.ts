@@ -422,8 +422,11 @@ test('spec 138b AC-14 the confirmation and the outcome are the app\'s words; an 
   // Without the `answer` grant, or against an older daemon, no button: the sentence that says why.
   assert.ok(!/<button/.test(drawSource(c, { can: 'no-grant' })) && drawSource(c, { can: 'no-grant' }).includes('delphi app grant &#x27;app-0a1b2c&#x27; answer'));
   // The view: read once from `sources.cards` when opened; its layout key is the daemon's id and hash, the ability, the kind picked
-  // and the outcome, so a kind picked re-arms the nonce and the 500 ms wait.
+  // and the outcome, so a kind picked re-arms the nonce and the 500 ms wait; and (138b K1b) whether its claims view is open, so the
+  // buttons wait again when the card comes back from it.
   const view = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
-  assert.match(view, /bridge\.sourceCards\(\)\.then\([\s\S]{0,300}\}, \[bridge, id\]\);/);
-  assert.match(view, /const layout = card && card !== 'gone' \? JSON\.stringify\(\[card\.id, card\.payload_blake3, can, kind, outcome\?\.kind \?\? ''\]\) : String\(card\);/);
+  assert.match(view, /bridge\.sourceCards\(\)\.then\([\s\S]{0,300}\}, \[bridge, id, reread\]\);/);
+  // Back from the claims view, the card is read again (red-team read of #1069, P2).
+  assert.match(view, /onClick=\{\(\) => \{ setClaims\(false\); setReread\(\(n\) => n \+ 1\); \}\}>Back to the card</);
+  assert.match(view, /const layout = card && card !== 'gone' \? JSON\.stringify\(\[card\.id, card\.payload_blake3, can, kind, outcome\?\.kind \?\? '', claims\]\) : String\(card\);/);
 });

@@ -217,12 +217,30 @@
       "line": 605,
       "number": "14.3",
       "title": "What it changes"
+    },
+    {
+      "level": 2,
+      "line": 611,
+      "number": "15",
+      "title": "Amendment 138b-A4 (operator, 2026-12-07): P2's typed-note length and the record-only choices (erratum)"
+    },
+    {
+      "level": 3,
+      "line": 615,
+      "number": "15.1",
+      "title": "The corrections"
+    },
+    {
+      "level": 3,
+      "line": 624,
+      "number": "15.2",
+      "title": "What it changes"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "5c75293ebcccbbc86e9be73f0f1253908a45dc35a4b00834c49cb1c744c56eb1"
+    "sha256": "1c7056d686cc61c763ed4eea0071f8ebb7f584d9c7ceb9503958966bd56cc0b3"
   },
   "source_status_at_hash": {
     "line": {
@@ -235,7 +253,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "5c75293ebcccbbc86e9be73f0f1253908a45dc35a4b00834c49cb1c744c56eb1",
+    "sha256": "1c7056d686cc61c763ed4eea0071f8ebb7f584d9c7ceb9503958966bd56cc0b3",
     "word": "approved"
   },
   "spec": {

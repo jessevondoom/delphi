@@ -14,8 +14,9 @@ import {
   deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, type Ability, type Card, type Decision, type Outcome,
   SOURCE_CHOICES, SOURCE_COUNTS, SOURCE_LABEL, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceConfirm, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf,
   type SourceCard, type SourceChoice, type SourceKind, type SourceOutcome,
+  CLAIM_TEXT_MAX, CLAIMS_SHOWN_MAX, claimStatusWords, claimsOf, claimsRefusedOf, type ClaimsPage,
 } from '../card.ts';
-import { SUMMARY_HEAD, SUMMARY_MAX, SUMMARY_TAIL, cut, hiddenWords, visible } from '../inert.ts';
+import { SUMMARY_HEAD, SUMMARY_MAX, SUMMARY_TAIL, addressShown, cut, hiddenWords, hostShown, visible } from '../inert.ts';
 import type { Conn, Envelope, Info, OState } from '../types.ts';
 import { clock } from '../view.ts';
 
@@ -299,6 +300,8 @@ export type SourceBodyProps = {
   stale?: boolean;
   onKind: (k: SourceKind) => void;
   onAnswer: (c: SourceChoice) => void;
+  /** Opens the card's claims in a view of their own (spec 138b K1b); absent where they cannot be read. A read: no guard, no nonce. */
+  onShowClaims?: () => void;
 };
 
 /** The source card as drawn: pure, from its props. The host and the counts are the daemon's; every other word is this app's. */
@@ -332,6 +335,12 @@ export function SourceCardBody(p: SourceBodyProps) {
           ))}
         </dl>
         <div className="muted">No page text is shown here. The counts and the host are what the answer is bound to.</div>
+        {p.onShowClaims && !ended && (
+          <div className="row">
+            <button type="button" className="btn small" onKeyDown={noEnter} onClick={p.onShowClaims}>Show claims</button>
+            <span className="muted">in a view of their own: untrusted text research took from this host, not part of the answer</span>
+          </div>
+        )}
         <div className="muted hash">bound by hash <span className="mono">{card.payload_blake3}</span></div>
       </section>
 
@@ -377,11 +386,18 @@ type SourceProps = {
   bridge: Bridge | null; conn: Conn; id: string;
   oldDaemon: boolean; onOldDaemon: () => void;
   onClose: () => void;
+  /** The attached workspace (its daemon's hash): a switch closes the claims view and drops what it read (spec 138b K1b). */
+  where?: string;
 };
 
-/** The source card the operator opened, read from `sources.cards`, and its answer. */
-export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClose }: SourceProps) {
+/** The source card the operator opened, read from `sources.cards`, and its answer. "Show claims" swaps the card for its claims view
+ * (spec 138b K1b); the card's buttons are not drawn meanwhile, and they wait again when it comes back. */
+export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClose, where = '' }: SourceProps) {
   const [card, setCard] = useState<SourceCard | null | 'gone'>(null);
+  const [claims, setClaims] = useState(false);
+  useEffect(() => { setClaims(false); }, [where]);
+  // Coming back from the claims view reads the card again (red-team read of #1069, P2): one answered meanwhile is drawn as gone.
+  const [reread, setReread] = useState(0);
   const [readError, setReadError] = useState('');
   const [kind, setKind] = useState<SourceKind | null>(null);
   const [outcome, setOutcome] = useState<SourceOutcome | null>(null);
@@ -400,11 +416,11 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
       (e: unknown) => { if (!gone) setReadError(e instanceof Error ? e.message : String(e)); },
     );
     return () => { gone = true; };
-  }, [bridge, id]);
+  }, [bridge, id, reread]);
 
   const can = ability(conn, bridge?.kind, oldDaemon);
   // A kind picked, an outcome shown: the layout changed, so the buttons wait again and the nonce is re-armed.
-  const layout = card && card !== 'gone' ? JSON.stringify([card.id, card.payload_blake3, can, kind, outcome?.kind ?? '']) : String(card);
+  const layout = card && card !== 'gone' ? JSON.stringify([card.id, card.payload_blake3, can, kind, outcome?.kind ?? '', claims]) : String(card);
   guard.current.relayout(layout);
   const [nonce, setNonce] = useState<string | null>(null);
   // The bridge refused the newest nonce request (a failed re-arm, then a failed issue): the card is drawn as stale, not left waiting.
@@ -457,6 +473,17 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
     );
   };
 
+  if (claims && card && card !== 'gone') {
+    return (
+      <main className="main">
+        <div className="head-row">
+          <h1 className="title">Claims citing <span className="mono">{card.host}</span></h1>
+          <button type="button" className="btn back" onClick={() => { setClaims(false); setReread((n) => n + 1); }}>Back to the card</button>
+        </div>
+        <SourceClaims key={`${card.host}:${where}`} bridge={bridge} host={card.host} where={where} connected={conn.connected} paired={conn.paired ?? null} />
+      </main>
+    );
+  }
   return (
     <main className="main">
       <div className="head-row">
@@ -466,7 +493,130 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
       {readError ? <div className="empty" role="alert"><Inert s={readError} /></div>
         : card === null ? <div className="empty" role="status">Reading the card.</div>
         : card === 'gone' ? <div className="empty" role="status">This card is no longer waiting: it was answered.</div>
-        : <SourceCardBody card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} kind={kind} armed={armed} stale={stale} onKind={setKind} onAnswer={sendSource} />}
+        : <SourceCardBody card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} kind={kind} armed={armed} stale={stale} onKind={setKind} onAnswer={sendSource} onShowClaims={bridge?.sourceClaims ? () => setClaims(true) : undefined} />}
     </main>
   );
+}
+
+// ── Spec 138b §14.2 K1b: a source card's claims, in a view of their own. ───────────────────────────────────────────────────────────
+
+/** A notice on the claims view: the answered card (a plain notice) or another refusal, in words. */
+export type ClaimsNotice = { kind: 'answered' | 'refused'; words: string };
+
+export type ClaimsBodyProps = {
+  host: string;
+  view: ClaimsPage | null;
+  notice: ClaimsNotice | null;
+  loading: boolean;
+  /** Opens an address in the system's browser (`open_url`); absent where none can be opened, and only the host is drawn. */
+  onOpen?: (url: string) => void;
+  onMore: () => void;
+};
+
+/**
+ * The claims as drawn: pure, from its props. Every claim's text is a text node, escaped (`escapeHidden`, in `claimsOf`), under a label
+ * that says it is untrusted; its status is a word from the app's closed list. A web address is a button that opens it in the browser
+ * through `open_url`, with its host and whole address beside it (`hostShown`, `addressShown`); any other address is text and never a
+ * link. Nothing here answers the card.
+ */
+export function SourceClaimsBody({ host, view, notice, loading, onOpen, onMore }: ClaimsBodyProps) {
+  const total = view?.total ?? null;
+  return (
+    <section className="stack claims" aria-label="Claims research took from this host">
+      <div className="caps">Untrusted: what research took from pages on this host, shown as text. Nothing here is acted on, and none of it is part of the card's answer.</div>
+      {notice && <div className={notice.kind === 'answered' ? 'empty' : 'outcome'} role="status" data-kind={notice.kind}>{notice.words}</div>}
+      {!view && !notice && loading && <div className="empty" role="status">Reading the claims.</div>}
+      {view && (
+        <>
+          <div className="muted">
+            {view.claims.length.toLocaleString('en')} of {total === null ? 'a number of claims this window cannot show' : `${total.toLocaleString('en')} claim${total === 1 ? '' : 's'}`} citing <span className="mono">{host}</span>, newest first.
+          </div>
+          {view.claims.length === 0 && <div className="empty">No claim cites this host.</div>}
+          <ol className="stack claim-list">
+            {view.claims.map((c, i) => (
+              <li key={i} className="card claim">
+                <div className="row">
+                  <span className="chip line">{claimStatusWords(c.status)}</span>
+                  <span className="push" />
+                  <span className="muted mono">{c.id}</span>
+                </div>
+                <div className="claim-text" style={{ whiteSpace: 'pre-wrap' }}>{c.text}</div>
+                {c.cut && <div className="arg-cut" role="note">cut at {CLAIM_TEXT_MAX.toLocaleString('en')} characters</div>}
+                {c.url && (
+                  <div className="claim-source">
+                    <span className="caps">Source </span>
+                    {onOpen && hostShown(c.url)
+                      ? <button type="button" className="md-link" title={`opens in your browser: ${addressShown(c.url)}`} onClick={() => onOpen(c.url!)}>{hostShown(c.url)}</button>
+                      : <span className="mono">{hostShown(c.url)}</span>}
+                    <span className="md-addr"> (address: {addressShown(c.url)})</span>
+                  </div>
+                )}
+                {c.urlText && (
+                  <div className="claim-source muted">
+                    <span className="caps">Source, as text (not a web address, not a link) </span>
+                    <span className="mono">{addressShown(c.urlText)}</span>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+          {view.claims.length >= CLAIMS_SHOWN_MAX && <div className="muted" role="note">This window shows at most {CLAIMS_SHOWN_MAX.toLocaleString('en')} claims.</div>}
+          {view.next && <button type="button" className="btn small" disabled={loading} onClick={onMore}>{loading ? 'Reading more.' : 'Load more'}</button>}
+        </>
+      )}
+    </section>
+  );
+}
+
+type ClaimsProps = { bridge: Bridge | null; host: string; where: string; connected: boolean; paired: string | null };
+
+const NOT_CLAIMS: ClaimsNotice = { kind: 'refused', words: "The daemon's reply was not a list of claims for this host; nothing is shown." };
+
+/**
+ * A source card's claims (`sources.claims`), read when the view opens and a page at a time on "Load more". What was drawn is cleared
+ * before every first read, and when the workspace, the connection or the key changes; a reply that comes back after such a change is
+ * dropped, so another workspace's claims are never drawn here. A read: no guard and no nonce.
+ */
+export function SourceClaims({ bridge, host, where, connected, paired }: ClaimsProps) {
+  const [view, setView] = useState<ClaimsPage | null>(null);
+  const [notice, setNotice] = useState<ClaimsNotice | null>(null);
+  const [loading, setLoading] = useState(false);
+  const gen = useRef(0);
+  const failed = (e: unknown) => { const n = claimsRefusedOf(e); setNotice(n); if (n.kind === 'answered') setView(null); };
+  useEffect(() => {
+    const g = ++gen.current;
+    setView(null);
+    setNotice(null);
+    setLoading(false);
+    if (!bridge?.sourceClaims) { setNotice({ kind: 'refused', words: "This window cannot read a source card's claims." }); return; }
+    setLoading(true);
+    bridge.sourceClaims(host, null).then(
+      (r) => { if (gen.current !== g) return; setLoading(false); const p = claimsOf(r, host); if (p) setView(p.claims.length ? p : { ...p, next: null }); else setNotice(NOT_CLAIMS); },
+      (e: unknown) => { if (gen.current !== g) return; setLoading(false); failed(e); },
+    );
+    return () => { gen.current++; };
+  }, [bridge, host, where, connected, paired]);
+  const more = () => {
+    const cursor = view?.next;
+    if (!cursor || loading || !bridge?.sourceClaims) return;
+    const g = gen.current;
+    setLoading(true);
+    setNotice(null);
+    bridge.sourceClaims(host, cursor).then(
+      (r) => {
+        if (gen.current !== g) return;
+        setLoading(false);
+        const p = claimsOf(r, host);
+        // A reply not of the daemon's shape, or an empty page, ends the paging: no cursor is followed in a loop (#1069, P2).
+        if (!p) { setNotice(NOT_CLAIMS); setView((v) => (v ? { ...v, next: null } : v)); return; }
+        setView((v) => {
+          const claims = [...(v?.claims ?? []), ...p.claims].slice(0, CLAIMS_SHOWN_MAX);
+          return { host, claims, total: p.total, next: claims.length >= CLAIMS_SHOWN_MAX || p.claims.length === 0 ? null : p.next };
+        });
+      },
+      (e: unknown) => { if (gen.current !== g) return; setLoading(false); failed(e); },
+    );
+  };
+  const open = bridge?.openUrl;
+  return <SourceClaimsBody host={host} view={view} notice={notice} loading={loading} onOpen={open ? (url) => { void open(url).catch(() => {}); } : undefined} onMore={more} />;
 }

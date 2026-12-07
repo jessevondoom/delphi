@@ -126,6 +126,22 @@ pub fn mission_param(mission: Option<&str>) -> Result<Value, String> {
     }
 }
 
+/// The parameters of `sources.claims` (spec 098 §20.11 F1, spec 138b K1b): `{host}`, and `{cursor}` when the window names the
+/// `next_cursor` of an earlier page. The host is checked for the shape of a source card's ASCII host (lowercase letters, digits, `.`
+/// and `-`, at most 253, starting with a letter or digit) and the cursor for the daemon's (`c` and digits); anything else is refused
+/// and the daemon is not asked. The daemon still refuses a host with no open card.
+pub fn claims_params(host: &str, cursor: Option<&str>) -> Result<Value, String> {
+    let host_ok = !host.is_empty() && host.len() <= 253 && host.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit()) && host.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'.' || b == b'-');
+    if !host_ok {
+        return Err("that is not a source card's host".into());
+    }
+    match cursor {
+        None | Some("") => Ok(json!({ "host": host })),
+        Some(c) if c.len() >= 2 && c.len() <= 10 && c.starts_with('c') && c[1..].bytes().all(|b| b.is_ascii_digit()) => Ok(json!({ "host": host, "cursor": c })),
+        Some(_) => Err("that is not a page of a source card's claims".into()),
+    }
+}
+
 /// How to give this key `private`, in words: its name only when it is of the daemon's form (`app-` and six hex digits), single-quoted;
 /// otherwise a placeholder and where to find the name. The name came from the daemon and is never put in a command unchecked.
 pub fn grant_private_words(name: &str) -> String {
@@ -1255,11 +1271,12 @@ mod tests {
         // are the only methods here that are not reads.
         // Spec 143 §2.8 item 2 adds the four methods of the daemon's `jobs` grant, sent as requests are.
         // Spec 138a §2.3 (C1) adds the two methods of the daemon's `control` grant, sent as requests are, and §2.5 (D1) its other two.
-        // Spec 138b K1 adds `sources.cards`, a paired-only read of the daemon's `read` grant, listed in its `SOURCE_READS`.
+        // Spec 138b K1 adds `sources.cards`, a paired-only read of the daemon's `read` grant, listed in its `SOURCE_READS`; K1b adds
+        // `sources.claims`, the same kind of read (its grant row is #1063).
         // Spec 138b P2 adds a private read (a decision's body), two answers, two controls (the Councils) and the `review` grant's one.
         // Spec 138b P3 adds two lists (`read`), two private reads (a handoff's body, the context) and three controls, each seated.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 1, 4, 4, 9, 3, 1, 51));
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (29, 3, 5));
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 2, 4, 4, 9, 3, 1, 52));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (30, 3, 5));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is
@@ -1362,6 +1379,47 @@ mod tests {
         }
         assert!(methods(&narrator_seen).is_empty());
         assert_eq!(methods(&app.seen)[3..], Method::PAIRED_ONLY.map(|m| m.name().to_string()));
+        bridge.stop();
+    }
+
+    /// Spec 138b K1b (spec 098 §20.11 F1): a source card's claims are read over a paired connection with `{host}` and, for a later page,
+    /// `{cursor}`, and nothing else; a host or a cursor not of the daemon's shape is refused by the bridge and the daemon is not asked;
+    /// on the narrator socket the read is never sent.
+    #[test]
+    fn spec_138b_k1b_a_source_cards_claims_are_read_with_its_host_and_a_cursor_only() {
+        assert_eq!(claims_params("farm.example", None).unwrap(), json!({"host": "farm.example"}));
+        assert_eq!(claims_params("xn--mnchen-3ya.example", Some("")).unwrap(), json!({"host": "xn--mnchen-3ya.example"}));
+        assert_eq!(claims_params("farm.example", Some("c50")).unwrap(), json!({"host": "farm.example", "cursor": "c50"}));
+        let long = "a".repeat(254);
+        for bad in ["", "Farm.example", "farm.example/x", "farm example", "-farm.example", ".farm.example", "farm.example\u{202e}", "g\u{456}thub.com", "farm.example:443", "javascript:alert(1)", long.as_str()] {
+            assert!(claims_params(bad, None).is_err(), "{bad:?}");
+        }
+        for bad in ["50", "c", "c-1", "c5x", "c1 ", "c12345678901", "C50"] {
+            assert!(claims_params("farm.example", Some(bad)).is_err(), "{bad:?}");
+        }
+
+        let t = tempfile::tempdir().unwrap();
+        let (home, nsock, asock) = (t.path().join("home"), t.path().join("n.sock"), t.path().join("a.sock"));
+        let seed = [7u8; 32];
+        key::FileStore::under(&home).save(&AppKey::new(PAIRED_NAME, seed).unwrap()).unwrap();
+        daemon(&nsock, Arc::default(), vec![], false);
+        let app = app_socket(&asock, None, vec![(PAIRED_NAME.to_string(), key::public_hex(&seed))]);
+        let (bridge, rx) = start_with_keys(&home, nsock, &asock, None);
+        wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        assert!(Method::SourcesClaims.paired_only() && !Method::SourcesClaims.asks());
+        assert_eq!(bridge.call(Method::SourcesClaims, claims_params("farm.example", Some("c50")).unwrap()).unwrap(), json!({"echo": "sources.claims"}));
+        let sent: Vec<Value> = app.seen.lock().unwrap().iter().filter(|r| r["method"] == "sources.claims").map(|r| r["params"].clone()).collect();
+        assert_eq!(sent, vec![json!({"host": "farm.example", "cursor": "c50"})]);
+        bridge.stop();
+
+        // No key: the read never reaches the narrator socket.
+        let sock = t.path().join("n2.sock");
+        let seen: Seen = Arc::default();
+        daemon(&sock, seen.clone(), vec![], false);
+        let (bridge, rx) = start(sock);
+        wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
+        assert_eq!(bridge.call(Method::SourcesClaims, json!({"host": "farm.example"})).unwrap_err(), crate::client::NOT_PAIRED);
+        assert!(!methods(&seen).iter().any(|m| m == "sources.claims"));
         bridge.stop();
     }
 

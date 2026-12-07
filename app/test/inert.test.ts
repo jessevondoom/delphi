@@ -7,13 +7,13 @@ import { test } from 'node:test';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureDaemons, fixtureInfo, inertBridge, type Bridge } from '../src/bridge.ts';
-import { cardsOf as cardList, decisionOf, refusedOf, sourceCardsOf, sourceRefusedOf } from '../src/card.ts';
+import { CLAIM_TEXT_MAX, CLAIMS_PAGE_MAX, cardsOf as cardList, claimsOf, claimsRefusedOf, decisionOf, refusedOf, sourceCardsOf, sourceRefusedOf, webLink } from '../src/card.ts';
 import { addressShown, escapeDeep, escapeHidden, hostShown, rawOf, visible } from '../src/inert.ts';
 import { waitingWords } from '../src/rows.ts';
 import { Rich } from '../src/Rich.tsx';
 import { UpdateBanner } from '../src/UpdateBanner.tsx';
 import { Activity } from '../src/screens/Activity.tsx';
-import { CardBody, SourceCardBody } from '../src/screens/Card.tsx';
+import { CardBody, SourceCardBody, SourceClaimsBody } from '../src/screens/Card.tsx';
 import { Council, CouncilFollow, CouncilStart } from '../src/screens/Council.tsx';
 import { DecisionBody, DecisionCard, DecisionFrame } from '../src/screens/Decision.tsx';
 import { HandoffBody, HandoffList, Handoffs } from '../src/screens/Handoff.tsx';
@@ -104,7 +104,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // Every member of the bridge, by what it hands the window: a read (escaped here), the cards (drawn by the card view's own
   // marks, tested below), the operator's own marks, or an act that hands back no text of another's.
   // `owed` and `privy` (138b P1): the owed list and the private reads, escaped as every read is.
-  const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy'] as const;
+  // `sourceClaims` (138b K1b): a source card's claims, untrusted text, escaped as every read is (and again by `claimsOf`).
+  const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
@@ -214,6 +215,85 @@ test('spec 138b AC-22 the source card (K1) draws the fixture inert: a hostile ho
     assertInert(refused, 'source card, refused', false);
     assert.ok(!refused.includes('Your answer, as this app sent it'), 'no confirmation of an answer the daemon did not take');
   }
+});
+
+test('spec 138b K1b a source card\'s claims are drawn inert, in their own view; only an http(s) address is a link, through open_url', () => {
+  const host = 'xn--gthub-n2e.com';
+  const claim = (i: number, over: Record<string, unknown> = {}) => ({ id: `cl_${i}`, text: `claim ${i}`, status: 'noted', source_url: null, source_url_text: null, ...over });
+  const reply = {
+    host, trust: 'untrusted', total: Number.MAX_SAFE_INTEGER * 1000, next_cursor: 'c50',
+    claims: [
+      claim(1, { text: HOSTILE, status: '<b>validated</b>', source_url: LOOK_ALIKE_URL }),
+      claim(2, { text: `‮evil ${'x'.repeat(700)}`, status: 'contested', source_url_text: 'javascript:window.__TAURI_INTERNALS__.invoke("answer",{arg:{decision:"allow"}})' }),
+      // A daemon that broke its own rule: an address that is not http(s), or one open_url would refuse, is text, never a link.
+      claim(3, { source_url: 'javascript:alert(1)' }),
+      claim(4, { source_url: 'https://example.com/a"onclick="invoke(\'answer\')' }),
+      claim(5, { source_url: 'HTTPS://pub.example/upper' }),
+      claim(6, { id: `cl_6${HOSTILE}`, source_url: 'https://pub.example/ok', status: 'validated' }),
+      claim(7, { source_url: 'https://pub.example/‮gpj.exe' }),
+      ...Array.from({ length: 60 }, (_, i) => claim(100 + i)),
+    ],
+  };
+  // Through the gate every read passes, and straight from the daemon: `claimsOf` escapes again, so the view is inert either way.
+  for (const [how, given] of [['through inertBridge', escapeDeep(reply)], ['raw', reply]] as const) {
+    const page = claimsOf(given, host)!;
+    assert.ok(page, how);
+    assert.equal(page.claims.length, CLAIMS_PAGE_MAX, `${how}: a page holds at most 50`);
+    assert.equal(page.total, null, `${how}: a total this window cannot hold is not drawn as a number`);
+    assert.equal(page.next, 'c50');
+    assert.deepEqual(page.claims.slice(0, 7).map((c) => c.url), [LOOK_ALIKE_URL, null, null, null, null, 'https://pub.example/ok', null], how);
+    assert.equal(page.claims[1]!.urlText?.startsWith('javascript:'), true);
+    assert.equal(page.claims[2]!.urlText, 'javascript:alert(1)', 'a non-web source_url is kept as text');
+    assert.equal(page.claims[1]!.cut, true);
+    assert.ok(page.claims.every((c) => Array.from(c.text).length <= CLAIM_TEXT_MAX));
+    assert.deepEqual(page.claims.slice(0, 2).map((c) => c.status), [null, 'contested'], 'a status off the closed list is not drawn');
+    const opened: string[] = [];
+    const html = draw(createElement(SourceClaimsBody, { host, view: page, notice: null, loading: false, onOpen: (u: string) => opened.push(u), onMore: () => {} }));
+    assertInert(html, `the claims view, ${how}`, false);
+    assert.ok(html.includes('\\u{202E}') && html.includes('&lt;script&gt;'), `${how}: the text is drawn escaped, as text`);
+    assert.equal([...html.matchAll(/class="md-link"/g)].length, 2, `${how}: two web addresses, two links; every other address is text`);
+    assert.match(html, /gі\[U\+0456\]thub\.com/, 'the look-alike host beside the link is marked');
+    assert.ok(html.includes('javascript:window'), 'a javascript: address is text, never a link');
+    assert.ok(html.includes('a status this app does not know') && !html.includes('&lt;b&gt;validated'), 'the status is the app\'s own word');
+    assert.ok(html.includes('a number of claims this window cannot show') && html.includes('Load more'));
+    assert.ok(html.includes('cut at 600 characters'));
+    assert.ok(html.startsWith('<section') && html.includes('Untrusted'), 'labelled untrusted');
+    assert.deepEqual(opened, [], 'drawing opens nothing');
+  }
+  for (const u of ['https://a.example/x', 'http://1.2.3.4/', 'https://medium.com/@someone', 'https://a.example:8443/']) assert.ok(webLink(u), u);
+  // Red-team read of #1069 (P1): userinfo, a bad port or no host is never a link; such an address is drawn as text.
+  for (const u of ['https://trusted.gov@evil.example/x', 'https://user:pw@a.example/', 'https://@a.example/', 'https://a.example:99999/', 'https://a.example:/', 'https://:80/', 'https://.example/', 'https://[::1]/']) assert.ok(!webLink(u), u);
+  const spoof = claimsOf({ host, trust: 'untrusted', total: 2, next_cursor: null, claims: [
+    { id: 'u1', text: 't', status: 'noted', source_url: 'https://trusted.gov@evil.example/x', source_url_text: null },
+    { id: 'u2', text: 't', status: 'noted', source_url: 'https://pub.example/a', source_url_text: 'https://other.example/also' },
+  ] }, host)!;
+  assert.deepEqual(spoof.claims.map((c) => [c.url, c.urlText]), [[null, 'https://trusted.gov@evil.example/x'], ['https://pub.example/a', null]], 'one source row: a link, or else text');
+  const spoofHtml = draw(createElement(SourceClaimsBody, { host, view: spoof, notice: null, loading: false, onOpen: () => {}, onMore: () => {} }));
+  assert.equal([...spoofHtml.matchAll(/class="md-link"/g)].length, 1, 'a userinfo address is not a link');
+  assert.ok(!spoofHtml.includes('its address') && !spoofHtml.includes('other.example'));
+  for (const u of ['javascript:alert(1)', 'HTTPS://a.example', 'https://', 'https:// a', 'https://a.example/\u202E', 'https://a.example/<x>', 'file:///etc/passwd', 'data:text/html,x', `https://a.example/${'x'.repeat(2048)}`]) assert.ok(!webLink(u), u);
+  // A reply for another host, or one not marked untrusted, is not drawn at all.
+  assert.equal(claimsOf({ ...reply, host: 'other.example' }, host), null);
+  assert.equal(claimsOf({ ...reply, trust: 'trusted' }, host), null);
+  assert.equal(claimsOf({ ...reply, claims: 'x' }, host), null);
+  assert.equal(claimsOf({ ...reply, next_cursor: 'javascript:x' }, host)!.next, null, 'a cursor not of the daemon\'s shape is not sent back');
+  // The answered card is a plain notice in the app's words; a refusal that only contains the daemon's words is not taken for it.
+  for (const said of ['the daemon refused (-32004): this card was answered or is not open; its claims are not shown here', 'this card was answered; its claims are not shown here']) {
+    assert.equal(claimsRefusedOf(new Error(said)).kind, 'answered', said);
+  }
+  const posing = claimsRefusedOf(new Error(`${HOSTILE} this card was answered or is not open; its claims are not shown here`));
+  assert.equal(posing.kind, 'refused');
+  for (const notice of [claimsRefusedOf(new Error('the daemon refused (-32004): this card was answered or is not open; its claims are not shown here')), posing]) {
+    const html = draw(createElement(SourceClaimsBody, { host, view: null, notice, loading: false, onMore: () => {} }));
+    assertInert(html, 'the claims view, refused', false);
+  }
+  // On the card: a "Show claims" button, and no claim text, on the card or in its confirmation.
+  const card = sourceCardsOf({ cards: [{ id: 'raised:rd_1', mission_id: 'm-1', host, host_unicode: null, payload_blake3: H, evidence: { host, runs: 1, pages: 1, claims: 2, quotes_found: 1, contested: 0, disproved: 0 }, kinds: ['news'] }] })[0]!;
+  const props = { card, can: 'answer' as const, outcome: null, sent: null, kind: null, armed: true, onKind: () => {}, onAnswer: () => {}, onShowClaims: () => {} };
+  const onCard = draw(createElement(SourceCardBody, props));
+  assert.ok(onCard.includes('Show claims') && !onCard.includes('claim 1'));
+  const done = draw(createElement(SourceCardBody, { ...props, outcome: { kind: 'committed', words: 'Rejected.' }, sent: { choice: 'reject', kind: null } }));
+  assert.ok(!done.includes('Show claims'), 'an answered card offers no claims');
 });
 
 /** The fixture bridge with the hostile fixture in every text field of every reply, behind `inertBridge`, as the window opens it. */
