@@ -495,7 +495,9 @@ mod tests {
         assert_eq!(created.task_id.as_deref(), r["task_id"].as_str());
         let p = &created.payload;
         assert_eq!((p["source"].as_str(), p["ceiling"].as_str(), p["author"].as_str(), p["by"].as_str()), (Some("handoff"), Some("L0"), Some("host:codex/unknown"), Some("app:app-0a1b2c")), "{p}");
-        assert_eq!(events_of(&f, crate::messenger_route::DELIVERED).len(), 1, "through `handoff.resume`'s envelope check");
+        // The handoff's own delivery (the one that carries its envelope and text); the task itself may deliver its own internal messages.
+        let handed = events_of(&f, crate::messenger_route::DELIVERED).into_iter().filter(|e| e.payload["text"].as_str().is_some_and(|t| t.contains(mark))).count();
+        assert_eq!(handed, 1, "through `handoff.resume`'s envelope check");
         // The record: the method and the handoff's id, never its text.
         let recs: Vec<Value> = events_of(&f, "app.request").into_iter().map(|e| e.payload).collect();
         assert!(recs.iter().any(|r| r["method"] == "app.handoff_resume" && r["state"] == "done" && r["ids"]["handoff_id"] == json!(id)), "{recs:?}");
