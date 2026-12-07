@@ -387,7 +387,8 @@ impl EngineService {
         let allowed: &[&str] = match method {
             // The answer and its card's ids; never a pattern: `allow_similar` uses the one the daemon built and the card showed (AC-4).
             // A raised `source` card (`specs/098` §20.10) names its mission and, with `trust`, the kind; a broker card takes neither.
-            "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason", "mission_id", "kind"],
+            // A `fetch_request` card (`specs/098` §20.10 D1b) takes `selected`, the ticked items' indices, with `approve`.
+            "app.approval_resolve" => &["approval_id", "workspace", "payload_blake3", "decision", "reason", "mission_id", "kind", "selected"],
             // `specs/138a` §2.3: one task by its id, or every running task of the attached workspace.
             "app.task_cancel" => &["task_id", "all"],
             // `specs/138a` §2.5 item 5: the role and the operator's typed text, and nothing else (AC-11).
@@ -406,12 +407,25 @@ impl EngineService {
         }
         match method {
             "app.approval_resolve" => {
-                if obj.values().any(|v| !v.is_string()) {
-                    return bad("every parameter is a string");
+                // Every parameter is a string but `selected`, a list of whole numbers, which only a `fetch_request` card takes.
+                if obj.iter().any(|(k, v)| if k == "selected" { !v.as_array().is_some_and(|a| a.iter().all(|x| x.is_u64())) } else { !v.is_string() }) {
+                    return bad("every parameter is a string, but `selected`, a list of the ticked items' indices");
                 }
                 let ids = json!({"approval_id": params["approval_id"], "workspace": params["workspace"]});
-                if params["approval_id"].as_str().is_some_and(|i| i.starts_with("raised:")) {
+                if let Some(id) = params["approval_id"].as_str().and_then(|i| i.strip_prefix("raised:")) {
+                    if super::fetch_request::is_card(&self.engine.ws.dir, id) {
+                        if obj.contains_key("kind") {
+                            return bad("`kind` goes with a source card only");
+                        }
+                        return (ids, self.resolve_fetch_card(params, by).await);
+                    }
+                    if obj.contains_key("selected") {
+                        return bad("`selected` goes with a fetch_request card only");
+                    }
                     return (ids, self.resolve_source_card(params, by).await);
+                }
+                if obj.contains_key("selected") {
+                    return bad("`selected` goes with a fetch_request card only");
                 }
                 if obj.contains_key("mission_id") || obj.contains_key("kind") {
                     return bad("`mission_id` and `kind` go with a raised source card only");
@@ -581,7 +595,7 @@ impl EngineService {
         if cancel.stopped() {
             return Err(err(code::FORBIDDEN, CANCELLED));
         }
-        let out = self.launch_research(question, project, None, None, false).await?;
+        let out = self.launch_research(question, project, None, None, false, None).await?;
         self.app_research_started(req, out, cancel).await
     }
 

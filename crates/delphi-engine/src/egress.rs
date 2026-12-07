@@ -566,10 +566,17 @@ mod tests {
     /// remembered and the rule of `specs/098` §7.5 item 7a never took effect. Both now go through `LiveWeb::provider_search`, which holds
     /// the only provider search in the file and the only `remember`. The intent is unchanged and stated more tightly: results are
     /// remembered in exactly the places that run a real search, which is one place, and no real search runs without remembering.
+    ///
+    /// Changed on purpose by `specs/098` §20.10 D1b (slice A1-S6a): the operator's ticks on a `fetch_request` card add one-shot grants
+    /// (`observed.grant`) to the set of the continuation the approval starts, in one place: `queue_run`, from the run's `Resume`, which
+    /// only `resolve_fetch_card` fills, with the URLs of the card's own snapshot that the operator ticked. A grant is the operator's
+    /// keystroke, not entry text; it is never recorded or restored (`research_observed` tests), and no other caller may add one.
     #[test]
     fn only_the_daemons_own_search_adds_to_the_observed_set() {
         let re = |p: &str| regex::Regex::new(p).unwrap();
         let (observe, restore, new_set, remember) = (re(r"observed\s*\.\s*observe\("), re(r"observed\s*\.\s*restore\("), re(r"Observed::new\("), re(r"\bself\s*\.\s*remember\("));
+        let grant = re(r"observed\s*\.\s*grant\(");
+        let mut grants: std::collections::BTreeMap<String, usize> = Default::default();
         let mut seen: std::collections::BTreeMap<String, (usize, usize, usize, usize)> = Default::default();
         for (rel, src) in crate_sources() {
             if rel.ends_with("research_observed.rs") {
@@ -577,10 +584,15 @@ mod tests {
             }
             let code: String = production(&src).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
             let counts = (observe.find_iter(&code).count(), restore.find_iter(&code).count(), new_set.find_iter(&code).count(), remember.find_iter(&code).count());
+            let g = grant.find_iter(&code).count();
+            if g > 0 {
+                grants.insert(rel.clone(), g);
+            }
             if counts != (0, 0, 0, 0) {
                 seen.insert(rel, counts);
             }
         }
+        assert_eq!(grants, [("delphi-engine/src/service.rs".to_string(), 1)].into_iter().collect(), "an operator's grant is added in `queue_run` only");
         let want: std::collections::BTreeMap<String, (usize, usize, usize, usize)> = [
             // the provider search: one `observe` in `remember`, which is called once, in `provider_search`, after the provider answered; one set per `LiveWeb`
             ("delphi-engine/src/research_host.rs".to_string(), (1, 0, 1, 1)),

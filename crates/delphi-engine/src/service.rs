@@ -26,6 +26,8 @@ mod service_xenia;
 pub mod app_requests;
 #[path = "source_answer.rs"]
 pub mod source_answer;
+#[path = "fetch_request.rs"]
+pub mod fetch_request;
 #[path = "app_decisions.rs"]
 pub mod app_decisions;
 #[path = "app_update.rs"]
@@ -1226,6 +1228,7 @@ impl EngineService {
         let engines = if sources == crate::research_run::Sources::Local || host.as_ref().is_some_and(|t| !t.engines) { Vec::new() } else { engines };
         let recorder = topic.clone().map(|topic| crate::research_record::RunRecorder { topic, run_id: research_id.clone() });
         let topic_id_of_run = topic.as_ref().map(|t| t.id.clone());
+        let fetch_topic = topic.clone();
         // `specs/112` §3.2: the claims the run keeps name its topic, and its project when it has one.
         let (claims_topic, claims_project) = (topic.as_ref().map(|t| t.id.clone()), project);
         let (engine, wsd, home) = (self.engine.clone(), ws.dir.clone(), ws.home.clone());
@@ -1239,6 +1242,13 @@ impl EngineService {
                 let _ = r.topic.running(&r.run_id);
             }
             let web = Arc::new(crate::research_host::LiveWeb::new(transport.clone(), Arc::new(list), engines, wider.clone()).with_operator_home(&home));
+            let fetch_home = home.clone();
+            // `specs/098` §20.10 D1b: the pages the operator ticked on a `fetch_request` card are one-shot grants in this run's set only.
+            if let Some(r) = &resume {
+                for url in &r.granted {
+                    web.observed.grant(url, r.grant_card.as_deref().unwrap_or(""));
+                }
+            }
             let sites = web.list.site_filters();
             let scout = crate::research_host::LiveScout(engine.clone());
             let validator = crate::research_host::LiveValidator;
@@ -1305,6 +1315,10 @@ impl EngineService {
                     let list = web.list.clone();
                     let untrusted = move |h: &str| list.lookup(h).is_none() && !list.blocks(h);
                     raise_source_cards(m, &wsd, &rid, &crate::source_triage::from_json(t), &engine.settings.triage, &untrusted).await;
+                }
+                // `specs/098` §20.10 D1b: the pages this run could not reach go on one `fetch_request` card for the operator.
+                if let Some(t) = &fetch_topic {
+                    fetch_request::raise_after_run(m, &wsd, &fetch_home, t, &rid).await;
                 }
             }
             // Spec 101 §3: the search log is kept with the result so `delphi research log <id>` can print it after the job is gone. Since
@@ -4041,10 +4055,17 @@ impl EngineService {
         if rec.raise.kind == "source" && choice != "not_now" {
             return Err(err(code::INVALID_PARAMS, crate::source_triage::KEYSTROKE_ONLY));
         }
+        // `specs/098` §20.10 D1b: approving a `fetch_request` card is the app's act, bound to the ticked items; here it is declined only.
+        if rec.raise.kind == "fetch_request" && choice != "decline" {
+            return Err(err(code::INVALID_PARAMS, fetch_request::DECLINE_ONLY));
+        }
         let (note, conditions) = crate::decision_raised::clean_answer(note, conditions);
         m.append(EventEnvelope::new(&m.id, "decision.resolved", json!({"id": source_id, "choice_id": choice, "note": note, "conditions": conditions, "by": by, "surface": surface, "payload_blake3": hash})))
             .await
             .map_err(|e| err(-32000, e.to_string()))?;
+        if rec.raise.kind == "fetch_request" {
+            fetch_request::mark_answered(&self.engine.ws.dir, source_id, choice);
+        }
         if rec.raise.kind == "source" {
             if let Some(host) = crate::source_triage::host_of(&format!("https://{}/", rec.raise.related)) {
                 let _g = SOURCE_TRIAGE.lock().unwrap_or_else(|e| e.into_inner());
@@ -5449,7 +5470,7 @@ impl EngineService {
             }),
         };
         // `specs/114` §3 item 3: `new: true` starts a topic of its own even when one Delphi has overlaps the question strongly.
-        self.launch_research(topic, named, None, None, p["new"] == true).await
+        self.launch_research(topic, named, None, None, p["new"] == true, None).await
     }
 
     /// `research.continue {topic_id, note?}` (`specs/112` §5.1): a new run on a topic that has a record. It begins from the
@@ -5483,7 +5504,7 @@ impl EngineService {
         .await
         .map_err(|e| err(-32000, e.to_string()))?;
         let Some((question, root, topic)) = found else { return Err(err(code::NOT_FOUND, "no research topic has that id: `delphi research topics` lists them")) };
-        self.launch_research(question, root, None, Some((topic, note)), false).await
+        self.launch_research(question, root, None, Some((topic, note)), false, None).await
     }
 
     /// An approved `request_research` (`specs/058` §20): the job runs in the scope the mission was stamped with, and the log says what happened.
@@ -5505,7 +5526,7 @@ impl EngineService {
         };
         let outcome = match route {
             Err(line) => Err(err(code::FORBIDDEN, line)),
-            Ok(root) => self.launch_research(topic.to_string(), root, Some((mission.to_string(), by.to_string())), None, false).await,
+            Ok(root) => self.launch_research(topic.to_string(), root, Some((mission.to_string(), by.to_string())), None, false, None).await,
         };
         if let Ok(m) = self.mission_at(Some(mission), None).await {
             let (kind, payload) = match outcome {
@@ -5527,7 +5548,7 @@ impl EngineService {
     /// Known first (`specs/114` §3): the run looks up what Delphi holds on the question as whoever asked may search (the operator, or
     /// the role of the agent that asked). Unless `fresh` (the request said `new: true`), a topic Delphi has that overlaps the
     /// question strongly is continued instead of a new one being started; the run's question is then that topic's own.
-    async fn launch_research(&self, topic: String, project: Option<std::path::PathBuf>, report_to: Option<(String, String)>, again: Option<(crate::research_record::Topic, Option<String>)>, fresh: bool) -> RpcOutcome {
+    pub(crate) async fn launch_research(&self, topic: String, project: Option<std::path::PathBuf>, report_to: Option<(String, String)>, again: Option<(crate::research_record::Topic, Option<String>)>, fresh: bool, grant: Option<(String, Vec<String>)>) -> RpcOutcome {
         use crate::research_console as rc;
         use crate::research_record as rr;
         if self.console_run_going() {
@@ -5584,7 +5605,16 @@ impl EngineService {
             let (record, resume) = match &again {
                 // A continued run needs its record: the gaps and the pages held are what it starts from.
                 Some((t, note)) => {
-                    let resume = t.resume(note.as_deref()).map_err(|m| err(-32000, m))?;
+                    let mut resume = t.resume(note.as_deref()).map_err(|m| err(-32000, m))?;
+                    // `specs/098` §20.10 D1b: an approved `fetch_request` card's ticked pages, granted to this continuation only.
+                    #[cfg(test)]
+                    {
+                        *fetch_request::LAST_GRANT.lock().unwrap() = grant.clone();
+                    }
+                    if let Some((card, urls)) = &grant {
+                        resume.granted = urls.clone();
+                        resume.grant_card = Some(card.clone());
+                    }
                     t.continue_run(asker, depth, &run_id, note.as_deref()).map_err(|m| err(-32000, m))?;
                     (Some(t.clone()), Some(resume))
                 }
@@ -12270,7 +12300,7 @@ mod tests {
         let lib = crate::library::Library::in_home(&home);
         let proj = std::fs::canonicalize(tempfile::tempdir().unwrap().keep()).unwrap();
         std::fs::write(ws.join("local/projects.json"), json!({"schema": 1, "projects": {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {"project_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "root": proj, "display_name": "proj"}}}).to_string()).unwrap();
-        let started = svc.launch_research("does aspirin lower fever".to_string(), Some(proj.clone()), None, None, false).await.unwrap();
+        let started = svc.launch_research("does aspirin lower fever".to_string(), Some(proj.clone()), None, None, false, None).await.unwrap();
         let st = r4_console_done(&svc).await;
         let id = started["topic_id"].as_str().unwrap();
         let rec: Value = serde_json::from_str(&std::fs::read_to_string(proj.join("research/topics").join(id).join("record.json")).expect("the project's own record")).unwrap();
@@ -14514,6 +14544,100 @@ mod tests {
     /// closed list for `trust`; a malformed or stale answer is refused whole and writes nothing; of two answers sent at once exactly one
     /// commits; a card is answered once; and an answer after a crash that wrote the list but not the card completes it without a second
     /// change.
+    /// `specs/098` §20.10 D1b (slice A1-S6a): the `fetch_request` card is raised from what a run could not reach, updated in place by a
+    /// later run, listed beside the source cards, and answered by the app only, bound to the snapshot, refused whole when malformed,
+    /// refused while a console run is going (the card stays open), and single-use; an approval starts a continuation granted exactly
+    /// the ticked pages. The console declines only.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_098_a1_s6_a_fetch_request_card_is_answered_by_the_app_once_bound_to_the_ticked_snapshot() {
+        use crate::research_record as rr;
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "answer"]);
+        let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        let topic = rr::Topic::begin(&ws, &rr::Begin { question: "Do moorings change the tide?", asked_by: rr::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+        for u in ["https://s6-a.example/one", "http://s6-plain.example/", "https://s6-b.example/two?q=1"] {
+            topic.refused("r-1", u, "not_fetchable").unwrap();
+        }
+        topic.refused("r-1", "https://s6-c.example/kept", "refused").unwrap();
+        fetch_request::raise_after_run(&f.m, &ws, &home, &topic, "r-1").await;
+        let listed = |v: &Value| v["fetch_requests"].as_array().cloned().unwrap_or_default();
+        let first = listed(&svc.sources_cards().await.unwrap());
+        assert_eq!(first.len(), 1, "{first:?}");
+        let card = first[0].clone();
+        let urls: Vec<&str> = card["items"].as_array().unwrap().iter().map(|i| i["url"].as_str().unwrap()).collect();
+        assert_eq!(urls, vec!["https://s6-a.example/one", "https://s6-b.example/two?q=1"], "the http page and the other refusal are not offered");
+        assert_eq!(card["items"][1]["marks"], json!(["query_string"]));
+        // A later run of the topic updates the card in place: the same id, a new hash.
+        topic.refused("r-2", "https://s6-d.example/three", "not_fetchable").unwrap();
+        fetch_request::raise_after_run(&f.m, &ws, &home, &topic, "r-2").await;
+        let again = listed(&svc.sources_cards().await.unwrap());
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0]["id"], card["id"], "one open card per topic");
+        assert_ne!(again[0]["payload_blake3"], card["payload_blake3"]);
+        let now = again[0].clone();
+        let ans = |c: &Value, extra: Value| {
+            let mut p = json!({"approval_id": c["id"], "mission_id": c["mission_id"], "payload_blake3": c["payload_blake3"], "workspace": "ws"});
+            p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            p
+        };
+        *fetch_request::LAST_GRANT.lock().unwrap() = None;
+        assert_eq!(app_answers(&svc, ans(&card, json!({"decision": "approve", "selected": [0]}))).await.unwrap_err().message, fetch_request::STALE, "the old snapshot");
+        for (bad, why) in [
+            (ans(&now, json!({"decision": "approve", "selected": []})), "nothing ticked"),
+            (ans(&now, json!({"decision": "approve", "selected": [1]})), "out of range"),
+            (ans(&now, json!({"decision": "approve", "selected": [0, 0]})), "a repeat"),
+            (ans(&now, json!({"decision": "approve"})), "approve without selected"),
+            (ans(&now, json!({"decision": "decline", "selected": [0]})), "decline with selected"),
+            (ans(&now, json!({"decision": "approve", "selected": ["0"]})), "an index as text"),
+            (ans(&now, json!({"decision": "allow", "selected": [0]})), "a broker card's word"),
+            (ans(&now, json!({"decision": "approve", "selected": [0], "kind": "news"})), "a source card's kind"),
+        ] {
+            assert_eq!(app_answers(&svc, bad).await.unwrap_err().code, code::INVALID_PARAMS, "{why}");
+        }
+        assert!(fetch_request::LAST_GRANT.lock().unwrap().is_none(), "nothing refused started a continuation");
+        // The console declines only.
+        let console = CallContext { scope: Scope::Console, client_id: 3 };
+        let by_console = |c: &Value, choice: &str| json!({"mission_id": c["mission_id"], "id": c["id"], "choice_id": choice, "payload_blake3": c["payload_blake3"]});
+        assert_eq!(svc.decision_resolve(by_console(&now, "approve"), console).await.unwrap_err().message, fetch_request::DECLINE_ONLY);
+        // While a console research run is going, an approve is refused with fixed words and the card stays open.
+        let (release, held) = tokio::sync::oneshot::channel::<()>();
+        svc.research_jobs.submit("s6-busy", crate::research_console::SESSION, delphi_core::research::Depth::Quick, move |_| async move {
+            let _ = held.await;
+            Ok(crate::research_jobs::Finish::Done(json!({})))
+        });
+        *svc.research.lock().unwrap() = Some(crate::research_console::Run { question: "busy".into(), run_id: "s6-busy".into(), topic: None, project: false });
+        let busy = app_answers(&svc, ans(&now, json!({"decision": "approve", "selected": [0]}))).await.unwrap_err();
+        assert_eq!((busy.code, busy.message.as_str()), (-32000, fetch_request::BUSY));
+        assert_eq!(listed(&svc.sources_cards().await.unwrap()).len(), 1, "the card stays open");
+        let _ = release.send(());
+        for _ in 0..200 {
+            if !svc.console_run_going() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        // The approve: recorded with what was ticked, and a continuation granted exactly that.
+        let ok = app_answers(&svc, ans(&now, json!({"decision": "approve", "selected": [0]}))).await.unwrap();
+        assert_eq!((ok["choice_id"].as_str(), ok["selected"].clone()), (Some("approve"), json!([0])), "{ok}");
+        let id = now["id"].as_str().unwrap().strip_prefix("raised:").unwrap().to_string();
+        assert_eq!(fetch_request::LAST_GRANT.lock().unwrap().clone(), Some((id.clone(), vec!["https://s6-d.example/three".to_string()])));
+        let resolved = f.m.replay().unwrap().into_iter().filter(|e| e.kind == "decision.resolved" && e.payload["id"] == id.as_str()).collect::<Vec<_>>();
+        assert_eq!((resolved.len(), resolved[0].payload["selected"].clone(), resolved[0].payload["surface"].as_str()), (1, json!([0]), Some("app")));
+        assert_eq!(app_answers(&svc, ans(&now, json!({"decision": "approve", "selected": [0]}))).await.unwrap_err().code, code::NOT_FOUND, "a replay does nothing");
+        assert!(listed(&svc.sources_cards().await.unwrap()).is_empty());
+        // Another topic's card, declined at the console: closed, and nothing started.
+        let other = rr::Topic::begin(&ws, &rr::Begin { question: "Do harbours silt up?", asked_by: rr::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-9" }).unwrap();
+        other.refused("r-9", "https://s6-e.example/", "not_fetchable").unwrap();
+        fetch_request::raise_after_run(&f.m, &ws, &home, &other, "r-9").await;
+        let declined = listed(&svc.sources_cards().await.unwrap())[0].clone();
+        *fetch_request::LAST_GRANT.lock().unwrap() = None;
+        svc.decision_resolve(by_console(&declined, "decline"), console).await.unwrap();
+        assert!(listed(&svc.sources_cards().await.unwrap()).is_empty());
+        assert!(fetch_request::LAST_GRANT.lock().unwrap().is_none());
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn spec_098_a1_s3_the_app_answers_a_source_card_once_bound_to_what_it_showed() {
         use crate::operator_sources as ops;
