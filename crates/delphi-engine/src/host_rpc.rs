@@ -1582,6 +1582,60 @@ pub fn read_handoff(ws_dir: &Path, project: Option<&str>, session: Option<&str>)
     load(&dir).map(|e| (name, e))
 }
 
+/// `ask_family`'s `diff` (`specs/135` §20.6 item 2, slice A6-R1): a branch of the caller's registered project to read across seats.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffAsk {
+    pub branch: String,
+    pub base: String,
+    /// Globs that keep only the files they match (none keeps every file).
+    pub paths: Vec<String>,
+    /// How many seats the operator said yes to (default 1): a diff that needs more is refused before anything is spent.
+    pub seats: usize,
+}
+
+/// Read `diff` from an `ask_family` request: `None` when absent. Branch names are checked as Delphi checks every branch it reads.
+pub fn diff_ask(p: &Value) -> Result<Option<DiffAsk>, HostErr> {
+    let d = match p.get("diff") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(d) if d.is_object() => d,
+        Some(_) => return bad("`diff` is {branch, base?, paths?, seats?}"),
+    };
+    let name = |k: &str, default: Option<&str>| -> Result<String, HostErr> {
+        let b = d[k].as_str().filter(|b| !b.is_empty()).or(default).unwrap_or("");
+        if crate::worktree::valid_branch(b) {
+            Ok(b.to_string())
+        } else {
+            bad(format!("`diff.{k}` is not a branch name Delphi accepts: {}", b.chars().take(80).collect::<String>()))
+        }
+    };
+    let (branch, base) = (name("branch", None)?, name("base", Some("main"))?);
+    if branch == base {
+        return bad(format!("`diff.branch` is `{base}`, the base itself: name the branch to read, or another `base`"));
+    }
+    let paths: Vec<String> = match d.get("paths") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(a)) if a.len() <= crate::review_job::MAX_DIFF_PATHS => {
+            a.iter().map(|g| g.as_str().filter(|g| !g.is_empty() && g.len() <= 200 && !g.chars().any(char::is_control)).map(String::from)).collect::<Option<_>>().ok_or_else(|| HostErr::Invalid("each of `diff.paths` is a glob of up to 200 characters".into()))?
+        }
+        Some(_) => return bad(format!("`diff.paths` is a list of at most {} globs", crate::review_job::MAX_DIFF_PATHS)),
+    };
+    let seats = match d.get("seats") {
+        None | Some(Value::Null) => 1,
+        Some(v) => match v.as_u64().filter(|n| (1..=16).contains(n)) {
+            Some(n) => n as usize,
+            None => return bad("`diff.seats` is the number of seats the operator said yes to, 1 to 16"),
+        },
+    };
+    Ok(Some(DiffAsk { branch, base, paths, seats }))
+}
+
+/// The first line of a diff read's answer when part of the diff was not read (`specs/135` §20.6 item 3): nothing is cut silently.
+pub fn diff_cut_line(cut: &[String], max_batches: usize) -> String {
+    let shown: Vec<&str> = cut.iter().take(10).map(String::as_str).collect();
+    let more = if cut.len() > shown.len() { format!(" and {} more", cut.len() - shown.len()) } else { String::new() };
+    format!("Not all of the diff was read: {} file(s) or part(s) past the cap of {max_batches} batches ([forge] pr_read_max_batches) were cut, never sent: {}{more}.", cut.len(), shown.join(", "))
+}
+
 /// The ruling card's line for a seat whose context was cut (`specs/131` S2): counts only.
 pub(crate) fn context_cut_line(cut: &serde_json::Map<String, Value>) -> String {
     let n = |k: &str| cut.get(k).and_then(Value::as_u64).unwrap_or(0);
@@ -1592,6 +1646,26 @@ pub(crate) fn context_cut_line(cut: &serde_json::Map<String, Value>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // specs/135 §20.6 (A6-R1): `diff` is read and checked before anything is spent.
+    #[test]
+    fn a_diff_request_is_checked_before_anything_is_spent() {
+        assert_eq!(diff_ask(&json!({"question": "q"})).unwrap(), None);
+        let d = diff_ask(&json!({"diff": {"branch": "build/x", "paths": ["src/**"], "seats": 3}})).unwrap().unwrap();
+        assert_eq!(d, DiffAsk { branch: "build/x".into(), base: "main".into(), paths: vec!["src/**".into()], seats: 3 });
+        assert_eq!(diff_ask(&json!({"diff": {"branch": "x"}})).unwrap().unwrap().seats, 1);
+        let refused = |v: Value| diff_ask(&json!({"diff": v})).unwrap_err().to_string();
+        assert!(refused(json!({})).contains("`diff.branch` is not a branch name"));
+        assert!(refused(json!({"branch": "-x"})).contains("not a branch name"));
+        assert!(refused(json!({"branch": "x", "base": "a..b"})).contains("`diff.base`"));
+        assert!(refused(json!({"branch": "main"})).contains("the base itself"));
+        assert!(refused(json!({"branch": "x", "paths": vec!["*"; 21]})).contains("at most 20 globs"));
+        assert!(refused(json!({"branch": "x", "paths": [""]})).contains("a glob of up to 200"));
+        assert!(refused(json!({"branch": "x", "seats": 0})).contains("1 to 16"));
+        assert!(diff_ask(&json!({"diff": "x"})).is_err());
+        let line = diff_cut_line(&["a.rs".into(), "b.rs (hunks 3-9 of 9)".into()], 4);
+        assert_eq!(line, "Not all of the diff was read: 2 file(s) or part(s) past the cap of 4 batches ([forge] pr_read_max_batches) were cut, never sent: a.rs, b.rs (hunks 3-9 of 9).");
+    }
 
     // specs/131 S2: the ruling card names a seat whose context was cut, in counts.
     #[test]

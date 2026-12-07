@@ -46,7 +46,7 @@ impl Machine for Fake {
 const NOW: i64 = 1_765_000_000;
 
 fn req<'a>(dir: &'a Path, what: &'a str, pid: Option<i32>, by: &str, force: bool) -> StartReq<'a> {
-    StartReq { dir, what, expect_min: 25, pid, by: by.into(), repo: Some("/r/.git".into()), force, json: false, thresholds: Thresholds::default(), now: NOW }
+    StartReq { dir, what, expect_min: 25, pid, by: by.into(), repo: Some("/r/.git".into()), force, json: false, thresholds: Thresholds::default(), now: NOW, tier: None }
 }
 
 fn entries(dir: &Path) -> Vec<Entry> {
@@ -196,4 +196,35 @@ fn ac_a5_7_files_are_private_and_what_is_one_short_line() {
     assert_eq!(std::fs::metadata(dir.join("heavy.json")).unwrap().permissions().mode() & 0o777, 0o600);
     assert_eq!(start(&req(&dir, " \n ", Some(777), "a", false), &m).code, 2);
     assert_eq!(start(&StartReq { expect_min: 241, ..req(&dir, "x", Some(777), "a", false) }, &m).code, 2);
+}
+
+#[test]
+fn ac_a6_3_a_tier_is_recorded_out_of_range_is_refused_and_the_load_check_is_unchanged() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = t.path().join("machine");
+    let m = Fake::new(4.0);
+    let o = start(&StartReq { json: true, tier: Some(2), ..req(&dir, "cargo test", Some(777), "a", false) }, &m);
+    assert_eq!(o.code, 0, "{}", o.err);
+    let v: serde_json::Value = serde_json::from_str(&o.out).unwrap();
+    assert_eq!(v["entry"]["tier"], 2);
+    assert_eq!(entries(&dir)[0].tier, Some(2));
+    assert!(std::fs::read_to_string(dir.join("heavy.json")).unwrap().contains("\"tier\": 2"));
+    for bad in [0u8, 6] {
+        let o = start(&StartReq { tier: Some(bad), ..req(&dir, "x", Some(777), "b", false) }, &m);
+        assert_eq!(o.code, 2, "--tier {bad}");
+        assert!(o.err.contains("--tier is 1 to 5"), "{}", o.err);
+    }
+    assert_eq!(entries(&dir).len(), 1, "a refused tier records nothing");
+    let o = start(&req(&dir, "no tier", Some(777), "c", false), &m);
+    assert_eq!(o.code, 0, "{}", o.err);
+    assert_eq!(entries(&dir)[1].tier, None);
+    assert!(!std::fs::read_to_string(dir.join("heavy.json")).unwrap().contains("\"tier\": null"), "an entry without a tier has none");
+    // The load check is the same with or without a tier: refused at 13, recorded under --force.
+    *m.load.borrow_mut() = Some([14.0, 14.0, 14.0]);
+    let with = start(&StartReq { tier: Some(1), ..req(&dir, "x", Some(777), "d", false) }, &m);
+    let without = start(&req(&dir, "x", Some(777), "d", false), &m);
+    assert_eq!((with.code, without.code), (1, 1));
+    assert_eq!(with.err, without.err);
+    assert_eq!(start(&StartReq { tier: Some(1), ..req(&dir, "x", Some(777), "d", true) }, &m).code, 0);
+    assert_eq!(entries(&dir).len(), 3);
 }

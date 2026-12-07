@@ -6,7 +6,7 @@ use crate::slice_claims::{self, Out};
 use std::path::PathBuf;
 
 /// Flags that take a value, so a value is never read as a positional word.
-const VALUE_FLAGS: [&str; 10] = ["--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid"];
+const VALUE_FLAGS: [&str; 11] = ["--repo", "--home", "--by", "--ttl", "--spec", "--slice", "--wait", "--section", "--expect", "--pid", "--tier"];
 
 fn positionals(args: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -28,7 +28,7 @@ fn has(args: &[String], f: &str) -> bool {
 }
 
 pub fn usage() -> &'static str {
-    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]\n       delphi forge status [--json] [--repo <dir>] [--home <dir>]"
+    "usage: delphi forge claim <spec> <slice> [--by <holder>] [--ttl <dur>] [--take] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge claim --spec-number [--by <holder>] [--ttl <dur>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release <spec> <slice> [--by <holder>] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge release --spec-number <NNN> [--by <holder>] [--repo <dir>]\n       delphi forge list [--all] [--json] [--sweep] [--local] [--repo <dir>] [--home <dir>]\n       delphi forge finish [--check] [--gates [--fast-only]] [--spec <spec> --slice <slice>] [--body] [--repo <dir>] [--home <dir>]\n       delphi forge tracker [--spec <spec>] [--repo <dir>]\n       delphi forge tracker migrate [--spec <spec> | --section <heading>] [--dry-run] [--repo <dir>]\n       delphi forge ready <PR> [--wait <dur>] [--repo <dir>]\n       delphi forge preflight <PR> [--json] [--repo <dir>] [--home <dir>]\n       delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge stops [--all] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy start <what> [--expect <dur>] [--pid <pid>] [--tier <1-5>] [--by <holder>] [--force] [--json] [--repo <dir>] [--home <dir>]\n       delphi forge heavy done [<id>] [--by <holder>] [--json] [--repo <dir>]\n       delphi forge status [--json] [--repo <dir>] [--home <dir>]"
 }
 
 fn now() -> i64 {
@@ -146,8 +146,13 @@ fn heavy(rest: &[String], pos: &[String], repo: &std::path::Path, home: &std::pa
                 Some(Ok(p)) if p > 0 => Some(p),
                 Some(_) => return usage_err("--pid takes a process id"),
             };
+            let tier = match crate::flag(rest, "--tier").map(|t| t.parse::<u8>()) {
+                None => None,
+                Some(Ok(t)) if h::TIERS.contains(&t) => Some(t),
+                Some(_) => return usage_err("--tier is 1 to 5 (spec 135 §20.2)"),
+            };
             let thresholds = h::thresholds(home, repo);
-            h::start(&h::StartReq { dir: &dir, what, expect_min, pid, by: holder, repo: facts.map(|f| f.common.display().to_string()), force: has(rest, "--force"), json, thresholds, now: now() }, &m)
+            h::start(&h::StartReq { dir: &dir, what, expect_min, pid, by: holder, repo: facts.map(|f| f.common.display().to_string()), force: has(rest, "--force"), json, thresholds, now: now(), tier }, &m)
         }
         Some("done") => {
             let id = match pos {
@@ -219,6 +224,9 @@ mod tests {
         assert_eq!(exec(&v(&["heavy", "start", "a", "b"])).code, 2);
         assert_eq!(exec(&v(&["heavy", "start", "x", "--expect", "soon"])).code, 2);
         assert_eq!(exec(&v(&["heavy", "start", "x", "--pid", "-3"])).code, 2);
+        for bad in ["0", "6", "two"] {
+            assert_eq!(exec(&v(&["heavy", "start", "x", "--tier", bad])).code, 2, "--tier {bad}");
+        }
         assert_eq!(exec(&v(&["heavy", "done", "a", "b"])).code, 2);
         assert_eq!(exec(&v(&["status", "x"])).code, 2);
     }
