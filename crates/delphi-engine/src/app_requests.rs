@@ -853,16 +853,8 @@ impl EngineService {
         let entries = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, String> {
             use std::io::Read;
             // A link, or anything but a plain file, at the notebook's name is refused, never followed (red-team read of #1071, P1 item 2).
-            match std::fs::symlink_metadata(&file) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-                Err(e) => return Err(e.to_string()),
-                Ok(m) if !m.file_type().is_file() => return Err("the notebook is not a plain file: it is not read".to_string()),
-                Ok(_) => {}
-            }
-            let f = std::fs::File::open(&file).map_err(|e| e.to_string())?;
-            if !f.metadata().map_err(|e| e.to_string())?.is_file() {
-                return Err("the notebook is not a plain file: it is not read".to_string());
-            }
+            // Opened without following a link, and checked to be the file at that name (`app_export::open_plain`).
+            let Some(f) = super::app_export::open_plain(&file)? else { return Ok(Vec::new()) };
             let mut bytes = Vec::new();
             f.take(NOTES_BYTES).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
             // Cut at 4 MB, possibly inside a character: read as UTF-8 with a broken sequence replaced, never split by bytes.

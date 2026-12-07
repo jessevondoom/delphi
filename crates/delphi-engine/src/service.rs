@@ -15753,6 +15753,29 @@ mod tests {
         assert!(notes.contains(&format!("knowledge/p4a-open.md\nblake3:{open_h}")) && !notes.contains("The harbour"), "a document pin writes the pointer and the hash: {notes}");
     }
 
+    /// Red-team verification read of #1071, P1 item 3: a reply pin passes the export's label gate. A reply after a host's handed-over
+    /// prompt carries no label the daemon can compute, so a key without `private` cannot pin it; with `private` it can.
+    #[tokio::test]
+    async fn spec_138b_a_reply_pin_passes_the_exports_label_gate() {
+        let f = setup(vec![Step::text("clean"), Step::text("AFTER-HOST reply")], 5.0, |_| {});
+        let first = f.engine.run_task(&f.m, "orchestrator", "OPERATOR-PROMPT one").await.unwrap().task_id;
+        let mut host = EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "handed over", "target": "orchestrator", "source": "host", "ceiling": "L0", "readonly": true}));
+        host.task_id = Some("t_0900".into());
+        f.m.append(host).await.unwrap();
+        let second = f.engine.run_task(&f.m, "orchestrator", "OPERATOR-PROMPT two").await.unwrap().task_id;
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        let m = f.m.id.clone();
+        let (h1, h2) = (drawn(&svc, &first).await, drawn(&svc, &second).await);
+        app_key_holds(&f, &["read", "control"]);
+        assert!(app_do(&svc, "app.notes_pin", json!({"mission_id": m, "from": {"task_id": first}, "content_blake3": h1})).await.is_ok(), "a clean reply before the hand-over");
+        let refused = app_do(&svc, "app.notes_pin", json!({"mission_id": m, "from": {"task_id": second}, "content_blake3": h2})).await.unwrap_err();
+        assert!(refused.code == code::FORBIDDEN && refused.message.contains("`private`"), "{}", refused.message);
+        app_key_holds(&f, &["read", "control", "private"]);
+        let ok = app_do(&svc, "app.notes_pin", json!({"mission_id": m, "from": {"task_id": second}, "content_blake3": h2})).await.unwrap();
+        assert_eq!(ok["taint"], "external_untrusted", "the host's ceiling lowers what follows");
+    }
+
     /// `specs/138b` AC-23: a pinned reply keeps its source's most-tainted level and its author; the operator's choosing it is recorded as
     /// `selected_by`, never as authorship; and the notebook's front matter, which a later ingestion reads, falls to that level.
     #[tokio::test]

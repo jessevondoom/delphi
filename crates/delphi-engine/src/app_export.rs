@@ -13,7 +13,7 @@
 //!   entry the operator did not type never carries `author: operator`.
 
 use super::{err, EngineService};
-use crate::export::{inert_text, is_session_id, reply_taint, role_of, Scope};
+use crate::export::{inert_text, is_session_id, last_output, role_of, running_labels, taint_at, Scope};
 use delphi_core::event::EventEnvelope;
 use delphi_core::proto::code;
 use delphi_core::provenance::Tier;
@@ -86,7 +86,7 @@ pub fn with_entry(existing: Option<&str>, mission: &str, now: &str, tier: Tier, 
         .lines()
         .map(|l| match l.split_once(':') {
             Some(("source_type", v)) => format!("source_type: {}", tier_named(v.trim()).min(tier).name()),
-            Some(("author", v)) if v.trim().trim_matches('"') == "operator" => "author: notebook".to_string(),
+            Some(("author", v)) if v.trim().trim_matches(|c| c == '"' || c == '\'').trim().eq_ignore_ascii_case("operator") => "author: notebook".to_string(),
             _ => l.to_string(),
         })
         .collect();
@@ -111,13 +111,48 @@ fn replace(file: &Path, text: &str) -> std::io::Result<()> {
 
 /// The notebook as it is, for a pin: `None` when there is none. A link at its name, or anything that is not a file, is refused.
 fn read_notebook(file: &Path) -> Result<Option<String>, String> {
-    match std::fs::symlink_metadata(file) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e.to_string()),
-        Ok(m) if !m.file_type().is_file() => Err("the notebook is not a plain file: not pinned".into()),
-        Ok(m) if m.len() > 4 * 1024 * 1024 => Err("the notebook is over 4 MB: pin at a terminal, or start a new mission".into()),
-        Ok(_) => std::fs::read_to_string(file).map(Some).map_err(|e| e.to_string()),
+    use std::io::Read;
+    let Some(f) = open_plain(file)? else { return Ok(None) };
+    if f.metadata().map_err(|e| e.to_string())?.len() > 4 * 1024 * 1024 {
+        return Err("the notebook is over 4 MB: pin at a terminal, or start a new mission".into());
     }
+    let mut text = String::new();
+    f.take(4 * 1024 * 1024).read_to_string(&mut text).map_err(|e| e.to_string())?;
+    Ok(Some(text))
+}
+
+/// What a notebook read says when a link, or anything but one plain file, is at the notebook's name.
+pub const NOT_PLAIN: &str = "the notebook is not a plain file: it is not read or pinned";
+
+/// Open the notebook for reading without following a link (`O_NOFOLLOW`), then check that what was opened is the regular file at that
+/// name now (same device and inode, one link), so a link swapped in between is caught (red-team verification read of #1071). `None`
+/// when there is no notebook.
+pub fn open_plain(file: &Path) -> Result<Option<std::fs::File>, String> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    let f = match opts.open(file) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(NOT_PLAIN.into()),
+    };
+    let opened = f.metadata().map_err(|e| e.to_string())?;
+    let named = std::fs::symlink_metadata(file).map_err(|_| NOT_PLAIN.to_string())?;
+    if !opened.is_file() || !named.file_type().is_file() {
+        return Err(NOT_PLAIN.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if opened.dev() != named.dev() || opened.ino() != named.ino() || opened.nlink() != 1 {
+            return Err(NOT_PLAIN.into());
+        }
+    }
+    Ok(Some(f))
 }
 
 /// The provenance `app.notes_pin` wrote to the log, by the entry's heading (`(at, attribution)`): its author, level, `selected_by` and
@@ -181,13 +216,30 @@ impl EngineService {
                 let task = from["task_id"].as_str().filter(|t| is_task_id(t)).ok_or_else(|| bad("`task_id` is a task's id (`t_` and digits)"))?.to_string();
                 let ids = json!({"from": "reply", "task_id": task});
                 let events = m.replay().map_err(|e| (ids.clone(), err(-32000, e.to_string())))?;
-                let text = events.iter().rev().find(|e| e.kind == "task.output" && e.task_id.as_deref() == Some(task.as_str())).and_then(|e| e.payload["text"].as_str()).ok_or_else(|| (ids.clone(), err(code::NOT_FOUND, "that task has no finished reply")))?;
-                let shown = crate::observe::shown_output(text);
+                let at = last_output(&events, &task).ok_or_else(|| (ids.clone(), err(code::NOT_FOUND, "that task has no finished reply")))?;
+                let shown = crate::observe::shown_output(events[at].payload["text"].as_str().unwrap_or(""));
                 if blake3::hash(shown.as_bytes()).to_hex().as_str() != h {
                     return Err((ids, err(code::INVALID_PARAMS, "the reply is not the one drawn: open it again")));
                 }
+                // The export's gates (red-team verification read of #1071, P1 item 3): the label in force at the reply, as the export
+                // computes it, needs `private` when it is private or cannot be computed; and the held-source quotation bound, always.
+                let (ws, home, mission, text, evs) = (self.engine.ws.dir.clone(), self.engine.ws.home.clone(), m.id.clone(), shown.clone(), events.clone());
+                let (label_ok, quotes_ok) = tokio::task::spawn_blocking(move || {
+                    let mut labels: HashMap<String, crate::label::Label> = HashMap::new();
+                    let mut label_of = |role: &str| labels.entry(role.to_string()).or_insert_with(|| crate::label::given(&ws, &home, &mission, role)).clone();
+                    let label = running_labels(&evs, &mut label_of).swap_remove(at);
+                    (!matches!(crate::export::gate(&label), Err(0 | 1)), crate::held_text::check_files(&home, &[("reply.md".to_string(), text.into_bytes())]).is_ok())
+                })
+                .await
+                .map_err(|e| (ids.clone(), err(-32000, e.to_string())))?;
+                if !label_ok && !may_read_private {
+                    return Err((ids, err(code::FORBIDDEN, "this reply carries private or unlabelled content: pinning it needs the `private` grant")));
+                }
+                if !quotes_ok {
+                    return Err((ids, err(code::INVALID_PARAMS, "this reply quotes more of a held source than may be kept: it is not pinned")));
+                }
                 let role = role_of(&events, &task).unwrap_or_else(|| "an agent".to_string());
-                Pinned { attribution: format!("{role} (reply {task})"), author: role, taint: reply_taint(&events, &task), body: shown, ids }
+                Pinned { attribution: format!("{role} (reply {task})"), author: role, taint: taint_at(&events, at), body: shown, ids }
             }
             ["pointer"] => {
                 let pointer = from["pointer"].as_str().filter(|s| is_pointer(s)).ok_or_else(|| bad("`pointer` is a knowledge-base path: no whitespace, control or bidirectional character, no `..`"))?.to_string();
@@ -205,7 +257,7 @@ impl EngineService {
                             return Ok(None);
                         }
                     }
-                    let r = crate::kbserve::Reader { kb: &kb, ws: &ws, operator: true, home: Some(home.as_path()), remote: false }.get(&target);
+                    let r = crate::kbserve::Reader { kb: &kb, ws: &ws, operator: may_read_private, home: Some(home.as_path()), remote: false }.get(&target);
                     Ok((r.status == 200).then_some(r.body))
                 })
                 .await
@@ -258,6 +310,10 @@ mod tests {
         assert!(made.contains("source_type: external_untrusted") && made.contains("author: notebook") && !made.contains("author: operator"), "{made}");
         // A console-made notebook: `author: operator`, `internal_generated`.
         let console = "---\nid: notes-m1\ntitle: \"Mission notebook\"\nauthor: operator\ntimestamp: t\nsource_type: internal_generated\n---\n\n# Notebook\n";
+        for quoted in ["author: 'operator'", "author: \"operator\"", "author:  Operator "] {
+            let made = with_entry(Some(&console.replace("author: operator", quoted)), "m1", "t", Tier::L5, "\n## e\n");
+            assert!(made.contains("author: notebook") && !made.to_lowercase().contains("author: 'operator'") && !made.contains("\"operator\""), "{made}");
+        }
         let lowered = with_entry(Some(console), "m1", "t", Tier::L0, "\n## e\n");
         assert!(lowered.contains("source_type: external_untrusted") && !lowered.contains("author: operator") && lowered.ends_with("# Notebook\n\n## e\n"), "{lowered}");
         // A more trusted entry never raises it.
