@@ -608,9 +608,9 @@ No slice is added or changed, and no tracker file is written: this section build
 - **Criteria:** AC-14's "Show claims" part moves to K1b. K3 gets one new criterion: a link to a rejected host, or a subdomain of one, is marked and asks before opening, and a link to any other host is drawn as before.
 - **Gate paths:** none here. K1b's grant row is a separate terminal PR in spec 098's work.
 
-## 15. Amendment 138b-A4 (DRAFT, not approved): P2's typed-note length and the record-only choices (erratum)
+## 15. Amendment 138b-A4 (operator, 2026-12-07): P2's typed-note length and the record-only choices (erratum)
 
-**Status: DRAFT, for the operator's approval.** Not approved. Drafted on 2026-12-06 by the orchestrator session that holds the operator's turn, after slice P2 (#1068) was built and its red-team read found the text and the code disagreeing on two points. As in §12 to §14, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+**Status: approved.** `approved_by: operator (2026-12-07)  # on the operator's words, "keep the review approval silent, merge 1069, and approve and merge 1070, 1068 is merged. what's remaining?"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). The same words confirm that `review` stays given at terminal pairing without a question, as §3 says. Drafted on 2026-12-06 by the orchestrator session that holds the operator's turn, after slice P2 (#1068) was built and its red-team read found the text and the code disagreeing on two points. As in §12 to §14, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
 
 ### 15.1 The corrections
 
