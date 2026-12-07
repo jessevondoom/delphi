@@ -18,6 +18,8 @@ import {
   fetchRequestListed, fetchRequestsOf, tickedOf, type FetchCard, type FetchChoice, type FetchOutcome,
   CLAIM_TEXT_MAX, CLAIMS_SHOWN_MAX, claimStatusWords, claimsOf, claimsRefusedOf, type ClaimsPage,
 } from '../card.ts';
+import type { BlockedList } from '../blocked.ts';
+import { MarkFor, NoticeFor, useBlocked } from '../BlockedMark.tsx';
 import { SUMMARY_HEAD, SUMMARY_MAX, SUMMARY_TAIL, addressShown, cut, hiddenWords, hostShown, visible } from '../inert.ts';
 import type { Conn, Envelope, Info, OState } from '../types.ts';
 import { clock } from '../view.ts';
@@ -716,6 +718,8 @@ export type ClaimsBodyProps = {
   /** Opens an address in the system's browser (`open_url`); absent where none can be opened, and only the host is drawn. */
   onOpen?: (url: string) => void;
   onMore: () => void;
+  /** The hosts the operator rejected (spec 138b K3): a claim's address on one is marked; a failed read is said at the foot. */
+  blocked?: BlockedList;
 };
 
 /**
@@ -724,7 +728,7 @@ export type ClaimsBodyProps = {
  * through `open_url`, with its host and whole address beside it (`hostShown`, `addressShown`); any other address is text and never a
  * link. Nothing here answers the card.
  */
-export function SourceClaimsBody({ host, view, notice, loading, onOpen, onMore }: ClaimsBodyProps) {
+export function SourceClaimsBody({ host, view, notice, loading, onOpen, onMore, blocked = { kind: 'unread' } }: ClaimsBodyProps) {
   const total = view?.total ?? null;
   return (
     <section className="stack claims" aria-label="Claims research took from this host">
@@ -754,6 +758,7 @@ export function SourceClaimsBody({ host, view, notice, loading, onOpen, onMore }
                       ? <button type="button" className="md-link" title={`opens in your browser: ${addressShown(c.url)}`} onClick={() => onOpen(c.url!)}>{hostShown(c.url)}</button>
                       : <span className="mono">{hostShown(c.url)}</span>}
                     <span className="md-addr"> (address: {addressShown(c.url)})</span>
+                    <MarkFor url={c.url} list={blocked} />
                   </div>
                 )}
                 {c.urlText && (
@@ -767,6 +772,7 @@ export function SourceClaimsBody({ host, view, notice, loading, onOpen, onMore }
           </ol>
           {view.claims.length >= CLAIMS_SHOWN_MAX && <div className="muted" role="note">This window shows at most {CLAIMS_SHOWN_MAX.toLocaleString('en')} claims.</div>}
           {view.next && <button type="button" className="btn small" disabled={loading} onClick={onMore}>{loading ? 'Reading more.' : 'Load more'}</button>}
+          {view.claims.some((c) => c.url) && <NoticeFor list={blocked} />}
         </>
       )}
     </section>
@@ -823,5 +829,6 @@ export function SourceClaims({ bridge, host, where, connected, paired }: ClaimsP
     );
   };
   const open = bridge?.openUrl;
-  return <SourceClaimsBody host={host} view={view} notice={notice} loading={loading} onOpen={open ? (url) => { void open(url).catch(() => {}); } : undefined} onMore={more} />;
+  const blocked = useBlocked();
+  return <SourceClaimsBody blocked={blocked} host={host} view={view} notice={notice} loading={loading} onOpen={open ? (url) => { void open(url).catch(() => {}); } : undefined} onMore={more} />;
 }

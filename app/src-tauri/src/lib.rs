@@ -18,6 +18,7 @@ pub mod locate;
 pub mod marks;
 pub mod nap;
 pub mod nonce;
+pub mod open_gate;
 pub mod sink;
 pub mod start;
 
@@ -31,15 +32,21 @@ use bridge::{Bridge, Conn, Sink};
 use client::Method;
 use locate::NeedsYou;
 
-struct Window(tauri::AppHandle, Arc<nap::Nap>);
+/// The window, App Nap, and the bridge's copy of the rejected hosts (spec 138b K3, `open_gate`), forgotten on a change of connection,
+/// a resync and a source event, so `open_url` reads it again before it judges the next address.
+struct Window(tauri::AppHandle, Arc<nap::Nap>, Arc<open_gate::Gate>);
 
 impl Sink for Window {
     fn conn(&self, c: &Conn) {
         // Out of App Nap while attached, back in when not (spec 138a §2.4 item 6; `nap`).
         self.1.attached(c.connected);
+        self.2.forget();
         let _ = self.0.emit("delphi://conn", c);
     }
     fn events(&self, from: &str, batch: Vec<Value>) {
+        if batch.iter().any(open_gate::source_event) {
+            self.2.forget();
+        }
         // Tagged with the daemon they came from (spec 136 §3.4 item 7): after a switch the window drops a late batch of the last one.
         let _ = self.0.emit("delphi://events", serde_json::json!({ "daemon": from, "events": batch }));
     }
@@ -47,6 +54,7 @@ impl Sink for Window {
         let _ = self.0.emit("delphi://frame", frame);
     }
     fn resync(&self) {
+        self.2.forget();
         let _ = self.0.emit("delphi://resync", ());
     }
 }
@@ -181,6 +189,17 @@ fn source_cards(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
 fn source_claims(bridge: State<'_, Arc<Bridge>>, host: String, cursor: Option<String>) -> Result<Value, String> {
     let params = bridge::claims_params(&host, cursor.as_deref())?;
     bridge.call(Method::SourcesClaims, params)
+}
+
+/// `sources.blocked` (spec 098-A1 S3, spec 138b K3): the hosts the operator rejected, ASCII, each covering its subdomains. The window
+/// marks links to them and asks once before opening one (`app/src/blocked.ts`); `open_url` itself stays a plain http(s) opener. A read
+/// of the `read` grant, sent only on a connection that proved a paired key; it writes nothing.
+#[tauri::command(async)]
+fn sources_blocked(bridge: State<'_, Arc<Bridge>>, gate: State<'_, Arc<open_gate::Gate>>) -> Result<Value, String> {
+    let read = bridge.call(Method::SourcesBlocked, json!({}));
+    // The bridge keeps its own copy: `open_url` judges by it, never by what the window says.
+    gate.keep(&read);
+    read
 }
 
 /// The nonce for an item when the window draws it (spec 138b §2.5 H2 item 1). The main window only.
@@ -355,7 +374,8 @@ fn stop_elsewhere(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, 
 /// Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2): the bridge attaches to it again. Any other
 /// hash is refused and nothing changes.
 #[tauri::command(async)]
-fn attach(bridge: State<'_, Arc<Bridge>>, hash: String) -> Result<(), String> {
+fn attach(bridge: State<'_, Arc<Bridge>>, gate: State<'_, Arc<open_gate::Gate>>, hash: String) -> Result<(), String> {
+    gate.forget();
     bridge.attach_to(&hash, locate::info_for)
 }
 
@@ -515,12 +535,29 @@ fn open_file(bridge: State<'_, Arc<Bridge>>, path: String) -> Result<(), String>
 }
 
 /// Open a web address in the system's browser. Only `http` and `https`, and nothing that could be read as an option or a path.
+/// Spec 138b K3: an address on a host the operator rejected, or a subdomain of one, or any address while the bridge's copy of the
+/// list could not be read, opens only with the `token` `open_ask` issued for that exact address when the window drew its question,
+/// spent at least 500 ms later (`open_gate`); without it the refusal starts `ask before opening: `, and the window asks.
 #[tauri::command(async)]
-fn open_url(url: String) -> Result<(), String> {
+fn open_url(bridge: State<'_, Arc<Bridge>>, gate: State<'_, Arc<open_gate::Gate>>, url: String, token: Option<String>) -> Result<(), String> {
     if !web_address(&url) {
         return Err("only http and https addresses are opened".into());
     }
+    gate.allow(&url, token.as_deref(), || bridge.call(Method::SourcesBlocked, json!({})), std::time::Instant::now())?;
     handed_over(system_open(std::ffi::OsStr::new(&url)), "the address")
+}
+
+/// The confirmation token for the question the window draws before it opens `url` (spec 138b K3): one-time, for that exact address,
+/// spendable by `open_url` from 500 ms after it was issued. The main window only.
+#[tauri::command(async)]
+fn open_ask(window: tauri::WebviewWindow, gate: State<'_, Arc<open_gate::Gate>>, url: String) -> Result<String, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("an address is opened from the main window only".into());
+    }
+    if !web_address(&url) {
+        return Err("only http and https addresses are opened".into());
+    }
+    gate.issue(&url, std::time::Instant::now())
 }
 
 /// `http://` or `https://` followed by a host, with no space, control character or quote anywhere. The authority is a host alone,
@@ -589,7 +626,10 @@ pub fn run() {
             app.manage(bridge.clone());
             // The nonces of drawn items: in this process's memory only (spec 138b §2.5 H2).
             app.manage(nonce::Nonces::new());
-            let sink: Arc<dyn Sink> = Arc::new(Window(app.handle().clone(), Arc::new(nap::Nap::new())));
+            // The bridge's copy of the rejected hosts and the one confirmation token (spec 138b K3).
+            let gate = Arc::new(open_gate::Gate::new());
+            app.manage(gate.clone());
+            let sink: Arc<dyn Sink> = Arc::new(Window(app.handle().clone(), Arc::new(nap::Nap::new()), gate));
             let (handle, refreshed) = (app.handle().clone(), bridge.clone());
             std::thread::spawn(move || refresh_loop(handle, refreshed));
             std::thread::spawn(move || {
@@ -619,7 +659,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, owed, private_read, decision, answer, decide, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

@@ -31,6 +31,8 @@ export function appBridge(): Bridge {
     sourceCards: () => invoke<unknown>('source_cards').catch(said),
     // Spec 138b K1b: an open source card's claims, a page at a time; the bridge checks the host and the cursor (`src-tauri/src/bridge.rs`, `claims_params`).
     sourceClaims: (host, cursor) => invoke<unknown>('source_claims', { host, cursor: cursor ?? null }).catch(said),
+    // Spec 138b K3: the hosts the operator rejected, a paired read (`src-tauri/src/lib.rs`, `sources_blocked`).
+    sourcesBlocked: () => invoke<unknown>('sources_blocked').catch(said),
     // Spec 138b P1: the owed list (`read`) and the private reads (`private`); the bridge names the daemon's method (`src-tauri/src/lib.rs`).
     owed: () => invoke<unknown>('owed').catch(said),
     // The mission is the one the window shows; the bridge checks its form and sends nothing else (`src-tauri/src/bridge.rs`, `mission_param`).
@@ -51,7 +53,9 @@ export function appBridge(): Bridge {
     print: (page, confirmed) => invoke<void>('print_page', { slug: page.slug, version: page.version ?? null, confirmed }).catch(said),
     reveal: (path: string) => invoke<void>('reveal', { path }),
     open: (path: string) => invoke<void>('open_file', { path }),
-    openUrl: (url: string) => invoke<void>('open_url', { url }),
+    // Spec 138b K3: with the token of the question when one was asked; a refusal that asks is passed on as its sentence (`blocked.ts`).
+    openUrl: (url: string, token?: string | null) => invoke<void>('open_url', { url, token: token ?? null }).catch(said),
+    openAsk: (url: string) => invoke<string>('open_ask', { url }).catch(said),
     // The bridge reads the run folder and names the daemons; `attach` takes a hash from its last list and nothing else (`src-tauri/src/bridge.rs`).
     daemons: (summaries) => invoke<DaemonList>('daemons', { summaries }).catch(said),
     workspaces: (summaries) => invoke<WorkspaceList>('workspaces', { summaries }).catch(said),

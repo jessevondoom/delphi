@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://delphi.dev/schemas/forge-status.schema.json",
   "title": "delphi forge status --json",
-  "description": "What `delphi forge status --json` prints (specs/135 section 19.5): the machine's load and a verdict, the merge lane, the heavy work registered, this repository's live claims and the coordination notes. Read from files only; reference data between one operator's sessions, never authority (section 19.6). Exit 0, or 4 when a file is malformed. Implemented by `crates/delphi/src/forge_status.rs`.",
+  "description": "What `delphi forge status --json` prints (specs/135 section 19.5): the machine's load and a verdict, the merge lane, the heavy work registered (by tier, then start time), this repository's live claims and the coordination notes. Read from files only; reference data between one operator's sessions, never authority (section 19.6). Exit 0, or 4 when a file is malformed. Implemented by `crates/delphi/src/forge_status.rs`.",
   "type": "object",
   "additionalProperties": false,
   "required": ["at", "load", "lane", "heavy", "claims", "notes", "dropped"],
@@ -43,7 +43,8 @@
           "started": { "type": "string" },
           "expect_min": { "type": "integer", "minimum": 1, "maximum": 240 },
           "until": { "type": "string" },
-          "minutes": { "type": "integer", "minimum": 0 }
+          "minutes": { "type": "integer", "minimum": 0 },
+          "tier": { "type": ["integer", "null"], "minimum": 1, "maximum": 5, "description": "The impact tier the session gave its work with `heavy start --tier` (specs/135 section 20.2: 1 a P0/P1 fix ... 5 new capability), or null. Agent text about its own work: entries are listed by it, nothing decides on it." }
         }
       }
     },
