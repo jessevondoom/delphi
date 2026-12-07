@@ -81,6 +81,8 @@ pub struct HookPolicy {
     /// the span's loop checks this before it runs any Delphi call and marks the span untrusted (L0). The gate sets it
     /// before the CLI runs the tool, so a later call cannot beat it.
     pub tainted: Arc<std::sync::atomic::AtomicBool>,
+    /// The home whose operator list judges the seat's web reads; `None` for the process's ([`crate::operator_sources::installed`]).
+    pub sources_home: Option<PathBuf>,
     /// A Builder's gate: the file and shell tools in [`AGY_BUILDER_TOOLS`] are asked of the span's loop, which applies the
     /// same rules as for a Claude Builder. Without it they are denied.
     pub ask: Option<mpsc::Sender<HookAsk>>,
@@ -91,7 +93,7 @@ pub struct HookPolicy {
 
 impl HookPolicy {
     pub fn new(allow_prefixes: Vec<String>, allow_names: Vec<String>) -> HookPolicy {
-        HookPolicy { allow_prefixes, allow_names, tainted: Arc::default(), ask: None, forge: None }
+        HookPolicy { allow_prefixes, allow_names, tainted: Arc::default(), sources_home: None, ask: None, forge: None }
     }
 
     /// This policy for a forge reader of `root` with the read tools `read`.
@@ -102,6 +104,14 @@ impl HookPolicy {
 
     /// [`Self::decide`], with the call's arguments: a forge reader's read tool is judged by its paths.
     pub fn decide_call(&self, tool: &str, args: &Value) -> (bool, String) {
+        // `specs/098` §20.3 R6, §20.11 F2: the seat's own web read is a fetch path; a host the operator rejected is refused before it.
+        if tool == "read_url_content" && self.allow_names.iter().any(|n| n == tool) {
+            let home = self.sources_home.clone().or_else(crate::operator_sources::installed);
+            let url = args["Url"].as_str().or_else(|| args["url"].as_str()).unwrap_or("");
+            if let Some(why) = home.and_then(|h| crate::operator_sources::url_refusal_reason(&h, url)) {
+                return (false, why);
+            }
+        }
         if let Some((root, read)) = &self.forge {
             if !tool.is_empty() && !self.allow_prefixes.iter().any(|p| tool.starts_with(p)) && read.iter().any(|r| r == tool) {
                 return match crate::forge_tools::gate(read, root, tool, args) {
@@ -876,6 +886,20 @@ mod tests {
             assert_eq!(resp["result"]["isError"], true, "{:?}", wrong);
         }
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn an_agy_seats_web_read_of_a_rejected_host_is_refused_and_any_other_is_let_through() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("operator")).unwrap();
+        std::fs::write(crate::operator_sources::file(home.path()), "[[source]]\nhost = \"a.example\"\nreuse = \"full\"\nblock = true\n").unwrap();
+        let mut p = agy_policy();
+        p.sources_home = Some(home.path().to_path_buf());
+        let (ok, why) = p.decide_call("read_url_content", &json!({"Url": "https://sub.a.example/page"}));
+        assert!(!ok && why.contains("delphi sources unblock a.example"), "{why}");
+        assert!(!p.has_read_outside(), "a refused read brings nothing in");
+        assert!(p.decide_call("read_url_content", &json!({"Url": "https://b.example/page"})).0);
+        assert!(p.decide_call("search_web", &json!({"query": "a.example"})).0, "a search is not filtered (§20.11 stated limits)");
     }
 
     fn agy_policy() -> HookPolicy {
