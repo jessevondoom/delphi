@@ -145,13 +145,13 @@ impl Default for Nonces {
 
 /// 128 bits from the system's generator (`getentropy` on macOS, `getrandom` on Linux): no file descriptor, and an error, never a
 /// weaker source, when it fails.
-fn system_random() -> Result<[u8; 16], String> {
+pub(crate) fn system_random() -> Result<[u8; 16], String> {
     let mut b = [0u8; 16];
     getrandom::fill(&mut b).map_err(|e| e.to_string())?;
     Ok(b)
 }
 
-fn hex(b: &[u8; 16]) -> String {
+pub(crate) fn hex(b: &[u8; 16]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
