@@ -16,7 +16,7 @@
       { "hooks": [ { "type": "command", "command": "\"$HOME/.local/bin/delphi\" mcp --hook subagent-stop --host claude-code" } ] }
     ],
     "PreToolUse": [
-      { "matcher": "Bash", "hooks": [ { "type": "command", "command": "\"$HOME/.local/bin/delphi\" mcp --hook pre-tool --host claude-code" } ] }
+      { "matcher": "Bash|WebFetch", "hooks": [ { "type": "command", "command": "\"$HOME/.local/bin/delphi\" mcp --hook pre-tool --host claude-code" } ] }
     ]
   }
 }

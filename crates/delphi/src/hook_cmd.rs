@@ -30,6 +30,11 @@ fn workspace_for(args: &[String], cwd: &Path) -> Option<PathBuf> {
 /// What one run of a hook prints, or `None` for nothing. Pure of the terminal: stdin is given.
 pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io::Read) -> Option<String> {
     let input = host_hooks::read_input(stdin)?;
+    // `specs/098` §20.11 F2: a WebFetch is judged from the home's operator list before any workspace, so a session with no workspace,
+    // or with the hooks switched off, is still held to the operator's rejections. Nothing else answers a WebFetch.
+    if event == "pre-tool" && host == "claude-code" && input.tool_name.as_deref() == Some("WebFetch") {
+        return host_hooks::web_fetch_block(&home::delphi_home(flag(args, "--home").as_deref()), &input);
+    }
     let cwd = input.cwd.clone().or_else(|| std::env::current_dir().ok())?;
     let ws = workspace_for(args, &cwd)?;
     if !host_hooks::switch_on(&ws) {
@@ -310,6 +315,22 @@ mod tests {
         std::fs::write(ws.dir.join("config.toml"), "").unwrap();
         let home = t.path().to_str().unwrap();
         let args = a(&["--home", home, "--workspace", "w"]);
+        // `specs/098` §20.11 F2: a WebFetch of a rejected host is denied before any workspace is looked for; any other passes.
+        let fetch = |url: &str| format!("{{\"session_id\": \"s1\", \"cwd\": \"/nonexistent-delphi-cwd\", \"hook_event_name\": \"PreToolUse\", \"tool_name\": \"WebFetch\", \"tool_input\": {{\"url\": \"{url}\", \"prompt\": \"p\"}}}}");
+        {
+            let h = tempfile::tempdir().unwrap();
+            let hargs = vec!["--home".to_string(), h.path().display().to_string()];
+            assert_eq!(hook_output(&hargs, "pre-tool", "claude-code", fetch("https://a.example/").as_bytes()), None, "no list: nothing");
+            std::fs::create_dir_all(h.path().join("operator")).unwrap();
+            std::fs::write(delphi_engine::operator_sources::file(h.path()), "[[source]]\nhost = \"a.example\"\nreuse = \"full\"\nblock = true\n").unwrap();
+            let out: serde_json::Value = serde_json::from_str(&hook_output(&hargs, "pre-tool", "claude-code", fetch("https://www.a.example/p").as_bytes()).expect("denied")).unwrap();
+            assert_eq!((out["hookSpecificOutput"]["hookEventName"].as_str(), out["hookSpecificOutput"]["permissionDecision"].as_str()), (Some("PreToolUse"), Some("deny")), "{out}");
+            assert!(out["hookSpecificOutput"]["permissionDecisionReason"].as_str().unwrap().contains("delphi sources unblock a.example"), "{out}");
+            assert_eq!(hook_output(&hargs, "pre-tool", "claude-code", fetch("https://b.example/").as_bytes()), None, "another host passes untouched");
+            assert_eq!(hook_output(&hargs, "pre-tool", "copilot", fetch("https://a.example/").as_bytes()), None, "only Claude Code's hook decides");
+            std::fs::write(delphi_engine::operator_sources::file(h.path()), "[[source]\nnot toml").unwrap();
+            assert!(hook_output(&hargs, "pre-tool", "claude-code", fetch("https://b.example/").as_bytes()).is_some_and(|o| o.contains("\"deny\"")), "OD-7: a broken list denies every WebFetch");
+        }
         let bash = |cmd: &str| format!("{{\"session_id\": \"s1\", \"cwd\": \"{home}\", \"hook_event_name\": \"PreToolUse\", \"tool_name\": \"Bash\", \"tool_input\": {{\"command\": \"{cmd}\"}}}}");
         let out = hook_output(&args, "pre-tool", "claude-code", bash("git commit -m x").as_bytes()).expect("the section");
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
