@@ -446,6 +446,10 @@ fn raise_decision(ctx: &mut ToolCtx, args: &Value) -> ToolResult {
         Ok(r) if r.kind == "source" => {
             return ToolResult::err("a source card is raised by Delphi itself from what research runs kept, never by an agent: name the host in your report or a staged note, and the operator decides");
         }
+        // `specs/098` §20.10 D1b: which pages may be fetched is offered by the daemon from what a run could not reach, never by an agent.
+        Ok(r) if r.kind == "fetch_request" => {
+            return ToolResult::err("a fetch_request card is raised by Delphi itself from the pages a research run could not reach, never by an agent: name the page in your report, and the operator decides");
+        }
         Ok(_) => {}
     }
     ctx.events.push(("decision.raised".into(), args.clone()));
@@ -1971,6 +1975,14 @@ mod tests {
         // Only a skill's own file takes the suffix; the guard still decides what is readable.
         assert!(skill_section_path("specs/001.md#3").is_none() && skill_section_path("skills/custom/x/SKILL.md#A").is_none());
         assert!(run_tool(&mut f, "read_file", json!({"path": "skills/../../etc/SKILL.md#A"})).is_error);
+    }
+
+    /// `specs/098` §20.10 D1b: which pages may be fetched is offered by the daemon, never raised by an agent.
+    #[test]
+    fn an_agent_cannot_raise_a_fetch_request_card() {
+        let mut f = fx(&[]);
+        let r = run_tool(&mut f, "raise_decision", json!({"kind": "fetch_request", "title": "Fetch these?", "summary": "pages", "choices": [{"id": "approve", "label": "yes"}, {"id": "decline", "label": "no"}], "related": "t"}));
+        assert!(r.is_error && r.content.contains("never by an agent"), "{}", r.content);
     }
 
     #[test]

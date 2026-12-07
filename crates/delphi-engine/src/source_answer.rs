@@ -154,7 +154,8 @@ impl EngineService {
                 "raised": rec.at,
             }));
         }
-        Ok(json!({"cards": out}))
+        // `specs/098` §20.10 D1b: the open `fetch_request` cards, beside the source cards, for the same read.
+        Ok(json!({"cards": out, "fetch_requests": self.fetch_request_cards().await}))
     }
 
     /// `sources.claims {host, cursor?}` (`specs/098` §20.11 F1): the claims of an open source card's exact host, newest first, at

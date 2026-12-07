@@ -479,7 +479,9 @@ mod tests {
     #[test]
     fn only_source_fetches_and_corroboration_read_the_block() {
         let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let allowed = ["operator_sources.rs", "fact_fetch.rs", "library_archive.rs", "library_claims.rs", "service.rs"];
+        // `fetch_request.rs` (`specs/098` §20.10 D1b) chooses which pages a source fetch may be offered for: a rejected host is never put
+        // on the operator's card. It is a source fetch's own step, not infrastructure.
+        let allowed = ["operator_sources.rs", "fact_fetch.rs", "library_archive.rs", "library_claims.rs", "service.rs", "fetch_request.rs"];
         let mut found = Vec::new();
         for e in std::fs::read_dir(&src).unwrap().flatten() {
             let name = e.file_name().to_string_lossy().to_string();

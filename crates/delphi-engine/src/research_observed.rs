@@ -64,6 +64,11 @@ impl Provenance {
     }
 }
 
+/// The label of a URL the operator ticked on a `fetch_request` card (`specs/098` §20.10 D1b): `operator:<card id>`. Such an entry is a
+/// one-shot grant: it is taken out of the set before its one fetch, never written to the run's `research.observed` event, and never
+/// restored, so neither a restart nor a later run can turn it into search provenance or a reusable permission.
+pub const GRANT_PREFIX: &str = "operator:";
+
 /// The URLs a run's searches returned.
 #[derive(Default)]
 pub struct Observed {
@@ -103,12 +108,32 @@ impl Observed {
     }
 
     /// Put back what an earlier run of the same session recorded (`research.observed` events), under its own provenance label. The
-    /// label is shortened and must read like one (`search:...`); anything else is labelled `search:earlier`. The URL must still pass
-    /// [`key`] (https, no credentials), whatever the log said.
+    /// label is shortened and must read like one (`search:...`); an entry whose label does not is dropped, never relabelled, so an
+    /// operator's grant (`operator:...`) or a line nobody can vouch for never becomes search provenance (`specs/098` §20.10 D1b). The
+    /// URL must still pass [`key`] (https, no credentials), whatever the log said.
     pub fn restore(&self, entries: impl IntoIterator<Item = (String, String)>) {
         for (url, via) in entries {
             let label: String = via.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '#' | '_' | '-' | '.')).take(60).collect();
-            self.insert(&url, if label.starts_with("search:") { label } else { "search:earlier".to_string() });
+            if label.starts_with("search:") {
+                self.insert(&url, label);
+            }
+        }
+    }
+
+    /// The operator ticked `url` on the `fetch_request` card `card_id` (`specs/098` §20.10 D1b): it may be fetched once, by this run.
+    pub fn grant(&self, url: &str, card_id: &str) {
+        let card: String = card_id.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')).take(40).collect();
+        self.insert(url, format!("{GRANT_PREFIX}{card}"));
+    }
+
+    /// Take an operator's grant out of the set, before its one fetch: `None` when `url` is not held as a grant.
+    pub fn take_grant(&self, url: &str) -> Option<Provenance> {
+        let k = key(url)?;
+        let mut m = self.inner.lock().unwrap();
+        if m.get(&k).is_some_and(|p| p.label.starts_with(GRANT_PREFIX)) {
+            m.remove(&k)
+        } else {
+            None
         }
     }
 
@@ -136,9 +161,9 @@ impl Observed {
         self.len() == 0
     }
 
-    /// `(url, label)` in a stable order, for the record and the status.
+    /// `(url, label)` in a stable order, for the record and the status. An operator's grant is never in it (`specs/098` §20.10 D1b).
     pub fn snapshot(&self) -> Vec<(String, String)> {
-        self.inner.lock().unwrap().values().map(|p| (p.url.clone(), p.label())).collect()
+        self.inner.lock().unwrap().values().filter(|p| !p.label.starts_with(GRANT_PREFIX)).map(|p| (p.url.clone(), p.label())).collect()
     }
 }
 
@@ -242,7 +267,22 @@ mod tests {
         ]);
         assert_eq!(o.get("https://a.example.com/p").unwrap().label(), "search:brave#2");
         assert!(!o.contains("http://b.example.com/p"), "a log line cannot make an http URL observed");
-        assert_eq!(o.get("https://c.example.com/p").unwrap().label(), "search:earlier", "a label that does not read like one is replaced, never shown");
+        assert!(!o.contains("https://c.example.com/p"), "a label that does not read like one is dropped, never relabelled");
+    }
+
+    #[test]
+    fn an_operators_grant_is_taken_once_never_snapshotted_and_never_restored() {
+        let o = Observed::new();
+        o.observe("brave", 1, "https://a.example.com/p");
+        o.grant("https://b.example.com/q?x=1", "rd_007/../x");
+        assert_eq!(o.get("https://b.example.com/q?x=1").unwrap().label(), "operator:rd_007x");
+        assert_eq!(o.snapshot(), vec![("https://a.example.com/p".to_string(), "search:brave#1".to_string())], "a grant is never recorded");
+        assert!(o.take_grant("https://a.example.com/p").is_none(), "a search result is not a grant");
+        assert!(o.take_grant("https://b.example.com/q?x=1").is_some());
+        assert!(o.take_grant("https://b.example.com/q?x=1").is_none() && !o.contains("https://b.example.com/q?x=1"), "one-shot");
+        let r = Observed::new();
+        r.restore(vec![("https://b.example.com/q".to_string(), "operator:rd_007".to_string())]);
+        assert!(r.is_empty(), "a grant in a log line is never restored, not even as search:earlier");
     }
 
     #[test]
