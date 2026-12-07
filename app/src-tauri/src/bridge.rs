@@ -1274,11 +1274,11 @@ mod tests {
         // Spec 143 §2.8 item 2 adds the four methods of the daemon's `jobs` grant, sent as requests are.
         // Spec 138a §2.3 (C1) adds the two methods of the daemon's `control` grant, sent as requests are, and §2.5 (D1) its other two.
         // Spec 138b K1 adds `sources.cards`, a paired-only read of the daemon's `read` grant, listed in its `SOURCE_READS`; K1b adds
-        // `sources.claims`, the same kind of read (its grant row is #1063).
+        // `sources.claims`, the same kind of read (its grant row is #1063), and K3 `sources.blocked`, another (granted in #1042).
         // Spec 138b P2 adds a private read (a decision's body), two answers, two controls (the Councils) and the `review` grant's one.
         // Spec 138b P4a adds a private read (the export) and a control (the pin).
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 2, 4, 4, 7, 3, 1, 47));
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (27, 1, 4));
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 7, 3, 1, 48));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (28, 1, 4));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is

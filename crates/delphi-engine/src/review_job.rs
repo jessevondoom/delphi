@@ -71,6 +71,141 @@ pub fn cap_diff(diff: &str, max_chars: usize) -> CappedDiff {
     CappedDiff { text, files, dropped }
 }
 
+/// The default of `[forge] pr_read_max_batches` (`specs/135` §20.6 item 3, OQ-A6-2): the most seats one `ask_family` read of a diff runs.
+pub const DEFAULT_PR_READ_BATCHES: usize = 4;
+/// The most `paths` globs a diff read takes (§20.6 item 2).
+pub const MAX_DIFF_PATHS: usize = 20;
+
+/// A diff read across seats (`specs/135` §20.6, slice A6-R1): batches in the diff's order, and what did not fit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchedDiff {
+    pub batches: Vec<DiffBatch>,
+    /// Every file the diff touches, in order.
+    pub files: Vec<String>,
+    /// The files and hunks left out, by name (never their text): what came after the last batch the cap allows.
+    pub cut: Vec<String>,
+}
+
+/// One seat's share of a diff: its text and the parts in it (a file, or a file's run of hunks, named).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiffBatch {
+    pub text: String,
+    pub parts: Vec<String>,
+}
+
+/// A diff split at its `diff --git` lines: (file, text) in order.
+fn file_chunks(diff: &str) -> Vec<(String, String)> {
+    let mut chunks: Vec<(String, String)> = Vec::new();
+    for line in diff.split_inclusive('\n') {
+        if line.starts_with("diff --git ") || chunks.is_empty() {
+            chunks.push((file_of(line.trim_end()), String::new()));
+        }
+        if let Some(last) = chunks.last_mut() {
+            last.1.push_str(line);
+        }
+    }
+    chunks
+}
+
+/// Keep the files of `diff` that match one of `globs` (`*` and `?` within a segment, `**` across segments); none keeps every file.
+pub fn filter_diff(diff: &str, globs: &[String]) -> String {
+    if globs.is_empty() {
+        return diff.to_string();
+    }
+    file_chunks(diff).into_iter().filter(|(f, _)| globs.iter().any(|g| delphi_core::pathguard::glob_match(g, f))).map(|(_, t)| t).collect()
+}
+
+/// A file's text as units no larger than `room` where it can be: its hunks (at `@@` lines), and a hunk over `room` at line boundaries.
+/// The file's header (before the first hunk) is returned apart, to head every piece of the file.
+fn units_of(body: &str, room: usize) -> (String, Vec<String>) {
+    let mut header = String::new();
+    let mut hunks: Vec<String> = Vec::new();
+    for line in body.split_inclusive('\n') {
+        if line.starts_with("@@") {
+            hunks.push(String::new());
+        }
+        match hunks.last_mut() {
+            Some(h) => h.push_str(line),
+            None => header.push_str(line),
+        }
+    }
+    let mut units = Vec::new();
+    for h in hunks {
+        if h.len() <= room {
+            units.push(h);
+            continue;
+        }
+        let mut cur = String::new();
+        for line in h.split_inclusive('\n') {
+            if !cur.is_empty() && cur.len() + line.len() > room {
+                units.push(std::mem::take(&mut cur));
+            }
+            cur.push_str(line);
+        }
+        if !cur.is_empty() {
+            units.push(cur);
+        }
+    }
+    (header, units)
+}
+
+/// Split `diff` into at most `max_batches` batches of at most `batch_bytes` each (§20.6 items 2 and 3): whole files in order while
+/// they fit, a file over `batch_bytes` by its hunks (each piece headed by the file's header and named `<file> (hunks a-b of n)`).
+/// Once a piece no longer fits under the cap, it and every later piece are `cut`, so what is read is always a prefix of the diff.
+/// A single line over `batch_bytes` stays whole in its own batch; the carrier's budget then shortens it and says so (`context_cut`).
+pub fn batch_diff(diff: &str, batch_bytes: usize, max_batches: usize) -> BatchedDiff {
+    let chunks = file_chunks(diff);
+    let files: Vec<String> = chunks.iter().map(|(f, _)| f.clone()).collect();
+    let mut pieces: Vec<(String, String)> = Vec::new();
+    for (f, body) in chunks {
+        if body.len() <= batch_bytes {
+            pieces.push((f, body));
+            continue;
+        }
+        let header_len: usize = body.split_inclusive('\n').take_while(|l| !l.starts_with("@@")).map(str::len).sum();
+        let (header, units) = units_of(&body, batch_bytes.saturating_sub(header_len).max(1));
+        if units.is_empty() {
+            pieces.push((f, body));
+            continue;
+        }
+        let n = units.len();
+        let (mut cur, mut start) = (String::new(), 0usize);
+        for (k, u) in units.iter().enumerate() {
+            if !cur.is_empty() && header.len() + cur.len() + u.len() > batch_bytes {
+                pieces.push((format!("{f} (hunks {}-{k} of {n})", start + 1), format!("{header}{cur}")));
+                cur.clear();
+                start = k;
+            }
+            cur.push_str(u);
+        }
+        pieces.push((format!("{f} (hunks {}-{n} of {n})", start + 1), format!("{header}{cur}")));
+    }
+    let mut batches: Vec<DiffBatch> = Vec::new();
+    let mut cut = Vec::new();
+    for (label, text) in pieces {
+        if !cut.is_empty() {
+            cut.push(label);
+            continue;
+        }
+        let room = batches.len() < max_batches;
+        match batches.last_mut() {
+            Some(b) if b.text.len() + text.len() <= batch_bytes => {
+                b.text.push_str(&text);
+                b.parts.push(label);
+            }
+            _ if room => batches.push(DiffBatch { text, parts: vec![label] }),
+            _ => cut.push(label),
+        }
+    }
+    BatchedDiff { batches, files, cut }
+}
+
+/// The bytes of diff one batch may hold under a carrier budget of `budget` bytes: three quarters of it, the rest left for the fixed
+/// sections (the system text, the brief, the question and the contract), and never under 1,000.
+pub fn batch_bytes(budget: u64) -> usize {
+    ((budget / 4) * 3).max(1_000) as usize
+}
+
 /// The last `n` characters of `s`, marked when cut.
 pub fn tail(s: &str, n: usize) -> String {
     let count = s.chars().count();

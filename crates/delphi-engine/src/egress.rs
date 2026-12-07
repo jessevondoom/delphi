@@ -385,6 +385,7 @@ pub const APP_COMMANDS: [(&str, AppCommand); 34] = [
     ("approvals", AppCommand::NotASink { why: "`approval.list`: the waiting cards, shown in the window on this machine (specs/138a §2.2, §2.4 item 2)" }),
     ("source_cards", AppCommand::NotASink { why: "`sources.cards`: the open source cards (a host, counts and ids), shown in the window on this machine (specs/138b §2.4 K1)" }),
     ("source_claims", AppCommand::NotASink { why: "`sources.claims`: an open source card's claims, a page at a time and marked untrusted, drawn inert in the window on this machine; no URL is fetched and nothing is written (specs/138b §14.2 K1b, specs/098 §20.11 F1)" }),
+    ("sources_blocked", AppCommand::NotASink { why: "`sources.blocked`: the hosts the operator rejected, ASCII, so the window on this machine marks links to them and asks before opening one; nothing is fetched or written (specs/138b §14.2 K3, specs/098-A1 S3)" }),
     ("owed", AppCommand::NotASink { why: "`app.owed_list`: what the operator owes, as kinds, ids, fixed labels, ages and counts, shown in the window on this machine; no body (specs/138b §2.2 P1)" }),
     ("private_read", AppCommand::NotASink { why: "`history.view` or `app.notes_get`: the operator's own private records, shown in the window on this machine to a key holding `private`; no export, copy, pin or save (specs/138b §2.2 P1)" }),
     ("answer", AppCommand::NotASink { why: "answers a card on the daemon of this machine: the card's ids, the answer, a typed reason, and for a source card its mission and a kind from a closed list only (specs/138a §2.2, specs/138b K1)" }),
@@ -402,6 +403,7 @@ pub const APP_COMMANDS: [(&str, AppCommand); 34] = [
     ("print_page", AppCommand::Sink { sink: Sink::PageExport, asks: "page_gate(" }),
     ("reveal", AppCommand::NotASink { why: "shows a workspace file in the Finder; copies and sends nothing" }),
     ("open_file", AppCommand::NotASink { why: "opens a workspace file in the system's viewer on this machine; copies and sends nothing" }),
+    ("open_ask", AppCommand::NotASink { why: "a one-time confirmation token for one web address, kept in the app's memory and handed to the window that draws the question before opening a link to a rejected host; sends nothing (specs/138b §14.2 K3)" }),
     ("open_url", AppCommand::NotASink { why: "opens a web address in the browser: a web query, not a sink (ruling 2)" }),
 ];
 
@@ -571,10 +573,17 @@ mod tests {
     /// remembered and the rule of `specs/098` §7.5 item 7a never took effect. Both now go through `LiveWeb::provider_search`, which holds
     /// the only provider search in the file and the only `remember`. The intent is unchanged and stated more tightly: results are
     /// remembered in exactly the places that run a real search, which is one place, and no real search runs without remembering.
+    ///
+    /// Changed on purpose by `specs/098` §20.10 D1b (slice A1-S6a): the operator's ticks on a `fetch_request` card add one-shot grants
+    /// (`observed.grant`) to the set of the continuation the approval starts, in one place: `queue_run`, from the run's `Resume`, which
+    /// only `resolve_fetch_card` fills, with the URLs of the card's own snapshot that the operator ticked. A grant is the operator's
+    /// keystroke, not entry text; it is never recorded or restored (`research_observed` tests), and no other caller may add one.
     #[test]
     fn only_the_daemons_own_search_adds_to_the_observed_set() {
         let re = |p: &str| regex::Regex::new(p).unwrap();
         let (observe, restore, new_set, remember) = (re(r"observed\s*\.\s*observe\("), re(r"observed\s*\.\s*restore\("), re(r"Observed::new\("), re(r"\bself\s*\.\s*remember\("));
+        let grant = re(r"observed\s*\.\s*grant\(");
+        let mut grants: std::collections::BTreeMap<String, usize> = Default::default();
         let mut seen: std::collections::BTreeMap<String, (usize, usize, usize, usize)> = Default::default();
         for (rel, src) in crate_sources() {
             if rel.ends_with("research_observed.rs") {
@@ -582,10 +591,15 @@ mod tests {
             }
             let code: String = production(&src).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
             let counts = (observe.find_iter(&code).count(), restore.find_iter(&code).count(), new_set.find_iter(&code).count(), remember.find_iter(&code).count());
+            let g = grant.find_iter(&code).count();
+            if g > 0 {
+                grants.insert(rel.clone(), g);
+            }
             if counts != (0, 0, 0, 0) {
                 seen.insert(rel, counts);
             }
         }
+        assert_eq!(grants, [("delphi-engine/src/service.rs".to_string(), 1)].into_iter().collect(), "an operator's grant is added in `queue_run` only");
         let want: std::collections::BTreeMap<String, (usize, usize, usize, usize)> = [
             // the provider search: one `observe` in `remember`, which is called once, in `provider_search`, after the provider answered; one set per `LiveWeb`
             ("delphi-engine/src/research_host.rs".to_string(), (1, 0, 1, 1)),

@@ -508,3 +508,67 @@ fn ac14_nothing_outside_the_copy_is_read() {
     assert_eq!(ctx.report["excerpts"], 0, "{}", ctx.report);
     assert!(ctx.brief.contains("(nothing found)"));
 }
+
+/// Spec 135 AC-A6-5: a 2,000-line diff under a 20,000-byte test budget is split into batches each within the budget; every file is
+/// in a batch or in `cut`; a file over the batch size is split by hunks; the batches' files, in order, equal the diff's.
+#[test]
+fn ac_a6_5_a_long_diff_is_batched_by_whole_files_and_a_large_file_by_hunks() {
+    let mut d = String::new();
+    for i in 0..30 {
+        d.push_str(&format!("diff --git a/src/f{i}.rs b/src/f{i}.rs\n--- a/src/f{i}.rs\n+++ b/src/f{i}.rs\n@@ -1 +1,40 @@\n{}", format!("+line of file {i}\n").repeat(40)));
+    }
+    // One file of 30 hunks, about 24 KB: over the batch size alone.
+    d.push_str("diff --git a/src/big.rs b/src/big.rs\n--- a/src/big.rs\n+++ b/src/big.rs\n");
+    for h in 0..30 {
+        d.push_str(&format!("@@ -{0},10 +{0},10 @@\n{1}", h * 20 + 1, format!("+a long line of the big file, hunk {h}\n").repeat(20)));
+    }
+    let lines = d.lines().count();
+    assert!((1_900..=2_100).contains(&lines), "{lines}");
+    let b = batch_diff(&d, 20_000, 100);
+    assert!(b.cut.is_empty());
+    assert!(b.batches.iter().all(|x| x.text.len() <= 20_000), "each batch is within the budget");
+    let whole: Vec<&String> = b.batches.iter().flat_map(|x| x.parts.iter()).filter(|p| !p.contains(" (hunks ")).collect();
+    assert_eq!(whole.len(), 30, "the small files go whole");
+    let big: Vec<&String> = b.batches.iter().flat_map(|x| x.parts.iter()).filter(|p| p.starts_with("src/big.rs (hunks ")).collect();
+    assert!(big.len() >= 2 && big.first().unwrap().starts_with("src/big.rs (hunks 1-") && big.last().unwrap().ends_with(" of 30)"), "{big:?}");
+    // In order: the parts' files, run together, are the diff's files; each hunk is in exactly one batch.
+    let mut order: Vec<String> = Vec::new();
+    for p in b.batches.iter().flat_map(|x| x.parts.iter()) {
+        let f = p.split(" (hunks ").next().unwrap().to_string();
+        if order.last() != Some(&f) {
+            order.push(f);
+        }
+    }
+    assert_eq!(order, b.files);
+    let joined: String = b.batches.iter().map(|x| x.text.as_str()).collect();
+    for h in 0..30 {
+        assert_eq!(joined.matches(&format!("@@ -{},10 ", h * 20 + 1)).count(), 1, "hunk {h} is in exactly one batch");
+    }
+    assert_eq!(joined.matches("+line of file 7\n").count(), 40);
+}
+
+/// Spec 135 AC-A6-6 (the pure half): with the cap at 2 and a diff needing 3, the third batch's files are in `cut`, by name, and
+/// what is read is a prefix of the diff.
+#[test]
+fn ac_a6_6_past_the_cap_the_rest_is_cut_by_name() {
+    let d = diff_of(&[("a.rs", 290), ("b.rs", 290), ("c.rs", 290), ("d.rs", 1)]);
+    let all = batch_diff(&d, 1_000, 10);
+    assert_eq!(all.batches.len(), 3, "{:?}", all.batches.iter().map(|b| &b.parts).collect::<Vec<_>>());
+    let two = batch_diff(&d, 1_000, 2);
+    assert_eq!(two.batches.len(), 2);
+    assert_eq!(two.batches.iter().flat_map(|b| b.parts.clone()).collect::<Vec<_>>(), vec!["a.rs", "b.rs"]);
+    assert_eq!(two.cut, vec!["c.rs", "d.rs"], "d.rs would fit, but nothing after a cut is read");
+    assert!(!two.batches.iter().any(|b| b.text.contains("c.rs")));
+    assert_eq!(batch_diff("", 1_000, 4).batches.len(), 0);
+}
+
+#[test]
+fn paths_filter_the_files_of_a_diff() {
+    let d = diff_of(&[("src/a.rs", 1), ("docs/b.md", 1), ("src/deep/c.rs", 1)]);
+    let kept = filter_diff(&d, &["src/**/*.rs".to_string()]);
+    assert_eq!(cap_diff(&kept, usize::MAX).files, vec!["src/a.rs", "src/deep/c.rs"]);
+    assert_eq!(filter_diff(&d, &[]), d);
+    assert!(filter_diff(&d, &["nothing/*".to_string()]).is_empty());
+    assert_eq!(batch_bytes(150_000), 112_500);
+    assert_eq!(batch_bytes(100), 1_000);
+}

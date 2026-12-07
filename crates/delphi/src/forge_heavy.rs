@@ -18,6 +18,9 @@ pub const DEFAULT_PAUSE_LOAD: f64 = 20.0;
 pub const DEFAULT_EXPECT_MIN: u32 = 30;
 pub const MAX_EXPECT_MIN: u32 = 240;
 pub const WHAT_MAX: usize = 80;
+/// The impact tiers of spec 135 §20.2 item 1, highest first: 1 a P0/P1 fix, 2 unblocks the operator, 3 unblocks another slice,
+/// 4 fixes a measured problem, 5 new capability.
+pub const TIERS: std::ops::RangeInclusive<u8> = 1..=5;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
@@ -32,6 +35,9 @@ pub struct Entry {
     pub started: String,
     pub expect_min: u32,
     pub until: String,
+    /// The impact tier the session gave its work (§20.5, agent text about its own work): shown and sorted by, never read to decide.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tier: Option<u8>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -231,6 +237,8 @@ pub struct StartReq<'a> {
     pub json: bool,
     pub thresholds: Thresholds,
     pub now: i64,
+    /// `--tier`: 1 to 5 (§20.5); anything else is refused, exit 2, before the register is read.
+    pub tier: Option<u8>,
 }
 
 fn fmt_time(s: i64) -> String {
@@ -254,6 +262,9 @@ pub fn start(r: &StartReq, m: &dyn Machine) -> Out {
     }
     if r.expect_min == 0 || r.expect_min > MAX_EXPECT_MIN {
         return Out { code: 2, out: String::new(), err: format!("delphi forge heavy start: --expect is at most {} min (4h)", MAX_EXPECT_MIN) };
+    }
+    if r.tier.is_some_and(|t| !TIERS.contains(&t)) {
+        return Out { code: 2, out: String::new(), err: "delphi forge heavy start: --tier is 1 to 5 (spec 135 §20.2: 1 a P0/P1 fix ... 5 new capability)".into() };
     }
     // Whose PID (§19.4 item 2): the heavy process itself, or the session's own long-lived process.
     let (pid, pid_start) = match r.pid {
@@ -302,6 +313,7 @@ pub fn start(r: &StartReq, m: &dyn Machine) -> Out {
             started: fmt_time(r.now),
             expect_min: r.expect_min,
             until: fmt_time(r.now + 2 * 60 * r.expect_min as i64),
+            tier: r.tier,
         };
         f.entries.push(e.clone());
         Ok((Ok(e), true))

@@ -129,6 +129,7 @@ impl LiveWeb {
         // Tests only: a canned page stands in for the network, after the list, the observed-set test and the caps have run.
         #[cfg(test)]
         if let Some(answer) = canned::serve(url) {
+            canned::FOLLOWED.lock().unwrap().push((url.to_string(), follow));
             return answer;
         }
         let mut policy = crate::fact_fetch::FetchPolicy::default();
@@ -179,7 +180,21 @@ impl LiveWeb {
     /// a size cap, text only, and the cloaking check), inside the per-host and per-run caps. A page that shows the daemon something
     /// other than it shows a browser is refused. Nothing a page says becomes a URL to fetch.
     fn fetch_offlist(&self, url: &str) -> Result<crate::fact_fetch::Snapshot, String> {
+        // `specs/098` §20.10 D1b: a URL the operator ticked is a one-shot grant. It is taken out of the set before its one request, so a
+        // failed fetch is not retried and nothing can ask for it again; it is outside the wider fetch's caps (the card holds at most 10),
+        // and no redirect is followed, not even on the same origin: a redirect could reach a target the operator did not approve.
+        if let Some(granted) = self.observed.take_grant(url) {
+            let snap = self.snapshot(&granted.url, false).map_err(|e| e.to_string())?;
+            if snap.cloaked {
+                return Err("cloaked".to_string());
+            }
+            return Ok(snap);
+        }
         let prov = self.observed.get(url).ok_or_else(|| "not_observed".to_string())?;
+        // An org bundle's block holds in the daemon's own fetch (`specs/098` §20.10 D2); the operator's is checked live by the fetcher.
+        if self.list.blocks(&crate::research_run::host_of(&prov.url)) {
+            return Err("rejected".to_string());
+        }
         self.allowance.take(&prov.url).map_err(|w| w.to_string())?;
         // A host the operator trusted by triage is reached only at the address the search returned: a redirect is not an
         // observation (`specs/098` §20.9 P1 1), so not even one on the same origin is followed.
@@ -201,6 +216,9 @@ pub(crate) mod canned {
     /// Every address a canned page was served for, once per fetch: what a test counts to see that a page is fetched once per run.
     #[cfg(test)]
     pub(crate) static SERVED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    /// Every canned fetch with whether the fetcher was allowed to follow a redirect: what a test reads to see a grant follows none.
+    #[cfg(test)]
+    pub(crate) static FOLLOWED: std::sync::Mutex<Vec<(String, bool)>> = std::sync::Mutex::new(Vec::new());
 
     /// The canned page for `url`, as the fetcher would have answered, and one more entry in [`SERVED`]. A canned text that starts
     /// `REDIRECT ` stands for a redirect to the address after it on another origin, which the daemon's fetcher refuses to follow.
@@ -1122,6 +1140,22 @@ mod tests {
         delphi_adapter::research::search::Found { provider, rows: urls.iter().map(|u| Row { title: "t".into(), url: u.to_string(), snippet: "s".into() }).collect(), passed_over: vec![] }
     }
 
+    // `specs/098` §20.10 D2: an org bundle's block holds in the daemon's own fetch, even for an address a search returned.
+    #[test]
+    fn an_org_block_refuses_an_observed_page_and_an_org_trust_is_reached_only_through_the_observed_set() {
+        let list = TrustedList::parse("", None).unwrap().with_org("acme", "[[host]]\nhost = \"s7-blocked.example\"\nblock = true\n[[host]]\nhost = \"s7-trusted.example\"\nkind = \"journal\"\n").unwrap();
+        let w = LiveWeb::new(Arc::new(delphi_adapter::research::transport::HttpTransport::new().unwrap()), Arc::new(list), vec![], WiderFetch { per_host: 2, per_run: 10 });
+        let (blocked, trusted, unseen) = ("https://www.s7-blocked.example/a", "https://s7-trusted.example/a", "https://s7-trusted.example/other");
+        w.remember(1, &found(delphi_adapter::research::search::Provider::Searxng, &[blocked, trusted]));
+        for u in [blocked, trusted, unseen] {
+            canned(u, "page text");
+        }
+        assert_eq!(w.fetch(blocked).unwrap_err(), "rejected");
+        assert_eq!(canned::served(blocked), 0, "nothing was sent");
+        assert_eq!(w.fetch(trusted).unwrap().text, "page text");
+        assert!(w.fetch(unseen).is_err(), "an org's trust is never reached at a path no search returned");
+    }
+
     #[test]
     fn only_a_url_a_search_returned_is_reachable_and_it_is_fetched_as_given() {
         let w = live(2, 10);
@@ -1301,6 +1335,30 @@ mod tests {
         let unheld = LiveLibrary { held: None, ..LiveLibrary { home: home.path().to_path_buf(), ledger: home.path().join("l.jsonl"), label: "t".into(), retractions: crate::retractions::Policy::off(), held: None, topic: None, project: None, keep: Default::default() } };
         assert!(unheld.capture(&page.url, &page.text, false).await.is_err());
         assert_eq!(canned::served(url), 1);
+    }
+
+    /// `specs/098` §20.10 D1b: a URL the operator ticked is fetched once, with no redirect followed, outside the caps; the grant is gone
+    /// after that one request, even when it failed, and was never in what the run records.
+    #[test]
+    fn an_operators_grant_is_fetched_once_with_no_redirect_and_then_is_gone() {
+        let w = LiveWeb::new(Arc::new(canned::Engine(Vec::new())), Arc::new(TrustedList::default()), vec![canned::engine_spec()], WiderFetch { per_host: 1, per_run: 1 });
+        let (a, b, moved) = ("https://s6-grant.example/a?x=1", "https://s6-grant.example/b", "https://s6-grant.example/moved");
+        canned(a, "the page the operator approved");
+        canned(b, "a second page on the same host, past the per-host cap");
+        canned(moved, "REDIRECT https://s6-grant.example/elsewhere");
+        for u in [a, b, moved] {
+            w.observed.grant(u, "rd_001");
+        }
+        assert!(w.observed.snapshot().is_empty(), "a grant is never in the run's `research.observed` event");
+        assert_eq!(w.fetch(a).unwrap().text, "the page the operator approved");
+        assert_eq!(w.fetch(b).unwrap().text, "a second page on the same host, past the per-host cap", "the caps do not apply to what the operator ticked");
+        assert!(w.fetch(a).is_err(), "the grant was used");
+        assert_eq!(canned::served(a), 1);
+        assert!(w.fetch(moved).is_err());
+        assert!(w.fetch(moved).is_err() && canned::served(moved) == 1, "a failed fetch is not retried");
+        let follows: Vec<bool> = canned::FOLLOWED.lock().unwrap().iter().filter(|(u, _)| u.starts_with("https://s6-grant.example/")).map(|(_, f)| *f).collect();
+        assert!(!follows.is_empty() && follows.iter().all(|f| !f), "no redirect is followed for a grant: {follows:?}");
+        assert_eq!(w.allowance.used(), 0);
     }
 
     /// A trusted page is read through the daemon's fetcher too. A redirect to another listed host is followed one hop at a time, each

@@ -35,7 +35,11 @@ fn claims(fx: &Fx, rows: &[(&str, &str, &str)]) {
 }
 
 fn heavy(fx: &Fx, m: &Fake, what: &str, pid: i32, by: &str) {
-    let r = StartReq { dir: &fx.machine, what, expect_min: 25, pid: Some(pid), by: by.into(), repo: None, force: true, json: false, thresholds: Thresholds::default(), now: NOW - 5 * 60 };
+    heavy_at(fx, m, what, pid, by, None, NOW - 5 * 60);
+}
+
+fn heavy_at(fx: &Fx, m: &Fake, what: &str, pid: i32, by: &str, tier: Option<u8>, at: i64) {
+    let r = StartReq { dir: &fx.machine, what, expect_min: 25, pid: Some(pid), by: by.into(), repo: None, force: true, json: false, thresholds: Thresholds::default(), now: at, tier };
     assert_eq!(start(&r, m).code, 0);
 }
 
@@ -127,4 +131,29 @@ fn ac_a5_10_json_validates_and_a_field_failing_its_pattern_drops_and_counts() {
     *m.load.borrow_mut() = None;
     let v: Value = serde_json::from_str(&run(&fx, &m, true).out).unwrap();
     assert!(schema().is_valid(&v) && v["load"]["verdict"] == "unknown", "{v}");
+}
+
+#[test]
+fn ac_a6_4_status_lists_heavy_work_by_tier_then_start_time_and_json_validates() {
+    let fx = fixture();
+    let m = Fake::new(4.0);
+    for (pid, start) in [(801, 81), (802, 82), (803, 83)] {
+        m.procs.borrow_mut().insert(pid, ProcInfo { ppid: 1, comm: "cargo".into(), start });
+    }
+    heavy_at(&fx, &m, "new capability", 801, "build/c", Some(5), NOW - 9 * 60);
+    heavy_at(&fx, &m, "untiered", 802, "build/d", None, NOW - 10 * 60);
+    heavy_at(&fx, &m, "fix later", 803, "build/b", Some(2), NOW - 3 * 60);
+    heavy_at(&fx, &m, "fix first", 777, "build/a", Some(2), NOW - 7 * 60);
+    let o = run(&fx, &m, false);
+    assert_eq!(o.code, 0, "{}", o.err);
+    let h: Vec<&str> = o.out.lines().filter(|l| l.trim_start().starts_with("h_")).collect();
+    let order: Vec<&str> = h.iter().map(|l| l.rsplit("[agent · ").next().unwrap().trim_end_matches(']')).collect();
+    assert_eq!(order, ["build/a", "build/b", "build/c", "build/d"], "{}", o.out);
+    assert!(h[0].contains(" · tier 2 · pid 777 · ") && h[2].contains(" · tier 5 · pid 801 · "), "{}", o.out);
+    assert!(!h[3].contains(" · tier "), "an entry without a tier prints none: {}", h[3]);
+    let v: Value = serde_json::from_str(&run(&fx, &m, true).out).unwrap();
+    let errs: Vec<String> = schema().iter_errors(&v).map(|e| e.to_string()).collect();
+    assert!(errs.is_empty(), "{errs:?}\n{v}");
+    let tiers: Vec<Value> = v["heavy"].as_array().unwrap().iter().map(|e| e["tier"].clone()).collect();
+    assert_eq!(tiers, [json!(2), json!(2), json!(5), Value::Null]);
 }

@@ -334,6 +334,13 @@ impl SearchLog {
 
     /// The line of a local run (`specs/119` §13.2): `hits` addresses on the trusted list that Delphi already knew for the question, read
     /// with no query sent to anyone. It carries no query text and is not counted as a search; what was read of it is in the flow.
+    /// The pages the operator ticked on a `fetch_request` card (`specs/098` §20.10 D1b): no query, read before the run's searches.
+    pub fn operator_approved(&mut self, hits: usize) -> usize {
+        let mut l = Line::new("operator", Source::Host("operator".into()), Purpose::Declared);
+        l.hits = hits;
+        self.push(l)
+    }
+
     pub fn local(&mut self, hits: usize) -> usize {
         let mut l = Line::new("trusted", Source::Trusted, Purpose::Trusted);
         l.local = true;

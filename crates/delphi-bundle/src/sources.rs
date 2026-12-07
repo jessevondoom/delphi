@@ -121,7 +121,7 @@ pub struct SourceSummary {
 /// The sources of the tree, best effort (a source with an unreadable `meta.json` shows `?`). Nothing is checked here.
 pub fn list(tree: &Tree) -> Vec<SourceSummary> {
     let mut by_id: BTreeMap<String, SourceSummary> = BTreeMap::new();
-    for e in tree.under("sources/") {
+    for e in tree.under("sources/").filter(|e| e.path != delphi_core::source_hosts::ORG_HOSTS_FILE) {
         let Some(id) = e.path.split('/').nth(1) else { continue };
         let s = by_id.entry(id.to_string()).or_insert_with(|| {
             let meta = tree.text(&format!("sources/{}/meta.json", id)).and_then(|t| serde_json::from_str::<Value>(&t).ok());
@@ -150,11 +150,29 @@ pub fn check(tree: &Tree, m: Option<&Manifest>, r: &mut Report) {
     if m.is_some_and(|m| m.sections.get("sources") != Some(&true)) {
         r.fail(7, "sources/", "exists but [sections] sources is not true; declare the section so that its sources are checked");
     }
-    let mut ids: Vec<String> = tree.under("sources/").filter_map(|e| e.path.split('/').nth(1).map(String::from)).collect();
+    // `sources/trusted-hosts.toml` is the org's host list (`specs/098` §20.10 D2), not a source: it is checked on its own.
+    let mut ids: Vec<String> = tree.under("sources/").filter(|e| e.path != delphi_core::source_hosts::ORG_HOSTS_FILE).filter_map(|e| e.path.split('/').nth(1).map(String::from)).collect();
     ids.dedup();
     let public = m.is_some_and(|m| m.distribution == "public");
     for id in &ids {
         check_source(tree, id, public, r);
+    }
+    check_trusted_hosts(tree, r);
+}
+
+/// The org's host list (`specs/098` §20.10 D2): `[[host]]` entries with `host`, `kind` and `block` only, every one observed-only.
+/// Wildcards, public suffixes, shared-hosting suffixes, hosts serving tenants by path and local names fail, under R5's rules.
+pub fn check_trusted_hosts(tree: &Tree, r: &mut Report) {
+    if tree.get(delphi_core::source_hosts::ORG_HOSTS_FILE).is_none() {
+        return;
+    }
+    let Some(text) = tree.text(delphi_core::source_hosts::ORG_HOSTS_FILE) else {
+        return r.fail(7, delphi_core::source_hosts::ORG_HOSTS_FILE, "not readable text");
+    };
+    if let Err(errs) = delphi_core::source_hosts::parse_org_hosts(&text) {
+        for e in errs {
+            r.fail(7, delphi_core::source_hosts::ORG_HOSTS_FILE, e);
+        }
     }
 }
 

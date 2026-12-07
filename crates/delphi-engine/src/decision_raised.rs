@@ -13,7 +13,7 @@ use crate::decision_model::{clean, TITLE_MAX};
 use delphi_core::event::EventEnvelope;
 use serde_json::{json, Value};
 
-pub const KINDS: [&str; 6] = ["spec", "question", "council", "release", "budget", "source"];
+pub const KINDS: [&str; 7] = ["spec", "question", "council", "release", "budget", "source", "fetch_request"];
 /// Roles that may raise one: not a builder, a scout or a bundle agent, so a span that read untrusted content cannot.
 pub const RAISERS: [&str; 3] = ["orchestrator", "architect", "strategist"];
 /// Open raised decisions allowed in one mission.
@@ -135,12 +135,35 @@ pub struct Rec {
 
 /// A `source` card's counts as stored, rebuilt from numbers and the host the card names; nothing else in the stored object is kept.
 fn evidence_of(raise: &Raise, stored: &Value) -> Value {
+    if raise.kind == "fetch_request" {
+        return fetch_evidence(stored);
+    }
     if raise.kind != "source" || !stored.is_object() {
         return Value::Null;
     }
     let n = |k: &str| stored[k].as_u64().unwrap_or(0).min(1_000_000);
     let unicode = stored["host_unicode"].as_str().filter(|u| u.chars().count() <= 253 && !u.chars().any(|c| c.is_control() || c.is_whitespace())).map(|u| json!(u)).unwrap_or(Value::Null);
     json!({"host": raise.related, "host_unicode": unicode, "runs": n("runs"), "pages": n("pages"), "claims": n("claims"), "quotes_found": n("quotes_found"), "contested": n("contested"), "disproved": n("disproved")})
+}
+
+/// A `fetch_request` card's evidence (`specs/098` §20.10 D1b), re-checked as it is read back: the topic, the run, and 1 to 10 items each
+/// at its own index, of type `url`, with bounded strings and only the fixed marks. Anything else is `Null`, so a card whose evidence
+/// does not read like one offers nothing to approve.
+fn fetch_evidence(stored: &Value) -> Value {
+    let s = |v: &Value, max: usize| v.as_str().filter(|t| !t.is_empty() && t.chars().count() <= max && !t.chars().any(|c| c.is_control())).map(String::from);
+    let (Some(topic), Some(run)) = (s(&stored["topic_id"], 120), s(&stored["run_id"], 120)) else { return Value::Null };
+    let Some(raw) = stored["items"].as_array().filter(|a| (1..=crate::service::fetch_request::MAX_ITEMS).contains(&a.len())) else { return Value::Null };
+    let mut items = Vec::new();
+    for (n, i) in raw.iter().enumerate() {
+        let marks = i["marks"].as_array().filter(|m| m.iter().all(|w| w.as_str().is_some_and(|w| crate::service::fetch_request::MARKS.contains(&w))));
+        match (i["index"].as_u64() == Some(n as u64) && i["type"] == "url", s(&i["url"], 2048), s(&i["host"], 253), s(&i["host_unicode"], 253), s(&i["registrable"], 253), marks) {
+            (true, Some(url), Some(host), Some(unicode), Some(reg), Some(marks)) if url.starts_with("https://") => {
+                items.push(json!({"index": n, "type": "url", "url": url, "host": host, "host_unicode": unicode, "registrable": reg, "marks": marks}));
+            }
+            _ => return Value::Null,
+        }
+    }
+    json!({"topic_id": topic, "run_id": run, "influenced_by": "model_and_pages", "items": items})
 }
 
 #[derive(Debug, Clone, PartialEq)]
