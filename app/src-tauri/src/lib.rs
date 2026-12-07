@@ -173,6 +173,16 @@ fn source_cards(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
     bridge.call(Method::SourcesCards, json!({}))
 }
 
+/// `sources.claims {host, cursor?}` (spec 098 §20.11 F1, spec 138b K1b): the claims that cite an open source card's exact host, a page at
+/// a time, marked untrusted; the window draws them inert in a view of their own. A read of the `read` grant, sent only on a connection
+/// that proved a paired key, with the host and the cursor checked for shape first (`bridge::claims_params`). No bound act, no nonce; it
+/// writes nothing, and no `source_url` is fetched.
+#[tauri::command(async)]
+fn source_claims(bridge: State<'_, Arc<Bridge>>, host: String, cursor: Option<String>) -> Result<Value, String> {
+    let params = bridge::claims_params(&host, cursor.as_deref())?;
+    bridge.call(Method::SourcesClaims, params)
+}
+
 /// The nonce for an item when the window draws it (spec 138b §2.5 H2 item 1). The main window only.
 #[tauri::command(async)]
 fn nonce(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, item: Option<Value>) -> Result<String, String> {
@@ -513,10 +523,24 @@ fn open_url(url: String) -> Result<(), String> {
     handed_over(system_open(std::ffi::OsStr::new(&url)), "the address")
 }
 
-/// `http://` or `https://` followed by a host, with no space, control character or quote anywhere.
+/// `http://` or `https://` followed by a host, with no space, control character or quote anywhere. The authority is a host alone,
+/// starting with a letter or digit, with a port of at most 65535 and no userinfo (red-team read of #1069, P1: `https://trusted.gov@evil.example`
+/// must not pass for `trusted.gov`, and an address with no host is not opened).
 pub fn web_address(url: &str) -> bool {
     let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"));
-    url.len() <= 2048 && rest.is_some_and(|r| r.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())) && !url.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '`' | '\\' | '<' | '>'))
+    let plain = url.len() <= 2048 && !url.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\'' | '`' | '\\' | '<' | '>'));
+    plain && rest.is_some_and(|r| host_alone(r.split(['/', '?', '#']).next().unwrap_or("")))
+}
+
+/// An authority that is a host and at most a port: no `@`, a host that starts with an ASCII letter or digit and holds only letters,
+/// digits, `.` and `-`, and a port of one to five digits, at most 65535.
+fn host_alone(authority: &str) -> bool {
+    let (host, port) = match authority.split_once(':') {
+        Some((h, p)) => (h, Some(p)),
+        None => (authority, None),
+    };
+    let port_ok = port.is_none_or(|p| (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u32>().is_ok_and(|n| n <= 65535));
+    port_ok && host.chars().next().is_some_and(|c| c.is_ascii_alphanumeric()) && host.chars().all(|c| c.is_alphanumeric() || c == '.' || c == '-')
 }
 
 /// Spec 138b H1 (AC-16): whether the window may go to `url`. Only the app's own origin: `tauri://localhost`, on Windows and
@@ -595,7 +619,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, owed, private_read, decision, answer, decide, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, owed, private_read, decision, answer, decide, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }
@@ -688,6 +712,13 @@ mod tests {
     fn only_a_plain_web_address_is_handed_to_the_browser() {
         for ok in ["https://example.com", "http://example.com/a/b?c=d#e", "https://127.0.0.1:8080/x"] {
             assert!(web_address(ok), "{ok}");
+        }
+        // Red-team read of #1069 (P1): userinfo, a bad port and an empty host are refused; an `@` in the path is not userinfo.
+        for ok in ["https://medium.com/@someone", "https://example.com:443/", "https://münchen.example/x"] {
+            assert!(web_address(ok), "{ok}");
+        }
+        for bad in ["https://trusted.gov@evil.example/x", "https://user:pw@example.com", "https://@example.com", "https://example.com:99999/", "https://example.com:x/", "https://example.com:/", "https://:80/", "https://example.com:80:80/", "https://exa_mple.com/", "https://[::1]/"] {
+            assert!(!web_address(bad), "{bad}");
         }
         for bad in ["file:///etc/hosts", "javascript:alert(1)", "https://", "https:// example.com", "-a https://example.com", "https://-flag", "ftp://example.com", "https://example.com/\n", "https://exa\"mple.com", "/Applications/Calculator.app", ""] {
             assert!(!web_address(bad), "{bad}");
