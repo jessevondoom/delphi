@@ -20,6 +20,7 @@ pub mod findings;
 pub mod library;
 pub mod citable_text;
 pub mod held_text;
+pub mod export;
 pub mod library_acquire_run;
 pub mod fact_intake;
 pub mod fact_judge;

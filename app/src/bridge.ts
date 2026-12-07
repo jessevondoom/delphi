@@ -4,7 +4,7 @@
 import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
-import type { AnswerArg, DecideArg, NonceItem, SourceAnswerArg } from './card.ts';
+import type { AnswerArg, DecideArg, ExportArg, NonceItem, PinArg, SourceAnswerArg } from './card.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkspaceList } from './workspaces.ts';
@@ -81,6 +81,17 @@ export interface Bridge {
    * show otherwise. Called from the decision card alone (`screens/Decision.tsx`; `test/call-sites.test.ts`).
    */
   decide(arg: DecideArg): Promise<unknown>;
+  /**
+   * Export the latest session or the whole mission (spec 138b §2.2 P4a item 1, `app.export` under `private`): the daemon builds the
+   * Markdown, and the bridge writes it, unchanged, into Downloads under a name of its own and says where. Called from the export buttons
+   * alone (`screens/Pin.tsx`; `test/call-sites.test.ts`).
+   */
+  exportMission(arg: ExportArg): Promise<string>;
+  /**
+   * Pin a finished reply or a document to the mission notebook (spec 138b §2.2 P4a item 2, `app.notes_pin` under `control`), bound by
+   * the daemon's hash of what was drawn, with its nonce. Called from the pin buttons alone (`screens/Pin.tsx`).
+   */
+  pin(arg: PinArg): Promise<unknown>;
   /**
    * A nonce for an item the window drew or a form it opened (spec 138b §2.5 H2): every bound act carries one, issued at least 500 ms
    * before. The bridge keeps it in memory, checks it on the act and takes it out before the daemon is asked. `guardRearm` voids the
@@ -268,6 +279,8 @@ export async function fixtureBridge(): Promise<Bridge> {
     answer: async () => { throw new Error('sample data: there is no daemon to answer'); },
     decision: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },
     decide: async () => { throw new Error('sample data: there is no daemon to answer'); },
+    exportMission: async () => { throw new Error('sample data: there is no daemon to export from'); },
+    pin: async () => { throw new Error('sample data: there is no daemon to pin to'); },
     // Sample data owes nothing beyond its cards, and holds no private records.
     owed: async () => ({ mission_id: sim.state.mission_id, items: [] }),
     privy: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },

@@ -22,6 +22,7 @@ import { Cards } from '../src/screens/Start.tsx';
 import { OwedList, Work } from '../src/screens/Work.tsx';
 import { HistoryBody, type HistoryView } from '../src/screens/History.tsx';
 import { NotesBody, type NoteEntry } from '../src/screens/Notes.tsx';
+import { DocPin, ExportButtons, ReplyPin, ReplyText } from '../src/screens/Pin.tsx';
 import { owedRows } from '../src/owed.ts';
 import { StopElsewhereView, Workspaces, stopRefusal } from '../src/screens/Workspaces.tsx';
 import type { Envelope, OState } from '../src/types.ts';
@@ -62,7 +63,7 @@ const conn = { connected: true, detail: `attached\n${HOSTILE}`, paired: 'mac', g
 const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/Card.tsx': 'drawn', 'screens/Work.tsx': 'drawn', 'screens/Activity.tsx': 'drawn', 'screens/Council.tsx': 'drawn',
   'screens/Encyclopedia.tsx': 'drawn', 'DocView.tsx': 'drawn', 'screens/Memory.tsx': 'drawn', 'Rich.tsx': 'drawn',
-  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn',
+  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn',
   'screens/Settings.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
   'EncyParts.tsx': 'reads', 'Jobs.tsx': 'reads', 'App.tsx': 'reads',
@@ -105,8 +106,9 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
-  // hands back the daemon's `{ok}` only, never drawn.
-  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'answer', 'decision', 'decide', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace', 'stopElsewhere'];
+  // hands back the daemon's `{ok}` only, never drawn. `exportMission` (138b P4a) hands back the path the bridge wrote, which it built
+  // from the mission's checked id and the time, drawn inert; `pin` the daemon's `{pinned}`, never drawn.
+  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace', 'stopElsewhere'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -244,6 +246,22 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   const hostileDecision = { kind: 'app', decision: async () => { throw new Error(`no\n${HOSTILE}`); } } as unknown as Bridge;
   assertInert(draw(createElement(DecisionCard, { bridge: hostileDecision, conn: { ...conn, detail: `x\n${HOSTILE}` }, id: 'raised:rd_001', mission: 'm-tides', onClose: () => {} })), 'the decision card without private', false);
   assertInert(draw(createElement(DecisionCard, { bridge: hostileDecision, conn: { ...conn, grants: ['read', 'answer', 'private'], methods: ['decision.get'], paired: `app-0a1b2c${HOSTILE}` }, id: 'raised:rd_001', mission: 'm-tides', onClose: () => {} })), 'the decision card reading', false);
+  // Spec 138b P4a: the export buttons without `private` and with it, a reply drawn whole for its pin, its pin closed, and a document's pin;
+  // every label is the app's own, and the hostile fixture in a reply, a key name or a path is drawn inert.
+  const pinConn = { ...conn, paired: `app-0a1b2c${HOSTILE}`, grants: ['read', 'control', 'private'], methods: ['export', 'notes.pin'] };
+  const pinBridge = { kind: 'app' } as unknown as Bridge;
+  assertInert(draw(createElement(ExportButtons, { bridge: pinBridge, conn: { ...conn, paired: `app-0a1b2c${HOSTILE}`, methods: ['export'] }, mission: 'm-tides' })), 'the export buttons without private', false);
+  const exportHtml = draw(createElement(ExportButtons, { bridge: pinBridge, conn: pinConn, mission: 'm-tides' }));
+  assertInert(exportHtml, 'the export buttons', false);
+  assert.deepEqual([...exportHtml.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ['Export session', 'Export mission']);
+  assertInert(draw(createElement(ReplyText, { output: `${HOSTILE}\n${'😀'.repeat(3000)}`, hash: H })), 'a reply drawn whole for its pin');
+  assert.ok(draw(createElement(ReplyText, { output: `start ${'x'.repeat(5990)} end`, hash: H })).includes(' end'), 'nothing of a reply is cut');
+  const closed = draw(createElement(ReplyPin, { bridge: pinBridge, conn: pinConn, mission: 'm-tides', task: 't_0001', output: HOSTILE, hash: H }));
+  assertInert(closed, 'a reply pin, closed', false);
+  assert.deepEqual([...closed.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ['Show the reply']);
+  const docPin = draw(createElement(DocPin, { bridge: pinBridge, conn: pinConn, mission: 'm-tides', path: `kb/${HOSTILE}`, hash: H }));
+  assertInert(docPin, 'a document pin', false);
+  assert.deepEqual([...docPin.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ['Pin to the notebook']);
   // The card's frame as it stands after a read that failed with a hostile daemon's words, and with hostile words in place of the body.
   const frame = { cannot: '', outcome: null, note: '', armed: false, onNote: () => {}, onChoose: () => {}, onClose: () => {} };
   assertInert(draw(createElement(DecisionFrame, { ...frame, words: '', readError: `the daemon refused (-32602): ${HOSTILE}`, d: null })), 'the decision card after a hostile refusal');

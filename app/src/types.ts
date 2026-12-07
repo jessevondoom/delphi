@@ -40,7 +40,8 @@ export type Node = {
   endpoint?: string; model?: string; pool_slot?: string; label?: string; started_ms: number; ended_ms: number | null; after: string[];
 };
 /** `started_ms`, `ended_ms` and `tokens` come from a daemon with spec 138a L1's fields; an older one leaves them out. */
-export type Task = { id: string; flow: string; prompt: string; status: string; output?: string; session?: string; tokens?: Tokens; started_ms?: number; ended_ms?: number | null };
+/** `output_blake3`: the daemon's hash of `output` as sent, what a pin of the reply is bound to (spec 138b P4a); absent from an older daemon. */
+export type Task = { id: string; flow: string; prompt: string; status: string; output?: string; output_blake3?: string; session?: string; tokens?: Tokens; started_ms?: number; ended_ms?: number | null };
 export type Change = { session: string; at_ms: number; role: string; task: string; summary: string; files: string[] };
 export type Council = {
   task_id: string; proposition: string; seats: { role: string; family: string }[]; homogeneous: boolean; phase: string;

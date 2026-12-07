@@ -34,7 +34,8 @@ count = 1
 class = "probe"
 
 # `lib.rs`: three hand-offs to the system opener, each started by the operator's click in the window.
-#   `export_page`  `/usr/bin/open -R <file>` shows the export the app just wrote under `<home>/app/exports/` in the Finder.
+#   `show_written` `/usr/bin/open -R <file>` shows an export the app just wrote in the Finder: a page's under `<home>/app/exports/`
+#                  (`export_page`), or a mission's in Downloads (`export_mission`, spec 138b P4a).
 #   `reveal`       `/usr/bin/open -R <file>` shows a file inside the workspace or a registered project in the Finder (spec 111
 #                  section 2 item 6); elsewhere its folder goes through `system_open`.
 #   `system_open`  `/usr/bin/open <target>` or `xdg-open <target>`: an `http` or `https` address, a file of a kind in

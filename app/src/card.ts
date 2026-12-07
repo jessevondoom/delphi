@@ -107,7 +107,9 @@ export function answerArg(card: Card, decision: Decision, typed: string, nonce?:
 }
 
 /** What a nonce is bound to (spec 138b §2.5 H2 item 1): a drawn item's id and the daemon's content hash, or an opened form. */
-export type NonceItem = { id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; mission?: string } | { form: 'lesson' | 'settings' };
+export type NonceItem =
+  | { id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; mission?: string; /** A document to pin (`doc:pin`, 138b P4a): its pointer, read again with `kb.get`. */ path?: string }
+  | { form: 'lesson' | 'settings' | 'export' | 'pin' };
 export const nonceItem = (card: Card): NonceItem => ({ id: card.approval_id, hash: card.payload_blake3 });
 
 /**
@@ -473,6 +475,13 @@ export function decisionOf(reply: unknown): DecisionView | null {
 
 /** The longest typed note an answer to a raised decision carries (the daemon keeps 400 characters of a note). */
 export const NOTE_MAX = 400;
+
+/** What the window sends for an export (spec 138b P4a): a fixed word and the mission's id, with the export form's nonce. The daemon builds
+ * the Markdown; the bridge names the file and writes it (`src-tauri/src/export.rs`). */
+export type ExportArg = { scope: 'session' | 'mission'; mission?: string; nonce: string };
+/** What the window sends for a pin (spec 138b P4a): a reply by its task id or a document by its pointer, each with the daemon's hash of
+ * what was drawn, and the item's nonce. The bridge checks each field's form (`export::pin_params`). */
+export type PinArg = ({ from: 'reply'; task_id: string } | { from: 'document'; pointer: string }) & { content_blake3: string; mission?: string; nonce: string };
 
 /** What the window sends for a decision's answer; the bridge checks each field's shape (`answer::decision_params`). */
 export type DecideArg = { act: 'resolve' | 'answer' | 'review'; id: string; mission_id: string; choice_id: string; payload_blake3: string; conditions?: string; nonce?: string };

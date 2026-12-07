@@ -13,6 +13,7 @@ pub mod ask;
 pub mod bridge;
 pub mod client;
 pub mod ency;
+pub mod export;
 pub mod key;
 pub mod locate;
 pub mod marks;
@@ -138,6 +139,12 @@ fn read_list(bridge: &Bridge, which: nonce::ListOf, item: &Value) -> Result<Valu
         nonce::ListOf::SourceCards => bridge.call(Method::SourcesCards, json!({})),
         nonce::ListOf::Decision => bridge.decision_read(item["id"].as_str().unwrap_or(""), item["mission"].as_str()),
         nonce::ListOf::Council => bridge.call(Method::ObserveState, json!({})),
+        // Spec 138b P4a: a reply to pin, by its task's `output_blake3`; a document, as `kb.get` serves it (its pointer checked for its form).
+        nonce::ListOf::Reply => bridge.call(Method::ObserveState, json!({})),
+        nonce::ListOf::Doc => {
+            let pointer = export::pointer(&item["path"]).ok_or("that is not a document this app pins")?;
+            bridge.call(Method::KbGet, json!({ "target": export::doc_target(pointer) }))
+        }
     }
 }
 
@@ -164,6 +171,44 @@ fn decide(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: 
         return Err("that is not an answer this app sends, or one of its fields is not of the shape it takes".into());
     };
     bridge.request(method, params)
+}
+
+/// Export the latest session or the whole mission (spec 138b §2.2 P4a item 1): `{scope, mission?, session?}` with the export form's
+/// nonce, spent first. The daemon builds the Markdown (`app.export`, `private`: asked only when the key holds it); the bridge writes the
+/// reply, unchanged, into the operator's Downloads folder (`export::write`: mode `0600`, never over a file or through a link), named from
+/// the mission id the daemon answered for and the time, and shows it in the Finder. Returns where it went. No Markdown, label or file
+/// name comes from the window. The `main` window only.
+#[tauri::command(async)]
+fn export_mission(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, arg: Option<Value>) -> Result<String, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("an export is made from the main window only".into());
+    }
+    let mut arg = arg.unwrap_or(Value::Null);
+    let presented = nonce::strip(&mut arg);
+    nonces.take(presented.as_deref(), &nonce::Bound::Form("export"), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
+    let scope = arg["scope"].as_str().filter(|s| matches!(*s, "session" | "mission")).ok_or("that is not an export this app asks for")?;
+    let reply = bridge.export_read(scope, arg["mission"].as_str(), arg["session"].as_str())?;
+    let (text, mission) = export::reply_parts(&reply)?;
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let stem = export::stem(mission, scope, secs).ok_or("not a file name this app writes")?;
+    let file = export::write(&export::downloads(std::env::var_os("HOME").as_deref())?, &stem, text)?;
+    show_written(&file);
+    Ok(file.to_string_lossy().into_owned())
+}
+
+/// Pin to the mission notebook (spec 138b §2.2 P4a item 2; `app.notes_pin`, `control`, no seat): a finished reply or a document with the
+/// daemon's hash of what was drawn, or typed text, with the item's nonce (or the typed pin's form), spent first against what the
+/// arguments name; then `export::pin_params` builds the daemon's parameters from those fields' forms alone. The `main` window only.
+#[tauri::command(async)]
+fn pin(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, arg: Option<Value>) -> Result<Value, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("a pin is made from the main window only".into());
+    }
+    let mut arg = arg.unwrap_or(Value::Null);
+    let presented = nonce::strip(&mut arg);
+    nonces.take(presented.as_deref(), &export::pin_bound(&arg), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
+    let params = export::pin_params(&arg).ok_or("that is not a pin this app sends, or one of its fields is not of the shape it takes")?;
+    bridge.request(Method::NotesPin, params)
 }
 
 /// `sources.cards` (spec 138b §2.4 K1): the open `source` cards, each with its host, its counts, its mission and the hash an answer is
@@ -453,10 +498,7 @@ fn export_page(bridge: State<'_, Arc<Bridge>>, name: String, text: String, slug:
     let (reply, line) = page_gate(&bridge, &slug, version.as_deref(), confirmed.unwrap_or(false))?;
     let text = sink::exported(&reply, &text, line.as_deref())?;
     let file = marks::export(&home()?, &name, &text)?;
-    // Shown, never opened or run; a system that cannot show it still has the file, and the window says where.
-    if cfg!(target_os = "macos") {
-        let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(&file).status();
-    }
+    show_written(&file);
     Ok(file.to_string_lossy().into_owned())
 }
 
@@ -467,6 +509,14 @@ fn export_page(bridge: State<'_, Arc<Bridge>>, name: String, text: String, slug:
 fn print_page(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, slug: String, version: Option<String>, confirmed: Option<bool>) -> Result<(), String> {
     page_gate(&bridge, &slug, version.as_deref(), confirmed.unwrap_or(false))?;
     window.print().map_err(|e| format!("the print dialog could not be opened: {e}"))
+}
+
+/// Show a file the app just wrote (a page's export, spec 117 §5 item 4; a mission's, spec 138b P4a) in the Finder: shown, never opened or
+/// run. A system that cannot show it still has the file, and the window says where. One process-start site for both.
+fn show_written(file: &std::path::Path) {
+    if cfg!(target_os = "macos") {
+        let _ = std::process::Command::new("/usr/bin/open").arg("-R").arg(file).status();
+    }
 }
 
 fn handed_over(done: std::io::Result<std::process::ExitStatus>, what: &str) -> Result<(), String> {
@@ -595,7 +645,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, owed, private_read, decision, answer, decide, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, owed, private_read, decision, answer, decide, export_mission, pin, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }
