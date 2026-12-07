@@ -243,7 +243,7 @@ test('spec 138b AC-22 the fetch card (K2) draws the fixture inert: hostile addre
   const card = drawn([
     url(0, { url: `https://${lookAlike}/delphi`, host: lookAlike, host_unicode: 'gіthub．com', registrable: lookAlike }),
     url(1, { host_unicode: `github.com ${HOSTILE}` }),
-    { index: 2, type: 'query', query: `"${HOSTILE}" site:pub.example`, provider: 'brave\u202e<img src=x onerror="invoke(1)">' },
+    { index: 2, type: 'query', query: `"${HOSTILE}" site:pub.example`, provider: 'brave' },
   ])[0]!;
   assert.ok(card, 'the card is drawn');
   const props = { card, can: 'answer' as const, outcome: null, sent: null, ticked: [] as number[], armed: true, onTick: () => {}, onAnswer: () => {} };
@@ -254,7 +254,9 @@ test('spec 138b AC-22 the fetch card (K2) draws the fixture inert: hostile addre
   assert.ok(!html.includes('github.com '), 'a spoofed Unicode form is not drawn');
   assert.ok(!html.includes('Reorder a') || html.includes('esc-mark'), 'hidden characters in the query are marks');
   assert.equal(html.split('Reorder').length, 2, 'the title, the summary and the topic are not drawn; the query is, whole');
-  assert.ok(html.includes('brave') && html.includes('&lt;img src=x'), 'the provider is drawn as text');
+  assert.ok(html.includes('brave'), 'the provider is drawn as data');
+  // A provider that is not a name of the daemon's form (markup, a hidden character) makes the card undrawable.
+  assert.deepEqual(drawn([{ index: 0, type: 'query', query: 'x', provider: 'brave\u202e<img src=x onerror="invoke(1)">' }]), []);
   // A refusal carrying the fixture draws the app's words, and one that only contains the daemon's words is not taken for them.
   for (const e of [`${HOSTILE} a research run is going; answer this card again when it ends`, `${HOSTILE}: the bridge refused it and asked the daemon nothing`, `the daemon refused (-32000): ${HOSTILE}`]) {
     const outcome = fetchRefusedOf(new Error(e));

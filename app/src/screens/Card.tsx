@@ -541,10 +541,10 @@ export function FetchRequestBody(p: FetchBodyProps) {
             </label>
             {it.type === 'url' ? (
               <dl className="card-facts">
-                <dt>Site (its registrable domain)</dt>
-                <dd className="mono registrable"><strong><Inert s={it.registrable} host /></strong></dd>
-                <dt>Host, as it would be fetched</dt>
-                <dd className="mono"><Inert s={it.host} host /></dd>
+                {/* Never the domain alone (red-team read of #1076, P1 2): the daemon's list of suffixes is short, so `evil.github.io`
+                    names `github.io` as its site. The whole host is drawn beside it, as large. */}
+                <dt>Site and host (the host is what is fetched)</dt>
+                <dd className="mono registrable">site <strong><Inert s={it.registrable} host /></strong> · host <strong><Inert s={it.host} host /></strong></dd>
                 {it.host_unicode !== null && (
                   <>
                     <dt>Its Unicode form (an internationalized name): every character outside ASCII is marked with its code point</dt>
@@ -558,7 +558,7 @@ export function FetchRequestBody(p: FetchBodyProps) {
               <dl className="card-facts">
                 <dt>The search query, exactly as it would be sent</dt>
                 <dd className="mono"><Inert s={it.query} letters /></dd>
-                <dt>Sent to the search provider</dt>
+                <dt>Search provider (its name, as the daemon gives it)</dt>
                 <dd className="mono"><Inert s={it.provider} letters /></dd>
               </dl>
             )}
@@ -645,11 +645,13 @@ export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onC
   useEffect(() => {
     const q = queue.current;
     if (!actable || !bridge || !card || typeof card !== 'object' || !q) return;
-    const item = fetchNonceItem(card);
+    // Bound to the ticks as they stand: a tick asks again for the new set (red-team read of #1076, P1 1).
+    const item = fetchNonceItem(card, ticked);
     setNonce(null);
-    const ask = () => (issued.current !== card.id ? bridge.nonce(item) : bridge.guardRearm(item).catch(() => bridge.nonce(item)));
+    // Issued is marked when the bridge answers, not when the answer is applied: a tick before the first nonce is applied still re-arms.
+    const ask = () => (issued.current !== card.id ? bridge.nonce(item) : bridge.guardRearm(item).catch(() => bridge.nonce(item))).then((n) => { issued.current = card.id; return n; });
     q.ask(ask, (n) => {
-      if (n) { issued.current = card.id; guard.current?.moved(); }
+      if (n) guard.current?.moved();
       setNonce(n);
       setStale(!n);
     });

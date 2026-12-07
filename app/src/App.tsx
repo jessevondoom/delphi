@@ -114,7 +114,9 @@ export function App() {
       const refetch = () => { void b.state().then((s) => { if (!gone) { setState(s); setReadAt(Date.now()); } }).catch(() => {}); };
       const cardsNow = () => {
         void b.approvals().then((l) => { if (!gone) setCards(cardsOf(l)); }).catch(() => {});
-        void b.sourceCards?.().then((r) => { if (!gone) { setSources(sourceRefsOf(r)); setFetches(fetchRefsOf(r)); } }).catch(() => { if (!gone) { setSources([]); setFetches([]); } });
+        // A reply read for a workspace the window has since left is dropped (red-team read of #1076, P2).
+        const at = chosen.current;
+        void b.sourceCards?.().then((r) => { if (!gone && chosen.current === at) { setSources(sourceRefsOf(r)); setFetches(fetchRefsOf(r)); } }).catch(() => { if (!gone && chosen.current === at) { setSources([]); setFetches([]); } });
       };
       refreshCards.current = cardsNow;
       const needsNow = () => { void b.needs().then((n) => { if (!gone) setNeeds(n); }).catch(() => {}); };
@@ -169,14 +171,16 @@ export function App() {
   // notice (it says `connected` again) fetches the new one. A refusal leaves everything as it was.
   const choose = (hash: string) => {
     if (!bridge) return;
-    const kept = { state, events, info, chosen: chosen.current };
+    const kept = { state, events, info, chosen: chosen.current, sources, fetches };
     chosen.current = hash;
     setChooseError('');
-    setCard(null); setDecision(null); setFetchCard(null); setFetches([]); setOldDaemon(false);
+    // A read queued for the last workspace does not run for the new one.
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    setCard(null); setDecision(null); setFetchCard(null); setSources([]); setFetches([]); setOldDaemon(false);
     setState(null); setEvents([]); setInfo(null);
     bridge.attach(hash).then(
       () => { setSwitcher(false); setList((l) => (l ? { ...l, held: false, current: hash } : l)); },
-      (e: unknown) => { chosen.current = kept.chosen; setState(kept.state); setEvents(kept.events); setInfo(kept.info); setChooseError(refusalWords(e)); },
+      (e: unknown) => { chosen.current = kept.chosen; setState(kept.state); setEvents(kept.events); setInfo(kept.info); setSources(kept.sources); setFetches(kept.fetches); setChooseError(refusalWords(e)); },
     );
   };
 

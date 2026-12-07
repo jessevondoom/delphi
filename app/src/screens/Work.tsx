@@ -200,9 +200,11 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
           {steadyFetches.rows.map((f) => (
             <article key={f.id} className="card work-row" data-gone={steadyFetches.gone.has(f.id) ? 'yes' : undefined}>
               <div className="row">
-                <span>{f.items} {f.items === 1 ? 'item' : 'items'} research proposed, none ticked</span>
+                {f.items === null
+                  ? <span>A card this app could not read: decline it in the console (`delphi chat`, the decisions pane). Nothing is fetched.</span>
+                  : <span>{f.items} {f.items === 1 ? 'item' : 'items'} research proposed, none ticked</span>}
                 <span className="push" />
-                {openFetch && !steadyFetches.gone.has(f.id) && <button type="button" className="btn small" onClick={() => openFetch(f.id)}>Open the card</button>}
+                {openFetch && f.items !== null && !steadyFetches.gone.has(f.id) && <button type="button" className="btn small" onClick={() => openFetch(f.id)}>Open the card</button>}
               </div>
             </article>
           ))}

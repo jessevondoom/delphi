@@ -464,7 +464,10 @@ test('spec 138b AC-15 every item starts unticked and urls and queries are marked
   assert.ok(html.includes('tick at least one item first'));
   // The URL in full and in ASCII, its registrable domain prominent, its marks in words; the app's summary, not the daemon's.
   assert.ok(html.includes('https://www.site1.example/p?q=1#top'));
-  assert.match(html, /<dd class="mono registrable"><strong><span>site0\.example<\/span><\/strong><\/dd>/);
+  // The site and the whole host, side by side and alike in weight: never the registrable domain alone (red-team read of #1076, P1 2).
+  assert.match(html, /<dd class="mono registrable">site <strong><span>site0\.example<\/span><\/strong> · host <strong><span>www\.site0\.example<\/span><\/strong><\/dd>/);
+  const pages = drawFetch(fetchCard({ items: [urlItem(0, { url: 'https://evil.github.io/x', host: 'evil.github.io', host_unicode: 'evil.github.io', registrable: 'github.io' })] }));
+  assert.match(pages, /site <strong><span>github\.io<\/span><\/strong> · host <strong><span>evil\.github\.io<\/span><\/strong>/);
   assert.ok(html.includes(FETCH_MARK_WORDS.query_string) && html.includes(FETCH_MARK_WORDS.fragment));
   assert.ok(html.includes(FETCH_SUMMARY.slice(0, 40)), 'the app\'s own summary');
   assert.ok(!html.includes('PAGE TEXT') && !html.includes('MODEL TITLE'), 'the daemon\'s title and summary are not drawn');
@@ -484,19 +487,19 @@ test('spec 138b AC-15 every item starts unticked and urls and queries are marked
   const idnHtml = drawFetch(idn);
   assert.match(idnHtml, /data-code="U\+00FC"/);
   assert.ok(idnHtml.includes(FETCH_MARK_WORDS.long_path));
-  // The Work view lists it by a count alone.
-  assert.deepEqual(fetchRefsOf({ fetch_requests: [fetchRaw(), fetchRaw({ id: 'bad' })] }), [{ id: 'raised:rd_002', items: 3 }]);
+  // The Work view lists it by a count alone; a card it cannot draw is listed as unreadable, not hidden (red-team read of #1076, P2).
+  assert.deepEqual(fetchRefsOf({ fetch_requests: [fetchRaw(), fetchRaw({ id: 'bad' }), fetchRaw({ id: 'raised:rd_009', items: [] })] }), [{ id: 'raised:rd_002', items: 3 }, { id: 'raised:rd_009', items: null }]);
 });
 
 test('spec 138b AC-15 a query item shows its exact string and its provider inert', () => {
   const q = '"<b>Tide</b>  tables" site:tides.example‮';
-  const c = fetchCard({ items: [{ index: 0, type: 'query', query: q, provider: 'brave​' }] });
+  const c = fetchCard({ items: [{ index: 0, type: 'query', query: q, provider: 'brave' }] });
   const html = drawFetch(c);
   assert.ok(html.includes('The search query, exactly as it would be sent'));
   assert.ok(html.includes('&lt;b&gt;Tide&lt;/b&gt;') && !html.includes('<b>Tide'), 'markup stays text');
   assert.ok(!html.includes('‮') && !html.includes('​'), 'hidden characters are marks');
   assert.match(html, /data-mark/, 'the double space is marked, not shortened');
-  assert.ok(html.includes('Sent to the search provider'));
+  assert.ok(html.includes('Search provider (its name, as the daemon gives it)') && html.includes('brave'));
 });
 
 test('spec 138b AC-15 the answer is ascending indices or decline, built from the ticks; approve with no tick cannot be sent', () => {
@@ -505,7 +508,9 @@ test('spec 138b AC-15 the answer is ascending indices or decline, built from the
   assert.deepEqual(fetchAnswerArg(c, 'approve', [2, 0], 'n'), { approval_id: 'raised:rd_002', mission_id: 'm-research-1', payload_blake3: FH, choice: 'approve', selected: [0, 2], nonce: 'n' });
   assert.equal(fetchAnswerArg(c, 'approve', [0, 7]), null, 'a tick that is not an item');
   assert.deepEqual(fetchAnswerArg(c, 'decline', [1, 2]), { approval_id: 'raised:rd_002', mission_id: 'm-research-1', payload_blake3: FH, choice: 'decline' }, 'a decline sends no ticks');
-  assert.deepEqual(fetchNonceItem(c), { id: 'raised:rd_002', hash: FH });
+  // The nonce is bound to the ticks as they stand, ascending (red-team read of #1076, P1 1).
+  assert.deepEqual(fetchNonceItem(c, [2, 0]), { id: 'raised:rd_002', hash: FH, selected: [0, 2] });
+  assert.deepEqual(fetchNonceItem(c, []), { id: 'raised:rd_002', hash: FH, selected: [] });
   assert.equal(fetchConfirm('approve', [0, 2]), 'Fetch once: 2 items (number 1, 3).');
   // The confirmation is drawn for a committed answer only.
   const done = drawFetch(c, { ticked: [0], sent: { choice: 'approve', selected: [0] }, outcome: fetchOutcomeOf('approve', [0]) });
@@ -524,6 +529,10 @@ test('spec 138b AC-15 the answer is ascending indices or decline, built from the
     { items: [urlItem(0, { registrable: 'other.example' })] },
     { items: [urlItem(0, { marks: ['tracking'] })] },
     { items: [{ index: 0, type: 'file', url: 'file:///etc/passwd' }] },
+    // A provider is a name of the daemon's form, data and never prose (red-team read of #1076, P2).
+    { items: [{ index: 0, type: 'query', query: 'x', provider: 'Brave Search' }] },
+    { items: [{ index: 0, type: 'query', query: 'x', provider: 'brave\u202e' }] },
+    { items: [{ index: 0, type: 'query', query: 'x', provider: 'b'.repeat(65) }] },
     { id: 'rd_002' }, { mission_id: 'M-1' }, { payload_blake3: 'x' },
   ];
   for (const over of bads) assert.deepEqual(fetchRequestsOf({ fetch_requests: [fetchRaw(over)] }), [], JSON.stringify(over).slice(0, 120));
@@ -551,5 +560,12 @@ test('spec 138b AC-15 refusals are matched whole: busy keeps the card open, a ra
   // A workspace switch drops the card, its ticks and its outcome: the view is keyed on the attached workspace and cleared by `choose`.
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   assert.match(app, /<FetchRequestView key=\{`\$\{fetchCard\}:\$\{list\?\.current \?\? ''\}`\}/);
-  assert.match(app, /setCard\(null\); setDecision\(null\); setFetchCard\(null\); setFetches\(\[\]\);/);
+  assert.match(app, /if \(timer\.current\) \{ clearTimeout\(timer\.current\); timer\.current = null; \}\s*setCard\(null\); setDecision\(null\); setFetchCard\(null\); setSources\(\[\]\); setFetches\(\[\]\);/);
+  // A read for a workspace the window has left is dropped, and a failed switch puts back what was listed (red-team read of #1076, P2).
+  assert.match(app, /const at = chosen\.current;\s*void b\.sourceCards\?\.\(\)\.then\(\(r\) => \{ if \(!gone && chosen\.current === at\)/);
+  assert.match(app, /setSources\(kept\.sources\); setFetches\(kept\.fetches\);/);
+  // The nonce is asked for with the ticks, and a tick before the first nonce is applied still re-arms (P1 1).
+  const view = readFileSync(new URL('../src/screens/Card.tsx', import.meta.url), 'utf8');
+  assert.match(view, /const item = fetchNonceItem\(card, ticked\);/);
+  assert.match(view, /\.then\(\(n\) => \{ issued\.current = card\.id; return n; \}\);/);
 });

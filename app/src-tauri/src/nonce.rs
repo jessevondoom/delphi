@@ -36,8 +36,9 @@ pub const FORMS: [&str; 2] = ["lesson", "settings"];
 /// What a nonce is bound to.
 #[derive(Clone, PartialEq, Eq)]
 pub enum Bound {
-    /// An item the daemon sent with its content hash: its id and that hash.
-    Item { id: String, hash: String },
+    /// An item the daemon sent with its content hash: its id and that hash. `sel`: for a `fetch_request` card (spec 138b K2), the
+    /// ticks the nonce was issued for, as [`selection_key`] writes them; `None` for every other item.
+    Item { id: String, hash: String, sel: Option<String> },
     /// A form the operator types into, by its name in [`FORMS`].
     Form(&'static str),
 }
@@ -59,8 +60,82 @@ impl Bound {
         }
         let id = arg["id"].as_str().filter(|s| !s.is_empty() && s.len() <= 96 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-:".contains(&b)))?;
         let hash = arg["hash"].as_str().filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))?;
-        Some(Bound::Item { id: id.into(), hash: hash.into() })
+        // A fetch card's ticks (red-team read of #1076, P1 1): a malformed set is no item at all.
+        let sel = match &arg["selected"] {
+            Value::Null => None,
+            v => Some(selection_key(v)?),
+        };
+        Some(Bound::Item { id: id.into(), hash: hash.into(), sel })
     }
+
+    /// Whether a nonce issued for `issued` allows an act on `self`: the same item and hash, and for a fetch card the same ticks; a
+    /// decline ([`ANY_TICKS`]) is allowed whatever the card's ticks were, since it fetches nothing.
+    fn admits(&self, issued: &Bound) -> bool {
+        match (self, issued) {
+            (Bound::Item { id, hash, sel }, Bound::Item { id: i, hash: h, sel: s }) => {
+                id == i && hash == h && (sel == s || (sel.as_deref() == Some(ANY_TICKS) && s.as_deref().is_some_and(|s| s != ANY_TICKS)))
+            }
+            (a, b) => a == b,
+        }
+    }
+}
+
+/// What a decline of a fetch card is bound to: any ticks, since it sends none and fetches nothing.
+pub const ANY_TICKS: &str = "*";
+
+/// The most items on a `fetch_request` card (the daemon's `fetch_request::MAX_ITEMS`).
+pub const FETCH_MAX: usize = 10;
+
+/// A fetch card's ticks as a key: `0,2,5`, or empty for none. `None` unless a list of at most [`FETCH_MAX`] whole numbers below it,
+/// strictly ascending.
+pub fn selection_key(v: &Value) -> Option<String> {
+    let a = v.as_array().filter(|a| a.len() <= FETCH_MAX)?;
+    let mut out: Vec<u64> = Vec::new();
+    for x in a {
+        let i = x.as_u64().filter(|i| *i < FETCH_MAX as u64)?;
+        if out.last().is_some_and(|l| *l >= i) {
+            return None;
+        }
+        out.push(i);
+    }
+    Some(out.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","))
+}
+
+/// A host as the daemon writes one: lower-case ASCII labels of letters, digits and inner `-`, at most 253 in all, not an IPv4 address.
+fn ascii_host(h: &str) -> bool {
+    !h.is_empty()
+        && h.len() <= 253
+        && h.split('.').all(|l| !l.is_empty() && l.len() <= 63 && !l.starts_with('-') && !l.ends_with('-') && l.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+        && !h.split('.').all(|l| l.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether a `fetch_request` card is one the app draws whole (spec 138b K2; `card.ts`, `fetchCardOf`, checked again here so a nonce
+/// is never issued for a card the window would refuse): 1 to [`FETCH_MAX`] items, each numbered by its place, each a web address (https
+/// in printable ASCII with no quote, backslash, angle bracket, brace, caret or bar, whose authority is its lower-case ASCII host alone;
+/// a registrable domain the host is or ends in at a label; marks from the known list) or a recall query (at most 1,000 characters, a
+/// provider of `[a-z0-9_-]{1,64}`).
+pub fn fetch_card_ok(card: &Value) -> bool {
+    let Some(items) = card["items"].as_array().filter(|a| !a.is_empty() && a.len() <= FETCH_MAX) else { return false };
+    items.iter().enumerate().all(|(i, it)| {
+        if it["index"].as_u64() != Some(i as u64) {
+            return false;
+        }
+        match it["type"].as_str() {
+            Some("url") => {
+                let (Some(url), Some(host), Some(reg)) = (it["url"].as_str(), it["host"].as_str(), it["registrable"].as_str()) else { return false };
+                let printable = url.len() <= 2048 && url.bytes().all(|b| (0x21..=0x7e).contains(&b) && !b"\"'`<>\\^{|}".contains(&b));
+                let authority = url.strip_prefix("https://").map(|r| r.split(['/', '?', '#']).next().unwrap_or(""));
+                let marks = it["marks"].as_array().is_some_and(|m| m.iter().all(|x| x.as_str().is_some_and(|x| ["query_string", "fragment", "long_path"].contains(&x))));
+                printable && authority == Some(host) && ascii_host(host) && ascii_host(reg) && (host == reg || host.ends_with(&format!(".{reg}"))) && marks
+            }
+            Some("query") => {
+                let q = it["query"].as_str().unwrap_or("");
+                let p = it["provider"].as_str().unwrap_or("");
+                !q.is_empty() && q.chars().count() <= 1000 && !p.is_empty() && p.len() <= 64 && p.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
+            }
+            _ => false,
+        }
+    })
 }
 
 struct Issued {
@@ -234,7 +309,7 @@ impl Nonces {
     pub fn take(&self, nonce: Option<&str>, bound: &Bound, now: Instant) -> Result<(), Refused> {
         let key = unhex(nonce.ok_or(Refused::Missing)?).ok_or(Refused::Unknown)?;
         let issued = self.lock().live.remove(&key).ok_or(Refused::Unknown)?;
-        if issued.bound != *bound {
+        if !bound.admits(&issued.bound) {
             return Err(Refused::OtherItem);
         }
         if now >= issued.until {
@@ -290,7 +365,7 @@ pub fn deadline_of(list: &Value, bound: &Bound, now: Instant) -> Result<Option<I
 /// [`deadline_of`] for the list `which` was read from. A decision (`app.decision_get`'s reply) is vouched for when the daemon names that
 /// id with that hash; it carries no timeout.
 pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Instant) -> Result<Option<Instant>, &'static str> {
-    let Bound::Item { id, hash } = bound else { return Ok(None) };
+    let Bound::Item { id, hash, sel } = bound else { return Ok(None) };
     let one = || list.get("decision").map(std::slice::from_ref);
     if which == Some(ListOf::Council) {
         let task = id.strip_prefix("council:").unwrap_or("");
@@ -310,11 +385,28 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
     };
     // `sources.cards` lists the raised `fetch_request` cards beside the source cards (spec 138b K2, 098 A1-S6a): a `raised:` id is
     // vouched for by either list, by its id and its hash alike. The two share the daemon's one numbering of raised decisions.
+    // A fetch card's nonce is bound to its ticks and issued only for a card the app draws whole (red-team read of #1076, P1 1); every
+    // other card's carries no ticks.
     let fetches = if which == Some(ListOf::SourceCards) { list["fetch_requests"].as_array().map(|a| a.as_slice()) } else { None };
-    let card = cards.into_iter().chain(fetches).flatten().find(|c| c[id_key].as_str() == Some(id));
+    let fetch = fetches.into_iter().flatten().find(|c| c[id_key].as_str() == Some(id));
+    let card = cards.into_iter().flatten().find(|c| c[id_key].as_str() == Some(id)).or(fetch);
     let Some(card) = card else { return Err("the daemon no longer holds that card") };
     if card["payload_blake3"].as_str() != Some(hash) {
         return Err("the card changed since it was drawn");
+    }
+    match (fetch.is_some_and(|f| std::ptr::eq(f, card)), sel.as_deref()) {
+        (false, None) => {}
+        (false, Some(_)) => return Err("ticks go with a card that asks for pages to be fetched only"),
+        (true, None) | (true, Some(ANY_TICKS)) => return Err("a card that asks for pages to be fetched is bound to its ticks"),
+        (true, Some(s)) => {
+            if !fetch_card_ok(card) {
+                return Err("this card holds an item the app cannot draw whole");
+            }
+            let n = card["items"].as_array().map_or(0, |a| a.len());
+            if s.split(',').filter(|x| !x.is_empty()).any(|x| x.parse::<usize>().map_or(true, |i| i >= n)) {
+                return Err("a tick is not an item of this card");
+            }
+        }
     }
     Ok(card["timeout_secs"].as_u64().filter(|s| *s > 0).map(|s| now + Duration::from_secs(s)))
 }
@@ -340,20 +432,27 @@ pub fn issue_for(nonces: &Nonces, item: &Value, rearm: bool, read: impl FnOnce(L
 /// parameters are built, so a malformed answer uses its nonce up too.
 pub fn answer_bound(arg: &Value) -> Bound {
     let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
-    Bound::Item { id: s("approval_id"), hash: s("payload_blake3") }
+    // A fetch card's answer (spec 138b K2): an approve is bound to exactly the ticks it sends, a decline to any ticks. A malformed set
+    // of ticks matches no nonce.
+    let sel = match (s("approval_id").starts_with("raised:"), arg["choice"].as_str()) {
+        (true, Some("approve")) => Some(selection_key(&arg["selected"]).unwrap_or_else(|| "!".into())),
+        (true, Some("decline")) => Some(ANY_TICKS.to_string()),
+        _ => None,
+    };
+    Bound::Item { id: s("approval_id"), hash: s("payload_blake3"), sel }
 }
 
 /// The decision a decision card's answer names (spec 138b §2.2 P2), as it came: its `id` and `payload_blake3`, what its nonce is spent
 /// against before the parameters are built.
 pub fn decision_bound(arg: &Value) -> Bound {
     let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
-    Bound::Item { id: s("id"), hash: s("payload_blake3") }
+    Bound::Item { id: s("id"), hash: s("payload_blake3"), sel: None }
 }
 
 /// The Council a follow's arguments name (spec 138b P2), as they came: `council:<council_id>` and its `verdict_blake3`.
 pub fn council_bound(arg: &Value) -> Bound {
     let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
-    Bound::Item { id: format!("council:{}", s("council_id")), hash: s("verdict_blake3") }
+    Bound::Item { id: format!("council:{}", s("council_id")), hash: s("verdict_blake3"), sel: None }
 }
 
 /// Take the nonce out of an act's arguments, so it never reaches the daemon.
@@ -371,7 +470,11 @@ mod tests {
     const H2: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
 
     fn card(id: &str, hash: &str) -> Bound {
-        Bound::Item { id: id.into(), hash: hash.into() }
+        Bound::Item { id: id.into(), hash: hash.into(), sel: None }
+    }
+
+    fn ticks(id: &str, hash: &str, sel: &str) -> Bound {
+        Bound::Item { id: id.into(), hash: hash.into(), sel: Some(sel.into()) }
     }
 
     #[test]
@@ -647,41 +750,116 @@ mod tests {
 
     /// Spec 138b K2 (AC-15): a `fetch_request` card's nonce is issued only when `sources.cards` lists it under `fetch_requests` with that
     /// id and hash (a later run that updated the card in place changed its hash), and each tick re-arms: `guard_rearm` voids the nonce
-    /// the window held and the new one waits its 500 ms, so the act after a tick waits too.
+    /// the window held and the new one, bound to the new ticks, waits its 500 ms, so the act after a tick waits too.
     #[test]
     fn spec_138b_ac_15_a_tick_rearms_the_guard() {
         let t0 = Instant::now();
-        let listed = json!({"cards": [], "fetch_requests": [{"id": "raised:rd_002", "mission_id": "m-1", "topic_id": "tp_1", "payload_blake3": H, "items": []}]});
+        let items = json!([
+            {"index": 0, "type": "url", "url": "https://www.a.example/x", "host": "www.a.example", "host_unicode": "www.a.example", "registrable": "a.example", "marks": []},
+            {"index": 1, "type": "url", "url": "https://b.example/y?q=1", "host": "b.example", "host_unicode": "b.example", "registrable": "b.example", "marks": ["query_string"]},
+            {"index": 2, "type": "query", "query": "\"Tide tables\" site:a.example", "provider": "brave"},
+        ]);
+        let listed = json!({"cards": [], "fetch_requests": [{"id": "raised:rd_002", "mission_id": "m-1", "topic_id": "tp_1", "payload_blake3": H, "items": items}]});
         assert_eq!(list_of(&card("raised:rd_002", H)), Some(ListOf::SourceCards));
-        assert_eq!(deadline_of(&listed, &card("raised:rd_002", H), t0), Ok(None), "no timeout: the lifetime bounds it");
-        assert!(deadline_of(&listed, &card("raised:rd_002", H2), t0).is_err(), "a later run updated the card: the hash changed");
-        assert!(deadline_of(&listed, &card("raised:rd_003", H), t0).is_err(), "answered, or never raised");
-        assert!(deadline_in(&listed, &card("raised:rd_002", H), Some(ListOf::Approvals), t0).is_err(), "only `sources.cards` vouches");
-        assert!(deadline_of(&json!({"cards": [], "fetch_requests": [{"approval_id": "raised:rd_002", "payload_blake3": H}]}), &card("raised:rd_002", H), t0).is_err(), "by its `id` only");
-        // The answer spends its nonce against the id and the hash its arguments name, as every card's does.
-        assert!(answer_bound(&json!({"approval_id": "raised:rd_002", "mission_id": "m-1", "payload_blake3": H, "choice": "approve", "selected": [0], "nonce": "x"})) == card("raised:rd_002", H));
-        // The window draws the card: a nonce, good after 500 ms.
+        assert_eq!(deadline_of(&listed, &ticks("raised:rd_002", H, ""), t0), Ok(None), "no timeout: the lifetime bounds it");
+        assert!(deadline_of(&listed, &ticks("raised:rd_002", H2, ""), t0).is_err(), "a later run updated the card: the hash changed");
+        assert!(deadline_of(&listed, &ticks("raised:rd_003", H, ""), t0).is_err(), "answered, or never raised");
+        assert!(deadline_in(&listed, &ticks("raised:rd_002", H, ""), Some(ListOf::Approvals), t0).is_err(), "only `sources.cards` vouches");
+        assert!(deadline_of(&json!({"cards": [], "fetch_requests": [{"approval_id": "raised:rd_002", "payload_blake3": H}]}), &ticks("raised:rd_002", H, ""), t0).is_err(), "by its `id` only");
+        // The window draws the card: a nonce bound to no ticks, good after 500 ms.
         let n = Nonces::new();
-        let item = json!({"id": "raised:rd_002", "hash": H});
+        let item = |sel: Value| json!({"id": "raised:rd_002", "hash": H, "selected": sel});
         let at = std::cell::Cell::new(t0);
         let clock = || at.get();
-        let first = issue_for(&n, &item, false, |w| { assert_eq!(w, ListOf::SourceCards); Ok(listed.clone()) }, &clock).unwrap();
-        // A tick, 2 s later: the window calls `guard_rearm`. The nonce it held is void, and the new one is refused until 500 ms pass.
+        let first = issue_for(&n, &item(json!([])), false, |w| { assert_eq!(w, ListOf::SourceCards); Ok(listed.clone()) }, &clock).unwrap();
+        // A tick, 2 s later: the window calls `guard_rearm` with the new ticks. The nonce it held is void, and the new one is refused
+        // until 500 ms pass.
         at.set(t0 + Duration::from_secs(2));
-        let after_tick = issue_for(&n, &item, true, |_| Ok(listed.clone()), &clock).unwrap();
-        assert_eq!(n.take(Some(&first), &card("raised:rd_002", H), t0 + Duration::from_secs(3)), Err(Refused::Unknown), "the tick voided it");
+        let after_tick = issue_for(&n, &item(json!([0])), true, |_| Ok(listed.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&first), &ticks("raised:rd_002", H, ""), t0 + Duration::from_secs(3)), Err(Refused::Unknown), "the tick voided it");
         // A second tick: the nonce of the first is void in turn.
         at.set(t0 + Duration::from_secs(4));
-        let again = issue_for(&n, &item, true, |_| Ok(listed.clone()), &clock).unwrap();
-        assert_eq!(n.take(Some(&after_tick), &card("raised:rd_002", H), t0 + Duration::from_secs(5)), Err(Refused::Unknown), "the second tick voided it");
+        let again = issue_for(&n, &item(json!([0, 2])), true, |_| Ok(listed.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&after_tick), &ticks("raised:rd_002", H, "0"), t0 + Duration::from_secs(5)), Err(Refused::Unknown), "the second tick voided it");
         // The act right after a tick waits 500 ms: one sent sooner is refused, and its nonce is spent.
-        assert_eq!(n.take(Some(&again), &card("raised:rd_002", H), t0 + Duration::from_secs(4) + Duration::from_millis(499)), Err(Refused::TooSoon), "the next act waits 500 ms");
-        assert!(issue_for(&n, &item, true, |_| Ok(listed.clone()), &clock).is_err(), "a spent nonce is not re-armed: the window asks for a new one");
-        let fresh = issue_for(&n, &item, false, |_| Ok(listed.clone()), &clock).unwrap();
-        assert_eq!(n.take(Some(&fresh), &card("raised:rd_002", H), t0 + Duration::from_secs(4) + GUARD), Ok(()));
+        assert_eq!(n.take(Some(&again), &ticks("raised:rd_002", H, "0,2"), t0 + Duration::from_secs(4) + Duration::from_millis(499)), Err(Refused::TooSoon), "the next act waits 500 ms");
+        assert!(issue_for(&n, &item(json!([0, 2])), true, |_| Ok(listed.clone()), &clock).is_err(), "a spent nonce is not re-armed: the window asks for a new one");
+        let fresh = issue_for(&n, &item(json!([0, 2])), false, |_| Ok(listed.clone()), &clock).unwrap();
+        assert_eq!(n.take(Some(&fresh), &ticks("raised:rd_002", H, "0,2"), t0 + Duration::from_secs(4) + GUARD), Ok(()));
         // A re-arm for a card the daemon no longer lists as drawn leaves no nonce at all.
         let gone = json!({"cards": [], "fetch_requests": []});
-        assert!(issue_for(&n, &item, true, |_| Ok(gone.clone()), &clock).is_err());
+        assert!(issue_for(&n, &item(json!([0])), true, |_| Ok(gone.clone()), &clock).is_err());
+    }
+
+    /// Red-team read of #1076, P1 1: a fetch card's nonce is bound to the ticks it was issued for. An approve that sends other ticks is
+    /// refused (an old unticked nonce cannot approve any set), a decline is allowed whatever was ticked, and a nonce is never issued
+    /// without ticks, with ticks past the card's items, or for a card the app would not draw whole.
+    #[test]
+    fn spec_138b_ac_15_a_fetch_nonce_is_bound_to_its_ticks_and_to_a_drawable_card() {
+        let t0 = Instant::now();
+        let url = |i: u64, over: Value| {
+            let mut v = json!({"index": i, "type": "url", "url": "https://pub.example/a", "host": "pub.example", "host_unicode": "pub.example", "registrable": "pub.example", "marks": []});
+            v.as_object_mut().unwrap().extend(over.as_object().unwrap().clone());
+            v
+        };
+        let with = |items: Value| json!({"cards": [], "fetch_requests": [{"id": "raised:rd_002", "mission_id": "m-1", "payload_blake3": H, "items": items}]});
+        let good = with(json!([url(0, json!({})), url(1, json!({}))]));
+        let n = Nonces::new();
+        let clock = move || t0;
+        let issue = |list: &Value, sel: Value| issue_for(&n, &json!({"id": "raised:rd_002", "hash": H, "selected": sel}), false, |_| Ok(list.clone()), &clock);
+        let approve = |sel: Value| answer_bound(&json!({"approval_id": "raised:rd_002", "mission_id": "m-1", "payload_blake3": H, "choice": "approve", "selected": sel}));
+        let decline = answer_bound(&json!({"approval_id": "raised:rd_002", "mission_id": "m-1", "payload_blake3": H, "choice": "decline"}));
+        // An unticked nonce approves nothing; a nonce for [0] approves [0] only.
+        let unticked = issue(&good, json!([])).unwrap();
+        assert_eq!(n.take(Some(&unticked), &approve(json!([0, 1])), t0 + GUARD), Err(Refused::OtherItem));
+        let zero = issue(&good, json!([0])).unwrap();
+        assert_eq!(n.take(Some(&zero), &approve(json!([1])), t0 + GUARD), Err(Refused::OtherItem));
+        let zero = issue(&good, json!([0])).unwrap();
+        assert_eq!(n.take(Some(&zero), &approve(json!([0])), t0 + GUARD), Ok(()));
+        let malformed = issue(&good, json!([1])).unwrap();
+        assert_eq!(n.take(Some(&malformed), &approve(json!([1, 1])), t0 + GUARD), Err(Refused::OtherItem), "malformed ticks match no nonce");
+        // A decline is allowed whatever was ticked, and with an unticked nonce.
+        let some = issue(&good, json!([0, 1])).unwrap();
+        assert_eq!(n.take(Some(&some), &decline, t0 + GUARD), Ok(()));
+        let none = issue(&good, json!([])).unwrap();
+        assert_eq!(n.take(Some(&none), &decline, t0 + GUARD), Ok(()));
+        // No ticks at all, ticks past the items, or malformed ticks: no nonce.
+        assert!(issue_for(&n, &json!({"id": "raised:rd_002", "hash": H}), false, |_| Ok(good.clone()), &clock).is_err(), "a fetch card's nonce needs its ticks");
+        assert!(issue(&good, json!([2])).is_err(), "a tick past the items");
+        assert!(issue(&good, json!([1, 0])).is_err() && issue(&good, json!(["0"])).is_err() && issue(&good, json!([10])).is_err());
+        // A source card's nonce carries no ticks, and ticks never vouch for one.
+        let source = json!({"cards": [{"id": "raised:rd_002", "payload_blake3": H}], "fetch_requests": []});
+        assert!(issue(&source, json!([])).is_err());
+        assert!(issue_for(&n, &json!({"id": "raised:rd_002", "hash": H}), false, |_| Ok(source.clone()), &clock).is_ok());
+        // A card the app would not draw whole gets no nonce: what `card.ts` refuses, refused here too.
+        let bad: Vec<Value> = vec![
+            json!([]),
+            json!((0..11).map(|i| url(i, json!({}))).collect::<Vec<_>>()),
+            json!([url(1, json!({}))]),
+            json!([url(0, json!({"url": "http://pub.example/a"}))]),
+            json!([url(0, json!({"url": "https://user@pub.example/a"}))]),
+            json!([url(0, json!({"url": "https://pub.example@evil.example/a", "host": "evil.example", "registrable": "evil.example"}))]),
+            json!([url(0, json!({"url": "https://pub.example:444/a"}))]),
+            json!([url(0, json!({"url": "https://pub.example/\u{202e}x"}))]),
+            json!([url(0, json!({"url": "https://pub.example/<script>"}))]),
+            json!([url(0, json!({"url": "https://g\u{456}thub.com/", "host": "g\u{456}thub.com", "registrable": "g\u{456}thub.com"}))]),
+            json!([url(0, json!({"registrable": "other.example"}))]),
+            json!([url(0, json!({"url": "https://xpub.example/a", "host": "xpub.example"}))]),
+            json!([url(0, json!({"url": "https://1.2.3.4/a", "host": "1.2.3.4", "registrable": "1.2.3.4"}))]),
+            json!([url(0, json!({"marks": ["tracking"]}))]),
+            json!([{"index": 0, "type": "query", "query": "x", "provider": "Brave Search"}]),
+            json!([{"index": 0, "type": "query", "query": "x".repeat(1001), "provider": "brave"}]),
+            json!([{"index": 0, "type": "file", "url": "file:///etc/passwd"}]),
+        ];
+        for items in bad {
+            assert!(!fetch_card_ok(&with(items.clone())["fetch_requests"][0]), "{items}");
+            assert!(issue(&with(items.clone()), json!([])).is_err(), "{items}");
+        }
+        assert!(fetch_card_ok(&json!({"items": [url(0, json!({"url": "https://www.pub.example/a?b#c", "host": "www.pub.example"})), {"index": 1, "type": "query", "query": "\"x\" site:pub.example", "provider": "brave_2"}]})));
+        // Parsing the window's item: ticks must be well formed, or it is no item.
+        assert!(Bound::of(&json!({"id": "raised:rd_002", "hash": H, "selected": [3, 1]})).is_none());
+        assert!(Bound::of(&json!({"id": "raised:rd_002", "hash": H, "selected": "0"})).is_none());
+        assert!(Bound::of(&json!({"id": "raised:rd_002", "hash": H, "selected": [0, 3]})) == Some(ticks("raised:rd_002", H, "0,3")));
     }
 
     #[test]

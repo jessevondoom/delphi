@@ -108,7 +108,10 @@ export function answerArg(card: Card, decision: Decision, typed: string, nonce?:
 }
 
 /** What a nonce is bound to (spec 138b §2.5 H2 item 1): a drawn item's id and the daemon's content hash, or an opened form. */
-export type NonceItem = { id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; mission?: string } | { form: 'lesson' | 'settings' };
+export type NonceItem = {
+  id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; mission?: string;
+  /** A fetch card's ticks (138b K2), ascending: its nonce is bound to them, and an approve must send exactly these. */ selected?: number[];
+} | { form: 'lesson' | 'settings' };
 export const nonceItem = (card: Card): NonceItem => ({ id: card.approval_id, hash: card.payload_blake3 });
 
 /**
@@ -637,7 +640,8 @@ export const FETCH_MARK_WORDS: Record<FetchMark, string> = {
 const LONG_PATH = 120;
 /** The longest recall query or provider name drawn: a longer one is not cut, the card is not drawn. */
 const QUERY_MAX = 1_000;
-const PROVIDER_MAX = 64;
+/** A search provider's name, as the daemon names one: data, never prose (red-team read of #1076, P2). */
+const PROVIDER = /^[a-z0-9_-]{1,64}$/;
 /** The longest address drawn: a longer one is not cut, the card is not drawn. */
 const URL_MAX = 2_048;
 
@@ -686,7 +690,7 @@ function fetchUrlOf(o: Record<string, unknown>, index: number): FetchItem | null
 function fetchQueryOf(o: Record<string, unknown>, index: number): FetchItem | null {
   const query = str(o.query);
   const provider = str(o.provider);
-  if (!query || !provider || Array.from(query).length > QUERY_MAX || Array.from(provider).length > PROVIDER_MAX) return null;
+  if (!query || Array.from(query).length > QUERY_MAX || !PROVIDER.test(provider)) return null;
   return { index, type: 'query', query, provider };
 }
 
@@ -744,7 +748,9 @@ export function fetchAnswerArg(card: FetchCard, choice: FetchChoice, ticked: rea
   return base;
 }
 
-export const fetchNonceItem = (card: FetchCard): NonceItem => ({ id: card.id, hash: card.payload_blake3 });
+/** The fetch card's nonce item: its id, the daemon's hash and the ticks as they stand (red-team read of #1076, P1 1). Each tick asks
+ * for a nonce bound to the new ticks, and the bridge refuses an approve whose `selected` is not the set its nonce was issued for. */
+export const fetchNonceItem = (card: FetchCard, ticked: readonly number[]): NonceItem => ({ id: card.id, hash: card.payload_blake3, selected: tickedOf(card, ticked) });
 
 const itemWords = (n: number): string => `${n} ${n === 1 ? 'item' : 'items'}`;
 
