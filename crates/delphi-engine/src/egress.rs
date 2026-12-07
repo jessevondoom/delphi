@@ -330,7 +330,7 @@ pub enum SinkWired {
 /// mark is the row, `label::row`; this table says who must ask it.
 pub const SINKS: [(Sink, SinkWired); 12] = [
     // the daemon's decision in the page reply; the app's export and print act on it (`APP_COMMANDS`)
-    (Sink::PageExport, SinkWired::Yes { senders: &["delphi-engine/src/encyclopedia.rs", "delphi/src/pages_cmd.rs"], proof: ("delphi-engine/src/egress_sink_tests.rs", "sink_page_export_follows_its_row") }),
+    (Sink::PageExport, SinkWired::Yes { senders: &["delphi-engine/src/encyclopedia.rs", "delphi/src/pages_cmd.rs", "delphi-engine/src/export.rs"], proof: ("delphi-engine/src/egress_sink_tests.rs", "sink_page_export_follows_its_row") }),
     (
         Sink::Bundle,
         SinkWired::Yes {
@@ -366,7 +366,7 @@ pub enum AppCommand {
 
 /// Every command the app's window can invoke, by name. The registry test fails on a command that is not here, and on a row whose
 /// command is gone.
-pub const APP_COMMANDS: [(&str, AppCommand); 34] = [
+pub const APP_COMMANDS: [(&str, AppCommand); 36] = [
     ("info", AppCommand::NotASink { why: "where the daemon's sockets are, to the window" }),
     ("conn", AppCommand::NotASink { why: "the connection's state, to the window" }),
     ("state", AppCommand::NotASink { why: "a daemon read shown in the window on this machine: the operator's own view (§2.4 item 1)" }),
@@ -393,6 +393,10 @@ pub const APP_COMMANDS: [(&str, AppCommand); 34] = [
     ("guard_rearm", AppCommand::NotASink { why: "voids a drawn item's nonce and hands the window a new one; reads `approval.list`, `sources.cards` or `app.decision_get` and sends no entry text (specs/138b §2.5 H2, K1, P2)" }),
     ("decision", AppCommand::NotASink { why: "`app.decision_get`: one raised or digest decision's body, shown in the window on this machine to a key holding `private`; reads only (specs/138b §2.2 P2)" }),
     ("decide", AppCommand::NotASink { why: "answers a raised decision or a digest pick on the daemon of this machine: ids, the daemon's hash, a choice id and a typed note only (specs/138b §2.2 P2)" }),
+    // `specs/138b` §2.2 P4a: the app's one new sink, the daemon-built export written into Downloads (the daemon's label gate runs in
+    // `export.rs`, at the page-export sink, before it answers); and a pin to the mission notebook on this machine.
+    ("export_mission", AppCommand::Sink { sink: Sink::PageExport, asks: "bridge.export_read(" }),
+    ("pin", AppCommand::NotASink { why: "pins a reply, a document or typed text to the mission notebook on the daemon of this machine: a task id or a pointer, the daemon's hash and typed text only (specs/138b §2.2 P4a)" }),
     ("marks_load", AppCommand::NotASink { why: "the operator's own marks, read from the app's folder" }),
     ("marks_save", AppCommand::NotASink { why: "the operator's own marks, kept in the app's folder of the Delphi home and never sent" }),
     ("export_page", AppCommand::Sink { sink: Sink::PageExport, asks: "page_gate(" }),
@@ -804,7 +808,7 @@ mod tests {
                     let body = prod.split(&format!("fn {name}(")).nth(1).unwrap_or_else(|| panic!("fn {name} is gone"));
                     let body = &body[..body.find("\n}\n").unwrap_or(body.len())];
                     let at = body.find(asks).unwrap_or_else(|| panic!("{name} does not ask the daemon (`{asks}`) before it sends"));
-                    for send in ["marks::export(", "window.print("] {
+                    for send in ["marks::export(", "window.print(", "export::write("] {
                         if let Some(s) = body.find(send) {
                             assert!(at < s, "{name}: `{send}` runs before `{asks}`");
                         }

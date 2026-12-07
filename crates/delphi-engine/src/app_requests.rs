@@ -399,6 +399,9 @@ impl EngineService {
             "app.digest_answer" | "app.digest_review" => &["mission_id", "id", "choice_id", "payload_blake3"],
             "app.council_start" => &["proposition", "tier"],
             "app.council_follow" => &["council_id", "verdict_blake3", "option", "again"],
+            // `specs/138b` §2.2 P4a item 2: the mission, what is pinned (a task id, a pointer and lines, or typed text) and the daemon's
+            // hash of what was drawn.
+            "app.notes_pin" => &["mission_id", "from", "content_blake3"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -466,6 +469,12 @@ impl EngineService {
             // names the tier or the option, never the proposition.
             "app.council_start" => (json!({"tier": params["tier"].as_str().filter(|t| super::app_decisions::TIERS.contains(t))}), self.council_start_for_app(params).await),
             "app.council_follow" => (json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params).await),
+            // `specs/138b` §2.2 P4a item 2: no seat (a record of the operator's selection). The record names what was pinned by its kind
+            // and id or pointer, never the text.
+            "app.notes_pin" => match self.pin_for_app(params, by, by.strip_prefix("app:").is_some_and(|k| self.app_holds(k, "private").is_ok())).await {
+                Ok((ids, v)) => (ids, Ok(v)),
+                Err((ids, e)) => (ids, Err(e)),
+            },
             _ => bad("no such method"),
         }
     }
@@ -740,6 +749,13 @@ fn digest_label(p: &crate::digest_review::Pick) -> &'static str {
 /// entry above. The console escapes a pinned line that starts with `## ` (`ui/src/research.ts`, `pin`), so pinned text cannot forge an
 /// entry; a notebook written before that escape could hold such a line, and it is read as an entry only if it has the exact form.
 pub fn notebook_entries(text: &str) -> Vec<Value> {
+    notebook_entries_with(text, &HashMap::new())
+}
+
+/// [`notebook_entries`], with the provenance `app.notes_pin` recorded in the mission's log (`specs/138b` §2.2 P4a): an entry whose heading
+/// and text are those a pin recorded carries that pin's author (as `written_by`), `taint` and `selected_by`; any other entry (the console's, or one
+/// written or changed in the file by anything else) carries `null` for all three, whatever its text claims.
+pub fn notebook_entries_with(text: &str, pins: &HashMap<(String, String), Value>) -> Vec<Value> {
     let body = match text.strip_prefix("---\n").and_then(|r| r.split_once("\n---\n")) {
         Some((_, rest)) => rest,
         None => text,
@@ -762,7 +778,11 @@ pub fn notebook_entries(text: &str) -> Vec<Value> {
         .map(|(at, from, t)| {
             let clean = |s: &str, max: usize| s.replace('\u{1b}', "").chars().take(max).collect::<String>();
             let text = t.trim();
-            json!({"at": clean(&at, 40), "attribution": clean(&from, 200), "text": clean(text, NOTE_CHARS), "cut": text.chars().count() > NOTE_CHARS, "taint": Value::Null, "selected_by": Value::Null})
+            let pin = pins.get(&(at.clone(), from.clone())).filter(|r| r["entry_blake3"].as_str() == Some(blake3::hash(text.as_bytes()).to_hex().as_str()));
+            let field = |k: &str| pin.and_then(|r| r[k].as_str()).map_or(Value::Null, |v| json!(clean(v, 200)));
+            // `verified`: the mission's log holds the app's record of this very entry. Anything else (the console's pins, an entry written
+            // or changed in the file by anything but the app's pin) is shown as unverified, its attribution only what the file claims.
+            json!({"at": clean(&at, 40), "attribution": clean(&from, 200), "text": clean(text, NOTE_CHARS), "cut": text.chars().count() > NOTE_CHARS, "taint": field("taint"), "selected_by": field("selected_by"), "written_by": field("author"), "verified": pin.is_some()})
         })
         .collect()
 }
@@ -839,16 +859,20 @@ impl EngineService {
     pub(super) async fn notes_for_app(&self, p: Value) -> RpcOutcome {
         let id = self.app_mission_id(&p)?;
         let file = delphi_core::sessions::dir(&self.engine.ws.dir, &id).join("notes.md");
+        // The provenance the app's pins wrote to the log (`specs/138b` P4a); a mission with no log yet has none.
+        let pins = match self.app_existing_mission(&p).await {
+            Ok(m) => super::app_export::pin_records(&m.replay().map_err(|e| err(-32000, e.to_string()))?),
+            Err(_) => HashMap::new(),
+        };
         let entries = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, String> {
             use std::io::Read;
-            let f = match std::fs::File::open(&file) {
-                Ok(f) => f,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-                Err(e) => return Err(e.to_string()),
-            };
-            let mut text = String::new();
-            f.take(NOTES_BYTES).read_to_string(&mut text).map_err(|e| e.to_string())?;
-            Ok(notebook_entries(&text))
+            // A link, or anything but a plain file, at the notebook's name is refused, never followed (red-team read of #1071, P1 item 2).
+            // Opened without following a link, and checked to be the file at that name (`app_export::open_plain`).
+            let Some(f) = super::app_export::open_plain(&file)? else { return Ok(Vec::new()) };
+            let mut bytes = Vec::new();
+            f.take(NOTES_BYTES).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+            // Cut at 4 MB, possibly inside a character: read as UTF-8 with a broken sequence replaced, never split by bytes.
+            Ok(notebook_entries_with(&String::from_utf8_lossy(&bytes), &pins))
         })
         .await
         .map_err(|e| err(-32000, e.to_string()))?
