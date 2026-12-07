@@ -183,6 +183,14 @@ fn source_claims(bridge: State<'_, Arc<Bridge>>, host: String, cursor: Option<St
     bridge.call(Method::SourcesClaims, params)
 }
 
+/// `sources.blocked` (spec 098-A1 S3, spec 138b K3): the hosts the operator rejected, ASCII, each covering its subdomains. The window
+/// marks links to them and asks once before opening one (`app/src/blocked.ts`); `open_url` itself stays a plain http(s) opener. A read
+/// of the `read` grant, sent only on a connection that proved a paired key; it writes nothing.
+#[tauri::command(async)]
+fn sources_blocked(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
+    bridge.call(Method::SourcesBlocked, json!({}))
+}
+
 /// The nonce for an item when the window draws it (spec 138b §2.5 H2 item 1). The main window only.
 #[tauri::command(async)]
 fn nonce(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, item: Option<Value>) -> Result<String, String> {
@@ -619,7 +627,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, owed, private_read, decision, answer, decide, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

@@ -78,3 +78,50 @@ export function assertEscaped(html: string, where: string, seen = true): void {
     if (seen) for (const e of escs) assert.ok(html.includes(e), `${where}: ${e} is not shown`);
   }
 }
+
+/**
+ * Spec 138b K3: rejected hosts. `reply` is a `sources.blocked` reply as a hostile or broken daemon could send it: three real hosts (one in
+ * upper case with a trailing dot, one in punycode), and entries that are not hosts at all (markup, a bidirectional mark, a space, a
+ * number, a bare dot), which are never matched and never drawn. `marked` are links that go to a rejected host or a subdomain of one,
+ * however the address is written, each with the listed host it matches; `unmarked` are near misses and look-alikes, which go elsewhere
+ * and are drawn as before.
+ */
+export const REJECTED = {
+  reply: { hosts: ['evil.example', 'FARM.example.', 'xn--e1afmkfd.example', '<script>alert(1)</script>.example', '‮elpmaxe.live', 'ev il.example', 42, '.', ''], covers_subdomains: true },
+  /** The hosts of `reply` that are hosts, as the window keeps them. */
+  listed: ['evil.example', 'farm.example', 'xn--e1afmkfd.example'],
+  /** What of `reply` must never be drawn: everything but a matched host. */
+  never: ['<script>', '&lt;script&gt;', 'elpmaxe', 'ev il', 'FARM.example.'],
+  marked: [
+    ['https://evil.example/a', 'evil.example'],
+    ['http://evil.example', 'evil.example'],
+    ['https://a.b.evil.example/x?y#z', 'evil.example'],
+    ['https://EVIL.Example/', 'evil.example'],
+    ['https://evil.example./x', 'evil.example'],
+    ['https://evil.example:8443/x', 'evil.example'],
+    ['HTTPS://evil.example/upper-scheme', 'evil.example'],
+    // Full-width letters are the same host once the browser maps them (IDNA): a look-alike that IS the host.
+    ['https://ｅｖｉｌ.example/', 'evil.example'],
+    // Userinfo, which `open_url` refuses: marked by the host a browser would go to.
+    ['https://trusted.gov@evil.example/x', 'evil.example'],
+    ['https://www.farm.example/', 'farm.example'],
+    // A listed punycode host, linked in its Unicode form.
+    ['https://пример.example/', 'xn--e1afmkfd.example'],
+  ] as [string, string][],
+  unmarked: [
+    'https://notevil.example/',
+    'https://evil.example.net/',
+    'https://evilexample/',
+    'https://example/',
+    'https://evil-example/',
+    'https://evil.exampl/',
+    // A look-alike from another script (Cyrillic е, U+0435): another host, drawn with its code point, not marked.
+    'https://еvil.example/',
+    // The host is in the path, the query or the userinfo only.
+    'https://good.example/evil.example',
+    'https://good.example/?u=https://evil.example/',
+    'https://evil.example@good.example/',
+    'javascript:evil.example',
+    'ftp://evil.example/',
+  ],
+};

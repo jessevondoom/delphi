@@ -36,7 +36,9 @@ import { docTarget, listAll, type Doc } from '../src/kb.ts';
 import { RoleBody, episodesOf } from '../src/screens/Memory.tsx';
 import { TeamBody } from '../src/screens/Team.tsx';
 import { skillRows, teamRows } from '../src/team.ts';
-import { HIDDEN, HOSTILE, LOOK_ALIKE_URL, MARKS, assertEscaped, assertInert, hostileRelay } from './hostile.ts';
+import { HIDDEN, HOSTILE, LOOK_ALIKE_URL, MARKS, REJECTED, assertEscaped, assertInert, hostileRelay } from './hostile.ts';
+import { blockedOf, forgetBlocked, readBlocked } from '../src/blocked.ts';
+import { AskBody, NoticeFor, NOT_READ, markWords } from '../src/BlockedMark.tsx';
 import { parseXml, serializeXml } from './mini-dom.ts';
 
 const sim = JSON.parse(readFileSync(new URL('../src/fixture/sim.json', import.meta.url), 'utf8')) as { state: OState; events: Envelope[] };
@@ -64,6 +66,7 @@ const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/Encyclopedia.tsx': 'drawn', 'DocView.tsx': 'drawn', 'screens/Memory.tsx': 'drawn', 'Rich.tsx': 'drawn',
   'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn',
   'screens/Settings.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
+  'BlockedMark.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
   'EncyParts.tsx': 'reads', 'Jobs.tsx': 'reads', 'App.tsx': 'reads',
   'Badge.tsx': 'no text', 'KindIcon.tsx': 'no text', 'PairCode.tsx': 'no text', 'main.tsx': 'no text',
@@ -107,7 +110,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
   // hands back the daemon's `{ok}` only, never drawn.
-  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'answer', 'decision', 'decide', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace', 'stopElsewhere'];
+  // `sourcesBlocked` (138b K3) is checked by `blockedOf`, which keeps only hosts of a host's shape; a view draws only the one a link matched.
+  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace', 'stopElsewhere'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -507,4 +511,52 @@ test('spec 138b AC-22 and AC-7 the decision card (P2) draws every field an agent
   const pickHtml = draw(createElement(DecisionBody, { d: pick, cannot: '', outcome: null, note: '', armed: true, onNote: () => {}, onChoose: () => {} }));
   assertInert(pickHtml, 'a digest pick');
   assert.ok(pickHtml.includes('answered in the console only') && !pickHtml.includes('<input'), 'promote stays the console\'s; no note on a digest pick');
+});
+
+test('spec 138b K3 links to rejected hosts are marked, inert, and only the matched host of the list is drawn', async () => {
+  forgetBlocked();
+  await readBlocked(async () => REJECTED.reply);
+  const links = [...REJECTED.marked.map(([u]) => u), ...REJECTED.unmarked];
+  const md = `${HOSTILE}\n\n${links.map((u, i) => `- [link ${i}](${u})`).join('\n')}\n\n![a picture](https://cdn.evil.example/p.png)`;
+  for (const [how, ctx] of [['followed', { bridge: inertBridge(await fixtureBridge()) }], ['not followed', {}]] as const) {
+    const html = draw(createElement(Rich, { text: md, ctx }));
+    assertInert(html, `Rich with rejected links, ${how}`);
+    const marks = [...html.matchAll(/data-rejected="([^"]*)"/g)].map((m) => m[1]);
+    // Every marked link, and the picture on a subdomain when it can be opened; no near miss, no look-alike from another script.
+    assert.deepEqual(marks, [...REJECTED.marked.map(([, h]) => h), ...(how === 'followed' ? ['evil.example'] : [])], how);
+    assert.equal([...html.matchAll(/rejected source: /g)].length, marks.length);
+    // Nothing of the list is drawn but a matched host: its entries that are not hosts never are.
+    assert.ok(!html.includes('elpmaxe') && !html.includes('&lt;script&gt;alert(1)&lt;/script&gt;.example') && !html.includes('ev il.example'), how);
+    assert.match(html, /е\[U\+0435\]vil\.example/, 'the Cyrillic look-alike is shown with its code point, unmarked');
+    assert.ok(!html.includes(NOT_READ), 'a read list says nothing at the foot');
+  }
+  // A failed read: nothing marked, and the foot of a text with a link says so; a text without a link says nothing.
+  await readBlocked(async () => { throw new Error(HOSTILE); });
+  const failed = draw(createElement(Rich, { text: md }));
+  assert.ok(!failed.includes('data-rejected') && failed.includes(NOT_READ), 'a failed read is said, never silent');
+  assert.ok(!draw(createElement(Rich, { text: 'no links here' })).includes(NOT_READ));
+  assertInert(failed, 'Rich, the list unread');
+  assert.equal(draw(createElement(NoticeFor, { list: { kind: 'read', hosts: new Set<string>(), subdomains: true } })), '');
+  // The claims view: a claim's address on a rejected host is marked; a failed read is said at its foot.
+  const page = claimsOf({ host: 'evil.example', trust: 'untrusted', total: 2, next_cursor: null, claims: [
+    { id: 'c1', text: HOSTILE, status: 'noted', source_url: 'https://www.evil.example/a', source_url_text: null },
+    { id: 'c2', text: 't', status: 'noted', source_url: 'https://notevil.example/a', source_url_text: null },
+  ] }, 'evil.example')!;
+  const claims = draw(createElement(SourceClaimsBody, { host: 'evil.example', view: page, notice: null, loading: false, onOpen: () => {}, onMore: () => {}, blocked: blockedOf(REJECTED.reply) }));
+  assertInert(claims, 'the claims view with a rejected host', false);
+  assert.deepEqual([...claims.matchAll(/data-rejected="([^"]*)"/g)].map((m) => m[1]), ['evil.example']);
+  assert.ok(draw(createElement(SourceClaimsBody, { host: 'evil.example', view: page, notice: null, loading: false, onMore: () => {}, blocked: { kind: 'failed' } })).includes(NOT_READ));
+  // The question before opening: fixed words, the matched host, and the whole address drawn through `addressShown`.
+  const url = `https://a.evil.example/‮gpj.exe?q=<script>x</script>&${HOSTILE.slice(0, 40)}`;
+  for (const armed of [false, true]) {
+    const ask = draw(createElement(AskBody, { url, host: 'evil.example', armed, onOpen: () => {}, onCancel: () => {} }));
+    assertInert(ask, 'the question before opening', false);
+    assert.ok(ask.includes('role="alertdialog"') && ask.includes('This link goes to a host you rejected as a source.'));
+    assert.ok(ask.includes('a.evil.example') && ask.includes('\\u{202E}gpj.exe') && ask.includes('&lt;script&gt;'), 'the host and the whole address, escaped');
+    const buttons = [...ask.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]);
+    assert.deepEqual(buttons, ['Open it in your browser', 'Do not open it'], 'the buttons are the app\'s own words');
+    assert.equal(/aria-disabled="true"/.test(ask), !armed, 'open takes a click only once armed');
+  }
+  assert.equal(markWords('evil.example'), 'rejected source: evil.example');
+  forgetBlocked();
 });

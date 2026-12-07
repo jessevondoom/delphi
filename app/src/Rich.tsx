@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Bridge } from './bridge.ts';
 import { drawDiagram, isMermaid, type Drawn } from './diagram.ts';
 import { anchorOf, pieces } from './ency.ts';
+import { BlockedNotice, RejectedMark } from './BlockedMark.tsx';
 import { addressShown, escapeHidden, hostShown } from './inert.ts';
 import { isWeb, parse, plain, resolvePath, type Block, type Inline } from './md.ts';
 
@@ -127,7 +128,8 @@ function Picture({ src, alt, ctx }: { src: string; alt: string; ctx: RichContext
   if (state === 'none' && refused) return <span className="md-alt">{alt || src} (picture not shown: {refused})</span>;
   if (state === 'none') {
     // A picture the window cannot draw (an address on the web, a kind the daemon does not decode) is named, and opens outside.
-    return can ? <button type="button" className="md-link" onClick={open}>{alt || src} (picture, opens outside)</button> : <span className="md-alt">{alt || src}</span>;
+    // Spec 138b K3: a picture on a rejected host is marked, as a link to one is.
+    return can ? <><button type="button" className="md-link" onClick={open}>{alt || src} (picture, opens outside)</button>{isWeb(src) && <RejectedMark url={src} />}</> : <span className="md-alt">{alt || src}</span>;
   }
   return (
     <button ref={frame} type="button" className="md-picture" onClick={open} disabled={!can} aria-label={alt ? `${alt}: open the picture` : 'Open the picture'}>
@@ -191,8 +193,10 @@ function Link({ href, ctx, children }: { href: string; ctx: RichContext; childre
   // so a look-alike cannot pass for the address it imitates.
   const odd = addressShown(href) !== escapeHidden(href);
   const where = odd ? <span className="md-addr"> (address: {addressShown(href)})</span> : isWeb(href) && hostShown(href) ? <span className="md-addr"> ({hostShown(href)})</span> : null;
-  if (!act) return <><span className="md-ref" title={addressShown(href)}>{children}</span>{where}</>;
-  return <><button type="button" className="md-link" title={hint} onClick={act}>{children}</button>{where}</>;
+  // Spec 138b K3: a link whose host the operator rejected (or a subdomain of one) carries a "rejected source" mark, followed or not.
+  const mark = isWeb(href) ? <RejectedMark url={href} /> : null;
+  if (!act) return <><span className="md-ref" title={addressShown(href)}>{children}</span>{where}{mark}</>;
+  return <><button type="button" className="md-link" title={hint} onClick={act}>{children}</button>{where}{mark}</>;
 }
 
 function Spans({ c, ctx }: { c: Inline[]; ctx: RichContext }) {
@@ -272,5 +276,16 @@ function Blocks({ blocks, ctx, top = false }: { blocks: Block[]; ctx: RichContex
  * bidirectional and control characters are shown escaped before it is parsed, so a diagram, a link or a heading cannot hide or
  * reorder text either (spec 138a AC-5). */
 export function Rich({ text, ctx = {} }: { text: string; ctx?: RichContext }) {
-  return <div className="rich"><Blocks blocks={parse(escapeHidden(text))} ctx={ctx} top /></div>;
+  const blocks = parse(escapeHidden(text));
+  // Spec 138b K3: when the list of rejected hosts could not be read, a text with a web link says so at its foot: its links are not marked.
+  return <div className="rich"><Blocks blocks={blocks} ctx={ctx} top />{hasWebLink(blocks) && <BlockedNotice />}</div>;
+}
+
+/** Whether parsed Markdown holds a web address, as a link or a picture, anywhere in it. */
+export function hasWebLink(v: unknown): boolean {
+  if (Array.isArray(v)) return v.some(hasWebLink);
+  if (!v || typeof v !== 'object') return false;
+  const o = v as Record<string, unknown>;
+  if ((o.t === 'link' && typeof o.href === 'string' && isWeb(o.href)) || (o.t === 'image' && typeof o.src === 'string' && isWeb(o.src))) return true;
+  return Object.values(o).some((x) => typeof x === 'object' && hasWebLink(x));
 }

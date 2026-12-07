@@ -31,6 +31,8 @@ export function appBridge(): Bridge {
     sourceCards: () => invoke<unknown>('source_cards').catch(said),
     // Spec 138b K1b: an open source card's claims, a page at a time; the bridge checks the host and the cursor (`src-tauri/src/bridge.rs`, `claims_params`).
     sourceClaims: (host, cursor) => invoke<unknown>('source_claims', { host, cursor: cursor ?? null }).catch(said),
+    // Spec 138b K3: the hosts the operator rejected, a paired read (`src-tauri/src/lib.rs`, `sources_blocked`).
+    sourcesBlocked: () => invoke<unknown>('sources_blocked').catch(said),
     // Spec 138b P1: the owed list (`read`) and the private reads (`private`); the bridge names the daemon's method (`src-tauri/src/lib.rs`).
     owed: () => invoke<unknown>('owed').catch(said),
     // The mission is the one the window shows; the bridge checks its form and sends nothing else (`src-tauri/src/bridge.rs`, `mission_param`).
