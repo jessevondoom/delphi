@@ -109,8 +109,10 @@ export function answerArg(card: Card, decision: Decision, typed: string, nonce?:
 
 /** What a nonce is bound to (spec 138b §2.5 H2 item 1): a drawn item's id and the daemon's content hash, or an opened form. */
 export type NonceItem =
-  | { id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; mission?: string; /** A document to pin (`doc:pin`, 138b P4a): its pointer, read again with `kb.get`. */ path?: string }
-  | { form: 'lesson' | 'settings' | 'export' | 'pin' };
+  | { id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; mission?: string }
+  /** A reply or a document to pin (138b P4a): the bridge builds the item's id from the mission and the task or the pointer. */
+  | { of: 'pin'; from: 'reply' | 'document'; mission: string; task_id?: string; pointer?: string; hash: string }
+  | { form: 'lesson' | 'settings' | 'export' };
 export const nonceItem = (card: Card): NonceItem => ({ id: card.approval_id, hash: card.payload_blake3 });
 
 /**
@@ -562,7 +564,7 @@ export const NOTE_MAX = 400;
 export type ExportArg = { scope: 'session' | 'mission'; mission?: string; nonce: string };
 /** What the window sends for a pin (spec 138b P4a): a reply by its task id or a document by its pointer, each with the daemon's hash of
  * what was drawn, and the item's nonce. The bridge checks each field's form (`export::pin_params`). */
-export type PinArg = ({ from: 'reply'; task_id: string } | { from: 'document'; pointer: string }) & { content_blake3: string; mission?: string; nonce: string };
+export type PinArg = ({ from: 'reply'; task_id: string } | { from: 'document'; pointer: string }) & { content_blake3: string; mission: string; nonce: string };
 
 /** What the window sends for a decision's answer; the bridge checks each field's shape (`answer::decision_params`). */
 export type DecideArg = { act: 'resolve' | 'answer' | 'review'; id: string; mission_id: string; choice_id: string; payload_blake3: string; conditions?: string; nonce?: string };

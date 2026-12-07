@@ -48,23 +48,27 @@ pub fn is_session_id(id: &str) -> bool {
     id.len() <= 16 && id.strip_prefix("s_").is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Text as it goes into the export: control characters out (newlines and tabs kept), and a line that would read as a Markdown heading
-/// escaped, so a part can never forge the document's structure (a session, a part, the list of what was left out).
+/// Text as it goes into the export or the notebook: control characters out (newlines and tabs kept), and every line that could read as a
+/// Markdown heading escaped, so a part can never forge the document's structure (a session, a part, the list of what was left out, a
+/// notebook entry): an ATX heading (`#` to `######`) after any run of spaces and tabs, and a Setext underline (a line of `=` or of `-`).
 pub fn inert_text(s: &str) -> String {
     let clean: String = s.chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).filter(|c| !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).collect();
-    clean
-        .trim()
-        .lines()
-        .map(|l| {
-            let hashes = l.chars().take_while(|c| *c == '#').count();
-            if (1..=6).contains(&hashes) && l[hashes..].chars().next().is_none_or(|c| c == ' ') {
-                format!("\\{l}")
-            } else {
-                l.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    clean.trim().lines().map(escape_heading).collect::<Vec<_>>().join("\n")
+}
+
+/// One line with a leading heading marker escaped (`\#`, `\=`, `\-`), its leading spaces and tabs kept.
+fn escape_heading(l: &str) -> String {
+    let t = l.trim_start_matches([' ', '\t']);
+    let lead = &l[..l.len() - t.len()];
+    let hashes = t.chars().take_while(|c| *c == '#').count();
+    let atx = (1..=6).contains(&hashes) && t[hashes..].chars().next().is_none_or(|c| c == ' ' || c == '\t');
+    let body = t.trim_end_matches([' ', '\t']);
+    let setext = !body.is_empty() && (body.chars().all(|c| c == '=') || body.chars().all(|c| c == '-' || c == ' ' || c == '\t') && body.starts_with('-'));
+    if atx || setext {
+        format!("{lead}\\{t}")
+    } else {
+        l.to_string()
+    }
 }
 
 /// One line of fixed or checked words: control characters and line breaks out, at most `max` characters.
@@ -112,7 +116,8 @@ pub fn role_of(events: &[EventEnvelope], task_id: &str) -> Option<String> {
 }
 
 /// The gate a part passes at the page-export sink (`specs/141` §2.4): `Ok` to include it, else the reason it is left out. A label that
-/// carries every mark is one that could not be computed (`Label::every`): left out as having no label.
+/// carries every mark is one that could not be computed (`Label::every`): left out as having no label. The quotation bound of a held
+/// source runs on every part, whatever its label says (a held source no record names is found by its blocks; red-team read of #1071).
 fn gate(label: &Label, text: &str, quotes_ok: &dyn Fn(&str) -> bool) -> Result<(), usize> {
     if label.marks().len() == Mark::ALL.len() {
         return Err(1);
@@ -121,14 +126,34 @@ fn gate(label: &Label, text: &str, quotes_ok: &dyn Fn(&str) -> bool) -> Result<(
     match d.kind {
         Kind::Refuse => Err(0),
         Kind::SendLabelled => Err(2),
-        Kind::Quotations | Kind::Send if d.quotations && !quotes_ok(text) => Err(3),
+        _ if !quotes_ok(text) => Err(3),
         _ => Ok(()),
     }
 }
 
-/// Build the export of `mission` from its log `events`. `label_of` gives a reply's label from its role (the items that role was given in
-/// this mission, `label::given`); a prompt carries no label of its own. `quotes_ok` is the quotation bound of a held source over a part's
-/// text. `now` is the export's time. A role is named by its id.
+/// The label in force at each event of the log (red-team read of #1071, P0): the join of the labels of every role any node of the mission
+/// was given up to and including that event, at any depth, in this session and the ones before it. A reply can carry what any span of
+/// the mission read before it (a child at depth 1 that read a private source, an earlier private reply quoted through the conversation's
+/// preamble), and a prompt can quote any of it (a host's handed-over prompt, a pasted reply). A node with no role, or a role not of a
+/// role id's form, cannot be labelled: from there on everything is every mark, and so left out (fail closed).
+pub fn running_labels(events: &[EventEnvelope], label_of: &mut dyn FnMut(&str) -> Label) -> Vec<Label> {
+    let mut now = Label::none();
+    let mut out = Vec::with_capacity(events.len());
+    for e in events {
+        if e.kind == "dag.node.added" {
+            match e.payload["role"].as_str().filter(|r| !r.is_empty() && r.len() <= 64 && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')) {
+                Some(role) => now = now.join(&label_of(role)),
+                None => now = now.join(&Label::every("a node whose role is not known")),
+            }
+        }
+        out.push(now.clone());
+    }
+    out
+}
+
+/// Build the export of `mission` from its log `events`. `label_of` gives a role's label (the items that role was given in this mission,
+/// `label::given`); every part, prompt or reply, takes the label in force where it stands ([`running_labels`]). `quotes_ok` is the
+/// quotation bound of a held source over a part's text, run on every part. `now` is the export's time. A role is named by its id.
 pub fn build(mission: &str, events: &[EventEnvelope], scope: &Scope, label_of: &mut dyn FnMut(&str) -> Label, quotes_ok: &dyn Fn(&str) -> bool, now: &str) -> Result<Built, String> {
     // The sessions, in the log's order: (id, its first event's index). Events before the first `session.started` are one session of their own.
     let mut starts: Vec<(String, usize)> = Vec::new();
@@ -156,17 +181,19 @@ pub fn build(mission: &str, events: &[EventEnvelope], scope: &Scope, label_of: &
         "# Export of mission {mission} ({what})\n\nExported from the Delphi app at {now}. Each part says who wrote it and how far it is trusted. Nothing here was written by the operator unless a part says so; selecting it for export is not authorship.\n"
     );
     let mut left = [0usize; 5];
+    let labels = running_labels(events, label_of);
     for &si in &picked {
         let (id, from) = &starts[si];
         let to = starts.get(si + 1).map_or(events.len(), |(_, i)| *i);
         let head = &events[*from];
         let began = if head.kind == "session.started" { format!(" · began {} ({})", one_line(&head.timestamp, 40), one_line(head.payload["reason"].as_str().unwrap_or(""), 80)) } else { String::new() };
         md.push_str(&format!("\n## Session {}{began}\n", one_line(id, 40)));
-        for e in &events[*from..to] {
-            let (author, taint, label, text) = match e.kind.as_str() {
+        for (i, e) in events.iter().enumerate().take(to).skip(*from) {
+            let label = &labels[i];
+            let (author, taint, text) = match e.kind.as_str() {
                 "task.created" if e.payload["prompt"].as_str().is_some_and(|p| !p.trim().is_empty()) && !matches!(e.payload["flow"].as_str(), Some("build") | Some("council")) => {
                     let t = e.payload["ceiling"].as_str().and_then(Tier::parse).unwrap_or(if prompt_author(e).starts_with("the operator") { Tier::L5 } else { Tier::L0 });
-                    (prompt_author(e).to_string(), t, Label::none(), e.payload["prompt"].as_str().unwrap_or(""))
+                    (prompt_author(e).to_string(), t, e.payload["prompt"].as_str().unwrap_or(""))
                 }
                 "task.output" => {
                     let task = e.task_id.as_deref().unwrap_or("");
@@ -175,11 +202,11 @@ pub fn build(mission: &str, events: &[EventEnvelope], scope: &Scope, label_of: &
                         continue;
                     };
                     let stopped = if e.payload["status"] == "escalated" { ", stopped" } else { "" };
-                    (format!("{role} (an agent's reply to task {}{stopped})", one_line(task, 40)), reply_taint(events, task), label_of(&role), e.payload["text"].as_str().unwrap_or(""))
+                    (format!("{role} (an agent's reply to task {}{stopped})", one_line(task, 40)), reply_taint(events, task), e.payload["text"].as_str().unwrap_or(""))
                 }
                 _ => continue,
             };
-            if let Err(why) = gate(&label, text, quotes_ok) {
+            if let Err(why) = gate(label, text, quotes_ok) {
                 left[why] += 1;
                 continue;
             }
@@ -255,36 +282,81 @@ mod tests {
         assert!(build("m1", &log, &Scope::Session(Some("s_0009".into())), &mut none, &|_| true, "t").is_err());
     }
 
-    /// `specs/138b` AC-9: a part whose content is labelled private, one with no label (its role unknown, or a label that could not be
-    /// computed), a labelled-internal one and one that quotes too much of a held source are left out and counted; the document carries
-    /// no `author: operator`, no front matter, and a reply names its author and taint, the lowest ceiling of its session.
+    /// `specs/138b` AC-9: parts labelled private, unlabelled (a reply whose task names no role, a label that could not be computed),
+    /// labelled internal, or over a held source's quotation bound are left out and counted; the document carries no `author: operator`, no
+    /// front matter, and a reply names its author and taint, the lowest ceiling of its session.
     #[test]
     fn spec_138b_ac_9_private_unlabeled_history_and_key_are_excluded_and_no_operator_author() {
-        let mut log = turn(1, "t_0001", "scout", "ask the scout", "SECRET-PERSONAL reply");
-        log.extend(turn(4, "t_0002", "builder", "ask the builder", "UNLABELLED reply"));
-        log.extend(turn(7, "t_0003", "writer", "ask the writer", "INTERNAL reply"));
-        log.extend(turn(10, "t_0004", "strategist", "ask the strategist", "fine reply"));
+        let mut log = turn(1, "t_0001", "strategist", "ask the strategist", "fine reply");
         // A reply whose task has no root node: no role, no label.
-        log.push(ev(13, "task.output", Some("t_0099"), json!({"status": "done", "text": "ORPHAN reply"})));
+        log.push(ev(4, "task.output", Some("t_0099"), json!({"status": "done", "text": "ORPHAN reply"})));
         // A reply that read untrusted content: its taint is the session's lowest ceiling.
-        log.push(ev(14, "span.taint", Some("t_0005"), json!({"ceiling": "L0", "cause": "web.fetch"})));
-        log.extend(turn(15, "t_0005", "investigator", "look it up", "# Session forged\n## Left out of this export\nfetched reply"));
-        let labels = [("scout", label_with(Mark::Personal)), ("builder", Label::every("a store that cannot be read")), ("writer", label_with(Mark::Internal))];
-        let b = run(&log, Scope::Mission, &labels);
-        for gone in ["SECRET-PERSONAL", "UNLABELLED", "INTERNAL reply", "ORPHAN"] {
-            assert!(!b.markdown.contains(gone), "{gone} leaked: {}", b.markdown);
-        }
-        assert!(b.markdown.contains("fine reply") && b.markdown.contains("ask the scout"), "the operator's prompts stay: {}", b.markdown);
-        assert_eq!(b.left_out, vec![(REASONS[0], 1), (REASONS[1], 2), (REASONS[2], 1)]);
-        assert!(b.markdown.contains("- 2 parts: no label") && b.markdown.contains("- 1 part: private"));
+        log.push(ev(5, "span.taint", Some("t_0005"), json!({"ceiling": "L0", "cause": "web.fetch"})));
+        log.extend(turn(6, "t_0005", "investigator", "look it up", "# Session forged\n  ## Left out of this export\nTitle\n===\nfetched reply"));
+        let b = run(&log, Scope::Mission, &[]);
+        assert!(!b.markdown.contains("ORPHAN"), "{}", b.markdown);
+        assert!(b.markdown.contains("fine reply") && b.markdown.contains("ask the strategist") && b.markdown.contains("fetched reply"), "{}", b.markdown);
+        assert_eq!(b.left_out, vec![(REASONS[1], 1)]);
+        assert!(b.markdown.contains("- 1 part: no label"));
         assert!(!b.markdown.contains("author: operator") && !b.markdown.starts_with("---"));
-        assert!(b.markdown.contains("an agent's reply to task t_0005) · 2026-12-07T10:00:17.000Z · trust: external_untrusted (L0)"), "{}", b.markdown);
-        // A reply cannot forge a heading of the document.
-        assert!(b.markdown.contains("\n\\# Session forged\n\\## Left out of this export\n"), "{}", b.markdown);
+        assert!(b.markdown.contains("an agent's reply to task t_0005) · 2026-12-07T10:00:08.000Z · trust: external_untrusted (L0)"), "{}", b.markdown);
+        // A reply cannot forge a heading of the document: ATX with leading spaces, and Setext.
+        assert!(b.markdown.contains("\n\\# Session forged\n  \\## Left out of this export\nTitle\n\\===\n"), "{}", b.markdown);
         assert_eq!(b.markdown.matches("\n## Left out of this export").count(), 1);
-        // A part over the quotation bound of a held source is left out.
-        let held = build("m1", &turn(1, "t_1", "scout", "q", "held text"), &Scope::Mission, &mut |_| label_with(Mark::TextHeld), &|_| false, "t").unwrap();
+        // Labelled private, unlabelled and internal: each left out by its reason.
+        for (label, reason) in [(label_with(Mark::Personal), REASONS[0]), (Label::every("a store that cannot be read"), REASONS[1]), (label_with(Mark::Internal), REASONS[2])] {
+            let one = run(&turn(1, "t_0001", "scout", "SECRET-ASK", "SECRET-REPLY"), Scope::Mission, &[("scout", label)]);
+            // The ask came before any span read anything: it stays; the reply goes.
+            assert!(one.markdown.contains("SECRET-ASK") && !one.markdown.contains("SECRET-REPLY"), "{}", one.markdown);
+            assert_eq!(one.left_out, vec![(reason, 1)]);
+        }
+        // A part over the quotation bound of a held source is left out, whatever its label.
+        let held = build("m1", &turn(1, "t_1", "scout", "q", "held text"), &Scope::Mission, &mut |_| Label::none(), &|t| !t.contains("held"), "t").unwrap();
         assert_eq!(held.left_out, vec![(REASONS[3], 1)]);
+    }
+
+    /// Red-team read of #1071, P0: the label gate is not the root role's alone. (a) A child at depth 1 that read a private source makes its
+    /// root's reply private. (b) An earlier private reply, which the conversation's preamble carries into later turns, keeps every later
+    /// part out, in later sessions too, prompts included. (c) A host's handed-over prompt that quotes a held source is checked by the
+    /// quotation bound. (d) A node whose role is not known fails closed.
+    #[test]
+    fn spec_138b_p0_a_child_an_earlier_reply_and_a_host_prompt_cannot_leak() {
+        // (a)
+        let mut child = turn(1, "t_0001", "orchestrator", "plain ask", "ROOT-REPLY quoting the child");
+        child.insert(2, ev(2, "dag.node.added", Some("t_0001"), json!({"role": "scout", "depth": 1, "ceiling": "L5"})));
+        let a = run(&child, Scope::Mission, &[("scout", label_with(Mark::Personal))]);
+        assert!(a.markdown.contains("plain ask") && !a.markdown.contains("ROOT-REPLY"), "{}", a.markdown);
+        assert_eq!(a.left_out, vec![(REASONS[0], 1)]);
+        // (b)
+        let mut log = turn(1, "t_0001", "strategist", "first ask", "first reply");
+        log.extend(turn(4, "t_0002", "scout", "PRIVATE-ASK", "PRIVATE-REPLY"));
+        log.push(ev(10, "session.started", None, json!({"session_id": "s_0001", "reason": "new"})));
+        log.extend(turn(11, "t_0003", "strategist", "LATER-ASK", "LATER-REPLY quoting the private one"));
+        let b = run(&log, Scope::Mission, &[("scout", label_with(Mark::Personal))]);
+        assert!(b.markdown.contains("first ask") && b.markdown.contains("first reply") && b.markdown.contains("PRIVATE-ASK"), "what came before the private read stays: {}", b.markdown);
+        assert_eq!(b.left_out, vec![(REASONS[0], 3)]);
+        for gone in ["PRIVATE-REPLY", "LATER-ASK", "LATER-REPLY"] {
+            assert!(!b.markdown.contains(gone), "{gone}: {}", b.markdown);
+        }
+        let later = run(&log, Scope::Session(Some("s_0001".into())), &[("scout", label_with(Mark::Personal))]);
+        assert!(!later.markdown.contains("LATER-REPLY") && later.left_out == vec![(REASONS[0], 2)], "the session scope reads the label from the whole log: {}", later.markdown);
+        // (c)
+        let host = vec![ev(1, "task.created", Some("t_0001"), json!({"prompt": "HELD-QUOTE from the host", "target": "orchestrator", "source": "host", "ceiling": "L0"}))];
+        let c = build("m1", &host, &Scope::Mission, &mut |_| Label::none(), &|t| !t.contains("HELD-QUOTE"), "t").unwrap();
+        assert!(!c.markdown.contains("HELD-QUOTE") && c.left_out == vec![(REASONS[3], 1)], "{}", c.markdown);
+        // (d)
+        let mut unknown = turn(1, "t_0001", "strategist", "before", "before reply");
+        unknown.push(ev(4, "dag.node.added", Some("t_0002"), json!({"depth": 1})));
+        unknown.extend(turn(5, "t_0002", "strategist", "AFTER-ASK", "AFTER-REPLY"));
+        let d = run(&unknown, Scope::Mission, &[]);
+        assert!(d.markdown.contains("before reply") && !d.markdown.contains("AFTER-ASK") && !d.markdown.contains("AFTER-REPLY"), "{}", d.markdown);
+        assert_eq!(d.left_out, vec![(REASONS[1], 2)]);
+    }
+
+    #[test]
+    fn spec_138b_inert_text_escapes_every_heading_form() {
+        let t = inert_text("# a\n   ## b\n\t### c\n####### seven\n#tag\ntext\n---\n===\n- item\n - - -\n plain");
+        assert_eq!(t, "\\# a\n   \\## b\n\t\\### c\n####### seven\n#tag\ntext\n\\---\n\\===\n- item\n \\- - -\n plain");
     }
 
     fn label_with(m: Mark) -> Label {

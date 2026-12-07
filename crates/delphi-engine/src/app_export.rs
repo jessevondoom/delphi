@@ -4,8 +4,8 @@
 //!   mission ([`crate::export`]), each part through the label gate at the page-export sink. The app takes ids and fixed words only
 //!   (`mission_id`, `scope`, `session`); the bridge writes the reply, unchanged, into the operator's Downloads folder.
 //! - **Pin** (`app.notes_pin`, the `control` grant, no seat: a record of the operator's selection, as the console's `/pin` is): a
-//!   finished reply by its task id, a knowledge-base document or a passage of it by its pointer, or text the operator typed. A reply or a
-//!   document is bound by the daemon's hash of what the app drew (the reply as `observe.state` shows it, the document as `kb.get` served
+//!   finished reply by its task id, or a knowledge-base document by its pointer (a passage and typed text wait for a form in the
+//!   window). Each is bound by the daemon's hash of what the app drew (the reply as `observe.state` shows it, the document as `kb.get` served
 //!   it); a changed one is refused. The entry is appended in the console's `/pin` format (P1's strict heading), its text inert (control
 //!   characters out, a heading line escaped), with a line naming its author, its source's most-tainted level and `selected_by: app:<key
 //!   name>`; the same provenance is written to the mission's log (`notes.pinned`), which `app.notes_get` reads, since the file itself
@@ -22,14 +22,11 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::Path;
 
-/// The longest text a pin of typed text takes, in characters.
-pub const PIN_TEXT_MAX: usize = 4_000;
+/// What a pin of a document is told when it is not pinned, whatever the cause: no such document, a changed one, or one the key may not
+/// read without `private`. One sentence, so a refusal says nothing of what the key cannot see.
+pub const DOC_REFUSED: &str = "that document is not one this key can pin as it was drawn: open it again";
 /// The longest pointer a pin takes.
 pub const POINTER_MAX: usize = 512;
-/// The most lines of a passage a pin quotes (the console's `QUOTE_LINES`); the pointer and the hash cover the rest.
-pub const QUOTE_LINES: usize = 40;
-/// The longest passage a pin names, in lines.
-pub const PASSAGE_MAX_LINES: usize = 2_000;
 
 /// One pin at a time: the notebook is read, extended and replaced whole, and its provenance written to the log, under this lock.
 static PIN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -162,25 +159,27 @@ impl EngineService {
         Ok(json!({"mission_id": m.id, "scope": which, "sessions": built.sessions, "markdown": built.markdown, "left_out": left}))
     }
 
-    /// `app.notes_pin {mission_id?, from, content_blake3?}` (`specs/138b` §2.2 P4a item 2, AC-9, AC-23; `control`, no seat), for the key
-    /// `by` (`app:<key name>`). `from` is `{task_id}` (a finished reply), `{pointer, range?}` (a document, or lines `[first, last]` of
-    /// it) or `{text}` (typed); a reply or a document needs `content_blake3`, the daemon's hash of what the app drew.
-    pub(super) async fn pin_for_app(&self, p: &Value, by: &str) -> Result<(Value, Value), (Value, delphi_core::proto::RpcError)> {
+    /// `app.notes_pin {mission_id, from, content_blake3}` (`specs/138b` §2.2 P4a item 2, AC-9, AC-23; `control`, no seat), for the key
+    /// `by` (`app:<key name>`). `from` is `{task_id}` (a finished reply) or `{pointer}` (a knowledge-base document), each bound by
+    /// `content_blake3`, the daemon's hash of what the app drew. A passage (`range`) and typed text (`text`) are not taken until the window
+    /// has a form for them (red-team read of #1071, P1 item 3). `may_read_private`: the key holds `private`; without it a document the
+    /// index labels private (or cannot label) is refused, with the same words as a document that does not exist or changed, so a pin
+    /// cannot tell a key what it may not read (P1 item 1).
+    pub(super) async fn pin_for_app(&self, p: &Value, by: &str, may_read_private: bool) -> Result<(Value, Value), (Value, delphi_core::proto::RpcError)> {
         let bad = |m: &str| (json!({}), err(code::INVALID_PARAMS, m));
-        let Some(from) = p["from"].as_object() else { return Err(bad("`from` is one of {task_id}, {pointer, range?} or {text}")) };
-        let hash = match &p["content_blake3"] {
-            Value::Null => None,
-            Value::String(h) if is_hash(h) => Some(h.clone()),
-            _ => return Err(bad("`content_blake3` is the daemon's hash of what was drawn: 64 lower-case hex digits")),
+        let Some(from) = p["from"].as_object() else { return Err(bad("`from` is {task_id} or {pointer}")) };
+        let Some(h) = p["content_blake3"].as_str().filter(|h| is_hash(h)).map(str::to_string) else {
+            return Err(bad("`content_blake3` is the daemon's hash of what was drawn: 64 lower-case hex digits"));
         };
-        let mut keys: Vec<&str> = from.keys().map(String::as_str).collect();
-        keys.sort_unstable();
+        if !p["mission_id"].is_string() {
+            return Err(bad("`mission_id` names the mission the item was drawn in"));
+        }
+        let keys: Vec<&str> = from.keys().map(String::as_str).collect();
         let m = self.app_existing_mission(p).await.map_err(|e| (json!({}), e))?;
         let pinned = match keys.as_slice() {
             ["task_id"] => {
                 let task = from["task_id"].as_str().filter(|t| is_task_id(t)).ok_or_else(|| bad("`task_id` is a task's id (`t_` and digits)"))?.to_string();
                 let ids = json!({"from": "reply", "task_id": task});
-                let h = hash.ok_or_else(|| (ids.clone(), err(code::INVALID_PARAMS, "a reply is pinned with `content_blake3`, the hash of the reply drawn")))?;
                 let events = m.replay().map_err(|e| (ids.clone(), err(-32000, e.to_string())))?;
                 let text = events.iter().rev().find(|e| e.kind == "task.output" && e.task_id.as_deref() == Some(task.as_str())).and_then(|e| e.payload["text"].as_str()).ok_or_else(|| (ids.clone(), err(code::NOT_FOUND, "that task has no finished reply")))?;
                 let shown = crate::observe::shown_output(text);
@@ -190,60 +189,36 @@ impl EngineService {
                 let role = role_of(&events, &task).unwrap_or_else(|| "an agent".to_string());
                 Pinned { attribution: format!("{role} (reply {task})"), author: role, taint: reply_taint(&events, &task), body: shown, ids }
             }
-            ["pointer"] | ["pointer", "range"] => {
+            ["pointer"] => {
                 let pointer = from["pointer"].as_str().filter(|s| is_pointer(s)).ok_or_else(|| bad("`pointer` is a knowledge-base path: no whitespace, control or bidirectional character, no `..`"))?.to_string();
-                let range = match &from.get("range") {
-                    None => None,
-                    Some(Value::Array(a)) if a.len() == 2 => match (a[0].as_u64(), a[1].as_u64()) {
-                        (Some(x), Some(y)) if x >= 1 && x <= y && y - x < PASSAGE_MAX_LINES as u64 => Some((x as usize, y as usize)),
-                        _ => return Err(bad("`range` is [first, last], lines counted from 1, at most 2,000 of them")),
-                    },
-                    Some(_) => return Err(bad("`range` is [first, last], lines counted from 1, at most 2,000 of them")),
-                };
-                let ids = json!({"from": if range.is_some() { "passage" } else { "document" }, "pointer": pointer});
-                let h = hash.ok_or_else(|| (ids.clone(), err(code::INVALID_PARAMS, "a document or a passage is pinned with `content_blake3`, the hash of what was drawn")))?;
-                let (ws, home, target) = (self.engine.ws.dir.clone(), self.engine.ws.home.clone(), format!("/v1/doc?path={}", query_escape(&pointer)));
-                let r = tokio::task::spawn_blocking(move || -> Result<crate::kbserve::Reply, crate::kb::KbError> {
+                let ids = json!({"from": "document", "pointer": pointer});
+                let (ws, home, target, path) = (self.engine.ws.dir.clone(), self.engine.ws.home.clone(), format!("/v1/doc?path={}", query_escape(&pointer)), pointer.clone());
+                // One refusal for every way a document is not pinned: absent, changed, or not this key's to read.
+                let refused = || (json!({"from": "document"}), err(code::INVALID_PARAMS, DOC_REFUSED));
+                let served = tokio::task::spawn_blocking(move || -> Result<Option<Value>, crate::kb::KbError> {
                     let mut kb = crate::kb::Kb::open(&ws.join("local/state.db"))?;
                     kb.refresh(&ws, "")?;
-                    Ok(crate::kbserve::Reader { kb: &kb, ws: &ws, operator: true, home: Some(home.as_path()), remote: false }.get(&target))
+                    if !may_read_private {
+                        let lib = crate::library::Library::in_home(&home).with_workspace(&ws);
+                        let label = crate::egress::index_label(&crate::label::Labeller::new(Some(&lib), Some(&ws)), &kb, &path);
+                        if label.has(crate::label::Mark::Personal) || label.has(crate::label::Mark::LibraryPrivate) {
+                            return Ok(None);
+                        }
+                    }
+                    let r = crate::kbserve::Reader { kb: &kb, ws: &ws, operator: true, home: Some(home.as_path()), remote: false }.get(&target);
+                    Ok((r.status == 200).then_some(r.body))
                 })
                 .await
                 .map_err(|e| (ids.clone(), err(-32000, e.to_string())))?
                 .map_err(|e| (ids.clone(), err(-32000, e.to_string())))?;
-                if r.status != 200 {
-                    return Err((ids, err(code::NOT_FOUND, "the knowledge base has no document at that pointer")));
+                let body = served.ok_or_else(refused)?;
+                if body["blake3"].as_str() != Some(h.as_str()) {
+                    return Err(refused());
                 }
-                let text = r.body["text"].as_str().unwrap_or("");
-                let taint = tier_named(r.body["trust"].as_str().unwrap_or(""));
-                let (said, body) = match range {
-                    None => (r.body["blake3"].as_str().unwrap_or("").to_string(), format!("{pointer}\nblake3:{h}")),
-                    Some((a, b)) => {
-                        let lines: Vec<&str> = text.split('\n').collect();
-                        if b > lines.len() {
-                            return Err((ids, err(code::INVALID_PARAMS, "the document has fewer lines than that range")));
-                        }
-                        let passage = &lines[a - 1..b];
-                        let quote: Vec<String> = passage.iter().take(QUOTE_LINES).map(|l| format!("> {l}")).collect();
-                        let more = if passage.len() > QUOTE_LINES { format!("\n> … ({} more lines)", passage.len() - QUOTE_LINES) } else { String::new() };
-                        (blake3::hash(passage.join("\n").as_bytes()).to_hex().to_string(), format!("{pointer}#L{a}-L{b}\nblake3:{h}\n\n{}{more}", quote.join("\n")))
-                    }
-                };
-                if said != h {
-                    return Err((ids, err(code::INVALID_PARAMS, "the document is not the one drawn: open it again")));
-                }
-                let at = range.map(|(a, b)| format!("#L{a}-L{b}")).unwrap_or_default();
-                Pinned { attribution: format!("read {pointer}{at}"), author: format!("the document {pointer}"), taint, body, ids }
+                let taint = tier_named(body["trust"].as_str().unwrap_or(""));
+                Pinned { attribution: format!("read {pointer}"), author: format!("the document {pointer}"), taint, body: format!("{pointer}\nblake3:{h}"), ids }
             }
-            ["text"] => {
-                let ids = json!({"from": "text"});
-                let typed = from["text"].as_str().map(str::trim).filter(|t| !t.is_empty() && t.chars().count() <= PIN_TEXT_MAX).ok_or_else(|| (ids.clone(), err(code::INVALID_PARAMS, "`text` is what the operator typed: 1 to 4,000 characters")))?;
-                if hash.is_some() {
-                    return Err((ids, err(code::INVALID_PARAMS, "typed text is pinned without a hash")));
-                }
-                Pinned { attribution: "typed by the operator".into(), author: "the operator (typed)".into(), taint: Tier::L5, body: typed.to_string(), ids }
-            }
-            _ => return Err(bad("`from` is one of {task_id}, {pointer, range?} or {text}")),
+            _ => return Err(bad("`from` is {task_id} or {pointer}")),
         };
         let body = inert_text(&pinned.body);
         if body.is_empty() {
@@ -255,6 +230,11 @@ impl EngineService {
         let file = delphi_core::sessions::dir(&self.engine.ws.dir, &m.id).join("notes.md");
         let _one = PIN.lock().await;
         let at = delphi_core::time::now_rfc3339();
+        // The log's record first (red-team read of #1071, P2): an entry in the file is only ever trusted with a record already in the log,
+        // and a record whose entry never reached the file vouches for nothing.
+        let record = json!({"at": at, "attribution": attribution, "author": pinned.author, "taint": pinned.taint.name(), "tier": pinned.taint.as_str(),
+                            "selected_by": selected, "entry_blake3": blake3::hash(entry_text.trim().as_bytes()).to_hex().to_string(), "ids": pinned.ids});
+        m.append(EventEnvelope::new(&m.id, "notes.pinned", record)).await.map_err(|e| (pinned.ids.clone(), err(-32000, e.to_string())))?;
         let entry = format!("\n## {at} · {attribution}\n\n{entry_text}\n");
         let (mission, taint, at2) = (m.id.clone(), pinned.taint, at.clone());
         let written = tokio::task::spawn_blocking(move || -> Result<(), String> {
@@ -264,9 +244,6 @@ impl EngineService {
         .await
         .map_err(|e| (pinned.ids.clone(), err(-32000, e.to_string())))?;
         written.map_err(|e| (pinned.ids.clone(), err(-32000, e)))?;
-        let record = json!({"at": at, "attribution": attribution, "author": pinned.author, "taint": pinned.taint.name(), "tier": pinned.taint.as_str(),
-                            "selected_by": selected, "entry_blake3": blake3::hash(entry_text.trim().as_bytes()).to_hex().to_string(), "ids": pinned.ids});
-        m.append(EventEnvelope::new(&m.id, "notes.pinned", record)).await.map_err(|e| (pinned.ids.clone(), err(-32000, e.to_string())))?;
         Ok((pinned.ids, json!({"mission_id": m.id, "pinned": true, "at": at, "taint": pinned.taint.name()})))
     }
 }

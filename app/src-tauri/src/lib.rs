@@ -126,7 +126,12 @@ fn issue_nonce(window: &tauri::WebviewWindow, bridge: &Bridge, nonces: &nonce::N
     }
     // The slot's nonce is void before the daemon is read, the 500 ms count from after the read, and only the newest request for a
     // card issues (`nonce::issue_for`).
-    let item = item.unwrap_or(Value::Null);
+    let mut item = item.unwrap_or(Value::Null);
+    // A pin's item (spec 138b P4a) is rebuilt here from its fields: its id names the mission and the reply or the pointer, never the
+    // window's own words.
+    if item["of"] == "pin" {
+        item = export::pin_item(&item).ok_or("that is not an item this app pins")?;
+    }
     let for_read = item.clone();
     nonce::issue_for(nonces, &item, rearm, |which| read_list(bridge, which, &for_read), &std::time::Instant::now)
 }

@@ -457,7 +457,7 @@ impl EngineService {
             "app.council_follow" => (json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params).await),
             // `specs/138b` §2.2 P4a item 2: no seat (a record of the operator's selection). The record names what was pinned by its kind
             // and id or pointer, never the text.
-            "app.notes_pin" => match self.pin_for_app(params, by).await {
+            "app.notes_pin" => match self.pin_for_app(params, by, by.strip_prefix("app:").is_some_and(|k| self.app_holds(k, "private").is_ok())).await {
                 Ok((ids, v)) => (ids, Ok(v)),
                 Err((ids, e)) => (ids, Err(e)),
             },
@@ -766,7 +766,9 @@ pub fn notebook_entries_with(text: &str, pins: &HashMap<(String, String), Value>
             let text = t.trim();
             let pin = pins.get(&(at.clone(), from.clone())).filter(|r| r["entry_blake3"].as_str() == Some(blake3::hash(text.as_bytes()).to_hex().as_str()));
             let field = |k: &str| pin.and_then(|r| r[k].as_str()).map_or(Value::Null, |v| json!(clean(v, 200)));
-            json!({"at": clean(&at, 40), "attribution": clean(&from, 200), "text": clean(text, NOTE_CHARS), "cut": text.chars().count() > NOTE_CHARS, "taint": field("taint"), "selected_by": field("selected_by"), "written_by": field("author")})
+            // `verified`: the mission's log holds the app's record of this very entry. Anything else (the console's pins, an entry written
+            // or changed in the file by anything but the app's pin) is shown as unverified, its attribution only what the file claims.
+            json!({"at": clean(&at, 40), "attribution": clean(&from, 200), "text": clean(text, NOTE_CHARS), "cut": text.chars().count() > NOTE_CHARS, "taint": field("taint"), "selected_by": field("selected_by"), "written_by": field("author"), "verified": pin.is_some()})
         })
         .collect()
 }
@@ -850,14 +852,21 @@ impl EngineService {
         };
         let entries = tokio::task::spawn_blocking(move || -> Result<Vec<Value>, String> {
             use std::io::Read;
-            let f = match std::fs::File::open(&file) {
-                Ok(f) => f,
+            // A link, or anything but a plain file, at the notebook's name is refused, never followed (red-team read of #1071, P1 item 2).
+            match std::fs::symlink_metadata(&file) {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
                 Err(e) => return Err(e.to_string()),
-            };
-            let mut text = String::new();
-            f.take(NOTES_BYTES).read_to_string(&mut text).map_err(|e| e.to_string())?;
-            Ok(notebook_entries_with(&text, &pins))
+                Ok(m) if !m.file_type().is_file() => return Err("the notebook is not a plain file: it is not read".to_string()),
+                Ok(_) => {}
+            }
+            let f = std::fs::File::open(&file).map_err(|e| e.to_string())?;
+            if !f.metadata().map_err(|e| e.to_string())?.is_file() {
+                return Err("the notebook is not a plain file: it is not read".to_string());
+            }
+            let mut bytes = Vec::new();
+            f.take(NOTES_BYTES).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+            // Cut at 4 MB, possibly inside a character: read as UTF-8 with a broken sequence replaced, never split by bytes.
+            Ok(notebook_entries_with(&String::from_utf8_lossy(&bytes), &pins))
         })
         .await
         .map_err(|e| err(-32000, e.to_string()))?

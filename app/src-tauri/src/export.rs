@@ -20,8 +20,6 @@ use crate::nonce::Bound;
 
 /// The largest export the bridge writes, in bytes: the daemon's own bound.
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
-/// The longest text a pin of typed text takes, in characters (the daemon's `PIN_TEXT_MAX`).
-pub const PIN_TEXT_MAX: usize = 4_000;
 /// The longest pointer a pin names.
 pub const POINTER_MAX: usize = 512;
 
@@ -54,10 +52,12 @@ pub fn stem(mission: &str, scope: &str, secs: i64) -> Option<String> {
 pub fn downloads(home: Option<&std::ffi::OsStr>) -> Result<PathBuf, String> {
     let home = home.filter(|h| !h.is_empty()).map(PathBuf::from).ok_or("no home folder is known: nothing was written")?;
     let dir = home.join("Downloads");
-    if !dir.is_dir() {
-        return Err("there is no Downloads folder in your home folder: nothing was written".into());
+    // The folder itself, not where a link at its name points (red-team read of #1071, P2).
+    match std::fs::symlink_metadata(&dir) {
+        Ok(m) if m.file_type().is_dir() => Ok(dir),
+        Ok(_) => Err("your Downloads folder is a link or not a folder: nothing was written".into()),
+        Err(_) => Err("there is no Downloads folder in your home folder: nothing was written".into()),
     }
-    Ok(dir)
 }
 
 /// What the daemon answered, checked: its Markdown (as it came; never more than [`MAX_BYTES`]) and the mission id it answered for.
@@ -123,36 +123,43 @@ pub fn pointer(v: &Value) -> Option<&str> {
     })
 }
 
-/// What a pin's nonce is spent against, as the arguments came (before their shape is checked): a reply (`reply:<task id>`) or a document
-/// (`doc:pin`) with the hash drawn, or the typed-text form. A malformed pin spends its nonce too.
-pub fn pin_bound(arg: &Value) -> Bound {
-    let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
-    match arg["from"].as_str() {
-        Some("text") => Bound::Form("pin"),
-        Some("document") => Bound::Item { id: "doc:pin".into(), hash: s("content_blake3") },
-        _ => Bound::Item { id: format!("reply:{}", s("task_id")), hash: s("content_blake3") },
+/// The item a pin's nonce is bound to, built by the bridge from the pin's fields (red-team read of #1071, P1 item 4): a reply as
+/// `reply:<mission>:<task id>`, a document as `doc:<mission>:<24 hex digits of the pointer's BLAKE3>`, each with the daemon's hash. The
+/// mission and the pointer are in the id, so a nonce drawn for one cannot be spent on another. `{id, hash, path?}` for `issue_for`
+/// (the pointer as `path`, which the document's read again uses), or `None` for fields not of their form.
+pub fn pin_item(arg: &Value) -> Option<Value> {
+    let mission = arg["mission"].as_str().filter(|m| mission_ok(m))?;
+    // `hash` as the window draws an item, `content_blake3` as a pin's arguments carry it.
+    let h = hash(&arg["hash"]).or_else(|| hash(&arg["content_blake3"]))?.to_string();
+    match arg["from"].as_str()? {
+        "reply" => Some(json!({"id": format!("reply:{mission}:{}", task_id(&arg["task_id"])?), "hash": h})),
+        "document" => {
+            let p = pointer(&arg["pointer"])?;
+            Some(json!({"id": format!("doc:{mission}:{}", &blake3::hash(p.as_bytes()).to_hex()[..24]), "hash": h, "path": p}))
+        }
+        _ => None,
     }
 }
 
-/// The daemon's parameters for a pin, built from the window's fields and their forms alone: `{from: "reply", task_id, content_blake3}`,
-/// `{from: "document", pointer, content_blake3}` or `{from: "text", text}` (as typed, 1 to 4,000 characters), each with an optional
-/// `mission`. `None` when a field is missing or not of its shape. A passage of a document is not pinned from the window yet.
+/// What a pin's nonce is spent against, as the arguments came (before their shape is checked): [`pin_item`]'s id and hash, or an item no
+/// nonce is issued for when a field is not of its form. A malformed pin spends its nonce too.
+pub fn pin_bound(arg: &Value) -> Bound {
+    match pin_item(arg) {
+        Some(i) => Bound::Item { id: i["id"].as_str().unwrap_or_default().to_string(), hash: i["hash"].as_str().unwrap_or_default().to_string() },
+        None => Bound::Item { id: "pin:malformed".into(), hash: String::new() },
+    }
+}
+
+/// The daemon's parameters for a pin, built from the window's fields and their forms alone: `{from: "reply", task_id, content_blake3,
+/// mission}` or `{from: "document", pointer, content_blake3, mission}`. `None` when a field is missing or not of its shape. Typed text
+/// and a passage are not pinned from the window until it has a form for them.
 pub fn pin_params(arg: &Value) -> Option<Value> {
     let from = match arg["from"].as_str()? {
         "reply" => json!({"task_id": task_id(&arg["task_id"])?}),
         "document" => json!({"pointer": pointer(&arg["pointer"])?}),
-        "text" => json!({"text": arg["text"].as_str().filter(|t| !t.trim().is_empty() && t.chars().count() <= PIN_TEXT_MAX)?}),
         _ => return None,
     };
-    let mut p = json!({"from": from});
-    if arg["from"] != "text" {
-        p["content_blake3"] = json!(hash(&arg["content_blake3"])?);
-    }
-    match &arg["mission"] {
-        Value::Null => {}
-        v => p["mission_id"] = json!(v.as_str().filter(|m| mission_ok(m))?),
-    }
-    Some(p)
+    Some(json!({"from": from, "content_blake3": hash(&arg["content_blake3"])?, "mission_id": arg["mission"].as_str().filter(|m| mission_ok(m))?}))
 }
 
 /// The `kb.get` target that reads a document again before its pin's nonce is issued.
@@ -206,32 +213,43 @@ mod tests {
         assert_eq!(reply_parts(&json!({"markdown": "# x", "mission_id": "m-1"})).unwrap(), ("# x", "m-1"));
         assert!(reply_parts(&json!({"markdown": "# x", "mission_id": "../m"})).is_err() && reply_parts(&json!({"mission_id": "m"})).is_err());
         assert!(downloads(None).is_err() && downloads(Some(t.path().as_os_str())).is_err(), "no Downloads folder: nothing is made");
+        #[cfg(unix)]
+        {
+            let linked = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(t.path(), linked.path().join("Downloads")).unwrap();
+            assert!(downloads(Some(linked.path().as_os_str())).is_err(), "a link at Downloads is refused");
+        }
         std::fs::create_dir(t.path().join("Downloads")).unwrap();
         assert_eq!(downloads(Some(t.path().as_os_str())).unwrap(), t.path().join("Downloads"));
     }
 
-    /// Spec 138b AC-9 and AC-17: a pin takes ids, the daemon's hash and typed text of their forms only; its nonce is bound to the reply or
-    /// document and that hash, or to the typed-text form.
+    /// Spec 138b AC-9 and AC-17: a pin is built from ids and the daemon's hash only, its mission named; its nonce is bound to the mission
+    /// and the reply or the pointer (red-team read of #1071, P1 items 3-4).
     #[test]
     fn spec_138b_ac_9_a_pin_is_built_from_ids_and_hashes_only() {
-        assert_eq!(pin_params(&json!({"from": "reply", "task_id": "t_0003", "content_blake3": H})).unwrap(), json!({"from": {"task_id": "t_0003"}, "content_blake3": H}));
+        assert_eq!(pin_params(&json!({"from": "reply", "task_id": "t_0003", "content_blake3": H, "mission": "m-1"})).unwrap(), json!({"from": {"task_id": "t_0003"}, "content_blake3": H, "mission_id": "m-1"}));
         assert_eq!(pin_params(&json!({"from": "document", "pointer": "kb/a.md", "content_blake3": H, "mission": "m-1"})).unwrap(), json!({"from": {"pointer": "kb/a.md"}, "content_blake3": H, "mission_id": "m-1"}));
-        assert_eq!(pin_params(&json!({"from": "text", "text": " typed "})).unwrap(), json!({"from": {"text": " typed "}}));
         for bad in [
-            json!({"from": "reply", "task_id": "t_1;x", "content_blake3": H}),
-            json!({"from": "reply", "task_id": "t_1"}),
-            json!({"from": "document", "pointer": "../etc/passwd", "content_blake3": H}),
-            json!({"from": "document", "pointer": "/etc/passwd", "content_blake3": H}),
-            json!({"from": "text", "text": "   "}),
-            json!({"from": "text", "text": "x".repeat(PIN_TEXT_MAX + 1)}),
+            json!({"from": "reply", "task_id": "t_1;x", "content_blake3": H, "mission": "m-1"}),
+            json!({"from": "reply", "task_id": "t_1", "mission": "m-1"}),
+            json!({"from": "reply", "task_id": "t_1", "content_blake3": H}),
+            json!({"from": "document", "pointer": "../etc/passwd", "content_blake3": H, "mission": "m-1"}),
+            json!({"from": "document", "pointer": "/etc/passwd", "content_blake3": H, "mission": "m-1"}),
+            json!({"from": "text", "text": "typed", "mission": "m-1"}),
             json!({"from": "reply", "task_id": "t_1", "content_blake3": H, "mission": "../m"}),
-            json!({"from": "markdown", "text": "x"}),
         ] {
             assert!(pin_params(&bad).is_none(), "{bad}");
         }
-        assert!(pin_bound(&json!({"from": "reply", "task_id": "t_1", "content_blake3": H})) == Bound::Item { id: "reply:t_1".into(), hash: H.into() });
-        assert!(pin_bound(&json!({"from": "document", "pointer": "kb/a.md", "content_blake3": H})) == Bound::Item { id: "doc:pin".into(), hash: H.into() });
-        assert!(pin_bound(&json!({"from": "text", "text": "x"})) == Bound::Form("pin"));
+        let reply = |m: &str| json!({"from": "reply", "task_id": "t_1", "content_blake3": H, "mission": m});
+        assert!(pin_bound(&reply("m-1")) == Bound::Item { id: "reply:m-1:t_1".into(), hash: H.into() });
+        assert!(pin_bound(&reply("m-1")) != pin_bound(&reply("m-2")), "the mission is bound");
+        let doc = |p: &str| json!({"from": "document", "pointer": p, "content_blake3": H, "mission": "m-1"});
+        assert!(pin_bound(&doc("kb/a.md")) != pin_bound(&doc("kb/b.md")), "the pointer is bound");
+        let item = pin_item(&json!({"from": "document", "pointer": "kb/a.md", "hash": H, "mission": "m-1"})).unwrap();
+        assert!(Bound::of(&item) == Some(pin_bound(&doc("kb/a.md"))) && item["path"] == "kb/a.md", "{item}");
+        assert!(pin_item(&json!({"from": "text", "text": "x", "hash": H, "mission": "m-1"})).is_none());
+        assert!(pin_bound(&json!({"from": "text"})) == Bound::Item { id: "pin:malformed".into(), hash: String::new() });
         assert_eq!(doc_target("kb/a b.md"), "/v1/doc?path=kb/a%20b.md");
     }
+
 }

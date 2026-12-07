@@ -174,8 +174,8 @@ test('spec 138b P4a an export and a pin are sent from their own buttons alone, e
   assert.equal([...p.matchAll(/\bbridge\.pin\(/g)].length, 2, 'a reply\'s and a document\'s');
   // Each send is in its click handler, after the nonce was spent from the guard (`spend` returns none before 500 ms or without a nonce).
   assert.match(p, /const run = \(scope: 'session' \| 'mission'\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.exportMission\(\{ scope, mission: mission \|\| undefined, nonce \}\)/);
-  assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'reply', task_id: task, content_blake3: hash, mission: mission \|\| undefined, nonce \}\)/);
-  assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'document', pointer: path, content_blake3: hash, mission: mission \|\| undefined, nonce \}\)/);
+  assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'reply', task_id: task, content_blake3: hash, mission, nonce \}\)/);
+  assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'document', pointer: path, content_blake3: hash, mission, nonce \}\)/);
   // No button of these views takes its words from a reply, a path or a key name.
   for (const m of p.matchAll(/<button[^>]*>([^<]*)<\/button>/g)) assert.ok(!/\{(?!open)/.test(m[1]!) , m[0]);
 });

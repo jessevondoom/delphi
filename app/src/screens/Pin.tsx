@@ -128,15 +128,15 @@ export function ReplyPin({ bridge, conn, mission, task, output, hash }: { bridge
   // Another workspace, mission or reply: closed, and nothing of the last one kept.
   useEffect(() => { setOpen(false); setLine(''); }, [mission, task, hash, conn.paired]);
   const cannot = pinWords(conn, bridge?.kind ?? null);
-  const item: NonceItem | null = open && !cannot && hash ? { id: `reply:${task}`, hash } : null;
+  const item: NonceItem | null = open && !cannot && hash && mission ? { of: 'pin', from: 'reply', mission, task_id: task, hash } : null;
   const bound = useBound(bridge, item, `${line}|${busy}`);
   const pin = () => {
-    if (!bridge || busy || !open) return;
+    if (!bridge || busy || !open || !mission) return;
     const nonce = bound.spend();
     if (!nonce) return;
     setBusy(true);
     setLine('');
-    bridge.pin({ from: 'reply', task_id: task, content_blake3: hash, mission: mission || undefined, nonce }).then(
+    bridge.pin({ from: 'reply', task_id: task, content_blake3: hash, mission, nonce }).then(
       () => setLine('Pinned to the mission notebook, with who wrote it and how far it is trusted.'),
       (e: unknown) => setLine(said(e)),
     ).finally(() => setBusy(false));
@@ -149,6 +149,7 @@ export function ReplyPin({ bridge, conn, mission, task, output, hash }: { bridge
           <ReplyText output={output} hash={hash} />
           {!hash ? <div className="time">This daemon must be updated to pin a reply: `delphi update`, then restart it.</div>
             : cannot ? <div className="time"><Inert s={cannot} /></div>
+            : !mission ? <div className="time">No mission is open to pin to.</div>
             : <div className="row"><button type="button" className="btn small" {...guarded(bound.armed, busy)} onClick={pin}>Pin to the notebook</button>{bound.stale && <span className="time">This reply could not be confirmed with the daemon. Nothing was sent.</span>}</div>}
         </>
       )}
@@ -164,16 +165,16 @@ export function DocPin({ bridge, conn, mission, path, hash }: { bridge: Bridge |
   const [busy, setBusy] = useState(false);
   useEffect(() => { setLine(''); }, [mission, path, hash, conn.paired]);
   const cannot = pinWords(conn, bridge?.kind ?? null);
-  const item: NonceItem | null = !cannot && hash ? { id: 'doc:pin', hash, path } : null;
+  const item: NonceItem | null = !cannot && hash && mission ? { of: 'pin', from: 'document', mission, pointer: path, hash } : null;
   const bound = useBound(bridge, item, `${line}|${busy}`);
-  if (cannot || !hash) return null;
+  if (cannot || !hash || !mission) return null;
   const pin = () => {
     if (!bridge || busy) return;
     const nonce = bound.spend();
     if (!nonce) return;
     setBusy(true);
     setLine('');
-    bridge.pin({ from: 'document', pointer: path, content_blake3: hash, mission: mission || undefined, nonce }).then(
+    bridge.pin({ from: 'document', pointer: path, content_blake3: hash, mission, nonce }).then(
       () => setLine('Pinned to the mission notebook: the pointer and the hash of what was shown.'),
       (e: unknown) => setLine(said(e)),
     ).finally(() => setBusy(false));
