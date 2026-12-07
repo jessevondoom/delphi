@@ -607,3 +607,21 @@ No slice is added or changed, and no tracker file is written: this section build
 - **Hours:** +4-6 h in all.
 - **Criteria:** AC-14's "Show claims" part moves to K1b. K3 gets one new criterion: a link to a rejected host, or a subdomain of one, is marked and asks before opening, and a link to any other host is drawn as before.
 - **Gate paths:** none here. K1b's grant row is a separate terminal PR in spec 098's work.
+
+## 15. Amendment 138b-A4 (operator, 2026-12-07): P2's typed-note length and the record-only choices (erratum)
+
+**Status: approved.** `approved_by: operator (2026-12-07)  # on the operator's words, "keep the review approval silent, merge 1069, and approve and merge 1070, 1068 is merged. what's remaining?"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). The same words confirm that `review` stays given at terminal pairing without a question, as §3 says. Drafted on 2026-12-06 by the orchestrator session that holds the operator's turn, after slice P2 (#1068) was built and its red-team read found the text and the code disagreeing on two points. As in §12 to §14, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+
+### 15.1 The corrections
+
+1. **§2.2 P2 item 1, `conditions`:** reads "typed, at most **400** characters", not 500.
+   - **Why:** the daemon keeps at most 400 characters of a raised decision's note (`decision_raised`'s `NOTE_MAX`, the same bound the console uses), so a 500-character limit would be cut silently.
+   - **P2:** caps the note at 400 in the bridge and the window.
+2. **§2.2 P2 item 2, `app.digest_answer`:** its choices read "the choices that only record a reading: keep and dismiss". `skip` is dropped.
+   - **Why:** no record-only digest item offers `skip`. Claim reviews offer keep, check, confirm and dismiss; staged notes offer keep, check, promote and dismiss.
+   - **Where `skip` lives:** only on the acquisition and on the accept-all card ("leave them"). Both are effectful and sit under `app.digest_review` (`review`), where the app already offers them.
+
+### 15.2 What it changes
+
+- **Slices, hours, criteria, red-team reads and gate paths:** no slice, hours, red-team read or gate path changes.
+- **AC-7:** reads with the 400-character bound.
