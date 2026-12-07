@@ -845,10 +845,12 @@ mod tests {
         for bad in ["grant app-0a1b2c request --auto", "grant app-0a1b2c --remove update --auto", "list --auto", "approve --auto", "revoke app-0a1b2c --auto"] {
             assert!(parse(&args(bad)).is_err(), "{bad:?} must not parse");
         }
-        for g in ["drive", "settings", "review", "curate", "console", "*", "Read"] {
-            assert!(parse(&args(&format!("grant app-0a1b2c {g}"))).unwrap_err().contains("the grants are: read, request, update, jobs, answer, control, private"), "{g}");
+        for g in ["drive", "settings", "curate", "console", "*", "Read", "Review"] {
+            assert!(parse(&args(&format!("grant app-0a1b2c {g}"))).unwrap_err().contains("the grants are: read, request, update, jobs, answer, control, private, review"), "{g}");
         }
         assert_eq!(parse(&args("grant app-0a1b2c private")), Ok(Action::Grant { name: "app-0a1b2c".into(), grant: "private".into(), remove: false, auto: false }));
+        // `specs/138b` §3 (P2 adds the name): `review` is given at a terminal by this form.
+        assert_eq!(parse(&args("grant app-0a1b2c review")), Ok(Action::Grant { name: "app-0a1b2c".into(), grant: "review".into(), remove: false, auto: false }));
         assert_eq!(parse(&args("opt-out --home /h")), Ok(Action::OptOut));
         assert_eq!(parse(&args("opt-in")), Ok(Action::OptIn));
         for bad in ["opt-out now", "opt-in --remove", "revoke", "revoke ../x", "revoke app-XYZ", "grant app-0a1b2c", "grant request", "pair", "list extra", "list --remove", "--remove", "revoke app-0a1b2c --yes", "start"] {

@@ -125,15 +125,44 @@ fn issue_nonce(window: &tauri::WebviewWindow, bridge: &Bridge, nonces: &nonce::N
     }
     // The slot's nonce is void before the daemon is read, the 500 ms count from after the read, and only the newest request for a
     // card issues (`nonce::issue_for`).
-    nonce::issue_for(nonces, &item.unwrap_or(Value::Null), rearm, |which| bridge.call(list_method(which), json!({})), &std::time::Instant::now)
+    let item = item.unwrap_or(Value::Null);
+    let for_read = item.clone();
+    nonce::issue_for(nonces, &item, rearm, |which| read_list(bridge, which, &for_read), &std::time::Instant::now)
 }
 
-/// The daemon's list an item is read again from before its nonce is issued: a broker card's, or a raised `source` card's (spec 138b K1).
-fn list_method(which: nonce::ListOf) -> Method {
+/// The daemon's list an item is read again from before its nonce is issued: a broker card's, a raised `source` card's (spec 138b K1),
+/// or one decision of the generic card (spec 138b P2, `app.decision_get` with the item's id and mission, both checked for their form).
+fn read_list(bridge: &Bridge, which: nonce::ListOf, item: &Value) -> Result<Value, String> {
     match which {
-        nonce::ListOf::Approvals => Method::ApprovalList,
-        nonce::ListOf::SourceCards => Method::SourcesCards,
+        nonce::ListOf::Approvals => bridge.call(Method::ApprovalList, json!({})),
+        nonce::ListOf::SourceCards => bridge.call(Method::SourcesCards, json!({})),
+        nonce::ListOf::Decision => bridge.decision_read(item["id"].as_str().unwrap_or(""), item["mission"].as_str()),
     }
+}
+
+/// `app.decision_get` (spec 138b §2.2 P2 items 1-2, `private`): one raised decision or digest pick of the mission the window shows, its
+/// body drawn by the generic decision card. Sent only when the key holds `private`; the id and the mission are checked for their form.
+#[tauri::command(async)]
+fn decision(bridge: State<'_, Arc<Bridge>>, id: String, mission: Option<String>) -> Result<Value, String> {
+    bridge.decision_read(&id, mission.as_deref())
+}
+
+/// Answer a decision from the generic decision card (spec 138b §2.2 P2 items 1-2): `{act, id, mission_id?, choice_id, payload_blake3,
+/// conditions?}`, with the decision's nonce. The nonce is taken out and spent first, against the decision the arguments name, so a
+/// malformed answer uses it up too; then `answer::decision_params` builds the daemon's parameters from those fields alone, and the
+/// method is sent as the key's grant allows (`review`'s with the seat, on the seat's connection). The `main` window only.
+#[tauri::command(async)]
+fn decide(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, arg: Option<Value>) -> Result<Value, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("a decision is answered from the main window only".into());
+    }
+    let mut arg = arg.unwrap_or(Value::Null);
+    let presented = nonce::strip(&mut arg);
+    nonces.take(presented.as_deref(), &nonce::decision_bound(&arg), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
+    let Some((method, params)) = answer::decision_params(&arg) else {
+        return Err("that is not an answer this app sends, or one of its fields is not of the shape it takes".into());
+    };
+    bridge.request(method, params)
 }
 
 /// `sources.cards` (spec 138b §2.4 K1): the open `source` cards, each with its host, its counts, its mission and the hash an answer is
@@ -211,7 +240,7 @@ fn request(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, what: S
     let Some((method, params)) = ask::request(&what, &arg.unwrap_or(Value::Null)) else {
         return Err("that is not a request this app makes, or one of its fields is not of the shape it takes".into());
     };
-    // Spec 138a §2.2 item 7: stopping work, like answering a card, is the `main` window's only.
+    // Spec 138a §2.2 item 7: stopping work, like answering a card, is the `main` window's only; so are the Councils (spec 138b P2).
     if Method::CONTROLS.contains(&method) && !answer::from_main_window(window.label()) {
         return Err("work is stopped from the main window only".into());
     }
@@ -553,7 +582,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, owed, private_read, answer, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, owed, private_read, decision, answer, decide, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

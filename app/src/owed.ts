@@ -2,7 +2,7 @@
 // private reads' grant (P1 items 4-6). Pure: the daemon's reply in, rows and words out. A row is a kind, an id, a daemon-built label,
 // an age and a count; it carries no title, summary or body, so nothing here can quote the operator or an agent. An id goes into a
 // copyable command only when it passes its kind's form check, single-quoted; any other id is never put in a command.
-import { daemonLacks } from './card.ts';
+import { daemonLacks, isDecisionId } from './card.ts';
 import type { Conn } from './types.ts';
 
 /** The kinds the daemon lists (`app.owed_list`). */
@@ -53,7 +53,8 @@ export function owedWhere(row: OwedRow): { command: string | null; words: string
   switch (row.kind) {
     case 'decision':
     case 'digest':
-      return { command: null, words: 'Answered in this app from its next slice; until then in the console\'s decisions pane.' };
+      // Spec 138b P2: opened on the decision card (its "Open" button), or on its own card for a source; the console's pane answers it too.
+      return { command: null, words: 'Open it to answer it here, or answer it in the console\'s decisions pane.' };
     case 'provisional': {
       if (!FORMS.provisional!.test(row.id)) return { command: null, words: UNUSUAL_ID };
       return { command: `delphi decisions show ${shellQuote(row.id.slice('provisional:'.length))}`, words: 'Review it at a terminal:' };
@@ -68,6 +69,13 @@ export function owedWhere(row: OwedRow): { command: string | null; words: string
       return { command: 'delphi learn list', words: 'Keep, drop or mark them at a terminal:' };
   }
 }
+
+/** Whether a row opens on a card in this app (spec 138b P2): a raised decision or a digest pick whose id is of the card's form. A row
+ * whose id is not is never opened; it says where else it is answered. */
+export const opensHere = (r: OwedRow): boolean => (r.kind === 'decision' || r.kind === 'digest') && isDecisionId(r.id);
+
+/** Whether a row is a source card (spec 138b K1), opened on its own card rather than the decision card: the daemon's fixed label. */
+export const isSourceRow = (r: OwedRow): boolean => r.kind === 'decision' && r.label === 'decision: source';
 
 /** A key's name as the daemon makes it: `app-` and six hex digits. */
 const KEY_NAME = /^app-[0-9a-f]{6}$/;
@@ -88,13 +96,16 @@ export const holdsPrivate = (conn: Conn): boolean => !!conn.paired && (conn.gran
  * holds `private` on a daemon that has it; otherwise what the grant is and how to give it, or that the daemon must be updated, or that
  * the window has no paired key.
  */
-export function privateWords(conn: Conn, kind: 'fixture' | 'app' | null): string {
+export function privateWords(conn: Conn, kind: 'fixture' | 'app' | null, method = 'notes.get', what = 'Your project history and the mission notebook are private records: this app reads them'): string {
   if (kind === 'fixture') return 'Sample data: there is no daemon to read your private records from.';
   if (!conn.connected) return 'Not connected to the daemon.';
   if (!conn.paired) return 'This window only reads what any paired key may: it has no paired key. `delphi app` in a terminal pairs it.';
-  if (daemonLacks(conn, 'notes.get', 'private')) return 'This daemon must be updated for this: `delphi update`, then restart it.';
+  if (daemonLacks(conn, method, 'private')) return 'This daemon must be updated for this: `delphi update`, then restart it.';
   if (!holdsPrivate(conn)) {
-    return `Your project history and the mission notebook are private records: this app reads them only with the \`private\` grant, which this key does not hold. ${grantPrivateCommand(conn.paired)}`;
+    return `${what} only with the \`private\` grant, which this key does not hold. ${grantPrivateCommand(conn.paired)}`;
   }
   return '';
 }
+
+/** What the decision card says in place of a decision's body without `private` (spec 138b §2.2 P2 item 1; 138b-A1 item 4). */
+export const DECISION_PRIVATE = "A decision's body is a private record (an agent wrote it, and it can quote what you typed): this app reads it";

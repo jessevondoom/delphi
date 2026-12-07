@@ -699,8 +699,10 @@ fn specs_137_ac5_a_start_lacking_a_named_credential_still_starts() {
 #[tokio::test(flavor = "multi_thread")]
 async fn spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method() {
     let f = start(TtyPolicy::Required, 64).await;
-    let acting = ["app.approval_resolve", "app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release"];
-    let p = json!({"approval_id": "ap_0001", "workspace": "ws_0000000000000000", "payload_blake3": "00", "decision": "allow", "task_id": "t_0001", "all": true, "target": "builder", "prompt": "x"});
+    // Every act of the app socket, the `review` grant's and `specs/138b` P2's included, from the table itself.
+    let acting: Vec<&str> = [&delphi_core::app_keys::ANSWER_METHODS[..], &delphi_core::app_keys::CONTROL_METHODS[..], &delphi_core::app_keys::REVIEW_METHODS[..]].concat();
+    assert!(acting.contains(&"app.digest_review") && acting.contains(&"app.council_start") && acting.contains(&"app.decision_resolve"));
+    let p = json!({"approval_id": "ap_0001", "workspace": "ws_0000000000000000", "payload_blake3": "00", "decision": "allow", "task_id": "t_0001", "all": true, "target": "builder", "prompt": "x", "id": "raised:rd_001", "choice_id": "a", "proposition": "x"});
     let (sock, ns, rs, hs) = (f.sock.clone(), f.narrator_sock.clone(), f.relay_sock.clone(), f.host_sock.clone());
     let (ct, nt, rt, ht) = (f.daemon.console_token().to_string(), f.daemon.narrator_token().to_string(), f.daemon.relay_token().to_string(), f.daemon.host_token().to_string());
     tokio::task::spawn_blocking(move || {
@@ -708,11 +710,11 @@ async fn spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method() 
             let mut c = Client::connect(s).unwrap();
             c.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             c.hello(t).unwrap();
-            for m in acting {
+            for m in acting.iter().copied() {
                 assert!(matches!(rpc_code(c.call(m, p.clone())), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)), "{m} on the {where_} socket");
             }
             // `specs/138b` P1: the app's owed list and notebook are the app socket's alone; the history is the console's and the app's.
-            for m in ["app.owed_list", "app.notes_get"] {
+            for m in ["app.owed_list", "app.notes_get", "app.decision_get"] {
                 assert!(matches!(rpc_code(c.call(m, json!({}))), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)), "{m} on the {where_} socket");
             }
             if where_ != "console" {

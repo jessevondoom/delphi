@@ -23,12 +23,13 @@ pub const APP_HOLDER: &str = "app:";
 /// Requests that change state, checked on a driver connection against the seat's generation when they commit (§3.2 item 6): a card
 /// answer, a turn, a cancel, `/ratify`, a setting, the budget and the permission mode, a rewind, a timer. Reads are not fenced.
 /// `decision.reply` is left out: it waits for a model, and a take would wait behind it.
-/// `app.task_submit` is the app's turn (`specs/138a` §2.5 item 5).
-pub const FENCED: [&str; 25] = [
+/// `app.task_submit` is the app's turn (`specs/138a` §2.5 item 5); `app.council_start`, `app.council_follow` and `app.digest_review` are
+/// `specs/138b` §2.2 P2's acts that start or change work.
+pub const FENCED: [&str; 28] = [
     "task.submit", "task.cancel", "session.new", "session.solo", "approval.resolve", "decision.resolve", "decision.confirm",
     "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass", "settings.set", "settings.accept",
     "settings.dismiss", "permissions.set", "permissions.revoke", "budget.set", "mission.rewind", "retro.accept", "retro.reject",
-    "answer.accept", "timer.set", "timer.cancel", "app.task_submit",
+    "answer.accept", "timer.set", "timer.cancel", "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review",
 ];
 
 /// The methods only a connection bound to the seat may send (136-A1 §12.2 item 1, F4), refused `driver_seat_required` without
@@ -36,11 +37,12 @@ pub const FENCED: [&str; 25] = [
 /// (`approval.resolve`, `decision.*`, which keep the card checks and the one-answer rule), `task.submit`, `task.cancel`,
 /// `budget.set` and `permissions.set` (`delphi run`), timers (`delphi timers`), and every read. `app.task_submit` (`specs/138a` §2.5
 /// item 5, added by D1) is a new method of the app socket and needs the seat from its first release, whatever `seat_required` says
-/// ([`seat_required_now`]).
-pub const SEAT_ONLY: [&str; 15] = [
+/// ([`seat_required_now`]). `specs/138b` §2.2 P2 adds starting and following a Council (their console twins start work) and the digest
+/// picks whose answer acts (`app.digest_review`), each from its first release.
+pub const SEAT_ONLY: [&str; 18] = [
     "session.new", "session.solo", "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass",
     "settings.set", "settings.accept", "settings.dismiss", "mission.rewind", "retro.accept", "retro.reject", "answer.accept",
-    "app.task_submit",
+    "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review",
 ];
 
 /// Does `method` need a driver connection now? A console's seat-only method once enforcement is on (`enforced`, the version-skew
@@ -397,5 +399,18 @@ mod tests {
         assert_eq!(app_claim(&json!({"driver": {"instance": "a".repeat(32)}}), &"k".repeat(60)).unwrap().unwrap().tty.chars().count(), 32);
         assert!(seat_required_now("app.task_submit", false) && !seat_required_now("settings.set", false) && seat_required_now("settings.set", true));
         assert!(!seat_required_now("app.task_cancel", true) && !seat_required_now("app.seat_release", true), "stopping work and releasing the seat need none");
+    }
+
+    /// `specs/138b` AC-2 (§3's table, slice P2): the new app methods that start or change work are on both lists from their first release,
+    /// whatever `seat_required` says; the answers and the reads are on neither.
+    #[test]
+    fn spec_138b_ac_2_new_app_methods_are_on_the_seat_lists() {
+        for m in ["app.council_start", "app.council_follow", "app.digest_review"] {
+            assert!(SEAT_ONLY.contains(&m) && FENCED.contains(&m), "{m}");
+            assert!(seat_required_now(m, false), "{m} needs the seat with enforcement off");
+        }
+        for m in ["app.decision_get", "app.decision_resolve", "app.digest_answer", "app.owed_list", "history.view", "app.notes_get"] {
+            assert!(!SEAT_ONLY.contains(&m) && !FENCED.contains(&m) && !seat_required_now(m, true), "{m} needs no seat");
+        }
     }
 }

@@ -2,7 +2,7 @@
 // made into rows. Pure: state in, rows out. Every string here came from the daemon or an agent, never from the operator: it is
 // shown as text and never sent anywhere. What a Stop sends is built from a task id the daemon made and nothing else. The composer's
 // part (slice D2) is the one exception: a turn's prompt is what the operator typed, sent as typed, to a role the daemon listed.
-import { sourceCardsOf } from './card.ts';
+import { grantCommand, sourceCardsOf } from './card.ts';
 import type { DaemonList } from './daemons.ts';
 import type { Conn, Envelope, OState, Tokens } from './types.ts';
 import { clock } from './view.ts';
@@ -102,7 +102,7 @@ export const canControl = (conn: Conn | null): boolean => !!conn?.connected && !
 export function noControlWords(conn: Conn | null): string {
   if (!conn?.connected) return 'Not attached to a daemon.';
   if (!conn.paired) return 'Read-only: run `delphi app` in a terminal to pair this window, then `delphi app grant <name> control`.';
-  return `This app's key does not hold \`control\`: \`delphi app grant ${conn.paired} control\` in a terminal gives it.`;
+  return `This app's key does not hold \`control\`: ${grantCommand(conn.paired, 'control')}`;
 }
 
 /** A Stop for one task: its id, as the daemon made it, and nothing else. `null` for anything that is not a task id. */

@@ -7,14 +7,15 @@ import { test } from 'node:test';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureDaemons, fixtureInfo, inertBridge, type Bridge } from '../src/bridge.ts';
-import { cardsOf as cardList, refusedOf, sourceCardsOf, sourceRefusedOf } from '../src/card.ts';
+import { cardsOf as cardList, decisionOf, refusedOf, sourceCardsOf, sourceRefusedOf } from '../src/card.ts';
 import { addressShown, escapeDeep, escapeHidden, hostShown, rawOf, visible } from '../src/inert.ts';
 import { waitingWords } from '../src/rows.ts';
 import { Rich } from '../src/Rich.tsx';
 import { UpdateBanner } from '../src/UpdateBanner.tsx';
 import { Activity } from '../src/screens/Activity.tsx';
 import { CardBody, SourceCardBody } from '../src/screens/Card.tsx';
-import { Council } from '../src/screens/Council.tsx';
+import { Council, CouncilFollow, CouncilStart } from '../src/screens/Council.tsx';
+import { DecisionBody } from '../src/screens/Decision.tsx';
 import { Orphans, SourceText } from '../src/screens/Encyclopedia.tsx';
 import { Settings } from '../src/screens/Settings.tsx';
 import { Cards } from '../src/screens/Start.tsx';
@@ -61,7 +62,7 @@ const conn = { connected: true, detail: `attached\n${HOSTILE}`, paired: 'mac', g
 const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/Card.tsx': 'drawn', 'screens/Work.tsx': 'drawn', 'screens/Activity.tsx': 'drawn', 'screens/Council.tsx': 'drawn',
   'screens/Encyclopedia.tsx': 'drawn', 'DocView.tsx': 'drawn', 'screens/Memory.tsx': 'drawn', 'Rich.tsx': 'drawn',
-  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn',
+  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn',
   'screens/Settings.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
   'EncyParts.tsx': 'reads', 'Jobs.tsx': 'reads', 'App.tsx': 'reads',
@@ -103,7 +104,9 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
-  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'answer', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace', 'stopElsewhere'];
+  // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
+  // hands back the daemon's `{ok}` only, never drawn.
+  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'answer', 'decision', 'decide', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'attach', 'startWorkspace', 'stopElsewhere'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -225,6 +228,10 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   assertInert(draw(createElement(Work, { bridge: null, state, cards, conn, now: 0, events })), 'Work, without the card view');
   assertInert(draw(createElement(Activity, { bridge: null, info, state, events, light: false, openCard: () => {} })), 'Activity');
   for (const pick of state.councils.keys()) assertInert(draw(createElement(Council, { info, state, events, light: false, pick })), `Council ${pick}`);
+  // Spec 138b P2: the start form and the follow buttons, with a connection whose words are the fixture's; no label is a ruling's.
+  const hostileConn = { ...conn, grants: ['read', 'control'], methods: ['council.start', 'council.follow'], seat: { state: 'driving', holder: `x\n${HOSTILE}`, since: '' } } as unknown as typeof conn;
+  assertInert(draw(createElement(CouncilStart, { conn: hostileConn, send: async () => ({}) })), 'the Council start form', false);
+  assertInert(draw(createElement(CouncilFollow, { options: 3, conn: hostileConn, send: async () => ({}) })), 'the follow buttons', false);
   // The views that read through the bridge once shown, drawn from what a hostile daemon's replies become in the window
   // (`renderToStaticMarkup` runs no effects, so each view's body is drawn from the bridge's own reply).
   const bridge = await hostileBridge();
@@ -382,4 +389,26 @@ test('spec 138b AC-22 a raw name kept for opening is never drawn', async () => {
     assert.ok(!/>\{rawOf\(|\{rawOf\([^)]*\)\}</.test(src), `${file} draws no raw name`);
   }
   assert.equal(waitingWords(3), '3 new: show');
+});
+
+test('spec 138b AC-22 and AC-7 the decision card (P2) draws every field an agent wrote inert, whole, and no button takes its words from it', () => {
+  // Raw, as `decision` hands it over (not through `escapeDeep`): the card draws each hidden character as a mark of its own.
+  const raw = poison({ mission_id: 'm-tides', answer: { method: 'app.decision_resolve', act: 'resolve', grant: 'answer', seat: false, choices: ['approve', 'hold'] },
+    decision: { id: 'raised:rd_001', kind: 'spec', tier: 'red', requester: 'architect', raised_at: '2026-12-06T10:00:00Z', payload_blake3: H,
+      title: 'Approve spec 200', summary: 'It adds a stream frame', changes: ['adds a frame'], related: 'specs/200.md', items: null, evidence: null,
+      recommendation: { choice_id: 'approve', why: 'two reviews passed' },
+      choices: [{ id: 'approve', label: 'Approve it', reversible: false }, { id: 'hold', label: 'Hold', reversible: true }] } });
+  const d = decisionOf(raw)!;
+  assert.ok(d && d.act === 'resolve' && d.offered.length === 2);
+  const html = draw(createElement(DecisionBody, { d, cannot: '', outcome: null, note: '', armed: true, onNote: () => {}, onChoose: () => {} }));
+  assertInert(html, 'the decision card');
+  const buttons = [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]);
+  assert.deepEqual(buttons, ['Choose 1', 'Choose 2'], 'a button carries its number only');
+  assert.ok(!/<(input|textarea)[^>]*value="[^"]+"/.test(html), 'the note is never pre-filled');
+  // A digest pick, record-only, with an accept-all style choice id: drawn the same way.
+  const pick = decisionOf(poison({ mission_id: 'm-tides', answer: { act: 'answer', grant: 'answer', seat: false, choices: ['keep'] },
+    decision: { id: 'digest:ln_1', kind: 'staged_note', payload_blake3: H, title: 'A note', summary: 'x', changes: [], items: [{ text: 'quoted' }], choices: [{ id: 'keep', label: 'Keep' }, { id: 'promote', label: 'Promote' }] } }))!;
+  const pickHtml = draw(createElement(DecisionBody, { d: pick, cannot: '', outcome: null, note: '', armed: true, onNote: () => {}, onChoose: () => {} }));
+  assertInert(pickHtml, 'a digest pick');
+  assert.ok(pickHtml.includes('answered in the console only') && !pickHtml.includes('<input'), 'promote stays the console\'s; no note on a digest pick');
 });

@@ -247,20 +247,32 @@ impl Nonces {
     }
 }
 
-/// Which list the daemon is read again from before a nonce is issued: a broker card's (`approval.list`), or a raised `source` card's
-/// (`sources.cards`, spec 138b §2.4 K1), by the item's id.
+/// Which list the daemon is read again from before a nonce is issued: a broker card's (`approval.list`), a raised `source` card's
+/// (`sources.cards`, spec 138b §2.4 K1), or one decision of the generic card (`app.decision_get`, spec 138b §2.2 P2), by the item's id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListOf {
     Approvals,
     SourceCards,
+    Decision,
 }
 
-/// The list an item's id is read again from, or `None` for an id of no kind this app draws an act for (and for a form).
+/// The list an item's id is read again from, or `None` for an id of no kind this app draws an act for (and for a form). A `raised:` id
+/// is a source card's unless the window drew it on the generic decision card ([`list_for`]); a `digest:` id is always the card's.
 pub fn list_of(bound: &Bound) -> Option<ListOf> {
     match bound {
         Bound::Item { id, .. } if id.starts_with("ap_") => Some(ListOf::Approvals),
         Bound::Item { id, .. } if id.starts_with("raised:") => Some(ListOf::SourceCards),
+        Bound::Item { id, .. } if id.starts_with("digest:") => Some(ListOf::Decision),
         _ => None,
+    }
+}
+
+/// The list for the item the window sent: [`list_of`], except that a `raised:` item drawn on the generic decision card (`"of":
+/// "decision"`) is read again with `app.decision_get`. Nothing else the window sends picks the read.
+pub fn list_for(item: &Value, bound: &Bound) -> Option<ListOf> {
+    match (bound, item["of"].as_str()) {
+        (Bound::Item { id, .. }, Some("decision")) if id.starts_with("raised:") || id.starts_with("digest:") => Some(ListOf::Decision),
+        _ => list_of(bound),
     }
 }
 
@@ -269,10 +281,18 @@ pub fn list_of(bound: &Bound) -> Option<ListOf> {
 /// the act to. A broker card's age is not on the list, so its timeout counts from now: a bound the daemon's own expiry tightens. A
 /// source card carries no timeout, and a form has no deadline: [`LIFETIME`] for both.
 pub fn deadline_of(list: &Value, bound: &Bound, now: Instant) -> Result<Option<Instant>, &'static str> {
+    deadline_in(list, bound, list_of(bound), now)
+}
+
+/// [`deadline_of`] for the list `which` was read from. A decision (`app.decision_get`'s reply) is vouched for when the daemon names that
+/// id with that hash; it carries no timeout.
+pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Instant) -> Result<Option<Instant>, &'static str> {
     let Bound::Item { id, hash } = bound else { return Ok(None) };
-    let (cards, id_key) = match list_of(bound) {
-        Some(ListOf::Approvals) => (list.as_array(), "approval_id"),
-        Some(ListOf::SourceCards) => (list["cards"].as_array(), "id"),
+    let one = || list.get("decision").map(std::slice::from_ref);
+    let (cards, id_key) = match which {
+        Some(ListOf::Approvals) => (list.as_array().map(|a| a.as_slice()), "approval_id"),
+        Some(ListOf::SourceCards) => (list["cards"].as_array().map(|a| a.as_slice()), "id"),
+        Some(ListOf::Decision) => (one(), "id"),
         None => return Err("this app draws no item of that kind yet"),
     };
     let card = cards.and_then(|a| a.iter().find(|c| c[id_key].as_str() == Some(id)));
@@ -289,13 +309,14 @@ pub fn deadline_of(list: &Value, bound: &Bound, now: Instant) -> Result<Option<I
 pub fn issue_for(nonces: &Nonces, item: &Value, rearm: bool, read: impl FnOnce(ListOf) -> Result<Value, String>, clock: &dyn Fn() -> Instant) -> Result<String, String> {
     let bound = Bound::of(item).ok_or("that is not an item or a form this app binds an act to")?;
     let ticket = nonces.begin(&bound, rearm, clock()).map_err(|e| e.words())?;
-    let list = match (&bound, list_of(&bound)) {
+    let which = list_for(item, &bound);
+    let list = match (&bound, which) {
         (Bound::Form(_), _) => Value::Null,
         (Bound::Item { .. }, Some(which)) => read(which)?,
         (Bound::Item { .. }, None) => return Err("this app draws no item of that kind yet".into()),
     };
     let now = clock();
-    let deadline = deadline_of(&list, &bound, now)?;
+    let deadline = deadline_in(&list, &bound, which, now)?;
     nonces.finish(ticket, bound, deadline, now).map_err(|e| e.words())
 }
 
@@ -304,6 +325,13 @@ pub fn issue_for(nonces: &Nonces, item: &Value, rearm: bool, read: impl FnOnce(L
 pub fn answer_bound(arg: &Value) -> Bound {
     let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
     Bound::Item { id: s("approval_id"), hash: s("payload_blake3") }
+}
+
+/// The decision a decision card's answer names (spec 138b §2.2 P2), as it came: its `id` and `payload_blake3`, what its nonce is spent
+/// against before the parameters are built.
+pub fn decision_bound(arg: &Value) -> Bound {
+    let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
+    Bound::Item { id: s("id"), hash: s("payload_blake3") }
 }
 
 /// Take the nonce out of an act's arguments, so it never reaches the daemon.
@@ -403,9 +431,9 @@ mod tests {
         // `issue_nonce` is `issue_for` with the daemon's list and the real clock.
         let lib = include_str!("lib.rs");
         let body = lib.split("fn issue_nonce(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
-        assert!(body.contains("nonce::issue_for(nonces, &item.unwrap_or(Value::Null), rearm, |which| bridge.call(list_method(which), json!({})), &std::time::Instant::now)"), "{body}");
-        let list_method = lib.split("fn list_method(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
-        assert!(list_method.contains("nonce::ListOf::Approvals => Method::ApprovalList") && list_method.contains("nonce::ListOf::SourceCards => Method::SourcesCards"), "{list_method}");
+        assert!(body.contains("nonce::issue_for(nonces, &item, rearm, |which| read_list(bridge, which, &for_read), &std::time::Instant::now)"), "{body}");
+        let read_list = lib.split("fn read_list(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        assert!(read_list.contains("nonce::ListOf::Approvals => bridge.call(Method::ApprovalList, json!({}))") && read_list.contains("nonce::ListOf::SourceCards => bridge.call(Method::SourcesCards, json!({}))") && read_list.contains("nonce::ListOf::Decision => bridge.decision_read("), "{read_list}");
     }
 
     /// Second red-team read of #1029, P2-2: the 500 ms count from when the daemon's read returned, not from when it was asked, and a
@@ -664,5 +692,42 @@ mod tests {
         bad["decision"] = json!("approve");
         assert_eq!(act(bad, t0 + GUARD), Err("not an answer".into()));
         assert_eq!(act(arg(Some(&fresh)), t0 + GUARD), Err(Refused::Unknown.words().into()));
+    }
+
+    /// Spec 138b AC-17 and AC-24 (P2): a decision card's nonce is issued only when `app.decision_get` still names the decision with the
+    /// hash drawn; a `raised:` id is read there only when the window drew it on the generic card; the decide command spends the nonce
+    /// against the decision its arguments name, before the parameters are built.
+    #[test]
+    fn spec_138b_ac_17_a_decision_cards_nonce_needs_the_decision_on_app_decision_get() {
+        let t0 = Instant::now();
+        let one = |id: &str, h: &str| json!({"mission_id": "m-1", "decision": {"id": id, "payload_blake3": h}, "answer": {"method": "app.decision_resolve"}});
+        assert_eq!(list_for(&json!({"id": "raised:rd_001", "hash": H, "of": "decision"}), &card("raised:rd_001", H)), Some(ListOf::Decision));
+        assert_eq!(list_for(&json!({"id": "raised:rd_001", "hash": H}), &card("raised:rd_001", H)), Some(ListOf::SourceCards), "a source card stays K1's");
+        assert_eq!(list_for(&json!({"id": "digest:ln_1", "hash": H}), &card("digest:ln_1", H)), Some(ListOf::Decision));
+        assert_eq!(list_for(&json!({"id": "ap_1", "hash": H, "of": "decision"}), &card("ap_1", H)), Some(ListOf::Approvals), "`of` picks nothing else");
+        let d = Some(ListOf::Decision);
+        assert_eq!(deadline_in(&one("raised:rd_001", H), &card("raised:rd_001", H), d, t0), Ok(None));
+        assert!(deadline_in(&one("raised:rd_001", H2), &card("raised:rd_001", H), d, t0).is_err(), "changed since it was drawn");
+        assert!(deadline_in(&one("raised:rd_002", H), &card("raised:rd_001", H), d, t0).is_err(), "another decision");
+        assert!(deadline_in(&json!({"cards": [{"id": "raised:rd_001", "payload_blake3": H}]}), &card("raised:rd_001", H), d, t0).is_err(), "only the decision read vouches");
+        let n = Nonces::new();
+        let item = json!({"id": "digest:ln_1", "hash": H, "mission": "m-1"});
+        let clock = move || t0;
+        let asked = std::cell::Cell::new(None);
+        let a = issue_for(&n, &item, false, |w| { asked.set(Some(w)); Ok(one("digest:ln_1", H)) }, &clock).unwrap();
+        assert_eq!(asked.get(), Some(ListOf::Decision));
+        let spend = |nonce: &str, at: Instant| n.take(Some(nonce), &decision_bound(&json!({"act": "answer", "id": "digest:ln_1", "payload_blake3": H, "choice_id": "keep"})), at);
+        assert_eq!(spend(&a, t0 + Duration::from_millis(499)), Err(Refused::TooSoon));
+        assert_eq!(spend(&a, t0 + GUARD), Err(Refused::Unknown), "a refused act spent it");
+        let b = issue_for(&n, &item, false, |_| Ok(one("digest:ln_1", H)), &clock).unwrap();
+        assert_eq!(n.take(Some(&b), &decision_bound(&json!({"id": "digest:ln_1", "payload_blake3": H2})), t0 + GUARD), Err(Refused::OtherItem), "another hash");
+        let c = issue_for(&n, &item, false, |_| Ok(one("digest:ln_1", H)), &clock).unwrap();
+        assert_eq!(spend(&c, t0 + GUARD), Ok(()));
+        assert!(issue_for(&n, &item, false, |_| Err("no digest item is waiting".into()), &clock).is_err(), "a decision the daemon no longer names gets no nonce");
+        // The decide command: strip, spend against the named decision, then build the parameters.
+        let lib = include_str!("lib.rs");
+        let decide = lib.split("fn decide(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        let (strip, take, build) = (decide.find("nonce::strip(&mut arg)").unwrap(), decide.find("nonces.take(presented.as_deref(), &nonce::decision_bound(&arg)").unwrap(), decide.find("answer::decision_params(&arg)").unwrap());
+        assert!(strip < take && take < build, "{decide}");
     }
 }
