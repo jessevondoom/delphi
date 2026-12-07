@@ -83,11 +83,28 @@ pub fn local_note() -> String {
 /// The default list shipped in this build, used when the workspace's copy of `context/sources/trusted.toml` is missing.
 const SHIPPED_LIST: &str = include_str!("../../../context/sources/trusted.toml");
 
-/// The workspace's lists: the default (the workspace's copy of the release's file, else the one compiled in) and the operator's own.
+/// The workspace's lists: the default (the workspace's copy of the release's file, else the one compiled in), the operator's own, and
+/// the host list of each org bundle active in the workspace's lock (`specs/098` §20.10 D2).
 pub fn lists(ws: &Path, home: &Path) -> Result<TrustedList, String> {
     let default = std::fs::read_to_string(ws.join("base/context/sources/trusted.toml")).unwrap_or_else(|_| SHIPPED_LIST.to_string());
     let operator = std::fs::read_to_string(home.join("operator/trusted-sources.toml")).ok();
-    TrustedList::parse(&default, operator.as_deref())
+    Ok(with_org_hosts(TrustedList::parse(&default, operator.as_deref())?, ws, home))
+}
+
+/// Add the hosts of every bundle the workspace's lock holds as active, read from the bundle's cached copy at the locked hash: vouched
+/// by adding the bundle (`specs/024` §3.7), and gone with it, since nothing is written at install. A file that does not parse is
+/// skipped (`bundle add` refused it already), as is a lock that cannot be read.
+pub fn with_org_hosts(mut list: TrustedList, ws: &Path, home: &Path) -> TrustedList {
+    let Ok(lock) = delphi_core::bundles::read(ws) else { return list };
+    for e in lock.bundle.iter().filter(|e| e.is_active() && delphi_core::bundles::plain_id(&e.org) && delphi_core::bundles::plain_id(&e.name)) {
+        let path = delphi_core::bundles::cache_dir(home, &e.org, &e.name, &e.hash).join(delphi_core::source_hosts::ORG_HOSTS_FILE);
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        match list.clone().with_org(&e.org, &text) {
+            Ok(l) => list = l,
+            Err(why) => delphi_core::elog::warn("research", "org_hosts_unreadable", &format!("{}: {}", path.display(), why), serde_json::json!({"bundle": e.id()})),
+        }
+    }
+    list
 }
 
 /// The configured engines in order, each with its key resolved by the same sources as a model endpoint's (`specs/009` §4). A key that
@@ -200,5 +217,25 @@ mod tests {
         std::fs::write(ws.path().join("base/context/sources/trusted.toml"), "[[source]]\nhost = \"only.example\"\nreuse = \"full\"\n").unwrap();
         let l = lists(ws.path(), home.path()).unwrap();
         assert!(l.allows_url("https://only.example/").is_some() && l.allows_url("https://en.wikipedia.org/wiki/X").is_none());
+    }
+
+    // `specs/098` §20.10 D2: an active bundle's hosts join the list as its org's tier, read from the cache at the locked hash; a
+    // removed bundle's are gone, with nothing to clean up.
+    #[test]
+    fn an_active_bundles_hosts_join_the_lists_and_leave_with_it() {
+        let t = tempfile::tempdir().unwrap();
+        let (ws, home) = (t.path().join("ws"), t.path().join("home"));
+        let cache = delphi_core::bundles::cache_dir(&home, "acme", "hosts", "blake3:abc");
+        std::fs::create_dir_all(cache.join("sources")).unwrap();
+        std::fs::write(cache.join(delphi_core::source_hosts::ORG_HOSTS_FILE), "[[host]]\nhost = \"journal.example.org\"\nkind = \"journal\"\n").unwrap();
+        let lock = |status: &str| format!("[[bundle]]\norg = \"acme\"\nname = \"hosts\"\nversion = \"1.0.0\"\nhash = \"blake3:abc\"\npublisher_kid = \"unsigned\"\nprovenance = \"p\"\nadded_at = \"2026-12-07\"\norder = 1\nstatus = \"{status}\"\nreview_by = \"2027-01-01\"\ntitle = \"t\"\n[bundle.source]\nkind = \"directory\"\npath = \"/x\"\n");
+        std::fs::create_dir_all(ws.join("local")).unwrap();
+        assert_eq!(lists(&ws, &home).unwrap().vouched_by("journal.example.org"), None, "no lock, no org tier");
+        std::fs::write(delphi_core::bundles::lock_path(&ws), lock("active")).unwrap();
+        let l = lists(&ws, &home).unwrap();
+        assert_eq!(l.vouched_by("journal.example.org"), Some("acme"));
+        assert!(l.reach_url("https://journal.example.org/a").is_none(), "observed-only");
+        std::fs::write(delphi_core::bundles::lock_path(&ws), lock("removed")).unwrap();
+        assert!(lists(&ws, &home).unwrap().lookup("journal.example.org").is_none(), "removing the bundle removes its hosts");
     }
 }

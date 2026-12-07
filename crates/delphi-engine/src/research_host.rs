@@ -180,6 +180,10 @@ impl LiveWeb {
     /// other than it shows a browser is refused. Nothing a page says becomes a URL to fetch.
     fn fetch_offlist(&self, url: &str) -> Result<crate::fact_fetch::Snapshot, String> {
         let prov = self.observed.get(url).ok_or_else(|| "not_observed".to_string())?;
+        // An org bundle's block holds in the daemon's own fetch (`specs/098` §20.10 D2); the operator's is checked live by the fetcher.
+        if self.list.blocks(&crate::research_run::host_of(&prov.url)) {
+            return Err("rejected".to_string());
+        }
         self.allowance.take(&prov.url).map_err(|w| w.to_string())?;
         // A host the operator trusted by triage is reached only at the address the search returned: a redirect is not an
         // observation (`specs/098` §20.9 P1 1), so not even one on the same origin is followed.
@@ -1120,6 +1124,22 @@ mod tests {
 
     fn found(provider: delphi_adapter::research::search::Provider, urls: &[&str]) -> delphi_adapter::research::search::Found {
         delphi_adapter::research::search::Found { provider, rows: urls.iter().map(|u| Row { title: "t".into(), url: u.to_string(), snippet: "s".into() }).collect(), passed_over: vec![] }
+    }
+
+    // `specs/098` §20.10 D2: an org bundle's block holds in the daemon's own fetch, even for an address a search returned.
+    #[test]
+    fn an_org_block_refuses_an_observed_page_and_an_org_trust_is_reached_only_through_the_observed_set() {
+        let list = TrustedList::parse("", None).unwrap().with_org("acme", "[[host]]\nhost = \"s7-blocked.example\"\nblock = true\n[[host]]\nhost = \"s7-trusted.example\"\nkind = \"journal\"\n").unwrap();
+        let w = LiveWeb::new(Arc::new(delphi_adapter::research::transport::HttpTransport::new().unwrap()), Arc::new(list), vec![], WiderFetch { per_host: 2, per_run: 10 });
+        let (blocked, trusted, unseen) = ("https://www.s7-blocked.example/a", "https://s7-trusted.example/a", "https://s7-trusted.example/other");
+        w.remember(1, &found(delphi_adapter::research::search::Provider::Searxng, &[blocked, trusted]));
+        for u in [blocked, trusted, unseen] {
+            canned(u, "page text");
+        }
+        assert_eq!(w.fetch(blocked).unwrap_err(), "rejected");
+        assert_eq!(canned::served(blocked), 0, "nothing was sent");
+        assert_eq!(w.fetch(trusted).unwrap().text, "page text");
+        assert!(w.fetch(unseen).is_err(), "an org's trust is never reached at a path no search returned");
     }
 
     #[test]
