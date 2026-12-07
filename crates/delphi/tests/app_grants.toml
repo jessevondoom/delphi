@@ -107,6 +107,9 @@ methods = [
     # (an option by its number). Both need the driver seat and are fenced at commit.
     "app.council_start",
     "app.council_follow",
+    # spec 138b section 2.2 P4a item 2: pin a finished reply, a document or a passage (bound by the daemon's hash of what was drawn), or
+    # typed text, to the mission notebook, with its source's author and most-tainted level. No seat: a record of the operator's selection.
+    "app.notes_pin",
 ]
 
 # The operator's private records (spec 138b section 3, OD-4; slice P1): the project history (spec 102 section 5.1) and the mission
@@ -120,6 +123,8 @@ methods = [
     "app.notes_get",
     # spec 138b section 2.2 P2 item 1 (138b-A1 item 4): a raised or digest decision's body, built without `decision.list`'s brief.
     "app.decision_get",
+    # spec 138b section 2.2 P4a item 1 (138b-A1 item 4): the daemon-built export of a session or the mission, through the label gate.
+    "app.export",
 ]
 
 # Reviews that write rules, the index or memory, or start a capture (spec 138b section 3, OD-3). P2 adds the name with its first method,

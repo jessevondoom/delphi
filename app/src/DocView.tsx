@@ -8,6 +8,8 @@ import { rawOf } from './inert.ts';
 import type { Info } from './types.ts';
 
 type Props = { bridge: Bridge | null; info: Info | null; light: boolean; path: string; hit?: Hit; lead?: ReactNode; over?: ReactNode;
+  /** An act on the document as served (spec 138b P4a: "Pin to the notebook"), drawn beside Show in Finder; it is given the document read. */
+  act?: (doc: Doc) => ReactNode;
   /** Where this document was opened from: the words on the button that goes back there. */
   back?: { label: string; go: () => void };
 };
@@ -21,7 +23,7 @@ const tagsOf = (v?: string): string[] => (v ? v.replace(/^\[|\]$/g, '').split(',
  * drawn in full. A link to another document opens it here, with a way back; a link to a page, a deck, a picture or a recording
  * opens outside the window. Read-only.
  */
-export function DocView({ bridge, info, light, path, hit, lead, over, back: from }: Props) {
+export function DocView({ bridge, info, light, path, hit, lead, over, act, back: from }: Props) {
   const [trail, setTrail] = useState<string[]>([]);
   const [doc, setDoc] = useState<Doc | null>(null);
   const [problem, setProblem] = useState('');
@@ -46,11 +48,11 @@ export function DocView({ bridge, info, light, path, hit, lead, over, back: from
     ? <button type="button" className="btn back" onClick={() => setTrail(trail.slice(0, -1))}><span aria-hidden="true">←</span> Back to the previous document</button>
     : from && <button type="button" className="btn back" onClick={from.go}><span aria-hidden="true">←</span> {from.label}</button>;
   if (!doc) return <><div className="row">{back}</div><div className="empty">{problem || 'Opening the document.'}</div></>;
-  return <DocBody bridge={bridge} info={info} light={light} hit={trail.length === 0 ? hit : undefined} lead={trail.length === 0 ? lead : undefined} over={over} doc={doc} back={back} said={said} setSaid={setSaid} follow={(p) => setTrail([...trail, p])} />;
+  return <DocBody bridge={bridge} info={info} light={light} hit={trail.length === 0 ? hit : undefined} lead={trail.length === 0 ? lead : undefined} over={over} act={act} doc={doc} back={back} said={said} setSaid={setSaid} follow={(p) => setTrail([...trail, p])} />;
 }
 
 /** A document once it is read: drawn from what the daemon sent, through the window's bridge (spec 138b H1 draws it whole). */
-export function DocBody({ bridge, info, light, hit: shownHit, lead, over, doc, back, said, setSaid, follow }: Omit<Props, 'path' | 'back'> & {
+export function DocBody({ bridge, info, light, hit: shownHit, lead, over, act, doc, back, said, setSaid, follow }: Omit<Props, 'path' | 'back'> & {
   doc: Doc; back: ReactNode; said: string; setSaid: (s: string) => void; follow: (path: string) => void;
 }) {
   const { meta, body } = frontmatter(doc.text);
@@ -84,6 +86,7 @@ export function DocBody({ bridge, info, light, hit: shownHit, lead, over, doc, b
         <button type="button" className="btn" onClick={copy}>Copy path</button>
         {said && <span className="muted" style={{ fontSize: 12 }} role="status">{said}</span>}
       </div>
+      {act?.(doc)}
       {shownHit && <div className="card" style={{ background: 'var(--sel)', fontSize: 14 }}><div className="caps">Matched passage</div><div className="said"><Rich text={shownHit.preview} /></div>{shownHit.note && <div className="muted" style={{ fontSize: 12 }}>{shownHit.note}</div>}</div>}
       <div className="said doc"><Rich text={body} ctx={{ bridge, docPath: rawOf(doc, 'path'), openDoc: follow }} /></div>
     </>

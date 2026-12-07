@@ -8,6 +8,7 @@ import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
 import { daemonLacks } from '../card.ts';
 import { isFetchRow, isSourceRow, opensHere, owedRows, owedWhere, type OwedRow } from '../owed.ts';
+import { ExportButtons, ReplyPin } from './Pin.tsx';
 import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
@@ -192,6 +193,7 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
       {!may && running > 0 && <div className="empty">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to stop.' : noControlWords(conn)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
       <Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />
+      {bridge?.kind === 'app' && <ExportButtons bridge={bridge} conn={conn} mission={state.mission_id ?? ''} />}
       <OwedList rows={owed} note={owedNote} onOpen={openDecision ? (r) => (isSourceRow(r) ? openCard?.(r.id) : isFetchRow(r) ? openFetch?.(r.id) : openDecision(r.id)) : undefined} />
       {(steadyFetches.rows.length > 0 || steadyFetches.waiting > 0) && (
         <section className="stack" aria-label="Pages and searches waiting for your approval" {...steadyFetches.listProps}>
@@ -240,6 +242,9 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
               {may && LIVE.includes(r.state) && !steady.gone.has(r.id) && <button type="button" className="btn small" aria-label={`Stop ${r.id}`} onClick={() => stop(r.id)}>Stop</button>}
             </div>
             {r.prompt && <div className="doing">{r.prompt}</div>}
+            {bridge?.kind === 'app' && (r.state === 'done' || r.state === 'blocked') && !!state.tasks[r.id]?.output && !steady.gone.has(r.id) && (
+              <ReplyPin bridge={bridge} conn={conn} mission={state.mission_id ?? ''} task={r.id} output={state.tasks[r.id]!.output!} hash={state.tasks[r.id]!.output_blake3 ?? ''} />
+            )}
             {r.card && (openCard
               ? <div className="row"><button type="button" className="btn small" onClick={() => openCard(r.card!)}>Open the card</button><span className="time mono">{escapeHidden(r.card)}</span></div>
               : <div className="time">Waiting on card <span className="mono">{escapeHidden(r.card)}</span></div>)}

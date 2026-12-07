@@ -132,8 +132,9 @@ pub const GRANTS: [Grant; 8] = [
 /// operator. P1 adds the history (`history.view`, 102 §5.1) and the mission notebook (`app.notes_get`); later slices add the rest of
 /// §3's row, each with its gate-file row. Never given by an upgrade or at pairing by code; terminal pairing on a setup whose carrier guards
 /// the key offers it with a question that defaults to yes ([`pairing_grants_with`]); `delphi app grant <name> private` gives it to any key.
-/// P2 adds `app.decision_get`: a raised or digest decision's body, which an agent wrote and which can quote the operator.
-pub const PRIVATE_METHODS: [&str; 3] = ["history.view", "app.notes_get", "app.decision_get"];
+/// P2 adds `app.decision_get`: a raised or digest decision's body, which an agent wrote and which can quote the operator. P4a adds
+/// `app.export`: the daemon-built export of a session or a mission, which holds the operator's prompts and the replies (§2.2 P4a item 1).
+pub const PRIVATE_METHODS: [&str; 4] = ["history.view", "app.notes_get", "app.decision_get", "app.export"];
 
 /// The `review` grant's methods (`specs/138b` §3, OD-3). P2 adds `app.digest_review`: the digest picks whose answer starts a capture (an
 /// acquisition), moves memory (a consolidation proposal, a provisional note) or changes validation (the accept-all card's reject). It needs
@@ -162,8 +163,9 @@ pub const ANSWER_METHODS: [&str; 3] = ["app.approval_resolve", "app.decision_res
 /// The `control` grant's methods (`specs/138a` §2.3, slice C1): cancel a task (or every running one) and stop the daemon, neither needing
 /// the driver seat; and the seat's (§2.5, slice D1): send a turn, which needs the seat, and give the seat back. A key holding `control`
 /// may also claim the seat in its `app.hello` ([`crate::seat::may_drive`]); there is no separate `drive` grant (OD-3).
-/// `specs/138b` §2.2 P2 adds starting a Council and following its verdict, both needing the seat ([`crate::seat::SEAT_ONLY`]).
-pub const CONTROL_METHODS: [&str; 6] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow"];
+/// `specs/138b` §2.2 P2 adds starting a Council and following its verdict, both needing the seat ([`crate::seat::SEAT_ONLY`]); P4a adds a
+/// pin to the mission notebook, which needs no seat (a record of the operator's selection, as the console's `/pin` is).
+pub const CONTROL_METHODS: [&str; 7] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin"];
 
 /// Is `method` one of the `answer`, `control` or `review` grants' methods, answered by [`crate::server::Extension::app_act`]?
 pub fn is_act_method(method: &str) -> bool {
@@ -407,7 +409,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 49, "27 reads, 4 requests, 1 update, 4 jobs, 3 answers, 6 controls, 3 private reads and 1 review (138b P2); another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 51, "27 reads, 4 requests, 1 update, 4 jobs, 3 answers, 7 controls, 4 private reads and 1 review (138b P4a); another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 8, "a ninth grant needs an approved spec (specs/120 §5 item 1); the eighth is 138b's `review`");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
@@ -465,7 +467,7 @@ mod tests {
     #[test]
     fn spec_138a_ac_7_control_is_needed() {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(CONTROL_METHODS, ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow"], "138b P2 adds the Councils");
+        assert_eq!(CONTROL_METHODS, ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin"], "138b P2 adds the Councils, P4a the pin");
         for m in CONTROL_METHODS {
             assert!(is_act_method(m), "{m}");
             assert_eq!(GRANTS.iter().filter(|g| g.methods.contains(&m)).map(|g| g.name).collect::<Vec<_>>(), ["control"], "{m}");
@@ -483,7 +485,7 @@ mod tests {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let under = |m: &str| GRANTS.iter().filter(|g| g.methods.contains(&m)).map(|g| g.name).collect::<Vec<_>>();
         assert_eq!(under("app.owed_list"), ["read"]);
-        assert_eq!(PRIVATE_METHODS, ["history.view", "app.notes_get", "app.decision_get"]);
+        assert_eq!(PRIVATE_METHODS, ["history.view", "app.notes_get", "app.decision_get", "app.export"]);
         for m in PRIVATE_METHODS {
             assert_eq!(under(m), ["private"], "{m}");
             assert_eq!(check_call(&GRANTS, &held(&["read", "request", "update", "jobs", "answer", "control", "review"]), m), Err(CallRefused::Lacks("private")), "{m}");
@@ -494,7 +496,8 @@ mod tests {
         assert!(is_grant("private") && !PAIRING_GRANTS.contains(&"private") && !TERMINAL_PAIRING_GRANTS.contains(&"private") && !CODE_GRANTS.contains(&"private"));
         // P2 (§3): a raised decision and a record-only digest answer under `answer`; Councils under `control`; the digest picks that act
         // under `review`, a grant no pairing gives. Each act is answered by `app_act`.
-        for (m, g) in [("app.decision_resolve", "answer"), ("app.digest_answer", "answer"), ("app.council_start", "control"), ("app.council_follow", "control"), ("app.digest_review", "review")] {
+        // P4a: the pin under `control`, an act; the export under `private`, a read (`specs/138b` §3, 138b-A1 item 4).
+        for (m, g) in [("app.decision_resolve", "answer"), ("app.digest_answer", "answer"), ("app.council_start", "control"), ("app.council_follow", "control"), ("app.digest_review", "review"), ("app.notes_pin", "control")] {
             assert_eq!(under(m), [g], "{m}");
             assert!(is_act_method(m), "{m}");
             let others: Vec<&str> = ["read", "request", "update", "jobs", "answer", "control", "private", "review"].into_iter().filter(|o| *o != g).collect();
@@ -521,9 +524,12 @@ mod tests {
             assert_eq!(check_call(&GRANTS, &keys[0].grants, m), Err(CallRefused::Lacks("review")), "{m}");
         }
         // What it inherits under `answer` and `control` (§3): raised decisions, the digest's record-only answers, and the Councils.
-        for m in ["app.decision_resolve", "app.digest_answer", "app.council_start", "app.council_follow"] {
+        for m in ["app.decision_resolve", "app.digest_answer", "app.council_start", "app.council_follow", "app.notes_pin"] {
             assert_eq!(check_call(&GRANTS, &keys[0].grants, m), Ok(()), "{m}");
         }
+        // The export is `private`'s (`specs/138b` §2.2 P4a item 1): a key with `control` and no `private` is refused it.
+        assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.export"), Err(CallRefused::Lacks("private")));
+        assert!(!is_act_method("app.export"));
         // What it holds under `read` grows with the table (§3, "What existing keys inherit"): the owed list, which carries no body.
         assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.owed_list"), Ok(()));
     }
@@ -674,7 +680,7 @@ mod code_tests {
         let held = |g: &[&str]| app_methods(&g.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(held(&["read"]), ["app.owed_list"], "`read`'s one `app.*` method is the owed list (`specs/138b` P1)");
         assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.approval_resolve", "app.decision_resolve", "app.digest_answer"]);
-        assert_eq!(held(&["private"]), ["app.notes_get", "app.decision_get"], "`history.view` is not an `app.*` method");
+        assert_eq!(held(&["private"]), ["app.notes_get", "app.decision_get", "app.export"], "`history.view` is not an `app.*` method");
         assert_eq!(held(&["review"]), ["app.digest_review"]);
         assert_eq!(held(&["control", "request"]), [&REQUEST_METHODS[..], &CONTROL_METHODS[..]].concat());
         assert!(held(&["no-such-grant"]).is_empty());

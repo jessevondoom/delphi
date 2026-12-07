@@ -43,6 +43,10 @@ export function appBridge(): Bridge {
     // decision's nonce (`src-tauri/src/lib.rs`, `decision` and `decide`; `src-tauri/src/answer.rs`, `decision_params`).
     decision: (id, mission) => invoke<unknown>('decision', { id, mission: mission || null }).catch(said),
     decide: (arg) => invoke<unknown>('decide', { arg }).catch(said),
+    // Spec 138b P4a: the export (the bridge asks the daemon for it and writes the file) and the pin, each with its nonce
+    // (`src-tauri/src/lib.rs`, `export_mission` and `pin`; `src-tauri/src/export.rs`).
+    exportMission: (arg) => invoke<string>('export_mission', { arg }).catch(said),
+    pin: (arg) => invoke<unknown>('pin', { arg }).catch(said),
     // Spec 138b §2.5 H2: the nonce of a drawn item, kept and checked by the bridge (`src-tauri/src/nonce.rs`).
     nonce: (item) => invoke<string>('nonce', { item }).catch(said),
     guardRearm: (item) => invoke<string>('guard_rearm', { item }).catch(said),

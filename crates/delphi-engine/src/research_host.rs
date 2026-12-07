@@ -117,10 +117,23 @@ impl LiveWeb {
     /// [`Web::search_via`] both come here, so whichever the runner calls, an address the search returned may be fetched under the rule
     /// of `specs/098` §7.5 item 7a, and the run's `research.observed` event has something to record.
     fn provider_search(&self, query: &str) -> Result<delphi_adapter::research::search::Found, String> {
+        self.run_search(&self.engines, query, true)
+    }
+
+    /// The provider search itself, over `engines` in order. Only [`LiveWeb::provider_search`] remembers what it returns; the one other
+    /// caller, [`Web::search_once`] (an operator-approved recall query, `specs/098` §20.10 D1a), does not.
+    fn run_search(&self, engines: &[ProviderSpec], query: &str, keep: bool) -> Result<delphi_adapter::research::search::Found, String> {
         let n = self.queries.fetch_add(1, Ordering::SeqCst) + 1;
-        let found = blocking(|| search(self.transport.as_ref(), &self.engines, query)).map_err(|e| search_failure_token(&e).to_string())?;
-        self.remember(n, &found);
+        let found = blocking(|| search(self.transport.as_ref(), engines, query)).map_err(|e| search_failure_token(&e).to_string())?;
+        if keep {
+            self.remember(n, &found);
+        }
         Ok(found)
+    }
+
+    /// The engine a recall query goes to: the first configured one that can answer (needs no key, or has one).
+    fn recall_engine(&self) -> Option<&ProviderSpec> {
+        self.engines.iter().find(|s| !s.provider.needs_key() || s.key.is_some())
     }
 
     /// One fetch of one address through the daemon's own fetcher ([`crate::fact_fetch`]: https on 443, public addresses only, the
@@ -245,6 +258,35 @@ pub(crate) mod canned {
         }
     }
 
+    /// The `q=` of every request a [`Recording`] engine received, by the engine's tag.
+    #[cfg(test)]
+    pub(crate) static ASKED: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+    /// A canned engine that also records each request's query (`specs/098` §20.10 D1a: what is sent, and to whom): `(tag, q)` in [`ASKED`].
+    #[cfg(test)]
+    pub(crate) struct Recording(pub &'static str, pub Vec<String>);
+
+    #[cfg(test)]
+    impl delphi_adapter::research::transport::Transport for Recording {
+        fn get(&self, url: &str, headers: &[(&str, &str)], max_bytes: usize, timeout: std::time::Duration) -> Result<delphi_adapter::research::transport::Response, String> {
+            let raw = url.split_once('?').map(|(_, q)| q).unwrap_or("").split('&').find_map(|kv| kv.strip_prefix("q=")).unwrap_or("");
+            let (mut bytes, mut it) = (Vec::new(), raw.bytes());
+            while let Some(c) = it.next() {
+                match c {
+                    b'+' => bytes.push(b' '),
+                    b'%' => {
+                        let hex: String = it.by_ref().take(2).map(char::from).collect();
+                        bytes.push(u8::from_str_radix(&hex, 16).unwrap_or(b'?'));
+                    }
+                    c => bytes.push(c),
+                }
+            }
+            let q = String::from_utf8_lossy(&bytes).into_owned();
+            ASKED.lock().unwrap().push((self.0.to_string(), q));
+            Engine(self.1.clone()).get(url, headers, max_bytes, timeout)
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn engine_spec() -> delphi_adapter::research::search::ProviderSpec {
         delphi_adapter::research::search::ProviderSpec { provider: delphi_adapter::research::search::Provider::Searxng, key: None, base_url: Some("https://searx.example.org/".into()), cx: None }
@@ -284,6 +326,17 @@ impl Web for LiveWeb {
         self.provider_search(query).map(|found| (found.rows, Some(found.provider.name().to_string())))
     }
 
+    /// An operator-approved recall query (`specs/098` §20.10 D1a): to the one engine named, which must still be configured and able to
+    /// answer, with no fallback; its results are not remembered, so none joins the observed set.
+    fn search_once(&self, provider: &str, query: &str) -> Result<Vec<Row>, String> {
+        let spec = self.engines.iter().find(|s| s.provider.name() == provider && (!s.provider.needs_key() || s.key.is_some())).ok_or_else(|| "no_search_provider".to_string())?;
+        self.run_search(std::slice::from_ref(spec), query, false).map(|found| found.rows)
+    }
+
+    fn recall_provider(&self) -> Option<String> {
+        self.recall_engine().map(|s| s.provider.name().to_string())
+    }
+
     fn is_trusted(&self, url: &str) -> bool {
         self.list.allows_url(url).is_some()
     }
@@ -315,7 +368,13 @@ impl Web for LiveWeb {
     }
 }
 
-pub struct LiveScout(pub Arc<Engine>);
+pub struct LiveScout(pub Arc<Engine>, pub std::sync::Mutex<Vec<crate::research_method::RecallAsk>>);
+
+impl LiveScout {
+    pub fn new(engine: Arc<Engine>) -> LiveScout {
+        LiveScout(engine, std::sync::Mutex::new(Vec::new()))
+    }
+}
 
 /// The contract of the page-reading call. With a plan, the call is also handed the plan's sub-questions and tags each claim with
 /// the number of the one it bears on (`specs/114` §4 item 3). The sub-questions are the plan call's words: data, like the question.
@@ -379,8 +438,15 @@ impl Scout for LiveScout {
             let role = crate::role_call::load(e, crate::role_call::Step::Plan).await?;
             let ipr = crate::research::scout_call(crate::research::PLAN_LINE, &role, crate::research_method::plan_contract(question, known));
             let raw = e.one_shot_raw(&key, &ipr, PLAN_OUTPUT, None).await.map_err(|e| format!("the scout's plan call failed: {e}"))?;
-            crate::research_method::parse_plan(&e.secrets.redact(&raw.text), known)
+            let text = e.secrets.redact(&raw.text);
+            // `specs/098` §20.10 D1a: the pages the plan call remembers, by title and host. Proposals only: nothing is sent for them here.
+            *self.1.lock().unwrap_or_else(|p| p.into_inner()) = crate::research_method::parse_recall(&text);
+            crate::research_method::parse_plan(&text, known)
         })
+    }
+
+    fn recall(&self) -> Vec<crate::research_method::RecallAsk> {
+        self.1.lock().unwrap_or_else(|p| p.into_inner()).clone()
     }
 
     fn extract<'a>(&'a self, question: &'a str, page: &'a Page, subs: &'a [SubQuestion]) -> BoxFut<'a, Result<Vec<Extracted>, String>> {
@@ -631,6 +697,15 @@ impl KeepStep {
     }
 }
 
+/// A recall title folded shorter than this matches nothing private: too short to say anything (`specs/098` §20.10 D1a).
+pub const RECALL_FOLD_MIN: usize = 8;
+
+/// Lower-case letters and digits, every other run of characters one space, trimmed.
+fn fold(s: &str) -> String {
+    let mapped: String = s.chars().flat_map(char::to_lowercase).map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+    mapped.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub struct LiveLibrary {
     pub home: PathBuf,
     pub ledger: PathBuf,
@@ -800,6 +875,36 @@ impl Library for LiveLibrary {
 
     fn is_private(&self, source_id: &str) -> bool {
         crate::library::Library::in_home(&self.home).read_meta(source_id).is_some_and(|m| crate::library::is_private(&m))
+    }
+
+    /// `specs/098` §20.10 D1a: a recall title names private knowledge when, folded to lower-case letters, digits and single spaces, it
+    /// is in, or holds, the title of a private source, is in the text of a private source, or is in, or holds, the text of a claim that
+    /// rests on a private source. A title shorter than [`RECALL_FOLD_MIN`] folded characters matches nothing. A library that cannot be
+    /// read is no reason to send: the error case says yes.
+    fn names_private(&self, text: &str) -> bool {
+        let t = fold(text);
+        if t.chars().count() < RECALL_FOLD_MIN {
+            return false;
+        }
+        let both = |other: &str| {
+            let o = fold(other);
+            o.chars().count() >= RECALL_FOLD_MIN && (o.contains(&t) || t.contains(&o))
+        };
+        let lib = self.library();
+        for (id, meta) in lib.list() {
+            if !crate::library::is_private(&meta) {
+                continue;
+            }
+            if both(meta["title"].as_str().unwrap_or("")) {
+                return true;
+            }
+            if let Ok(body) = std::fs::read_to_string(lib.source_dir(&id).join("source.md")) {
+                if fold(&body).contains(&t) {
+                    return true;
+                }
+            }
+        }
+        lib.claims().iter().any(|c| lib.rests_on_private(c) && both(c["text"].as_str().unwrap_or("")))
     }
 
     /// The hash a capture of the page this run read would record (`Library::store_snapshot`), for a continued run's comparison
@@ -1268,6 +1373,31 @@ mod tests {
     fn searching(urls: &[&str]) -> LiveWeb {
         let list = TrustedList::parse("[[source]]\nhost = \"who.int\"\nreuse = \"full\"\n\n[[source]]\nhost = \"nih.gov\"\nreuse = \"full\"\n", None).unwrap();
         LiveWeb::new(Arc::new(canned::Engine(urls.iter().map(|u| u.to_string()).collect())), Arc::new(list), vec![canned::engine_spec()], WiderFetch { per_host: 2, per_run: 10 })
+    }
+
+    /// `specs/098` §20.10 D1a (AC 13, 14): an approved recall query reaches the one engine the card named, exactly once and exactly as
+    /// built; a provider no longer configured, or one that needs a key it lacks, sends nothing; and its results are not remembered, so
+    /// an address off the trusted list that only it returned is not reachable. The runner's own search still remembers.
+    #[test]
+    fn an_approved_recall_query_goes_once_to_its_one_engine_and_its_results_stay_unreachable() {
+        use delphi_adapter::research::search::{Provider, ProviderSpec};
+        let (tag, off) = ("s6b-recall-engine", "https://s6b-recall.example/page");
+        canned(off, "a page only the recall query returned");
+        let list = TrustedList::parse("[[source]]\nhost = \"who.int\"\nreuse = \"full\"\n", None).unwrap();
+        let keyless = ProviderSpec { provider: Provider::Brave, key: None, base_url: None, cx: None };
+        let w = LiveWeb::new(Arc::new(canned::Recording(tag, vec![off.to_string()])), Arc::new(list), vec![keyless, canned::engine_spec()], WiderFetch { per_host: 2, per_run: 10 });
+        let asked = || canned::ASKED.lock().unwrap().iter().filter(|(t, _)| *t == tag).map(|(_, q)| q.clone()).collect::<Vec<_>>();
+        assert_eq!(w.recall_provider().as_deref(), Some("searxng"), "the first engine that can answer");
+        let q = crate::research_method::recall_query("The Moon & tides", "example.org").unwrap();
+        assert!(asked().is_empty(), "nothing is sent before an approval");
+        assert!(w.search_once("brave", &q).is_err() && w.search_once("kagi", &q).is_err(), "no key, or not configured");
+        assert!(asked().is_empty(), "a provider that cannot answer sends nothing, and nothing falls through to another");
+        let rows = w.search_once("searxng", &q).unwrap();
+        assert_eq!(rows.iter().map(|r| r.url.as_str()).collect::<Vec<_>>(), vec![off]);
+        assert_eq!(asked(), vec![q.clone()], "exactly the approved query, once, to that engine");
+        assert!(!w.can_fetch(off) && !w.search_returned(off) && w.observed.snapshot().is_empty(), "a recall result joins no observed set");
+        w.search_via("aspirin fever").unwrap();
+        assert!(w.can_fetch(off), "the runner's own search still remembers");
     }
 
     /// AC-5, both directions, on the live web: `search_via` (the call the runner makes) records what it returned, so that address may

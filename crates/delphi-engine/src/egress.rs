@@ -330,7 +330,7 @@ pub enum SinkWired {
 /// mark is the row, `label::row`; this table says who must ask it.
 pub const SINKS: [(Sink, SinkWired); 12] = [
     // the daemon's decision in the page reply; the app's export and print act on it (`APP_COMMANDS`)
-    (Sink::PageExport, SinkWired::Yes { senders: &["delphi-engine/src/encyclopedia.rs", "delphi/src/pages_cmd.rs"], proof: ("delphi-engine/src/egress_sink_tests.rs", "sink_page_export_follows_its_row") }),
+    (Sink::PageExport, SinkWired::Yes { senders: &["delphi-engine/src/encyclopedia.rs", "delphi/src/pages_cmd.rs", "delphi-engine/src/export.rs"], proof: ("delphi-engine/src/egress_sink_tests.rs", "sink_page_export_follows_its_row") }),
     (
         Sink::Bundle,
         SinkWired::Yes {
@@ -366,7 +366,7 @@ pub enum AppCommand {
 
 /// Every command the app's window can invoke, by name. The registry test fails on a command that is not here, and on a row whose
 /// command is gone.
-pub const APP_COMMANDS: [(&str, AppCommand); 34] = [
+pub const APP_COMMANDS: [(&str, AppCommand); 36] = [
     ("info", AppCommand::NotASink { why: "where the daemon's sockets are, to the window" }),
     ("conn", AppCommand::NotASink { why: "the connection's state, to the window" }),
     ("state", AppCommand::NotASink { why: "a daemon read shown in the window on this machine: the operator's own view (§2.4 item 1)" }),
@@ -393,6 +393,10 @@ pub const APP_COMMANDS: [(&str, AppCommand); 34] = [
     ("guard_rearm", AppCommand::NotASink { why: "voids a drawn item's nonce and hands the window a new one; reads `approval.list`, `sources.cards` or `app.decision_get` and sends no entry text (specs/138b §2.5 H2, K1, P2)" }),
     ("decision", AppCommand::NotASink { why: "`app.decision_get`: one raised or digest decision's body, shown in the window on this machine to a key holding `private`; reads only (specs/138b §2.2 P2)" }),
     ("decide", AppCommand::NotASink { why: "answers a raised decision or a digest pick on the daemon of this machine: ids, the daemon's hash, a choice id and a typed note only (specs/138b §2.2 P2)" }),
+    // `specs/138b` §2.2 P4a: the app's one new sink, the daemon-built export written into Downloads (the daemon's label gate runs in
+    // `export.rs`, at the page-export sink, before it answers); and a pin to the mission notebook on this machine.
+    ("export_mission", AppCommand::Sink { sink: Sink::PageExport, asks: "bridge.export_read(" }),
+    ("pin", AppCommand::NotASink { why: "pins a reply, a document or typed text to the mission notebook on the daemon of this machine: a task id or a pointer, the daemon's hash and typed text only (specs/138b §2.2 P4a)" }),
     ("marks_load", AppCommand::NotASink { why: "the operator's own marks, read from the app's folder" }),
     ("marks_save", AppCommand::NotASink { why: "the operator's own marks, kept in the app's folder of the Delphi home and never sent" }),
     ("export_page", AppCommand::Sink { sink: Sink::PageExport, asks: "page_gate(" }),
@@ -574,6 +578,12 @@ mod tests {
     /// (`observed.grant`) to the set of the continuation the approval starts, in one place: `queue_run`, from the run's `Resume`, which
     /// only `resolve_fetch_card` fills, with the URLs of the card's own snapshot that the operator ticked. A grant is the operator's
     /// keystroke, not entry text; it is never recorded or restored (`research_observed` tests), and no other caller may add one.
+    ///
+    /// Changed on purpose by `specs/098` §20.10 D1a (slice A1-S6b): an operator-approved recall query is a real provider search whose
+    /// results are **not** remembered, so none of them joins the observed set; a result off the trusted list is then not fetched, and
+    /// goes on the operator's next card. The one provider search in the file moved into `LiveWeb::run_search`, which remembers only when
+    /// told to: `provider_search` (the runner's `search` and `search_via`) always tells it to, and `search_once` (the approved recall
+    /// query, to one provider) never does. Those are its only two callers. The stricter rule is the build's, not the spec's.
     #[test]
     fn only_the_daemons_own_search_adds_to_the_observed_set() {
         let re = |p: &str| regex::Regex::new(p).unwrap();
@@ -607,11 +617,16 @@ mod tests {
         .into_iter()
         .collect();
         assert_eq!(seen, want, "something new fills the observed set: it must come only from the daemon's own provider search");
-        // and the one `remember` call sits in `provider_search`, right after the provider's answer
+        // and the one `remember` call sits in `run_search`, right after the provider's answer
         let host = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/research_host.rs")).unwrap();
         let host: String = production(&host).lines().filter(|l| !l.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n");
         let at = host.find("self.remember(n, &found);").expect("the one remember call");
-        assert!(host[..at].rsplit("fn provider_search(&self").next().is_some_and(|b| b.contains("search(self.transport")), "`remember` must follow the provider search in `provider_search`");
+        assert!(host[..at].rsplit("fn run_search(&self").next().is_some_and(|b| b.contains("search(self.transport") && b.contains("if keep {")), "`remember` must follow the provider search in `run_search`");
+        // `run_search` has two callers: `provider_search`, which always remembers, and `search_once`, which never does
+        assert_eq!(host.matches("self.run_search(").count(), 2, "a new caller of `run_search`: say whether its results are remembered, here");
+        assert_eq!(host.matches("self.run_search(&self.engines, query, true)").count(), 1, "`provider_search` remembers what every configured engine returns");
+        let once = host.split("fn search_once(&self, provider: &str, query: &str)").nth(1).and_then(|b| b.split("\n    }\n").next()).expect("search_once");
+        assert!(once.contains("self.run_search(std::slice::from_ref(spec), query, false)"), "an approved recall query goes to its one provider and is not remembered");
         // that provider search is the only one in the file, so there is no search whose results are not remembered ...
         assert_eq!(host.matches("search(self.transport").count(), 1, "a second provider search in research_host.rs: it must go through `provider_search`, or its results are not remembered");
         // ... and both of the runner's ways in (`Web::search`, `Web::search_via`) are that one call and nothing else
@@ -804,7 +819,7 @@ mod tests {
                     let body = prod.split(&format!("fn {name}(")).nth(1).unwrap_or_else(|| panic!("fn {name} is gone"));
                     let body = &body[..body.find("\n}\n").unwrap_or(body.len())];
                     let at = body.find(asks).unwrap_or_else(|| panic!("{name} does not ask the daemon (`{asks}`) before it sends"));
-                    for send in ["marks::export(", "window.print("] {
+                    for send in ["marks::export(", "window.print(", "export::write("] {
                         if let Some(s) = body.find(send) {
                             assert!(at < s, "{name}: `{send}` runs before `{asks}`");
                         }

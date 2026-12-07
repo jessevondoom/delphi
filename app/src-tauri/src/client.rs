@@ -103,6 +103,10 @@ pub enum Method {
     DigestReview,
     CouncilStart,
     CouncilFollow,
+    /// `specs/138b` §2.2 P4a: the daemon-built export of a session or the mission (`private`, a read sent only when the key holds it and
+    /// written by the bridge, unchanged, into Downloads); and a pin to the mission notebook (`control`, no seat), sent only by its buttons.
+    Export,
+    NotesPin,
 }
 
 impl Method {
@@ -113,7 +117,7 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 6] = [Method::TaskCancel, Method::DaemonStop, Method::TaskSubmit, Method::SeatRelease, Method::CouncilStart, Method::CouncilFollow];
+    pub const CONTROLS: [Method; 7] = [Method::TaskCancel, Method::DaemonStop, Method::TaskSubmit, Method::SeatRelease, Method::CouncilStart, Method::CouncilFollow, Method::NotesPin];
     /// The `answer` grant's methods (spec 138a §2.2, spec 138b P2; `delphi_core::app_keys::ANSWER_METHODS`).
     pub const ANSWERS: [Method; 3] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer];
     /// The `review` grant's methods (spec 138b §3, P2; `delphi_core::app_keys::REVIEW_METHODS`).
@@ -142,8 +146,8 @@ impl Method {
     /// `specs/138b` §2.2 P1 item 1: the `read` grant's owed list (`delphi_core::app_keys::OWED_READS`).
     pub const OWED: [Method; 1] = [Method::OwedList];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
-    pub const PRIVATE: [Method; 3] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet];
-    pub const ALL: [Method; 46] = [
+    pub const PRIVATE: [Method; 4] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export];
+    pub const ALL: [Method; 48] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -190,6 +194,8 @@ impl Method {
         Method::DigestReview,
         Method::CouncilStart,
         Method::CouncilFollow,
+        Method::Export,
+        Method::NotesPin,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -269,6 +275,8 @@ impl Method {
             Method::DigestReview => "app.digest_review",
             Method::CouncilStart => "app.council_start",
             Method::CouncilFollow => "app.council_follow",
+            Method::Export => "app.export",
+            Method::NotesPin => "app.notes_pin",
         }
     }
 }

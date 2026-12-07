@@ -495,7 +495,7 @@ impl Bridge {
     /// `mission`: the mission the window shows (spec 138b §2.2 P1 item 5, `app.notes_get {mission_id}`), checked for a mission id's form
     /// ([`mission_param`]); without one the daemon reads its open mission's.
     pub fn private_read(&self, method: Method, mission: Option<&str>) -> Result<Value, String> {
-        if !Method::PRIVATE.contains(&method) || method == Method::DecisionGet {
+        if !Method::PRIVATE.contains(&method) || method == Method::DecisionGet || method == Method::Export {
             return Err("that is not a private read this app makes".into());
         }
         self.private_call(method, mission_param(mission)?)
@@ -509,6 +509,19 @@ impl Bridge {
         let mut params = mission_param(mission)?;
         params["id"] = Value::String(id);
         self.private_call(Method::DecisionGet, params)
+    }
+
+    /// `app.export` (spec 138b §2.2 P4a item 1, `private`): the daemon-built Markdown of the latest session or a named one (`session`, `s_`
+    /// and digits) or of the whole mission, of the mission the window shows. Fixed words and ids only: no Markdown, label or name is sent.
+    pub fn export_read(&self, scope: &str, mission: Option<&str>, session: Option<&str>) -> Result<Value, String> {
+        let mut params = mission_param(mission)?;
+        match (scope, session) {
+            ("mission", None) | ("session", None) => {}
+            ("session", Some(s)) if s.len() <= 16 && s.strip_prefix("s_").is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())) => params["session"] = json!(s),
+            _ => return Err("that is not an export this app asks for".into()),
+        }
+        params["scope"] = json!(scope);
+        self.private_call(Method::Export, params)
     }
 
     fn private_call(&self, method: Method, params: Value) -> Result<Value, String> {
@@ -1263,8 +1276,9 @@ mod tests {
         // Spec 138b K1 adds `sources.cards`, a paired-only read of the daemon's `read` grant, listed in its `SOURCE_READS`; K1b adds
         // `sources.claims`, the same kind of read (its grant row is #1063), and K3 `sources.blocked`, another (granted in #1042).
         // Spec 138b P2 adds a private read (a decision's body), two answers, two controls (the Councils) and the `review` grant's one.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 6, 3, 1, 46));
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (27, 1, 3));
+        // Spec 138b P4a adds a private read (the export) and a control (the pin).
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 7, 3, 1, 48));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (28, 1, 4));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is
@@ -1427,7 +1441,13 @@ mod tests {
         assert_eq!(bridge.call(Method::OwedList, json!({})).unwrap(), json!({"echo": "app.owed_list"}));
         for m in Method::PRIVATE {
             // `app.decision_get` (138b P2) is read by its own call, with the decision's id; the refusal is the same.
-            let said = if m == Method::DecisionGet { bridge.decision_read("raised:rd_001", Some("m-1")) } else { bridge.private_read(m, Some("m-1")) }.unwrap_err();
+            let said = match m {
+                Method::DecisionGet => bridge.decision_read("raised:rd_001", Some("m-1")),
+                // `app.export` (138b P4a) is read by its own call, with its scope; the refusal is the same.
+                Method::Export => bridge.export_read("mission", Some("m-1"), None),
+                _ => bridge.private_read(m, Some("m-1")),
+            }
+            .unwrap_err();
             assert!(said.starts_with(NO_PRIVATE) && said.ends_with(&format!("`delphi app grant '{PAIRED_NAME}' private` in a terminal gives it")), "{said}");
         }
         assert!(bridge.private_read(Method::OwedList, None).is_err() && bridge.private_read(Method::ApprovalList, None).is_err(), "only the private reads go this way");
