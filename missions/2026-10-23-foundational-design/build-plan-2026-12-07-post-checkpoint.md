@@ -1,3 +1,15 @@
+---
+id: build-plan-2026-12-07-post-checkpoint
+title: "Build plan 2026-12-07: everything after the 138b checkpoint"
+author: orchestrator
+timestamp: 2026-12-07T12:00:00Z
+source_type: internal_generated
+confidence: medium
+status: active
+source_mission: 2026-10-23-foundational-design
+tags: [plan, app, control-plane, retire-tui, forge, merge-flow, messenger, handoff]
+---
+
 # Build plan: after the 138b checkpoint (2026-12-07)
 
 The operator asked for this plan on 2026-12-07, in their words: "please write a build plan for everything post-checkin. if claude's limits get too close to full for the week i'll pivot to another environment to build the rest". It is written so that any environment, agent or person can pick it up without the conversation that produced it. Repository files are the only source of truth: specs in `specs/`, slice state in `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md`, and rules in `AGENTS.md`.
