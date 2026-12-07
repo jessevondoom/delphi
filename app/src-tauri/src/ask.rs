@@ -125,7 +125,9 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
             (Method::CouncilStart, p)
         }
         "council.follow" => {
-            let mut p = json!({});
+            let council = arg["council_id"].as_str().filter(|t| t.len() > 2 && t.len() <= 24 && t.starts_with("t_") && t[2..].bytes().all(|b| b.is_ascii_digit()))?;
+            let hash = arg["verdict_blake3"].as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))?;
+            let mut p = json!({ "council_id": council, "verdict_blake3": hash });
             match &arg["option"] {
                 Value::Null => {}
                 Value::Number(n) if n.as_u64().is_some_and(|k| (1..=5).contains(&k)) => p["option"] = arg["option"].clone(),
@@ -318,9 +320,14 @@ mod tests {
             assert!(request("council.start", &bad).is_none(), "{bad}");
         }
         assert!(request("council.start", &json!({"proposition": "x".repeat(PROPOSITION_MAX)})).is_some());
-        assert_eq!(request("council.follow", &json!({})).unwrap(), (Method::CouncilFollow, json!({})));
-        assert_eq!(request("council.follow", &json!({"option": 2, "again": true, "label": "Ship"})).unwrap().1, json!({"option": 2, "again": true}));
+        let h = "ab".repeat(32);
+        let at = |extra: Value| { let mut a = json!({"council_id": "t_0001", "verdict_blake3": h}); for (k, v) in extra.as_object().unwrap() { a[k] = v.clone(); } a };
+        assert_eq!(request("council.follow", &at(json!({}))).unwrap(), (Method::CouncilFollow, json!({"council_id": "t_0001", "verdict_blake3": h})));
+        assert_eq!(request("council.follow", &at(json!({"option": 2, "again": true, "label": "Ship"}))).unwrap().1, json!({"council_id": "t_0001", "verdict_blake3": h, "option": 2, "again": true}));
         for bad in [json!({"option": "Ship"}), json!({"option": 0}), json!({"option": 6}), json!({"option": 1.5}), json!({"again": "yes"})] {
+            assert!(request("council.follow", &at(bad.clone())).is_none(), "{bad}");
+        }
+        for bad in [json!({}), json!({"council_id": "t_0001"}), json!({"council_id": "../x", "verdict_blake3": h}), json!({"council_id": "t_0001", "verdict_blake3": "00"})] {
             assert!(request("council.follow", &bad).is_none(), "{bad}");
         }
         assert!([Method::CouncilStart, Method::CouncilFollow].iter().all(|m| m.asks() && m.grant() == "control" && Method::SEATED.contains(m)));

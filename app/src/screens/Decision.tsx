@@ -203,17 +203,24 @@ export function DecisionCard({ bridge, conn, id, mission, onClose }: Props) {
     );
   };
 
+  return <DecisionFrame words={words} readError={readError} d={d} cannot={cannot} outcome={outcome} note={note} armed={armed} stale={stale} onNote={setNote} onChoose={choose} onClose={onClose} />;
+}
+
+/** The whole card as drawn, pure, from what the view holds: what stands in place of the body (`words`, without `private`), a read that
+ * failed (`readError`, the bridge's or the daemon's words, drawn inert), the decision being read, gone, or drawn. */
+export function DecisionFrame(p: Omit<DecisionBodyProps, 'd'> & { words: string; readError: string; d: DecisionView | null | 'gone'; onClose: () => void }) {
+  const { words, readError, d } = p;
   return (
     <main className="main">
       <div className="head-row">
         <h1 className="title">A decision waiting on you</h1>
-        <button type="button" className="btn back" onClick={onClose}>Back</button>
+        <button type="button" className="btn back" onClick={p.onClose}>Back</button>
       </div>
-      {words ? <div className="empty" role="note">{words}</div>
+      {words ? <div className="empty" role="note"><Inert s={words} /></div>
         : readError ? <div className="empty" role="alert"><Inert s={readError} /></div>
         : d === null ? <div className="empty" role="status">Reading the decision.</div>
         : d === 'gone' ? <div className="empty" role="status">This decision is no longer waiting, or this app cannot draw it.</div>
-        : <DecisionBody d={d} cannot={cannot} outcome={outcome} note={note} armed={armed} stale={stale} onNote={setNote} onChoose={choose} />}
+        : <DecisionBody d={d} cannot={p.cannot} outcome={p.outcome} note={p.note} armed={p.armed} stale={p.stale} onNote={p.onNote} onChoose={p.onChoose} />}
     </main>
   );
 }

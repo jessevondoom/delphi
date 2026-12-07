@@ -225,7 +225,7 @@ Start the desktop app and pair it; list, revoke and grant its keys.
 ```
 
 Run it in a terminal (opt-out/opt-in need none): that vouches for the app. `approve` takes the code an app shows.
-Grants: read, request, update, jobs, answer, control, review, private (offered at pairing); opt-out skips update.
+Grants: read, request, update, jobs, answer, control, review, and private (asked at pairing). opt-out skips update.
 `grant <name> update --auto` skips asking; opt-in undoes. App: DELPHI_APP, else beside this build, else /Applications.
 
 ### `delphi hooks`

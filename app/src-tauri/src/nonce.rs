@@ -254,6 +254,8 @@ pub enum ListOf {
     Approvals,
     SourceCards,
     Decision,
+    /// A Council's verdict (`council:<task id>`), read again from `observe.state`, whose Councils carry the daemon's `verdict_blake3`.
+    Council,
 }
 
 /// The list an item's id is read again from, or `None` for an id of no kind this app draws an act for (and for a form). A `raised:` id
@@ -263,6 +265,7 @@ pub fn list_of(bound: &Bound) -> Option<ListOf> {
         Bound::Item { id, .. } if id.starts_with("ap_") => Some(ListOf::Approvals),
         Bound::Item { id, .. } if id.starts_with("raised:") => Some(ListOf::SourceCards),
         Bound::Item { id, .. } if id.starts_with("digest:") => Some(ListOf::Decision),
+        Bound::Item { id, .. } if id.starts_with("council:") => Some(ListOf::Council),
         _ => None,
     }
 }
@@ -289,10 +292,20 @@ pub fn deadline_of(list: &Value, bound: &Bound, now: Instant) -> Result<Option<I
 pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Instant) -> Result<Option<Instant>, &'static str> {
     let Bound::Item { id, hash } = bound else { return Ok(None) };
     let one = || list.get("decision").map(std::slice::from_ref);
+    if which == Some(ListOf::Council) {
+        let task = id.strip_prefix("council:").unwrap_or("");
+        let c = list["councils"].as_array().and_then(|a| a.iter().find(|c| c["task_id"].as_str() == Some(task)));
+        let Some(c) = c else { return Err("the daemon no longer holds that Council") };
+        if c["verdict_blake3"].as_str() != Some(hash) {
+            return Err("the Council's verdict changed since it was drawn");
+        }
+        return Ok(None);
+    }
     let (cards, id_key) = match which {
         Some(ListOf::Approvals) => (list.as_array().map(|a| a.as_slice()), "approval_id"),
         Some(ListOf::SourceCards) => (list["cards"].as_array().map(|a| a.as_slice()), "id"),
         Some(ListOf::Decision) => (one(), "id"),
+        Some(ListOf::Council) => return Err("this app draws no item of that kind yet"),
         None => return Err("this app draws no item of that kind yet"),
     };
     let card = cards.and_then(|a| a.iter().find(|c| c[id_key].as_str() == Some(id)));
@@ -332,6 +345,12 @@ pub fn answer_bound(arg: &Value) -> Bound {
 pub fn decision_bound(arg: &Value) -> Bound {
     let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
     Bound::Item { id: s("id"), hash: s("payload_blake3") }
+}
+
+/// The Council a follow's arguments name (spec 138b P2), as they came: `council:<council_id>` and its `verdict_blake3`.
+pub fn council_bound(arg: &Value) -> Bound {
+    let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
+    Bound::Item { id: format!("council:{}", s("council_id")), hash: s("verdict_blake3") }
 }
 
 /// Take the nonce out of an act's arguments, so it never reaches the daemon.
@@ -729,5 +748,31 @@ mod tests {
         let decide = lib.split("fn decide(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
         let (strip, take, build) = (decide.find("nonce::strip(&mut arg)").unwrap(), decide.find("nonces.take(presented.as_deref(), &nonce::decision_bound(&arg)").unwrap(), decide.find("answer::decision_params(&arg)").unwrap());
         assert!(strip < take && take < build, "{decide}");
+    }
+
+    /// Red-team read of #1068 (P1): following a Council is bound like an answer: its nonce is issued only while `observe.state` holds that
+    /// Council with the verdict's hash drawn, and the request command spends it, against the Council the arguments name, before it checks
+    /// the parameters.
+    #[test]
+    fn spec_138b_a_council_follow_needs_a_fresh_nonce_for_the_verdict_drawn() {
+        let t0 = Instant::now();
+        let state = |h: &str| json!({"councils": [{"task_id": "t_0001", "verdict_blake3": h}]});
+        let c = card("council:t_0001", H);
+        assert_eq!(list_of(&c), Some(ListOf::Council));
+        assert_eq!(deadline_in(&state(H), &c, Some(ListOf::Council), t0), Ok(None));
+        assert!(deadline_in(&state(H2), &c, Some(ListOf::Council), t0).is_err(), "the verdict changed");
+        assert!(deadline_in(&json!({"councils": []}), &c, Some(ListOf::Council), t0).is_err(), "no such Council");
+        let n = Nonces::new();
+        let clock = move || t0;
+        let a = issue_for(&n, &json!({"id": "council:t_0001", "hash": H}), false, |_| Ok(state(H)), &clock).unwrap();
+        let follow = json!({"council_id": "t_0001", "verdict_blake3": H, "option": 1});
+        assert!(council_bound(&follow) == c);
+        assert_eq!(n.take(Some(&a), &council_bound(&json!({"council_id": "t_0001", "verdict_blake3": H2})), t0 + GUARD), Err(Refused::OtherItem));
+        let b = issue_for(&n, &json!({"id": "council:t_0001", "hash": H}), false, |_| Ok(state(H)), &clock).unwrap();
+        assert_eq!(n.take(Some(&b), &council_bound(&follow), t0 + Duration::from_millis(100)), Err(Refused::TooSoon));
+        let lib = include_str!("lib.rs");
+        let request = lib.split("fn request(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        let (strip, take, build) = (request.find("nonce::strip(&mut arg)").unwrap(), request.find("nonces.take(presented.as_deref(), &nonce::council_bound(&arg)").unwrap(), request.find("ask::request(&what, &arg)").unwrap());
+        assert!(strip < take && take < build, "{request}");
     }
 }

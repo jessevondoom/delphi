@@ -105,8 +105,8 @@ test('spec 138b P2 a Council is started with the typed proposition and a tier, a
   assert.deepEqual(councilStart('q', 'frontier'), { what: 'council.start', arg: { proposition: 'q', tier: 'frontier' } });
   assert.equal(councilStart('   ', ''), null);
   assert.equal(councilStart('x'.repeat(4001), ''), null);
-  assert.deepEqual(councilFollow(2, false), { what: 'council.follow', arg: { option: 2 } });
-  assert.deepEqual(councilFollow(null, true), { what: 'council.follow', arg: { again: true } });
+  assert.deepEqual(councilFollow('t_0001', H, 2, false, 'n1'), { what: 'council.follow', arg: { council_id: 't_0001', verdict_blake3: H, option: 2, nonce: 'n1' } });
+  assert.deepEqual(councilFollow('t_0001', H, null, true), { what: 'council.follow', arg: { council_id: 't_0001', verdict_blake3: H, again: true } });
   const ctl: Conn = { ...base, grants: ['read', 'control'], methods: ['council.start', 'council.follow'] };
   assert.match(councilWords(ctl, true, false), /driver seat/);
   assert.equal(councilWords({ ...ctl, seat: { state: 'driving', holder: '', since: '' } }, true, false), '');
@@ -117,7 +117,13 @@ test('spec 138b P2 a Council is started with the typed proposition and a tier, a
   assert.ok(!r.words.includes('<img') && !r.words.includes('Hold'), r.words);
   assert.ok(councilRefused(new Error('those steps were already started (see the task list); `/follow again` starts them again')).again);
   // The follow buttons carry numbers only.
-  const html = renderToStaticMarkup(createElement(CouncilFollow, { options: 2, conn: { ...ctl, seat: { state: 'driving', holder: '', since: '' } }, send: async () => ({}) }));
+  const driving = { ...ctl, seat: { state: 'driving' as const, holder: '', since: '' } };
+  const html = renderToStaticMarkup(createElement(CouncilFollow, { council: 't_0001', verdict: H, options: 2, conn: driving, send: async () => ({}) }));
   assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]), ['Follow option 1', 'Follow option 2']);
+  // Drawn, the buttons wait for the bridge's nonce and the 500 ms guard (red-team read of #1068).
+  assert.ok([...html.matchAll(/<button[^>]*>/g)].every((m) => m[0].includes('aria-disabled="true"') && m[0].includes('data-guard="wait"')), html);
+  // A daemon whose state names no verdict hash: no button, and it says to update.
+  const old = renderToStaticMarkup(createElement(CouncilFollow, { council: 't_0001', verdict: '', options: 2, conn: driving, send: async () => ({}) }));
+  assert.ok(!old.includes('<button') && old.includes('must be updated'), old);
 });
 

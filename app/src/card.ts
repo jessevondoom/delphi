@@ -512,10 +512,12 @@ export function grantCommand(name: string | null | undefined, grant: 'answer' | 
 
 /** The daemon's refusals of a decision answer, each matched whole: text that only contains these words is not taken for them. */
 const DECIDE_REFUSALS: [RegExp, string][] = [
-  [/^the (decision|digest item) changed since you looked at it; open it again$/, 'Refused: the decision changed since this card was drawn. Go back and open it again.'],
-  [/^(no outstanding decision `(raised|digest):[A-Za-z0-9._:-]{1,140}`|no digest item is waiting|that digest item is not the one waiting now; open what is waiting again|that accept-all card is not open|that card was left for now; it is not waiting)$/, 'Refused: this decision is no longer waiting (it was answered, or the digest moved on).'],
-  [/^`choice_id` is not one of this decision's choices$|^from the app this digest item takes [a-z ]{1,40}; its other choices are the console's$/, 'Refused: this decision does not take that answer from the app.'],
-  [/^this digest item (acts when answered|only records a reading)/, 'Refused: this digest item is answered by the other method; go back and open it again.'],
+  [/^(?:the (?:decision|digest item) changed since you looked at it; open it again|the accept-all card changed, or does not take that answer; open it again)$/, 'Refused: the decision changed since this card was drawn, or does not take that answer. Go back and open it again.'],
+  [/^(?:no outstanding decision `(?:raised|digest):[A-Za-z0-9._:-]{1,140}`|no digest item is waiting|that digest item is not the one waiting now; open what is waiting again|that accept-all card is not open|that card was left for now; it is not waiting)$/, 'Refused: this decision is no longer waiting (it was answered, or the digest moved on).'],
+  [/^(?:`choice_id` is not one of this decision's choices|from the app this digest item takes [a-z ]{1,40}; its other choices are the console's)$/, 'Refused: this decision does not take that answer from the app.'],
+  [/^(?:this digest item acts when answered: it is answered with `app\.digest_review`, which needs the `review` grant and the driver seat|this digest item only records a reading: it is answered with `app\.digest_answer`)$/, 'Refused: this digest item is answered by the other method; go back and open it again.'],
+  [/^(?:this app does not hold the driver seat: press Drive here in the Work view first|`app\.digest_review` needs the driver seat: claim it with `driver` in `app\.hello`|another client holds the driver seat(?: now)?)$/, 'Refused: this answer needs the driver seat. Press Drive here in the Work view, then answer again.'],
+  [/^(?:`app\.digest_review` needs the `review` grant, which this key does not hold|this key no longer holds `review`|this app's key does not hold `review`: [^\n]{0,200})$/, "Refused: this app's key does not hold `review`."],
 ];
 
 /** A refusal of a decision answer, in words. The daemon's text is data: only its whole shape decides which words are shown. */
@@ -523,8 +525,6 @@ export function decideRefusedOf(e: unknown): Outcome {
   const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
   const text = raw.replace(/^the daemon refused \(-?\d+\): /, '');
   for (const [re, words] of DECIDE_REFUSALS) if (re.test(text)) return { kind: 'refused', words };
-  if (/^this app does not hold the driver seat|driver seat/.test(text)) return { kind: 'refused', words: 'Refused: this answer needs the driver seat. Press Drive here in the Work view, then answer again.' };
-  if (/needs the `review` grant|does not hold `review`|no longer holds `review`/.test(text)) return { kind: 'refused', words: "Refused: this app's key does not hold `review`." };
   return refusedOf(e);
 }
 

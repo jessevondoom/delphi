@@ -15,7 +15,7 @@ import { UpdateBanner } from '../src/UpdateBanner.tsx';
 import { Activity } from '../src/screens/Activity.tsx';
 import { CardBody, SourceCardBody } from '../src/screens/Card.tsx';
 import { Council, CouncilFollow, CouncilStart } from '../src/screens/Council.tsx';
-import { DecisionBody } from '../src/screens/Decision.tsx';
+import { DecisionBody, DecisionCard, DecisionFrame } from '../src/screens/Decision.tsx';
 import { Orphans, SourceText } from '../src/screens/Encyclopedia.tsx';
 import { Settings } from '../src/screens/Settings.tsx';
 import { Cards } from '../src/screens/Start.tsx';
@@ -231,7 +231,23 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   // Spec 138b P2: the start form and the follow buttons, with a connection whose words are the fixture's; no label is a ruling's.
   const hostileConn = { ...conn, grants: ['read', 'control'], methods: ['council.start', 'council.follow'], seat: { state: 'driving', holder: `x\n${HOSTILE}`, since: '' } } as unknown as typeof conn;
   assertInert(draw(createElement(CouncilStart, { conn: hostileConn, send: async () => ({}) })), 'the Council start form', false);
-  assertInert(draw(createElement(CouncilFollow, { options: 3, conn: hostileConn, send: async () => ({}) })), 'the follow buttons', false);
+  assertInert(draw(createElement(CouncilFollow, { council: 't_0001', verdict: H, options: 3, conn: hostileConn, send: async () => ({}) })), 'the follow buttons', false);
+  // An escalated Council, every word the fixture's, mounted whole with the follow buttons (red-team read of #1068): its options' labels
+  // are drawn as text above buttons that carry numbers only.
+  const escalated = { ...state, councils: state.councils.map((c, i) => (i === 0 ? { ...c, task_id: 't_0001', phase: 'escalated', escalation: `split\n${HOSTILE}`, options: [[`PROCEED\n${HOSTILE}`, ['architect']], [`HOLD ${HOSTILE}`, ['red-team']]] as [string, string[]][], verdict_blake3: H } : c)) };
+  if (escalated.councils.length > 0) {
+    const html = draw(createElement(Council, { info, state: escapeDeep(escalated), events, light: false, pick: 0, conn: hostileConn, send: async () => ({}) }));
+    assertInert(html, 'an escalated Council with its follow buttons');
+    assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]).filter((b) => b.startsWith('Follow')), ['Follow option 1', 'Follow option 2']);
+  }
+  // The decision card mounted whole: without `private` (the fixture in the connection's words), and with a hostile refusal read back.
+  const hostileDecision = { kind: 'app', decision: async () => { throw new Error(`no\n${HOSTILE}`); } } as unknown as Bridge;
+  assertInert(draw(createElement(DecisionCard, { bridge: hostileDecision, conn: { ...conn, detail: `x\n${HOSTILE}` }, id: 'raised:rd_001', mission: 'm-tides', onClose: () => {} })), 'the decision card without private', false);
+  assertInert(draw(createElement(DecisionCard, { bridge: hostileDecision, conn: { ...conn, grants: ['read', 'answer', 'private'], methods: ['decision.get'], paired: `app-0a1b2c${HOSTILE}` }, id: 'raised:rd_001', mission: 'm-tides', onClose: () => {} })), 'the decision card reading', false);
+  // The card's frame as it stands after a read that failed with a hostile daemon's words, and with hostile words in place of the body.
+  const frame = { cannot: '', outcome: null, note: '', armed: false, onNote: () => {}, onChoose: () => {}, onClose: () => {} };
+  assertInert(draw(createElement(DecisionFrame, { ...frame, words: '', readError: `the daemon refused (-32602): ${HOSTILE}`, d: null })), 'the decision card after a hostile refusal');
+  assertInert(draw(createElement(DecisionFrame, { ...frame, words: `x ${HOSTILE}`, readError: '', d: null })), 'the decision card in place of its body');
   // The views that read through the bridge once shown, drawn from what a hostile daemon's replies become in the window
   // (`renderToStaticMarkup` runs no effects, so each view's body is drawn from the bridge's own reply).
   const bridge = await hostileBridge();

@@ -851,6 +851,12 @@ mod tests {
         assert_eq!(parse(&args("grant app-0a1b2c private")), Ok(Action::Grant { name: "app-0a1b2c".into(), grant: "private".into(), remove: false, auto: false }));
         // `specs/138b` §3 (P2 adds the name): `review` is given at a terminal by this form.
         assert_eq!(parse(&args("grant app-0a1b2c review")), Ok(Action::Grant { name: "app-0a1b2c".into(), grant: "review".into(), remove: false, auto: false }));
+        // Giving it widens: an agent seat, input or output that is not a terminal, each refuses it before anything else.
+        let review = parse(&args("grant app-0a1b2c review"));
+        assert!(widens(&review));
+        assert!(gate(true, true, true, widens(&review)).unwrap_err().contains("agent seat"));
+        assert!(gate(false, false, true, widens(&review)).unwrap_err().contains("input is not one"));
+        assert!(gate(false, true, false, widens(&review)).unwrap_err().contains("output is not one"));
         assert_eq!(parse(&args("opt-out --home /h")), Ok(Action::OptOut));
         assert_eq!(parse(&args("opt-in")), Ok(Action::OptIn));
         for bad in ["opt-out now", "opt-in --remove", "revoke", "revoke ../x", "revoke app-XYZ", "grant app-0a1b2c", "grant request", "pair", "list extra", "list --remove", "--remove", "revoke app-0a1b2c --yes", "start"] {
@@ -1216,19 +1222,19 @@ mod tests {
         s.daemon.set_extension(Arc::new(Guarded));
         let (said, grants) = pair_seed(&mut s, 2, "\n");
         assert!(said.contains("Give this key `private`? [Y/n]"), "{said}");
-        assert_eq!(grants, ["read", "request", "answer", "control", "private"]);
+        assert_eq!(grants, ["read", "request", "answer", "control", "review", "private"]);
         // `n` declines; so does `no`, and an unclear answer asks again.
         let (said, grants) = pair_seed(&mut s, 3, "maybe\nno\n");
         assert_eq!(said.matches("[Y/n]").count(), 2, "{said}");
         assert!(said.contains("not given; `delphi app grant <name> private` gives it later"), "{said}");
-        assert_eq!(grants, ["read", "request", "answer", "control"]);
+        assert_eq!(grants, ["read", "request", "answer", "control", "review"]);
         // End of input declines.
         let (_, grants) = pair_seed(&mut s, 4, "");
         assert!(!grants.contains(&"private".to_string()));
         // A key paired before keeps its record: the app with seed 3 started again, answering yes, still lacks `private`.
         let (said, grants) = pair_seed(&mut s, 3, "y\n");
         assert!(said.contains("already holds a paired key"), "{said}");
-        assert_eq!(grants, ["read", "request", "answer", "control"]);
+        assert_eq!(grants, ["read", "request", "answer", "control", "review"]);
         s.daemon.request_shutdown();
     }
 

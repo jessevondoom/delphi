@@ -31,6 +31,9 @@ pub const TIERS: [&str; 3] = ["fast", "workhorse", "frontier"];
 /// The most options a ruling offers (`council_decision`'s `opt_1` to `opt_5`).
 pub const OPTIONS_MAX: u64 = 5;
 
+/// What the app is told when the accept-all card's own checks refuse its answer: fixed words, since those checks can name a claim.
+pub const ACCEPT_ALL_REFUSED: &str = "the accept-all card changed, or does not take that answer; open it again";
+
 /// Who answers a digest pick, and so what may be answered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DigestUse {
@@ -199,9 +202,10 @@ impl EngineService {
         };
         let now = delphi_core::time::now_rfc3339();
         let lib = crate::library::Library::in_home(&self.engine.ws.home);
-        if named.starts_with("accept-all-") {
-            let state = crate::fact_mode::state_dir(&self.engine.ws.dir);
-            let batch = crate::fact_audit::current_batch(&state);
+        let state = crate::fact_mode::state_dir(&self.engine.ws.dir);
+        let batch = crate::fact_audit::current_batch(&state);
+        // The accept-all card by its exact id only (red-team read of #1068); any other id is a pick's, looked up below.
+        if named == crate::accept_all::card_id(&batch) {
             let card = crate::accept_all::card(&crate::accept_all::plan(&lib, &state, false), &now, &batch);
             let Some(card) = card.filter(|c| c["id"] == named && !crate::accept_all::dismissed(&events, named, c["payload_blake3"].as_str().unwrap_or(""))) else {
                 return Err(err(code::NOT_FOUND, "that accept-all card is not open"));
@@ -278,9 +282,15 @@ impl EngineService {
         self.council_start_in(m, proposition, opts)
     }
 
-    /// `app.council_follow {option?, again?}`: the last verdict's next steps, an option named by its number (1 to 5) only, never by its
-    /// label, so no text drawn from a ruling comes back.
+    /// `app.council_follow {council_id, verdict_blake3, option?, again?}`: the last verdict's next steps, bound to the Council the app drew
+    /// and the daemon's hash of its verdict (red-team read of #1068), an option named by its number (1 to 5) only, never by its label, so
+    /// no text drawn from a ruling comes back.
     pub(super) async fn council_follow_for_app(self: &Arc<Self>, p: &Value) -> RpcOutcome {
+        let council = p["council_id"].as_str().filter(|t| t.len() > 2 && t.len() <= 24 && t.starts_with("t_") && t[2..].bytes().all(|b| b.is_ascii_digit()));
+        let hash = p["verdict_blake3"].as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+        let (Some(council), Some(hash)) = (council, hash) else {
+            return Err(err(code::INVALID_PARAMS, "`council_id` (the Council's task id) and `verdict_blake3` (the hash of the verdict drawn) are required"));
+        };
         let option = match &p["option"] {
             Value::Null => Value::Null,
             Value::Number(n) if n.as_u64().is_some_and(|k| (1..=OPTIONS_MAX).contains(&k)) => p["option"].clone(),
@@ -292,6 +302,6 @@ impl EngineService {
             _ => return Err(err(code::INVALID_PARAMS, "`again` is true or false")),
         };
         let m = self.mission(None).await?;
-        self.council_follow_in(&m, &option, again).await
+        self.council_follow_in(&m, &option, again, Some((council, hash))).await
     }
 }

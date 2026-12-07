@@ -129,9 +129,9 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     // `specs/138b` OD-4: `private` is never in a pairing's own list, by ticket or by code; terminal pairing only offers it.
     assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
     assert!(!PAIRING_GRANTS.contains(&"private") && !TERMINAL_PAIRING_GRANTS.contains(&"private") && !CODE_GRANTS.contains(&"private"));
-    // `specs/138b` OD-3, slice P2: `review` exists, and no pairing gives it (C2 decides terminal pairing's share).
+    // `specs/138b` OD-3, §3, slice P2: `review` exists, and only terminal pairing where the carrier guards the key gives it.
     assert_eq!((GRANTS[7].name, GRANTS[7].methods), ("review", &REVIEW_METHODS[..]));
-    assert!(!PAIRING_GRANTS.contains(&"review") && !TERMINAL_PAIRING_GRANTS.contains(&"review") && !CODE_GRANTS.contains(&"review"));
+    assert!(!PAIRING_GRANTS.contains(&"review") && TERMINAL_PAIRING_GRANTS.contains(&"review") && !CODE_GRANTS.contains(&"review"));
 }
 
 /// AC-6's second half, shown on the comparison itself: a file that lacks a method the code has, lists one the code lacks,

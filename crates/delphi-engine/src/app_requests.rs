@@ -397,7 +397,7 @@ impl EngineService {
             "app.decision_resolve" => &["mission_id", "id", "choice_id", "payload_blake3", "conditions"],
             "app.digest_answer" | "app.digest_review" => &["mission_id", "id", "choice_id", "payload_blake3"],
             "app.council_start" => &["proposition", "tier"],
-            "app.council_follow" => &["option", "again"],
+            "app.council_follow" => &["council_id", "verdict_blake3", "option", "again"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -451,7 +451,7 @@ impl EngineService {
             // `specs/138b` §2.2 P2 items 3-4: the server has already checked the seat and holds its fence until this returns. The record
             // names the tier or the option, never the proposition.
             "app.council_start" => (json!({"tier": params["tier"].as_str().filter(|t| super::app_decisions::TIERS.contains(t))}), self.council_start_for_app(params).await),
-            "app.council_follow" => (json!({"option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params).await),
+            "app.council_follow" => (json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params).await),
             _ => bad("no such method"),
         }
     }

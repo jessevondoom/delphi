@@ -24,8 +24,9 @@ pub const KEYS_FILE: &str = "operator/app-keys.json";
 pub const PAIRING_GRANTS: [&str; 2] = ["read", "request"];
 /// What a key paired from a terminal holds where 137 S3's carrier sandbox denies unattended seats `<home>/app/**` and `<home>/run/**`
 /// (`specs/138a` §2.1 item 1, AC-2): pairing locally is the operator, so `answer` and `control` come with it. The default changed in code
-/// with 138a A1, which merged after 137 S3; nothing at pairing time probes the sandbox.
-pub const TERMINAL_PAIRING_GRANTS: [&str; 4] = ["read", "request", "answer", "control"];
+/// with 138a A1, which merged after 137 S3; nothing at pairing time probes the sandbox. `review` comes with them too (`specs/138b` §3,
+/// "`settings` and `review` are given at terminal pairing where the carrier guards the key"; P2, red-team read of #1068).
+pub const TERMINAL_PAIRING_GRANTS: [&str; 5] = ["read", "request", "answer", "control", "review"];
 
 /// The grants a key paired from a terminal is given: [`TERMINAL_PAIRING_GRANTS`] where every unattended seat runs under the carrier
 /// sandbox (`carrier_sandbox_on`, decided by the daemon from its configuration), else [`PAIRING_GRANTS`]. A key paired by code holds
@@ -444,7 +445,7 @@ mod tests {
     /// `read` and `request` only where it is off; pairing by code gives `read`. (The daemon's half: `app_socket.rs`.)
     #[test]
     fn spec_138a_ac_2_terminal_pairing_gives_answer_and_control_and_code_pairing_does_not() {
-        assert_eq!(terminal_pairing_grants(true), ["read", "request", "answer", "control"]);
+        assert_eq!(terminal_pairing_grants(true), ["read", "request", "answer", "control", "review"]);
         assert_eq!(terminal_pairing_grants(false), ["read", "request"]);
         assert!(terminal_pairing_grants(true).iter().all(|g| is_grant(g)));
         assert!(!TERMINAL_PAIRING_GRANTS.contains(&"update") && !TERMINAL_PAIRING_GRANTS.contains(&"jobs"), "never at pairing (`specs/120` §13.2 item 1, `specs/143`)");
@@ -499,8 +500,9 @@ mod tests {
             let others: Vec<&str> = ["read", "request", "update", "jobs", "answer", "control", "private", "review"].into_iter().filter(|o| *o != g).collect();
             assert_eq!(check_call(&GRANTS, &held(&others), m), Err(CallRefused::Lacks(g)), "{m}");
         }
-        assert!(is_grant("review") && !PAIRING_GRANTS.contains(&"review") && !TERMINAL_PAIRING_GRANTS.contains(&"review") && !CODE_GRANTS.contains(&"review"));
-        assert!(!pairing_grants_with(true, true).contains(&"review"));
+        // `specs/138b` §3: `review` is given at terminal pairing where the carrier guards the key, and never by code or elsewhere.
+        assert!(is_grant("review") && !PAIRING_GRANTS.contains(&"review") && TERMINAL_PAIRING_GRANTS.contains(&"review") && !CODE_GRANTS.contains(&"review"));
+        assert!(pairing_grants_with(true, false).contains(&"review") && !pairing_grants_with(false, true).contains(&"review"));
     }
 
     /// `specs/138b` AC-1: a key record written before this spec holds none of the new grants after an upgrade; its grants are its record's.
@@ -530,8 +532,8 @@ mod tests {
     /// it, a no does not; where the carrier is off it is never given, whatever the answer.
     #[test]
     fn spec_138b_ac_1_pairing_offers_private_only_on_an_explicit_yes() {
-        assert_eq!(pairing_grants_with(true, true), ["read", "request", "answer", "control", "private"]);
-        assert_eq!(pairing_grants_with(true, false), ["read", "request", "answer", "control"]);
+        assert_eq!(pairing_grants_with(true, true), ["read", "request", "answer", "control", "review", "private"]);
+        assert_eq!(pairing_grants_with(true, false), ["read", "request", "answer", "control", "review"]);
         assert_eq!(pairing_grants_with(false, true), ["read", "request"]);
         assert_eq!(pairing_grants_with(false, false), ["read", "request"]);
         assert_eq!(OFFERED_GRANT, "private");

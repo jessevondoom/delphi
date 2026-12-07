@@ -137,6 +137,7 @@ fn read_list(bridge: &Bridge, which: nonce::ListOf, item: &Value) -> Result<Valu
         nonce::ListOf::Approvals => bridge.call(Method::ApprovalList, json!({})),
         nonce::ListOf::SourceCards => bridge.call(Method::SourcesCards, json!({})),
         nonce::ListOf::Decision => bridge.decision_read(item["id"].as_str().unwrap_or(""), item["mission"].as_str()),
+        nonce::ListOf::Council => bridge.call(Method::ObserveState, json!({})),
     }
 }
 
@@ -236,8 +237,20 @@ fn encyclopedia(bridge: State<'_, Arc<Bridge>>, read: String, arg: Option<Value>
 /// this app proved a paired key that holds `request`: otherwise the answer is the sentence that says so, and the daemon
 /// is not asked.
 #[tauri::command(async)]
-fn request(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, what: String, arg: Option<Value>) -> Result<Value, String> {
-    let Some((method, params)) = ask::request(&what, &arg.unwrap_or(Value::Null)) else {
+fn request(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, what: String, arg: Option<Value>) -> Result<Value, String> {
+    let mut arg = arg.unwrap_or(Value::Null);
+    // Following a Council is a bound act (spec 138b P2, red-team read of #1068): its nonce, issued for the Council and the hash of the
+    // verdict drawn, is taken out and spent first, before the parameters are checked.
+    if what == "council.follow" {
+        if !answer::from_main_window(window.label()) {
+            return Err("work is stopped from the main window only".into());
+        }
+        let presented = nonce::strip(&mut arg);
+        nonces.take(presented.as_deref(), &nonce::council_bound(&arg), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
+    } else if arg.get("nonce").is_some() {
+        return Err("that is not a request this app makes, or one of its fields is not of the shape it takes".into());
+    }
+    let Some((method, params)) = ask::request(&what, &arg) else {
         return Err("that is not a request this app makes, or one of its fields is not of the shape it takes".into());
     };
     // Spec 138a §2.2 item 7: stopping work, like answering a card, is the `main` window's only; so are the Councils (spec 138b P2).

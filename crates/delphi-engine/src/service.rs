@@ -4682,8 +4682,15 @@ impl EngineService {
         let lib = crate::library::Library::in_home(&self.engine.ws.home);
         let named = app_decisions::digest_pick_named(p, using)?;
         // The accept-all card (`specs/100` §6) is answered here: leave it, or reject one claim of the batch. Never accept: that is the terminal's.
-        if let Some(card_id) = p["id"].as_str().map(|i| i.strip_prefix(app_decisions::DIGEST_PREFIX).unwrap_or(i)).filter(|i| i.starts_with("accept-all-")) {
-            let state = crate::fact_mode::state_dir(&self.engine.ws.dir);
+        // The console's ids for it are the daemon's own (`accept-all-…`, never a pick's). The app's id names it only when it is the open
+        // card's id exactly (red-team read of #1068): a digest pick whose own id happens to start with `accept-all-` is a pick, answered below.
+        let state = crate::fact_mode::state_dir(&self.engine.ws.dir);
+        let open_card = crate::accept_all::card_id(&crate::fact_audit::current_batch(&state));
+        let card = match using {
+            app_decisions::DigestUse::Console => p["id"].as_str().filter(|i| i.starts_with("accept-all-")),
+            _ => named.as_deref().filter(|n| *n == open_card),
+        };
+        if let Some(card_id) = card {
             let choice = p["choice_id"].as_str().unwrap_or("");
             app_decisions::digest_allows(using, app_decisions::PickKind::AcceptAll, choice)?;
             if using != app_decisions::DigestUse::Console && crate::accept_all::dismissed(&events, card_id, p["payload_blake3"].as_str().unwrap_or("")) {
@@ -4691,7 +4698,8 @@ impl EngineService {
             }
             let unix = delphi_core::xenia_index::unix_of(&now).unwrap_or(0);
             let answer = crate::accept_all::Answer { card_id, payload_blake3: p["payload_blake3"].as_str().unwrap_or(""), choice };
-            let evs = crate::accept_all::act(&m.id, &lib, &state, &answer, by, unix).map_err(|e| err(code::INVALID_PARAMS, e))?;
+            // The app is told fixed words (the checks' own text can name a claim); the console keeps the checks' words.
+            let evs = crate::accept_all::act(&m.id, &lib, &state, &answer, by, unix).map_err(|e| err(code::INVALID_PARAMS, if using == app_decisions::DigestUse::Console { e } else { app_decisions::ACCEPT_ALL_REFUSED.to_string() }))?;
             for ev in evs {
                 m.append(ev).await.map_err(|e| err(-32000, e.to_string()))?;
             }
@@ -6227,14 +6235,27 @@ impl EngineService {
     async fn council_follow(self: &Arc<Self>, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         let m = self.mission(p["mission_id"].as_str()).await?;
-        self.council_follow_in(&m, &p["option"], p["again"].as_bool().unwrap_or(false)).await
+        self.council_follow_in(&m, &p["option"], p["again"].as_bool().unwrap_or(false), None).await
     }
 
     /// Follow the last verdict of `m`: `council.follow`'s own path, and the app's `app.council_follow` (`specs/138b` §2.2 P2 item 4), which
     /// names an option by its number only.
-    pub(crate) async fn council_follow_in(self: &Arc<Self>, m: &Arc<MissionState>, option: &Value, again: bool) -> RpcOutcome {
+    ///
+    /// `bound` (the app's): the Council's id and the hash of the verdict the app drew; a follow of any other verdict, or of this one changed,
+    /// is refused. [`source_answer::ANSWER`] is held from the replay to the `council.followed` line, so two follows of the same option at
+    /// once (the console's `"1"` and the app's `1` name the same option) start its steps once.
+    pub(crate) async fn council_follow_in(self: &Arc<Self>, m: &Arc<MissionState>, option: &Value, again: bool, bound: Option<(&str, &str)>) -> RpcOutcome {
+        let _one = source_answer::ANSWER.lock().await;
         let events = m.replay().map_err(engine_err)?;
         let verdict = events.iter().rev().find(|e| e.kind == "council.verdict").ok_or_else(|| err(code::INVALID_PARAMS, "no Council has given a verdict in this mission yet"))?;
+        if let Some((council, hash)) = bound {
+            if verdict.task_id.as_deref() != Some(council) {
+                return Err(err(code::INVALID_PARAMS, "that Council's verdict is not the latest one; open the latest Council"));
+            }
+            if crate::council_next::verdict_hash(&verdict.payload) != hash {
+                return Err(err(code::INVALID_PARAMS, "the Council's verdict changed since it was drawn; open it again"));
+            }
+        }
         let all = crate::council_next::steps_from_json(&verdict.payload["steps"]);
         if all.is_empty() {
             return Err(err(code::INVALID_PARAMS, "the last Council recorded no next steps; read its record and say what to do"));
@@ -15446,7 +15467,11 @@ mod tests {
         let got = app_get(&svc, &card).await.unwrap();
         assert_eq!((got["decision"]["kind"].as_str(), got["answer"]["method"].as_str(), got["answer"]["seat"].as_bool()), (Some("accept_all"), Some("app.digest_review"), Some(true)), "{got}");
         let hash = got["decision"]["payload_blake3"].as_str().unwrap().to_string();
-        assert!(app_do(&svc, "app.digest_review", p(&card, "accept", &hash)).await.is_err(), "accepting is the terminal's");
+        let accept = app_do(&svc, "app.digest_review", p(&card, "accept", &hash)).await.unwrap_err();
+        assert_eq!(accept.message, app_decisions::ACCEPT_ALL_REFUSED, "accepting is the terminal's, and the app is told fixed words");
+        // An id that only starts like the card's is a pick's, never routed to the card (red-team read of #1068).
+        assert_eq!(app_do(&svc, "app.digest_review", p("digest:accept-all-not-the-card", "skip", &hash)).await.unwrap_err().code, code::NOT_FOUND);
+        assert_eq!(app_get(&svc, "digest:accept-all-not-the-card").await.unwrap_err().code, code::NOT_FOUND);
         assert!(app_do(&svc, "app.digest_review", p(&card, "skip", &hash)).await.is_ok());
         assert_eq!(app_get(&svc, &card).await.unwrap_err().code, code::NOT_FOUND, "left for now");
         let digested = events_of(&f, "accept_all.card_dismissed");
@@ -15547,19 +15572,56 @@ mod tests {
         for bad in [json!({"proposition": ""}), json!({"proposition": "x".repeat(4001)}), json!({"proposition": "q", "tier": "huge"}), json!({"proposition": "q", "seats": ["builder"]}), json!({"proposition": "q", "tier": 1})] {
             assert_eq!(app_do(&svc, "app.council_start", bad.clone()).await.unwrap_err().code, code::INVALID_PARAMS, "{bad}");
         }
-        assert!(app_do(&svc, "app.council_follow", json!({})).await.is_err(), "no verdict yet");
+        let unbound = json!({"council_id": "t_0001", "verdict_blake3": "0".repeat(64)});
+        assert!(app_do(&svc, "app.council_follow", unbound.clone()).await.is_err(), "no verdict yet");
         write_verdict(&f, &[(Some("Ship"), "architect", "write the schema"), (Some("Hold"), "strategist", "check the scope")]).await;
-        for bad in [json!({"option": "Ship"}), json!({"option": 0}), json!({"option": 6}), json!({"option": 1, "again": "yes"})] {
+        let hash = crate::council_next::verdict_hash(&events_of(&f, "council.verdict").last().unwrap().payload);
+        let bound = |extra: Value| { let mut p = json!({"council_id": "t_0001", "verdict_blake3": hash}); for (k, v) in extra.as_object().unwrap() { p[k] = v.clone(); } p };
+        // Bound to the verdict drawn (red-team read of #1068): without the Council's id and hash, with another hash, or another Council.
+        for bad in [json!({"option": 1}), unbound.clone(), json!({"council_id": "t_0002", "verdict_blake3": hash, "option": 1}), json!({"council_id": "../x", "verdict_blake3": hash, "option": 1})] {
             assert_eq!(app_do(&svc, "app.council_follow", bad.clone()).await.unwrap_err().code, code::INVALID_PARAMS, "{bad}");
         }
-        let r = app_do(&svc, "app.council_follow", json!({"option": 1})).await.unwrap();
+        for bad in [json!({"option": "Ship"}), json!({"option": 0}), json!({"option": 6}), json!({"option": 1, "again": "yes"})] {
+            assert_eq!(app_do(&svc, "app.council_follow", bound(bad.clone())).await.unwrap_err().code, code::INVALID_PARAMS, "{bad}");
+        }
+        let r = app_do(&svc, "app.council_follow", bound(json!({"option": 1}))).await.unwrap();
         assert_eq!((r["started"].as_u64(), r["option"].as_str()), (Some(1), Some("Ship")), "{r}");
-        assert!(app_do(&svc, "app.council_follow", json!({"option": 1})).await.is_err(), "not twice by accident");
+        assert!(app_do(&svc, "app.council_follow", bound(json!({"option": 1}))).await.is_err(), "not twice by accident");
+        // The console's "1" names the same option: it is the same follow, refused as started.
+        assert!(svc.council_follow(json!({"option": "1"}), CallContext { scope: Scope::Console, client_id: 3 }).await.is_err());
         let recs: Vec<Value> = events_of(&f, "app.request").into_iter().map(|e| e.payload).collect();
         assert!(recs.iter().any(|r| r["method"] == "app.council_follow" && r["state"] == "done" && r["ids"]["option"] == 1), "{recs:?}");
         assert!(recs.iter().all(|r| !r.to_string().contains("xxxx")), "a proposition is never recorded");
         app_key_holds(&f, &["read"]);
         assert_eq!(app_do(&svc, "app.council_start", json!({"proposition": "q"})).await.unwrap_err().code, code::FORBIDDEN, "`control` read at the call");
+    }
+
+    /// Red-team read of #1068 (P1): a follow is bound to the verdict the app drew. A verdict that changes between the draw and the click
+    /// (a later Council's) refuses the app's follow; and of the console's `"1"` and the app's `1` sent at once, the steps start once.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_council_follow_is_bound_to_the_verdict_drawn_and_starts_once() {
+        let f = setup(vec![Step::text("a"), Step::text("b"), Step::text("c"), Step::text("d")], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "control"]);
+        write_verdict(&f, &[(Some("Ship"), "architect", "write the schema"), (Some("Hold"), "strategist", "check the scope")]).await;
+        let drawn = crate::council_next::verdict_hash(&events_of(&f, "council.verdict").last().unwrap().payload);
+        // A new verdict lands after the draw (another ruling of the same Council id here): the follow drawn from the first is refused.
+        let mut v = EventEnvelope::new(&f.m.id, "council.verdict", json!({"n": 2, "path": "missions/m1/councils/002-other.md", "decision": "other", "steps": [{"option": "Ship", "role": "builder", "objective": "something else"}]}));
+        v.task_id = Some("t_0001".into());
+        f.m.append(v).await.unwrap();
+        let p = json!({"council_id": "t_0001", "verdict_blake3": drawn, "option": 1});
+        let refused = app_do(&svc, "app.council_follow", p).await.unwrap_err();
+        assert!(refused.code == code::INVALID_PARAMS && refused.message.contains("changed since it was drawn"), "{}", refused.message);
+        assert!(events_of(&f, "council.followed").is_empty());
+        // The race: the console's "1" and the app's 1 at once start the steps once.
+        let now = crate::council_next::verdict_hash(&events_of(&f, "council.verdict").last().unwrap().payload);
+        let (s1, s2) = (svc.clone(), svc.clone());
+        let console = tokio::spawn(async move { s1.council_follow(json!({"option": "1"}), CallContext { scope: Scope::Console, client_id: 3 }).await });
+        let app = tokio::spawn(async move { s2.app_act(APP_KEY, "app.council_follow", json!({"council_id": "t_0001", "verdict_blake3": now, "option": 1})).await.unwrap() });
+        let (a, b) = (console.await.unwrap(), app.await.unwrap());
+        assert_eq!(a.is_ok() as u8 + b.is_ok() as u8, 1, "exactly one follow starts the steps: {a:?} {b:?}");
+        assert_eq!(events_of(&f, "council.followed").len(), 1);
     }
 }
 

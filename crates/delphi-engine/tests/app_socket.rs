@@ -237,6 +237,9 @@ async fn a_ticket_is_issued_only_to_a_console_client_at_a_terminal() {
         assert!(out.contains(&format!("PROBE {} rpc {}", m, code::TTY_REQUIRED)), "{m}: expected TTY_REQUIRED, got {out}");
     }
     assert!(out.contains("PROBE app.keys ok") && out.contains("PROBE app.pair_pending ok"), "listing changes nothing and needs no terminal: {out}");
+    for g in ["review", "private"] {
+        assert!(out.contains(&format!("PROBE grant.{} rpc {}", g, code::TTY_REQUIRED)), "{g}: {out}");
+    }
     // The narrator socket does not offer the methods at all.
     let mut n = Client::connect(&f.narrator_sock).unwrap();
     n.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
@@ -272,6 +275,14 @@ fn pair_probe_child() {
             Ok(_) => println!("PROBE {} ok", m),
             Err(ClientError::Rpc { code, .. }) => println!("PROBE {} rpc {}", m, code),
             Err(e) => println!("PROBE {} err {}", m, e),
+        }
+    }
+    // `specs/138b` §3 (red-team read of #1068): giving `review` or `private` needs the terminal too.
+    for g in ["review", "private"] {
+        match c.call("app.grant", json!({"name": "app-000000", "grant": g})) {
+            Ok(_) => println!("PROBE grant.{} ok", g),
+            Err(ClientError::Rpc { code, .. }) => println!("PROBE grant.{} rpc {}", g, code),
+            Err(e) => println!("PROBE grant.{} err {}", g, e),
         }
     }
 }
@@ -1298,10 +1309,10 @@ async fn spec_138a_ac_2_terminal_pairing_gives_answer_and_control_only_where_the
 
     on.store(true, std::sync::atomic::Ordering::SeqCst);
     let ticket = f.console().call("auth.pair_ticket", json!({})).unwrap();
-    assert_eq!(ticket["grants"], json!(["read", "request", "answer", "control"]), "the terminal is told what the key will hold");
+    assert_eq!(ticket["grants"], json!(["read", "request", "answer", "control", "review"]), "the terminal is told what the key will hold (`review`: 138b §3)");
     let mut k = f.knock().unwrap();
     let new = k.pair(&B, ticket["ticket"].as_str().unwrap()).unwrap();
-    assert_eq!(new["grants"], json!(["read", "request", "answer", "control"]));
+    assert_eq!(new["grants"], json!(["read", "request", "answer", "control", "review"]));
     // The same key paired again keeps its record: an earlier key gains nothing without `delphi app grant`.
     let again = f.console().call("auth.pair_ticket", json!({})).unwrap();
     let mut k = f.knock().unwrap();
@@ -1818,6 +1829,8 @@ async fn spec_138b_ac_6_every_private_method_needs_private() {
         }
     }
     assert_eq!(called.lock().unwrap().clone(), ["app.owed_list"], "no refused read reached the engine");
+    // `specs/138b` P2 (red-team read of #1068): a decision's body by name, refused FORBIDDEN to a key without `private`.
+    assert_eq!(rpc_code(s.call("app.decision_get", json!({"id": "raised:rd_001"}))), Some(code::FORBIDDEN));
     // Given at a terminal: the same connection reads at its next call.
     assert_eq!(con.call("app.grant", json!({"name": name, "grant": "private"})).unwrap()["changed"], true);
     for m in delphi_core::app_keys::PRIVATE_METHODS {

@@ -792,7 +792,8 @@ fn spec_138b_an_agent_seat_on_a_terminal_neither_pairs_with_private_nor_grants_i
     std::fs::create_dir_all(&home).unwrap();
     let app = stub_app(&t.path().join("app"), "delphi-app", &format!("cat > '{}'", t.path().join("ticket").display()));
     for seat in [("DELPHI_BRIDGE_TOKEN", "x"), ("DELPHI_BRIDGE_SOCKET", "/tmp/x.sock")] {
-        for args in [&["app"][..], &["app", "grant", "app-0a1b2c", "private"], &["app", "approve"]] {
+        // `review` (138b P2, red-team read of #1068) is refused the same way.
+        for args in [&["app"][..], &["app", "grant", "app-0a1b2c", "private"], &["app", "grant", "app-0a1b2c", "review"], &["app", "approve"]] {
             let mut p = Pty::start(&home, args, &[seat, ("DELPHI_APP", app.to_str().unwrap())]);
             p.keys("\r");
             assert_eq!(p.wait_exit(), 2, "{args:?} {seat:?}:\n{}", p.out());

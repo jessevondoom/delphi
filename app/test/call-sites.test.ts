@@ -102,7 +102,7 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   assert.equal([...card.matchAll(/\bsendSource\b/g)].length, 2, 'defined once and handed to the source card body once');
   // Spec 138b H2: the nonce is asked for and re-armed from the card view alone; no renderer of text holds either call.
   const nonces = all.filter((f) => /\.\s*(nonce|guardRearm)\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`](nonce|guard_rearm)['"`]/.test(f.text)).map((f) => f.name);
-  assert.deepEqual(nonces.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Card.tsx', 'screens/Decision.tsx']);
+  assert.deepEqual(nonces.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Card.tsx', 'screens/Council.tsx', 'screens/Decision.tsx']);
   assert.match(card, /const ask = \(\) => \(issued\.current !== card\.approval_id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
   assert.match(card, /const ask = \(\) => \(issued\.current !== card\.id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
   assert.equal([...card.matchAll(/q\.ask\(ask, /g)].length, 2, 'every nonce request goes through the queue');
@@ -132,5 +132,7 @@ test('spec 138b AC-7 a decision is answered from the decision card alone, and a 
   assert.equal([...c.matchAll(/['"`]council\.follow['"`]/g)].length, 1);
   assert.equal([...c.matchAll(/\bsend\(/g)].length, 2);
   assert.match(c, /const start = \(\) => \{[\s\S]{0,200}send\(req\)/);
-  assert.match(c, /const follow = \(option: number \| null, twice: boolean\) => \{[\s\S]{0,200}send\(councilFollow\(option, twice\)\)/);
+  // The follow is bound (red-team read of #1068): sent only with the nonce in hand and the guard open, built by `councilFollow` from the
+  // Council's id, its verdict's hash, the option's number and the nonce.
+  assert.match(c, /const follow = \(option: number \| null, twice: boolean\) => \{\s*if \(!send \|\| busy \|\| cannot \|\| !nonce \|\| !guard\.current\?\.accepts\(\)\) return;\s*const req = councilFollow\(council, verdict, option, twice, nonce\);[\s\S]{0,120}send\(req\)/);
 });

@@ -582,7 +582,9 @@ impl Bridge {
                     Error::Rpc { code: DRIVER_SEAT_LOST, .. } => self.drop_seat(Some(Seat::lost())),
                     Error::Rpc { code: DRIVER_SEAT_HELD, data, .. } => self.drop_seat(Some(Seat::held(data))),
                     Error::Rpc { code: DRIVER_SEAT_REQUIRED, .. } => self.drop_seat(None),
-                    Error::Rpc { code: FORBIDDEN, .. } => self.drop_seat(None),
+                    // A refusal of the grant drops the seat only when the grant refused is `control`, the seat's own (red-team read of
+                    // #1068): a key without `review` keeps the seat it holds.
+                    Error::Rpc { code: FORBIDDEN, .. } if method.grant() == "control" => self.drop_seat(None),
                     e if e.is_disconnect() => self.drop_seat(Some(Seat::lost())),
                     _ => {}
                 }
