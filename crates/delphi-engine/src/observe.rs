@@ -281,6 +281,9 @@ pub struct Council {
     pub lenses: Vec<(String, String)>,
     /// What was said about the lenses when there were fewer than seats, or none.
     pub lens_note: String,
+    /// The daemon's hash of the verdict (`council_next::verdict_hash`), once there is one: what an app's follow is bound to (`specs/138b`
+    /// §2.2 P2 item 4). Empty before the verdict.
+    pub verdict_blake3: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
@@ -1047,6 +1050,7 @@ impl ObserverState {
                     c.path = s(&p["path"]);
                     c.unresolved = p["unresolved"].as_array().map(|a| a.iter().map(|u| (s(&u["severity"]), s(&u["seat"]), sanitize(u["title"].as_str().unwrap_or("")))).collect()).unwrap_or_default();
                     c.options = p["options"].as_array().map(|a| a.iter().map(|o| (s(&o["label"]), o["seats"].as_array().map(|x| x.iter().map(s).collect()).unwrap_or_default())).collect()).unwrap_or_default();
+                    c.verdict_blake3 = crate::council_next::verdict_hash(p);
                 }
                 self.say(line);
             }

@@ -534,6 +534,10 @@ impl Engine {
             }
             "WebFetch" | "WebSearch" => match sc.span.gate(Action::Outbound) {
                 Gate::Deny => deny("outbound requests are not allowed from a span at this taint level"),
+                // `specs/098` §20.3 R6, §20.11 F2: a seat's own fetch of a host the operator rejected is refused before the network.
+                _ if p.tool_name == "WebFetch" && crate::operator_sources::url_refusal(&self.ws.home, p.input["url"].as_str().unwrap_or("")).is_some() => {
+                    deny(&crate::operator_sources::url_refusal_reason(&self.ws.home, p.input["url"].as_str().unwrap_or("")).unwrap_or_default())
+                }
                 _ => {
                     // Spec 103 M2: the task's private-read mark goes through the one egress check (channel Outbound). An unmarked task passes
                     // it untouched and the card below is raised exactly as before. A marked task, or one whose mark cannot be read, is put

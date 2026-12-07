@@ -4,7 +4,7 @@
 import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
-import type { AnswerArg, NonceItem, SourceAnswerArg } from './card.ts';
+import type { AnswerArg, DecideArg, NonceItem, SourceAnswerArg } from './card.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkspaceList } from './workspaces.ts';
@@ -72,6 +72,19 @@ export interface Bridge {
    * sentence to show. Called from the card view alone (`screens/Card.tsx`; `test/call-sites.test.ts`).
    */
   answer(arg: AnswerArg | SourceAnswerArg): Promise<unknown>;
+  /**
+   * One raised decision (`raised:<id>`) or digest pick (`digest:<pick id>`) of the mission the window shows (spec 138b §2.2 P2,
+   * `app.decision_get` under `private`): its body as an agent or the daemon wrote it, the daemon's hash, and which method and choices
+   * answer it. Drawn by the decision card's own marks, as the cards are (`screens/Decision.tsx`). Rejected with the sentence to show
+   * when the key does not hold `private`.
+   */
+  decision(id: string, mission?: string): Promise<unknown>;
+  /**
+   * Answer a decision from the generic decision card (spec 138b §2.2 P2): its ids, the daemon's hash, a choice's id and, for a raised
+   * decision, one typed line, with its nonce. Sent only when the key holds the grant the decision names; rejected with the sentence to
+   * show otherwise. Called from the decision card alone (`screens/Decision.tsx`; `test/call-sites.test.ts`).
+   */
+  decide(arg: DecideArg): Promise<unknown>;
   /**
    * A nonce for an item the window drew or a form it opened (spec 138b §2.5 H2): every bound act carries one, issued at least 500 ms
    * before. The bridge keeps it in memory, checks it on the act and takes it out before the daemon is asked. `guardRearm` voids the
@@ -265,6 +278,8 @@ export async function fixtureBridge(): Promise<Bridge> {
       ] };
     },
     answer: async () => { throw new Error('sample data: there is no daemon to answer'); },
+    decision: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },
+    decide: async () => { throw new Error('sample data: there is no daemon to answer'); },
     // Sample data owes nothing beyond its cards, and holds no private records.
     owed: async () => ({ mission_id: sim.state.mission_id, items: [] }),
     privy: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },

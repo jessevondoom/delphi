@@ -142,7 +142,7 @@ test('spec 138a AC-5 an older daemon shows update needed and no buttons', () => 
   assert.equal(ability(paired, 'app', false), 'answer');
   const lacks = draw(card(), { can: 'no-grant' });
   assert.deepEqual(answerButtons(lacks), []);
-  assert.match(lacks, /delphi app grant app-0a1b2c answer/);
+  assert.match(lacks, /delphi app grant &#x27;app-0a1b2c&#x27; answer/);
 });
 
 test('spec 138b AC-18 a card on a daemon without app.approval_resolve says update this daemon whatever the key holds', () => {
@@ -420,7 +420,7 @@ test('spec 138b AC-14 the confirmation and the outcome are the app\'s words; an 
   assert.match((sourceRefusedOf(new Error('the daemon refused (-32602): the card changed since it was shown; open it again')) as { words: string }).words, /counts changed/);
   assert.equal(sourceRefusedOf(new Error('the act came too soon after the item was drawn: the bridge refused it and asked the daemon nothing')).kind, 'held');
   // Without the `answer` grant, or against an older daemon, no button: the sentence that says why.
-  assert.ok(!/<button/.test(drawSource(c, { can: 'no-grant' })) && drawSource(c, { can: 'no-grant' }).includes('delphi app grant app-0a1b2c answer'));
+  assert.ok(!/<button/.test(drawSource(c, { can: 'no-grant' })) && drawSource(c, { can: 'no-grant' }).includes('delphi app grant &#x27;app-0a1b2c&#x27; answer'));
   // The view: read once from `sources.cards` when opened; its layout key is the daemon's id and hash, the ability, the kind picked
   // and the outcome, so a kind picked re-arms the nonce and the 500 ms wait; and (138b K1b) whether its claims view is open, so the
   // buttons wait again when the card comes back from it.

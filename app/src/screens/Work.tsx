@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
 import { daemonLacks } from '../card.ts';
-import { owedRows, owedWhere, type OwedRow } from '../owed.ts';
+import { isSourceRow, opensHere, owedRows, owedWhere, type OwedRow } from '../owed.ts';
 import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
@@ -17,7 +17,7 @@ import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, 
  * sent. `openCard`: opens a waiting task's card in the card view (spec 138a §2.2), on the operator's click only; it answers nothing.
  * `events`: the daemon's events, for the composer to name who took the seat (`driver.taken`). `sources`: the open `source` cards
  * (spec 138b K1), each opened in the card view by `openCard` on the operator's click; the host is drawn as plain text. */
-type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; onStopped?: () => void; events?: Envelope[] };
+type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; /** Opens a raised decision or digest pick on the decision card (spec 138b P2), on the operator's click only. */ openDecision?: (id: string) => void; onStopped?: () => void; events?: Envelope[] };
 
 const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
 
@@ -100,7 +100,7 @@ export function Composer({ bridge, conn, send, events, onSent }: { bridge: Bridg
  * hold their places under the pointer and after a click (`useSteadyRows`, H3). The badge and the title still count cards only.
  * Exported so the inert suite draws it.
  */
-export function OwedList({ rows, note }: { rows: OwedRow[]; note?: string }) {
+export function OwedList({ rows, note, onOpen }: { rows: OwedRow[]; note?: string; /** Open a raised decision or digest pick on its card (138b P2). */ onOpen?: (r: OwedRow) => void }) {
   const steady = useSteadyRows(rows, (r) => `${r.kind}:${r.id}`);
   if (note) return <section className="card" aria-label="Also waiting on you"><div className="time">{note}</div></section>;
   if (rows.length === 0 && steady.rows.length === 0) return null;
@@ -122,6 +122,7 @@ export function OwedList({ rows, note }: { rows: OwedRow[]; note?: string }) {
             {gone
               ? <div className="time">No longer waiting.</div>
               : <div className="time">{where.words}{where.command && <> <span className="mono">{where.command}</span></>}</div>}
+            {!gone && onOpen && opensHere(r) && <div className="row"><button type="button" className="btn small" onClick={() => onOpen(r)}>Open</button></div>}
           </article>
         );
       })}
@@ -132,7 +133,7 @@ export function OwedList({ rows, note }: { rows: OwedRow[]; note?: string }) {
 /** Words only: the state is never told by a colour or a motion alone. */
 const STATE_CLASS: Record<string, string> = { 'waiting on a card': 'chip warn', running: 'chip strong', queued: 'chip line', blocked: 'chip warn' };
 
-export function Work({ bridge, state, cards, sources, conn, now, send, openCard, onStopped, events }: Props) {
+export function Work({ bridge, state, cards, sources, conn, now, send, openCard, openDecision, onStopped, events }: Props) {
   // Stop all's one confirmation is open; what the last Stop came back with.
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState('');
@@ -188,7 +189,7 @@ export function Work({ bridge, state, cards, sources, conn, now, send, openCard,
       {!may && running > 0 && <div className="empty">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to stop.' : noControlWords(conn)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
       <Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />
-      <OwedList rows={owed} note={owedNote} />
+      <OwedList rows={owed} note={owedNote} onOpen={openDecision ? (r) => (isSourceRow(r) ? openCard?.(r.id) : openDecision(r.id)) : undefined} />
       {(steadySources.rows.length > 0 || steadySources.waiting > 0) && (
         <section className="stack" aria-label="Sources asking for your trust" {...steadySources.listProps}>
           <h2 className="caps">Sources asking for your trust</h2>

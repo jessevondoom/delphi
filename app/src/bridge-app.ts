@@ -37,6 +37,10 @@ export function appBridge(): Bridge {
     privy: (read, mission) => invoke<unknown>('private_read', { read, mission: mission || null }).catch(said),
     // The card's ids, the answer and a typed reason; the bridge checks each field's shape (`src-tauri/src/answer.rs`).
     answer: (arg) => invoke<unknown>('answer', { arg }).catch(said),
+    // Spec 138b P2: one decision's body (a private read; the bridge checks the id's and the mission's form) and its answer, with the
+    // decision's nonce (`src-tauri/src/lib.rs`, `decision` and `decide`; `src-tauri/src/answer.rs`, `decision_params`).
+    decision: (id, mission) => invoke<unknown>('decision', { id, mission: mission || null }).catch(said),
+    decide: (arg) => invoke<unknown>('decide', { arg }).catch(said),
     // Spec 138b §2.5 H2: the nonce of a drawn item, kept and checked by the bridge (`src-tauri/src/nonce.rs`).
     nonce: (item) => invoke<string>('nonce', { item }).catch(said),
     guardRearm: (item) => invoke<string>('guard_rearm', { item }).catch(said),

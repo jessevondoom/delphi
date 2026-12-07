@@ -1,17 +1,165 @@
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Agent } from '../Badge.tsx';
 import { Rich } from '../Rich.tsx';
 import { colorOf, fillOf } from '../avatar.ts';
-import type { Envelope, Info, OState } from '../types.ts';
+import type { Bridge } from '../bridge.ts';
+import { ClickGuard, GUARD_MS, NonceQueue } from '../card.ts';
+import { typedLine, type Asked, type Request } from '../requests.ts';
+import { noEnter } from './Card.tsx';
+import type { Conn, Envelope, Info, OState } from '../types.ts';
 import { STAGES, clock, councilEntries, isBlind, isDecided, seatsOf, stageOf } from '../view.ts';
+import { canControl, noControlWords } from '../work.ts';
 
-type Props = { info: Info | null; state: OState | null; events: Envelope[]; light: boolean; pick: number };
+/** `conn` and `send` (spec 138b P2 items 3-4): start a Council and follow its verdict from here, through the frame's `send`; absent in a
+ * window that cannot (the sample data), which then says so. */
+type Props = { info: Info | null; state: OState | null; events: Envelope[]; light: boolean; pick: number; bridge?: Bridge | null; conn?: Conn; send?: (r: Request) => Promise<Asked>; fixture?: boolean };
+
+const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/** The most a proposition holds from the app, in characters (spec 138b §2.2 P2 item 3). */
+export const PROPOSITION_MAX = 4000;
+/** The console's tiers (`--tier`), and the default: the roles' own. */
+export const TIERS = ['', 'fast', 'workhorse', 'frontier'] as const;
+export type Tier = (typeof TIERS)[number];
+
+/** "Start a Council": the proposition exactly as the operator typed it (1 to 4,000 characters, never cut) and a tier, or `null`. */
+/** The window's word for starting a Council: the request's name, and the method `app.hello` lists when the daemon serves it. */
+const START = 'council.start' as const;
+
+export function councilStart(typed: string, tier: Tier): Request | null {
+  if (!typed.trim() || Array.from(typed).length > PROPOSITION_MAX) return null;
+  return { what: START, arg: tier ? { proposition: typed, tier } : { proposition: typed } };
+}
+
+/** "Follow": the last verdict's next steps, an option by its number only (never its label), and `again` to start them a second time. */
+export function councilFollow(council: string, verdict: string, option: number | null, again: boolean, nonce?: string | null): Request {
+  return { what: 'council.follow', arg: { council_id: council, verdict_blake3: verdict, ...(option ? { option } : {}), ...(again ? { again: true as const } : {}), ...(nonce ? { nonce } : {}) } };
+}
+
+/** What stands between this window and starting or following a Council: `''`, or the words to show instead of the buttons. */
+export function councilWords(conn: Conn | undefined, canSend: boolean, fixture: boolean | undefined): string {
+  if (fixture) return 'Sample data: there is no daemon to start a Council on.';
+  if (!conn || !canSend) return 'This window cannot start or follow a Council.';
+  if (!canControl(conn)) return noControlWords(conn);
+  if (!(conn.methods ?? []).includes(START)) return 'This daemon must be updated to start a Council from the app: `delphi update`, then restart it. Until then, use /council in `delphi chat`.';
+  if (conn.seat?.state !== 'driving') return 'Starting or following a Council starts work, so it needs the driver seat: press Drive here in the Work view, then come back.';
+  return '';
+}
+
+/** A refusal of a start or a follow, in this app's words. The daemon's text can name a ruling's options (an agent's words), so only
+ * fixed shapes are recognised and nothing of the text is shown. */
+export function councilRefused(e: unknown): { words: string; again: boolean } {
+  const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
+  if (/those steps were already started/.test(raw)) return { words: 'Those steps were already started (see the Work view). "Start them again" starts them a second time.', again: true };
+  if (/no Council has given a verdict|recorded no next steps/.test(raw)) return { words: 'This Council recorded no next steps to follow. Read its record and say what to do.', again: false };
+  if (/this Council needs your choice/.test(raw)) return { words: 'This Council escalated: follow one of its options by its number.', again: false };
+  if (/driver seat/.test(raw)) return { words: 'Refused: this needs the driver seat. Press Drive here in the Work view, then try again.', again: false };
+  if (/is never lowered|--tier|`tier`/.test(raw)) return { words: 'Refused: a Council is raised on demand, never lowered; that tier would lower a seat. Choose a higher tier, or the default.', again: false };
+  if (/the bridge refused|not a request this app makes|not of the shape/.test(raw)) return { words: 'Not sent: the proposition is empty or longer than 4,000 characters, or the choice is not one this app sends.', again: false };
+  if (/does not hold `control`|needs the `control` grant/.test(raw)) return { words: "Refused: this app's key does not hold `control`.", again: false };
+  return { words: 'Refused by the daemon. Try it in `delphi chat` to see why.', again: false };
+}
+
+/** The start form (spec 138b §2.2 P2 item 3): a typed proposition and the console's tier choice; the button needs the seat. */
+export function CouncilStart({ conn, send, fixture }: { conn?: Conn; send?: (r: Request) => Promise<Asked>; fixture?: boolean }) {
+  const [typed, setTyped] = useState('');
+  const [tier, setTier] = useState<Tier>('');
+  const [said, setSaid] = useState('');
+  const [busy, setBusy] = useState(false);
+  const cannot = councilWords(conn, !!send, fixture);
+  const req = councilStart(typed, tier);
+  const start = () => {
+    if (!send || !req || busy || cannot) return;
+    setBusy(true);
+    setSaid('');
+    send(req).then(() => { setBusy(false); setTyped(''); setSaid('Started a Council. Its seats and stages appear in the list once it begins.'); }, (e: unknown) => { setBusy(false); setSaid(councilRefused(e).words); });
+  };
+  return (
+    <section className="card stack" aria-label="Start a Council">
+      <h2 className="caps">Start a Council</h2>
+      <div className="stack">
+        <label className="reason">
+          <span className="caps">The proposition (typed by you; at most {PROPOSITION_MAX.toLocaleString('en')} characters)</span>
+          <textarea value={typed} maxLength={PROPOSITION_MAX} rows={3} onChange={(e) => setTyped(e.target.value)} disabled={busy || !!cannot} />
+        </label>
+        <label className="reason">
+          <span className="caps">Tier</span>
+          <select value={tier} onChange={(e) => setTier(e.target.value as Tier)} disabled={busy || !!cannot}>
+            {TIERS.map((t) => <option key={t} value={t}>{t || "the roles' own (default)"}</option>)}
+          </select>
+        </label>
+        <button type="button" className="btn" disabled={busy || !!cannot || !req} onClick={start}>Start a Council</button>
+      </div>
+      {cannot && <div className="empty cannot" role="note">{cannot}</div>}
+      {said && <div className="daemon-line" role="status">{typedLine(said, 400)}</div>}
+    </section>
+  );
+}
+
+/** Follow (spec 138b §2.2 P2 item 4): after a verdict, its next steps; after an escalation, one option by its number. The buttons carry
+ * numbers only: the options' labels are drawn above them as the ruling wrote them. A follow is bound to the Council drawn and the daemon's
+ * hash of its verdict, carries the bridge's nonce for them, and a click counts only 500 ms after the buttons last changed (red-team read
+ * of #1068). Keyed by the Council by its parent, so `again` never carries over to another. */
+export function CouncilFollow({ council, verdict, options, bridge, conn, send, fixture }: { council: string; verdict: string; options: number; bridge?: Bridge | null; conn?: Conn; send?: (r: Request) => Promise<Asked>; fixture?: boolean }) {
+  const [said, setSaid] = useState('');
+  const [again, setAgain] = useState<number | null | false>(false);
+  const [busy, setBusy] = useState(false);
+  const [nonce, setNonce] = useState<string | null>(null);
+  const [, tick] = useState(0);
+  const guard = useRef<ClickGuard | null>(null);
+  guard.current ??= new ClickGuard(clockNow);
+  const queue = useRef<NonceQueue | null>(null);
+  queue.current ??= new NonceQueue();
+  const issued = useRef(false);
+  const bound = /^t_\d{1,22}$/.test(council) && /^[0-9a-f]{64}$/.test(verdict);
+  const cannot = councilWords(conn, !!send, fixture) || (bound ? '' : 'This daemon must be updated to follow a Council from the app (its state names no verdict hash): `delphi update`, then restart it.');
+  const layout = JSON.stringify([council, verdict, options, again !== false, busy, cannot]);
+  guard.current.relayout(layout);
+  useEffect(() => {
+    const q = queue.current;
+    if (!bridge || cannot || busy || !q) return;
+    const item = { id: `council:${council}`, hash: verdict };
+    setNonce(null);
+    q.ask(() => (issued.current ? bridge.guardRearm(item).catch(() => bridge.nonce(item)) : bridge.nonce(item)), (n) => { if (n) { issued.current = true; guard.current?.moved(); } setNonce(n); });
+    return () => q.cancel();
+  }, [layout]);
+  const armed = guard.current.accepts() && !!nonce;
+  useEffect(() => {
+    if (armed) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.max(GUARD_MS, guard.current?.wait() ?? GUARD_MS));
+    return () => clearTimeout(t);
+  }, [layout, armed, nonce]);
+  const follow = (option: number | null, twice: boolean) => {
+    if (!send || busy || cannot || !nonce || !guard.current?.accepts()) return;
+    const req = councilFollow(council, verdict, option, twice, nonce);
+    setBusy(true);
+    setNonce(null);
+    setSaid('');
+    send(req).then(
+      (r) => { setBusy(false); setAgain(false); const n = (r as { started?: unknown }).started; setSaid(typeof n === 'number' ? `Started ${n} ${n === 1 ? 'step' : 'steps'}; they appear in the Work view.` : 'Started.'); },
+      (e: unknown) => { setBusy(false); const o = councilRefused(e); setAgain(o.again ? option : false); setSaid(o.words); },
+    );
+  };
+  if (cannot) return <div className="empty cannot" role="note">{cannot}</div>;
+  const g = { 'aria-disabled': !armed || busy ? true : undefined, 'data-guard': armed ? undefined : 'wait' } as const;
+  return (
+    <div className="stack" role="group" aria-label="Follow">
+      <div className="row">
+        {options > 0
+          ? Array.from({ length: Math.min(options, 5) }, (_, i) => <button key={i} type="button" className="btn" {...g} disabled={busy} onKeyDown={noEnter} onClick={() => follow(i + 1, false)}>Follow option {i + 1}</button>)
+          : <button type="button" className="btn" {...g} disabled={busy} onKeyDown={noEnter} onClick={() => follow(null, false)}>Follow the next steps</button>}
+        {again !== false && <button type="button" className="btn small" {...g} disabled={busy} onKeyDown={noEnter} onClick={() => follow(again, true)}>Start them again</button>}
+      </div>
+      {said && <div className="daemon-line" role="status">{said}</div>}
+    </div>
+  );
+}
 
 const SHOWN = 7;
 const KIND = { said: 'said', read: 'tool', council: 'council' } as Record<string, string>;
 
 /** Screen 2 (spec 111 §5.2): a council's question, stages and seats; its activity while it runs; its verdict once it is in. */
-export function Council({ info, state, events, light, pick }: Props) {
+export function Council({ info, state, events, light, pick, bridge, conn, send, fixture }: Props) {
   const [who, setWho] = useState('all');
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
@@ -21,6 +169,7 @@ export function Council({ info, state, events, light, pick }: Props) {
       <main className="main">
         <h1 className="title">Councils</h1>
         <div className="empty">No council has been held in this mission. When agents convene one, its seats, its deliberation and its verdict appear here.</div>
+        <CouncilStart conn={conn} send={send} fixture={fixture} />
       </main>
     );
   }
@@ -94,7 +243,7 @@ export function Council({ info, state, events, light, pick }: Props) {
                 {c.options.map(([label, backers]) => <div key={label} className="row" style={{ fontSize: 13 }}><span className="chip line">{label}</span><span className="muted">{backers.map((r) => info?.roles[r]?.name || r).join(', ')}</span></div>)}
               </div>
             )}
-            {c.phase === 'escalated' && <div style={{ fontSize: 12, color: 'var(--text2)' }}>This app is read-only. Choose in the console.</div>}
+            <CouncilFollow key={c.task_id} council={c.task_id} verdict={c.verdict_blake3 ?? ''} options={c.phase === 'escalated' ? c.options.length : 0} bridge={bridge} conn={conn} send={send} fixture={fixture} />
             {c.path && <div className="time">{c.path}</div>}
           </div>
           <div className="dissent card">

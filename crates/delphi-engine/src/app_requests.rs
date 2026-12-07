@@ -348,11 +348,13 @@ impl EngineService {
     /// the key's record is read again here at every call, so a revoke or a grant taken away applies to the next one on an open connection,
     /// and every call writes `app.request` with the key's name, the method, the ids and the outcome, never typed text (AC-15).
     pub async fn app_act(self: &Arc<Self>, key: &str, method: &str, params: Value) -> Option<RpcOutcome> {
-        use delphi_core::app_keys::{is_name, ANSWER_METHODS, CONTROL_METHODS};
+        use delphi_core::app_keys::{is_name, ANSWER_METHODS, CONTROL_METHODS, REVIEW_METHODS};
         let grant = if ANSWER_METHODS.contains(&method) {
             "answer"
         } else if CONTROL_METHODS.contains(&method) {
             "control"
+        } else if REVIEW_METHODS.contains(&method) {
+            "review"
         } else {
             return None;
         };
@@ -390,6 +392,12 @@ impl EngineService {
             "app.task_cancel" => &["task_id", "all"],
             // `specs/138a` §2.5 item 5: the role and the operator's typed text, and nothing else (AC-11).
             "app.task_submit" => &["target", "prompt"],
+            // `specs/138b` §2.2 P2: ids, the daemon's hash, a choice id and what the operator typed; a Council's typed proposition and a
+            // tier; an option by its number. Never a label, a title or any text the app drew.
+            "app.decision_resolve" => &["mission_id", "id", "choice_id", "payload_blake3", "conditions"],
+            "app.digest_answer" | "app.digest_review" => &["mission_id", "id", "choice_id", "payload_blake3"],
+            "app.council_start" => &["proposition", "tier"],
+            "app.council_follow" => &["council_id", "verdict_blake3", "option", "again"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -426,6 +434,24 @@ impl EngineService {
             },
             // §2.5 item 6: the server frees the seat after this answer; here the grant is read and the record written.
             "app.seat_release" => (json!({}), Ok(json!({}))),
+            // `specs/138b` §2.2 P2 items 1-2: the console's answers, `by` the key; the record names the decision and the choice, never
+            // the typed note.
+            "app.decision_resolve" | "app.digest_answer" | "app.digest_review" => {
+                if obj.values().any(|v| !v.is_string()) {
+                    return bad("every parameter is a string");
+                }
+                let ids = json!({"id": params["id"].as_str().map(|i| i.chars().take(160).collect::<String>()), "choice_id": params["choice_id"].as_str().map(|c| c.chars().take(160).collect::<String>())});
+                let out = match method {
+                    "app.decision_resolve" => self.decision_resolve_for_app(params, by).await,
+                    "app.digest_answer" => self.digest_for_app(params, by, super::app_decisions::DigestUse::Answer).await,
+                    _ => self.digest_for_app(params, by, super::app_decisions::DigestUse::Review).await,
+                };
+                (ids, out)
+            }
+            // `specs/138b` §2.2 P2 items 3-4: the server has already checked the seat and holds its fence until this returns. The record
+            // names the tier or the option, never the proposition.
+            "app.council_start" => (json!({"tier": params["tier"].as_str().filter(|t| super::app_decisions::TIERS.contains(t))}), self.council_start_for_app(params).await),
+            "app.council_follow" => (json!({"council_id": params["council_id"].as_str().map(|c| c.chars().take(24).collect::<String>()), "option": params["option"].as_u64(), "again": params["again"].as_bool()}), self.council_follow_for_app(params).await),
             _ => bad("no such method"),
         }
     }
@@ -760,7 +786,9 @@ impl EngineService {
         let (daily, notes) = self.digest_inputs(&m);
         let proposals = crate::consolidate::pending(&self.engine.ws.dir);
         if let Some((pick, left)) = crate::digest_review::pick_with(&m.id, &lib, &events, &now_s, daily, notes, proposals) {
-            items.push(owed("digest", &crate::digest::card_id(&now_s), digest_label(&pick).to_string(), None, left + 1, now));
+            // The pick's own id, as `app.decision_get` and the answers name it (`specs/138b` §2.2 P2 item 2): `digest:<pick id>`.
+            let (_, pick_id) = super::app_decisions::pick_hash_and_id(&pick);
+            items.push(owed("digest", &format!("{}{pick_id}", super::app_decisions::DIGEST_PREFIX), digest_label(&pick).to_string(), None, left + 1, now));
         }
         let state = crate::fact_mode::state_dir(&self.engine.ws.dir);
         let batch = crate::fact_audit::current_batch(&state);
@@ -768,7 +796,7 @@ impl EngineService {
             let (id, hash) = (card["id"].as_str().unwrap_or(""), card["payload_blake3"].as_str().unwrap_or(""));
             if !crate::accept_all::dismissed(&events, id, hash) {
                 let n = card["choices"].as_array().map_or(0, |c| c.iter().filter(|c| c["id"].as_str().is_some_and(|i| i.starts_with("reject:"))).count());
-                items.push(owed("digest", id, "digest: vetted claims to accept".to_string(), None, n.max(1), now));
+                items.push(owed("digest", &format!("{}{id}", super::app_decisions::DIGEST_PREFIX), "digest: vetted claims to accept".to_string(), None, n.max(1), now));
             }
         }
         let at: HashMap<u64, String> = events.iter().filter(|e| e.kind == "decision.provisional").map(|e| (e.seq, e.timestamp.clone())).collect();

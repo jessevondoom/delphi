@@ -137,6 +137,41 @@ pub fn rejects(home: &Path, host: &str) -> bool {
     overlay_covers(&h) || current(home).1.blocks(&h)
 }
 
+/// Why a host tool's fetch of `url` must not go out (`specs/098` §20.11 F2), or `None`: its host or a parent the operator rejected, or
+/// a list that does not parse (then every fetch is refused, OD-7). A URL with no host Delphi can read passes unless the list is
+/// unreadable: there is no host to block, and the tool itself refuses such a URL.
+pub fn url_refusal(home: &Path, url: &str) -> Option<&'static str> {
+    match fetch_host(url) {
+        Some(h) => fetch_refusal(home, &h),
+        None => current(home).0.is_err().then_some(UNREADABLE),
+    }
+}
+
+/// The host a host tool's fetch of `url` reaches, read as a browser reads it: an `http` or `https` scheme in any case, the authority
+/// up to the first `/`, `\\`, `?` or `#`, any `user:password@` dropped, then the same shape rules as triage (IDNA, no port).
+fn fetch_host(url: &str) -> Option<String> {
+    let u = url.trim();
+    let (scheme, rest) = u.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+        return None;
+    }
+    let authority = rest.split(['/', '\\', '?', '#']).next()?;
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    crate::source_triage::host_of(&format!("https://{host}/"))
+}
+
+/// The reason a host tool is told when [`url_refusal`] refuses `url`: the rejected entry that covers it and how to reverse it, or
+/// the unreadable list.
+pub fn url_refusal_reason(home: &Path, url: &str) -> Option<String> {
+    let why = url_refusal(home, url)?;
+    if why == UNREADABLE {
+        return Some("denied by Delphi: the operator's source list does not parse, so every web fetch is denied until it is fixed".into());
+    }
+    let h = fetch_host(url)?;
+    let entry = blocked_hosts(home).ok().and_then(|bs| bs.into_iter().filter(|b| h == *b || h.ends_with(&format!(".{b}"))).max_by_key(String::len)).unwrap_or(h);
+    Some(format!("denied by Delphi: the operator rejected this host; `delphi sources unblock {entry}` reverses it"))
+}
+
 /// The hosts the operator rejected (each covering its subdomains), for display: the app marks links to them (`sources.blocked`).
 pub fn blocked_hosts(home: &Path) -> Result<Vec<String>, String> {
     current(home).0.map(|l| l.blocked_hosts()).map_err(|()| UNREADABLE.to_string())
@@ -387,6 +422,29 @@ mod tests {
         assert!(apply(home.path(), &Change::Unblock { host: "child.parent.example".into() }, &via, NONE).unwrap_err().contains("parent"));
         assert!(apply(home.path(), &Change::Unblock { host: "farm.example".into() }, &via, NONE).unwrap().changed);
         assert!(fetch_refusal(home.path(), "farm.example").is_none());
+    }
+
+    #[test]
+    fn a_host_tools_fetch_is_refused_for_a_rejected_host_or_a_subdomain_and_every_fetch_while_the_list_is_broken() {
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(url_refusal(home.path(), "https://a.example/x"), None, "no file blocks nothing");
+        std::fs::create_dir_all(home.path().join("operator")).unwrap();
+        std::fs::write(crate::operator_sources::file(home.path()), "[[source]]\nhost = \"a.example\"\nreuse = \"full\"\nblock = true\n").unwrap();
+        for u in ["https://a.example/x", "http://WWW.A.Example./y?q", "https://a.example:8443/", " https://deep.www.a.example/#f"] {
+            assert_eq!(url_refusal(home.path(), u), Some(REJECTED), "{u}");
+        }
+        assert_eq!(url_refusal_reason(home.path(), "https://www.a.example/").as_deref(), Some("denied by Delphi: the operator rejected this host; `delphi sources unblock a.example` reverses it"));
+        for u in ["HTTPS://a.example/", "https://user:pw@a.example/", "https://x.example@www.a.example/", "https://a.example\\@b.example/"] {
+            assert_eq!(url_refusal(home.path(), u), Some(REJECTED), "{u}");
+        }
+        for u in ["https://aa.example/", "https://a.example.org/", "https://a.example@b.example/", "https://b.example/?a.example", "not a url", ""] {
+            assert_eq!(url_refusal(home.path(), u), None, "{u}");
+        }
+        std::fs::write(file(home.path()), "[[source]\nthis is not toml").unwrap();
+        for u in ["https://b.example/", "not a url"] {
+            assert_eq!(url_refusal(home.path(), u), Some(UNREADABLE), "OD-7: {u}");
+        }
+        assert!(url_refusal_reason(home.path(), "https://b.example/").unwrap().contains("does not parse"));
     }
 
     #[test]

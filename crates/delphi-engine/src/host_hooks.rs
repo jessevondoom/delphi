@@ -114,6 +114,8 @@ pub struct Input {
     pub tool_name: Option<String>,
     /// PreToolUse for `Bash`: `tool_input.command`, the command line about to run. Only its first words are matched; never echoed.
     pub command: Option<String>,
+    /// PreToolUse for `WebFetch` (`specs/098` §20.11 F2): `tool_input.url`. Only its host is read; never echoed.
+    pub url: Option<String>,
 }
 
 impl Input {
@@ -135,6 +137,7 @@ impl Input {
             agent_transcript_path: abs("agent_transcript_path"),
             tool_name: s("tool_name"),
             command: v.get("tool_input").and_then(|t| t.get("command")).and_then(Value::as_str).map(String::from),
+            url: v.get("tool_input").and_then(|t| t.get("url")).and_then(Value::as_str).map(String::from),
         }
     }
 }
@@ -372,6 +375,10 @@ pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> S
     let no_web = crate::research_asks::take_unmentioned(ws_dir);
     if no_web > 0 {
         plain.push(crate::research_asks::brief_line(no_web));
+    }
+    // `specs/098` §20.11 F2: the rejected hosts, as advice (enforced only where a hook or Delphi's own gate decides).
+    if let Some(l) = crate::held_text::home_of_ws(ws_dir).and_then(rejected_hosts_line) {
+        plain.push(l);
     }
     // Spec 143 §2.7 item 3: background jobs that could not run are said once for each cause, in one line of fixed words.
     if let Some(l) = crate::daemon_notice::take_brief_line(ws_dir) {
@@ -1167,6 +1174,34 @@ pub fn pre_tool(ws_dir: &Path, input: &Input, host: &str, cwd: &Path) -> Option<
     Some(text)
 }
 
+/// Claude Code's answer to a `WebFetch` of a host the operator rejected, or of anything while the operator's list does not parse
+/// (`specs/098` §20.11 F2, OD-7): a `deny` with the reason. `None` lets the fetch through untouched, to the host's own approvals.
+/// Read from the Delphi home, live, not from a workspace: it holds with no workspace and with the hooks switched off.
+pub fn web_fetch_block(home: &Path, input: &Input) -> Option<String> {
+    if input.tool_name.as_deref() != Some("WebFetch") {
+        return None;
+    }
+    let reason = crate::operator_sources::url_refusal_reason(home, input.url.as_deref().unwrap_or(""))?;
+    Some(json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}).to_string())
+}
+
+/// The brief's advisory line naming the hosts the operator rejected (`specs/098` §20.11 F2), for hosts whose hooks are not shown to
+/// reach the model. It names at most [`ADVISORY_HOSTS`]; an unreadable list says so instead.
+fn rejected_hosts_line(home: &Path) -> Option<String> {
+    match crate::operator_sources::blocked_hosts(home) {
+        Err(_) => Some("Advisory: the operator's source list does not parse; do not fetch from the web until it is fixed.".to_string()),
+        Ok(hosts) if hosts.is_empty() => None,
+        Ok(hosts) => {
+            let more = hosts.len().saturating_sub(ADVISORY_HOSTS);
+            let named = hosts.iter().take(ADVISORY_HOSTS).map(String::as_str).collect::<Vec<_>>().join(", ");
+            let tail = if more > 0 { format!(", and {more} more (`delphi sources`)") } else { String::new() };
+            Some(format!("Advisory: the operator rejected these hosts and their subdomains; do not fetch them with any tool: {named}{tail}."))
+        }
+    }
+}
+
+const ADVISORY_HOSTS: usize = 20;
+
 // ---- The plugin's hooks file (§6) ----
 
 /// Claude Code's hook events, the `delphi mcp --hook` event each runs, and the tool matcher it is limited to (spec 106 §15.6: the
@@ -1177,7 +1212,8 @@ pub const CLAUDE_EVENTS: [(&str, &str, Option<&str>); 6] = [
     ("SessionEnd", "session-end", None),
     ("SubagentStart", "subagent-start", None),
     ("SubagentStop", "subagent-stop", None),
-    ("PreToolUse", "pre-tool", Some("Bash")),
+    // `specs/098` §20.11 F2: and for `WebFetch`, whose rejected hosts are denied (`web_fetch_block`).
+    ("PreToolUse", "pre-tool", Some("Bash|WebFetch")),
 ];
 
 /// The program a hook runs: the stable path the plugin's `.mcp.json` launches (`specs/074` §10.1), written for the host's shell
@@ -1215,6 +1251,31 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let w = make_workspace(t.path());
         (t, w.dir)
+    }
+
+    #[test]
+    fn the_brief_names_the_rejected_hosts_as_advice_capped_and_says_when_the_list_is_broken() {
+        let (_t, dir) = ws();
+        let home = crate::held_text::home_of_ws(&dir).unwrap().to_path_buf();
+        let line = |b: &str| b.lines().find(|l| l.starts_with("Advisory:")).map(String::from);
+        assert_eq!(line(&brief(&dir, &dir, None, N)), None, "nothing rejected, nothing said");
+        std::fs::create_dir_all(home.join("operator")).unwrap();
+        let hosts: String = (0..23).map(|i| format!("[[source]]\nhost = \"h{i:02}.example\"\nreuse = \"full\"\nblock = true\n")).collect();
+        std::fs::write(crate::operator_sources::file(&home), hosts).unwrap();
+        let l = line(&brief(&dir, &dir, None, N)).expect("the advisory line");
+        assert!(l.contains("do not fetch them with any tool: h00.example, ") && l.contains("h19.example, and 3 more (`delphi sources`).") && !l.contains("h20.example"), "{l}");
+        std::fs::write(crate::operator_sources::file(&home), "[[source]\nnot toml").unwrap();
+        assert!(line(&brief(&dir, &dir, None, N)).unwrap().contains("does not parse"));
+    }
+
+    #[test]
+    fn web_fetch_block_answers_only_a_web_fetch() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("operator")).unwrap();
+        std::fs::write(crate::operator_sources::file(home.path()), "[[source]]\nhost = \"a.example\"\nreuse = \"full\"\nblock = true\n").unwrap();
+        let input = |tool: &str| Input::parse(&json!({"tool_name": tool, "tool_input": {"url": "https://a.example/", "command": "curl https://a.example/"}}));
+        assert!(web_fetch_block(home.path(), &input("WebFetch")).unwrap().contains("\"permissionDecision\":\"deny\""));
+        assert_eq!(web_fetch_block(home.path(), &input("Bash")), None, "a shell is not covered (§20.11 stated limits)");
     }
 
     #[test]
@@ -1826,8 +1887,8 @@ mod tests {
         for (_, ours, _) in CLAUDE_EVENTS {
             assert!(EVENTS.contains(&ours), "{ours} is declared but not answered");
         }
-        // Spec 106 A7-AC8: the command hook runs for the shell tool only.
-        assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "Bash");
+        // Spec 106 A7-AC8: the command hook runs for the shell tool; `specs/098` §20.11 F2 adds the web fetch, and nothing else.
+        assert_eq!(v["hooks"]["PreToolUse"][0]["matcher"], "Bash|WebFetch");
     }
 
     /// Spec 106 §11 G2 item 2: an export on the operator's machine inlines the pack, with its hash first, only for a host without a

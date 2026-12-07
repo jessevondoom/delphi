@@ -91,6 +91,15 @@ pub enum Method {
     OwedList,
     HistoryView,
     NotesGet,
+    /// `specs/138b` §2.2 P2: one raised or digest decision's body (`private`, a read sent only when the key holds it); a raised decision
+    /// answered and a digest pick's record-only answer (`answer`); the digest picks whose answer acts (`review`, with the seat); starting
+    /// and following a Council (`control`, with the seat). The acts are sent only by the decision card and the Council view.
+    DecisionGet,
+    DecisionResolve,
+    DigestAnswer,
+    DigestReview,
+    CouncilStart,
+    CouncilFollow,
 }
 
 impl Method {
@@ -101,9 +110,14 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 4] = [Method::TaskCancel, Method::DaemonStop, Method::TaskSubmit, Method::SeatRelease];
-    /// The `answer` grant's methods (spec 138a §2.2; `delphi_core::app_keys::ANSWER_METHODS`): one.
-    pub const ANSWERS: [Method; 1] = [Method::ApprovalResolve];
+    pub const CONTROLS: [Method; 6] = [Method::TaskCancel, Method::DaemonStop, Method::TaskSubmit, Method::SeatRelease, Method::CouncilStart, Method::CouncilFollow];
+    /// The `answer` grant's methods (spec 138a §2.2, spec 138b P2; `delphi_core::app_keys::ANSWER_METHODS`).
+    pub const ANSWERS: [Method; 3] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer];
+    /// The `review` grant's methods (spec 138b §3, P2; `delphi_core::app_keys::REVIEW_METHODS`).
+    pub const REVIEWS: [Method; 1] = [Method::DigestReview];
+    /// The methods the daemon refuses without the driver seat (`delphi_core::seat::SEAT_ONLY`'s `app.*` rows): sent on the seat's
+    /// connection only ([`crate::bridge::Bridge::request`]).
+    pub const SEATED: [Method; 4] = [Method::TaskSubmit, Method::CouncilStart, Method::CouncilFollow, Method::DigestReview];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -125,8 +139,8 @@ impl Method {
     /// `specs/138b` §2.2 P1 item 1: the `read` grant's owed list (`delphi_core::app_keys::OWED_READS`).
     pub const OWED: [Method; 1] = [Method::OwedList];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
-    pub const PRIVATE: [Method; 2] = [Method::HistoryView, Method::NotesGet];
-    pub const ALL: [Method; 39] = [
+    pub const PRIVATE: [Method; 3] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet];
+    pub const ALL: [Method; 45] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -166,6 +180,12 @@ impl Method {
         Method::OwedList,
         Method::HistoryView,
         Method::NotesGet,
+        Method::DecisionGet,
+        Method::DecisionResolve,
+        Method::DigestAnswer,
+        Method::DigestReview,
+        Method::CouncilStart,
+        Method::CouncilFollow,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -176,7 +196,7 @@ impl Method {
     /// Whether this is one of the four requests, the update or a job: a method that asks the daemon to start something (the preflight
     /// is sent the same way, since only a key that holds `jobs` may send it).
     pub fn asks(self) -> bool {
-        Method::REQUESTS.contains(&self) || Method::UPDATES.contains(&self) || Method::JOBS.contains(&self) || Method::CONTROLS.contains(&self) || Method::ANSWERS.contains(&self)
+        Method::REQUESTS.contains(&self) || Method::UPDATES.contains(&self) || Method::JOBS.contains(&self) || Method::CONTROLS.contains(&self) || Method::ANSWERS.contains(&self) || Method::REVIEWS.contains(&self)
     }
 
     /// The grant a key must hold for this method to be sent at all (the daemon holds the same line): `update` for the update, `jobs`
@@ -190,6 +210,8 @@ impl Method {
             "control"
         } else if Method::ANSWERS.contains(&self) {
             "answer"
+        } else if Method::REVIEWS.contains(&self) {
+            "review"
         } else {
             "request"
         }
@@ -236,6 +258,12 @@ impl Method {
             Method::OwedList => "app.owed_list",
             Method::HistoryView => "history.view",
             Method::NotesGet => "app.notes_get",
+            Method::DecisionGet => "app.decision_get",
+            Method::DecisionResolve => "app.decision_resolve",
+            Method::DigestAnswer => "app.digest_answer",
+            Method::DigestReview => "app.digest_review",
+            Method::CouncilStart => "app.council_start",
+            Method::CouncilFollow => "app.council_follow",
         }
     }
 }

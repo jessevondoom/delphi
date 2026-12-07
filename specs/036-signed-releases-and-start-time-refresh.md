@@ -4,6 +4,7 @@ title: "036: Signed releases and the start-time refresh (amends 006 section 3.1 
 author: architect
 timestamp: 2026-10-26T14:00:00Z
 status: approved   # by the operator 2026-10-26 (merge instruction after review); it changes nothing for anyone until the maintainers make a release key (section 4). Two questions remain, with recommendations (section 8)
+approved_by: operator (2026-10-26, merge instruction after review; formal approval 2026-12-06)   # line added on the operator's words, 2026-12-06 - "approve 036"
 amendments: "2026-11-22, approved in advance by the operator's 'keep building optimistically in the order you defined' (the CI velocity plan, item J1): release notes from one fragment file per change, folded in by the release pull request (section 9). The operator has not read the text."
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"

@@ -87,7 +87,7 @@ test('spec 138a AC-7 a window without `control` offers no Stop and says how to g
   const running = state([task('t_1', 'builder', 'running', NOW - 1000)]);
   const withoutGrant = draw(running, { ...controlled, grants: ['read'] });
   assert.ok(!withoutGrant.includes('>Stop<') && !withoutGrant.includes('Stop all'));
-  assert.ok(withoutGrant.includes('delphi app grant laptop control'), withoutGrant);
+  assert.ok(withoutGrant.includes('delphi app grant &lt;name&gt; control') && !withoutGrant.includes('laptop control'), withoutGrant);
   const fixture = draw(running, controlled, { kind: 'fixture' } as unknown as Bridge);
   assert.ok(!fixture.includes('>Stop<') && fixture.includes('Sample data'));
 });
@@ -261,7 +261,7 @@ test('spec 138a AC-10 the composer says who holds the seat, and offers Take over
   assert.equal(takenBy([taken], 'other-key'), '', 'a take from another key is not this window\'s');
   assert.equal(sinceWords('not a time'), '');
   // Without `control`, or with sample data, there is no composer to claim with: it says how to get one.
-  assert.ok(composerOf(drawSeat({ ...controlled, grants: ['read'] })).includes('delphi app grant laptop control'));
+  assert.ok(composerOf(drawSeat({ ...controlled, grants: ['read'] })).includes('delphi app grant &lt;name&gt; control'));
   assert.equal(composerMode({ ...controlled, grants: ['read'] }), 'none');
   assert.equal(composerMode(seatConn({ state: 'driving', holder: '', since: '' })), 'driving');
   assert.equal(seatLine(seatConn()), 'Sending a turn claims the driver seat for this app; Drive here claims it now. Nothing is claimed until you do.');
