@@ -1287,7 +1287,7 @@ impl EngineService {
                 }
             }
             let sites = web.list.site_filters();
-            let scout = crate::research_host::LiveScout(engine.clone());
+            let scout = crate::research_host::LiveScout::new(engine.clone());
             let validator = crate::research_host::LiveValidator;
             let retractions = crate::retractions::Policy::load(&home.join("library"), engine.settings.retractions);
             let retractions_line = engine.settings.retractions.then(|| retractions.status_line(&delphi_core::time::now_rfc3339(), engine.settings.retractions_stale_days));
@@ -1325,7 +1325,7 @@ impl EngineService {
                 }
                 crate::query_guard::identifiers_checked(&guard_dir).is_some_and(|ids| !crate::research_run::address_names(address, &ids))
             };
-            let deps = crate::research_run::Deps { sources, marked, send_guard: Some(&send_guard), host: host.as_ref(), web: web.as_ref(), scout: &scout, validator: &validator, library: &library, redactor: &redactor, sites: &sites, thin_below: engine.settings.thin_below, support: &engine.settings.support, host_searches: &host_searches, retractions: retractions_line.as_deref(), chain, record: recorder.as_ref().map(|r| r as &dyn crate::research_run::Recorder), limits, resume: resume.as_ref(), known: known.as_deref().map(|k| k as &dyn crate::research_method::KnownFirst), planned_with: planned_with.as_deref() };
+            let deps = crate::research_run::Deps { sources, marked, send_guard: Some(&send_guard), host: host.as_ref(), web: web.as_ref(), scout: &scout, validator: &validator, library: &library, redactor: &redactor, sites: &sites, thin_below: engine.settings.thin_below, recall_max: engine.settings.recall_max, support: &engine.settings.support, host_searches: &host_searches, retractions: retractions_line.as_deref(), chain, record: recorder.as_ref().map(|r| r as &dyn crate::research_run::Recorder), limits, resume: resume.as_ref(), known: known.as_deref().map(|k| k as &dyn crate::research_method::KnownFirst), planned_with: planned_with.as_deref() };
             let mut out = crate::research_run::run_research(&jc, &q, depth, &deps).await;
             // What the run teaches (`specs/114` §6 item 1) leaves the result here: no reader of a result sees it.
             let teaches = match &mut out {
@@ -1335,6 +1335,11 @@ impl EngineService {
             // The run's counts by host, for source triage (`specs/098` §20.3 R4): removed here too, before any reader sees the result.
             let triage = match &mut out {
                 Ok(crate::research_jobs::Finish::Done(v) | crate::research_jobs::Finish::Partial(v)) => v.as_object_mut().and_then(|o| o.remove(crate::source_triage::TRIAGE)),
+                _ => None,
+            };
+            // The recall queries the run proposes (`specs/098` §20.10 D1a): for the operator's card only, removed before any reader.
+            let recall = match &mut out {
+                Ok(crate::research_jobs::Finish::Done(v) | crate::research_jobs::Finish::Partial(v)) => v.as_object_mut().and_then(|o| o.remove(crate::research_run::RECALL)),
                 _ => None,
             };
             if let Some(m) = &mission {
@@ -1355,7 +1360,7 @@ impl EngineService {
                 }
                 // `specs/098` §20.10 D1b: the pages this run could not reach go on one `fetch_request` card for the operator.
                 if let Some(t) = &fetch_topic {
-                    fetch_request::raise_after_run(m, &wsd, &fetch_home, t, &rid).await;
+                    fetch_request::raise_after_run(m, &wsd, &fetch_home, t, &rid, recall.as_ref()).await;
                 }
             }
             // Spec 101 §3: the search log is kept with the result so `delphi research log <id>` can print it after the job is gone. Since
@@ -5681,7 +5686,7 @@ impl EngineService {
     /// Known first (`specs/114` §3): the run looks up what Delphi holds on the question as whoever asked may search (the operator, or
     /// the role of the agent that asked). Unless `fresh` (the request said `new: true`), a topic Delphi has that overlaps the
     /// question strongly is continued instead of a new one being started; the run's question is then that topic's own.
-    pub(crate) async fn launch_research(&self, topic: String, project: Option<std::path::PathBuf>, report_to: Option<(String, String)>, again: Option<(crate::research_record::Topic, Option<String>)>, fresh: bool, grant: Option<(String, Vec<String>)>) -> RpcOutcome {
+    pub(crate) async fn launch_research(&self, topic: String, project: Option<std::path::PathBuf>, report_to: Option<(String, String)>, again: Option<(crate::research_record::Topic, Option<String>)>, fresh: bool, grant: Option<fetch_request::Grant>) -> RpcOutcome {
         use crate::research_console as rc;
         use crate::research_record as rr;
         if self.console_run_going() {
@@ -5744,9 +5749,10 @@ impl EngineService {
                     {
                         *fetch_request::LAST_GRANT.lock().unwrap() = grant.clone();
                     }
-                    if let Some((card, urls)) = &grant {
-                        resume.granted = urls.clone();
-                        resume.grant_card = Some(card.clone());
+                    if let Some(g) = &grant {
+                        resume.granted = g.urls.clone();
+                        resume.granted_queries = g.queries.clone();
+                        resume.grant_card = Some(g.card.clone());
                     }
                     t.continue_run(asker, depth, &run_id, note.as_deref()).map_err(|m| err(-32000, m))?;
                     (Some(t.clone()), Some(resume))
@@ -14797,6 +14803,7 @@ mod tests {
     /// the ticked pages. The console declines only.
     #[tokio::test(flavor = "multi_thread")]
     async fn spec_098_a1_s6_a_fetch_request_card_is_answered_by_the_app_once_bound_to_the_ticked_snapshot() {
+        let _serial = fetch_request::GRANT_TESTS.lock().await;
         use crate::research_record as rr;
         let f = setup(vec![], 5.0, |_| {});
         let svc = EngineService::new(f.engine.clone(), "m1");
@@ -14808,7 +14815,7 @@ mod tests {
             topic.refused("r-1", u, "not_fetchable").unwrap();
         }
         topic.refused("r-1", "https://s6-c.example/kept", "refused").unwrap();
-        fetch_request::raise_after_run(&f.m, &ws, &home, &topic, "r-1").await;
+        fetch_request::raise_after_run(&f.m, &ws, &home, &topic, "r-1", None).await;
         let listed = |v: &Value| v["fetch_requests"].as_array().cloned().unwrap_or_default();
         let first = listed(&svc.sources_cards().await.unwrap());
         assert_eq!(first.len(), 1, "{first:?}");
@@ -14818,7 +14825,7 @@ mod tests {
         assert_eq!(card["items"][1]["marks"], json!(["query_string"]));
         // A later run of the topic updates the card in place: the same id, a new hash.
         topic.refused("r-2", "https://s6-d.example/three", "not_fetchable").unwrap();
-        fetch_request::raise_after_run(&f.m, &ws, &home, &topic, "r-2").await;
+        fetch_request::raise_after_run(&f.m, &ws, &home, &topic, "r-2", None).await;
         let again = listed(&svc.sources_cards().await.unwrap());
         assert_eq!(again.len(), 1);
         assert_eq!(again[0]["id"], card["id"], "one open card per topic");
@@ -14869,7 +14876,7 @@ mod tests {
         let ok = app_answers(&svc, ans(&now, json!({"decision": "approve", "selected": [0]}))).await.unwrap();
         assert_eq!((ok["choice_id"].as_str(), ok["selected"].clone()), (Some("approve"), json!([0])), "{ok}");
         let id = now["id"].as_str().unwrap().strip_prefix("raised:").unwrap().to_string();
-        assert_eq!(fetch_request::LAST_GRANT.lock().unwrap().clone(), Some((id.clone(), vec!["https://s6-d.example/three".to_string()])));
+        assert_eq!(fetch_request::LAST_GRANT.lock().unwrap().clone(), Some(fetch_request::Grant { card: id.clone(), urls: vec!["https://s6-d.example/three".to_string()], queries: Vec::new() }));
         let resolved = f.m.replay().unwrap().into_iter().filter(|e| e.kind == "decision.resolved" && e.payload["id"] == id.as_str()).collect::<Vec<_>>();
         assert_eq!((resolved.len(), resolved[0].payload["selected"].clone(), resolved[0].payload["surface"].as_str()), (1, json!([0]), Some("app")));
         assert_eq!(app_answers(&svc, ans(&now, json!({"decision": "approve", "selected": [0]}))).await.unwrap_err().code, code::NOT_FOUND, "a replay does nothing");
@@ -14877,12 +14884,49 @@ mod tests {
         // Another topic's card, declined at the console: closed, and nothing started.
         let other = rr::Topic::begin(&ws, &rr::Begin { question: "Do harbours silt up?", asked_by: rr::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-9" }).unwrap();
         other.refused("r-9", "https://s6-e.example/", "not_fetchable").unwrap();
-        fetch_request::raise_after_run(&f.m, &ws, &home, &other, "r-9").await;
+        fetch_request::raise_after_run(&f.m, &ws, &home, &other, "r-9", None).await;
         let declined = listed(&svc.sources_cards().await.unwrap())[0].clone();
         *fetch_request::LAST_GRANT.lock().unwrap() = None;
         svc.decision_resolve(by_console(&declined, "decline"), console).await.unwrap();
         assert!(listed(&svc.sources_cards().await.unwrap()).is_empty());
         assert!(fetch_request::LAST_GRANT.lock().unwrap().is_none());
+    }
+
+    /// `specs/098` §20.10 D1a (slice A1-S6b): a run's recall queries follow its pages on the same card, each with its provider; a
+    /// card of queries alone is raised; an approve splits the ticks by type, so the continuation is granted exactly the ticked pages
+    /// and exactly the ticked queries, and an unticked query is granted nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_098_a1_s6b_recall_queries_share_the_card_and_only_the_ticked_ones_are_granted() {
+        let _serial = fetch_request::GRANT_TESTS.lock().await;
+        use crate::research_record as rr;
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), "m1");
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "answer"]);
+        let (ws, home) = (f.engine.ws.dir.clone(), f.engine.ws.home.clone());
+        let (q1, q2) = (crate::research_method::recall_query("The Moon & tides", "example.org").unwrap(), crate::research_method::recall_query("Harbour silt", "example.net").unwrap());
+        let recall = json!({"provider": "searxng", "queries": [q1, q2]});
+        let listed = |v: &Value| v["fetch_requests"].as_array().cloned().unwrap_or_default();
+        // A card of queries alone.
+        let only = rr::Topic::begin(&ws, &rr::Begin { question: "Do tides move moorings?", asked_by: rr::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-q" }).unwrap();
+        fetch_request::raise_after_run(&f.m, &ws, &home, &only, "r-q", Some(&recall)).await;
+        let cards = listed(&svc.sources_cards().await.unwrap());
+        assert_eq!(cards.len(), 1, "{cards:?}");
+        assert_eq!(cards[0]["items"], json!([{"index": 0, "type": "query", "query": q1, "provider": "searxng"}, {"index": 1, "type": "query", "query": q2, "provider": "searxng"}]));
+        let console = CallContext { scope: Scope::Console, client_id: 3 };
+        svc.decision_resolve(json!({"mission_id": cards[0]["mission_id"], "id": cards[0]["id"], "choice_id": "decline", "payload_blake3": cards[0]["payload_blake3"]}), console).await.unwrap();
+        // A mixed card: the page first, then the queries; the page and the second query ticked.
+        let topic = rr::Topic::begin(&ws, &rr::Begin { question: "Do harbours silt up?", asked_by: rr::Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
+        topic.refused("r-1", "https://s6b-a.example/one", "not_fetchable").unwrap();
+        fetch_request::raise_after_run(&f.m, &ws, &home, &topic, "r-1", Some(&recall)).await;
+        let card = listed(&svc.sources_cards().await.unwrap())[0].clone();
+        let types: Vec<&str> = card["items"].as_array().unwrap().iter().map(|i| i["type"].as_str().unwrap()).collect();
+        assert_eq!(types, vec!["url", "query", "query"]);
+        *fetch_request::LAST_GRANT.lock().unwrap() = None;
+        let ok = app_answers(&svc, json!({"approval_id": card["id"], "mission_id": card["mission_id"], "payload_blake3": card["payload_blake3"], "workspace": "ws", "decision": "approve", "selected": [0, 2]})).await.unwrap();
+        assert_eq!(ok["selected"], json!([0, 2]), "{ok}");
+        let id = card["id"].as_str().unwrap().strip_prefix("raised:").unwrap().to_string();
+        assert_eq!(fetch_request::LAST_GRANT.lock().unwrap().clone(), Some(fetch_request::Grant { card: id, urls: vec!["https://s6b-a.example/one".into()], queries: vec![(q2, "searxng".into())] }), "the unticked query is granted nothing");
     }
 
     #[tokio::test(flavor = "multi_thread")]

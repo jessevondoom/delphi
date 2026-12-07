@@ -525,7 +525,7 @@ pub(crate) mod tests {
         let page = "Tokio is an asynchronous runtime for Rust.";
         let input = crate::research::JudgeInput { topic: "tokio".into(), url: "https://example.org/t".into(), publisher: "Example".into(), title: "Tokio".into(), text: page.into(), full_text: page.into() };
         crate::research::EngineJudge(f.engine.clone()).judge(input).await.unwrap();
-        let scout = crate::research_host::LiveScout(f.engine.clone());
+        let scout = crate::research_host::LiveScout::new(f.engine.clone());
         scout.extract("what is tokio", &crate::research_run::Page { url: "https://example.org/t".into(), text: page.into() }, &[]).await.unwrap();
         assert_eq!(scout.plan("what is tokio", &crate::research_method::Known::default()).await.unwrap().len(), 3);
         let claims = [crate::research_method::AnswerClaim { id: "c-0123456789ab".into(), text: "tokio is an asynchronous runtime for Rust".into(), sub: 0, contested: false, counter: false, held: false, quote: None }];

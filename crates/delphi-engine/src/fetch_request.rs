@@ -13,6 +13,10 @@
 //!   `decision.resolve` takes `decline` only, as R7's chat erratum does for source cards. Anything malformed is refused whole.
 //! - **What approval does.** A continuation of the topic whose observed set gains exactly the ticked URLs as one-shot grants
 //!   (`research_observed::Observed::grant`): each fetched once, no redirect followed, never recorded or restored.
+//! - **Recall queries** (`specs/098` §20.10 D1a, slice A1-S6b). After the URLs, the card may list searches for pages the scout
+//!   remembers by title and host, each the exact query the daemon built (`"<title>" site:<host>`, [`crate::research_method::recall_query`])
+//!   and the one provider it would go to. Nothing is sent for one until it is ticked; then the continuation sends it once, to that
+//!   provider only, after checking it again, and its results do not join the observed set.
 
 use super::{err, EngineService};
 use delphi_core::event::EventEnvelope;
@@ -37,12 +41,24 @@ pub const STALE: &str = "this card changed since it was shown; read it again";
 pub const NOTE: &str = "operator-approved pages";
 /// The fixed marks an item may carry.
 pub const MARKS: [&str; 3] = ["query_string", "fragment", "long_path"];
-const TITLE: &str = "Fetch pages the scout could not reach?";
+const TITLE: &str = "Fetch pages or run searches the research proposed?";
 const LONG_PATH: usize = 120;
+
+/// What an approved card grants the continuation it starts: the ticked URLs and the ticked recall queries, each `(query, provider)`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Grant {
+    pub card: String,
+    pub urls: Vec<String>,
+    pub queries: Vec<(String, String)>,
+}
 
 /// The last grant handed to a continuation, for tests.
 #[cfg(test)]
-pub(crate) static LAST_GRANT: Mutex<Option<(String, Vec<String>)>> = Mutex::new(None);
+pub(crate) static LAST_GRANT: Mutex<Option<Grant>> = Mutex::new(None);
+
+/// Held by every test that reads [`LAST_GRANT`], so two of them running at once cannot see each other's grant.
+#[cfg(test)]
+pub(crate) static GRANT_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The workspace's `fetch_request` cards are read, changed and written by one writer at a time.
 static STATE: Mutex<()> = Mutex::new(());
@@ -98,6 +114,38 @@ pub fn item(index: usize, url: &str, home: Option<&Path>) -> Option<Value> {
     Some(json!({"index": index, "type": "url", "url": ascii, "host": host, "host_unicode": unicode, "registrable": crate::fact_fetch::registrable_domain(&host), "marks": marks}))
 }
 
+/// One recall-query item of the card at `index` (`specs/098` §20.10 D1a), or `None` when `query` is not exactly a query the daemon
+/// builds, `provider` is not a provider's name, or the operator rejected the host the query names.
+pub fn query_item(index: usize, query: &str, provider: &str, home: Option<&Path>) -> Option<Value> {
+    let (_, host) = crate::research_method::split_recall_query(query)?;
+    delphi_adapter::research::search::Provider::parse(provider)?;
+    if let Some(h) = home {
+        if crate::operator_sources::fetch_refusal(h, &host).is_some() {
+            return None;
+        }
+    }
+    Some(json!({"index": index, "type": "query", "query": query, "provider": provider}))
+}
+
+/// The card's items: `urls` first (as [`items`] makes them), then the recall `queries`, all to `provider`, in one list of at most
+/// [`MAX_ITEMS`], numbered in order, each query once.
+pub fn all_items(urls: &[String], queries: &[String], provider: Option<&str>, home: Option<&Path>) -> Vec<Value> {
+    let mut out = items(urls, home);
+    let Some(p) = provider else { return out };
+    let mut seen = std::collections::HashSet::new();
+    for q in queries {
+        if out.len() >= MAX_ITEMS {
+            break;
+        }
+        if seen.insert(q.as_str()) {
+            if let Some(i) = query_item(out.len(), q, p, home) {
+                out.push(i);
+            }
+        }
+    }
+    out
+}
+
 /// The card's items from a run's refused addresses, in order, deduplicated by fetch key, at most [`MAX_ITEMS`].
 pub fn items(urls: &[String], home: Option<&Path>) -> Vec<Value> {
     let mut seen = std::collections::HashSet::new();
@@ -130,27 +178,33 @@ fn refused_of_run(record: &Value, run_id: &str) -> Vec<String> {
 
 /// The card's payload, before admission.
 fn card(topic_id: &str, run_id: &str, items: Vec<Value>) -> Value {
-    let n = items.len();
-    let summary = format!(
-        "{n} page{} the research asked for {} not found by any search. The list was influenced by the model and the pages it read. Tick only what you want fetched, once.",
-        if n == 1 { "" } else { "s" },
-        if n == 1 { "was" } else { "were" }
-    );
+    let pages = items.iter().filter(|i| i["type"] == "url").count();
+    let searches = items.len() - pages;
+    let mut said: Vec<String> = Vec::new();
+    if pages > 0 {
+        said.push(format!("{pages} page{} the research asked for {} not found by any search", if pages == 1 { "" } else { "s" }, if pages == 1 { "was" } else { "were" }));
+    }
+    if searches > 0 {
+        said.push(format!("{searches} search{} for {} the scout remembers, sent nowhere yet", if searches == 1 { "" } else { "es" }, if searches == 1 { "a page" } else { "pages" }));
+    }
+    let summary = format!("{}. The list was influenced by the model and the pages it read. Tick only what you want; each is used once.", said.join("; "));
     json!({
         "kind": "fetch_request",
         "title": TITLE,
         "summary": summary,
-        "choices": [{"id": "approve", "label": "Fetch the ticked pages once"}, {"id": "decline", "label": "Fetch none"}],
+        "choices": [{"id": "approve", "label": "Use the ticked items once"}, {"id": "decline", "label": "Fetch none"}],
         "related": topic_id,
         "evidence": {"topic_id": topic_id, "run_id": run_id, "influenced_by": "model_and_pages", "items": items},
     })
 }
 
-/// At the end of a run: offer the pages it could not reach on one `fetch_request` card in its mission, or update the topic's open one.
+/// At the end of a run: offer the pages it could not reach, and the recall queries it proposed (`recall`: the `{provider, queries}`
+/// the runner left under [`crate::research_run::RECALL`]), on one `fetch_request` card in its mission, or update the topic's open one.
 /// A failure here is not the run's.
-pub(crate) async fn raise_after_run(m: &Arc<crate::mission::MissionState>, ws_dir: &Path, home: &Path, topic: &crate::research_record::Topic, run_id: &str) {
+pub(crate) async fn raise_after_run(m: &Arc<crate::mission::MissionState>, ws_dir: &Path, home: &Path, topic: &crate::research_record::Topic, run_id: &str, recall: Option<&Value>) {
     let Ok(record) = topic.read() else { return };
-    let items = items(&refused_of_run(&record, run_id), Some(home));
+    let queries: Vec<String> = recall.and_then(|r| r["queries"].as_array()).into_iter().flatten().filter_map(|q| q.as_str().map(String::from)).collect();
+    let items = all_items(&refused_of_run(&record, run_id), &queries, recall.and_then(|r| r["provider"].as_str()), Some(home));
     if items.is_empty() {
         return;
     }
@@ -262,14 +316,19 @@ impl EngineService {
         let items: Vec<Value> = rec.evidence["items"].as_array().cloned().unwrap_or_default();
         let picked = if choice == "approve" {
             let sel = selection(&p["selected"], items.len()).map_err(|m| err(code::INVALID_PARAMS, m))?;
-            let urls: Vec<String> = sel.iter().filter_map(|&i| items[i]["url"].as_str().map(String::from)).collect();
-            if urls.len() != sel.len() {
-                return bad("the card's items could not be read");
+            // Split by the item's type, as the card's own snapshot says; anything else is refused whole.
+            let (mut urls, mut queries) = (Vec::new(), Vec::new());
+            for &i in &sel {
+                match (items[i]["type"].as_str(), items[i]["url"].as_str(), items[i]["query"].as_str(), items[i]["provider"].as_str()) {
+                    (Some("url"), Some(u), _, _) => urls.push(u.to_string()),
+                    (Some("query"), _, Some(q), Some(pr)) => queries.push((q.to_string(), pr.to_string())),
+                    _ => return bad("the card's items could not be read"),
+                }
             }
             if self.console_run_going() {
                 return Err(err(-32000, BUSY));
             }
-            Some((sel, urls))
+            Some((sel, Grant { card: id.to_string(), urls, queries }))
         } else {
             None
         };
@@ -280,7 +339,7 @@ impl EngineService {
         }
         m.append(EventEnvelope::new(&m.id, "decision.resolved", resolved)).await.map_err(|e| err(-32000, e.to_string()))?;
         mark_answered(&self.engine.ws.dir, id, choice);
-        let Some((sel, urls)) = picked else {
+        let Some((sel, grant)) = picked else {
             return Ok(json!({"ok": true, "id": format!("raised:{id}"), "choice_id": choice}));
         };
         // The answer is recorded before the continuation starts, so a failure to start fetches nothing and cannot be replayed.
@@ -296,7 +355,7 @@ impl EngineService {
         let Some((question, root, topic)) = found else {
             return Err(err(-32000, NOT_STARTED));
         };
-        let started = self.launch_research(question, root, None, Some((topic, Some(NOTE.to_string()))), false, Some((id.to_string(), urls))).await.map_err(|_| err(-32000, NOT_STARTED))?;
+        let started = self.launch_research(question, root, None, Some((topic, Some(NOTE.to_string()))), false, Some(grant)).await.map_err(|_| err(-32000, NOT_STARTED))?;
         Ok(json!({"ok": true, "id": format!("raised:{id}"), "choice_id": choice, "selected": sel, "research_id": started["research_id"], "topic_id": topic_id}))
     }
 }
@@ -339,6 +398,30 @@ mod tests {
         assert_eq!(got.len(), MAX_ITEMS);
         assert_eq!(got.iter().map(|i| i["index"].as_u64().unwrap()).collect::<Vec<_>>(), (0..10).collect::<Vec<u64>>());
         assert_eq!((got[0]["url"].as_str(), got[1]["url"].as_str()), (Some("https://a.example/1"), Some("https://n0.example/")), "a fragment does not make a second page");
+    }
+
+    #[test]
+    fn recall_items_follow_the_pages_in_one_list_of_at_most_ten_and_name_their_provider() {
+        let q1 = crate::research_method::recall_query("The Moon & tides", "example.org").unwrap();
+        let q2 = crate::research_method::recall_query("Harbour silt", "example.net").unwrap();
+        let urls: Vec<String> = (0..9).map(|i| format!("https://s6b-{i}.example/")).collect();
+        let all = all_items(&urls, &[q1.clone(), q2.clone()], Some("searxng"), None);
+        assert_eq!(all.len(), MAX_ITEMS);
+        assert_eq!(all[9], json!({"index": 9, "type": "query", "query": q1, "provider": "searxng"}));
+        let few = all_items(&urls[..1], &[q1.clone(), q1.clone(), q2.clone(), "\"x\" site:example.org OR y".into()], Some("searxng"), None);
+        assert_eq!(few.iter().map(|i| i["type"].as_str().unwrap()).collect::<Vec<_>>(), vec!["url", "query", "query"], "each query once; a query the daemon did not build is left off");
+        assert_eq!(few[2]["index"], 2);
+        assert!(all_items(&[], std::slice::from_ref(&q1), None, None).is_empty(), "no provider, no query item");
+        assert!(query_item(0, &q1, "evil", None).is_none());
+        let only = card("t", "r", all_items(&[], &[q1, q2], Some("searxng"), None));
+        let s = only["summary"].as_str().unwrap();
+        assert!(s.starts_with("2 searches for pages the scout remembers") && s.contains("influenced by the model") && s.contains("used once"), "{s}");
+        assert_eq!(only["title"], TITLE);
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join("operator")).unwrap();
+        std::fs::write(crate::operator_sources::file(home.path()), "[[source]]\nhost = \"example.net\"\nreuse = \"full\"\nblock = true\n").unwrap();
+        let q3 = crate::research_method::recall_query("Harbour silt", "example.net").unwrap();
+        assert!(query_item(0, &q3, "searxng", Some(home.path())).is_none(), "a host the operator rejected is not searched");
     }
 
     #[test]

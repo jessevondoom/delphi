@@ -436,7 +436,7 @@ impl Topic {
         let open: Vec<String> = if matches!(rec["plan_kind"].as_str(), Some("scout" | "continued")) { open_sub_questions(&rec["sub_questions"]) } else { Vec::new() };
         let gaps = if open.is_empty() { rec["gaps"].as_array().into_iter().flatten().filter_map(|g| g.as_str().map(String::from)).collect() } else { Vec::new() };
         let held = rec["pages"].as_array().into_iter().flatten().filter_map(|p| Some((p["url"].as_str()?.to_string(), p["content_hash"].as_str()?.to_string()))).collect();
-        Ok(crate::research_run::Resume { granted: Vec::new(), grant_card: None, gaps, held, note: note.map(|n| clip(n.lines().next().unwrap_or("").trim(), NOTE_CAP)).filter(|n| !n.is_empty()), open })
+        Ok(crate::research_run::Resume { granted: Vec::new(), granted_queries: Vec::new(), grant_card: None, gaps, held, note: note.map(|n| clip(n.lines().next().unwrap_or("").trim(), NOTE_CAP)).filter(|n| !n.is_empty()), open })
     }
 
     /// A continued run fetched a page the record holds and found it unchanged: counted on the run, and nothing else changes.

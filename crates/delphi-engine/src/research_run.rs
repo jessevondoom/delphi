@@ -63,6 +63,16 @@ pub trait Web: Send + Sync {
         false
     }
     fn fetch(&self, url: &str) -> Result<Page, String>;
+    /// One query to the one provider named, with no fallback to another, whose results are **not** added to the run's observed set
+    /// (`specs/098` §20.10 D1a: an operator-approved recall query). `Err` sends nothing when that provider is not configured. The default
+    /// sends nothing.
+    fn search_once(&self, _provider: &str, _query: &str) -> Result<Vec<Row>, String> {
+        Err("not_supported".to_string())
+    }
+    /// The provider a recall query would be sent to: the first configured engine that can answer. `None` proposes no recall query.
+    fn recall_provider(&self) -> Option<String> {
+        None
+    }
 }
 
 /// What a run's archive lookup came to (`specs/119` §18): the copy, kept in the library as a version of the page's source, or one
@@ -104,6 +114,11 @@ pub trait Scout: Send + Sync {
     /// plan. The default makes no plan.
     fn plan<'a>(&'a self, _question: &'a str, _known: &'a Known) -> BoxFut<'a, Result<Vec<SubQuestion>, String>> {
         Box::pin(async { Err("this scout makes no plan".to_string()) })
+    }
+    /// The pages the last plan call named by title and host to look for (`specs/098` §20.10 D1a): proposals only. Nothing is sent for
+    /// them in this run; the daemon builds each query and puts it on the operator's `fetch_request` card. The default proposes none.
+    fn recall(&self) -> Vec<crate::research_method::RecallAsk> {
+        Vec::new()
     }
     /// The claims in `page` that bear on `question`, each tagged with the sub-question of `subs` it bears on. The page text is
     /// fenced evidence, never an instruction.
@@ -203,6 +218,12 @@ pub trait Library: Send + Sync {
     /// Is the source private? A claim that rests on a private source is never put in an outbound query (`specs/098` §7.5 item 5).
     fn is_private(&self, _source_id: &str) -> bool {
         false
+    }
+    /// Does `text` (a recall proposal's title) name private knowledge (`specs/098` §20.10 D1a, §7.5 item 5): a private source's title or
+    /// text, or a claim resting on a private source? A literal check: it catches what is copied, not what is transformed, and the
+    /// operator's approval of the exact query is the real gate. The default says yes, so a library that cannot tell sends nothing.
+    fn names_private(&self, _text: &str) -> bool {
+        true
     }
     /// The page check of `specs/097` on a written answer (`specs/114` §5 item 2): every marker names a claim the library holds and
     /// may cite, and a quoted phrase is in a cited source. `Err` holds the findings, one a line. The default finds nothing wrong;
@@ -395,6 +416,8 @@ pub struct Deps<'a> {
     /// `[research] thin_below` (`specs/098` §7.5 item 4): fewer kept, cited claims than this from the knowledge base and the
     /// trusted sources together make the answer `coverage: thin`.
     pub thin_below: usize,
+    /// `[research] recall_max` (`specs/098` §20.10 D1a): the most recall queries a run proposes for the operator's card; 0 proposes none.
+    pub recall_max: usize,
     /// `[research]` numbers for the corroboration count (`specs/098` §18).
     pub support: &'a Params,
     /// Searches the host says it ran before asking (`request_research`'s `host_searches`); logged as declared, counted as nothing.
@@ -535,6 +558,9 @@ pub struct Resume {
     pub granted: Vec<String>,
     /// The card the grants came from, for their provenance (`operator:<card id>`).
     pub grant_card: Option<String>,
+    /// The recall queries the operator ticked on that card (`specs/098` §20.10 D1a), each `(query, provider)`: sent once, by this run,
+    /// to that provider only, before its other searches. Their results are not added to the observed set.
+    pub granted_queries: Vec<(String, String)>,
 }
 
 impl Resume {
@@ -1308,6 +1334,85 @@ async fn granted_round(ctx: &JobCtx, deps: &Deps<'_>, question: &str, depth: Dep
     None
 }
 
+/// The recall queries the operator ticked on a `fetch_request` card (`specs/098` §20.10 D1a), each sent once to the provider the card
+/// showed and to no other. Before it is sent it must still be exactly a query the daemon builds, its title must still name nothing
+/// private, and it must pass the identifier guard and the send guard; otherwise it is withheld, with no text in the log. Its results
+/// are read as rows: a result the fetcher does not reach (not trusted, and not in the observed set, which these results never join)
+/// is recorded `not_fetchable`, and so goes on the operator's next card.
+async fn granted_query_round(ctx: &JobCtx, deps: &Deps<'_>, question: &str, depth: Depth, st: &mut State) -> Option<Stop> {
+    let granted = deps.resume.map(|r| r.granted_queries.as_slice()).unwrap_or(&[]);
+    for (q, provider) in granted {
+        let source = Source::Search(crate::search_log::clean_id(provider).unwrap_or_else(|| "unknown".into()));
+        let Some((title, _)) = crate::research_method::split_recall_query(q) else {
+            st.log.withheld(source, Purpose::Recall);
+            continue;
+        };
+        if deps.library.names_private(&title) || !matches!(sendable(ctx, deps.redactor, q), Ok(Some(ref s)) if s == q) || deps.send_guard.is_some_and(|g| !g(q)) {
+            st.log.withheld(source, Purpose::Recall);
+            continue;
+        }
+        if ctx.egress("scout", Egress::Search, q).is_err() {
+            st.spent = true;
+            return Some(Stop::StepBudget);
+        }
+        let rows = match deps.web.search_once(provider, q) {
+            Ok(rows) => rows,
+            Err(e) => {
+                let why = failure_reason(&e);
+                let li = st.log.begin("web", source, Purpose::Recall, q, Some(provider));
+                st.log.failed(li, why);
+                note(deps, |r| r.query(q, "recall", Some(provider), Err(why)));
+                continue;
+            }
+        };
+        note(deps, |r| r.query(q, "recall", Some(provider), Ok(rows.len())));
+        let li = st.log.begin("web", source, Purpose::Recall, q, Some(provider));
+        st.log.rows(li, rows.len());
+        let total = rows.len();
+        for (i, row) in rows.iter().enumerate() {
+            if st.pages_read >= deps.limits.pages_at(depth) {
+                st.log.dropped(li, "page_cap", total - i);
+                return Some(Stop::PageBudget);
+            }
+            if read_row(ctx, deps, question, st, li, row, true, total - i, Tag::default()).await {
+                return Some(Stop::StepBudget);
+            }
+        }
+    }
+    None
+}
+
+/// The recall queries a fresh run proposes for the operator's card (`specs/098` §20.10 D1a): built by the daemon from the plan call's
+/// titles and hosts, at most `recall_max`, each refused here, with no text in the log, when its title names anything private or the
+/// query fails the identifier guard or the send guard. Nothing is sent. `None` when there is nothing to propose or no provider.
+fn recall_proposals(ctx: &JobCtx, deps: &Deps<'_>, st: &mut State) -> Option<Value> {
+    if deps.resume.is_some() || deps.recall_max == 0 {
+        return None;
+    }
+    let asks = deps.scout.recall();
+    if asks.is_empty() {
+        return None;
+    }
+    let provider = deps.web.recall_provider()?;
+    let mut out: Vec<String> = Vec::new();
+    for a in asks.iter().take(deps.recall_max.min(crate::research_method::RECALL_ASKS)) {
+        let Some(q) = crate::research_method::recall_query(&a.title, &a.host) else { continue };
+        let Some((title, _)) = crate::research_method::split_recall_query(&q) else { continue };
+        if deps.library.names_private(&a.title) || deps.library.names_private(&title) || !matches!(sendable(ctx, deps.redactor, &q), Ok(Some(ref s)) if *s == q) || deps.send_guard.is_some_and(|g| !g(&q)) {
+            st.log.withheld(Source::Search(crate::search_log::clean_id(&provider).unwrap_or_else(|| "unknown".into())), Purpose::Recall);
+            continue;
+        }
+        if !out.contains(&q) {
+            out.push(q);
+        }
+    }
+    (!out.is_empty()).then(|| json!({"provider": provider, "queries": out}))
+}
+
+/// The key of the run's recall proposals in its result: for the daemon only, which puts them on the card and removes the key before
+/// any reader sees the result (`specs/098` §20.10 D1a).
+pub const RECALL: &str = "recall_proposals";
+
 /// The one round of a local run (`specs/119` §13.2): no query is sent to anyone. The run reads the sources Delphi already holds
 /// for the question (`known.sources`, found as the asker could have found them) whose address is on the trusted list: from the
 /// library when it holds the page fresh, by its address through the daemon's fetcher otherwise. An address that is not on the
@@ -1931,7 +2036,10 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
         round = unanswered;
         after_host = true;
     }
-    let granted_stop = granted_round(ctx, deps, question, depth, &mut st).await;
+    let mut granted_stop = granted_round(ctx, deps, question, depth, &mut st).await;
+    if granted_stop.is_none() {
+        granted_stop = granted_query_round(ctx, deps, question, depth, &mut st).await;
+    }
     let stopped: Stop = if let Some(stop) = granted_stop {
         stop
     } else if deps.sources == Sources::Local {
@@ -2052,6 +2160,7 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
         }
     }
     // Coverage as the run ends, the pass's claims included: what the result and the record report, and what a later run continues from.
+    let recall = recall_proposals(ctx, deps, &mut st);
     let sub_report = subs_report(&st.subs, &coverage(&st.subs, &tagged(&st)));
     let State { set, mut seen, mut claims, read, mut library_claims, mut cov, mut log, mut spent, retrieved, from_library, subs, found_again, yields, mut tally, copies, .. } = st;
 
@@ -2200,6 +2309,9 @@ pub async fn run_research(ctx: &JobCtx, question: &str, depth: Depth, deps: &Dep
     // For the daemon only: it raises the cards and removes this key before any reader sees the result.
     let kept: Vec<crate::source_triage::KeptClaim<'_>> = claims.iter().map(|c| crate::source_triage::KeptClaim { urls: &c.source_urls, quotes: &c.quotes, contested: c.contested, disproved: c.state == ClaimState::Refuted }).collect();
     result[crate::source_triage::TRIAGE] = crate::source_triage::to_json(&crate::source_triage::count(&kept));
+    if let Some(r) = recall {
+        result[RECALL] = r;
+    }
     Ok(if spent || check_spent { Finish::Partial(result) } else { Finish::Done(result) })
 }
 
@@ -2253,6 +2365,10 @@ mod tests {
         unreturned: BTreeSet<String>,
         /// The provider `search_via` names, as the live transport does.
         provider: Option<&'static str>,
+        /// The provider a recall query would go to (`recall_provider`), and what `search_once` to it returns; to any other provider
+        /// it sends nothing. Each `search_once` that was sent is in `searched` as `once:<provider>:<query>`.
+        recall_to: Option<&'static str>,
+        once: Vec<Row>,
     }
     impl Web for FakeWeb {
         fn provenance(&self, url: &str) -> Option<String> {
@@ -2278,6 +2394,16 @@ mod tests {
                     Ok(rows)
                 }
             }
+        }
+        fn search_once(&self, provider: &str, q: &str) -> Result<Vec<Row>, String> {
+            if self.recall_to != Some(provider) {
+                return Err("no_search_provider".to_string());
+            }
+            self.searched.lock().unwrap().push(format!("once:{provider}:{q}"));
+            Ok(self.once.clone())
+        }
+        fn recall_provider(&self) -> Option<String> {
+            self.recall_to.map(String::from)
         }
         fn is_trusted(&self, url: &str) -> bool {
             self.trusted.iter().any(|h| host(url) == *h)
@@ -2318,6 +2444,8 @@ mod tests {
         /// The error every plan call and every page-reading call returns, when the scout cannot be called at all.
         down: Option<&'static str>,        /// The plan call never returns, as a slow single-turn model that has not answered yet.
         plan_hangs: bool,
+        /// The pages the plan call names by title and host (`specs/098` §20.10 D1a).
+        recall: Vec<crate::research_method::RecallAsk>,
     }
 
     impl FakeScout {
@@ -2327,6 +2455,9 @@ mod tests {
     }
 
     impl Scout for FakeScout {
+        fn recall(&self) -> Vec<crate::research_method::RecallAsk> {
+            self.1.recall.clone()
+        }
         fn plan<'a>(&'a self, question: &'a str, known: &'a Known) -> BoxFut<'a, Result<Vec<SubQuestion>, String>> {
             Box::pin(async move {
                 self.1.plan_calls.lock().unwrap().push((question.to_string(), known.clone()));
@@ -2427,8 +2558,14 @@ mod tests {
         copy_sent: Mutex<Vec<String>>,
         /// `page_gone` keeps a copy (as the live library does for a cited source), so it counts against the cap.
         gone_kept: bool,
+        /// Words a recall title names something private by (`names_private`), lower-case.
+        private_words: Vec<&'static str>,
     }
     impl Library for FakeLib {
+        fn names_private(&self, text: &str) -> bool {
+            let t = text.to_lowercase();
+            self.private_words.iter().any(|w| t.contains(w))
+        }
         /// As the live library says when it says what it kept: a page kept whole under an open licence.
         fn terms(&self, source_id: &str) -> Option<(String, String)> {
             (self.says_kept && source_id == "src-who.int").then(|| ("CC-BY-4.0".to_string(), "full".to_string()))
@@ -2641,6 +2778,7 @@ mod tests {
         redactor: Redactor,
         sites: Vec<String>,
         thin_below: usize,
+        recall_max: usize,
         support: Params,
         host_searches: Vec<HostSearch>,
         limits: Limits,
@@ -2664,10 +2802,10 @@ mod tests {
                 ("https://nih.gov/b".to_string(), vec![x("fever")]),
                 ("https://blog.example/a".to_string(), vec![x("headaches")]),
             ]));
-            Fixture { sources: Sources::Engines, host: None, record: None, retractions: None, cites: None, bounds: (1, 2, 10, 30), pages: 0, web, scout, validator: FakeValidator { verdict, asked: Default::default(), handed: Default::default() }, lib: FakeLib::default(), redactor: Redactor::new(), sites: vec!["who.int".into(), "nih.gov".into()], thin_below: 3, support: Params::default(), host_searches: Vec::new(), limits: Limits::default(), resume: None, known: None }
+            Fixture { sources: Sources::Engines, host: None, record: None, retractions: None, cites: None, bounds: (1, 2, 10, 30), pages: 0, web, scout, validator: FakeValidator { verdict, asked: Default::default(), handed: Default::default() }, lib: FakeLib::default(), redactor: Redactor::new(), sites: vec!["who.int".into(), "nih.gov".into()], thin_below: 3, recall_max: 3, support: Params::default(), host_searches: Vec::new(), limits: Limits::default(), resume: None, known: None }
         }
         fn deps(&self) -> Deps<'_> {
-            Deps { sources: self.sources, marked: false, send_guard: None, host: self.host.as_ref(), web: &self.web, scout: &self.scout, validator: &self.validator, library: &self.lib, redactor: &self.redactor, sites: &self.sites, thin_below: self.thin_below, support: &self.support, host_searches: &self.host_searches, retractions: self.retractions, chain: self.cites.as_ref().map(|c| ChainPlan { cites: c, depth: self.bounds.0, fanout: self.bounds.1, max_per_seed: self.bounds.2, max_calls: self.bounds.3, max_pages: self.pages }), record: self.record.as_ref().map(|r| r as &dyn Recorder), limits: &self.limits, resume: self.resume.as_ref(), known: self.known.as_ref().map(|k| k as &dyn KnownFirst), planned_with: None }
+            Deps { sources: self.sources, marked: false, send_guard: None, host: self.host.as_ref(), web: &self.web, scout: &self.scout, validator: &self.validator, library: &self.lib, redactor: &self.redactor, sites: &self.sites, thin_below: self.thin_below, recall_max: self.recall_max, support: &self.support, host_searches: &self.host_searches, retractions: self.retractions, chain: self.cites.as_ref().map(|c| ChainPlan { cites: c, depth: self.bounds.0, fanout: self.bounds.1, max_per_seed: self.bounds.2, max_calls: self.bounds.3, max_pages: self.pages }), record: self.record.as_ref().map(|r| r as &dyn Recorder), limits: &self.limits, resume: self.resume.as_ref(), known: self.known.as_ref().map(|k| k as &dyn KnownFirst), planned_with: None }
         }
     }
 
@@ -4867,6 +5005,79 @@ mod tests {
         let fetched = f.web.fetched.lock().unwrap().clone();
         assert_eq!(fetched.first().map(String::as_str), Some("https://s6-ticked.example/a"), "{fetched:?}");
         assert_eq!(fetched.iter().filter(|u| *u == "https://s6-ticked.example/a").count(), 1, "{fetched:?}");
+    }
+
+    fn recall_ask(title: &str, host: &str) -> crate::research_method::RecallAsk {
+        crate::research_method::RecallAsk { title: title.into(), host: host.into() }
+    }
+
+    /// `specs/098` §20.10 D1a: a fresh run turns the plan call's remembered pages into queries the daemon built, for the operator's
+    /// card only; nothing is sent for them. A title that names something private is dropped, and its log line carries no text.
+    #[tokio::test]
+    async fn a_fresh_run_proposes_recall_queries_for_the_card_and_sends_none() {
+        let mut f = Fixture::new(Verdict::Inconclusive);
+        f.web.recall_to = Some("searxng");
+        f.lib.private_words = vec!["merger plan"];
+        f.scout.1.recall = vec![recall_ask("The Moon & tides", "Example.org"), recall_ask("Acme merger plan draft", "example.org"), recall_ask("Anything", "10.0.0.1"), recall_ask("The Moon & tides", "example.org")];
+        let (_, v) = value(run_research(&ctx(Depth::Survey), "does aspirin reduce fever", Depth::Survey, &f.deps()).await.unwrap());
+        assert_eq!(v[RECALL], json!({"provider": "searxng", "queries": ["\"The Moon & tides\" site:example.org"]}), "{}", v[RECALL]);
+        let searched = f.web.searched.lock().unwrap().clone();
+        assert!(!searched.iter().any(|q| q.contains("site:example") || q.starts_with("once:") || q.contains("Moon")), "nothing is sent for a proposal: {searched:?}");
+        let log = v["search_log"].to_string();
+        assert!(log.contains("\"purpose\":\"recall\"") && log.contains("\"withheld\":\"private\""), "{log}");
+        let all = v.to_string();
+        assert!(!all.to_lowercase().contains("merger"), "the private title is nowhere in the result: {all}");
+    }
+
+    /// No proposal with `recall_max` 0, with no provider to send one to, or in a continuation (only a fresh run plans).
+    #[tokio::test]
+    async fn no_recall_query_is_proposed_at_zero_without_a_provider_or_in_a_continuation() {
+        for case in 0..3 {
+            let mut f = Fixture::new(Verdict::Inconclusive);
+            f.web.recall_to = Some("searxng");
+            f.scout.1.recall = vec![recall_ask("The Moon & tides", "example.org")];
+            match case {
+                0 => f.recall_max = 0,
+                1 => f.web.recall_to = None,
+                _ => f.resume = Some(Resume::default()),
+            }
+            let (_, v) = value(run_research(&ctx(Depth::Survey), "does aspirin reduce fever", Depth::Survey, &f.deps()).await.unwrap());
+            assert!(v.get(RECALL).is_none(), "case {case}: {v}");
+        }
+    }
+
+    /// `specs/098` §20.10 D1a: a ticked recall query is sent once, first, to its one provider; a result the fetcher does not reach is
+    /// refused `not_fetchable` (it goes on the next card); a query that is not exactly one the daemon builds, names something private,
+    /// or names a provider no longer configured is not sent.
+    #[tokio::test]
+    async fn a_ticked_recall_query_is_sent_once_to_its_provider_and_nothing_else_is() {
+        let good = crate::research_method::recall_query("The Moon & tides", "example.org").unwrap();
+        let private = crate::research_method::recall_query("Acme merger plan draft", "example.org").unwrap();
+        let elsewhere = crate::research_method::recall_query("Ocean currents", "example.org").unwrap();
+        let mut f = Fixture::new(Verdict::Inconclusive);
+        f.record = Some(Told::default());
+        f.web.recall_to = Some("searxng");
+        f.web.once = vec![row("https://recall-off-list.example/p")];
+        f.lib.private_words = vec!["merger plan"];
+        f.resume = Some(Resume {
+            granted_queries: vec![
+                (good.clone(), "searxng".into()),
+                (format!("{good} OR secret"), "searxng".into()),
+                (private.clone(), "searxng".into()),
+                (elsewhere.clone(), "brave".into()),
+            ],
+            grant_card: Some("rd_001".into()),
+            ..Default::default()
+        });
+        let (_, v) = value(run_research(&ctx(Depth::Survey), "does aspirin reduce fever", Depth::Survey, &f.deps()).await.unwrap());
+        let searched = f.web.searched.lock().unwrap().clone();
+        assert_eq!(searched.first(), Some(&format!("once:searxng:{good}")), "the ticked query goes first: {searched:?}");
+        assert_eq!(searched.iter().filter(|q| q.starts_with("once:") || q.contains("site:example")).count(), 1, "only the ticked, still valid query is sent: {searched:?}");
+        let told = f.record.as_ref().unwrap().0.lock().unwrap().clone();
+        assert!(told.contains(&"refused https://recall-off-list.example/p not_fetchable".to_string()), "{told:?}");
+        assert!(!f.web.fetched.lock().unwrap().iter().any(|u| u.contains("recall-off-list")), "a recall result off the list is not fetched");
+        let log = v["search_log"].to_string();
+        assert!(!log.to_lowercase().contains("merger") && !log.contains("secret"), "a withheld query leaves no text: {log}");
     }
 
     /// A note narrows a continued search and is cleaned like the question: a private detail in it never reaches a query.
