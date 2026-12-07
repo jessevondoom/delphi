@@ -10,561 +10,627 @@
     },
     {
       "level": 2,
-      "line": 27,
+      "line": 28,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 44,
+      "line": 45,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 52,
+      "line": 53,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 57,
+      "line": 58,
       "number": "1.3",
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 67,
+      "line": 68,
       "number": "2",
       "title": "Terms"
     },
     {
       "level": 2,
-      "line": 73,
+      "line": 74,
       "number": "3",
       "title": "Where the code goes"
     },
     {
       "level": 2,
-      "line": 84,
+      "line": 85,
       "number": "4",
       "title": "F0: slice claims"
     },
     {
       "level": 3,
-      "line": 86,
+      "line": 87,
       "number": "4.1",
       "title": "Commands"
     },
     {
       "level": 3,
-      "line": 99,
+      "line": 100,
       "number": "4.2",
       "title": "Behaviour"
     },
     {
       "level": 3,
-      "line": 113,
+      "line": 114,
       "number": "4.3",
       "title": "Storage"
     },
     {
       "level": 3,
-      "line": 120,
+      "line": 121,
       "number": "4.4",
       "title": "What it does not do"
     },
     {
       "level": 2,
-      "line": 124,
+      "line": 125,
       "number": "5",
       "title": "F1: the finisher"
     },
     {
       "level": 3,
-      "line": 130,
+      "line": 131,
       "number": "5.1",
       "title": "Regenerate"
     },
     {
       "level": 3,
-      "line": 140,
+      "line": 141,
       "number": "5.2",
       "title": "Exit"
     },
     {
       "level": 3,
-      "line": 144,
+      "line": 145,
       "number": "5.3",
       "title": "The tracker check"
     },
     {
       "level": 3,
-      "line": 150,
+      "line": 151,
       "number": "5.4",
       "title": "Gates and the body"
     },
     {
       "level": 2,
-      "line": 155,
+      "line": 156,
       "number": "6",
       "title": "F2: a cross-family review that runs the tests"
     },
     {
       "level": 3,
-      "line": 157,
+      "line": 158,
       "number": "6.1",
       "title": "The call"
     },
     {
       "level": 3,
-      "line": 172,
+      "line": 173,
       "number": "6.2",
       "title": "What the daemon does"
     },
     {
       "level": 3,
-      "line": 182,
+      "line": 183,
       "number": "6.3",
       "title": "Sizes and the answer"
     },
     {
       "level": 3,
-      "line": 189,
+      "line": 190,
       "number": "6.4",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 193,
+      "line": 194,
       "number": "7",
       "title": "F4: the experiment"
     },
     {
       "level": 2,
-      "line": 203,
+      "line": 204,
       "number": "8",
       "title": "Deferred"
     },
     {
       "level": 2,
-      "line": 210,
+      "line": 211,
       "number": "9",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 218,
+      "line": 219,
       "number": "10",
       "title": "Authority and trust"
     },
     {
       "level": 2,
-      "line": 225,
+      "line": 226,
       "number": "11",
       "title": "Open decisions (take the recommendation unless the operator says otherwise)"
     },
     {
       "level": 2,
-      "line": 231,
+      "line": 232,
       "number": "12",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 245,
+      "line": 246,
       "number": "13",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 256,
+      "line": 257,
       "number": "14",
       "title": "Amendment (operator, 2026-11-21): after F4"
     },
     {
       "level": 3,
-      "line": 260,
+      "line": 261,
       "number": "14.1",
       "title": "F2c: honest results (report item 2)"
     },
     {
       "level": 3,
-      "line": 267,
+      "line": 268,
       "number": "14.2",
       "title": "Toolchains in the investigation sandbox (report item 3)"
     },
     {
       "level": 3,
-      "line": 271,
+      "line": 272,
       "number": "14.3",
       "title": "F2d: context before judgement (report item 4)"
     },
     {
       "level": 3,
-      "line": 280,
+      "line": 281,
       "number": "14.4",
       "title": "F1b: the finisher runs the gates (report item 5)"
     },
     {
       "level": 3,
-      "line": 286,
+      "line": 287,
       "number": "14.5",
       "title": "F4b: the rerun (report item 6)"
     },
     {
       "level": 3,
-      "line": 290,
+      "line": 291,
       "number": "14.6",
       "title": "Acceptance"
     },
     {
       "level": 3,
-      "line": 298,
+      "line": 299,
       "number": "14.7",
       "title": "Tool access for forge seats (operator, 2026-11-21)"
     },
     {
       "level": 3,
-      "line": 319,
+      "line": 320,
       "number": "14.8",
       "title": "Correction to 14.2: ratify, and the macOS paths (operator, 2026-11-21)"
     },
     {
       "level": 3,
-      "line": 327,
+      "line": 328,
       "number": "14.9",
       "title": "After F4b: what a review reports, probe diagnostics, and F0b now (operator, 2026-11-22)"
     },
     {
       "level": 3,
-      "line": 338,
+      "line": 339,
       "number": "14.10",
       "title": "One tracker file per slice (operator, 2026-11-22)"
     },
     {
       "level": 3,
-      "line": 353,
+      "line": 354,
       "number": "14.11",
       "title": "G: claims visible across machines, and spec numbers (operator, 2026-11-22)"
     },
     {
       "level": 3,
-      "line": 379,
+      "line": 380,
       "number": "14.12",
       "title": "A cheaper local gate (operator, 2026-11-22)"
     },
     {
       "level": 3,
-      "line": 395,
+      "line": 396,
       "number": "14.13",
       "title": "I: ready after the push's run, and the G leftovers (operator, 2026-11-23)"
     },
     {
       "level": 3,
-      "line": 413,
+      "line": 414,
       "number": "14.14",
       "title": "E4 and E3: the migration, and no tracker rule in `merge refresh` (operator, 2026-11-23)"
     },
     {
       "level": 2,
-      "line": 447,
+      "line": 448,
       "number": "15",
       "title": "Amendment 135-A1 (approved 2026-12-03): preflight, sync and `ci why`, three commands a builder runs before it asks for a merge (2026-12-03)"
     },
     {
       "level": 3,
-      "line": 453,
+      "line": 454,
       "number": "15.1",
       "title": "Why: the merge failures reported on 2026-12-03"
     },
     {
       "level": 3,
-      "line": 466,
+      "line": 467,
       "number": "15.2",
       "title": "`delphi forge preflight <PR> [--json] [--repo <dir>]`"
     },
     {
       "level": 4,
-      "line": 487,
+      "line": 488,
       "number": "15.2.1",
       "title": "Recovery from two spec paths (W-1)"
     },
     {
       "level": 3,
-      "line": 491,
+      "line": 492,
       "number": "15.3",
       "title": "`delphi forge sync [<PR>] [--continue | --abort] [--push] [--json] [--repo <dir>]`"
     },
     {
       "level": 3,
-      "line": 517,
+      "line": 518,
       "number": "15.4",
       "title": "`delphi ci why <run | PR> [--json] [--runs <n>] [--offline] [--home <dir>]`"
     },
     {
       "level": 3,
-      "line": 538,
+      "line": 539,
       "number": "15.5",
       "title": "What the builder is told (the skill text)"
     },
     {
       "level": 3,
-      "line": 550,
+      "line": 551,
       "number": "15.6",
       "title": "How we know the builder uses them"
     },
     {
       "level": 3,
-      "line": 574,
+      "line": 575,
       "number": "15.7",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 588,
+      "line": 589,
       "number": "15.8",
       "title": "Verification plan"
     },
     {
       "level": 3,
-      "line": 599,
+      "line": 600,
       "number": "15.9",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 614,
+      "line": 615,
       "number": "15.10",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 618,
+      "line": 619,
       "number": "15.11",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 626,
+      "line": 627,
       "number": "15.12",
       "title": "Decisions for the operator (decided 2026-12-03, as recommended)"
     },
     {
       "level": 2,
-      "line": 638,
+      "line": 639,
       "number": "16",
       "title": "Amendment 135-A2 (approved 2026-12-05): a forge briefing at session start, and a stop check for builders"
     },
     {
       "level": 3,
-      "line": 644,
+      "line": 645,
       "number": "16.1",
       "title": "Why: what sessions miss today"
     },
     {
       "level": 3,
-      "line": 649,
+      "line": 650,
       "number": "16.2",
       "title": "B: the forge block of the session-start brief"
     },
     {
       "level": 3,
-      "line": 682,
+      "line": 683,
       "number": "16.3",
       "title": "B: coordination notes"
     },
     {
       "level": 3,
-      "line": 695,
+      "line": 696,
       "number": "16.4",
       "title": "T: the stop check for builders"
     },
     {
       "level": 3,
-      "line": 712,
+      "line": 713,
       "number": "16.5",
       "title": "T: the gate receipt"
     },
     {
       "level": 3,
-      "line": 716,
+      "line": 717,
       "number": "16.6",
       "title": "Hooks and the files they touch"
     },
     {
       "level": 3,
-      "line": 722,
+      "line": 723,
       "number": "16.7",
       "title": "Acceptance criteria (each mapped to its test, spec 133)"
     },
     {
       "level": 3,
-      "line": 741,
+      "line": 742,
       "number": "16.8",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 755,
+      "line": 756,
       "number": "16.9",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 762,
+      "line": 763,
       "number": "16.10",
       "title": "Decisions (decided 2026-12-05, as recommended)"
     },
     {
       "level": 3,
-      "line": 784,
+      "line": 785,
       "number": "16.11",
       "title": "What is not verified"
     },
     {
       "level": 3,
-      "line": 792,
+      "line": 793,
       "number": "16.12",
       "title": "Prior art"
     },
     {
       "level": 2,
-      "line": 796,
+      "line": 797,
       "number": "17",
       "title": "Amendment 135-A3 (approved 2026-12-05): a skill for coordinating with other sessions"
     },
     {
       "level": 3,
-      "line": 798,
+      "line": 799,
       "number": "17.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 804,
+      "line": 805,
       "number": "17.2",
       "title": "The skill"
     },
     {
       "level": 3,
-      "line": 815,
+      "line": 816,
       "number": "17.3",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 823,
+      "line": 824,
       "number": "17.4",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 827,
+      "line": 828,
       "number": "17.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 832,
+      "line": 833,
       "number": "17.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 838,
+      "line": 839,
       "number": "17.7",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 843,
+      "line": 844,
       "number": "18",
       "title": "Amendment 135-A4 (approved 2026-12-06): an erratum to AC-89"
     },
     {
       "level": 3,
-      "line": 847,
+      "line": 848,
       "number": "18.1",
       "title": "What was wrong"
     },
     {
       "level": 3,
-      "line": 851,
+      "line": 852,
       "number": "18.2",
       "title": "The correction"
     },
     {
       "level": 2,
-      "line": 858,
+      "line": 859,
       "number": "19",
       "title": "Amendment 135-A5 (operator, 2026-12-06): a machine-wide merge lane, a heavy-work register and `forge status`"
     },
     {
       "level": 3,
-      "line": 869,
+      "line": 870,
       "number": "19.1",
       "title": "Why: a merge raced a message"
     },
     {
       "level": 3,
-      "line": 877,
+      "line": 878,
       "number": "19.2",
       "title": "Where the shared state lives: a machine directory"
     },
     {
       "level": 3,
-      "line": 886,
+      "line": 887,
       "number": "19.3",
       "title": "A5-L1: the merge lane (a gate path: merged by the operator at a terminal)"
     },
     {
       "level": 3,
-      "line": 905,
+      "line": 906,
       "number": "19.4",
       "title": "A5-H1: the heavy-work register"
     },
     {
       "level": 3,
-      "line": 937,
+      "line": 938,
       "number": "19.5",
       "title": "A5-V1: `forge status`"
     },
     {
       "level": 3,
-      "line": 955,
+      "line": 956,
       "number": "19.6",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 963,
+      "line": 964,
       "number": "19.7",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 976,
+      "line": 977,
       "number": "19.8",
       "title": "Acceptance criteria and tests"
     },
     {
       "level": 3,
-      "line": 989,
+      "line": 990,
       "number": "19.9",
       "title": "Follow-ups (not in this amendment)"
     },
     {
       "level": 3,
-      "line": 995,
+      "line": 996,
       "number": "19.10",
       "title": "Decisions"
+    },
+    {
+      "level": 2,
+      "line": 1013,
+      "number": "20",
+      "title": "Amendment 135-A6 (operator, 2026-12-06): coordination practice, approval records, standing instructions, and cross-family reads of a pull request"
+    },
+    {
+      "level": 3,
+      "line": 1022,
+      "number": "20.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 1026,
+      "number": "20.2",
+      "title": "Impact tiers for CPU and merge priority"
+    },
+    {
+      "level": 3,
+      "line": 1041,
+      "number": "20.3",
+      "title": "Where approval records are written"
+    },
+    {
+      "level": 3,
+      "line": 1052,
+      "number": "20.4",
+      "title": "Standing operator instructions"
+    },
+    {
+      "level": 3,
+      "line": 1060,
+      "number": "20.5",
+      "title": "A6-T1: a tier on the heavy-work register"
+    },
+    {
+      "level": 3,
+      "line": 1067,
+      "number": "20.6",
+      "title": "A6-R1 and A6-R2: cross-family reads of a pull request"
+    },
+    {
+      "level": 3,
+      "line": 1076,
+      "number": "20.7",
+      "title": "Not included"
+    },
+    {
+      "level": 3,
+      "line": 1080,
+      "number": "20.8",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 1092,
+      "number": "20.9",
+      "title": "Acceptance criteria and tests"
+    },
+    {
+      "level": 3,
+      "line": 1104,
+      "number": "20.10",
+      "title": "Open questions (recommendations)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/135-the-forge-first-cut-slice-claims-a-finisher-and-a-cross-family-review-that-runs-the-tests.md",
-    "sha256": "bb33c34ee6f9be061b7ac676e4e25e7a65f5ac328c3222e67fd5fa8caedaac2b"
+    "sha256": "857390a4a81be3a5e7b3ff08299c6ad48c525fe4ecce8363c46877b354f9c0f6"
   },
   "source_status_at_hash": {
     "line": {
@@ -577,7 +643,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-20, IN ADVANCE, in a host session (\"build F0 to F2 then we can try F4?\"), said of a plan shown to them in that session (F0 slice claims, F1 a deterministic finisher, F2 a cross-family reviewer that can run the tests, F3 deferred, F4 a replay experiment). This text was written afterwards by an architect agent from that plan and the code; the operator has not read it line by line. No Council has read it. Open decisions (section 11) take their recommendations unless the operator says otherwise. F4 spends the operator's tokens and runs only on the operator's yes for it."
     },
-    "sha256": "bb33c34ee6f9be061b7ac676e4e25e7a65f5ac328c3222e67fd5fa8caedaac2b",
+    "sha256": "857390a4a81be3a5e7b3ff08299c6ad48c525fe4ecce8363c46877b354f9c0f6",
     "word": "approved"
   },
   "spec": {
@@ -592,10 +658,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 6157,
-      "end_line": 29,
-      "line": 29,
-      "start": 5839
+      "end": 6485,
+      "end_line": 30,
+      "line": 30,
+      "start": 6167
     },
     "text": "The idea discussed with the operator was a \"forge\": a host calls Delphi with an approved slice and gets a pull request back, built by seats of several model families. Read against what actually goes wrong, most of the value is not in many writers. It is in four recurring failures, three of which need no model at all:"
   }
