@@ -625,3 +625,28 @@ No slice is added or changed, and no tracker file is written: this section build
 
 - **Slices, hours, criteria, red-team reads and gate paths:** no slice, hours, red-team read or gate path changes.
 - **AC-7:** reads with the 400-character bound.
+
+## 16. Amendment 138b-A5 (operator, 2026-12-07): P3 and P4a as built, stricter than the text (erratum)
+
+**Status: approved.** `approved_by: operator (2026-12-07)  # on the operator's words, "merge 1083, approve and merge 1081 and 1082"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). Drafted on 2026-12-07 by the orchestrator session that holds the operator's turn, after P3 (#1072) and P4a (#1071) were built, red-team read and merged. Their builds bind more than §2.2 and §3 wrote, on red-team advice. As in §12 to §15, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+
+### 16.1 The corrections
+
+1. **§2.2 P3 item 2, new session:**
+   - **Was:** `app.session_new {}`.
+   - **Reads:** `app.session_new {session_blake3}`, the daemon's hash of the session that was drawn, refused when it has changed.
+   - **Nonce:** the act takes H2's nonce bound to that session.
+2. **§2.2 P3 item 4, reopen a mission:**
+   - **Was:** `app.mission_open {mission_id}`.
+   - **Reads:** `app.mission_open {mission_id, payload_blake3}`, the daemon's hash of the mission row that was drawn.
+   - **Nonce:** the act takes H2's nonce bound to that row.
+3. **§2.2 P4a item 1, export:** "Export session" and "Export mission" take H2's nonce (a form nonce, `export`) before the call.
+4. **§3's table:** the nonce column reads "yes" for `app.session_new`, `app.mission_open` and `app.export`.
+5. **§2.2 P4a item 2, pins:** in P4a, a pin is of a whole reply (bound to the reply's `output_blake3`) or a whole document (bound to `kb.get`'s hash). Passage pins, Encyclopedia-page pins and typed-text pins are **not built**. The red-team read found a typed pin with no form behind it to be a P1. They move to a later slice, with an app form, each needing its own red-team read.
+
+### 16.2 What it changes
+
+- **Behaviour:** none. The text now matches the merged code. Each change binds an act more tightly to what was drawn.
+- **Slices and hours:** no slice or hours change.
+- **Criteria:** AC-8 and AC-9 read with the bindings above.
+- **Gate paths:** none.
