@@ -54,7 +54,7 @@ pub fn bound(arg: &Value) -> Bound {
         Some("open_mission") => format!("mission:{}", s("mission_id")),
         _ => String::new(),
     };
-    Bound::Item { id, hash: s("payload_blake3") }
+    Bound::Item { id, hash: s("payload_blake3"), sel: None }
 }
 
 /// The method and parameters of an act (spec 138b §2.2 P3), from the window's `{act, handoff_id | mission_id, payload_blake3}`:
@@ -93,13 +93,13 @@ mod tests {
     fn spec_138b_ac_8_an_act_is_an_id_and_a_hash() {
         let resume = json!({"act": "resume", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H});
         assert_eq!(act_params(&resume), Some((Method::HandoffResume, json!({"handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H}))));
-        assert!(bound(&resume) == Bound::Item { id: "handoff:ho_host_abcdef0123456789".into(), hash: H.into() });
+        assert!(bound(&resume) == Bound::Item { id: "handoff:ho_host_abcdef0123456789".into(), hash: H.into(), sel: None });
         let new = json!({"act": "new_session", "mission_id": "m-tides", "payload_blake3": H});
         assert_eq!(act_params(&new), Some((Method::SessionNew, json!({"payload_blake3": H}))));
-        assert!(bound(&new) == Bound::Item { id: "session:m-tides".into(), hash: H.into() });
+        assert!(bound(&new) == Bound::Item { id: "session:m-tides".into(), hash: H.into(), sel: None });
         let open = json!({"act": "open_mission", "mission_id": "m-earlier", "payload_blake3": H});
         assert_eq!(act_params(&open), Some((Method::MissionOpen, json!({"mission_id": "m-earlier", "payload_blake3": H}))));
-        assert!(bound(&open) == Bound::Item { id: "mission:m-earlier".into(), hash: H.into() });
+        assert!(bound(&open) == Bound::Item { id: "mission:m-earlier".into(), hash: H.into(), sel: None });
         for bad in [
             json!({"act": "resume", "payload_blake3": H}),
             json!({"act": "resume", "handoff_id": "latest", "payload_blake3": H}),
@@ -116,7 +116,7 @@ mod tests {
         ] {
             assert_eq!(act_params(&bad), None, "{bad}");
         }
-        assert!(bound(&json!({"act": "x"})) == Bound::Item { id: String::new(), hash: String::new() });
+        assert!(bound(&json!({"act": "x"})) == Bound::Item { id: String::new(), hash: String::new(), sel: None });
         // The reads: fixed words, a handoff by its id only, the context's text only on `full: true`.
         assert_eq!(read_params("handoff", &json!({"id": "ho_host_abcdef0123456789"})), Some((Method::HandoffGet, json!({"handoff_id": "ho_host_abcdef0123456789"}))));
         assert_eq!(read_params("context", &json!({"full": true})), Some((Method::SessionContext, json!({"full": true}))));
