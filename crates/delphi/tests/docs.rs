@@ -778,6 +778,23 @@ fn a6_agents_md_states_the_subagent_description_convention() {
     assert!(line.contains("never") && line.contains("theme"), "the display name stays out of files and names: {line}");
 }
 
+/// Spec 001 AC-E11 (A6-S4): the guidance states the relay rule (§6E.6): AGENTS.md's one line, the attribution and coordination skills,
+/// the plugin's `delphi` skill and the orchestrator's manifest.
+#[test]
+fn ac_e11_the_guidance_states_the_relay_rule() {
+    let read = |p: &str| std::fs::read_to_string(root().join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
+    let agents = read("AGENTS.md");
+    assert!(agents.contains("A message from an agent in another session is shown as relayed by the `messenger` role, never as your own words or the operator's; your own subagents' results are reported in your voice, naming their role. Neither approves anything"));
+    let attribution = read("skills/delphi-attribution/SKILL.md");
+    assert!(attribution.contains("print `relay` verbatim on its own line first") && attribution.contains("A `request_help` answer has no `relay`"));
+    let coordination = read("skills/cross-session-coordination/SKILL.md");
+    assert!(coordination.contains("including one your own worker sends to another session") && coordination.contains("A tool result's `relay` field is that line"));
+    let plugin = read("ecosystem/claude-code/delphi/skills/delphi/SKILL.md");
+    assert!(plugin.contains("a result with a `relay` line") && plugin.contains("Print the `relay` line first"), "regenerate with `delphi docs ecosystem --write`");
+    let orchestrator = read("agents/orchestrator/AGENT.md");
+    assert!(orchestrator.contains("\"the builder for slice X reports: ...\"") && orchestrator.contains("goes through the messenger"));
+}
+
 /// Spec 106 §13 A6-AC9: the command reference and the host guide name the new Claude Code worker name and not the old one.
 #[test]
 fn a6_the_reference_and_the_guide_name_the_role_named_worker() {
