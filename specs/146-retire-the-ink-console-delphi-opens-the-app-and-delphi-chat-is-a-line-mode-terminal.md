@@ -840,9 +840,9 @@ Nothing from the read was left out.
 3. The red-team read of fecf9d58, folded in at ad1cff4e.
 4. The operator's approval, 2026-12-05: "approve 1020, merge 1020 and 1021".
 
-## 13. Amendment 146-A2 (DRAFT, not approved): rows 7 and 11 are kept at a terminal
+## 13. Amendment 146-A2 (operator, 2026-12-07): rows 7 and 11 are kept at a terminal
 
-**Status: DRAFT, for the operator's approval.** Not approved. Drafted on 2026-12-07 by the orchestrator session that holds the operator's turn, after the operator decided not to build 138b's slice P5 (a build request and quarantine in the app). The operator's words were "skip p5 — not interested in those features". As in §12, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+**Status: approved.** `approved_by: operator (2026-12-07)  # on the operator's words, "merge 1083, approve and merge 1081 and 1082"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). Drafted on 2026-12-07 by the orchestrator session that holds the operator's turn, after the operator decided not to build 138b's slice P5 (a build request and quarantine in the app). The operator's words were "skip p5 — not interested in those features". As in §12, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
 
 ### 13.1 The correction
 
