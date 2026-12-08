@@ -3261,7 +3261,8 @@ impl EngineService {
     }
 
     /// `handoff.resume` (`specs/062` S10): the operator carries a host session's handoff into this Delphi mission as a task. Only
-    /// a handoff of this mission's own project scope is read, and the task runs as any task does, under its role's tier and cards.
+    /// a handoff of this mission's own project scope is read. The task runs under its role's tier and cards, at the handoff's taint (L0)
+    /// with the host as author and `by: console`, as the app's `app.handoff_resume` starts it; it is not an operator task.
     async fn handoff_resume(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         use crate::host_rpc as h;
         need_console(&ctx)?;
@@ -3288,8 +3289,11 @@ impl EngineService {
         self.deliver_handoff(&m, &session, &env).await?;
         app_work::mark_consumed(&host_dir).map_err(|e| err(-32000, format!("the handoff could not be marked resumed, so it was not resumed: {e}")))?;
         let target = if h::servable_role(ws, &env.target_agent).is_ok() && self.engine.can_work(&env.target_agent) { env.target_agent.clone() } else { "orchestrator".to_string() };
-        let task_id = self.spawn_task(&m, &target, &h::resume_prompt(&session, &env), None, None, false);
-        Ok(json!({"task_id": task_id, "mission_id": m.id, "session": session, "role": target}))
+        // The handoff is content a host wrote: its task starts as the app's does (`app_work`, `specs/138b` §2.2 P3), at the handoff's
+        // taint (L0) with the host as author, never as an operator task at full trust, and its text is never kept as the operator's
+        // prompt or noted in the history as one (fix of B3, operator 2026-12-07: "yes fix /resume-host please").
+        let task_id = self.spawn_handoff_task(&m, &target, &h::resume_prompt(&session, &env), &session, &app_work::host_author(&env.caller_agent), "console");
+        Ok(json!({"task_id": task_id, "mission_id": m.id, "session": session, "role": target, "taint": h::TAINT}))
     }
 
     /// `specs/001` §6E.3 and §6E.4 (A6-S3): a host handoff about to be carried into mission `m` is checked against its writer's

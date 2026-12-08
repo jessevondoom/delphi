@@ -290,8 +290,8 @@ impl EngineService {
     /// Start a resumed handoff's task in the background ([`crate::engine::Engine::run_task_from_handoff`]), tracked for Stop and the
     /// snapshot as any task is, with its author and who chose it written on its `task.created`.
     /// The running list (read through `observe.*` and `session.snapshot` by a `read` key) holds `handoff:<session>`, never the handoff's
-    /// text, which is `private`'s (red-team read of #1072).
-    fn spawn_handoff_task(&self, m: &Arc<MissionState>, target: &str, prompt: &str, session: &str, author: &str, by: &str) -> String {
+    /// text, which is `private`'s (red-team read of #1072). The console's `handoff.resume` starts its task here too, with `by: console`.
+    pub(super) fn spawn_handoff_task(&self, m: &Arc<MissionState>, target: &str, prompt: &str, session: &str, author: &str, by: &str) -> String {
         let task_id = m.next_task_id();
         let key = crate::engine::readonly_key(&m.id, &task_id);
         self.engine.task_by.lock().unwrap().insert(key.clone(), by.to_string());
@@ -595,6 +595,38 @@ mod tests {
         // Without `control` the act is refused at the call, on the same service.
         key_holds(&f, &["read", "private"]);
         assert_eq!(act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash})).await.unwrap_err().code, code::FORBIDDEN);
+    }
+
+    /// The console's `/resume-host` (`handoff.resume`, `specs/062` S10) starts a host's handoff as the app does: at the handoff's taint
+    /// (L0) with the host as author and `by: console`, never as an operator task, so the host's text is not kept as the operator's prompt;
+    /// the envelope check still runs, and one resume consumes the handoff for both paths (fix of 138b B3, operator 2026-12-07).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_console_resumes_a_host_handoff_at_l0_with_the_host_as_author() {
+        let mark = "MARK-console-resume";
+        let (f, svc) = handoff_fixture(mark).await;
+        key_holds(&f, &["read", "control", "private"]);
+        let id = format!("{HANDOFF_PREFIX}{SESSION}");
+        let hash = read(&svc, "app.handoff_get", json!({"handoff_id": id})).await.unwrap()["handoff"]["payload_blake3"].as_str().unwrap().to_string();
+        let console = CallContext { scope: Scope::Console, client_id: 1 };
+
+        let r = svc.extension().call("handoff.resume", json!({}), console).await.unwrap().unwrap();
+        assert_eq!((r["session"].as_str(), r["role"].as_str(), r["taint"].as_str()), (Some(SESSION), Some("orchestrator"), Some("external_untrusted")), "{r}");
+        let created = task_created(&f).await;
+        let task_id = r["task_id"].as_str().unwrap();
+        assert_eq!(created.task_id.as_deref(), Some(task_id));
+        let p = &created.payload;
+        assert_eq!((p["source"].as_str(), p["ceiling"].as_str(), p["author"].as_str(), p["by"].as_str()), (Some("handoff"), Some("L0"), Some("host:codex/unknown"), Some("console")), "{p}");
+        assert!(!f.engine.operator_prompts.lock().unwrap().contains_key(task_id), "the host's text is not recorded as the operator's prompt");
+        assert!(!f.engine.operator_prompts.lock().unwrap().values().any(|v| v.contains(mark)));
+        // Through the envelope check, as before.
+        let handed = events_of(&f, crate::messenger_route::DELIVERED).into_iter().filter(|e| e.payload["text"].as_str().is_some_and(|t| t.contains(mark))).count();
+        assert_eq!(handed, 1);
+
+        // Consumed for both paths: the console and the app are each refused a second resume, and nothing new starts.
+        assert_eq!(svc.extension().call("handoff.resume", json!({}), console).await.unwrap().unwrap_err().message, HANDOFF_CONSUMED);
+        assert_eq!(act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash})).await.unwrap_err().message, HANDOFF_CONSUMED);
+        assert_eq!(read(&svc, "app.handoff_list", json!({})).await.unwrap()["handoffs"], json!([]));
+        assert_eq!(events_of(&f, "task.created").len(), 1, "one task for one handoff");
     }
 
     /// `specs/138b` AC-8 (sessions and missions): the missions list carries ids, times, flags and hashes, no operator text; a new session

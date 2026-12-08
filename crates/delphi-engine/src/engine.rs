@@ -953,7 +953,7 @@ impl Engine {
         self.start_task(m, task_id, target, prompt, true, Some(Span::with_ceiling("timer", ceiling))).await
     }
 
-    /// A host handoff resumed from the app (`specs/138b` §2.2 P3 item 1, AC-23): the handoff is content a host wrote, so the task starts
+    /// A host handoff resumed from the app (`specs/138b` §2.2 P3 item 1, AC-23) or the console's `/resume-host`: the handoff is content a host wrote, so the task starts
     /// at its taint (`external_untrusted`, [`crate::host_rpc::TAINT`]) under the [`HANDOFF_SPAN`] span, is not recorded as the operator's
     /// prompt and gets no conversation of the session; its `task.created` says `source: handoff` and names the host as `author`.
     pub async fn run_task_from_handoff(self: &Arc<Self>, m: &Arc<MissionState>, task_id: String, target: &str, prompt: &str) -> Result<TaskOutcome, EngineError> {
