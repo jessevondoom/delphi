@@ -72,7 +72,7 @@ fn ac_a5_9_status_prints_each_part_with_its_tag_and_drops_the_stale_entry() {
     let lines: Vec<&str> = o.out.lines().collect();
     assert!(lines[0].starts_with("Delphi forge status for this machine at ") && lines[0].ends_with(HEADER), "{}", o.out);
     assert!(lines[1].starts_with("load 25.00 21.00 12.00 (1, 5, 15 min) on 8 cores: hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test"), "{}", o.out);
-    assert!(o.out.contains("merge lane: not built yet"), "{}", o.out);
+    assert!(o.out.contains("\nmerge lane: free\n"), "{}", o.out);
     let h: Vec<&&str> = lines.iter().filter(|l| l.trim_start().starts_with("h_")).collect();
     assert_eq!(h.len(), 1, "the stale entry is dropped: {}", o.out);
     assert!(h[0].contains("pid 777 · 5 min of ~25") && h[0].contains("agent text (unverified): `cargo test --workspace`") && h[0].ends_with("[agent · build/x]"), "{}", h[0]);
@@ -120,7 +120,7 @@ fn ac_a5_10_json_validates_and_a_field_failing_its_pattern_drops_and_counts() {
     let errs: Vec<String> = schema().iter_errors(&v).map(|e| e.to_string()).collect();
     assert!(errs.is_empty(), "{errs:?}\n{v}");
     assert_eq!(v["load"]["verdict"], "room");
-    assert_eq!(v["lane"]["state"], "not-built");
+    assert_eq!(v["lane"]["state"], "free");
     assert_eq!(v["heavy"][0]["what"], "cargo 'test' now");
     assert_eq!(v["claims"]["local"].as_array().unwrap().len(), 1);
     assert_eq!(v["dropped"], 2);
@@ -156,4 +156,20 @@ fn ac_a6_4_status_lists_heavy_work_by_tier_then_start_time_and_json_validates() 
     assert!(errs.is_empty(), "{errs:?}\n{v}");
     let tiers: Vec<Value> = v["heavy"].as_array().unwrap().iter().map(|e| e["tier"].clone()).collect();
     assert_eq!(tiers, [json!(2), json!(2), json!(5), Value::Null]);
+}
+
+/// The red-team read of A5-L1: a lane record naming pull request 0 is never emitted (the schema allows only numbers from 1).
+#[test]
+fn a_lane_record_with_pull_request_zero_is_not_emitted() {
+    let fx = fixture();
+    let m = Fake::new(1.0);
+    std::fs::create_dir_all(&fx.machine).unwrap();
+    std::fs::write(fx.machine.join("merge-lane.json"), r#"{"version":1,"pid":777,"pid_start":1,"by":"build/x","repo":"/r","prs":[0],"mode":"pr","started":"2026-12-07T00:00:00Z"}"#).unwrap();
+    let held = crate::machine::try_lock(&fx.machine.join("merge-lane.lock")).unwrap().unwrap();
+    let o = run(&fx, &m, true);
+    drop(held);
+    let v: Value = serde_json::from_str(&o.out).unwrap();
+    assert_eq!(v["lane"], serde_json::json!({"state": "unreadable"}), "{v}");
+    let errs: Vec<String> = schema().iter_errors(&v).map(|e| e.to_string()).collect();
+    assert!(errs.is_empty(), "{errs:?}");
 }

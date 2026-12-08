@@ -44,7 +44,7 @@ fn merge(f: &FakeForge) -> (Outcome, Vec<String>) {
     let home = tempfile::tempdir().unwrap();
     let (ledger, errors) = (Ledger::at(home.path()), Errors::at(home.path()));
     let mut term = FakeTerminal::new(false, &[]);
-    let mut ctx = Ctx { forge: f, ledger: &ledger, errors: &errors, term: &mut term, quote: Some("merge #7".into()), dry_run: false, session: None, git: None, settle: Duration::ZERO, now: || "2026-11-24T00:00:00Z".to_string(), refresh: None, claims: None, rollup: None };
+    let mut ctx = Ctx { forge: f, ledger: &ledger, errors: &errors, term: &mut term, quote: Some("merge #7".into()), dry_run: false, session: None, git: None, settle: Duration::ZERO, now: || "2026-11-24T00:00:00Z".to_string(), refresh: None, claims: None, rollup: None, lane: None };
     let out = merge_one(&mut ctx, 7, None);
     (out, term.shown)
 }

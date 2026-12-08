@@ -198,9 +198,22 @@ pub fn batch_chosen(ctx: &mut Ctx, choice: &Choice, from_all: bool, id: &str) ->
     c.lines().iter().for_each(|l| ctx.term.show(l));
     let pr = open(ctx.forge, env, ctx.ledger, ctx.errors, &c, &approval, &(ctx.now)())?;
     ctx.term.show(&format!("opened rollup #{pr} from `{}`", c.branch));
-    let v = evaluate(ctx.forge, pr).map_err(|e| format!("rollup #{pr} was opened, but it cannot be read ({e}); run `delphi merge {pr}` later"))?;
+    // The merge lane (spec 135 §19.3) is held for the rollup from its reading and judgement through its merge and cleanup; its
+    // wait for CI lets it go and takes it again before the next look.
+    if let Err(why) = super::lane_take(ctx, &[pr]) {
+        let out = Outcome::Refused { pr, reasons: vec![why], head: String::new() };
+        return Ok((out, c.dropped.iter().map(|(n, _)| *n).collect()));
+    }
+    let v = match evaluate(ctx.forge, pr) {
+        Ok(v) => v,
+        Err(e) => {
+            super::lane_release(ctx, "failed");
+            return Err(format!("rollup #{pr} was opened, but it cannot be read ({e}); run `delphi merge {pr}` later"));
+        }
+    };
     let out = merge(ctx, env, v, Some(&approval));
     super::note(ctx, &out);
+    super::lane_release(ctx, out.word());
     Ok((out, c.dropped.iter().map(|(n, _)| *n).collect()))
 }
 
@@ -297,6 +310,8 @@ pub const REQUIRED_CHECK: &str = "ci-gate";
 fn wait_green(ctx: &Ctx, n: u64, head: &str) -> Result<Verdict, Vec<String>> {
     let start = ctx.refresh.map(|r| r.clock.now_secs()).unwrap_or(0);
     loop {
+        // Taken again after a wait, before the look (spec 135 §19.3 item 2).
+        super::lane_resume(ctx).map_err(|why| vec![why])?;
         let v = evaluate(ctx.forge, n).map_err(|e| vec![e.to_string()])?;
         if v.pr.head_sha != head {
             return Err(vec![format!("{REFUSED}the rollup's head moved to `{}`, a commit this run did not make; do not push to a rollup", short(&v.pr.head_sha))]);
@@ -305,7 +320,10 @@ fn wait_green(ctx: &Ctx, n: u64, head: &str) -> Result<Verdict, Vec<String>> {
             return Ok(v);
         }
         match ctx.refresh {
-            Some(r) if r.wait.is_some_and(|w| r.clock.now_secs().saturating_sub(start) < w.as_secs()) => r.clock.sleep(r.poll),
+            Some(r) if r.wait.is_some_and(|w| r.clock.now_secs().saturating_sub(start) < w.as_secs()) => {
+                super::lane_pause(ctx);
+                r.clock.sleep(r.poll)
+            }
             _ => return Err(vec![format!("{NOT_FINISHED}; run `delphi merge {n}` once they are green (nothing was merged)")]),
         }
     }
@@ -313,7 +331,31 @@ fn wait_green(ctx: &Ctx, n: u64, head: &str) -> Result<Verdict, Vec<String>> {
 
 /// One `approved` row per constituent (its own approval, spec and head, `carried_into` the rollup), the merge of exactly the rollup
 /// head, the `merged` rows, the check of each constituent's state (OD-17) and cleanup.
+/// Always inside the merge lane (spec 135 §19.3): a caller that holds it already only counts the take; `--auto --batch` takes it
+/// here, per rollup.
 pub(super) fn record_and_merge(ctx: &mut Ctx, env: Env, r: &Recognised, n: u64, head: &str, approval: &Approval) -> Outcome {
+    let fresh = match super::lane_take_fresh(ctx, &[n]) {
+        Ok(f) => f,
+        Err(why) => return Outcome::Refused { pr: n, reasons: vec![why], head: head.to_string() },
+    };
+    // Acquired here, so the judgement the caller made (`--auto --batch` judges at its poll) was outside the lane, and another
+    // merge may have moved the base since: judge it again under the lane before anything is written.
+    if fresh {
+        let again = match judge(ctx, r, n, head, approval) {
+            Judged::Green => None,
+            Judged::Red(reasons) | Judged::Refused(reasons) => Some(Outcome::Refused { pr: n, reasons, head: head.to_string() }),
+        };
+        if let Some(out) = again {
+            super::lane_release(ctx, out.word());
+            return out;
+        }
+    }
+    let out = record_and_merge_held(ctx, env, r, n, head, approval);
+    super::lane_release(ctx, out.word());
+    out
+}
+
+fn record_and_merge_held(ctx: &mut Ctx, env: Env, r: &Recognised, n: u64, head: &str, approval: &Approval) -> Outcome {
     let now = (ctx.now)();
     let row = |p: &Verdict, kind: &str| {
         let mut row = p.record(approval.att.clone(), ctx.session.clone(), now.clone()).to_json(kind);

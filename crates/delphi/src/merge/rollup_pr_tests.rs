@@ -38,7 +38,7 @@ pub(super) fn world() -> (Fixture, FakeForge, String, String) {
 pub(super) fn with_ctx<R>(f: &Fixture, forge: &FakeForge, quote: Option<&str>, body: impl FnOnce(&mut Ctx) -> R) -> R {
     let (ledger, errors, runner, tidy) = (Ledger::at(f.home.path()), Errors::at(f.home.path()), Runner::new(&f.work), super::cleanup::Git::at(&f.work, f.home.path()));
     let mut term = FakeTerminal::new(false, &[]);
-    let mut ctx = Ctx { forge, ledger: &ledger, errors: &errors, term: &mut term, quote: quote.map(String::from), dry_run: false, git: Some(&tidy), session: None, settle: Duration::ZERO, now: || "2026-11-22T00:00:00Z".to_string(), refresh: None, claims: None, rollup: Some(Env { git: &runner, home: f.home.path() }) };
+    let mut ctx = Ctx { forge, ledger: &ledger, errors: &errors, term: &mut term, quote: quote.map(String::from), dry_run: false, git: Some(&tidy), session: None, settle: Duration::ZERO, now: || "2026-11-22T00:00:00Z".to_string(), refresh: None, claims: None, rollup: Some(Env { git: &runner, home: f.home.path() }), lane: None };
     body(&mut ctx)
 }
 
@@ -260,4 +260,38 @@ fn a_rollup_behind_a_base_that_moved_merges_and_one_that_conflicts_is_stale() {
     let why = refusal(&f, &forge);
     assert!(why[0].starts_with(STALE) && why[0].contains("conflicts with `main`"), "{why:?}");
     assert!(forge.st.borrow().merged.is_empty());
+}
+
+/// Spec 135 §19.3 (the red-team read of A5-L1): a rollup judged outside the lane (as `--auto --batch` judges at its poll) is
+/// judged again once the merge takes the lane, so a constituent that moved meanwhile stops it.
+#[test]
+fn a_rollup_judged_outside_the_lane_is_judged_again_under_it() {
+    use super::auto::SystemClock;
+    use super::lane::Lane;
+    use super::record::Attestation;
+    use super::rollup_pr::{judge, recognise, record_and_merge, Approval, Judged};
+    let (f, forge, _, _) = world();
+    opened(&f, &forge);
+    checks(&forge, "pass");
+    let (r, head, approval) = with_ctx(&f, &forge, None, |ctx| {
+        let v = super::check::evaluate(ctx.forge, ROLLUP).unwrap();
+        let r = recognise(ctx.forge, ctx.rollup.unwrap(), &v).unwrap();
+        let approval = Approval { att: Attestation::ChatQuote("batch #1 and #2".into()), pairs: r.manifest.prs.iter().map(|p| (p.0, p.1.clone())).collect() };
+        assert_eq!(judge(ctx, &r, ROLLUP, &v.pr.head_sha, &approval), Judged::Green);
+        (r, v.pr.head_sha, approval)
+    });
+    // Between that judgement and the merge, #2's head moves.
+    forge.edit(2, |p| p.head_sha = "0123456789moved".into());
+    let t = tempfile::tempdir().unwrap();
+    let lane = Lane::new(t.path().to_path_buf(), "build/auto".into(), String::new(), "auto", Duration::ZERO, &SystemClock);
+    let (ledger, errors, runner, tidy) = (Ledger::at(f.home.path()), Errors::at(f.home.path()), Runner::new(&f.work), super::cleanup::Git::at(&f.work, f.home.path()));
+    let mut term = FakeTerminal::new(false, &[]);
+    let mut ctx = Ctx { forge: &forge, ledger: &ledger, errors: &errors, term: &mut term, quote: None, dry_run: false, git: Some(&tidy), session: None, settle: Duration::ZERO, now: || "2026-11-22T00:00:00Z".to_string(), refresh: None, claims: None, rollup: Some(Env { git: &runner, home: f.home.path() }), lane: Some(&lane) };
+    let env = ctx.rollup.unwrap();
+    let out = record_and_merge(&mut ctx, env, &r, ROLLUP, &head, &approval);
+    let Outcome::Refused { reasons, .. } = &out else { panic!("{out:?}") };
+    assert!(reasons.iter().any(|x| x.starts_with(STALE) && x.contains("#2")), "{reasons:?}");
+    assert!(forge.st.borrow().merged.is_empty(), "nothing merged");
+    assert!(Ledger::at(f.home.path()).read().iter().all(|r| r["kind"] != "approved"), "nothing recorded");
+    assert!(lane.lines().last().is_some_and(|l| l == &format!("done merge #{ROLLUP}: refused")), "{:?}", lane.lines());
 }

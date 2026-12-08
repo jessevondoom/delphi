@@ -24,9 +24,15 @@
     },
     "lane": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["state"],
       "properties": {
-        "state": { "enum": ["not-built", "free", "held", "held-no-record", "stale"], "description": "The merge lane of section 19.3; `not-built` until slice A5-L1 is built." }
+        "state": { "enum": ["free", "held", "held-no-record", "stale", "unreadable", "unknown"], "description": "The merge lane of section 19.3: free; held (by a live record); held-no-record (the lock is held and its record is missing or names a process that is not running: never broken); stale (the lock is free and a record of a dead holder remains: the next merge replaces it); unreadable (the record cannot be parsed); unknown (the lane could not be read)." },
+        "by": { "type": "string", "pattern": "^[A-Za-z0-9._/-]{1,80}$", "description": "The holder (agent text): left out when it fails its pattern, and the line is counted in `dropped`." },
+        "pid": { "type": "integer" },
+        "prs": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+        "since": { "type": "string" },
+        "mode": { "enum": ["pr", "all", "auto", "slices"] }
       }
     },
     "heavy": {

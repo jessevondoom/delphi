@@ -18,6 +18,7 @@ pub mod errors;
 pub mod fix;
 pub mod forge;
 pub mod gates;
+pub mod lane;
 pub mod record;
 pub mod refresh;
 pub mod rollup;
@@ -92,6 +93,18 @@ impl Outcome {
             Outcome::Refreshed { pr, head, waited: true } => format!("#{pr}: it conflicted with its base, so it was refreshed (new head {}), but its checks did not finish within the wait; run `delphi merge {pr}` again once they are green", short(head)),
         }
     }
+    /// One word for the merge lane's `done merge #N: <word>` line (spec 135 §19.3 item 7).
+    pub fn word(&self) -> &'static str {
+        match self {
+            Outcome::Merged { .. } => "merged",
+            Outcome::DryRun { .. } => "dry run",
+            Outcome::Refused { .. } => "refused",
+            Outcome::NeedsHuman { .. } => "left for a human",
+            Outcome::Declined { .. } => "declined",
+            Outcome::Failed { .. } => "failed",
+            Outcome::Refreshed { .. } => "refreshed",
+        }
+    }
 }
 
 fn short(sha: &str) -> &str {
@@ -118,6 +131,44 @@ pub struct Ctx<'a> {
     pub claims: Option<Claims<'a>>,
     /// Where a rollup is rebuilt to recognise it (spec 094 §13.3); `None` refuses every rollup.
     pub rollup: Option<rollup_pr::Env<'a>>,
+    /// The machine-wide merge lane (spec 135 §19.3), taken per pull request; `None` takes none (tests of other things). It is
+    /// coordination only: it never stands in for the approval, which is checked exactly as without it (§19.6).
+    pub lane: Option<&'a lane::Lane<'a>>,
+}
+
+/// Take the merge lane for `prs` (spec 135 §19.3); a dry run takes none. `Err` is the refusal, naming the holder.
+pub(super) fn lane_take(ctx: &Ctx, prs: &[u64]) -> Result<(), String> {
+    lane_take_fresh(ctx, prs).map(|_| ())
+}
+
+/// `lane_take`, saying whether the lane was acquired by this take (`true`), not only counted under a caller that holds it.
+pub(super) fn lane_take_fresh(ctx: &Ctx, prs: &[u64]) -> Result<bool, String> {
+    match ctx.lane {
+        Some(l) if !ctx.dry_run => l.take_fresh(prs),
+        _ => Ok(false),
+    }
+}
+
+/// Release one take of the lane; the outermost says `done merge #N: <how>`.
+pub(super) fn lane_release(ctx: &Ctx, how: &str) {
+    if let Some(l) = ctx.lane.filter(|_| !ctx.dry_run) {
+        l.release(how);
+    }
+}
+
+/// Let go of the lane while waiting for CI (§19.3 item 2).
+pub(super) fn lane_pause(ctx: &Ctx) {
+    if let Some(l) = ctx.lane {
+        l.pause();
+    }
+}
+
+/// Take the lane again after a wait, before the next derivation.
+pub(super) fn lane_resume(ctx: &Ctx) -> Result<(), String> {
+    match ctx.lane {
+        Some(l) => l.resume(),
+        None => Ok(()),
+    }
 }
 
 /// The slice claims a merge reads and releases (spec 135 §4, F0b): `home` holds `forge/claims.json`, `repo` is this
@@ -173,8 +224,15 @@ fn verdict(ctx: &Ctx, n: u64) -> Result<Verdict, ForgeError> {
 /// Merge pull request `n`. `batch` is the approval already obtained for a whole `--all` run; without it, this asks. Whatever
 /// the outcome, a problem somebody must act on is written to the error log, and a merge resolves the entries open for it.
 pub fn merge_one(ctx: &mut Ctx, n: u64, batch: Option<&Attestation>) -> Outcome {
+    // The lane is held from the final derivation through the merge and its cleanup (spec 135 §19.3). A held lane refuses this
+    // pull request and nothing else: it is not a problem with the pull request, so the error log is left alone, and `--auto`
+    // tries it again at its next poll.
+    if let Err(why) = lane_take(ctx, &[n]) {
+        return Outcome::Refused { pr: n, reasons: vec![why], head: String::new() };
+    }
     let out = decide_one(ctx, n, batch);
     note(ctx, &out);
+    lane_release(ctx, out.word());
     out
 }
 
@@ -269,8 +327,19 @@ fn decide_one(ctx: &mut Ctx, n: u64, batch: Option<&Attestation>) -> Outcome {
     finish(ctx, &v, rec)
 }
 
-/// Write the record, merge exactly the head that was derived, and leave the evidence.
+/// Write the record, merge exactly the head that was derived, and leave the evidence. Always inside the merge lane: a caller that
+/// holds it already (every one today) only counts the take.
 fn finish(ctx: &mut Ctx, v: &Verdict, rec: Record) -> Outcome {
+    let n = v.pr.number;
+    if let Err(why) = lane_take(ctx, &[n]) {
+        return Outcome::Refused { pr: n, reasons: vec![why], head: v.pr.head_sha.clone() };
+    }
+    let out = finish_held(ctx, v, rec);
+    lane_release(ctx, out.word());
+    out
+}
+
+fn finish_held(ctx: &mut Ctx, v: &Verdict, rec: Record) -> Outcome {
     let n = v.pr.number;
     // A head this run made by a refresh carries the approval given for the head it replaced (OD-8); the ledger says which.
     let carried_from = ctx.refresh.and_then(|r| r.made.borrow().get(&v.pr.head_sha).cloned());
@@ -467,6 +536,9 @@ struct Parsed {
     batch: Option<usize>,
     /// `--no-batch` (§19): two or more pull requests merge one at a time, as before batching became the default.
     no_batch: bool,
+    /// `--lane-wait` (spec 135 §19.3): how long to wait for the machine's merge lane before refusing.
+    lane_wait: Duration,
+    lane_wait_given: bool,
 }
 
 /// `--batch` (the default size) or `--batch=N`, N from 2 to the ceiling (§13.9).
@@ -496,6 +568,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
     let mut base = None;
     let mut batch = None;
     let mut no_batch = false;
+    let (mut lane_wait, mut lane_wait_given) = (lane::DEFAULT_WAIT, false);
     let mut words: Vec<&str> = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -538,6 +611,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
                 (wait, wait_given) = (Some(d), true);
             }
             "--no-wait" => (wait, wait_given) = (None, true),
+            "--lane-wait" => (lane_wait, lane_wait_given) = (lane::parse_wait(it.next().ok_or("--lane-wait needs a duration (0, 90s, 3m)")?)?, true),
             "--base" => base = Some(it.next().cloned().ok_or("--base needs a branch name")?),
             "--merged" => merged = true,
             "--yes" => yes = true,
@@ -574,6 +648,9 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
     if wait_given && !matches!(sub, Sub::Merge(_) | Sub::All) {
         return Err("--wait and --no-wait belong to `delphi merge <PR>` and `--all` (a session never waits; it comes back at its next poll)".into());
     }
+    if lane_wait_given && !matches!(sub, Sub::Merge(_) | Sub::All) {
+        return Err("--lane-wait belongs to `delphi merge <PR>` and `--all` (a session never waits for the lane; it comes back at its next poll)".into());
+    }
     if base.is_some() && sub != Sub::RepairBase {
         return Err("--base belongs to `delphi merge repair-base`".into());
     }
@@ -593,7 +670,7 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
         caps.batch = batch;
         caps.validate()?;
     }
-    Ok(Parsed { sub, home, quote, dry_run, open, json, pr, done, needs_human, merged, yes, caps, caps_given, wait, wait_given, base, batch, no_batch })
+    Ok(Parsed { sub, home, quote, dry_run, open, json, pr, done, needs_human, merged, yes, caps, caps_given, wait, wait_given, base, batch, no_batch, lane_wait, lane_wait_given })
 }
 
 pub fn cli(args: &[String]) -> i32 {
@@ -808,7 +885,8 @@ fn batch_cmd(p: &Parsed, forge: &Gh, numbers: &[u64], from_all: bool, max: usize
         let refresh = wait::Refreshing { refresher: &refresher, clock: &auto::SystemClock, wait: p.wait, poll: Duration::from_secs(30), made: &made };
         let here = claims_here(&home);
         let claims = here.as_ref().map(|(h, r)| Claims { home: h, repo: r, now: unix_now });
-        let mut ctx = Ctx { forge, ledger: &ledger, errors: &errors, term: &mut term, quote: p.quote.clone(), dry_run: false, git: Some(&git), session: None, settle: Duration::from_secs(3), now: delphi_core::time::now_rfc3339, refresh: Some(refresh), claims, rollup: Some(rollup_pr::Env { git: &runner, home: &home }) };
+        let lane = lane_here(if from_all { "all" } else { "pr" }, p.lane_wait, &auto::SystemClock);
+        let mut ctx = Ctx { forge, ledger: &ledger, errors: &errors, term: &mut term, quote: p.quote.clone(), dry_run: false, git: Some(&git), session: None, settle: Duration::from_secs(3), now: delphi_core::time::now_rfc3339, refresh: Some(refresh), claims, rollup: Some(rollup_pr::Env { git: &runner, home: &home }), lane: Some(&lane) };
         let (code, dropped) = match rollup_pr::batch_chosen(&mut ctx, &choice, from_all, &id) {
             Ok((out, dropped)) => {
                 println!("{}", out.line());
@@ -875,6 +953,18 @@ fn repair_cmd(p: &Parsed, forge: &Gh) -> i32 {
     0
 }
 
+/// The merge lane for a command run here (spec 135 §19.3): in the machine directory, never moved by `--home`; its holder is the
+/// branch checked out here, else the session's process; its repository the common git directory.
+fn lane_here<'c>(mode: &'static str, wait: Duration, clock: &'c dyn auto::Clock) -> lane::Lane<'c> {
+    let facts = std::env::current_dir().ok().and_then(|d| crate::slice_claims::git_facts(&d).ok());
+    let branch = facts.as_ref().and_then(|f| f.branch.clone());
+    let by = crate::forge_heavy::holder(None, branch.as_deref(), &crate::forge_heavy::RealMachine).unwrap_or_else(|_| format!("pid-{}", std::process::id()));
+    let repo = facts.map(|f| f.common.display().to_string()).unwrap_or_default();
+    let mut l = lane::Lane::new(crate::machine::machine_dir(), by, repo, mode, wait, clock);
+    l.echo = true;
+    l
+}
+
 /// Set by Ctrl-C (SIGINT) or SIGTERM; read by the session loop.
 static INTERRUPTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -930,7 +1020,9 @@ fn auto_cmd(p: &Parsed, forge: &Gh) -> i32 {
     // `--batch` (S22): rollups are built in this repository, under the same session approval.
     let runner = refresh::Runner::new(&refresher.git.repo);
     let rollup = p.caps.batch.map(|_| rollup_pr::Env { git: &runner, home: &home });
-    let mut ctx = Ctx { forge, ledger: &ledger, errors: &error_log, term: &mut term, quote: None, dry_run: false, git: Some(&git), session: None, settle: Duration::from_secs(3), now: delphi_core::time::now_rfc3339, refresh: Some(refresh), claims, rollup };
+    // A held lane is not an error in a session: that pull request is tried again at the next poll (spec 135 §19.3 item 3).
+    let lane = lane_here("auto", Duration::ZERO, &auto::SystemClock);
+    let mut ctx = Ctx { forge, ledger: &ledger, errors: &error_log, term: &mut term, quote: None, dry_run: false, git: Some(&git), session: None, settle: Duration::from_secs(3), now: delphi_core::time::now_rfc3339, refresh: Some(refresh), claims, rollup, lane: Some(&lane) };
     let stop = || INTERRUPTED.load(std::sync::atomic::Ordering::SeqCst) || stop_file.exists();
     let check = base::InRepo { git: refresh::Runner::new(&refresher.git.repo), home: &home };
     let summary = auto::run_checked(&mut ctx, &p.caps, &att, &auto::SystemClock, &stop, &mut |l| println!("{l}"), Some(&check));
@@ -983,7 +1075,9 @@ fn run_merges(p: &Parsed, forge: &Gh, numbers: Vec<u64>, batch: bool) -> i32 {
     let refresh = wait::Refreshing { refresher: &refresher, clock: &auto::SystemClock, wait: p.wait, poll: Duration::from_secs(30), made: &made };
     let here = claims_here(&home);
     let claims = here.as_ref().map(|(h, r)| Claims { home: h, repo: r, now: unix_now });
-    let mut ctx = Ctx { forge, ledger: &ledger, errors: &error_log, term: &mut term, quote: p.quote.clone(), dry_run: p.dry_run, git: Some(&git), session: None, settle: Duration::from_secs(3), now: delphi_core::time::now_rfc3339, refresh: Some(refresh), claims, rollup: None };
+    // A dry run takes no lane (`lane_take`).
+    let lane = lane_here(if batch { "all" } else { "pr" }, p.lane_wait, &auto::SystemClock);
+    let mut ctx = Ctx { forge, ledger: &ledger, errors: &error_log, term: &mut term, quote: p.quote.clone(), dry_run: p.dry_run, git: Some(&git), session: None, settle: Duration::from_secs(3), now: delphi_core::time::now_rfc3339, refresh: Some(refresh), claims, rollup: None, lane: Some(&lane) };
     // `<PR>` asks for each pull request itself; --all holds one approval for the batch, and a drifted base stops it (§11.3.4).
     let check = base::InRepo { git: refresh::Runner::new(&refresher.git.repo), home: &home };
     let checked = merge_checked(&mut ctx, &numbers, batch_att.as_ref(), &check, batch);

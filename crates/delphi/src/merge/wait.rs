@@ -92,12 +92,18 @@ enum Waited {
     TimedOut,
     Moved(String),
     Error(String),
+    /// The merge lane, let go during the wait, could not be taken again (spec 135 §19.3).
+    Lane(String),
 }
 
-/// Wait for the checks on `head`, at most `limit`.
+/// Wait for the checks on `head`, at most `limit`. The merge lane is let go while it sleeps and taken again before each look, so a
+/// wait for CI never holds it (spec 135 §19.3 item 2).
 fn wait_for(ctx: &Ctx, r: &Refreshing, n: u64, head: &str, limit: Duration) -> Waited {
     let start = r.clock.now_secs();
     loop {
+        if let Err(why) = super::lane_resume(ctx) {
+            return Waited::Lane(why);
+        }
         let v = match evaluate(ctx.forge, n) {
             Ok(v) => v,
             Err(e) => return Waited::Error(e.to_string()),
@@ -119,6 +125,7 @@ fn wait_for(ctx: &Ctx, r: &Refreshing, n: u64, head: &str, limit: Duration) -> W
         if r.clock.now_secs().saturating_sub(start) >= limit.as_secs() {
             return Waited::TimedOut;
         }
+        super::lane_pause(ctx);
         r.clock.sleep(r.poll);
     }
 }
@@ -158,6 +165,7 @@ pub(super) fn refresh_and_merge(ctx: &mut Ctx, r: Refreshing, first: Verdict, at
                 return Outcome::Refused { pr: n, reasons: vec![why], head };
             }
             Waited::Error(e) => return Outcome::Failed { pr: n, detail: e, head: report.new_head },
+            Waited::Lane(why) => return Outcome::Refused { pr: n, reasons: vec![why], head: report.new_head },
         }
     }
 }

@@ -84,6 +84,38 @@ fn claim_row(c: &slice_claims::Claim) -> Option<(String, Value)> {
     Some((line, json!({"spec": num, "slice": c.slice, "by": c.by, "branch": c.branch, "expires": c.expires})))
 }
 
+/// The merge lane (§19.5 item 3) as a line and a JSON object. The holder's fields print only when they pass their patterns; a
+/// record whose holder fails is counted in `dropped` and shown without its name.
+fn lane_row(machine_dir: &Path, m: &dyn Machine, dropped: &mut usize) -> (String, Value) {
+    use crate::merge::lane::{self, State};
+    let state = match lane::look(machine_dir, &|p, s| m.alive(p, s)) {
+        Ok(s) => s,
+        Err(e) => return (format!("merge lane: could not be read ({})", e), json!({"state": "unknown"})),
+    };
+    let rec = match &state {
+        State::Held(r) | State::Stale(r) => Some(r),
+        _ => None,
+    };
+    let ok = rec.is_none_or(|r| forge_heavy::valid_holder(&r.by));
+    if !ok {
+        *dropped += 1;
+    }
+    let tag = rec.filter(|_| ok).map(|r| format!(" {}", tag(&r.by))).unwrap_or_default();
+    let mut v = json!({"state": state.key()});
+    if let Some(r) = rec {
+        v["pid"] = json!(r.pid);
+        v["prs"] = json!(r.prs);
+        v["since"] = json!(r.since_shown());
+        if ok {
+            v["by"] = json!(r.by);
+        }
+        if lane::MODES.contains(&r.mode.as_str()) {
+            v["mode"] = json!(r.mode);
+        }
+    }
+    (format!("merge lane: {}{}", state.words(), tag), v)
+}
+
 /// `forge status`. Exit 0 always, unless a file is malformed (4, naming it).
 pub fn status(r: &Req, m: &dyn Machine) -> Out {
     let at = delphi_core::time::format_unix_millis(r.now, 0);
@@ -112,13 +144,14 @@ pub fn status(r: &Req, m: &dyn Machine) -> Out {
     };
     let heavy_rows: Vec<(String, Value)> = heavy.iter().filter_map(|e| keep(heavy_row(e, r.now))).collect();
     let claim_rows: Vec<(String, Value)> = claims.iter().filter_map(|c| keep(claim_row(c))).collect();
+    let (lane_line, lane_json) = lane_row(r.machine_dir, m, &mut dropped);
     let err: String = cleared.iter().map(|c| format!("{}\n", c)).collect();
     if r.json {
         let l = |i: usize| load.map(|l| json!((l[i] * 100.0).round() / 100.0)).unwrap_or(Value::Null);
         let doc = json!({
             "at": at,
             "load": {"one": l(0), "five": l(1), "fifteen": l(2), "cores": r.cores, "verdict": v, "start_load": t.start, "pause_load": t.pause},
-            "lane": {"state": "not-built"},
+            "lane": lane_json,
             "heavy": heavy_rows.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>(),
             "claims": {"local": claim_rows.iter().map(|(_, v)| v.clone()).collect::<Vec<_>>(), "remote": [], "remote_read_at": null},
             "notes": [],
@@ -131,7 +164,7 @@ pub fn status(r: &Req, m: &dyn Machine) -> Out {
         Some([a, b, c]) => out.push_str(&format!("load {:.2} {:.2} {:.2} (1, 5, 15 min) on {} cores: {} (new heavy work starts under {}; pause between steps over {})\n", a, b, c, r.cores, verdict_words(v), t.start, t.pause)),
         None => out.push_str(&format!("load: {} on {} cores\n", verdict_words(v), r.cores)),
     }
-    out.push_str("merge lane: not built yet (spec 135 A5-L1); one delphi merge at a time is still kept by announcing it\n");
+    out.push_str(&format!("{}\n", lane_line));
     if !heavy_rows.is_empty() {
         out.push_str("heavy work (delphi forge heavy):\n");
         for (line, _) in &heavy_rows {
