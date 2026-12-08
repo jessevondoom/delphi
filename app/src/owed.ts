@@ -77,6 +77,10 @@ export const opensHere = (r: OwedRow): boolean => (r.kind === 'decision' || r.ki
 /** Whether a row is a source card (spec 138b K1), opened on its own card rather than the decision card: the daemon's fixed label. */
 export const isSourceRow = (r: OwedRow): boolean => r.kind === 'decision' && r.label === 'decision: source';
 
+/** Whether a row is a `fetch_request` card (spec 138b K2), opened on its own card: the decision card cannot approve it (the daemon's
+ * `decision.resolve` declines only), and approving is ticking items, which only the fetch card draws. The daemon's fixed label. */
+export const isFetchRow = (r: OwedRow): boolean => r.kind === 'decision' && r.label === 'decision: fetch_request';
+
 /** A key's name as the daemon makes it: `app-` and six hex digits. */
 const KEY_NAME = /^app-[0-9a-f]{6}$/;
 

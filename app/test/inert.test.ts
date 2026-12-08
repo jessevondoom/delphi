@@ -7,13 +7,13 @@ import { test } from 'node:test';
 import { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { fixtureBridge, fixtureDaemons, fixtureInfo, inertBridge, type Bridge } from '../src/bridge.ts';
-import { CLAIM_TEXT_MAX, CLAIMS_PAGE_MAX, cardsOf as cardList, claimsOf, claimsRefusedOf, decisionOf, refusedOf, sourceCardsOf, sourceRefusedOf, webLink } from '../src/card.ts';
+import { CLAIM_TEXT_MAX, CLAIMS_PAGE_MAX, cardsOf as cardList, claimsOf, claimsRefusedOf, decisionOf, fetchRefusedOf, fetchRequestsOf, refusedOf, sourceCardsOf, sourceRefusedOf, webLink } from '../src/card.ts';
 import { addressShown, escapeDeep, escapeHidden, hostShown, rawOf, visible } from '../src/inert.ts';
 import { waitingWords } from '../src/rows.ts';
 import { Rich } from '../src/Rich.tsx';
 import { UpdateBanner } from '../src/UpdateBanner.tsx';
 import { Activity } from '../src/screens/Activity.tsx';
-import { CardBody, SourceCardBody, SourceClaimsBody } from '../src/screens/Card.tsx';
+import { CardBody, FetchRequestBody, SourceCardBody, SourceClaimsBody } from '../src/screens/Card.tsx';
 import { Council, CouncilFollow, CouncilStart } from '../src/screens/Council.tsx';
 import { DecisionBody, DecisionCard, DecisionFrame } from '../src/screens/Decision.tsx';
 import { HandoffBody, HandoffList, Handoffs } from '../src/screens/Handoff.tsx';
@@ -220,6 +220,67 @@ test('spec 138b AC-22 the source card (K1) draws the fixture inert: a hostile ho
   for (const outcome of [posing, sourceRefusedOf(new Error(`${HOSTILE}: the bridge refused it and asked the daemon nothing`))]) {
     const refused = draw(createElement(SourceCardBody, { ...props, outcome, sent: { choice: 'reject', kind: null } }));
     assertInert(refused, 'source card, refused', false);
+    assert.ok(!refused.includes('Your answer, as this app sent it'), 'no confirmation of an answer the daemon did not take');
+  }
+});
+
+test('spec 138b AC-22 the fetch card (K2) draws the fixture inert: hostile addresses are refused whole, look-alikes are marked, queries stay text', () => {
+  const url = (index: number, over: Record<string, unknown> = {}) => ({ index, type: 'url', url: 'https://pub.example/a', host: 'pub.example', host_unicode: 'pub.example', registrable: 'pub.example', marks: [], ...over });
+  const one = (items: unknown[]) => ({ id: 'raised:rd_002', mission_id: 'm-1', topic_id: HOSTILE, payload_blake3: H, raised_at: 1, title: HOSTILE, summary: HOSTILE, items });
+  const drawn = (items: unknown[]) => fetchRequestsOf({ cards: [], fetch_requests: [one(items)] });
+  // Not drawable, so not drawn and not answerable: the fixture as an address, a raw look-alike host, userinfo that poses as a host,
+  // a bidirectional mark, a control character, http, a port, eleven items, a host the address does not name.
+  const hostile: [string, unknown[]][] = [
+    ['the fixture as the address', [url(0, { url: HOSTILE })]],
+    ['the look-alike URL raw', [url(0, { url: LOOK_ALIKE_URL, host: 'gіthub.com', registrable: 'gіthub.com' })]],
+    ['userinfo posing as the host', [url(0, { url: 'https://pub.example@evil.example/a', host: 'evil.example', registrable: 'evil.example' })]],
+    ['userinfo with a password', [url(0, { url: 'https://pub.example:x@pub.example/a' })]],
+    ['a bidirectional mark', [url(0, { url: 'https://pub.example/‮gnp.exe' })]],
+    ['a control character', [url(0, { url: 'https://pub.example/a\u0007' })]],
+    ['markup in the address', [url(0, { url: 'https://pub.example/<script>x</script>' })]],
+    ['http', [url(0, { url: 'http://pub.example/a' })]],
+    ['javascript', [url(0, { url: 'javascript:invoke("answer")' })]],
+    ['a port', [url(0, { url: 'https://pub.example:444/a' })]],
+    ['eleven items', Array.from({ length: 11 }, (_, i) => url(i))],
+    ['a host the address does not name', [url(0, { host: 'trusted.gov', registrable: 'trusted.gov' })]],
+    ['the fixture as the host', [url(0, { host: HOSTILE })]],
+    ['the fixture as the registrable domain', [url(0, { registrable: HOSTILE })]],
+    ['the fixture as a mark', [url(0, { marks: [HOSTILE] })]],
+    ['a query longer than any drawn whole', [{ index: 0, type: 'query', query: 'x'.repeat(1001), provider: 'brave' }]],
+  ];
+  for (const [what, items] of hostile) assert.deepEqual(drawn(items), [], what);
+  // Drawable: a round-tripping look-alike (its Unicode form marked, code point by code point), a fake "Unicode form" for a plain host
+  // (not drawn), and a query and a provider that carry the whole fixture (drawn whole, as text, every hidden character a mark).
+  const lookAlike = new URL('http://gіthub．com/').hostname;
+  const card = drawn([
+    url(0, { url: `https://${lookAlike}/delphi`, host: lookAlike, host_unicode: 'gіthub．com', registrable: lookAlike }),
+    url(1, { host_unicode: `github.com ${HOSTILE}` }),
+    { index: 2, type: 'query', query: `"${HOSTILE}" site:pub.example`, provider: 'brave' },
+  ])[0]!;
+  assert.ok(card, 'the card is drawn');
+  const props = { card, can: 'answer' as const, outcome: null, sent: null, ticked: [] as number[], armed: true, onTick: () => {}, onAnswer: () => {} };
+  const html = draw(createElement(FetchRequestBody, props));
+  assertInert(html, 'fetch card', false);
+  assert.match(html, /data-code="U\+0456"/, 'the look-alike letter is marked');
+  assert.match(html, /data-code="U\+FF0E"/, 'the look-alike dot is marked');
+  assert.ok(!html.includes('github.com '), 'a spoofed Unicode form is not drawn');
+  assert.ok(!html.includes('Reorder a') || html.includes('esc-mark'), 'hidden characters in the query are marks');
+  assert.equal(html.split('Reorder').length, 2, 'the title, the summary and the topic are not drawn; the query is, whole');
+  assert.ok(html.includes('brave'), 'the provider is drawn as data');
+  // A provider that is not a name of the daemon's form (markup, a hidden character) makes the card undrawable.
+  assert.deepEqual(drawn([{ index: 0, type: 'query', query: 'x', provider: 'brave\u202e<img src=x onerror="invoke(1)">' }]), []);
+  // K3: a web address to a host the operator rejected since the card was raised is drawn with the "rejected source" mark, and a
+  // list that could not be read is said in the footer.
+  const rejected = draw(createElement(FetchRequestBody, { ...props, blocked: { kind: 'read' as const, hosts: new Set(['pub.example']), subdomains: true, dropped: 0 } }));
+  assert.match(rejected, /data-rejected="pub\.example"/);
+  assert.ok(!draw(createElement(FetchRequestBody, props)).includes('data-rejected'), 'nothing is marked without the list');
+  assert.match(draw(createElement(FetchRequestBody, { ...props, blocked: { kind: 'failed' as const } })), /could not be read, so no link here is marked/);
+  // A refusal carrying the fixture draws the app's words, and one that only contains the daemon's words is not taken for them.
+  for (const e of [`${HOSTILE} a research run is going; answer this card again when it ends`, `${HOSTILE}: the bridge refused it and asked the daemon nothing`, `the daemon refused (-32000): ${HOSTILE}`]) {
+    const outcome = fetchRefusedOf(new Error(e));
+    assert.notEqual(outcome.kind, 'busy');
+    const refused = draw(createElement(FetchRequestBody, { ...props, ticked: [0], outcome, sent: { choice: 'approve', selected: [0] } }));
+    assertInert(refused, 'fetch card, refused', false);
     assert.ok(!refused.includes('Your answer, as this app sent it'), 'no confirmation of an answer the daemon did not take');
   }
 });

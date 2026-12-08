@@ -2,7 +2,7 @@
 // made into rows. Pure: state in, rows out. Every string here came from the daemon or an agent, never from the operator: it is
 // shown as text and never sent anywhere. What a Stop sends is built from a task id the daemon made and nothing else. The composer's
 // part (slice D2) is the one exception: a turn's prompt is what the operator typed, sent as typed, to a role the daemon listed.
-import { grantCommand, sourceCardsOf } from './card.ts';
+import { fetchRequestsOf, grantCommand, sourceCardsOf } from './card.ts';
 import type { DaemonList } from './daemons.ts';
 import type { Conn, Envelope, OState, Tokens } from './types.ts';
 import { clock } from './view.ts';
@@ -43,6 +43,24 @@ export function cardsOf(list: unknown): CardRef[] {
  * checks it (`card.ts`, `sourceCardsOf`), so a card the view would refuse is not listed. */
 export type SourceRef = { id: string; host: string };
 export const sourceRefsOf = (reply: unknown): SourceRef[] => sourceCardsOf(reply).map((c) => ({ id: c.id, host: c.host }));
+
+/** An open `fetch_request` card as the Work view lists it (spec 138b K2): its id and how many items it holds, counted by this app;
+ * no item's text. From `sources.cards` as the card view checks it (`card.ts`, `fetchRequestsOf`). `items: null`: a card the daemon
+ * lists that this app cannot draw whole; it is listed, not hidden, and declined in the console (red-team read of #1076, P2). */
+export type FetchRef = { id: string; items: number | null };
+const RAISED = /^raised:[A-Za-z0-9_-]{1,64}$/;
+export function fetchRefsOf(reply: unknown): FetchRef[] {
+  const drawable = new Map(fetchRequestsOf(reply).map((c) => [c.id, c.items.length]));
+  const list = (reply as { fetch_requests?: unknown } | null)?.fetch_requests;
+  if (!Array.isArray(list)) return [];
+  const seen = new Set<string>();
+  return list.flatMap((x): FetchRef[] => {
+    const id = (x as { id?: unknown } | null)?.id;
+    if (typeof id !== 'string' || !RAISED.test(id) || seen.has(id)) return [];
+    seen.add(id);
+    return [{ id, items: drawable.get(id) ?? null }];
+  });
+}
 
 const sum = (t?: Partial<Tokens>): number => (t ? (t.input ?? 0) + (t.cache_read ?? 0) + (t.cache_write ?? 0) + (t.output ?? 0) + (t.thinking ?? 0) : 0);
 

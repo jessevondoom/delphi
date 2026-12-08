@@ -14,6 +14,8 @@ import {
   deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, type Ability, type Card, type Decision, type Outcome,
   SOURCE_CHOICES, SOURCE_COUNTS, SOURCE_LABEL, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceConfirm, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf,
   type SourceCard, type SourceChoice, type SourceKind, type SourceOutcome,
+  FETCH_CHOICES, FETCH_LABEL, FETCH_MARK_WORDS, FETCH_SUMMARY, FETCH_TYPE_WORDS, fetchAnswerArg, fetchConfirm, fetchNonceItem, fetchOutcomeOf, fetchRefusedOf,
+  fetchRequestListed, fetchRequestsOf, tickedOf, type FetchCard, type FetchChoice, type FetchOutcome,
   CLAIM_TEXT_MAX, CLAIMS_SHOWN_MAX, claimStatusWords, claimsOf, claimsRefusedOf, type ClaimsPage,
 } from '../card.ts';
 import type { BlockedList } from '../blocked.ts';
@@ -496,6 +498,214 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
         : card === null ? <div className="empty" role="status">Reading the card.</div>
         : card === 'gone' ? <div className="empty" role="status">This card is no longer waiting: it was answered.</div>
         : <SourceCardBody card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} kind={kind} armed={armed} stale={stale} onKind={setKind} onAnswer={sendSource} onShowClaims={bridge?.sourceClaims ? () => setClaims(true) : undefined} />}
+    </main>
+  );
+}
+
+// ── Spec 138b §2.4 K2: the `fetch_request` card. ─────────────────────────────────────────────────────────────────────────────────
+
+export type FetchBodyProps = {
+  card: FetchCard; can: Ability; keyName?: string | null;
+  outcome: FetchOutcome | null;
+  /** The answer this window sent, for the confirmation drawn by the app. */
+  sent: { choice: FetchChoice; selected: number[] } | null;
+  /** The items the operator ticked, by index; none at first (AC-15). */
+  ticked: number[];
+  armed: boolean;
+  /** The bridge would not issue the card's nonce: the daemon no longer holds it as drawn (answered, changed) or could not be read. */
+  stale?: boolean;
+  onTick: (index: number) => void;
+  onAnswer: (c: FetchChoice) => void;
+  /** The hosts the operator rejected (spec 138b K3): a web address to one is drawn with the "rejected source" mark. The daemon leaves
+   * rejected hosts off the card when it raises it; a host rejected since is marked here. */
+  blocked?: BlockedList;
+};
+
+/** The fetch card as drawn: pure, from its props. Every item is drawn whole and inert, as text (never a link), with what it is said in
+ * words; the summary, the labels and the confirmation are this app's words. */
+export function FetchRequestBody(p: FetchBodyProps) {
+  const { card } = p;
+  const ended = p.outcome?.kind === 'committed' || p.outcome?.kind === 'refused' || p.outcome?.kind === 'spent';
+  const can = p.outcome?.kind === 'old-daemon' ? 'old-daemon' : p.can;
+  const sending = p.outcome?.kind === 'sending';
+  const buttons = can === 'answer' && !ended;
+  const ticked = tickedOf(card, p.ticked);
+  const guard = { 'aria-disabled': !p.armed || sending ? true : undefined, 'data-guard': p.armed ? undefined : 'wait' } as const;
+  return (
+    <article className="card answer-card fetch-card tier-amber" aria-label="Pages asking to be fetched">
+      <section className="stack" aria-label="Where this list came from">
+        <div>{FETCH_SUMMARY}</div>
+        <div className="muted">Each item is shown in full, as it would be fetched or sent. Nothing here is a link.</div>
+      </section>
+      <ol className="fetch-items stack" aria-label="The items">
+        {card.items.map((it) => (
+          <li key={it.index} className="fetch-item stack">
+            <label className="tick">
+              <input type="checkbox" checked={ticked.includes(it.index)} disabled={!buttons || sending} onChange={() => p.onTick(it.index)} onKeyDown={noEnter} />
+              {' '}Item {it.index + 1}, a {FETCH_TYPE_WORDS[it.type]}: {ticked.includes(it.index) ? 'ticked, to be fetched once' : 'not ticked'}
+            </label>
+            {it.type === 'url' ? (
+              <dl className="card-facts">
+                {/* Never the domain alone (red-team read of #1076, P1 2): the daemon's list of suffixes is short, so `evil.github.io`
+                    names `github.io` as its site. The whole host is drawn beside it, as large. */}
+                <dt>Site and host (the host is what is fetched)</dt>
+                <dd className="mono registrable">site <strong><Inert s={it.registrable} host /></strong> · host <strong><Inert s={it.host} host /></strong></dd>
+                {it.host_unicode !== null && (
+                  <>
+                    <dt>Its Unicode form (an internationalized name): every character outside ASCII is marked with its code point</dt>
+                    <dd className="mono"><Inert s={it.host_unicode} host /></dd>
+                  </>
+                )}
+                <dt>The web address, in full</dt>
+                <dd className="mono fetch-url"><Inert s={it.url} letters /> <MarkFor url={it.url} list={p.blocked ?? { kind: 'unread' }} /></dd>
+              </dl>
+            ) : (
+              <dl className="card-facts">
+                <dt>The search query, exactly as it would be sent</dt>
+                <dd className="mono"><Inert s={it.query} letters /></dd>
+                <dt>Search provider (its name, as the daemon gives it)</dt>
+                <dd className="mono"><Inert s={it.provider} letters /></dd>
+              </dl>
+            )}
+            {it.type === 'url' && it.marks.length > 0 && (
+              <ul className="fetch-marks">
+                {it.marks.map((m) => <li key={m} className="arg-cut" role="note">{FETCH_MARK_WORDS[m]}</li>)}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ol>
+      {card.items.some((it) => it.type === 'url') && <NoticeFor list={p.blocked ?? { kind: 'unread' }} />}
+      <div className="muted hash">bound by hash <span className="mono">{card.payload_blake3}</span></div>
+
+      {/* Only for an answer the daemon took: never for one refused, held, spent or still to be sent again. */}
+      {p.sent && p.outcome?.kind === 'committed' && (
+        <section className="stack confirm" aria-label="Your answer">
+          <div className="caps">Your answer, as this app sent it</div>
+          <div>{fetchConfirm(p.sent.choice, p.sent.selected)}</div>
+        </section>
+      )}
+      {p.outcome && p.outcome.kind !== 'sending' && p.outcome.kind !== 'old-daemon' && <div className="outcome" role="status" data-kind={p.outcome.kind}><Inert s={p.outcome.words} /></div>}
+      {sending && <div className="outcome" role="status">Sending.</div>}
+
+      {!ended && !buttons && <div className="empty cannot" role="note">{abilityWords(can, p.keyName)}</div>}
+      {buttons && p.stale && <div className="outcome" role="status" data-kind="stale">This card could not be confirmed with the daemon: it was answered or changed, or the daemon could not be read. Nothing was sent. Go back and open it again.</div>}
+      {buttons && (
+        <div className="answers" role="group" aria-label="Answer">
+          {FETCH_CHOICES.map((c) => {
+            const off = sending || (c === 'approve' && ticked.length === 0);
+            return (
+              <div key={c} className="answer">
+                <button type="button" className="btn" {...guard} disabled={off} onKeyDown={noEnter} onClick={() => p.onAnswer(c)}>{FETCH_LABEL[c]}</button>
+                <span className="covers">
+                  {c === 'decline' ? 'nothing is fetched, and the card is closed' : ticked.length === 0 ? 'tick at least one item first; to fetch nothing, use Fetch none' : `${ticked.length} ticked (number ${ticked.map((i) => i + 1).join(', ')}), each fetched or sent once`}
+                </span>
+              </div>
+            );
+          })}
+          {!p.armed && <span className="sr-only">The buttons take a click in a moment.</span>}
+        </div>
+      )}
+    </article>
+  );
+}
+
+type FetchProps = { bridge: Bridge | null; conn: Conn; id: string; oldDaemon: boolean; onOldDaemon: () => void; onClose: () => void };
+
+/** The fetch card the operator opened, read from `sources.cards`, and its answer. Each tick changes the layout: the buttons wait their
+ * 500 ms again and the bridge's `guard_rearm` voids the card's nonce and issues a new one (AC-15). The view is keyed on the attached
+ * workspace (`App.tsx`), so a switch drops the card, its ticks and its outcome. */
+export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onClose }: FetchProps) {
+  const [card, setCard] = useState<FetchCard | null | 'gone' | 'unreadable'>(null);
+  const [readError, setReadError] = useState('');
+  const [ticked, setTicked] = useState<number[]>([]);
+  const [outcome, setOutcome] = useState<FetchOutcome | null>(null);
+  const [sent, setSent] = useState<{ choice: FetchChoice; selected: number[] } | null>(null);
+  const [, tick] = useState(0);
+  const guard = useRef<ClickGuard | null>(null);
+  guard.current ??= new ClickGuard(now);
+  const inFlight = useRef(false);
+
+  useEffect(() => {
+    if (!bridge) return;
+    let gone = false;
+    if (!bridge.sourceCards) { setReadError('This window cannot read the cards that ask for pages to be fetched.'); return; }
+    bridge.sourceCards().then(
+      (r) => { if (!gone) setCard(fetchRequestsOf(r).find((c) => c.id === id) ?? (fetchRequestListed(r, id) ? 'unreadable' : 'gone')); },
+      (e: unknown) => { if (!gone) setReadError(e instanceof Error ? e.message : String(e)); },
+    );
+    return () => { gone = true; };
+  }, [bridge, id]);
+
+  const can = ability(conn, bridge?.kind, oldDaemon);
+  // A tick, an outcome shown: the layout changed, so the buttons wait again and the nonce is re-armed (AC-15).
+  const layout = card && typeof card === 'object' ? JSON.stringify([card.id, card.payload_blake3, can, [...ticked].sort((a, b) => a - b), outcome?.kind ?? '']) : String(card);
+  guard.current.relayout(layout);
+  const [nonce, setNonce] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
+  const [shift, setShift] = useState(0);
+  const issued = useRef<string | null>(null);
+  const queue = useRef<NonceQueue | null>(null);
+  queue.current ??= new NonceQueue();
+  const actable = !!bridge && !!card && typeof card === 'object' && can === 'answer' && outcome?.kind !== 'committed' && outcome?.kind !== 'refused' && outcome?.kind !== 'spent' && outcome?.kind !== 'sending';
+  useEffect(() => {
+    const q = queue.current;
+    if (!actable || !bridge || !card || typeof card !== 'object' || !q) return;
+    // Bound to the ticks as they stand: a tick asks again for the new set (red-team read of #1076, P1 1).
+    const item = fetchNonceItem(card, ticked);
+    setNonce(null);
+    // Issued is marked when the bridge answers, not when the answer is applied: a tick before the first nonce is applied still re-arms.
+    const ask = () => (issued.current !== card.id ? bridge.nonce(item) : bridge.guardRearm(item).catch(() => bridge.nonce(item))).then((n) => { issued.current = card.id; return n; });
+    q.ask(ask, (n) => {
+      if (n) guard.current?.moved();
+      setNonce(n);
+      setStale(!n);
+    });
+    return () => q.cancel();
+  }, [layout, actable, shift]);
+  const armed = guard.current.accepts() && !!nonce;
+  useEffect(() => {
+    if (armed) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.max(GUARD_MS, guard.current?.wait() ?? GUARD_MS));
+    return () => clearTimeout(t);
+  }, [layout, armed, nonce, shift]);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const moved = () => { guard.current?.moved(); setShift((n) => n + 1); };
+    window.addEventListener('resize', moved);
+    window.addEventListener('focus', moved);
+    document.addEventListener('visibilitychange', moved);
+    return () => { window.removeEventListener('resize', moved); window.removeEventListener('focus', moved); document.removeEventListener('visibilitychange', moved); };
+  }, []);
+
+  const blocked = useBlocked();
+  const toggle = (i: number) => { if (outcome?.kind !== 'sending') setTicked((t) => (t.includes(i) ? t.filter((x) => x !== i) : [...t, i])); };
+  const sendFetch = (choice: FetchChoice) => {
+    if (!bridge || !card || typeof card !== 'object' || !guard.current?.accepts() || !nonce || inFlight.current || outcome?.kind === 'sending') return;
+    const arg = fetchAnswerArg(card, choice, ticked, nonce);
+    if (!arg) return;
+    inFlight.current = true;
+    const selected = arg.selected ?? [];
+    setSent({ choice, selected });
+    setOutcome({ kind: 'sending' });
+    setNonce(null);
+    bridge.answer(arg).then(
+      () => { inFlight.current = false; setOutcome(fetchOutcomeOf(choice, selected)); },
+      (e: unknown) => { inFlight.current = false; const o = fetchRefusedOf(e); if (o.kind === 'old-daemon') onOldDaemon(); setOutcome(o); },
+    );
+  };
+
+  return (
+    <main className="main">
+      <div className="head-row">
+        <h1 className="title">Fetch or search what research proposed?</h1>
+        <button type="button" className="btn back" onClick={onClose}>Back</button>
+      </div>
+      {readError ? <div className="empty" role="alert"><Inert s={readError} /></div>
+        : card === null ? <div className="empty" role="status">Reading the card.</div>
+        : card === 'gone' ? <div className="empty" role="status">This card is no longer waiting: it was answered, or a later research run replaced it.</div>
+        : card === 'unreadable' ? <div className="empty" role="note">This card holds an item this app cannot draw whole, so nothing on it can be ticked here. Decline it in the console (`delphi chat`, the decisions pane); nothing is fetched.</div>
+        : <FetchRequestBody blocked={blocked} card={card} can={can} keyName={conn.paired} outcome={outcome} sent={sent} ticked={ticked} armed={armed} stale={stale} onTick={toggle} onAnswer={sendFetch} />}
     </main>
   );
 }

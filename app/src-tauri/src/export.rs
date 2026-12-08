@@ -145,8 +145,8 @@ pub fn pin_item(arg: &Value) -> Option<Value> {
 /// nonce is issued for when a field is not of its form. A malformed pin spends its nonce too.
 pub fn pin_bound(arg: &Value) -> Bound {
     match pin_item(arg) {
-        Some(i) => Bound::Item { id: i["id"].as_str().unwrap_or_default().to_string(), hash: i["hash"].as_str().unwrap_or_default().to_string() },
-        None => Bound::Item { id: "pin:malformed".into(), hash: String::new() },
+        Some(i) => Bound::Item { id: i["id"].as_str().unwrap_or_default().to_string(), hash: i["hash"].as_str().unwrap_or_default().to_string(), sel: None },
+        None => Bound::Item { id: "pin:malformed".into(), hash: String::new(), sel: None },
     }
 }
 
@@ -241,14 +241,14 @@ mod tests {
             assert!(pin_params(&bad).is_none(), "{bad}");
         }
         let reply = |m: &str| json!({"from": "reply", "task_id": "t_1", "content_blake3": H, "mission": m});
-        assert!(pin_bound(&reply("m-1")) == Bound::Item { id: "reply:m-1:t_1".into(), hash: H.into() });
+        assert!(pin_bound(&reply("m-1")) == Bound::Item { id: "reply:m-1:t_1".into(), hash: H.into(), sel: None });
         assert!(pin_bound(&reply("m-1")) != pin_bound(&reply("m-2")), "the mission is bound");
         let doc = |p: &str| json!({"from": "document", "pointer": p, "content_blake3": H, "mission": "m-1"});
         assert!(pin_bound(&doc("kb/a.md")) != pin_bound(&doc("kb/b.md")), "the pointer is bound");
         let item = pin_item(&json!({"from": "document", "pointer": "kb/a.md", "hash": H, "mission": "m-1"})).unwrap();
         assert!(Bound::of(&item) == Some(pin_bound(&doc("kb/a.md"))) && item["path"] == "kb/a.md", "{item}");
         assert!(pin_item(&json!({"from": "text", "text": "x", "hash": H, "mission": "m-1"})).is_none());
-        assert!(pin_bound(&json!({"from": "text"})) == Bound::Item { id: "pin:malformed".into(), hash: String::new() });
+        assert!(pin_bound(&json!({"from": "text"})) == Bound::Item { id: "pin:malformed".into(), hash: String::new(), sel: None });
         assert_eq!(doc_target("kb/a b.md"), "/v1/doc?path=kb/a%20b.md");
     }
 
