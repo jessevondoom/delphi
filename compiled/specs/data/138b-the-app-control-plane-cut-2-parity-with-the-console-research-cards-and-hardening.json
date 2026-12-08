@@ -240,7 +240,7 @@
       "level": 2,
       "line": 629,
       "number": "16",
-      "title": "Amendment 138b-A5 (DRAFT, not approved): P3 and P4a as built, stricter than the text (erratum)"
+      "title": "Amendment 138b-A5 (operator, 2026-12-07): P3 and P4a as built, stricter than the text (erratum)"
     },
     {
       "level": 3,
@@ -258,7 +258,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "416c9ec9911bb12fdc7fee471e9882dcb71a94f93742da019c18146787c00469"
+    "sha256": "bdc1ba9cf90ee8c9f439baac64c61583e196c4b7785630ddf16b7b54cdd014dd"
   },
   "source_status_at_hash": {
     "line": {
@@ -271,7 +271,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "416c9ec9911bb12fdc7fee471e9882dcb71a94f93742da019c18146787c00469",
+    "sha256": "bdc1ba9cf90ee8c9f439baac64c61583e196c4b7785630ddf16b7b54cdd014dd",
     "word": "approved"
   },
   "spec": {

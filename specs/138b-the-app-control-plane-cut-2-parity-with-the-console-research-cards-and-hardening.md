@@ -626,9 +626,9 @@ No slice is added or changed, and no tracker file is written: this section build
 - **Slices, hours, criteria, red-team reads and gate paths:** no slice, hours, red-team read or gate path changes.
 - **AC-7:** reads with the 400-character bound.
 
-## 16. Amendment 138b-A5 (DRAFT, not approved): P3 and P4a as built, stricter than the text (erratum)
+## 16. Amendment 138b-A5 (operator, 2026-12-07): P3 and P4a as built, stricter than the text (erratum)
 
-**Status: DRAFT, for the operator's approval.** Not approved. Drafted on 2026-12-07 by the orchestrator session that holds the operator's turn, after P3 (#1072) and P4a (#1071) were built, red-team read and merged. Their builds bind more than §2.2 and §3 wrote, on red-team advice. As in §12 to §15, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+**Status: approved.** `approved_by: operator (2026-12-07)  # on the operator's words, "merge 1083, approve and merge 1081 and 1082"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). Drafted on 2026-12-07 by the orchestrator session that holds the operator's turn, after P3 (#1072) and P4a (#1071) were built, red-team read and merged. Their builds bind more than §2.2 and §3 wrote, on red-team advice. As in §12 to §15, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
 
 ### 16.1 The corrections
 
