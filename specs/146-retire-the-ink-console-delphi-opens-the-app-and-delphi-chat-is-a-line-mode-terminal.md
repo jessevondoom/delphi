@@ -839,3 +839,24 @@ Nothing from the read was left out.
 2. The operator's decisions, "1020 decisions as recommended", folded in at fecf9d58.
 3. The red-team read of fecf9d58, folded in at ad1cff4e.
 4. The operator's approval, 2026-12-05: "approve 1020, merge 1020 and 1021".
+
+## 13. Amendment 146-A2 (operator, 2026-12-07): rows 7 and 11 are kept at a terminal
+
+**Status: approved.** `approved_by: operator (2026-12-07)  # on the operator's words, "merge 1083, approve and merge 1081 and 1082"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). Drafted on 2026-12-07 by the orchestrator session that holds the operator's turn, after the operator decided not to build 138b's slice P5 (a build request and quarantine in the app). The operator's words were "skip p5 — not interested in those features". As in §12, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+
+### 13.1 The correction
+
+The two parity rows P5 would have closed are reclassed from `gap` to `terminal`, with the command named (§4 status words; OD-7: a `terminal` row counts as covered):
+
+1. **Row 7** (`/build [--optimistic]`): `terminal`, chat `/build [--optimistic]` (on main, `Input::Build`). There is no build request from the app.
+2. **Row 11** (`/quarantine`, `/unquarantine`): `terminal`, chat `/quarantine` and `/unquarantine`. There is no quarantine in the app. Unquarantine was already terminal-only.
+
+### 13.2 Evidence (§12.3)
+
+A `terminal` row closes with a named test or a recorded check. Rows 7 and 11 in §12.3's ledger need a named test of chat `/build` and chat `/quarantine`. Today the ledger says "on main; no test named yet". T1 (widened) names or adds those tests; nothing else changes.
+
+### 13.3 What it changes
+
+- 138b P5 (4-6 h) is not built, and 146's gap list loses rows 7 and 11.
+- R1's gate is unchanged apart from those two rows now counting as covered once their tests are named.
+- No slice is added, and no gate path changes.

@@ -217,12 +217,36 @@
       "line": 804,
       "number": "12.11",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 843,
+      "number": "13",
+      "title": "Amendment 146-A2 (operator, 2026-12-07): rows 7 and 11 are kept at a terminal"
+    },
+    {
+      "level": 3,
+      "line": 847,
+      "number": "13.1",
+      "title": "The correction"
+    },
+    {
+      "level": 3,
+      "line": 854,
+      "number": "13.2",
+      "title": "Evidence (§12.3)"
+    },
+    {
+      "level": 3,
+      "line": 858,
+      "number": "13.3",
+      "title": "What it changes"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "d174172467cfc523490fad56304f16122a20d6ed7806bb9f7a3a3c94fd30782e"
+    "sha256": "7b01abca445d41c87b8b032f475585e54ec14ce98a675694f98f146d3c6c18ba"
   },
   "source_status_at_hash": {
     "line": {
@@ -235,7 +259,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "d174172467cfc523490fad56304f16122a20d6ed7806bb9f7a3a3c94fd30782e",
+    "sha256": "7b01abca445d41c87b8b032f475585e54ec14ce98a675694f98f146d3c6c18ba",
     "word": "approved"
   },
   "spec": {
