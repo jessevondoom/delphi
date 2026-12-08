@@ -111,7 +111,7 @@ pub fn item(index: usize, url: &str, home: Option<&Path>) -> Option<Value> {
     if u.path().chars().count() > LONG_PATH {
         marks.push(MARKS[2]);
     }
-    Some(json!({"index": index, "type": "url", "url": ascii, "host": host, "host_unicode": unicode, "registrable": crate::fact_fetch::registrable_domain(&host), "marks": marks}))
+    Some(json!({"index": index, "type": "url", "url": ascii, "host": host, "host_unicode": unicode, "registrable": delphi_core::source_hosts::site_of(&host), "marks": marks}))
 }
 
 /// One recall-query item of the card at `index` (`specs/098` §20.10 D1a), or `None` when `query` is not exactly a query the daemon
@@ -370,6 +370,9 @@ mod tests {
         assert_eq!((i["host"].as_str(), i["registrable"].as_str()), (Some("a.b.foo.co.uk"), Some("foo.co.uk")));
         assert_eq!(i["marks"], json!(["query_string", "fragment"]));
         assert_eq!(item(0, "https://foo.co.uk/", None).unwrap()["registrable"], "foo.co.uk");
+        // 098-A1-F3: on a shared-hosting platform the card names the tenant, never the platform.
+        assert_eq!(item(0, "https://cdn.evil.workers.dev/x", None).unwrap()["registrable"], "evil.workers.dev");
+        assert_eq!(item(0, "https://proj.appspot.com/", None).unwrap()["registrable"], "proj.appspot.com");
         let idn = item(1, "https://bücher.example/ä", None).unwrap();
         assert_eq!((idn["host"].as_str(), idn["host_unicode"].as_str()), (Some("xn--bcher-kva.example"), Some("bücher.example")));
         assert_eq!(idn["url"], "https://xn--bcher-kva.example/%C3%A4", "shown as it would be fetched");

@@ -250,6 +250,8 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// Suffixes under which unrelated parties register names; the registrable domain keeps one more label.
+/// Frozen on purpose: it counts independent origins, where a missing suffix only merges two of them. A fetch card's site
+/// label uses the longer, display-only `delphi_core::source_hosts::site_of` (098-A1-F3).
 const MULTI_SUFFIXES: [&str; 28] = [
     "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "edu.au", "gov.au", "co.jp", "co.nz", "co.za", "com.br", "com.cn", "com.mx", "co.in", "co.kr", "github.io", "gitlab.io", "blogspot.com", "herokuapp.com", "pages.dev", "netlify.app", "vercel.app", "wordpress.com", "web.app", "firebaseapp.com", "s3.amazonaws.com",
 ];
