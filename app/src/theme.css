@@ -342,6 +342,13 @@ details.card > summary { cursor: pointer; }
 .answer-card .btn[aria-disabled='true'] { opacity: .55; cursor: default; }
 .answer-card .outcome { font-weight: 600; }
 .answer-card .cannot { font-size: 13px; }
+/* Spec 138b K2: the fetch card's items, each a box with its tick, drawn in full and left to right whatever their characters. */
+.fetch-card .fetch-items { margin: 0; padding-left: 0; list-style: none; }
+.fetch-card .fetch-item { padding: 8px 10px; border: 1px solid var(--line2); border-radius: 6px; }
+.fetch-card .fetch-item .tick { font-weight: 600; }
+.fetch-card .registrable { font-size: 15px; }
+.fetch-card .fetch-url { white-space: pre-wrap; overflow-wrap: anywhere; }
+.fetch-card .fetch-marks { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 
 @media print {
   .titlebar, .menu, .aside, .no-print, .passage-notes { display: none !important; }

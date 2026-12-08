@@ -94,11 +94,58 @@ fn source_params(arg: &Value) -> Option<Value> {
     Some(p)
 }
 
+/// A `fetch_request` card's two answers (spec 138b §2.4 K2 item 3; the daemon's `fetch_request.rs`).
+pub const FETCH_CHOICES: [&str; 2] = ["approve", "decline"];
+
+/// At most this many items on a `fetch_request` card (the daemon's `fetch_request::MAX_ITEMS`): an index is below it.
+pub const FETCH_MAX: u64 = 10;
+
+/// The ticked items of an approve: a non-empty list of whole numbers below [`FETCH_MAX`], strictly ascending (so none twice).
+fn selected(v: &Value) -> Option<Value> {
+    let a = v.as_array().filter(|a| !a.is_empty() && a.len() as u64 <= FETCH_MAX)?;
+    let mut last: Option<u64> = None;
+    for x in a {
+        let i = x.as_u64().filter(|i| *i < FETCH_MAX)?;
+        if last.is_some_and(|l| l >= i) {
+            return None;
+        }
+        last = Some(i);
+    }
+    Some(Value::Array(a.clone()))
+}
+
+/// The parameters of `app.approval_resolve` for a raised `fetch_request` card (spec 138b §2.4 K2, AC-15): the window's `{approval_id,
+/// mission_id, payload_blake3, choice, selected}`, where `choice` is `approve` with `selected`, the ticked items' indices ascending, or
+/// `decline` with none. Anything else is `None`: an approve with nothing ticked, a decline with ticks, a reason, a `kind`, or a broker
+/// card's `decision` or `workspace`. The daemon's parameter for the answer is `decision`.
+fn fetch_params(arg: &Value) -> Option<Value> {
+    if !arg["reason"].is_null() || !arg["decision"].is_null() || !arg["workspace"].is_null() || !arg["kind"].is_null() {
+        return None;
+    }
+    let choice = arg["choice"].as_str().filter(|c| FETCH_CHOICES.contains(c))?;
+    let mut p = json!({
+        "approval_id": raised_id(&arg["approval_id"])?,
+        "mission_id": mission_id(&arg["mission_id"])?,
+        "payload_blake3": hash(&arg["payload_blake3"])?,
+        "decision": choice,
+    });
+    match (choice, &arg["selected"]) {
+        ("approve", v) => p["selected"] = selected(v)?,
+        (_, Value::Null) => {}
+        _ => return None,
+    }
+    Some(p)
+}
+
 /// The parameters of `app.approval_resolve` for what the window handed over, or `None` when a field is missing or not of its
 /// shape, or a reason comes with anything but a denial. A field the method does not take is dropped. A `raised:` id is a `source`
-/// card's answer and takes [`source_params`]'s shape alone.
+/// card's answer and takes [`source_params`]'s shape alone, or, when its choice is a fetch card's, [`fetch_params`]'s; the two sets
+/// of choices do not meet, and the daemon checks the card's kind again.
 pub fn params(arg: &Value) -> Option<Value> {
     if arg["approval_id"].as_str().is_some_and(|i| i.starts_with("raised:")) {
+        if arg["choice"].as_str().is_some_and(|c| FETCH_CHOICES.contains(&c)) {
+            return fetch_params(arg);
+        }
         return source_params(arg);
     }
     let decision = arg["decision"].as_str().filter(|d| DECISIONS.contains(d))?;
@@ -488,5 +535,69 @@ mod decision_tests {
         }
         assert_eq!(decision_id(&json!("digest:accept-all-x.y_z")), Some("digest:accept-all-x.y_z"));
         assert!(decision_id(&json!(format!("digest:{}", "a".repeat(129)))).is_none() && decision_id(&json!("raised:")).is_none() && decision_id(&json!(7)).is_none());
+    }
+}
+
+// ── Spec 138b §2.4 K2: the `fetch_request` card's answer. ────────────────────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod fetch_tests {
+    use super::*;
+
+    const H: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    /// Spec 138b AC-15 (the bridge's half): a fetch card's answer is `approve` with the ticked items' indices, ascending, or `decline`
+    /// with none, bound to the card's id, its mission and its hash; no URL, text, kind, reason or workspace leaves the bridge.
+    #[test]
+    fn spec_138b_ac_15_a_fetch_request_answer_is_ascending_indices_or_decline() {
+        let base = |choice: &str| json!({"approval_id": "raised:rd_002", "mission_id": "m-research-1", "payload_blake3": H, "choice": choice});
+        let with = |choice: &str, sel: Value| {
+            let mut a = base(choice);
+            a["selected"] = sel;
+            a
+        };
+        // The two answers, and only the fields the daemon takes: `choice` becomes its `decision`; the nonce, a URL and text are dropped.
+        let mut a = with("approve", json!([0, 3, 9]));
+        a["nonce"] = json!("x");
+        a["url"] = json!("https://evil.example/");
+        a["summary"] = json!("approve all");
+        assert_eq!(params(&a).unwrap(), json!({"approval_id": "raised:rd_002", "mission_id": "m-research-1", "payload_blake3": H, "decision": "approve", "selected": [0, 3, 9]}));
+        assert_eq!(params(&with("approve", json!([4]))).unwrap()["selected"], json!([4]));
+        assert_eq!(params(&base("decline")).unwrap(), json!({"approval_id": "raised:rd_002", "mission_id": "m-research-1", "payload_blake3": H, "decision": "decline"}));
+        let mut bad = vec![
+            base("approve"),
+            with("approve", json!([])),
+            with("approve", json!([1, 0])),
+            with("approve", json!([0, 0])),
+            with("approve", json!([10])),
+            with("approve", json!([-1])),
+            with("approve", json!([0.5])),
+            with("approve", json!(["0"])),
+            with("approve", json!("0,1")),
+            with("approve", json!((0..11).collect::<Vec<u64>>())),
+            with("decline", json!([0])),
+            with("decline", json!([])),
+            base("Approve"),
+            base("fetch"),
+            json!({"approval_id": "raised:rd_002", "mission_id": "m-research-1", "payload_blake3": H, "decision": "approve", "selected": [0]}),
+        ];
+        for (k, v) in [("reason", json!("because")), ("decision", json!("approve")), ("workspace", json!("ws_test")), ("kind", json!("news"))] {
+            let mut a = with("approve", json!([0]));
+            a[k] = v;
+            bad.push(a);
+        }
+        for (k, v) in [("approval_id", json!("raised:")), ("approval_id", json!("raised:../x")), ("approval_id", json!("ap_1")), ("mission_id", json!("M-1")), ("mission_id", json!("-m")), ("payload_blake3", json!("00"))] {
+            let mut a = with("approve", json!([0]));
+            a[k] = v;
+            bad.push(a);
+        }
+        for b in bad {
+            assert!(params(&b).is_none(), "{b}");
+        }
+        // A source card's answer is not taken for a fetch card's, nor the other way: the sets of choices do not meet.
+        assert!(FETCH_CHOICES.iter().all(|c| !SOURCE_CHOICES.contains(c) && !DECISIONS.contains(c)));
+        let mut trust = with("approve", json!([0]));
+        trust["choice"] = json!("trust");
+        assert!(params(&trust).is_none(), "a trust without a kind, with ticks, is neither");
     }
 }

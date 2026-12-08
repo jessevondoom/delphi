@@ -109,7 +109,10 @@ export function answerArg(card: Card, decision: Decision, typed: string, nonce?:
 
 /** What a nonce is bound to (spec 138b §2.5 H2 item 1): a drawn item's id and the daemon's content hash, or an opened form. */
 export type NonceItem =
-  | { id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; mission?: string }
+  | {
+      id: string; hash: string; /** A `raised:` id drawn on the generic decision card (138b P2), read again there in `mission`. */ of?: 'decision'; mission?: string;
+      /** A fetch card's ticks (138b K2), ascending: its nonce is bound to them, and an approve must send exactly these. */ selected?: number[];
+    }
   /** A reply or a document to pin (138b P4a): the bridge builds the item's id from the mission and the task or the pointer. */
   | { of: 'pin'; from: 'reply' | 'document'; mission: string; task_id?: string; pointer?: string; hash: string }
   | { form: 'lesson' | 'settings' | 'export' };
@@ -624,4 +627,180 @@ export function decideRefusedOf(e: unknown): Outcome {
 export function decidedWords(d: DecisionView, choice: string): string {
   const n = d.choices.findIndex((c) => c.id === choice) + 1;
   return n > 0 ? `Answered: choice ${n} was recorded.` : 'Answered.';
+}
+
+// ── Spec 138b §2.4 K2: the `fetch_request` card (pages to fetch, searches to run). ─────────────────────────────────────────────────────────────
+//
+// The daemon raises one at the end of a research run for the pages the run asked for and no search returned (spec 098 §20.10 D1b,
+// A1-S6), and lists it on `sources.cards` as `fetch_requests`. Each item is a web address (https, the daemon's ASCII form, with its
+// host's two forms, its registrable domain and its marks) or, from 098 A1-S6b, a recall query with its search provider. The list was
+// put together by a model from the pages it read, so the card says that in this app's words, draws every item inert and in full, and
+// ticks nothing. The answer is `approve` with the ticked items' indices, ascending, or `decline`; never a URL or any text of the card.
+
+/** At most this many items on a card (098 §20.10 D1b; the daemon's `fetch_request::MAX_ITEMS`). A card with more is not drawn. */
+export const FETCH_MAX = 10;
+/** The marks a web address may carry, each in this app's words (the daemon's `fetch_request::MARKS`). */
+export const FETCH_MARKS = ['query_string', 'fragment', 'long_path'] as const;
+export type FetchMark = (typeof FETCH_MARKS)[number];
+export const FETCH_MARK_WORDS: Record<FetchMark, string> = {
+  query_string: 'has a query string (the part after ?)',
+  fragment: 'has a fragment (the part after #)',
+  long_path: 'has a path longer than 120 characters',
+};
+/** The longest path before an address is marked `long_path` (the daemon's own limit). */
+const LONG_PATH = 120;
+/** The longest recall query or provider name drawn: a longer one is not cut, the card is not drawn. */
+const QUERY_MAX = 1_000;
+/** A search provider's name, as the daemon names one: data, never prose (red-team read of #1076, P2). */
+const PROVIDER = /^[a-z0-9_-]{1,64}$/;
+/** The longest address drawn: a longer one is not cut, the card is not drawn. */
+const URL_MAX = 2_048;
+
+/** What each item is, in words (AC-15). */
+export const FETCH_TYPE_WORDS = { url: 'web address', query: 'search query' } as const;
+
+/** The card's summary, in this app's own words (the daemon's is not drawn): where the list came from and what a tick does. */
+export const FETCH_SUMMARY =
+  'Research proposed these: web addresses it could not reach through any search, and searches it would run. A model put this list together from the pages it read, so those pages may have steered what is here. Nothing is ticked for you: tick only what you want done. Each ticked web address is fetched once, with no redirect followed, and each ticked search is sent once; nothing unticked is fetched or sent.';
+
+export type FetchItem =
+  | { index: number; type: 'url'; url: string; host: string; host_unicode: string | null; registrable: string; marks: FetchMark[] }
+  | { index: number; type: 'query'; query: string; provider: string };
+/** One open `fetch_request` card as `sources.cards` gives it, checked for shape. */
+export type FetchCard = { id: string; mission_id: string; payload_blake3: string; items: FetchItem[] };
+
+/** The marks this app finds in an address itself: a `?`, a `#`, a path over [`LONG_PATH`] characters. */
+function marksOf(u: URL, url: string): FetchMark[] {
+  const out: FetchMark[] = [];
+  if (url.includes('?')) out.push('query_string');
+  if (url.includes('#')) out.push('fragment');
+  if (Array.from(u.pathname).length > LONG_PATH) out.push('long_path');
+  return out;
+}
+
+/** One web address item, or `null` when it is not of the daemon's shape: an https address in printable ASCII whose authority is its
+ * host alone (no userinfo, no port), that the system's own parser reads back unchanged with that host; a registrable domain the host
+ * is or ends in; marks from the known list. The marks drawn are the daemon's and this app's own, together. */
+function fetchUrlOf(o: Record<string, unknown>, index: number): FetchItem | null {
+  const url = str(o.url);
+  const host = str(o.host);
+  const registrable = str(o.registrable);
+  if (!url || url.length > URL_MAX || !/^[\x21-\x7e]+$/.test(url) || /["'`<>\\^{|}]/.test(url) || !url.startsWith('https://')) return null;
+  if (!ASCII_HOST.test(host) || /^\d+(?:\.\d+){3}$/.test(host) || !ASCII_HOST.test(registrable) || !(host === registrable || host.endsWith(`.${registrable}`))) return null;
+  if (url.slice('https://'.length).split(/[/?#]/)[0] !== host) return null;
+  let u: URL;
+  try { u = new URL(url); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port || u.hostname !== host || u.href !== url) return null;
+  if (!Array.isArray(o.marks) || o.marks.some((m) => !FETCH_MARKS.includes(m as FetchMark))) return null;
+  const mine = marksOf(u, url);
+  const marks = FETCH_MARKS.filter((m) => mine.includes(m) || (o.marks as unknown[]).includes(m));
+  return { index, type: 'url', url, host, host_unicode: unicodeOf(o.host_unicode, o.host_unicode, host), registrable, marks };
+}
+
+/** One recall query item (098 A1-S6b), or `null`: a query and a provider of text, neither cut, so neither too long to draw whole. */
+function fetchQueryOf(o: Record<string, unknown>, index: number): FetchItem | null {
+  const query = str(o.query);
+  const provider = str(o.provider);
+  if (!query || Array.from(query).length > QUERY_MAX || !PROVIDER.test(provider)) return null;
+  return { index, type: 'query', query, provider };
+}
+
+/** A card of the daemon's shape, or `null`. Every item must be drawable whole and numbered by its place: an answer names items by
+ * index over the one list the hash covers, so a card with any item this app cannot draw is not drawn at all (nothing is dropped). */
+function fetchCardOf(x: unknown): FetchCard | null {
+  const c = (x ?? {}) as Record<string, unknown>;
+  if (!RAISED_ID.test(str(c.id)) || !MISSION_ID.test(str(c.mission_id)) || !/^[0-9a-f]{64}$/.test(str(c.payload_blake3))) return null;
+  if (!Array.isArray(c.items) || c.items.length < 1 || c.items.length > FETCH_MAX) return null;
+  const items: FetchItem[] = [];
+  for (const [i, raw] of c.items.entries()) {
+    const o = (raw ?? {}) as Record<string, unknown>;
+    if (o.index !== i) return null;
+    const item = o.type === 'url' ? fetchUrlOf(o, i) : o.type === 'query' ? fetchQueryOf(o, i) : null;
+    if (!item) return null;
+    items.push(item);
+  }
+  return { id: str(c.id), mission_id: str(c.mission_id), payload_blake3: str(c.payload_blake3), items };
+}
+
+/** The `fetch_request` cards of a `sources.cards` reply; a card not of the daemon's shape is left out, so it cannot be answered. */
+export function fetchRequestsOf(reply: unknown): FetchCard[] {
+  const list = (reply as { fetch_requests?: unknown } | null)?.fetch_requests;
+  return Array.isArray(list) ? list.flatMap((x) => fetchCardOf(x) ?? []) : [];
+}
+
+/** Whether the reply lists `id` as a `fetch_request` card at all, drawable or not: one that is not drawable says so (it is declined
+ * in the console) rather than being drawn as gone. */
+export function fetchRequestListed(reply: unknown, id: string): boolean {
+  const list = (reply as { fetch_requests?: unknown } | null)?.fetch_requests;
+  return Array.isArray(list) && list.some((x) => (x as { id?: unknown } | null)?.id === id);
+}
+
+export type FetchChoice = 'approve' | 'decline';
+export const FETCH_CHOICES: readonly FetchChoice[] = ['approve', 'decline'];
+export const FETCH_LABEL: Record<FetchChoice, string> = { approve: 'Fetch the ticked items once', decline: 'Fetch none' };
+
+/** What the window sends for a fetch card's answer; the bridge checks each field's shape (`answer::fetch_params`). */
+export type FetchAnswerArg = { approval_id: string; mission_id: string; payload_blake3: string; choice: FetchChoice; selected?: number[]; nonce?: string };
+
+/** The ticks, as the answer sends them: each an item of the card, once, ascending. */
+export const tickedOf = (card: FetchCard, ticked: readonly number[]): number[] =>
+  [...new Set(ticked)].filter((i) => Number.isInteger(i) && card.items.some((it) => it.index === i)).sort((a, b) => a - b);
+
+/** The answer for `choice`, built from the ticks alone, or `null` for an approve with nothing ticked (or a tick that is not an item of
+ * the card): it cannot be sent. A decline sends no ticks. */
+export function fetchAnswerArg(card: FetchCard, choice: FetchChoice, ticked: readonly number[], nonce?: string | null): FetchAnswerArg | null {
+  const base: FetchAnswerArg = { approval_id: card.id, mission_id: card.mission_id, payload_blake3: card.payload_blake3, choice };
+  if (choice === 'approve') {
+    const selected = tickedOf(card, ticked);
+    if (selected.length === 0 || selected.length !== new Set(ticked).size) return null;
+    base.selected = selected;
+  }
+  if (nonce) base.nonce = nonce;
+  return base;
+}
+
+/** The fetch card's nonce item: its id, the daemon's hash and the ticks as they stand (red-team read of #1076, P1 1). Each tick asks
+ * for a nonce bound to the new ticks, and the bridge refuses an approve whose `selected` is not the set its nonce was issued for. */
+export const fetchNonceItem = (card: FetchCard, ticked: readonly number[]): NonceItem => ({ id: card.id, hash: card.payload_blake3, selected: tickedOf(card, ticked) });
+
+const itemWords = (n: number): string => `${n} ${n === 1 ? 'item' : 'items'}`;
+
+/** The operator's answer as the card confirms it: this app's words and the items' numbers, never their text. */
+export function fetchConfirm(choice: FetchChoice, selected: readonly number[]): string {
+  return choice === 'approve' ? `Fetch once: ${itemWords(selected.length)} (number ${selected.map((i) => i + 1).join(', ')}).` : 'Fetch none: nothing is fetched.';
+}
+
+/** A fetch answer's outcome: an `Outcome`, or `busy` (a research run is going: nothing was answered, the card stays open to answer
+ * again), or `spent` (the answer was recorded but nothing was fetched: the card is closed, a plain result). */
+export type FetchOutcome = Exclude<Outcome, { kind: 'sending' }> | { kind: 'sending' } | { kind: 'busy'; words: string } | { kind: 'spent'; words: string };
+
+/** The daemon's reply to a fetch answer, in this app's words. */
+export function fetchOutcomeOf(choice: FetchChoice, selected: readonly number[]): FetchOutcome {
+  return choice === 'approve'
+    ? { kind: 'committed', words: `Approved: ${itemWords(selected.length)} will be fetched or sent once, by a new research run on this topic.` }
+    : { kind: 'committed', words: 'Declined: nothing will be fetched.' };
+}
+
+/** The daemon's refusals of a fetch answer (098 A1-S6a, `fetch_request.rs`, `app_requests.rs`), each matched whole: text that only
+ * contains them, such as words a page or a model wrote, is not taken for them. */
+const FETCH_REFUSALS = {
+  busy: /^a research run is going; answer this card again when it ends$/,
+  spent: /^the answer was recorded but nothing was fetched: the continuation could not start; ask for these sources again$/,
+  changed: /^this card changed since it was shown; read it again$/,
+  gone: /^no outstanding decision `raised:[A-Za-z0-9_-]{1,64}`(?: in mission `[a-z0-9][a-z0-9-]{0,63}`)? \(a card is answered once\)$/,
+  old: /^this card is more than 7 days old; it is no longer answered$/,
+  shape: /^(?:a fetch_request card's answer takes `approval_id` \(raised:<id>\), `mission_id`, `payload_blake3` and `decision`|`approve` needs `selected`, the ticked items' indices|`decline` takes no `selected`|a fetch_request card's `decision` is approve or decline|this answer is a fetch_request card's; the card is not one|the card's items could not be read|`selected` is a list of the ticked items' indices|`selected` names at least one item; to fetch none, decline|each index in `selected` is a whole number|an index in `selected` is not an item of this card|`selected` lists each index once, in ascending order|`selected` goes with a fetch_request card only|every parameter is a string, but `selected`, a list of the ticked items' indices)$/,
+};
+
+/** A refusal of a fetch answer, in this app's words. The daemon's text is data: only its whole shape decides which words are shown. */
+export function fetchRefusedOf(e: unknown): FetchOutcome {
+  const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
+  const text = raw.replace(/^the daemon refused \(-?\d+\): /, '');
+  if (FETCH_REFUSALS.busy.test(text)) return { kind: 'busy', words: 'Not answered: a research run is going. Nothing was fetched and this card is still open; answer it again when the run ends.' };
+  if (FETCH_REFUSALS.spent.test(text)) return { kind: 'spent', words: 'Your answer was recorded, but nothing was fetched: the research could not be continued. This card is closed; to fetch these, ask for them again in a new research run.' };
+  if (FETCH_REFUSALS.changed.test(text)) return { kind: 'refused', words: 'Refused: the list changed since this card was drawn (a later research run updated it). Nothing was fetched. Go back and open it again.' };
+  if (FETCH_REFUSALS.gone.test(text)) return { kind: 'refused', words: 'Refused: the card is no longer waiting (it was answered).' };
+  if (FETCH_REFUSALS.old.test(text)) return { kind: 'refused', words: 'Refused: the card is more than 7 days old and is no longer answered. Nothing was fetched.' };
+  if (FETCH_REFUSALS.shape.test(text)) return { kind: 'refused', words: 'Refused: this card does not take that answer. Nothing was fetched.' };
+  return refusedOf(e);
 }
