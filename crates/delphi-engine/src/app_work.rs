@@ -569,8 +569,8 @@ mod tests {
         assert_eq!(console.message, HANDOFF_CONSUMED);
         assert_eq!(events_of(&f, "task.created").len(), 1, "one task for one handoff");
 
-        // A changed bound role is refused by the envelope check while the host's envelope is kept; a handoff with no envelope is not
-        // shown or resumed from the app at all. Nothing new starts either way.
+        // A changed bound role is refused by the envelope check, also once the envelope file beside it is
+        // deleted. Nothing new starts either way.
         let host_dir = delphi_core::sessions::dir(&f.engine.ws.dir, &format!("host-{SESSION}"));
         let file = host_dir.join("handoff.json");
         let mut env: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
@@ -578,9 +578,10 @@ mod tests {
         std::fs::write(&file, serde_json::to_string(&env).unwrap()).unwrap();
         assert_eq!(act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash})).await.unwrap_err().message, HANDOFF_TAMPERED);
         assert_eq!(read(&svc, "app.handoff_get", json!({"handoff_id": id})).await.unwrap_err().message, HANDOFF_TAMPERED, "a changed handoff is not shown");
+        // Deleting the envelope file beside it changes nothing: the check is against the envelope the daemon logged (A6-S5).
         std::fs::remove_file(host_dir.join("handoff.envelope.json")).unwrap();
-        assert_eq!(act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash})).await.unwrap_err().message, HANDOFF_NO_ENVELOPE);
-        assert_eq!(read(&svc, "app.handoff_get", json!({"handoff_id": id})).await.unwrap_err().message, HANDOFF_NO_ENVELOPE);
+        assert_eq!(act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash})).await.unwrap_err().message, HANDOFF_TAMPERED);
+        assert_eq!(read(&svc, "app.handoff_get", json!({"handoff_id": id})).await.unwrap_err().message, HANDOFF_TAMPERED);
         assert_eq!(events_of(&f, "task.created").len(), 1);
         // No other scope reaches the app's reads, and the acts are not methods of any other socket's dispatch.
         for scope in [Scope::Console, Scope::Narrator, Scope::Host, Scope::Relay] {

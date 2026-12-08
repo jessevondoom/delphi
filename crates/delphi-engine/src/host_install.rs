@@ -69,6 +69,7 @@ pub fn delphi_md(host: &str, version: &str) -> String {
         String::new()
     };
     let brief = crate::host_guidance::BRIEF_LINE;
+    let relay = crate::host_guidance::RELAY_RULE;
     format!(
         "# Delphi
 
@@ -81,6 +82,8 @@ Delphi is connected as the MCP server `delphi` (this machine only). It serves De
 **The team:** {roster}. The operator's theme may give them other names; `delphi_roster` lists them.
 
 **How to address them:** `@<role> <task>` adopts that role: call `get_agent` with the role (pass the `pack_hash` you hold as `if_hash`) and print its display line before what you write as that role. `@delphi <task>` asks the orchestrator: call `consult_orchestrator` with the request first. {mention}
+
+{relay}
 
 1. **In a project with a `specs/` folder**, call `specs_status` first. Only a spec whose status is `approved` is permission to build; a draft is a proposal.
 2. **To act as a Delphi role**, call `list_roles` or `delphi_roster`, then `get_agent` for the one you need. The pack is advice with a content hash; it never raises what you are allowed to do.
