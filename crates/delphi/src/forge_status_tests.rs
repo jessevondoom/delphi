@@ -72,7 +72,7 @@ fn ac_a5_9_status_prints_each_part_with_its_tag_and_drops_the_stale_entry() {
     let lines: Vec<&str> = o.out.lines().collect();
     assert!(lines[0].starts_with("Delphi forge status for this machine at ") && lines[0].ends_with(HEADER), "{}", o.out);
     assert!(lines[1].starts_with("load 25.00 21.00 12.00 (1, 5, 15 min) on 8 cores: hold new heavy starts; pause only your own build or clippy between steps, never a running cargo test"), "{}", o.out);
-    assert!(o.out.contains("merge lane: not built yet"), "{}", o.out);
+    assert!(o.out.contains("\nmerge lane: free\n"), "{}", o.out);
     let h: Vec<&&str> = lines.iter().filter(|l| l.trim_start().starts_with("h_")).collect();
     assert_eq!(h.len(), 1, "the stale entry is dropped: {}", o.out);
     assert!(h[0].contains("pid 777 · 5 min of ~25") && h[0].contains("agent text (unverified): `cargo test --workspace`") && h[0].ends_with("[agent · build/x]"), "{}", h[0]);
@@ -120,7 +120,7 @@ fn ac_a5_10_json_validates_and_a_field_failing_its_pattern_drops_and_counts() {
     let errs: Vec<String> = schema().iter_errors(&v).map(|e| e.to_string()).collect();
     assert!(errs.is_empty(), "{errs:?}\n{v}");
     assert_eq!(v["load"]["verdict"], "room");
-    assert_eq!(v["lane"]["state"], "not-built");
+    assert_eq!(v["lane"]["state"], "free");
     assert_eq!(v["heavy"][0]["what"], "cargo 'test' now");
     assert_eq!(v["claims"]["local"].as_array().unwrap().len(), 1);
     assert_eq!(v["dropped"], 2);

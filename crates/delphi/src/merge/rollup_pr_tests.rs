@@ -38,7 +38,7 @@ pub(super) fn world() -> (Fixture, FakeForge, String, String) {
 pub(super) fn with_ctx<R>(f: &Fixture, forge: &FakeForge, quote: Option<&str>, body: impl FnOnce(&mut Ctx) -> R) -> R {
     let (ledger, errors, runner, tidy) = (Ledger::at(f.home.path()), Errors::at(f.home.path()), Runner::new(&f.work), super::cleanup::Git::at(&f.work, f.home.path()));
     let mut term = FakeTerminal::new(false, &[]);
-    let mut ctx = Ctx { forge, ledger: &ledger, errors: &errors, term: &mut term, quote: quote.map(String::from), dry_run: false, git: Some(&tidy), session: None, settle: Duration::ZERO, now: || "2026-11-22T00:00:00Z".to_string(), refresh: None, claims: None, rollup: Some(Env { git: &runner, home: f.home.path() }) };
+    let mut ctx = Ctx { forge, ledger: &ledger, errors: &errors, term: &mut term, quote: quote.map(String::from), dry_run: false, git: Some(&tidy), session: None, settle: Duration::ZERO, now: || "2026-11-22T00:00:00Z".to_string(), refresh: None, claims: None, rollup: Some(Env { git: &runner, home: f.home.path() }), lane: None };
     body(&mut ctx)
 }
 

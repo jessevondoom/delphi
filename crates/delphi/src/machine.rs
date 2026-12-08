@@ -1,5 +1,5 @@
 //! The machine directory and the process facts the forge's machine-wide coordination reads (spec 135 §19.2): the heavy-work
-//! register (A5-H1) and `forge status` (A5-V1). Coordination between one operator's sessions, never authority (§19.6).
+//! register (A5-H1), `forge status` (A5-V1) and the merge lane's non-blocking lock (A5-L1, `merge::lane`). Coordination between one operator's sessions, never authority (§19.6).
 //!
 //! Nothing here starts a process: a process's parent, name and start time are read with `proc_pidinfo` on macOS (the same
 //! `struct proc` fields `sysctl KERN_PROC_PID` gives) and from `/proc/<pid>/stat` on Linux.
@@ -42,9 +42,8 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// Run `f` holding an exclusive `flock` on `lock` (created 0600 in a 0700 directory). The descriptor is opened close-on-exec, so
-/// no child keeps the lock past this process.
-pub fn with_lock<T>(lock: &Path, f: impl FnOnce() -> T) -> io::Result<T> {
+/// Open `lock` (created 0600 in a 0700 directory) close-on-exec, so no child keeps a lock taken on it past this process.
+fn open_lock(lock: &Path) -> io::Result<std::fs::File> {
     if let Some(d) = lock.parent() {
         ensure_dir(d).map_err(io::Error::other)?;
     }
@@ -55,7 +54,13 @@ pub fn with_lock<T>(lock: &Path, f: impl FnOnce() -> T) -> io::Result<T> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600).custom_flags(libc::O_CLOEXEC);
     }
-    let file = o.open(lock)?;
+    o.open(lock)
+}
+
+/// Run `f` holding an exclusive `flock` on `lock` (created 0600 in a 0700 directory). The descriptor is opened close-on-exec, so
+/// no child keeps the lock past this process.
+pub fn with_lock<T>(lock: &Path, f: impl FnOnce() -> T) -> io::Result<T> {
+    let file = open_lock(lock)?;
     #[cfg(unix)]
     {
         use std::os::fd::AsRawFd;
@@ -66,6 +71,22 @@ pub fn with_lock<T>(lock: &Path, f: impl FnOnce() -> T) -> io::Result<T> {
     let out = f();
     drop(file);
     Ok(out)
+}
+
+/// Take an exclusive `flock` on `lock` without waiting (`LOCK_EX | LOCK_NB`, §19.2 item 6): `Some(file)` holds it until the file
+/// is dropped (or the process ends: the kernel releases it, so the lock itself never goes stale), `None` when another open file
+/// holds it. Opened close-on-exec, so a `git` or `gh` child never keeps it.
+pub fn try_lock(lock: &Path) -> io::Result<Option<std::fs::File>> {
+    let file = open_lock(lock)?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            let e = io::Error::last_os_error();
+            return if e.raw_os_error() == Some(libc::EWOULDBLOCK) { Ok(None) } else { Err(e) };
+        }
+    }
+    Ok(Some(file))
 }
 
 /// What the register needs to know about a process.
@@ -233,5 +254,15 @@ mod tests {
         with_lock(&d.join("x.lock"), || ()).unwrap();
         assert_eq!(std::fs::metadata(&d).unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(std::fs::metadata(d.join("x.lock")).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn try_lock_does_not_wait_and_frees_on_drop() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("m").join("x.lock");
+        let held = try_lock(&p).unwrap().expect("a free lock is taken");
+        assert!(try_lock(&p).unwrap().is_none(), "a second open file is refused at once");
+        drop(held);
+        assert!(try_lock(&p).unwrap().is_some(), "dropping the file frees it");
     }
 }

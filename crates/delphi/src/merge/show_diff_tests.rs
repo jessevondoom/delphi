@@ -76,7 +76,7 @@ fn run(fx: &Fx, term: &mut FakeTerminal, quote: Option<&str>) -> Outcome {
     let ledger = Ledger::at(fx.home.path());
     let errors = Errors::at(fx.home.path());
     let git = Git::at(&fx.op, &fx.op);
-    let mut ctx = Ctx { forge: &fx.forge, ledger: &ledger, errors: &errors, term, quote: quote.map(String::from), dry_run: false, session: None, git: Some(&git), settle: Duration::ZERO, now: || "2026-11-24T00:00:00Z".to_string(), refresh: None, claims: None, rollup: None };
+    let mut ctx = Ctx { forge: &fx.forge, ledger: &ledger, errors: &errors, term, quote: quote.map(String::from), dry_run: false, session: None, git: Some(&git), settle: Duration::ZERO, now: || "2026-11-24T00:00:00Z".to_string(), refresh: None, claims: None, rollup: None, lane: None };
     merge_one(&mut ctx, 7, None)
 }
 

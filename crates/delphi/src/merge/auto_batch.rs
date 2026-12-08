@@ -152,6 +152,9 @@ impl Batching {
                 match j {
                     Judged::Green => match record_and_merge(ctx, env, &r, n, &head, &self.approval) {
                         Outcome::Merged { .. } => t.merged.extend(r.parts.iter().map(|p| p.pr.number)),
+                        // The machine's merge lane is held by another merge: not an error, judged again at the next poll
+                        // (spec 135 §19.3 item 3).
+                        Outcome::Refused { ref reasons, .. } if reasons.iter().any(|x| x.starts_with(super::lane::REFUSED_MARK)) => waiting.push(n),
                         other => {
                             say(&other.line());
                             note(ctx, &other);
