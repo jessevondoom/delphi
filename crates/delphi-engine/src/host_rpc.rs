@@ -1547,11 +1547,12 @@ pub fn write_handoff_envelope(mission_dir: &Path, env: &delphi_core::messenger::
     std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, mission_dir.join("handoff.envelope.json"))).map_err(|e| HostErr::Invalid(format!("could not keep the handoff's envelope: {e}")))
 }
 
-/// The envelope [`write_handoff_envelope`] kept, read back with the closed shape; `None` when there is none (a handoff left
-/// before envelopes existed) or it is not a well-formed envelope.
+/// The envelope a reader checks the session's handoff against: the one the daemon logged as `messenger.sent` when the handoff
+/// was left ([`crate::messenger_route::logged_handoff_envelope`]), never the copy [`write_handoff_envelope`] keeps beside it, which
+/// is a file anyone with the folder can rewrite or delete (`specs/001` §6E.3, found by A6-S5). `None` when the log holds none (a
+/// handoff left before envelopes existed).
 pub fn read_handoff_envelope(mission_dir: &Path) -> Option<delphi_core::messenger::MessengerEnvelope> {
-    let v: Value = serde_json::from_str(&std::fs::read_to_string(mission_dir.join("handoff.envelope.json")).ok()?).ok()?;
-    delphi_core::messenger::MessengerEnvelope::parse(&v).ok()
+    crate::messenger_route::logged_handoff_envelope(mission_dir)
 }
 
 /// The newest handoff of a host session of the caller's own project scope (or of home, when the caller has none), or the

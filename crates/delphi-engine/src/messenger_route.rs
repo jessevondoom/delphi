@@ -128,6 +128,16 @@ pub fn attach_relay_for(result: &mut Value, env: &MessengerEnvelope, ws_dir: &Pa
     attach_relay(result, env, &|role| Some(crate::research_host::display_name(ws_dir, home, role)));
 }
 
+/// The envelope the daemon logged for the latest handoff a host session left (`messenger.sent` of kind `handoff` in that session's
+/// log), which is what a reader is checked against. The copy beside the handoff (`handoff.envelope.json`) is a file anyone with the
+/// session folder can rewrite or delete: an envelope read from it could claim `source: operator` or a changed hash, and a deleted
+/// one would let a changed handoff through as if it predated envelopes (found by A6-S5). `None` when the log holds none (a handoff
+/// left before envelopes existed).
+pub fn logged_handoff_envelope(session_dir: &Path) -> Option<MessengerEnvelope> {
+    let events = delphi_core::log::replay(session_dir).ok()?;
+    events.iter().rev().filter(|e| e.kind == SENT).filter_map(|e| MessengerEnvelope::parse(&e.payload["envelope"]).ok()).find(|e| e.kind == Kind::Handoff)
+}
+
 /// A coordination note (`specs/135` §16.3; OD-A4): a session-to-session message outside any mission, left in the
 /// machine-wide `forge/notes.json` for whichever session reads it, so it is `cross_session` and leaves its scope. The
 /// note writer stores the envelope beside the note. `names` are the registered projects other than the writer's own.
