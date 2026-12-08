@@ -235,12 +235,30 @@
       "line": 624,
       "number": "15.2",
       "title": "What it changes"
+    },
+    {
+      "level": 2,
+      "line": 629,
+      "number": "16",
+      "title": "Amendment 138b-A5 (DRAFT, not approved): P3 and P4a as built, stricter than the text (erratum)"
+    },
+    {
+      "level": 3,
+      "line": 633,
+      "number": "16.1",
+      "title": "The corrections"
+    },
+    {
+      "level": 3,
+      "line": 647,
+      "number": "16.2",
+      "title": "What it changes"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "1c7056d686cc61c763ed4eea0071f8ebb7f584d9c7ceb9503958966bd56cc0b3"
+    "sha256": "416c9ec9911bb12fdc7fee471e9882dcb71a94f93742da019c18146787c00469"
   },
   "source_status_at_hash": {
     "line": {
@@ -253,7 +271,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "1c7056d686cc61c763ed4eea0071f8ebb7f584d9c7ceb9503958966bd56cc0b3",
+    "sha256": "416c9ec9911bb12fdc7fee471e9882dcb71a94f93742da019c18146787c00469",
     "word": "approved"
   },
   "spec": {
