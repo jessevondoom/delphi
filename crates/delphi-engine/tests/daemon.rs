@@ -714,8 +714,8 @@ async fn spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method() 
                 assert!(matches!(rpc_code(c.call(m, p.clone())), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)), "{m} on the {where_} socket");
             }
             // `specs/138b` P1: the app's owed list and notebook are the app socket's alone; the history is the console's and the app's.
-            // P4a: the export, too (the pin is a `control` act, above).
-            for m in ["app.owed_list", "app.notes_get", "app.decision_get", "app.export"] {
+            // P4a: the export, too (the pin is a `control` act, above); P3: the handoffs, the missions and the context.
+            for m in ["app.owed_list", "app.notes_get", "app.decision_get", "app.export", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context"] {
                 assert!(matches!(rpc_code(c.call(m, json!({}))), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)), "{m} on the {where_} socket");
             }
             if where_ != "console" {

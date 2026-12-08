@@ -1,0 +1,676 @@
+//! Host handoffs, sessions and missions from the desktop app (`specs/138b` §2.2 P3; rows 46, 34, 35, 37).
+//!
+//! - **The app's mission.** The app works in the daemon's open mission until the operator reopens another with `app.mission_open`
+//!   (`control`, the seat, fenced at commit); from then on the app's reads that name no mission, its turns and its Councils use that one,
+//!   until another is reopened or the daemon restarts. The window never names the mission a turn goes to: the daemon holds it.
+//! - **Lists under `read`** (`app.handoff_list`, `app.missions_list`): ids, a host word, times, sizes, flags and the daemon's hashes. No
+//!   handoff body, no title, nothing the operator typed beyond a mission's id (the form a mission id has: lowercase letters, digits, `-`).
+//! - **Bodies under `private`** (`app.handoff_get`, `app.session_context`): a handoff's body is a host's text and can quote the operator;
+//!   the context is the operator's prompts and the replies. Neither read writes anything, starts anything or delivers anything.
+//! - **Acts under `control`** (`app.handoff_resume`, `app.session_new`, `app.mission_open`), each on `seat::SEAT_ONLY` and `seat::FENCED`
+//!   and each bound by the daemon's hash of what the app drew. A resumed handoff has no default (no "latest"), uses the mission's own
+//!   project and never a folder from the app, goes through the messenger envelope check `handoff.resume` uses (`specs/001` A6-S3), and its
+//!   task carries the handoff's taint with the host as author (AC-23), the operator's choice recorded apart as `by: app:<key name>`.
+
+use super::{err, EngineService, Running};
+use crate::mission::MissionState;
+use delphi_core::proto::{code, RpcError};
+use delphi_core::server::RpcOutcome;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Instant, SystemTime};
+
+/// The prefix of a host handoff's id in the app: the id `handoff_put` gives it, `ho_host_<session>`.
+pub const HANDOFF_PREFIX: &str = "ho_host_";
+/// The most handoffs `app.handoff_list` returns, newest first.
+pub const HANDOFFS_MAX: usize = 50;
+/// The most missions `app.missions_list` returns, newest first.
+pub const MISSIONS_MAX: usize = 200;
+
+/// The fixed refusals of this module, so the window can match them with anchored patterns.
+pub const NO_HANDOFF_ID: &str = "`handoff_id` is required: the app resumes the handoff it opened, and there is no \"latest\"";
+pub const HANDOFF_CHANGED: &str = "the handoff changed since it was drawn: open it again";
+pub const HANDOFF_GONE: &str = "no host handoff with that id waits for this mission's project";
+pub const HANDOFF_TAMPERED: &str = "this handoff was changed after its host left it: it is not shown or resumed";
+pub const HANDOFF_NO_ENVELOPE: &str = "this handoff has no envelope from its host, so it cannot be checked: resume it at a terminal with /resume-host";
+pub const HANDOFF_CONSUMED: &str = "this handoff was already resumed";
+
+/// The marker a resumed handoff leaves beside `handoff.json` in its host session's folder: the hash of the handoff file it consumed.
+/// A host that leaves a new handoff writes a new file, whose hash differs, so the new one waits again.
+pub const CONSUMED_FILE: &str = "handoff.resumed";
+
+/// The hash of a host session's handoff file as it is now, or `None` when there is none.
+fn handoff_file_hash(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("handoff.json")).ok()?;
+    Some(delphi_core::canonical::payload_blake3(&json!(text)))
+}
+
+/// Whether the handoff now in `dir` was resumed already (by the app or the console).
+pub fn handoff_consumed(dir: &Path) -> bool {
+    match (handoff_file_hash(dir), std::fs::read_to_string(dir.join(CONSUMED_FILE))) {
+        (Some(now), Ok(done)) => done.trim() == now,
+        _ => false,
+    }
+}
+
+/// Record that the handoff now in `dir` was resumed: written to a temporary file and renamed, so a reader sees all of it or none.
+/// The caller holds the daemon's host gate, which `handoff_put` holds too, so the file cannot change between the check and here.
+pub fn mark_consumed(dir: &Path) -> std::io::Result<()> {
+    let now = handoff_file_hash(dir).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "no handoff"))?;
+    let tmp = dir.join(format!("{CONSUMED_FILE}.tmp"));
+    std::fs::write(&tmp, now)?;
+    std::fs::rename(&tmp, dir.join(CONSUMED_FILE))
+}
+pub const SESSION_CHANGED: &str = "the session changed since it was drawn: read the missions again";
+pub const MISSION_CHANGED: &str = "the mission changed since it was drawn: read the missions again";
+pub const MISSION_GONE: &str = "no mission has that id";
+pub const MISSION_HOST: &str = "a host session's mission is not reopened from the app";
+
+/// A host session's id, as `handoff_put` takes one: 8 to 32 lowercase letters and digits.
+fn host_session(s: &str) -> bool {
+    (8..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+/// The session a handoff id names (`ho_host_<session>`), or `None` for anything else.
+pub fn handoff_session(id: &str) -> Option<&str> {
+    id.strip_prefix(HANDOFF_PREFIX).filter(|s| host_session(s))
+}
+
+/// A content hash as the app sends one back: 64 lowercase hex digits.
+fn hash_form(v: &Value) -> Option<&str> {
+    v.as_str().filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// The host word of a handoff: the tool of `host:<tool>/<model>` (the label the daemon built at `handoff_put`), letters, digits, `.`,
+/// `_` and `-` only, at most 40; `unknown` for anything else. An identifier, never a sentence.
+pub fn host_word(caller_agent: &str) -> String {
+    let tool = caller_agent.strip_prefix("host:").and_then(|r| r.split('/').next()).unwrap_or("");
+    let ok = !tool.is_empty() && tool.len() <= 40 && tool.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    if ok { tool.to_string() } else { "unknown".to_string() }
+}
+
+/// The author a resumed handoff's task names: the daemon's label for the host, `host:<tool>/<model>`, held to the characters the daemon
+/// writes it with; `host:unknown` for anything else.
+pub fn host_author(caller_agent: &str) -> String {
+    let ok = caller_agent.starts_with("host:") && caller_agent.len() <= 90 && caller_agent.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'/'));
+    if ok { caller_agent.to_string() } else { "host:unknown".to_string() }
+}
+
+/// A handoff's body as the task that resumes it reads it: the contract (objective, the conversation the host sent, constraints, expected
+/// output) and the pointers, as [`crate::host_rpc::resume_prompt`] puts them between its markers.
+pub fn handoff_body(env: &crate::handoff::HandoffEnvelope) -> String {
+    let points: Vec<String> = env.context_pointers.iter().map(|p| format!("- {}: {}", p.uri, p.reason)).collect();
+    format!("{}\nPointers:\n{}", env.contract_text(), if points.is_empty() { "(none)".to_string() } else { points.join("\n") })
+}
+
+/// The daemon's hash over what the app draws of a handoff (§2.2 P3 item 1): its id, body, host, taint, bound role, and the role it runs
+/// as (with whether that is the orchestrator's fallback), so a role that stops being able to work after the handoff was drawn is refused.
+pub fn handoff_hash(id: &str, body: &str, host: &str, taint: &str, target: &str, runs_as: &str) -> String {
+    delphi_core::canonical::payload_blake3(&json!({"handoff_id": id, "body": body, "host": host, "taint": taint, "target_agent": target, "runs_as": runs_as, "falls_back": runs_as != target}))
+}
+
+/// The daemon's hash of a mission's session as the app drew it.
+pub fn session_hash(mission: &str, session: &str) -> String {
+    delphi_core::canonical::payload_blake3(&json!({"mission_id": mission, "session_id": session}))
+}
+
+/// The daemon's hash of a mission row as the app drew it: its id and its scope stamp (a project, `held:`, or none), so a mission held
+/// since it was drawn is not reopened on an old row.
+pub fn mission_hash(mission: &str, stamp: &str) -> String {
+    delphi_core::canonical::payload_blake3(&json!({"mission_id": mission, "scope": stamp}))
+}
+
+/// The handoffs of host sessions of the project scope `project` (none: the home), newest first: the session, its folder, when the
+/// handoff was written and its size. A handoff of another project is never listed (as [`crate::host_rpc::read_handoff`]).
+pub fn handoffs_of(ws_dir: &Path, project: Option<&str>) -> Vec<(String, PathBuf, SystemTime, u64)> {
+    let mut found: Vec<(String, PathBuf, SystemTime, u64)> = delphi_core::sessions::dirs(ws_dir)
+        .into_iter()
+        .filter_map(|(name, dir)| {
+            let session = name.strip_prefix("host-").filter(|s| host_session(s))?.to_string();
+            let meta = std::fs::symlink_metadata(dir.join("handoff.json")).ok().filter(|m| m.is_file())?;
+            let scope = std::fs::read_to_string(dir.join("scope")).ok().map(|s| s.trim().to_string());
+            (scope.as_deref() == project).then(|| (session, dir, meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len()))
+        })
+        .collect();
+    found.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| b.0.cmp(&a.0)));
+    found.truncate(HANDOFFS_MAX);
+    found
+}
+
+fn rfc3339(t: SystemTime) -> String {
+    let d = t.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    delphi_core::time::format_unix_millis(d.as_secs() as i64, d.subsec_millis())
+}
+
+/// The newest modification time of a mission's event files, else of its folder (as `delphi missions` reads it).
+fn last_activity(dir: &Path) -> Option<SystemTime> {
+    let newest = std::fs::read_dir(dir.join("events")).ok().and_then(|r| r.flatten().filter_map(|e| e.metadata().and_then(|m| m.modified()).ok()).max());
+    newest.or_else(|| std::fs::metadata(dir).and_then(|m| m.modified()).ok())
+}
+
+impl EngineService {
+    /// The mission the app works in: the one it reopened, else the daemon's open one.
+    pub(crate) fn app_mission(&self) -> String {
+        self.app_asked.lock().unwrap().mission.clone().unwrap_or_else(|| self.default_mission.clone())
+    }
+
+    /// The parameters of a state read an app session sends without a mission (`observe.state`, `observe.snapshot`, `session.snapshot`,
+    /// `budget.get`): the app's mission is added, so the window shows the mission it reopened. Every other call is left as it came.
+    pub(crate) fn app_scoped(&self, method: &str, mut params: Value, scope: delphi_core::proto::Scope) -> Value {
+        if scope != delphi_core::proto::Scope::App || !matches!(method, "observe.state" | "observe.snapshot" | "session.snapshot" | "budget.get") {
+            return params;
+        }
+        let Some(m) = self.app_asked.lock().unwrap().mission.clone() else { return params };
+        if params.is_null() {
+            params = json!({});
+        }
+        // Only when the call names no mission: one it names is taken as named (and checked by the method as before).
+        if let Some(o) = params.as_object_mut().filter(|o| o.get("mission_id").is_none_or(Value::is_null)) {
+            o.insert("mission_id".into(), json!(m));
+        }
+        params
+    }
+
+    /// The app's mission, loaded; refused when it was opened in a held folder or its project moved (`specs/058` §23.2 R4).
+    pub(super) async fn app_mission_unheld(&self) -> Result<Arc<MissionState>, RpcError> {
+        let m = self.app_existing_mission(&json!({})).await?;
+        if let Some(line) = crate::scope::held_call(&self.engine.ws.dir, &m.dir, Path::new("")) {
+            return Err(err(code::FORBIDDEN, line));
+        }
+        Ok(m)
+    }
+
+    /// The project a mission is stamped with, as the handoffs are scoped (none: the home).
+    fn mission_project(&self, m: &MissionState) -> Option<String> {
+        match crate::scope::mission_scope_of(&self.engine.ws.dir, &m.dir) {
+            crate::scope::MissionScope::Project(id) => Some(id.as_str().to_string()),
+            _ => None,
+        }
+    }
+
+    /// The role a handoff's task would run as: its bound `target_agent`, or the orchestrator when that role cannot work here, as
+    /// `handoff.resume` does.
+    fn handoff_runs_as(&self, target: &str) -> String {
+        if crate::host_rpc::servable_role(&self.engine.ws, target).is_ok() && self.engine.can_work(target) {
+            target.to_string()
+        } else {
+            "orchestrator".to_string()
+        }
+    }
+
+    /// `app.handoff_list {mission_id?}` (`read`): the host handoffs waiting for the mission's project, newest first; ids, a host word,
+    /// times and sizes only. A mission opened in a held folder lists none.
+    pub(super) async fn handoff_list_for_app(&self, p: Value) -> RpcOutcome {
+        let m = self.app_existing_mission(&p).await?;
+        let ws = self.engine.ws.dir.clone();
+        if crate::scope::held_call(&ws, &m.dir, Path::new("")).is_some() {
+            return Ok(json!({"mission_id": m.id, "held": true, "handoffs": []}));
+        }
+        let project = self.mission_project(&m);
+        let rows = tokio::task::spawn_blocking(move || {
+            handoffs_of(&ws, project.as_deref())
+                .into_iter()
+                .filter(|(_, dir, _, _)| !handoff_consumed(dir))
+                .map(|(session, dir, at, size)| {
+                    let host = std::fs::read_to_string(dir.join("handoff.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v["caller_agent"].as_str().map(host_word)).unwrap_or_else(|| "unknown".into());
+                    json!({"handoff_id": format!("{HANDOFF_PREFIX}{session}"), "host": host, "at": rfc3339(at), "size_bytes": size})
+                })
+                .collect::<Vec<Value>>()
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()))?;
+        Ok(json!({"mission_id": m.id, "held": false, "handoffs": rows}))
+    }
+
+    /// One handoff of the mission's project, checked against its writer's envelope, with what the app draws and the daemon's hash.
+    fn handoff_shown(&self, m: &MissionState, id: &str) -> Result<(String, crate::handoff::HandoffEnvelope, Value), RpcError> {
+        let session = handoff_session(id).ok_or_else(|| err(code::INVALID_PARAMS, "`handoff_id` is `ho_host_` and a host session's id"))?;
+        let ws = &self.engine.ws.dir;
+        let project = self.mission_project(m);
+        let Some((session, env)) = crate::host_rpc::read_handoff(ws, project.as_deref(), Some(session)) else {
+            return Err(err(code::NOT_FOUND, HANDOFF_GONE));
+        };
+        // `specs/001` §6E.3: a handoff changed since its host left it is neither shown nor resumed. Here nothing is logged: a read
+        // writes nothing; the resume logs the delivery or the mismatch (`EngineService::deliver_handoff`).
+        // From the app a handoff left before envelopes existed is not shown: without its host's envelope nothing proves it unchanged
+        // (red-team read of #1072). The console's `/resume-host` still carries such a handoff in.
+        let dir = delphi_core::sessions::dir(ws, &format!("host-{session}"));
+        let Some(envelope) = crate::host_rpc::read_handoff_envelope(&dir) else { return Err(err(-32000, HANDOFF_NO_ENVELOPE)) };
+        let handed = serde_json::to_value(&env).map_err(|e| err(-32000, e.to_string()))?;
+        if crate::messenger_route::deliver(&m.id, &envelope, &handed, &m.id).refusal().is_some() {
+            return Err(err(-32000, HANDOFF_TAMPERED));
+        }
+        if handoff_consumed(&dir) {
+            return Err(err(code::NOT_FOUND, HANDOFF_CONSUMED));
+        }
+        let (body, host, taint) = (handoff_body(&env), host_word(&env.caller_agent), crate::host_rpc::TAINT);
+        let runs_as = self.handoff_runs_as(&env.target_agent);
+        let shown = json!({
+            "handoff_id": id, "host": host, "taint": taint, "target_agent": env.target_agent, "runs_as": runs_as,
+            "falls_back": runs_as != env.target_agent, "body": body, "payload_blake3": handoff_hash(id, &body, &host, taint, &env.target_agent, &runs_as),
+        });
+        Ok((session, env, shown))
+    }
+
+    /// `app.handoff_get {handoff_id, mission_id?}` (`private`): one handoff's body, host, taint, bound role and the daemon's hash over
+    /// them, and the role it would run as. Reads only: nothing is delivered, logged or started.
+    pub(super) async fn handoff_get_for_app(&self, p: Value) -> RpcOutcome {
+        let m = self.app_existing_mission(&p).await?;
+        if crate::scope::held_call(&self.engine.ws.dir, &m.dir, Path::new("")).is_some() {
+            return Err(err(code::NOT_FOUND, HANDOFF_GONE));
+        }
+        let Some(id) = p["handoff_id"].as_str() else { return Err(err(code::INVALID_PARAMS, NO_HANDOFF_ID)) };
+        let (_, _, shown) = self.handoff_shown(&m, id)?;
+        Ok(json!({"mission_id": m.id, "handoff": shown}))
+    }
+
+    /// `app.handoff_resume {handoff_id, payload_blake3}` (`control`, the seat): the handoff the app opened, bound by the daemon's hash
+    /// (which covers the bound role), resumed in the app's mission through `handoff.resume`'s envelope check. No folder is taken: the
+    /// mission's own project is used. The task runs as the bound role (or the orchestrator, as the card said beforehand), at the
+    /// handoff's taint, with the host as author and `by` the key.
+    pub(super) async fn handoff_resume_for_app(&self, p: &Value, by: &str) -> RpcOutcome {
+        let Some(id) = p["handoff_id"].as_str() else { return Err(err(code::INVALID_PARAMS, NO_HANDOFF_ID)) };
+        let Some(hash) = hash_form(&p["payload_blake3"]) else { return Err(err(code::INVALID_PARAMS, "`payload_blake3` is the hash of the handoff drawn")) };
+        let m = self.app_mission_unheld().await?;
+        // One resume of a handoff, by the app or the console: checked and recorded under the host gate, which `handoff_put` and the
+        // console's `handoff.resume` hold too (red-team read of #1072).
+        let _gate = self.host_gate.lock().await;
+        let (session, env, shown) = self.handoff_shown(&m, id)?;
+        if shown["payload_blake3"].as_str() != Some(hash) {
+            return Err(err(code::INVALID_PARAMS, HANDOFF_CHANGED));
+        }
+        self.deliver_handoff(&m, &session, &env).await?;
+        mark_consumed(&delphi_core::sessions::dir(&self.engine.ws.dir, &format!("host-{session}"))).map_err(|e| err(-32000, format!("the handoff could not be marked resumed, so it was not resumed: {e}")))?;
+        let target = shown["runs_as"].as_str().unwrap_or("orchestrator").to_string();
+        let task_id = self.spawn_handoff_task(&m, &target, &crate::host_rpc::resume_prompt(&session, &env), &session, &host_author(&env.caller_agent), by);
+        Ok(json!({"task_id": task_id, "mission_id": m.id, "handoff_id": id, "role": target, "taint": crate::host_rpc::TAINT}))
+    }
+
+    /// Start a resumed handoff's task in the background ([`crate::engine::Engine::run_task_from_handoff`]), tracked for Stop and the
+    /// snapshot as any task is, with its author and who chose it written on its `task.created`.
+    /// The running list (read through `observe.*` and `session.snapshot` by a `read` key) holds `handoff:<session>`, never the handoff's
+    /// text, which is `private`'s (red-team read of #1072).
+    fn spawn_handoff_task(&self, m: &Arc<MissionState>, target: &str, prompt: &str, session: &str, author: &str, by: &str) -> String {
+        let task_id = m.next_task_id();
+        let key = crate::engine::readonly_key(&m.id, &task_id);
+        self.engine.task_by.lock().unwrap().insert(key.clone(), by.to_string());
+        self.engine.task_author.lock().unwrap().insert(key, author.to_string());
+        self.running.lock().unwrap().insert(task_id.clone(), Running { target: target.to_string(), prompt: format!("handoff:{session}"), started: Instant::now() });
+        let (engine, running, tid, m, target, prompt) = (self.engine.clone(), self.running.clone(), task_id.clone(), m.clone(), target.to_string(), prompt.to_string());
+        let h = tokio::spawn(async move {
+            if let Err(e) = engine.run_task_from_handoff(&m, tid.clone(), &target, &prompt).await {
+                super::elog_task_failed(&m.id, &tid, &e);
+                let mut ev = delphi_core::event::EventEnvelope::new(&m.id, "task.failed", json!({"error": engine.secrets.redact(&e.to_string())}));
+                ev.task_id = Some(tid.clone());
+                let _ = m.append(ev).await;
+            }
+            running.lock().unwrap().remove(&tid);
+        });
+        self.aborts.lock().unwrap().insert(task_id.clone(), h.abort_handle());
+        task_id
+    }
+
+    /// `app.session_context {full?, mission_id?}` (`private`): what the next task would be told of the conversation (`/context`), the
+    /// text itself only with `full: true` (`/context full`). Reads only.
+    pub(super) async fn session_context_for_app(&self, p: Value) -> RpcOutcome {
+        let full = match &p["full"] {
+            Value::Null => false,
+            Value::Bool(b) => *b,
+            _ => return Err(err(code::INVALID_PARAMS, "`full` is true or false")),
+        };
+        let m = self.app_existing_mission(&p).await?;
+        let mut out = self.context_of(&m)?;
+        if !full {
+            if let Some(o) = out.as_object_mut() {
+                o.remove("text");
+            }
+        }
+        out["mission_id"] = json!(m.id);
+        Ok(out)
+    }
+
+    /// `app.missions_list {}` (`read`): the workspace's missions, the most recently active first, each with its id, last activity, whether
+    /// this daemon has it open, whether it is held, whether it is the app's, and the daemon's hash of the row; and the app's mission's
+    /// current session with its hash. Host sessions are not listed. Reads only.
+    pub(super) async fn missions_list_for_app(&self) -> RpcOutcome {
+        let current = self.app_existing_mission(&json!({})).await?;
+        let events = current.replay().map_err(|e| err(-32000, e.to_string()))?;
+        let (session, _) = crate::session::current(&events);
+        let open: Vec<String> = self.missions.lock().unwrap().keys().cloned().collect();
+        let (ws, app) = (self.engine.ws.dir.clone(), current.id.clone());
+        let rows = tokio::task::spawn_blocking(move || {
+            let mut rows: Vec<(String, Option<SystemTime>, String)> = delphi_core::sessions::dirs(&ws)
+                .into_iter()
+                .filter(|(id, _)| super::valid_mission_id(id) && !id.starts_with("host-"))
+                .map(|(id, dir)| {
+                    let stamp = std::fs::read_to_string(dir.join("scope")).map(|s| s.trim().to_string()).unwrap_or_default();
+                    (id, last_activity(&dir), stamp)
+                })
+                .collect();
+            rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| b.0.cmp(&a.0)));
+            rows.truncate(MISSIONS_MAX);
+            rows.into_iter()
+                .map(|(id, last, stamp)| {
+                    json!({
+                        "mission_id": id, "last_active": last.map(rfc3339), "open": open.contains(&id), "held": stamp.starts_with(crate::scope::HELD_STAMP),
+                        "current": id == app, "mission_blake3": mission_hash(&id, &stamp),
+                    })
+                })
+                .collect::<Vec<Value>>()
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()))?;
+        Ok(json!({"mission_id": current.id, "session_id": session, "session_blake3": session_hash(&current.id, &session), "missions": rows}))
+    }
+
+    /// `app.session_new {payload_blake3}` (`control`, the seat): a new session of the app's mission, as `session.new` starts one, bound to
+    /// the session the app drew (so two presses do not start two), its `session.started` naming the key as `by`.
+    pub(super) async fn session_new_for_app(&self, p: &Value, by: &str) -> RpcOutcome {
+        let Some(hash) = hash_form(&p["payload_blake3"]) else { return Err(err(code::INVALID_PARAMS, "`payload_blake3` is the hash of the session drawn")) };
+        let m = self.app_mission_unheld().await?;
+        let events = m.replay().map_err(|e| err(-32000, e.to_string()))?;
+        let (session, _) = crate::session::current(&events);
+        if session_hash(&m.id, &session) != hash {
+            return Err(err(code::INVALID_PARAMS, SESSION_CHANGED));
+        }
+        let id = self.begin_session_by(&m, "new", Some(by)).await.map_err(|e| err(-32000, e.to_string()))?;
+        Ok(json!({"session_id": id, "mission_id": m.id}))
+    }
+
+    /// `app.mission_open {mission_id, payload_blake3}` (`control`, the seat): reopen an earlier mission as the app's, as `mission.open`
+    /// opens one for the console. Only a mission that exists (none is made), never a host session's, never a held one (`specs/058` §23.2
+    /// R4), and only as the row the app drew.
+    pub(super) async fn mission_open_for_app(&self, p: &Value) -> RpcOutcome {
+        let Some(id) = p["mission_id"].as_str().filter(|i| super::valid_mission_id(i)) else {
+            return Err(err(code::INVALID_PARAMS, "`mission_id` is a mission's id: lowercase letters, digits and `-`"));
+        };
+        let Some(hash) = hash_form(&p["payload_blake3"]) else { return Err(err(code::INVALID_PARAMS, "`payload_blake3` is the hash of the mission drawn")) };
+        if id.starts_with("host-") {
+            return Err(err(code::INVALID_PARAMS, MISSION_HOST));
+        }
+        let ws = self.engine.ws.dir.clone();
+        let dir = delphi_core::sessions::dir(&ws, id);
+        if !dir.is_dir() {
+            return Err(err(code::NOT_FOUND, MISSION_GONE));
+        }
+        if let Some(line) = crate::scope::held_call(&ws, &dir, Path::new("")) {
+            return Err(err(code::FORBIDDEN, line));
+        }
+        let stamp = std::fs::read_to_string(dir.join("scope")).map(|s| s.trim().to_string()).unwrap_or_default();
+        if mission_hash(id, &stamp) != hash {
+            return Err(err(code::INVALID_PARAMS, MISSION_CHANGED));
+        }
+        let m = self.mission(Some(id)).await?;
+        self.app_asked.lock().unwrap().mission = (m.id != self.default_mission).then(|| m.id.clone());
+        Ok(json!({"mission_id": m.id, "budget": EngineService::budget_json(&m), "recovery": self.recovery_json(&m.id)}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The ids and words the app is sent are of their forms: a handoff's id names a host session; the host word is an identifier.
+    #[test]
+    fn handoff_ids_and_host_words_are_of_their_form() {
+        assert_eq!(handoff_session("ho_host_abcdef12"), Some("abcdef12"));
+        for bad in ["", "ho_host_", "ho_host_ABCDEFGH", "ho_host_abc", "ho_host_abcdef12/../x", "latest", "ho_abcdef12"] {
+            assert_eq!(handoff_session(bad), None, "{bad}");
+        }
+        assert_eq!(host_word("host:claude-code/opus-4"), "claude-code");
+        for bad in ["claude-code/opus", "host:/x", "host:a b/c", "host:<b>/x", "host:\u{202e}x/y"] {
+            assert_eq!(host_word(bad), "unknown", "{bad}");
+        }
+        assert_eq!(host_author("host:claude-code/opus-4"), "host:claude-code/opus-4");
+        assert_eq!(host_author("operator"), "host:unknown");
+        assert_eq!(host_author("host:x y"), "host:unknown");
+    }
+
+    /// The hash over a handoff changes with each field it covers, the bound role included.
+    #[test]
+    fn the_handoff_hash_covers_body_host_taint_and_role() {
+        let base = handoff_hash("ho_host_abcdef12", "b", "h", "t", "builder", "builder");
+        for other in [
+            handoff_hash("ho_host_abcdef13", "b", "h", "t", "builder", "builder"),
+            handoff_hash("ho_host_abcdef12", "c", "h", "t", "builder", "builder"),
+            handoff_hash("ho_host_abcdef12", "b", "i", "t", "builder", "builder"),
+            handoff_hash("ho_host_abcdef12", "b", "h", "u", "builder", "builder"),
+            handoff_hash("ho_host_abcdef12", "b", "h", "t", "scout", "scout"),
+            // The bound role cannot work now: the orchestrator's fallback is bound too (red-team read of #1072).
+            handoff_hash("ho_host_abcdef12", "b", "h", "t", "builder", "orchestrator"),
+        ] {
+            assert_ne!(base, other);
+        }
+        assert_eq!(base.len(), 64);
+        assert_ne!(mission_hash("m-1", ""), mission_hash("m-1", "held:ab"));
+        assert_ne!(session_hash("m-1", "s1"), session_hash("m-1", "s2"));
+    }
+
+    use crate::model::Step;
+    use crate::testkit::{events_of, setup, Fx};
+    use delphi_core::proto::Scope;
+    use delphi_core::server::CallContext;
+
+    const KEY: &str = "app-0a1b2c";
+    const SESSION: &str = "abcdef0123456789";
+
+    fn key_holds(f: &Fx, grants: &[&str]) {
+        let k = delphi_core::app_keys::AppKey { name: KEY.into(), public_key: "ab".repeat(32), paired_at: "2026-12-01T00:00:00.000Z".into(), last_used: "2026-12-01T00:00:00.000Z".into(), app_version: "0.7.0".into(), grants: grants.iter().map(|g| g.to_string()).collect(), update_auto: false };
+        delphi_core::app_keys::KeyStore::at(&f.engine.ws.home).save(&[k]).unwrap();
+    }
+
+    async fn read(svc: &Arc<EngineService>, method: &str, p: Value) -> RpcOutcome {
+        svc.extension().call(method, p, CallContext { scope: Scope::App, client_id: 7 }).await.expect("handled")
+    }
+
+    async fn act(svc: &Arc<EngineService>, method: &str, p: Value) -> RpcOutcome {
+        svc.app_act(KEY, method, p).await.expect("an act method")
+    }
+
+    /// A workspace whose open mission shares its project scope with a host session that left a handoff whose every host field holds
+    /// `mark`; the service, with the mission adopted.
+    async fn handoff_fixture(mark: &str) -> (Fx, Arc<EngineService>) {
+        let f = setup(vec![Step::text("Picking it up.")], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        let host = CallContext { scope: Scope::Host, client_id: 0 };
+        let put = json!({"session": SESSION, "tool": "codex", "cwd": f.root.to_string_lossy(), "objective": format!("{mark} finish the parser"), "constraints": [format!("{mark} constraint")], "conversation": format!("{mark} you said: ship it")});
+        svc.extension().call("host.handoff_put", put, host).await.expect("handled").unwrap();
+        // The app's mission is stamped with the host session's scope, as a mission opened in the same folder is.
+        let host_dir = delphi_core::sessions::dir(&f.engine.ws.dir, &format!("host-{SESSION}"));
+        if let Ok(stamp) = std::fs::read_to_string(host_dir.join("scope")) {
+            std::fs::write(f.m.dir.join("scope"), stamp).unwrap();
+        }
+        (f, svc)
+    }
+
+    async fn task_created(f: &Fx) -> delphi_core::event::EventEnvelope {
+        let until = Instant::now() + crate::testkit::LIVENESS;
+        loop {
+            if let Some(e) = events_of(f, "task.created").into_iter().last() {
+                return e;
+            }
+            assert!(Instant::now() < until, "no task was created");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    }
+
+    /// `specs/138b` AC-8, AC-23 (handoff), AC-1: the list carries no body; the read carries the body, host, taint, bound role and the
+    /// daemon's hash over them and starts nothing; the resume has no "latest", takes no folder, refuses a changed hash or a changed bound
+    /// role, goes through the envelope check, and starts a task for the bound role at the handoff's taint with the host as author and the
+    /// key as `by`; `app.request` records ids, never the body.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_8_handoff_resume_needs_an_id_binds_target_agent_takes_no_folder_and_keeps_taint() {
+        let mark = "MARK-p3-handoff";
+        let (f, svc) = handoff_fixture(mark).await;
+        key_holds(&f, &["read", "control", "private"]);
+        let id = format!("{HANDOFF_PREFIX}{SESSION}");
+
+        // The list: ids, a host word, a time and a size. No body.
+        let list = read(&svc, "app.handoff_list", json!({})).await.unwrap();
+        assert_eq!((list["handoffs"][0]["handoff_id"].as_str(), list["handoffs"][0]["host"].as_str()), (Some(id.as_str()), Some("codex")), "{list}");
+        assert!(list["handoffs"][0]["size_bytes"].as_u64().unwrap() > 0 && list["handoffs"][0]["at"].is_string());
+        assert!(!list.to_string().contains(mark), "the list carries no body: {list}");
+
+        // The read: the body, host, taint, bound role, the role it runs as, and the hash. It writes nothing.
+        let before = f.m.replay().unwrap().len();
+        let got = read(&svc, "app.handoff_get", json!({"handoff_id": id})).await.unwrap();
+        let h = &got["handoff"];
+        assert!(h["body"].as_str().unwrap().contains(&format!("Objective: {mark} finish the parser")) && h["body"].as_str().unwrap().contains(&format!("{mark} you said")), "{got}");
+        assert_eq!((h["taint"].as_str(), h["host"].as_str(), h["target_agent"].as_str(), h["runs_as"].as_str()), (Some("external_untrusted"), Some("codex"), Some("orchestrator"), Some("orchestrator")));
+        let hash = h["payload_blake3"].as_str().unwrap().to_string();
+        assert_eq!(hash, handoff_hash(&id, h["body"].as_str().unwrap(), "codex", "external_untrusted", "orchestrator", "orchestrator"));
+        assert_eq!(h["falls_back"], json!(false));
+        assert_eq!(f.m.replay().unwrap().len(), before, "reading a handoff writes nothing");
+        for bad in [json!({}), json!({"handoff_id": "latest"}), json!({"handoff_id": "ho_host_../../x"})] {
+            assert!(read(&svc, "app.handoff_get", bad.clone()).await.is_err(), "{bad}");
+        }
+        // Another scope is refused the app's reads.
+        for scope in [Scope::Console, Scope::Narrator, Scope::Host, Scope::Relay] {
+            assert_eq!(svc.extension().call("app.handoff_get", json!({"handoff_id": id}), CallContext { scope, client_id: 1 }).await.unwrap().unwrap_err().code, code::FORBIDDEN, "{scope:?}");
+        }
+
+        // No "latest": without an id it is refused; a folder is not taken; a hash that is not the drawn one is refused.
+        let no_id = act(&svc, "app.handoff_resume", json!({"payload_blake3": hash})).await.unwrap_err();
+        assert_eq!((no_id.code, no_id.message.as_str()), (code::INVALID_PARAMS, NO_HANDOFF_ID));
+        let folder = act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash, "cwd": "/tmp"})).await.unwrap_err();
+        assert!(folder.code == code::INVALID_PARAMS && folder.message.contains("`cwd` is not one of them"), "{}", folder.message);
+        let other = act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": "0".repeat(64)})).await.unwrap_err();
+        assert_eq!(other.message, HANDOFF_CHANGED);
+        assert!(events_of(&f, "task.created").is_empty(), "nothing started");
+
+        // Resumed: the bound role, the handoff's taint, the host as author, the key as `by`; the envelope's delivery is logged.
+        let r = act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash})).await.unwrap();
+        assert_eq!((r["role"].as_str(), r["taint"].as_str()), (Some("orchestrator"), Some("external_untrusted")), "{r}");
+        let created = task_created(&f).await;
+        assert_eq!(created.task_id.as_deref(), r["task_id"].as_str());
+        let p = &created.payload;
+        assert_eq!((p["source"].as_str(), p["ceiling"].as_str(), p["author"].as_str(), p["by"].as_str()), (Some("handoff"), Some("L0"), Some("host:codex/unknown"), Some("app:app-0a1b2c")), "{p}");
+        // The handoff's own delivery (the one that carries its envelope and text); the task itself may deliver its own internal messages.
+        let handed = events_of(&f, crate::messenger_route::DELIVERED).into_iter().filter(|e| e.payload["text"].as_str().is_some_and(|t| t.contains(mark))).count();
+        assert_eq!(handed, 1, "through `handoff.resume`'s envelope check");
+        // The record: the method and the handoff's id, never its text.
+        let recs: Vec<Value> = events_of(&f, "app.request").into_iter().map(|e| e.payload).collect();
+        assert!(recs.iter().any(|r| r["method"] == "app.handoff_resume" && r["state"] == "done" && r["ids"]["handoff_id"] == json!(id)), "{recs:?}");
+        assert!(!serde_json::to_string(&recs).unwrap().contains(mark));
+        // The running list, which a `read` key sees through `observe.*` and `session.snapshot`, names the handoff, never its text.
+        let snap = read(&svc, "session.snapshot", json!({})).await.unwrap();
+        assert!(!snap.to_string().contains(mark), "{snap}");
+        if let Some(t) = snap["running_tasks"].as_array().and_then(|a| a.first()) {
+            assert_eq!(t["prompt"], json!(format!("handoff:{SESSION}")));
+        }
+
+        // Resumed once: not listed, not opened, not resumed again, by the app or by the console (red-team read of #1072).
+        assert_eq!(act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash})).await.unwrap_err().message, HANDOFF_CONSUMED);
+        assert_eq!(read(&svc, "app.handoff_list", json!({})).await.unwrap()["handoffs"], json!([]));
+        assert_eq!(read(&svc, "app.handoff_get", json!({"handoff_id": id})).await.unwrap_err().message, HANDOFF_CONSUMED);
+        let console = svc.extension().call("handoff.resume", json!({}), CallContext { scope: Scope::Console, client_id: 1 }).await.unwrap().unwrap_err();
+        assert_eq!(console.message, HANDOFF_CONSUMED);
+        assert_eq!(events_of(&f, "task.created").len(), 1, "one task for one handoff");
+
+        // A changed bound role is refused by the envelope check while the host's envelope is kept; a handoff with no envelope is not
+        // shown or resumed from the app at all. Nothing new starts either way.
+        let host_dir = delphi_core::sessions::dir(&f.engine.ws.dir, &format!("host-{SESSION}"));
+        let file = host_dir.join("handoff.json");
+        let mut env: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        env["target_agent"] = json!("builder");
+        std::fs::write(&file, serde_json::to_string(&env).unwrap()).unwrap();
+        assert_eq!(act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash})).await.unwrap_err().message, HANDOFF_TAMPERED);
+        assert_eq!(read(&svc, "app.handoff_get", json!({"handoff_id": id})).await.unwrap_err().message, HANDOFF_TAMPERED, "a changed handoff is not shown");
+        std::fs::remove_file(host_dir.join("handoff.envelope.json")).unwrap();
+        assert_eq!(act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash})).await.unwrap_err().message, HANDOFF_NO_ENVELOPE);
+        assert_eq!(read(&svc, "app.handoff_get", json!({"handoff_id": id})).await.unwrap_err().message, HANDOFF_NO_ENVELOPE);
+        assert_eq!(events_of(&f, "task.created").len(), 1);
+        // No other scope reaches the app's reads, and the acts are not methods of any other socket's dispatch.
+        for scope in [Scope::Console, Scope::Narrator, Scope::Host, Scope::Relay] {
+            for m in ["app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context"] {
+                assert_eq!(svc.extension().call(m, json!({"handoff_id": id}), CallContext { scope, client_id: 1 }).await.unwrap().unwrap_err().code, code::FORBIDDEN, "{m} {scope:?}");
+            }
+            for m in ["app.handoff_resume", "app.session_new", "app.mission_open"] {
+                assert!(!matches!(svc.extension().call(m, json!({"handoff_id": id, "payload_blake3": hash}), CallContext { scope, client_id: 1 }).await, Some(Ok(_))), "{m} {scope:?}");
+            }
+        }
+
+        // Without `control` the act is refused at the call, on the same service.
+        key_holds(&f, &["read", "private"]);
+        assert_eq!(act(&svc, "app.handoff_resume", json!({"handoff_id": id, "payload_blake3": hash})).await.unwrap_err().code, code::FORBIDDEN);
+    }
+
+    /// `specs/138b` AC-8 (sessions and missions): the missions list carries ids, times, flags and hashes, no operator text; a new session
+    /// is bound to the session drawn and names the key; the context's text comes only with `full`; reopening a mission makes it the app's
+    /// for its reads, its state and its turns; a held mission, a host session's, a missing one or a stale row is refused, and no read
+    /// makes a mission.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_8_session_and_mission_twins() {
+        let f = setup(vec![Step::text("Done.")], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        key_holds(&f, &["read", "control", "private"]);
+        let ws = f.engine.ws.dir.clone();
+        for (id, stamp) in [("m-earlier", None), ("m-held", Some("held:abcd")), (&*format!("host-{SESSION}"), None)] {
+            let d = delphi_core::sessions::dir(&ws, id);
+            std::fs::create_dir_all(d.join("events")).unwrap();
+            if let Some(s) = stamp {
+                std::fs::write(d.join("scope"), s).unwrap();
+            }
+        }
+
+        let list = read(&svc, "app.missions_list", json!({})).await.unwrap();
+        let row = |id: &str| list["missions"].as_array().unwrap().iter().find(|r| r["mission_id"] == id).cloned();
+        assert_eq!(list["mission_id"], json!(f.m.id));
+        assert!(row(&f.m.id).unwrap()["current"] == true && row("m-earlier").unwrap()["open"] == false && row("m-held").unwrap()["held"] == true, "{list}");
+        assert!(row(&format!("host-{SESSION}")).is_none(), "a host session is not one of the operator's missions");
+        for r in list["missions"].as_array().unwrap() {
+            let keys: Vec<&str> = r.as_object().unwrap().keys().map(String::as_str).collect();
+            assert_eq!(keys, ["current", "held", "last_active", "mission_blake3", "mission_id", "open"], "no title, no text: {r}");
+        }
+
+        // A new session, bound to the one drawn: `session.started` names the key; the old hash is refused after.
+        let drawn = list["session_blake3"].as_str().unwrap().to_string();
+        assert_eq!(act(&svc, "app.session_new", json!({"payload_blake3": "1".repeat(64)})).await.unwrap_err().message, SESSION_CHANGED);
+        assert_eq!(act(&svc, "app.session_new", json!({})).await.unwrap_err().code, code::INVALID_PARAMS);
+        let started = act(&svc, "app.session_new", json!({"payload_blake3": drawn})).await.unwrap();
+        let ev = events_of(&f, "session.started").into_iter().last().unwrap();
+        assert_eq!((ev.payload["session_id"].clone(), ev.payload["reason"].as_str(), ev.payload["by"].as_str()), (started["session_id"].clone(), Some("new"), Some("app:app-0a1b2c")));
+        assert_eq!(act(&svc, "app.session_new", json!({"payload_blake3": drawn})).await.unwrap_err().message, SESSION_CHANGED, "not two by accident");
+
+        // The context: counts without `full`, the text with it.
+        let brief = read(&svc, "app.session_context", json!({})).await.unwrap();
+        assert!(brief.get("text").is_none() && brief["session"] == started["session_id"], "{brief}");
+        assert!(read(&svc, "app.session_context", json!({"full": true})).await.unwrap()["text"].is_string());
+        assert_eq!(read(&svc, "app.session_context", json!({"full": "yes"})).await.unwrap_err().code, code::INVALID_PARAMS);
+
+        // Refused: a held mission, a host session's, one that does not exist, a stale row; nothing was made by trying.
+        let hash_of = |id: &str| row(id).unwrap()["mission_blake3"].as_str().unwrap().to_string();
+        assert_eq!(act(&svc, "app.mission_open", json!({"mission_id": "m-held", "payload_blake3": hash_of("m-held")})).await.unwrap_err().code, code::FORBIDDEN);
+        assert_eq!(act(&svc, "app.mission_open", json!({"mission_id": format!("host-{SESSION}"), "payload_blake3": "0".repeat(64)})).await.unwrap_err().message, MISSION_HOST);
+        assert_eq!(act(&svc, "app.mission_open", json!({"mission_id": "m-nowhere", "payload_blake3": "0".repeat(64)})).await.unwrap_err().code, code::NOT_FOUND);
+        assert!(!delphi_core::sessions::dir(&ws, "m-nowhere").exists(), "no mission is made by asking");
+        assert_eq!(act(&svc, "app.mission_open", json!({"mission_id": "m-earlier", "payload_blake3": hash_of("m-held")})).await.unwrap_err().message, MISSION_CHANGED);
+        assert_eq!(read(&svc, "app.handoff_list", json!({"mission_id": "m-nowhere"})).await.unwrap_err().code, code::NOT_FOUND);
+
+        // Reopened: the app's reads and its state are that mission's; the console's open mission is unchanged.
+        let opened = act(&svc, "app.mission_open", json!({"mission_id": "m-earlier", "payload_blake3": hash_of("m-earlier")})).await.unwrap();
+        assert_eq!(opened["mission_id"], "m-earlier");
+        assert_eq!(read(&svc, "app.missions_list", json!({})).await.unwrap()["mission_id"], "m-earlier");
+        assert_eq!(read(&svc, "observe.state", json!({})).await.unwrap()["mission_id"], "m-earlier");
+        assert_eq!(read(&svc, "session.snapshot", json!({})).await.unwrap()["mission_id"], "m-earlier");
+        let console = svc.extension().call("session.snapshot", json!({}), CallContext { scope: Scope::Console, client_id: 1 }).await.unwrap().unwrap();
+        assert_eq!(console["mission_id"], json!(f.m.id), "the console's mission is its own");
+        // The app's turn goes to the app's mission.
+        let turn = act(&svc, "app.task_submit", json!({"target": "orchestrator", "prompt": "hello"})).await.unwrap();
+        assert_eq!(turn["mission_id"], "m-earlier");
+        let recs: Vec<Value> = events_of(&f, "app.request").into_iter().map(|e| e.payload).collect();
+        assert!(recs.iter().any(|r| r["method"] == "app.mission_open" && r["state"] == "done" && r["ids"]["mission_id"] == "m-earlier"), "{recs:?}");
+        // A state read that names a mission is taken as named: the app's mission is added only where none is named.
+        assert_eq!(read(&svc, "observe.state", json!({"mission_id": f.m.id})).await.unwrap()["mission_id"], json!(f.m.id));
+
+        // The app's mission held since it was reopened: a new session and a Council are refused there (red-team read of #1072).
+        std::fs::write(delphi_core::sessions::dir(&ws, "m-earlier").join("scope"), "held:abcd").unwrap();
+        let now = read(&svc, "app.missions_list", json!({})).await.unwrap();
+        let session_new = act(&svc, "app.session_new", json!({"payload_blake3": now["session_blake3"]})).await.unwrap_err();
+        assert_eq!((session_new.code, session_new.message.as_str()), (code::FORBIDDEN, crate::scope::HELD_MISSION_LINE));
+        assert_eq!(act(&svc, "app.council_start", json!({"proposition": "Ship it?"})).await.unwrap_err().code, code::FORBIDDEN);
+    }
+}

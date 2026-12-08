@@ -495,7 +495,7 @@ impl Bridge {
     /// `mission`: the mission the window shows (spec 138b §2.2 P1 item 5, `app.notes_get {mission_id}`), checked for a mission id's form
     /// ([`mission_param`]); without one the daemon reads its open mission's.
     pub fn private_read(&self, method: Method, mission: Option<&str>) -> Result<Value, String> {
-        if !Method::PRIVATE.contains(&method) || method == Method::DecisionGet || method == Method::Export {
+        if !matches!(method, Method::HistoryView | Method::NotesGet) {
             return Err("that is not a private read this app makes".into());
         }
         self.private_call(method, mission_param(mission)?)
@@ -509,6 +509,17 @@ impl Bridge {
         let mut params = mission_param(mission)?;
         params["id"] = Value::String(id);
         self.private_call(Method::DecisionGet, params)
+    }
+
+    /// Spec 138b §2.2 P3: a read of the host handoffs or the missions (`read`, paired-only), or of a handoff's body or the session's
+    /// context (`private`, sent only when the key holds it), named by a fixed word; the parameters are built by `crate::work::read_params`.
+    pub fn work_read(&self, what: &str, arg: &Value) -> Result<Value, String> {
+        let (method, params) = crate::work::read_params(what, arg).ok_or("that is not a read this app makes, or its id is not of the form the daemon gives")?;
+        if Method::PRIVATE.contains(&method) {
+            self.private_call(method, params)
+        } else {
+            self.call(method, params)
+        }
     }
 
     /// `app.export` (spec 138b §2.2 P4a item 1, `private`): the daemon-built Markdown of the latest session or a named one (`session`, `s_`
@@ -1276,9 +1287,10 @@ mod tests {
         // Spec 138b K1 adds `sources.cards`, a paired-only read of the daemon's `read` grant, listed in its `SOURCE_READS`; K1b adds
         // `sources.claims`, the same kind of read (its grant row is #1063), and K3 `sources.blocked`, another (granted in #1042).
         // Spec 138b P2 adds a private read (a decision's body), two answers, two controls (the Councils) and the `review` grant's one.
-        // Spec 138b P4a adds a private read (the export) and a control (the pin).
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 7, 3, 1, 48));
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (28, 1, 4));
+        // Spec 138b P4a adds a private read (the export) and a control (the pin); P3 two lists (`read`), two private reads (a handoff's
+        // body, the context) and three controls, each seated.
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 10, 3, 1, 55));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (32, 3, 6));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is
@@ -1441,8 +1453,11 @@ mod tests {
         assert_eq!(bridge.call(Method::OwedList, json!({})).unwrap(), json!({"echo": "app.owed_list"}));
         for m in Method::PRIVATE {
             // `app.decision_get` (138b P2) is read by its own call, with the decision's id; the refusal is the same.
+            // P3's are read through `work_read`, by a fixed word.
             let said = match m {
                 Method::DecisionGet => bridge.decision_read("raised:rd_001", Some("m-1")),
+                Method::HandoffGet => bridge.work_read("handoff", &json!({"id": "ho_host_abcdef0123456789"})),
+                Method::SessionContext => bridge.work_read("context", &json!({"full": true})),
                 // `app.export` (138b P4a) is read by its own call, with its scope; the refusal is the same.
                 Method::Export => bridge.export_read("mission", Some("m-1"), None),
                 _ => bridge.private_read(m, Some("m-1")),
@@ -1467,7 +1482,11 @@ mod tests {
             assert!(!w.contains(bad) && w.contains("<name>"), "{w}");
         }
         let sent = methods(&app.seen);
-        assert!(sent.iter().any(|m| m == "app.owed_list") && !sent.iter().any(|m| m == "history.view" || m == "app.notes_get" || m == "app.decision_get"), "{sent:?}");
+        assert!(sent.iter().any(|m| m == "app.owed_list") && !sent.iter().any(|m| m == "history.view" || m == "app.notes_get" || m == "app.decision_get" || m == "app.handoff_get" || m == "app.session_context"), "{sent:?}");
+        // The two lists of P3 are `read`'s, sent on the paired key; a handoff id not of the daemon's form is never sent.
+        assert_eq!(bridge.work_read("handoffs", &json!({})).unwrap(), json!({"echo": "app.handoff_list"}));
+        assert_eq!(bridge.work_read("missions", &json!({})).unwrap(), json!({"echo": "app.missions_list"}));
+        assert!(bridge.work_read("handoff", &json!({"id": "latest"})).is_err() && bridge.private_read(Method::HandoffGet, None).is_err());
         bridge.stop();
 
         // No key: neither the owed list nor a private read reaches the narrator socket.

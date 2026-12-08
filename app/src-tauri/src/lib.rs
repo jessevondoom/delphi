@@ -22,6 +22,7 @@ pub mod nonce;
 pub mod open_gate;
 pub mod sink;
 pub mod start;
+pub mod work;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -158,7 +159,35 @@ fn read_list(bridge: &Bridge, which: nonce::ListOf, item: &Value) -> Result<Valu
             let pointer = export::pointer(&item["path"]).ok_or("that is not a document this app pins")?;
             bridge.call(Method::KbGet, json!({ "target": export::doc_target(pointer) }))
         }
+        // Spec 138b P3: the handoff by its id (a private read), and the missions list for the session and a mission's row.
+        nonce::ListOf::Handoff => bridge.work_read("handoff", &json!({"id": item["id"].as_str().unwrap_or("").strip_prefix("handoff:").unwrap_or("")})),
+        nonce::ListOf::Missions => bridge.work_read("missions", &json!({})),
     }
+}
+
+/// Spec 138b §2.2 P3: a read of the host handoffs, the missions or the session, by a fixed word (`handoffs`, `missions` under `read`;
+/// `handoff` by its id, `context` with `full` under `private`). The bridge builds the parameters (`work::read_params`).
+#[tauri::command(async)]
+fn work_read(bridge: State<'_, Arc<Bridge>>, what: String, arg: Option<Value>) -> Result<Value, String> {
+    bridge.work_read(&what, &arg.unwrap_or(Value::Null))
+}
+
+/// Spec 138b §2.2 P3: resume an opened host handoff, start a new session, or reopen a mission, `{act, handoff_id | mission_id,
+/// payload_blake3}` with the drawn item's nonce. The nonce is taken out and spent first, against the item the arguments name, so a
+/// malformed act uses it up too; then `work::act_params` builds the daemon's parameters from those fields alone, and the method is sent
+/// on the seat's connection. The `main` window only.
+#[tauri::command(async)]
+fn work_act(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, arg: Option<Value>) -> Result<Value, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("work is started from the main window only".into());
+    }
+    let mut arg = arg.unwrap_or(Value::Null);
+    let presented = nonce::strip(&mut arg);
+    nonces.take(presented.as_deref(), &work::bound(&arg), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
+    let Some((method, params)) = work::act_params(&arg) else {
+        return Err("that is not an act this app sends, or one of its fields is not of the shape it takes".into());
+    };
+    bridge.request(method, params)
 }
 
 /// `app.decision_get` (spec 138b §2.2 P2 items 1-2, `private`): one raised decision or digest pick of the mission the window shows, its
@@ -714,7 +743,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

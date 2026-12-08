@@ -88,6 +88,8 @@ pub struct Tally {
     asked: HashMap<String, VecDeque<i64>>,
     running: HashMap<String, Vec<Running>>,
     made: u64,
+    /// The mission the app reopened (`app.mission_open`, `specs/138b` §2.2 P3 item 4); `None` for the daemon's open one.
+    pub(crate) mission: Option<String>,
     /// Tests: where a request waits, once, for the test to let it go on (`"admitted"`: counted and entered, before the second look at
     /// the key's record; `"checked"`: after it, before any work starts).
     #[cfg(test)]
@@ -402,6 +404,11 @@ impl EngineService {
             // `specs/138b` §2.2 P4a item 2: the mission, what is pinned (a task id, a pointer and lines, or typed text) and the daemon's
             // hash of what was drawn.
             "app.notes_pin" => &["mission_id", "from", "content_blake3"],
+            // `specs/138b` §2.2 P3: a handoff's id and the daemon's hash of it (never a folder); the hash of the session drawn; a
+            // mission's id and the hash of its row.
+            "app.handoff_resume" => &["handoff_id", "payload_blake3"],
+            "app.session_new" => &["payload_blake3"],
+            "app.mission_open" => &["mission_id", "payload_blake3"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -446,7 +453,8 @@ impl EngineService {
             // seat and holds its fence until this returns. The record names the role, never the prompt.
             "app.task_submit" => match (&params["target"], &params["prompt"]) {
                 // The record keeps at most 64 characters of the role's name: it is an id, and a long one is refused by the checks anyway.
-                (Value::String(target), Value::String(_)) => (json!({"target": target.chars().take(64).collect::<String>()}), self.task_submit_by(&json!({"target": target, "prompt": params["prompt"]}), Some(by)).await),
+                // The turn goes to the app's mission (`specs/138b` §2.2 P3 item 4), which the daemon holds; the window never names it.
+                (Value::String(target), Value::String(_)) => (json!({"target": target.chars().take(64).collect::<String>()}), self.task_submit_by(&json!({"target": target, "prompt": params["prompt"], "mission_id": self.app_mission()}), Some(by)).await),
                 _ => bad("`app.task_submit` takes a `target` role and a `prompt`, both strings"),
             },
             // §2.5 item 6: the server frees the seat after this answer; here the grant is read and the record written.
@@ -475,6 +483,19 @@ impl EngineService {
                 Ok((ids, v)) => (ids, Ok(v)),
                 Err((ids, e)) => (ids, Err(e)),
             },
+            // `specs/138b` §2.2 P3: the server has already checked the seat and holds its fence until these return. The record names the
+            // handoff or the mission, never a body.
+            "app.handoff_resume" | "app.session_new" | "app.mission_open" => {
+                if obj.values().any(|v| !v.is_string()) {
+                    return bad("every parameter is a string");
+                }
+                let short = |k: &str, n: usize| params[k].as_str().map(|s| s.chars().take(n).collect::<String>());
+                match method {
+                    "app.handoff_resume" => (json!({"handoff_id": short("handoff_id", 48)}), self.handoff_resume_for_app(params, by).await),
+                    "app.session_new" => (json!({}), self.session_new_for_app(params, by).await),
+                    _ => (json!({"mission_id": short("mission_id", 64)}), self.mission_open_for_app(params).await),
+                }
+            }
             _ => bad("no such method"),
         }
     }
@@ -884,7 +905,8 @@ impl EngineService {
     /// never makes one), else the daemon's own.
     fn app_mission_id(&self, p: &Value) -> Result<String, RpcError> {
         match &p["mission_id"] {
-            Value::Null => Ok(self.default_mission.clone()),
+            // The app's mission: the one it reopened (`specs/138b` §2.2 P3 item 4), else the daemon's open one.
+            Value::Null => Ok(self.app_mission()),
             Value::String(id) if super::valid_mission_id(id) => {
                 if delphi_core::sessions::dir(&self.engine.ws.dir, id).is_dir() || *id == self.default_mission {
                     Ok(id.clone())

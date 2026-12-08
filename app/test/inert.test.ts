@@ -16,6 +16,9 @@ import { Activity } from '../src/screens/Activity.tsx';
 import { CardBody, FetchRequestBody, SourceCardBody, SourceClaimsBody } from '../src/screens/Card.tsx';
 import { Council, CouncilFollow, CouncilStart } from '../src/screens/Council.tsx';
 import { DecisionBody, DecisionCard, DecisionFrame } from '../src/screens/Decision.tsx';
+import { HandoffBody, HandoffList, Handoffs } from '../src/screens/Handoff.tsx';
+import { ContextBody, MissionRows, Missions, ReopenPanel } from '../src/screens/Missions.tsx';
+import { handoffOf, handoffRows, missionsOf } from '../src/sessions.ts';
 import { Orphans, SourceText } from '../src/screens/Encyclopedia.tsx';
 import { Settings } from '../src/screens/Settings.tsx';
 import { Cards } from '../src/screens/Start.tsx';
@@ -65,7 +68,7 @@ const conn = { connected: true, detail: `attached\n${HOSTILE}`, paired: 'mac', g
 const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/Card.tsx': 'drawn', 'screens/Work.tsx': 'drawn', 'screens/Activity.tsx': 'drawn', 'screens/Council.tsx': 'drawn',
   'screens/Encyclopedia.tsx': 'drawn', 'DocView.tsx': 'drawn', 'screens/Memory.tsx': 'drawn', 'Rich.tsx': 'drawn',
-  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn',
+  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn', 'screens/Handoff.tsx': 'drawn', 'screens/Missions.tsx': 'drawn',
   'screens/Settings.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
   'BlockedMark.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
@@ -114,7 +117,9 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // from the mission's checked id and the time, drawn inert; `pin` the daemon's `{pinned}`, never drawn.
   // `sourcesBlocked` (138b K3) is checked by `blockedOf`, which keeps only hosts of a host's shape; a view draws only the one a link matched.
   // `openAsk` (138b K3) hands back a token the bridge made, never drawn.
-  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere'];
+  // `workRead` (138b P3), like `decision`, is drawn by the Handoff and Missions views' own marks after `handoffOf`, `handoffRows` and
+  // `missionsOf` check its shape (below); `workAct` hands back ids the views check before drawing.
+  const OTHER = ['kind', 'needs', 'subscribe', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.
@@ -591,6 +596,35 @@ test('spec 138b AC-22 and AC-7 the decision card (P2) draws every field an agent
   const pickHtml = draw(createElement(DecisionBody, { d: pick, cannot: '', outcome: null, note: '', armed: true, onNote: () => {}, onChoose: () => {} }));
   assertInert(pickHtml, 'a digest pick');
   assert.ok(pickHtml.includes('answered in the console only') && !pickHtml.includes('<input'), 'promote stays the console\'s; no note on a digest pick');
+});
+
+test('spec 138b AC-22 and AC-8 the handoff and missions views (P3) draw what a host, an agent or the operator wrote inert, and no button takes its words from it', () => {
+  // Raw, as `workRead` hands it over: the views draw each hidden character as a mark of their own.
+  const id = 'ho_host_abcdef0123456789';
+  const rows = handoffRows({ handoffs: [{ handoff_id: id, host: `codex${HOSTILE}`, at: `2026-12-07T10:00:00Z${HOSTILE}`, size_bytes: 2048 }, { handoff_id: `${id}${HOSTILE}`, host: 'x', at: '', size_bytes: 1 }] });
+  assert.deepEqual(rows.map((r) => [r.id, r.host]), [[id, 'unknown']], 'a hostile id is left out, a hostile host word is not drawn');
+  assertInert(draw(createElement(HandoffList, { rows, onOpen: () => {} })), 'the handoff list', false);
+  // A host, taint or role not of its form makes the whole handoff undrawable (no stand-in word), so Resume is never armed on it.
+  assert.equal(handoffOf({ handoff: { handoff_id: id, host: 'codex', taint: `external_untrusted${HOSTILE}`, target_agent: 'builder', runs_as: 'orchestrator', falls_back: true, body: 'x', payload_blake3: H } }), null);
+  const h = handoffOf({ handoff: { handoff_id: id, host: 'codex', taint: 'external_untrusted', target_agent: 'builder', runs_as: 'orchestrator', falls_back: true, body: `Objective: <b>ship</b>\n${HOSTILE}`, payload_blake3: H } })!;
+  assert.ok(h && h.body.includes(HOSTILE), 'the body is kept whole');
+  const body = draw(createElement(HandoffBody, { h, cannot: '', armed: true, said: `the daemon refused (-32000): ${HOSTILE}`, sent: false, busy: false, onResume: () => {} }));
+  assertInert(body, 'an opened handoff');
+  assert.deepEqual([...body.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]), ['Resume in this mission'], 'one button, in the app\'s words');
+  assert.ok(body.includes('the orchestrator takes it'), 'the fallback is said beforehand');
+  assertInert(draw(createElement(HandoffBody, { h, cannot: `x ${HOSTILE}`, armed: false, said: '', sent: false, busy: false, onResume: () => {} })), 'a handoff that cannot be resumed');
+  const m = missionsOf({ mission_id: 'm-now', session_id: `s3${HOSTILE}`, session_blake3: H, missions: [{ mission_id: 'm-now', last_active: `2026-12-07${HOSTILE}`, open: true, held: false, current: true, mission_blake3: H }, { mission_id: 'm-held', last_active: null, open: false, held: true, current: false, mission_blake3: H }, { mission_id: `m-x${HOSTILE}`, mission_blake3: H }] })!;
+  assert.deepEqual(m.rows.map((r) => r.id), ['m-now', 'm-held'], 'a mission id not of the daemon\'s form is left out');
+  assertInert(draw(createElement(MissionRows, { rows: m.rows, chosen: 'm-held', onChoose: () => {} })), 'the missions', false);
+  const panel = draw(createElement(ReopenPanel, { row: m.rows[1]!, cannot: '', armed: true, said: `no ${HOSTILE}`, busy: false, onReopen: () => {} }));
+  assertInert(panel, 'a held mission\'s panel');
+  assert.ok(!panel.includes('<button'), 'a held mission is not reopened from the app');
+  assertInert(draw(createElement(ContextBody, { c: { session: `s3${HOSTILE}`, turns: 2, tokens: 40, budget_tokens: 4000, text: `you said: <img src=x>${HOSTILE}` } })), 'the context');
+  // Mounted whole, with a hostile daemon's refusal and the connection's words the fixture's.
+  const hostile = { kind: 'app', workRead: async () => { throw new Error(`no\n${HOSTILE}`); }, nonce: async () => 'x', guardRearm: async () => 'x' } as unknown as Bridge;
+  const c = { ...conn, detail: `x\n${HOSTILE}`, grants: ['read', 'control', 'private'], methods: ['handoff.list', 'handoff.get', 'missions.list', 'session.context', 'handoff.resume', 'session.new', 'mission.open'], paired: `app-0a1b2c${HOSTILE}` };
+  assertInert(draw(createElement(Handoffs, { bridge: hostile, conn: c, where: 'a' })), 'the handoff view', false);
+  assertInert(draw(createElement(Missions, { bridge: hostile, conn: c, where: 'a', events: [] })), 'the missions view', false);
 });
 
 test('spec 138b K3 links to rejected hosts are marked, inert, and only the matched host of the list is drawn', async () => {

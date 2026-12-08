@@ -24,12 +24,13 @@ pub const APP_HOLDER: &str = "app:";
 /// answer, a turn, a cancel, `/ratify`, a setting, the budget and the permission mode, a rewind, a timer. Reads are not fenced.
 /// `decision.reply` is left out: it waits for a model, and a take would wait behind it.
 /// `app.task_submit` is the app's turn (`specs/138a` §2.5 item 5); `app.council_start`, `app.council_follow` and `app.digest_review` are
-/// `specs/138b` §2.2 P2's acts that start or change work.
-pub const FENCED: [&str; 28] = [
+/// `specs/138b` §2.2 P2's acts that start or change work; `app.handoff_resume`, `app.session_new` and `app.mission_open` are P3's.
+pub const FENCED: [&str; 31] = [
     "task.submit", "task.cancel", "session.new", "session.solo", "approval.resolve", "decision.resolve", "decision.confirm",
     "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass", "settings.set", "settings.accept",
     "settings.dismiss", "permissions.set", "permissions.revoke", "budget.set", "mission.rewind", "retro.accept", "retro.reject",
     "answer.accept", "timer.set", "timer.cancel", "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review",
+    "app.handoff_resume", "app.session_new", "app.mission_open",
 ];
 
 /// The methods only a connection bound to the seat may send (136-A1 §12.2 item 1, F4), refused `driver_seat_required` without
@@ -38,11 +39,12 @@ pub const FENCED: [&str; 28] = [
 /// `budget.set` and `permissions.set` (`delphi run`), timers (`delphi timers`), and every read. `app.task_submit` (`specs/138a` §2.5
 /// item 5, added by D1) is a new method of the app socket and needs the seat from its first release, whatever `seat_required` says
 /// ([`seat_required_now`]). `specs/138b` §2.2 P2 adds starting and following a Council (their console twins start work) and the digest
-/// picks whose answer acts (`app.digest_review`), each from its first release.
-pub const SEAT_ONLY: [&str; 18] = [
+/// picks whose answer acts (`app.digest_review`), each from its first release; P3 adds resuming a host handoff (it starts a task), a new
+/// session and reopening a mission (each changes what the driver works in).
+pub const SEAT_ONLY: [&str; 21] = [
     "session.new", "session.solo", "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass",
     "settings.set", "settings.accept", "settings.dismiss", "mission.rewind", "retro.accept", "retro.reject", "answer.accept",
-    "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review",
+    "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open",
 ];
 
 /// Does `method` need a driver connection now? A console's seat-only method once enforcement is on (`enforced`, the version-skew
@@ -405,11 +407,11 @@ mod tests {
     /// whatever `seat_required` says; the answers and the reads are on neither.
     #[test]
     fn spec_138b_ac_2_new_app_methods_are_on_the_seat_lists() {
-        for m in ["app.council_start", "app.council_follow", "app.digest_review"] {
+        for m in ["app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open"] {
             assert!(SEAT_ONLY.contains(&m) && FENCED.contains(&m), "{m}");
             assert!(seat_required_now(m, false), "{m} needs the seat with enforcement off");
         }
-        for m in ["app.decision_get", "app.decision_resolve", "app.digest_answer", "app.owed_list", "history.view", "app.notes_get"] {
+        for m in ["app.decision_get", "app.decision_resolve", "app.digest_answer", "app.owed_list", "history.view", "app.notes_get", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context"] {
             assert!(!SEAT_ONLY.contains(&m) && !FENCED.contains(&m) && !seat_required_now(m, true), "{m} needs no seat");
         }
     }

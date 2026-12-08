@@ -1333,7 +1333,7 @@ async fn spec_138b_ac_18_hello_lists_the_methods_the_key_may_call_here() {
     let name = f.pair(&A);
     let mut k = f.knock().unwrap();
     let hello = k.hello(&A, &name).unwrap();
-    assert_eq!(hello["methods"], json!(["app.owed_list", "app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]), "`read`'s owed list (138b P1) and `request`'s four");
+    assert_eq!(hello["methods"], json!(["app.owed_list", "app.handoff_list", "app.missions_list", "app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]), "`read`'s lists (138b P1, P3) and `request`'s four");
     f.console().call("app.grant", json!({"name": name, "grant": "answer"})).unwrap();
     let mut k = f.knock().unwrap();
     let hello = k.hello(&A, &name).unwrap();
@@ -1900,6 +1900,10 @@ async fn spec_138b_ac_2_a_take_between_call_and_commit_fails_each_seat_method() 
         ("app.council_start", "control", json!({"proposition": "Ship the table?"})),
         ("app.council_follow", "control", json!({"option": 1})),
         ("app.digest_review", "review", json!({"id": "digest:acq-1", "choice_id": "accept", "payload_blake3": "0".repeat(64)})),
+        // `specs/138b` P3: resuming a host handoff, a new session and reopening a mission.
+        ("app.handoff_resume", "control", json!({"handoff_id": "ho_host_abcdef0123456789", "payload_blake3": "0".repeat(64)})),
+        ("app.session_new", "control", json!({"payload_blake3": "0".repeat(64)})),
+        ("app.mission_open", "control", json!({"mission_id": "m-earlier", "payload_blake3": "0".repeat(64)})),
     ];
     for (method, grant, params) in calls {
         let (f, ext, name) = driving(Duration::from_millis(300), &["control", grant]).await;
@@ -1935,7 +1939,8 @@ async fn spec_138b_ac_7_digest_review_needs_review_and_the_seat() {
     }
     f.console().call("app.grant", json!({"name": name, "grant": "review"})).unwrap();
     assert_eq!(seat_refusal(s.call("app.digest_review", review.clone())).1, "driver_seat_required");
-    for m in ["app.council_start", "app.council_follow"] {
+    // `specs/138b` P3's acts need the seat too.
+    for m in ["app.council_start", "app.council_follow", "app.handoff_resume", "app.session_new", "app.mission_open"] {
         assert_eq!(seat_refusal(s.call(m, json!({}))).1, "driver_seat_required", "{m}");
     }
     // The answers need no seat.

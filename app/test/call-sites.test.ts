@@ -37,7 +37,7 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
     const calls = [...text.matchAll(/\.\s*answer\s*\(|\[\s*['"`]answer['"`]\s*\]|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]answer['"`]/g)].length;
     if (calls) answers.push(name);
     // The daemon's method is never named in the window: only the bridge's Rust side does.
-    assert.ok(!/['"`](app\.approval_resolve|approval\.resolve|app\.task_cancel|app\.daemon_stop|daemon\.shutdown|app\.task_submit|app\.seat_release|task_submit|seat_release|app\.hello|app\.decision_get|app\.decision_resolve|app\.digest_answer|app\.digest_review|app\.council_start|app\.council_follow|app\.export|app\.notes_pin|digest\.act)['"`]/.test(text), `${name} names a daemon method`);
+    assert.ok(!/['"`](app\.approval_resolve|approval\.resolve|app\.task_cancel|app\.daemon_stop|daemon\.shutdown|app\.task_submit|app\.seat_release|task_submit|seat_release|app\.hello|app\.decision_get|app\.decision_resolve|app\.digest_answer|app\.digest_review|app\.council_start|app\.council_follow|app\.export|app\.notes_pin|digest\.act|app\.handoff_resume|app\.handoff_get|app\.handoff_list|app\.session_new|app\.session_context|app\.mission_open|app\.missions_list)['"`]/.test(text), `${name} names a daemon method`);
     // A control is the request the bridge knows as `task.cancel`, `daemon.stop`, `task.submit` or `seat.release` (D2).
     if (/['"`](task\.cancel|daemon\.stop|task\.submit|seat\.release|council\.start|council\.follow)['"`]/.test(text)) controls.push(name);
     // The claim of the driver seat (D2): the bridge's `drive`, by any name, or an `invoke` of the command.
@@ -108,7 +108,8 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   assert.match(card, /const layout = card && typeof card === 'object' \? JSON\.stringify\(\[card\.id, card\.payload_blake3, can, \[\.\.\.ticked\]\.sort\(\(a, b\) => a - b\), outcome\?\.kind \?\? ''\]\)/);
   // Spec 138b H2: the nonce is asked for and re-armed from the card view alone; no renderer of text holds either call.
   const nonces = all.filter((f) => /\.\s*(nonce|guardRearm)\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`](nonce|guard_rearm)['"`]/.test(f.text)).map((f) => f.name);
-  assert.deepEqual(nonces.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Card.tsx', 'screens/Council.tsx', 'screens/Decision.tsx', 'screens/Pin.tsx']);
+  // `armed.ts` (138b P3) holds the nonce of a handoff, the session or a mission for the Handoff and Missions views.
+  assert.deepEqual(nonces.filter((n) => !PLUMBING.includes(n)).sort(), ['armed.ts', 'screens/Card.tsx', 'screens/Council.tsx', 'screens/Decision.tsx', 'screens/Pin.tsx']);
   assert.match(card, /const ask = \(\) => \(issued\.current !== card\.approval_id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
   assert.match(card, /const ask = \(\) => \(issued\.current !== card\.id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
   assert.equal([...card.matchAll(/q\.ask\(ask, /g)].length, 3, 'every nonce request goes through the queue');
@@ -168,6 +169,25 @@ test('spec 138b AC-7 a decision is answered from the decision card alone, and a 
   // The follow is bound (red-team read of #1068): sent only with the nonce in hand and the guard open, built by `councilFollow` from the
   // Council's id, its verdict's hash, the option's number and the nonce.
   assert.match(c, /const follow = \(option: number \| null, twice: boolean\) => \{\s*if \(!send \|\| busy \|\| cannot \|\| !nonce \|\| !guard\.current\?\.accepts\(\)\) return;\s*const req = councilFollow\(council, verdict, option, twice, nonce\);[\s\S]{0,120}send\(req\)/);
+});
+
+test('spec 138b AC-8 a handoff is resumed from the Handoff view alone, and a session begun and a mission reopened from the Missions view alone', () => {
+  const all = files(SRC);
+  const acts = all.filter((f) => /\.\s*workAct\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]work_act['"`]/.test(f.text)).map((f) => f.name);
+  assert.deepEqual(acts.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Handoff.tsx', 'screens/Missions.tsx']);
+  assert.ok(acts.includes('bridge-app.ts'));
+  const h = all.find((f) => f.name === 'screens/Handoff.tsx')!.text;
+  assert.equal([...h.matchAll(/\bbridge\.workAct\(/g)].length, 1);
+  // The one call is in Resume's handler, with the nonce the guard hands over and what `resumeArg` built from the opened handoff.
+  assert.match(h, /const resume = \(\) => \{[\s\S]{0,120}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = resumeArg\(shown, nonce\);\s*if \(!arg\) return;[\s\S]{0,80}bridge\.workAct\(arg\)/);
+  const m = all.find((f) => f.name === 'screens/Missions.tsx')!.text;
+  assert.equal([...m.matchAll(/\bbridge\.workAct\(/g)].length, 2);
+  assert.match(m, /const newSession = \(\) => \{[\s\S]{0,120}const nonce = session\.take\(\);\s*if \(!nonce\) return;\s*const arg = newSessionArg\(list, nonce\);\s*if \(!arg\) return;[\s\S]{0,80}bridge\.workAct\(arg\)/);
+  assert.match(m, /const reopenMission = \(\) => \{[\s\S]{0,120}const nonce = reopen\.take\(\);\s*if \(!nonce\) return;\s*const arg = openArg\(row, nonce\);\s*if \(!arg\) return;[\s\S]{0,80}bridge\.workAct\(arg\)/);
+  // The nonce is asked for in `armed.ts` alone, through the queue.
+  const armed = all.find((f) => f.name === 'armed.ts')!.text;
+  assert.match(armed, /const ask = \(\) => \(issued\.current !== id \? bridge\.nonce\(item\) : bridge\.guardRearm\(item\)/);
+  assert.match(armed, /q\.ask\(ask, /);
 });
 
 test('spec 138b P4a an export and a pin are sent from their own buttons alone, each with its nonce', () => {
