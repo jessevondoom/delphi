@@ -22,7 +22,8 @@ import { handoffOf, handoffRows, missionsOf } from '../src/sessions.ts';
 import { Orphans, SourceText } from '../src/screens/Encyclopedia.tsx';
 import { Settings } from '../src/screens/Settings.tsx';
 import { Cards } from '../src/screens/Start.tsx';
-import { OwedList, Work } from '../src/screens/Work.tsx';
+import { LiveReply, OwedList, Work } from '../src/screens/Work.tsx';
+import { OrgBody, orgOf } from '../src/screens/Org.tsx';
 import { HistoryBody, type HistoryView } from '../src/screens/History.tsx';
 import { NotesBody, type NoteEntry } from '../src/screens/Notes.tsx';
 import { DocPin, ExportButtons, ReplyPin, ReplyText } from '../src/screens/Pin.tsx';
@@ -68,7 +69,7 @@ const conn = { connected: true, detail: `attached\n${HOSTILE}`, paired: 'mac', g
 const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/Card.tsx': 'drawn', 'screens/Work.tsx': 'drawn', 'screens/Activity.tsx': 'drawn', 'screens/Council.tsx': 'drawn',
   'screens/Encyclopedia.tsx': 'drawn', 'DocView.tsx': 'drawn', 'screens/Memory.tsx': 'drawn', 'Rich.tsx': 'drawn',
-  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn', 'screens/Handoff.tsx': 'drawn', 'screens/Missions.tsx': 'drawn',
+  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn', 'screens/Handoff.tsx': 'drawn', 'screens/Missions.tsx': 'drawn', 'screens/Org.tsx': 'drawn',
   'screens/Settings.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
   'BlockedMark.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
@@ -109,7 +110,7 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // marks, tested below), the operator's own marks, or an act that hands back no text of another's.
   // `owed` and `privy` (138b P1): the owed list and the private reads, escaped as every read is.
   // `sourceClaims` (138b K1b): a source card's claims, untrusted text, escaped as every read is (and again by `claimsOf`).
-  const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims'] as const;
+  const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
@@ -379,6 +380,11 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   const cards = cardsOf([{ approval_id: `ap_1${HOSTILE}`, task_id: task.id }]);
   assertInert(draw(createElement(Work, { bridge: null, state, cards, conn, now: 0, events, openCard: () => {} })), 'Work');
   assertInert(draw(createElement(Work, { bridge: null, state, cards, conn, now: 0, events })), 'Work, without the card view');
+  // Spec 138b P7: a reply as it is written, the fixture in it, under its row; and the Org view drawn from a hostile `org.view`.
+  assertInert(draw(createElement(Work, { bridge: null, state, cards, conn, now: 0, events, live: new Map([[task.id, { text: HOSTILE, dropped: 7, ended: false }]]) })), 'Work, with a reply as it is written');
+  assertInert(draw(createElement(LiveReply, { live: { text: HOSTILE, dropped: 0 }, finished: true })), 'a finished reply in place of the live text');
+  const org = orgOf(poison({ bundles: [{ id: 'acme/plat', title: 'x', version: '1', tier: 't', review_by: 'r', source: { kind: 'git', path: 'p' }, update_available: 'u', update_note: 'n', vectors: 'v' }], goals: [{ bundle: 'b', id: 'g', title: 't', horizon: 'h', measure: 'm', status: 's' }], perspectives: [{ bundle: 'b', id: 'p', title: 't', statement: 's' }], open: [`o\n${HOSTILE}`] }));
+  assertInert(draw(createElement(OrgBody, { v: org! })), 'the Org view');
   assertInert(draw(createElement(Activity, { bridge: null, info, state, events, light: false, openCard: () => {} })), 'Activity');
   for (const pick of state.councils.keys()) assertInert(draw(createElement(Council, { info, state, events, light: false, pick })), `Council ${pick}`);
   // Spec 138b P2: the start form and the follow buttons, with a connection whose words are the fixture's; no label is a ruling's.

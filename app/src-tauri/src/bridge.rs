@@ -108,7 +108,7 @@ pub trait Sink: Send + Sync + 'static {
     /// when the socket's name carries none).
     fn events(&self, from: &str, batch: Vec<Value>);
     /// A live text frame (`delta.frame`): never persisted, only for text that is still being written.
-    fn frame(&self, frame: Value);
+    fn frame(&self, from: &str, frame: Value);
     /// The daemon dropped notifications for this client: ask for the state again.
     fn resync(&self);
 }
@@ -929,7 +929,7 @@ impl Bridge {
                             sink.events(&from, std::mem::take(&mut batch));
                         }
                         match other {
-                            Some("delta.frame") => sink.frame(n["params"].take()),
+                            Some("delta.frame") => sink.frame(&from, n["params"].take()),
                             Some("resync_required") => sink.resync(),
                             _ => {}
                         }
@@ -1060,7 +1060,7 @@ mod tests {
             let _ = tx.send(Got::From(from.to_string()));
             let _ = tx.send(Got::Events(batch));
         }
-        fn frame(&self, frame: Value) {
+        fn frame(&self, _from: &str, frame: Value) {
             let _ = self.0.lock().unwrap().send(Got::Frame(frame));
         }
         fn resync(&self) {
@@ -1288,9 +1288,9 @@ mod tests {
         // `sources.claims`, the same kind of read (its grant row is #1063), and K3 `sources.blocked`, another (granted in #1042).
         // Spec 138b P2 adds a private read (a decision's body), two answers, two controls (the Councils) and the `review` grant's one.
         // Spec 138b P4a adds a private read (the export) and a control (the pin); P3 two lists (`read`), two private reads (a handoff's
-        // body, the context) and three controls, each seated.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 10, 3, 1, 55));
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len()), (32, 3, 6));
+        // body, the context) and three controls, each seated. P7 adds `org.view`, a paired-only read of `read` (`ORG_READS`).
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 10, 3, 1, 56));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (33, 3, 6, 1));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is

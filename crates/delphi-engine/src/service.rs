@@ -5896,9 +5896,10 @@ impl EngineService {
         Ok(json!({"entries": read.entries, "ids": read.ids, "lowest_tier": read.lowest.map(|t| t.as_str())}))
     }
 
-    /// `org.view` (`specs/026` §7.1): the added bundles, goals, perspectives and open items. A read, and no model call.
+    /// `org.view` (`specs/026` §7.1): the added bundles, goals, perspectives and open items. A read, and no model call. The console's,
+    /// and (`specs/138b` §2.2 P7, row 26) the app's on a key whose `read` grant lists it; the narrator, a relay and a host are refused.
     fn org_view(&self, ctx: &CallContext) -> RpcOutcome {
-        need_console(ctx)?;
+        need_reader(ctx.scope)?;
         Ok(crate::org_context::view(&self.engine.ws, &self.engine.projects, &self.engine.now()[..10]))
     }
 
@@ -10892,6 +10893,31 @@ mod tests {
         assert_eq!(narrator, (Some(code::FORBIDDEN), Some(code::FORBIDDEN)), "the narrator reads nothing of the organization and changes nothing");
         assert_eq!(pending, json!([]), "no action raises an approval card");
         assert_eq!(events_of(&f, "bundle.added").len(), 1, "the log learns of the added bundle without waiting for a task");
+        assert_eq!(f.model.requests().len(), 0, "no model call");
+    }
+
+    /// `specs/138b` §2.2 P7, AC-11 (row 26): `org.view` is answered for the app as for the console, read-only, and starts nothing; the
+    /// narrator, a relay and a host are refused it, and the app reaches none of the organization's changes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_ac_11_org_view_reads_for_the_app_and_changes_nothing() {
+        use crate::bundle_load::tests::{add_bundle, FM};
+        let f = setup(vec![Step::text("x")], 5.0, |_| {});
+        let goals = format!("{}## [G-acme-01] Cut p99 checkout latency\n- **Horizon:** 2026-Q4 to 2999-Q1\n- **Measure:** p99 weekly\n- **Status:** active\n", FM);
+        add_bundle(&f.engine.ws, "acme", "plat", 10, "2026-10-01", &[("behavior/goals.md", &goals), ("bundle.toml", "[bundle]\nschema = 1\n")]);
+        let svc = Arc::new(EngineService::new(f.engine.clone(), "m1"));
+        let ext = svc.extension();
+        let at = |scope| CallContext { scope, client_id: 7 };
+        let app = ext.call("org.view", json!({}), at(Scope::App)).await.expect("handled").unwrap();
+        let console = ext.call("org.view", json!({}), at(Scope::Console)).await.expect("handled").unwrap();
+        assert_eq!(app, console, "the app reads what the console's /org reads");
+        assert_eq!((app["bundles"][0]["id"].as_str(), app["goals"][0]["id"].as_str()), (Some("acme/plat"), Some("G-acme-01")));
+        for scope in [Scope::Narrator, Scope::Relay, Scope::Host] {
+            assert_eq!(ext.call("org.view", json!({}), at(scope)).await.expect("handled").unwrap_err().code, code::FORBIDDEN, "{scope:?}");
+        }
+        for (m, p) in [("org.action", json!({"action": "remove", "name": "acme/plat"})), ("org.trust", json!({"action": "raise", "name": "plat", "confirm": "acme/plat"}))] {
+            assert_eq!(ext.call(m, p, at(Scope::App)).await.expect("handled").unwrap_err().code, code::FORBIDDEN, "{m}");
+        }
+        assert!(events_of(&f, "bundle.removed").is_empty() && events_of(&f, "bundle.trust_changed").is_empty(), "nothing changed");
         assert_eq!(f.model.requests().len(), 0, "no model call");
     }
 

@@ -397,7 +397,7 @@ pub const APP_COMMANDS: [(&str, AppCommand); 38] = [
     // `export.rs`, at the page-export sink, before it answers); and a pin to the mission notebook on this machine.
     ("export_mission", AppCommand::Sink { sink: Sink::PageExport, asks: "bridge.export_read(" }),
     ("pin", AppCommand::NotASink { why: "pins a reply, a document or typed text to the mission notebook on the daemon of this machine: a task id or a pointer, the daemon's hash and typed text only (specs/138b §2.2 P4a)" }),
-    ("work_read", AppCommand::NotASink { why: "`app.handoff_list` and `app.missions_list` (`read`), `app.handoff_get` and `app.session_context` (`private`): host handoffs, missions and the session's context, shown in the window on this machine; reads only (specs/138b §2.2 P3)" }),
+    ("work_read", AppCommand::NotASink { why: "`app.handoff_list`, `app.missions_list` and `org.view` (`read`), `app.handoff_get` and `app.session_context` (`private`): host handoffs, missions, the session's context and the organization, shown in the window on this machine; reads only (specs/138b §2.2 P3, P7)" }),
     ("work_act", AppCommand::NotASink { why: "resumes an opened host handoff, starts a new session or reopens a mission on the daemon of this machine: ids and the daemon's hashes only, with the item's nonce (specs/138b §2.2 P3)" }),
     ("marks_load", AppCommand::NotASink { why: "the operator's own marks, read from the app's folder" }),
     ("marks_save", AppCommand::NotASink { why: "the operator's own marks, kept in the app's folder of the Delphi home and never sent" }),

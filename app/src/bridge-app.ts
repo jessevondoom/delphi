@@ -51,6 +51,8 @@ export function appBridge(): Bridge {
     // alone and spends the act's nonce first (`src-tauri/src/work.rs`, `src-tauri/src/lib.rs`, `work_read` and `work_act`).
     workRead: (what, arg) => invoke<unknown>('work_read', { what, arg: arg ?? {} }).catch(said),
     workAct: (arg) => invoke<unknown>('work_act', { arg }).catch(said),
+    // Spec 138b P7: `org.view` (`read`), by the fixed word `org` (`src-tauri/src/work.rs`, `read_params`).
+    org: () => invoke<unknown>('work_read', { what: 'org', arg: {} }).catch(said),
     // Spec 138b §2.5 H2: the nonce of a drawn item, kept and checked by the bridge (`src-tauri/src/nonce.rs`).
     nonce: (item) => invoke<string>('nonce', { item }).catch(said),
     guardRearm: (item) => invoke<string>('guard_rearm', { item }).catch(said),
@@ -76,6 +78,8 @@ export function appBridge(): Bridge {
       const offs = [
         // Each batch is tagged with the daemon it came from (spec 136 §3.4 item 7).
         listen<{ daemon: string; events: Envelope[] }>('delphi://events', (m) => m.payload.events.forEach((e) => l.event(e, m.payload.daemon))),
+        // Spec 138b P7: a live text frame, tagged with its daemon as a batch of events is.
+        listen<{ daemon: string; frame: unknown }>('delphi://frame', (m) => l.frame?.(m.payload.frame, m.payload.daemon)),
         listen<Conn>('delphi://conn', (m) => l.conn(m.payload)),
         listen('delphi://resync', () => l.resync()),
         // Spec 138a §2.4: the window came to the front; the 30-second needs-you total; the cards read while it was out of sight.

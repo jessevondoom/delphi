@@ -48,6 +48,9 @@ methods = [
     # the missions (ids, last activity, open, held, the daemon's hash); no body and no operator text.
     "app.handoff_list",
     "app.missions_list",
+    # spec 138b section 2.2 P7: the organization, read-only (spec 026 section 7.1): the added bundles, their goals and perspectives and the
+    # open items, as the console's /org shows them. It writes nothing and starts no model call; changes stay with `delphi bundle`.
+    "org.view",
 ]
 
 # The first acting grant (spec 120 section 4.2). Each asks the daemon to start something the operator could start from a

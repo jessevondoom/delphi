@@ -5,7 +5,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { inertBridge, type Bridge, type Listener } from '../src/bridge.ts';
 import type { DaemonList, Summary } from '../src/daemons.ts';
-import { OwedList, Work } from '../src/screens/Work.tsx';
+import { LiveReply, liveOf, OwedList, Work } from '../src/screens/Work.tsx';
+import { appended, droppedWords, LIVE_MAX, LiveText, type LiveEntry } from '../src/live.ts';
+import { HOSTILE, assertInert } from './hostile.ts';
 import { owedRows, owedWhere, shellQuote, UNUSUAL_ID, type OwedRow } from '../src/owed.ts';
 import type { Conn, Envelope, OState } from '../src/types.ts';
 import { badgeFor, canControl, cardsOf, composer, composerMode, elapsedWords, holderWords, interactiveRoles, liveCount, needsFromDaemons, needsLine, needsOf, PROMPT_MAX, seatLine, sinceWords, stopAllConfirm, stopOne, takenBy, titleFor, turnArg, workRows, type SeatActs } from '../src/work.ts';
@@ -348,4 +350,116 @@ test('spec 138b AC-5 a hostile id never reaches a copyable command', () => {
   assert.equal(shellQuote("a'b"), "'a'\\''b'");
   const html = renderToStaticMarkup(createElement(OwedList, { rows: owedRows({ items: hostile.map((id) => ({ kind: 'rule', id, label: 'proposed rule', count: 1 })) }) }));
   assert.ok(!html.includes('delphi retro show') && html.includes('(unusual id: copy from `delphi chat`)'), html);
+});
+
+// ---- Spec 138b P7 (row 3, AC-4): a reply as it is written ----
+
+const frameOf = (spans: Record<string, string>) => ({ frame_from: 1, frame_to: 1, spans: Object.fromEntries(Object.entries(spans).map(([k, text]) => [k, { text, thinking: '' }])) });
+const added = (node: string, taskId: string): Envelope => ({ type: 'dag.node.added', timestamp: '2026-12-08T10:00:00Z', task_id: taskId, payload: { node_id: node, role: 'builder', depth: 0 } });
+const drawLive = (s: OState, live: ReadonlyMap<string, LiveEntry>) => renderToStaticMarkup(createElement(Work, { bridge: appBridge(), state: s, cards: [], conn: controlled, now: NOW, send, live }));
+
+test('spec 138b AC-4 delta frames are appended only, under their task, and bounded to the last 20,000 characters with a count', () => {
+  const l = new LiveText();
+  assert.equal(l.frame(frameOf({ n_1: 'held ' })), false, 'a span not yet known is held, not drawn');
+  assert.equal(l.event(added('n_1', 't_1')), true, 'its text moves to its task once the span is known');
+  l.frame(frameOf({ n_1: 'one ', n_2: 'other' }));
+  l.frame({ spans: { n_1: { text: 'two', thinking: 'never kept' } } });
+  l.frame({ spans: { n_1: { thinking: 'only reasoning' } } });
+  l.frame({ spans: 'not an object' });
+  assert.deepEqual(l.shown().get('t_1'), { text: 'held one two', dropped: 0, ended: false }, 'appended in order; reasoning dropped');
+  l.sync(state([task('t_2', 'scout', 'running', NOW)], { nodes: { n_2: { id: 'n_2', role: 'scout', parent: null, depth: 0, task_id: 't_2', state: 'running', started_ms: 1, ended_ms: null, after: [] } } }));
+  assert.deepEqual(l.shown().get('t_2'), { text: 'other', dropped: 0, ended: false }, "the state's nodes name a span's task too");
+  // Bounded: what is kept is always the newest text, and the count of what came before grows; nothing kept is rewritten.
+  let before = l.shown().get('t_1')!.text;
+  for (let i = 0; i < 30; i += 1) {
+    const add = `${String(i).padStart(2, '0')}:${'x'.repeat(996)}|`;
+    l.frame(frameOf({ n_1: add }));
+    const now = l.shown().get('t_1')!;
+    assert.ok(now.text.length <= LIVE_MAX, 'never more than the bound');
+    assert.equal((before + add).slice(-now.text.length), now.text, 'append only: the shown text is the end of everything received');
+    before = now.text;
+  }
+  const t1 = l.shown().get('t_1')!;
+  assert.equal(t1.text.length, LIVE_MAX);
+  assert.equal(t1.dropped + t1.text.length, 'held one two'.length + 30 * 1000, 'the count says how many characters are not shown');
+  assert.ok(t1.text.endsWith(`29:${'x'.repeat(996)}|`));
+  // A pair is never split at the cut.
+  const pairs = appended(undefined, `${'😀'.repeat(LIVE_MAX / 2)}a`);
+  assert.ok(!/^[\uDC00-\uDFFF]/.test(pairs.text) && pairs.text.length <= LIVE_MAX && pairs.dropped === 2, JSON.stringify(pairs.dropped));
+  // The marker is drawn over a cut reply.
+  const html = drawLive(state([task('t_1', 'builder', 'running', NOW - 1000)]), l.shown());
+  assert.ok(html.includes(droppedWords(t1.dropped)) && html.includes('Being written'), html.slice(0, 400));
+  assert.equal(droppedWords(1), '1 earlier character not shown');
+  assert.equal(droppedWords(12345), '12,345 earlier characters not shown');
+});
+
+test('spec 138b AC-4 hostile live text is drawn inert: no markup, no link, hidden characters escaped, nothing to press', () => {
+  const l = new LiveText();
+  l.event(added('n_1', 't_1'));
+  // The hostile fixture arrives split over frames; a mark arrives in a frame of its own, apart from its letter.
+  const text = `${HOSTILE}\nz`;
+  for (let i = 0; i < text.length; i += 7) l.frame(frameOf({ n_1: text.slice(i, i + 7) }));
+  l.frame(frameOf({ n_1: '̶̷̸ end' }));
+  const s = state([task('t_1', 'builder', 'running', NOW - 1000)]);
+  const html = drawLive(s, l.shown());
+  assertInert(html, 'live text');
+  assert.ok(!html.includes('̶') && html.includes('\\u{336}'), 'a mark split from its letter over two frames is escaped where it is drawn');
+  const live = html.slice(html.indexOf('class="live-reply"'));
+  assert.ok(!/<button[\s>]|<a[\s>]/i.test(live.slice(0, live.indexOf('</article>'))), 'the live text holds no button and no link');
+  // Its component alone, with every fixture string.
+  assertInert(renderToStaticMarkup(createElement(LiveReply, { live: { text: HOSTILE, dropped: 3 } })), 'LiveReply');
+  assertInert(renderToStaticMarkup(createElement(LiveReply, { live: { text: HOSTILE, dropped: 0 }, finished: true })), 'LiveReply, finished');
+  // The view's source draws it as one text node and calls nothing from it.
+  const src = readFileSync(new URL('../src/screens/Work.tsx', import.meta.url), 'utf8');
+  const fn = src.slice(src.indexOf('export function LiveReply'), src.indexOf('export function liveOf'));
+  assert.ok(fn.includes('{escapeHidden(live.text)}') && !/onClick|bridge|send\(|request\(|Rich|md\(/.test(fn), fn);
+});
+
+test('spec 138b AC-4 the frames are replaced by the finished reply, late frames are dropped, and a switch or another mission clears them', () => {
+  const l = new LiveText();
+  l.event(added('n_1', 't_1'));
+  l.frame(frameOf({ n_1: 'draft that will be replaced' }));
+  const running = state([task('t_1', 'builder', 'running', NOW - 1000)]);
+  l.sync(running);
+  assert.match(drawLive(running, l.shown()), /Being written[\s\S]*draft that will be replaced/);
+  const done = state([Object.assign(task('t_1', 'builder', 'done', NOW - 1000, NOW), { output: 'The finished reply, whole.' })]);
+  assert.equal(l.sync(done), true);
+  l.frame(frameOf({ n_1: ' late' }));
+  assert.deepEqual(l.shown().get('t_1'), { text: 'draft that will be replaced', dropped: 0, ended: true }, 'a late frame adds nothing');
+  const html = drawLive(done, l.shown());
+  assert.ok(html.includes('The finished reply, whole.') && html.includes('The finished reply') && !html.includes('draft that will be replaced') && !html.includes('Being written'), html);
+  // The finished reply is bounded the same way.
+  const long = state([Object.assign(task('t_1', 'builder', 'done', NOW - 1000, NOW), { output: `${'y'.repeat(LIVE_MAX)}tail` })]);
+  assert.ok(drawLive(long, l.shown()).includes(droppedWords(4)));
+  // A task that ended with no reply shows no stale draft; a task with no live text here shows nothing new.
+  const failed = state([task('t_1', 'builder', 'failed', NOW - 1000, NOW)]);
+  assert.ok(!drawLive(failed, l.shown()).includes('live-reply'));
+  assert.ok(!drawLive(done, new Map()).includes('live-reply'));
+  // A Council's task keeps its first round blind, as the console does.
+  const council = state([task('t_1', 'council', 'running', NOW - 1000)], { councils: [{ task_id: 't_1' } as unknown as OState['councils'][number]] });
+  assert.ok(!drawLive(council, new Map([['t_1', { text: 'seat text', dropped: 0, ended: false }]])).includes('seat text'));
+  assert.deepEqual(liveOf({ text: 'x', dropped: 0, ended: false }, true, undefined, false), { live: { text: 'x', dropped: 0, ended: false }, finished: false });
+  // Another mission in the state clears everything; so does `clear`, which the frame calls on a workspace switch.
+  const m = new LiveText();
+  m.sync(state([], { mission_id: 'm-1' }));
+  m.event(added('n_1', 't_1'));
+  m.frame(frameOf({ n_1: 'of mission one' }));
+  assert.equal(m.shown().size, 1);
+  assert.equal(m.sync(state([], { mission_id: 'm-2' })), true);
+  assert.equal(m.shown().size, 0);
+  m.frame(frameOf({ n_1: 'span of the old mission' }));
+  assert.equal(m.shown().size, 0, 'a span of the old mission is not known any more');
+  m.event(added('n_9', 't_9'));
+  m.frame(frameOf({ n_9: 'x' }));
+  m.clear();
+  assert.equal(m.shown().size, 0);
+  // The window drops a frame of another workspace than the one chosen, as it drops its events (App.tsx, `accepts`), clears on a switch,
+  // and the frame reaches it through the inert gate unchanged (it is escaped where it is drawn, over everything shown).
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /frame: \(f, from\) => \{ if \(accepts\(chosen\.current, from\) && liveText\.current\.frame\(f\)\) gate\.current\.request\(\); \}/);
+  assert.match(app, /liveText\.current\.clear\(\); gate\.current\.stop\(\); setLiveShown\(new Map\(\)\);/);
+  let got: unknown = null;
+  const raw = { subscribe: (lis: Listener) => { lis.frame?.({ spans: { n_1: { text: 'x' } } }, 'abc'); return () => {}; } } as unknown as Bridge;
+  inertBridge(raw).subscribe({ event: () => {}, conn: () => {}, resync: () => {}, frame: (f, from) => { got = [f, from]; } });
+  assert.deepEqual(got, [{ spans: { n_1: { text: 'x' } } }, 'abc']);
 });
