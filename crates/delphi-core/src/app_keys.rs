@@ -121,6 +121,8 @@ pub const GRANTS: [Grant; 8] = [
             // times, sizes and the daemon's hashes; no body and no operator text.
             "app.handoff_list",
             "app.missions_list",
+            // `specs/138b` §2.2 P7: the organization (026 §7.1), read-only: bundles, goals, perspectives and open items.
+            "org.view",
         ],
     },
     Grant { name: "request", methods: &REQUEST_METHODS },
@@ -199,6 +201,11 @@ pub const SOURCE_READS: [&str; 3] = ["sources.cards", "sources.blocked", "source
 /// `specs/138b` §2.2 P1 item 1: the `read` grant's list of what the operator owes, with no body; and P3's two lists, the host handoffs
 /// waiting for the mission's project and the missions, with no body and no operator text. Answered by the engine for the app alone.
 pub const OWED_READS: [&str; 3] = ["app.owed_list", "app.handoff_list", "app.missions_list"];
+
+/// `specs/138b` §2.2 P7 (row 26): the `read` grant's view of the organization, `org.view` (026 §7.1), as the console's `/org` reads it:
+/// the added bundles, their goals and perspectives and the open items. A read that writes nothing and starts no model call; the engine
+/// answers it for the console and the app, and refuses the narrator, a relay and a host. Changes stay with `delphi bundle`.
+pub const ORG_READS: [&str; 1] = ["org.view"];
 
 pub const ENCYCLOPEDIA_READS: [&str; 11] = ["pages.list", "pages.get", "pages.versions", "pages.links", "topics.list", "topics.get", "library.source", "library.claim", "memory.roles", "memory.role", "changes.since"];
 
@@ -389,11 +396,11 @@ mod tests {
     #[test]
     fn the_read_grant_is_the_narrator_list_and_request_is_its_four_methods() {
         let mut read: Vec<&str> = GRANTS[0].methods.to_vec();
-        let mut narrator: Vec<&str> = crate::server::NARRATOR_METHODS.iter().chain(ENCYCLOPEDIA_READS.iter()).chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).copied().collect();
+        let mut narrator: Vec<&str> = crate::server::NARRATOR_METHODS.iter().chain(ENCYCLOPEDIA_READS.iter()).chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(ORG_READS.iter()).copied().collect();
         read.sort();
         narrator.sort();
-        assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
-        assert_eq!(read.len(), 29);
+        assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(ORG_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
+        assert_eq!(read.len(), 30);
         assert_eq!((GRANTS[0].name, read), ("read", narrator));
         assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"][..]));
         // No acting method is a read, and none answers a card, changes a setting, a grant or a key (§5 item 3, §8).
@@ -417,7 +424,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 58, "29 reads, 4 requests, 1 update, 4 jobs, 3 answers, 10 controls, 6 private reads and 1 review (138b P4a, P3); another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 59, "30 reads, 4 requests, 1 update, 4 jobs, 3 answers, 10 controls, 6 private reads and 1 review (138b P4a, P3, P7); another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 8, "a ninth grant needs an approved spec (specs/120 §5 item 1); the eighth is 138b's `review`");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();

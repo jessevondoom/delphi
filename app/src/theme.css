@@ -301,6 +301,9 @@ details.card > summary { cursor: pointer; }
    or a pulse, and a count changes without a transition. */
 .needs { font-size: 12px; font-weight: 600; color: var(--warn-fg); }
 .work-row .doing { font-size: 13px; color: var(--text2); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A reply as it is written (spec 138b P7): plain text that grows at the end; nothing in it blinks or moves. */
+.work-row .live-reply { display: flex; flex-direction: column; gap: 4px; }
+.work-row .live-text { max-height: 24em; overflow: auto; }
 @media (prefers-reduced-motion: reduce) { .work-row, .work-row *, .needs { animation: none !important; transition: none !important; } }
 /* The composer (spec 138a §2.5, D2): a role, the operator's text, the seat's line. Still, like the rows. */
 .composer { display: flex; flex-direction: column; gap: 8px; }

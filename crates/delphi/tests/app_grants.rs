@@ -49,6 +49,8 @@ const EXPECTED: [(&str, &[&str]); 8] = [
             "app.owed_list",
             "app.handoff_list",
             "app.missions_list",
+            // `specs/138b` §2.2 P7: the organization, read-only (026 §7.1).
+            "org.view",
         ],
     ),
     ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]),
@@ -120,7 +122,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (58, 58), "138b P4a adds `app.export` and `app.notes_pin`; P3 seven methods");
+    assert_eq!((all.len(), once.len()), (59, 59), "138b P4a adds `app.export` and `app.notes_pin`; P3 seven methods; P7 `org.view`");
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

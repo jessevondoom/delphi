@@ -132,7 +132,7 @@ impl Sink for Window {
     fn events(&self, from: &str, batch: Vec<Value>) {
         let _ = self.0.emit_to("main", "delphi://events", json!({ "daemon": from, "events": batch }));
     }
-    fn frame(&self, frame: Value) {
+    fn frame(&self, _from: &str, frame: Value) {
         let _ = self.0.emit_to("main", "delphi://frame", frame);
     }
     fn resync(&self) {

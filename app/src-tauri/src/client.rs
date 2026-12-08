@@ -117,6 +117,9 @@ pub enum Method {
     HandoffResume,
     SessionNew,
     MissionOpen,
+    /// `specs/138b` §2.2 P7: `org.view` (026 §7.1), the added bundles, their goals and perspectives and the open items, a row of the
+    /// daemon's `read` grant that is not a narrator method (`delphi_core::app_keys::ORG_READS`). Paired-only; it writes nothing.
+    OrgView,
 }
 
 impl Method {
@@ -169,7 +172,9 @@ impl Method {
     pub const OWED: [Method; 3] = [Method::OwedList, Method::HandoffList, Method::MissionsList];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
     pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
-    pub const ALL: [Method; 55] = [
+    /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
+    pub const ORG: [Method; 1] = [Method::OrgView];
+    pub const ALL: [Method; 56] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -225,11 +230,12 @@ impl Method {
         Method::HandoffResume,
         Method::SessionNew,
         Method::MissionOpen,
+        Method::OrgView,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
     pub fn paired_only(self) -> bool {
-        Method::PAIRED_ONLY.contains(&self) || Method::SOURCE_READS.contains(&self) || Method::OWED.contains(&self) || Method::PRIVATE.contains(&self)
+        Method::PAIRED_ONLY.contains(&self) || Method::SOURCE_READS.contains(&self) || Method::OWED.contains(&self) || Method::PRIVATE.contains(&self) || Method::ORG.contains(&self)
     }
 
     /// Whether this is one of the four requests, the update or a job: a method that asks the daemon to start something (the preflight
@@ -313,6 +319,7 @@ impl Method {
             Method::HandoffResume => "app.handoff_resume",
             Method::SessionNew => "app.session_new",
             Method::MissionOpen => "app.mission_open",
+            Method::OrgView => "org.view",
         }
     }
 }

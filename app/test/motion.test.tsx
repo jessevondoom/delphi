@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Mascot, Plate } from '../src/Badge.tsx';
-import { Work } from '../src/screens/Work.tsx';
+import { LiveReply, Work } from '../src/screens/Work.tsx';
+import { drawGate, STILL_MS, type DrawClock } from '../src/live.ts';
 import { BLINK_MAX_MS, BLINK_MIN_MS, BUILT_IN, blinkFrames, blinks, crownOf, mascotRow, nextBlinkDelay } from '../src/avatar.ts';
 import { fixtureInfo } from '../src/bridge.ts';
 
@@ -64,4 +65,53 @@ test('spec 138a AC-9 the Work view and the title row do not move', () => {
   const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.work-row, \.work-row \*, \.needs \{ animation: none !important; transition: none !important; \} \}/);
   assert.ok(!/\.needs[^{]*\{[^}]*animation/.test(css.replace(/@media \(prefers-reduced-motion[^\n]*/g, '')), 'the title row count is never animated');
+});
+
+// Spec 138b AC-4: the reply as it is written is drawn at most once per animation frame, and under reduce motion at most once every
+// 100 ms, through the timer, never the animation frame; requests in between fold into the waiting draw. It has no caret and nothing
+// in it moves.
+test('spec 138b AC-4 live text is drawn at most once per frame, and once per 100 ms under reduce motion, with no caret', () => {
+  let t = 0;
+  const frames: (() => void)[] = [];
+  const timers: { at: number; cb: () => void }[] = [];
+  const clock: DrawClock = { frame: (cb) => { frames.push(cb); }, later: (cb, ms) => { timers.push({ at: t + ms, cb }); }, now: () => t };
+  const run = (until: number) => { t = until; for (const x of timers.splice(0).sort((a, b) => a.at - b.at)) { if (x.at <= until) x.cb(); else timers.push(x); } };
+  let draws = 0;
+  let still = false;
+  const gate = drawGate(() => { draws += 1; }, () => still, clock);
+  // Moving: a burst of frames between two animation frames is one draw.
+  for (let i = 0; i < 50; i += 1) gate.request();
+  assert.equal(frames.length, 1, 'one animation frame asked for the burst');
+  assert.equal(timers.length, 0);
+  frames.shift()!();
+  assert.equal(draws, 1);
+  gate.request();
+  frames.shift()!();
+  assert.equal(draws, 2, 'the next frame draws again');
+  // Still: never an animation frame; a draw at most every 100 ms, however many frames arrive.
+  still = true;
+  const at: number[] = [];
+  const stillGate = drawGate(() => { at.push(t); }, () => still, clock);
+  for (let ms = 0; ms <= 1000; ms += 5) { run(ms); stillGate.request(); }
+  run(1200);
+  assert.equal(frames.length, 0, 'no animation frame under reduce motion');
+  assert.ok(at.length >= 9 && at.length <= 11, `${at.length} draws in a second`);
+  for (let i = 1; i < at.length; i += 1) assert.ok(at[i]! - at[i - 1]! >= STILL_MS, `draws ${at[i - 1]} and ${at[i]} are under 100 ms apart`);
+  // A stopped gate draws nothing it was asked for before (a workspace switch).
+  stillGate.request();
+  stillGate.stop();
+  const n = at.length;
+  run(2000);
+  assert.equal(at.length, n);
+  // Nothing in the live text moves: no caret, no animated class, no clock in the view or in `work.ts`; the gate's clock is the frame's.
+  const html = renderToStaticMarkup(<LiveReply live={{ text: 'partial reply', dropped: 0 }} />);
+  assert.ok(!/caret|cursor|blink|spin|pulse|▍|▌|█|▋/.test(html), html);
+  const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
+  const rules = css.split('}').filter((r) => /live-(reply|text)/.test(r.split('{')[0] ?? ''));
+  assert.ok(rules.length >= 2 && rules.every((r) => !/animation|transition|caret/.test(r)), rules.join('}'));
+  const live = readFileSync(new URL('../src/live.ts', import.meta.url), 'utf8');
+  assert.ok(!/setInterval|setTimeout|requestAnimationFrame|Date\.now/.test(live), 'live.ts keeps no clock of its own: the frame gives it one');
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(app, /drawGate\(\(\) => setLiveShown\(liveText\.current\.shown\(\)\), \(\) => still\.current,/);
+  assert.match(app, /still\.current = stillMotion\(info\?\.reduce_motion \|\| workspaceStill,/);
 });

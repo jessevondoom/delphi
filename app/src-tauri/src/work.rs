@@ -31,6 +31,8 @@ pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
     match what {
         "handoffs" => Some((Method::HandoffList, json!({}))),
         "missions" => Some((Method::MissionsList, json!({}))),
+        // Spec 138b §2.2 P7: the organization, read-only; it takes no parameter.
+        "org" => Some((Method::OrgView, json!({}))),
         "handoff" => Some((Method::HandoffGet, json!({"handoff_id": handoff_id(&arg["id"])?}))),
         "context" => match &arg["full"] {
             Value::Null | Value::Bool(false) => Some((Method::SessionContext, json!({}))),
@@ -121,7 +123,10 @@ mod tests {
         assert_eq!(read_params("handoff", &json!({"id": "ho_host_abcdef0123456789"})), Some((Method::HandoffGet, json!({"handoff_id": "ho_host_abcdef0123456789"}))));
         assert_eq!(read_params("context", &json!({"full": true})), Some((Method::SessionContext, json!({"full": true}))));
         assert_eq!(read_params("context", &json!({})), Some((Method::SessionContext, json!({}))));
-        for (w, a) in [("handoff", json!({"id": "latest"})), ("handoff", json!({})), ("context", json!({"full": "yes"})), ("history", json!({})), ("notes", json!({}))] {
+        // Spec 138b P7: the organization by its word alone; whatever else the window sends is not passed on.
+        assert_eq!(read_params("org", &json!({"name": "acme/plat", "action": "remove"})), Some((Method::OrgView, json!({}))));
+        assert!(!Method::OrgView.asks() && Method::OrgView.paired_only());
+        for (w, a) in [("handoff", json!({"id": "latest"})), ("handoff", json!({})), ("context", json!({"full": "yes"})), ("history", json!({})), ("notes", json!({})), ("org.action", json!({})), ("bundle", json!({}))] {
             assert_eq!(read_params(w, &a), None, "{w} {a}");
         }
     }

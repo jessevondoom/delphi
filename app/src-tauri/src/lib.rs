@@ -52,8 +52,9 @@ impl Sink for Window {
         // Tagged with the daemon they came from (spec 136 §3.4 item 7): after a switch the window drops a late batch of the last one.
         let _ = self.0.emit("delphi://events", serde_json::json!({ "daemon": from, "events": batch }));
     }
-    fn frame(&self, frame: Value) {
-        let _ = self.0.emit("delphi://frame", frame);
+    fn frame(&self, from: &str, frame: Value) {
+        // Tagged with its daemon as a batch of events is (spec 138b P7): after a switch the window drops a late frame of the last one.
+        let _ = self.0.emit("delphi://frame", serde_json::json!({ "daemon": from, "frame": frame }));
     }
     fn resync(&self) {
         self.2.forget();

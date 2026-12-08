@@ -3,9 +3,12 @@
 // animates (§2.4 item 5), so reduce motion has nothing to still. Every string drawn here came from the daemon or an agent and
 // is drawn as plain text; the only things sent are a Stop for a task id the daemon made, Stop all, and from the composer (D2) a
 // turn the operator typed, the seat's claim on the operator's act ("Take over" the only one with `take`) and its release.
+// Spec 138b P7 (row 3, AC-4): a running task's reply as it is written appears under its row, from the live text the frame keeps
+// (`live.ts`); this view only draws what it is given, as one text node, and keeps no clock: the frame decides when it is drawn again.
 import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
+import { appended, droppedWords, type Live, type LiveEntry } from '../live.ts';
 import { daemonLacks } from '../card.ts';
 import { isFetchRow, isSourceRow, opensHere, owedRows, owedWhere, type OwedRow } from '../owed.ts';
 import { ExportButtons, ReplyPin } from './Pin.tsx';
@@ -19,7 +22,7 @@ import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, 
  * `events`: the daemon's events, for the composer to name who took the seat (`driver.taken`). `sources`: the open `source` cards
  * (spec 138b K1), each opened in the card view by `openCard` on the operator's click; the host is drawn as plain text. `fetches`: the
  * open `fetch_request` cards (spec 138b K2), each opened by `openFetch` on the operator's click; only a count of items is drawn. */
-type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; fetches?: FetchRef[]; openFetch?: (id: string) => void; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; /** Opens a raised decision or digest pick on the decision card (spec 138b P2), on the operator's click only. */ openDecision?: (id: string) => void; onStopped?: () => void; events?: Envelope[] };
+type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; fetches?: FetchRef[]; openFetch?: (id: string) => void; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; /** Opens a raised decision or digest pick on the decision card (spec 138b P2), on the operator's click only. */ openDecision?: (id: string) => void; onStopped?: () => void; events?: Envelope[]; /** Spec 138b P7: each task's reply as it is written (`live.ts`, kept by the frame). */ live?: ReadonlyMap<string, LiveEntry> };
 
 const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
 
@@ -132,10 +135,34 @@ export function OwedList({ rows, note, onOpen }: { rows: OwedRow[]; note?: strin
   );
 }
 
+/**
+ * A reply as it is written (spec 138b P7, AC-4), or the finished reply that replaced it: an agent's text, drawn as one text node with
+ * its hidden characters escaped, never markup or a link, with nothing to press. Only its last characters are kept (`LIVE_MAX`), and a
+ * line says how many came before. No caret and nothing that moves. Exported so the inert suite draws it.
+ */
+export function LiveReply({ live, finished }: { live: Live; finished?: boolean }) {
+  return (
+    <div className="live-reply" data-live={finished ? 'finished' : 'writing'} aria-label={finished ? 'The finished reply' : 'The reply as it is written'}>
+      <div className="time">{finished ? 'The finished reply' : 'Being written'}</div>
+      {live.dropped > 0 && <div className="time">{droppedWords(live.dropped)}</div>}
+      <div className="said live-text">{escapeHidden(live.text)}</div>
+    </div>
+  );
+}
+
+/** What a row shows under it of its reply: while the task is live, the text as it is written; once it ended, the finished reply in its
+ * place (bounded the same way), when it had live text here; a Council's task shows none, as its first round stays blind in the console. */
+export function liveOf(entry: LiveEntry | undefined, live: boolean, output: string | undefined, council: boolean): { live: Live; finished: boolean } | null {
+  if (!entry || council) return null;
+  if (live && !entry.ended) return { live: entry, finished: false };
+  if (live) return null;
+  return output ? { live: appended(undefined, output), finished: true } : null;
+}
+
 /** Words only: the state is never told by a colour or a motion alone. */
 const STATE_CLASS: Record<string, string> = { 'waiting on a card': 'chip warn', running: 'chip strong', queued: 'chip line', blocked: 'chip warn' };
 
-export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, now, send, openCard, openDecision, onStopped, events }: Props) {
+export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, now, send, openCard, openDecision, onStopped, events, live }: Props) {
   // Stop all's one confirmation is open; what the last Stop came back with.
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState('');
@@ -242,6 +269,10 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
               {may && LIVE.includes(r.state) && !steady.gone.has(r.id) && <button type="button" className="btn small" aria-label={`Stop ${r.id}`} onClick={() => stop(r.id)}>Stop</button>}
             </div>
             {r.prompt && <div className="doing">{r.prompt}</div>}
+            {(() => {
+              const shown = liveOf(live?.get(r.id), LIVE.includes(r.state), state.tasks[r.id]?.output, state.councils.some((c) => c.task_id === r.id));
+              return shown && !steady.gone.has(r.id) ? <LiveReply live={shown.live} finished={shown.finished} /> : null;
+            })()}
             {bridge?.kind === 'app' && (r.state === 'done' || r.state === 'blocked') && !!state.tasks[r.id]?.output && !steady.gone.has(r.id) && (
               <ReplyPin bridge={bridge} conn={conn} mission={state.mission_id ?? ''} task={r.id} output={state.tasks[r.id]!.output!} hash={state.tasks[r.id]!.output_blake3 ?? ''} />
             )}

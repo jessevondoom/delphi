@@ -25,6 +25,9 @@ import { History } from './screens/History.tsx';
 import { Handoffs } from './screens/Handoff.tsx';
 import { Missions } from './screens/Missions.tsx';
 import { Notes } from './screens/Notes.tsx';
+import { Org } from './screens/Org.tsx';
+import { LiveText, drawGate, type LiveEntry } from './live.ts';
+import { sessionStill, stillMotion } from './card.ts';
 import { Work } from './screens/Work.tsx';
 import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
@@ -47,6 +50,7 @@ const ITEMS: { key: Screen; label: string }[] = [
   { key: 'notes', label: 'Notebook' },
   { key: 'missions', label: 'Sessions and missions' },
   { key: 'handoffs', label: 'Host handoffs' },
+  { key: 'org', label: 'Organization' },
   { key: 'settings', label: 'Settings' },
 ];
 
@@ -106,6 +110,19 @@ export function App() {
   const [fetchCard, setFetchCard] = useState<string | null>(null);
   const [oldDaemon, setOldDaemon] = useState(false);
   const light = useLight(prefs.theme);
+  // Spec 138b P7: each task's reply as it is written, kept from the daemon's `delta.frame`s (`live.ts`) and drawn at most once per
+  // animation frame, or once every 100 ms under reduce motion (the bridge's word, the workspace's `/reduce-motion`, the system's
+  // setting); what the Work view is given is a copy made at the draw.
+  const liveText = useRef(new LiveText());
+  const [liveShown, setLiveShown] = useState<ReadonlyMap<string, LiveEntry>>(() => new Map());
+  const still = useRef(false);
+  const [workspaceStill, setWorkspaceStill] = useState(false);
+  still.current = stillMotion(info?.reduce_motion || workspaceStill, typeof window !== 'undefined' && window.matchMedia ? (q) => window.matchMedia(q) : undefined);
+  const gate = useRef(drawGate(() => setLiveShown(liveText.current.shown()), () => still.current, {
+    frame: typeof requestAnimationFrame === 'function' ? (cb) => { requestAnimationFrame(cb); } : undefined,
+    later: (cb, ms) => { setTimeout(cb, ms); },
+    now: () => Date.now(),
+  }));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const update = useCallback((patch: Partial<Prefs>) => setPrefs((p) => { const n = { ...p, ...patch }; save(n); return n; }), []);
@@ -143,17 +160,30 @@ export function App() {
       let cardsToo = false;
       const soon = () => { if (!timer.current) timer.current = setTimeout(() => { timer.current = null; refetch(); if (cardsToo) { cardsToo = false; cardsNow(); } }, REFETCH_MS); };
       off = b.subscribe({
-        event: (e, from) => { if (!accepts(chosen.current, from)) return; if (e.type.startsWith('approval.') || e.type.startsWith('decision.')) cardsToo = true; if (isSourceEvent(e)) blockedRead(); setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
+        event: (e, from) => { if (!accepts(chosen.current, from)) return; if (liveText.current.event(e)) gate.current.request(); if (e.type.startsWith('approval.') || e.type.startsWith('decision.')) cardsToo = true; if (isSourceEvent(e)) blockedRead(); setEvents((old) => (old.length >= MAX_EVENTS ? [...old.slice(-MAX_EVENTS + 1), e] : [...old, e])); soon(); },
         conn: (c) => { setConn(c); if (c.connected) all(); else { setCards([]); setSources([]); setFetches([]); forgetBlocked(); } },
         resync: all,
+        // Spec 138b P7: a frame of another workspace than the one chosen is dropped, as its events are.
+        frame: (f, from) => { if (accepts(chosen.current, from) && liveText.current.frame(f)) gate.current.request(); },
         focus: () => { all(); needsNow(); },
         needs: (n) => { if (!gone) setNeeds(n); },
         approvals: (l) => { if (!gone) setCards(cardsOf(l)); },
       });
       needsNow();
     });
-    return () => { gone = true; off(); if (timer.current) clearTimeout(timer.current); };
+    return () => { gone = true; off(); gate.current.stop(); if (timer.current) clearTimeout(timer.current); };
   }, []);
+
+  // Spec 138b P7: a read of the state ends the live text of a task that ended (the finished reply replaces it) and clears it all when the
+  // state names another mission.
+  useEffect(() => { if (liveText.current.sync(state)) gate.current.request(); }, [state]);
+  // The workspace's `/reduce-motion` (a window started from the Dock never sees the shell's environment), read on each attach.
+  useEffect(() => {
+    if (!bridge || !conn.connected) return;
+    let gone = false;
+    void bridge.session().then((s) => { if (!gone) setWorkspaceStill(sessionStill(s)); }).catch(() => {});
+    return () => { gone = true; };
+  }, [bridge, conn.connected]);
 
   // The list is read when the connection changes, and, with summaries, every five seconds while the start screen or the
   // switcher is showing (spec 130 §3.3). A state word that changes is not animated.
@@ -189,6 +219,8 @@ export function App() {
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     setCard(null); setDecision(null); setFetchCard(null); setSources([]); setFetches([]); setOldDaemon(false);
     forgetBlocked();
+    // Spec 138b P7: nothing of the last workspace's live text is kept or drawn again.
+    liveText.current.clear(); gate.current.stop(); setLiveShown(new Map());
     setState(null); setEvents([]); setInfo(null);
     bridge.attach(hash).then(
       () => { setSwitcher(false); setList((l) => (l ? { ...l, held: false, current: hash } : l)); },
@@ -301,7 +333,7 @@ export function App() {
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} />
         ) : prefs.screen === 'work' ? (
-          <Work bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openFetch={(id) => setFetchCard(id)} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} openCard={(id) => setCard(id)} openDecision={(id) => setDecision(id)} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
+          <Work bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openFetch={(id) => setFetchCard(id)} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} openCard={(id) => setCard(id)} openDecision={(id) => setDecision(id)} live={liveShown} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
         ) : prefs.screen === 'council' ? (
           <Council key={`${council}:${list?.current ?? ''}`} info={info} state={state} events={events} light={light} pick={council} bridge={bridge} conn={conn} send={bridge?.kind === 'app' ? asker.send : undefined} fixture={bridge?.kind === 'fixture'} />
         ) : prefs.screen === 'knowledge' ? (
@@ -322,6 +354,8 @@ export function App() {
           <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} events={events} onOpened={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
         ) : prefs.screen === 'handoffs' ? (
           <Handoffs key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
+        ) : prefs.screen === 'org' ? (
+          <Org key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} />
         ) : prefs.screen === 'notes' ? (
           <Notes key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} mission={state?.mission_id ?? ''} />
         ) : (

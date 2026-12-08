@@ -18,7 +18,12 @@ import type { Conn, Envelope, Info, OState } from './types.ts';
  * the front, so the view is read again (spec 138a §2.4 item 2). `needs`: the needs-you total the bridge read on its 30-second
  * timer; `approvals`: the waiting cards it read while the window was out of sight (§2.4 item 6).
  */
-export type Listener = { event(e: Envelope, from?: string): void; conn(c: Conn): void; resync(): void; focus?(): void; needs?(n: Needs): void; approvals?(list: unknown): void };
+export type Listener = {
+  event(e: Envelope, from?: string): void; conn(c: Conn): void; resync(): void; focus?(): void; needs?(n: Needs): void; approvals?(list: unknown): void;
+  /** Spec 138b P7: a `delta.frame` (text still being written), with the hash of the daemon it came from. Never persisted. Its text is
+   * an agent's: `live.ts` keeps it and the Work view escapes it as it draws it, over the whole of what is shown. */
+  frame?(params: unknown, from?: string): void;
+};
 export interface Bridge {
   /** `fixture` when no daemon is behind it. */
   readonly kind: 'app' | 'fixture';
@@ -112,6 +117,9 @@ export interface Bridge {
    * nonce; each needs `control` and the driver seat. Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
    */
   workAct(arg: WorkAct): Promise<unknown>;
+  /** Spec 138b P7: `org.view` (`read`; 026 §7.1): the added bundles, their goals and perspectives, and the open items. A read of a paired
+   * key, escaped as every read is; the Org view draws it as text and offers no change (changes stay with `delphi bundle`). */
+  org(): Promise<unknown>;
   /**
    * A nonce for an item the window drew or a form it opened (spec 138b §2.5 H2): every bound act carries one, issued at least 500 ms
    * before. The bridge keeps it in memory, checks it on the act and takes it out before the daemon is asked. `guardRearm` voids the
@@ -325,6 +333,15 @@ export async function fixtureBridge(): Promise<Bridge> {
     pin: async () => { throw new Error('sample data: there is no daemon to pin to'); },
     workRead: async () => { throw new Error('sample data: there is no daemon to read handoffs, missions or sessions from'); },
     workAct: async () => { throw new Error('sample data: there is no daemon to act on'); },
+    // Spec 138b P7: one sample bundle, in `org.view`'s shape (026 §7.1); nothing here changes it.
+    org: async () => ({
+      bundles: [{ id: 'acme/platform', title: 'Platform engineering', version: '1.4.0', tier: 'org_published', raised_by: null, source_trust: null, origin: 'git', provenance: 'signed by acme', order: 10, review_by: '2027-03-01', stale: false, matched: true, source: { kind: 'git', path: 'https://git.example/acme/platform-bundle' }, update_available: null, update_note: null, vectors: 'ready' }],
+      goals: [{ bundle: 'acme/platform', id: 'G-acme-01', title: 'Cut p99 checkout latency', horizon: '2026-Q4 to 2027-Q2', measure: 'p99 weekly', status: 'active' }],
+      perspectives: [{ bundle: 'acme/platform', id: 'P-acme-01', title: 'Reliability first', statement: 'A release that is late is better than one that pages someone.' }],
+      open: [],
+      slice: { bytes: 812, cap: 4096, bundles: ['acme/platform'], trimmed: [] },
+      unavailable: ['map connector'],
+    }),
     // Sample data owes nothing beyond its cards, and holds no private records.
     owed: async () => ({ mission_id: sim.state.mission_id, items: [] }),
     privy: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },
@@ -381,6 +398,7 @@ export function inertBridge(b: Bridge): Bridge {
     ency: (r, a) => clean(b.ency(r, a)),
     request: (w, a) => clean(b.request(w, a)),
     owed: () => clean(b.owed()),
+    org: () => clean(b.org()),
     // Spec 138b K1b: a source card's claims, untrusted text, escaped as every other read is (the claims view escapes them again).
     ...(b.sourceClaims ? { sourceClaims: (h: string, c?: string | null) => clean(b.sourceClaims!(h, c)) } : {}),
     privy: (r, m) => clean(b.privy(r, m)),
@@ -396,6 +414,9 @@ export function inertBridge(b: Bridge): Bridge {
     subscribe: (l) => b.subscribe({
       event: (e, from) => l.event(escapeDeep(e), from), conn: (c) => l.conn(escapeDeep(c)), resync: () => l.resync(),
       focus: () => l.focus?.(), needs: (n) => l.needs?.(needsOf(n)), approvals: (list) => l.approvals?.(list),
+      // Spec 138b P7: live text is escaped where it is drawn, over everything shown at once (`live.ts`, `LiveReply`), so a mark split
+      // across two frames is still caught.
+      frame: (f, from) => l.frame?.(f, from),
     }),
   };
 }
