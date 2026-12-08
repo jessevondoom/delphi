@@ -1,27 +1,27 @@
 class Delphi < Formula
   desc "Terminal-first multi-agent working environment"
   homepage "https://github.com/jessevondoom/delphi"
-  version "0.7.0"
+  version "0.7.1"
   license "MIT"
 
   on_macos do
     on_arm do
-      url "https://github.com/jessevondoom/delphi/releases/download/v0.7.0/delphi-v0.7.0-aarch64-apple-darwin.tar.gz"
-      sha256 "d694ebe1aef1d136b431d05dfd593ac1be5f253fe3219cac45ff1c1f19e206e9"
+      url "https://github.com/jessevondoom/delphi/releases/download/v0.7.1/delphi-v0.7.1-aarch64-apple-darwin.tar.gz"
+      sha256 "977043904f83b973140bb67f98c0734fc20e5102c4974115c082268c0477fe88"
     end
     on_intel do
-      url "https://github.com/jessevondoom/delphi/releases/download/v0.7.0/delphi-v0.7.0-x86_64-apple-darwin.tar.gz"
-      sha256 "4200424ae634232dfa7cc23d6c6c137d98f54c8388a3568b3e870c1580650128"
+      url "https://github.com/jessevondoom/delphi/releases/download/v0.7.1/delphi-v0.7.1-x86_64-apple-darwin.tar.gz"
+      sha256 "3e9945b7e55ffc673a975457c9303e12065737e3f5fb66135a30c49ab610f7ad"
     end
   end
   on_linux do
     on_arm do
-      url "https://github.com/jessevondoom/delphi/releases/download/v0.7.0/delphi-v0.7.0-aarch64-unknown-linux-gnu.tar.gz"
-      sha256 "0bdad3c72d0ab9af98d2f7105454c732f8c28bccd111d9c1ac1bfa4e44ef8bc0"
+      url "https://github.com/jessevondoom/delphi/releases/download/v0.7.1/delphi-v0.7.1-aarch64-unknown-linux-gnu.tar.gz"
+      sha256 "8df5bd5704a900b7fc0f27b47d498ebde03d5b39ea96d015de5ff48570b22501"
     end
     on_intel do
-      url "https://github.com/jessevondoom/delphi/releases/download/v0.7.0/delphi-v0.7.0-x86_64-unknown-linux-gnu.tar.gz"
-      sha256 "d1be630e77cb908d42575058bec0fe241ec95d09c2b86eee724aacd65d92c550"
+      url "https://github.com/jessevondoom/delphi/releases/download/v0.7.1/delphi-v0.7.1-x86_64-unknown-linux-gnu.tar.gz"
+      sha256 "c3c243f399f5f811d70c0fc003e9e5aeb9f5934f3f448553d80d0488e5cfdc9d"
     end
   end
 
