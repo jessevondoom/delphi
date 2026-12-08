@@ -154,7 +154,9 @@ impl Batching {
                         Outcome::Merged { .. } => t.merged.extend(r.parts.iter().map(|p| p.pr.number)),
                         // The machine's merge lane is held by another merge: not an error, judged again at the next poll
                         // (spec 135 §19.3 item 3).
-                        Outcome::Refused { ref reasons, .. } if reasons.iter().any(|x| x.starts_with(super::lane::REFUSED_MARK)) => waiting.push(n),
+                        // So is a rollup the judgement under the lane found not yet finished or stale: the next poll's look
+                        // waits for it or rebuilds it.
+                        Outcome::Refused { ref reasons, .. } if reasons.iter().any(|x| x.starts_with(super::lane::REFUSED_MARK) || x.starts_with(NOT_FINISHED) || x.starts_with(STALE)) => waiting.push(n),
                         other => {
                             say(&other.line());
                             note(ctx, &other);

@@ -138,9 +138,14 @@ pub struct Ctx<'a> {
 
 /// Take the merge lane for `prs` (spec 135 §19.3); a dry run takes none. `Err` is the refusal, naming the holder.
 pub(super) fn lane_take(ctx: &Ctx, prs: &[u64]) -> Result<(), String> {
+    lane_take_fresh(ctx, prs).map(|_| ())
+}
+
+/// `lane_take`, saying whether the lane was acquired by this take (`true`), not only counted under a caller that holds it.
+pub(super) fn lane_take_fresh(ctx: &Ctx, prs: &[u64]) -> Result<bool, String> {
     match ctx.lane {
-        Some(l) if !ctx.dry_run => l.take(prs),
-        _ => Ok(()),
+        Some(l) if !ctx.dry_run => l.take_fresh(prs),
+        _ => Ok(false),
     }
 }
 

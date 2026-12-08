@@ -157,3 +157,19 @@ fn ac_a6_4_status_lists_heavy_work_by_tier_then_start_time_and_json_validates() 
     let tiers: Vec<Value> = v["heavy"].as_array().unwrap().iter().map(|e| e["tier"].clone()).collect();
     assert_eq!(tiers, [json!(2), json!(2), json!(5), Value::Null]);
 }
+
+/// The red-team read of A5-L1: a lane record naming pull request 0 is never emitted (the schema allows only numbers from 1).
+#[test]
+fn a_lane_record_with_pull_request_zero_is_not_emitted() {
+    let fx = fixture();
+    let m = Fake::new(1.0);
+    std::fs::create_dir_all(&fx.machine).unwrap();
+    std::fs::write(fx.machine.join("merge-lane.json"), r#"{"version":1,"pid":777,"pid_start":1,"by":"build/x","repo":"/r","prs":[0],"mode":"pr","started":"2026-12-07T00:00:00Z"}"#).unwrap();
+    let held = crate::machine::try_lock(&fx.machine.join("merge-lane.lock")).unwrap().unwrap();
+    let o = run(&fx, &m, true);
+    drop(held);
+    let v: Value = serde_json::from_str(&o.out).unwrap();
+    assert_eq!(v["lane"], serde_json::json!({"state": "unreadable"}), "{v}");
+    let errs: Vec<String> = schema().iter_errors(&v).map(|e| e.to_string()).collect();
+    assert!(errs.is_empty(), "{errs:?}");
+}

@@ -404,3 +404,45 @@ fn under_auto_a_held_lane_is_no_error_and_the_pull_request_waits_for_the_next_po
     assert!(f.st.borrow().merged.is_empty());
     first.release("merged");
 }
+
+#[test]
+fn a_fifo_record_does_not_block_and_reads_as_unreadable() {
+    let t = tempfile::tempdir().unwrap();
+    machine::ensure_dir(t.path()).unwrap();
+    let fifo = std::ffi::CString::new(t.path().join(RECORD_FILE).to_str().unwrap()).unwrap();
+    // SAFETY: mkfifo on a path in a fresh temporary directory.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    let held = machine::try_lock(&t.path().join(LOCK_FILE)).unwrap().unwrap();
+    let started = Instant::now();
+    assert_eq!(look(t.path(), &dead).unwrap(), State::Unreadable { held: true });
+    let c = FakeClock(Cell::new(0));
+    let why = lane(t.path(), "build/me", Duration::ZERO, &c).take(&[1]).unwrap_err();
+    assert!(why.contains("its record is unreadable"), "{why}");
+    assert!(started.elapsed() < Duration::from_secs(2), "nothing blocked on the FIFO");
+    drop(held);
+}
+
+#[test]
+fn a_symlinked_or_oversized_record_is_unreadable_and_never_followed() {
+    let t = tempfile::tempdir().unwrap();
+    machine::ensure_dir(t.path()).unwrap();
+    let elsewhere = t.path().join("elsewhere.json");
+    std::fs::write(&elsewhere, serde_json::to_vec(&record(1, "build/x", &[1])).unwrap()).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, t.path().join(RECORD_FILE)).unwrap();
+    let held = machine::try_lock(&t.path().join(LOCK_FILE)).unwrap().unwrap();
+    assert_eq!(look(t.path(), &|_, _| true).unwrap(), State::Unreadable { held: true });
+    std::fs::remove_file(t.path().join(RECORD_FILE)).unwrap();
+    let big = Record { by: "b".repeat(80), repo: "r".repeat(5000), ..record(1, "x", &[1]) };
+    std::fs::write(t.path().join(RECORD_FILE), serde_json::to_vec(&big).unwrap()).unwrap();
+    assert_eq!(look(t.path(), &|_, _| true).unwrap(), State::Unreadable { held: true });
+    drop(held);
+}
+
+#[test]
+fn a_record_naming_pull_request_zero_is_unreadable() {
+    let t = tempfile::tempdir().unwrap();
+    write_record(t.path(), &record(1, "build/x", &[0]));
+    let held = machine::try_lock(&t.path().join(LOCK_FILE)).unwrap().unwrap();
+    assert_eq!(look(t.path(), &|_, _| true).unwrap(), State::Unreadable { held: true });
+    drop(held);
+}

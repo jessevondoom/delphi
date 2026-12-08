@@ -115,10 +115,35 @@ impl State {
     }
 }
 
-/// `None`: no record; `Some(Err)`: there is one, and it cannot be parsed.
+/// The most a record may hold; a longer file is unreadable.
+pub const MAX_RECORD_BYTES: u64 = 4096;
+
+/// `None`: no record; `Some(Err)`: there is one, and it cannot be used. The file is opened without following a symlink and
+/// without blocking (a FIFO planted there never stalls a merge), must be a regular file, and is read up to `MAX_RECORD_BYTES`.
+/// A record whose pull requests are not all positive numbers is unreadable too.
 fn read_record(dir: &Path) -> Option<Result<Record, ()>> {
-    let text = std::fs::read_to_string(dir.join(RECORD_FILE)).ok()?;
-    Some(serde_json::from_str::<Record>(&text).map_err(|_| ()))
+    use std::io::Read;
+    let path = dir.join(RECORD_FILE);
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
+    }
+    let file = match o.open(&path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(_) => return Some(Err(())),
+    };
+    if !file.metadata().is_ok_and(|m| m.file_type().is_file()) {
+        return Some(Err(()));
+    }
+    let mut bytes = Vec::new();
+    if file.take(MAX_RECORD_BYTES + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MAX_RECORD_BYTES {
+        return Some(Err(()));
+    }
+    Some(serde_json::from_slice::<Record>(&bytes).ok().filter(|r| r.prs.iter().all(|n| *n >= 1)).ok_or(()))
 }
 
 fn held_state(dir: &Path, alive: &dyn Fn(i32, u64) -> bool) -> State {
@@ -288,18 +313,25 @@ impl<'a> Lane<'a> {
         }
     }
 
+    #[cfg(test)]
     /// Take the lane for `prs` and say `starting merge #N`; an inner take only counts.
     pub fn take(&self, prs: &[u64]) -> Result<(), String> {
+        self.take_fresh(prs).map(|_| ())
+    }
+
+    /// `take`, saying whether this take acquired the lane (`true`) or only counted under a caller that holds it (`false`): a
+    /// caller that judged before the lane was taken judges again under it.
+    pub fn take_fresh(&self, prs: &[u64]) -> Result<bool, String> {
         if self.st.borrow().depth > 0 {
             self.st.borrow_mut().depth += 1;
-            return Ok(());
+            return Ok(false);
         }
         let g = self.acquire(prs)?;
         let mut st = self.st.borrow_mut();
         *st = St { guard: Some(g), depth: 1, prs: prs.to_vec(), paused: false };
         drop(st);
         self.say(format!("starting merge {}", prs_text(prs)));
-        Ok(())
+        Ok(true)
     }
 
     /// Release one take; the outermost removes the record, frees the lock and says `done merge #N: <how>`.

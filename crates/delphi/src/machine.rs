@@ -31,18 +31,42 @@ pub fn ensure_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Write `bytes` atomically, then make the file 0600.
+/// Write `bytes` atomically as a 0600 file: a temporary file beside it, created exclusively (`O_EXCL`, so a planted file or
+/// symlink at that name is refused, never followed) with `O_NOFOLLOW` at 0600 from the start, synced, then renamed over `path`.
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    delphi_core::lock::write_atomic(path, bytes).map_err(|e| format!("cannot write {}: {}", path.display(), e))?;
+    use std::io::Write;
+    let err = |e: io::Error| format!("cannot write {}: {}", path.display(), e);
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(dir).map_err(err)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = dir.join(format!(".{}.tmp-{}", name, std::process::id()));
+    // A leftover of this process's own earlier attempt (or anything planted at the name) is removed, never followed.
+    let _ = std::fs::remove_file(&tmp);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| format!("cannot set the mode of {}: {}", path.display(), e))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
+    let written = (|| {
+        let mut f = o.open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(err(e));
+    }
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
     }
     Ok(())
 }
 
-/// Open `lock` (created 0600 in a 0700 directory) close-on-exec, so no child keeps a lock taken on it past this process.
+/// Open `lock` (created 0600 in a 0700 directory) close-on-exec, so no child keeps a lock taken on it past this process. A
+/// symlink is refused (`O_NOFOLLOW`), and so is anything that is not a regular file owned by this user.
 fn open_lock(lock: &Path) -> io::Result<std::fs::File> {
     if let Some(d) = lock.parent() {
         ensure_dir(d).map_err(io::Error::other)?;
@@ -52,41 +76,85 @@ fn open_lock(lock: &Path) -> io::Result<std::fs::File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600).custom_flags(libc::O_CLOEXEC);
+        o.mode(0o600).custom_flags(libc::O_CLOEXEC | libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    o.open(lock)
+    let file = o.open(lock).map_err(|e| io::Error::new(e.kind(), format!("{}: {} (a lock must be a regular file, not a symlink)", lock.display(), e)))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let m = file.metadata()?;
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        if !m.file_type().is_file() || m.uid() != me {
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{} is not a regular file owned by this user; refusing it as a lock", lock.display())));
+        }
+    }
+    Ok(file)
 }
+
+/// True when the open `file` is still the entry at `lock` (same device and inode, read without following a symlink): a lock
+/// taken on a file that was meanwhile replaced at its path guards nothing.
+fn still_at(file: &std::fs::File, lock: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (file.metadata(), std::fs::symlink_metadata(lock)) {
+            (Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (file, lock);
+        true
+    }
+}
+
+/// How often a lock whose path was replaced while it was being taken is opened again before giving up.
+const REOPEN_TRIES: u32 = 8;
 
 /// Run `f` holding an exclusive `flock` on `lock` (created 0600 in a 0700 directory). The descriptor is opened close-on-exec, so
 /// no child keeps the lock past this process.
 pub fn with_lock<T>(lock: &Path, f: impl FnOnce() -> T) -> io::Result<T> {
-    let file = open_lock(lock)?;
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
-            return Err(io::Error::last_os_error());
+    for _ in 0..REOPEN_TRIES {
+        let file = open_lock(lock)?;
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
         }
+        if !still_at(&file, lock) {
+            continue;
+        }
+        let out = f();
+        drop(file);
+        return Ok(out);
     }
-    let out = f();
-    drop(file);
-    Ok(out)
+    Err(io::Error::other(format!("{} kept being replaced while it was locked", lock.display())))
 }
 
 /// Take an exclusive `flock` on `lock` without waiting (`LOCK_EX | LOCK_NB`, §19.2 item 6): `Some(file)` holds it until the file
 /// is dropped (or the process ends: the kernel releases it, so the lock itself never goes stale), `None` when another open file
-/// holds it. Opened close-on-exec, so a `git` or `gh` child never keeps it.
+/// holds it. Opened close-on-exec, so a `git` or `gh` child never keeps it. The lock taken must still be the file at `lock`
+/// (device and inode), else it is opened again: a replaced entry never lets two holders in.
 pub fn try_lock(lock: &Path) -> io::Result<Option<std::fs::File>> {
-    let file = open_lock(lock)?;
-    #[cfg(unix)]
-    {
-        use std::os::fd::AsRawFd;
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            let e = io::Error::last_os_error();
-            return if e.raw_os_error() == Some(libc::EWOULDBLOCK) { Ok(None) } else { Err(e) };
+    for _ in 0..REOPEN_TRIES {
+        let file = open_lock(lock)?;
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+                let e = io::Error::last_os_error();
+                return if e.raw_os_error() == Some(libc::EWOULDBLOCK) { Ok(None) } else { Err(e) };
+            }
+        }
+        if still_at(&file, lock) {
+            return Ok(Some(file));
         }
     }
-    Ok(Some(file))
+    Err(io::Error::other(format!("{} kept being replaced while it was locked", lock.display())))
 }
 
 /// What the register needs to know about a process.
@@ -264,5 +332,36 @@ mod tests {
         assert!(try_lock(&p).unwrap().is_none(), "a second open file is refused at once");
         drop(held);
         assert!(try_lock(&p).unwrap().is_some(), "dropping the file frees it");
+    }
+
+    #[test]
+    fn a_symlinked_or_odd_lock_is_refused() {
+        let t = tempfile::tempdir().unwrap();
+        let real = t.path().join("real.lock");
+        std::fs::write(&real, "").unwrap();
+        let link = t.path().join("x.lock");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(try_lock(&link).is_err(), "a symlink is never followed");
+        assert!(with_lock(&link, || ()).is_err());
+        let d = t.path().join("dir.lock");
+        std::fs::create_dir(&d).unwrap();
+        assert!(try_lock(&d).is_err(), "a directory is no lock");
+    }
+
+    #[test]
+    fn a_private_write_is_0600_and_never_writes_through_a_symlink() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("r.json");
+        write_private(&p, b"{}").unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        // A symlink at the target is replaced by the rename, never written through.
+        let other = t.path().join("other");
+        std::fs::write(&other, "keep").unwrap();
+        std::fs::remove_file(&p).unwrap();
+        std::os::unix::fs::symlink(&other, &p).unwrap();
+        write_private(&p, b"new").unwrap();
+        assert_eq!(std::fs::read_to_string(&other).unwrap(), "keep");
+        assert!(std::fs::symlink_metadata(&p).unwrap().file_type().is_file());
     }
 }
