@@ -10,9 +10,37 @@ pub const KINDS: [&str; 6] = ["standards", "government", "journal", "encyclopedi
 pub const PUBLIC_SUFFIXES: [&str; 17] = ["co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "edu.au", "gov.au", "co.jp", "co.nz", "co.za", "com.br", "com.cn", "com.mx", "co.in", "co.kr"];
 
 /// Hosts whose subdomains belong to unrelated tenants: trusted only as a named sub-host (`alice.github.io`), never as the suffix.
-pub const SHARED_SUBDOMAIN_HOSTS: [&str; 15] = [
+/// It is also where [`site_of`] stops, so a fetch card names the tenant (`alice.workers.dev`), not the platform.
+pub const SHARED_SUBDOMAIN_HOSTS: [&str; 38] = [
     "github.io", "gitlab.io", "blogspot.com", "herokuapp.com", "pages.dev", "netlify.app", "vercel.app", "wordpress.com", "web.app", "firebaseapp.com", "s3.amazonaws.com", "substack.com", "medium.com", "tumblr.com", "notion.site",
+    // Added by 098-A1-F3: shared hosting and serverless platforms whose free subdomains anyone can take.
+    "workers.dev", "fly.dev", "onrender.com", "appspot.com", "azurewebsites.net", "azurestaticapps.net", "cloudfront.net", "cloudfunctions.net", "a.run.app", "amplifyapp.com", "glitch.me", "replit.app", "repl.co", "railway.app", "surge.sh", "deno.dev", "readthedocs.io", "gitbook.io", "ngrok.io", "ngrok-free.app", "webflow.io", "wixsite.com", "neocities.org",
 ];
+
+/// The site a host belongs to, as a fetch card shows it (`specs/098` §20.10 D1b: "the registrable domain prominent").
+///
+/// It keeps one label more than the longest known suffix: a public suffix (`bbc.co.uk`) or a shared-hosting host
+/// (`alice.workers.dev`, not `workers.dev`). An unknown suffix keeps two labels. An address, a bracketed name, a host of two
+/// labels or fewer, and a host that is itself a known suffix come back whole. The result is for display only: corroboration
+/// counts origins with its own frozen list (`fact_fetch::registrable_domain`), where merging two tenants is the safe error.
+pub fn site_of(host: &str) -> String {
+    let h = host.trim_end_matches('.').to_ascii_lowercase();
+    if h.parse::<std::net::IpAddr>().is_ok() || h.starts_with('[') {
+        return h;
+    }
+    let labels: Vec<&str> = h.split('.').collect();
+    if labels.len() <= 2 || PUBLIC_SUFFIXES.contains(&h.as_str()) || SHARED_SUBDOMAIN_HOSTS.contains(&h.as_str()) {
+        return h;
+    }
+    let suffix = PUBLIC_SUFFIXES
+        .iter()
+        .chain(SHARED_SUBDOMAIN_HOSTS.iter())
+        .filter(|s| h.ends_with(&format!(".{s}")))
+        .map(|s| s.split('.').count())
+        .max()
+        .unwrap_or(1);
+    labels[labels.len() - (suffix + 1).min(labels.len())..].join(".")
+}
 
 /// Hosts that serve many tenants by path (`medium.com/@x`, `github.com/x`): never trusted host-wide (`specs/098` §20.9 P1 4).
 pub const PATH_TENANT_HOSTS: [&str; 18] = [
@@ -185,5 +213,35 @@ mod tests {
         }
         let many: String = (0..=ORG_HOSTS_MAX).map(|i| format!("[[host]]\nhost = \"h{i}.example\"\nblock = true\n")).collect();
         assert!(parse_org_hosts(&many).unwrap_err().iter().any(|m| m.contains("at most 500")));
+    }
+
+    #[test]
+    fn spec_098_a1_f3_a_card_names_the_tenant_on_a_shared_host_and_the_site_elsewhere() {
+        for (host, site) in [
+            ("www.example.org", "example.org"),
+            ("a.b.example.org.", "example.org"),
+            ("News.BBC.co.uk", "bbc.co.uk"),
+            ("alice.github.io", "alice.github.io"),
+            ("docs.alice.github.io", "alice.github.io"),
+            ("evil.workers.dev", "evil.workers.dev"),
+            ("x.y.evil.workers.dev", "evil.workers.dev"),
+            ("app.fly.dev", "app.fly.dev"),
+            ("proj.appspot.com", "proj.appspot.com"),
+            ("d111111abcdef8.cloudfront.net", "d111111abcdef8.cloudfront.net"),
+            ("bucket.s3.amazonaws.com", "bucket.s3.amazonaws.com"),
+            ("svc-abc-uc.a.run.app", "svc-abc-uc.a.run.app"),
+            ("workers.dev", "workers.dev"),
+            ("co.uk", "co.uk"),
+            ("example.org", "example.org"),
+            ("203.0.113.9", "203.0.113.9"),
+            ("[::1]", "[::1]"),
+        ] {
+            assert_eq!(site_of(host), site, "{host}");
+        }
+        // Two tenants of one platform are two sites, so the card never shows them as one.
+        assert_ne!(site_of("alice.workers.dev"), site_of("bob.workers.dev"));
+        // The platform itself still cannot be trusted wholesale; a named tenant can.
+        assert!(entry_refusal("workers.dev", true).is_some());
+        assert!(entry_refusal("alice.workers.dev", true).is_none());
     }
 }
