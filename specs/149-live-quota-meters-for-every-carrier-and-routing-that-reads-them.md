@@ -3,7 +3,8 @@ id: spec-149-live-quota-meters-for-every-carrier-and-routing-that-reads-them
 title: "149: Live Quota Meters for Every Carrier, and Routing That Reads Them"
 author: architect
 timestamp: "2026-12-09T15:30:00Z"
-status: draft
+status: approved
+approved_by: operator (2026-12-09)   # "approve and merge 1098"
 reviewed_by: []
 source_type: internal_generated
 confidence: medium   # §2 is measured on this machine on 2026-12-09 (claude 2.1.339, codex 0.166.0, agy 1.5.27, gh); §4 is design

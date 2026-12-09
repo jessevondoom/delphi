@@ -4,67 +4,67 @@
   "outline": [
     {
       "level": 1,
-      "line": 14,
+      "line": 15,
       "number": null,
       "title": "Spec 149: Live Quota Meters for Every Carrier, and Routing That Reads Them"
     },
     {
       "level": 2,
-      "line": 20,
+      "line": 21,
       "number": "1",
       "title": "Summary"
     },
     {
       "level": 2,
-      "line": 29,
+      "line": 30,
       "number": "1.1",
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 39,
+      "line": 40,
       "number": "2",
       "title": "What each carrier tells us without a model call (measured 2026-12-09)"
     },
     {
       "level": 2,
-      "line": 55,
+      "line": 56,
       "number": "3",
       "title": "One reading shape"
     },
     {
       "level": 2,
-      "line": 70,
+      "line": 71,
       "number": "4",
       "title": "Readers, opt-ins and the cache"
     },
     {
       "level": 2,
-      "line": 85,
+      "line": 86,
       "number": "5",
       "title": "Routing input"
     },
     {
       "level": 2,
-      "line": 95,
+      "line": 96,
       "number": "6",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 103,
+      "line": 104,
       "number": "7",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 117,
+      "line": 118,
       "number": "8",
       "title": "Open decisions (provisional answers, change on request)"
     },
     {
       "level": 2,
-      "line": 127,
+      "line": 128,
       "number": "9",
       "title": "Not covered"
     }
@@ -72,21 +72,21 @@
   "schema_version": 1,
   "source": {
     "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
-    "sha256": "8b8a25db1ea7fa442d42f507aa8620a8c1f8f94c314df20835e0e69534748f03"
+    "sha256": "38c3bc739cfe7dcd546db1c7a7e825e9d6c5132f1d3d5cb157d0814c9978a8a8"
   },
   "source_status_at_hash": {
     "line": {
       "kind": "quote",
       "span": {
-        "end": 225,
+        "end": 228,
         "end_line": 6,
         "line": 6,
         "start": 212
       },
-      "text": "status: draft"
+      "text": "status: approved"
     },
-    "sha256": "8b8a25db1ea7fa442d42f507aa8620a8c1f8f94c314df20835e0e69534748f03",
-    "word": "draft"
+    "sha256": "38c3bc739cfe7dcd546db1c7a7e825e9d6c5132f1d3d5cb157d0814c9978a8a8",
+    "word": "approved"
   },
   "spec": {
     "group": "runtime-models-and-tools",
