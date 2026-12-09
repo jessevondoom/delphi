@@ -20,10 +20,10 @@ pub const TOOLS: &[&str] = &[
 /// The seat states a status call may report.
 pub const STATES: &[&str] = &["starting", "reading", "thinking", "waiting_on_barrier", "submitted", "abstained"];
 
-/// A raw tool name as the closed-list name it stands for, or `other`. The bridge prefixes (`mcp_delphi_delphi_`) are removed first.
+/// A raw tool name as the closed-list name it stands for, or `other`. The bridge prefixes (`mcp_delphibridge_b_`, legacy `mcp_delphi_delphi_`) are removed first.
 pub fn tool_name(raw: &str) -> &'static str {
     let lower = raw.trim().to_ascii_lowercase();
-    let bare = ["mcp_delphi_delphi_", "mcp__delphi__", "mcp_delphi_"].iter().find_map(|p| lower.strip_prefix(p)).unwrap_or(&lower);
+    let bare = ["mcp_delphibridge_b_", "mcp_delphi_delphi_", "mcp__delphi__", "mcp_delphi_"].iter().find_map(|p| lower.strip_prefix(p)).unwrap_or(&lower);
     TOOLS.iter().copied().find(|t| *t == bare).unwrap_or("other")
 }
 

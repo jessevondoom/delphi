@@ -826,7 +826,7 @@ cost_model = "subscription"
     fn agy_probe_cli(dir: &std::path::Path, attempts: &[&str], call_tool: bool, leak: Option<&str>, edit: bool) -> String {
         let client = format!(
             r#"import json, socket
-cfg = json.load(open(".agents/plugins/delphi/mcp_config.json"))["mcpServers"]["delphi"]["env"]
+cfg = json.load(open(".agents/plugins/delphibridge/mcp_config.json"))["mcpServers"]["b"]["env"]
 s = socket.socket(socket.AF_UNIX); s.connect(cfg["DELPHI_BRIDGE_SOCKET"])
 f = s.makefile("rw"); f.write(json.dumps({{"token": cfg["DELPHI_BRIDGE_TOKEN"]}}) + "\n"); f.flush()
 def rpc(o):

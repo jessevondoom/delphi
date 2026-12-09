@@ -34,7 +34,8 @@ use std::time::Duration;
 /// What counts as an instruction file or a CLI project directory (`specs/143` §7, fixed by the spike): none may lie in any
 /// directory from the working directory up to the filesystem root. Closed.
 /// `GEMINI.md` and `.github` are slice C's: `copilot` reads custom instructions from both (`copilot help config`).
-pub const INSTRUCTION_NAMES: [&str; 8] = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude", ".mcp.json", ".claude.json", "GEMINI.md", ".github"];
+/// `.agents`, `.agent`, `_agents`, and `_agent` are `specs/147 AC-1`: `agy` walks ancestors for all four.
+pub const INSTRUCTION_NAMES: [&str; 12] = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", ".claude", ".mcp.json", ".claude.json", "GEMINI.md", ".github", ".agents", ".agent", "_agents", "_agent"];
 
 /// Every variable a bridged CLI finds a home or a configuration directory by. Each names the launch's own home, explicitly, for
 /// every CLI: `COPILOT_HOME` holds `copilot`'s settings, MCP servers, instructions, plugins and sessions, and `COPILOT_CACHE_HOME`
@@ -996,7 +997,7 @@ pub(crate) mod tests {
             assert_eq!(env.get(var).map(|v| std::fs::canonicalize(v).unwrap_or_default()), Some(home_dir.clone()), "{var}");
         }
         assert_eq!(env.get(TOKEN_VAR).map(String::as_str), Some("sk-fixture-bridge-token-0001"));
-        let allowed = |k: &str| KEEP.contains(&k) || HOME_VARS.contains(&k) || k == TOKEN_VAR || k.starts_with("LC_") || ["PWD", "OLDPWD", "SHLVL", "_", delphi_core::registry_lock::SEAT_MARKER].contains(&k);
+        let allowed = |k: &str| KEEP.contains(&k) || HOME_VARS.contains(&k) || k == TOKEN_VAR || k.starts_with("LC_") || ["PWD", "OLDPWD", "SHLVL", "_", delphi_core::registry_lock::SEAT_MARKER, crate::harness::HARNESS_SEAT_ENV].contains(&k);
         assert!(env.keys().all(|k| allowed(k)), "only the keep-list, the home and the token: {:?}", env.keys().collect::<Vec<_>>());
         assert!(!env.contains_key("ANTHROPIC_API_KEY"), "an API key never reaches a bridged call, even one the launch options carry");
         assert_eq!(read(&f, "cwd.txt").trim(), work_dir.display().to_string());
@@ -1050,6 +1051,14 @@ pub(crate) mod tests {
         let err = CallHome::make(&f.roots, &[f.d.path().join("tmp")]).err().expect("refused");
         assert!(err.contains("lies inside"), "{err}");
         assert!(!f.rec.join("args.txt").exists(), "no CLI was started");
+    }
+
+    /// `specs/147 AC-1`: Antigravity's four ancestor-walked customization directories are blocked by `INSTRUCTION_NAMES`.
+    #[test]
+    fn instruction_names_include_agy_dirs() {
+        for name in [".agents", ".agent", "_agents", "_agent"] {
+            assert!(INSTRUCTION_NAMES.contains(&name), "missing {name} in INSTRUCTION_NAMES");
+        }
     }
 
     // AC-4: a CLI that reports a tool use, asks for a permission, or comes up offering a tool is stopped; the call fails with
@@ -1194,7 +1203,7 @@ pub(crate) mod tests {
         assert_eq!(env.get("COPILOT_GITHUB_TOKEN").map(String::as_str), Some("github_pat_fixture_bridge_0001"));
         assert!(!read(&f, "env.txt").contains("planted"), "no other token, key or provider switch: {env:?}");
         let fixed: Vec<&str> = COPILOT_FIXED_ENV.iter().map(|(k, _)| *k).collect();
-        let allowed = |k: &str| KEEP.contains(&k) || HOME_VARS.contains(&k) || fixed.contains(&k) || k == "COPILOT_GITHUB_TOKEN" || k.starts_with("LC_") || ["PWD", "OLDPWD", "SHLVL", "_", delphi_core::registry_lock::SEAT_MARKER].contains(&k);
+        let allowed = |k: &str| KEEP.contains(&k) || HOME_VARS.contains(&k) || fixed.contains(&k) || k == "COPILOT_GITHUB_TOKEN" || k.starts_with("LC_") || ["PWD", "OLDPWD", "SHLVL", "_", delphi_core::registry_lock::SEAT_MARKER, crate::harness::HARNESS_SEAT_ENV].contains(&k);
         assert!(env.keys().all(|k| allowed(k)), "only the keep-list, the home, the fixed settings and the token: {:?}", env.keys().collect::<Vec<_>>());
         let args = read(&f, "args.txt");
         let lines: Vec<&str> = args.lines().collect();

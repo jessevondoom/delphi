@@ -95,8 +95,20 @@ pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io
     host_hooks::host_output(host, event, &text)
 }
 
+/// `specs/147 AC-2`: suppress user-plugin hooks inside daemon-driven harness seats (`DELPHI_BRIDGE_SOCKET` non-empty
+/// or `DELPHI_HARNESS_SEAT=1`) before reading stdin or touching any workspace file.
+fn suppressed_by_seat_env(bridge_socket: Option<&str>, harness_seat: Option<&str>) -> bool {
+    bridge_socket.is_some_and(|s| !s.is_empty()) || harness_seat == Some("1")
+}
+
 /// `delphi mcp --hook <event> [--host <id>]`. Always 0.
 pub fn run_hook(args: &[String], event: Option<&str>) -> i32 {
+    if suppressed_by_seat_env(
+        std::env::var("DELPHI_BRIDGE_SOCKET").ok().as_deref(),
+        std::env::var(delphi_engine::harness::HARNESS_SEAT_ENV).ok().as_deref(),
+    ) {
+        return 0;
+    }
     let host = flag(args, "--host").unwrap_or_else(|| "claude-code".into());
     let Some(event) = event.filter(|e| host_hooks::EVENTS.contains(e)).map(String::from) else { return 0 };
     if !delphi_engine::mcp_hosts::HOSTS.contains(&host.as_str()) {
@@ -362,5 +374,15 @@ mod tests {
         assert_eq!(switch(Some("maybe"), t.path()), 2);
         assert_eq!(switch(Some("off"), t.path()), 0);
         assert_eq!(host_hooks::session_hooks_key(t.path()), Some(false));
+    }
+
+    /// `specs/147 AC-2`: user-plugin hooks exit silently whenever `DELPHI_BRIDGE_SOCKET` is non-empty or `DELPHI_HARNESS_SEAT=1`.
+    #[test]
+    fn suppresses_hooks_inside_harness_seat() {
+        assert!(!suppressed_by_seat_env(None, None));
+        assert!(!suppressed_by_seat_env(Some(""), Some("0")));
+        assert!(suppressed_by_seat_env(Some("/tmp/dlb/b.sock"), None));
+        assert!(suppressed_by_seat_env(None, Some("1")));
+        assert!(suppressed_by_seat_env(Some("/tmp/dlb/b.sock"), Some("1")));
     }
 }

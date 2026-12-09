@@ -1012,6 +1012,19 @@ fn is_delphi_repo(cwd: &Path) -> bool {
     cwd.ancestors().any(|d| d.join("AGENTS.md").is_file() && d.join("crates/delphi-engine/Cargo.toml").is_file())
 }
 
+/// Read-only orientation tools marked eager (`_meta: {"antigravity/alwaysLoad": true}`) when `delphi mcp` serves an
+/// Antigravity client (`specs/147 AC-5`). Capped at 8; every tool MUST carry `readOnlyHint: true`.
+pub const AGY_EAGER_TOOLS: [&str; 8] = [
+    "session_brief",
+    "get_agent",
+    "consult_orchestrator",
+    "delphi_roster",
+    "route",
+    "specs_status",
+    "specs_show",
+    "search_project",
+];
+
 impl Server {
     /// `ws` is the workspace directory whose `config.toml` holds the `[mcp]` switch.
     pub fn new(ws: &Path) -> Server {
@@ -1356,13 +1369,28 @@ impl Server {
         Ok(md)
     }
 
-    /// [`tools`], with `delphi_roster`'s description naming the active theme's orchestrator (`specs/107` §3 item 5).
+    /// [`tools`], with `delphi_roster`'s description naming the active theme's orchestrator (`specs/107` §3 item 5),
+    /// and for Antigravity clients (`specs/147 AC-5, AC-6`) `items` on every array schema plus `_meta: {"antigravity/alwaysLoad": true}`
+    /// exclusively on [`AGY_EAGER_TOOLS`].
     fn themed_tools(&self) -> Value {
         let mut t = tools();
         let lead = self.packs().ok().and_then(|p| p.roles().ok()).and_then(|r| r.into_iter().find(|r| r.id == "orchestrator")).map(|r| crate::host_hooks::flatten(&r.display_name, 40, "")).filter(|n| !n.is_empty());
         if let (Some(lead), Some(roster)) = (lead, t.as_array_mut().and_then(|a| a.iter_mut().find(|x| x["name"] == "delphi_roster"))) {
             let d = format!("{} In this workspace the orchestrator is {lead}.", roster["description"].as_str().unwrap_or(""));
             roster["description"] = json!(d);
+        }
+        let is_agy = self.client.lock().unwrap().as_deref().and_then(crate::mcp_hosts::host_of_client) == Some("agy");
+        if is_agy {
+            if let Some(arr) = t.as_array_mut() {
+                for tool in arr.iter_mut() {
+                    if let Some(schema) = tool.get_mut("inputSchema") {
+                        crate::bridge::with_array_items(schema);
+                    }
+                    if tool["name"].as_str().is_some_and(|n| AGY_EAGER_TOOLS.contains(&n)) {
+                        tool["_meta"] = json!({"antigravity/alwaysLoad": true});
+                    }
+                }
+            }
         }
         t
     }
@@ -2350,6 +2378,91 @@ mod tests {
         let codex = text_of(&call_tool(&mut c, "get_agent", json!({"role": "architect"})));
         assert!(codex.contains("- host_adapter: codex v1") && !codex.contains("claude-code v"), "{codex}");
         assert_eq!(crate::mcp_packs::pack_hash_of(&codex), Some(held.as_str()));
+    }
+
+    /// `specs/147 AC-4`: `antigravity-client` receives `host_adapter: agy v1, hash ...` in `get_agent`.
+    #[test]
+    fn get_agent_serves_agy_adapter_header_for_antigravity_client() {
+        let (_t, dir) = real_ws();
+        let mut s = Server::new(&dir);
+        call(&mut s, json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "antigravity-client", "version": "v1.0.0"}}}));
+        let pack = text_of(&call_tool(&mut s, "get_agent", json!({"role": "architect"})));
+        let want_hash = crate::mcp_hosts::adapter_hash(&crate::mcp_hosts::adapter_json("agy").unwrap());
+        assert!(pack.contains(&format!("- host_adapter: agy v1, hash {want_hash}")), "{pack}");
+        assert!(pack.contains("read -> read_file") && pack.contains("edit -> edit_file"), "{pack}");
+    }
+
+    /// `specs/147 AC-5`: `AGY_EAGER_TOOLS` is capped at ≤8, every tool is `readOnlyHint == true`, and `_meta` is set only on those tools for `agy`.
+    #[test]
+    fn agy_eager_tools_are_capped_and_read_only() {
+        assert!(AGY_EAGER_TOOLS.len() <= 8);
+        let (_t, dir) = real_ws();
+        let mut agy = Server::new(&dir);
+        call(&mut agy, json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "antigravity-client", "version": "v1.0.0"}}}));
+        let agy_tools = call(&mut agy, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}))["result"]["tools"].clone();
+        let arr = agy_tools.as_array().unwrap();
+        let mut eager = Vec::new();
+        for tool in arr {
+            let name = tool["name"].as_str().unwrap();
+            let has_meta = tool.get("_meta").is_some_and(|m| m["antigravity/alwaysLoad"] == true);
+            if has_meta {
+                assert_eq!(tool["annotations"]["readOnlyHint"], true, "eager tool {name} must be readOnlyHint=true");
+                eager.push(name);
+            }
+        }
+        assert_eq!(eager.len(), AGY_EAGER_TOOLS.len());
+        for name in AGY_EAGER_TOOLS {
+            assert!(eager.contains(&name), "missing eager tool {name}");
+        }
+        // Non-agy clients never get antigravity `_meta`.
+        let mut claude = Server::new(&dir);
+        call(&mut claude, json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "claude-code", "version": "1"}}}));
+        let claude_tools = call(&mut claude, json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}))["result"]["tools"].clone();
+        assert!(claude_tools.as_array().unwrap().iter().all(|t| t.get("_meta").is_none()));
+    }
+
+    /// `specs/147 AC-6`: every `type: "array"` schema node in `mcp_host::tools()` (and `themed_tools()` for `agy`) defines `items`.
+    #[test]
+    fn all_tool_array_schemas_define_items() {
+        fn check(tool: &str, v: &Value, path: &str) {
+            match v {
+                Value::Object(m) => {
+                    if m.get("type").is_some_and(|t| t == "array" || t.as_array().is_some_and(|a| a.iter().any(|x| x == "array"))) {
+                        assert!(m.contains_key("items"), "tool {tool} array schema at {path} lacks `items`");
+                    }
+                    for (k, child) in m {
+                        check(tool, child, &format!("{path}.{k}"));
+                    }
+                }
+                Value::Array(a) => {
+                    for (i, child) in a.iter().enumerate() {
+                        check(tool, child, &format!("{path}[{i}]"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        for tool in tools().as_array().unwrap() {
+            check(tool["name"].as_str().unwrap(), &tool["inputSchema"], "inputSchema");
+        }
+        let (_t, dir) = real_ws();
+        let mut agy = Server::new(&dir);
+        call(&mut agy, json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "antigravity-client", "version": "v1.0.0"}}}));
+        for tool in agy.themed_tools().as_array().unwrap() {
+            check(tool["name"].as_str().unwrap(), &tool["inputSchema"], "agy.inputSchema");
+        }
+    }
+
+    /// `specs/147 AC-6`: every MCP tool name under `mcp_delphi_delphi_` and `mcp_delphibridge_b_` fits within AGY's 64-byte limit.
+    #[test]
+    fn all_agy_prefixed_tool_names_fit_64_bytes() {
+        for tool in tools().as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap();
+            for prefix in ["mcp_delphi_delphi_", crate::bridge::AGY_TOOL_PREFIX] {
+                let full = format!("{prefix}{name}");
+                assert!(full.len() <= 64, "{full} is {} bytes (> 64)", full.len());
+            }
+        }
     }
 
     const PROJ: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

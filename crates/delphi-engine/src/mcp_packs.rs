@@ -894,7 +894,10 @@ mod tests {
         let codex = at(Some("codex"));
         assert!(codex.contains("- capabilities: read -> exec_command; search_code -> exec_command; edit -> apply_patch\n") && codex.contains("- host_adapter: codex v1, hash "), "{codex}");
         assert_eq!((pack_hash_of(&copilot), pack_hash_of(&codex)), (pack_hash_of(&claude), pack_hash_of(&claude)));
-        for (h, name) in [(Some("agy"), "agy"), (Some("gemini"), "gemini"), (None, "this host")] {
+        let agy = at(Some("agy"));
+        assert!(agy.contains("- capabilities: read -> read_file; search_code -> unavailable (the adapter maps no tool for it); edit -> edit_file\n") && agy.contains("- host_adapter: agy v1, hash "), "{agy}");
+        assert_eq!(pack_hash_of(&agy), pack_hash_of(&claude));
+        for (h, name) in [(Some("gemini"), "gemini"), (None, "this host")] {
             let other = at(h);
             assert!(other.contains("- capabilities: read; search_code; edit\n"), "{other}");
             assert!(other.contains(&format!("- host_adapter: none for {name} yet: no adapter maps the capability names to your tools, so they stand alone")), "{other}");
@@ -905,6 +908,7 @@ mod tests {
         assert_eq!(crate::mcp_hosts::host_of_client("claude-code"), Some("claude-code"));
         assert_eq!(crate::mcp_hosts::host_of_client("codex-mcp-client"), Some("codex"));
         assert_eq!(crate::mcp_hosts::host_of_client(" Copilot-CLI "), Some("copilot"));
+        assert_eq!(crate::mcp_hosts::host_of_client("antigravity-client"), Some("agy"));
         assert_eq!(crate::mcp_hosts::host_of_client("t"), None);
         // Names no live check observed are not guessed (spec 110 X1).
         for unseen in ["copilot", "codex", "gemini-cli", "antigravity", "agy", "claude-code-extra"] {

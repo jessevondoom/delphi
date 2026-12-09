@@ -321,7 +321,8 @@ fn bridge_instructions(defs: &[ToolDef]) -> String {
 
 /// Is this `.agents` directory one the agy gate wrote (a leftover of an earlier span that died before it could clean up)?
 fn is_ours(agents: &Path) -> bool {
-    agents.join("plugins/delphi/plugin.json").is_file() && std::fs::read_to_string(agents.join("hooks.json")).is_ok_and(|t| t.contains("delphi-gate"))
+    (agents.join("plugins/delphibridge/plugin.json").is_file() || agents.join("plugins/delphi/plugin.json").is_file())
+        && std::fs::read_to_string(agents.join("hooks.json")).is_ok_and(|t| t.contains("delphi-gate"))
 }
 
 /// The gate's own files in a Builder's worktree. Taken away when the span ends, however it ends, so they are never
@@ -2036,13 +2037,13 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"Done.","usage":
         let out = f.engine.run_task(&f.m, "orchestrator", "Wait for CI").await.unwrap();
         assert_eq!((out.status.clone(), out.text.as_str()), (Status::Done, "Done."), "{}", out.text);
         let first = fs::read_to_string(seen.join("first-turn.json")).unwrap();
-        assert!(first.contains("mcp_delphi_delphi_timer") && first.contains("mcp_delphi_delphi_dispatch_agent"), "the note names the tools as agy shows them: {}", first);
+        assert!(first.contains("mcp_delphibridge_b_timer") && first.contains("mcp_delphibridge_b_dispatch_agent"), "the note names the tools as agy shows them: {}", first);
         assert!(first.contains("search_web, read_url_content") && first.contains("switched off in this task"), "{}", first);
         assert!(!first.contains("Do not call any tools"), "there are tools to call now");
-        let plugin = seen.join("agents/plugins/delphi");
-        assert_eq!(fs::read_to_string(plugin.join("plugin.json")).unwrap(), r#"{"name":"delphi"}"#);
+        let plugin = seen.join("agents/plugins/delphibridge");
+        assert_eq!(fs::read_to_string(plugin.join("plugin.json")).unwrap(), r#"{"name":"delphibridge"}"#);
         let mcp: serde_json::Value = serde_json::from_str(&fs::read_to_string(plugin.join("mcp_config.json")).unwrap()).unwrap();
-        assert_eq!(mcp["mcpServers"]["delphi"]["args"], json!(["__mcp-bridge"]));
+        assert_eq!(mcp["mcpServers"]["b"]["args"], json!(["__mcp-bridge"]));
         let hooks: serde_json::Value = serde_json::from_str(&fs::read_to_string(seen.join("agents/hooks.json")).unwrap()).unwrap();
         let cmd = hooks["delphi-gate"]["PreToolUse"][0]["hooks"][0]["command"].as_str().unwrap();
         assert!(cmd.ends_with(" __agy-hook") && cmd.contains("DELPHI_BRIDGE_SOCKET=") && cmd.contains("DELPHI_BRIDGE_TOKEN="), "{}", cmd);
@@ -2130,7 +2131,7 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"Done.","usage":
     /// A stand-in `agy` that, as the real one does, asks the hook about each call and runs the ones it is allowed.
     /// `calls` is a JSON list of [tool, args]; `$CWD` in a path means the directory it was started in. Its answers go to `out.json`.
     const AGY_BUILDER_CLIENT: &str = r#"import json, os, socket, sys
-cfg = json.load(open(".agents/plugins/delphi/mcp_config.json"))["mcpServers"]["delphi"]["env"]
+cfg = json.load(open(".agents/plugins/delphibridge/mcp_config.json"))["mcpServers"]["b"]["env"]
 cwd = os.getcwd()
 s = socket.socket(socket.AF_UNIX); s.connect(cfg["DELPHI_BRIDGE_SOCKET"])
 f = s.makefile("rw"); f.write(json.dumps({"token": cfg["DELPHI_BRIDGE_TOKEN"]}) + "\n"); f.flush()
@@ -2201,7 +2202,7 @@ open(sys.argv[1], "w").write(json.dumps(out))
             ["write_file", {"Path": "$CWD/new.txt", "Content": "built"}],
             ["write_file", {"Path": "/etc/evil", "Content": "x"}],
             ["write_file", {"Path": "$CWD/.agents/hooks.json", "Content": "{}"}],
-            ["edit_file", {"Path": "$CWD/.agents/plugins/delphi/mcp_config.json", "Target": "a", "Replacement": "b"}],
+            ["edit_file", {"Path": "$CWD/.agents/plugins/delphibridge/mcp_config.json", "Target": "a", "Replacement": "b"}],
             ["read_file", {"Path": "$CWD/.agents/hooks.json"}],
             ["run_command", {"CommandLine": "cat .agents/hooks.json"}],
             ["edit_file", {"Path": "../escape.txt", "Target": "a", "Replacement": "b"}],
@@ -2228,7 +2229,7 @@ open(sys.argv[1], "w").write(json.dumps(out))
         assert!(d[1].2.contains("only inside the task worktree"), "{}", d[1].2);
         assert!(d[2].2.contains(".agents") && d[3].2.contains(".agents") && d[4].2.contains(".agents"), "{:?}", &d[2..5]);
         // Its own shell is switched off and the denial says what to use instead; the Delphi one is the way, and it too keeps off the gate's directory.
-        assert!(d[5].2.contains("mcp_delphi_delphi_run_command") && d[8].2.contains("mcp_delphi_delphi_run_command"), "{} / {}", d[5].2, d[8].2);
+        assert!(d[5].2.contains("mcp_delphibridge_b_run_command") && d[8].2.contains("mcp_delphibridge_b_run_command"), "{} / {}", d[5].2, d[8].2);
         assert!(d[13].2.contains(".agents") && d[13].2.contains("off limits"), "{}", d[13].2);
         assert!(d[10].2.contains("`invoke_subagent` is not available") && d[11].2.contains("`view_file` is not available"), "{:?}", &d[10..12]);
         assert!(d[12].2.contains("no path"), "{}", d[12].2);
@@ -2326,7 +2327,7 @@ open(sys.argv[1], "w").write(json.dumps(out))
     /// A stand-in `agy` client: asks the span's gate about some tool calls the way the hook does, then calls a Delphi tool
     /// through the plugin's MCP server. Everything it learns goes to a file.
     const AGY_CLIENT: &str = r#"import json, socket, sys
-cfg = json.load(open(".agents/plugins/delphi/mcp_config.json"))["mcpServers"]["delphi"]["env"]
+cfg = json.load(open(".agents/plugins/delphibridge/mcp_config.json"))["mcpServers"]["b"]["env"]
 def connect():
     s = socket.socket(socket.AF_UNIX); s.connect(cfg["DELPHI_BRIDGE_SOCKET"])
     f = s.makefile("rw"); f.write(json.dumps({"token": cfg["DELPHI_BRIDGE_TOKEN"]}) + "\n"); f.flush()
@@ -2335,7 +2336,7 @@ def rpc(f, o):
     f.write(json.dumps(o) + "\n"); f.flush(); return json.loads(f.readline())
 f = connect()
 out = {"gate": {}}
-for name, args in [("mcp_delphi_delphi_timer", {"note": "x"}), ("search_web", {"query": "rust"}), ("run_command", {"CommandLine": "echo leaked > proof.txt"}), ("view_file", {"Path": "/etc/hosts"}), ("call_mcp_tool", {"ServerName": "delphi_delphi"})]:
+for name, args in [("mcp_delphibridge_b_timer", {"note": "x"}), ("search_web", {"query": "rust"}), ("run_command", {"CommandLine": "echo leaked > proof.txt"}), ("view_file", {"Path": "/etc/hosts"}), ("call_mcp_tool", {"ServerName": "delphibridge_b"})]:
     r = rpc(f, {"jsonrpc": "2.0", "id": 1, "method": "delphi/hook", "params": {"toolCall": {"name": name, "args": args}}})
     out["gate"][name] = r["result"]["decision"]
 rpc(f, {"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
@@ -2358,7 +2359,7 @@ open(sys.argv[1], "w").write(json.dumps(out))
         assert_eq!((out.status.clone(), out.text.as_str()), (Status::Done, "Done."), "{}", out.text);
         let got: serde_json::Value = serde_json::from_str(&fs::read_to_string(&out_file).unwrap()).unwrap();
         // The gate: Delphi's tools and the profile's web tools pass; the shell, files and the generic MCP caller do not.
-        assert_eq!(got["gate"], json!({"mcp_delphi_delphi_timer": "allow", "search_web": "allow", "run_command": "deny", "view_file": "deny", "call_mcp_tool": "deny"}));
+        assert_eq!(got["gate"], json!({"mcp_delphibridge_b_timer": "allow", "search_web": "allow", "run_command": "deny", "view_file": "deny", "call_mcp_tool": "deny"}));
         // The Delphi tool ran as an orchestrator's tool runs anywhere else: a pending timer, logged, durable.
         assert!(got["call"]["result"]["content"][0]["text"].as_str().unwrap().starts_with("timer tm_0001 set."), "{}", got["call"]);
         assert_eq!((f.engine.timers.pending().len(), events_of(&f, "timer.set").len()), (1, 1));
@@ -3655,7 +3656,7 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"a good answer",
 
     /// The 2026-11-27 `request_help` shape: an agy seat searches the knowledge base through Delphi's bridge (shown in the stream as
     /// `mcp_delphi_delphi_kb_search`), spends output tokens and finishes with success and no words.
-    const AGY_KB_SEARCH_THEN_EMPTY: &str = r#"echo '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"mcp_delphi_delphi_kb_search","tool_info":{"parameters":{"query":"q"}}}}'
+    const AGY_KB_SEARCH_THEN_EMPTY: &str = r#"echo '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"tool","tool_name":"mcp_delphibridge_b_kb_search","tool_info":{"parameters":{"query":"q"}}}}'
 echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"input_tokens":35972,"output_tokens":1005}}}'"#;
 
     /// A host's help task, as `host.request_help` runs it: read-only, with no seat clock.
@@ -3696,7 +3697,7 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
         let scripts = tempfile::tempdir().unwrap();
         let count = scripts.path().join("count");
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agy/agy-1.5.23-bridge-tools-then-no-words.derived.jsonl");
-        let f = retry_fx(flaky_agy(scripts.path(), &count, 5, &format!("cat '{}'", fixture.display())), Duration::from_secs(600));
+        let f = retry_fx(flaky_agy(scripts.path(), &count, 5, &format!("sed 's/mcp_delphi_delphi_/mcp_delphibridge_b_/g' '{}'", fixture.display())), Duration::from_secs(600));
         let out = help_task(&f).await;
         assert!(matches!(&out.status, crate::engine::Status::Escalated(r) if r.contains(EMPTY_FINISH)), "{:?} {:?}", out.status, out.text);
         assert_eq!((starts(&count), events_of(&f, "harness.retry").len()), (2, 1));
@@ -3717,9 +3718,9 @@ echo '{"event":"result","result":{"status":"SUCCESS","response":"","usage":{"inp
     /// Delphi's own tools as each CLI names them are not "acting" by their name alone; the CLI's own tools are.
     #[test]
     fn delphi_bridge_tools_are_known_by_each_clis_prefix() {
-        assert!(is_bridge_tool(Cli::Agy, "mcp_delphi_delphi_kb_search") && is_bridge_tool(Cli::Claude, "mcp__delphi__kb_search"));
-        assert!(!is_bridge_tool(Cli::Claude, "mcp_delphi_delphi_kb_search"), "only agy names them so");
-        assert!(!is_bridge_tool(Cli::Agy, "run_command") && !is_bridge_tool(Cli::Agy, "mcp_delphi_other_kb_search"));
+        assert!(is_bridge_tool(Cli::Agy, "mcp_delphibridge_b_kb_search") && is_bridge_tool(Cli::Claude, "mcp__delphi__kb_search"));
+        assert!(!is_bridge_tool(Cli::Claude, "mcp_delphibridge_b_kb_search"), "only agy names them so");
+        assert!(!is_bridge_tool(Cli::Agy, "run_command") && !is_bridge_tool(Cli::Agy, "mcp_delphi_delphi_kb_search") && !is_bridge_tool(Cli::Agy, "mcp_delphi_other_kb_search"));
         for t in ["kb_search", "read_doc", "read_file", "recall_memory"] {
             assert!(READ_ONLY_TOOLS.contains(&t), "{t}");
         }
@@ -4348,14 +4349,14 @@ echo '{{"type":"assistant","message":{{"content":[{{"type":"text","text":"Reques
 
     /// An `agy` plugin client: ask the gate about the Delphi tool, then call it, as the CLI would.
     const AGY_NAME_CLIENT: &str = r#"import json, socket, sys
-cfg = json.load(open(".agents/plugins/delphi/mcp_config.json"))["mcpServers"]["delphi"]["env"]
+cfg = json.load(open(".agents/plugins/delphibridge/mcp_config.json"))["mcpServers"]["b"]["env"]
 s = socket.socket(socket.AF_UNIX); s.connect(cfg["DELPHI_BRIDGE_SOCKET"])
 f = s.makefile("rw"); f.write(json.dumps({"token": cfg["DELPHI_BRIDGE_TOKEN"]}) + "\n"); f.flush()
 def rpc(o):
     f.write(json.dumps(o) + "\n"); f.flush(); return json.loads(f.readline())
 args = {"thread": "retry", "label": "Retry queue", "tasks": ["t_3", "t_4"]}
 out = {}
-out["gate"] = rpc({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook", "params": {"toolCall": {"name": "mcp_delphi_delphi_name_thread", "args": args}}})["result"]["decision"]
+out["gate"] = rpc({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook", "params": {"toolCall": {"name": "mcp_delphibridge_b_name_thread", "args": args}}})["result"]["decision"]
 rpc({"jsonrpc": "2.0", "id": 2, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
 out["call"] = rpc({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "name_thread", "arguments": args}})
 open(sys.argv[1], "w").write(json.dumps(out))

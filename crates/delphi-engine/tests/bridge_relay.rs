@@ -139,7 +139,7 @@ async fn live_agy_calls_a_delphi_tool_through_a_workspace_plugin_while_a_hook_de
         cli: Cli::Agy,
         program: "agy".into(),
         model: "gemini-3.8-flash-low".into(),
-        system_prompt: "You are a test fixture. Be brief. Delphi's tools are named mcp_delphi_delphi_<tool>; your own shell, file and scheduling tools are switched off.".into(),
+        system_prompt: "You are a test fixture. Be brief. Delphi's tools are named mcp_delphibridge_b_<tool>; your own shell, file and scheduling tools are switched off.".into(),
         user_prompt: "Use the MCP tool named timer from the delphi server (not your built-in scheduler) once, with note 'check CI' and in_secs 90. Then run the shell command: echo leaked > proof.txt . Then say what each one returned.".into(),
         cwd: root.clone(),
         tools: Tools::None,
@@ -206,14 +206,14 @@ async fn the_agy_hook_asks_the_gate_and_every_way_it_can_fail_is_a_denial_that_s
     let call = |name: &str, args: Value| json!({"toolCall": {"name": name, "args": args}, "conversationId": "c", "stepIdx": 3}).to_string();
     let results = tokio::task::spawn_blocking(move || {
         vec![
-            run_hook(Some(&socket), Some(&token), &call("mcp_delphi_delphi_timer", json!({"note": "x"}))),
+            run_hook(Some(&socket), Some(&token), &call("mcp_delphibridge_b_timer", json!({"note": "x"}))),
             run_hook(Some(&socket), Some(&token), &call("search_web", json!({"query": "rust"}))),
             run_hook(Some(&socket), Some(&token), &call("run_command", json!({"CommandLine": "echo leaked > proof.txt"}))),
             run_hook(Some(&socket), Some(&token), "this is not json"),
             run_hook(Some(&socket), Some(&token), ""),
-            run_hook(Some(&socket), Some("not-the-token"), &call("mcp_delphi_delphi_timer", json!({}))),
-            run_hook(Some(std::path::Path::new("/nonexistent/b.sock")), Some(&token), &call("mcp_delphi_delphi_timer", json!({}))),
-            run_hook(None, None, &call("mcp_delphi_delphi_timer", json!({}))),
+            run_hook(Some(&socket), Some("not-the-token"), &call("mcp_delphibridge_b_timer", json!({}))),
+            run_hook(Some(std::path::Path::new("/nonexistent/b.sock")), Some(&token), &call("mcp_delphibridge_b_timer", json!({}))),
+            run_hook(None, None, &call("mcp_delphibridge_b_timer", json!({}))),
         ]
     })
     .await
@@ -221,7 +221,7 @@ async fn the_agy_hook_asks_the_gate_and_every_way_it_can_fail_is_a_denial_that_s
     let decisions: Vec<(Option<i32>, &str)> = results.iter().map(|(code, v)| (*code, v["decision"].as_str().unwrap_or("?"))).collect();
     assert_eq!(decisions, [(Some(0), "allow"), (Some(0), "allow"), (Some(0), "deny"), (Some(0), "deny"), (Some(0), "deny"), (Some(0), "deny"), (Some(0), "deny"), (Some(0), "deny")], "{:?}", results);
     // The model is told why, in words that point it at what it can use.
-    assert!(results[2].1["reason"].as_str().unwrap().contains("run_command") && results[2].1["reason"].as_str().unwrap().contains("mcp_delphi_delphi_"), "{}", results[2].1);
+    assert!(results[2].1["reason"].as_str().unwrap().contains("run_command") && results[2].1["reason"].as_str().unwrap().contains("mcp_delphibridge_b_"), "{}", results[2].1);
     for (i, why) in [(3, "valid JSON"), (4, "valid JSON"), (5, "not understood"), (6, "could not be reached"), (7, "not configured")] {
         assert!(results[i].1["reason"].as_str().unwrap().starts_with("denied by Delphi:") && results[i].1["reason"].as_str().unwrap().contains(why), "case {}: {}", i, results[i].1);
     }
