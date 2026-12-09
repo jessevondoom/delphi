@@ -6,6 +6,7 @@ mod bundle_add;
 mod bundle_cmd;
 mod bundle_compat;
 mod bundle_connect;
+mod connect_agy_statusline;
 mod connect_cmd;
 mod council_watch;
 mod connect_files;

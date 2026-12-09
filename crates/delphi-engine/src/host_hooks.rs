@@ -130,7 +130,13 @@ impl Input {
         Input {
             session_id: s_any(&["session_id", "conversationId", "sessionId"]),
             transcript_path: abs(&["transcript_path", "transcriptPath"]),
-            cwd: abs(&["cwd", "workingDirectory"]),
+            cwd: abs(&["cwd", "workingDirectory"]).or_else(|| {
+                v.get("workspace")
+                    .and_then(|w| w.get("current_dir"))
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_absolute())
+            }),
             event: s_any(&["hook_event_name", "hookEventName"]),
             source: s("source"),
             prompt: s_any(&["prompt", "lastUserInput"]),
@@ -733,15 +739,47 @@ pub fn statusline_text(ws_dir: &Path, role: &str, color: bool, light: bool) -> O
 /// `delphi mcp --statusline`: what to print for the host's status-line input, or `None` for nothing. Reads the session's small role
 /// file, the folder's, the `[mcp]` table for the style and colour pair, and the theme for the name; asks the daemon nothing. Plain when
 /// `no_color` (`NO_COLOR`) or `badge_style = "plain"`. Claude Code's session start is when its transcript file was created (A3's path
-/// rule); with no such file the folder's record is not used.
+/// rule); with no such file the folder's record is not used. For Antigravity (`agy`), `session_start_ms` comes from `agy-<id>.start`,
+/// and colour is on by default unless `NO_COLOR` or `badge_style = "plain"` is set (`specs/147` §2.7).
 pub fn statusline(ws_dir: &Path, input: &Input, host: &str, no_color: bool) -> Option<String> {
+    statusline_with(ws_dir, input, host, no_color, None)
+}
+
+fn explicit_badge_style_plain(ws_dir: &Path) -> bool {
+    let Some(text) = config_text(ws_dir) else { return false };
+    let Ok(table) = text.parse::<toml::Table>() else { return false };
+    table.get("mcp").and_then(|m| m.get("badge_style")).and_then(|v| v.as_str()) == Some("plain")
+}
+
+/// As [`statusline`], with an optional `--light` / `--dark` override from the CLI (`Some(true)` = light, `Some(false)` = dark).
+pub fn statusline_with(ws_dir: &Path, input: &Input, host: &str, no_color: bool, light_override: Option<bool>) -> Option<String> {
     let cwd = input.cwd.as_deref()?;
-    let root = if host == "claude-code" { claude_projects_root() } else { None };
-    let start = input.transcript_path.as_deref().and_then(|t| accepted_transcript(t, cwd, root.as_deref())).and_then(|t| std::fs::metadata(t).ok()).and_then(|m| m.created().ok()).map(ms_of);
+    let start = if host == "agy" {
+        input
+            .session_id
+            .as_deref()
+            .and_then(session_id)
+            .and_then(|id| read_small(&sessions_dir(ws_dir).join(format!("agy-{id}.start")), 64))
+            .and_then(|b| String::from_utf8(b).ok())
+            .and_then(|s| s.trim().parse::<i64>().ok())
+    } else {
+        let root = if host == "claude-code" { claude_projects_root() } else { None };
+        input
+            .transcript_path
+            .as_deref()
+            .and_then(|t| accepted_transcript(t, cwd, root.as_deref()))
+            .and_then(|t| std::fs::metadata(t).ok())
+            .and_then(|m| m.created().ok())
+            .map(ms_of)
+    };
     let role = adopted_role(ws_dir, host, input.session_id.as_deref(), cwd, start)?;
     let cfg = crate::host_rpc::gate(ws_dir).ok();
-    let style_plain = cfg.as_ref().is_none_or(|c| c.badge_style.as_str() == "plain");
-    let light = cfg.as_ref().is_some_and(|c| c.badge_mode.as_str() == "light");
+    let style_plain = if host == "agy" {
+        explicit_badge_style_plain(ws_dir)
+    } else {
+        cfg.as_ref().is_none_or(|c| c.badge_style.as_str() == "plain")
+    };
+    let light = light_override.unwrap_or_else(|| cfg.as_ref().is_some_and(|c| c.badge_mode.as_str() == "light"));
     statusline_text(ws_dir, role, !no_color && !style_plain, light)
 }
 

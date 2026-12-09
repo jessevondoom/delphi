@@ -148,12 +148,19 @@ pub fn run_hook(args: &[String], event: Option<&str>) -> i32 {
     0
 }
 
-/// What `delphi mcp --statusline` prints for the host's status-line input, or `None` (spec 106 §12 G6 item 2).
+/// What `delphi mcp --statusline` prints for the host's status-line input, or `None` (spec 106 §12 G6 item 2, `specs/147` §2.7).
 pub fn statusline_output(args: &[String], host: &str, no_color: bool, stdin: impl std::io::Read) -> Option<String> {
     let input = host_hooks::read_input(stdin)?;
     let cwd = input.cwd.clone()?;
     let ws = workspace_for(args, &cwd)?;
-    host_hooks::statusline(&ws, &input, host, no_color)
+    let light = if args.iter().any(|a| a == "--light") {
+        Some(true)
+    } else if args.iter().any(|a| a == "--dark") {
+        Some(false)
+    } else {
+        None
+    };
+    host_hooks::statusline_with(&ws, &input, host, no_color, light)
 }
 
 /// `delphi mcp --statusline [--host <id>]`: one line for a host's status line, or nothing. Exits 0 always; nothing after the deadline.
@@ -455,5 +462,47 @@ mod tests {
         // Identical wakeup prompt with invocationNum == 0 -> suppressed, count stays "1".
         assert_eq!(hook_output(&args, "prompt", "agy", p1.as_bytes()), None);
         assert_eq!(std::fs::read_to_string(sessions.join("agy-c1.count")).unwrap(), "1");
+    }
+
+    /// `specs/147 AC-15`: `delphi mcp --statusline --host agy` resolves both `@mention` and `get_agent` adoptions (via `agy-<id>.start`),
+    /// emits canonical 24-bit True Color ANSI for all 12 `WORKER_ROLES` (excluding `messenger`), and respects `NO_COLOR` and `badge_style = "plain"`.
+    #[test]
+    fn agy_statusline_renders_all_12_roles_in_true_color_and_obeys_no_color_and_plain() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = delphi_engine::workspace::make_test_workspace(t.path());
+        std::fs::write(ws.dir.join("config.toml"), "[mcp]\nsession_hooks = true\n").unwrap();
+        let home = t.path().to_str().unwrap();
+        let args = a(&["--home", home, "--workspace", "w"]);
+        let start = format!(r#"{{"conversationId":"c1","rootConversationId":"c1","cwd":"{home}","hookEventName":"SessionStart"}}"#);
+        assert!(hook_output(&args, "session-start", "agy", start.as_bytes()).is_some());
+
+        let stdin = format!(r#"{{"session_id":"c1","conversation_id":"c1","workspace":{{"current_dir":"{home}"}}}}"#);
+        let hex_rgb = |hex: &str| {
+            let r = u8::from_str_radix(&hex[1..3], 16).unwrap();
+            let g = u8::from_str_radix(&hex[3..5], 16).unwrap();
+            let b = u8::from_str_radix(&hex[5..7], 16).unwrap();
+            format!("\u{1b}[1;38;2;{r};{g};{b}m")
+        };
+
+        for (role, _) in delphi_engine::mcp_hosts::WORKER_ROLES {
+            host_hooks::record_role(&ws.dir, role, None, Some(t.path()));
+            let dark = statusline_output(&args, "agy", false, stdin.as_bytes()).expect(role);
+            let want_dark = hex_rgb(delphi_core::research::role_look(role).1);
+            assert!(dark.starts_with(&want_dark) && dark.ends_with("\u{1b}[0m"), "{role}: {dark:?}");
+
+            let mut light_args = args.clone();
+            light_args.push("--light".into());
+            let light = statusline_output(&light_args, "agy", false, stdin.as_bytes()).expect(role);
+            let want_light = hex_rgb(delphi_core::research::role_look_light(role).0);
+            assert!(light.starts_with(&want_light) && light.ends_with("\u{1b}[0m"), "{role} light: {light:?}");
+
+            let plain_nc = statusline_output(&args, "agy", true, stdin.as_bytes()).expect(role);
+            assert!(!plain_nc.contains('\u{1b}'), "{role}: NO_COLOR");
+        }
+
+        // Plain style in config.toml disables ANSI even without NO_COLOR.
+        std::fs::write(ws.dir.join("config.toml"), "[mcp]\nsession_hooks = true\nbadge_style = \"plain\"\n").unwrap();
+        let plain_cfg = statusline_output(&args, "agy", false, stdin.as_bytes()).unwrap();
+        assert!(!plain_cfg.contains('\u{1b}'));
     }
 }

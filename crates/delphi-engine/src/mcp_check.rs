@@ -424,13 +424,64 @@ fn show(r: (u64, u64, u64)) -> String {
     format!("{}.{}.{}", r.0, r.1, r.2)
 }
 
-/// The check for any host name; Claude Code, Copilot and Codex are read; `agy` is `unverified` until its slice exists.
+/// Antigravity (`agy`, `specs/147` §2.6): whether `~/.gemini/config/mcp_config.json` has a global `"mcpServers"."delphi"` entry.
+pub fn agy_has_global_mcp(home: &Path) -> bool {
+    let Ok(Some(bytes)) = safe_read(&home.join(".gemini/config/mcp_config.json")) else { return false };
+    serde_json::from_slice::<serde_json::Value>(&bytes).ok().is_some_and(|v| v["mcpServers"].get("delphi").is_some())
+}
+
+/// Antigravity (`agy`, `specs/147` §2.6): read `~/.gemini/config/plugins/delphi/plugin.json` (`O_NOFOLLOW | O_NONBLOCK`, uid & size capped)
+/// and warn when both the plugin and a global `"delphi"` entry in `~/.gemini/config/mcp_config.json` exist.
+pub fn check_agy(home: &Path, binary_release: &str) -> Check {
+    let path = home.join(".gemini/config/plugins/delphi/plugin.json");
+    let raw = match safe_read(&path) {
+        Ok(Some(b)) => b,
+        Ok(None) => return Check { state: State::Missing, detail: "the Delphi plugin is not installed".into(), fix: Some("delphi connect agy".into()) },
+        Err(e) => return unknown(format!("plugin.json {e}")),
+    };
+    let Ok(doc) = serde_json::from_slice::<serde_json::Value>(&raw) else { return unknown("plugin.json is not valid JSON") };
+    let Some(plugin_release) = doc["version"].as_str().and_then(parse_release) else {
+        return unknown("the installed plugin has no readable release");
+    };
+    let mut c = compare(plugin_release, binary_release, "delphi connect agy");
+    if agy_has_global_mcp(home) {
+        c.detail.push_str("; warning: duplicate global `delphi` entry in ~/.gemini/config/mcp_config.json (both plugin and global MCP are present)");
+        if c.fix.is_none() {
+            c.fix = Some("agy mcp remove delphi".into());
+        }
+    }
+    c
+}
+
+/// `specs/147` §2.6: does the installed Antigravity plugin's `adapter.json` match this binary's `adapter_json("agy")`?
+pub fn check_agy_adapter(home: &Path, expected_json: &str) -> Option<(bool, String)> {
+    let install = home.join(".gemini/config/plugins/delphi");
+    let meta = std::fs::symlink_metadata(&install).ok()?;
+    if !meta.is_dir() {
+        return None;
+    }
+    let ours = crate::mcp_hosts::adapter_hash(expected_json);
+    match safe_read(&install.join("adapter.json")) {
+        Ok(Some(bytes)) => {
+            let theirs = crate::mcp_hosts::adapter_hash(&String::from_utf8_lossy(&bytes));
+            if theirs == ours {
+                Some((true, format!("the installed plugin's adapter (hash {ours}) is the one this binary writes")))
+            } else {
+                Some((false, format!("the installed plugin's adapter (hash {theirs}) is not the one this binary writes (hash {ours}); update with `delphi connect agy`")))
+            }
+        }
+        Ok(None) => Some((false, format!("the installed plugin has no adapter.json; this binary's adapter has hash {ours}"))),
+        _ => None,
+    }
+}
+
+/// The check for any host name; Claude Code, Copilot, Codex and Antigravity are read.
 pub fn check_host(host: &str, home: &Path, binary_release: &str) -> Result<Check, String> {
     match host {
         "claude-code" => Ok(check_claude_code(home, binary_release)),
         "copilot" => Ok(check_copilot(home)),
         "codex" => Ok(check_codex(home, binary_release)),
-        "agy" => Ok(Check { state: State::Unverified, detail: "no check exists for this host yet".into(), fix: None }),
+        "agy" => Ok(check_agy(home, binary_release)),
         "gemini" => Ok(Check { state: State::Unverified, detail: "Gemini CLI could not be run in a live check (spec 110 section 8); the lines below read what `delphi connect gemini` wrote".into(), fix: None }),
         other => Err(format!("unknown host `{other}`; one of {}", crate::mcp_hosts::HOSTS.join(", "))),
     }
@@ -671,9 +722,10 @@ mod tests {
     }
 
     #[test]
-    fn agy_is_unverified_and_an_unknown_host_is_refused() {
+    fn gemini_is_unverified_and_an_unknown_host_is_refused() {
         let t = tempfile::tempdir().unwrap();
-        assert_eq!(check_host("agy", t.path(), "0.5.3").unwrap().state, State::Unverified);
+        assert_eq!(check_host("gemini", t.path(), "0.5.3").unwrap().state, State::Unverified);
+        assert_eq!(check_host("agy", t.path(), "0.5.3").unwrap().state, State::Missing);
         assert!(check_host("vim", t.path(), "0.5.3").is_err());
     }
 
@@ -759,5 +811,46 @@ mod tests {
         assert_eq!(check_codex(t.path(), "0.5.3").state, State::Missing);
         write(t.path(), ".codex/config.toml", "= not toml");
         assert_eq!(check_codex(t.path(), "0.5.3").state, State::Unknown);
+    }
+
+    /// `specs/147 AC-13`: `check_agy` reads `plugin.json` safely, reports Configured/Stale/Incompatible/Missing, detects duplicate
+    /// global `mcp_config.json`, and `check_agy_adapter` detects `adapter.json` drift.
+    #[test]
+    fn agy_check_reads_plugin_version_adapter_and_duplicate_global_mcp() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path();
+        assert_eq!(check_agy(home, "0.7.1").state, State::Missing);
+        assert!(check_agy_adapter(home, "{}").is_none());
+
+        let plugin = home.join(".gemini/config/plugins/delphi");
+        std::fs::create_dir_all(&plugin).unwrap();
+        std::fs::write(plugin.join("plugin.json"), r#"{"name":"delphi","version":"0.7.1"}"#).unwrap();
+        let ok = check_agy(home, "0.7.1");
+        assert_eq!(ok.state, State::Configured);
+        assert!(ok.fix.is_none());
+
+        assert_eq!(check_agy(home, "0.7.2").state, State::Stale);
+        assert_eq!(check_agy(home, "0.7.0").state, State::Incompatible);
+
+        std::fs::write(home.join(".gemini/config/mcp_config.json"), r#"{"mcpServers":{"delphi":{"command":"delphi"}}}"#).unwrap();
+        let dup = check_agy(home, "0.7.1");
+        assert_eq!(dup.state, State::Configured);
+        assert!(dup.detail.contains("duplicate global `delphi`") && dup.fix.as_deref() == Some("agy mcp remove delphi"), "{dup:?}");
+
+        let want = crate::mcp_hosts::adapter_json("agy").unwrap();
+        assert!(!check_agy_adapter(home, &want).unwrap().0);
+        std::fs::write(plugin.join("adapter.json"), &want).unwrap();
+        assert!(check_agy_adapter(home, &want).unwrap().0);
+        std::fs::write(plugin.join("adapter.json"), "{}").unwrap();
+        assert!(!check_agy_adapter(home, &want).unwrap().0);
+
+        #[cfg(unix)]
+        {
+            let sym = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(sym.path().join(".gemini/config/plugins/delphi")).unwrap();
+            std::fs::write(sym.path().join("real.json"), r#"{"version":"0.7.1"}"#).unwrap();
+            std::os::unix::fs::symlink(sym.path().join("real.json"), sym.path().join(".gemini/config/plugins/delphi/plugin.json")).unwrap();
+            assert_eq!(check_agy(sym.path(), "0.7.1").state, State::Unknown);
+        }
     }
 }

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The hosts this module installs for.
-pub const FILE_HOSTS: &[&str] = &["codex", "gemini"];
+pub const FILE_HOSTS: &[&str] = &["codex", "gemini", "agy"];
 
 /// The marked block Delphi owns in an operator's instruction file. Nothing outside the two marker lines is ever changed.
 pub const BEGIN: &str = "<!-- delphi:begin: written by `delphi connect`; `delphi connect <host> --remove` takes it out -->";
@@ -17,21 +17,25 @@ pub const END: &str = "<!-- delphi:end -->";
 /// The record of what an install wrote under Delphi's own folder, so `--remove` takes out exactly that.
 pub const MANIFEST: &str = "installed.json";
 
-/// The host's own folder: Codex `$CODEX_HOME` (else `~/.codex`); Gemini CLI `$GEMINI_CLI_HOME/.gemini` (else `~/.gemini`).
+/// The host's own folder: Codex `$CODEX_HOME` (else `~/.codex`); Gemini CLI `$GEMINI_CLI_HOME/.gemini` (else `~/.gemini`);
+/// Antigravity `$AGY_HOME` (else `~/.gemini`).
 pub fn host_root(host: &str, env: &dyn Fn(&str) -> Option<String>) -> Result<PathBuf, String> {
     let abs = |k: &str| env(k).filter(|v| !v.is_empty() && Path::new(v).is_absolute()).map(PathBuf::from);
     let home = || abs("HOME").ok_or_else(|| "HOME is unset or not an absolute path".to_string());
     match host {
         "codex" => Ok(abs("CODEX_HOME").map_or_else(|| home().map(|h| h.join(".codex")), Ok)?),
         "gemini" => Ok(abs("GEMINI_CLI_HOME").map_or_else(home, Ok)?.join(".gemini")),
+        "agy" => Ok(abs("AGY_HOME").map_or_else(|| home().map(|h| h.join(".gemini")), Ok)?),
         other => Err(format!("`delphi connect {other}` is not one of {}", FILE_HOSTS.join(", "))),
     }
 }
 
-/// Delphi's own folder for the host, inside the host's folder: Codex `<root>/delphi`, Gemini CLI the extension `<root>/extensions/delphi`.
+/// Delphi's own folder for the host, inside the host's folder: Codex `<root>/delphi`, Gemini CLI `<root>/extensions/delphi`,
+/// Antigravity `<root>/config/plugins/delphi`.
 pub fn owned_dir(host: &str, root: &Path) -> PathBuf {
     match host {
         "gemini" => root.join("extensions").join("delphi"),
+        "agy" => root.join("config").join("plugins").join("delphi"),
         _ => root.join("delphi"),
     }
 }
@@ -227,6 +231,32 @@ pub fn plan(host: &str, root: &Path, version: &str, launch: &str, models: &BTree
             files.push((owned.join("gemini-extension.json"), gemini_extension_json(version, launch)));
             (None, None)
         }
+        "agy" => {
+            // `specs/147` §2.6 (AC-14): materialize the native plugin under `~/.gemini/config/plugins/delphi/`, using the same
+            // `absolute_command()` in both `mcp_config.json` and `hooks.json` (OD-1), never inlining workspace packs.
+            files.clear();
+            let mcp = format!(
+                "{{\n  \"mcpServers\": {{\n    \"delphi\": {{\n      \"command\": {},\n      \"args\": [\"mcp\"]\n    }}\n  }}\n}}\n",
+                serde_json::Value::String(launch.to_string())
+            );
+            let hooks = crate::host_hooks::agy_hooks_json_with(launch);
+            for (rel, text) in crate::mcp_hosts::export_files_with("agy", version, models)? {
+                let text = if rel == Path::new("mcp_config.json") {
+                    mcp.clone()
+                } else if rel == Path::new("hooks.json") {
+                    hooks.clone()
+                } else {
+                    text
+                };
+                files.push((owned.join(rel), text));
+            }
+            let has_global = std::fs::read(root.join("config/mcp_config.json"))
+                .ok()
+                .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+                .is_some_and(|v| v["mcpServers"].get("delphi").is_some());
+            let rem = has_global.then(|| vec!["agy".into(), "mcp".into(), "remove".into(), "delphi".into()]);
+            (None, rem)
+        }
         other => return Err(format!("`delphi connect {other}` is not one of {}", FILE_HOSTS.join(", "))),
     };
     let files = files.into_iter().map(|(path, text)| Planned { state: state_of(&path, &text), path, text }).collect();
@@ -253,6 +283,11 @@ pub fn render(plan: &Plan) -> String {
     if let Some(cmd) = &plan.add_server {
         o.push_str(&format!("The host's own command, to add the server (run only at a terminal after you type yes):\n  {}\n", cmd.join(" ")));
     }
+    if plan.host == "agy" {
+        if let Some(cmd) = &plan.remove_server {
+            o.push_str(&format!("Conflict: global `delphi` MCP entry found in {}/config/mcp_config.json (run only at a terminal after you type yes):\n  {}\n", plan.root.display(), cmd.join(" ")));
+        }
+    }
     if let Some((p, state, block)) = &plan.instruction {
         o.push_str(&format!("The block for {} (now: {}), added only at a terminal after you type yes; nothing outside its two marker lines changes:\n", p.display(), state.name()));
         o.push_str(block);
@@ -274,11 +309,17 @@ pub fn is_owned(host: &str, root: &Path, path: &Path) -> bool {
     host == "codex" && path.parent() == Some(root.join("agents").as_path()) && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("delphi-") && n.ends_with(".toml"))
 }
 
-/// Write the plan's own files, never a file Delphi did not write before: a path that is there and is not in the manifest of a previous
-/// install is skipped and named. Records every path written, with its text's hash, in the manifest. Returns (written, skipped).
+/// Write the plan's own files, never a file Delphi did not write before.
 pub fn write_owned(plan: &Plan) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
+    write_owned_manifest(plan, None)
+}
+
+/// As [`write_owned`], storing the install manifest at `manifest_path` when given (used by `agy` so `agy plugin validate --strict`
+/// never sees an extra manifest file inside `~/.gemini/config/plugins/delphi/`).
+pub fn write_owned_manifest(plan: &Plan, manifest_path: Option<&Path>) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
     let owned = owned_dir(&plan.host, &plan.root);
-    let mut manifest = read_manifest(&owned);
+    let mpath = manifest_path.map(Path::to_path_buf).unwrap_or_else(|| owned.join(MANIFEST));
+    let mut manifest = read_manifest_at(&mpath);
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
     for f in &plan.files {
         if !is_owned(&plan.host, &plan.root, &f.path) {
@@ -300,14 +341,16 @@ pub fn write_owned(plan: &Plan) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> 
         manifest.insert(key, crate::workspace::hash(f.text.as_bytes()));
         written.push(f.path.clone());
     }
-    std::fs::create_dir_all(&owned).map_err(|e| format!("{}: {e}", owned.display()))?;
+    if let Some(parent) = mpath.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-    std::fs::write(owned.join(MANIFEST), text).map_err(|e| format!("{}: {e}", owned.join(MANIFEST).display()))?;
+    std::fs::write(&mpath, text).map_err(|e| format!("{}: {e}", mpath.display()))?;
     Ok((written, skipped))
 }
 
-fn read_manifest(owned: &Path) -> BTreeMap<String, String> {
-    std::fs::read(owned.join(MANIFEST)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+fn read_manifest_at(path: &Path) -> BTreeMap<String, String> {
+    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 /// Put the block in the instruction file (the command calls this only at a terminal after a typed `yes`). Returns whether it changed.
@@ -336,12 +379,17 @@ pub fn remove_block(path: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Remove exactly what an install wrote: each path in the manifest whose content is still what was written. A file changed since is
-/// kept and named. Returns (removed, kept).
+/// Remove exactly what an install wrote: each path in the manifest whose content is still what was written.
 pub fn remove_owned(host: &str, root: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    remove_owned_manifest(host, root, None)
+}
+
+/// As [`remove_owned`], reading and removing the manifest at `manifest_path` when given.
+pub fn remove_owned_manifest(host: &str, root: &Path, manifest_path: Option<&Path>) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let owned = owned_dir(host, root);
+    let mpath = manifest_path.map(Path::to_path_buf).unwrap_or_else(|| owned.join(MANIFEST));
     let (mut removed, mut kept) = (Vec::new(), Vec::new());
-    for (path, h) in read_manifest(&owned) {
+    for (path, h) in read_manifest_at(&mpath) {
         let p = PathBuf::from(&path);
         if !is_owned(host, root, &p) {
             continue;
@@ -356,7 +404,10 @@ pub fn remove_owned(host: &str, root: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
             Err(_) => {}
         }
     }
-    let _ = std::fs::remove_file(owned.join(MANIFEST));
+    let _ = std::fs::remove_file(&mpath);
+    for sub in ["assets", "rules", "skills/delphi", "skills/delphi-council", "skills", "agents"] {
+        let _ = std::fs::remove_dir(owned.join(sub));
+    }
     let _ = std::fs::remove_dir(&owned);
     (removed, kept)
 }
@@ -372,6 +423,14 @@ pub fn check(host: &str, root: &Path, version: &str) -> Vec<(&'static str, Statu
                 Some(s) if s.get("args").and_then(|a| a.as_array()).is_some_and(|a| a.first().and_then(|x| x.as_str()) == Some("mcp")) => (Status::Installed, "[mcp_servers.delphi] in Codex's config.toml runs `delphi mcp`".to_string()),
                 Some(_) => (Status::Stale, "[mcp_servers.delphi] in Codex's config.toml does not run `delphi mcp`".to_string()),
                 None => (Status::Absent, "no [mcp_servers.delphi] in Codex's config.toml (`delphi connect codex` adds it with `codex mcp add`)".to_string()),
+            }
+        }
+        "agy" => {
+            let pj = std::fs::read(owned.join("plugin.json")).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+            match pj {
+                Some(v) if v["version"] == version => (Status::Current, "the delphi plugin declares the server, for this release".to_string()),
+                Some(_) => (Status::Stale, "the delphi plugin is installed for another release".to_string()),
+                None => (Status::Absent, "no delphi plugin is installed under ~/.gemini/config/plugins/delphi".to_string()),
             }
         }
         _ => {
@@ -390,7 +449,10 @@ pub fn check(host: &str, root: &Path, version: &str) -> Vec<(&'static str, Statu
             let st = std::fs::read_to_string(&p).map(|t| block_status(&t, &block(host, version))).unwrap_or(Status::Absent);
             (st, format!("Delphi's block in {}", p.display()))
         }
-        None => (state_of(&owned.join("DELPHI.md"), &want), format!("{}", owned.join("DELPHI.md").display())),
+        None => {
+            let md = if host == "agy" { owned.join("rules/AGENTS.md") } else { owned.join("DELPHI.md") };
+            (state_of(&md, &want), format!("{}", md.display()))
+        }
     };
     out.push(("instruction section", section.0, section.1));
     let roles = match host {
@@ -409,11 +471,36 @@ pub fn check(host: &str, root: &Path, version: &str) -> Vec<(&'static str, Statu
             };
             (st, format!("{} delphi-*.toml in {} (a model mapping in config.toml makes them differ)", files.len(), root.join("agents").display()))
         }
+        "agy" => {
+            let files = crate::mcp_hosts::role_agent_files("agy", models_empty()).unwrap_or_default();
+            let states: Vec<Status> = files.iter().map(|(rel, text)| state_of(&owned.join(rel), text)).collect();
+            let st = if states.iter().all(|s| *s == Status::Absent) {
+                Status::Absent
+            } else if states.iter().all(|s| *s == Status::Current) {
+                Status::Current
+            } else {
+                Status::Stale
+            };
+            (st, format!("{} agent files under {}", files.len(), owned.join("agents").display()))
+        }
         _ => (Status::Absent, "none: Gemini CLI's agent files are not shipped until a live check shows them loading".to_string()),
     };
     out.push(("role files", roles.0, roles.1));
-    out.push(("hooks", Status::Absent, if host == "codex" { "none: Codex runs a hook only once its trust is saved in Codex's own config, so no live check could show one firing" } else { "none: Gemini CLI could not be run in the live check" }.to_string()));
+    let hooks_line = match host {
+        "codex" => (Status::Absent, "none: Codex runs a hook only once its trust is saved in Codex's own config, so no live check could show one firing".to_string()),
+        "agy" => {
+            let st = if owned.join("hooks.json").is_file() { Status::Installed } else { Status::Absent };
+            (st, format!("{}", owned.join("hooks.json").display()))
+        }
+        _ => (Status::Absent, "none: Gemini CLI could not be run in the live check".to_string()),
+    };
+    out.push(("hooks", hooks_line.0, hooks_line.1));
     out
+}
+
+fn models_empty() -> &'static BTreeMap<String, String> {
+    static EMPTY: std::sync::OnceLock<BTreeMap<String, String>> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(BTreeMap::new)
 }
 
 #[cfg(test)]
@@ -563,5 +650,33 @@ mod tests {
         assert_eq!(c.iter().map(|(_, s, _)| *s).collect::<Vec<_>>(), [Status::Current, Status::Current, Status::Absent, Status::Absent]);
         let (removed, kept) = remove_owned("gemini", &root);
         assert!(kept.is_empty() && removed.len() == p.files.len() && !root.join("extensions/delphi").exists());
+    }
+
+    #[test]
+    fn an_agy_install_uses_same_absolute_command_never_inlines_and_keeps_manifest_outside() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join(".gemini");
+        let dh = t.path().join("delphi-home");
+        let mpath = dh.join("operator/agy-installed.json");
+        let p = plan("agy", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
+        assert!(p.instruction.is_none() && p.add_server.is_none());
+        assert!(p.files.iter().all(|f| is_owned("agy", &root, &f.path)));
+        write_owned_manifest(&p, Some(&mpath)).unwrap();
+        let plugin = root.join("config/plugins/delphi");
+        assert!(mpath.is_file() && !plugin.join(MANIFEST).exists(), "manifest stays outside plugin dir");
+        let mcp: serde_json::Value = serde_json::from_slice(&std::fs::read(plugin.join("mcp_config.json")).unwrap()).unwrap();
+        assert_eq!(mcp["mcpServers"]["delphi"]["command"].as_str(), Some("/usr/local/bin/delphi"));
+        let hooks: serde_json::Value = serde_json::from_slice(&std::fs::read(plugin.join("hooks.json")).unwrap()).unwrap();
+        assert!(hooks["delphi"]["SessionStart"][0]["command"].as_str().unwrap().starts_with("/usr/local/bin/delphi "));
+        let agent = std::fs::read_to_string(plugin.join("agents/delphi-architect-worker.md")).unwrap();
+        assert!(crate::mcp_hosts::inlined_mark(&agent).is_none());
+
+        // Global mcp_config conflict triggers remove_server suggestion.
+        std::fs::write(root.join("config/mcp_config.json"), r#"{"mcpServers":{"delphi":{"command":"delphi"}}}"#).unwrap();
+        let p2 = plan("agy", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
+        assert_eq!(p2.remove_server.as_deref(), Some(&["agy".into(), "mcp".into(), "remove".into(), "delphi".into()][..]));
+
+        let (removed, kept) = remove_owned_manifest("agy", &root, Some(&mpath));
+        assert!(kept.is_empty() && removed.len() == p.files.len() && !plugin.exists() && !mpath.exists());
     }
 }

@@ -44,7 +44,7 @@ fn run_host(home: &Path, argv: &[String]) -> Result<(), String> {
     let exe = crate::connect_cmd::find_host(&dirs, &argv[0])?;
     let mut cmd = std::process::Command::new(&exe.canonical);
     cmd.args(&argv[1..]).env_clear().env("PATH", "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin").env("HOME", home);
-    for k in ["CODEX_HOME", "GEMINI_CLI_HOME", "LANG", "TERM"] {
+    for k in ["CODEX_HOME", "GEMINI_CLI_HOME", "AGY_HOME", "LANG", "TERM"] {
         if let Some(v) = env(k) {
             cmd.env(k, v);
         }
@@ -57,7 +57,9 @@ fn run_host(home: &Path, argv: &[String]) -> Result<(), String> {
     }
 }
 
-/// `delphi mcp --check <host>` lines for these hosts: server, instruction section, role files and hooks.
+fn agy_manifest_path() -> Option<PathBuf> {
+    Some(crate::home::delphi_home(None).join("operator/agy-installed.json"))
+}
 pub fn check_lines(host: &str) -> Result<Vec<String>, String> {
     let root = hi::host_root(host, &env)?;
     Ok(hi::check(host, &root, env!("CARGO_PKG_VERSION")).into_iter().map(|(item, st, d)| format!("{host}: {item}: {}: {}", st.name(), sanitize(&d))).collect())
@@ -113,7 +115,7 @@ pub fn cmd(host: &str, status: bool, dry: bool, remove: bool, models: &BTreeMap<
         println!("Dry run: nothing was run or written.");
         return 0;
     }
-    match hi::write_owned(&plan) {
+    match hi::write_owned_manifest(&plan, (host == "agy").then(agy_manifest_path).flatten().as_deref()) {
         Ok((written, skipped)) => {
             for p in written {
                 println!("wrote {}", sanitize(&p.display().to_string()));
@@ -140,6 +142,21 @@ pub fn cmd(host: &str, status: bool, dry: bool, remove: bool, models: &BTreeMap<
             }
         } else {
             println!("Not run. To add the server yourself: {}", argv.join(" "));
+        }
+    }
+    if host == "agy" {
+        if let Some(argv) = &plan.remove_server {
+            if terminal && yes(&format!("A global `delphi` server is in ~/.gemini/config/mcp_config.json. Run `{}`?", argv.join(" "))) {
+                match run_host(&home, argv) {
+                    Ok(()) => println!("ran {}", argv.join(" ")),
+                    Err(e) => {
+                        eprintln!("delphi connect: {e}");
+                        code = 1;
+                    }
+                }
+            } else {
+                println!("Not run. To remove the duplicate global server yourself: {}", argv.join(" "));
+            }
         }
     }
     if let Some((path, state, block)) = &plan.instruction {
@@ -172,7 +189,8 @@ fn remove_cmd(host: &str, root: &Path, home: &Path, release: &str, dry: bool) ->
             return 2;
         }
     };
-    println!("delphi connect {host} --remove: Delphi's files recorded in {} (a file changed since it was written is kept), then, at a terminal on a yes each:", sanitize(&hi::owned_dir(host, root).join(hi::MANIFEST).display().to_string()));
+    let manifest_shown = if host == "agy" { agy_manifest_path().unwrap_or_else(|| hi::owned_dir(host, root).join(hi::MANIFEST)) } else { hi::owned_dir(host, root).join(hi::MANIFEST) };
+    println!("delphi connect {host} --remove: Delphi's files recorded in {} (a file changed since it was written is kept), then, at a terminal on a yes each:", sanitize(&manifest_shown.display().to_string()));
     if let Some(argv) = &plan.remove_server {
         println!("  {}", argv.join(" "));
     }
@@ -183,7 +201,7 @@ fn remove_cmd(host: &str, root: &Path, home: &Path, release: &str, dry: bool) ->
         println!("Dry run: nothing was run or removed.");
         return 0;
     }
-    let (removed, kept) = hi::remove_owned(host, root);
+    let (removed, kept) = hi::remove_owned_manifest(host, root, (host == "agy").then(agy_manifest_path).flatten().as_deref());
     for p in removed {
         println!("removed {}", sanitize(&p.display().to_string()));
     }
@@ -192,14 +210,16 @@ fn remove_cmd(host: &str, root: &Path, home: &Path, release: &str, dry: bool) ->
     }
     let terminal = at_terminal();
     let mut code = 0;
-    if let Some(argv) = &plan.remove_server {
-        if terminal && yes(&format!("Run `{}`?", argv.join(" "))) {
-            if let Err(e) = run_host(home, argv) {
-                eprintln!("delphi connect: {e}");
-                code = 1;
+    if host != "agy" {
+        if let Some(argv) = &plan.remove_server {
+            if terminal && yes(&format!("Run `{}`?", argv.join(" "))) {
+                if let Err(e) = run_host(home, argv) {
+                    eprintln!("delphi connect: {e}");
+                    code = 1;
+                }
+            } else {
+                println!("Not run. To remove the server yourself: {}", argv.join(" "));
             }
-        } else {
-            println!("Not run. To remove the server yourself: {}", argv.join(" "));
         }
     }
     if let Some((path, _, _)) = &plan.instruction {
@@ -246,7 +266,7 @@ mod tests {
     }
 
     #[test]
-    fn only_codex_and_gemini_are_handled_here() {
-        assert!(handles("codex") && handles("gemini") && !handles("copilot") && !handles("claude-code"));
+    fn only_codex_gemini_and_agy_are_handled_here() {
+        assert!(handles("codex") && handles("gemini") && handles("agy") && !handles("copilot") && !handles("claude-code"));
     }
 }
