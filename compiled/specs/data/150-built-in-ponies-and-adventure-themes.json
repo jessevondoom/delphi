@@ -1,0 +1,71 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 14,
+      "number": null,
+      "title": "Spec 150: Built-in Optional Themes (`ponies` and `adventure`)"
+    },
+    {
+      "level": 2,
+      "line": 16,
+      "number": "1",
+      "title": "Purpose"
+    },
+    {
+      "level": 2,
+      "line": 25,
+      "number": "2",
+      "title": "Requirements"
+    },
+    {
+      "level": 2,
+      "line": 38,
+      "number": "3",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 44,
+      "number": "4",
+      "title": "Acceptance Criteria"
+    },
+    {
+      "level": 2,
+      "line": 52,
+      "number": "5",
+      "title": "Options considered"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/150-built-in-ponies-and-adventure-themes.md",
+    "sha256": "d7bba0b9fc226c17c421bb0d15c68e14098beaadbc6dc04c53d39b9bc3c11f55"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 187,
+        "end_line": 8,
+        "line": 8,
+        "start": 171
+      },
+      "text": "status: approved"
+    },
+    "sha256": "d7bba0b9fc226c17c421bb0d15c68e14098beaadbc6dc04c53d39b9bc3c11f55",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "console",
+    "number": "150",
+    "stem": "150-built-in-ponies-and-adventure-themes",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "Built-in Optional Themes: `ponies` and `adventure`"
+  },
+  "summary": null
+}
