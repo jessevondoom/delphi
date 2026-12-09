@@ -4,7 +4,7 @@ title: "148: GitHub Copilot CLI as a First-Class Host"
 author: architect
 timestamp: "2026-12-09T05:40:00Z"
 status: approved
-approved_by: operator (2026-12-09)   # "the spec is approved. build the rest"
+approved_by: operator (2026-12-09)   # "the spec is approved. build the rest"; amended 2026-12-09: "go, approved"
 reviewed_by: []
 source_type: internal_generated
 confidence: medium
@@ -54,10 +54,10 @@ Sources: `ecosystem/README.md`, `crates/delphi-engine/src/mcp_hosts.rs`, `docs/r
 | :-- | :-- |
 | S0 | This spec, reviewed and approved. |
 | S1 | Probe: re-run `dev/hosts/copilot.sh`; add modes for plugin manifest layout, agent labelling, hook-output delivery and an the orchestrator's themed `@<alias>` prompt. Record results in §4. |
-| S2 | Generate `ecosystem/copilot/delphi/` (manifest, skills, agents with explicit tool lists) from `mcp_hosts.rs`; add drift tests. |
-| S3 | Worker naming per the S1 probe; ship Copilot hooks only if the probe shows they are safe and useful. |
-| S4 | Session-brief fallback chain (hook, then instruction text, then `session_brief` tool); `delphi doctor` and `delphi mcp --check copilot`; `delphi connect copilot` aware of the plugin. |
-| S5 | Unit tests for alias resolution plus a live the orchestrator's themed `@<alias>` check. |
+| S2 | RETIRED (2026-12-09, operator: "we can skip it and alter the spec if probes prove your approach", then "go, approved"). The `s148p` probe showed the Claude Code plugin loads in Copilot 1.0.123 through `--plugin-dir`: MCP connects (48 tools), its hooks fire, `delphi:architect` resolves, its skills load. No separate `ecosystem/copilot/` tree is built. |
+| S3 | Copilot hooks file in the export (built). The `delphi:<role>` naming half is retired: the plugin already supplies `delphi:<role>`. |
+| S4 | Already built: `delphi mcp --check copilot` and the `copilot plugin install delphi@delphi` hint exist (`mcp_hosts.rs`). The brief fallback chain stays as is. No new code. |
+| S5 | Covered by the S1 probes (themed alias works); no further slice. |
 
 Each slice is claimed with `delphi forge claim` and carries `Implements-Spec: specs/148-*.md` once this spec is approved on `main`.
 
@@ -100,6 +100,10 @@ Second run, `DELPHI_PROBE_MODE=s148` (1.0.123, six calls, probe hooks in Copilot
 | `color:` field in an agent file | file loads and the worker answers; rendering not observable headless |
 
 Consequences: hooks are viable on 1.0.123, so S3 may ship a Copilot hook file (probe first with a real `delphi mcp --hook` command, not canaries); the instruction-text and `session_brief` fallback stays as a safety net; a `delphi:<role>` worker name is allowed, so naming can match Claude; the `@delphi` alias needs a fix or an instruction-text clause; the plugin manifest layout and `color:` rendering are still open.
+
+### 4.0 Plugin probe (`s148p`, 2026-12-09)
+
+The Claude Code plugin copied to a scratch directory and loaded with `--plugin-dir`: its MCP server connected (48 tools), its hooks fired (session-start 928 bytes, subagent-start, subagent-stop, prompt, session-end), `delphi:architect` answered, and the `delphi` and `delphi-council` skills loaded. Copilot therefore installs the existing plugin as is. Not shown: the session brief in a scratch folder with no workspace, and the plugin's own `.mcp.json` alone (the probe also passed `--additional-mcp-config`).
 
 ### 4.1 Canonical role colours
 

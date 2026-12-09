@@ -47,18 +47,24 @@
     {
       "level": 3,
       "line": 104,
+      "number": "4.0",
+      "title": "Plugin probe (`s148p`, 2026-12-09)"
+    },
+    {
+      "level": 3,
+      "line": 108,
       "number": "4.1",
       "title": "Canonical role colours"
     },
     {
       "level": 2,
-      "line": 110,
+      "line": 114,
       "number": "5",
       "title": "Open questions"
     },
     {
       "level": 2,
-      "line": 118,
+      "line": 122,
       "number": "6",
       "title": "Risks"
     }
@@ -66,7 +72,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/148-copilot-cli-first-class-host.md",
-    "sha256": "1e93c001e7400885ce708f91f30bad6001263c0432944eb16dafe7ce31a43df7"
+    "sha256": "a183b077a667d4e1b2dda5674ec47624ec5332578210ae7dfb15f5d4f9ab4d3b"
   },
   "source_status_at_hash": {
     "line": {
@@ -79,7 +85,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "1e93c001e7400885ce708f91f30bad6001263c0432944eb16dafe7ce31a43df7",
+    "sha256": "a183b077a667d4e1b2dda5674ec47624ec5332578210ae7dfb15f5d4f9ab4d3b",
     "word": "approved"
   },
   "spec": {
@@ -94,10 +100,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1173,
+      "end": 1209,
       "end_line": 21,
       "line": 21,
-      "start": 603
+      "start": 639
     },
     "text": "Copilot CLI is a partial peer of Claude Code today. Spec 110 recorded, on Copilot CLI 1.0.111, that MCP connects (42 tools) and headless `copilot -p` works, but that no Copilot plugin ships in `ecosystem/`, no skills or hooks ship, hook output does not reach the model, role workers are named `delphi-<role>-worker` rather than `delphi:<role>`, and themed the orchestrator's themed `@<alias>` resolution was never live-verified. This spec proposes closing those gaps, each claim backed by a live probe on the current Copilot CLI (1.0.123 at drafting) before it is built."
   }
