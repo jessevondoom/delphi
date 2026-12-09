@@ -1,0 +1,104 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 15,
+      "number": null,
+      "title": "Spec 148: GitHub Copilot CLI as a First-Class Host"
+    },
+    {
+      "level": 2,
+      "line": 19,
+      "number": "1",
+      "title": "Scope & Objectives"
+    },
+    {
+      "level": 3,
+      "line": 32,
+      "number": "1.1",
+      "title": "Non-Goals"
+    },
+    {
+      "level": 2,
+      "line": 39,
+      "number": "2",
+      "title": "Observed state (2026-12-09)"
+    },
+    {
+      "level": 2,
+      "line": 51,
+      "number": "3",
+      "title": "Proposed slices"
+    },
+    {
+      "level": 3,
+      "line": 64,
+      "number": "3.1",
+      "title": "Options considered"
+    },
+    {
+      "level": 2,
+      "line": 74,
+      "number": "4",
+      "title": "Probe results"
+    },
+    {
+      "level": 3,
+      "line": 104,
+      "number": "4.1",
+      "title": "Canonical role colours"
+    },
+    {
+      "level": 2,
+      "line": 110,
+      "number": "5",
+      "title": "Open questions"
+    },
+    {
+      "level": 2,
+      "line": 118,
+      "number": "6",
+      "title": "Risks"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/148-copilot-cli-first-class-host.md",
+    "sha256": "1e93c001e7400885ce708f91f30bad6001263c0432944eb16dafe7ce31a43df7"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 169,
+        "end_line": 6,
+        "line": 6,
+        "start": 153
+      },
+      "text": "status: approved"
+    },
+    "sha256": "1e93c001e7400885ce708f91f30bad6001263c0432944eb16dafe7ce31a43df7",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "hosts-and-mcp",
+    "number": "148",
+    "stem": "148-copilot-cli-first-class-host",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "148: GitHub Copilot CLI as a First-Class Host"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 1173,
+      "end_line": 21,
+      "line": 21,
+      "start": 603
+    },
+    "text": "Copilot CLI is a partial peer of Claude Code today. Spec 110 recorded, on Copilot CLI 1.0.111, that MCP connects (42 tools) and headless `copilot -p` works, but that no Copilot plugin ships in `ecosystem/`, no skills or hooks ship, hook output does not reach the model, role workers are named `delphi-<role>-worker` rather than `delphi:<role>`, and themed the orchestrator's themed `@<alias>` resolution was never live-verified. This spec proposes closing those gaps, each claim backed by a live probe on the current Copilot CLI (1.0.123 at drafting) before it is built."
+  }
+}
