@@ -258,8 +258,8 @@ pub fn random_hex(bytes: usize) -> std::io::Result<String> {
 
 /// Gemini's function-calling validation rejects the whole request, and so the whole span, if any array in any tool's
 /// schema has no `items` key; `items: {}` is accepted and claims nothing about the elements. Claude does not mind either way, so
-/// this is applied only to the server an `agy` span gets (a remote connector's schema is not Delphi's to correct at the source).
-fn with_array_items(schema: &mut Value) {
+/// this is applied only to `agy` spans and `agy` host `tools/list` (`specs/147 AC-6`).
+pub(crate) fn with_array_items(schema: &mut Value) {
     match schema {
         Value::Object(map) => {
             if map.get("type").is_some_and(|t| t == "array" || t.as_array().is_some_and(|a| a.iter().any(|x| x == "array"))) && !map.contains_key("items") {

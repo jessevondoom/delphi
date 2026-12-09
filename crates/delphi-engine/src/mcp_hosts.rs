@@ -12,9 +12,9 @@ pub const AGENT_HOSTS: &[&str] = &["claude-code", "copilot", "codex", "agy"];
 
 const SERVER: &str = "delphi";
 
-/// The client names hosts were OBSERVED to send in `initialize`'s `clientInfo.name` (spec 110 §8.1), and the host each is. A name
-/// not seen in a live check is not guessed: Antigravity and Gemini CLI stay unmapped until one is.
-pub const CLIENT_NAMES: &[(&str, &str)] = &[("claude-code", "claude-code"), ("copilot-cli", "copilot"), ("codex-mcp-client", "codex")];
+/// The client names hosts were OBSERVED to send in `initialize`'s `clientInfo.name` (spec 110 §8.1, spec 147 §9 P1), and the host each is. A name
+/// not seen in a live check is not guessed: Gemini CLI stays unmapped until one is.
+pub const CLIENT_NAMES: &[(&str, &str)] = &[("claude-code", "claude-code"), ("copilot-cli", "copilot"), ("codex-mcp-client", "codex"), ("antigravity-client", "agy")];
 
 /// The host ID of [`HOSTS`] a client names itself as (spec 106 §3 item 5), from [`CLIENT_NAMES`], or `None` for a client Delphi
 /// cannot place. Matched whole, ignoring case and surrounding space.
@@ -823,6 +823,8 @@ pub type AdapterMap = Vec<(&'static str, Option<&'static str>)>;
 ///   Copilot gives a model a tool set that can depend on the model; this is the set observed.
 /// - Codex CLI 0.169.0: no read, search or fetch tool (files are read and searched through `exec_command`), `apply_patch`, and
 ///   `spawn_agent` to delegate; it listed no web search or fetch tool.
+/// - Antigravity CLI 1.5.27 (`specs/147` §9 P4): `read_file`, `search_web`, `edit_file`, `run_command`, `invoke_subagent`;
+///   no dedicated `search_code` or `fetch` built-in tool.
 pub fn adapter(host: &str) -> Option<(u32, AdapterMap)> {
     match host {
         "claude-code" => Some((ADAPTER_VERSION, claude_code_adapter())),
@@ -830,6 +832,10 @@ pub fn adapter(host: &str) -> Option<(u32, AdapterMap)> {
         "codex" => Some((
             1,
             vec![("read", Some("exec_command")), ("search_code", Some("exec_command")), ("search_web", None), ("fetch", None), ("edit", Some("apply_patch")), ("shell", Some("exec_command")), ("delegate", Some("spawn_agent"))],
+        )),
+        "agy" => Some((
+            1,
+            vec![("read", Some("read_file")), ("search_code", None), ("search_web", Some("search_web")), ("fetch", None), ("edit", Some("edit_file")), ("shell", Some("run_command")), ("delegate", Some("invoke_subagent"))],
         )),
         _ => None,
     }
@@ -1408,7 +1414,8 @@ mod tests {
     fn the_scouts_and_the_investigators_worker_files_list_the_hosts_own_search_and_fetch_tools_from_the_table() {
         assert_eq!(host_search_tools("claude-code"), (Some("WebSearch"), Some("WebFetch")));
         assert_eq!(host_search_tools("copilot"), (None, Some("web_fetch")), "Copilot CLI listed a fetch tool and no search tool");
-        for none_listed in ["codex", "agy", "gemini", "no-such-host", ""] {
+        assert_eq!(host_search_tools("agy"), (Some("search_web"), None), "Antigravity CLI listed a search tool and no fetch tool");
+        for none_listed in ["codex", "gemini", "no-such-host", ""] {
             assert_eq!(host_search_tools(none_listed), (None, None), "{none_listed}: a host absent from the table has none");
         }
         // The table is the adapters' own rows, so the two cannot disagree.
@@ -1419,7 +1426,8 @@ mod tests {
         for (role, inherits) in WORKER_ROLES {
             let research = matches!(*role, "scout" | "investigator");
             assert_eq!(worker_host_tools("claude-code", role), if research { vec!["WebSearch", "WebFetch"] } else { Vec::new() }, "{role}");
-            assert!(worker_host_tools("codex", role).is_empty() && worker_host_tools("agy", role).is_empty(), "{role}");
+            assert!(worker_host_tools("codex", role).is_empty(), "{role}");
+            assert_eq!(worker_host_tools("agy", role), if research { vec!["search_web"] } else { Vec::new() }, "{role}");
             let (_, t) = worker_file("claude-code", role, &none()).unwrap();
             let listed = |name: &str| t.lines().find_map(|l| l.strip_prefix("tools: ")).is_some_and(|l| l.split(", ").any(|x| x == name));
             // Spec 126 §3 and §14: the scout's worker is a denylist worker now, with no tools line, so it lists no tool by name; the
@@ -1726,7 +1734,7 @@ mod tests {
     fn each_live_checked_host_has_an_adapter_and_the_others_have_none() {
         assert_eq!(adapter_json("claude-code").unwrap(), claude_code_adapter_json());
         assert_eq!(adapter_hash(&claude_code_adapter_json()), "2817033d91b71f91", "the hash spec 110 §8.1 recorded for Claude Code");
-        for h in ["claude-code", "copilot", "codex"] {
+        for h in ["claude-code", "copilot", "codex", "agy"] {
             let j: serde_json::Value = serde_json::from_str(&adapter_json(h).unwrap()).unwrap();
             assert_eq!(j["host"].as_str(), Some(h));
             assert_eq!(j["capabilities"].as_object().unwrap().len(), CAPABILITIES.len(), "{h}");
@@ -1734,10 +1742,32 @@ mod tests {
         }
         assert_eq!(adapter("copilot").unwrap().1.iter().find(|(c, _)| *c == "search_web").unwrap().1, None, "Copilot listed no web search tool");
         assert_eq!(adapter("codex").unwrap().1.iter().find(|(c, _)| *c == "delegate").unwrap().1, Some("spawn_agent"));
-        assert!(adapter("agy").is_none() && adapter("gemini").is_none() && adapter_json("gemini").is_none());
+        assert!(adapter("gemini").is_none() && adapter_json("gemini").is_none());
         assert!(HOSTS.contains(&"gemini") && HOSTS.contains(&"agy"), "Gemini CLI and Antigravity are two hosts");
         assert!(workers_verified("claude-code") && workers_verified("copilot") && !workers_verified("codex") && !workers_verified("gemini"));
         assert!(config_snippet("gemini").unwrap().contains("Gemini CLI") && !config_snippet("agy").unwrap().contains("Gemini"));
+    }
+
+    /// `specs/147 AC-4`: `antigravity-client` maps to `"agy"` and `adapter("agy")` v1 exposes the live-probed host tools.
+    #[test]
+    fn agy_client_name_and_adapter_v1() {
+        assert_eq!(host_of_client("antigravity-client"), Some("agy"));
+        assert_eq!(host_of_client(" Antigravity-Client "), Some("agy"));
+        let (v, caps) = adapter("agy").expect("agy adapter");
+        assert_eq!(v, 1);
+        assert_eq!(
+            caps,
+            vec![
+                ("read", Some("read_file")),
+                ("search_code", None),
+                ("search_web", Some("search_web")),
+                ("fetch", None),
+                ("edit", Some("edit_file")),
+                ("shell", Some("run_command")),
+                ("delegate", Some("invoke_subagent")),
+            ]
+        );
+        assert_eq!(host_search_tools("agy"), (Some("search_web"), None));
     }
 
     // Spec 110 X3: role files in each host's own terms. A read-only Copilot file names Copilot's read and search tools and Delphi's
