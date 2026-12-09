@@ -3499,6 +3499,7 @@ impl EngineService {
                 svc.topics_tick().await;
                 svc.summaries_tick().await;
                 svc.forge_probe_tick().await;
+                svc.quota_tick();
                 svc.merge_ledger_tick().await;
                 svc.health_tick().await;
                 let _ = svc.retrieval_tick().await;
@@ -3506,6 +3507,33 @@ impl EngineService {
                 svc.consolidate_tick().await;
                 svc.notices_tick().await;
             }
+        });
+    }
+
+    /// `specs/149` §4.6: refresh the quota cache. At most once per `MAX_AGE_SECS` a carrier is due, only for carriers with an allowed
+    /// endpoint, on a blocking thread so no tick waits on a CLI or the network. Reads no model.
+    fn quota_tick(self: &Arc<Self>) {
+        use std::sync::atomic::{AtomicBool, AtomicI64, Ordering::SeqCst};
+        static CHECKED: AtomicI64 = AtomicI64::new(0);
+        static RUNNING: AtomicBool = AtomicBool::new(false);
+        let now = (self.engine.clock_unix)();
+        if now - CHECKED.load(SeqCst) < 60 {
+            return;
+        }
+        CHECKED.store(now, SeqCst);
+        let wants = crate::quota::wants_of(&self.engine.cfg.get());
+        if !(wants.agy || wants.codex || wants.copilot_gh || wants.claude_oauth) || RUNNING.swap(true, SeqCst) {
+            return;
+        }
+        let dir = self.engine.ws.dir.join("local");
+        tokio::task::spawn_blocking(move || {
+            let mut cache = crate::quota::Cache::load(&dir);
+            let claude = || crate::quota::read_claude(&crate::quota::claude_token, &|t| crate::quota::fetch_claude_usage(t, Duration::from_secs(10)));
+            let codex = || crate::quota::read_codex("codex", Duration::from_secs(8));
+            if !crate::quota::refresh(&mut cache, wants, now, crate::quota::MAX_AGE_SECS, false, &crate::quota::run_cli, &claude, &codex).is_empty() {
+                let _ = cache.save(&dir);
+            }
+            RUNNING.store(false, SeqCst);
         });
     }
 

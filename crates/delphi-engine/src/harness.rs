@@ -242,6 +242,8 @@ pub enum Event {
     /// Share of the subscription's window used, 0 to 1.
     /// `status` is `allowed`, `allowed_warning` or `rejected` (empty when the CLI does not say); `resets_at` is Unix seconds or milliseconds, as the CLI sent it.
     RateLimit { utilization: f64, window: String, status: String, resets_at: Option<i64> },
+    /// The whole `rate_limit_event` when it carries `unifiedWindows` (`specs/149` §4.3): the free Claude meter, recorded in the quota cache.
+    RateWindows(Value),
     /// The answer to Delphi's own `mcp_status` request: `(server, status)`. Only the connector wait asks.
     McpStatus(Vec<(String, String)>),
     /// `subtype` is the CLI's own ending (`success`, `error_max_turns`, `error_max_budget_usd`, ...); `structured` is the
@@ -310,6 +312,9 @@ pub fn parse_line(line: &str) -> Vec<Event> {
             if i["utilization"].is_number() || !status.is_empty() {
                 let resets_at = ["resetsAt", "resets_at"].iter().find_map(|k| i[*k].as_i64().or_else(|| i[*k].as_f64().map(|f| f as i64)));
                 out.push(Event::RateLimit { utilization: i["utilization"].as_f64().unwrap_or(0.0), window: i["rateLimitType"].as_str().unwrap_or("").into(), status: status.into(), resets_at });
+            }
+            if i["unifiedWindows"].is_object() {
+                out.push(Event::RateWindows(m.clone()));
             }
         }
         Some("control_request") if m["request"]["subtype"] == "can_use_tool" => {
@@ -1861,10 +1866,9 @@ pub(crate) mod tests {
         assert!(matches!(&res[0], Event::Result { text, is_error: false, total_cost_usd, .. } if text == "done" && *total_cost_usd == 0.02));
         // `claude` 2.1.310 with the session limit reached (a captured sample, `tests/fixtures/quota/`): the event has no
         // top-level `utilization`, only `status` and the reset time, and the result is an error with a 429.
-        assert_eq!(
-            parse_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1792864800,"rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":1,"resetsAt":1792864800,"status":"rejected","surpassedThreshold":1},"seven_day":{"utilization":0.62,"resetsAt":1793365200,"status":"allowed"}}},"uuid":"u","session_id":"s"}"#),
-            vec![Event::RateLimit { utilization: 0.0, window: "five_hour".into(), status: "rejected".into(), resets_at: Some(1_792_864_800) }]
-        );
+        let evs = parse_line(r#"{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1792864800,"rateLimitType":"five_hour","overageStatus":"rejected","overageDisabledReason":"org_level_disabled","isUsingOverage":false,"unifiedWindows":{"five_hour":{"utilization":1,"resetsAt":1792864800,"status":"rejected","surpassedThreshold":1},"seven_day":{"utilization":0.62,"resetsAt":1793365200,"status":"allowed"}}},"uuid":"u","session_id":"s"}"#);
+        assert_eq!(evs[0], Event::RateLimit { utilization: 0.0, window: "five_hour".into(), status: "rejected".into(), resets_at: Some(1_792_864_800) });
+        assert!(matches!(&evs[1], Event::RateWindows(v) if v["rate_limit_info"]["unifiedWindows"]["seven_day"]["utilization"] == 0.62) && evs.len() == 2);
         let res = parse_line(r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"You've hit your session limit · resets 2pm (America/New_York)","stop_reason":"stop_sequence","total_cost_usd":0,"usage":{"input_tokens":0,"output_tokens":0},"duration_ms":268}"#);
         assert!(matches!(&res[0], Event::Result { text, is_error: true, .. } if text.starts_with("You've hit your session limit")), "{:?}", res);
         // `agy` with the quota used up: the reason is in `error`, not `response` (a captured sample).

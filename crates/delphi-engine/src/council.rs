@@ -1551,11 +1551,14 @@ impl Engine {
         let is_copilot = |e: &delphi_adapter::config::Endpoint| e.path == delphi_adapter::config::AccessPath::Harness && e.harness.as_deref() == Some("copilot");
         // Each Copilot model's multiplier and cost class (`specs/132` §5.3): shown in the plan, never a reason to choose.
         let fresh = if usable.iter().any(|e| is_copilot(e)) { self.copilot_fresh_catalog() } else { None };
+        // `specs/149`: what each carrier's cached meter says, shown beside the seat; the plan chooses nothing on it.
+        let cache = crate::quota::Cache::load(&self.ws.dir.join("local"));
+        let now = (self.clock_unix)();
         let options = usable
             .into_iter()
             .map(|e| {
                 let cost = if is_copilot(e) { ["fast", "workhorse", "frontier"].into_iter().filter_map(|t| cfg.resolve_model(e, t).map(|m| (t.to_string(), crate::model_catalog::model_cost(fresh.as_ref(), &m)))).collect() } else { Default::default() };
-                crate::carrier_plan::CarrierOpt { endpoint: e.id.clone(), family: e.family.clone(), kind: crate::carrier_plan::kind_of(e.path == delphi_adapter::config::AccessPath::Harness, e.harness.as_deref()), cost }
+                crate::carrier_plan::CarrierOpt { endpoint: e.id.clone(), family: e.family.clone(), kind: crate::carrier_plan::kind_of(e.path == delphi_adapter::config::AccessPath::Harness, e.harness.as_deref()), cost, headroom: crate::quota::carrier_of(e).and_then(|c| crate::quota::headroom_line(&cache, c, now, crate::quota::MAX_AGE_SECS)) }
             })
             .collect();
         let seat_tiers = ["red-team", "strategist"].into_iter().map(|r| (r.to_string(), self.role_default_tier(r))).collect();

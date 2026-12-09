@@ -1290,6 +1290,7 @@ impl Engine {
                         exhaustion.get_or_insert(x);
                     }
                 }
+                Event::RateWindows(ref ev) => crate::quota::record_stream(&self.ws.dir.join("local"), ev),
                 Event::Text(t) => {
                     // With token streaming on, the deltas already showed this text.
                     if !streamed {
