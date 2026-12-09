@@ -326,6 +326,8 @@ pub fn collect(r: &dyn Runner, user_home: &Path, now: i64, with_ask: bool) -> Sn
 pub struct Meters<'a> {
     pub codex: &'a dyn Fn() -> Option<serde_json::Value>,
     pub copilot_gh: bool,
+    /// The workspace's quota cache (`specs/149`), when one is resolved: Claude's meter is read from it, never asked for here.
+    pub cache: Option<&'a delphi_engine::quota::Cache>,
 }
 
 /// Whether a workspace config opts in to reading Copilot's pool through `gh`.
@@ -342,6 +344,22 @@ pub fn read_meters(r: &dyn Runner, s: &mut Snapshot, m: &Meters, now: i64) {
                 c.meter = match (m.codex)().and_then(|v| quota::codex_reading(&v)) {
                     Some(q) => quota::describe(&q, now),
                     None => "no rate-limit answer (signed out, or none in time): unknown".into(),
+                }
+            }
+            "agy" => {
+                let run = |p: &str, a: &[&str]| match r.run(p, a, PROBE_LIMIT) {
+                    Ran::Done { code, out, .. } => Some((code, out)),
+                    _ => None,
+                };
+                c.meter = match quota::read_agy(&run) {
+                    Some(q) => quota::describe_meter(&q, now),
+                    None => "`agy usage` gave no usable answer: unknown".into(),
+                }
+            }
+            "claude" => {
+                c.meter = match m.cache.and_then(|k| k.get("claude", now)) {
+                    Some((q, age)) => format!("{} (read {} ago)", quota::describe_meter(q, now), delphi_engine::pool::fmt_secs(age)),
+                    None => "no reading: `[harness.claude] quota_source = \"oauth\"` turns on the account read, and a Claude run records its own; `delphi quota` shows it".into(),
                 }
             }
             "copilot" if !m.copilot_gh => c.meter = "not read: `[harness.copilot] quota_source = \"gh\"` turns on the account's pool read; Delphi counts its own spans (`harness.cost`) either way".into(),
@@ -463,7 +481,7 @@ pub fn refresh_in_background(exe: &Path, home: &Path) -> bool {
 }
 
 /// `delphi capabilities [--refresh] [--ask] [--json] [--quiet]`. `copilot_gh`: the workspace's config opts in to the Copilot pool read.
-pub fn cli(args: &[String], home: &Path, copilot_gh: bool) -> i32 {
+pub fn cli(args: &[String], home: &Path, copilot_gh: bool, ws_dir: Option<&Path>) -> i32 {
     let has = |n: &str| args.iter().any(|a| a == n);
     let user = PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()));
     let existing = load(home);
@@ -472,7 +490,8 @@ pub fn cli(args: &[String], home: &Path, copilot_gh: bool) -> i32 {
         _ => {
             let mut s = collect(&RealRunner, &user, now_unix(), has("--ask"));
             let codex = || delphi_engine::quota::read_codex("codex", Duration::from_secs(8));
-            read_meters(&RealRunner, &mut s, &Meters { codex: &codex, copilot_gh }, now_unix());
+            let cache = ws_dir.map(|d| delphi_engine::quota::Cache::load(&d.join("local")));
+            read_meters(&RealRunner, &mut s, &Meters { codex: &codex, copilot_gh, cache: cache.as_ref() }, now_unix());
             let scanned = project_dirs(args, home).iter().map(|d| scan_project(d)).collect();
             s.projects = merge_projects(scanned, existing.as_ref());
             if let Err(e) = save(home, &s) {
@@ -545,10 +564,10 @@ mod tests {
         let codex_answer = || serde_json::from_str(r#"{"rateLimits":{"primary":{"usedPercent":25,"windowDurationMins":10080,"resetsAt":5000},"planType":"plus"}}"#).ok();
         let meter = |s: &Snapshot, cli: &str| s.clis.iter().find(|c| c.cli == cli).unwrap().meter.clone();
         let mut s = collect(&f, home.path(), 1, false);
-        read_meters(&f, &mut s, &Meters { codex: &codex_answer, copilot_gh: false }, 1000);
+        read_meters(&f, &mut s, &Meters { codex: &codex_answer, copilot_gh: false, cache: None }, 1000);
         assert!(meter(&s, "codex").contains("25%") && meter(&s, "codex").contains("plus plan"), "{}", meter(&s, "codex"));
         assert!(meter(&s, "copilot").starts_with("not read") && meter(&s, "copilot").contains("quota_source"), "{}", meter(&s, "copilot"));
-        read_meters(&f, &mut s, &Meters { codex: &|| None, copilot_gh: true }, 1000);
+        read_meters(&f, &mut s, &Meters { codex: &|| None, copilot_gh: true, cache: None }, 1000);
         assert!(meter(&s, "codex").contains("unknown"));
         assert!(meter(&s, "copilot").contains("business plan") && meter(&s, "copilot").contains("lags"), "{}", meter(&s, "copilot"));
         assert!(meter(&s, "claude").is_empty(), "a carrier that is not installed is not asked");

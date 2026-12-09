@@ -190,7 +190,7 @@ pub fn read_copilot_via_gh(run: &dyn Fn(&str, &[&str]) -> CliOutput) -> Option<V
 // ---- `specs/149` §3: one meter shape for every carrier ----
 
 /// One window of a vendor's meter: a share used (unknown when the vendor gives none) and when it resets.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Window {
     /// `session`, `five_hour`, `weekly`, `monthly` or `pool`.
     pub name: String,
@@ -205,7 +205,7 @@ pub struct Window {
 }
 
 /// What a carrier's meter says: its windows, and whether going past them is billed.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Meter {
     pub carrier: String,
     /// The vendor's own plan label, shown and never branched on.
@@ -397,6 +397,161 @@ pub fn fetch_claude_usage(token: &str, timeout: Duration) -> UsageFetch {
         429 => UsageFetch::RateLimited(resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok())),
         _ => UsageFetch::Failed,
     }
+}
+
+// ---- `specs/149` §4.5-4.6: the cache and its refresh ----
+
+/// The default `[quota] max_age_secs`: a meter older than this is stale.
+pub const MAX_AGE_SECS: i64 = 600;
+/// How long a Claude read rests after a 429 that sent no `Retry-After`.
+const BACKOFF_SECS: i64 = 600;
+
+/// One carrier's last meter and when it was read. Derived data: no credential, account id or email is ever put in it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Cached {
+    pub meter: Meter,
+    pub read_at: i64,
+}
+
+/// `local/quota.json`: per carrier (`agy`, `claude`, `codex`, `copilot`) the last meter, and for Claude when it may be asked again.
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
+pub struct Cache {
+    #[serde(default)]
+    pub meters: std::collections::BTreeMap<String, Cached>,
+    #[serde(default)]
+    pub backoff_until: std::collections::BTreeMap<String, i64>,
+}
+
+/// What a refresh may read: the carriers with a configured endpoint, and the two operator opt-ins.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Wants {
+    pub agy: bool,
+    pub codex: bool,
+    pub copilot_gh: bool,
+    pub claude_oauth: bool,
+}
+
+/// The carrier an endpoint rides, as the cache names it: a harness endpoint's harness (`claude` when unset); `None` for an API endpoint.
+pub fn carrier_of(e: &delphi_adapter::config::Endpoint) -> Option<&str> {
+    (e.path == delphi_adapter::config::AccessPath::Harness).then(|| e.harness.as_deref().unwrap_or("claude"))
+}
+
+/// What to read for a configuration: the carriers with an allowed endpoint, and the two operator opt-ins.
+pub fn wants_of(cfg: &delphi_adapter::config::Config) -> Wants {
+    let has = |c: &str| cfg.endpoints.iter().any(|e| cfg.is_allowed(&e.id) && carrier_of(e) == Some(c));
+    let opt = |c: &str, v: &str| cfg.harness.get(c).and_then(|h| h.quota_source.as_deref()) == Some(v);
+    Wants { agy: has("agy"), codex: has("codex"), copilot_gh: has("copilot") && opt("copilot", "gh"), claude_oauth: has("claude") && opt("claude", "oauth") }
+}
+
+pub fn cache_path(local_dir: &std::path::Path) -> std::path::PathBuf {
+    local_dir.join("quota.json")
+}
+
+impl Cache {
+    pub fn load(local_dir: &std::path::Path) -> Cache {
+        std::fs::read_to_string(cache_path(local_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, local_dir: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(local_dir)?;
+        let path = cache_path(local_dir);
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, serde_json::to_string_pretty(self).unwrap_or_default())?;
+        std::fs::rename(tmp, path)
+    }
+
+    /// The meter, with its age in seconds, when one is cached.
+    pub fn get(&self, carrier: &str, now: i64) -> Option<(&Meter, i64)> {
+        self.meters.get(carrier).map(|c| (&c.meter, (now - c.read_at).max(0)))
+    }
+
+    /// A meter young enough for routing to use; a stale one is shown with its age and never used.
+    pub fn fresh(&self, carrier: &str, now: i64, max_age: i64) -> Option<&Meter> {
+        self.get(carrier, now).filter(|(_, age)| *age <= max_age).map(|(m, _)| m)
+    }
+
+    /// Whether `carrier` is due: wanted, not resting after a 429, and either unread or older than `max_age`.
+    fn due(&self, carrier: &str, now: i64, max_age: i64) -> bool {
+        self.backoff_until.get(carrier).is_none_or(|t| *t <= now) && self.get(carrier, now).is_none_or(|(_, age)| age >= max_age)
+    }
+
+    fn put(&mut self, carrier: &str, meter: Meter, now: i64) {
+        self.meters.insert(carrier.into(), Cached { meter, read_at: now });
+    }
+
+    /// Record a Claude stream `rate_limit_event` (`specs/149` §4.3) unless a fresher account-endpoint read is held.
+    pub fn record_claude_stream(&mut self, ev: &Value, now: i64) {
+        let Some(m) = claude_stream_meter(ev) else { return };
+        let keep = self.get("claude", now).is_some_and(|(held, age)| held.source != "last run" && age < MAX_AGE_SECS);
+        if !keep {
+            self.put("claude", m, now);
+        }
+    }
+}
+
+/// Read what is due (all of it when `force`) and update the cache in memory. The readers are the ones `delphi doctor` uses; none calls
+/// a model. Returns the carriers read.
+#[allow(clippy::too_many_arguments)]
+pub fn refresh(cache: &mut Cache, wants: Wants, now: i64, max_age: i64, force: bool, run: &dyn Fn(&str, &[&str]) -> CliOutput, claude: &dyn Fn() -> ClaudeRead, codex: &dyn Fn() -> Option<Value>) -> Vec<&'static str> {
+    let due = |c: &Cache, k: &str| force && c.backoff_until.get(k).is_none_or(|t| *t <= now) || c.due(k, now, max_age);
+    let mut read = Vec::new();
+    if wants.agy && due(cache, "agy") {
+        if let Some(m) = read_agy(run) {
+            cache.put("agy", m, now);
+            read.push("agy");
+        }
+    }
+    if wants.codex && due(cache, "codex") {
+        if let Some(r) = codex().and_then(|v| codex_reading(&v)) {
+            cache.put("codex", Meter::from_reading("codex", &r, "account endpoint"), now);
+            read.push("codex");
+        }
+    }
+    if wants.copilot_gh && due(cache, "copilot") {
+        if let Some(r) = read_copilot_via_gh(run).and_then(|v| copilot_reading(&v)) {
+            cache.put("copilot", Meter::from_reading("copilot", &r, "account endpoint"), now);
+            read.push("copilot");
+        }
+    }
+    if wants.claude_oauth && due(cache, "claude") {
+        match claude() {
+            ClaudeRead::Meter(m) => {
+                cache.put("claude", m, now);
+                read.push("claude");
+            }
+            ClaudeRead::RateLimited(s) => {
+                cache.backoff_until.insert("claude".into(), now + s.map_or(BACKOFF_SECS, |s| s as i64));
+            }
+            _ => {}
+        }
+    }
+    read
+}
+
+/// A carrier's headroom for display: the tightest window's share left, and the age of the reading. `about`, never exact.
+pub fn headroom_line(cache: &Cache, carrier: &str, now: i64, max_age: i64) -> Option<String> {
+    let (m, age) = cache.get(carrier, now)?;
+    let stale = if age > max_age { " (stale)" } else { "" };
+    let ago = format!("read {} ago{}", crate::pool::fmt_secs(age), stale);
+    let tightest = m.windows.iter().filter(|w| w.used_fraction.is_some()).max_by(|a, b| a.used_fraction.partial_cmp(&b.used_fraction).unwrap_or(std::cmp::Ordering::Equal));
+    Some(match tightest {
+        Some(w) => format!("about {:.0}% of the {} window left, {}", ((1.0 - w.used_fraction.unwrap_or(0.0)) * 100.0).max(0.0), w.name.replace('_', " "), ago),
+        None => format!("no figure, {}", ago),
+    })
+}
+
+/// Record a stream `rate_limit_event` seen in a span into `<local_dir>/quota.json`. Best effort: a failed write is not an error.
+pub fn record_stream(local_dir: &std::path::Path, ev: &Value) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+    let mut c = Cache::load(local_dir);
+    c.record_claude_stream(ev, now);
+    let _ = c.save(local_dir);
+}
+
+/// `std::process` runner for the readers that run a CLI, with no input and no stderr.
+pub fn run_cli(program: &str, args: &[&str]) -> CliOutput {
+    let out = Command::new(program).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    Some((out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
 #[cfg(test)]
@@ -595,5 +750,55 @@ mod tests {
     fn the_agy_reader_needs_a_clean_exit() {
         assert!(read_agy(&|_: &str, a: &[&str]| { assert_eq!(a, ["usage"]); Some((0, AGY.into())) }).is_some());
         assert!(read_agy(&|_: &str, _: &[&str]| Some((1, AGY.into()))).is_none() && read_agy(&|_: &str, _: &[&str]| None).is_none());
+    }
+    #[test]
+    fn the_cache_round_trips_holds_no_token_and_marks_a_stale_meter() {
+        let dir = tempfile::tempdir().unwrap();
+        let m = claude_oauth_meter(&serde_json::json!({"seven_day": {"utilization": 98.2, "resets_at": "2026-12-11T13:00:00Z"}})).unwrap();
+        let mut c = Cache::default();
+        c.put("claude", m, 1_000);
+        c.save(dir.path()).unwrap();
+        let text = std::fs::read_to_string(cache_path(dir.path())).unwrap();
+        assert!(!text.to_lowercase().contains("token") && !text.contains("Bearer"));
+        let back = Cache::load(dir.path());
+        assert_eq!(back, c);
+        assert!(back.fresh("claude", 1_500, MAX_AGE_SECS).is_some());
+        assert!(back.fresh("claude", 1_700, MAX_AGE_SECS).is_none(), "older than max_age is stale and not used");
+        assert!(headroom_line(&back, "claude", 1_700, MAX_AGE_SECS).unwrap().contains("(stale)"));
+        assert!(headroom_line(&back, "claude", 1_500, MAX_AGE_SECS).unwrap().starts_with("about 2% of the weekly window left"));
+        assert!(Cache::load(&dir.path().join("none")).meters.is_empty(), "a missing or damaged file reads as empty");
+    }
+
+    #[test]
+    fn a_refresh_reads_only_what_is_wanted_and_due_and_rests_after_a_429() {
+        let agy_text = "Gemini Models\tWeekly\t32%\t2026-12-11T00:00:00Z\n";
+        let run = |p: &str, _: &[&str]| if p == "agy" { Some((0, agy_text.to_string())) } else { None };
+        let calls = std::cell::Cell::new(0);
+        let limited = || {
+            calls.set(calls.get() + 1);
+            ClaudeRead::RateLimited(Some(120))
+        };
+        let codex = || None;
+        let mut c = Cache::default();
+        let w = Wants { agy: true, claude_oauth: true, ..Default::default() };
+        assert_eq!(refresh(&mut c, w, 1_000, 600, false, &run, &limited, &codex), vec!["agy"]);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(c.backoff_until["claude"], 1_120);
+        // fresh agy is not read again; Claude is resting even when forced
+        assert!(refresh(&mut c, w, 1_060, 600, true, &run, &limited, &codex).len() == 1 && calls.get() == 1);
+        assert!(!refresh(&mut c, Wants::default(), 9_000, 600, true, &run, &limited, &codex).contains(&"agy"), "an unwanted carrier is never read");
+    }
+
+    #[test]
+    fn a_stream_event_fills_claude_only_when_no_fresher_account_read_is_held() {
+        let ev = serde_json::json!({"type": "rate_limit_event", "rate_limit_info": {"unifiedWindows": {"seven_day": {"utilization": 0.5, "resetsAt": 1_795_000_000, "status": "allowed"}}}});
+        let mut c = Cache::default();
+        c.record_claude_stream(&ev, 1_000);
+        let from_run = c.meters.get("claude").map(|x| x.meter.source.clone());
+        assert_eq!(from_run.as_deref(), Some("last run"));
+        let acct = claude_oauth_meter(&serde_json::json!({"seven_day": {"utilization": 98.2}})).unwrap();
+        c.put("claude", acct, 1_100);
+        c.record_claude_stream(&ev, 1_200);
+        assert_eq!(c.meters["claude"].meter.source, "account endpoint (unofficial)");
     }
 }

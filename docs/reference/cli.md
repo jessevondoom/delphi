@@ -734,8 +734,8 @@ listed is kept as gone.
 Asks each CLI's own list commands and reads the skill directories; saves <home>/capabilities.json.
 Setup and update refresh it in the background. --ask also asks the claude and agy models what they can
 use; that answer is shown apart and is not verified. Calls no model otherwise.
-A refresh reads Codex's rate-limit meter and, when the workspace sets [harness.copilot]
-quota_source = "gh", Copilot's pool; neither calls a model, and nothing decides on them.
+A refresh reads Codex's rate-limit meter, agy's usage and, when the workspace sets [harness.copilot]
+quota_source = "gh", Copilot's pool; none calls a model (see `delphi quota`), and nothing decides on them.
 
 ### `delphi logs`
 
@@ -797,6 +797,19 @@ Pack a redacted slice of the log for sharing.
 
 Writes one .tar.gz (mode 0600, never over an existing file): the log slice, the `delphi doctor` report, version and OS, the config's key paths with values
 redacted, and the last events of the mission (types and short status fields only; no prompts, outputs or file contents). Prints what it included. Read-only and offline.
+
+### `delphi quota`
+
+What each model CLI's own usage meter says (no model call).
+
+```
+  delphi quota [--refresh] [--json] [--workspace <name>] [--home <dir>]
+```
+
+Reads <workspace>/local/quota.json: each carrier's windows, when they reset, and the reading's age.
+--refresh reads the meters now: agy usage, Codex's rate limits and, only when set, Copilot's pool
+([harness.copilot] quota_source = "gh") and Claude's unofficial account endpoint (quota_source = "oauth").
+The daemon refreshes them every ten minutes; a Claude run also records its own. Nothing decides on them.
 
 ### `delphi doctor`
 

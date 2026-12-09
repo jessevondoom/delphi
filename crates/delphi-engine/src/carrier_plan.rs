@@ -35,6 +35,9 @@ pub struct CarrierOpt {
     pub kind: &'static str,
     /// Tier to the model's cost, for a carrier that meters by model (Copilot); empty otherwise. Display and cost input only.
     pub cost: BTreeMap<String, ModelCost>,
+    /// What the carrier's quota meter says (`specs/149`): `about 12% of the weekly window left, read 3m ago`. Display only; `None` when
+    /// no meter is cached.
+    pub headroom: Option<String>,
 }
 
 /// What `council_frame` knows about the machine. `known: false` means the daemon could not be asked.
@@ -169,6 +172,7 @@ pub fn plan(question: &str, stakes: &str, pointers: &[String], host_family: Opti
             "ceiling_tokens": env.ceiling_per_seat,
             "model": cost.map(|c| json!(c.model)).unwrap_or(Value::Null),
             "cost": cost.map(|c| json!({"multiplier": c.multiplier, "class": c.class, "use": "display and cost input only"})).unwrap_or(Value::Null),
+            "headroom": c.headroom.as_ref().map(|h| json!({"reading": h, "use": "display only; nothing is chosen on it unless [quota] routing is set"})).unwrap_or(Value::Null),
             "council_open": {"role": role, "family": c.family, "tools": if tools { "readonly" } else { "none" }},
         }));
     }
@@ -215,7 +219,7 @@ mod tests {
     use super::*;
 
     fn opt(endpoint: &str, family: &str, kind: &'static str) -> CarrierOpt {
-        CarrierOpt { endpoint: endpoint.into(), family: family.into(), kind, cost: BTreeMap::new() }
+        CarrierOpt { endpoint: endpoint.into(), family: family.into(), kind, cost: BTreeMap::new(), headroom: None }
     }
     fn env(options: Vec<CarrierOpt>) -> CarrierEnv {
         CarrierEnv { known: true, options, max_seats: 2, max_tokens: 100_000, ceiling_per_seat: 40_000, require_families: None, seat_tiers: BTreeMap::new() }
