@@ -726,7 +726,7 @@ fn check_host_plugin(home: &Path, ws: &Workspace, r: &mut Report) {
     // Spec 074 §10.1: the plugin launches `~/.local/bin/delphi`; an installed plugin that cannot is a warning, with the cure.
     let launch = crate::launchable_now(Path::new(&h));
     let mut checks = Vec::new();
-    for host in ["claude-code", "copilot", "codex"] {
+    for host in ["claude-code", "copilot", "codex", "agy"] {
         let Ok(c) = delphi_engine::mcp_check::check_host(host, Path::new(&h), env!("CARGO_PKG_VERSION")) else { continue };
         let or = crate::connect_cmd::update_pointer(host, c.state).map(|p| format!(", or `{p}`")).unwrap_or_default();
         let msg = format!("{}: {}. Launchable: {}{}{or}", c.state.name(), c.detail, launch.line(), c.fix.as_ref().map(|f| format!(". Fix: `{f}`")).unwrap_or_default());
@@ -745,6 +745,15 @@ fn check_host_plugin(home: &Path, ws: &Workspace, r: &mut Report) {
             r.push(Level::Ok, "15 host-plugin", "claude-code adapter", detail);
         } else {
             r.warn("15 host-plugin", "claude-code adapter", format!("{detail}. Fix: `claude plugin update delphi@delphi`"));
+        }
+    }
+    if let Some(agy_adapter) = delphi_engine::mcp_hosts::adapter_json("agy") {
+        if let Some((same, detail)) = delphi_engine::mcp_check::check_agy_adapter(Path::new(&h), &agy_adapter) {
+            if same {
+                r.push(Level::Ok, "15 host-plugin", "agy adapter", detail);
+            } else {
+                r.warn("15 host-plugin", "agy adapter", format!("{detail}. Fix: `delphi connect agy`"));
+            }
         }
     }
     // Spec 126 §6: the close sources the operator's hosts have, from the capabilities map. Information, never a failure: a missing

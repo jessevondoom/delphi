@@ -276,7 +276,7 @@ pub fn host_plugin_notes(home: &Path, release: &str, launch: &mcp_check::Launcha
     use mcp_check::State;
     let mut out = Vec::new();
     let mut installed = false;
-    for host in ["claude-code", "copilot", "codex"] {
+    for host in ["claude-code", "copilot", "codex", "agy"] {
         let Ok(c) = mcp_check::check_host(host, home, release) else { continue };
         installed |= matches!(c.state, State::Configured | State::Stale | State::Incompatible);
         if c.state != State::Stale {
