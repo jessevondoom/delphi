@@ -198,8 +198,9 @@ pub fn run(home: &Path, ws: &Workspace, opts: &Options) -> Report {
     // 10. Subscription harnesses (specs/009 §7B): installed and signed in, from the CLIs' own status commands.
     check_harnesses(Some(&ws.dir), &cfg, &run_cli, opts.require_providers, &mut r);
     let codex_meter = || delphi_engine::quota::read_codex("codex", std::time::Duration::from_secs(8));
+    let claude_meter = || delphi_engine::quota::read_claude(&delphi_engine::quota::claude_token, &|t| delphi_engine::quota::fetch_claude_usage(t, std::time::Duration::from_secs(10)));
     let now_unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    check_seat_quota(&cfg, &run_cli, &codex_meter, now_unix, &mut r);
+    check_seat_quota(&cfg, &run_cli, &codex_meter, &claude_meter, now_unix, &mut r);
     let copilot_catalog = || delphi_engine::model_catalog::read_live("copilot", std::time::Duration::from_secs(20));
     check_copilot_catalog(Some(&ws.dir), &cfg, &run_cli, &copilot_catalog, now_unix, &mut r);
     check_conformance(&ws.dir, &cfg, &run_cli, now_unix, &mut r);
@@ -1092,11 +1093,12 @@ fn check_copilot_catalog(ws: Option<&Path>, cfg_text: &str, run: &dyn Fn(&str, &
 /// What each subscription seat's own meter says (`specs/051` §6.2): plan, share used, reset time, and whether the limit is reached. Read-only
 /// and never a model call. Codex is read over its app-server on stdio; Copilot only when `[harness.copilot] quota_source = "gh"`. A seat that
 /// reports nothing is shown as unknown, never as empty or as out, and no plan name is acted on.
-fn check_seat_quota(cfg_text: &str, run: &dyn Fn(&str, &[&str]) -> CliRun, codex_read: &dyn Fn() -> Option<serde_json::Value>, now: i64, r: &mut Report) {
+fn check_seat_quota(cfg_text: &str, run: &dyn Fn(&str, &[&str]) -> CliRun, codex_read: &dyn Fn() -> Option<serde_json::Value>, claude_read: &dyn Fn() -> delphi_engine::quota::ClaudeRead, now: i64, r: &mut Report) {
     let Ok(v) = toml::from_str::<toml::Value>(cfg_text) else { return };
     let Some(list) = v.get("endpoints").and_then(|e| e.as_array()) else { return };
     let gh_on = v.get("harness").and_then(|h| h.get("copilot")).and_then(|c| c.get("quota_source")).and_then(|q| q.as_str()) == Some("gh");
-    let (mut codex_done, mut copilot_done) = (false, false);
+    let claude_on = v.get("harness").and_then(|h| h.get("claude")).and_then(|c| c.get("quota_source")).and_then(|q| q.as_str()) == Some("oauth");
+    let (mut codex_done, mut copilot_done, mut claude_done, mut agy_done) = (false, false, false, false);
     for e in list.iter().filter(|e| e.get("path").and_then(|p| p.as_str()) == Some("harness")) {
         let id = e.get("id").and_then(|i| i.as_str()).unwrap_or("?");
         match e.get("harness").and_then(|h| h.as_str()) {
@@ -1114,6 +1116,24 @@ fn check_seat_quota(cfg_text: &str, run: &dyn Fn(&str, &[&str]) -> CliRun, codex
                     }
                 }
             }
+            Some("claude") if !std::mem::replace(&mut claude_done, true) => {
+                use delphi_engine::quota::{describe_meter, ClaudeRead};
+                if !claude_on {
+                    r.push(Level::Skipped, "10 harness", format!("{} quota", id), "claude has no usage command. `[harness.claude] quota_source = \"oauth\"` reads the plan's usage windows with Claude's own login (an unofficial endpoint, one request, no model call); a Claude run also reports them as it ends");
+                } else {
+                    match claude_read() {
+                        ClaudeRead::Meter(m) => r.push(Level::Ok, "10 harness", format!("{} quota", id), format!("claude: {}", describe_meter(&m, now))),
+                        ClaudeRead::NoLogin => r.push(Level::Skipped, "10 harness", format!("{} quota", id), "no Claude login token found: unknown, so the seat stays eligible"),
+                        ClaudeRead::Unauthorized => r.push(Level::Skipped, "10 harness", format!("{} quota", id), "Claude's login was refused by the usage endpoint (expired?): open Claude once to renew it. Unknown, so the seat stays eligible"),
+                        ClaudeRead::RateLimited(s) => r.push(Level::Skipped, "10 harness", format!("{} quota", id), format!("the usage endpoint asked to wait{}: unknown, so the seat stays eligible", s.map(|s| format!(" {}s", s)).unwrap_or_default())),
+                        ClaudeRead::Unreadable => r.push(Level::Skipped, "10 harness", format!("{} quota", id), "the usage endpoint gave no usable answer (it is unofficial and may have changed): unknown, so the seat stays eligible"),
+                    }
+                }
+            }
+            Some("agy") if !std::mem::replace(&mut agy_done, true) => match delphi_engine::quota::read_agy(run) {
+                Some(m) => r.push(Level::Ok, "10 harness", format!("{} quota", id), format!("agy: {}", delphi_engine::quota::describe_meter(&m, now))),
+                None => r.push(Level::Skipped, "10 harness", format!("{} quota", id), "`agy usage` gave no usable answer (not installed, signed out, or a changed format): unknown, so the seat stays eligible"),
+            },
             _ => {}
         }
     }
@@ -2621,7 +2641,7 @@ mod tests {
         };
         let say = |cfg: &str, run: &dyn Fn(&str, &[&str]) -> CliRun, codex: &dyn Fn() -> Option<serde_json::Value>| {
             let mut r = Report::default();
-            check_seat_quota(cfg, run, codex, 1_793_000_000, &mut r);
+            check_seat_quota(cfg, run, codex, &|| delphi_engine::quota::ClaudeRead::NoLogin, 1_793_000_000, &mut r);
             r.findings.iter().map(|f| (f.level, f.message.clone())).collect::<Vec<_>>()
         };
         let out = say(&cfg, &run, &codex);
@@ -2630,6 +2650,31 @@ mod tests {
         assert_eq!(gh_calls.get(), 0);
         let on = say(&format!("{}[harness.copilot]\nquota_source = \"gh\"\n", cfg), &run, &codex);
         assert!(on[1].0 == Level::Ok && on[1].1.contains("business plan") && on[1].1.contains("10% of 100 credits used"), "{:?}", on);
+        // Claude: off unless opted in (the token is never even asked for); on, every outcome is a line and none is an error.
+        let ccfg = format!("{}\n[[endpoints]]\nid = \"claude-sub\"\npath = \"harness\"\nharness = \"claude\"\n", cfg);
+        let asked = std::cell::Cell::new(0);
+        let cl = |o: delphi_engine::quota::ClaudeRead| {
+            asked.set(asked.get() + 1);
+            o
+        };
+        let mut rep = Report::default();
+        check_seat_quota(&ccfg, &run, &codex, &|| cl(delphi_engine::quota::ClaudeRead::NoLogin), 1_793_000_000, &mut rep);
+        assert_eq!(asked.get(), 0, "no opt-in, no read");
+        let mut rep = Report::default();
+        let on_cfg = format!("{}[harness.claude]\nquota_source = \"oauth\"\n", ccfg);
+        check_seat_quota(&on_cfg, &run, &codex, &|| cl(delphi_engine::quota::ClaudeRead::Unauthorized), 1_793_000_000, &mut rep);
+        assert_eq!(asked.get(), 1);
+        assert!(rep.findings.iter().any(|f| f.level == Level::Skipped && f.message.contains("open Claude once")), "{:?}", rep.findings.iter().map(|f| &f.message).collect::<Vec<_>>());
+        let m = delphi_engine::quota::claude_oauth_meter(&serde_json::json!({"seven_day": {"utilization": 98.2, "resets_at": "2026-12-11T13:00:00Z"}})).unwrap();
+        let mut rep = Report::default();
+        check_seat_quota(&on_cfg, &run, &codex, &|| delphi_engine::quota::ClaudeRead::Meter(m.clone()), 1_793_000_000, &mut rep);
+        assert!(rep.findings.iter().any(|f| f.level == Level::Ok && f.message.contains("claude: weekly: 98% used")), "{:?}", rep.findings.iter().map(|f| &f.message).collect::<Vec<_>>());
+        // agy: always read, no credential.
+        let acfg = format!("{}\n[[endpoints]]\nid = \"agy-sub\"\npath = \"harness\"\nharness = \"agy\"\n", cfg);
+        let agy_run = |p: &str, a: &[&str]| -> CliRun { if p == "agy" && a == ["usage"] { Some((0, "Gemini Models\tWeekly Limit Remaining\t32%\t2026-12-13T01:22:10Z\n".into())) } else { run(p, a) } };
+        let mut rep = Report::default();
+        check_seat_quota(&acfg, &agy_run, &codex, &|| delphi_engine::quota::ClaudeRead::NoLogin, 1_793_000_000, &mut rep);
+        assert!(rep.findings.iter().any(|f| f.level == Level::Ok && f.message.contains("agy: weekly (Gemini Models): 68% used")), "{:?}", rep.findings.iter().map(|f| &f.message).collect::<Vec<_>>());
         let silent = say(&cfg, &|_: &str, _: &[&str]| None, &|| None);
         assert!(silent[0].0 == Level::Skipped && silent[0].1.contains("unknown"), "{:?}", silent);
     }

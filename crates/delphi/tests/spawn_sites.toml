@@ -145,7 +145,7 @@ class = "git"
 
 [[site]]
 file = "crates/delphi-engine/src/quota.rs"
-count = 1
+count = 2
 class = "probe"
 
 [[site]]
