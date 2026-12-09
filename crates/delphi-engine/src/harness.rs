@@ -93,6 +93,9 @@ pub struct LaunchProfile {
     /// arguments of [`single_call_args`] (`claude`) or [`copilot_single_call_args`] (`copilot`, slice C) in place of every other
     /// argument, and no API key or other billing switch in the environment. No other CLI is ever started for one.
     pub single_call: bool,
+    /// Copilot L1 (`specs/132` §6.2, C8): the bridge tools the seat is offered, by their own names. Non-empty with `mcp_config` set
+    /// puts the bridge's config on the launch and narrows the CLI to exactly these tools; no native tool is offered.
+    pub copilot_tools: Vec<String>,
 }
 
 /// The CLI's own tools named in `--disallowedTools` of a locked-down launch. `--tools ""` is the guard; this list only repeats it.
@@ -1116,7 +1119,7 @@ fn first_turn(l: &Launch) -> String {
         // `copilot` reads a plain-text prompt from stdin (no `-p`: it would be visible in `ps`). It has no system-prompt flag, and
         // its tools are narrowed by `--available-tools`, so a span with none is told that, truthfully.
         Cli::Copilot => {
-            let no_tools = if l.tools == Tools::None { "Do not call tools. Answer in text only.\n\n" } else { "" };
+            let no_tools = if l.tools == Tools::None && !copilot_l1(l) { "Do not call tools. Answer in text only.\n\n" } else { "" };
             return format!("{}\n\n{}{}\n", l.system_prompt, no_tools, l.user_prompt);
         }
         Cli::Agy => {
@@ -1181,6 +1184,14 @@ pub fn single_call_args(model: &str) -> Vec<String> {
 /// "--available-tools and --excluded-tools instead decide which tools the model can see at all"). An allowlist, so a tool a
 /// later release adds is not offered either.
 pub const COPILOT_SINGLE_NO_TOOLS: &str = "delphi-single-call-no-tools";
+
+/// The native permission kinds a Copilot L1 launch denies whole, as a second wall behind the allowlist (deny wins over every allow).
+pub const COPILOT_L1_DENY_KINDS: [&str; 4] = ["shell", "write", "url", "memory"];
+
+/// Whether this launch is a Copilot L1 seat (`specs/132` §6.2, C8): Delphi's reading tools over the bridge and nothing native.
+pub fn copilot_l1(l: &Launch) -> bool {
+    l.cli == Cli::Copilot && !l.opts.app_server && !l.profile.single_call && l.profile.mcp_config.is_some() && !l.profile.copilot_tools.is_empty()
+}
 
 /// The permission kinds a `--deny-tool` rule without an argument denies whole (`copilot help permissions`: "If the path is
 /// omitted, matches all such ..."; "Deny rules win over every allow"). Behind the empty allowlist, the CLI's own deny-all.
@@ -1300,9 +1311,23 @@ fn args(l: &Launch) -> Vec<String> {
         let mut a = strings(&["--output-format", "json", "--model", l.model.as_str(), "--no-custom-instructions", "--disable-builtin-mcps", "--no-auto-update", "--disable-client-telemetry", "--no-ask-user", "--no-experimental", "--no-bash-env", "--sync-session=off", "--log-dir"]);
         a.push(copilot_scratch(l).join(COPILOT_LOG_DIR).display().to_string());
         a.push("--available-tools".into());
-        match l.tools {
-            Tools::None => a.push(COPILOT_NO_TOOLS.into()),
-            Tools::Standard => a.extend(COPILOT_READ_TOOLS.iter().map(|t| t.to_string())),
+        if let (true, Some(cfg)) = (copilot_l1(l), &l.profile.mcp_config) {
+            // L1 (`specs/132` §6.2): the bridge's own tools only, by their Copilot names. The config goes by path (`@file`): it holds the
+            // bridge's token, which is never put in an argument. Every native write and shell tool is denied as a second wall, and
+            // only the offered tools are pre-approved; anything else is denied by the CLI, and again by the bridge at call time.
+            a.extend(l.profile.copilot_tools.iter().map(|t| format!("{}{}", crate::bridge::COPILOT_TOOL_PREFIX, t)));
+            push_flag(&mut a, "--additional-mcp-config", Some(format!("@{}", cfg.display())));
+            for kind in COPILOT_L1_DENY_KINDS {
+                push_flag(&mut a, "--deny-tool", Some(kind.into()));
+            }
+            for t in &l.profile.copilot_tools {
+                push_flag(&mut a, "--allow-tool", Some(format!("{}({})", crate::bridge::SERVER_NAME, t)));
+            }
+        } else {
+            match l.tools {
+                Tools::None => a.push(COPILOT_NO_TOOLS.into()),
+                Tools::Standard => a.extend(COPILOT_READ_TOOLS.iter().map(|t| t.to_string())),
+            }
         }
         push_flag(&mut a, "--reasoning-effort", o.effort.clone());
         return a;
@@ -2664,6 +2689,34 @@ read never
         assert!(std.contains("--available-tools view grep glob"), "{}", std);
         let t = first_turn(&copilot_launch(Tools::None, Opts::default(), "copilot", std::path::Path::new(".")));
         assert!(t.starts_with("SYS") && t.contains("Answer in text only") && t.trim_end().ends_with("question"));
+    }
+
+    /// `specs/132` AC-13: a Copilot L1 seat is launched with the bridge's config by path, only the reading tools by their Copilot names,
+    /// every native write and shell kind denied, and an allow rule for each offered tool and nothing else.
+    #[test]
+    fn a_copilot_l1_seat_is_launched_with_the_bridge_and_only_its_reading_tools() {
+        let mut l = copilot_launch(Tools::None, Opts::default(), "copilot", std::path::Path::new("/scratch"));
+        l.profile = LaunchProfile { mcp_config: Some("/scratch/mcp.json".into()), copilot_tools: vec!["read_file".into(), "list_dir".into()], ..Default::default() };
+        let a = args(&l);
+        let s = a.join(" ");
+        assert!(s.contains("--additional-mcp-config @/scratch/mcp.json"), "the config goes by path, never inline with its token: {s}");
+        assert!(s.contains("--available-tools delphi-read_file delphi-list_dir --additional-mcp-config"), "{s}");
+        assert!(!s.contains("view") && !s.contains("delphi-no-tools"), "no native tool is offered: {s}");
+        let after = |flag: &str| -> Vec<&str> { a.iter().enumerate().filter(|(i, x)| *x == flag && *i + 1 < a.len()).map(|(i, _)| a[i + 1].as_str()).collect() };
+        assert_eq!(after("--allow-tool"), ["delphi(read_file)", "delphi(list_dir)"]);
+        assert_eq!(after("--deny-tool"), ["shell", "write", "url", "memory"]);
+        for banned in ["--allow-all", "--yolo", "--allow-url", "--autopilot", "--acp", "--add-dir"] {
+            assert!(!a.iter().any(|x| x.starts_with(banned)), "{banned} must never be passed: {s}");
+        }
+        let t = first_turn(&l);
+        assert!(!t.contains("Do not call tools"), "the sentence would be false with the bridge: {t}");
+        // The bridge config alone, with no tool named, is not L1: the launch stays tool-less.
+        l.profile.copilot_tools.clear();
+        assert!(args(&l).join(" ").contains("--available-tools delphi-no-tools") && !args(&l).iter().any(|x| x == "--additional-mcp-config"));
+        // A Builder (ACP) never takes the bridge.
+        l.profile.copilot_tools = vec!["read_file".into()];
+        l.opts.app_server = true;
+        assert!(!args(&l).iter().any(|x| x == "--additional-mcp-config" || x == "--allow-tool"));
     }
 
     #[tokio::test]

@@ -169,7 +169,8 @@ fn row(name: &str, status: Status, note: impl Into<String>, count: Option<u64>) 
 }
 
 /// The tool level a profile declares for a carrier: `agy` and `claude` with Delphi's bridge on are L1; every other carrier is L0
-/// until spec 132 C8 (Copilot L1) or X5 (Codex) is built and probed.
+/// until X5 (Codex) is built and probed. Copilot's L1 launch (spec 132 C8) is built but unprobed: its seats stay untrusted until an operator
+/// probe records a Met L1 row for the installed version, so Copilot still declares L0 here.
 pub fn declared_level(harness: &str, bridge: bool) -> &'static str {
     match harness {
         "agy" | "claude" if bridge => "L1",

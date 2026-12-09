@@ -449,11 +449,14 @@ pub(crate) fn test_receipt(task_id: &str, role: &str, model: &str, family: &str,
 pub const UNVERIFIED_AGAINST_REPO: &str = "unverified-against-repo";
 
 /// True when this receipt's carrier was granted nothing that can read a repository: no built-in, no native tool, no Delphi bridge
-/// tool. A Copilot ACP seat counts as tool-less whatever it reports (`specs/086` §6.4). A receipt that says nothing about tools
+/// tool. A Copilot ACP seat counts as tool-less whatever it reports (`specs/086` §6.4); a Copilot L1 seat is read from its stream. A receipt that says nothing about tools
 /// counts as tool-less too: the label errs towards "unverified".
 pub fn receipt_toolless(p: &Value) -> bool {
     if p["carrier"]["kind"].as_str() == Some("copilot") {
-        return true;
+        // L0 and the ACP seat: tool-less whatever the CLI reports. An L1 seat (Delphi's reading tools over the bridge, `specs/132` §6.2)
+        // can read the repository exactly when the stream itself listed a tool it was offered; one that listed none is unverified.
+        let granted = p["tool_grant"]["bridge"].as_array().is_some_and(|a| !a.is_empty());
+        return !granted || p["carrier"]["tools_offered"].as_array().is_none_or(|a| a.is_empty());
     }
     let g = &p["tool_grant"];
     g["builtin"].as_str().is_none_or(|b| b == "none") && g["native"].as_array().is_none_or(|a| a.is_empty()) && g["bridge"].as_array().is_none_or(|a| a.is_empty())
@@ -840,7 +843,12 @@ mod tests {
             rcpt("a", "api", json!(["read_file"]), "ok"),
             rcpt("a", "api", json!([]), "ok"),
             rcpt("b", "api", json!([]), "ok"),
-            rcpt("c", "copilot", json!(["view"]), "ok"),
+            {
+                // A real ACP seat is granted no bridge tool; it only lists its own.
+                let mut c = rcpt("c", "copilot", json!(["view"]), "ok");
+                c.payload["tool_grant"]["bridge"] = json!([]);
+                c
+            },
             rcpt("d", "api", json!(["read_file"]), "error"),
             rcpt("e", "api", json!([]), "ok"),
         ];
@@ -857,6 +865,11 @@ mod tests {
         // A receipt that says nothing of tools counts as tool-less.
         assert!(receipt_toolless(&json!({"served": {}})));
         assert!(!receipt_toolless(&json!({"tool_grant": {"builtin": "none", "native": ["Read"], "bridge": []}})));
+        // Copilot: tool-less at L0 and under ACP; an L1 seat is read from its stream's own list (`specs/132` §6.2).
+        let cp = |bridge: Value, stream: Value| json!({"carrier": {"kind": "copilot", "tools_offered": stream}, "tool_grant": {"builtin": "none", "native": [], "bridge": bridge}});
+        assert!(receipt_toolless(&cp(json!([]), json!(["view"]))), "no bridge granted: tool-less whatever it reports");
+        assert!(receipt_toolless(&cp(json!(["read_file"]), json!([]))), "the stream listed nothing: unverified");
+        assert!(!receipt_toolless(&cp(json!(["read_file"]), json!(["delphi-read_file"]))));
     }
 
     // specs/091 SR-1: the receipt's tools are what the gate allowed; the carrier's own count is apart and never moves the label.

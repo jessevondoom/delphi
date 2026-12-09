@@ -70,6 +70,9 @@ pub const AGY_BUILDER_TOOLS: [&str; 3] = ["read_file", "write_file", "edit_file"
 /// The tool-name prefix of Delphi's tools as the Antigravity CLI shows them: `mcp_<plugin>_<server>_<tool>`.
 pub const AGY_TOOL_PREFIX: &str = "mcp_delphi_delphi_";
 
+/// The tool-name prefix of Delphi's tools as the Copilot CLI shows them: `<server>-<tool>` (`specs/132` §6.2).
+pub const COPILOT_TOOL_PREFIX: &str = "delphi-";
+
 /// What a `PreToolUse` hook may let through (`specs/020` §8.3).
 #[derive(Debug, Clone, Default)]
 pub struct HookPolicy {
