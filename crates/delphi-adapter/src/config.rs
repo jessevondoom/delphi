@@ -347,6 +347,18 @@ pub struct DaemonConfig {
     pub env_pass: Vec<String>,
 }
 
+/// `[quota]` (`specs/149` §5). `routing`: `off` (default), `advise` (headroom breaks ties) or `avoid` (also leaves out a seat whose
+/// tightest window is over `avoid_above` when another allowed endpoint of the same family and tier has headroom).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct QuotaConfig {
+    pub routing: Option<String>,
+    /// Above 0, at most 1; 0.90 when unset.
+    pub avoid_above: Option<f64>,
+    /// Seconds after which a meter is stale; 600 when unset.
+    pub max_age_secs: Option<i64>,
+}
+
 /// The shipped family table (`specs/091` SR-2), the one list of family names: a new family is a table entry, never a change to
 /// routing or to this check (`specs/056` §3.6, `specs/132` OD-5). A workspace's own `model-families.toml` is read by the engine.
 const SHIPPED_FAMILY_TABLE: &str = include_str!("../../delphi-engine/src/model_families.toml");
@@ -957,6 +969,8 @@ pub struct Config {
     pub host: HostConfig,
     /// `[daemon]`: the daemon's `PATH` and the variables it receives by name (`specs/137` §4.1).
     pub daemon: DaemonConfig,
+    /// `[quota]`: what the live usage meters may do (`specs/149` §5). Off by default; a meter can only lower a seat's preference.
+    pub quota: QuotaConfig,
 }
 
 /// Hosts whose subagent files may name a model freely (the others take fixed aliases or tiers that Delphi chooses).
@@ -1873,6 +1887,12 @@ impl Config {
                 Err(e) => errs.push(format!("[daemon]: {}", e)),
             }
         }
+        if let Some(v) = root.get("quota") {
+            match v.clone().try_into::<QuotaConfig>() {
+                Ok(v) => cfg.quota = v,
+                Err(e) => errs.push(format!("[quota]: {}", e)),
+            }
+        }
         // `[harness]` also carries scalar settings of its own (`subscription_budget_tokens`); only its sub-tables are profiles.
         if let Some(h) = root.get("harness").and_then(|h| h.as_table()) {
             for (name, v) in h.iter().filter(|(_, v)| v.is_table()) {
@@ -2193,6 +2213,15 @@ impl Config {
             // span's own `.agents/` instead (`specs/020` §8), so from its block the engine reads `bridge`, `native_tools` (the
             // web tools the gate lets through; Claude names are translated) and `env_allow`. `approvals`, `claudeai_connectors`
             // and `connector_reads` mean nothing to it.
+        }
+        if let Some(r) = self.quota.routing.as_deref().filter(|r| !matches!(*r, "off" | "advise" | "avoid")) {
+            errs.push(format!("[quota] routing `{}` is not valid: use \"off\", \"advise\" or \"avoid\"", r));
+        }
+        if self.quota.avoid_above.is_some_and(|a| !(a > 0.0 && a <= 1.0)) {
+            errs.push("[quota] avoid_above must be above 0 and at most 1 (0.90 is the default)".into());
+        }
+        if self.quota.max_age_secs.is_some_and(|a| !(60..=86_400).contains(&a)) {
+            errs.push("[quota] max_age_secs must be between 60 and 86400 (600 is the default)".into());
         }
         // `[daemon]` (`specs/137` §4.1 items 2-4): absolute directories, names only, and never a reserved name.
         for d in self.daemon.path.iter().flatten() {
@@ -3251,5 +3280,21 @@ mod bridge_jobs_tests {
         }
         let e = Config::parse("[[endpoints]]\nid = \"x\"\nfamily = \"claude\"\npath = \"api\"\ncredential = \"env:DYLD_INSERT_LIBRARIES\"\n").unwrap_err().join("; ");
         assert!(e.contains("endpoint `x`: credential `env:DYLD_INSERT_LIBRARIES` names a variable Delphi reserves"), "{e}");
+    }
+
+    /// specs/149 §5: `[quota]` takes a routing mode, a threshold in (0, 1] and a staleness in seconds; anything else is named.
+    #[test]
+    fn specs_149_quota_table_is_validated() {
+        let c = Config::parse(&format!("{}\n[quota]\nrouting = \"avoid\"\navoid_above = 0.8\nmax_age_secs = 300\n", super::tests::SAMPLE)).unwrap();
+        assert_eq!((c.quota.routing.as_deref(), c.quota.avoid_above, c.quota.max_age_secs), (Some("avoid"), Some(0.8), Some(300)));
+        for (bad, want) in [
+            ("[quota]\nrouting = \"always\"\n", "[quota] routing `always`"),
+            ("[quota]\navoid_above = 1.5\n", "avoid_above must be above 0"),
+            ("[quota]\nmax_age_secs = 5\n", "max_age_secs must be between"),
+            ("[quota]\nroute = true\n", "unknown field `route`"),
+        ] {
+            let e = Config::parse(&format!("{}\n{}", super::tests::SAMPLE, bad)).unwrap_err().join("; ");
+            assert!(e.contains(want), "{bad}: {e}");
+        }
     }
 }

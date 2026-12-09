@@ -240,6 +240,13 @@ sandbox = "off"
 # exposure_randomization = false    # opt in: withhold a new rule from about half of its first 20 tasks, to measure it (security and always rules never)
 # retro_min_tasks = 10               # finished tasks before `delphi needs` says the coaching pass has material (3 to 200)
 
+# Quota meters (specs/149 section 5). `delphi quota` shows what each carrier's own meter says; routing may read it. A meter can only lower
+# a seat's preference: it never changes a family or tier, starts a seat, or overrides a cap or your confirmation.
+# [quota]
+# routing = "off"      # "advise": headroom breaks ties between equally ranked carriers; "avoid": also leave out a seat over avoid_above
+# avoid_above = 0.90   # above 0, at most 1
+# max_age_secs = 600   # 60 to 86400; an older meter is shown as stale and never routed on
+
 # Project history (specs/102 section 7). Your own prompts, redacted, with a capped summary of what came of each, kept on this machine
 # only and never in a bundle, export or model prompt unless you say so. Pasted blocks are kept as a keyed hash and a length, not text.
 # On by default (opt out), but nothing is recorded until a person has answered the install question once, in a terminal (`delphi init`, or
