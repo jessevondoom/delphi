@@ -42,10 +42,9 @@ pub fn instruction_file(host: &str, root: &Path) -> Option<PathBuf> {
     (host == "codex").then(|| root.join("AGENTS.md"))
 }
 
-/// Whether this host's session hooks are installed (only hosts and events a live check showed firing, spec 110 §4 item 2). None yet
-/// for Codex (its hooks run only after trust is persisted in its config) or Gemini CLI (not testable: the sign-in was refused).
+/// Whether this host's session hooks are installed (only hosts and events a live check showed firing, spec 110 §4 item 2, `specs/147` §2.5).
 pub fn has_prompt_hook(host: &str) -> bool {
-    host == "claude-code"
+    matches!(host, "claude-code" | "agy")
 }
 
 /// The role IDs a host may address (the servable roles), in the order the roster lists them.

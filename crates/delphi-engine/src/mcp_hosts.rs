@@ -933,6 +933,7 @@ pub fn export_files_inlined(host: &str, version: &str, models: &BTreeMap<String,
             ("plugin.json".into(), agy_plugin_json(version)),
             ("assets/logo.svg".into(), agy_logo_svg()),
             ("mcp_config.json".into(), agy_plugin_mcp_json()),
+            ("hooks.json".into(), crate::host_hooks::agy_hooks_json()),
             ("adapter.json".into(), adapter_json("agy").expect("agy adapter")),
             ("rules/AGENTS.md".into(), crate::host_install::delphi_md("agy", version)),
             ("skills/delphi/SKILL.md".into(), skill),
@@ -1844,9 +1845,14 @@ mod tests {
         }
         assert_eq!(worker_file("claude-code", "architect", &none()).unwrap().1, worker_file("claude-code", "architect", &none()).unwrap().1);
         assert!(!worker_file("claude-code", "architect", &none()).unwrap().1.contains("exec_command"), "Claude Code's files are unchanged");
-        for h in ["codex", "agy", "gemini"] {
+        for h in ["codex", "gemini"] {
             assert!(!export_files(h, "1.0.0").unwrap().iter().any(|(p, _)| p.starts_with("hooks")), "{h}: no hooks file, none was shown reaching the model");
         }
+        // Spec 147 §2.5: AGY ships root `hooks.json` (flat SessionStart + PreInvocation).
+        let agy_hooks: Vec<_> = export_files("agy", "1.0.0").unwrap().into_iter().filter(|(p, _)| p == Path::new("hooks.json")).collect();
+        assert_eq!(agy_hooks.len(), 1);
+        assert_eq!(agy_hooks[0].0, Path::new("hooks.json"));
+        assert_eq!(agy_hooks[0].1, crate::host_hooks::agy_hooks_json());
         // Spec 148 §4: Copilot's hook output reached the model in a live run, so its export carries the one hooks file.
         let hooks: Vec<_> = export_files("copilot", "1.0.0").unwrap().into_iter().filter(|(p, _)| p.starts_with("hooks")).collect();
         assert_eq!(hooks.len(), 1);

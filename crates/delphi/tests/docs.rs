@@ -755,6 +755,7 @@ fn the_plugin_and_marketplace_files_are_what_the_release_generates() {
         "ecosystem/agy/delphi/plugin.json",
         "ecosystem/agy/delphi/assets/logo.svg",
         "ecosystem/agy/delphi/mcp_config.json",
+        "ecosystem/agy/delphi/hooks.json",
         "ecosystem/agy/delphi/adapter.json",
         "ecosystem/agy/delphi/rules/AGENTS.md",
         "ecosystem/agy/delphi/skills/delphi/SKILL.md",
