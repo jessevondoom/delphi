@@ -351,7 +351,19 @@ pub fn cmd(args: &[String]) -> i32 {
         None => None,
     };
     let Some(host) = rest.iter().find(|a| !a.starts_with("--")) else { return usage() };
-    // Spec 110 X2: Codex and Gemini CLI install Delphi's own files, not a marketplace plugin. `--remove --dry-run` previews a removal.
+    // `specs/147` §2.7 (AC-16): AGY 24-bit True Color statusline opt-in in `~/.gemini/antigravity-cli/settings.json`.
+    if *host == "agy" && rest.contains(&"--statusline") {
+        let Some(home) = std::env::var("HOME").ok().filter(|h| Path::new(h).is_absolute()) else {
+            eprintln!("delphi connect: HOME is unset or not an absolute path");
+            return 2;
+        };
+        let flags: Vec<&str> = rest.iter().copied().filter(|a| a.starts_with("--")).collect();
+        if rest.iter().filter(|a| !a.starts_with("--")).count() != 1 {
+            return usage();
+        }
+        return crate::connect_agy_statusline::cmd(&flags, Path::new(&home), &crate::home::delphi_home(None));
+    }
+    // Spec 110 X2: Codex, Gemini CLI and AGY install Delphi's own files, not a marketplace plugin. `--remove --dry-run` previews a removal.
     if crate::connect_files::handles(host) {
         if named.is_some() {
             eprintln!("delphi connect: `--source` is for the hosts that install the Delphi plugin from a marketplace (claude-code, copilot); {host} gets Delphi's own files");
