@@ -1471,6 +1471,8 @@ impl Session {
         // The seat marker reaches the CLI and every tool it runs (`specs/058` A11 S2): `delphi relink` and the operator's signing
         // commands refuse inside a seat. A confirmation, not a boundary: a command can unset it.
         env.insert(delphi_core::registry_lock::SEAT_MARKER.into(), "1".into());
+        // `specs/147 AC-2`: suppress user-plugin `delphi mcp --hook` inside daemon-driven harness seats.
+        env.insert(HARNESS_SEAT_ENV.into(), "1".into());
         let std_cmd = plain_command(Limits { cpu_secs: None, max_file_bytes: None, max_open_files: Some(4096), proc_headroom: None }, &env, &l.program, args(l));
         let mut cmd = tokio::process::Command::from(std_cmd);
         cmd.current_dir(&l.cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(if l.profile.single_call || delphi_core::elog::enabled(delphi_core::elog::Level::Error) { Stdio::piped() } else { Stdio::null() }).kill_on_drop(true);
@@ -1741,6 +1743,10 @@ impl Drop for Session {
         }
     }
 }
+
+/// Environment marker set on every internal daemon-driven harness CLI launch (`specs/147 AC-2`) so user-plugin
+/// `delphi mcp --hook` processes exit silently instead of injecting host-session context into isolated seats.
+pub const HARNESS_SEAT_ENV: &str = "DELPHI_HARNESS_SEAT";
 
 /// An allowlisted environment for the CLI: enough to find its login and configuration, nothing else.
 /// Notably absent: `ANTHROPIC_API_KEY` (it would switch the CLI off the subscription), `AWS_*`, tokens.
@@ -2166,6 +2172,22 @@ echo '{"type":"result","subtype":"success","result":"fin","usage":{"input_tokens
         let e = cli_env();
         assert!(e.contains_key("PATH") && e.contains_key("HOME"));
         assert!(!e.contains_key("ANTHROPIC_API_KEY") && !e.keys().any(|k| k.starts_with("AWS_")));
+    }
+
+    /// `specs/147 AC-2`: every internal harness CLI launch exports `DELPHI_HARNESS_SEAT=1` so user-plugin hooks exit silently.
+    #[tokio::test]
+    async fn internal_launch_sets_harness_seat_env() {
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("seat-env.txt");
+        let body = format!(
+            "printf '%s' \"${{{var}-}}\" > '{out}'\necho '{{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s1\",\"cwd\":\"/x\",\"tools\":[]}}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"ok\"}}'",
+            var = HARNESS_SEAT_ENV,
+            out = out.display()
+        );
+        let prog = fake_cli(d.path(), &body);
+        let mut s = Session::start(&launch(prog, d.path())).await.unwrap();
+        while s.next(Duration::from_secs(5)).await.is_some() {}
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "1");
     }
 
     /// A stand-in `claude`: prints scripted lines, and for each `control_request` waits for the answer.

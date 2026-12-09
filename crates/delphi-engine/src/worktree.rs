@@ -198,6 +198,12 @@ pub fn is_host_exec(path: &str, extra: &[String]) -> bool {
     if p.starts_with(".github/") || p.starts_with(".vscode/") || p.starts_with(".idea/") || p.starts_with(".cargo/config") || p.contains("/.cargo/config") {
         return true;
     }
+    // Spec 147 AC-1: agent-config directories at any depth (case-folded for macOS APFS) and `.mcp.json`.
+    if p.split('/').filter(|s| !s.is_empty()).any(|s| matches!(s.to_ascii_lowercase().as_str(), ".agents" | ".agent" | "_agents" | "_agent" | ".claude"))
+        || lower == ".mcp.json"
+    {
+        return true;
+    }
     extra.iter().any(|e| match e.strip_prefix("*.") {
         Some(ext) => p.ends_with(&format!(".{}", ext)),
         None => p == e || p.starts_with(&format!("{}/", e.trim_end_matches('/'))),
@@ -1033,6 +1039,30 @@ pub(crate) mod tests {
         assert!(!is_host_exec("tools/deployment/x", &extra) && !is_host_exec("src/main.rs", &extra));
         for p in ["Makefile", "sub/Makefile", ".envrc", ".gitattributes", ".gitmodules", "rust-toolchain.toml", ".cargo/config.toml", "crates/a/build.rs", ".vscode/tasks.json", ".idea/x.xml"] {
             assert!(is_host_exec(p, &[]), "{}", p);
+        }
+    }
+
+    /// `specs/147 AC-1`: agent-config directories (case-folded, any depth) and `.mcp.json` are Red host-exec paths.
+    #[test]
+    fn host_exec_catches_agent_dirs_at_any_depth() {
+        for p in [
+            ".agents/hooks.json",
+            ".AGENTS/hooks.json",
+            "a/b/.agents/plugins/x/hooks.json",
+            ".agent/rules/a.md",
+            "sub/.Agent/x.md",
+            "_agents/hooks.json",
+            "x/y/_AGENTS/p.json",
+            "_agent/foo",
+            ".claude/settings.json",
+            "sub/.CLAUDE/hooks.json",
+            ".mcp.json",
+            "sub/.MCP.JSON",
+        ] {
+            assert!(is_host_exec(p, &[]), "expected host_exec for {p}");
+        }
+        for safe in ["agents/builder/AGENT.md", "src/main.rs", "specs/147-antigravity-first-class-host.md", "docs/mcp.json"] {
+            assert!(!is_host_exec(safe, &[]), "unexpected host_exec for {safe}");
         }
     }
 

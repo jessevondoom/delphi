@@ -1505,7 +1505,7 @@ mod tests {
             tev("harness.bridge_call", "builder", json!({"name": "mcp__delphi__record_change", "is_error": false, "arguments": {"summary": "x"}})),
             // The same call as the CLI saw it: not counted a second time. The CLI's own tools are counted.
             tev("harness.tool", "builder", json!({"tool": "mcp__delphi__record_change", "summary": "record_change"})),
-            tev("harness.tool", "builder", json!({"tool": "mcp_delphi_delphi_read_file", "summary": ""})),
+            tev("harness.tool", "builder", json!({"tool": "mcp_delphibridge_b_read_file", "summary": ""})),
             tev("harness.tool", "builder", json!({"tool": "Bash", "summary": "cargo test"})),
             tev("harness.tool", "writer", json!({"tool": "WebSearch\u{1b}[31m", "summary": "q"})),
             tev("task.output", "builder", json!({"text": "not a call"})),

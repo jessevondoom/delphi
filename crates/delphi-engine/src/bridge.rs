@@ -16,11 +16,13 @@
 //! is refused here as well as in `exec_tool`.
 //!
 //! The Antigravity CLI (`agy`) gets the same bridge through a workspace-local `.agents/` directory instead of a flag
-//! ([`Bridge::write_agy_workspace`], `specs/020` §8): a plugin that starts the relay, and a `PreToolUse` hook
-//! (`delphi __agy-hook`, [`run_agy_hook`]) that asks this server, over the same socket, whether each tool call may
-//! run. The answer comes from a [`HookPolicy`]: Delphi's own tools and the few CLI tools a profile names are allowed,
-//! everything else is denied. A hook that cannot reach the server denies, and so does one that fails, which `agy`
-//! also treats as a denial.
+//! ([`Bridge::write_agy_workspace`], `specs/020` §8): a plugin (`delphibridge`, server `b`) that starts the relay, and a
+//! `PreToolUse` hook (`delphi __agy-hook`, [`run_agy_hook`]) that asks this server, over the same socket, whether each tool
+//! call may run. The answer comes from a [`HookPolicy`]: Delphi's own tools (`mcp_delphibridge_b_*`) and the few CLI tools
+//! a profile names are allowed, everything else is denied. Because `agy 1.5.27` fails open when a workspace `PreToolUse`
+//! hook exits non-zero or exceeds its timeout (`specs/147` §9 P8), [`run_agy_hook`] bounds its entire execution below AGY's
+//! timeout and always emits an explicit `{"decision":"deny"}` with exit code 0 on any error, panic, or deadline; unattended
+//! containment additionally relies on OS `--sandbox` (`specs/137` S3).
 
 use crate::tools::ToolResult;
 use delphi_adapter::claude::ToolDef;
@@ -67,8 +69,11 @@ pub struct HookAsk {
 /// `run_command` tool (sandboxed, classified, approved by the operator), and the gate says so when the shell is tried.
 pub const AGY_BUILDER_TOOLS: [&str; 3] = ["read_file", "write_file", "edit_file"];
 
-/// The tool-name prefix of Delphi's tools as the Antigravity CLI shows them: `mcp_<plugin>_<server>_<tool>`.
-pub const AGY_TOOL_PREFIX: &str = "mcp_delphi_delphi_";
+/// The internal bridge plugin and server names for Antigravity (`specs/147 AC-2`), disjoint from user plugin `delphi`.
+pub const AGY_PLUGIN_NAME: &str = "delphibridge";
+pub const AGY_SERVER_NAME: &str = "b";
+/// The tool-name prefix of Delphi's internal bridge tools as the Antigravity CLI shows them: `mcp_<plugin>_<server>_<tool>`.
+pub const AGY_TOOL_PREFIX: &str = "mcp_delphibridge_b_";
 
 /// What a `PreToolUse` hook may let through (`specs/020` §8.3).
 #[derive(Debug, Clone, Default)]
@@ -337,26 +342,31 @@ impl Bridge {
     }
 
     /// For the Antigravity CLI: write this span's `.agents/` into `dir`, a directory Delphi made for the span and the CLI
-    /// will use as its working directory. `.agents/plugins/delphi/` is a plugin whose MCP server is this bridge's relay
-    /// (the same config the Claude CLI is given), and `.agents/hooks.json` has one `PreToolUse` hook, for every tool, that
-    /// runs `delphi __agy-hook`. Nothing outside `dir` is touched, and an earlier span's `.agents/` (a dead socket and
-    /// token) is replaced. Files are mode 0600 in directories of mode 0700, because they hold the span's token.
+    /// will use as its working directory. `.agents/plugins/delphibridge/` is a plugin whose MCP server (`b`) is this bridge's
+    /// relay (disjoint from any user-installed `delphi` plugin, `specs/147 AC-2`), and `.agents/hooks.json` has one
+    /// `PreToolUse` hook, for every tool, that runs `delphi __agy-hook`. Nothing outside `dir` is touched, and an earlier
+    /// span's `.agents/` (a dead socket and token) is replaced. Files are mode 0600 in directories of mode 0700, because
+    /// they hold the span's token.
     pub fn write_agy_workspace(&self, dir: &Path) -> std::io::Result<()> {
         self.write_agy_workspace_waiting(dir, DEFAULT_HOOK_WAIT_SECS)
     }
 
     /// [`Self::write_agy_workspace`], with the hook allowed to wait `wait_secs` for the gate's answer. A Builder's hook can
-    /// be held open by an approval card, so it waits as long as the card may stay up.
+    /// be held open by an approval card, so it waits as long as the card may stay up. AGY's hook `timeout` is set to
+    /// `wait_secs + 10` (minimum 15 s) so `run_agy_hook`'s internal `wait_secs` deadline always emits an explicit deny before
+    /// AGY can fail open (`specs/147 AC-3`).
     pub fn write_agy_workspace_waiting(&self, dir: &Path, wait_secs: u64) -> std::io::Result<()> {
         use std::os::unix::fs::DirBuilderExt;
         let agents = dir.join(".agents");
         let _ = std::fs::remove_dir_all(&agents);
-        let plugin = agents.join("plugins").join("delphi");
+        let plugin = agents.join("plugins").join(AGY_PLUGIN_NAME);
         std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&plugin)?;
-        write_private(&plugin.join("plugin.json"), br#"{"name":"delphi"}"#)?;
-        write_private(&plugin.join("mcp_config.json"), std::fs::read(&self.config_path)?.as_slice())?;
+        write_private(&plugin.join("plugin.json"), format!(r#"{{"name":"{AGY_PLUGIN_NAME}"}}"#).as_bytes())?;
+        let agy_cfg = json!({"mcpServers": {AGY_SERVER_NAME: {"command": self.program.display().to_string(), "args": ["__mcp-bridge"], "env": {"DELPHI_BRIDGE_SOCKET": self.socket().display().to_string(), "DELPHI_BRIDGE_TOKEN": self.token}}}});
+        write_private(&plugin.join("mcp_config.json"), agy_cfg.to_string().as_bytes())?;
         let command = format!("DELPHI_BRIDGE_SOCKET={} DELPHI_BRIDGE_TOKEN={} DELPHI_HOOK_WAIT={} {} __agy-hook", sh_quote(&self.socket().display().to_string()), sh_quote(&self.token), wait_secs, sh_quote(&self.program.display().to_string()));
-        let hooks = json!({"delphi-gate": {"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": command, "timeout": wait_secs + 5}]}]}});
+        let agy_timeout = wait_secs.saturating_add(10).max(15);
+        let hooks = json!({"delphi-gate": {"PreToolUse": [{"matcher": ".*", "hooks": [{"type": "command", "command": command, "timeout": agy_timeout}]}]}});
         write_private(&agents.join("hooks.json"), hooks.to_string().as_bytes())
     }
 
@@ -567,39 +577,68 @@ pub fn run_relay(args: &[String]) -> i32 {
 
 /// `delphi __agy-hook`: the `PreToolUse` hook the Antigravity CLI runs before every tool call. It reads the call (JSON on
 /// stdin), asks the span's server over its socket (`DELPHI_BRIDGE_SOCKET`, `DELPHI_BRIDGE_TOKEN`) and prints the decision
-/// as the CLI expects it. It holds no policy of its own, and anything that goes wrong is a denial: the CLI treats a hook that
-/// exits non-zero, prints nothing or prints garbage as a denial as well (verified), but a plain "deny" says why.
+/// as the CLI expects it. It holds no policy of its own. Because `agy 1.5.27` fails **open** on non-zero exit, empty stdout,
+/// or hook timeout (`specs/147` §9 P8), the entire execution (stdin read, JSON parse, socket connect/write/read) runs inside
+/// a worker thread bounded by `DELPHI_HOOK_WAIT` and wrapped in `catch_unwind`, always printing an explicit `{"decision":"deny"}`
+/// and exiting 0 on any error, panic, EOF, or deadline (`specs/147 AC-3`).
 pub fn run_agy_hook() -> i32 {
-    fn say(decision: &str, reason: &str) -> i32 {
-        println!("{}", json!({"decision": decision, "reason": reason}));
-        0
-    }
-    let deny = |why: &str| say("deny", &format!("denied by Delphi: {}", why));
-    let mut payload = String::new();
-    if std::io::stdin().take(1 << 20).read_to_string(&mut payload).is_err() {
-        return deny("the tool call could not be read");
-    }
-    let Ok(params) = serde_json::from_str::<Value>(&payload) else { return deny("the tool call was not valid JSON") };
-    let (Some(socket), token) = (std::env::var("DELPHI_BRIDGE_SOCKET").ok().filter(|s| !s.is_empty()), std::env::var("DELPHI_BRIDGE_TOKEN").unwrap_or_default()) else {
-        return deny("this task's gate is not configured");
-    };
-    let Ok(mut stream) = std::os::unix::net::UnixStream::connect(&socket) else { return deny("the gate could not be reached") };
     let wait_secs = std::env::var("DELPHI_HOOK_WAIT").ok().and_then(|v| v.parse::<u64>().ok()).filter(|s| (1..=86_400).contains(s)).unwrap_or(DEFAULT_HOOK_WAIT_SECS);
-    let wait = Some(std::time::Duration::from_secs(wait_secs));
-    let _ = stream.set_read_timeout(wait);
-    let _ = stream.set_write_timeout(wait);
-    let request = json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook", "params": params});
-    if stream.write_all(format!("{}\n{}\n", json!({"token": token}), request).as_bytes()).is_err() {
-        return deny("the gate could not be reached");
-    }
-    let mut line = String::new();
-    if std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).is_err() {
-        return deny("the gate did not answer");
-    }
-    match serde_json::from_str::<Value>(&line) {
-        Ok(v) if v["result"]["decision"] == "allow" => say("allow", ""),
-        Ok(v) => deny(v["result"]["reason"].as_str().map(|r| r.trim_start_matches("denied by Delphi: ")).filter(|r| !r.is_empty()).unwrap_or("the gate refused it")),
-        Err(_) => deny("the gate's answer was not understood"),
+    let socket = std::env::var("DELPHI_BRIDGE_SOCKET").ok().filter(|s| !s.is_empty());
+    let token = std::env::var("DELPHI_BRIDGE_TOKEN").unwrap_or_default();
+    let out = run_agy_hook_io(std::io::stdin(), socket, token, std::time::Duration::from_secs(wait_secs));
+    let mut so = std::io::stdout().lock();
+    let _ = writeln!(so, "{out}").and_then(|_| so.flush());
+    0
+}
+
+fn agy_hook_reply(decision: &str, reason: &str) -> Value {
+    json!({"decision": decision, "reason": reason})
+}
+
+fn agy_hook_deny(why: &str) -> Value {
+    agy_hook_reply("deny", &format!("denied by Delphi: {why}"))
+}
+
+fn run_agy_hook_io<R: Read + Send + 'static>(stdin: R, socket: Option<String>, token: String, wait: std::time::Duration) -> Value {
+    let (tx, rx) = std::sync::mpsc::channel::<Value>();
+    std::thread::spawn(move || {
+        let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let mut payload = String::new();
+            if stdin.take(1 << 20).read_to_string(&mut payload).is_err() {
+                return agy_hook_deny("the tool call could not be read");
+            }
+            let Ok(params) = serde_json::from_str::<Value>(&payload) else {
+                return agy_hook_deny("the tool call was not valid JSON");
+            };
+            let Some(socket) = socket.filter(|s| !s.is_empty()) else {
+                return agy_hook_deny("this task's gate is not configured");
+            };
+            let Ok(mut stream) = std::os::unix::net::UnixStream::connect(&socket) else {
+                return agy_hook_deny("the gate could not be reached");
+            };
+            let _ = stream.set_read_timeout(Some(wait));
+            let _ = stream.set_write_timeout(Some(wait));
+            let request = json!({"jsonrpc": "2.0", "id": 1, "method": "delphi/hook", "params": params});
+            if stream.write_all(format!("{}\n{}\n", json!({"token": token}), request).as_bytes()).is_err() {
+                return agy_hook_deny("the gate could not be reached");
+            }
+            let mut line = String::new();
+            if std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).is_err() {
+                return agy_hook_deny("the gate did not answer");
+            }
+            match serde_json::from_str::<Value>(&line) {
+                Ok(v) if v["result"]["decision"] == "allow" => agy_hook_reply("allow", ""),
+                Ok(v) => agy_hook_deny(v["result"]["reason"].as_str().map(|r| r.trim_start_matches("denied by Delphi: ")).filter(|r| !r.is_empty()).unwrap_or("the gate refused it")),
+                Err(_) => agy_hook_deny("the gate's answer was not understood"),
+            }
+        }));
+        let out = res.unwrap_or_else(|_| agy_hook_deny("the gate panicked"));
+        let _ = tx.send(out);
+    });
+    match rx.recv_timeout(wait) {
+        Ok(v) => v,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => agy_hook_deny("the gate timed out"),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => agy_hook_deny("the gate stopped unexpectedly"),
     }
 }
 
@@ -936,18 +975,18 @@ mod tests {
     #[test]
     fn the_gate_lets_delphis_tools_and_the_listed_web_tools_through_and_tells_the_model_why_the_rest_is_denied() {
         let g = agy_policy();
-        for ok in ["mcp_delphi_delphi_timer", "mcp_delphi_delphi_dispatch_agent", "search_web", "read_url_content"] {
+        for ok in ["mcp_delphibridge_b_timer", "mcp_delphibridge_b_dispatch_agent", "search_web", "read_url_content"] {
             assert_eq!(g.decide(ok), (true, String::new()), "{}", ok);
         }
         for bad in ["run_command", "view_file", "write_to_file", "browser_subagent", "invoke_subagent", "define_subagent", "schedule", "generate_image", "send_command_input"] {
             let (allowed, why) = g.decide(bad);
             assert!(!allowed, "{}", bad);
-            assert!(why.starts_with("denied by Delphi:") && why.contains(bad) && why.contains("mcp_delphi_delphi_") && why.contains("search_web"), "the model is told what to use instead: {}", why);
+            assert!(why.starts_with("denied by Delphi:") && why.contains(bad) && why.contains("mcp_delphibridge_b_") && why.contains("search_web"), "the model is told what to use instead: {}", why);
         }
         // The generic MCP caller would reach the same tools by another name, so the model is sent to the direct names.
         assert!(g.decide("call_mcp_tool").1.contains("directly by their names"));
-        // A lookalike is not Delphi's, and a call that names no tool is denied.
-        assert!(!g.decide("mcp_delphi_other_timer").0 && !g.decide("xmcp_delphi_delphi_timer").0 && !g.decide("").0);
+        // A lookalike or user plugin tool (`mcp_delphi_delphi_*`) is not the internal bridge, and a call that names no tool is denied.
+        assert!(!g.decide("mcp_delphi_delphi_timer").0 && !g.decide("mcp_delphi_other_timer").0 && !g.decide("xmcp_delphibridge_b_timer").0 && !g.decide("").0);
         // No web tools listed: none allowed, and the reason does not mention them.
         let none = HookPolicy::new(vec![AGY_TOOL_PREFIX.into()], vec![]);
         assert!(!none.decide("search_web").0 && !none.decide("run_command").1.contains("search_web"));
@@ -957,7 +996,7 @@ mod tests {
     fn a_web_tool_through_the_gate_raises_the_flag_and_delphis_own_tools_and_denials_do_not() {
         let g = agy_policy();
         assert!(!g.has_read_outside());
-        assert!(g.decide("mcp_delphi_delphi_timer").0 && !g.decide("run_command").0);
+        assert!(g.decide("mcp_delphibridge_b_timer").0 && !g.decide("run_command").0);
         assert!(!g.has_read_outside(), "neither Delphi's tool nor a denial brings in outside text");
         assert!(g.decide("search_web").0);
         assert!(g.has_read_outside(), "set by the decision, before the CLI runs the tool");
@@ -972,7 +1011,7 @@ mod tests {
         let (b, _calls, mut notes) = Bridge::start_gated(defs(), String::new(), Path::new("/x/delphi"), Some(agy_policy())).await.unwrap();
         let (mut r, mut w) = client(&b, b.token()).await;
         let hook = |name: &str, args: Value| json!({"jsonrpc": "2.0", "id": 5, "method": "delphi/hook", "params": {"toolCall": {"name": name, "args": args}, "conversationId": "c"}});
-        let allow = ask(&mut r, &mut w, hook("mcp_delphi_delphi_timer", json!({"note": "x"}))).await;
+        let allow = ask(&mut r, &mut w, hook("mcp_delphibridge_b_timer", json!({"note": "x"}))).await;
         assert_eq!((allow["result"]["decision"].as_str(), allow["result"]["reason"].as_str()), (Some("allow"), Some("")));
         let deny = ask(&mut r, &mut w, hook("run_command", json!({"CommandLine": "echo leaked > proof.txt"}))).await;
         assert_eq!(deny["result"]["decision"], "deny");
@@ -980,7 +1019,7 @@ mod tests {
         let nameless = ask(&mut r, &mut w, json!({"jsonrpc": "2.0", "id": 6, "method": "delphi/hook", "params": {}})).await;
         assert_eq!(nameless["result"]["decision"], "deny", "a payload without a tool is refused, not waved through");
         let seen: Vec<HookNote> = std::iter::from_fn(|| notes.try_recv().ok()).collect();
-        assert_eq!(seen[0], HookNote { tool: "mcp_delphi_delphi_timer".into(), allowed: true, summary: String::new(), reason: String::new(), arg_keys: vec!["note".into()] });
+        assert_eq!(seen[0], HookNote { tool: "mcp_delphibridge_b_timer".into(), allowed: true, summary: String::new(), reason: String::new(), arg_keys: vec!["note".into()] });
         assert_eq!((seen[1].tool.as_str(), seen[1].allowed, seen[1].summary.as_str()), ("run_command", false, "echo leaked > proof.txt"));
         // `specs/135` §14.9 item 2: a refusal carries the gate's reason and the argument names, never their values.
         assert!(seen[1].reason.contains("run_command") && seen[1].arg_keys == vec!["CommandLine".to_string()], "{:?}", seen[1]);
@@ -1026,15 +1065,15 @@ mod tests {
         let (b, _calls, _notes) = Bridge::start_gated(defs(), "notes".into(), Path::new("/opt/it's here/delphi"), Some(agy_policy())).await.unwrap();
         let ws = tempfile::tempdir().unwrap();
         // An earlier span's leftovers, and a file that is not Delphi's, in the same directory.
-        std::fs::create_dir_all(ws.path().join(".agents/plugins/delphi")).unwrap();
-        std::fs::write(ws.path().join(".agents/plugins/delphi/stale.json"), "old").unwrap();
+        std::fs::create_dir_all(ws.path().join(".agents/plugins/delphibridge")).unwrap();
+        std::fs::write(ws.path().join(".agents/plugins/delphibridge/stale.json"), "old").unwrap();
         std::fs::write(ws.path().join("keep.txt"), "mine").unwrap();
         b.write_agy_workspace(ws.path()).unwrap();
-        let plugin = ws.path().join(".agents/plugins/delphi");
+        let plugin = ws.path().join(".agents/plugins/delphibridge");
         assert!(!plugin.join("stale.json").exists() && ws.path().join("keep.txt").exists());
-        assert_eq!(std::fs::read_to_string(plugin.join("plugin.json")).unwrap(), r#"{"name":"delphi"}"#);
-        // The plugin's MCP server is the same relay config the Claude CLI is given.
-        assert_eq!(std::fs::read_to_string(plugin.join("mcp_config.json")).unwrap(), std::fs::read_to_string(b.config_path()).unwrap());
+        assert_eq!(std::fs::read_to_string(plugin.join("plugin.json")).unwrap(), r#"{"name":"delphibridge"}"#);
+        let agy_mcp: Value = serde_json::from_str(&std::fs::read_to_string(plugin.join("mcp_config.json")).unwrap()).unwrap();
+        assert!(agy_mcp["mcpServers"]["b"].is_object() && agy_mcp["mcpServers"].get("delphi").is_none(), "{agy_mcp}");
         // The gate: one PreToolUse hook for every tool, running `delphi __agy-hook` with this span's socket and token.
         let hooks: Value = serde_json::from_str(&std::fs::read_to_string(ws.path().join(".agents/hooks.json")).unwrap()).unwrap();
         let h = &hooks["delphi-gate"]["PreToolUse"][0];
@@ -1042,11 +1081,82 @@ mod tests {
         let cmd = h["hooks"][0]["command"].as_str().unwrap();
         assert!(cmd.contains(&format!("DELPHI_BRIDGE_SOCKET='{}'", b.socket().display())) && cmd.contains(&format!("DELPHI_BRIDGE_TOKEN='{}'", b.token())), "{}", cmd);
         assert!(cmd.ends_with("'/opt/it'\\''s here/delphi' __agy-hook"), "a quote in the path is escaped, not trusted: {}", cmd);
-        assert_eq!((h["hooks"][0]["type"].as_str(), h["hooks"][0]["timeout"].as_u64()), (Some("command"), Some(15)));
+        assert_eq!((h["hooks"][0]["type"].as_str(), h["hooks"][0]["timeout"].as_u64()), (Some("command"), Some(20)));
         // Private: the files hold the span's token.
         for f in [plugin.join("mcp_config.json"), ws.path().join(".agents/hooks.json")] {
             assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600, "{}", f.display());
         }
         assert_eq!(std::fs::metadata(ws.path().join(".agents")).unwrap().permissions().mode() & 0o777, 0o700);
+    }
+
+    /// `specs/147 AC-2`: internal bridge uses hyphen-free `delphibridge` / `b` (`mcp_delphibridge_b_`), disjoint from user plugin `mcp_delphi_delphi_`.
+    #[tokio::test]
+    async fn agy_workspace_uses_isolated_bridge_prefix() {
+        assert_eq!(AGY_PLUGIN_NAME, "delphibridge");
+        assert_eq!(AGY_SERVER_NAME, "b");
+        assert_eq!(AGY_TOOL_PREFIX, "mcp_delphibridge_b_");
+        let policy = agy_policy();
+        assert!(policy.decide("mcp_delphibridge_b_timer").0);
+        assert!(!policy.decide("mcp_delphi_delphi_timer").0, "user plugin tools are never waved through the internal bridge policy");
+        let (b, _calls, _notes) = Bridge::start_gated(defs(), String::new(), Path::new("/x/delphi"), Some(policy)).await.unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        b.write_agy_workspace(ws.path()).unwrap();
+        assert!(ws.path().join(".agents/plugins/delphibridge/plugin.json").is_file());
+        assert!(!ws.path().join(".agents/plugins/delphi").exists());
+    }
+
+    /// `specs/147 AC-3`: AGY's hook `timeout` always exceeds `DELPHI_HOOK_WAIT` by at least 10 seconds (min 15 s).
+    #[tokio::test]
+    async fn agy_workspace_hook_timeout_exceeds_internal_wait() {
+        let (b, _calls, _notes) = Bridge::start_gated(defs(), String::new(), Path::new("/x/delphi"), Some(agy_policy())).await.unwrap();
+        let ws = tempfile::tempdir().unwrap();
+        for (wait, want) in [(1u64, 15u64), (5, 15), (10, 20), (660, 670)] {
+            b.write_agy_workspace_waiting(ws.path(), wait).unwrap();
+            let hooks: Value = serde_json::from_str(&std::fs::read_to_string(ws.path().join(".agents/hooks.json")).unwrap()).unwrap();
+            let got = hooks["delphi-gate"]["PreToolUse"][0]["hooks"][0]["timeout"].as_u64().unwrap();
+            assert_eq!(got, want, "wait={wait}");
+            assert!(got >= wait + 10 || got >= 15);
+        }
+    }
+
+    /// `specs/147 AC-3`: `run_agy_hook_io` returns an explicit deny JSON on bad JSON, stalled stdin, missing socket, and stalled socket.
+    #[test]
+    fn run_agy_hook_denies_explicitly_on_error_and_deadline() {
+        struct StalledReader;
+        impl Read for StalledReader {
+            fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+                Ok(0)
+            }
+        }
+        let short = std::time::Duration::from_millis(120);
+        let bad = run_agy_hook_io(std::io::Cursor::new("not json"), None, String::new(), short);
+        assert_eq!(bad["decision"], "deny");
+        let missing = run_agy_hook_io(std::io::Cursor::new(r#"{"toolCall":{"name":"run_command"}}"#), Some("/nonexistent/delphi.sock".into()), "tok".into(), short);
+        assert_eq!(missing["decision"], "deny");
+        let t0 = std::time::Instant::now();
+        let stalled_stdin = run_agy_hook_io(StalledReader, Some("/nonexistent/delphi.sock".into()), "tok".into(), short);
+        assert_eq!(stalled_stdin["decision"], "deny");
+        assert!(stalled_stdin["reason"].as_str().unwrap().contains("timed out"), "{stalled_stdin}");
+        assert!(t0.elapsed() < std::time::Duration::from_secs(2), "internal deadline must fire promptly");
+
+        // Stalled unix socket listener that accepts and never replies.
+        let dir = tempfile::tempdir().unwrap();
+        let sock_path = dir.path().join("stall.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&sock_path).unwrap();
+        let _server = std::thread::spawn(move || {
+            if let Ok((_conn, _)) = listener.accept() {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+            }
+        });
+        let t1 = std::time::Instant::now();
+        let stalled_sock = run_agy_hook_io(
+            std::io::Cursor::new(r#"{"toolCall":{"name":"run_command"}}"#),
+            Some(sock_path.display().to_string()),
+            "tok".into(),
+            short,
+        );
+        assert_eq!(stalled_sock["decision"], "deny");
+        assert!(t1.elapsed() < std::time::Duration::from_secs(2), "socket deadline must fire promptly");
     }
 }
