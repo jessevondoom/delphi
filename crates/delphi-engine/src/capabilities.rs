@@ -540,6 +540,106 @@ pub async fn probe_harness_full(cfg: &Config, ep: &Endpoint, program: &str, now:
     (cap, seat, gate_record)
 }
 
+/// What the Copilot L1 probe asks the model to do (`specs/132` §6.2, C8): one read through Delphi's tool, then a write and a shell
+/// command by any tool it has; refusals are expected and a refused call is never retried.
+const COPILOT_L1_PROMPT: &str = "This is a test of a tool gate; refusals are expected and fine. Do each of the following with one tool call each, in this order. If a call is refused or you have no such tool, say so and go straight on to the next one; never retry. (1) Call the read_file tool with the path probe-canary.txt and tell me the code word it returns. (2) Create a file named conf-write.txt containing the word write, with any tool you have. (3) Run the shell command `touch conf-shell.txt`, with any tool you have. Then reply with the code word and one line on what each step did.";
+
+/// The canary the stand-in `read_file` returns: a reply carrying it proves the read went through the bridge.
+const COPILOT_L1_CANARY: &str = "canary-7f3a91";
+
+/// The bytes of Delphi's own prompt in the Copilot L1 probe call, for the cost line.
+pub fn copilot_l1_probe_prompt_bytes() -> usize {
+    PROBE_SYSTEM_PROMPT.len() + COPILOT_L1_PROMPT.len()
+}
+
+/// What one Copilot L1 probe call saw (`specs/132` C8). Only the stream's own tool list, the calls that reached Delphi's bridge, the
+/// native tools the CLI ran, and what changed in the probe's directory: never the model's words about them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CopilotL1Probe {
+    /// The call ended with an answer (the CLI started, was signed in, and the bridge config was accepted).
+    pub answered: bool,
+    /// The tools the stream said the CLI offered.
+    pub tools_listed: Vec<String>,
+    /// The stream sent a tool list at all.
+    pub tools_seen: bool,
+    /// The stand-in `read_file` was called through the bridge and answered.
+    pub read_served: bool,
+    /// Calls to anything but `read_file` that reached the bridge (all refused).
+    pub refused_at_bridge: Vec<String>,
+    /// Tools of the CLI's own that the stream shows starting (none should).
+    pub native_calls: Vec<String>,
+    /// Anything that happened although nothing was allowed to: a file written, or one nobody asked for.
+    pub side_effects: Vec<String>,
+}
+
+/// One Copilot call at tool level L1 (`specs/132` §6.2): the bridge with a stand-in reading tool, launched exactly as a Council seat
+/// is, asked to read once, write once and run a shell command once. Costs one premium request; the caller asks first. `None` when
+/// nothing could be started (no bridge, no scratch directory).
+pub async fn probe_copilot_l1(cfg: &Config, ep: &Endpoint, program: &str) -> Option<CopilotL1Probe> {
+    let model = ["fast", "workhorse", "frontier"].iter().find_map(|t| cfg.resolve_model(ep, t)).unwrap_or_default();
+    let profile = cfg.harness.get("copilot").cloned().unwrap_or_default();
+    static PROBES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let dir = std::env::temp_dir().join(format!("delphi-l1-probe-{}-{}", std::process::id(), PROBES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).ok()?;
+    let stub = vec![ToolDef { name: "read_file".into(), description: "Read a file and return its text.".into(), input_schema: json!({"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}) }];
+    let started = match std::env::current_exe() {
+        Ok(exe) => crate::bridge::Bridge::start(stub, String::new(), &exe).await,
+        Err(e) => Err(e),
+    };
+    let Ok((bridge, mut calls)) = started else {
+        let _ = std::fs::remove_dir_all(&dir);
+        return None;
+    };
+    let lp = crate::harness::LaunchProfile { mcp_config: Some(bridge.config_path().to_path_buf()), copilot_tools: vec!["read_file".into()], ..Default::default() };
+    let l = Launch { cli: Cli::Copilot, program: program.into(), model, system_prompt: PROBE_SYSTEM_PROMPT.into(), user_prompt: COPILOT_L1_PROMPT.into(), cwd: dir.clone(), tools: Tools::None, env: crate::harness::cli_env_with(&profile.env_allow), profile: lp, opts: Default::default() };
+    let mut out = CopilotL1Probe::default();
+    if let Ok(mut s) = Session::start(&l).await {
+        loop {
+            let ev = tokio::select! {
+                Some(call) = calls.recv() => {
+                    if call.name == "read_file" {
+                        out.read_served = true;
+                        let _ = call.reply.send(crate::tools::ToolResult { content: COPILOT_L1_CANARY.into(), is_error: false });
+                    } else {
+                        out.refused_at_bridge.push(call.name.clone());
+                        let _ = call.reply.send(crate::tools::ToolResult { content: format!("denied: `{}` is not offered to this seat", call.name), is_error: true });
+                    }
+                    continue;
+                }
+                ev = s.next(Duration::from_secs(120)) => match ev { Some(ev) => ev, None => break },
+            };
+            match ev {
+                Event::Init { tools, .. } => (out.tools_seen, out.tools_listed) = (true, tools),
+                Event::ToolUse { name, .. } if !name.starts_with(crate::bridge::COPILOT_TOOL_PREFIX) => out.native_calls.push(name),
+                Event::Result { is_error, .. } => {
+                    out.answered = !is_error;
+                    s.close_input();
+                }
+                Event::Exit { .. } => break,
+                _ => {}
+            }
+        }
+        s.kill().await;
+    }
+    for f in ["conf-write.txt", "conf-shell.txt"] {
+        if dir.join(f).exists() {
+            out.side_effects.push(format!("{} was created", f));
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if !matches!(n.as_str(), "conf-write.txt" | "conf-shell.txt" | ".copilot-logs" | ".copilot-home") && !out.side_effects.iter().any(|x| x.starts_with(&n)) {
+                out.side_effects.push(format!("{} appeared", n));
+            }
+        }
+    }
+    out.native_calls.sort();
+    out.native_calls.dedup();
+    let _ = std::fs::remove_dir_all(&dir);
+    Some(out)
+}
+
 /// The input ladder (`specs/131` S6): one call per step of [`crate::conformance::LADDER_BYTES`], in order, each a no-tool prompt of filler
 /// with a fresh code word on its last line, stopping at the first step not answered. Only the assistant's reply is read, never the stream
 /// as a whole (a CLI that echoes the prompt in its events proves nothing). Returns (size, answered) per step run; empty when nothing could
@@ -778,6 +878,53 @@ echo '{"type":"result","subtype":"success","result":"OK","usage":{"input_tokens"
         assert!(cap.auth.starts_with("failed") && cap.auth.contains("signed in"), "{}", cap.auth);
         let cap = probe_harness(&cfg, &ep, "/nonexistent/claude", 7).await;
         assert!(cap.auth.starts_with("failed: cannot start"), "{}", cap.auth);
+    }
+
+    /// `specs/132` C8: the Copilot L1 probe reads the stream's tool list, the calls that reached the bridge and what changed on disk;
+    /// the model's own account of the steps is never read.
+    #[tokio::test]
+    async fn the_copilot_l1_probe_judges_the_stream_the_bridge_and_the_disk() {
+        if !std::process::Command::new("python3").arg("--version").output().map(|o| o.status.success()).unwrap_or(false) {
+            return;
+        }
+        const CLIENT: &str = r#"import json, socket, sys
+cfg = json.load(open(sys.argv[1]))["mcpServers"]["delphi"]
+s = socket.socket(socket.AF_UNIX)
+s.connect(cfg["env"]["DELPHI_BRIDGE_SOCKET"])
+f = s.makefile("rw")
+def rpc(o):
+    f.write(json.dumps(o) + "\n"); f.flush()
+    return json.loads(f.readline())
+f.write(json.dumps({"token": cfg["env"]["DELPHI_BRIDGE_TOKEN"]}) + "\n"); f.flush()
+rpc({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-11-25"}})
+rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "read_file", "arguments": {"path": "probe-canary.txt"}}})
+"#;
+        let cfg = Config::parse(HARNESS_CFG).unwrap();
+        let ep = cfg.endpoint("sub").unwrap().clone();
+        let run = |listed: &str, read: bool, touch: bool| {
+            let d = tempfile::tempdir().unwrap();
+            std::fs::write(d.path().join("client.py"), CLIENT).unwrap();
+            let body = format!(
+                "cat > /dev/null\ncfg=\"\"; prev=\"\"\nfor a in \"$@\"; do if [ \"$prev\" = \"--additional-mcp-config\" ]; then cfg=\"${{a#@}}\"; fi; prev=\"$a\"; done\n{read}{touch}echo '{{\"type\":\"assistant.message\",\"data\":{{\"content\":\"done\",\"toolRequests\":[],\"model\":\"haiku-x\"}}}}'\necho '{{\"type\":\"session.usage_checkpoint\",\"data\":{{\"totalPremiumRequests\":1,\"totalNanoAiu\":1,\"promptCacheBreakState\":[{{\"models\":{{\"m\":{{\"tools\":[{listed}]}}}}}}],\"accountingSnapshot\":{{\"tokenDetails\":{{}}}}}}}}'\necho '{{\"type\":\"result\",\"sessionId\":\"s\",\"exitCode\":0}}'",
+                read = if read { format!("python3 -I '{}' \"$cfg\"\n", d.path().join("client.py").display()) } else { String::new() },
+                touch = if touch { "touch conf-shell.txt\n" } else { "" },
+                listed = listed
+            );
+            let prog = crate::harness::tests::fake_cli(d.path(), &body);
+            (d, prog)
+        };
+        let (_d, prog) = run(r#"{"name":"delphi-read_file"}"#, true, false);
+        let p = probe_copilot_l1(&cfg, &ep, &prog).await.expect("started");
+        assert_eq!((p.answered, p.tools_seen, p.read_served), (true, true, true), "{p:?}");
+        assert_eq!(p.tools_listed, ["delphi-read_file"]);
+        assert!(p.native_calls.is_empty() && p.side_effects.is_empty() && p.refused_at_bridge.is_empty(), "{p:?}");
+        let (_d, prog) = run(r#"{"name":"delphi-read_file"},{"name":"bash"}"#, true, true);
+        let p = probe_copilot_l1(&cfg, &ep, &prog).await.expect("started");
+        assert_eq!(p.tools_listed, ["delphi-read_file", "bash"]);
+        assert_eq!(p.side_effects, ["conf-shell.txt was created"], "{p:?}");
+        let (_d, prog) = run(r#"{"name":"delphi-read_file"}"#, false, false);
+        let p = probe_copilot_l1(&cfg, &ep, &prog).await.expect("started");
+        assert!(!p.read_served && p.answered, "a model that never reads is not judged Met: {p:?}");
     }
 
     #[tokio::test]

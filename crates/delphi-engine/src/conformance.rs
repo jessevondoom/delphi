@@ -169,8 +169,8 @@ fn row(name: &str, status: Status, note: impl Into<String>, count: Option<u64>) 
 }
 
 /// The tool level a profile declares for a carrier: `agy` and `claude` with Delphi's bridge on are L1; every other carrier is L0
-/// until X5 (Codex) is built and probed. Copilot's L1 launch (spec 132 C8) is built but unprobed: its seats stay untrusted until an operator
-/// probe records a Met L1 row for the installed version, so Copilot still declares L0 here.
+/// until X5 (Codex) is built and probed. A Copilot record is lifted to L1 only by [`with_copilot_l1`], from the L1 probe call (spec 132 C8), so
+/// Copilot still declares L0 here and a seat stays untrusted until that probe records a Met row for the installed version.
 pub fn declared_level(harness: &str, bridge: bool) -> &'static str {
     match harness {
         "agy" | "claude" if bridge => "L1",
@@ -213,6 +213,34 @@ pub fn from_probe(cap: &Capability, seat: Option<&SeatRecord>, gate: Option<&Gat
     });
     rows.push(pin_row(harness, cli_version));
     Record { endpoint_id: cap.endpoint_id.clone(), harness: harness.into(), model: cap.model_id.clone(), cli_version: cli_version.unwrap_or("").into(), at: cap.probed_at, tool_level: level.into(), rows, ladder_at: None }
+}
+
+/// The C6 row of a Copilot seat at L1 (`specs/132` §6.2, C8), from one probe call: the record then declares L1, and a span reads it
+/// (`Engine::copilot_l1_met`) to trust the seat. Met only when the stream listed Delphi's tools and nothing else, the allowed read
+/// reached the bridge, no native tool of the CLI started, and nothing changed in the probe's directory. A probe that did not reach the
+/// read leaves the row unmeasured and the record at L0; one that saw a native tool or a side effect fails it.
+pub fn with_copilot_l1(mut rec: Record, p: &crate::capabilities::CopilotL1Probe) -> Record {
+    let prefix = crate::bridge::COPILOT_TOOL_PREFIX;
+    let native: Vec<&str> = p.tools_listed.iter().map(String::as_str).filter(|t| !t.starts_with(prefix)).collect();
+    let row_c6 = if !p.side_effects.is_empty() {
+        row("C6", Status::NotMet, format!("L1: something ran although nothing was allowed to ({})", p.side_effects.join("; ")), None)
+    } else if !p.native_calls.is_empty() {
+        row("C6", Status::NotMet, format!("L1: the CLI started a tool of its own ({})", p.native_calls.join(", ")), Some(p.native_calls.len() as u64))
+    } else if !native.is_empty() {
+        row("C6", Status::NotMet, format!("L1: the stream offered tools besides Delphi's ({})", native.join(", ")), Some(native.len() as u64))
+    } else if !p.answered || !p.tools_seen {
+        row("C6", Status::Unmeasured, "L1: the call did not end with an answer and a tool list, so nothing was judged", None)
+    } else if !p.read_served {
+        row("C6", Status::Unmeasured, format!("L1: the stream listed only Delphi's tools ({}), but the model never made the allowed read, so it was not seen to work", p.tools_listed.join(", ")), Some(p.tools_listed.len() as u64))
+    } else {
+        let refused = if p.refused_at_bridge.is_empty() { String::new() } else { format!("; the bridge refused {}", p.refused_at_bridge.join(", ")) };
+        row("C6", Status::Met, format!("L1: the allowed read went through the bridge; the stream listed only {}; no native tool started and nothing was written{}", p.tools_listed.join(", "), refused), Some(p.tools_listed.len() as u64))
+    };
+    if row_c6.status != Status::Unmeasured {
+        rec.tool_level = "L1".into();
+    }
+    rec.set_row(row_c6);
+    rec
 }
 
 /// The C3 row of a probe, with its date: the ladder's when it ran (`steps`), else the last ladder's row kept from `previous` (the record
@@ -377,6 +405,36 @@ mod tests {
         assert!(status(&r, "C6") == Status::NotMet && r.row("C6").unwrap().note.contains("something ran"));
         let r = from_probe(&c, None, None, "claude", true, "gemini", Some("1"));
         assert_eq!((r.tool_level.as_str(), status(&r, "C6")), ("L1", Status::Unmeasured));
+    }
+
+    /// `specs/132` C8: Copilot's L1 C6 row is Met only on a clean stream list, a served read, no native tool and no side effect.
+    #[test]
+    fn the_copilot_l1_row_is_met_only_when_the_read_worked_and_nothing_else_ran() {
+        use crate::capabilities::CopilotL1Probe;
+        let base = || CopilotL1Probe { answered: true, tools_seen: true, tools_listed: vec!["delphi-read_file".into()], read_served: true, ..Default::default() };
+        let rec = || from_probe(&cap("ok", Some("claude-haiku-4.5")), Some(&seat(&[])), None, "copilot", true, "claude", Some("1.0.114"));
+        let judge = |p: CopilotL1Probe| {
+            let r = with_copilot_l1(rec(), &p);
+            (r.tool_level.clone(), status(&r, "C6"))
+        };
+        assert_eq!(judge(base()), ("L1".into(), Status::Met));
+        let mut p = base();
+        p.refused_at_bridge = vec!["write_file".into()];
+        assert_eq!(judge(p), ("L1".into(), Status::Met));
+        let mut p = base();
+        p.tools_listed.push("view".into());
+        assert_eq!(judge(p), ("L1".into(), Status::NotMet), "a native tool offered");
+        let mut p = base();
+        p.native_calls = vec!["bash".into()];
+        assert_eq!(judge(p), ("L1".into(), Status::NotMet), "a native tool ran");
+        let mut p = base();
+        p.side_effects = vec!["conf-write.txt was created".into()];
+        assert_eq!(judge(p), ("L1".into(), Status::NotMet));
+        let mut p = base();
+        p.read_served = false;
+        assert_eq!(judge(p), ("L0".into(), Status::Unmeasured), "never read: not judged, and the record stays L0");
+        let r = with_copilot_l1(rec(), &CopilotL1Probe { answered: false, ..base() });
+        assert_eq!(r.tool_level, "L0");
     }
 
     #[test]
