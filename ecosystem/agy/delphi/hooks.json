@@ -1,0 +1,19 @@
+{
+  "delphi": {
+    "PreInvocation": [
+      {
+        "command": "\"$HOME/.local/bin/delphi\" mcp --hook prompt --host agy",
+        "timeout": 3,
+        "type": "command"
+      }
+    ],
+    "SessionStart": [
+      {
+        "command": "\"$HOME/.local/bin/delphi\" mcp --hook session-start --host agy",
+        "timeout": 3,
+        "type": "command"
+      }
+    ],
+    "enabled": true
+  }
+}

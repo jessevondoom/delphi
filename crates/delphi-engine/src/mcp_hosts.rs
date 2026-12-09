@@ -241,6 +241,24 @@ fn plugin_mcp_json() -> String {
     format!("{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{ \"command\": \"{PLUGIN_COMMAND}\", \"args\": [\"mcp\"] }}\n  }}\n}}\n")
 }
 
+/// The Antigravity (`agy`) native `plugin.json` manifest (`specs/147` §2.4).
+pub fn agy_plugin_json(version: &str) -> String {
+    format!("{{\n  \"name\": \"delphi\",\n  \"description\": \"Delphi's roles, skills, project specs and memory, over MCP\",\n  \"version\": \"{version}\",\n  \"logo\": \"assets/logo.svg\"\n}}\n")
+}
+
+/// Minimal local SVG badge asset referenced by Antigravity's `plugin.json` (`specs/147` §2.4, zero external URLs).
+pub fn agy_logo_svg() -> String {
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" width=\"64\" height=\"64\">\n  <rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#111827\"/>\n  <circle cx=\"20\" cy=\"32\" r=\"5\" fill=\"#a855f7\"/>\n  <rect x=\"27\" y=\"30\" width=\"10\" height=\"4\" rx=\"2\" fill=\"#a855f7\"/>\n  <circle cx=\"44\" cy=\"32\" r=\"5\" fill=\"#a855f7\"/>\n</svg>\n".to_string()
+}
+
+/// The static `mcp_config.json` shipped in `ecosystem/agy/delphi/` (`specs/147` §2.4, §8 OD-1, §9 P9): avoids `$HOME` / `${HOME}` in
+/// `args` (which `agy plugin validate --strict` rejects) while resolving `~/.local/bin/delphi` cleanly via POSIX `cd && pwd`.
+pub fn agy_plugin_mcp_json() -> String {
+    format!(
+        "{{\n  \"mcpServers\": {{\n    \"{SERVER}\": {{\n      \"command\": \"/bin/sh\",\n      \"args\": [\"-c\", \"h=$(cd && pwd); case \\\"$h\\\" in /*) exec \\\"$h/.local/bin/delphi\\\" mcp ;; *) exit 127 ;; esac\"]\n    }}\n  }}\n}}\n"
+    )
+}
+
 // ---- Native role subagents (spec 086 §5.2, §6) ----
 
 /// The council roles that get a subagent file. `orchestrator` is the moderator and is the host's own model.
@@ -426,7 +444,7 @@ pub fn role_agent_file(host: &str, role: &str, models: &BTreeMap<String, String>
             let m = model.map(|m| format!("model: {m}\n")).unwrap_or_default();
             (
                 format!("agents/delphi-{role}.md").into(),
-                format!("---\nname: delphi-{role}\ndescription: {desc}\n{m}subagent: true\nmainAgent: false\nmcpServers:\n  {SERVER}:\n    command: delphi\n    args: [\"mcp\"]\n---\n\n{body}"),
+                format!("---\nname: delphi-{role}\ndescription: {desc}\n{m}subagent: true\nmainAgent: false\ninheritMcp: true\ncommandExecutionPolicy: off\ntools: [read_file]\n---\n\n{body}"),
             )
         }
         "codex" => {
@@ -704,10 +722,19 @@ pub fn worker_file_with(host: &str, role: &str, models: &BTreeMap<String, String
             let tools = if *inherits { String::new() } else { copilot_tools(&worker_host_tools(host, role), &worker_tools(role)) };
             (format!("agents/delphi-{role}-worker.agent.md").into(), format!("---\nname: delphi-{role}-worker\ndescription: {desc}\n{m}{tools}---\n\n{md_mark}{body}"))
         }
-        "agy" => (
-            format!("agents/delphi-{role}-worker.md").into(),
-            format!("---\nname: delphi-{role}-worker\ndescription: {desc}\nsubagent: true\nmainAgent: false\nmcpServers:\n  {SERVER}:\n    command: delphi\n    args: [\"mcp\"]\n---\n\n{md_mark}{body}"),
-        ),
+        "agy" => {
+            let policy = if *inherits {
+                String::new()
+            } else if role == "scout" {
+                "commandExecutionPolicy: off\ntools: [read_file, search_web]\n".to_string()
+            } else {
+                "commandExecutionPolicy: off\ntools: [read_file]\n".to_string()
+            };
+            (
+                format!("agents/delphi-{role}-worker.md").into(),
+                format!("---\nname: delphi-{role}-worker\ndescription: {desc}\nsubagent: true\nmainAgent: false\ninheritMcp: true\n{policy}---\n\n{md_mark}{body}"),
+            )
+        }
         "codex" => {
             let m = model.map(|m| format!("model = {}\n", quoted(&m))).unwrap_or_default();
             let top = mark.map(|m| format!("# {m}\n")).unwrap_or_default();
@@ -854,10 +881,11 @@ pub fn adapter_json(host: &str) -> Option<String> {
     adapter(host).map(|(v, caps)| render_adapter(host, v, &caps))
 }
 
-/// Whether a live check showed this host loading and running a generated worker file (spec 110 §8): Claude Code and Copilot CLI did;
-/// Codex did not (its project agent folder is not read in an untrusted project), and Antigravity and Gemini CLI were not shown.
+/// Whether a live check showed this host loading and running a generated worker file (spec 110 §8, `specs/147` §9 P7): Claude Code,
+/// Copilot CLI and Antigravity CLI did; Codex did not (its project agent folder is not read in an untrusted project), and Gemini CLI
+/// was not shown.
 pub fn workers_verified(host: &str) -> bool {
-    matches!(host, "claude-code" | "copilot")
+    matches!(host, "claude-code" | "copilot" | "agy")
 }
 
 /// Whether a live check showed this host NOT loading a generated role file where one was expected (spec 110 §8, §10 G3b): Codex, whose
@@ -901,6 +929,16 @@ pub fn export_files_inlined(host: &str, version: &str, models: &BTreeMap<String,
             // Spec 105 §6: the three session hooks. They are on by default (spec 105 §13); `delphi mcp --hooks off` turns them off.
             ("hooks/hooks.json".into(), crate::host_hooks::claude_hooks_json()),
         ],
+        "agy" => vec![
+            ("plugin.json".into(), agy_plugin_json(version)),
+            ("assets/logo.svg".into(), agy_logo_svg()),
+            ("mcp_config.json".into(), agy_plugin_mcp_json()),
+            ("hooks.json".into(), crate::host_hooks::agy_hooks_json()),
+            ("adapter.json".into(), adapter_json("agy").expect("agy adapter")),
+            ("rules/AGENTS.md".into(), crate::host_install::delphi_md("agy", version)),
+            ("skills/delphi/SKILL.md".into(), skill),
+            ("skills/delphi-council/SKILL.md".into(), council),
+        ],
         // Other hosts load skills from their own folders; the export carries the file and the operator places it (spec 086 §5.1).
         _ => vec![
             ("mcp-config.txt".into(), snippet),
@@ -917,7 +955,8 @@ pub fn export_files_inlined(host: &str, version: &str, models: &BTreeMap<String,
     if host != "codex" && AGENT_HOSTS.contains(&host) {
         files.extend(COUNCIL_ROLES.iter().map(|r| role_agent_file(host, r, models)).collect::<Result<Vec<_>, _>>()?);
         for (role, _) in WORKER_ROLES {
-            let pack = inline.filter(|_| !has_subagent_hook(host)).and_then(|f| f(role));
+            // `specs/147` §2.4 / AC-9: Antigravity plugins never inline workspace packs; workers call eager `get_agent` on turn 1.
+            let pack = inline.filter(|_| !has_subagent_hook(host) && host != "agy").and_then(|f| f(role));
             files.push(worker_file_with(host, role, models, pack.as_ref())?);
         }
     }
@@ -953,6 +992,7 @@ pub fn write_export_inlined(host: &str, out: &Path, version: &str, models: &BTre
 }
 
 const PLUGIN_DIR: &str = "ecosystem/claude-code/delphi";
+pub const AGY_PLUGIN_DIR: &str = "ecosystem/agy/delphi";
 
 const ECOSYSTEM_README: &str = "# Delphi ecosystem files
 
@@ -979,9 +1019,13 @@ It also declares four session hooks (`hooks/hooks.json`, spec 105 and spec 106 �
 
 Update with the host's own plugin update (`claude plugin update delphi@delphi`, or `delphi connect claude-code --update`). Remove with `claude plugin uninstall delphi@delphi` and `claude plugin marketplace remove delphi`.
 To turn Delphi off without removing it, set `[mcp] enabled = false` in `config.toml` or use `/mcp off`.
+
+## Antigravity (`agy`)
+
+`ecosystem/agy/delphi/` is the native Antigravity plugin (`specs/147-antigravity-first-class-host.md`), validated with `agy plugin validate ecosystem/agy/delphi --strict --json`. It declares `plugin.json` (with `assets/logo.svg`), `mcp_config.json`, `adapter.json`, `rules/AGENTS.md`, two skills (`delphi` and `delphi-council`), four Council Panel seat subagents (`delphi-architect`, `delphi-red-team`, `delphi-strategist`, `delphi-builder`), and twelve worker subagents (`delphi-<role>-worker`). Read-only seats and workers enforce `inheritMcp: true`, `commandExecutionPolicy: off`, and a built-in `tools:` allowlist (`read_file`, plus `search_web` on `scout` only).
 ";
 
-/// Every generated file of the ecosystem tree and the root marketplace manifest (spec 071 §3-4), relative to the repository root.
+/// Every generated file of the ecosystem tree and the root marketplace manifest (spec 071 §3-4, `specs/147` §2.4), relative to the repository root.
 pub fn ecosystem_files(version: &str) -> Vec<(PathBuf, String)> {
     let marketplace = format!("{{\n  \"name\": \"delphi\",\n  \"description\": \"Delphi for host agents: roles, project knowledge, Councils and memory over MCP\",\n  \"owner\": {{ \"name\": \"jessevondoom\" }},\n  \"plugins\": [\n    {{\n      \"name\": \"delphi\",\n      \"source\": \"./{PLUGIN_DIR}\",\n      \"description\": \"Delphi's roles, skills, project specs and memory, over MCP\",\n      \"version\": \"{version}\"\n    }}\n  ]\n}}\n");
     let owner = MARKETPLACE_REPO.split('/').next().unwrap_or_default();
@@ -989,6 +1033,9 @@ pub fn ecosystem_files(version: &str) -> Vec<(PathBuf, String)> {
     let mut out: Vec<(PathBuf, String)> = vec![(".claude-plugin/marketplace.json".into(), marketplace), ("ecosystem/README.md".into(), ECOSYSTEM_README.replace("jessevondoom/delphi", MARKETPLACE_REPO))];
     for (rel, text) in export_files("claude-code", version).unwrap_or_default() {
         out.push((Path::new(PLUGIN_DIR).join(rel), text));
+    }
+    for (rel, text) in export_files("agy", version).unwrap_or_default() {
+        out.push((Path::new(AGY_PLUGIN_DIR).join(rel), text));
     }
     out
 }
@@ -1487,7 +1534,7 @@ mod tests {
                 for banned in ["permissionMode", "hooks", "claude-", "gpt-", "gemini-", "model:", "model ="] {
                     assert!(!t.contains(banned), "{ctx}: {banned}");
                 }
-                assert_eq!(t.contains("mcpServers"), *h == "agy", "{ctx}: MCP servers only where the seat files set them");
+                assert!(!t.contains("mcpServers"), "{ctx}: no agent file declares mcpServers");
                 let themed = resolver.display_name(role);
                 if !themed.is_empty() && themed != *role {
                     assert!(!t.to_lowercase().contains(&themed.to_lowercase()), "{ctx}: a themed name ({themed}) is never written into a generated file");
@@ -1634,7 +1681,7 @@ mod tests {
         assert!(t.contains("name: delphi-architect") && !t.contains("model:"), "no mapping, no model line: {t}");
         let (p, t) = role_agent_file("agy", "strategist", &none()).unwrap();
         assert_eq!(p, Path::new("agents/delphi-strategist.md"));
-        assert!(t.contains("model: flash\nsubagent: true\nmainAgent: false\nmcpServers:"), "{t}");
+        assert!(t.contains("model: flash\nsubagent: true\nmainAgent: false\ninheritMcp: true\ncommandExecutionPolicy: off\ntools: [read_file]\n"), "{t}");
         let (p, t) = role_agent_file("codex", "builder", &none()).unwrap();
         assert_eq!(p, Path::new("delphi-builder.toml"));
         assert!(t.starts_with("name = \"delphi-builder\"\ndescription = \"") && t.contains("developer_instructions = \"\"\"\n") && !t.lines().any(|l| l.starts_with("model")), "no mapping, no model line: {t}");
@@ -1661,9 +1708,7 @@ mod tests {
                 // The operator's own mapping (test names `name-a`, `name-b`) is the only free name a file may carry.
                 assert!(!t.contains(banned), "{ctx}: {banned}");
             }
-            if h == "claude-code" {
-                assert!(!t.contains("mcpServers"), "{ctx}: a plugin agent ignores it");
-            }
+            assert!(!t.contains("mcpServers"), "{ctx}: no agent file declares mcpServers");
         }
         // Aliases and tiers only, and the red-team differs from the architect on the hosts that fix their own names.
         for h in ["claude-code", "agy"] {
@@ -1695,6 +1740,7 @@ mod tests {
         assert!(paths("agy").contains(&"agents/delphi-builder.md".to_string()));
         assert!(!paths("codex").iter().any(|p| p.contains("agents") || p.ends_with(".toml")));
         assert!(ecosystem_files("1.0.0").iter().any(|(p, _)| p == Path::new("ecosystem/claude-code/delphi/agents/strategist.md")));
+        assert!(ecosystem_files("1.0.0").iter().any(|(p, _)| p == Path::new("ecosystem/agy/delphi/agents/delphi-strategist-worker.md")));
     }
 
     #[test]
@@ -1746,7 +1792,7 @@ mod tests {
         assert_eq!(adapter("codex").unwrap().1.iter().find(|(c, _)| *c == "delegate").unwrap().1, Some("spawn_agent"));
         assert!(adapter("gemini").is_none() && adapter_json("gemini").is_none());
         assert!(HOSTS.contains(&"gemini") && HOSTS.contains(&"agy"), "Gemini CLI and Antigravity are two hosts");
-        assert!(workers_verified("claude-code") && workers_verified("copilot") && !workers_verified("codex") && !workers_verified("gemini"));
+        assert!(workers_verified("claude-code") && workers_verified("copilot") && workers_verified("agy") && !workers_verified("codex") && !workers_verified("gemini"));
         assert!(config_snippet("gemini").unwrap().contains("Gemini CLI") && !config_snippet("agy").unwrap().contains("Gemini"));
     }
 
@@ -1799,9 +1845,14 @@ mod tests {
         }
         assert_eq!(worker_file("claude-code", "architect", &none()).unwrap().1, worker_file("claude-code", "architect", &none()).unwrap().1);
         assert!(!worker_file("claude-code", "architect", &none()).unwrap().1.contains("exec_command"), "Claude Code's files are unchanged");
-        for h in ["codex", "agy", "gemini"] {
+        for h in ["codex", "gemini"] {
             assert!(!export_files(h, "1.0.0").unwrap().iter().any(|(p, _)| p.starts_with("hooks")), "{h}: no hooks file, none was shown reaching the model");
         }
+        // Spec 147 §2.5: AGY ships root `hooks.json` (flat SessionStart + PreInvocation).
+        let agy_hooks: Vec<_> = export_files("agy", "1.0.0").unwrap().into_iter().filter(|(p, _)| p == Path::new("hooks.json")).collect();
+        assert_eq!(agy_hooks.len(), 1);
+        assert_eq!(agy_hooks[0].0, Path::new("hooks.json"));
+        assert_eq!(agy_hooks[0].1, crate::host_hooks::agy_hooks_json());
         // Spec 148 §4: Copilot's hook output reached the model in a live run, so its export carries the one hooks file.
         let hooks: Vec<_> = export_files("copilot", "1.0.0").unwrap().into_iter().filter(|(p, _)| p.starts_with("hooks")).collect();
         assert_eq!(hooks.len(), 1);
@@ -1827,5 +1878,79 @@ mod tests {
         assert!(install_hint("copilot").unwrap().contains("copilot plugin install delphi@delphi"));
         assert!(install_hint("codex").unwrap().contains("codex plugin add delphi@delphi"));
         assert!(install_hint("agy").is_none() && install_hint("gemini").is_none());
+    }
+
+    /// `specs/147 AC-7, AC-8`: every AGY seat and non-inheriting worker enforces `inheritMcp: true`, `commandExecutionPolicy: off`,
+    /// and a read-only built-in `tools:` allowlist (`read_file`, plus `search_web` on `scout` only and absent on `assistant`), with
+    /// zero `mcpServers:` maps or bare `command: delphi` strings.
+    #[test]
+    fn agy_read_only_agents_enforce_allowlist_and_no_shell() {
+        for role in COUNCIL_ROLES {
+            let (p, t) = role_agent_file("agy", role, &none()).unwrap();
+            assert_eq!(p, Path::new(&format!("agents/delphi-{role}.md")));
+            let front = t.split("\n---\n").next().unwrap();
+            assert!(front.contains("\nsubagent: true\nmainAgent: false\ninheritMcp: true\ncommandExecutionPolicy: off\ntools: [read_file]"), "{role}: {front}");
+            for banned in ["mcpServers", "command: delphi", "run_command", "write_file", "edit_file", "search_web", "invoke_subagent"] {
+                assert!(!front.contains(banned), "{role}: {banned} in {front}");
+            }
+        }
+        for (role, inherits) in WORKER_ROLES {
+            let (p, t) = worker_file("agy", role, &none()).unwrap();
+            assert_eq!(p, Path::new(&format!("agents/delphi-{role}-worker.md")));
+            let front = t.split("\n---\n").next().unwrap();
+            assert!(front.contains("\nsubagent: true\nmainAgent: false\ninheritMcp: true"), "{role}: {front}");
+            for banned in ["mcpServers", "command: delphi", "run_command", "write_file", "edit_file", "invoke_subagent"] {
+                assert!(!front.contains(banned), "{role}: {banned} in {front}");
+            }
+            if *inherits {
+                assert!(!front.contains("commandExecutionPolicy:") && !front.contains("\ntools:"), "{role}: inheriting worker keeps host permissions: {front}");
+            } else if *role == "scout" {
+                assert!(front.contains("\ncommandExecutionPolicy: off\ntools: [read_file, search_web]"), "scout: {front}");
+            } else {
+                assert!(front.contains("\ncommandExecutionPolicy: off\ntools: [read_file]"), "{role}: {front}");
+                assert!(!front.contains("search_web"), "{role} (especially assistant) must not receive search_web: {front}");
+            }
+        }
+    }
+
+    /// `specs/147 AC-9`: AGY plugin exports and `ecosystem_files` never inline workspace packs or lessons.
+    #[test]
+    fn agy_plugin_never_inlines_workspace_packs() {
+        let fake = InlinePack { hash: "deadbeef12345678".into(), text: "secret workspace lesson".into() };
+        let src = |_: &str| Some(fake.clone());
+        for (_, t) in export_files("agy", "1.2.3").unwrap() {
+            assert!(inlined_mark(&t).is_none() && !t.contains(INLINE_MARK) && !t.contains("secret workspace lesson"));
+        }
+        for (_, t) in export_files_inlined("agy", "1.2.3", &none(), Some(&src)).unwrap() {
+            assert!(inlined_mark(&t).is_none() && !t.contains(INLINE_MARK) && !t.contains("secret workspace lesson"));
+        }
+        for (p, t) in ecosystem_files("1.2.3") {
+            if p.starts_with(AGY_PLUGIN_DIR) {
+                assert!(inlined_mark(&t).is_none() && !t.contains(INLINE_MARK), "{}", p.display());
+            }
+        }
+    }
+
+    /// `specs/147 AC-7, AC-10`: `ecosystem/agy/delphi/` carries the native plugin layout with zero `sidecars/`, zero `hooks/hooks.json`
+    /// subdirectory, zero enforcement/stop hooks, and zero `agentapi` references.
+    #[test]
+    fn agy_plugin_forbids_sidecars_and_enforcement_hooks() {
+        let files = export_files("agy", "1.2.3").unwrap();
+        let paths: Vec<String> = files.iter().map(|(p, _)| p.display().to_string()).collect();
+        for must in ["plugin.json", "assets/logo.svg", "mcp_config.json", "adapter.json", "rules/AGENTS.md", "skills/delphi/SKILL.md", "skills/delphi-council/SKILL.md"] {
+            assert!(paths.contains(&must.to_string()), "missing {must} in {paths:?}");
+        }
+        let pj: serde_json::Value = serde_json::from_str(&files.iter().find(|(p, _)| p == Path::new("plugin.json")).unwrap().1).unwrap();
+        assert_eq!((pj["name"].as_str(), pj["version"].as_str(), pj["logo"].as_str()), (Some("delphi"), Some("1.2.3"), Some("assets/logo.svg")));
+        let mcp: serde_json::Value = serde_json::from_str(&files.iter().find(|(p, _)| p == Path::new("mcp_config.json")).unwrap().1).unwrap();
+        assert_eq!(mcp["mcpServers"]["delphi"]["command"].as_str(), Some("/bin/sh"));
+        for (p, t) in &files {
+            let s = p.display().to_string();
+            assert!(!s.starts_with("sidecars") && s != "hooks/hooks.json", "forbidden path: {s}");
+            assert!(!t.contains("agentapi"), "{s} references agentapi");
+            for banned_hook in ["PreToolUse", "PostToolUse", "\"Stop\""] {
+                assert!(!t.contains(banned_hook), "{s} declares {banned_hook}");
+            }
+        }
     }
 }

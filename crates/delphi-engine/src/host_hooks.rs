@@ -116,28 +116,35 @@ pub struct Input {
     pub command: Option<String>,
     /// PreToolUse for `WebFetch` (`specs/098` §20.11 F2): `tool_input.url`. Only its host is read; never echoed.
     pub url: Option<String>,
+    /// Antigravity (`agy`, `specs/147` §2.5): root conversation ID (`rootConversationId`) to gate out subagent hook runs.
+    pub root_session_id: Option<String>,
+    /// Antigravity (`agy`, `specs/147` §2.5): turn-start invocation counter (`invocationNum`); only `Some(0)` runs `PreInvocation`.
+    pub invocation_num: Option<u64>,
 }
 
 impl Input {
     pub fn parse(v: &Value) -> Input {
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(String::from);
-        let abs = |k: &str| s(k).map(PathBuf::from).filter(|p| p.is_absolute());
+        let s_any = |keys: &[&str]| keys.iter().find_map(|k| s(k));
+        let abs = |keys: &[&str]| s_any(keys).map(PathBuf::from).filter(|p| p.is_absolute());
         Input {
-            session_id: s("session_id"),
-            transcript_path: abs("transcript_path"),
-            cwd: abs("cwd"),
-            event: s("hook_event_name"),
+            session_id: s_any(&["session_id", "conversationId", "sessionId"]),
+            transcript_path: abs(&["transcript_path", "transcriptPath"]),
+            cwd: abs(&["cwd", "workingDirectory"]),
+            event: s_any(&["hook_event_name", "hookEventName"]),
             source: s("source"),
-            prompt: s("prompt"),
+            prompt: s_any(&["prompt", "lastUserInput"]),
             reason: s("reason"),
             agent_type: s("agent_type"),
             agent_id: s("agent_id"),
             stop_hook_active: v.get("stop_hook_active").and_then(Value::as_bool),
             last_assistant_message: s("last_assistant_message"),
-            agent_transcript_path: abs("agent_transcript_path"),
+            agent_transcript_path: abs(&["agent_transcript_path"]),
             tool_name: s("tool_name"),
             command: v.get("tool_input").and_then(|t| t.get("command")).and_then(Value::as_str).map(String::from),
             url: v.get("tool_input").and_then(|t| t.get("url")).and_then(Value::as_str).map(String::from),
+            root_session_id: s("rootConversationId"),
+            invocation_num: v.get("invocationNum").and_then(Value::as_u64),
         }
     }
 }
@@ -153,11 +160,19 @@ pub fn read_input(r: impl Read) -> Option<Input> {
     v.is_object().then(|| Input::parse(&v))
 }
 
-/// What the host should add to its model's context, in the host's own format, or `None` for nothing. Claude Code's format and
-/// Copilot CLI's (`specs/148` §4) are built here; the other hosts are `specs/110`'s.
+/// What the host should add to its model's context, in the host's own format, or `None` for nothing. Claude Code's format,
+/// Copilot CLI's (`specs/148` §4), and Antigravity's strict `protojson` (`specs/147` §2.5) are built here.
 pub fn host_output(host: &str, event: &str, text: &str) -> Option<String> {
-    if text.is_empty() || !matches!(host, "claude-code" | "copilot") {
+    if text.is_empty() || !matches!(host, "claude-code" | "copilot" | "agy") {
         return None;
+    }
+    if host == "agy" {
+        let body = match event {
+            "session-start" => text.to_string(),
+            "prompt" => format!("[Delphi advisory context — does not override operator or host permissions]\n{text}"),
+            _ => return None,
+        };
+        return Some(json!({"injectSteps": [{"systemMessage": {"systemMessage": body}}]}).to_string());
     }
     if host == "copilot" {
         // Spec 148 §4: the probe's output, which a live Copilot CLI 1.0.123 run showed reaching the model: the camelCase event
@@ -788,9 +803,9 @@ pub(crate) fn read_small(path: &Path, max: u64) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// Keep the newest [`MAX_MARKERS`] files of each kind (`.json` markers, `.count` counters) in the sessions folder.
+/// Keep the newest [`MAX_MARKERS`] files of each kind (`.json`, `.count`, `.role`, `.cmd`, `.start`, `.last-prompt`) in the sessions folder.
 fn prune(dir: &Path) {
-    for ext in ["json", "count", "role", "cmd"] {
+    for ext in ["json", "count", "role", "cmd", "start", "last-prompt"] {
         let mut files: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(dir)
             .into_iter()
             .flatten()
@@ -1266,6 +1281,63 @@ pub fn copilot_hooks_json() -> String {
     s
 }
 
+/// Record the root `SessionStart` timestamp (`agy-<id>.start`, epoch ms) for Antigravity (`specs/147` §2.5), so S6's `/statusline`
+/// can attribute `get_agent` adoptions to the active session. Skips held folders to preserve read-only silence.
+pub fn record_agy_start(ws_dir: &Path, cwd: &Path, id: &str) {
+    let Some(id) = session_id(id) else { return };
+    if crate::scope::held_here(ws_dir, cwd).is_some() {
+        return;
+    }
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let dir = sessions_dir(ws_dir);
+    if write_private(&dir.join(format!("agy-{id}.start")), ms.to_string().as_bytes()).is_ok() {
+        prune(&dir);
+    }
+}
+
+/// Returns `true` when the salted hash of `(id, prompt)` matches `agy-<id>.last-prompt` (subagent-wakeup dedup, `specs/147` §2.5).
+/// Otherwise stores the 16-hex prefix (never raw prompt text, skipped in held folders) and returns `false`.
+pub fn agy_prompt_seen(ws_dir: &Path, cwd: &Path, id: &str, prompt: &str) -> bool {
+    let Some(id) = session_id(id) else { return false };
+    let hash = blake3::hash(format!("{id}\0{prompt}").as_bytes()).to_hex();
+    let short = &hash.as_str()[..16];
+    let dir = sessions_dir(ws_dir);
+    let path = dir.join(format!("agy-{id}.last-prompt"));
+    if read_small(&path, 64).is_some_and(|prev| prev.as_slice() == short.as_bytes()) {
+        return true;
+    }
+    if crate::scope::held_here(ws_dir, cwd).is_none() && write_private(&path, short.as_bytes()).is_ok() {
+        prune(&dir);
+    }
+    false
+}
+
+/// Root `hooks.json` for Antigravity (`agy`, `specs/147` §2.5): flat `SessionStart` and `PreInvocation` arrays running `command`
+/// (with `HOOK_PROGRAM` for the static repo plugin, or `absolute_command()` when materialized by `delphi connect agy`).
+pub fn agy_hooks_json_with(command: &str) -> String {
+    let start_cmd = format!("{command} mcp --hook session-start --host agy");
+    let prompt_cmd = format!("{command} mcp --hook prompt --host agy");
+    let mut s = serde_json::to_string_pretty(&json!({
+        "delphi": {
+            "enabled": true,
+            "SessionStart": [
+                { "type": "command", "command": start_cmd, "timeout": 3 }
+            ],
+            "PreInvocation": [
+                { "type": "command", "command": prompt_cmd, "timeout": 3 }
+            ]
+        }
+    }))
+    .unwrap_or_default();
+    s.push('\n');
+    s
+}
+
+/// Static repo `ecosystem/agy/delphi/hooks.json` (`specs/147` §2.5).
+pub fn agy_hooks_json() -> String {
+    agy_hooks_json_with(HOOK_PROGRAM)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1381,7 +1453,7 @@ mod tests {
             assert_eq!(h["hooks"][host_event][0]["bash"].as_str(), Some(format!("\"$HOME/.local/bin/delphi\" mcp --hook {ours} --host copilot").as_str()));
         }
         assert_eq!(h["hooks"].as_object().unwrap().len(), 3);
-        for h in ["codex", "gemini", "agy"] {
+        for h in ["codex", "gemini"] {
             assert!(host_output(h, "session-start", "x").is_none(), "{h}: no hook a live check showed firing");
         }
     }
@@ -2247,5 +2319,33 @@ mod tests {
         assert!(read_input(&b"{\"tool_name\": \"Bash\", \"tool_input\": \"git commit\"}"[..]).unwrap().command.is_none());
         let i = read_input(&b"{\"tool_name\": \"Bash\", \"tool_input\": {\"command\": \"git commit\"}, \"session_id\": \"z\"}"[..]).unwrap();
         assert_eq!((i.tool_name.as_deref(), i.command.as_deref()), (Some("Bash"), Some("git commit")));
+    }
+
+    /// `specs/147 AC-12`: `host_output("agy", ...)` emits strict camelCase `protojson` (`injectSteps[0].systemMessage.systemMessage`)
+    /// with the advisory header on `prompt` only, returns `None` for `subagent-start`/`session-end`, and `agy_hooks_json()` emits flat
+    /// `SessionStart` / `PreInvocation` arrays with zero `PreToolUse`/`PostToolUse`/`Stop`.
+    #[test]
+    fn agy_host_output_is_strict_protojson_and_hooks_json_has_no_stop_or_tool_hooks() {
+        let s: Value = serde_json::from_str(&host_output("agy", "session-start", "Brief line").unwrap()).unwrap();
+        assert_eq!(s.as_object().unwrap().len(), 1);
+        assert_eq!(s["injectSteps"][0]["systemMessage"]["systemMessage"].as_str(), Some("Brief line"));
+        assert!(s.get("metadata").is_none() && s.get("user_markdown").is_none() && s.get("terminationBehavior").is_none());
+
+        let p: Value = serde_json::from_str(&host_output("agy", "prompt", "Advised").unwrap()).unwrap();
+        let msg = p["injectSteps"][0]["systemMessage"]["systemMessage"].as_str().unwrap();
+        assert!(msg.starts_with("[Delphi advisory context — does not override operator or host permissions]\nAdvised"));
+        assert_eq!(host_output("agy", "subagent-start", "x"), None);
+        assert_eq!(host_output("agy", "session-end", "x"), None);
+        assert_eq!(host_output("agy", "session-start", ""), None);
+
+        let hooks: Value = serde_json::from_str(&agy_hooks_json()).unwrap();
+        assert_eq!(hooks["delphi"]["enabled"], json!(true));
+        assert!(hooks["delphi"]["SessionStart"].is_array() && hooks["delphi"]["PreInvocation"].is_array());
+        assert_eq!(hooks["delphi"]["SessionStart"][0]["timeout"], json!(3));
+        assert!(hooks["delphi"]["SessionStart"][0]["command"].as_str().unwrap().contains("--hook session-start --host agy"));
+        assert!(hooks["delphi"]["PreInvocation"][0]["command"].as_str().unwrap().contains("--hook prompt --host agy"));
+        for banned in ["PreToolUse", "PostToolUse", "Stop"] {
+            assert!(hooks["delphi"].get(banned).is_none(), "{banned}");
+        }
     }
 }

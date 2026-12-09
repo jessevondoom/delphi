@@ -35,7 +35,12 @@ pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io
     if event == "pre-tool" && host == "claude-code" && input.tool_name.as_deref() == Some("WebFetch") {
         return host_hooks::web_fetch_block(&home::delphi_home(flag(args, "--home").as_deref()), &input);
     }
-    let cwd = input.cwd.clone().or_else(|| std::env::current_dir().ok())?;
+    // `specs/147` §2.5: AGY sets the hook process OS cwd to `<plugin_dir>` and passes the workspace root in JSON `cwd`, so never fall
+    // back to `current_dir()`, and gate out subagent invocations (`conversationId != rootConversationId`) before any workspace writes.
+    if host == "agy" && (input.session_id.is_none() || input.session_id != input.root_session_id) {
+        return None;
+    }
+    let cwd = if host == "agy" { input.cwd.clone()? } else { input.cwd.clone().or_else(|| std::env::current_dir().ok())? };
     let ws = workspace_for(args, &cwd)?;
     if !host_hooks::switch_on(&ws) {
         return None;
@@ -48,11 +53,26 @@ pub fn hook_output(args: &[String], event: &str, host: &str, stdin: impl std::io
             if let (Some("compact"), Some(id)) = (input.source.as_deref(), input.session_id.as_deref()) {
                 host_hooks::clear_commands(&ws, host, id);
             }
+            if host == "agy" {
+                if let Some(id) = input.session_id.as_deref() {
+                    host_hooks::record_agy_start(&ws, &cwd, id);
+                }
+            }
             host_hooks::brief(&ws, &cwd, input.session_id.as_deref(), &host_hooks::nonce())
         }
         // Spec 106 §15 (C2): ratified advice before a matching shell command; context only, never a permission decision.
         "pre-tool" => host_hooks::pre_tool(&ws, &input, host, &cwd)?,
         "prompt" => {
+            if host == "agy" {
+                if input.invocation_num != Some(0) {
+                    return None;
+                }
+                let id = input.session_id.as_deref()?;
+                let prompt = input.prompt.as_deref().filter(|p| !p.is_empty())?;
+                if host_hooks::agy_prompt_seen(&ws, &cwd, id, prompt) {
+                    return None;
+                }
+            }
             // A4: the counter is the one workspace file besides the config a prompt with no `@` touches.
             let mut lines: Vec<String> = host_hooks::count_prompt(&ws, &input, host, &cwd, root.as_deref()).map(String::from).into_iter().collect();
             if input.prompt.as_deref().unwrap_or("").contains('@') {
@@ -384,5 +404,56 @@ mod tests {
         assert!(suppressed_by_seat_env(Some("/tmp/dlb/b.sock"), None));
         assert!(suppressed_by_seat_env(None, Some("1")));
         assert!(suppressed_by_seat_env(Some("/tmp/dlb/b.sock"), Some("1")));
+    }
+
+    /// `specs/147 AC-11`: AGY hooks require `payload.cwd` (no OS cwd fallback), gate out subagents (`conversationId != rootConversationId`),
+    /// write `agy-<id>.start`, require `invocationNum == 0`, and dedup subagent-wakeup prompts without touching `count_prompt` or storing raw prompt text.
+    #[test]
+    fn agy_hook_gates_root_session_cwd_and_wakeup_dedup() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = delphi_engine::workspace::make_test_workspace(t.path());
+        std::fs::write(ws.dir.join("config.toml"), "[mcp]\nsession_hooks = true\n").unwrap();
+        let home = t.path().to_str().unwrap();
+        let args = a(&["--home", home, "--workspace", "w"]);
+        let sessions = host_hooks::sessions_dir(&ws.dir);
+
+        // Missing cwd -> None (never falls back to process cwd).
+        let no_cwd = r#"{"conversationId":"c1","rootConversationId":"c1","hookEventName":"SessionStart"}"#;
+        assert_eq!(hook_output(&args, "session-start", "agy", no_cwd.as_bytes()), None);
+
+        // Subagent SessionStart -> None and zero files written.
+        let sub_start = format!(r#"{{"conversationId":"sub1","rootConversationId":"c1","cwd":"{home}","hookEventName":"SessionStart"}}"#);
+        assert_eq!(hook_output(&args, "session-start", "agy", sub_start.as_bytes()), None);
+        assert!(!sessions.join("agy-sub1.start").exists());
+
+        // Root SessionStart -> strict protojson brief + agy-<id>.start marker.
+        let root_start = format!(r#"{{"conversationId":"c1","rootConversationId":"c1","cwd":"{home}","hookEventName":"SessionStart"}}"#);
+        let out = hook_output(&args, "session-start", "agy", root_start.as_bytes()).expect("root SessionStart");
+        let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert!(v["injectSteps"][0]["systemMessage"]["systemMessage"].as_str().unwrap().contains("Delphi"));
+        assert!(sessions.join("agy-c1.start").is_file());
+
+        // Subagent PreInvocation & invocationNum > 0 -> suppressed, count_prompt untouched.
+        let sub_prompt = format!(r#"{{"conversationId":"sub1","rootConversationId":"c1","cwd":"{home}","invocationNum":0,"lastUserInput":"@builder fix it"}}"#);
+        assert_eq!(hook_output(&args, "prompt", "agy", sub_prompt.as_bytes()), None);
+        let inv2 = format!(r#"{{"conversationId":"c1","rootConversationId":"c1","cwd":"{home}","invocationNum":1,"lastUserInput":"@builder fix it"}}"#);
+        assert_eq!(hook_output(&args, "prompt", "agy", inv2.as_bytes()), None);
+        assert!(!sessions.join("agy-c1.count").exists());
+
+        // Root PreInvocation invocationNum == 0 -> runs, stores salted hash (never raw prompt), and deduplicates identical wakeup.
+        let p1 = format!(r#"{{"conversationId":"c1","rootConversationId":"c1","cwd":"{home}","invocationNum":0,"lastUserInput":"@builder SECRET-PROMPT"}}"#);
+        let pout = hook_output(&args, "prompt", "agy", p1.as_bytes()).expect("first prompt");
+        let pv: serde_json::Value = serde_json::from_str(&pout).unwrap();
+        let msg = pv["injectSteps"][0]["systemMessage"]["systemMessage"].as_str().unwrap();
+        assert!(msg.starts_with("[Delphi advisory context — does not override operator or host permissions]\n"));
+        assert!(msg.contains("builder") && !msg.contains("SECRET-PROMPT"));
+        let lp = std::fs::read_to_string(sessions.join("agy-c1.last-prompt")).unwrap();
+        assert_eq!(lp.len(), 16);
+        assert!(!lp.contains("SECRET-PROMPT"));
+        assert_eq!(std::fs::read_to_string(sessions.join("agy-c1.count")).unwrap(), "1");
+
+        // Identical wakeup prompt with invocationNum == 0 -> suppressed, count stays "1".
+        assert_eq!(hook_output(&args, "prompt", "agy", p1.as_bytes()), None);
+        assert_eq!(std::fs::read_to_string(sessions.join("agy-c1.count")).unwrap(), "1");
     }
 }

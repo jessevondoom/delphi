@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "delphi": {
+      "command": "/bin/sh",
+      "args": ["-c", "h=$(cd && pwd); case \"$h\" in /*) exec \"$h/.local/bin/delphi\" mcp ;; *) exit 127 ;; esac"]
+    }
+  }
+}
