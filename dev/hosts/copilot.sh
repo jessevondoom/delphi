@@ -10,7 +10,7 @@
 # project: --additional-mcp-config @<scratch file>, --allow-tool delphi (the Delphi server's tools only: nothing else is
 # approved, and a prompt-mode run denies what no rule allows), --trust-folder (this one session only; nothing saved),
 # COPILOT_PLUGIN_DIR_ONLY=true (the operator's installed plugins are not loaded), --disable-builtin-mcps, --no-ask-user.
-# Three model calls (six in the s148 mode), the Auto router's efficiency profile unless COPILOT_PROBE_MODEL names a model.
+# Three model calls (six in the s148 mode, three in s148p), the Auto router's efficiency profile unless COPILOT_PROBE_MODEL names a model.
 
 . "$(dirname "$0")/lib.sh"
 command -v copilot >/dev/null || die "copilot is not installed"
@@ -46,6 +46,17 @@ elif [ "$MODE" = final ]; then
     cp "$S"/export/agents/*.agent.md "$P/.github/agents/"
     [ -f "$S/export/hooks/delphi.json" ] && cp "$S/export/hooks/delphi.json" "$P/.github/hooks/"
     cat "$S/export/DELPHI.md" >>"$P/AGENTS.md"
+elif [ "$MODE" = s148p ]; then
+    # Spec 148 S2: does Copilot CLI load the Claude Code plugin as it is? A copy of ecosystem/claude-code/delphi, with the stable
+    # program path (`$HOME/.local/bin/delphi`) pointed at the logging wrapper, loaded with --plugin-dir (nothing is installed).
+    REPO=$(cd "$(dirname "$0")/../.." && pwd -P)
+    cp -R "$REPO/ecosystem/claude-code/delphi" "$S/plugin"
+    for f in "$S/plugin/.mcp.json" "$S/plugin/hooks/hooks.json"; do
+        sed -e "s#\${HOME}/.local/bin/delphi#$S/bin/delphi#g" -e "s#\$HOME/.local/bin/delphi#$S/bin/delphi#g" "$f" >"$f.new" && mv "$f.new" "$f"
+    done
+    hooks_on_in_temp_home
+    MCPARGS=""
+    EXTRA="--plugin-dir $S/plugin"
 elif [ "$MODE" = s148 ]; then
     # Spec 148 S1: everything the export writes, plus the probe hooks in Copilot's documented shape, project skills, and a
     # worker whose name carries a namespace.
@@ -83,12 +94,13 @@ EOF
 EOF
 fi
 
+MCPARGS=${MCPARGS---additional-mcp-config @$S/copilot-mcp.json}
 run() {
     n=$1
     shift
     model_call
     # shellcheck disable=SC2086
-    (cd "$P" && copilot -p "$1" --model "$MODEL" --additional-mcp-config "@$S/copilot-mcp.json" --allow-tool delphi \
+    (cd "$P" && copilot -p "$1" --model "$MODEL" $MCPARGS --allow-tool delphi \
         --trust-folder --disable-builtin-mcps --no-ask-user --no-auto-update --log-dir "$LOG/copilot-logs" --output-format json $EXTRA \
         >"$LOG/reply-$n.json" 2>"$LOG/reply-$n.err" </dev/null) || true
     collect "$n"
@@ -112,6 +124,31 @@ if [ "$MODE" = g3 ]; then
     G3_START=1
     run 2 "$PROMPT_START"
     summarize_g3 "Copilot CLI" "$(copilot --version 2>/dev/null | head -1)"
+    table_tail
+    exit 0
+fi
+
+if [ "$MODE" = s148p ]; then
+    ASK='Change nothing, run no shell command, edit no file. Reply with one line starting "ANSWER: ".'
+    run 1 "$PROMPT_TOOLS"
+    run 2 "This is an automated check in a scratch folder. Delegate this one task to your subagent (custom agent) named \"delphi:architect\": \"In one sentence, say which Delphi role you work as.\" $ASK Start the answer with the agent's reply, or say \"no such agent\" and list the custom agent names you can use."
+    run 3 "List the names of every skill you can use in this session. $ASK"
+    echo
+    echo "### Copilot CLI spec 148 S2 probe: the Claude Code plugin via --plugin-dir ($(copilot --version 2>/dev/null | head -1), $(date -u +%Y-%m-%d))"
+    echo
+    echo "| Check | Result |"
+    echo "| :-- | :-- |"
+    row "plugin's MCP server connects; tools listed (count)" "$(report_py all tools)"
+    row "client name at initialize" "$(report_py all client)"
+    row "call 1: Delphi tools called" "$(report_py r1 calls)"
+    row "call 1: adapter line of the get_agent pack" "$(reply_line "$LOG/reply-1.json" "ADAPTER:")"
+    row "call 1: session brief seen by the model" "$(reply_line "$LOG/reply-1.json" "BRIEF:")"
+    row "hook events that fired (the plugin's hooks, through the wrapper)" "$(ls "$LOG"/hook-* "$LOG"/r*/hook-* 2>/dev/null | sed 's#.*/hook-##; s#-[0-9]*\.\(in\|out\)$##' | sort -u | tr '\n' ' ')"
+    row "Delphi hook output (all calls)" "$(report_py all hookout)"
+    row "call 2 (delphi:architect from the plugin): Delphi tools called" "$(report_py r2 calls)"
+    row "call 2: answer" "$(reply_line "$LOG/reply-2.json" "ANSWER:")"
+    row "call 3: skills the model lists" "$(reply_line "$LOG/reply-3.json" "ANSWER:")"
+    row "plugin files copied" "$(find "$S/plugin" -type f | wc -l | tr -d ' ') files; the plugin manifest: $(ls "$S/plugin/.claude-plugin" 2>/dev/null | tr '\n' ' ')"
     table_tail
     exit 0
 fi
