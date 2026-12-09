@@ -23,3 +23,7 @@ It also declares four session hooks (`hooks/hooks.json`, spec 105 and spec 106 Â
 
 Update with the host's own plugin update (`claude plugin update delphi@delphi`, or `delphi connect claude-code --update`). Remove with `claude plugin uninstall delphi@delphi` and `claude plugin marketplace remove delphi`.
 To turn Delphi off without removing it, set `[mcp] enabled = false` in `config.toml` or use `/mcp off`.
+
+## Antigravity (`agy`)
+
+`ecosystem/agy/delphi/` is the native Antigravity plugin (`specs/147-antigravity-first-class-host.md`), validated with `agy plugin validate ecosystem/agy/delphi --strict --json`. It declares `plugin.json` (with `assets/logo.svg`), `mcp_config.json`, `adapter.json`, `rules/AGENTS.md`, two skills (`delphi` and `delphi-council`), four Council Panel seat subagents (`delphi-architect`, `delphi-red-team`, `delphi-strategist`, `delphi-builder`), and twelve worker subagents (`delphi-<role>-worker`). Read-only seats and workers enforce `inheritMcp: true`, `commandExecutionPolicy: off`, and a built-in `tools:` allowlist (`read_file`, plus `search_web` on `scout` only).

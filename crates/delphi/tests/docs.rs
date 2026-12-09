@@ -747,9 +747,26 @@ fn the_plugin_and_marketplace_files_are_what_the_release_generates() {
     let scratch = tempfile::tempdir().unwrap();
     let w = Command::new(DELPHI).args(["docs", "ecosystem", "--write", "--repo", scratch.path().to_str().unwrap()]).output().unwrap();
     assert!(w.status.success());
-    for f in [".claude-plugin/marketplace.json", "ecosystem/README.md", "ecosystem/claude-code/delphi/.mcp.json", "ecosystem/claude-code/delphi/skills/delphi/SKILL.md"] {
+    for f in [
+        ".claude-plugin/marketplace.json",
+        "ecosystem/README.md",
+        "ecosystem/claude-code/delphi/.mcp.json",
+        "ecosystem/claude-code/delphi/skills/delphi/SKILL.md",
+        "ecosystem/agy/delphi/plugin.json",
+        "ecosystem/agy/delphi/assets/logo.svg",
+        "ecosystem/agy/delphi/mcp_config.json",
+        "ecosystem/agy/delphi/adapter.json",
+        "ecosystem/agy/delphi/rules/AGENTS.md",
+        "ecosystem/agy/delphi/skills/delphi/SKILL.md",
+    ] {
         assert_eq!(std::fs::read_to_string(scratch.path().join(f)).unwrap(), std::fs::read_to_string(repo.join(f)).unwrap(), "{f}");
     }
+    let agy_plugin: Value = serde_json::from_str(&std::fs::read_to_string(repo.join("ecosystem/agy/delphi/plugin.json")).unwrap()).unwrap();
+    assert_eq!((agy_plugin["name"].as_str(), agy_plugin["version"].as_str(), agy_plugin["logo"].as_str()), (Some("delphi"), Some(version), Some("assets/logo.svg")));
+    assert!(!repo.join("ecosystem/agy/delphi/sidecars").exists() && !repo.join("ecosystem/agy/delphi/hooks/hooks.json").exists());
+    let agy_agents = repo.join("ecosystem/agy/delphi/agents");
+    let agy_names: Vec<String> = std::fs::read_dir(&agy_agents).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(agy_names.len(), 16, "twelve workers and four seats in ecosystem/agy/delphi/agents: {agy_names:?}");
     std::fs::write(scratch.path().join("ecosystem/README.md"), "edited by hand").unwrap();
     let c = Command::new(DELPHI).args(["docs", "ecosystem", "--check", "--repo", scratch.path().to_str().unwrap()]).output().unwrap();
     assert!(!c.status.success(), "a hand edit must fail the check");

@@ -1,0 +1,13 @@
+{
+  "host": "agy",
+  "version": 1,
+  "capabilities": {
+    "read": "read_file",
+    "search_code": null,
+    "search_web": "search_web",
+    "fetch": null,
+    "edit": "edit_file",
+    "shell": "run_command",
+    "delegate": "invoke_subagent"
+  }
+}
