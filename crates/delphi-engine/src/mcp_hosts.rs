@@ -903,9 +903,11 @@ pub fn export_files_inlined(host: &str, version: &str, models: &BTreeMap<String,
             ("skills/delphi-council/SKILL.md".into(), council),
         ],
     };
-    // Spec 110 X3 and §8: Copilot CLI runs Claude Code-shaped hook files and `delphi mcp --hook <event> --host copilot` answers
-    // them, but no live check showed their output reaching the model, so no hooks file is shipped for Copilot (nor for Codex,
-    // whose hooks need saved trust, or Gemini CLI, which could not be run).
+    // Spec 148 §4: a live Copilot CLI 1.0.123 run showed hook output reaching the model, so Copilot's export carries a hooks file.
+    // Codex (whose hooks need saved trust) and Gemini CLI (which could not be run) still ship none.
+    if host == "copilot" {
+        files.push(("hooks/delphi.json".into(), crate::host_hooks::copilot_hooks_json()));
+    }
     if host != "codex" && AGENT_HOSTS.contains(&host) {
         files.extend(COUNCIL_ROLES.iter().map(|r| role_agent_file(host, r, models)).collect::<Result<Vec<_>, _>>()?);
         for (role, _) in WORKER_ROLES {
@@ -1767,9 +1769,13 @@ mod tests {
         }
         assert_eq!(worker_file("claude-code", "architect", &none()).unwrap().1, worker_file("claude-code", "architect", &none()).unwrap().1);
         assert!(!worker_file("claude-code", "architect", &none()).unwrap().1.contains("exec_command"), "Claude Code's files are unchanged");
-        for h in ["copilot", "codex", "agy", "gemini"] {
+        for h in ["codex", "agy", "gemini"] {
             assert!(!export_files(h, "1.0.0").unwrap().iter().any(|(p, _)| p.starts_with("hooks")), "{h}: no hooks file, none was shown reaching the model");
         }
+        // Spec 148 §4: Copilot's hook output reached the model in a live run, so its export carries the one hooks file.
+        let hooks: Vec<_> = export_files("copilot", "1.0.0").unwrap().into_iter().filter(|(p, _)| p.starts_with("hooks")).collect();
+        assert_eq!(hooks.len(), 1);
+        assert_eq!(hooks[0].1, crate::host_hooks::copilot_hooks_json());
     }
 
     #[test]

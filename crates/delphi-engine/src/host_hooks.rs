@@ -153,21 +153,29 @@ pub fn read_input(r: impl Read) -> Option<Input> {
     v.is_object().then(|| Input::parse(&v))
 }
 
-/// What the host should add to its model's context, in the host's own format, or `None` for nothing. Only Claude Code's
-/// format is built here; the other hosts are `specs/110`'s.
+/// What the host should add to its model's context, in the host's own format, or `None` for nothing. Claude Code's format and
+/// Copilot CLI's (`specs/148` §4) are built here; the other hosts are `specs/110`'s.
 pub fn host_output(host: &str, event: &str, text: &str) -> Option<String> {
-    // Spec 110 X3: Copilot CLI runs Claude Code-shaped hook files and its events fire; no live check showed it giving this output
-    // to the model (spec 110 §8), so no Copilot hooks file is installed.
     if text.is_empty() || !matches!(host, "claude-code" | "copilot") {
         return None;
+    }
+    if host == "copilot" {
+        // Spec 148 §4: the probe's output, which a live Copilot CLI 1.0.123 run showed reaching the model: the camelCase event
+        // name in `hookSpecificOutput` and the same text as a top-level `additionalContext`.
+        let name = match event {
+            "session-start" => "sessionStart",
+            "prompt" => "userPromptSubmitted",
+            _ => return None,
+        };
+        return Some(json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}, "additionalContext": text}).to_string());
     }
     let name = match event {
         "session-start" => "SessionStart",
         "prompt" => "UserPromptSubmit",
         // Spec 106 §11 G2: Claude Code 2.1.325 documents `SubagentStart` as "JSON additionalContext shown to subagent".
-        "subagent-start" if host == "claude-code" => "SubagentStart",
+        "subagent-start" => "SubagentStart",
         // Spec 106 §15.4: context only; this output never carries a permission decision (A7-AC5). No other host in this cut (§15.6).
-        "pre-tool" if host == "claude-code" => "PreToolUse",
+        "pre-tool" => "PreToolUse",
         _ => return None,
     };
     Some(json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": text}}).to_string())
@@ -1240,6 +1248,24 @@ pub fn claude_hooks_json() -> String {
     s
 }
 
+/// Copilot CLI's hook events (`specs/148` §3 S3): the documented shape, camelCase names, the three events the probe fired.
+pub const COPILOT_EVENTS: [(&str, &str); 3] = [("sessionStart", "session-start"), ("userPromptSubmitted", "prompt"), ("sessionEnd", "session-end")];
+
+/// `hooks/delphi.json` of a Copilot CLI export: each event runs `delphi mcp --hook <event> --host copilot` from the stable path.
+/// Advice only: no event here is a tool or permission hook (`GOVERNANCE.md` §5.13).
+pub fn copilot_hooks_json() -> String {
+    let hooks: serde_json::Map<String, Value> = COPILOT_EVENTS
+        .iter()
+        .map(|(host_event, ours)| {
+            let bash = format!("{HOOK_PROGRAM} mcp --hook {ours} --host copilot");
+            (host_event.to_string(), json!([{"type": "command", "bash": bash, "timeoutSec": 10}]))
+        })
+        .collect();
+    let mut s = serde_json::to_string_pretty(&json!({"version": 1, "hooks": hooks})).unwrap_or_default();
+    s.push('\n');
+    s
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1346,7 +1372,15 @@ mod tests {
         assert_eq!(p["hookSpecificOutput"]["hookEventName"], "UserPromptSubmit");
         assert!(host_output("claude-code", "session-start", "").is_none());
         assert!(host_output("claude-code", "session-end", "x").is_none(), "the end hook adds no context");
-        assert_eq!(host_output("copilot", "session-start", "hi"), host_output("claude-code", "session-start", "hi"), "Copilot runs the Claude Code shape (spec 110 X3)");
+        let c: Value = serde_json::from_str(&host_output("copilot", "session-start", "hi").unwrap()).unwrap();
+        assert_eq!((c["hookSpecificOutput"]["hookEventName"].as_str(), c["additionalContext"].as_str()), (Some("sessionStart"), Some("hi")), "spec 148 §4");
+        assert!(host_output("copilot", "session-end", "hi").is_none());
+        let h: Value = serde_json::from_str(&copilot_hooks_json()).unwrap();
+        assert_eq!(h["version"], 1);
+        for (host_event, ours) in COPILOT_EVENTS {
+            assert_eq!(h["hooks"][host_event][0]["bash"].as_str(), Some(format!("\"$HOME/.local/bin/delphi\" mcp --hook {ours} --host copilot").as_str()));
+        }
+        assert_eq!(h["hooks"].as_object().unwrap().len(), 3);
         for h in ["codex", "gemini", "agy"] {
             assert!(host_output(h, "session-start", "x").is_none(), "{h}: no hook a live check showed firing");
         }
