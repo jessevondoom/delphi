@@ -108,6 +108,9 @@ fn run_with(ws_dir: &Path, args: &[String], yes: &dyn Fn() -> bool) -> i32 {
             let gate = cli == Some(crate::harness::Cli::Agy) && cfg.harness.get("agy").is_none_or(|p| p.bridge);
             let multiplier = if program == "copilot" { copilot_multiplier(ws_dir, version.as_deref(), &model) } else { None };
             println!("  {} [{}]", crate::conformance::estimate_line(&ep.id, program, &model, crate::capabilities::harness_probe_prompt_bytes(gate), multiplier), version.as_deref().unwrap_or("version unknown"));
+            if program == "copilot" {
+                println!("  {}", crate::conformance::estimate_line(&format!("{} (L1: read, write, shell)", ep.id), program, &model, crate::capabilities::copilot_l1_probe_prompt_bytes(), multiplier));
+            }
             if ladder {
                 println!("  {}", crate::conformance::ladder_estimate_line(&ep.id, program, multiplier));
             }
@@ -147,6 +150,14 @@ fn run_with(ws_dir: &Path, args: &[String], yes: &dyn Fn() -> bool) -> i32 {
                 let (cap, seat, gate) = crate::capabilities::probe_harness_full(&cfg, ep, program, now(), std::time::Duration::from_secs(10), agy_version).await;
                 let bridge = cfg.harness.get(program).is_none_or(|p| p.bridge);
                 let rec = crate::conformance::from_probe(&cap, seat.as_ref(), gate.as_ref(), program, bridge, &ep.family, version.as_deref());
+                // Copilot at L1 (`specs/132` C8): one more call, through the bridge, after the bare call answered.
+                let rec = match (program, cap.auth == "ok") {
+                    ("copilot", true) => match crate::capabilities::probe_copilot_l1(&cfg, ep, program).await {
+                        Some(p) => crate::conformance::with_copilot_l1(rec, &p),
+                        None => rec,
+                    },
+                    _ => rec,
+                };
                 // C3, the input ladder (`specs/131` S6), after the bare call answered; without it, the last ladder's row on this version stays.
                 let steps = if ladder && cap.auth == "ok" { crate::capabilities::probe_ladder(&cfg, ep, program, ladder_nonce(), std::time::Duration::from_secs(180)).await } else { vec![] };
                 let rec = crate::conformance::with_ladder(rec.clone(), (!steps.is_empty()).then_some(steps.as_slice()), crate::conformance::same(&crate::conformance::load(&ws_dir.join(crate::conformance::FILE)), &rec));
