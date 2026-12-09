@@ -1,0 +1,164 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 15,
+      "number": null,
+      "title": "Spec 147: Antigravity (`agy`) as a First-Class Host"
+    },
+    {
+      "level": 2,
+      "line": 17,
+      "number": "1",
+      "title": "Scope & Objectives"
+    },
+    {
+      "level": 3,
+      "line": 31,
+      "number": "1.1",
+      "title": "Non-Goals"
+    },
+    {
+      "level": 3,
+      "line": 41,
+      "number": "1.2",
+      "title": "Simpler Alternative Considered"
+    },
+    {
+      "level": 3,
+      "line": 46,
+      "number": "1.3",
+      "title": "Options Considered"
+    },
+    {
+      "level": 2,
+      "line": 58,
+      "number": "2",
+      "title": "Design"
+    },
+    {
+      "level": 3,
+      "line": 60,
+      "number": "2.1",
+      "title": "Traversal Map"
+    },
+    {
+      "level": 3,
+      "line": 82,
+      "number": "2.2",
+      "title": "Security Prerequisites & Internal Harness Isolation (S1)"
+    },
+    {
+      "level": 3,
+      "line": 100,
+      "number": "2.3",
+      "title": "MCP Client Recognition, AGY Adapter & Curated Eager Tools (S2)"
+    },
+    {
+      "level": 3,
+      "line": 127,
+      "number": "2.4",
+      "title": "Native Plugin Tree (`ecosystem/agy/delphi/`) & Hardened Subagents (S3)"
+    },
+    {
+      "level": 3,
+      "line": 153,
+      "number": "2.5",
+      "title": "AGY Lifecycle Hooks (`SessionStart` & Debounced `PreInvocation`, S4)"
+    },
+    {
+      "level": 3,
+      "line": 200,
+      "number": "2.6",
+      "title": "Diagnostics (S5a) & Consented Installation (S5b)"
+    },
+    {
+      "level": 3,
+      "line": 214,
+      "number": "2.7",
+      "title": "Canonical 12-Role Colours in Antigravity (S6)"
+    },
+    {
+      "level": 2,
+      "line": 226,
+      "number": "3",
+      "title": "Authority"
+    },
+    {
+      "level": 2,
+      "line": 243,
+      "number": "4",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 260,
+      "number": "5",
+      "title": "Acceptance Criteria"
+    },
+    {
+      "level": 2,
+      "line": 281,
+      "number": "6",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 304,
+      "number": "7",
+      "title": "What Is Not Verified"
+    },
+    {
+      "level": 2,
+      "line": 314,
+      "number": "8",
+      "title": "Decisions for the Operator"
+    },
+    {
+      "level": 2,
+      "line": 327,
+      "number": "9",
+      "title": "Recorded Live Probe Proof (A0, `agy 1.5.27`, 2026-12-08)"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/147-antigravity-first-class-host.md",
+    "sha256": "fa958911d22436fa3cbeccd4befb43ac9c7f4424edf78038fa9057ade6b17409"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 170,
+        "end_line": 6,
+        "line": 6,
+        "start": 154
+      },
+      "text": "status: approved"
+    },
+    "sha256": "fa958911d22436fa3cbeccd4befb43ac9c7f4424edf78038fa9057ade6b17409",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "hosts-and-mcp",
+    "number": "147",
+    "stem": "147-antigravity-first-class-host",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "147: Antigravity (`agy`) as a First-Class Host"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 1179,
+      "end_line": 19,
+      "line": 19,
+      "start": 852
+    },
+    "text": "Make Antigravity (`agy`) a first-class Delphi host on par with Claude Code where `agy` supports the primitive, with hardened security boundaries and clean idioms where `agy` differs. Every claimed host behaviour is backed by live probe proof recorded in §9 (`agy 1.5.27`, 2026-12-08) or listed explicitly as unverified in §7."
+  }
+}
