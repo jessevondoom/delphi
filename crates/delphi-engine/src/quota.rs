@@ -187,6 +187,218 @@ pub fn read_copilot_via_gh(run: &dyn Fn(&str, &[&str]) -> CliOutput) -> Option<V
     serde_json::from_str(&out).ok()
 }
 
+// ---- `specs/149` §3: one meter shape for every carrier ----
+
+/// One window of a vendor's meter: a share used (unknown when the vendor gives none) and when it resets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Window {
+    /// `session`, `five_hour`, `weekly`, `monthly` or `pool`.
+    pub name: String,
+    /// The vendor's own grouping of models (`Gemini Models`), or `all`.
+    pub scope: String,
+    /// 0 to 1; `None` is unknown, never empty.
+    pub used_fraction: Option<f64>,
+    /// Unix seconds.
+    pub resets_at: Option<i64>,
+    /// The vendor's own reason, when it says the limit is reached.
+    pub reached: Option<String>,
+}
+
+/// What a carrier's meter says: its windows, and whether going past them is billed.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Meter {
+    pub carrier: String,
+    /// The vendor's own plan label, shown and never branched on.
+    pub plan: Option<String>,
+    pub windows: Vec<Window>,
+    /// `Some(true)` when going past the windows is billed instead of stopping.
+    pub overage_ok: Option<bool>,
+    /// Where the figures came from: `account endpoint`, `agy usage`, `last run`.
+    pub source: String,
+}
+
+impl Meter {
+    /// The window with the highest known use among those covering `scope` (a group name, or any `all` window). `None` when no
+    /// covering window has a figure: unknown.
+    pub fn tightest(&self, scope: Option<&str>) -> Option<&Window> {
+        self.windows
+            .iter()
+            .filter(|w| w.used_fraction.is_some() && (w.scope == "all" || scope.is_some_and(|s| w.scope == s)))
+            .max_by(|a, b| a.used_fraction.partial_cmp(&b.used_fraction).unwrap_or(std::cmp::Ordering::Equal))
+    }
+
+    /// The one-window meters of Codex and Copilot, in the shared shape.
+    pub fn from_reading(carrier: &str, r: &Reading, source: &str) -> Meter {
+        let name = match r.window_mins {
+            Some(m) if m >= 40_000 => "monthly",
+            Some(m) if m >= 9_000 => "weekly",
+            Some(m) if m >= 250 => "five_hour",
+            Some(_) => "session",
+            None => "pool",
+        };
+        Meter {
+            carrier: carrier.into(),
+            plan: r.plan.clone(),
+            windows: vec![Window { name: name.into(), scope: "all".into(), used_fraction: r.used_fraction, resets_at: r.resets_at, reached: r.reached.clone() }],
+            overage_ok: r.overage_ok,
+            source: source.into(),
+        }
+    }
+}
+
+/// `agy usage`: tab-separated `<group>\t<window>\t<percent remaining>\t<reset UTC time or empty>`. A line that does not fit is skipped.
+/// An empty reset means the window is full and has not started.
+pub fn agy_meter(text: &str) -> Option<Meter> {
+    let mut windows = Vec::new();
+    for line in text.lines() {
+        let f: Vec<&str> = line.split('\t').map(str::trim).collect();
+        if f.len() < 3 {
+            continue;
+        }
+        let name = match f[1] {
+            w if w.starts_with("Weekly") => "weekly",
+            w if w.starts_with("Five Hour") => "five_hour",
+            _ => continue,
+        };
+        let Some(left) = f[2].strip_suffix('%').and_then(|p| p.trim().parse::<f64>().ok()).filter(|p| (0.0..=100.0).contains(p)) else { continue };
+        let reached = (left <= 0.0).then(|| "window_used_up".to_string());
+        windows.push(Window { name: name.into(), scope: f[0].into(), used_fraction: Some((1.0 - left / 100.0).clamp(0.0, 1.0)), resets_at: f.get(3).and_then(|t| parse_utc(t)), reached });
+    }
+    (!windows.is_empty()).then(|| Meter { carrier: "agy".into(), windows, source: "agy usage".into(), ..Default::default() })
+}
+
+/// Anthropic's OAuth usage body (`five_hour`, `seven_day`, `seven_day_opus`, `seven_day_sonnet`: `utilization` 0 to 100, `resets_at`;
+/// `extra_usage.is_enabled`). Unofficial: an unknown field is ignored, and a body with none of the known windows is no reading.
+pub fn claude_oauth_meter(v: &Value) -> Option<Meter> {
+    let mut windows = Vec::new();
+    for (key, name, scope) in [("five_hour", "five_hour", "all"), ("seven_day", "weekly", "all"), ("seven_day_opus", "weekly", "opus"), ("seven_day_sonnet", "weekly", "sonnet")] {
+        let w = &v[key];
+        let Some(u) = w["utilization_precise"].as_f64().or_else(|| w["utilization"].as_f64()) else { continue };
+        let used = (u / 100.0).clamp(0.0, 1.0);
+        windows.push(Window { name: name.into(), scope: scope.into(), used_fraction: Some(used), resets_at: w["resets_at"].as_str().and_then(parse_utc), reached: (used >= 1.0).then(|| "window_used_up".to_string()) });
+    }
+    (!windows.is_empty()).then(|| Meter { carrier: "claude".into(), windows, overage_ok: v["extra_usage"]["is_enabled"].as_bool(), source: "account endpoint (unofficial)".into(), ..Default::default() })
+}
+
+/// The `rate_limit_event` a Claude span already emits (`unifiedWindows.five_hour|seven_day`: `utilization` 0 to 1, `resetsAt` seconds).
+/// No extra call: the figures are as old as the run that produced them.
+pub fn claude_stream_meter(ev: &Value) -> Option<Meter> {
+    let uw = ev.get("rate_limit_info")?.get("unifiedWindows")?;
+    let mut windows = Vec::new();
+    for (key, name) in [("five_hour", "five_hour"), ("seven_day", "weekly")] {
+        let Some(u) = uw[key]["utilization"].as_f64() else { continue };
+        let used = u.clamp(0.0, 1.0);
+        windows.push(Window { name: name.into(), scope: "all".into(), used_fraction: Some(used), resets_at: uw[key]["resetsAt"].as_i64(), reached: (uw[key]["status"].as_str() == Some("rejected")).then(|| "rejected".to_string()) });
+    }
+    (!windows.is_empty()).then(|| Meter { carrier: "claude".into(), windows, source: "last run".into(), ..Default::default() })
+}
+
+/// One line for `delphi doctor` per meter: every window with its share and reset, the tightest first.
+pub fn describe_meter(m: &Meter, now: i64) -> String {
+    let mut ws: Vec<&Window> = m.windows.iter().collect();
+    ws.sort_by(|a, b| b.used_fraction.partial_cmp(&a.used_fraction).unwrap_or(std::cmp::Ordering::Equal));
+    let mut parts: Vec<String> = ws
+        .iter()
+        .map(|w| {
+            let used = w.used_fraction.map(|u| format!("{:.0}% used", u * 100.0)).unwrap_or_else(|| "no figure".into());
+            let scope = if w.scope == "all" { String::new() } else { format!(" ({})", w.scope) };
+            let reset = match w.resets_at {
+                Some(t) if t > now => format!(", resets in {}", crate::pool::fmt_secs(t - now)),
+                Some(_) => ", reset time has passed".into(),
+                None => String::new(),
+            };
+            format!("{}{}: {}{}", w.name.replace('_', " "), scope, used, reset)
+        })
+        .collect();
+    if let Some(p) = &m.plan {
+        parts.insert(0, format!("{} plan", p.replace('_', " ")));
+    }
+    if let Some(w) = m.windows.iter().find_map(|w| w.reached.as_ref()) {
+        parts.push(format!("LIMIT REACHED ({})", w));
+    }
+    match m.overage_ok {
+        Some(true) => parts.push("going past is billed, not stopped".into()),
+        Some(false) => parts.push("a hard limit".into()),
+        None => {}
+    }
+    format!("{} [{}]", parts.join("; "), m.source)
+}
+
+/// `agy usage`, with no model call and no credential.
+pub fn read_agy(run: &dyn Fn(&str, &[&str]) -> CliOutput) -> Option<Meter> {
+    let (code, out) = run("agy", &["usage"])?;
+    if code != 0 {
+        return None;
+    }
+    agy_meter(&out)
+}
+
+/// What one request to the usage endpoint came back as. The token is never part of it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UsageFetch {
+    Body(String),
+    /// 401 or 403: the login is expired or not allowed. Delphi never refreshes it.
+    Unauthorized,
+    /// 429, with the `Retry-After` seconds when sent.
+    RateLimited(Option<u64>),
+    Failed,
+}
+
+/// Why a Claude read gave no meter, for the doctor line. None of these carries the token.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ClaudeRead {
+    Meter(Meter),
+    NoLogin,
+    Unauthorized,
+    RateLimited(Option<u64>),
+    Unreadable,
+}
+
+/// The Claude usage read (`specs/149` §4.2). The token is fetched for this one request and dropped; `get` receives it and returns
+/// only the outcome, so nothing here logs, stores or returns it.
+pub fn read_claude(token: &dyn Fn() -> Option<String>, get: &dyn Fn(&str) -> UsageFetch) -> ClaudeRead {
+    let Some(t) = token() else { return ClaudeRead::NoLogin };
+    match get(&t) {
+        UsageFetch::Body(b) => serde_json::from_str::<Value>(&b).ok().and_then(|v| claude_oauth_meter(&v)).map_or(ClaudeRead::Unreadable, ClaudeRead::Meter),
+        UsageFetch::Unauthorized => ClaudeRead::Unauthorized,
+        UsageFetch::RateLimited(s) => ClaudeRead::RateLimited(s),
+        UsageFetch::Failed => ClaudeRead::Unreadable,
+    }
+}
+
+/// The access token out of Claude's credential JSON (`claudeAiOauth.accessToken`).
+fn token_from_credentials(json: &str) -> Option<String> {
+    serde_json::from_str::<Value>(json).ok()?["claudeAiOauth"]["accessToken"].as_str().filter(|t| !t.is_empty()).map(String::from)
+}
+
+/// Claude's own login token: the macOS Keychain item `Claude Code-credentials`, else `~/.claude/.credentials.json`. Read-only;
+/// the credential store is never written.
+pub fn claude_token() -> Option<String> {
+    if cfg!(target_os = "macos") {
+        if let Ok(o) = Command::new("security").args(["find-generic-password", "-s", "Claude Code-credentials", "-w"]).stdin(Stdio::null()).stderr(Stdio::null()).output() {
+            if o.status.success() {
+                if let Some(t) = token_from_credentials(String::from_utf8_lossy(&o.stdout).trim()) {
+                    return Some(t);
+                }
+            }
+        }
+    }
+    let home = std::env::var_os("HOME")?;
+    token_from_credentials(&std::fs::read_to_string(std::path::Path::new(&home).join(".claude/.credentials.json")).ok()?)
+}
+
+/// One GET of the usage endpoint. The token goes only into the `Authorization` header of this request, to `api.anthropic.com`.
+pub fn fetch_claude_usage(token: &str, timeout: Duration) -> UsageFetch {
+    let Ok(client) = reqwest::blocking::Client::builder().timeout(timeout).build() else { return UsageFetch::Failed };
+    let Ok(resp) = client.get("https://api.anthropic.com/api/oauth/usage").header("Authorization", format!("Bearer {}", token)).header("anthropic-beta", "oauth-2025-04-20").send() else { return UsageFetch::Failed };
+    match resp.status().as_u16() {
+        200 => resp.text().map(UsageFetch::Body).unwrap_or(UsageFetch::Failed),
+        401 | 403 => UsageFetch::Unauthorized,
+        429 => UsageFetch::RateLimited(resp.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok())),
+        _ => UsageFetch::Failed,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,5 +510,90 @@ mod tests {
         assert!(read_codex(&silent.display().to_string(), Duration::from_millis(400)).is_none());
         assert!(t.elapsed() < Duration::from_secs(5), "it gave up at the timeout");
         assert!(read_codex("/nonexistent/codex", Duration::from_secs(1)).is_none());
+    }
+
+    const AGY: &str = "Gemini Models\tWeekly Limit Remaining\t32%\t2026-12-13T01:22:10Z\nGemini Models\tFive Hour Limit Remaining\t32%\t2026-12-09T17:27:42Z\nClaude and GPT models\tWeekly Limit Remaining\t50%\t2026-12-16T04:40:35Z\nClaude and GPT models\tFive Hour Limit Remaining\t100%\t\nnoise line\nGemini Models\tWeekly Limit Remaining\tmany%\t\n";
+
+    #[test]
+    fn agy_usage_is_two_groups_of_two_windows_and_a_bad_line_is_skipped() {
+        let m = agy_meter(AGY).unwrap();
+        assert_eq!(m.windows.len(), 4);
+        let g = &m.windows[0];
+        assert_eq!((g.name.as_str(), g.scope.as_str(), g.resets_at), ("weekly", "Gemini Models", parse_utc("2026-12-13T01:22:10Z")));
+        assert!((g.used_fraction.unwrap() - 0.68).abs() < 1e-9);
+        assert_eq!((m.windows[3].used_fraction, m.windows[3].resets_at), (Some(0.0), None), "a full window has no reset");
+        assert_eq!(m.tightest(Some("Gemini Models")).unwrap().used_fraction.map(|f| (f * 100.0).round()), Some(68.0));
+        assert_eq!(m.tightest(Some("Claude and GPT models")).unwrap().name, "weekly");
+        assert!(m.tightest(Some("other group")).is_none(), "a model with no mapped group has no figure");
+        assert!(agy_meter("").is_none() && agy_meter("not a table\n").is_none());
+        let used_up = agy_meter("G\tWeekly Limit Remaining\t0%\t2026-12-13T01:22:10Z").unwrap();
+        assert_eq!(used_up.windows[0].reached.as_deref(), Some("window_used_up"));
+        assert!(describe_meter(&m, 1_796_000_000).contains("[agy usage]"));
+    }
+
+    fn claude_body() -> Value {
+        json!({"five_hour": {"utilization": 0.0, "utilization_precise": 0.0, "resets_at": "2026-12-09T19:30:00.017631+00:00"},
+               "seven_day": {"utilization": 99.0, "utilization_precise": 98.2, "resets_at": "2026-12-11T13:00:00.017653+00:00"},
+               "seven_day_opus": null, "tangelo": null, "extra_usage": {"is_enabled": false, "disabled_reason": "out_of_credits"}})
+    }
+
+    #[test]
+    fn the_claude_usage_body_is_scaled_to_a_fraction_and_unknown_fields_are_ignored() {
+        let m = claude_oauth_meter(&claude_body()).unwrap();
+        assert_eq!(m.windows.len(), 2);
+        assert!((m.windows[1].used_fraction.unwrap() - 0.982).abs() < 1e-9, "utilization_precise wins");
+        assert_eq!(m.windows[1].resets_at, Some(1_796_994_000), "2026-12-11T13:00:00Z");
+        assert_eq!(m.overage_ok, Some(false));
+        assert_eq!(m.tightest(None).unwrap().name, "weekly");
+        let d = describe_meter(&m, 1_796_900_000);
+        assert!(d.starts_with("weekly: 98% used, resets in") && d.contains("unofficial") && d.contains("a hard limit"), "{}", d);
+        assert!(claude_oauth_meter(&json!({"surprise": 1})).is_none() && claude_oauth_meter(&json!("x")).is_none(), "a changed shape is no reading");
+    }
+
+    #[test]
+    fn the_claude_stream_event_is_a_free_meter_labelled_from_the_last_run() {
+        let ev = json!({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed_warning", "unifiedWindows": {
+            "five_hour": {"utilization": 0, "resetsAt": 1796844600, "status": "allowed"},
+            "seven_day": {"utilization": 0.98, "resetsAt": 1796994000, "status": "allowed_warning"}}}});
+        let m = claude_stream_meter(&ev).unwrap();
+        assert_eq!((m.source.as_str(), m.windows[1].used_fraction, m.windows[1].resets_at), ("last run", Some(0.98), Some(1_796_994_000)));
+        assert!(claude_stream_meter(&json!({"type": "rate_limit_event"})).is_none());
+    }
+
+    #[test]
+    fn codex_and_copilot_readings_become_one_window_meters() {
+        let c = Meter::from_reading("codex", &codex_reading(&codex_sample()).unwrap(), "app-server");
+        assert_eq!((c.windows[0].name.as_str(), c.windows[0].scope.as_str()), ("monthly", "all"));
+        let p = Meter::from_reading("copilot", &copilot_reading(&copilot_sample()).unwrap(), "account endpoint");
+        assert_eq!((p.windows[0].name.as_str(), p.overage_ok), ("pool", Some(true)));
+    }
+
+    #[test]
+    fn the_claude_read_hands_the_token_only_to_the_request_and_reports_why_it_failed_without_it() {
+        const TOKEN: &str = "sk-ant-oat01-SECRET";
+        let seen = std::cell::RefCell::new(Vec::new());
+        let tok = || Some(TOKEN.to_string());
+        let get = |t: &str| {
+            seen.borrow_mut().push(t.to_string());
+            UsageFetch::Body(claude_body().to_string())
+        };
+        let r = read_claude(&tok, &get);
+        assert!(matches!(r, ClaudeRead::Meter(_)));
+        assert_eq!(*seen.borrow(), vec![TOKEN.to_string()]);
+        assert!(!format!("{:?}", r).contains("SECRET"), "the outcome carries no token");
+        assert_eq!(read_claude(&|| None, &|_| panic!("no token, no request")), ClaudeRead::NoLogin);
+        for (fetch, want) in [(UsageFetch::Unauthorized, ClaudeRead::Unauthorized), (UsageFetch::RateLimited(Some(30)), ClaudeRead::RateLimited(Some(30))), (UsageFetch::Failed, ClaudeRead::Unreadable), (UsageFetch::Body("{".into()), ClaudeRead::Unreadable)] {
+            let out = read_claude(&tok, &|_| fetch.clone());
+            assert_eq!(out, want);
+            assert!(!format!("{:?}", out).contains("SECRET"));
+        }
+        assert_eq!(token_from_credentials(r#"{"claudeAiOauth":{"accessToken":"abc","refreshToken":"r"}}"#).as_deref(), Some("abc"));
+        assert!(token_from_credentials("{}").is_none() && token_from_credentials("nope").is_none() && token_from_credentials(r#"{"claudeAiOauth":{"accessToken":""}}"#).is_none());
+    }
+
+    #[test]
+    fn the_agy_reader_needs_a_clean_exit() {
+        assert!(read_agy(&|_: &str, a: &[&str]| { assert_eq!(a, ["usage"]); Some((0, AGY.into())) }).is_some());
+        assert!(read_agy(&|_: &str, _: &[&str]| Some((1, AGY.into()))).is_none() && read_agy(&|_: &str, _: &[&str]| None).is_none());
     }
 }

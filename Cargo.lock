@@ -931,6 +931,7 @@ dependencies = [
  "jsonschema",
  "libc",
  "regex",
+ "reqwest",
  "resvg",
  "rusqlite",
  "serde",

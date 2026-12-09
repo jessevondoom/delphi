@@ -38,6 +38,8 @@ sha2 = "0.11.0"
 # Keyed hashes of the history pointers (specs/102 §3.4, §4); the crate core and the adapter already use.
 hmac = "0.13"
 libc = "0.2"
+# The one request of the Claude usage read (`specs/149` §4.2): blocking, TLS, nothing else. Already in the tree (adapter, delphi).
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "blocking"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros", "process"] }
 walkdir = "2"
 serde_yaml = { package = "serde_yaml_ng", version = "0.10" }

@@ -280,8 +280,9 @@ pub struct HarnessProfile {
     pub settings: Option<toml::Value>,
     #[serde(default)]
     pub mode: Option<toml::Value>,
-    /// Copilot only (`specs/051` §8): `"gh"` lets `delphi doctor` read the account's quota snapshot through the operator's `gh`
-    /// login (a credential Delphi does not otherwise hold, on an undocumented endpoint). Off when absent or `"off"`.
+    /// Copilot (`specs/051` §8): `"gh"` lets `delphi doctor` read the account's quota snapshot through the operator's `gh` login.
+    /// Claude (`specs/149` §4.2): `"oauth"` reads the usage endpoint with Claude's own login token. Both are a credential Delphi does
+    /// not otherwise hold, on an undocumented endpoint. Off when absent or `"off"`.
     #[serde(default)]
     pub quota_source: Option<String>,
     /// The most bytes of prompt a seat on this CLI is sent (`specs/131` S2). Unset: 150,000, the default for a carrier whose input
@@ -2185,7 +2186,8 @@ impl Config {
             match h.quota_source.as_deref() {
                 None | Some("off") => {}
                 Some("gh") if name == "copilot" => {}
-                Some(other) => errs.push(format!("[harness.{}] quota_source `{}` is not valid: only the copilot block takes it, as \"gh\" or \"off\"", name, other)),
+                Some("oauth") if name == "claude" => {}
+                Some(other) => errs.push(format!("[harness.{}] quota_source `{}` is not valid: only the copilot block takes \"gh\" and the claude block \"oauth\" (or \"off\")", name, other)),
             }
             // agy has no flag for an MCP config, a tool list or an approval bridge. Delphi gives it a plugin and a gate hook in the
             // span's own `.agents/` instead (`specs/020` §8), so from its block the engine reads `bridge`, `native_tools` (the
@@ -2786,8 +2788,9 @@ allowed_endpoints = ["corp-gateway", "bedrock-us"]
             ("[harness.claude]\nconnector_reads = [\"slack_search\"]\n", "exact tool name"),
             ("[harness.claude]\nsurprise = 1\n", "unknown field"),
             ("[harness.gemini]\n", "only `claude`, `agy`, `codex` and `copilot`"),
-            ("[harness.codex]\nquota_source = \"gh\"\n", "only the copilot block takes it"),
-            ("[harness.copilot]\nquota_source = \"yes\"\n", "only the copilot block takes it"),
+            ("[harness.codex]\nquota_source = \"gh\"\n", "only the copilot block takes"),
+            ("[harness.copilot]\nquota_source = \"yes\"\n", "only the copilot block takes"),
+            ("[harness.claude]\nquota_source = \"gh\"\n", "the claude block \"oauth\""),
         ] {
             let errs = Config::parse(&format!("{}\n{}", SAMPLE, bad)).unwrap_err().join("; ");
             assert!(errs.contains(needle), "{} -> {}", bad, errs);
