@@ -592,6 +592,7 @@ pub const SENDERS: &[Sender] = &[
     Sender { name: "citation chaining (the citation and DOI lookups)", file: concat!("crates/delphi-engine/src/research_", "chain.rs"), how: How::NotASink { why: "it sends public DOIs only" }, proof: None },
     Sender { name: "the relay mailbox and Telegram", file: "crates/delphi/src/relay/net.rs", how: How::NotASink { why: "relay and mail: see the private-read mark's module" }, proof: None },
     Sender { name: "delphi ci why (the GitHub status page)", file: "crates/delphi/src/ci_why.rs", how: How::NotASink { why: "it GETs two fixed status-page addresses with no body, and sends nothing of the library" }, proof: None },
+    Sender { name: "the Claude usage read (quota)", file: "crates/delphi-engine/src/quota.rs", how: How::NotASink { why: "one GET with the operator's own bearer token and no body; it sends nothing of the library" }, proof: None },
     Sender { name: "delphi update", file: "crates/delphi/src/selfupdate.rs", how: How::NotASink { why: "it downloads a release and sends nothing of the library" }, proof: None },
     Sender { name: "the sandbox egress proxy", file: "crates/delphi-sandbox/src/egress.rs", how: How::NotASink { why: "policy for what a sandboxed command may reach; its requests are a harness's outbound sends" }, proof: None },
     Sender { name: "the app's commands that read the daemon", file: "app/src-tauri/src/bridge.rs", how: How::NotASink { why: ME }, proof: None },
