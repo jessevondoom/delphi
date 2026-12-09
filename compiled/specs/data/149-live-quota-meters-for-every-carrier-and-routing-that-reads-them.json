@@ -1,0 +1,101 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 15,
+      "number": null,
+      "title": "Spec 149: Live Quota Meters for Every Carrier, and Routing That Reads Them"
+    },
+    {
+      "level": 2,
+      "line": 21,
+      "number": "1",
+      "title": "Summary"
+    },
+    {
+      "level": 2,
+      "line": 30,
+      "number": "1.1",
+      "title": "Options considered"
+    },
+    {
+      "level": 2,
+      "line": 40,
+      "number": "2",
+      "title": "What each carrier tells us without a model call (measured 2026-12-09)"
+    },
+    {
+      "level": 2,
+      "line": 56,
+      "number": "3",
+      "title": "One reading shape"
+    },
+    {
+      "level": 2,
+      "line": 71,
+      "number": "4",
+      "title": "Readers, opt-ins and the cache"
+    },
+    {
+      "level": 2,
+      "line": 86,
+      "number": "5",
+      "title": "Routing input"
+    },
+    {
+      "level": 2,
+      "line": 96,
+      "number": "6",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 104,
+      "number": "7",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 2,
+      "line": 118,
+      "number": "8",
+      "title": "Open decisions (provisional answers, change on request)"
+    },
+    {
+      "level": 2,
+      "line": 128,
+      "number": "9",
+      "title": "Not covered"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/149-live-quota-meters-for-every-carrier-and-routing-that-reads-them.md",
+    "sha256": "38c3bc739cfe7dcd546db1c7a7e825e9d6c5132f1d3d5cb157d0814c9978a8a8"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 228,
+        "end_line": 6,
+        "line": 6,
+        "start": 212
+      },
+      "text": "status: approved"
+    },
+    "sha256": "38c3bc739cfe7dcd546db1c7a7e825e9d6c5132f1d3d5cb157d0814c9978a8a8",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "runtime-models-and-tools",
+    "number": "149",
+    "stem": "149-live-quota-meters-for-every-carrier-and-routing-that-reads-them",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "149: Live Quota Meters for Every Carrier, and Routing That Reads Them"
+  },
+  "summary": null
+}
