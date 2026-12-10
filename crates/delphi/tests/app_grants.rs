@@ -49,6 +49,8 @@ const EXPECTED: [(&str, &[&str]); 8] = [
             "app.owed_list",
             "app.handoff_list",
             "app.missions_list",
+            "app.connect_status",
+            "app.connect_plan",
             // `specs/138b` §2.2 P7: the organization, read-only (026 §7.1).
             "org.view",
         ],
@@ -62,7 +64,7 @@ const EXPECTED: [(&str, &[&str]); 8] = [
     ("answer", &["app.approval_resolve", "app.decision_resolve", "app.digest_answer"]),
     // `specs/138b` §2.2 P4a: a pin to the mission notebook under `control`; the daemon-built export under `private`. `specs/138b` §2.2
     // P3: resuming a host handoff, a new session, reopening a mission (each needs the seat); a host handoff's body and the session's context.
-    ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open"]),
+    ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run"]),
     // `specs/138b` §3 (OD-4), slice P1: the operator's private records, the history and the mission notebook; P2: a decision's body.
     ("private", &["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"]),
     // `specs/138b` §3 (OD-3), slice P2: the digest picks whose answer acts (an acquisition, consolidation, a provisional note, accept-all).
@@ -122,7 +124,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (59, 59), "138b P4a adds `app.export` and `app.notes_pin`; P3 seven methods; P7 `org.view`");
+    assert_eq!((all.len(), once.len()), (62, 62), "138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run");
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

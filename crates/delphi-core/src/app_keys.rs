@@ -121,6 +121,9 @@ pub const GRANTS: [Grant; 8] = [
             // times, sizes and the daemon's hashes; no body and no operator text.
             "app.handoff_list",
             "app.missions_list",
+            // `specs/152` AC-1: read-only host connect status and `--dry-run` plans.
+            "app.connect_status",
+            "app.connect_plan",
             // `specs/138b` §2.2 P7: the organization (026 §7.1), read-only: bundles, goals, perspectives and open items.
             "org.view",
         ],
@@ -174,7 +177,7 @@ pub const ANSWER_METHODS: [&str; 3] = ["app.approval_resolve", "app.decision_res
 /// `specs/138b` §2.2 P2 adds starting a Council and following its verdict, both needing the seat ([`crate::seat::SEAT_ONLY`]); P4a adds a
 /// pin to the mission notebook, which needs no seat (a record of the operator's selection, as the console's `/pin` is); P3 adds resuming a
 /// host handoff, starting a new session and reopening an earlier mission, each needing the seat.
-pub const CONTROL_METHODS: [&str; 10] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open"];
+pub const CONTROL_METHODS: [&str; 11] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run"];
 
 /// Is `method` one of the `answer`, `control` or `review` grants' methods, answered by [`crate::server::Extension::app_act`]?
 pub fn is_act_method(method: &str) -> bool {
@@ -200,7 +203,7 @@ pub const SOURCE_READS: [&str; 3] = ["sources.cards", "sources.blocked", "source
 
 /// `specs/138b` §2.2 P1 item 1: the `read` grant's list of what the operator owes, with no body; and P3's two lists, the host handoffs
 /// waiting for the mission's project and the missions, with no body and no operator text. Answered by the engine for the app alone.
-pub const OWED_READS: [&str; 3] = ["app.owed_list", "app.handoff_list", "app.missions_list"];
+pub const OWED_READS: [&str; 5] = ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan"];
 
 /// `specs/138b` §2.2 P7 (row 26): the `read` grant's view of the organization, `org.view` (026 §7.1), as the console's `/org` reads it:
 /// the added bundles, their goals and perspectives and the open items. A read that writes nothing and starts no model call; the engine
@@ -400,7 +403,7 @@ mod tests {
         read.sort();
         narrator.sort();
         assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(ORG_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
-        assert_eq!(read.len(), 30);
+        assert_eq!(read.len(), 32);
         assert_eq!((GRANTS[0].name, read), ("read", narrator));
         assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"][..]));
         // No acting method is a read, and none answers a card, changes a setting, a grant or a key (§5 item 3, §8).
@@ -424,7 +427,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 59, "30 reads, 4 requests, 1 update, 4 jobs, 3 answers, 10 controls, 6 private reads and 1 review (138b P4a, P3, P7); another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 62, "32 reads, 4 requests, 1 update, 4 jobs, 3 answers, 11 controls, 6 private reads and 1 review; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 8, "a ninth grant needs an approved spec (specs/120 §5 item 1); the eighth is 138b's `review`");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
@@ -484,7 +487,7 @@ mod tests {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
             CONTROL_METHODS,
-            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open"],
+            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run"],
             "138b P2 adds the Councils, P4a the pin, P3 the handoff, the session and the mission"
         );
         for m in CONTROL_METHODS {
@@ -706,8 +709,8 @@ mod code_tests {
     #[test]
     fn spec_138b_ac_18_app_methods_are_the_app_methods_of_the_grants_held() {
         let held = |g: &[&str]| app_methods(&g.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(held(&["read"]), ["app.owed_list", "app.handoff_list", "app.missions_list"], "`read`'s `app.*` methods are the app's lists (`specs/138b` P1, P3)");
-        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.approval_resolve", "app.decision_resolve", "app.digest_answer"]);
+        assert_eq!(held(&["read"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan"], "`read`'s `app.*` methods are the app's lists (`specs/138b` P1, P3, `specs/152`)");
+        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.approval_resolve", "app.decision_resolve", "app.digest_answer"]);
         assert_eq!(held(&["private"]), ["app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"], "`history.view` is not an `app.*` method");
         assert_eq!(held(&["review"]), ["app.digest_review"]);
         assert_eq!(held(&["control", "request"]), [&REQUEST_METHODS[..], &CONTROL_METHODS[..]].concat());

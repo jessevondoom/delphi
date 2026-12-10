@@ -302,3 +302,10 @@ class = "train"
 file = "crates/delphi/src/run_granted.rs"
 count = 1
 class = "probe"
+
+# `app_connect.rs` (spec 152): runs this program's own `delphi connect <host> [--status | --dry-run | --update | --remove]`
+# with stdin closed; host and action are closed allowlists and execution requires `control` + matching `plan_blake3` + phrase.
+[[site]]
+file = "crates/delphi-engine/src/app_connect.rs"
+count = 1
+class = "self"
