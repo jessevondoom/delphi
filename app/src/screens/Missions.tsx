@@ -96,6 +96,17 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened }: { 
   const [waitFor, setWaitFor] = useState<string | null>(null);
   const [openSaid, setOpenSaid] = useState('');
   const [busy, setBusy] = useState(false);
+  const [scratch, setScratch] = useState('');
+  const scratchKey = list?.mission ? `delphi.mission.scratch.${list.mission}` : '';
+  useEffect(() => {
+    if (!scratchKey) { setScratch(''); return; }
+    try { setScratch(globalThis.localStorage?.getItem(scratchKey) ?? ''); } catch { setScratch(''); }
+  }, [scratchKey]);
+  const onScratch = (v: string) => {
+    setScratch(v);
+    if (!scratchKey) return;
+    try { globalThis.localStorage?.setItem(scratchKey, v); } catch { /* ignore */ }
+  };
   const kind = bridge?.kind ?? null;
   const noList = kind === 'fixture' ? 'Sample data: there is no daemon to list missions from.' : !conn.connected ? 'Not connected to the daemon.' : !conn.paired ? 'This window only reads what any paired key may: it has no paired key. `delphi app` in a terminal pairs it.' : daemonLacks(conn, 'missions.list', 'read') ? 'This daemon must be updated for this: `delphi update`, then restart it.' : '';
   const noContext = bridge ? privateWords(conn, kind, 'session.context', CONTEXT_PRIVATE) : 'Not connected to the daemon.';
@@ -172,8 +183,8 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened }: { 
   return (
     <main className="main">
       <div className="stack" style={{ gap: 6 }}>
-        <h1 className="title">Sessions and missions</h1>
-        <div className="sub">The mission this app works in, its session, and the earlier missions you can reopen.</div>
+        <h1 className="title">Missions</h1>
+        <div className="sub">Mission notebook, active session continuity, and earlier missions you can reopen.</div>
       </div>
       {noList ? <div className="empty">{noList}</div> : listSaid ? <div className="daemon-line" role="status"><Inert s={listSaid} /></div> : !list ? <div className="empty">Reading the missions.</div> : (
         <>
@@ -194,6 +205,13 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened }: { 
           </section>
           {row && <ReopenPanel row={row} cannot={openCannot} armed={reopen.armed} stale={reopen.stale} said={openSaid} busy={busy} onReopen={reopenMission} />}
           {!row && openSaid && <div className="outcome" role="status"><Inert s={openSaid} /></div>}
+          <section className="card stack" aria-label="Mission notebook">
+            <div className="row">
+              <span className="caps">Operator Scratchpad (Human Notes)</span>
+              <span className="time push">Saved locally</span>
+            </div>
+            <textarea className="field note-field" aria-label="Mission scratchpad" placeholder="Jot down human intent, guardrails, or where you left off…" value={scratch} onChange={(e) => onScratch(e.target.value)} />
+          </section>
           <MissionRows rows={list.rows} chosen={chosen} onChoose={(id) => { setOpenSaid(''); setChosen(id); }} />
         </>
       )}
