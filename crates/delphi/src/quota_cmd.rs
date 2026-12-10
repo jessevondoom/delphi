@@ -45,7 +45,7 @@ pub fn cli(args: &[String], ws_dir: &Path) -> i32 {
     let wants = quota::wants_of(&cfg);
     let local = ws_dir.join("local");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
-    let max_age = quota::MAX_AGE_SECS;
+    let max_age = cfg.quota.max_age_secs.unwrap_or(quota::MAX_AGE_SECS);
     let mut cache = Cache::load(&local);
     if has("--refresh") {
         let claude = || quota::read_claude(&quota::claude_token, &|t| quota::fetch_claude_usage(t, Duration::from_secs(10)));

@@ -552,6 +552,16 @@
         "env_pass": { "type": "array", "items": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }, "description": "Names of environment variables a daemon receives besides the base and the `env:` credentials (for example SSH_AUTH_SOCK, HTTPS_PROXY). Names only. PATH, DYLD_*, LD_*, DELPHI_AUTHORIZED_RUN, DELPHI_BRIDGE_* and the other variables Delphi sets itself are refused." }
       },
       "additionalProperties": false
+    },
+    "quota": {
+      "type": "object",
+      "description": "What the live usage meters may do (spec 149 §5). A meter can only lower a seat's preference: routing never changes a family or a tier, never starts a seat and never overrides a cap or a confirmation.",
+      "properties": {
+        "routing": { "enum": ["off", "advise", "avoid"], "description": "`off` (default): meters are shown only. `advise`: headroom breaks ties between equally ranked carriers. `avoid`: also leaves out a seat whose tightest window is over `avoid_above` when another allowed endpoint of the same family has headroom; a carrier whose meter says its limit is reached rests until the window resets." },
+        "avoid_above": { "type": "number", "exclusiveMinimum": 0, "maximum": 1, "description": "Use above which `avoid` leaves a seat out. 0.90 when unset." },
+        "max_age_secs": { "type": "integer", "minimum": 60, "maximum": 86400, "description": "Seconds after which a meter is stale: shown with its age and never routed on. 600 when unset." }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": true,

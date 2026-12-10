@@ -227,6 +227,22 @@ impl Meter {
             .max_by(|a, b| a.used_fraction.partial_cmp(&b.used_fraction).unwrap_or(std::cmp::Ordering::Equal))
     }
 
+    /// The tightest window's use in percent, `None` when no window has a figure.
+    pub fn used_pct(&self) -> Option<u32> {
+        self.tightest(None).and_then(|w| w.used_fraction).map(|u| (u * 100.0).round().clamp(0.0, 100.0) as u32)
+    }
+
+    /// A reached window that covers every model, not billable overage: the pair rests until it resets (`specs/149` §5). A window
+    /// scoped to one model group rests nothing, since other models on the carrier still serve.
+    pub fn exhaustion(&self) -> Option<Exhaustion> {
+        if self.overage_ok == Some(true) {
+            return None;
+        }
+        let w = self.windows.iter().find(|w| w.scope == "all" && w.reached.is_some())?;
+        let why = w.reached.clone()?;
+        Some(Exhaustion { reason: format!("the account's own meter reports its {} window reached ({})", w.name.replace('_', " "), why), reset_at: w.resets_at, raw: why })
+    }
+
     /// The one-window meters of Codex and Copilot, in the shared shape.
     pub fn from_reading(carrier: &str, r: &Reading, source: &str) -> Meter {
         let name = match r.window_mins {
@@ -800,5 +816,16 @@ mod tests {
         c.put("claude", acct, 1_100);
         c.record_claude_stream(&ev, 1_200);
         assert_eq!(c.meters["claude"].meter.source, "account endpoint (unofficial)");
+    }
+
+    #[test]
+    fn only_an_all_model_window_that_is_reached_rests_the_carrier() {
+        let w = |scope: &str, reached: bool| Window { name: "weekly".into(), scope: scope.into(), used_fraction: Some(1.0), resets_at: Some(5000), reached: reached.then(|| "window_used_up".to_string()) };
+        let mut m = Meter { carrier: "agy".into(), windows: vec![w("Gemini Models", true)], ..Default::default() };
+        assert!(m.exhaustion().is_none(), "one model group does not rest the carrier");
+        m.windows.push(w("all", true));
+        assert_eq!(m.exhaustion().and_then(|x| x.reset_at), Some(5000));
+        m.overage_ok = Some(true);
+        assert!(m.exhaustion().is_none(), "billable overage is not an exhaustion");
     }
 }

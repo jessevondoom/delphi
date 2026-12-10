@@ -3526,12 +3526,28 @@ impl EngineService {
             return;
         }
         let dir = self.engine.ws.dir.join("local");
+        let engine = self.engine.clone();
         tokio::task::spawn_blocking(move || {
             let mut cache = crate::quota::Cache::load(&dir);
             let claude = || crate::quota::read_claude(&crate::quota::claude_token, &|t| crate::quota::fetch_claude_usage(t, Duration::from_secs(10)));
             let codex = || crate::quota::read_codex("codex", Duration::from_secs(8));
-            if !crate::quota::refresh(&mut cache, wants, now, crate::quota::MAX_AGE_SECS, false, &crate::quota::run_cli, &claude, &codex).is_empty() {
-                let _ = cache.save(&dir);
+            let cfg = engine.cfg.get();
+            let max_age = cfg.quota.max_age_secs.unwrap_or(crate::quota::MAX_AGE_SECS);
+            if crate::quota::refresh(&mut cache, wants, now, max_age, false, &crate::quota::run_cli, &claude, &codex).is_empty() {
+                RUNNING.store(false, SeqCst);
+                return;
+            }
+            let _ = cache.save(&dir);
+            // A meter that says the limit is reached rests the carrier's pairs until its reset, like an exhaustion report (`specs/149` §5).
+            if cfg.quota.routing.as_deref().is_some_and(|r| r != "off") {
+                for e in cfg.endpoints.iter().filter(|e| cfg.is_allowed(&e.id)) {
+                    let Some(x) = crate::quota::carrier_of(e).and_then(|c| cache.fresh(c, now, max_age)).and_then(|m| m.exhaustion()) else { continue };
+                    for tier in ["fast", "workhorse", "frontier"] {
+                        if let Some(m) = cfg.resolve_model(e, tier) {
+                            engine.pool.record_exhausted(&e.id, &m, &x);
+                        }
+                    }
+                }
             }
             RUNNING.store(false, SeqCst);
         });

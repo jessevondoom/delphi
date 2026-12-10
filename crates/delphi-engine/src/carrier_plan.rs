@@ -38,6 +38,29 @@ pub struct CarrierOpt {
     /// What the carrier's quota meter says (`specs/149`): `about 12% of the weekly window left, read 3m ago`. Display only; `None` when
     /// no meter is cached.
     pub headroom: Option<String>,
+    /// The tightest window's use, in percent, from a meter young enough to route on; `None` is unknown or stale and counts as neutral.
+    pub used_pct: Option<u32>,
+    /// A fresh meter says the limit is reached and going past it is not billed.
+    pub reached: bool,
+}
+
+/// `[quota] routing` (`specs/149` §5). A meter can only lower a seat's preference: it never changes a family or a tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QuotaRouting {
+    #[default]
+    Off,
+    Advise,
+    Avoid,
+}
+
+impl QuotaRouting {
+    pub fn parse(s: Option<&str>) -> QuotaRouting {
+        match s {
+            Some("advise") => QuotaRouting::Advise,
+            Some("avoid") => QuotaRouting::Avoid,
+            _ => QuotaRouting::Off,
+        }
+    }
 }
 
 /// What `council_frame` knows about the machine. `known: false` means the daemon could not be asked.
@@ -52,6 +75,9 @@ pub struct CarrierEnv {
     pub require_families: Option<u32>,
     /// The tier each proposed role runs on (its default tier); `workhorse` when a role is not listed.
     pub seat_tiers: BTreeMap<String, String>,
+    pub routing: QuotaRouting,
+    /// `avoid` leaves a seat out above this use, in percent.
+    pub avoid_above_pct: u32,
 }
 
 /// The carrier kind of a harness endpoint (`None` harness defaults to `claude`, as the config does).
@@ -143,7 +169,23 @@ pub fn plan(question: &str, stakes: &str, pointers: &[String], host_family: Opti
         } else if !used.is_empty() && !cands.is_empty() {
             notes.push(format!("No unused family remains for the {role} seat: it shares a family with another proposed seat (counts as one family)."));
         }
-        cands.sort_by_key(|o| (rank(o.kind, tools), o.endpoint.clone()));
+        if env.routing == QuotaRouting::Avoid {
+            let over = |o: &CarrierOpt| o.reached || o.used_pct.is_some_and(|u| u > env.avoid_above_pct);
+            let all = cands.clone();
+            cands.retain(|o| {
+                let skip = over(o) && all.iter().any(|p| p.family == o.family && p.endpoint != o.endpoint && !over(p));
+                if skip {
+                    notes.push(format!("`{}` is left out of the {role} seat: its quota meter is over {}% and another endpoint of the same family has headroom.", o.endpoint, env.avoid_above_pct));
+                }
+                !skip
+            });
+        }
+        if env.routing == QuotaRouting::Off {
+            cands.sort_by_key(|o| (rank(o.kind, tools), o.endpoint.clone()));
+        } else {
+            // Headroom only breaks a tie between equally ranked carriers; an unknown or stale meter is neutral.
+            cands.sort_by_key(|o| (rank(o.kind, tools), o.reached, o.used_pct.unwrap_or(50), o.endpoint.clone()));
+        }
         let Some(c) = cands.first() else {
             notes.push(if host_family.is_some() {
                 format!("The {role} seat is not proposed: no configured, usable endpoint is on a family other than your host's.")
@@ -152,6 +194,9 @@ pub fn plan(question: &str, stakes: &str, pointers: &[String], host_family: Opti
             });
             continue;
         };
+        if env.routing == QuotaRouting::Avoid && (c.reached || c.used_pct.is_some_and(|u| u > env.avoid_above_pct)) {
+            notes.push(format!("The {role} seat rides `{}` although its quota meter is over {}%: no other endpoint of that family has headroom. A meter never stops a seat.", c.endpoint, env.avoid_above_pct));
+        }
         let cost = c.cost.get(tier);
         if let Some(ModelCost { model, multiplier: Some(m), class: Some("premium"), .. }) = cost {
             notes.push(format!("The {role} seat would run `{model}` on `{}`, a premium model ({m} premium requests a call); change the endpoint's `models` if that is not wanted. Delphi never picks a cheaper model by itself.", c.endpoint));
@@ -219,10 +264,10 @@ mod tests {
     use super::*;
 
     fn opt(endpoint: &str, family: &str, kind: &'static str) -> CarrierOpt {
-        CarrierOpt { endpoint: endpoint.into(), family: family.into(), kind, cost: BTreeMap::new(), headroom: None }
+        CarrierOpt { endpoint: endpoint.into(), family: family.into(), kind, cost: BTreeMap::new(), headroom: None, used_pct: None, reached: false }
     }
     fn env(options: Vec<CarrierOpt>) -> CarrierEnv {
-        CarrierEnv { known: true, options, max_seats: 2, max_tokens: 100_000, ceiling_per_seat: 40_000, require_families: None, seat_tiers: BTreeMap::new() }
+        CarrierEnv { known: true, options, max_seats: 2, max_tokens: 100_000, ceiling_per_seat: 40_000, require_families: None, seat_tiers: BTreeMap::new(), routing: QuotaRouting::Off, avoid_above_pct: 90 }
     }
     fn mixed() -> CarrierEnv {
         env(vec![opt("cop", "openai", "copilot-acp"), opt("cl", "claude", "claude-cli"), opt("ag", "gemini", "agy")])
@@ -357,5 +402,41 @@ mod tests {
     #[test]
     fn kinds_follow_the_harness() {
         assert_eq!([kind_of(false, None), kind_of(true, None), kind_of(true, Some("copilot")), kind_of(true, Some("agy")), kind_of(true, Some("codex"))], ["api", "claude-cli", "copilot-acp", "agy", "codex-cli"]);
+    }
+
+    fn metered(endpoint: &str, family: &str, kind: &'static str, used: Option<u32>, reached: bool) -> CarrierOpt {
+        CarrierOpt { used_pct: used, reached, ..opt(endpoint, family, kind) }
+    }
+    fn pick(e: &CarrierEnv) -> String {
+        plan("Table or file?", "normal", &[], Some("claude"), e, None)["proposed_seats"][0]["endpoint"].as_str().unwrap_or("").to_string()
+    }
+
+    #[test]
+    fn routing_off_ignores_the_meter() {
+        let e = env(vec![metered("a", "openai", "copilot-acp", Some(99), true), metered("b", "gemini", "copilot-acp", Some(1), false)]);
+        assert_eq!(pick(&e), "a");
+    }
+
+    #[test]
+    fn advise_breaks_a_tie_by_headroom_and_treats_unknown_as_neutral() {
+        let mut e = env(vec![metered("a", "openai", "copilot-acp", Some(80), false), metered("b", "gemini", "copilot-acp", Some(10), false)]);
+        e.routing = QuotaRouting::Advise;
+        assert_eq!(pick(&e), "b");
+        e.options = vec![metered("a", "openai", "copilot-acp", Some(80), false), metered("b", "gemini", "copilot-acp", None, false)];
+        assert_eq!(pick(&e), "b");
+        // Rank still decides first: the meter never moves a seat to a worse-ranked carrier.
+        e.options = vec![metered("a", "openai", "copilot-acp", Some(95), false), metered("b", "gemini", "agy", Some(0), false)];
+        assert_eq!(pick(&e), "a");
+    }
+
+    #[test]
+    fn avoid_skips_a_spent_endpoint_only_when_the_same_family_has_another_with_headroom() {
+        let mut e = env(vec![metered("a", "openai", "copilot-acp", Some(95), false), metered("a2", "openai", "api", Some(10), false)]);
+        e.routing = QuotaRouting::Avoid;
+        assert_eq!(pick(&e), "a2");
+        e.options = vec![metered("a", "openai", "copilot-acp", Some(95), false)];
+        let p = plan("Table or file?", "normal", &[], Some("claude"), &e, None);
+        assert_eq!(p["proposed_seats"][0]["endpoint"], "a");
+        assert!(p["plan_note"].as_str().unwrap().contains("A meter never stops a seat"), "{p}");
     }
 }
