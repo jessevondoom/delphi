@@ -1,0 +1,98 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 15,
+      "number": null,
+      "title": "Spec 152: Host Connect Controls in Desktop App Settings"
+    },
+    {
+      "level": 2,
+      "line": 17,
+      "number": "1",
+      "title": "Scope & Objectives"
+    },
+    {
+      "level": 3,
+      "line": 21,
+      "number": "1.1",
+      "title": "Non-Goals"
+    },
+    {
+      "level": 3,
+      "line": 25,
+      "number": "1.2",
+      "title": "Simpler Alternative Considered"
+    },
+    {
+      "level": 2,
+      "line": 29,
+      "number": "2",
+      "title": "Design"
+    },
+    {
+      "level": 2,
+      "line": 39,
+      "number": "3",
+      "title": "Authority"
+    },
+    {
+      "level": 2,
+      "line": 44,
+      "number": "4",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 52,
+      "number": "5",
+      "title": "Acceptance Criteria"
+    },
+    {
+      "level": 2,
+      "line": 58,
+      "number": "6",
+      "title": "Verification Plan"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/152-app-host-connect-controls.md",
+    "sha256": "66db3a37a7fa5227c04c15b6c9e409ccf0f935fe38b62a3009832fbd70316943"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 145,
+        "end_line": 6,
+        "line": 6,
+        "start": 129
+      },
+      "text": "status: approved"
+    },
+    "sha256": "66db3a37a7fa5227c04c15b6c9e409ccf0f935fe38b62a3009832fbd70316943",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "console",
+    "number": "152",
+    "stem": "152-app-host-connect-controls",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "152: Host Connect Controls in Desktop App Settings"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 742,
+      "end_line": 19,
+      "line": 19,
+      "start": 427
+    },
+    "text": "Expose `delphi connect <host>` (`claude-code`, `agy`, `copilot`, `codex`, `gemini`) inside the desktop app's `Settings -> Connectors & CLIs` Capability Matrix (`specs/151` §2.5), using the same dry-run plan and explicit confirmation-phrase consent model as `delphi connect` (`specs/074`, `specs/110`, `specs/147`)."
+  }
+}
