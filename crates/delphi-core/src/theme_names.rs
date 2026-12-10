@@ -13,6 +13,8 @@ pub const DEFAULT_THEME_TEXT: &str = include_str!("../../../themes/greek/theme.m
 pub struct ThemeResolver {
     /// role_id -> display_name (e.g. "orchestrator" -> "Athena")
     roles: HashMap<String, String>,
+    /// role_id -> short handle aliases (e.g. "builder" -> ["heph"])
+    aliases: HashMap<String, Vec<String>>,
 }
 
 impl Default for ThemeResolver {
@@ -32,13 +34,14 @@ pub struct RoleMapping {
 impl ThemeResolver {
     /// Create a resolver from a pre-constructed role-to-name mapping.
     pub fn new(roles: HashMap<String, String>) -> Self {
-        Self { roles }
+        Self { roles, aliases: HashMap::new() }
     }
 
     /// Parse a resolver directly from `theme.md` YAML text.
-    /// Extracts `roles:\n  <role>: { name: "<Name>", ... }` or multi-line YAML.
+    /// Extracts `roles:\n  <role>: { name: "<Name>", ..., aliases: ["..."] }` or multi-line YAML.
     pub fn from_theme_text(text: &str) -> Self {
         let mut roles = HashMap::new();
+        let mut aliases: HashMap<String, Vec<String>> = HashMap::new();
         let mut in_roles = false;
 
         for line in text.lines() {
@@ -62,7 +65,22 @@ impl ThemeResolver {
                             if let Some(end_quote) = name_part[start_quote + 1..].find('"') {
                                 let name = &name_part[start_quote + 1..start_quote + 1 + end_quote];
                                 if !name.is_empty() {
-                                    roles.insert(role_key, name.to_string());
+                                    roles.insert(role_key.clone(), name.to_string());
+                                }
+                            }
+                        }
+                    }
+                    if let Some(a_idx) = rest.find("aliases:") {
+                        let after = rest[a_idx + 8..].trim_start();
+                        if let Some(open) = after.strip_prefix('[') {
+                            if let Some(close) = open.find(']') {
+                                let items: Vec<String> = open[..close]
+                                    .split(',')
+                                    .map(|s| s.trim().trim_matches('"').trim_matches('\'').trim().to_string())
+                                    .filter(|s| !s.is_empty())
+                                    .collect();
+                                if !items.is_empty() {
+                                    aliases.insert(role_key, items);
                                 }
                             }
                         }
@@ -71,7 +89,7 @@ impl ThemeResolver {
             }
         }
 
-        Self { roles }
+        Self { roles, aliases }
     }
 
     /// Resolve an incoming mention tag (`@athena`, `@orchestrator`, `@delphi`, `Daedalus`, etc.) to a canonical role ID.
@@ -103,6 +121,13 @@ impl ThemeResolver {
             }
         }
 
+        // 4. Short @handle alias match (case-insensitive)
+        for (id, list) in &self.aliases {
+            if list.iter().any(|a| a.to_lowercase() == want) {
+                return id.clone();
+            }
+        }
+
         clean.to_string()
     }
 
@@ -118,6 +143,14 @@ impl ThemeResolver {
         let mut aliases = Vec::new();
         if let Some(name) = self.roles.get(&r) {
             aliases.push(format!("@{}", name.to_lowercase()));
+        }
+        if let Some(extra) = self.aliases.get(&r) {
+            for a in extra {
+                let tag = format!("@{}", a.to_lowercase());
+                if !aliases.contains(&tag) {
+                    aliases.push(tag);
+                }
+            }
         }
         aliases.push(format!("@{}", r));
         if r == "orchestrator" && !aliases.iter().any(|a| a == "@delphi") {
@@ -164,7 +197,7 @@ impl ThemeResolver {
 
 /// Standalone resolve function matching `chat.rs` signature for backward compatibility.
 pub fn resolve_role(names: &HashMap<String, String>, tag: &str) -> String {
-    let resolver = ThemeResolver { roles: names.clone() };
+    let resolver = ThemeResolver { roles: names.clone(), aliases: HashMap::new() };
     resolver.resolve(tag)
 }
 
@@ -207,6 +240,22 @@ roles:
         assert_eq!(res.resolve("@architect"), "architect");
         assert_eq!(res.resolve("ARCHITECT"), "architect");
         assert_eq!(res.resolve("@red-team"), "red-team");
+    }
+
+    #[test]
+    fn test_resolves_short_aliases_case_insensitively() {
+        let text = r#"
+roles:
+  orchestrator: { name: "Princess Bubblegum", epithet: "scientist", aliases: ["bubblegum"] }
+  builder:      { name: "Hephaestus",         epithet: "smith",     aliases: ["heph"] }
+  advocate:     { name: "Finn the Human",     epithet: "hero",      aliases: ["finn"] }
+"#;
+        let res = ThemeResolver::from_theme_text(text);
+        assert_eq!(res.resolve("@bubblegum"), "orchestrator");
+        assert_eq!(res.resolve("@Princess Bubblegum"), "orchestrator");
+        assert_eq!(res.resolve("@heph"), "builder");
+        assert_eq!(res.resolve("@FINN"), "advocate");
+        assert!(res.aliases_for("builder").contains(&"@heph".to_string()));
     }
 
     #[test]

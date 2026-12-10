@@ -42,7 +42,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/150-built-in-ponies-and-adventure-themes.md",
-    "sha256": "d7bba0b9fc226c17c421bb0d15c68e14098beaadbc6dc04c53d39b9bc3c11f55"
+    "sha256": "6d20149744c8959b3ee4cd77f4b4db36abc30dd1bfcbb9a1fa2220dfbf0e9fce"
   },
   "source_status_at_hash": {
     "line": {
@@ -55,7 +55,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "d7bba0b9fc226c17c421bb0d15c68e14098beaadbc6dc04c53d39b9bc3c11f55",
+    "sha256": "6d20149744c8959b3ee4cd77f4b4db36abc30dd1bfcbb9a1fa2220dfbf0e9fce",
     "word": "approved"
   },
   "spec": {
