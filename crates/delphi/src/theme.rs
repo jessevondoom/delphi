@@ -8,6 +8,8 @@ pub struct Theme {
     pub labels: Vec<(String, String)>,
     /// (role, name, epithet, persona)
     pub roles: Vec<(String, String, String, String)>,
+    /// Optional short `@handle` aliases per role (`specs/150` §2 item 4).
+    pub role_aliases: Vec<(String, Vec<String>)>,
     /// The name pool for one-off agents (`specs/087` §4); empty when the pack has none.
     pub pool: Vec<PoolEntry>,
     /// Each non-ASCII glyph a badge face uses, and the one ASCII character that stands for it (`specs/087` §6.2).
@@ -62,6 +64,7 @@ pub fn parse(text: &str) -> Result<Theme, Vec<String>> {
         None => errs.push("`labels` mapping is missing".into()),
     }
     let mut roles = Vec::new();
+    let mut role_aliases = Vec::new();
     match root.get(Value::String("roles".into())).and_then(|v| v.as_mapping()) {
         Some(m) => {
             for (k, v) in m.iter() {
@@ -72,8 +75,18 @@ pub fn parse(text: &str) -> Result<Theme, Vec<String>> {
                 }
                 let get = |f: &str| v.get(f).and_then(|x| x.as_str()).map(|s| s.to_string());
                 match (get("name"), get("epithet"), get("persona")) {
-                    (Some(n), Some(e), Some(p)) => roles.push((role, n, e, p)),
+                    (Some(n), Some(e), Some(p)) => roles.push((role.clone(), n, e, p)),
                     _ => errs.push(format!("roles.{} needs name, epithet and persona", role)),
+                }
+                if let Some(seq) = v.get("aliases").and_then(|x| x.as_sequence()) {
+                    let mut list = Vec::new();
+                    for item in seq {
+                        match item.as_str() {
+                            Some(s) => list.push(s.to_string()),
+                            None => errs.push(format!("roles.{}.aliases entries must be strings", role)),
+                        }
+                    }
+                    role_aliases.push((role, list));
                 }
             }
             for r in ROLES.iter() {
@@ -99,7 +112,7 @@ pub fn parse(text: &str) -> Result<Theme, Vec<String>> {
             Vec::new()
         }
     };
-    let theme = Theme { labels, roles, pool, ascii_glyphs };
+    let theme = Theme { labels, roles, role_aliases, pool, ascii_glyphs };
     errs.extend(check(&theme));
     if errs.is_empty() {
         Ok(theme)
@@ -137,6 +150,26 @@ pub fn check(t: &Theme) -> Vec<String> {
             if p.contains(pat) {
                 errs.push(format!("roles.{}.persona contains directive language (`{}`): personas are voice only", role, pat));
             }
+        }
+    }
+    let mut seen_aliases: Vec<String> = Vec::new();
+    for (role, list) in &t.role_aliases {
+        for a in list {
+            if a.trim().is_empty() {
+                errs.push(format!("roles.{}.aliases contains an empty alias", role));
+            } else if a.chars().count() > 64 {
+                errs.push(format!("roles.{}.aliases `{}` exceeds 64 characters", role, a));
+            } else if let Some(c) = forbidden_char(a) {
+                errs.push(format!("roles.{}.aliases `{}` contains forbidden character U+{:04X}", role, a, c as u32));
+            }
+            let lower = a.to_lowercase();
+            if ROLES.contains(&lower.as_str()) {
+                errs.push(format!("roles.{}.aliases `{}` collides with a canonical role ID", role, a));
+            }
+            if seen_aliases.contains(&lower) {
+                errs.push(format!("roles.{}.aliases `{}` is not unique", role, a));
+            }
+            seen_aliases.push(lower);
         }
     }
     errs.extend(check_pool(t));
@@ -264,6 +297,11 @@ mod tests {
         assert_eq!(t.roles.len(), 13);
         assert_eq!(t.pool.len(), 36, "the default pack carries the 36-name pool of specs/087");
         assert!(!t.ascii_glyphs.is_empty());
+
+        let ponies = parse(include_str!("../../../themes/ponies/theme.md")).unwrap_or_else(|e| panic!("ponies: {:?}", e));
+        assert_eq!(ponies.roles.len(), 13);
+        let adventure = parse(include_str!("../../../themes/adventure/theme.md")).unwrap_or_else(|e| panic!("adventure: {:?}", e));
+        assert_eq!(adventure.roles.len(), 13);
     }
 
     fn greek() -> String {
