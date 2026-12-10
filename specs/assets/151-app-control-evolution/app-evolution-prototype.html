@@ -1,0 +1,2691 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Delphi Control — 10-Panel App Evolution Prototype</title>
+  <style>
+    :root {
+      --bg: #1a1816;
+      --side: #141210;
+      --panel: #24211e;
+      --inset: #121010;
+      --field-bg: #100f0d;
+      --field-border: #453f39;
+      --field-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+      --hover: #1f1c19;
+      --line: #38332e;
+      --text: #ece8e3;
+      --muted: #a39c93;
+      --dim: #7a736b;
+      --live: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --blue: #38bdf8;
+      --badge-bg: #2a2622;
+      --shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      --frame-bg: #0f0e0d;
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, Monaco, monospace;
+      /* Role colors (dark mode) */
+      --r-orch: #a855f7;
+      --r-arch: #38bdf8;
+      --r-red: #ef4444;
+      --r-build: #f59e0b;
+      --r-strat: #14b8a6;
+      --r-scout: #facc15;
+      --r-inv: #e2e8f0;
+      --r-msg: #84cc16;
+      --r-val: #22c55e;
+      --r-adv: #f43f5e;
+    }
+
+    html[data-theme="light"] {
+      --bg: #f7f5f2;
+      --side: #efece7;
+      --panel: #ffffff;
+      --inset: #efece7;
+      --field-bg: #ebe7e0;
+      --field-border: #cbc4b9;
+      --field-shadow: inset 0 1px 2px rgba(28, 25, 23, 0.08);
+      --hover: #e7e3dc;
+      --line: #ded9d1;
+      --text: #1c1917;
+      --muted: #5c564f;
+      --dim: #787169;
+      --live: #15803d;
+      --red: #dc2626;
+      --amber: #b45309;
+      --blue: #0369a1;
+      --badge-bg: #e4dfd7;
+      --shadow: 0 24px 64px rgba(28, 25, 23, 0.14);
+      --frame-bg: #e7e3dc;
+      /* WCAG AA darkened role colors for light surfaces */
+      --r-orch: #7e22ce;
+      --r-arch: #0369a1;
+      --r-red: #b91c1c;
+      --r-build: #b45309;
+      --r-strat: #0f766e;
+      --r-scout: #854d0e;
+      --r-inv: #475569;
+      --r-msg: #3f6212;
+      --r-val: #15803d;
+      --r-adv: #be123c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--font);
+      background: var(--frame-bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .preview-bar {
+      width: min(1320px, 100%);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .preview-actions { display: flex; gap: 8px; }
+    .preview-btn {
+      background: var(--side);
+      color: var(--text);
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .preview-btn:hover { background: var(--hover); }
+
+    /* Window */
+    .window {
+      width: min(1320px, 100%);
+      height: min(820px, 86vh);
+      background: var(--bg);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Unified 52px Top Bar (Final Option B) */
+    .topbar {
+      height: 52px;
+      flex: 0 0 52px;
+      background: var(--side);
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      user-select: none;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 14px; }
+    .traffic { display: flex; align-items: center; gap: 8px; margin-right: 4px; }
+    .traffic span { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+    .traffic .r { background: #ff5f57; }
+    .traffic .y { background: #febc2e; }
+    .traffic .g { background: #28c840; }
+
+    .icon-btn {
+      width: 28px; height: 28px; border: none; background: transparent; color: var(--muted);
+      border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .icon-btn:hover { background: var(--hover); color: var(--text); }
+
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .dots { display: flex; align-items: center; gap: 4px; }
+    .dots span { width: 11px; height: 11px; border-radius: 3.5px; display: inline-block; }
+    .wordmark { font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; color: var(--text); }
+
+    .topbar-right { display: flex; align-items: center; gap: 12px; position: relative; }
+    .ws-btn {
+      width: 204px; height: 32px; padding: 0 11px; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 7px; color: var(--text);
+      font-family: var(--font); font-size: 13px; font-weight: 500;
+      display: flex; align-items: center; justify-content: space-between; cursor: pointer;
+    }
+    .ws-btn:hover { border-color: var(--muted); }
+    .ws-menu {
+      position: absolute; top: 38px; right: 22px; width: 204px; background: var(--panel);
+      border: 1px solid var(--line); border-radius: 8px; padding: 4px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28); display: none; z-index: 20;
+    }
+    .ws-menu.open { display: block; }
+    .ws-opt {
+      width: 100%; text-align: left; background: transparent; border: none; color: var(--text);
+      padding: 7px 9px; border-radius: 6px; font-size: 13px; cursor: pointer;
+    }
+    .ws-opt:hover { background: var(--hover); }
+    .live-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--live); flex: 0 0 9px; }
+
+    /* Body & Sidebar */
+    .body { flex: 1; display: flex; min-height: 0; }
+    .sidebar {
+      width: 204px; flex: 0 0 204px; background: var(--side);
+      border-right: 1px solid var(--line); display: flex; flex-direction: column;
+      justify-content: space-between; padding: 14px 10px 10px;
+      transition: width 150ms ease, padding 150ms ease;
+    }
+    .sidebar.collapsed { width: 0; flex: 0 0 0; padding: 0; border-right: none; overflow: hidden; }
+    .nav-groups { display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+    .group-label {
+      font-size: 10.5px; font-weight: 600; letter-spacing: 0.07em; color: var(--dim); padding: 0 10px 5px;
+    }
+    .nav-item {
+      width: 100%; height: 32px; padding: 0 10px; border: 1px solid transparent;
+      background: transparent; color: var(--muted); border-radius: 7px;
+      font-family: var(--font); font-size: 13px; font-weight: 500;
+      display: flex; align-items: center; justify-content: space-between; cursor: pointer; text-align: left;
+    }
+    .nav-item:hover { background: var(--hover); color: var(--text); }
+    .nav-item.active { background: var(--panel); border-color: var(--line); color: var(--text); }
+    .nav-left { display: flex; align-items: center; gap: 9px; }
+    .nav-icon { width: 15px; height: 15px; opacity: 0.85; flex: 0 0 15px; }
+    .badge {
+      font-size: 11px; font-weight: 600; color: var(--muted); background: var(--badge-bg);
+      padding: 1px 7px; border-radius: 999px;
+    }
+    .sidebar-footer { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
+
+    /* Main Content Stage */
+    .canvas {
+      flex: 1; background: var(--bg); min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+    }
+    .view { display: none; flex: 1; flex-direction: column; min-height: 0; }
+    .view.active { display: flex; }
+
+    /* Shared primitives */
+    .view-head {
+      padding: 16px 26px 12px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+    .view-title { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+    .view-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+    .scroll-col { flex: 1; overflow-y: auto; padding: 20px 26px; }
+    .narrow-col { max-width: 820px; margin: 0 auto; width: 100%; }
+
+    .pills { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .pill {
+      padding: 5px 11px; border-radius: 7px; border: 1px solid var(--line);
+      background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 500; cursor: pointer;
+    }
+    .pill.active { background: var(--panel); color: var(--text); border-color: var(--muted); }
+    .pill.quiet { border-color: transparent; background: var(--hover); }
+
+    .btn {
+      padding: 6px 13px; border-radius: 7px; border: 1px solid var(--line);
+      background: var(--panel); color: var(--text); font-size: 12.5px; font-weight: 500; cursor: pointer;
+    }
+    .btn:hover { border-color: var(--muted); }
+    .btn.danger { border-color: rgba(239, 68, 68, 0.45); color: var(--red); }
+    .btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+    .btn.good { border-color: rgba(34, 197, 94, 0.45); color: var(--live); }
+
+    .card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px;
+    }
+    .tag {
+      display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 600;
+      padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted);
+    }
+    .tag.red { color: var(--red); border-color: rgba(239,68,68,0.4); background: rgba(239,68,68,0.08); }
+    .tag.amber { color: var(--amber); border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.08); }
+    .tag.green { color: var(--live); border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.08); }
+    .tag.blue { color: var(--blue); border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.08); }
+
+    .role-chip {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600;
+    }
+    .face {
+      font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius: 5px;
+      font-weight: 700; color: #141210;
+    }
+    .who-orch { color: var(--r-orch); } .bg-orch { background: #a855f7; }
+    .who-arch { color: var(--r-arch); } .bg-arch { background: #38bdf8; }
+    .who-red  { color: var(--r-red); }  .bg-red  { background: #ef4444; }
+    .who-build{ color: var(--r-build);} .bg-build{ background: #f59e0b; }
+    .who-strat{ color: var(--r-strat);} .bg-strat{ background: #14b8a6; }
+    .who-scout{ color: var(--r-scout);} .bg-scout{ background: #facc15; }
+    .who-inv  { color: var(--r-inv); }  .bg-inv  { background: #e2e8f0; }
+    .who-msg  { color: var(--r-msg); }  .bg-msg  { background: #84cc16; }
+    .who-writ { color: #38bdf8; }       .bg-writ { background: #60a5fa; }
+    .who-val  { color: #22c55e; }       .bg-val  { background: #4ade80; }
+    .who-admin{ color: #94a3b8; }       .bg-admin{ background: #cbd5e1; }
+    .who-asst { color: #f472b6; }       .bg-asst { background: #f472b6; }
+    .who-adv  { color: #fb923c; }       .bg-adv  { background: #fb923c; }
+
+    .mono-box {
+      font-family: var(--mono); font-size: 12.5px; background: var(--inset);
+      border: 1px solid var(--line); border-radius: 8px; padding: 11px 13px;
+      color: var(--text); overflow-x: auto;
+    }
+    .rel-time { font-size: 11.5px; color: var(--dim); }
+
+    /* 1. Group Chat (SMS / iMessage group-text feel) */
+    .chat-wrap { flex: 1; display: flex; min-height: 0; }
+    .chat-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .chat-stream { flex: 1; overflow-y: auto; padding: 20px 28px; display: flex; flex-direction: column; gap: 14px; }
+    .msg { max-width: 72%; display: flex; flex-direction: column; align-self: flex-start; }
+    .msg.me { align-self: flex-end; align-items: flex-end; }
+    .msg-head { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; }
+    .msg.me .msg-head { flex-direction: row-reverse; }
+    .msg-role { font-size: 11.5px; color: var(--dim); font-weight: 500; }
+    .msg-bubble {
+      font-size: 14px; line-height: 1.5; color: var(--text);
+      background: var(--panel); border: 1px solid var(--line);
+      border-radius: 14px 14px 14px 4px; padding: 10px 14px;
+    }
+    .msg.me .msg-bubble {
+      background: var(--text); color: var(--bg); border-color: var(--text);
+      border-radius: 14px 14px 4px 14px;
+    }
+    .tool-fold {
+      display: inline-flex; align-items: center; gap: 6px; margin-top: 6px;
+      padding: 3px 10px; border-radius: 6px; background: var(--hover); border: 1px solid var(--line);
+      font-size: 12px; color: var(--muted); cursor: pointer; align-self: flex-start;
+    }
+    .composer-wrap { padding: 12px 28px 18px; border-top: 1px solid var(--line); background: var(--bg); }
+    .composer {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+      padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .composer textarea {
+      width: 100%; background: transparent; border: none; outline: none; resize: none;
+      color: var(--text); font-family: var(--font); font-size: 13.5px; min-height: 36px;
+    }
+    .composer-bar { display: flex; justify-content: space-between; align-items: center; }
+
+    /* Split Inbox (Decisions, Handoffs) */
+    .split { flex: 1; display: flex; min-height: 0; }
+    .split-list { width: 320px; flex: 0 0 320px; border-right: 1px solid var(--line); overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+    .split-row {
+      padding: 11px 12px; border-radius: 8px; border: 1px solid transparent; cursor: pointer;
+    }
+    .split-row:hover { background: var(--hover); }
+    .split-row.active { background: var(--panel); border-color: var(--line); }
+    .split-detail { flex: 1; overflow-y: auto; padding: 24px 28px; }
+
+    /* Councils grid */
+    .seat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .kv { display: grid; grid-template-columns: 160px 1fr; gap: 8px 16px; font-size: 13px; align-items: center; }
+
+    /* Research sub-views & Personal Wikipedia layout */
+    .research-sub, .mission-sub, .team-sub, .output-sub, .council-sub, .settings-tab { display: none; }
+    .research-sub.active, .mission-sub.active, .team-sub.active, .output-sub.active, .council-sub.active, .settings-tab.active { display: block; }
+    .meter-track {
+      width: 100%; height: 7px; border-radius: 999px; background: var(--field-bg);
+      border: 1px solid var(--line); overflow: hidden; margin: 7px 0 5px;
+    }
+    .meter-fill { height: 100%; border-radius: 999px; background: var(--blue); }
+    .meter-fill.warn { background: var(--amber); }
+    .meter-fill.good { background: var(--live); }
+    .field-num {
+      background: var(--field-bg); border: 1px solid var(--field-border); box-shadow: var(--field-shadow);
+      border-radius: 7px; padding: 5px 9px; color: var(--text); font-family: var(--mono);
+      font-size: 12.5px; width: 96px; outline: none;
+    }
+    .field-num:focus { border-color: var(--blue); }
+    .cap-table {
+      width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 10px; overflow: hidden; margin-bottom: 20px; font-size: 13px;
+    }
+    .cap-table th {
+      text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; color: var(--dim);
+      padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--hover);
+    }
+    .cap-table td {
+      padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle;
+    }
+    .cap-table tr:last-child td { border-bottom: none; }
+    .cap-check {
+      display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+      border-radius: 5px; font-size: 11px; font-weight: 700;
+    }
+    .cap-check.yes { background: rgba(34,197,94,0.14); color: var(--live); border: 1px solid rgba(34,197,94,0.4); }
+    .cap-check.part { background: rgba(245,158,11,0.12); color: var(--amber); border: 1px solid rgba(245,158,11,0.38); }
+    .cap-check.no { background: transparent; color: var(--dim); border: 1px solid var(--line); opacity: 0.55; }
+    .wiki-figure {
+      margin: 16px 0 20px; background: var(--panel); border: 1px solid var(--line);
+      border-radius: 10px; overflow: hidden;
+    }
+    .wiki-figure img { display: block; width: 100%; max-height: 360px; object-fit: cover; object-position: top; }
+    .wiki-figure figcaption {
+      padding: 10px 14px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line);
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .output-thumb {
+      width: 100%; height: 150px; object-fit: cover; object-position: top;
+      border-radius: 7px; border: 1px solid var(--line); margin-bottom: 10px; display: block;
+    }
+    .search-wrap {
+      position: relative; display: flex; align-items: center;
+    }
+    .search-wrap svg {
+      position: absolute; left: 11px; width: 14px; height: 14px; color: var(--dim); pointer-events: none;
+    }
+    .search-input {
+      background: var(--field-bg); border: 1px solid var(--field-border); border-radius: 9px;
+      box-shadow: var(--field-shadow); color: var(--text); font-family: var(--font); outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+    }
+    .search-input::placeholder { color: var(--dim); }
+    .search-input:focus {
+      border-color: var(--blue);
+      box-shadow: var(--field-shadow), 0 0 0 3px rgba(56, 189, 248, 0.16);
+    }
+    .front-search {
+      width: 100%; padding: 11px 14px 11px 34px; font-size: 14px;
+    }
+    .head-search {
+      width: 215px; padding: 6px 10px 6px 30px; font-size: 12.5px; border-radius: 8px;
+    }
+    .agent-prose {
+      font-size: 15px; line-height: 1.7; color: var(--text); max-width: 72ch; margin-bottom: 20px;
+    }
+    .skill-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .skill-card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px;
+      text-align: left; cursor: pointer; color: var(--text); font-family: var(--font);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .skill-card:hover { border-color: var(--muted); background: var(--hover); }
+    .skill-pill {
+      display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 6px;
+      background: var(--inset); border: 1px solid var(--line); color: var(--text);
+      font-family: var(--mono); font-size: 11.5px; cursor: pointer;
+    }
+    .skill-pill:hover { border-color: var(--muted); }
+    .skill-pill.muted { color: var(--dim); opacity: 0.72; cursor: default; }
+    .skill-pill.muted:hover { border-color: var(--line); }
+    .teach-box {
+      display: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+      padding: 14px 16px; margin-bottom: 18px;
+    }
+    .teach-box.open { display: block; }
+    .notebook-area {
+      width: 100%; min-height: 84px; background: var(--field-bg); border: 1px solid var(--field-border);
+      box-shadow: var(--field-shadow); border-radius: 8px; padding: 10px 12px; color: var(--text);
+      font-family: var(--font); font-size: 13px; line-height: 1.55; resize: vertical; outline: none;
+    }
+    .notebook-area:focus {
+      border-color: var(--blue);
+      box-shadow: var(--field-shadow), 0 0 0 3px rgba(56, 189, 248, 0.16);
+    }
+    .breadcrumbs {
+      display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); flex-wrap: wrap;
+    }
+    .crumb-btn {
+      background: transparent; border: none; padding: 2px 5px; border-radius: 5px;
+      color: var(--muted); font-size: 12.5px; font-family: var(--font); cursor: pointer;
+    }
+    .crumb-btn:hover { color: var(--text); background: var(--hover); }
+    .crumb-btn.current { color: var(--text); font-weight: 500; cursor: default; }
+    .crumb-btn.current:hover { background: transparent; }
+    .crumb-sep { color: var(--dim); user-select: none; }
+    .btn.bookmarked {
+      border-color: rgba(245, 158, 11, 0.5); color: var(--amber); background: rgba(245, 158, 11, 0.08);
+    }
+    .inapp-link {
+      color: var(--blue); text-decoration: none; border-bottom: 1px dashed rgba(56, 189, 248, 0.45);
+      cursor: pointer; font-weight: 500;
+    }
+    .inapp-link:hover { border-bottom-style: solid; }
+    .ext-link {
+      color: var(--text); text-decoration: none; border-bottom: 1px solid var(--line); font-weight: 500;
+    }
+    .ext-link:hover { color: var(--blue); border-bottom-color: var(--blue); }
+    .ext-link::after { content: " ↗"; font-size: 11px; color: var(--muted); }
+    .wiki-grid { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: 28px; align-items: start; }
+    .wiki-h2-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      margin: 22px 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line);
+    }
+    .wiki-h2-row h2 { font-size: 16px; font-weight: 600; margin: 0; padding: 0; border: none; }
+    .expand-sec-btn {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 6px;
+      background: transparent; border: 1px solid transparent; color: var(--dim);
+      font-size: 11.5px; font-family: var(--font); cursor: pointer;
+      transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .expand-sec-btn .expand-label {
+      max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0;
+      transition: max-width 0.18s ease, opacity 0.15s ease;
+    }
+    .expand-sec-btn:hover, .expand-sec-btn.expanded {
+      color: var(--text); background: var(--hover); border-color: var(--line);
+    }
+    .expand-sec-btn:hover .expand-label, .expand-sec-btn.expanded .expand-label {
+      max-width: 150px; opacity: 1;
+    }
+    .expand-note {
+      display: none; margin: 8px 0 14px; padding: 12px 14px; border-radius: 9px;
+      background: var(--panel); border: 1px solid var(--line); font-size: 13px; color: var(--muted); line-height: 1.55;
+    }
+    .expand-note.open { display: block; }
+    .expand-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+    .expand-form { display: flex; gap: 8px; margin-top: 10px; }
+    .expand-input {
+      flex: 1; background: var(--inset); border: 1px solid var(--line); border-radius: 7px;
+      padding: 6px 10px; color: var(--text); font-size: 12.5px; font-family: var(--font); outline: none;
+    }
+    .expand-input:focus { border-color: var(--muted); }
+    .wiki-article p { font-size: 14.5px; line-height: 1.7; color: var(--text); margin-bottom: 12px; }
+    .wiki-article ul { padding-left: 20px; margin-bottom: 14px; }
+    .wiki-article li { font-size: 14px; line-height: 1.65; color: var(--text); margin-bottom: 6px; }
+    .wiki-infobox {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px;
+      font-size: 12.5px; position: sticky; top: 0;
+    }
+    .wiki-infobox-title { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--dim); margin-bottom: 10px; }
+    .wiki-kv { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+    .wiki-kv span:first-child { color: var(--muted); }
+    .wiki-toc { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 5px; }
+    .wiki-toc a { color: var(--muted); text-decoration: none; font-size: 12.5px; }
+    .wiki-toc a:hover { color: var(--text); }
+    .cite { font-size: 11px; color: var(--blue); vertical-align: super; text-decoration: none; font-weight: 600; margin-left: 1px; }
+    .related-card {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 12px 14px;
+      text-align: left; cursor: pointer; color: var(--text); width: 100%;
+      display: flex; justify-content: space-between; align-items: center; font-family: var(--font);
+    }
+    .related-card:hover { border-color: var(--muted); background: var(--hover); }
+    .doc-viewer {
+      background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 24px;
+    }
+    .doc-viewer pre {
+      background: var(--inset); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
+      font-family: var(--mono); font-size: 12px; overflow-x: auto; color: var(--text); margin: 12px 0;
+    }
+    .tool-details {
+      display: none; margin-top: 6px; padding: 8px 12px; border-radius: 8px;
+      background: var(--inset); border: 1px solid var(--line); font-family: var(--mono);
+      font-size: 11.5px; color: var(--muted); line-height: 1.6;
+    }
+    .tool-details.open { display: block; }
+  </style>
+</head>
+<body>
+  <div class="preview-bar">
+    <span>Delphi Control — First-Pass 10-Panel Prototype (Final Option B Chrome)</span>
+    <div class="preview-actions">
+      <button class="preview-btn" id="toggle-theme">Switch to Light Mode</button>
+      <button class="preview-btn" id="toggle-side-preview">Toggle Sidebar</button>
+    </div>
+  </div>
+
+  <div class="window">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="traffic" aria-hidden="true"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <button class="icon-btn" id="sidebar-btn" title="Toggle sidebar" aria-label="Toggle sidebar">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35">
+            <rect x="1.75" y="2.5" width="12.5" height="11" rx="2" /><line x1="6" y1="2.5" x2="6" y2="13.5" />
+          </svg>
+        </button>
+        <div class="brand">
+          <div class="dots" aria-hidden="true">
+            <span style="background:#a855f7"></span><span style="background:#38bdf8"></span>
+            <span style="background:#14b8a6"></span><span style="background:#eab308"></span>
+            <span style="background:#ef4444"></span><span style="background:#f59e0b"></span>
+          </div>
+          <span class="wordmark">delphi</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <button class="ws-btn" id="ws-btn">
+          <span class="ws-name" id="ws-name">delphi</span>
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M3 4.5L6 7.5L9 4.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
+        <div class="ws-menu" id="ws-menu">
+          <button class="ws-opt">delphi</button>
+          <button class="ws-opt">acme-platform-backend</button>
+          <button class="ws-opt">research-sandbox</button>
+        </div>
+        <span class="live-dot" title="Daemon connected"></span>
+      </div>
+    </header>
+
+    <div class="body">
+      <aside class="sidebar" id="sidebar">
+        <div class="nav-groups">
+          <div>
+            <div class="group-label">NOW</div>
+            <button class="nav-item active" data-view="chat"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 3.5h11v7.5h-6l-3 2.2v-2.2h-2z" stroke-linejoin="round"/></svg>Chat</span></button>
+            <button class="nav-item" data-view="decisions"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><path d="M5.6 8.1l1.7 1.7 3.3-3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Decisions</span><span class="badge">3</span></button>
+            <button class="nav-item" data-view="councils"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="5.5" cy="5.5" r="2"/><circle cx="10.8" cy="6.2" r="1.7"/><path d="M2.3 12.5c.4-2 1.8-3 3.2-3s2.8 1 3.2 3M9.2 12.5c.3-1.4 1.3-2.2 2.4-2.2s2 .8 2.2 2.2" stroke-linecap="round"/></svg>Councils</span></button>
+          </div>
+          <div>
+            <div class="group-label">KNOWLEDGE</div>
+            <button class="nav-item" data-view="research"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3.5 2.5h6l3 3v8h-9z" stroke-linejoin="round"/><path d="M9.5 2.5v3h3"/></svg>Research</span></button>
+            <button class="nav-item" data-view="missions"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.2"/></svg>Missions</span></button>
+          </div>
+          <div>
+            <div class="group-label">ARCHIVE</div>
+            <button class="nav-item" data-view="output"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.5" y="3" width="11" height="2.6" rx="0.6"/><path d="M3.5 5.6v7.4h9V5.6M6.5 8.5h3" stroke-linecap="round"/></svg>Work Output</span></button>
+            <button class="nav-item" data-view="history"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 8a5 5 0 1 0 1.4-3.5M3 2.8v2.4h2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 5.2v3l2 1.2" stroke-linecap="round"/></svg>History</span></button>
+            <button class="nav-item" data-view="handoffs"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 5.5h9.5m0 0l-2.2-2.2M12.5 5.5l-2.2 2.2M13 10.5H3.5m0 0l2.2-2.2M3.5 10.5l2.2 2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Handoffs</span></button>
+          </div>
+          <div>
+            <div class="group-label">TEAM</div>
+            <button class="nav-item" data-view="team"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="6.2" cy="5.5" r="2.2"/><path d="M2.5 13c.5-2.2 2-3.3 3.7-3.3s3.2 1.1 3.7 3.3M11.5 6.5v3M10 8h3" stroke-linecap="round"/></svg>Agents &amp; Skills</span></button>
+          </div>
+        </div>
+        <div class="sidebar-footer">
+          <button class="nav-item" data-view="settings"><span class="nav-left"><svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.3M8 12.5v1.3M2.2 8h1.3M12.5 8h1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M12.1 3.9l-.9.9M4.8 11.2l-.9.9" stroke-linecap="round"/></svg>Settings</span></button>
+        </div>
+      </aside>
+
+      <main class="canvas">
+        <!-- 1. GROUP CHAT -->
+        <section class="view active" id="view-chat">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Chat</div>
+              <div class="view-sub">#2026-12-09-session</div>
+            </div>
+            <div class="pills">
+              <button class="pill active">Replies only</button>
+              <button class="pill">All activity</button>
+            </div>
+          </div>
+          <div class="chat-wrap">
+            <div class="chat-main">
+              <div class="chat-stream" id="chat-stream">
+                <div class="msg me">
+                  <div class="msg-head">
+                    <span class="msg-role">You</span><span class="rel-time">5m ago</span>
+                  </div>
+                  <div class="msg-bubble">Let’s ship the ponies and adventure themes with short @handle aliases.</div>
+                </div>
+                <div class="msg">
+                  <div class="msg-head">
+                    <span class="role-chip"><span class="face bg-orch">•─•</span><span class="who-orch">Athena</span></span>
+                    <span class="msg-role">orchestrator</span><span class="rel-time">4m ago</span>
+                  </div>
+                  <div class="msg-bubble">Spec 150 is merged on <code>main</code>. Hephaestus, let me know once the theme tests pass so we can open the PR.</div>
+                </div>
+                <div class="msg">
+                  <div class="msg-head">
+                    <span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span></span>
+                    <span class="msg-role">architect · via Antigravity</span><span class="rel-time">3m ago</span>
+                  </div>
+                  <div class="msg-bubble">Added <code>aliases:</code> parsing to <code>ThemeResolver</code> so short handles like <code>@finn</code> and <code>@heph</code> resolve without relaxing display-name checks.</div>
+                </div>
+                <div class="msg">
+                  <div class="msg-head">
+                    <span class="role-chip"><span class="face bg-red">¬_¬</span><span class="who-red">Ares</span></span>
+                    <span class="msg-role">red-team</span><span class="rel-time">2m ago</span>
+                  </div>
+                  <div class="msg-bubble">Verified zero collisions across 3,825 repo files once example character names moved inside <code>themes/</code>.</div>
+                </div>
+                <div class="msg">
+                  <div class="msg-head">
+                    <span class="role-chip"><span class="face bg-build">•=•</span><span class="who-build">Hephaestus</span></span>
+                    <span class="msg-role">builder · via Claude Code</span><span class="rel-time">1m ago</span>
+                  </div>
+                  <div class="msg-bubble">All 35 docs tests, <code>theme_names</code>, and <code>clippy</code> are green. PR #1103 is ready.</div>
+                  <button class="tool-fold" id="tool-fold-btn">Ran 3 checks · Show details ▸</button>
+                  <div class="tool-details" id="tool-details-box">
+                    ✓ cargo test -p delphi-core theme_names::tests (6 passed)<br/>
+                    ✓ cargo test -p delphi --test docs (35 passed)<br/>
+                    ✓ cargo clippy --workspace --all-targets -- -D warnings
+                  </div>
+                </div>
+                <div class="msg me">
+                  <div class="msg-head">
+                    <span class="msg-role">You</span><span class="rel-time">just now</span>
+                  </div>
+                  <div class="msg-bubble">merge 1103</div>
+                </div>
+                <div class="msg">
+                  <div class="msg-head">
+                    <span class="role-chip"><span class="face bg-msg">•w•</span><span class="who-msg">Hermes</span></span>
+                    <span class="msg-role">messenger · build-session</span><span class="rel-time">just now</span>
+                  </div>
+                  <div class="msg-bubble">PR #1103 merged into <code>main</code> — all 10 CI checks passed.</div>
+                </div>
+              </div>
+              <div class="composer-wrap">
+                <div class="composer">
+                  <textarea id="chat-input" placeholder="Message @athena, @daedalus, or @builder… (Enter sends, Shift+Enter newline)"></textarea>
+                  <div class="composer-bar">
+                    <div class="pills">
+                      <button class="pill quiet">@athena</button>
+                      <button class="pill quiet">@daedalus</button>
+                      <button class="pill quiet">@kb/specs-147</button>
+                    </div>
+                    <button class="btn primary" id="chat-send">Send</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2. DECISIONS -->
+        <section class="view" id="view-decisions">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Decisions</div>
+              <div class="view-sub">Action owed: approvals, lessons to ratify, and sources</div>
+            </div>
+            <div class="pills">
+              <button class="pill active">All (3)</button>
+              <button class="pill">Approvals (1)</button>
+              <button class="pill">Lessons (1)</button>
+              <button class="pill">Sources (1)</button>
+            </div>
+          </div>
+          <div class="split">
+            <div class="split-list">
+              <div class="split-row active">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <span class="tag red">CANNOT BE UNDONE</span><span class="rel-time">2m ago</span>
+                </div>
+                <div style="font-size:13.5px;font-weight:600;">Merge PR #1103 into main</div>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">Athena (orchestrator)</div>
+              </div>
+              <div class="split-row">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <span class="tag amber">LESSON · REVERSIBLE</span><span class="rel-time">14m ago</span>
+                </div>
+                <div style="font-size:13.5px;font-weight:600;">AGY PreToolUse fails open</div>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">Artemis (investigator)</div>
+              </div>
+              <div class="split-row">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                  <span class="tag blue">SOURCE · APPROVE</span><span class="rel-time">1h ago</span>
+                </div>
+                <div style="font-size:13.5px;font-weight:600;">antigravity.dev/docs</div>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px;">Argos (scout)</div>
+              </div>
+            </div>
+            <div class="split-detail">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <span class="tag red">RED ACTION · CANNOT BE UNDONE</span>
+                <span class="rel-time" style="font-family:var(--mono);">payload: 9f4a…c21e</span>
+              </div>
+              <h2 style="font-size:18px;margin-bottom:16px;">Merge PR #1103 into main</h2>
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">EXACT COMMAND (DAEMON-VERIFIED)</div>
+              <div class="mono-box" style="margin-bottom:16px;">delphi merge 1103 --operator-said "merge 1103"</div>
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">AGENT'S DESCRIPTION (WRITTEN BY ATHENA · ORCHESTRATOR)</div>
+              <div class="card" style="font-size:13.5px;color:var(--muted);margin-bottom:20px;">
+                Spec 150 S1 passed all 10 CI checks on head <code>da8b1f44b6</code>; adds <code>ponies</code> and <code>adventure</code> themes plus short <code>@handle</code> aliases.
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <button class="btn danger">Deny</button>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn">Defer</button>
+                  <button class="btn primary">Approve &amp; Execute</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 3. COUNCILS -->
+        <section class="view" id="view-councils">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Councils</div>
+              <div class="view-sub">Multi-perspective deliberation · Blind Round 1, Cross-Examination Round 2, Verdict + Verbatim Minority Report</div>
+            </div>
+            <button class="btn primary">New Council</button>
+          </div>
+          <div class="scroll-col">
+            <!-- Sub-view 0: Councils Front Page -->
+            <div class="narrow-col council-sub active" id="council-home" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:12px;flex-wrap:wrap;">
+                <div class="search-wrap" style="flex:1;min-width:240px;">
+                  <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>
+                  <input class="search-input front-search" id="council-search" type="text" placeholder="Search council questions, verdicts, or objections…" style="padding-top:8px;padding-bottom:8px;font-size:13.5px;" />
+                </div>
+                <div class="pills">
+                  <button class="pill active" data-council-filter="all">All (4)</button>
+                  <button class="pill" data-council-filter="live">Active (1)</button>
+                  <button class="pill" data-council-filter="decided">Decided (3)</button>
+                </div>
+              </div>
+
+              <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--amber);margin-bottom:8px;">ONGOING COUNCIL (LIVE EPHEMERAL STATE)</div>
+              <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:22px;">
+                <button class="related-card" data-council-target="council-live" data-council-kind="live">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                      <span class="tag amber">LIVE · ROUND 2 CROSS-EXAMINATION</span>
+                      <span class="rel-time">4 seats · 2m ago</span>
+                    </div>
+                    <div style="font-size:14.5px;font-weight:600;">#114 · Should Spec 151 delete ui/ in the same PR or a follow-up?</div>
+                    <div class="rel-time" style="margin-top:2px;">Blind Round 1 unsealed · Ares &amp; Odysseus actively debating parity gate</div>
+                  </div>
+                  <span class="tag blue">Watch live →</span>
+                </button>
+              </div>
+
+              <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">SAVED COUNCIL RECORDS</div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <button class="related-card" data-council-target="council-summary" data-council-kind="decided">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                      <span class="tag green">VERDICT READY</span>
+                      <span class="tag red">1 Dissent (Minority Report)</span>
+                      <span class="rel-time">18m ago</span>
+                    </div>
+                    <div style="font-size:14.5px;font-weight:600;">#113 · Adopt grouped Option B chrome before redesigning inner panels</div>
+                    <div class="rel-time" style="margin-top:2px;">Daedalus, Ares, Odysseus, Hephaestus · Light-mode WCAG AA contrast dissent recorded</div>
+                  </div>
+                  <span class="tag">Open record →</span>
+                </button>
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;opacity:0.84;" data-council-kind="decided">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                      <span class="tag">CHOSEN &amp; FOLLOWED</span>
+                      <span class="rel-time">Yesterday</span>
+                    </div>
+                    <div style="font-size:14px;font-weight:600;">#112 · Native agy plugin layout vs. .claude-plugin/ shim</div>
+                    <div class="rel-time" style="margin-top:2px;">Unanimous for native root layout · Fed into Spec 147</div>
+                  </div>
+                  <span class="tag">Record</span>
+                </div>
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;opacity:0.84;" data-council-kind="decided">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+                      <span class="tag">CHOSEN &amp; FOLLOWED</span>
+                      <span class="tag red">1 Minority Report</span>
+                      <span class="rel-time">2d ago</span>
+                    </div>
+                    <div style="font-size:14px;font-weight:600;">#111 · Salted blake3 wakeup dedup vs. raw prompt store</div>
+                    <div class="rel-time" style="margin-top:2px;">Salted hash chosen · Ares noted edge case on identical back-to-back user prompts</div>
+                  </div>
+                  <span class="tag">Record</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-view 1: Completed Council Summary (with Objections, Verbatim Minority Report & Round Log) -->
+            <div class="narrow-col council-sub" id="council-summary" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" data-council-target="council-home">Councils</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current">#113 · Option B Chrome</button>
+                </nav>
+                <span class="rel-time" style="font-family:var(--mono);">missions/.../councils/113-option-b-chrome.md</span>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <span class="tag green">VERDICT READY · 3 ROUNDS COMPLETE</span>
+                <span class="rel-time">Moderated by Athena · 18m ago</span>
+              </div>
+              <h1 style="font-size:20px;margin-bottom:6px;">Adopt grouped Option B chrome before redesigning inner panels</h1>
+              <p class="rel-time" style="font-size:13px;margin-bottom:16px;">Decision criteria: reduce top-level clutter, preserve all 14 views' capabilities, and lock window chrome before Spec 151.</p>
+
+              <div class="seat-grid">
+                <div class="card"><span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span></span><div class="rel-time" style="margin-top:6px;">Proceed · Proposed 4 groups</div></div>
+                <div class="card"><span class="role-chip"><span class="face bg-red">¬_¬</span><span class="who-red">Ares</span></span><div class="rel-time" style="margin-top:6px;">With changes · Dissent filed</div></div>
+                <div class="card"><span class="role-chip"><span class="face bg-strat">•u•</span><span class="who-strat">Odysseus</span></span><div class="rel-time" style="margin-top:6px;">Proceed · Cut jump bar</div></div>
+                <div class="card"><span class="role-chip"><span class="face bg-build">•=•</span><span class="who-build">Hephaestus</span></span><div class="rel-time" style="margin-top:6px;">Proceed · 52px Tauri safe</div></div>
+              </div>
+
+              <div class="card" style="margin-bottom:14px;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">RULING CARD (VERDICT)</div>
+                <div style="font-size:14.5px;font-weight:600;margin-bottom:6px;">Lock Option B chrome (52px bar, top-right switcher, 4 sidebar groups) before Spec 151</div>
+                <div style="font-size:13.5px;color:var(--muted);line-height:1.55;">
+                  All four seats agreed that grouping the 14 existing screens under <strong>NOW / KNOWLEDGE / ARCHIVE / TEAM</strong> and moving the workspace switcher to the top-right cuts header clutter without dropping operator controls.
+                </div>
+                <div style="display:flex;gap:8px;margin-top:14px;">
+                  <button class="btn primary">Choose &amp; Follow</button>
+                  <button class="btn" id="toggle-round-log-btn">Show Round 1 &amp; 2 Log ▸</button>
+                </div>
+              </div>
+
+              <div class="card" style="margin-bottom:14px;border-color:rgba(239,68,68,0.38);">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <span style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--red);">VERBATIM MINORITY REPORT &amp; OBJECTIONS</span>
+                  <span class="tag red">Lint-verified vs Round 2</span>
+                </div>
+                <div style="font-size:13.5px;line-height:1.6;margin-bottom:10px;">
+                  <strong class="who-red">Ares (red-team) — Unresolved Dissent (verbatim):</strong><br/>
+                  “Do not copy dark-mode role hexes (`#facc15`, `#38bdf8`) verbatim into light mode. Yellow-on-cream fails WCAG AA contrast and makes role badges unreadable; require darkened light-mode tokens in `theme.css` before Spec 151 ships.”
+                </div>
+                <div style="padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);line-height:1.55;">
+                  <strong class="who-strat">Odysseus (strategist) — Resolved Objection (Round 2):</strong><br/>
+                  Objected to keeping a global “Jump to…” bar in the 52px header when Research already owns search; resolved by removing the jump bar and widening the project switcher.
+                </div>
+              </div>
+
+              <div class="card" id="council-round-log" style="display:none;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:10px;">ROUND 1 (BLIND) &amp; ROUND 2 (CROSS-EXAMINATION) LOG</div>
+                <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;line-height:1.55;color:var(--muted);">
+                  <div><strong class="who-arch">Round 1 · Daedalus:</strong> Group 14 screens into NOW / KNOWLEDGE / ARCHIVE / TEAM; keep Settings pinned in the footer.</div>
+                  <div><strong class="who-red">Round 1 · Ares:</strong> Warned against bright role colors on `#f7f5f2` light paper and dense status lights in the header.</div>
+                  <div><strong class="who-strat">Round 2 · Odysseus → Daedalus:</strong> Drop the redundant “Jump to…” input from the titlebar and give that width to the workspace switcher.</div>
+                  <div><strong class="who-build">Round 2 · Hephaestus:</strong> Confirmed 52px top bar clears macOS traffic lights cleanly in Tauri 2 without custom frame hacks.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-view 2: Ongoing / Live Council (Ephemeral Active State) -->
+            <div class="narrow-col council-sub" id="council-live" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" data-council-target="council-home">Councils</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current">#114 · Deprecating ui/ (Live)</button>
+                </nav>
+                <span class="tag amber">EPHEMERAL LIVE VIEW · NOT YET SAVED</span>
+              </div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <span class="tag amber">ROUND 2 OF 3 · CROSS-EXAMINATION IN PROGRESS</span>
+                <span class="rel-time">Started 2m ago · Round 1 blind stances unsealed</span>
+              </div>
+              <h1 style="font-size:20px;margin-bottom:6px;">Should Spec 151 delete <code>ui/</code> in the same PR or a follow-up?</h1>
+              <p class="rel-time" style="font-size:13px;margin-bottom:16px;">Seats are reading each other's Round 1 stances and posting objections before Athena writes the Round 3 Verdict &amp; Minority Report.</p>
+
+              <div class="seat-grid">
+                <div class="card"><span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span></span><div class="rel-time" style="margin-top:6px;">Round 2: Posted</div></div>
+                <div class="card" style="border-color:rgba(245,158,11,0.45);"><span class="role-chip"><span class="face bg-red">¬_¬</span><span class="who-red">Ares</span></span><div class="rel-time" style="margin-top:6px;color:var(--amber);">Round 2: Raising objection…</div></div>
+                <div class="card"><span class="role-chip"><span class="face bg-strat">•u•</span><span class="who-strat">Odysseus</span></span><div class="rel-time" style="margin-top:6px;">Round 2: Posted</div></div>
+                <div class="card"><span class="role-chip"><span class="face bg-build">•=•</span><span class="who-build">Hephaestus</span></span><div class="rel-time" style="margin-top:6px;">Round 2: Waiting</div></div>
+              </div>
+
+              <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">WHAT'S BEING DEBATED RIGHT NOW (ROUND 2)</div>
+              <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:18px;">
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <span class="role-chip"><span class="face bg-strat">•u•</span><span class="who-strat">Odysseus</span><span class="rel-time" style="font-weight:400;">→ Daedalus</span></span>
+                    <span class="rel-time">45s ago</span>
+                  </div>
+                  <div style="font-size:13.5px;line-height:1.55;">Splitting <code>ui/</code> deletion into a follow-up PR keeps Spec 151's chrome &amp; panel PRs reviewable and respects the ~1,200-line slice cap.</div>
+                </div>
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span><span class="rel-time" style="font-weight:400;">→ Odysseus</span></span>
+                    <span class="rel-time">22s ago</span>
+                  </div>
+                  <div style="font-size:13.5px;line-height:1.55;">Agreed on splitting, provided Spec 151 names the exact parity checklist from Spec 146 that gates the deletion PR.</div>
+                </div>
+                <div class="card" style="border-color:rgba(245,158,11,0.45);">
+                  <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+                    <span class="role-chip"><span class="face bg-red">¬_¬</span><span class="who-red">Ares</span><span class="rel-time" style="font-weight:400;">objecting</span></span>
+                    <span class="tag amber">Live draft</span>
+                  </div>
+                  <div style="font-size:13.5px;line-height:1.55;color:var(--muted);">Flagging drift risk: if <code>ui/</code> stays alive alongside the new <code>app/</code> panels, any daemon protocol change must keep both passing CI until deletion lands.</div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">ROUND 1 BLIND STANCES (UNSEALED)</div>
+                <div style="display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted);line-height:1.5;">
+                  <div><strong class="who-arch">Daedalus:</strong> Follow-up PR after parity checklist closes.</div>
+                  <div><strong class="who-red">Ares:</strong> Delete only after daemon contract tests cover every migrated panel.</div>
+                  <div><strong class="who-strat">Odysseus:</strong> Separate PR; never bundle deletion with new UI slices.</div>
+                  <div><strong class="who-build">Hephaestus:</strong> Separate PR keeps cargo/npm CI times predictable.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. RESEARCH -->
+        <section class="view" id="view-research">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Research</div>
+              <div class="view-sub">Personal Wikipedia · Topics, verified agent lessons, and captured sources</div>
+            </div>
+            <div class="pills">
+              <div class="search-wrap">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>
+                <input class="search-input head-search" type="text" placeholder="Search knowledge…" />
+              </div>
+              <button class="pill active">All</button>
+              <button class="pill">Topics</button>
+              <button class="pill">Lessons</button>
+              <button class="pill">Sources</button>
+            </div>
+          </div>
+          <div class="scroll-col">
+            <!-- Sub-view 0: Research Front Page (Search + Bookmarks + Featured + Sources incl. Org Bundles) -->
+            <div class="narrow-col research-sub active" id="research-home" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn current">Research</button>
+                </nav>
+                <span class="rel-time">Personal Wikipedia · System + Org Bundles + Local</span>
+              </div>
+
+              <div class="search-wrap" style="margin-bottom:20px;">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="left:12px;"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>
+                <input class="search-input front-search" id="research-front-search" type="text" placeholder="Search encyclopedia entries, specs, agent lessons, or org bundle docs…" />
+              </div>
+
+              <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">BOOKMARKED PAGES</div>
+              <div id="bookmarks-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:24px;"></div>
+
+              <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">FEATURED ENCYCLOPEDIA ARTICLES</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:24px;">
+                <button class="related-card" data-research-target="research-wiki" style="align-items:flex-start;flex-direction:column;gap:8px;">
+                  <div style="display:flex;justify-content:space-between;width:100%;align-items:center;">
+                    <span class="tag green">Vetted</span>
+                    <span class="rel-time">Host Integrations</span>
+                  </div>
+                  <div style="font-size:14.5px;font-weight:600;">Antigravity CLI (agy)</div>
+                  <div class="rel-time">Plugin layout, 11 live probes, hook lifecycle &amp; security boundaries.</div>
+                </button>
+                <button class="related-card" data-research-target="research-wiki-chrome" style="align-items:flex-start;flex-direction:column;gap:8px;">
+                  <div style="display:flex;justify-content:space-between;width:100%;align-items:center;">
+                    <span class="tag blue">With Inline Figure</span>
+                    <span class="rel-time">Themes &amp; UX</span>
+                  </div>
+                  <div style="font-size:14.5px;font-weight:600;">App Chrome &amp; Panel Architecture (Option B)</div>
+                  <div class="rel-time">52px unified bar, 4-group sidebar &amp; 10-panel operator layout.</div>
+                </button>
+              </div>
+
+              <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">TOPICS &amp; KNOWLEDGE SOURCES</div>
+              <div style="display:flex;flex-direction:column;gap:8px;" id="research-topics-list">
+                <button class="related-card" data-research-target="research-category-hosts">
+                  <div>
+                    <div style="font-size:14px;font-weight:600;">Host Integrations</div>
+                    <div class="rel-time" style="margin-top:2px;">4 pages · Antigravity CLI, Spec Brief, Claude Code, Copilot CLI</div>
+                  </div>
+                  <span class="tag">Browse →</span>
+                </button>
+                <button class="related-card" data-research-target="research-wiki-chrome">
+                  <div>
+                    <div style="font-size:14px;font-weight:600;">Themes &amp; Operator UX</div>
+                    <div class="rel-time" style="margin-top:2px;">3 pages · App Chrome (Option B), Ponies &amp; Adventure themes</div>
+                  </div>
+                  <span class="tag">Browse →</span>
+                </button>
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                      <span style="font-size:14px;font-weight:600;">Org Bundle: acme-eng (v2.1)</span>
+                      <span class="tag amber">Org Bundle Source</span>
+                    </div>
+                    <div class="rel-time" style="margin-top:2px;">12 vetted pages · Internal RFC conventions, incident playbooks &amp; service ownership</div>
+                  </div>
+                  <span class="tag">Mounted</span>
+                </div>
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;opacity:0.82;">
+                  <div>
+                    <div style="font-size:14px;font-weight:600;">Architecture &amp; Security</div>
+                    <div class="rel-time" style="margin-top:2px;">6 pages · Xenia signing, Hook boundaries, Red-action gates</div>
+                  </div>
+                  <span class="tag">6 pages</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-view 1: Topic Level Browser (Host Integrations) -->
+            <div class="narrow-col research-sub" id="research-category-hosts">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" data-research-target="research-home">Research</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current">Host Integrations</button>
+                </nav>
+              </div>
+              <h1 style="font-size:21px;margin-bottom:14px;">Host Integrations</h1>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <button class="related-card" data-research-target="research-wiki">
+                  <div>
+                    <div style="font-size:14px;font-weight:600;">Antigravity CLI (agy)</div>
+                    <div class="rel-time" style="margin-top:2px;">Encyclopedia entry · Plugin layout, 11 live probes, hook lifecycle &amp; security boundaries</div>
+                  </div>
+                  <span class="tag green">Vetted</span>
+                </button>
+                <button class="related-card" data-research-target="research-short">
+                  <div>
+                    <div style="font-size:14px;font-weight:600;">Antigravity (agy) First-Class Host Architecture (Spec Brief)</div>
+                    <div class="rel-time" style="margin-top:2px;">Compact brief · Verified agent lessons &amp; spec 147 summary</div>
+                  </div>
+                  <span class="tag">Spec Brief</span>
+                </button>
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;opacity:0.75;">
+                  <div>
+                    <div style="font-size:14px;font-weight:600;">Claude Code Host Adapter</div>
+                    <div class="rel-time" style="margin-top:2px;"><code>.claude-plugin/</code> layout, subagent namespaces &amp; hook envelopes</div>
+                  </div>
+                  <span class="tag">Vetted</span>
+                </div>
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;opacity:0.75;">
+                  <div>
+                    <div style="font-size:14px;font-weight:600;">GitHub Copilot CLI Host Adapter</div>
+                    <div class="rel-time" style="margin-top:2px;">MCP bridge &amp; workspace detection</div>
+                  </div>
+                  <span class="tag">Draft</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-view A: Short Spec Summary Page -->
+            <div class="narrow-col research-sub" id="research-short">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" data-research-target="research-home">Research</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn" data-research-target="research-category-hosts">Host Integrations</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current">Antigravity (Spec Brief)</button>
+                </nav>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn bookmark-btn" data-page-id="research-short" data-page-title="Antigravity (agy) First-Class Host Architecture (Spec Brief)" data-page-sub="Spec Brief · Verified lessons &amp; specs/147">☆ Bookmark</button>
+                  <button class="btn">Cite in Chat</button>
+                </div>
+              </div>
+              <h1 style="font-size:21px;margin-bottom:10px;">Antigravity (agy) First-Class Host Architecture</h1>
+              <div class="pills" style="margin-bottom:18px;">
+                <span class="tag green">Tier: Approved</span>
+                <button class="tag" style="cursor:pointer;background:transparent;" data-doc="spec-147">Source: specs/147</button>
+                <span class="role-chip"><span class="face bg-scout">•••</span><span class="who-scout">Argos</span></span>
+                <span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span></span>
+              </div>
+              <p style="font-size:14.5px;line-height:1.65;color:var(--text);margin-bottom:18px;">
+                Native plugin layout under <code>ecosystem/agy/delphi/</code> with 16 hardened subagents, root <code>hooks.json</code>, and 24-bit True Color <code>/statusline</code> across all 12 servable host roles. Full rationale in <a class="inapp-link" data-doc="spec-147">specs/147-antigravity-first-class-host.md</a> and upstream docs at <a class="ext-link" href="https://antigravity.dev/docs" target="_blank" rel="noopener noreferrer">antigravity.dev/docs</a>.
+              </p>
+              <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">VERIFIED AGENT LESSONS</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:22px;">
+                <div class="card">
+                  <span class="role-chip"><span class="face bg-build">•=•</span><span class="who-build">Hephaestus</span></span>
+                  <div style="font-size:13px;line-height:1.5;margin-top:8px;">PreToolUse fails open on non-zero exit — always emit explicit JSON deny with exit 0.</div>
+                </div>
+                <div class="card">
+                  <span class="role-chip"><span class="face bg-red">¬_¬</span><span class="who-red">Ares</span></span>
+                  <div style="font-size:13px;line-height:1.5;margin-top:8px;">Subagent wakeup resets <code>invocationNum</code> to 0 — dedup via salted <code>blake3</code> hash.</div>
+                </div>
+              </div>
+              <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">RELATED PAGES</div>
+              <button class="related-card" data-research-target="research-wiki">
+                <div>
+                  <div style="font-size:14px;font-weight:600;">Antigravity CLI (agy) — Deep-Dive Encyclopedia Page</div>
+                  <div class="rel-time" style="margin-top:2px;">Long-form synthesis · Plugin layout, 11 live probes, hook lifecycle &amp; security boundaries</div>
+                </div>
+                <span class="tag blue">Open article →</span>
+              </button>
+            </div>
+
+            <!-- Sub-view B: Long-Form Personal Wikipedia Article -->
+            <div class="narrow-col research-sub" id="research-wiki" style="max-width:980px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" data-research-target="research-home">Research</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn" data-research-target="research-category-hosts">Host Integrations</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current">Antigravity CLI (agy)</button>
+                </nav>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn bookmark-btn bookmarked" data-page-id="research-wiki" data-page-title="Antigravity CLI (agy)" data-page-sub="Encyclopedia entry · Vetted · v1.5.27">★ Bookmarked</button>
+                  <button class="btn">Export Markdown</button>
+                </div>
+              </div>
+
+              <div class="wiki-grid">
+                <article class="wiki-article">
+                  <h1 style="font-size:25px;letter-spacing:-0.02em;margin-bottom:8px;">Antigravity CLI (agy)</h1>
+                  <p style="color:var(--muted);font-size:14px;margin-bottom:16px;">
+                    Comprehensive reference for integrating Google Antigravity CLI (<a class="ext-link" href="https://antigravity.dev/docs" target="_blank" rel="noopener noreferrer">agy 1.5.27+</a>) as a first-class Delphi host, synthesized from <a class="inapp-link" data-doc="spec-147">11 live sandboxed probes</a>, 4 design specifications, and verified runtime lessons.
+                  </p>
+
+                  <div class="wiki-h2-row">
+                    <h2 id="wiki-overview">1. Overview &amp; Native Plugin Structure</h2>
+                    <button class="expand-sec-btn" data-expand="exp-overview" aria-label="Expand this section">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10" stroke-linecap="round"/></svg>
+                      <span class="expand-label">Expand this section</span>
+                    </button>
+                  </div>
+                  <div class="expand-note" id="exp-overview">
+                    <div class="expand-head">
+                      <span class="role-chip"><span class="face bg-scout">•••</span><span class="who-scout">Argos</span><span class="rel-time" style="font-weight:400;">scout · broad synthesis</span></span>
+                      <span class="tag blue" data-exp-status>Ready to expand §1</span>
+                    </div>
+                    <div>Delphi routes broad structural &amp; ecosystem sections to <strong>Argos</strong> to gather additional upstream docs, compare host layouts, and synthesize new context into this page.</div>
+                    <div class="expand-form">
+                      <input class="expand-input" type="text" placeholder="Optional focus (e.g., compare skill discovery across agy versions)…" />
+                      <button class="btn primary expand-dispatch-btn" data-agent="Argos">Ask Argos to Expand</button>
+                    </div>
+                  </div>
+                  <p>
+                    Unlike Claude Code's <code>.claude-plugin/</code> nesting, Antigravity discovers plugins strictly from a flat root manifest (<code>plugin.json</code>) alongside <code>mcp_config.json</code>, root <code>hooks.json</code>, <a class="inapp-link" data-doc="agents-md">rules/AGENTS.md</a>, <code>skills/*/SKILL.md</code>, and <code>agents/*.md</code>.<a class="cite" href="#wiki-refs">[1]</a> Placing hooks under a <code>hooks/</code> subdirectory triggers a strict validation warning and prevents runtime loading.
+                  </p>
+                  <p>
+                    During MCP handshake, the client identifies itself as <code>antigravity-client</code>, mapping to Delphi's <code>agy v1</code> host adapter.<a class="cite" href="#wiki-refs">[2]</a> Because Antigravity enforces a hard 64-byte cap on qualified tool names (<code>mcp_&lt;plugin&gt;_&lt;server&gt;_&lt;tool&gt;</code>) and requires explicit <code>items</code> schemas on every array parameter (per the <a class="ext-link" href="https://modelcontextprotocol.io/specification" target="_blank" rel="noopener noreferrer">MCP specification</a>), Delphi normalizes schemas per client and promotes 8 read-only orientation tools via <code>_meta["antigravity/alwaysLoad"]</code>.
+                  </p>
+
+                  <div class="wiki-h2-row">
+                    <h2 id="wiki-hooks">2. Hook Lifecycle &amp; Wakeup Deduplication</h2>
+                    <button class="expand-sec-btn" data-expand="exp-hooks" aria-label="Expand this section">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10" stroke-linecap="round"/></svg>
+                      <span class="expand-label">Expand this section</span>
+                    </button>
+                  </div>
+                  <div class="expand-note" id="exp-hooks">
+                    <div class="expand-head">
+                      <span class="role-chip"><span class="face bg-inv">•.•</span><span class="who-inv">Artemis</span><span class="rel-time" style="font-weight:400;">investigator · targeted deep-dive</span></span>
+                      <span class="tag amber" data-exp-status>Targeted · §2</span>
+                    </div>
+                    <div>This section asks about exact hook payloads and deduplication internals, so Delphi routes it to <strong>Artemis</strong> to trace <code>hook_cmd.rs</code>, inspect edge cases, and update this section with verified specifics.</div>
+                    <div class="expand-form">
+                      <input class="expand-input" type="text" placeholder="Optional focus (e.g., trace SubagentStop wakeup ordering)…" />
+                      <button class="btn primary expand-dispatch-btn" data-agent="Artemis">Ask Artemis to Investigate</button>
+                    </div>
+                  </div>
+                  <p>
+                    Antigravity invokes lifecycle commands with the OS working directory set to the plugin folder rather than the user's project, passing the true workspace path inside stdin JSON (<code>cwd</code> / <code>workingDirectory</code>).<a class="cite" href="#wiki-refs">[3]</a> Delphi therefore refuses any OS <code>current_dir()</code> fallback on <code>agy</code>.
+                  </p>
+                  <ul>
+                    <li><strong>Subagent Isolation:</strong> Both <code>SessionStart</code> and <code>PreInvocation</code> fire inside subagents; Delphi gates strictly on <code>conversationId == rootConversationId</code> before writing any session state.</li>
+                    <li><strong>Wakeup Deduplication:</strong> When a subagent completes and wakes the parent session, <code>invocationNum</code> resets to <code>0</code> with the identical <code>lastUserInput</code>. Delphi computes a salted 16-hex <code>blake3</code> digest so prompt counting never double-fires and raw prompt text is never stored.<a class="cite" href="#wiki-refs">[4]</a></li>
+                    <li><strong>Strict Protojson Output:</strong> Advisory context must return <code>{"injectSteps":[{"systemMessage":{"systemMessage":"..."}}]}</code> only; adding <code>user_markdown</code> causes Antigravity to silently drop the entire injection.</li>
+                  </ul>
+
+                  <div class="wiki-h2-row">
+                    <h2 id="wiki-security">3. Security Boundaries &amp; Seat Enforcement</h2>
+                    <button class="expand-sec-btn" data-expand="exp-security" aria-label="Expand this section">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10" stroke-linecap="round"/></svg>
+                      <span class="expand-label">Expand this section</span>
+                    </button>
+                  </div>
+                  <div class="expand-note" id="exp-security">
+                    <div class="expand-head">
+                      <span class="role-chip"><span class="face bg-inv">•.•</span><span class="who-inv">Artemis</span><span class="rel-time" style="font-weight:400;">investigator · targeted deep-dive</span></span>
+                      <span class="tag amber" data-exp-status>Targeted · §3</span>
+                    </div>
+                    <div>Security boundaries and fail-open hook behavior are targeted runtime questions, so Delphi dispatches <strong>Artemis</strong> to verify exact enforcement paths and subagent allowlists before rewriting this section.</div>
+                    <div class="expand-form">
+                      <input class="expand-input" type="text" placeholder="Optional focus (e.g., verify catch_unwind deadline behavior)…" />
+                      <button class="btn primary expand-dispatch-btn" data-agent="Artemis">Ask Artemis to Investigate</button>
+                    </div>
+                  </div>
+                  <p>
+                    Live Probe P8 demonstrated that workspace <code>PreToolUse</code> hooks in <code>agy 1.5.27</code> fail open on non-zero exit codes or timeouts.<a class="cite" href="#wiki-refs">[1]</a> Accordingly, internal harness bridges bind strict execution deadlines inside <code>catch_unwind</code> and emit explicit <code>{"decision":"deny"}</code> JSON with exit code <code>0</code>, while read-only subagent files specify <code>commandExecutionPolicy: off</code> and a closed built-in allowlist (<code>tools: [read_file]</code>, plus <code>search_web</code> on <code>scout</code> only).
+                  </p>
+
+                  <div class="wiki-h2-row">
+                    <h2 id="wiki-refs">4. References &amp; Related Pages</h2>
+                    <button class="expand-sec-btn" data-expand="exp-refs" aria-label="Expand this section">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10" stroke-linecap="round"/></svg>
+                      <span class="expand-label">Expand this section</span>
+                    </button>
+                  </div>
+                  <div class="expand-note" id="exp-refs">
+                    <div class="expand-head">
+                      <span class="role-chip"><span class="face bg-scout">•••</span><span class="who-scout">Argos</span><span class="rel-time" style="font-weight:400;">scout · source sweep</span></span>
+                      <span class="tag blue" data-exp-status>Ready to expand §4</span>
+                    </div>
+                    <div>Delphi routes reference &amp; citation sweeps to <strong>Argos</strong> to check for newer specs, related host pages, and updated upstream documentation links.</div>
+                    <div class="expand-form">
+                      <input class="expand-input" type="text" placeholder="Optional focus (e.g., find related MCP spec citations)…" />
+                      <button class="btn primary expand-dispatch-btn" data-agent="Argos">Ask Argos to Expand</button>
+                    </div>
+                  </div>
+                  <ul>
+                    <li><strong>[1]</strong> <a class="inapp-link" data-doc="spec-147">specs/147-antigravity-first-class-host.md</a> (§9 Probe Proof P1–P11) · Renders in-app</li>
+                    <li><strong>[2]</strong> <a class="inapp-link" data-doc="mcp-hosts">crates/delphi-engine/src/mcp_hosts.rs</a> · Adapter v1 &amp; plugin generator · Renders in-app</li>
+                    <li><strong>[3]</strong> <a class="inapp-link" data-doc="hook-cmd">crates/delphi/src/hook_cmd.rs</a> · Root-session &amp; wakeup dedup gates · Renders in-app</li>
+                    <li><strong>[4]</strong> <a class="ext-link" href="https://antigravity.dev/docs/plugins" target="_blank" rel="noopener noreferrer">Antigravity Plugin Authoring Guide</a> · Opens in system browser</li>
+                  </ul>
+                  <div style="margin-top:16px;">
+                    <button class="related-card" data-research-target="research-short">
+                      <div>
+                        <div style="font-size:13.5px;font-weight:600;">Antigravity (agy) First-Class Host Architecture (Spec Brief)</div>
+                        <div class="rel-time">Compact summary &amp; verified lessons</div>
+                      </div>
+                      <span class="tag">Open brief →</span>
+                    </button>
+                  </div>
+                </article>
+
+                <aside class="wiki-infobox">
+                  <div class="wiki-infobox-title">ENCYCLOPEDIA ENTRY</div>
+                  <div style="font-weight:600;font-size:14px;margin-bottom:8px;">Antigravity CLI</div>
+                  <div class="pills" style="margin-bottom:10px;">
+                    <span class="tag green">Vetted</span>
+                    <span class="tag">v1.5.27</span>
+                  </div>
+                  <div class="wiki-kv"><span>Host ID</span><code>agy</code></div>
+                  <div class="wiki-kv"><span>Client Name</span><code>antigravity-client</code></div>
+                  <div class="wiki-kv"><span>Adapter</span><span>v1 (5 built-ins)</span></div>
+                  <div class="wiki-kv"><span>Subagents</span><span>16 (4 seats, 12 workers)</span></div>
+                  <div class="wiki-kv"><span>Statusline</span><span>24-bit True Color</span></div>
+                  <div class="wiki-kv"><span>Vouched by</span><span class="who-scout" style="font-weight:600;">Argos, Daedalus</span></div>
+                  <div class="wiki-toc">
+                    <div class="wiki-infobox-title" style="margin-bottom:4px;">CONTENTS</div>
+                    <a href="#wiki-overview">1. Overview &amp; Plugin Layout</a>
+                    <a href="#wiki-hooks">2. Hook Lifecycle &amp; Dedup</a>
+                    <a href="#wiki-security">3. Security Boundaries</a>
+                    <a href="#wiki-refs">4. References &amp; Related</a>
+                  </div>
+                </aside>
+              </div>
+            </div>
+
+            <!-- Sub-view B2: Second Long-Form Encyclopedia Page (with Inline Image) -->
+            <div class="narrow-col research-sub" id="research-wiki-chrome" style="max-width:980px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" data-research-target="research-home">Research</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn" data-research-target="research-home">Themes &amp; Operator UX</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current">App Chrome (Option B)</button>
+                </nav>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn bookmark-btn" data-page-id="research-wiki-chrome" data-page-title="App Chrome &amp; Panel Architecture (Option B)" data-page-sub="Encyclopedia entry · With Inline Figure">☆ Bookmark</button>
+                  <button class="btn">Export Markdown</button>
+                </div>
+              </div>
+
+              <div class="wiki-grid">
+                <article class="wiki-article">
+                  <h1 style="font-size:25px;letter-spacing:-0.02em;margin-bottom:8px;">App Chrome &amp; Panel Architecture (Option B)</h1>
+                  <p style="color:var(--muted);font-size:14px;margin-bottom:16px;">
+                    Design synthesis for the next-generation Delphi desktop control app, unifying 14 existing screens into 4 calm sidebar groups under a <code>52px</code> top chrome.
+                  </p>
+
+                  <figure class="wiki-figure">
+                    <img src="final_option_b_dark_ui_1796869723893.jpg" alt="Final Option B Dark Chrome Mockup" />
+                    <figcaption>
+                      <span><strong>Figure 1:</strong> Locked Option B dark chrome with top-right project switcher and 4-group sidebar.</span>
+                      <a class="inapp-link" data-open-output-img="final_option_b_dark_ui_1796869723893.jpg">Inspect in Work Output →</a>
+                    </figcaption>
+                  </figure>
+
+                  <div class="wiki-h2-row">
+                    <h2 id="chrome-bar">1. Unified 52px Titlebar &amp; Switcher</h2>
+                    <button class="expand-sec-btn" data-expand="exp-chrome-bar" aria-label="Expand this section">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10" stroke-linecap="round"/></svg>
+                      <span class="expand-label">Expand this section</span>
+                    </button>
+                  </div>
+                  <div class="expand-note" id="exp-chrome-bar">
+                    <div class="expand-head">
+                      <span class="role-chip"><span class="face bg-scout">•••</span><span class="who-scout">Argos</span><span class="rel-time" style="font-weight:400;">scout · HIG &amp; layout comparison</span></span>
+                      <span class="tag blue" data-exp-status>Ready to expand §1</span>
+                    </div>
+                    <div>Delphi routes layout &amp; HIG comparisons to <strong>Argos</strong> to pull macOS Sequoia titlebar conventions and check Tauri window-drag constraints.</div>
+                    <div class="expand-form">
+                      <input class="expand-input" type="text" placeholder="Optional focus (e.g., verify Tauri traffic-light clearance)…" />
+                      <button class="btn primary expand-dispatch-btn" data-agent="Argos">Ask Argos to Expand</button>
+                    </div>
+                  </div>
+                  <p>
+                    The top bar pairs the 6 canonical role dots and a compact <code>delphi</code> wordmark on the left with a wide project switcher and single daemon health indicator on the right, eliminating the redundant global jump bar in favor of Research's dedicated front-page search.
+                  </p>
+
+                  <div class="wiki-h2-row">
+                    <h2 id="chrome-nav">2. Four-Group Navigation &amp; Light Mode Contrast</h2>
+                    <button class="expand-sec-btn" data-expand="exp-chrome-nav" aria-label="Expand this section">
+                      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 3v10M3 8h10" stroke-linecap="round"/></svg>
+                      <span class="expand-label">Expand this section</span>
+                    </button>
+                  </div>
+                  <div class="expand-note" id="exp-chrome-nav">
+                    <div class="expand-head">
+                      <span class="role-chip"><span class="face bg-inv">•.•</span><span class="who-inv">Artemis</span><span class="rel-time" style="font-weight:400;">investigator · WCAG AA contrast audit</span></span>
+                      <span class="tag amber" data-exp-status>Targeted · §2</span>
+                    </div>
+                    <div>Contrast ratios and CSS variable tokens are targeted implementation checks, so Delphi dispatches <strong>Artemis</strong> to verify every light-mode role token against <code>theme.css</code>.</div>
+                    <div class="expand-form">
+                      <input class="expand-input" type="text" placeholder="Optional focus (e.g., check WCAG AA on --r-scout in light mode)…" />
+                      <button class="btn primary expand-dispatch-btn" data-agent="Artemis">Ask Artemis to Investigate</button>
+                    </div>
+                  </div>
+                  <p>
+                    Sidebar destinations collapse cleanly into <strong>NOW</strong>, <strong>KNOWLEDGE</strong>, <strong>ARCHIVE</strong>, and <strong>TEAM</strong>. Per Council dissent from Ares, light mode uses darkened role hues in <code>app/src/theme.css</code> so badges maintain WCAG AA contrast on warm paper backgrounds. See also <a class="ext-link" href="https://developer.apple.com/design/human-interface-guidelines/sidebars" target="_blank" rel="noopener noreferrer">Apple HIG: Sidebars</a>.
+                  </p>
+                </article>
+
+                <aside class="wiki-infobox">
+                  <div class="wiki-infobox-title">ENCYCLOPEDIA ENTRY</div>
+                  <div style="font-weight:600;font-size:14px;margin-bottom:8px;">App Chrome (Option B)</div>
+                  <div class="pills" style="margin-bottom:10px;">
+                    <span class="tag green">Locked</span>
+                    <span class="tag amber">Pre-Spec 151</span>
+                  </div>
+                  <div class="wiki-kv"><span>Framework</span><span>Tauri 2 + React 19</span></div>
+                  <div class="wiki-kv"><span>Titlebar</span><span>52px unified</span></div>
+                  <div class="wiki-kv"><span>Groups</span><span>4 + Settings</span></div>
+                  <div class="wiki-kv"><span>Source</span><span>Local + Council</span></div>
+                  <div class="wiki-kv"><span>Vouched by</span><span class="who-arch" style="font-weight:600;">Daedalus, Prometheus</span></div>
+                  <div class="wiki-toc">
+                    <div class="wiki-infobox-title" style="margin-bottom:4px;">CONTENTS</div>
+                    <a href="#chrome-bar">1. Unified 52px Titlebar</a>
+                    <a href="#chrome-nav">2. Navigation &amp; Contrast</a>
+                  </div>
+                </aside>
+              </div>
+            </div>
+
+            <!-- Sub-view C: In-App Markdown / File Reader -->
+            <div class="narrow-col research-sub" id="research-doc">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" data-research-target="research-home">Research</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn" data-research-target="research-category-hosts">Host Integrations</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn" data-research-target="research-wiki">Antigravity CLI (agy)</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current" id="doc-crumb-name">Document</button>
+                </nav>
+                <span class="tag">In-app Markdown Reader</span>
+              </div>
+              <div class="doc-viewer">
+                <div class="rel-time" id="doc-path" style="font-family:var(--mono);margin-bottom:6px;"></div>
+                <h1 id="doc-title" style="font-size:20px;margin-bottom:12px;"></h1>
+                <div id="doc-body" style="font-size:14px;line-height:1.65;color:var(--text);"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 5. MISSIONS -->
+        <section class="view" id="view-missions">
+          <div class="view-head">
+            <div><div class="view-title">Missions</div><div class="view-sub">Mission scope, human intent, and slice continuity</div></div>
+            <div class="pills"><button class="pill active">Active</button><button class="pill">Closed</button></div>
+          </div>
+          <div class="scroll-col">
+            <!-- Mission List -->
+            <div class="narrow-col mission-sub active" id="mission-list" style="display:flex;flex-direction:column;gap:10px;">
+              <button class="related-card" data-mission-target="mission-notebook">
+                <div>
+                  <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;"><span class="tag green">ACTIVE</span><strong>2026-10-23-foundational-design</strong></div>
+                  <div class="rel-time">Specs 147–150 merged · Next: finalize App Evolution prototype before Spec 151</div>
+                </div>
+                <span class="tag blue">Open Notebook →</span>
+              </button>
+              <div class="card" style="display:flex;justify-content:space-between;align-items:center;opacity:0.78;">
+                <div>
+                  <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px;"><span class="tag">PAUSED</span><strong>app-control-evolution</strong></div>
+                  <div class="rel-time">Chrome Option B locked · Exploring panel mockups</div>
+                </div>
+                <button class="btn">Reopen</button>
+              </div>
+            </div>
+
+            <!-- Mission Notebook Detail -->
+            <div class="narrow-col mission-sub" id="mission-notebook">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" data-mission-target="mission-list">Missions</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current">2026-10-23-foundational-design</button>
+                </nav>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn">Pin Notebook</button>
+                  <button class="btn primary" id="mission-resume-chat">Continue in Chat</button>
+                </div>
+              </div>
+
+              <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+                <h1 style="font-size:21px;">2026-10-23-foundational-design</h1>
+                <span class="tag green">ACTIVE</span>
+              </div>
+              <div class="rel-time" style="margin-bottom:18px;">Steward: <span class="who-orch" style="font-weight:600;">Athena</span> · Last touched 4m ago · 0 slices blocked</div>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px;">
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">HUMAN INTENT &amp; WHY</div>
+                  <div style="font-size:13.5px;line-height:1.55;">
+                    Make Antigravity a first-class Delphi host, ship optional agent themes with short <code>@handles</code>, and evolve the desktop control app into a calm, modern operator workspace.
+                  </div>
+                </div>
+                <div class="card">
+                  <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">GUARDRAILS &amp; NON-GOALS</div>
+                  <div style="font-size:13.5px;line-height:1.55;color:var(--muted);">
+                    Keep full-screen <code>ui/</code> frozen (bug fixes only). Refine app panel UX locally in the temp folder before drafting Spec 151.
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="margin-bottom:16px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <span style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">WHERE WE LEFT OFF (CONTINUITY)</span>
+                  <span class="tag green">Waiting on your review</span>
+                </div>
+                <div style="font-size:13.5px;line-height:1.6;">
+                  Specs 147 and 150 are merged on <code>main</code>. Option B chrome is locked; currently iterating on Chat, Research (Personal Wikipedia + Argos/Artemis section expansion), Mission Notebooks, and Agents &amp; Skills before writing Spec 151.
+                </div>
+              </div>
+
+              <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">WORKSTREAMS IN THIS MISSION</div>
+              <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:18px;">
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <div style="font-size:13.5px;font-weight:600;">Spec 147 · Antigravity First-Class Host</div>
+                    <div class="rel-time">PRs #1090, #1091, #1095, #1096 · Merged on <code>main</code></div>
+                  </div>
+                  <span class="tag green">Done</span>
+                </div>
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <div style="font-size:13.5px;font-weight:600;">Spec 150 · Ponies &amp; Adventure Themes + @aliases</div>
+                    <div class="rel-time">PRs #1099, #1103 · Merged on <code>main</code></div>
+                  </div>
+                  <span class="tag green">Done</span>
+                </div>
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <div style="font-size:13.5px;font-weight:600;">App Control Evolution (Pre-Spec Prototype)</div>
+                    <div class="rel-time">Refining Research, Missions &amp; Agents/Skills UX locally</div>
+                  </div>
+                  <span class="tag blue">In Progress</span>
+                </div>
+              </div>
+
+              <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <span style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">OPERATOR SCRATCHPAD (HUMAN NOTES)</span>
+                  <span class="rel-time" id="scratch-status">Saved locally</span>
+                </div>
+                <textarea class="notebook-area" id="mission-scratch">• Keep Research breadcrumbs flat/browseable by level.
+• Check Agents & Skills: make sure Markdown+Tools vs Markdown-only is unmistakable.</textarea>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 6. WORK OUTPUT -->
+        <section class="view" id="view-output">
+          <div class="view-head">
+            <div><div class="view-title">Work Output</div><div class="view-sub">Deliverables, mockups &amp; exports · Images preview inline; HTML opens in browser</div></div>
+          </div>
+          <div class="scroll-col">
+            <!-- Sub-view 1: Deliverables Grid -->
+            <div class="narrow-col output-sub active" id="output-list" style="max-width:920px;">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+                <div class="card" style="cursor:pointer;" data-output-card="opt-b-dark">
+                  <img class="output-thumb" src="final_option_b_dark_ui_1796869723893.jpg" alt="Final Option B Dark Chrome" />
+                  <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span class="tag blue">IMAGE MOCKUP</span><span class="rel-time">Today</span></div>
+                  <div style="font-weight:600;margin-bottom:8px;">Final Option B Chrome (Dark)</div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span class="role-chip"><span class="face bg-arch">•o•</span><span class="who-arch">Daedalus</span></span>
+                    <button class="btn">Review Inline</button>
+                  </div>
+                </div>
+
+                <div class="card" style="cursor:pointer;" data-output-card="opt-b-light">
+                  <img class="output-thumb" src="delphi_option_b_light_mockup_1796868983384.jpg" alt="Option B Light Chrome" />
+                  <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span class="tag blue">IMAGE MOCKUP</span><span class="rel-time">Today</span></div>
+                  <div style="font-weight:600;margin-bottom:8px;">Option B Chrome (Light Mode Study)</div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span class="role-chip"><span class="face bg-adv">•^•</span><span class="who-adv">Prometheus</span></span>
+                    <button class="btn">Review Inline</button>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><span class="tag green">INTERACTIVE HTML</span><span class="rel-time">Today</span></div>
+                  <div style="font-weight:600;margin-bottom:4px;">App Evolution 10-Panel Prototype</div>
+                  <div class="rel-time" style="margin-bottom:12px;"><code>app-evolution-prototype.html</code> · Opens in system browser</div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span class="role-chip"><span class="face bg-orch">•─•</span><span class="who-orch">Athena</span></span>
+                    <a class="btn ext-link" href="app-evolution-prototype.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open in Browser</a>
+                  </div>
+                </div>
+
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;margin-bottom:8px;"><span class="tag">SPEC BRIEF</span><span class="rel-time">Today</span></div>
+                  <div style="font-weight:600;margin-bottom:4px;">Antigravity First-Class Host Summary</div>
+                  <div class="rel-time" style="margin-bottom:12px;">Markdown brief · Renders in-app</div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <span class="role-chip"><span class="face bg-build">•=•</span><span class="who-build">Hephaestus</span></span>
+                    <button class="btn" id="output-open-brief">Open in Research</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Sub-view 2: Inline Image Deliverable Review -->
+            <div class="narrow-col output-sub" id="output-detail" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" id="output-back-btn">Work Output</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current" id="output-detail-crumb">Mockup</button>
+                </nav>
+                <div style="display:flex;gap:8px;">
+                  <a class="btn ext-link" id="output-detail-ext" href="#" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Open Original</a>
+                  <button class="btn primary" id="output-approve-btn">Approve Direction</button>
+                </div>
+              </div>
+              <div class="card" style="padding:14px;">
+                <img id="output-detail-img" src="" alt="Deliverable preview" style="width:100%;border-radius:8px;border:1px solid var(--line);display:block;margin-bottom:14px;" />
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+                  <div>
+                    <div id="output-detail-title" style="font-size:16px;font-weight:600;"></div>
+                    <div id="output-detail-meta" class="rel-time" style="margin-top:3px;"></div>
+                  </div>
+                  <span class="tag blue" id="output-detail-status">Ready for review</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 7. HISTORY -->
+        <section class="view" id="view-history">
+          <div class="view-head">
+            <div><div class="view-title">History</div><div class="view-sub">Strictly read-only audit log · Excluded from export</div></div>
+            <span class="tag amber">READ-ONLY · PRIVATE GRANT</span>
+          </div>
+          <div class="scroll-col">
+            <div class="narrow-col" style="display:flex;flex-direction:column;gap:10px;">
+              <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+                <div><strong>Session 2026-12-09 · Antigravity &amp; Themes</strong><div class="rel-time">14 turns · PRs #1095, #1096, #1099, #1103</div></div>
+                <button class="btn">Expand turns ▸</button>
+              </div>
+              <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+                <div><strong>Session 2026-12-08 · Spec 147 Live Probes</strong><div class="rel-time">11 probes verified · PRs #1090, #1091</div></div>
+                <button class="btn">Expand turns ▸</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 8. HANDOFFS -->
+        <section class="view" id="view-handoffs">
+          <div class="view-head">
+            <div><div class="view-title">Handoffs</div><div class="view-sub">Pending host-session handoffs · Open an item to inspect before resuming</div></div>
+          </div>
+          <div class="split">
+            <div class="split-list">
+              <div class="split-row active">
+                <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span class="tag blue">HOST: AGY</span><span class="rel-time">12m ago</span></div>
+                <div style="font-size:13.5px;font-weight:600;">App Chrome Spec Draft</div>
+                <div class="rel-time">Target: architect</div>
+              </div>
+            </div>
+            <div class="split-detail">
+              <div style="display:flex;gap:8px;margin-bottom:12px;"><span class="tag blue">Target: architect</span><span class="tag">Taint: external_untrusted</span></div>
+              <h2 style="font-size:18px;margin-bottom:12px;">App Chrome Spec Draft</h2>
+              <div class="card" style="font-size:13.5px;line-height:1.55;margin-bottom:16px;">
+                Chrome Option B wireframe finalized; ready to draft Spec 151 covering sidebar grouping, top-right workspace switcher, and panel layouts.
+              </div>
+              <button class="btn primary">Resume in Chat</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 9. AGENTS & SKILLS -->
+        <section class="view" id="view-team">
+          <div class="view-head">
+            <div><div class="view-title">Agents &amp; Skills</div><div class="view-sub">All 13 canonical roles &amp; full skills catalog · Quarantine narrows only</div></div>
+            <div class="pills">
+              <div class="search-wrap">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>
+                <input class="search-input head-search" type="text" id="team-search" placeholder="Filter agents or skills…" />
+              </div>
+            </div>
+          </div>
+          <div class="scroll-col">
+            <!-- Sub-view 1: Full Agents + Skills Overview -->
+            <div class="narrow-col team-sub active" id="team-home" style="max-width:980px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">ALL AGENTS (13)</div>
+                <span class="rel-time">Click any agent to inspect lessons, skills &amp; teach via Athena</span>
+              </div>
+              <div class="team-grid" id="agents-grid" style="margin-bottom:26px;"></div>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+                <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);" id="skills-count-label">SKILLS CATALOG</div>
+                <div class="pills" id="skill-filter-pills">
+                  <button class="pill active" data-skill-filter="all">All</button>
+                  <button class="pill" data-skill-filter="local">Local Instance</button>
+                  <button class="pill" data-skill-filter="org">Org Bundle</button>
+                  <button class="pill" data-skill-filter="tools">Markdown + Tools</button>
+                  <button class="pill" data-skill-filter="md">Markdown-only</button>
+                </div>
+              </div>
+              <div id="skills-custom-wrap" style="margin-bottom:22px;">
+                <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--amber);margin-bottom:8px;">LOCAL INSTANCE &amp; ORG BUNDLE SKILLS</div>
+                <div class="skill-grid" id="skills-custom-grid"></div>
+              </div>
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;" id="skills-system-label">SYSTEM SKILLS</div>
+              <div class="skill-grid" id="skills-grid"></div>
+            </div>
+
+            <!-- Sub-view 2: Agent Detail -->
+            <div class="narrow-col team-sub" id="team-agent-detail" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" data-team-target="team-home">Agents &amp; Skills</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current" id="agent-crumb-name">Agent</button>
+                </nav>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn primary" id="open-teach-btn">Teach Lesson</button>
+                  <button class="btn danger">Quarantine</button>
+                </div>
+              </div>
+
+              <!-- Teach Lesson via Athena box -->
+              <div class="teach-box" id="teach-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <span class="role-chip"><span class="face bg-orch">•─•</span><span class="who-orch">Athena</span><span class="rel-time" style="font-weight:400;">orchestrator · lesson promotion</span></span>
+                  <span class="tag blue" id="teach-status">Routes via Athena</span>
+                </div>
+                <div class="rel-time" style="margin-bottom:10px;">
+                  Teaching prompts go to <strong>Athena</strong> first so she can apply the Rule of 25, check for contradictions, and offer to expand the lesson to sibling agents.
+                </div>
+                <textarea class="notebook-area" id="teach-input" style="min-height:64px;margin-bottom:10px;" placeholder="Write the lesson or guardrail to teach…"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                  <div style="display:flex;gap:10px;align-items:center;font-size:12px;color:var(--muted);flex-wrap:wrap;">
+                    <span>Also prompt Athena to apply to:</span>
+                    <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" checked /> <span id="teach-primary-label">This agent</span></label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" /> Artemis (investigator)</label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" /> Daedalus (architect)</label>
+                  </div>
+                  <button class="btn primary" id="send-teach-btn">Send to Athena</button>
+                </div>
+              </div>
+
+              <div id="agent-detail-body"></div>
+            </div>
+
+            <!-- Sub-view 3: Skill Detail -->
+            <div class="narrow-col team-sub" id="team-skill-detail" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+                <nav class="breadcrumbs" aria-label="Breadcrumb">
+                  <button class="crumb-btn" data-team-target="team-home">Agents &amp; Skills</button>
+                  <span class="crumb-sep">›</span>
+                  <button class="crumb-btn current" id="skill-crumb-name">Skill</button>
+                </nav>
+                <span class="tag" id="skill-hardening-tag">Markdown-only</span>
+              </div>
+              <div id="skill-detail-body"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 10. SETTINGS -->
+        <section class="view" id="view-settings">
+          <div class="view-head">
+            <div>
+              <div class="view-title">Settings</div>
+              <div class="view-sub">Central interface to <code>config.toml</code> · ◆ sections require <code>/ratify</code> before taking effect</div>
+            </div>
+            <div class="pills" id="settings-tabs">
+              <button class="pill active" data-stab="stab-connectors">Connectors &amp; CLIs</button>
+              <button class="pill" data-stab="stab-routing">Routing &amp; Quotas</button>
+              <button class="pill" data-stab="stab-workspace">Workspace &amp; Theme</button>
+              <button class="pill" data-stab="stab-toml">config.toml</button>
+            </div>
+          </div>
+          <div class="scroll-col">
+            <!-- Tab 1: Connectors & CLIs -->
+            <div class="narrow-col settings-tab active" id="stab-connectors" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">MODEL &amp; HOST CAPABILITY MATRIX ◆</div>
+                <span class="rel-time">Compare what each CLI or endpoint can serve · Credentials stay in Keychain</span>
+              </div>
+              <table class="cap-table">
+                <thead>
+                  <tr>
+                    <th>CLI / Endpoint</th>
+                    <th style="text-align:center;" title="Interactive host where you @-address Delphi">Host</th>
+                    <th style="text-align:center;" title="Isolated Council, Panel, or agent span">Seat</th>
+                    <th style="text-align:center;" title="Tool-less single-turn background bridge (topics, scout, validator)">Bridged</th>
+                    <th>Credential &amp; Notes</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>claude</strong> <span class="rel-time">CLI</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="Plugin + hooks + 16 roles">✓</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="Native sandbox unattended">✓</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="Tools off; oauth quota">✓</span></td>
+                    <td class="rel-time"><code>keychain:bridge-claude</code> · <code>quota_source: oauth</code></td>
+                    <td><span class="tag green">Connected</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>agy</strong> <span class="rel-time">Antigravity</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="Native plugin + true-color statusline">✓</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="Read tools probed">✓</span></td>
+                    <td style="text-align:center;"><span class="cap-check no" title="Tools cannot be disabled by construction">—</span></td>
+                    <td class="rel-time"><code>ecosystem/agy/delphi</code> · Tools always on (no bridge)</td>
+                    <td><span class="tag green">Connected</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>copilot</strong> <span class="rel-time">GitHub CLI</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="delphi connect copilot">✓</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="Tool-less / cost-classed">✓</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="Probed 9a3f…18c2">✓</span></td>
+                    <td class="rel-time"><code>keychain:bridge-copilot</code> · Probed <code>9a3f…18c2</code> · <code>gh</code> quota</td>
+                    <td><span class="tag green">Connected</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>codex</strong> <span class="rel-time">OpenAI CLI</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="delphi connect codex">✓</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="Agent spans">✓</span></td>
+                    <td style="text-align:center;"><span class="cap-check no" title="Tools cannot be disabled by construction">—</span></td>
+                    <td class="rel-time"><code>/opt/homebrew/bin/codex</code> · Seat + Host only (no bridge)</td>
+                    <td><span class="tag">Detected</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>gemini</strong> <span class="rel-time">Gemini CLI</span></td>
+                    <td style="text-align:center;"><span class="cap-check part" title="MCP only; agent files unverified (spec 110 §8)">~</span></td>
+                    <td style="text-align:center;"><span class="cap-check no" title="Unmapped until live check passes">—</span></td>
+                    <td style="text-align:center;"><span class="cap-check no" title="No bridge">—</span></td>
+                    <td class="rel-time">MCP-only host (<code>settings.json</code>); agent files unverified</td>
+                    <td><span class="tag amber">MCP only</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>anthropic-api</strong> <span class="rel-time">API</span></td>
+                    <td style="text-align:center;"><span class="cap-check no">—</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes">✓</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="Direct API single-turn (no CLI bridge needed)">✓</span></td>
+                    <td class="rel-time"><code>keychain:anthropic-api</code> · Separate from CLI limits</td>
+                    <td><span class="tag green">Healthy</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>gemini-api</strong> <span class="rel-time">API</span></td>
+                    <td style="text-align:center;"><span class="cap-check no">—</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes">✓</span></td>
+                    <td style="text-align:center;"><span class="cap-check yes" title="Direct API single-turn">✓</span></td>
+                    <td class="rel-time"><code>env:GEMINI_API_KEY</code> · Cross-provider critic pool</td>
+                    <td><span class="tag green">Healthy</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>local-ollama</strong> <span class="rel-time">Local</span></td>
+                    <td style="text-align:center;"><span class="cap-check no">—</span></td>
+                    <td style="text-align:center;"><span class="cap-check part" title="Emergency handoff stop-gap only">~</span></td>
+                    <td style="text-align:center;"><span class="cap-check no">—</span></td>
+                    <td class="rel-time"><code>127.0.0.1:11434</code> · Emergency handoff when quota exhausted</td>
+                    <td><span class="tag">Standby</span></td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:10px;">MCP CONNECTORS ([connectors.*]) ◆</div>
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <strong>github</strong> <span class="rel-time">· read, draft (PRs/issues) · first_use: ask · 30 calls/min</span>
+                  </div>
+                  <span class="tag green">Active</span>
+                </div>
+                <div class="card" style="display:flex;justify-content:space-between;align-items:center;">
+                  <div>
+                    <strong>linear</strong> <span class="rel-time">· read only · roles: scout, assistant · first_use: allow</span>
+                  </div>
+                  <span class="tag green">Active</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 2: Routing & Quotas -->
+            <div class="narrow-col settings-tab" id="stab-routing" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">CONNECTED MODEL CONSUMPTION &amp; REMAINING ALLOWANCE</div>
+                <span class="rel-time">Drives quota-aware routing &amp; idle bridge pauses</span>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:22px;">
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong>Claude Subscription (oauth)</strong>
+                    <span class="tag green">62% 5h left</span>
+                  </div>
+                  <div class="meter-track"><div class="meter-fill good" style="width:38%;"></div></div>
+                  <div class="rel-time">5h window: 38% used · Monthly: 59% used · Resets in 2h 14m</div>
+                </div>
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong>Copilot Plan (gh quota_source)</strong>
+                    <span class="tag green">218 / 300 left</span>
+                  </div>
+                  <div class="meter-track"><div class="meter-fill" style="width:27%;"></div></div>
+                  <div class="rel-time">Monthly premium requests: 82 used (27%) · Resets Jan 1</div>
+                </div>
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong>Single-Turn Bridge Ledger</strong>
+                    <span class="tag">14 / 100 calls today</span>
+                  </div>
+                  <div class="meter-track"><div class="meter-fill" style="width:18%;"></div></div>
+                  <div class="rel-time">184k / 1M daily tokens · Background jobs capped at <code>idle_share = 0.5</code></div>
+                </div>
+                <div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center;">
+                    <strong>API Spend (Gemini + Anthropic)</strong>
+                    <span class="tag amber">$4.12 / $20.00</span>
+                  </div>
+                  <div class="meter-track"><div class="meter-fill warn" style="width:21%;"></div></div>
+                  <div class="rel-time">Mission ceiling: $5.00 · Council ceiling: 400k tokens</div>
+                </div>
+              </div>
+
+              <div class="card" style="margin-bottom:16px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                  <span style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">MODEL ROUTING &amp; BUDGET POLICY ([routing], [budget])</span>
+                  <span class="tag blue" id="routing-save-tag">Synced with config.toml</span>
+                </div>
+                <div class="kv" style="grid-template-columns:240px 1fr;gap:12px 16px;">
+                  <span>Assignment mode</span>
+                  <div class="pills" data-cfg-group="assignment">
+                    <button class="pill active" data-val="static">static (by role tier)</button>
+                    <button class="pill" data-val="discovered">discovered (capability + quota)</button>
+                  </div>
+                  <span>Dynamic scaling</span>
+                  <div class="pills" data-cfg-group="scaling">
+                    <button class="pill active" data-val="true">Enabled</button>
+                    <button class="pill" data-val="false">Disabled</button>
+                  </div>
+                  <span>Cross-provider builder/critic</span>
+                  <div class="pills" data-cfg-group="cross">
+                    <button class="pill active" data-val="true">Enabled ([H-007])</button>
+                    <button class="pill" data-val="false">Off</button>
+                  </div>
+                  <span>Max cost class ◆</span>
+                  <div class="pills" data-cfg-group="cost">
+                    <button class="pill" data-val="low">low (&lt;1x)</button>
+                    <button class="pill active" data-val="standard">standard (1x)</button>
+                    <button class="pill" data-val="premium">premium (&gt;1x)</button>
+                  </div>
+                  <span>Single-call harness</span>
+                  <div class="pills" data-cfg-group="harness">
+                    <button class="pill active" data-val="auto">auto</button>
+                    <button class="pill" data-val="on">on</button>
+                    <button class="pill" data-val="off">off</button>
+                  </div>
+                  <span>Mission budget (USD)</span>
+                  <div><input class="field-num" id="cfg-mission-usd" type="number" step="0.5" value="5.0" /> <span class="rel-time">on_budget_exhausted = "escalate"</span></div>
+                  <span>Emergency fallback</span>
+                  <div class="rel-time"><code>local-ollama</code> (handoff state only when all ratified seats exhaust quota)</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Tab 3: Workspace & Theme -->
+            <div class="narrow-col settings-tab" id="stab-workspace" style="max-width:920px;">
+              <div class="card" style="margin-bottom:14px;">
+                <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:12px;">THIS WINDOW &amp; THEME ([theme])</div>
+                <div class="kv" style="grid-template-columns:200px 1fr;gap:12px 16px;">
+                  <span>Appearance</span>
+                  <div class="pills" id="settings-appearance-pills">
+                    <button class="pill" data-app-theme="dark">Dark</button>
+                    <button class="pill" data-app-theme="light">Light</button>
+                  </div>
+                  <span>Agent Theme Pack</span>
+                  <div class="pills" data-cfg-group="theme">
+                    <button class="pill active" data-val="greek">greek (default)</button>
+                    <button class="pill" data-val="ponies">ponies</button>
+                    <button class="pill" data-val="adventure">adventure</button>
+                  </div>
+                  <span>Reduce motion</span>
+                  <div class="pills"><button class="pill active">Off</button><button class="pill">On</button></div>
+                </div>
+              </div>
+              <div class="card">
+                <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:12px;">DAEMON GUARDRAILS (NARROWING ONLY)</div>
+                <div class="kv" style="grid-template-columns:200px 1fr;gap:12px 16px;">
+                  <span>Default mode</span>
+                  <div class="pills" data-cfg-group="mode">
+                    <button class="pill active" data-val="orchestrator">orchestrator</button>
+                    <button class="pill" data-val="council">council</button>
+                  </div>
+                  <span>Pace</span><div class="pills"><button class="pill active">Balanced</button><button class="pill">Frugal (narrow)</button></div>
+                  <span>Solo mode</span><div class="pills"><button class="pill active">Off</button><button class="pill">On (restrict)</button></div>
+                </div>
+                <div class="rel-time" style="margin-top:12px;">Widening authority or ratifying ◆ sections requires <code>/ratify</code> or <code>delphi chat</code> at a terminal.</div>
+              </div>
+            </div>
+
+            <!-- Tab 4: Live config.toml Source of Truth -->
+            <div class="narrow-col settings-tab" id="stab-toml" style="max-width:920px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <span class="rel-time" style="font-family:var(--mono);">$DELPHI_HOME/workspaces/delphi/config.toml</span>
+                <div style="display:flex;gap:8px;">
+                  <button class="btn" id="cfg-doctor-btn">Run delphi doctor</button>
+                  <button class="btn primary" id="cfg-propose-btn">Propose Ratified Changes (◆)</button>
+                </div>
+              </div>
+              <div class="mono-box" id="toml-preview" style="white-space:pre;line-height:1.55;font-size:12px;"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    const root = document.documentElement;
+    const themeBtn = document.getElementById("toggle-theme");
+    const side = document.getElementById("sidebar");
+    const toggleSide = () => side.classList.toggle("collapsed");
+
+    themeBtn.addEventListener("click", () => {
+      const next = root.dataset.theme === "dark" ? "light" : "dark";
+      root.dataset.theme = next;
+      themeBtn.textContent = next === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode";
+    });
+    document.getElementById("sidebar-btn").addEventListener("click", toggleSide);
+    document.getElementById("toggle-side-preview").addEventListener("click", toggleSide);
+
+    document.querySelectorAll(".nav-item[data-view]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = "view-" + btn.dataset.view;
+        document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === target));
+      });
+    });
+
+    const wsBtn = document.getElementById("ws-btn");
+    const wsMenu = document.getElementById("ws-menu");
+    const wsName = document.getElementById("ws-name");
+    wsBtn.addEventListener("click", () => wsMenu.classList.toggle("open"));
+    wsMenu.querySelectorAll(".ws-opt").forEach((opt) => {
+      opt.addEventListener("click", () => {
+        wsName.textContent = opt.textContent;
+        wsMenu.classList.remove("open");
+      });
+    });
+
+    const stream = document.getElementById("chat-stream");
+    const chatInput = document.getElementById("chat-input");
+    const sendMsg = () => {
+      const text = chatInput.value.trim();
+      if (!text) return;
+      const msg = document.createElement("div");
+      msg.className = "msg me";
+      msg.innerHTML = `<div class="msg-head"><span class="msg-role">You</span><span class="rel-time">just now</span></div><div class="msg-bubble"></div>`;
+      msg.querySelector(".msg-bubble").textContent = text;
+      stream.appendChild(msg);
+      chatInput.value = "";
+      stream.scrollTop = stream.scrollHeight;
+    };
+    document.getElementById("chat-send").addEventListener("click", sendMsg);
+    chatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMsg(); }
+    });
+
+    const toolBtn = document.getElementById("tool-fold-btn");
+    const toolBox = document.getElementById("tool-details-box");
+    toolBtn.addEventListener("click", () => {
+      const open = toolBox.classList.toggle("open");
+      toolBtn.textContent = open ? "Ran 3 checks · Hide details ▾" : "Ran 3 checks · Show details ▸";
+    });
+
+    const showResearch = (targetId) => {
+      document.querySelectorAll(".research-sub").forEach((el) => el.classList.toggle("active", el.id === targetId));
+    };
+
+    document.querySelectorAll("[data-research-target]").forEach((btn) => {
+      btn.addEventListener("click", () => showResearch(btn.getAttribute("data-research-target")));
+    });
+
+    const bookmarks = new Map([
+      ["research-wiki", { title: "Antigravity CLI (agy)", sub: "Encyclopedia entry · Vetted · v1.5.27" }]
+    ]);
+
+    const renderBookmarks = () => {
+      const box = document.getElementById("bookmarks-list");
+      box.innerHTML = "";
+      if (bookmarks.size === 0) {
+        box.innerHTML = `<div class="card rel-time">No bookmarked pages yet. Click <strong>☆ Bookmark</strong> on any research page to save it here.</div>`;
+        return;
+      }
+      bookmarks.forEach((info, id) => {
+        const btn = document.createElement("button");
+        btn.className = "related-card";
+        btn.innerHTML = `<div><div style="font-size:14px;font-weight:600;">${info.title}</div><div class="rel-time" style="margin-top:2px;">${info.sub}</div></div><span class="tag amber">★ Bookmarked</span>`;
+        btn.addEventListener("click", () => showResearch(id));
+        box.appendChild(btn);
+      });
+    };
+    renderBookmarks();
+
+    document.querySelectorAll(".bookmark-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.pageId;
+        const on = !btn.classList.contains("bookmarked");
+        btn.classList.toggle("bookmarked", on);
+        btn.textContent = on ? "★ Bookmarked" : "☆ Bookmark";
+        if (on) bookmarks.set(id, { title: btn.dataset.pageTitle, sub: btn.dataset.pageSub });
+        else bookmarks.delete(id);
+        renderBookmarks();
+      });
+    });
+
+    document.querySelectorAll(".expand-sec-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const note = document.getElementById(btn.dataset.expand);
+        const open = note.classList.toggle("open");
+        btn.classList.toggle("expanded", open);
+        btn.querySelector(".expand-label").textContent = open ? "Close" : "Expand this section";
+      });
+    });
+
+    document.querySelectorAll(".expand-dispatch-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const box = btn.closest(".expand-note");
+        const status = box.querySelector("[data-exp-status]");
+        const input = box.querySelector(".expand-input");
+        const agent = btn.dataset.agent;
+        status.className = "tag green";
+        status.textContent = `Queued with ${agent}`;
+        btn.textContent = "Queued ✓";
+        btn.disabled = true;
+        if (input) input.disabled = true;
+      });
+    });
+
+    // Research front-page search
+    const researchSearch = document.getElementById("research-front-search");
+    if (researchSearch) {
+      researchSearch.addEventListener("input", () => {
+        const q = researchSearch.value.toLowerCase().trim();
+        document.querySelectorAll("#research-home .related-card, #research-topics-list .card").forEach((card) => {
+          card.style.display = !q || card.textContent.toLowerCase().includes(q) ? "" : "none";
+        });
+      });
+    }
+
+    // Work Output inline image review
+    const OUTPUT_ITEMS = {
+      "opt-b-dark": {
+        src: "final_option_b_dark_ui_1796869723893.jpg",
+        title: "Final Option B Chrome (Dark)",
+        meta: "By Daedalus (architect) · Approved chrome direction · 52px bar + 4-group sidebar"
+      },
+      "opt-b-light": {
+        src: "delphi_option_b_light_mockup_1796868983384.jpg",
+        title: "Option B Chrome (Light Mode Study)",
+        meta: "By Prometheus (advocate) · Warm paper palette · WCAG AA contrast review"
+      }
+    };
+    const showOutput = (targetId) => {
+      document.querySelectorAll(".output-sub").forEach((el) => el.classList.toggle("active", el.id === targetId));
+    };
+    const openOutputImage = (key) => {
+      const item = OUTPUT_ITEMS[key];
+      if (!item) return;
+      document.getElementById("output-detail-crumb").textContent = item.title;
+      document.getElementById("output-detail-img").src = item.src;
+      document.getElementById("output-detail-ext").href = item.src;
+      document.getElementById("output-detail-title").textContent = item.title;
+      document.getElementById("output-detail-meta").textContent = item.meta;
+      const st = document.getElementById("output-detail-status");
+      st.className = "tag blue"; st.textContent = "Ready for review";
+      const ap = document.getElementById("output-approve-btn");
+      ap.disabled = false; ap.textContent = "Approve Direction";
+      showOutput("output-detail");
+    };
+    document.querySelectorAll("[data-output-card]").forEach((card) => {
+      card.addEventListener("click", () => openOutputImage(card.dataset.outputCard));
+    });
+    document.getElementById("output-back-btn").addEventListener("click", () => showOutput("output-list"));
+    document.getElementById("output-approve-btn").addEventListener("click", (e) => {
+      const st = document.getElementById("output-detail-status");
+      st.className = "tag green"; st.textContent = "Approved";
+      e.currentTarget.textContent = "Approved ✓"; e.currentTarget.disabled = true;
+    });
+    document.getElementById("output-open-brief").addEventListener("click", () => {
+      document.querySelector('.nav-item[data-view="research"]').click();
+      showResearch("research-short");
+    });
+    document.querySelectorAll("[data-open-output-img]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.preventDefault();
+        document.querySelector('.nav-item[data-view="output"]').click();
+        openOutputImage("opt-b-dark");
+      });
+    });
+
+    const docs = {
+      "spec-147": {
+        path: "specs/147-antigravity-first-class-host.md",
+        title: "Spec 147 — Antigravity as a First-Class Host",
+        body: `<p><strong>Status:</strong> Approved &amp; Built on <code>main</code></p><p>Defines the native <code>ecosystem/agy/delphi/</code> plugin layout, 16 hardened subagent manifests, root <code>hooks.json</code>, and 24-bit True Color <code>/statusline</code>.</p><pre>plugin.json\nmcp_config.json\nhooks.json\nrules/AGENTS.md\nagents/*.md</pre>`
+      },
+      "agents-md": {
+        path: "ecosystem/agy/delphi/rules/AGENTS.md",
+        title: "Antigravity Host Rules (AGENTS.md)",
+        body: `<p>Generated orientation rules for Delphi sessions running inside Antigravity CLI, enforcing role headers, spec checks, and source-ladder discipline.</p>`
+      },
+      "mcp-hosts": {
+        path: "crates/delphi-engine/src/mcp_hosts.rs",
+        title: "mcp_hosts.rs — Host Adapter v1",
+        body: `<p>Maps <code>antigravity-client</code> to <code>agy v1</code>, enforces the 64-byte qualified tool name budget, normalizes array <code>items</code> schemas, and marks 8 orientation tools with <code>antigravity/alwaysLoad</code>.</p>`
+      },
+      "hook-cmd": {
+        path: "crates/delphi/src/hook_cmd.rs",
+        title: "hook_cmd.rs — Hook Lifecycle & Dedup",
+        body: `<p>Implements root-session gating (<code>conversationId == rootConversationId</code>), salted <code>blake3</code> wakeup deduplication, and strict protojson <code>injectSteps</code> output.</p>`
+      }
+    };
+
+    document.querySelectorAll("[data-doc]").forEach((el) => {
+      el.addEventListener("click", (e) => {
+        e.preventDefault();
+        const doc = docs[el.dataset.doc];
+        if (!doc) return;
+        document.getElementById("doc-crumb-name").textContent = doc.path.split("/").pop();
+        document.getElementById("doc-path").textContent = doc.path;
+        document.getElementById("doc-title").textContent = doc.title;
+        document.getElementById("doc-body").innerHTML = doc.body;
+        showResearch("research-doc");
+      });
+    });
+
+    // Missions Notebook switching
+    const showMission = (targetId) => {
+      document.querySelectorAll(".mission-sub").forEach((el) => {
+        const active = el.id === targetId;
+        el.classList.toggle("active", active);
+        if (el.id === "mission-list") el.style.display = active ? "flex" : "none";
+      });
+    };
+    document.querySelectorAll("[data-mission-target]").forEach((btn) => {
+      btn.addEventListener("click", () => showMission(btn.dataset.missionTarget));
+    });
+    document.getElementById("mission-resume-chat").addEventListener("click", () => {
+      document.querySelector('.nav-item[data-view="chat"]').click();
+    });
+    const scratch = document.getElementById("mission-scratch");
+    const scratchStatus = document.getElementById("scratch-status");
+    scratch.addEventListener("input", () => {
+      scratchStatus.textContent = "Edited · saved locally";
+    });
+
+    // Agents (all 13) & Skills Catalog
+    const AGENTS = [
+      { id: "orchestrator", name: "Athena", face: "•─•", cls: "orch", job: "Lead Orchestrator, Coach, Council Arbiter & Model Scaler", tier: "workhorse", locus: "either", budget: 30, write: ["missions/**", "memory/lessons/**"], tools: ["delphi route", "council_open", "handoff_put"], defaults: ["reading-labels", "delphi-attribution"], skills: ["task-decomposition", "dynamic-model-scaling", "council-moderation", "handoff-packaging", "retrospective-facilitation", "knowledge-compaction", "review-md-distillation", "contradiction-pruning", "lesson-promotion", "delphi-attribution", "cross-session-coordination"], lessons: [{ title: "Route targeted code traces to Artemis instead of Argos", state: "Open · Proposed", note: "Keep Scout on broad synthesis; dispatch Investigator for file:line verification." }, { title: "Enforce Rule of 25 before promoting new rules", state: "Ratified", note: "Merge overlapping lessons rather than appending." }] },
+      { id: "architect", name: "Daedalus", face: "•o•", cls: "arch", job: "Systems Architect, Creative Designer & Spec Author", tier: "workhorse", locus: "either", budget: 25, write: ["specs/**", "missions/**/specs/**"], tools: ["org-context", "delphi specs compile"], defaults: ["reading-labels"], skills: ["repo-cartography", "ast-code-search", "spec-authoring", "diagram-generation", "api-contract-design", "trade-off-matrix", "tui-design", "oblique-strategies", "divergent-options", "quality-scenarios", "adr-authoring", "fitness-functions", "spec-premortem", "boundary-design"], lessons: [{ title: "Always include Simpler Alternative Considered in specs", state: "Ratified", note: "Prevents over-engineered state machines." }, { title: "Name exact theme-agnostic role IDs outside themes/", state: "Open · Proposed", note: "Lint fails on raw character names in Rust/TS." }] },
+      { id: "builder", name: "Hephaestus", face: "•=•", cls: "build", job: "Lead Engineer, Builder & Verification Specialist", tier: "workhorse", locus: "either", budget: 30, write: ["crates/**", "app/**", "ui/**"], tools: ["cargo test", "cargo clippy", "delphi forge"], defaults: ["reading-labels", "spec-driven-build"], skills: ["worktree-isolation", "tdd-execution", "safe-refactoring", "git-pr-packaging", "git-merge-and-conflict-resolution", "ci-triage", "agentic-ci-cd-strategy", "new-project-ci-strategy", "spec-driven-build", "tui-design", "systems-pattern-catalog", "cross-session-coordination"], lessons: [{ title: "Run delphi forge finish --body before opening PR", state: "Ratified", note: "Regenerates docs & compiled specs cleanly." }] },
+      { id: "red-team", name: "Ares", face: "¬_¬", cls: "red", job: "Red Team, Adversarial Critic, Threat Modeler & PR Security Auditor", tier: "workhorse", locus: "either", budget: 20, write: ["missions/**/reviews/**"], tools: ["delphi lint", "cargo test"], defaults: ["reading-labels", "spec-driven-build"], skills: ["review-md-audit", "threat-modeling", "adversarial-test-gen", "assumption-stress-test", "socratic-interrogation", "spec-driven-build"], lessons: [{ title: "Salt wakeup hashes so raw prompt text is never stored", state: "Ratified", note: "Verified on agy 1.5.27." }, { title: "Audit base branch REVIEW.md, never PR copy", state: "Ratified", note: "Prevents self-weakened review rubrics." }] },
+      { id: "strategist", name: "Odysseus", face: "•u•", cls: "strat", job: "Long-Horizon Strategist, Sequencer & Scope Auditor", tier: "workhorse", locus: "either", budget: 20, write: ["missions/**/plans/**"], tools: ["delphi forge tracker"], defaults: ["reading-labels"], skills: ["roadmap-sequencing", "pr-alignment-review", "scope-creep-detection", "risk-roi-analysis", "strategic-pattern-matching", "strategy-kernel", "strategy-cascade", "positioning-and-product-strategy", "advantage-analysis", "scenario-and-premortem"], lessons: [{ title: "Reject cross-spec PR bundles before build starts", state: "Ratified", note: "Keep slices scoped to one spec." }] },
+      { id: "investigator", name: "Artemis", face: "•.•", cls: "inv", job: "Precision Researcher, Bug Tracker & Benchmark Specialist", tier: "workhorse", locus: "either", budget: 25, write: ["missions/**/research/**"], tools: ["ast-grep", "git bisect", "cargo bench"], defaults: ["reading-labels"], skills: ["ast-code-search", "git-bisect-hunt", "benchmark-profiling", "primary-source-verification", "hypothesis-flipping", "close-source-search", "cross-session-coordination"], lessons: [{ title: "PreToolUse fails open on agy non-zero exit", state: "Open · Proposed", note: "Verify exit 0 + JSON deny on every hook bridge." }] },
+      { id: "scout", name: "Argos", face: "•••", cls: "scout", job: "Broad Discovery, Repository Cartographer & Literature Scout", tier: "fast", locus: "either", budget: 25, write: ["missions/**/research/**", "context/domains/**"], tools: ["repo-mapper", "search_web", "dependency-auditor"], defaults: ["reading-labels"], skills: ["repo-cartography", "literature-survey", "multi-source-synthesis", "dependency-audit", "dual-horizon-search", "close-source-search", "acme-incident-triage", "local-macos-sandbox-probe"],
+        prose: "Argos is Delphi's wide-aperture cartographer. Unlike Artemis (who traces a single bug or code path to exact line numbers), Argos maps unfamiliar repositories, surveys prior art, and synthesizes multi-source landscapes into compact pointer maps (<300 lines). On this instance, Argos has evolved to separate internal Markdown links from external browser sources and automatically tags mounted org-bundle pages.",
+        customizations: [
+          { layer: "Local Instance", kind: "Lesson", title: "Flag external URLs separately from in-app Markdown", note: "Added for this workspace's Research reader; candidate for system promotion later.", candidate: true },
+          { layer: "Local Instance", kind: "Skill", title: "local-macos-sandbox-probe", note: "Custom probe checklist for macOS Seatbelt & agy hook timing.", candidate: true },
+          { layer: "Org: acme-eng v2.1", kind: "Skill", title: "acme-incident-triage", note: "Mounted from acme-eng org bundle; maps internal service owners.", candidate: false }
+        ],
+        lessons: [{ title: "Use pointer maps under 300 lines; hand deep traces to Artemis", state: "Ratified", note: "System counterweight against context overflow (FM-1.4)." }, { title: "Capture gated pages via capture_source before quoting", state: "Open · Proposed", note: "Keeps claims anchored to exact text." }] },
+      { id: "writer", name: "Calliope", face: "••_", cls: "writ", job: "Documentation Architect, Technical Writer & Clarity Synthesizer", tier: "workhorse", locus: "either", budget: 20, write: ["docs/**", "README.md"], tools: ["delphi docs"], defaults: ["reading-labels"], skills: ["documentation-architecture", "clarity-synthesis", "narrative-briefing", "concision-audit", "encyclopedia-synthesis", "org-bundle-authoring", "tonal-calibration"], lessons: [{ title: "Regenerate docs/reference after CMDS changes", state: "Ratified", note: "docs test fails on drift." }] },
+      { id: "messenger", name: "Hermes", face: "•w•", cls: "msg", job: "External Message Drafter & Boundary Payload Checker", tier: "fast", locus: "inside", budget: 15, write: ["missions/**/outbound/**"], tools: ["gh", "mcp-health"], defaults: ["reading-labels"], skills: ["github-ops-sync", "mcp-server-integration", "external-comms-dispatch", "protocol-schema-translation"], lessons: [{ title: "Drafts only — never send outbound messages without human ok", state: "Ratified", note: "Inside-only locus." }] },
+      { id: "validator", name: "Themis", face: "•_•", cls: "val", job: "Fact-Checker, Source Assessor & Knowledge Gatekeeper", tier: "workhorse", locus: "either", budget: 20, write: [], tools: ["delphi specs show"], defaults: ["reading-labels", "spec-driven-build"], skills: ["fact-validation", "spec-driven-build"], lessons: [{ title: "Mark uncorroborated single-source claims as unverified", state: "Ratified", note: "Advisory only." }] },
+      { id: "administrator", name: "Chiron", face: "•+•", cls: "admin", job: "Workspace Administrator: Health, Endpoints, Connectors & Setup", tier: "workhorse", locus: "either", budget: 20, write: ["config.toml"], tools: ["delphi doctor", "delphi init"], defaults: ["reading-labels"], skills: ["workspace-administration"], lessons: [{ title: "Scratch runs must pass --home <tmpdir>", state: "Ratified", note: "Protects ~/.delphi." }] },
+      { id: "assistant", name: "Iris", face: "•v•", cls: "asst", job: "Executive Assistant: Briefings, Transcript Actions & Triage", tier: "fast", locus: "either", budget: 15, write: ["missions/**/briefs/**"], tools: ["transcript-parser"], defaults: ["reading-labels"], skills: ["executive-briefing-distillation", "transcript-action-extraction", "tonal-calibration", "close-source-search"], lessons: [{ title: "Lead with BLUF + binary decision cards", state: "Ratified", note: "Reduces operator triage load." }] },
+      { id: "advocate", name: "Prometheus", face: "•^•", cls: "adv", job: "User Experience Advocate: Simulated Walkthroughs, Accessibility & Joy", tier: "workhorse", locus: "either", budget: 20, write: ["missions/**/ux/**"], tools: ["a11y-check"], defaults: ["reading-labels"], skills: ["cognitive-walkthrough", "user-joy-heuristics", "accessibility-audit", "tonal-calibration"], lessons: [{ title: "Every console animation must obey stillMotion()", state: "Ratified", note: "Enforced by reduce-motion.test.ts." }] }
+    ];
+
+    const SKILLS = [
+      { name: "local-macos-sandbox-probe", layer: "local", kind: "tools", tools: ["agy --version", "delphi doctor", "sandbox-exec check"], runs: "host", roles: ["scout", "investigator"], desc: "Operator-authored probe workflow for verifying macOS Seatbelt and Antigravity hook boundaries on this machine." },
+      { name: "deploy-preview-check", layer: "local", kind: "md", tools: [], runs: "either", roles: ["builder", "advocate"], desc: "Local instance checklist before opening a UI prototype or Tauri build for operator review." },
+      { name: "acme-incident-triage", layer: "org", kind: "tools", tools: ["acme-service-map.yaml", "gh issue"], runs: "either", roles: ["scout", "assistant"], desc: "Org bundle (acme-eng v2.1) playbook mapping internal services, on-call rotations, and severity tiers." },
+      { name: "acme-rfc-style", layer: "org", kind: "md", tools: [], runs: "either", roles: ["architect", "writer"], desc: "Org bundle (acme-eng v2.1) RFC template and terminology conventions for cross-team proposals." },
+      { name: "spec-driven-build", kind: "tools", tools: ["delphi specs show", "delphi specs compile", "sha256 source citation check"], runs: "either", roles: ["builder", "validator", "red-team"], desc: "Read specs through compiled form, cite source section & hash, and build one slice against numbered criteria." },
+      { name: "reading-labels", kind: "tools", tools: ["search_kb", "kb_retrieve label parser"], runs: "either", roles: ["all 13 roles"], desc: "Weigh a search result by its provenance label (author, verification state) before stating a fact or acting." },
+      { name: "delphi-attribution", kind: "tools", tools: ["request_research", "request_help", "request_council"], runs: "either", roles: ["orchestrator"], desc: "Sign what a Delphi agent said, label unvalidated claims, and request research when the KB falls short." },
+      { name: "ast-code-search", kind: "tools", tools: ["ast-grep / structural search"], runs: "either", roles: ["architect", "investigator"], desc: "Find where a symbol is defined, used, and how data flows to it using structural search before text search." },
+      { name: "git-bisect-hunt", kind: "tools", tools: ["git bisect", "detached worktree runner"], runs: "either", roles: ["investigator"], desc: "Find the commit that introduced a regression with an automated reproduction and git bisect in a detached checkout." },
+      { name: "git-pr-packaging", kind: "tools", tools: ["git commit", "gh pr create", "delphi forge finish"], runs: "either", roles: ["builder"], desc: "Prepare atomic commits and a pull request with spec linkage, checked diff, and honest verification notes." },
+      { name: "git-merge-and-conflict-resolution", kind: "tools", tools: ["git merge", "delphi specs compile"], runs: "either", roles: ["builder"], desc: "Update a PR branch by merging base in and resolve conflicts without rewriting pushed history." },
+      { name: "ci-triage", kind: "tools", tools: ["gh run view", "cargo test --workspace"], runs: "either", roles: ["builder"], desc: "Diagnose a failing CI or test run: separate real regressions from flakes and environment problems." },
+      { name: "benchmark-profiling", kind: "tools", tools: ["cargo bench", "hyperfine / statistical test"], runs: "either", roles: ["investigator"], desc: "Measure performance with warmups, repeated runs, and a significance test before claiming a speedup." },
+      { name: "repo-cartography", kind: "tools", tools: ["repo-mapper", "tree / entry-point scanner"], runs: "either", roles: ["architect", "scout"], desc: "Map an unfamiliar repository: entry points, module boundaries, build and test commands under 300 lines." },
+      { name: "dependency-audit", kind: "tools", tools: ["cargo audit", "dependency-auditor"], runs: "either", roles: ["scout"], desc: "Audit libraries for maintenance health, license fit, size, and known advisories." },
+      { name: "diagram-generation", kind: "tools", tools: ["mermaid validator"], runs: "either", roles: ["architect"], desc: "Produce a Mermaid diagram showing real structure or flow with quoted labels and valid diagram types." },
+      { name: "mcp-server-integration", kind: "tools", tools: ["mcp-health", "JSON Schema validator"], runs: "inside", roles: ["messenger"], desc: "Discover, configure, and health-check an external MCP tool server in a sandbox." },
+      { name: "github-ops-sync", kind: "tools", tools: ["gh issue", "gh pr", "gh api"], runs: "inside", roles: ["messenger"], desc: "Bridge missions with GitHub through gh: issues, PRs, comments, and CI status." },
+      { name: "fact-validation", kind: "tools", tools: ["kb_retrieve (verify mode)", "primary source fetcher"], runs: "either", roles: ["validator"], desc: "Advisory verification: check whether a claim holds from independent reputable corroboration." },
+      { name: "lesson-promotion", kind: "tools", tools: ["templates/lesson-rule.md", "Rule-of-25 line counter"], runs: "either", roles: ["orchestrator"], desc: "Add, correct, or retire a rule in lessons.md or heuristics.md under the Rule of 25." },
+      { name: "handoff-packaging", kind: "tools", tools: ["templates/handoff-envelope.yaml", "handoff_put"], runs: "either", roles: ["orchestrator"], desc: "Package a handoff as a pointer-based envelope: objective, file:line context, constraints, expected output." },
+      { name: "task-decomposition", kind: "tools", tools: ["templates/task-dag.yaml"], runs: "either", roles: ["orchestrator"], desc: "Break complex goals into dependency-ordered slices with clear owners and acceptance criteria." },
+      { name: "spec-authoring", kind: "tools", tools: ["templates/spec-skeleton.md", "delphi specs compile"], runs: "either", roles: ["architect"], desc: "Write a modular spec with scope, acceptance criteria, Simpler Alternative Considered, and verification plan." },
+      { name: "review-md-audit", kind: "tools", tools: ["git show origin/main:REVIEW.md", "delphi lint"], runs: "either", roles: ["red-team"], desc: "Audit a diff strictly against the base branch REVIEW.md, never the PR's own copy." },
+      { name: "worktree-isolation", kind: "tools", tools: ["git worktree", "delphi forge claim"], runs: "either", roles: ["builder"], desc: "Isolate parallel builds cleanly across worktrees and slice claims." },
+      { name: "workspace-administration", kind: "tools", tools: ["delphi doctor", "delphi init", "config schema check"], runs: "either", roles: ["administrator"], desc: "Diagnose endpoints, connectors, config keys, and workspace health." },
+      { name: "roadmap-sequencing", kind: "tools", tools: ["templates/milestones.yaml"], runs: "either", roles: ["strategist"], desc: "Order multi-phase work into milestones along the critical path with dependencies checked." },
+      { name: "risk-roi-analysis", kind: "tools", tools: ["templates/risk-roi-brief.md"], runs: "either", roles: ["strategist"], desc: "Weigh effort and risk of an option against expected payoff and cost of inaction." },
+      { name: "trade-off-matrix", kind: "tools", tools: ["templates/trade-off-matrix.md"], runs: "either", roles: ["architect"], desc: "Compare architectural options across weighted criteria with explicit disqualifiers." },
+      { name: "clarity-synthesis", kind: "tools", tools: ["templates/executive-brief.md"], runs: "either", roles: ["writer"], desc: "Turn dense research, specs, or logs into a clear brief: answer, reasons, decisions needed." },
+      { name: "org-bundle-authoring", kind: "tools", tools: ["templates/redaction-report.md", "delphi bundle validate"], runs: "either", roles: ["writer"], desc: "Create, sanitize, and package an org knowledge bundle from allow-listed sources." },
+      { name: "assumption-stress-test", kind: "tools", tools: ["templates/premortem-dissent.md"], runs: "either", roles: ["red-team"], desc: "Run a premortem on a plan or proposal: assume it failed and find likeliest causes and cheapest tests." },
+      { name: "new-project-ci-strategy", kind: "tools", tools: ["templates/new-project-ci.md"], runs: "either", roles: ["builder"], desc: "Design parallel-agent CI and merge rules for a new repository." },
+      { name: "accessibility-audit", kind: "md", tools: [], runs: "either", roles: ["advocate"], desc: "Audit a screen or command output for reduce motion, color-only meaning, contrast, and keyboard reach." },
+      { name: "adr-authoring", kind: "md", tools: [], runs: "either", roles: ["architect"], desc: "Record one architecture decision: context, options, choice, drawbacks, and reversal trigger." },
+      { name: "advantage-analysis", kind: "md", tools: [], runs: "either", roles: ["strategist"], desc: "Test each source of durable advantage with evidence and map component evolution." },
+      { name: "adversarial-test-gen", kind: "md", tools: [], runs: "either", roles: ["red-team"], desc: "Generate boundary, malformed-input, concurrency, and fault-injection tests to break a change." },
+      { name: "agentic-ci-cd-strategy", kind: "md", tools: [], runs: "either", roles: ["builder"], desc: "Apply Delphi's own parallel-agent CI, claim, gate, and merge rules." },
+      { name: "api-contract-design", kind: "md", tools: [], runs: "either", roles: ["architect"], desc: "Design a provider-neutral interface, IPC message, or CLI grammar with error cases." },
+      { name: "boundary-design", kind: "md", tools: [], runs: "either", roles: ["architect"], desc: "Name bounded contexts of a domain, terms each owns, and the contract at each boundary." },
+      { name: "close-source-search", kind: "md", tools: [], runs: "host", roles: ["scout", "assistant", "investigator"], desc: "Search drives, transcripts, email, and chat by closeness, noting where candid and public versions disagree." },
+      { name: "cognitive-walkthrough", kind: "md", tools: [], runs: "either", roles: ["advocate"], desc: "Walk a screen or workflow with a persona and job story through the four usability questions." },
+      { name: "concision-audit", kind: "md", tools: [], runs: "either", roles: ["writer"], desc: "Audit documents and KB articles for bloat, redundancy, and unverified claims." },
+      { name: "contradiction-pruning", kind: "md", tools: [], runs: "either", roles: ["orchestrator"], desc: "Find stale claims, broken links, and superseded documents in the KB and propose fixes." },
+      { name: "council-moderation", kind: "md", tools: [], runs: "inside", roles: ["orchestrator"], desc: "Run the three-round Council: blind Round 1, cross-examination, Verdict plus verbatim Minority Report." },
+      { name: "critical-path-sequencing", kind: "md", tools: [], runs: "either", roles: ["strategist"], desc: "Sequence task dependency DAGs, float, bottlenecks, and Little's Law WIP limits." },
+      { name: "cross-session-coordination", kind: "md", tools: [], runs: "either", roles: ["builder", "orchestrator", "investigator"], desc: "Coordinate with parallel sessions: share CPU and merges, avoid file collisions." },
+      { name: "divergent-options", kind: "md", tools: [], runs: "either", roles: ["architect"], desc: "Produce at least three genuinely distinct design options before choosing one." },
+      { name: "documentation-architecture", kind: "md", tools: [], runs: "either", roles: ["writer"], desc: "Design and maintain README, docs, and guides so they match code and specs." },
+      { name: "dual-horizon-search", kind: "md", tools: [], runs: "either", roles: ["scout"], desc: "Conduct local-out workspace expansion paired with outside-in ecosystem trend mapping." },
+      { name: "dynamic-model-scaling", kind: "md", tools: [], runs: "either", roles: ["orchestrator"], desc: "Choose model tier and thinking budget from task signals and retry history." },
+      { name: "encyclopedia-synthesis", kind: "md", tools: [], runs: "either", roles: ["writer"], desc: "Write a Personal Wikipedia entry: lead, infobox, contents, citations, and provenance." },
+      { name: "executive-briefing-distillation", kind: "md", tools: [], runs: "either", roles: ["assistant"], desc: "Distill operational context and incidents into top-down BLUF briefings and decision cards." },
+      { name: "external-comms-dispatch", kind: "md", tools: [], runs: "inside", roles: ["messenger"], desc: "Prepare outbound notices with redaction and explicit operator approval." },
+      { name: "fitness-functions", kind: "md", tools: [], runs: "either", roles: ["architect"], desc: "Name the automated check that fails when a stated spec invariant erodes." },
+      { name: "hypothesis-flipping", kind: "md", tools: [], runs: "either", roles: ["investigator"], desc: "Invert core assumptions and construct contrarian hypotheses when debugging stalls." },
+      { name: "knowledge-compaction", kind: "md", tools: [], runs: "either", roles: ["orchestrator"], desc: "Compact mission logs and scratchpads into a short summary with provenance." },
+      { name: "literature-survey", kind: "md", tools: [], runs: "either", roles: ["scout"], desc: "Survey prior art across papers, standards, docs, and OSS projects." },
+      { name: "multi-source-synthesis", kind: "md", tools: [], runs: "either", roles: ["scout"], desc: "Combine notes and sources into one compact landscape map with source pointers." },
+      { name: "narrative-briefing", kind: "md", tools: [], runs: "either", roles: ["writer"], desc: "Write plans, proposals, and release notes that are specific, honest, and filler-free." },
+      { name: "oblique-strategies", kind: "md", tools: [], runs: "either", roles: ["architect"], desc: "Apply lateral thinking prompts and TRIZ matrices to break architectural deadlocks." },
+      { name: "positioning-and-product-strategy", kind: "md", tools: [], runs: "either", roles: ["strategist"], desc: "Position a product from alternatives, unique attributes, value, and best-fit customer." },
+      { name: "pr-alignment-review", kind: "md", tools: [], runs: "either", roles: ["strategist"], desc: "Audit a PR or spec against operator goal, governing specs, and REVIEW.md." },
+      { name: "primary-source-verification", kind: "md", tools: [], runs: "either", roles: ["investigator"], desc: "Check a specific claim, API behavior, or benchmark against the primary source." },
+      { name: "protocol-schema-translation", kind: "md", tools: [], runs: "either", roles: ["messenger"], desc: "Validate and translate payloads at a boundary, tagging them untrusted." },
+      { name: "quality-scenarios", kind: "md", tools: [], runs: "either", roles: ["architect"], desc: "Turn a quality goal into six-part scenarios with measures and sensitivity points." },
+      { name: "retrospective-facilitation", kind: "md", tools: [], runs: "either", roles: ["orchestrator"], desc: "Run a short post-mission retrospective: what cost turns, what repeated, what to change." },
+      { name: "review-md-distillation", kind: "md", tools: [], runs: "either", roles: ["orchestrator"], desc: "Keep REVIEW.md short by merging repeated findings and flagging recurring rules for lint." },
+      { name: "safe-refactoring", kind: "md", tools: [], runs: "either", roles: ["builder"], desc: "Restructure code while keeping public behavior and API surface unchanged." },
+      { name: "scenario-and-premortem", kind: "md", tools: [], runs: "either", roles: ["strategist"], desc: "Write three futures with tripwires plus a premortem on the chosen strategy." },
+      { name: "scope-creep-detection", kind: "md", tools: [], runs: "either", roles: ["strategist"], desc: "Flag changes beyond the approved spec: unrequested files, features, or refactors." },
+      { name: "socratic-interrogation", kind: "md", tools: [], runs: "either", roles: ["red-team"], desc: "Subject proposals and council arguments to minimalist, probing Socratic questions." },
+      { name: "spec-premortem", kind: "md", tools: [], runs: "either", roles: ["architect"], desc: "Assume a draft spec shipped and failed, then list likely causes and early signs." },
+      { name: "strategic-pattern-matching", kind: "md", tools: [], runs: "either", roles: ["strategist"], desc: "Map tactical challenges to historical precedents and strategic doctrine." },
+      { name: "strategy-cascade", kind: "md", tools: [], runs: "either", roles: ["strategist"], desc: "Cascade a chosen direction through five choices into dated steps and stop-doings." },
+      { name: "strategy-kernel", kind: "md", tools: [], runs: "either", roles: ["strategist"], desc: "Write a one-page strategy: diagnosis with falsifier, guiding policies, coherent actions." },
+      { name: "systems-pattern-catalog", kind: "md", tools: [], runs: "either", roles: ["builder"], desc: "Apply proven concurrency, resilience, and distributed-state patterns cleanly." },
+      { name: "tdd-execution", kind: "md", tools: [], runs: "either", roles: ["builder"], desc: "Write failing tests for acceptance criteria first, then implement minimally until green." },
+      { name: "threat-modeling", kind: "md", tools: [], runs: "either", roles: ["red-team"], desc: "Enumerate trust boundaries, attacker capabilities, and mitigations before code lands." },
+      { name: "tonal-calibration", kind: "md", tools: [], runs: "either", roles: ["writer", "assistant", "advocate"], desc: "Calibrate voice, conciseness, and warmth to the audience without losing precision." },
+      { name: "transcript-action-extraction", kind: "md", tools: [], runs: "either", roles: ["assistant"], desc: "Extract owners, decisions, and open commitments from meeting transcripts." },
+      { name: "tui-design", kind: "md", tools: [], runs: "either", roles: ["architect", "builder"], desc: "Design calm, keyboard-first terminal and desktop interfaces with reduce-motion support." },
+      { name: "user-joy-heuristics", kind: "md", tools: [], runs: "either", roles: ["advocate"], desc: "Evaluate flows for polish, low friction, and moments of delight without clutter." }
+    ];
+
+    const showTeam = (targetId) => {
+      document.querySelectorAll(".team-sub").forEach((el) => el.classList.toggle("active", el.id === targetId));
+    };
+    document.querySelectorAll("[data-team-target]").forEach((btn) => {
+      btn.addEventListener("click", () => showTeam(btn.dataset.teamTarget));
+    });
+
+    const openAgentDetail = (agentId) => {
+      const a = AGENTS.find((x) => x.id === agentId);
+      if (!a) return;
+      document.getElementById("agent-crumb-name").textContent = `${a.name} (${a.id})`;
+      document.getElementById("teach-primary-label").textContent = `${a.name} (${a.id})`;
+      document.getElementById("teach-box").classList.remove("open");
+      document.getElementById("teach-status").className = "tag blue";
+      document.getElementById("teach-status").textContent = "Routes via Athena";
+      document.getElementById("teach-input").value = "";
+      document.getElementById("send-teach-btn").disabled = false;
+      document.getElementById("send-teach-btn").textContent = "Send to Athena";
+
+      const disallowed = SKILLS.filter((s) => !a.skills.includes(s.name) && !a.defaults.includes(s.name));
+      const proseText = a.prose || `${a.name} (${a.id}) serves as ${a.job}. Designed to run in ${a.locus} mode with a ${a.budget}-turn budget, keeping clear boundaries from sibling roles while evolving through operator lessons and mounted org bundles.`;
+      const customs = a.customizations || [
+        { layer: "Org: acme-eng v2.1", kind: "Context", title: "acme-eng terminology & RFC conventions", note: "Mounted org bundle context available during this role's runs.", candidate: false }
+      ];
+      const layerBadge = (skillName) => {
+        const sk = SKILLS.find((x) => x.name === skillName);
+        if (!sk || !sk.layer || sk.layer === "system") return "";
+        return sk.layer === "local" ? ` <span class="tag amber" style="padding:0 5px;font-size:10px;">Local</span>` : ` <span class="tag blue" style="padding:0 5px;font-size:10px;">Org</span>`;
+      };
+      const body = document.getElementById("agent-detail-body");
+      body.innerHTML = `
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;">
+          <span class="role-chip" style="font-size:18px;"><span class="face bg-${a.cls}" style="font-size:13px;padding:3px 8px;">${a.face}</span><span class="who-${a.cls}">${a.name}</span></span>
+          <span class="tag">${a.id}</span>
+          <span class="tag green">Active</span>
+          <span class="tag">${a.locus}</span>
+        </div>
+        <div style="font-size:14px;color:var(--muted);margin-bottom:14px;">${a.job}</div>
+
+        <p class="agent-prose">${proseText}</p>
+
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:18px;">
+          <div class="card"><div class="rel-time">Default Tier</div><div style="font-weight:600;margin-top:3px;">${a.tier}</div></div>
+          <div class="card"><div class="rel-time">Turn Budget</div><div style="font-weight:600;margin-top:3px;">${a.budget} turns</div></div>
+          <div class="card"><div class="rel-time">Write Scope</div><div style="font-family:var(--mono);font-size:11.5px;margin-top:3px;">${a.write.length ? a.write.join(", ") : "read-only"}</div></div>
+          <div class="card"><div class="rel-time">Deterministic Tools</div><div style="font-family:var(--mono);font-size:11.5px;margin-top:3px;">${a.tools.join(", ")}</div></div>
+        </div>
+
+        <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">LOCAL CUSTOMIZATIONS, LESSONS, AND SKILLS</div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:20px;">
+          ${customs.map((c) => `
+            <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+              <div>
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+                  <span class="tag ${c.layer === "Local Instance" ? "amber" : "blue"}">${c.layer}</span>
+                  <span class="tag">${c.kind}</span>
+                  <strong style="font-size:13.5px;">${c.title}</strong>
+                </div>
+                <div class="rel-time">${c.note}</div>
+              </div>
+              ${c.candidate ? `<span class="tag" title="Future: promote local customization to system defaults">Candidate for system</span>` : ``}
+            </div>
+          `).join("")}
+        </div>
+
+        <div style="font-size:11.5px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">OPEN &amp; SYSTEM LESSONS (${a.lessons.length})</div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:20px;">
+          ${a.lessons.map((l) => `
+            <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+              <div>
+                <div style="font-size:13.5px;font-weight:600;">${l.title}</div>
+                <div class="rel-time" style="margin-top:2px;">${l.note}</div>
+              </div>
+              <span class="tag ${l.state.startsWith("Open") ? "amber" : "green"}">${l.state}</span>
+            </div>
+          `).join("")}
+        </div>
+
+        <div class="card" style="margin-bottom:14px;">
+          <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">LOADED BY DEFAULT (${a.defaults.length})</div>
+          <div class="pills">${a.defaults.map((s) => `<button class="skill-pill" data-open-skill="${s}">${s}${layerBadge(s)}</button>`).join("")}</div>
+        </div>
+
+        <div class="card" style="margin-bottom:14px;">
+          <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">AUTHORIZED SKILLS (${a.skills.length})</div>
+          <div class="pills">${a.skills.map((s) => `<button class="skill-pill" data-open-skill="${s}">${s}${layerBadge(s)}</button>`).join("")}</div>
+        </div>
+
+        <div class="card">
+          <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">NOT ALLOWED (${disallowed.length} restricted to other roles)</div>
+          <div class="pills">${disallowed.slice(0, 14).map((s) => `<span class="skill-pill muted">${s.name}</span>`).join("")}<span class="rel-time" style="margin-left:4px;">+ ${Math.max(0, disallowed.length - 14)} more</span></div>
+        </div>
+      `;
+      body.querySelectorAll("[data-open-skill]").forEach((p) => {
+        p.addEventListener("click", () => openSkillDetail(p.dataset.openSkill));
+      });
+      showTeam("team-agent-detail");
+    };
+
+    const openSkillDetail = (skillName) => {
+      const s = SKILLS.find((x) => x.name === skillName);
+      if (!s) return;
+      const isTools = s.kind === "tools";
+      const layer = s.layer || "system";
+      const layerLabel = layer === "local" ? "Local Instance" : layer === "org" ? "Org Bundle: acme-eng v2.1" : "System";
+      const layerCls = layer === "local" ? "amber" : layer === "org" ? "blue" : "";
+      document.getElementById("skill-crumb-name").textContent = s.name;
+      const tag = document.getElementById("skill-hardening-tag");
+      tag.className = isTools ? "tag green" : "tag";
+      tag.textContent = isTools ? "Markdown + Tools (Hardened)" : "Markdown-only";
+
+      const body = document.getElementById("skill-detail-body");
+      body.innerHTML = `
+        <h1 style="font-size:22px;font-family:var(--mono);margin-bottom:8px;">${s.name}</h1>
+        <div class="pills" style="margin-bottom:16px;">
+          <span class="tag ${layerCls}">${layerLabel}</span>
+          <span class="tag ${isTools ? "green" : ""}">${isTools ? "Markdown + Tools" : "Markdown-only"}</span>
+          <span class="tag">runs: ${s.runs}</span>
+          <span class="tag">roles: ${s.roles.join(", ")}</span>
+        </div>
+
+        <div class="card" style="margin-bottom:16px;">
+          <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">DETERMINISTIC TOOLS &amp; CODE BACKING</div>
+          ${isTools
+            ? `<div class="pills">${s.tools.map((t) => `<code>${t}</code>`).join(" ")}</div>`
+            : `<div class="rel-time">Markdown-only skill — no deterministic binary, template, or code check attached yet.</div>`}
+        </div>
+
+        <div class="doc-viewer">
+          <div class="rel-time" style="font-family:var(--mono);margin-bottom:6px;">${layer === "local" ? "~/.delphi/skills/" : layer === "org" ? "bundles/acme-eng/skills/" : "skills/"}${s.name}/SKILL.md</div>
+          <h2 style="font-size:17px;margin-bottom:10px;">Markdown Instructions</h2>
+          <p style="font-size:14px;line-height:1.65;margin-bottom:12px;">${s.desc}</p>
+          <pre>---
+name: ${s.name}
+source_layer: ${layer}
+locus: ${s.runs}
+authorized_agents: [${s.roles.join(", ")}]
+hardening: ${isTools ? "markdown+tools" : "markdown-only"}
+---
+## When to use
+- ${s.desc}</pre>
+        </div>
+      `;
+      showTeam("team-skill-detail");
+    };
+
+    document.getElementById("open-teach-btn").addEventListener("click", () => {
+      document.getElementById("teach-box").classList.toggle("open");
+    });
+    document.getElementById("send-teach-btn").addEventListener("click", (e) => {
+      const btn = e.currentTarget;
+      document.getElementById("teach-status").className = "tag green";
+      document.getElementById("teach-status").textContent = "Sent to Athena for review";
+      btn.textContent = "Sent to Athena ✓";
+      btn.disabled = true;
+    });
+
+    let activeSkillFilter = "all";
+    const renderTeamHome = () => {
+      const q = (document.getElementById("team-search").value || "").toLowerCase().trim();
+      const agentsGrid = document.getElementById("agents-grid");
+      const filteredAgents = AGENTS.filter((a) => !q || a.name.toLowerCase().includes(q) || a.id.includes(q) || a.skills.some((s) => s.includes(q)));
+      agentsGrid.innerHTML = filteredAgents.map((a) => {
+        const restrictedCount = SKILLS.length - a.skills.length;
+        return `
+          <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;cursor:pointer;" data-open-agent="${a.id}">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <span class="role-chip"><span class="face bg-${a.cls}">${a.face}</span><span class="who-${a.cls}">${a.name}</span></span>
+                <span class="tag">${a.id}</span>
+              </div>
+              <div class="rel-time" style="margin-bottom:8px;">Default: <code>${a.defaults.join(", ")}</code></div>
+              <div style="font-size:12px;color:var(--muted);line-height:1.45;">
+                <strong>${a.skills.length}</strong> authorized · <strong>${restrictedCount}</strong> not allowed · ${a.lessons.length} lessons
+              </div>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="rel-time">${a.tier} · ${a.locus}</span>
+              <span class="tag blue">Inspect →</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+      agentsGrid.querySelectorAll("[data-open-agent]").forEach((el) => {
+        el.addEventListener("click", () => openAgentDetail(el.dataset.openAgent));
+      });
+
+      const filteredSkills = SKILLS.filter((s) => {
+        const layer = s.layer || "system";
+        if (activeSkillFilter === "local" && layer !== "local") return false;
+        if (activeSkillFilter === "org" && layer !== "org") return false;
+        if (activeSkillFilter === "tools" && s.kind !== "tools") return false;
+        if (activeSkillFilter === "md" && s.kind !== "md") return false;
+        if (q && !s.name.includes(q) && !s.desc.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const renderSkillCard = (s) => {
+        const isTools = s.kind === "tools";
+        const layer = s.layer || "system";
+        const layerTag = layer === "local" ? `<span class="tag amber">Local</span>` : layer === "org" ? `<span class="tag blue">Org Bundle</span>` : "";
+        return `
+          <button class="skill-card" data-open-skill="${s.name}">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;flex-wrap:wrap;">
+              <code style="font-size:13px;font-weight:600;">${s.name}</code>
+              <div style="display:flex;gap:5px;align-items:center;">
+                ${layerTag}
+                <span class="tag ${isTools ? "green" : ""}">${isTools ? "Markdown + Tools" : "Markdown-only"}</span>
+              </div>
+            </div>
+            <div class="rel-time" style="line-height:1.45;">${s.desc}</div>
+            <div class="rel-time">Roles: ${s.roles.join(", ")}</div>
+          </button>
+        `;
+      };
+
+      const customSkills = filteredSkills.filter((s) => s.layer === "local" || s.layer === "org");
+      const systemSkills = filteredSkills.filter((s) => !s.layer || s.layer === "system");
+      document.getElementById("skills-count-label").textContent = `SKILLS CATALOG (${filteredSkills.length} of ${SKILLS.length})`;
+      document.getElementById("skills-custom-wrap").style.display = customSkills.length ? "block" : "none";
+      document.getElementById("skills-custom-grid").innerHTML = customSkills.map(renderSkillCard).join("");
+      document.getElementById("skills-system-label").style.display = systemSkills.length ? "block" : "none";
+      const skillsGrid = document.getElementById("skills-grid");
+      skillsGrid.innerHTML = systemSkills.map(renderSkillCard).join("");
+      document.querySelectorAll("#skills-custom-grid [data-open-skill], #skills-grid [data-open-skill]").forEach((el) => {
+        el.addEventListener("click", () => openSkillDetail(el.dataset.openSkill));
+      });
+    };
+
+    document.querySelectorAll("[data-skill-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeSkillFilter = btn.dataset.skillFilter;
+        document.querySelectorAll("[data-skill-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderTeamHome();
+      });
+    });
+    document.getElementById("team-search").addEventListener("input", renderTeamHome);
+    renderTeamHome();
+
+    // Councils front page, live debate & summary round log
+    const showCouncil = (targetId) => {
+      document.querySelectorAll(".council-sub").forEach((el) => el.classList.toggle("active", el.id === targetId));
+    };
+    document.querySelectorAll("[data-council-target]").forEach((btn) => {
+      btn.addEventListener("click", () => showCouncil(btn.dataset.councilTarget));
+    });
+    const roundLogBtn = document.getElementById("toggle-round-log-btn");
+    const roundLogBox = document.getElementById("council-round-log");
+    roundLogBtn.addEventListener("click", () => {
+      const open = roundLogBox.style.display === "none";
+      roundLogBox.style.display = open ? "block" : "none";
+      roundLogBtn.textContent = open ? "Hide Round 1 & 2 Log ▾" : "Show Round 1 & 2 Log ▸";
+    });
+    let activeCouncilFilter = "all";
+    const filterCouncils = () => {
+      const q = (document.getElementById("council-search").value || "").toLowerCase().trim();
+      document.querySelectorAll("#council-home [data-council-kind]").forEach((el) => {
+        const kindOk = activeCouncilFilter === "all" || el.dataset.councilKind === activeCouncilFilter;
+        const textOk = !q || el.textContent.toLowerCase().includes(q);
+        el.style.display = kindOk && textOk ? "" : "none";
+      });
+    };
+    document.querySelectorAll("[data-council-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeCouncilFilter = btn.dataset.councilFilter;
+        document.querySelectorAll("[data-council-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+        filterCouncils();
+      });
+    });
+    document.getElementById("council-search").addEventListener("input", filterCouncils);
+
+    // Settings tabs, live config.toml preview & theme sync
+    document.querySelectorAll("#settings-tabs [data-stab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#settings-tabs [data-stab]").forEach((b) => b.classList.toggle("active", b === btn));
+        document.querySelectorAll(".settings-tab").forEach((t) => t.classList.toggle("active", t.id === btn.dataset.stab));
+      });
+    });
+
+    const cfgState = {
+      assignment: "static",
+      scaling: "true",
+      cross: "true",
+      cost: "standard",
+      harness: "auto",
+      theme: "greek",
+      mode: "orchestrator",
+      missionUsd: "5.0"
+    };
+    const renderToml = () => {
+      document.getElementById("toml-preview").textContent = `[workspace]
+name = "delphi"
+projects = ["~/projects/work/delphi"]
+
+[privacy]
+default_mode = "${cfgState.mode}"
+
+[theme]
+name = "${cfgState.theme}"
+
+[routing]
+assignment = "${cfgState.assignment}"
+enable_dynamic_scaling = ${cfgState.scaling}
+cross_provider_builder_critic = ${cfgState.cross}
+max_cost_class = "${cfgState.cost}"          # ◆ ratified
+single_call_harness = "${cfgState.harness}"
+emergency_endpoint = "local-ollama"
+
+[budget]
+mission_budget_usd = ${cfgState.missionUsd}
+council_budget_tokens = 400000
+on_budget_exhausted = "escalate"
+
+[bridge.claude]                              # ◆ ratified
+credential = "keychain:bridge-claude"
+
+[bridge.copilot]                             # ◆ ratified
+credential = "keychain:bridge-copilot"
+probed = "9a3f...18c2"
+
+[harness.claude]                             # ◆ ratified
+quota_source = "oauth"
+
+[harness.copilot]                            # ◆ ratified
+quota_source = "gh"`;
+    };
+    renderToml();
+
+    document.querySelectorAll("[data-cfg-group]").forEach((group) => {
+      const key = group.dataset.cfgGroup;
+      group.querySelectorAll(".pill").forEach((pill) => {
+        pill.addEventListener("click", () => {
+          group.querySelectorAll(".pill").forEach((p) => p.classList.toggle("active", p === pill));
+          cfgState[key] = pill.dataset.val;
+          renderToml();
+          document.getElementById("routing-save-tag").textContent = "Updated in config.toml";
+        });
+      });
+    });
+    document.getElementById("cfg-mission-usd").addEventListener("input", (e) => {
+      cfgState.missionUsd = e.target.value || "5.0";
+      renderToml();
+    });
+    document.querySelectorAll("[data-app-theme]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        root.dataset.theme = btn.dataset.appTheme;
+        themeBtn.textContent = btn.dataset.appTheme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode";
+        document.querySelectorAll("[data-app-theme]").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+    document.getElementById("cfg-doctor-btn").addEventListener("click", (e) => {
+      e.currentTarget.textContent = "delphi doctor: 0 errors ✓";
+    });
+    document.getElementById("cfg-propose-btn").addEventListener("click", (e) => {
+      e.currentTarget.textContent = "Queued for /ratify ✓";
+      e.currentTarget.disabled = true;
+    });
+  </script>
+</body>
+</html>
