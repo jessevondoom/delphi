@@ -209,3 +209,4 @@ order = 9
 "148-copilot-cli-first-class-host" = "hosts-and-mcp"
 "149-live-quota-meters-for-every-carrier-and-routing-that-reads-them" = "runtime-models-and-tools"
 "150-built-in-ponies-and-adventure-themes" = "console"
+"151-app-control-evolution" = "console"

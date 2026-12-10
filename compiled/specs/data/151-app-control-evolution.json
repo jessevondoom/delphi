@@ -1,0 +1,146 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 15,
+      "number": null,
+      "title": "Spec 151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
+    },
+    {
+      "level": 2,
+      "line": 17,
+      "number": "1",
+      "title": "Scope & Objectives"
+    },
+    {
+      "level": 3,
+      "line": 28,
+      "number": "1.1",
+      "title": "Non-Goals"
+    },
+    {
+      "level": 3,
+      "line": 33,
+      "number": "1.2",
+      "title": "Simpler Alternative Considered"
+    },
+    {
+      "level": 3,
+      "line": 37,
+      "number": "1.3",
+      "title": "Options Considered"
+    },
+    {
+      "level": 2,
+      "line": 47,
+      "number": "2",
+      "title": "Design"
+    },
+    {
+      "level": 3,
+      "line": 49,
+      "number": "2.1",
+      "title": "Window Chrome, Palette & Input Language (`app/src/theme.css`, Chrome)"
+    },
+    {
+      "level": 3,
+      "line": 60,
+      "number": "2.2",
+      "title": "NOW Panels (`Chat`, `Decisions`, `Councils`)"
+    },
+    {
+      "level": 3,
+      "line": 68,
+      "number": "2.3",
+      "title": "KNOWLEDGE Panels (`Research`, `Missions`, `Work Output`)"
+    },
+    {
+      "level": 3,
+      "line": 77,
+      "number": "2.4",
+      "title": "ARCHIVE & TEAM (`History`, `Handoffs`, `Agents & Skills`)"
+    },
+    {
+      "level": 3,
+      "line": 84,
+      "number": "2.5",
+      "title": "`Settings` (Central Interface to `config.toml`)"
+    },
+    {
+      "level": 2,
+      "line": 91,
+      "number": "3",
+      "title": "Authority"
+    },
+    {
+      "level": 2,
+      "line": 97,
+      "number": "4",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 108,
+      "number": "5",
+      "title": "Acceptance Criteria"
+    },
+    {
+      "level": 2,
+      "line": 121,
+      "number": "6",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 128,
+      "number": "7",
+      "title": "What Is Not Verified"
+    },
+    {
+      "level": 2,
+      "line": 131,
+      "number": "8",
+      "title": "Decisions for the Operator"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/151-app-control-evolution.md",
+    "sha256": "7004e79c726bb1342d4b87332e65ebeb3de1067bd2927e8622a781f4570df5c3"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 161,
+        "end_line": 6,
+        "line": 6,
+        "start": 145
+      },
+      "text": "status: approved"
+    },
+    "sha256": "7004e79c726bb1342d4b87332e65ebeb3de1067bd2927e8622a781f4570df5c3",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "console",
+    "number": "151",
+    "stem": "151-app-control-evolution",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 754,
+      "end_line": 19,
+      "line": 19,
+      "start": 468
+    },
+    "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
+  }
+}
