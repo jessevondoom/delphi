@@ -201,12 +201,12 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
     send({ what: 'task.cancel', arg: { all: true } }).then(() => { setSaid('Stopped every running task.'); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
 
-  if (!state) return <main className="main"><h1 className="title">Work</h1><div className="empty">Waiting for the daemon's state.</div></main>;
+  if (!state) return <main className="main"><h1 className="title">Decisions</h1><div className="empty">Waiting for the daemon's state.</div></main>;
   return (
     <main className="main">
       <div className="head-row">
         <div className="stack" style={{ gap: 6 }}>
-          <h1 className="title">Work</h1>
+          <h1 className="title">Decisions</h1>
           <div className="sub">{state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} · {running} running · {rows.length} {rows.length === 1 ? 'task' : 'tasks'}</div>
         </div>
         {may && ask && !confirming && <button type="button" className="btn" onClick={() => setConfirming(true)}>Stop all</button>}
