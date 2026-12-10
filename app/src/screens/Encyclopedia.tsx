@@ -138,13 +138,16 @@ function Home({ go, topics, marksSaid, problem, loaded, research, marks, mark, s
     <main className="main" style={{ alignItems: 'center', paddingTop: 40 }}>
       <div className="stack" style={{ width: '100%', maxWidth: 920, gap: 28 }}>
         <div className="stack" style={{ gap: 8 }}>
-          <h1 className="title" style={{ fontSize: 28 }}>Encyclopedia</h1>
-          <p style={{ fontSize: 15, color: 'var(--text2)' }}>What this workspace knows, a page for each topic. Every page is generated from cited records and is not authoritative: each statement is one click from its source.</p>
+          <h1 className="title" style={{ fontSize: 28 }}>Research</h1>
+          <p style={{ fontSize: 15, color: 'var(--text2)' }}>Personal Wikipedia for this workspace — topics, agent lessons, and org bundle records, each one click from its source.</p>
         </div>
         <form className="stack" style={{ gap: 6 }} role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) searchKb(q.trim()); }}>
           <label htmlFor="encq" className="muted" style={{ fontSize: 12 }}>Find a topic by its title, its key terms or its open questions</label>
           <div className="row">
-            <input id="encq" className="field large" style={{ flex: '1 1 320px' }} type="search" value={q} placeholder="Type a few words" onChange={(e) => setQ(e.target.value)} />
+            <div className="search-wrap" style={{ flex: '1 1 320px' }}>
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
+              <input id="encq" className="search-input" type="search" value={q} placeholder="Search encyclopedia entries, lessons, or org bundle docs…" onChange={(e) => setQ(e.target.value)} />
+            </div>
             {q.trim() && <button type="submit" className="btn">Search the whole knowledge base</button>}
           </div>
         </form>
@@ -166,7 +169,7 @@ function Home({ go, topics, marksSaid, problem, loaded, research, marks, mark, s
             {topics.length === 0 && <div className="empty">No topic page yet. A research topic gets one by itself, and <span className="mono">delphi pages new &lt;title&gt;</span> in a terminal makes one you name.</div>}
             {pins.length > 0 && (
               <section className="stack">
-                <h2 className="caps">Pinned</h2>
+                <h2 className="caps">Bookmarked Pages</h2>
                 {pins.map((t) => <TopicCard key={t.slug} t={t} go={go} marks={marks} note={<span className="row"><span className="muted" style={{ fontSize: 12 }}>{t.change ?? ''}</span></span>} />)}
               </section>
             )}
@@ -211,7 +214,7 @@ function Home({ go, topics, marksSaid, problem, loaded, research, marks, mark, s
                           {fresh(marks, t) && <span className="chip strong">{fresh(marks, t)}</span>}
                           {t.due && <span className="chip warn">due</span>}
                           {!t.built && <span className="chip line">not built yet</span>}
-                          <button type="button" className="pin" aria-pressed={pinned(marks, t.slug)} onClick={() => mark((m) => togglePin(m, t.slug))}>{pinned(marks, t.slug) ? 'Unpin' : 'Pin'}</button>
+                          <button type="button" className="pin" aria-pressed={pinned(marks, t.slug)} onClick={() => mark((m) => togglePin(m, t.slug))}>{pinned(marks, t.slug) ? '★ Bookmarked' : '☆ Bookmark'}</button>
                         </li>
                       ))}
                     </ul>
