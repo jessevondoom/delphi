@@ -131,6 +131,12 @@ button.menu-row:hover, button.menu-row.on { background: var(--sel); }
 /* A role-tinted card: `--c` is the role's colour. */
 .card { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
 .card.tint { background: color-mix(in srgb, var(--c) 8%, var(--panel)); border-color: color-mix(in srgb, var(--c) 30%, var(--panel)); }
+.chat-stream { display: flex; flex-direction: column; gap: 12px; }
+.msg { max-width: 78%; align-self: flex-start; border-radius: 14px 14px 14px 4px; }
+.msg.me { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: var(--sel); border-color: var(--line2); }
+.tool-fold-wrap { display: flex; flex-direction: column; gap: 6px; }
+.tool-fold { align-self: flex-start; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--inset); color: var(--muted); font-size: 12px; cursor: pointer; }
+.tool-fold:hover { color: var(--text); border-color: var(--line2); }
 .card.gold { background: color-mix(in srgb, var(--gold) 10%, var(--panel)); border-color: color-mix(in srgb, var(--gold) 45%, var(--panel)); }
 .src { font: 400 11px/1 var(--mono); color: var(--muted); border: 1px solid var(--line2); border-radius: 4px; padding: 3px 6px; }
 .time { font: 400 12px/1 var(--mono); color: var(--muted); }

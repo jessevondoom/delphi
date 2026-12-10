@@ -163,13 +163,61 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
   const [who, setWho] = useState('all');
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
-  const c = state?.councils[pick];
+  const [selected, setSelected] = useState(pick);
+  const [viewMode, setViewMode] = useState<'detail' | 'front'>('detail');
+  const [filter, setFilter] = useState<'all' | 'live' | 'decided'>('all');
+  const [query, setQuery] = useState('');
+  const c = state?.councils[selected] ?? state?.councils[pick];
   if (!state || !c) {
     return (
       <main className="main">
         <h1 className="title">Councils</h1>
         <div className="empty">No council has been held in this mission. When agents convene one, its seats, its deliberation and its verdict appear here.</div>
         <CouncilStart conn={conn} send={send} fixture={fixture} />
+      </main>
+    );
+  }
+  if (viewMode === 'front') {
+    const q = query.trim().toLowerCase();
+    const list = state.councils.map((item, idx) => ({ item, idx })).filter(({ item }) => {
+      const dec = isDecided(item);
+      if (filter === 'live' && dec) return false;
+      if (filter === 'decided' && !dec) return false;
+      return !q || item.proposition.toLowerCase().includes(q);
+    }).reverse();
+    return (
+      <main className="main">
+        <div className="head-row">
+          <div className="stack" style={{ gap: 6 }}>
+            <h1 className="title">Councils</h1>
+            <div className="sub">{state.councils.length} {state.councils.length === 1 ? 'council' : 'councils'} in this mission</div>
+          </div>
+          <div className="pills" role="group" aria-label="Filter councils">
+            <button type="button" className="pill" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All ({state.councils.length})</button>
+            <button type="button" className="pill" aria-pressed={filter === 'live'} onClick={() => setFilter('live')}>Active</button>
+            <button type="button" className="pill" aria-pressed={filter === 'decided'} onClick={() => setFilter('decided')}>Decided</button>
+          </div>
+        </div>
+        <div className="search-wrap">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
+          <input className="search-input" type="search" placeholder="Search council questions or verdicts…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </div>
+        <div className="stack">
+          {list.length === 0 && <div className="empty">No matching councils.</div>}
+          {list.map(({ item, idx }) => {
+            const dec = isDecided(item);
+            return (
+              <button key={item.task_id} type="button" className="card link" onClick={() => { setSelected(idx); setViewMode('detail'); }}>
+                <div className="row">
+                  <span className={dec ? 'chip ok' : 'chip warn'}>{dec ? 'Verdict ready' : 'Live · Ephemeral'}</span>
+                  <span className="time">{item.seats.length} seats</span>
+                  {item.unresolved.length > 0 && <span className="chip warn">{item.unresolved.length} dissent</span>}
+                </div>
+                <strong>{item.proposition}</strong>
+              </button>
+            );
+          })}
+        </div>
       </main>
     );
   }
@@ -185,8 +233,13 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
 
   return (
     <main className="main">
+      <div className="row">
+        <button type="button" className="btn small" onClick={() => setViewMode('front')}>Councils</button>
+        <span className="muted">›</span>
+        <span className="sub">council · {c.seats.length} seats{c.homogeneous ? ' · one model family' : ''}</span>
+        {!decided && <span className="chip warn push">EPHEMERAL LIVE VIEW</span>}
+      </div>
       <div className="stack" style={{ gap: 8 }}>
-        <div className="sub">council · {c.seats.length} seats{c.homogeneous ? ' · one model family' : ''}</div>
         <h1 className="question">{c.proposition}</h1>
       </div>
 
@@ -247,7 +300,7 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
             {c.path && <div className="time">{c.path}</div>}
           </div>
           <div className="dissent card">
-            <div className="caps">Kept on the record</div>
+            <div className="caps">Verbatim Minority Report &amp; Objections</div>
             {c.unresolved.length === 0 && <div style={{ fontSize: 13, color: 'var(--text2)' }}>Nothing was left unresolved.</div>}
             {c.unresolved.map(([severity, seat, title], k) => (
               <div key={k} style={{ fontSize: 13, lineHeight: 1.55 }}>

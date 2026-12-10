@@ -13,8 +13,8 @@ import { clock, roster, stream, waiting, type Entry } from '../view.ts';
 type Props = { bridge: Bridge | null; info: Info | null; state: OState | null; events: Envelope[]; light: boolean; openCard?: (id: string) => void };
 
 const FILTERS: { key: string; label: string; kinds: Entry['kind'][] | null }[] = [
-  { key: 'all', label: 'Everything', kinds: null },
-  { key: 'said', label: 'Replies', kinds: ['said', 'asked', 'relayed'] },
+  { key: 'said', label: 'Replies only', kinds: ['said', 'asked', 'relayed', 'waiting', 'answered'] },
+  { key: 'all', label: 'All activity', kinds: null },
   { key: 'read', label: 'Tool calls', kinds: ['read'] },
   { key: 'recorded', label: 'Recorded changes', kinds: ['recorded'] },
 ];
@@ -35,13 +35,26 @@ function Said({ text, bridge }: { text: string; bridge: Bridge | null }) {
   );
 }
 
-/** Screen 1 (spec 111 §5.1): what agents said, read and recorded, who is working, and what waits on the operator. */
+/** Collapsible tool/code details pill on a chat bubble (specs/151 AC-3). */
+function ToolFold({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="tool-fold-wrap">
+      <button type="button" className="tool-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide details ▾' : 'Show details ▸'}
+      </button>
+      {open && <div className="code">{text}</div>}
+    </div>
+  );
+}
+
+/** Screen 1 (spec 111 §5.1, specs/151 §2.2): group-chat stream of agent replies, operator turns, and folded tool details. */
 export function Activity({ bridge, info, state, events, light, openCard }: Props) {
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState('said');
   // Spec 138b AC-18: the cards waiting on the operator never move under the pointer or within 1 s of a click; new ones wait behind
   // "N new: show", and one answered meanwhile stays, marked, until the list is let go.
   const steady = useSteadyRows(state ? waiting(state) : [], (w) => w.id);
-  if (!state) return <main className="main"><h1 className="title">Activity</h1><div className="empty">Waiting for the daemon's state.</div></main>;
+  if (!state) return <main className="main"><h1 className="title">Chat</h1><div className="empty">Waiting for the daemon's state.</div></main>;
   const kinds = FILTERS.find((f) => f.key === filter)?.kinds ?? null;
   const known = spec(info).roles;
   const entries = stream(events, state, 200, (r) => r in known).filter((e) => !kinds || kinds.includes(e.kind));
@@ -55,21 +68,21 @@ export function Activity({ bridge, info, state, events, light, openCard }: Props
       <main className="main">
         <div className="head-row">
           <div className="stack" style={{ gap: 6 }}>
-            <h1 className="title">Activity</h1>
+            <h1 className="title">Chat</h1>
             <div className="sub">{state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} · {agents.length} {agents.length === 1 ? 'agent' : 'agents'}</div>
           </div>
           <div className="pills" role="group" aria-label="Show">
             {FILTERS.map((f) => <button key={f.key} type="button" className="pill" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.label}</button>)}
           </div>
         </div>
-        <div className="stack">
-          {entries.length === 0 && <div className="empty">Nothing to show yet. Activity appears here as agents work.</div>}
+        <div className="chat-stream">
+          {entries.length === 0 && <div className="empty">Nothing to show yet. Messages appear here as agents work.</div>}
           {entries.map((e) => {
             const one = pool(e.slot);
             // Spec 001 §6E.4 (A6-S3): the relay line, drawn by code from the envelope's fields and this window's theme names, then
             // the relayed words as plain text, set apart; never under the receiver's name, never as Markdown.
             if (e.kind === 'relayed' && e.relay) return (
-              <article key={e.key} className="card tint" style={tint('messenger')}>
+              <article key={e.key} className="msg card tint" style={tint('messenger')}>
                 <div className="row">
                   <span className="relay-line">{relayLine(e.relay, (r) => info?.roles[r]?.name, (r) => faceOf(info, r, 'idle').cells.join(''))}</span>
                   <span className="time push">{clock(e.at_ms)}</span>
@@ -77,15 +90,16 @@ export function Activity({ bridge, info, state, events, light, openCard }: Props
                 {e.text && <div className="relayed">{e.text}</div>}
               </article>
             );
+            const isMe = e.kind === 'asked' && e.role === 'operator';
             return (
-              <article key={e.key} className="card tint" style={tint(e.role)}>
+              <article key={e.key} className={isMe ? 'msg me card' : 'msg card tint'} style={isMe ? undefined : tint(e.role)}>
                 <div className="row">
-                  <Agent info={info} role={e.role} light={light} face={one?.face} label={one?.name} activity={e.kind === 'waiting' ? 'waiting_approval' : 'idle'} />
-                  <span className={e.kind === 'said' ? 'chip strong' : e.kind === 'read' ? 'chip line' : 'chip'}>{e.kind === 'asked' && e.to ? `asked ${info?.roles[e.to]?.name || e.to}` : KIND_LABEL[e.kind]}</span>
+                  {isMe ? <strong>You</strong> : <Agent info={info} role={e.role} light={light} face={one?.face} label={one?.name} activity={e.kind === 'waiting' ? 'waiting_approval' : 'idle'} />}
+                  {!isMe && <span className={e.kind === 'said' ? 'chip strong' : e.kind === 'read' ? 'chip line' : 'chip'}>{e.kind === 'asked' && e.to ? `asked ${info?.roles[e.to]?.name || e.to}` : KIND_LABEL[e.kind]}</span>}
                   <span className="time push">{clock(e.at_ms)}</span>
                 </div>
                 {e.text && <Said text={e.text} bridge={bridge} />}
-                {e.code && <div className="code">{escapeHidden(e.code)}</div>}
+                {e.code && <ToolFold text={escapeHidden(e.code)} />}
                 {e.kind === 'waiting' && e.card && openCard && state.approvals?.[e.card] && <button type="button" className="btn small" onClick={() => openCard(e.card!)}>Open the card</button>}
               </article>
             );

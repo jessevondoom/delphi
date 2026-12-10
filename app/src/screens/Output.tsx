@@ -62,17 +62,21 @@ export function Output({ bridge, info, state, light }: Props) {
         {sel.files.length > 0 && (
           <section className="stack" style={{ gap: 10, maxWidth: 860 }}>
             <h2 className="caps">Files named</h2>
-            {sel.files.map((f) => (
-              <div key={f} className="card" style={{ padding: '10px 14px' }}>
-                <div className="row">
-                  <span className="chip line">{fileKind(f)}</span><span className="mono" style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{f}</span>
-                  <span className="row push">
-                    {bridge?.open && canOpen(f) && <button type="button" className="btn small" onClick={() => outside(bridge.open, f)}>Open</button>}
-                    {bridge?.reveal && <button type="button" className="btn small" onClick={() => outside(bridge.reveal, f)}>Show in Finder</button>}
-                  </span>
+            {sel.files.map((f) => {
+              const isImg = /\.(png|jpe?g|webp|gif|svg)$/i.test(f);
+              return (
+                <div key={f} className="card" style={{ padding: '10px 14px' }}>
+                  {isImg && <div className="muted" style={{ fontSize: 11, marginBottom: 6 }}>Inline image asset · {f}</div>}
+                  <div className="row">
+                    <span className="chip line">{fileKind(f)}</span><span className="mono" style={{ fontSize: 13, overflowWrap: 'anywhere' }}>{f}</span>
+                    <span className="row push">
+                      {bridge?.open && canOpen(f) && <button type="button" className="btn small" onClick={() => outside(bridge.open, f)}>Open</button>}
+                      {bridge?.reveal && <button type="button" className="btn small" onClick={() => outside(bridge.reveal, f)}>Show in Finder</button>}
+                    </span>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
             {said && <div className="muted" style={{ fontSize: 12 }} role="status">{said}</div>}
             <div className="muted" style={{ fontSize: 12 }}>A deck, a page, a picture or a recording opens in your browser or viewer. Paths are as the agent named them, looked for in the workspace and in your registered projects.</div>
           </section>
@@ -85,7 +89,7 @@ export function Output({ bridge, info, state, light }: Props) {
     <main className="main">
       <div className="head-row" style={{ alignItems: 'flex-start' }}>
         <div className="stack" style={{ gap: 6 }}>
-          <h1 className="title">Work output</h1>
+          <h1 className="title">Work Output</h1>
           <div style={{ fontSize: 13, color: 'var(--text2)' }}>
             {rows === null && !problem ? 'Asking the knowledge base what the team has written.' : problem || `What the team has made: ${all.length} ${all.length === 1 ? 'item' : 'items'}, newest first.`}
             {rows?.length === LISTED && ` Only the ${LISTED} most recently changed documents are listed.`}
