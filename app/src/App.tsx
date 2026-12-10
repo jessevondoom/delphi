@@ -27,6 +27,7 @@ import { Missions } from './screens/Missions.tsx';
 import { Notes } from './screens/Notes.tsx';
 import { Org } from './screens/Org.tsx';
 import { LiveText, drawGate, type LiveEntry } from './live.ts';
+import { FOOTER_ITEM, NAV_GROUPS } from './components/Chrome.tsx';
 import { sessionStill, stillMotion } from './card.ts';
 import { Work } from './screens/Work.tsx';
 import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
@@ -37,22 +38,6 @@ import { defaultCouncil, isDecided, phaseNote, tilde, waiting } from './view.ts'
 
 const MAX_EVENTS = 4000;
 const REFETCH_MS = 300;
-const ITEMS: { key: Screen; label: string }[] = [
-  { key: 'activity', label: 'Activity' },
-  { key: 'work', label: 'Work' },
-  { key: 'council', label: 'Councils' },
-  { key: 'encyclopedia', label: 'Encyclopedia' },
-  { key: 'knowledge', label: 'Knowledge base' },
-  { key: 'memory', label: 'Agent memory' },
-  { key: 'output', label: 'Work output' },
-  { key: 'agents', label: 'Agents and skills' },
-  { key: 'history', label: 'History' },
-  { key: 'notes', label: 'Notebook' },
-  { key: 'missions', label: 'Sessions and missions' },
-  { key: 'handoffs', label: 'Host handoffs' },
-  { key: 'org', label: 'Organization' },
-  { key: 'settings', label: 'Settings' },
-];
 
 function useLight(theme: Prefs['theme']): boolean {
   const query = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
@@ -244,10 +229,18 @@ export function App() {
   }), [bridge, conn, events, waits]);
   const attachedDaemon = list?.daemons.find((d) => d.hash === list.current && d.state === 'running') ?? null;
   const live = state?.councils.filter((c) => !isDecided(c)).length ?? 0;
-  const notes: Partial<Record<Screen, string>> = {
-    activity: waits ? `${waits} waiting on you` : '',
-    council: live ? `${live} live` : '',
-    knowledge: state?.pending_proposals ? `${state.pending_proposals} pending review` : '',
+  const counts: Partial<Record<Screen, number>> = {
+    work: waits || undefined,
+    council: live || undefined,
+    encyclopedia: state?.pending_proposals || undefined,
+  };
+  const openScreen = (key: Screen) => {
+    setVisit((v) => v + 1);
+    setAsk('');
+    setCard(null);
+    setDecision(null);
+    setFetchCard(null);
+    update({ screen: key });
   };
   const fold = (key: string) => update({ folded: { ...prefs.folded, [key]: !prefs.folded[key] } });
   const council = state && state.councils.length ? Math.min(councilPick ?? defaultCouncil(state), state.councils.length - 1) : 0;
@@ -260,23 +253,26 @@ export function App() {
     <div className="app">
       <header className="titlebar">
         <button type="button" className="icon-btn" aria-label="Show or hide the menu" aria-expanded={prefs.menu} onClick={() => update({ menu: !prefs.menu })}>
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
         </button>
         <span className="brand">
           <span className="mark" role="img" aria-label="Delphi">{MARK_ROLES.map((r) => <span key={r} style={{ background: fillOf(info, r, light) }} />)}</span>
           delphi
-        </span>
-        {/* The workspace's name beside the dot is always the button that opens the list, with one workspace too (spec 136 §3.6). */}
-        <span className="where">
-          <button type="button" className="where-btn" aria-haspopup="dialog" aria-expanded={switcher} onClick={() => { setChooseError(''); setSwitcher((o) => !o); }}><span className={dotClass(conn)} aria-hidden="true" /><b>{info?.workspace_name || 'Workspaces'}</b> <span aria-hidden="true">▾</span><span className="sr-only"> list the workspaces</span></button>
-          {info?.workspace && <span>{tilde(info.workspace)}</span>}
-          {info?.version && <span>delphi {info.version}</span>}
         </span>
         <span className="spacer" />
         {/* Spec 138a §2.4 item 3: cards waiting in every running workspace of the home; a workspace not summarized is `not checked`. */}
         {needsLine(needs) && <span className="needs" role="status">{needsLine(needs)}</span>}
         {/* Spec 120 §6 item 2: read-only or paired, and the grants held; a key that was not accepted says why. */}
         <span className="conn" role="status">{said.text}{said.why && <span className="conn-why">{said.why}</span>}</span>
+        {/* Option B top-right workspace switcher + single live indicator (specs/151 §2.1, specs/136 §3.6). */}
+        <span className="where">
+          {info?.workspace && <span className="where-path">{tilde(info.workspace)}</span>}
+          <button type="button" className="where-btn" aria-haspopup="dialog" aria-expanded={switcher} onClick={() => { setChooseError(''); setSwitcher((o) => !o); }}>
+            <span className="where-name"><b>{info?.workspace_name || 'Workspaces'}</b></span>
+            <span className="where-right"><span className={dotClass(conn)} aria-hidden="true" /><span aria-hidden="true">▾</span></span>
+            <span className="sr-only"> list the workspaces</span>
+          </button>
+        </span>
       </header>
       {switcher && (
         <div className="switcher" role="dialog" aria-label="Workspaces" onKeyDown={(e) => { if (e.key === 'Escape') setSwitcher(false); }}>
@@ -293,12 +289,19 @@ export function App() {
       <div className="body">
         {prefs.menu && (
           <nav className="menu" aria-label="Sections">
-            <div className="menu-items">
-              {ITEMS.map((it) => (
-                <button key={it.key} type="button" className="menu-item" aria-current={prefs.screen === it.key ? 'page' : undefined} onClick={() => { setVisit((v) => v + 1); setAsk(''); setCard(null); setDecision(null); setFetchCard(null); update({ screen: it.key }); }}>
-                  <span>{it.label}</span>
-                  {notes[it.key] && <small>{notes[it.key]}</small>}
-                </button>
+            <div className="menu-groups">
+              {NAV_GROUPS.map((g) => (
+                <div key={g.id} className="menu-group">
+                  <div className="menu-group-label caps">{g.title}</div>
+                  <div className="menu-items">
+                    {g.items.map((it) => (
+                      <button key={it.key} type="button" className="menu-item" aria-current={prefs.screen === it.key ? 'page' : undefined} onClick={() => openScreen(it.key)}>
+                        <span>{it.label}</span>
+                        {counts[it.key] !== undefined && <span className="menu-badge">{counts[it.key]}</span>}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               ))}
             </div>
             {sections.map((s) => (
@@ -313,6 +316,11 @@ export function App() {
                 )))}
               </div>
             ))}
+            <div className="menu-footer">
+              <button type="button" className="menu-item" aria-current={prefs.screen === FOOTER_ITEM.key ? 'page' : undefined} onClick={() => openScreen(FOOTER_ITEM.key)}>
+                <span>{FOOTER_ITEM.label}</span>
+              </button>
+            </div>
           </nav>
         )}
         {startShown ? (
