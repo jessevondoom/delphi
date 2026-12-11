@@ -811,6 +811,63 @@
     "recommendation": "hand on",
     "text": "One retry in place is one too many when the worker is the fault."
    }
+  },
+  {
+   "type": "task.created",
+   "timestamp": "2026-11-14T14:20:00.000Z",
+   "task_id": "t_1",
+   "agent": "operator",
+   "payload": {
+    "source": "operator",
+    "target": "orchestrator",
+    "prompt": "Add a retry queue to the claim loop"
+   }
+  },
+  {
+   "type": "task.output",
+   "timestamp": "2026-11-14T14:21:00.000Z",
+   "task_id": "t_1",
+   "agent": "orchestrator",
+   "payload": {
+    "role": "orchestrator",
+    "text": "Daedalus drafts the design first; Hephaestus builds once it is approved."
+   }
+  },
+  {
+   "type": "task.output",
+   "timestamp": "2026-11-14T14:22:00.000Z",
+   "task_id": "t_1",
+   "agent": "architect",
+   "payload": {
+    "role": "architect",
+    "text": "Here is the plan for the retry queue. A claim that times out goes back on the queue with its attempt count raised by one, and the same worker may take it again only after a backoff of twice the last wait, capped at five minutes. After three attempts the claim is parked and the operator sees it in Decisions. The visibility timeout lives in the config under queue.visibility_secs, defaulting to sixty seconds, and the status column records parked, retrying or done so a restart can pick up where it stopped. Nothing here changes how a claim is first handed out; only what happens when one is not finished in time. The tests cover a timeout, three timeouts in a row, a restart in the middle of a retry and a worker that comes back after its claim was taken."
+   }
+  },
+  {
+   "type": "task.created",
+   "timestamp": "2026-11-14T14:29:00.000Z",
+   "task_id": "t_1",
+   "agent": "operator",
+   "payload": {
+    "source": "operator",
+    "target": "builder",
+    "prompt": "Go ahead and build it."
+   }
+  },
+  {
+   "type": "agent.block.complete",
+   "timestamp": "2026-11-14T14:29:30.000Z",
+   "task_id": "t_1",
+   "agent": "builder",
+   "payload": {
+    "block": {
+     "type": "tool_call",
+     "name": "run_tests",
+     "arguments": {
+      "crate": "queue"
+     }
+    }
+   }
   }
  ]
 }

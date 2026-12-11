@@ -63,12 +63,22 @@ export const Chevron = () => (
   <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 4.5L6 7.5L9 4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
 
-/** One sidebar item: icon and label on the left, an optional count on the right. */
-export function NavButton({ item, current, count, onOpen }: { item: NavItem; current: boolean; count?: number; onOpen: () => void }) {
+/** The words read for a count badge or a live dot (spec 151 §9.6): a number of waiting items, or how many Councils are in session. */
+export const navName = (label: string, count?: number | string, live?: number): string | undefined =>
+  count !== undefined ? `${label}, ${count} waiting for you` : live ? `${label}, ${live} ${live === 1 ? 'council' : 'councils'} in session` : undefined;
+
+/**
+ * One sidebar item: icon and label on the left; on the right a count (Decisions only: what waits on you, `?` when the daemon cannot say),
+ * or a 7px live dot while `live` Councils are in round 1 or 2 (§9.6, OD-3): no number drawn, nothing at all when none is live. The dot
+ * fades slowly in CSS alone and is solid under reduce motion (the root's `still` class and the media query).
+ */
+export function NavButton({ item, current, count, live, onOpen }: { item: NavItem; current: boolean; count?: number | string; live?: number; onOpen: () => void }) {
+  const name = navName(item.label, count, live);
   return (
-    <button type="button" className="menu-item" aria-current={current ? 'page' : undefined} onClick={onOpen}>
+    <button type="button" className="menu-item" aria-current={current ? 'page' : undefined} aria-label={name} title={name} onClick={onOpen}>
       <span className="nav-left">{item.icon}<span>{item.label}</span></span>
       {count !== undefined && <span className="menu-badge">{count}</span>}
+      {count === undefined && !!live && <span className="nav-live" aria-hidden="true" />}
     </button>
   );
 }

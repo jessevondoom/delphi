@@ -103,12 +103,12 @@ test('spec 138a AC-5 red-team P2: every view draws what the daemon sends with hi
   off();
   assert.deepEqual(seen[0]!.payload, { text: 'run \\u{202E}txt.exe\\u{7}', files: ['run \\u{202E}txt.exe\\u{7}'] });
   assert.equal(escapeDeep('already \\u{202E} escaped'), 'already \\u{202E} escaped', 'escaping twice changes nothing');
-  // The window opens its bridge through this, and Activity's waiting rows and file lines escape as well.
+  // The window opens its bridge through this; the Decisions list's waiting rows and Activity's file lines escape as well.
   const src = readFileSync(new URL('../src/bridge.ts', import.meta.url), 'utf8');
   assert.match(src, /return inertBridge\(appBridge\(\)\);/);
   assert.match(src, /return inertBridge\(await fixtureBridge\(\)\);/);
   const activity = readFileSync(new URL('../src/screens/Activity.tsx', import.meta.url), 'utf8');
-  assert.match(activity, /\{escapeHidden\(w\.summary\)\}/);
+  assert.match(readFileSync(new URL('../src/screens/Decisions.tsx', import.meta.url), 'utf8'), /\{escapeHidden\(r\.title\)\}/);
   assert.match(activity, /\{escapeHidden\(e\.code\)\}/);
 });
 

@@ -121,11 +121,11 @@ for (const [mode, light] of [['dark', false], ['light', true]]) {
     fail(`${at}: FIXTURE DATA banner shown`, v.banner);
     if (mode !== 'dark') continue;
     if (screen === 'activity') {
-      pending('Chat has no right rail', !v.aside);
-      pending('operator chat bubbles are right-aligned', v.meRight !== false, v.meRight === null ? 'no operator turn in the sample' : '');
+      fail('Chat has no right rail', !v.aside);
+      fail('operator chat bubbles are right-aligned', v.meRight !== false, v.meRight === null ? 'no operator turn in the sample' : '');
     }
     if (screen === 'settings') pending('Settings opens on Connectors & CLIs', /Connectors/.test(v.tab ?? ''), v.tab ?? '');
-    if (screen === 'council') pending('Councils opens on its front page', v.councilFront);
+    if (screen === 'council') fail('Councils opens on its front page', v.councilFront);
     if (screen === 'output') pending('Work Output under ARCHIVE (waits on the spec 151 amendment, PR #1116)', v.groups.find((g) => g.title === 'ARCHIVE')?.items.some((i) => i.label === 'Work Output') ?? false);
   }
 }
@@ -139,9 +139,18 @@ for (const state of ['default', 'zero', 'offline', 'readonly', 'many', 'long']) 
     const v = await evaluate(PROBE);
     fail(`state ${state} ${screen}: title bar is 52px`, v.barHeight === 52, `${v.barHeight}px`);
     fail(`state ${state} ${screen}: connection words shown`, !!v.conn?.shown, v.conn?.text ?? 'none');
-    if (state === 'many' && screen === 'work') pending('every waiting card reachable from Decisions', (v.text.match(/run cargo test --workspace \(\d+\)/g) ?? []).length >= 50, `${(v.text.match(/run cargo test --workspace \(\d+\)/g) ?? []).length} of 50 listed`);
+    if (state === 'many' && screen === 'work') fail('every waiting card reachable from Decisions', (v.text.match(/run cargo test --workspace \(\d+\)/g) ?? []).length >= 50, `${(v.text.match(/run cargo test --workspace \(\d+\)/g) ?? []).length} of 50 listed`);
   }
 }
+
+// Spec 151 §9.2 item 2 / AC-11: with the sidebar collapsed the waiting count is in the title row (the toggle's badge); opened again after.
+await go(`${origin}/?daemons=one#work`);
+await evaluate(`document.querySelector('header.titlebar .icon-btn').click()`);
+await sleep(300);
+await shot('state-collapsed-work');
+const badge = await evaluate(`(() => { const b = document.querySelector('header.titlebar .toggle-badge'); return b ? b.getBoundingClientRect().width > 0 && b.textContent : ''; })()`);
+fail('collapsed sidebar: the waiting count is visible in the title row', !!badge, String(badge));
+await evaluate(`document.querySelector('header.titlebar .icon-btn').click()`);
 
 const fails = results.filter((r) => r.level === 'FAIL');
 const pend = results.filter((r) => r.level === 'pending S2-S5');

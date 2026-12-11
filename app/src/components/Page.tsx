@@ -31,9 +31,9 @@ export function Split({ list, detail, label }: { list: ReactNode; detail: ReactN
 }
 
 /** One row of a `Split` list; the active one is drawn on the panel with a line border. */
-export function SplitRow({ active, onPick, children }: { active: boolean; onPick: () => void; children: ReactNode }) {
+export function SplitRow({ active, onPick, disabled, children }: { active: boolean; onPick: () => void; disabled?: boolean; children: ReactNode }) {
   return (
-    <button type="button" role="listitem" className={active ? 'split-row active' : 'split-row'} aria-current={active ? 'true' : undefined} onClick={onPick}>
+    <button type="button" role="listitem" className={active ? 'split-row active' : 'split-row'} aria-current={active ? 'true' : undefined} disabled={disabled} onClick={onPick}>
       {children}
     </button>
   );
