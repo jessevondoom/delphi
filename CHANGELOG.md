@@ -28,7 +28,10 @@ A summary by spec; the pull requests are listed on the releases page. **Live quo
 
 - **Dev builds are made on request, not on every push** (spec 006 §3.6, #1097): push a `dev-*` tag on a commit on `main` or run the `dev` workflow from `main`. `delphi update --dev` is unchanged.
 - **Docs**: what counts as approved, worktree-session limits and `ask_family` pointers moved from a host's private memory into the repository's guidance.
-- **Yanked serde 1.0.229 is now 1.0.230.**
+
+### Security
+
+- **lettre 0.11.26** (spec 093): fixes RUSTSEC-2026-0665 to RUSTSEC-2026-0668 (a path traversal in `FileTransport::read`, quadratic line-ending conversion, predictable MIME boundaries on wasm, and CR/LF header injection in custom header names). Also yanked serde 1.0.229 is now 1.0.230.
 
 ## 0.7.1 — 2026-12-07
 
