@@ -28,129 +28,141 @@
     },
     {
       "level": 3,
-      "line": 53,
+      "line": 54,
       "number": "1.3",
       "title": "Simpler Alternative Considered"
     },
     {
       "level": 2,
-      "line": 57,
+      "line": 58,
       "number": "2",
       "title": "Families"
     },
     {
       "level": 2,
-      "line": 68,
+      "line": 69,
       "number": "3",
       "title": "Evidence (machine-checkable)"
     },
     {
       "level": 3,
-      "line": 72,
+      "line": 73,
       "number": "3.1",
       "title": "Binding a review to the text"
     },
     {
       "level": 3,
-      "line": 78,
+      "line": 87,
       "number": "3.2",
       "title": "`red-team:<id>`: a cross-family red-team read"
     },
     {
       "level": 3,
-      "line": 84,
+      "line": 93,
       "number": "3.3",
       "title": "`council:<id>`: a full Council"
     },
     {
       "level": 3,
-      "line": 88,
+      "line": 97,
       "number": "3.4",
       "title": "`panel:<id>` and `waiver`: the operator's words"
     },
     {
       "level": 3,
-      "line": 103,
+      "line": 113,
       "number": "3.5",
       "title": "Strategist scope review"
     },
     {
       "level": 3,
-      "line": 107,
+      "line": 117,
       "number": "3.6",
       "title": "One verifier, every surface"
     },
     {
       "level": 2,
-      "line": 119,
+      "line": 127,
       "number": "4",
       "title": "Availability and the Panel suggestion"
     },
     {
       "level": 2,
-      "line": 134,
+      "line": 143,
       "number": "5",
       "title": "The host instruction"
     },
     {
       "level": 2,
-      "line": 142,
+      "line": 151,
       "number": "6",
       "title": "Edge cases"
     },
     {
       "level": 2,
-      "line": 152,
+      "line": 161,
       "number": "7",
       "title": "Risks and limits"
     },
     {
       "level": 2,
-      "line": 159,
+      "line": 168,
       "number": "8",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 174,
+      "line": 182,
       "number": "9",
       "title": "Acceptance Criteria"
     },
     {
       "level": 2,
-      "line": 189,
+      "line": 197,
       "number": "10",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 193,
+      "line": 201,
       "number": null,
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 199,
+      "line": 207,
       "number": "11",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 214,
+      "line": 223,
       "number": null,
-      "title": "Review of 2026-12-11"
+      "title": "Review of 2026-12-11, first read"
     },
     {
       "level": 2,
-      "line": 227,
+      "line": 236,
       "number": null,
       "title": "Review of 2026-12-11, second read"
+    },
+    {
+      "level": 2,
+      "line": 249,
+      "number": null,
+      "title": "Review of 2026-12-11, third read"
+    },
+    {
+      "level": 2,
+      "line": 258,
+      "number": null,
+      "title": "Review of 2026-12-11, strategist read"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "93ed4affdc13830b370d582974f8e83b1dd4fd59469ac7b591530495ff73c1d4"
+    "sha256": "34305c07c5aef28851e42efdd2a2a6e1e70f1559acc70b4c68ebfa0b2ac1180d"
   },
   "source_status_at_hash": {
     "line": {
@@ -163,7 +175,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "93ed4affdc13830b370d582974f8e83b1dd4fd59469ac7b591530495ff73c1d4",
+    "sha256": "34305c07c5aef28851e42efdd2a2a6e1e70f1559acc70b4c68ebfa0b2ac1180d",
     "word": "draft"
   },
   "spec": {
