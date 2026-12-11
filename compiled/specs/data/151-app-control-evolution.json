@@ -136,13 +136,13 @@
     },
     {
       "level": 3,
-      "line": 221,
+      "line": 222,
       "number": "9.5",
       "title": "New criterion"
     },
     {
       "level": 3,
-      "line": 248,
+      "line": 249,
       "number": "9.6",
       "title": "Decisions for the operator"
     }
@@ -150,7 +150,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "a4dfa52ec9e10b586b7ddc92a1390349a7089b9522d52905361d61ff93e2c624"
+    "sha256": "1e504d93425804dfe43ae1b816b3d0c2643627cfbac47e0fca1d00df59ce13eb"
   },
   "source_status_at_hash": {
     "line": {
@@ -163,7 +163,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "a4dfa52ec9e10b586b7ddc92a1390349a7089b9522d52905361d61ff93e2c624",
+    "sha256": "1e504d93425804dfe43ae1b816b3d0c2643627cfbac47e0fca1d00df59ce13eb",
     "word": "approved"
   },
   "spec": {
@@ -178,10 +178,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 754,
+      "end": 1114,
       "end_line": 19,
       "line": 19,
-      "start": 468
+      "start": 828
     },
     "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
   }

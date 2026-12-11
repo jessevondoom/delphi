@@ -4,8 +4,8 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10)"
-reviewed_by: []
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11)"
+reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
 source_mission: 2026-10-23-foundational-design
@@ -137,7 +137,7 @@ Four sub-tabs providing a central interface to `$DELPHI_HOME/workspaces/<name>/c
 
 ## 9. Amendment 151-A1: conformance to the prototype (2026-12-11)
 
-**Status: draft.** Asked for by the operator on 2026-12-11 in a host session, after they found the built app far from this spec's prototype. A draft is a proposal: the parts below marked *proposed* bind only once the operator approves this amendment (OD-2). Fix slices that bring the app to §2 *as already approved* do not wait for it (§9.4). Written by the orchestrator's host session from an `architect` audit and a `strategist` plan (2026-12-11). Reviewed on 2026-12-11 by `strategist` and `red-team` host subagents (one model family, so the review is `homogeneous`); no Council has read it. It adds no method, grant, gate or permission.
+**Status: approved by the operator, 2026-12-11.** Their words, verbatim, answering whether the cross-family read counts: "Counts; approve A1 (Recommended)". Reviewed on 2026-12-11 by a cross-family read (`ask_family`, gemini-4-carbon-medium through agy; the seat was `strategist`, as `ask_family` seats always are, and was asked the `red-team` questions; two passes, the second reading §9 itself) and by `strategist` and `red-team` host subagents of the author's family. The read is accepted by the operator as meeting their review rule for this amendment, with that caveat; it leaves no committed record (`specs/153` slice R1). Asked for by the operator on 2026-12-11 in a host session, after they found the built app far from this spec's prototype. Written by the orchestrator's host session from an `architect` audit and a `strategist` plan. It adds no method, grant, gate or permission. With this approval, the parts marked *proposed* below bind as well.
 
 ### 9.1 Why
 
@@ -215,7 +215,8 @@ Rules for every panel and control:
   - Bundles follow AGENTS.md: the same spec, at most 5 slices and about 1,200 lines, each slice its own commit passing the gates.
   - A fix slice built before OD-2 builds none of the *proposed* parts of §9.2 and says so in its record.
   - S1-S5's records each gain one prose line naming their fix slice; their state does not change.
-- **Fixture data** for missions, history and handoffs is added, so those panels can be compared at all.
+- **Missions, History and Handoffs** are compared against a real daemon in a scratch `--home <tmpdir>` with invented sessions, not against the browser fixture: the fixture keeps holding no private records (`specs/111`). Operator, 2026-12-11, verbatim: "Real scratch daemon (Recommended)".
+- **One unified title bar** needs the window to be draggable from the app's own bar, which needs the `core:window:allow-start-dragging` capability; `specs/138a` AC-5 allows the app only the event capability. Until a `specs/138a` amendment grants exactly that one capability, the system title bar stays (title hidden) above the 52px bar. The operator chose the grant on 2026-12-11.
 - The browser-dev fixture import bug in `app/src/bridge.ts` belongs to spec 111 and is fixed in its own pull request.
 
 ### 9.5 New criterion
@@ -249,7 +250,7 @@ It is necessary, not sufficient. A spec 151 slice is recorded built only when it
 
 | OD | Question | Recommendation | Blocks |
 | :-- | :-- | :-- | :-- |
-| OD-2 | Approve 151-A1: the *proposed* parts of §9.2, §9.3 and AC-11. Spec 151 has `reviewed_by: []`, so approval cites a cross-family `red-team` read or quotes the operator's waiver | Yes, with a cross-family read | §9.2 item 1 (the Work Output move), the *proposed* items, AC-11 |
+| OD-2 (answered: approved 2026-12-11, above) | Approve 151-A1: the *proposed* parts of §9.2, §9.3 and AC-11. Spec 151 has `reviewed_by: []`, so approval cites a cross-family `red-team` read or quotes the operator's waiver | Yes, with a cross-family read | §9.2 item 1 (the Work Output move), the *proposed* items, AC-11 |
 | OD-3 | Badge `Councils` with its live count, as the app does today, or badge only `Decisions`, as the prototype does | Only `Decisions` | none |
 
 **OD-3 answered by the operator, 2026-12-11.** First answer (verbatim: "approve all recommendations"): only `Decisions` carries a count badge, provided a Council verdict waiting on the operator's `Choose & Follow` shows as a Decisions row. Refined the same day (verbatim): "show only live councils in the council badge, and maybe let it fade in/out to show it's a live action not a static count... more of a working indicator. i'm happy if @[architect] wants to think and pose an alternative suggestion". So: `Decisions` keeps the needs-you count badge. `Councils` carries no count badge: while at least one Council is in round 1 or round 2 it shows a 7px `--live` dot that fades slowly between full and 35% opacity (2.4 s, ease-in-out, alternating); with none live it shows nothing, never `0`. Under reduce motion (the bridge's flag, the workspace's `/reduce-motion` or the system setting) the dot is solid and still. The number of live Councils is in the item's accessible name ("2 councils in session") and tooltip, never announced. An escalated Council or a verdict waiting on `Choose & Follow` is a Decisions row, never the dot. The operator chose this form on 2026-12-11 ("Plain fading dot") over a dot with a dim count and a breathing ring on the icon. The fix slice that changes the sidebar badges first confirms a Council verdict waiting on `Choose & Follow` is a Decisions row, or adds it, and says which in its record.
