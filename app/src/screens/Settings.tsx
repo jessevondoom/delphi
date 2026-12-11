@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { PageHead } from '../components/Page.tsx';
 import type { Bridge } from '../bridge.ts';
 import type { Prefs } from '../prefs.ts';
 import { daemonFacts } from '../team.ts';
@@ -60,19 +61,15 @@ export function Settings({ bridge, info, conn, prefs, update }: Props) {
   };
 
   return (
-    <main className="main" style={{ maxWidth: 920 }}>
-      <div className="head-row">
-        <div className="stack" style={{ gap: 4 }}>
-          <h1 className="title">Settings</h1>
-          <div className="sub">Central interface to config.toml · ◆ sections require /ratify</div>
-        </div>
+    <main className="main">
+      <PageHead title="Settings" sub="Central interface to config.toml · ◆ sections require /ratify" right={(
         <div className="pills" role="tablist" aria-label="Settings sections">
           <button type="button" role="tab" aria-selected={tab === 'connectors'} className="pill" aria-pressed={tab === 'connectors'} onClick={() => setTab('connectors')}>Connectors &amp; CLIs</button>
           <button type="button" role="tab" aria-selected={tab === 'routing'} className="pill" aria-pressed={tab === 'routing'} onClick={() => setTab('routing')}>Routing &amp; Quotas</button>
           <button type="button" role="tab" aria-selected={tab === 'workspace'} className="pill" aria-pressed={tab === 'workspace'} onClick={() => setTab('workspace')}>Workspace &amp; Theme</button>
           <button type="button" role="tab" aria-selected={tab === 'toml'} className="pill" aria-pressed={tab === 'toml'} onClick={() => setTab('toml')}>config.toml</button>
         </div>
-      </div>
+      )} />
 
       {tab === 'connectors' && (
         <section className="stack">

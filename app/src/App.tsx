@@ -27,14 +27,14 @@ import { Missions } from './screens/Missions.tsx';
 import { Notes } from './screens/Notes.tsx';
 import { Org } from './screens/Org.tsx';
 import { LiveText, drawGate, type LiveEntry } from './live.ts';
-import { FOOTER_ITEM, NAV_GROUPS } from './components/Chrome.tsx';
-import { sessionStill, stillMotion } from './card.ts';
+import { Chevron, FOOTER_ITEM, NAV_GROUPS, NavButton, PanelIcon } from './components/Chrome.tsx';
+import { sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Work } from './screens/Work.tsx';
 import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
 import { accepts, dotClass, type WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
-import { defaultCouncil, isDecided, phaseNote, tilde, waiting } from './view.ts';
+import { defaultCouncil, isDecided, tilde, waiting } from './view.ts';
 
 const MAX_EVENTS = 4000;
 const REFETCH_MS = 300;
@@ -73,7 +73,6 @@ export function App() {
   const [needs, setNeeds] = useState<Needs | null>(null);
   // When the state was last read: the Work view's elapsed times count to it. Set by a read, never by a clock of its own.
   const [readAt, setReadAt] = useState(() => Date.now());
-  const [councilPick, setCouncilPick] = useState<number | null>(null);
   // Counts the times a menu item was chosen: a screen showing a document goes back to its start when its item is chosen again.
   const [visit, setVisit] = useState(0);
   // A search the encyclopedia handed to the knowledge base (spec 117 §4 item 1): the words, until the screen is left.
@@ -102,6 +101,9 @@ export function App() {
   const [liveShown, setLiveShown] = useState<ReadonlyMap<string, LiveEntry>>(() => new Map());
   const still = useRef(false);
   const [workspaceStill, setWorkspaceStill] = useState(false);
+  // A change of the system's reduce-motion setting draws the window again, so the root's `still` class follows it.
+  const [, setMotionTick] = useState(0);
+  useEffect(() => watchMotion(typeof window !== 'undefined' && window.matchMedia ? (q) => window.matchMedia(q) : undefined, () => setMotionTick((n) => n + 1)), []);
   still.current = stillMotion(info?.reduce_motion || workspaceStill, typeof window !== 'undefined' && window.matchMedia ? (q) => window.matchMedia(q) : undefined);
   const gate = useRef(drawGate(() => setLiveShown(liveText.current.shown()), () => still.current, {
     frame: typeof requestAnimationFrame === 'function' ? (cb) => { requestAnimationFrame(cb); } : undefined,
@@ -242,87 +244,80 @@ export function App() {
     setFetchCard(null);
     update({ screen: key });
   };
-  const fold = (key: string) => update({ folded: { ...prefs.folded, [key]: !prefs.folded[key] } });
-  const council = state && state.councils.length ? Math.min(councilPick ?? defaultCouncil(state), state.councils.length - 1) : 0;
-  const clipped = (t: string) => (t.length > 64 ? t.slice(0, 63) + '…' : t);
-  const sections: { key: string; title: string; rows: { label: string; note?: string; on?: boolean; pick?: () => void }[] }[] = [
-    { key: 'councils', title: 'Councils', rows: (state?.councils ?? []).map((c, i) => ({ label: clipped(c.proposition), note: phaseNote(c), on: prefs.screen === 'council' && i === council, pick: () => { setCouncilPick(i); update({ screen: 'council' }); } })).reverse() },
-  ].filter((s) => s.rows.length > 0);
+  const council = state && state.councils.length ? Math.min(defaultCouncil(state), state.councils.length - 1) : 0;
 
   return (
-    <div className="app">
+    // `still` on the root (every source `stillMotion` reads: the bridge's word, the workspace's `/reduce-motion`, the system's) stops
+    // every transition and animation in the window; the media query alone would miss the first two.
+    <div className={still.current ? 'app still' : 'app'}>
+      {/* Option B 52px bar (specs/151 §2.1, prototype `.topbar`). It sits under the native title bar: overlaying that bar needs a
+          drag region, and the window's capability grants no window command (spec 138a AC-5), so the system bar stays. */}
       <header className="titlebar">
-        <button type="button" className="icon-btn" aria-label="Show or hide the menu" aria-expanded={prefs.menu} onClick={() => update({ menu: !prefs.menu })}>
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M3 5h14M3 10h14M3 15h14" /></svg>
-        </button>
-        <span className="brand">
-          <span className="mark" role="img" aria-label="Delphi">{MARK_ROLES.map((r) => <span key={r} style={{ background: fillOf(info, r, light) }} />)}</span>
-          delphi
-        </span>
-        <span className="spacer" />
-        {/* Spec 138a §2.4 item 3: cards waiting in every running workspace of the home; a workspace not summarized is `not checked`. */}
-        {needsLine(needs) && <span className="needs" role="status">{needsLine(needs)}</span>}
-        {/* Spec 120 §6 item 2: read-only or paired, and the grants held; a key that was not accepted says why. */}
-        <span className="conn" role="status">{said.text}{said.why && <span className="conn-why">{said.why}</span>}</span>
-        {/* Option B top-right workspace switcher + single live indicator (specs/151 §2.1, specs/136 §3.6). */}
-        <span className="where">
-          {info?.workspace && <span className="where-path">{tilde(info.workspace)}</span>}
-          <button type="button" className="where-btn" aria-haspopup="dialog" aria-expanded={switcher} onClick={() => { setChooseError(''); setSwitcher((o) => !o); }}>
-            <span className="where-name"><b>{info?.workspace_name || 'Workspaces'}</b></span>
-            <span className="where-right"><span className={dotClass(conn)} aria-hidden="true" /><span aria-hidden="true">▾</span></span>
+        <div className="titlebar-left">
+          <button type="button" className="icon-btn" title="Toggle sidebar" aria-label="Show or hide the menu" aria-expanded={prefs.menu} onClick={() => update({ menu: !prefs.menu })}>
+            <PanelIcon />
+          </button>
+          <span className="brand">
+            <span className="mark" role="img" aria-label="Delphi">{MARK_ROLES.map((r) => <span key={r} style={{ background: fillOf(info, r, light) }} />)}</span>
+            <span className="wordmark">delphi</span>
+          </span>
+        </div>
+        <div className="titlebar-right">
+          {/* Option B top-right workspace switcher (specs/151 §2.1, specs/136 §3.6), with the cross-workspace total on it. */}
+          <span className="where">
+          <button type="button" className="where-btn" aria-haspopup="dialog" aria-expanded={switcher} title={info?.workspace ? tilde(info.workspace) : undefined} onClick={() => { setChooseError(''); setSwitcher((o) => !o); }}>
+            <span className="where-name">{info?.workspace_name || 'Workspaces'}</span>
+            <span className="where-right">
+              {/* Spec 138a §2.4 item 3: cards waiting in every running workspace of the home; a workspace not summarized is `not checked`, never 0. */}
+              {needsLine(needs) && (
+                <span className="needs" role="status" aria-label={needsLine(needs)} title={needsLine(needs)}>
+                  {needs && needs.cards > 0 && <span className="badge warn" aria-hidden="true">{needs.cards}</span>}
+                  {needs && needs.not_checked > 0 && <span className="badge" aria-hidden="true">? not checked</span>}
+                </span>
+              )}
+              <Chevron />
+            </span>
             <span className="sr-only"> list the workspaces</span>
           </button>
-        </span>
-      </header>
-      {switcher && (
-        <div className="switcher" role="dialog" aria-label="Workspaces" onKeyDown={(e) => { if (e.key === 'Escape') setSwitcher(false); }}>
-          {wsList ? <Workspaces list={wsList} current={chosen.current ?? list?.current ?? null} conn={conn} onChoose={choose} bridge={bridge} /> : <div className="daemon-line" role="status">Reading the workspaces.</div>}
-          {chooseError && <div className="empty" role="alert">{chooseError}</div>}
-          <button type="button" className="btn small" onClick={() => setSwitcher(false)}>Close</button>
+          {switcher && (
+            <div className="switcher" role="dialog" aria-label="Workspaces" onKeyDown={(e) => { if (e.key === 'Escape') setSwitcher(false); }}>
+              {wsList ? <Workspaces list={wsList} current={chosen.current ?? list?.current ?? null} conn={conn} onChoose={choose} bridge={bridge} /> : <div className="daemon-line" role="status">Reading the workspaces.</div>}
+              {chooseError && <div className="empty" role="alert">{chooseError}</div>}
+              <button type="button" className="btn small" onClick={() => setSwitcher(false)}>Close</button>
+            </div>
+          )}
+          </span>
+          {/* Spec 120 §6 item 2: read-only or paired, and the grants held, always shown as text; a key that was not accepted says why. */}
+          <span className="conn" role="status" aria-label={said.why ? `${said.text}: ${said.why}` : said.text}>
+            <span className={`live-${dotClass(conn)}`} aria-hidden="true" />
+            <span className="conn-text">{said.text}</span>
+            {said.why && <span className="conn-why">{said.why}</span>}
+          </span>
         </div>
-      )}
+      </header>
+      {bridge?.kind === 'fixture' && <div className="fixture-banner" role="note">FIXTURE DATA · sample data in a browser, no daemon</div>}
       {/* Spec 138b K3: the one question before a link to a rejected host opens. */}
       <OpenAsk />
       {pairCodeOf(conn) && <PairCode code={pairCodeOf(conn) as string} />}
       {/* Spec 120 §13.2 item 12: the attached daemon's presence file says whether a newer release exists or a restart is due. */}
       {!startShown && attachedDaemon && <UpdateBanner d={attachedDaemon} attached={conn.connected} grants={conn.grants} paired={!!conn.paired} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} />}
       <div className="body">
-        {prefs.menu && (
-          <nav className="menu" aria-label="Sections">
-            <div className="menu-groups">
-              {NAV_GROUPS.map((g) => (
-                <div key={g.id} className="menu-group">
-                  <div className="menu-group-label caps">{g.title}</div>
-                  <div className="menu-items">
-                    {g.items.map((it) => (
-                      <button key={it.key} type="button" className="menu-item" aria-current={prefs.screen === it.key ? 'page' : undefined} onClick={() => openScreen(it.key)}>
-                        <span>{it.label}</span>
-                        {counts[it.key] !== undefined && <span className="menu-badge">{counts[it.key]}</span>}
-                      </button>
-                    ))}
-                  </div>
+        {/* The sidebar stays drawn when hidden so its width can close to 0; it slides only when motion is allowed (the root's `still`). */}
+        <nav className={prefs.menu ? 'menu' : 'menu collapsed'} aria-label="Sections" aria-hidden={prefs.menu ? undefined : true} inert={prefs.menu ? undefined : true}>
+          <div className="menu-groups">
+            {NAV_GROUPS.map((g) => (
+              <div key={g.id} className="menu-group">
+                <div className="menu-group-label">{g.title}</div>
+                <div className="menu-items">
+                  {g.items.map((it) => <NavButton key={it.key} item={it} current={prefs.screen === it.key} count={counts[it.key]} onOpen={() => openScreen(it.key)} />)}
                 </div>
-              ))}
-            </div>
-            {sections.map((s) => (
-              <div key={s.key} className="menu-rows">
-                <button type="button" className="menu-head caps" aria-expanded={!prefs.folded[s.key]} onClick={() => fold(s.key)}>
-                  <span>{s.title}</span><span aria-hidden="true">{prefs.folded[s.key] ? '▸' : '▾'}</span>
-                </button>
-                {!prefs.folded[s.key] && s.rows.map((r) => (r.pick ? (
-                  <button key={r.label} type="button" className={r.on ? 'menu-row on' : 'menu-row'} aria-current={r.on ? 'true' : undefined} onClick={r.pick}><span>{r.label}{r.note && <small>{r.note}</small>}</span></button>
-                ) : (
-                  <div key={r.label} className={r.on ? 'menu-row on' : 'menu-row'}><span>{r.label}{r.note && <small>{r.note}</small>}</span></div>
-                )))}
               </div>
             ))}
-            <div className="menu-footer">
-              <button type="button" className="menu-item" aria-current={prefs.screen === FOOTER_ITEM.key ? 'page' : undefined} onClick={() => openScreen(FOOTER_ITEM.key)}>
-                <span>{FOOTER_ITEM.label}</span>
-              </button>
-            </div>
-          </nav>
-        )}
+          </div>
+          <div className="menu-footer">
+            <NavButton item={FOOTER_ITEM} current={prefs.screen === FOOTER_ITEM.key} onOpen={() => openScreen(FOOTER_ITEM.key)} />
+          </div>
+        </nav>
         {startShown ? (
           <Start list={list} now={Date.now()} conn={conn} onChoose={choose} error={chooseError} />
         ) : !conn.connected && !state ? (

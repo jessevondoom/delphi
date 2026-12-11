@@ -4,6 +4,7 @@
 // chosen mission (`app.mission_open`). Both acts need `control` and the driver seat, send ids and the daemon's hash with the item's nonce,
 // and count only 500 ms after the view last moved. The view says a new session began only when the daemon's `session.started` for it
 // arrives. A mission's id is drawn inert; it goes into the copyable command only when it has the daemon's form, shell-quoted.
+import { PageHead } from '../components/Page.tsx';
 import { useEffect, useState } from 'react';
 import { useArmed } from '../armed.ts';
 import type { Bridge } from '../bridge.ts';
@@ -182,10 +183,7 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened }: { 
   const guard = { 'aria-disabled': !session.armed || busy ? true : undefined, 'data-guard': session.armed ? undefined : 'wait' } as const;
   return (
     <main className="main">
-      <div className="stack" style={{ gap: 6 }}>
-        <h1 className="title">Missions</h1>
-        <div className="sub">Mission notebook, active session continuity, and earlier missions you can reopen.</div>
-      </div>
+      <PageHead title="Missions" sub="Mission notebook, active session continuity, and earlier missions you can reopen." />
       {noList ? <div className="empty">{noList}</div> : listSaid ? <div className="daemon-line" role="status"><Inert s={listSaid} /></div> : !list ? <div className="empty">Reading the missions.</div> : (
         <>
           <section className="card" aria-label="This session">
