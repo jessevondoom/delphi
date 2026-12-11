@@ -4,7 +4,7 @@ title: "138a: The app control plane: answering cards, starting and stopping work
 author: architect
 timestamp: "2026-12-03T00:00:00Z"
 status: approved
-approved_by: operator (2026-12-03)   # "waive the council but run a panel review"; "decisions. 1: confirm both and for 2: merge as-is"
+approved_by: "operator (2026-12-03); amendment 138a-A1 (§12): operator (2026-12-11)"   # "waive the council but run a panel review"; "decisions. 1: confirm both and for 2: merge as-is"; 138a-A1: "138a-A1 is approved as is 153"
 reviewed_by: []   # Panel t_0011 (host Panel of session host-0d4e33d74b032f73, 2026-12-03) read this text; its record is committed as missions/2026-12-03-app-control-plane-138a/councils/001-panel-review-of-spec-138a.md and its changes are applied (section 11). It is a single-family Panel (homogeneous, H-008) and says of itself that it does not count as an independent review, so the lint refuses it here and it is not cited (as specs 139 and 140 do). The operator waived the Council (OD-8: "waive the council but run a panel review").
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -359,7 +359,7 @@ These are seat reviews and are not cited in `reviewed_by`.
 
 ## 12. Amendment 138a-A1: the window may start a drag of itself (2026-12-11)
 
-**Status: draft.** Not approved: this text binds nothing until the operator approves it. Asked for by the operator on 2026-12-11 in a host session; written by an `architect` host subagent of the orchestrator's session. Under the operator's review rule of 2026-12-11 (draft spec 153, PR #1117) it needs a cross-family `red-team` read before approval; one read is recorded in §12.10 and folded in. It adds one framework permission to the `main` window and nothing else: no daemon method, no grant in `app_grants.toml`, no gate.
+**Status: approved** by the operator on 2026-12-11 (verbatim: "138a-A1 is approved as is 153"), after the cross-family read of §12.10; OD-1 and OD-2 as recommended (§12.9). Asked for by the operator on 2026-12-11 in a host session; written by an `architect` host subagent of the orchestrator's session. Under the operator's review rule of 2026-12-11 (draft spec 153, PR #1117) it needed a cross-family `red-team` read before approval; that read is recorded in §12.10 and folded in. It adds one framework permission to the `main` window and nothing else: no daemon method, no grant in `app_grants.toml`, no gate.
 
 ### 12.1 Why
 
@@ -421,6 +421,8 @@ Simpler alternative considered: keeping two bars; rejected above.
 
 - **OD-1: double click to zoom.** Grant `core:window:allow-internal-toggle-maximize` too, so a double click on the bar zooms as a native bar does (it only maximizes or restores `main` if resizable, `plugin.rs:220-232`)? Recommendation: no, as the operator's words say "exactly"; revisit if the missing zoom is noticed.
 - **OD-2: the window's permissions as gate paths.** Add both `app/src-tauri/capabilities/**` and `app/src-tauri/tauri.conf.json` (which holds the content security policy, the windows and any inline capability) to `merge-gates.toml`? Recommendation: yes, in its own gate-changing pull request at a terminal, not in T1.
+
+**OD-1 to OD-2 answered by the operator, 2026-12-11** (verbatim: "138a-A1 is approved as is 153"): as recommended. OD-1: no zoom grant. OD-2: yes, in its own gate-changing pull request at a terminal.
 
 ### 12.10 Review of 2026-12-11
 
