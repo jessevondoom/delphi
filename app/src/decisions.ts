@@ -95,3 +95,9 @@ export function ordered(rows: InboxRow[], deferred: string[]): InboxRow[] {
   const rank = (r: InboxRow) => deferred.indexOf(r.key);
   return [...rows.filter((r) => rank(r) < 0), ...rows.filter((r) => rank(r) >= 0).sort((a, b) => rank(a) - rank(b))];
 }
+
+/** The index of the Council a Decisions row opened, by its task id; `fallback` (the default Council) when none was opened or it is gone. */
+export const councilAt = (state: OState | null, id: string | null, fallback: number): number => {
+  const at = id && state ? state.councils.findIndex((c) => c.task_id === id) : -1;
+  return at >= 0 ? at : fallback;
+};

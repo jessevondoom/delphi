@@ -7,6 +7,8 @@ import { Council } from '../src/screens/Council.tsx';
 import { MissionRows, missionTag } from '../src/screens/Missions.tsx';
 import { NavButton, NAV_GROUPS } from '../src/components/Chrome.tsx';
 import { missionsOf } from '../src/sessions.ts';
+import { councilAt, inboxRows } from '../src/decisions.ts';
+import { defaultCouncil } from '../src/view.ts';
 import type { Info, OState } from '../src/types.ts';
 
 const src = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
@@ -85,7 +87,7 @@ test('specs/151 AC-5 (S3-fix): Councils opens on its front page, live apart from
   assert.ok(html.includes('1 Dissent (Minority Report)'), 'dissent counted from the record\'s unresolved items');
   assert.ok(html.includes('>New Council</button>'));
   // The sidebar always lands on the front page; a Decisions row opens the detail.
-  assert.match(src('App.tsx'), /onOpen=\{\(\) => \{ setCouncilView\('front'\); openScreen\(it\.key\); \}\}/);
+  assert.match(src('App.tsx'), /onOpen=\{\(\) => \{ setCouncilView\('front'\); setCouncilOpened\(null\); openScreen\(it\.key\); \}\}/);
 });
 
 test('specs/151 AC-6 (S3-fix): Missions lists missions first, the notebook opens from the active one', () => {
@@ -102,6 +104,26 @@ test('specs/151 AC-6 (S3-fix): Missions lists missions first, the notebook opens
   // §9.3: no invented intent or guardrails, and the unwired Pin is drawn disabled, labelled.
   assert.ok(view.includes('Not recorded for this mission: no daemon read serves it yet.'));
   assert.match(view, /disabled title="Not live yet">Pin Notebook · Not live yet</);
+});
+
+test('specs/151 §9.6 (S3-fix review P1): Open in Councils opens the escalated Council of its row, not the live default', () => {
+  // A escalated, B live: the default Council is the live one, and the row's own task id must win over it.
+  const two: OState = { ...state, councils: [{ ...state.councils[0]!, task_id: 'A', phase: 'escalated', escalation: 'split', proposition: 'Council A' }, { ...state.councils[1]!, task_id: 'B', proposition: 'Council B' }] };
+  const row = inboxRows({ state: two, cards: [], sources: [], fetches: [], owed: [] }).find((r) => r.kind === 'council')!;
+  assert.equal(row.id, 'A');
+  const fallback = defaultCouncil(two);
+  assert.equal(two.councils[fallback]!.task_id, 'B', 'the default is the live Council B');
+  const at = councilAt(two, row.id, fallback);
+  assert.equal(at, 0);
+  const html = renderToStaticMarkup(createElement(Council, { info, state: two, events: [], light: false, pick: at, view: 'detail' }));
+  assert.ok(html.includes('Council A') && !html.includes('Council B'));
+  // Nothing opened, or a Council since gone: the default.
+  assert.equal(councilAt(two, null, fallback), fallback);
+  assert.equal(councilAt(two, 'gone', fallback), fallback);
+  // The row passes its own id, and the frame resolves the pick from it.
+  assert.match(src('screens/Decisions.tsx'), /onClick=\{\(\) => onOpenCouncil\(row\.id\)\}>Open in Councils</);
+  assert.match(src('App.tsx'), /onOpenCouncil=\{\(id\) => \{ setCouncilOpened\(id\); setCouncilView\('detail'\);/);
+  assert.match(src('App.tsx'), /const council = councilAt\(state, councilOpened,/);
 });
 
 test('specs/151 §9.6 OD-3: Councils shows a fading live dot, no number, solid under reduce motion', () => {

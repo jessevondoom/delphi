@@ -14,6 +14,8 @@ Visual check (`npm --prefix app run check-visual`): Councils opens on its front 
 
 Tests: `app/test/s3_councils_missions.test.tsx` (`specs/151 AC-5`, `AC-6`, §9.6 OD-3: front page by default with live and saved sections and dissent; the detail's round tag and breadcrumbs; the mission list's tags and notebook opener, the notebook's sections and its disabled Pin; the live dot's markup, accessible name, nothing when none is live, and both reduce-motion rules). `inert.test.ts` draws the front page and each detail (`view: 'detail'`).
 
+Review of #1126 (red-team P1), folded in: `Open in Councils` on an escalated Council's Decisions row passes that row's task id; the frame resolves the Council by it (`councilAt` in `app/src/decisions.ts`), so a live default Council never takes its place; the sidebar clears it and lands on the front page.
+
 Real-daemon capture (scratch `--home <tmpdir>`, Councils and Missions): _pending_.
 
 Operator's comparison note: _pending_.

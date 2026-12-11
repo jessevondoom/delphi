@@ -31,7 +31,7 @@ import { Chevron, FOOTER_ITEM, NAV_GROUPS, NavButton, PanelIcon } from './compon
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Composer, Work } from './screens/Work.tsx';
 import { Decisions } from './screens/Decisions.tsx';
-import { inboxCount, inboxRows } from './decisions.ts';
+import { councilAt, inboxCount, inboxRows } from './decisions.ts';
 import { owedRows, type OwedRow } from './owed.ts';
 import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
@@ -80,6 +80,8 @@ export function App() {
   const [owed, setOwed] = useState<OwedRow[] | null>(null);
   // Councils opened from a Decisions row land on that Council's detail rather than the front page.
   const [councilView, setCouncilView] = useState<'front' | 'detail'>('front');
+  // The Council a Decisions row opened (its task id), so `Open in Councils` opens that one, not the default (red-team P1 on #1126).
+  const [councilOpened, setCouncilOpened] = useState<string | null>(null);
   // When the state was last read: the Work view's elapsed times count to it. Set by a read, never by a clock of its own.
   const [readAt, setReadAt] = useState(() => Date.now());
   // Counts the times a menu item was chosen: a screen showing a document goes back to its start when its item is chosen again.
@@ -262,7 +264,7 @@ export function App() {
     setFetchCard(null);
     update({ screen: key });
   };
-  const council = state && state.councils.length ? Math.min(defaultCouncil(state), state.councils.length - 1) : 0;
+  const council = councilAt(state, councilOpened, state && state.councils.length ? Math.min(defaultCouncil(state), state.councils.length - 1) : 0);
   // The card views answer from inside the Decisions list (spec 151 §9.2 item 2): the same views, keyed as before, in its detail.
   const opened: ReactNode = decision ? (
     <DecisionCard key={`${decision}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={decision} mission={state?.mission_id ?? ''} onClose={() => setDecision(null)} />
@@ -341,7 +343,7 @@ export function App() {
               <div key={g.id} className="menu-group">
                 <div className="menu-group-label">{g.title}</div>
                 <div className="menu-items">
-                  {g.items.map((it) => <NavButton key={it.key} item={it} current={prefs.screen === it.key} count={counts[it.key]} live={it.key === 'council' ? live : undefined} onOpen={() => { setCouncilView('front'); openScreen(it.key); }} />)}
+                  {g.items.map((it) => <NavButton key={it.key} item={it} current={prefs.screen === it.key} count={counts[it.key]} live={it.key === 'council' ? live : undefined} onOpen={() => { setCouncilView('front'); setCouncilOpened(null); openScreen(it.key); }} />)}
                 </div>
               </div>
             ))}
@@ -364,7 +366,7 @@ export function App() {
         ) : prefs.screen === 'work' ? (
           <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision }} detail={opened}
             openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)}
-            onClear={() => { setCard(null); setFetchCard(null); setDecision(null); }} onOpenCouncil={() => { setCouncilView('detail'); update({ screen: 'council' }); }}
+            onClear={() => { setCard(null); setFetchCard(null); setDecision(null); }} onOpenCouncil={(id) => { setCouncilOpened(id); setCouncilView('detail'); update({ screen: 'council' }); }}
             bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />
         ) : prefs.screen === 'council' ? (
           <Council key={`${council}:${list?.current ?? ''}:${councilView}`} info={info} state={state} events={events} light={light} pick={council} view={councilView} bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />

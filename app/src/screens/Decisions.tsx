@@ -30,7 +30,7 @@ type Props = {
   opened: Opened; detail: ReactNode;
   openCard?: (id: string) => void; openFetch?: (id: string) => void; openDecision?: (id: string) => void;
   /** A row the frame does not open (an owed item answered elsewhere, a Council) was picked: the frame lets go of its card. */
-  onClear?: () => void; onOpenCouncil?: () => void;
+  onClear?: () => void; onOpenCouncil?: (id: string) => void;
   bridge?: Bridge | null; conn?: Conn; send?: (r: Request) => Promise<Asked>; fixture?: boolean;
 };
 
@@ -149,7 +149,7 @@ export function HereDetail({ row, state, bridge, conn, send, fixture, onOpenCoun
         {c.escalation && <div className="card said">{c.escalation}</div>}
         {c.options.map(([label], i) => <div key={i} className="row"><span className="tag">{i + 1}</span><span>{label}</span></div>)}
         <CouncilFollow key={c.task_id} council={c.task_id} verdict={c.verdict_blake3 ?? ''} options={c.options.length} bridge={bridge} conn={conn} send={send} fixture={fixture} />
-        {onOpenCouncil && <button type="button" className="btn small" onClick={onOpenCouncil}>Open in Councils</button>}
+        {onOpenCouncil && <button type="button" className="btn small" onClick={() => onOpenCouncil(row.id)}>Open in Councils</button>}
       </>
     );
   }
