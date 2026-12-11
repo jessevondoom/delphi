@@ -1,0 +1,170 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 14,
+      "number": null,
+      "title": "Spec 153: A spec is approved only on a cross-family review, enforced in code and told to every host"
+    },
+    {
+      "level": 2,
+      "line": 16,
+      "number": "1",
+      "title": "Scope & Objectives"
+    },
+    {
+      "level": 3,
+      "line": 33,
+      "number": "1.1",
+      "title": "What is true today (cited)"
+    },
+    {
+      "level": 3,
+      "line": 46,
+      "number": "1.2",
+      "title": "Non-Goals"
+    },
+    {
+      "level": 3,
+      "line": 53,
+      "number": "1.3",
+      "title": "Simpler Alternative Considered"
+    },
+    {
+      "level": 2,
+      "line": 57,
+      "number": "2",
+      "title": "Author family"
+    },
+    {
+      "level": 2,
+      "line": 66,
+      "number": "3",
+      "title": "Evidence (machine-checkable)"
+    },
+    {
+      "level": 3,
+      "line": 70,
+      "number": "3.1",
+      "title": "`red-team:<id>`: a cross-family red-team read"
+    },
+    {
+      "level": 3,
+      "line": 86,
+      "number": "3.2",
+      "title": "`council:<id>`: a full Council"
+    },
+    {
+      "level": 3,
+      "line": 90,
+      "number": "3.3",
+      "title": "`panel:<id>` with `review_exception`"
+    },
+    {
+      "level": 3,
+      "line": 104,
+      "number": "3.4",
+      "title": "`waiver`"
+    },
+    {
+      "level": 3,
+      "line": 108,
+      "number": "3.5",
+      "title": "The check"
+    },
+    {
+      "level": 2,
+      "line": 114,
+      "number": "4",
+      "title": "Availability and the Panel suggestion"
+    },
+    {
+      "level": 2,
+      "line": 127,
+      "number": "5",
+      "title": "The host instruction"
+    },
+    {
+      "level": 2,
+      "line": 135,
+      "number": "6",
+      "title": "Edge cases"
+    },
+    {
+      "level": 2,
+      "line": 145,
+      "number": "7",
+      "title": "Risks and limits"
+    },
+    {
+      "level": 2,
+      "line": 152,
+      "number": "8",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 166,
+      "number": "9",
+      "title": "Acceptance Criteria"
+    },
+    {
+      "level": 2,
+      "line": 178,
+      "number": "10",
+      "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 182,
+      "number": null,
+      "title": "Options considered"
+    },
+    {
+      "level": 2,
+      "line": 188,
+      "number": "11",
+      "title": "Decisions for the operator"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
+    "sha256": "90b630c090c8f47a2a0cbfdd0785a380870ebfff3eb76945a4ac414b09122d75"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 186,
+        "end_line": 6,
+        "line": 6,
+        "start": 173
+      },
+      "text": "status: draft"
+    },
+    "sha256": "90b630c090c8f47a2a0cbfdd0785a380870ebfff3eb76945a4ac414b09122d75",
+    "word": "draft"
+  },
+  "spec": {
+    "group": "governance-and-safety",
+    "number": "153",
+    "stem": "153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "153: A spec is approved only on a cross-family review, enforced in code and told to every host"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 618,
+      "end_line": 18,
+      "line": 18,
+      "start": 529
+    },
+    "text": "The operator's words, 2026-12-11, said of approving a spec or a spec amendment, verbatim:"
+  }
+}
