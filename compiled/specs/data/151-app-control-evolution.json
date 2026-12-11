@@ -166,15 +166,33 @@
     },
     {
       "level": 3,
-      "line": 278,
+      "line": 275,
       "number": "10.3",
-      "title": "Follow-up"
+      "title": "Amends §9.5: conformance is recorded apart from `built`"
+    },
+    {
+      "level": 3,
+      "line": 279,
+      "number": "10.4",
+      "title": "Open: a verdict waiting on Choose & Follow"
+    },
+    {
+      "level": 3,
+      "line": 283,
+      "number": "10.5",
+      "title": "Follow-up slice S6-fix"
+    },
+    {
+      "level": 3,
+      "line": 287,
+      "number": "10.6",
+      "title": "Decisions and reviews"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "345ea02ab525da7eab40a0189d565512845a3b34a4eda0a067bd48714474e0e9"
+    "sha256": "df0d4962d1905d9bd1dbd22a4abe43121dd0156c7d6069374fe082e743c0fc79"
   },
   "source_status_at_hash": {
     "line": {
@@ -187,7 +205,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "345ea02ab525da7eab40a0189d565512845a3b34a4eda0a067bd48714474e0e9",
+    "sha256": "df0d4962d1905d9bd1dbd22a4abe43121dd0156c7d6069374fe082e743c0fc79",
     "word": "approved"
   },
   "spec": {

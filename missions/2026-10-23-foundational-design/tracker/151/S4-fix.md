@@ -33,3 +33,5 @@ Review follow-up (red-team and advocate reads of #1125, 2026-12-11):
 Owed before this slice is recorded built under §9.5:
 - **Real-daemon capture** (a scratch `--home <tmpdir>`): _to be added._
 - **The operator's comparison note:** _to be added._
+
+conformance: owed: real-daemon capture, operator comparison note (§9.5; amendment 151-A2 §10.3, draft).
