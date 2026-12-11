@@ -260,7 +260,7 @@ fn usage_of(cmd: &str) -> Option<String> {
 }
 
 /// Flags that take a value, so the word after one is not the command (`delphi --home X doctor`).
-const VALUE_FLAGS: &[&str] = &["--home", "--workspace", "--operator-said", "--max-prs", "--for", "--pause-after-errors", "--idle", "--poll", "--pr", "--needs-human"];
+const VALUE_FLAGS: &[&str] = &["--home", "--workspace", "--operator-said", "--max-prs", "--for", "--pause-after-errors", "--idle", "--poll", "--pr", "--needs-human", "--spec", "--slices", "--read-at", "--verdict", "--seat", "--record"];
 
 /// The first word that is not a flag or a flag's value: the command, wherever the flags put it.
 fn command_index(args: &[String]) -> Option<usize> {

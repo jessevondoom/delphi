@@ -66,6 +66,18 @@ impl Forge for Fake {
     fn close(&self, _n: u64, _c: &str) -> Result<(), ForgeError> {
         panic!("preflight never closes a pull request")
     }
+    fn spec_files(&self, _git_ref: &str) -> Result<Vec<String>, ForgeError> {
+        Ok(Vec::new())
+    }
+    fn pr_comments(&self, _n: u64) -> Result<Vec<String>, ForgeError> {
+        Ok(Vec::new())
+    }
+    fn is_ancestor(&self, _ancestor: &str, _head: &str) -> Result<bool, ForgeError> {
+        Ok(false)
+    }
+    fn pr_file_stats(&self, _n: u64) -> Result<Vec<(String, u64)>, ForgeError> {
+        Ok(Vec::new())
+    }
 }
 
 /// A ready pull request #7: queued, mergeable, green, one slice commit naming an approved spec, a code path.

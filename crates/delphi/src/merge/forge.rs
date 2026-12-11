@@ -99,6 +99,14 @@ pub trait Forge {
     /// Close a pull request with a comment. Only a rollup's merge calls it, for a constituent GitHub did not mark merged although
     /// its approved head is in the base (spec 094 §13.2 step 7, OD-17).
     fn close(&self, n: u64, comment: &str) -> Result<(), ForgeError>;
+    /// Top-level `specs/*.md` files on `git_ref` (spec 094 §22.2).
+    fn spec_files(&self, git_ref: &str) -> Result<Vec<String>, ForgeError>;
+    /// Issue comments on pull request `n` (spec 094 §22.4 item 3).
+    fn pr_comments(&self, n: u64) -> Result<Vec<String>, ForgeError>;
+    /// Whether `ancestor` is an ancestor of `head` (spec 094 §22.4 item 3).
+    fn is_ancestor(&self, ancestor: &str, head: &str) -> Result<bool, ForgeError>;
+    /// `(path, changed_lines)` for each file changed by pull request `n` (spec 094 OQ-38-4).
+    fn pr_file_stats(&self, n: u64) -> Result<Vec<(String, u64)>, ForgeError>;
 }
 
 /// The pull request number at the end of the URL `gh pr create` prints.
@@ -330,6 +338,45 @@ impl Forge for Gh {
 
     fn close(&self, n: u64, comment: &str) -> Result<(), ForgeError> {
         self.run("close a pull request", &["pr", "close", &n.to_string(), "--comment", comment], &[]).map(|_| ())
+    }
+
+    fn spec_files(&self, git_ref: &str) -> Result<Vec<String>, ForgeError> {
+        if !url_safe(git_ref) {
+            return Err(ForgeError::Failed { what: "list specs".into(), detail: format!("`{git_ref}` has characters that are not allowed in a ref here") });
+        }
+        let url = format!("repos/{{owner}}/{{repo}}/contents/specs?ref={git_ref}");
+        let out = self.run("list specs", &["api", &url, "--jq", ".[] | select(.type == \"file\") | .path"], &[])?;
+        Ok(out.lines().map(str::trim).filter(|l| l.ends_with(".md")).map(String::from).collect())
+    }
+
+    fn pr_comments(&self, n: u64) -> Result<Vec<String>, ForgeError> {
+        let v = self.json("read pull request comments", &["pr", "view", &n.to_string(), "--json", "comments"], &[])?;
+        Ok(v["comments"].as_array().into_iter().flatten().map(|c| s(c, "body")).collect())
+    }
+
+    fn is_ancestor(&self, ancestor: &str, head: &str) -> Result<bool, ForgeError> {
+        if ancestor == head {
+            return Ok(true);
+        }
+        let path = compare_path(ancestor, head)?;
+        match self.run("check commit ancestry", &["api", &path, "--jq", ".status"], &[]) {
+            Ok(status) => Ok(matches!(status.trim(), "ahead" | "identical")),
+            Err(ForgeError::Failed { detail, .. }) if detail.contains("404") || detail.contains("Not Found") => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn pr_file_stats(&self, n: u64) -> Result<Vec<(String, u64)>, ForgeError> {
+        let path = format!("repos/{{owner}}/{{repo}}/pulls/{n}/files");
+        let out = self.run("read pull request diff stats", &["api", &path, "--paginate", "--jq", ".[] | [.filename, (.changes | tostring)] | @tsv"], &[])?;
+        let mut stats = Vec::new();
+        for line in out.lines().map(str::trim).filter(|l| !l.is_empty()) {
+            if let Some((file, ch)) = line.split_once('\t') {
+                let changes = ch.trim().parse::<u64>().unwrap_or(0);
+                stats.push((file.to_string(), changes));
+            }
+        }
+        Ok(stats)
     }
 }
 

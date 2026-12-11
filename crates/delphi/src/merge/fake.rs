@@ -51,6 +51,10 @@ pub struct State {
     pub run_heads: BTreeMap<u64, String>,
     /// How many times a run's head was read.
     pub run_head_reads: usize,
+    /// `(ancestor, head)` pairs where `ancestor` is an ancestor of `head` (spec 094 §22.4 item 3).
+    pub ancestors: std::collections::BTreeSet<(String, String)>,
+    /// Per-file line counts for OQ-38-4 (`pr -> vec[(path, changes)]`).
+    pub file_changes: BTreeMap<u64, Vec<(String, u64)>>,
 }
 
 #[derive(Default)]
@@ -233,5 +237,33 @@ impl Forge for FakeForge {
             p.state = "CLOSED".into();
         }
         Ok(())
+    }
+    fn spec_files(&self, git_ref: &str) -> Result<Vec<String>, ForgeError> {
+        let s = self.st.borrow();
+        let mut out: Vec<String> = s
+            .files
+            .keys()
+            .filter(|(r, p)| r == git_ref && p.starts_with("specs/") && p.ends_with(".md") && !p["specs/".len()..].contains('/'))
+            .map(|(_, p)| p.clone())
+            .collect();
+        out.sort();
+        out.dedup();
+        Ok(out)
+    }
+    fn pr_comments(&self, n: u64) -> Result<Vec<String>, ForgeError> {
+        Ok(self.st.borrow().comments.iter().filter(|(pr, _)| *pr == n).map(|(_, b)| b.clone()).collect())
+    }
+    fn is_ancestor(&self, ancestor: &str, head: &str) -> Result<bool, ForgeError> {
+        Ok(ancestor == head || self.st.borrow().ancestors.contains(&(ancestor.to_string(), head.to_string())))
+    }
+    fn pr_file_stats(&self, n: u64) -> Result<Vec<(String, u64)>, ForgeError> {
+        let s = self.st.borrow();
+        if let Some(stats) = s.file_changes.get(&n) {
+            return Ok(stats.clone());
+        }
+        if let Some(p) = s.prs.get(&n) {
+            return Ok(vec![("src/lib.rs".into(), p.additions + p.deletions)]);
+        }
+        Ok(Vec::new())
     }
 }
