@@ -195,3 +195,5 @@ Unit tests in `lint.rs` per AC-1 to AC-5 and AC-9 with fixture records; an engin
 | OD-4 | `spec-review` a failure at once, or a warning for one release like `specs/124` OD-4? | A failure at once: the operator said "hard", and only approvals above 153 are judged. |
 | OD-5 | Which Council counts as "full": the §3.2 thresholds (3 seats, 2 answering, 2 families)? | Yes as written. |
 | OD-6 | Must the `red-team` reader differ from the author's family only, or also from the asking session's? | Both (§2), since `author_family` is self-declared. |
+
+**OD-1 to OD-6 answered by the operator, 2026-12-11** (verbatim: "Accept all six (Recommended)"): each as recommended above. The spec stays a draft until it has its own review under §3 and the operator approves it.
