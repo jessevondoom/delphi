@@ -55,12 +55,18 @@
       "line": 58,
       "number": "6",
       "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 65,
+      "number": null,
+      "title": "Options considered"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/152-app-host-connect-controls.md",
-    "sha256": "66db3a37a7fa5227c04c15b6c9e409ccf0f935fe38b62a3009832fbd70316943"
+    "sha256": "ed148c2f2b1738a99317cc7cfce12ee59a60e5655f156ffa00d83df18914afb7"
   },
   "source_status_at_hash": {
     "line": {
@@ -73,7 +79,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "66db3a37a7fa5227c04c15b6c9e409ccf0f935fe38b62a3009832fbd70316943",
+    "sha256": "ed148c2f2b1738a99317cc7cfce12ee59a60e5655f156ffa00d83df18914afb7",
     "word": "approved"
   },
   "spec": {

@@ -327,3 +327,80 @@ OD-1 and OD-5 were answered by the operator on 2026-11-06, and OD-6 was added by
 ### 12.5 What is not verified
 
 Whether a given host's model prints the header in this format is the host's choice (§5.5); the skill asks for it and nothing checks it. The app shows no agent header today, so it has nothing to change; when it does, it follows §12.2.
+
+## 13. Amendment 087-A2: the coordinating voice, said where every host connects (2026-12-10)
+
+**Status: approved.** Approved by the operator on 2026-12-10, in the host session that drafted it, in their words: "approve and merge 1110, merge 1109". They answered neither open decision, so OD-1 and OD-2 take the recommendations of §13.5: no reminder on every prompt, and the `orchestrator` as the default coordinating role. Spec 087 stays approved, with its original `approved_by`. Asked for by the operator on 2026-12-10 in a host session. They asked for the rule below to move out of a host's private memory and into Delphi, "wherever it's most likely to be enforced across all CLIs". The rule is the operator's own, given on 2026-12-05 in host sessions (§13.1). Written by the orchestrator's host session on 2026-12-10; no Council has read it. It changes guidance text and the session-start hook's text only. No authority, gate or permission changes.
+
+### 13.1 Why
+
+**The operator's rule, 2026-12-05.** It was given in three host messages. Quotes are verbatim except that theme display names are replaced by role IDs in brackets, because repository text carries role IDs only.
+
+1. The session coordinating for the operator speaks as the `orchestrator`.
+2. A message passed between threads carries a `messenger` header naming the sending thread.
+3. A correction: "don't preceed [messenger] messenges with [orchestrator]'s name — reserve her for messages that are not relayed from another thread please".
+
+The format of the line is 087-A1 (§12.2).
+
+**What exists today.**
+- §12.2 item 5 puts the header rule in `AGENTS.md` and in the `delphi` host skill.
+- The relay rule (`specs/001` §6E.6, `host_guidance::RELAY_RULE`) is in every host's instruction section.
+- The `cross-session-coordination` skill has the messenger's carries-from line for outgoing messages (`specs/135` §17).
+
+**Four gaps.**
+1. **Hosts without the skill or hooks never see the header rule.** The MCP `initialize` instructions (`mcp_host.rs` `INSTRUCTIONS`) are the one text every MCP host receives at connect: Codex, and any host without Delphi's skill or hooks. They say to print a Delphi answer's `display` line, but not that a coordinating agent speaks under its own header.
+2. **No default role.** Nothing says which role's header a coordinating session uses when no role is named. In practice it is the `orchestrator` (the `@delphi` route, `specs/107`). Hosts either choose freely or print no header: 087-A1 records a session that showed none.
+3. **Relays read as the coordinator's words.** Nothing says a relay carries no coordinator header. A host that prints its own header and then the relay line makes the relayed message read as its own.
+4. **The rule fades in long sessions.** A skill is read once, if it is fetched at all, and over a long session the header is the first thing dropped. The session-start hooks (Claude Code, Copilot, agy) reach the model at every session start, including after a context compaction. They can also give the actual line, resolved from the active theme, so the host model need not build it.
+
+### 13.2 The rule
+
+1. **Default voice.** A host session coordinating work for the operator speaks as the `orchestrator`. The exception is when the operator, a mention (§12.2 item 5, `specs/107`) or the session's own run (a `delphi:<role>` worker, an adopted pack) names another role. Each of the session's own replies opens with that role's display line, in the §12.2 format.
+2. **A relay carries no coordinator header.** A message from an agent the session does not directly control opens with the messenger's relay line (`specs/001` §6E.6) and nothing above it. When the session adds words of its own after a relay, they come after the relayed message, under the session's own header.
+3. **Unchanged.**
+   - The outgoing carries-from line (`cross-session-coordination`).
+   - Reporting one's own subagents in one's own voice (§12.2 item 5).
+   - The line's words (§5.3) and format (§12.2).
+
+### 13.3 Where it is said (widest reach first)
+
+1. **The MCP `initialize` instructions** (`INSTRUCTIONS`). Every MCP host receives them at connect, before any tool call, with or without the plugin, the skill or the hooks. They carry `HEADER_RULE` (item 3).
+2. **The session-start hook** (`host_hooks::brief`, for `claude-code`, `copilot` and `agy`). The start context gains one line naming the header to use. The daemon resolves that line from the active theme and `[mcp] badge_style`: `Your header as the coordinating agent: <orchestrator's display line>`, followed by `HEADER_RULE`.
+   - The name comes from the theme at run time. Code holds the role ID only, so changing the theme changes the line.
+   - A folder held from Delphi (`specs/058` §23.2) gets nothing new.
+3. **One shared sentence, `host_guidance::HEADER_RULE`.** The `delphi` host skill (`SKILL_MD`, which replaces its current header bullet with it), every host's generated instruction section and the `CLAUDE.md` template say it word for word. A test holds them to it, as it does for `RELAY_RULE`.
+4. **Repository text.** `AGENTS.md` ("Speak under your role's header") and the `delphi-attribution` skill ("Whose voice") gain §13.2 items 1 and 2.
+
+### 13.4 Options considered
+
+- **A. Repository text only** (`AGENTS.md`, the skills). This is today's state. A host without the plugin never sees it, and long sessions drift.
+- **B. `initialize` instructions, the session-start hook and one shared constant (chosen).** It reaches every MCP host, and the three hook hosts get the resolved line at every start. It needs no model call and costs about 80 tokens per session.
+- **C. B plus the prompt hook on every operator turn.** This is the strongest reminder. It costs tokens on every turn and adds text the operator did not type to each one. It is left to the operator (OD-1).
+- **D. Delphi rewrites what a host prints.** Not possible: a host owns its output (§5.5).
+
+### 13.5 Decisions for the operator
+
+- **OD-1: a reminder on every prompt?** The recommendation is no for now. Revisit if hosts still drop the header after 087-A2 ships.
+- **OD-2: `orchestrator` as the default coordinating role** (§13.2 item 1). The recommendation is yes: it is the role of the `@delphi` route.
+
+### 13.6 Acceptance criteria (each with its test, spec 133)
+
+1. `INSTRUCTIONS` contains `HEADER_RULE` (`delphi-engine` `mcp_host` tests).
+2. `SKILL_MD`, every host's instruction section and `claude_md_template()` contain `HEADER_RULE` word for word (`host_guidance` tests).
+3. The session-start output for `claude-code`, `copilot` and `agy` carries the orchestrator's display line under the active theme.
+   - With another theme active, the line changes.
+   - A held folder gets nothing new (`host_hooks` tests).
+   - No theme name appears in engine source (the repo lint).
+4. `delphi-attribution` passes `delphi check skill`, and the catalog and ecosystem files are regenerated (`cargo test -p delphi --test docs`).
+
+### 13.7 Slice
+
+| Slice | Content | Hours |
+| :-- | :-- | --: |
+| S8 | 087-A2: `HEADER_RULE` in `host_guidance.rs`, in `INSTRUCTIONS`, `SKILL_MD`, the host sections and the `CLAUDE.md` template; the resolved line in the session-start brief; `AGENTS.md` and `delphi-attribution`; tests; regenerated files | 3 |
+
+### 13.8 What is not verified
+
+- **Whether a host's model obeys.** That is the host's choice (§5.5).
+- **Whether `initialize` instructions reach the model at all.** MCP clients differ here. Claude Code passes them; Codex and Copilot are not verified.
+- **Whether the rule lasts a long session better than before.** That is expected, not measured.

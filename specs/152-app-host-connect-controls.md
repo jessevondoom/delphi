@@ -61,3 +61,9 @@ Expose `delphi connect <host>` (`claude-code`, `agy`, `copilot`, `codex`, `gemin
 | :-- | :-- |
 | AC-1, AC-2 | Rust unit tests in `connect_cmd` / `service` tagged `specs/152 AC-1..AC-2` |
 | AC-3 | `app/test/` component test + `npm --prefix app run check` |
+
+## Options considered
+
+1. **Conventional (chosen): Daemon `app.connect_*` RPCs with `--dry-run` plan hash binding.** `app.connect_status` and `app.connect_plan` (`read` grant) inspect host status and compute a `--dry-run` plan + confirmation phrase; `app.connect_run` (`control` grant) executes only when `plan_blake3` and the typed `phrase` match the freshly computed plan. Tested via `delphi-core::app_keys`, `delphi-engine::app_connect`, `delphi::app_grants`, and `app/test/s5_team_settings.test.tsx`.
+2. **Remove constraint (skip `plan_blake3` and phrase binding):** Allow `app.connect_run` to run `connect` or `disconnect` directly without a prior `--dry-run` plan hash or typed confirmation. Rejected because mutating host CLI configuration without showing and binding the exact target paths weakens operator review. Tested by asserting `app.connect_run` refuses a missing or stale `plan_blake3` or wrong phrase.
+3. **Named method (spawn `delphi connect` directly from the Tauri bridge):** Bypass the daemon socket and spawn `delphi connect` from `app/src-tauri`. Rejected because the app bridge must stay behind `delphi_core::app_keys` grants and `spawn_sites.toml` boundaries. Tested via `spawn_sites` and `app/src-tauri` allowlist tests (`every_method_the_app_can_send_is_on_the_daemons_narrator_allowlist`).

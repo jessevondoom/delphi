@@ -211,12 +211,66 @@
       "line": 327,
       "number": "12.5",
       "title": "What is not verified"
+    },
+    {
+      "level": 2,
+      "line": 331,
+      "number": "13",
+      "title": "Amendment 087-A2: the coordinating voice, said where every host connects (2026-12-10)"
+    },
+    {
+      "level": 3,
+      "line": 335,
+      "number": "13.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 356,
+      "number": "13.2",
+      "title": "The rule"
+    },
+    {
+      "level": 3,
+      "line": 365,
+      "number": "13.3",
+      "title": "Where it is said (widest reach first)"
+    },
+    {
+      "level": 3,
+      "line": 374,
+      "number": "13.4",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 381,
+      "number": "13.5",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 386,
+      "number": "13.6",
+      "title": "Acceptance criteria (each with its test, spec 133)"
+    },
+    {
+      "level": 3,
+      "line": 396,
+      "number": "13.7",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 402,
+      "number": "13.8",
+      "title": "What is not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/087-agent-identity-badges-and-name-pool.md",
-    "sha256": "08d0482cf6dd7e487c0f8cfa025d5f1593f6477a6d066cd661da37651c70191a"
+    "sha256": "66910523dd88b6726ac35436910e86795e841ad218aa39f6ffbd6669110f1295"
   },
   "source_status_at_hash": {
     "line": {
@@ -229,7 +283,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-06 (answers to OD-1 and OD-5 given; OD-2 to OD-4 take the recommendations, §10)"
     },
-    "sha256": "08d0482cf6dd7e487c0f8cfa025d5f1593f6477a6d066cd661da37651c70191a",
+    "sha256": "66910523dd88b6726ac35436910e86795e841ad218aa39f6ffbd6669110f1295",
     "word": "approved"
   },
   "spec": {
