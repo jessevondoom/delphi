@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { PageHead } from '../components/Page.tsx';
 import { Agent } from '../Badge.tsx';
 import { Rich } from '../Rich.tsx';
 import { colorOf, fillOf } from '../avatar.ts';
@@ -171,7 +172,7 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
   if (!state || !c) {
     return (
       <main className="main">
-        <h1 className="title">Councils</h1>
+        <PageHead title="Councils" />
         <div className="empty">No council has been held in this mission. When agents convene one, its seats, its deliberation and its verdict appear here.</div>
         <CouncilStart conn={conn} send={send} fixture={fixture} />
       </main>
@@ -187,17 +188,13 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
     }).reverse();
     return (
       <main className="main">
-        <div className="head-row">
-          <div className="stack" style={{ gap: 6 }}>
-            <h1 className="title">Councils</h1>
-            <div className="sub">{state.councils.length} {state.councils.length === 1 ? 'council' : 'councils'} in this mission</div>
-          </div>
+        <PageHead title="Councils" sub={`${state.councils.length} ${state.councils.length === 1 ? 'council' : 'councils'} in this mission`} right={(
           <div className="pills" role="group" aria-label="Filter councils">
             <button type="button" className="pill" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All ({state.councils.length})</button>
             <button type="button" className="pill" aria-pressed={filter === 'live'} onClick={() => setFilter('live')}>Active</button>
             <button type="button" className="pill" aria-pressed={filter === 'decided'} onClick={() => setFilter('decided')}>Decided</button>
           </div>
-        </div>
+        )} />
         <div className="search-wrap">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
           <input className="search-input" type="search" placeholder="Search council questions or verdicts…" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -233,12 +230,12 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
 
   return (
     <main className="main">
-      <div className="row">
-        <button type="button" className="btn small" onClick={() => setViewMode('front')}>Councils</button>
-        <span className="muted">›</span>
-        <span className="sub">council · {c.seats.length} seats{c.homogeneous ? ' · one model family' : ''}</span>
-        {!decided && <span className="chip warn push">EPHEMERAL LIVE VIEW</span>}
-      </div>
+      <PageHead title="Councils" sub={`council · ${c.seats.length} seats${c.homogeneous ? ' · one model family' : ''}`} right={(
+        <>
+          {!decided && <span className="tag amber">EPHEMERAL LIVE VIEW</span>}
+          <button type="button" className="btn small" onClick={() => setViewMode('front')}>All councils</button>
+        </>
+      )} />
       <div className="stack" style={{ gap: 8 }}>
         <h1 className="question">{c.proposition}</h1>
       </div>

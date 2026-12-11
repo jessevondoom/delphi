@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { PageHead } from '../components/Page.tsx';
 import { DocView } from '../DocView.tsx';
 import { Ask, CopyCommand, Problem, useRead } from '../EncyParts.tsx';
 import { BlockedNotice, RejectedMark } from '../BlockedMark.tsx';
@@ -135,12 +136,9 @@ function Home({ go, topics, marksSaid, problem, loaded, research, marks, mark, s
   const since = lastHere(marks);
 
   return (
-    <main className="main" style={{ alignItems: 'center', paddingTop: 40 }}>
-      <div className="stack" style={{ width: '100%', maxWidth: 920, gap: 28 }}>
-        <div className="stack" style={{ gap: 8 }}>
-          <h1 className="title" style={{ fontSize: 28 }}>Research</h1>
-          <p style={{ fontSize: 15, color: 'var(--text2)' }}>Personal Wikipedia for this workspace — topics, agent lessons, and org bundle records, each one click from its source.</p>
-        </div>
+    <main className="main">
+      <PageHead title="Research" sub="Personal Wikipedia for this workspace — topics, agent lessons, and org bundle records, each one click from its source." />
+      <div className="stack" style={{ width: '100%', maxWidth: 920, gap: 28, margin: '0 auto' }}>
         <form className="stack" style={{ gap: 6 }} role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) searchKb(q.trim()); }}>
           <label htmlFor="encq" className="muted" style={{ fontSize: 12 }}>Find a topic by its title, its key terms or its open questions</label>
           <div className="row">

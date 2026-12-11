@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { PageHead } from '../components/Page.tsx';
 import { Agent, Mascot } from '../Badge.tsx';
 import { DocView } from '../DocView.tsx';
 import { spec } from '../avatar.ts';
@@ -67,10 +68,7 @@ export function TeamBody({ info, light, agents, skills: skillList, problem, filt
   });
   return (
     <main className="main">
-      <div className="stack" style={{ gap: 6 }}>
-        <h1 className="title">Agents &amp; Skills</h1>
-        <div style={{ fontSize: 13, color: 'var(--text2)' }}>All roles, local customizations, org bundles, and skills. Teaching prompts route through the orchestrator in <code>delphi chat</code>.</div>
-      </div>
+      <PageHead title="Agents & Skills" sub={<>All roles, local customizations, org bundles, and skills. Teaching prompts route through the orchestrator in <code>delphi chat</code>.</>} />
       {problem && <div className="empty">{problem}</div>}
 
       <section className="stack">

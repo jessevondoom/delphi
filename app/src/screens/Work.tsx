@@ -5,6 +5,7 @@
 // turn the operator typed, the seat's claim on the operator's act ("Take over" the only one with `take`) and its release.
 // Spec 138b P7 (row 3, AC-4): a running task's reply as it is written appears under its row, from the live text the frame keeps
 // (`live.ts`); this view only draws what it is given, as one text node, and keeps no clock: the frame decides when it is drawn again.
+import { PageHead } from '../components/Page.tsx';
 import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
@@ -201,16 +202,11 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
     send({ what: 'task.cancel', arg: { all: true } }).then(() => { setSaid('Stopped every running task.'); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
 
-  if (!state) return <main className="main"><h1 className="title">Decisions</h1><div className="empty">Waiting for the daemon's state.</div></main>;
+  if (!state) return <main className="main"><PageHead title="Decisions" /><div className="empty">Waiting for the daemon's state.</div></main>;
   return (
     <main className="main">
-      <div className="head-row">
-        <div className="stack" style={{ gap: 6 }}>
-          <h1 className="title">Decisions</h1>
-          <div className="sub">{state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} · {running} running · {rows.length} {rows.length === 1 ? 'task' : 'tasks'}</div>
-        </div>
-        {may && ask && !confirming && <button type="button" className="btn" onClick={() => setConfirming(true)}>Stop all</button>}
-      </div>
+      <PageHead title="Decisions" sub={`${state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} · ${running} running · ${rows.length} ${rows.length === 1 ? 'task' : 'tasks'}`}
+        right={may && ask && !confirming ? <button type="button" className="btn" onClick={() => setConfirming(true)}>Stop all</button> : undefined} />
       {may && ask && confirming && (
         <div className="card gold row" role="group" aria-label="Stop all">
           <button type="button" className="btn" onClick={stopAll}>{ask}</button>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { PageHead } from '../components/Page.tsx';
 import { Agent, hasMascot } from '../Badge.tsx';
 import { DocView } from '../DocView.tsx';
 import { KindIcon } from '../KindIcon.tsx';
@@ -87,19 +88,15 @@ export function Output({ bridge, info, state, light }: Props) {
 
   return (
     <main className="main">
-      <div className="head-row" style={{ alignItems: 'flex-start' }}>
-        <div className="stack" style={{ gap: 6 }}>
-          <h1 className="title">Work Output</h1>
-          <div style={{ fontSize: 13, color: 'var(--text2)' }}>
-            {rows === null && !problem ? 'Asking the knowledge base what the team has written.' : problem || `What the team has made: ${all.length} ${all.length === 1 ? 'item' : 'items'}, newest first.`}
-            {rows?.length === LISTED && ` Only the ${LISTED} most recently changed documents are listed.`}
-          </div>
-        </div>
+      <PageHead title="Work Output" sub={<>
+        {rows === null && !problem ? 'Asking the knowledge base what the team has written.' : problem || `What the team has made: ${all.length} ${all.length === 1 ? 'item' : 'items'}, newest first.`}
+        {rows?.length === LISTED && ` Only the ${LISTED} most recently changed documents are listed.`}
+      </>} right={(
         <div className="pills" role="group" aria-label="View">
           <button type="button" className="pill" aria-pressed={view === 'list'} onClick={() => setView('list')}><KindIcon icon="list" size={16} />List</button>
           <button type="button" className="pill" aria-pressed={view === 'grid'} onClick={() => setView('grid')}><KindIcon icon="grid" size={16} />Grid</button>
         </div>
-      </div>
+      )} />
 
       {groups.length > 1 && (
         <div className="pills" role="group" aria-label="What to show">

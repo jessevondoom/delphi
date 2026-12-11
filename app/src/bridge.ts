@@ -278,8 +278,22 @@ function fixtureMode(): 'none' | 'one' | 'several' {
   return typeof location !== 'undefined' ? 'several' : 'one';
 }
 
+/**
+ * `?state=zero|offline|readonly|many|long` (a browser only) draws the sample in one of the states the visual check compares (spec 151):
+ * no card waiting, no daemon, connected read-only, 50 cards, or a card with a 120-character summary. Absent, the sample as it is.
+ */
+function fixtureVariant(sim: Fixture): 'offline' | 'readonly' | null {
+  const named = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('state') : null;
+  const first = Object.values(sim.state.approvals ?? {})[0];
+  if (named === 'zero') sim.state = { ...sim.state, approvals: {} };
+  if (named === 'many' && first) sim.state = { ...sim.state, approvals: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`ap_${i + 1}`, { ...first, summary: `${first.summary} (${i + 1})` }])) };
+  if (named === 'long' && first) sim.state = { ...sim.state, approvals: { ap_1: { ...first, summary: `run cargo test --workspace --locked and then ${'check every crate again '.repeat(4)}`.slice(0, 120) } } };
+  return named === 'offline' || named === 'readonly' ? named : null;
+}
+
 export async function fixtureBridge(): Promise<Bridge> {
   const sim = await fixtureData();
+  const variant = fixtureVariant(sim);
   const mode = fixtureMode();
   const all = fixtureDaemons();
   const listed = mode === 'none' ? [] : mode === 'one' ? [all[0]!] : all;
@@ -376,7 +390,7 @@ export async function fixtureBridge(): Promise<Bridge> {
       // A browser has no bridge to say the window came to the front: its own focus event does.
       const focus = () => l.focus?.();
       globalThis.addEventListener?.('focus', focus);
-      l.conn(held ? { connected: false, detail: 'Choose a daemon to show' } : mode === 'none' ? { connected: false, detail: 'No daemon is running' } : { connected: true, detail: 'sample data, no daemon' });
+      l.conn(held ? { connected: false, detail: 'Choose a daemon to show' } : mode === 'none' || variant === 'offline' ? { connected: false, detail: 'No daemon is running' } : { connected: true, detail: variant === 'readonly' ? 'sample data, no daemon, read-only' : 'sample data, no daemon' });
       return () => { listeners.delete(l); globalThis.removeEventListener?.('focus', focus); };
     },
   };
