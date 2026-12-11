@@ -25,7 +25,7 @@ test('specs/151 AC-9: TeamBody renders Agents & Skills, layer pills, and recesse
   assert.ok(html.includes('search-input'), 'expected recessed search-input');
 });
 
-test('specs/151 AC-10: Settings renders 4-tab config.toml interface', () => {
+test('specs/151 AC-10 & specs/152 AC-3: Settings renders 4-tab config.toml interface', () => {
   const html = renderToStaticMarkup(
     createElement(Settings, { bridge: null, info: null, conn: { connected: false, detail: 'offline' }, prefs: DEFAULTS, update: () => {} }),
   );

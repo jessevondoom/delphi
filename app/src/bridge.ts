@@ -117,6 +117,10 @@ export interface Bridge {
    * nonce; each needs `control` and the driver seat. Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
    */
   workAct(arg: WorkAct): Promise<unknown>;
+  /** Spec 152: read-only host connect `--status`, `--dry-run` plan, and `control`-gated execution. */
+  connectStatus?(host?: string): Promise<unknown>;
+  connectPlan?(host: string, action: 'connect' | 'update' | 'remove'): Promise<{ host: string; action: string; command: string; plan: string; plan_blake3: string; phrase: string }>;
+  connectRun?(arg: { host: string; action: string; plan_blake3: string; phrase: string }): Promise<{ ok: boolean; tty_required?: boolean; command: string; output: string }>;
   /** Spec 138b P7: `org.view` (`read`; 026 §7.1): the added bundles, their goals and perspectives, and the open items. A read of a paired
    * key, escaped as every read is; the Org view draws it as text and offers no change (changes stay with `delphi bundle`). */
   org(): Promise<unknown>;

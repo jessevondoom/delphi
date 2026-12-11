@@ -409,6 +409,7 @@ impl EngineService {
             "app.handoff_resume" => &["handoff_id", "payload_blake3"],
             "app.session_new" => &["payload_blake3"],
             "app.mission_open" => &["mission_id", "payload_blake3"],
+            "app.connect_run" => &["host", "action", "plan_blake3", "phrase"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -495,6 +496,13 @@ impl EngineService {
                     "app.session_new" => (json!({}), self.session_new_for_app(params, by).await),
                     _ => (json!({"mission_id": short("mission_id", 64)}), self.mission_open_for_app(params).await),
                 }
+            }
+            "app.connect_run" => {
+                if obj.values().any(|v| !v.is_string()) {
+                    return bad("every parameter is a string");
+                }
+                let short = |k: &str, n: usize| params[k].as_str().map(|s| s.chars().take(n).collect::<String>());
+                (json!({"host": short("host", 24), "action": short("action", 16)}), self.connect_run_for_app(params).await)
             }
             _ => bad("no such method"),
         }

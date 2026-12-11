@@ -120,6 +120,10 @@ pub enum Method {
     /// `specs/138b` §2.2 P7: `org.view` (026 §7.1), the added bundles, their goals and perspectives and the open items, a row of the
     /// daemon's `read` grant that is not a narrator method (`delphi_core::app_keys::ORG_READS`). Paired-only; it writes nothing.
     OrgView,
+    /// `specs/152` AC-1 / AC-2: read-only host connect status and `--dry-run` plans (`read`), and executing a verified plan (`control`).
+    ConnectStatus,
+    ConnectPlan,
+    ConnectRun,
 }
 
 impl Method {
@@ -130,7 +134,7 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 10] = [
+    pub const CONTROLS: [Method; 11] = [
         Method::TaskCancel,
         Method::DaemonStop,
         Method::TaskSubmit,
@@ -141,6 +145,7 @@ impl Method {
         Method::HandoffResume,
         Method::SessionNew,
         Method::MissionOpen,
+        Method::ConnectRun,
     ];
     /// The `answer` grant's methods (spec 138a §2.2, spec 138b P2; `delphi_core::app_keys::ANSWER_METHODS`).
     pub const ANSWERS: [Method; 3] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer];
@@ -168,13 +173,13 @@ impl Method {
     /// The source reads the app makes (spec 138b K1, K1b and K3), of the daemon's `SOURCE_READS`: paired-only, as the encyclopedia's are.
     pub const SOURCE_READS: [Method; 3] = [Method::SourcesCards, Method::SourcesClaims, Method::SourcesBlocked];
     /// `specs/138b` §2.2 P1 item 1: the `read` grant's owed list (`delphi_core::app_keys::OWED_READS`).
-    /// P3 adds the host handoffs waiting and the missions, lists with no body.
-    pub const OWED: [Method; 3] = [Method::OwedList, Method::HandoffList, Method::MissionsList];
+    /// P3 adds the host handoffs waiting and the missions, lists with no body; `specs/152` adds host connect status and `--dry-run` plans.
+    pub const OWED: [Method; 5] = [Method::OwedList, Method::HandoffList, Method::MissionsList, Method::ConnectStatus, Method::ConnectPlan];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
     pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
-    pub const ALL: [Method; 56] = [
+    pub const ALL: [Method; 59] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -231,6 +236,9 @@ impl Method {
         Method::SessionNew,
         Method::MissionOpen,
         Method::OrgView,
+        Method::ConnectStatus,
+        Method::ConnectPlan,
+        Method::ConnectRun,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -320,6 +328,9 @@ impl Method {
             Method::SessionNew => "app.session_new",
             Method::MissionOpen => "app.mission_open",
             Method::OrgView => "org.view",
+            Method::ConnectStatus => "app.connect_status",
+            Method::ConnectPlan => "app.connect_plan",
+            Method::ConnectRun => "app.connect_run",
         }
     }
 }
