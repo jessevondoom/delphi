@@ -103,12 +103,54 @@
       "line": 131,
       "number": "8",
       "title": "Decisions for the Operator"
+    },
+    {
+      "level": 2,
+      "line": 138,
+      "number": "9",
+      "title": "Amendment 151-A1: conformance to the prototype (2026-12-11)"
+    },
+    {
+      "level": 3,
+      "line": 142,
+      "number": "9.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 153,
+      "number": "9.2",
+      "title": "Resolutions of text against prototype"
+    },
+    {
+      "level": 3,
+      "line": 180,
+      "number": "9.3",
+      "title": "Panels and controls the daemon cannot serve yet"
+    },
+    {
+      "level": 3,
+      "line": 210,
+      "number": "9.4",
+      "title": "Fix slices and errata"
+    },
+    {
+      "level": 3,
+      "line": 222,
+      "number": "9.5",
+      "title": "New criterion"
+    },
+    {
+      "level": 3,
+      "line": 249,
+      "number": "9.6",
+      "title": "Decisions for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "7004e79c726bb1342d4b87332e65ebeb3de1067bd2927e8622a781f4570df5c3"
+    "sha256": "1e504d93425804dfe43ae1b816b3d0c2643627cfbac47e0fca1d00df59ce13eb"
   },
   "source_status_at_hash": {
     "line": {
@@ -121,7 +163,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "7004e79c726bb1342d4b87332e65ebeb3de1067bd2927e8622a781f4570df5c3",
+    "sha256": "1e504d93425804dfe43ae1b816b3d0c2643627cfbac47e0fca1d00df59ce13eb",
     "word": "approved"
   },
   "spec": {
@@ -136,10 +178,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 754,
+      "end": 1114,
       "end_line": 19,
       "line": 19,
-      "start": 468
+      "start": 828
     },
     "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
   }
