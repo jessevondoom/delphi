@@ -158,21 +158,23 @@ S1-S5 were recorded built on 2026-12-10, but no slice record shows the manual vi
 - Unwired panels: "Show, marked 'not live'".
 - This amendment: "Yes, draft 151-A1".
 
-That covers item 1, the parts of item 2 named in the rail answer, and §9.3. **Proposed by this amendment**, binding only through OD-2: the composer and Stop placement in item 2, item 3 and item 4.
+That covers item 1, the parts of item 2 named in the rail answer, and §9.3. The answers were given in the orchestrator's host session and copied here by that session; nothing machine-checks that they are the operator's (the gap `specs/153` addresses), so the operator's approval of this amendment is also their confirmation of these quotes. **Proposed by this amendment**, binding only through OD-2: the composer and Stop placement in item 2, item 3 and item 4.
 
 1. **Work Output sits under ARCHIVE**, as in the prototype and the locked dark mockup. §2.1 item 2 reads: **KNOWLEDGE:** `Research`, `Missions`; **ARCHIVE:** `Work Output`, `History`, `Handoffs`. AC-1 follows.
 2. **Chat has no right rail.**
    - The roster's live status moves to `Agents & Skills`; where `observe.state` gives no per-role state, that screen says so.
    - Every card kind that `waiting(state)`, `state.approvals`, the fetch list and the source-card list can hold has a row in Decisions, with `Open the card` and an answer control in the detail.
-   - The `Decisions` badge counts every waiting card of every one of those kinds. A count the daemon cannot give is shown as `?`, never `0`.
+   - The `Decisions` badge counts every waiting card of every one of those kinds. A count the daemon cannot give is shown as `?`, never `0`. `Decisions` is the only count badge in the sidebar; `Councils` shows only the live indicator of §9.6 (OD-3).
+   - While the sidebar is collapsed, the sidebar toggle in the title row carries the same `Decisions` count, so a waiting card is never out of sight.
+   - In the Decisions list, a "N new: show" holder names how many of the new cards are Red ("2 new, 1 Red: show"). A Red card's row and detail show when it expires. `Defer` only moves a card down the operator's own list; it never extends the daemon's expiry, and a card that times out is denied (GOVERNANCE.md §5.4).
    - A waiting entry in the Chat stream keeps its inline `Open the card`.
    - The steady-list rules of `specs/138b` AC-18 apply unchanged to the Decisions list: cards never move under the pointer, new ones wait behind "N new: show", and an answered one stays marked.
    - Parity (`specs/146`): row 44 stays closed by the roster in Agents & Skills and `usage.get`, and row 18 by Decisions and the inline `Open the card`.
    - The rail is removed only after an app test shows a waiting card of each kind opened from Decisions, and one opened from its stream entry.
    - *Proposed:* the composer and a running-tasks strip with Stop (`specs/138a` §2.3, §2.5) sit in Chat under the stream. The Work view of 138a §2.4 item 1 keeps every field and stays one click from the strip, and Stop all keeps its confirmation (138a OD-7). This is layout only.
 3. *Proposed:* **the sidebar holds only the four groups and Settings.** The per-Council list under the groups is removed; the Councils front page lists them (§2.2 item 3).
-4. *Proposed:* **the titlebar keeps its required words, restyled.**
-   - The connection words stay in the title row as dim text beside the live dot (`paired · <grants>` / `read-only` / `not attached`), with the grants also in `aria-label`, as `specs/120` §6 item 2 requires. The prototype's lack of a slot does not override another approved spec.
+4. **The titlebar keeps its required words.** Keeping them is required by specs 120 and 138a, not proposed; only their restyling is *proposed*.
+   - The connection words stay in the title row as small text beside the live dot, at the same contrast as body text and never truncated (the grants wrap or shorten to their names, never to an ellipsis) (`paired · <grants>` / `read-only` / `not attached`), with the grants also in `aria-label`, as `specs/120` §6 item 2 requires. The prototype's lack of a slot does not override another approved spec.
    - The cross-workspace waiting total (`specs/138a` §2.4 item 3) becomes a badge on the workspace switcher, which is in the title row. It keeps the `not checked` state (never `0`).
 
 ### 9.3 Panels and controls the daemon cannot serve yet
@@ -184,10 +186,10 @@ The operator's answer is to draw the prototype's layout and say in place where n
 | `live` | A daemon read serves it. |
 | `not wired` | No daemon read exists; the item is named in §7. |
 | `unavailable` | The read failed, or the daemon is older than the app. |
-| `reference` | Static text, never styled as data, never carrying a count or a status chip. |
+| `reference` | Static text about Delphi itself (what a setting means, what a host can do), never styled as data, never carrying a count or a status chip, and never standing in for the operator's own data: a panel about the operator's missions, sessions, config or quotas is `live`, `not wired` or `unavailable`, never `reference`. |
 
 Rules for every panel and control:
-- **Numbers and chips come only from a daemon read.** The fixture supplies data only in a browser or dev build, under a persistent `FIXTURE DATA` banner; a release build never shows it.
+- **Numbers, chips and rows come only from a daemon read.** The fixture supplies data only in a browser or dev build, under a persistent `FIXTURE DATA` banner. The Tauri app never selects the fixture bridge, and an app test asserts that path.
 - **A control with no daemon method is drawn disabled with `Not live yet`**, never as an enabled button that does nothing. That covers Teach Lesson, `+ Expand this section` routing, `Approve Direction`, Bookmark, scratchpad sync, the routing and theme controls, `Run delphi doctor`, `Propose Ratified Changes` and `Resume in Chat`, where no method exists for them.
 - **Fix slices add no app method, no grant (`crates/delphi/tests/app_grants.toml`) and no daemon read.** A missing read or write is built under its own spec (149, 138a and the others).
 - **Removing the fixed `config.toml` text and labelling the fixed capability table as reference do not wait for approval:** §2.5 item 4 already requires a live-synced preview. Settings still only narrows; ratification stays at `/ratify` or the terminal (§3).
@@ -228,6 +230,8 @@ It checks this structure:
 - Councils opens on its front page
 - Chat has no right rail, and operator bubbles sit on the right
 - inputs use the recessed tokens
+- the connection words are present in the title row in the read-only and paired states, and the `FIXTURE DATA` banner is present
+- with the sidebar collapsed, the waiting count is visible in the title row
 - in each fixture state, every waiting card is reachable from Decisions
 
 It runs these fixture states: zero cards, one card of each kind, 50 cards, a 120-character summary, disconnected, and read-only.
@@ -248,4 +252,4 @@ It is necessary, not sufficient. A spec 151 slice is recorded built only when it
 | OD-2 | Approve 151-A1: the *proposed* parts of §9.2, §9.3 and AC-11. Spec 151 has `reviewed_by: []`, so approval cites a cross-family `red-team` read or quotes the operator's waiver | Yes, with a cross-family read | §9.2 item 1 (the Work Output move), the *proposed* items, AC-11 |
 | OD-3 | Badge `Councils` with its live count, as the app does today, or badge only `Decisions`, as the prototype does | Only `Decisions` | none |
 
-**OD-3 answered by the operator, 2026-12-11.** First answer (verbatim: "approve all recommendations"): only `Decisions` carries a count badge, provided a Council verdict waiting on the operator's `Choose & Follow` shows as a Decisions row. Refined the same day (verbatim): "show only live councils in the council badge, and maybe let it fade in/out to show it's a live action not a static count... more of a working indicator. i'm happy if @daedalus wants to think and pose an alternative suggestion". So: `Decisions` keeps the needs-you count; `Councils` shows a working indicator only while a Council is live, absent otherwise, calm fade that is still under reduce motion; its exact form follows the `architect`'s proposal, which the operator confirms. The fix slice that changes the sidebar badges first confirms a Council verdict waiting on `Choose & Follow` is a Decisions row, or adds it, and says which in its record.
+**OD-3 answered by the operator, 2026-12-11.** First answer (verbatim: "approve all recommendations"): only `Decisions` carries a count badge, provided a Council verdict waiting on the operator's `Choose & Follow` shows as a Decisions row. Refined the same day (verbatim): "show only live councils in the council badge, and maybe let it fade in/out to show it's a live action not a static count... more of a working indicator. i'm happy if @[architect] wants to think and pose an alternative suggestion". So: `Decisions` keeps the needs-you count badge. `Councils` carries no count badge: while at least one Council is in round 1 or round 2 it shows a 7px `--live` dot that fades slowly between full and 35% opacity (2.4 s, ease-in-out, alternating); with none live it shows nothing, never `0`. Under reduce motion (the bridge's flag, the workspace's `/reduce-motion` or the system setting) the dot is solid and still. The number of live Councils is in the item's accessible name ("2 councils in session") and tooltip, never announced. An escalated Council or a verdict waiting on `Choose & Follow` is a Decisions row, never the dot. The operator chose this form on 2026-12-11 ("Plain fading dot") over a dot with a dim count and a breathing ring on the icon. The fix slice that changes the sidebar badges first confirms a Council verdict waiting on `Choose & Follow` is a Decisions row, or adds it, and says which in its record.

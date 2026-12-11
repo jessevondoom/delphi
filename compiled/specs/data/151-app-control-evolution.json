@@ -124,25 +124,25 @@
     },
     {
       "level": 3,
-      "line": 178,
+      "line": 180,
       "number": "9.3",
       "title": "Panels and controls the daemon cannot serve yet"
     },
     {
       "level": 3,
-      "line": 208,
+      "line": 210,
       "number": "9.4",
       "title": "Fix slices and errata"
     },
     {
       "level": 3,
-      "line": 219,
+      "line": 221,
       "number": "9.5",
       "title": "New criterion"
     },
     {
       "level": 3,
-      "line": 244,
+      "line": 248,
       "number": "9.6",
       "title": "Decisions for the operator"
     }
@@ -150,7 +150,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "18581404f89eca90c47fecc3bf7aa1129f231034b8a897b9dd74d2c9b8e0923d"
+    "sha256": "a4dfa52ec9e10b586b7ddc92a1390349a7089b9522d52905361d61ff93e2c624"
   },
   "source_status_at_hash": {
     "line": {
@@ -163,7 +163,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "18581404f89eca90c47fecc3bf7aa1129f231034b8a897b9dd74d2c9b8e0923d",
+    "sha256": "a4dfa52ec9e10b586b7ddc92a1390349a7089b9522d52905361d61ff93e2c624",
     "word": "approved"
   },
   "spec": {
