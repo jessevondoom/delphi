@@ -24,6 +24,7 @@ pub mod refresh;
 pub mod rollup;
 pub mod rollup_pr;
 pub mod show_diff;
+pub mod slice_ledger;
 pub mod slices;
 pub mod wait;
 
@@ -255,15 +256,20 @@ pub fn merge_one_by_slice(ctx: &mut Ctx, n: u64, home: &std::path::Path) -> Outc
             }
         }
     };
-    let out = decide_one_by_slice(ctx, n);
+    let out = decide_one_by_slice(ctx, n, home);
     note(ctx, &out);
     lane_release(ctx, out.word());
     out
 }
 
-fn decide_one_by_slice(ctx: &mut Ctx, n: u64) -> Outcome {
+fn decide_one_by_slice(ctx: &mut Ctx, n: u64, home: &std::path::Path) -> Outcome {
     let Some(raw_quote) = ctx.quote.as_deref() else {
         return Outcome::Declined { pr: n, why: "`--by-slice` requires `--operator-said` with the operator's slice quote".into() };
+    };
+    let sq_ledger = slice_ledger::SliceQuoteLedger::at(home);
+    let entries = match sq_ledger.load() {
+        Ok(e) => e,
+        Err(why) => return Outcome::Refused { pr: n, reasons: vec![why], head: String::new() },
     };
     let v = match verdict(ctx, n) {
         Ok(v) => v,
@@ -277,7 +283,7 @@ fn decide_one_by_slice(ctx: &mut Ctx, n: u64) -> Outcome {
         Err(e) => return Outcome::Failed { pr: n, detail: e.to_string(), head: v.pr.head_sha },
     };
     let mut spec_text = String::new();
-    let quote = match slices::parse_slice_quote(raw_quote, &spec_files, |path| {
+    let mut quote = match slices::parse_slice_quote(raw_quote, &spec_files, |path| {
         let text = ctx.forge.file_at(&v.pr.base_ref, path).map_err(|e| e.to_string())?.ok_or_else(|| format!("`{path}` was not found on `{}`", v.pr.base_ref))?;
         spec_text = text.clone();
         Ok(text)
@@ -285,10 +291,62 @@ fn decide_one_by_slice(ctx: &mut Ctx, n: u64) -> Outcome {
         Ok(q) => q,
         Err(why) => return Outcome::Declined { pr: n, why },
     };
-    let mut reasons = wait::reasons(&v);
-    if let Err(mut bind_reasons) = slices::verify_pr_for_slice_quote(ctx.forge, &v, &quote, &spec_text) {
-        reasons.append(&mut bind_reasons);
+
+    let qid = slice_ledger::quote_id(&quote.spec_path, &quote.quote);
+    let now = (ctx.now)();
+    let now_secs = delphi_core::time::parse_rfc3339(&now).unwrap_or(0);
+    let existing = entries.iter().find(|e| e.id == qid);
+    if let Some(entry) = existing {
+        if delphi_core::time::parse_rfc3339(&entry.expires).is_some_and(|exp| now_secs >= exp) {
+            return Outcome::Refused {
+                pr: n,
+                reasons: vec![format!(
+                    "slice quote `{qid}` expired at {} (merged: {}); ask the operator for new words",
+                    entry.expires,
+                    entry.summary_prs()
+                )],
+                head: v.pr.head_sha,
+            };
+        }
+        if entry.merges.len() >= entry.cap {
+            return Outcome::Refused {
+                pr: n,
+                reasons: vec![format!(
+                    "slice quote `{qid}` reached its cap of {} pull requests (merged: {}); ask the operator for new words",
+                    entry.cap,
+                    entry.summary_prs()
+                )],
+                head: v.pr.head_sha,
+            };
+        }
+        // Use the frozen slice list and union with frozen red-team requirements (§22.2, §22.4 item 3, §22.5).
+        quote.slices = entry.slices.clone();
+        for rt in &entry.red_team_slices {
+            quote.red_team_slices.insert(rt.clone());
+        }
     }
+
+    let mut reasons = wait::reasons(&v);
+    let carried = match slices::verify_pr_for_slice_quote(ctx.forge, &v, &quote, &spec_text) {
+        Ok(c) => {
+            if let Some(entry) = existing {
+                let merged_set = entry.merged_slices();
+                for s in &c {
+                    if merged_set.contains(&s.to_ascii_lowercase()) {
+                        reasons.push(format!(
+                            "slice `{s}` has already merged under slice quote `{qid}` (merged: {}); ask the operator for new words",
+                            entry.summary_prs()
+                        ));
+                    }
+                }
+            }
+            c
+        }
+        Err(mut bind_reasons) => {
+            reasons.append(&mut bind_reasons);
+            Vec::new()
+        }
+    };
     if !reasons.is_empty() {
         return Outcome::Refused { pr: n, reasons, head: v.pr.head_sha };
     }
@@ -303,9 +361,43 @@ fn decide_one_by_slice(ctx: &mut Ctx, n: u64) -> Outcome {
     if ctx.dry_run {
         return Outcome::DryRun { pr: n, head: v.pr.head_sha, gate_changing: false };
     }
-    let att = Attestation::ChatQuote(quote.quote);
-    let rec = v.record(att, ctx.session.clone(), (ctx.now)());
-    finish(ctx, &v, rec)
+    let count = existing.map_or(1, |e| e.merges.len() + 1);
+    let cap = existing.map_or(slice_ledger::DEFAULT_SLICE_QUOTE_MAX_PRS, |e| e.cap);
+    let att = Attestation::ChatQuoteSlice {
+        quote: quote.quote.clone(),
+        quote_id: qid.clone(),
+        slices: carried.clone(),
+        count,
+        cap,
+    };
+    let rec = v.record(att, ctx.session.clone(), now.clone());
+    let out = finish(ctx, &v, rec);
+    if let Outcome::Merged { ref head, .. } = out {
+        if existing.is_none() {
+            let expires = slice_ledger::add_hours_rfc3339(&now, slice_ledger::DEFAULT_SLICE_QUOTE_HOURS).unwrap_or_else(|_| now.clone());
+            let _ = sq_ledger.append(&slice_ledger::LedgerEvent::Open {
+                id: qid.clone(),
+                quote: quote.quote,
+                spec: quote.spec_path,
+                spec_blob: record::blake3_hex(&spec_text),
+                main_sha: v.pr.base_sha.clone(),
+                slices: quote.slices,
+                red_team_slices: quote.red_team_slices.into_iter().collect(),
+                first_used: now.clone(),
+                expires,
+                cap,
+            });
+        }
+        let _ = sq_ledger.append(&slice_ledger::LedgerEvent::Merge {
+            id: qid,
+            pr: n,
+            head_sha: head.clone(),
+            slices: carried,
+            time: now,
+            ledger_line: ctx.ledger.line_count(),
+        });
+    }
+    out
 }
 
 /// Keep the books on an outcome (spec 094 §3.6). A dry run changes nothing, so it logs nothing.
@@ -574,6 +666,7 @@ enum Sub {
     Cleanup(Vec<u64>),
     RepairBase,
     MarkRead(u64),
+    Quotes,
 }
 
 #[derive(Debug, PartialEq)]
@@ -713,9 +806,10 @@ fn parse(args: &[String]) -> Result<Parsed, String> {
     }
     let sub = match (words.first().copied(), all, auto) {
         (_, true, true) => return Err("--all and --auto are different modes; pick one".into()),
-        (Some(w), false, false) if matches!(w, "queue" | "status" | "log" | "fix" | "refresh" | "cleanup" | "repair-base" | "mark-read") => match w {
+        (Some(w), false, false) if matches!(w, "queue" | "status" | "log" | "fix" | "refresh" | "cleanup" | "repair-base" | "mark-read" | "quotes") => match w {
             "queue" => Sub::Queue(words.get(1).and_then(|n| pr_number(n)).ok_or("usage: delphi merge queue <PR>")?),
             "status" => Sub::Status,
+            "quotes" => Sub::Quotes,
             "repair-base" if words.len() == 1 => Sub::RepairBase,
             "repair-base" => return Err("usage: delphi merge repair-base [--base <branch>] [--dry-run] [--operator-said \"<words>\"]".into()),
             "log" => Sub::Log,
@@ -807,6 +901,8 @@ pub fn cli(args: &[String]) -> i32 {
                 bisect::status_lines(&forge, &Ledger::at(&home)).iter().for_each(|l| println!("{l}"));
                 // The batches of the latest `--auto --batch` session (S22).
                 auto_batch::status_lines(&Ledger::at(&home)).iter().for_each(|l| println!("{l}"));
+                // Open slice quotes (spec 094 §22.6).
+                slice_ledger::status_lines(&home, &delphi_core::time::now_rfc3339()).iter().for_each(|l| println!("{l}"));
                 // The check of the base (§11.3.4): the base of the oldest queued pull request, or `main`.
                 let base_ref = forge.queued(QUEUE_LABEL).ok().and_then(|q| q.first().copied()).map(|n| base_of(&forge, n)).unwrap_or_else(|| "main".into());
                 match std::env::current_dir() {
@@ -824,6 +920,19 @@ pub fn cli(args: &[String]) -> i32 {
         Sub::Fix(n) => fix_cmd(&p, &forge, n),
         Sub::Refresh(n) => refresh_cmd(&p, &forge, n),
         Sub::RepairBase => repair_cmd(&p, &forge),
+        Sub::Quotes => {
+            let home = crate::home::delphi_home(p.home.as_deref());
+            match slice_ledger::quotes_report(Some(&forge), &home, p.open, p.json, &delphi_core::time::now_rfc3339()) {
+                Ok(out) => {
+                    println!("{out}");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("delphi merge quotes: {e}");
+                    1
+                }
+            }
+        }
         Sub::MarkRead(n) => {
             let (Some(sp), Some(sl), Some(ra), Some(vd), Some(st), Some(rc)) = (&p.spec, &p.slices, &p.read_at, &p.verdict, &p.seat, &p.record) else {
                 eprintln!("delphi merge mark-read: requires --spec, --slices, --read-at, --verdict, --seat, and --record");

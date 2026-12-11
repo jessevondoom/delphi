@@ -137,6 +137,15 @@ You approve a merge in one of two ways, and the record says which.
 
 - `tty`: you run the command in a terminal and type the PR number back.
 - `chat-quote`: an agent runs the command because your turn in the session said to, passing your words verbatim with `--operator-said "<words>"`. **This is self-attested.** The agent that runs the command also reports what you said, so the ledger and the PR comment label it `chat-quote` with the quote. It makes the act visible; it does not prove you said it.
+- `chat-quote-slice`: an agent runs `delphi merge <PR> --operator-said "<words>" --by-slice` under an approved slice quote (`specs/094` §22). **Self-attested**, recorded in `ledger.jsonl`, `slice-quotes.jsonl`, and the PR comment with the quote id, slices carried, and `n of cap`.
+
+### Merging by slice (`--by-slice`)
+
+When you approve a spec's slices in chat (e.g. `"merge 138b H2 through P1 when ready"`, `"merge 138b H2, H3"`, or `"merge spec 098 A1-S2 and A1-S3"`), an agent can merge one pull request at a time with `--by-slice`:
+
+- **Binding:** the pull request must carry per-slice tracker files (`missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md`) only for slices in the frozen quote, every commit `Implements-Spec:` trailer must name that spec (the PR body is not read), the spec must be approved on `origin/main`, and the change must stay within `<= 5` slices and `<= 1,200` hand-written changed lines.
+- **Refusals:** gate paths (terminal only), any edit under `specs/` or `compiled/specs/` (ask for the PR number), red/pending/missing CI, a `red-team read` slice without a `delphi-red-team-read:` comment (`delphi merge mark-read`) and tracker record, an existing `slice.lock`, or an expired/capped/already-merged quote.
+- **Bounds & digest:** defaults are `24` hours and `6` pull requests per quote, each slice once, stored in `$DELPHI_HOME/merge/slice-quotes.jsonl` (`0600`, fail-closed). Inspect with `delphi merge quotes [--open] [--json]` and `delphi merge status`.
 
 The record (`{pr, head_sha, base_sha, paths_hash, spec_blob, checks, attestation, quote, session, time}`) goes to `$DELPHI_HOME/merge/ledger.jsonl` and to a PR comment. The merge is `gh pr merge <PR> --merge --match-head-commit <head_sha>`, so GitHub refuses it if the branch moved after the record. A new head commit needs a new record.
 

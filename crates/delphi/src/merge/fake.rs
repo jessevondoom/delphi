@@ -55,6 +55,8 @@ pub struct State {
     pub ancestors: std::collections::BTreeSet<(String, String)>,
     /// Per-file line counts for OQ-38-4 (`pr -> vec[(path, changes)]`).
     pub file_changes: BTreeMap<u64, Vec<(String, u64)>>,
+    /// Diff size between two commits (`(base, head) -> lines`, spec 094 §22.6).
+    pub compare_changes: BTreeMap<(String, String), u64>,
 }
 
 #[derive(Default)]
@@ -265,5 +267,8 @@ impl Forge for FakeForge {
             return Ok(vec![("src/lib.rs".into(), p.additions + p.deletions)]);
         }
         Ok(Vec::new())
+    }
+    fn compare_diff_lines(&self, base: &str, head: &str) -> Result<u64, ForgeError> {
+        Ok(self.st.borrow().compare_changes.get(&(base.to_string(), head.to_string())).copied().unwrap_or(0))
     }
 }

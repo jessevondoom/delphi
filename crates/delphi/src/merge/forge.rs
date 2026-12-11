@@ -107,6 +107,8 @@ pub trait Forge {
     fn is_ancestor(&self, ancestor: &str, head: &str) -> Result<bool, ForgeError>;
     /// `(path, changed_lines)` for each file changed by pull request `n` (spec 094 OQ-38-4).
     fn pr_file_stats(&self, n: u64) -> Result<Vec<(String, u64)>, ForgeError>;
+    /// Total changed lines between `base` and `head` (spec 094 §22.6).
+    fn compare_diff_lines(&self, base: &str, head: &str) -> Result<u64, ForgeError>;
 }
 
 /// The pull request number at the end of the URL `gh pr create` prints.
@@ -377,6 +379,15 @@ impl Forge for Gh {
             }
         }
         Ok(stats)
+    }
+
+    fn compare_diff_lines(&self, base: &str, head: &str) -> Result<u64, ForgeError> {
+        if base == head {
+            return Ok(0);
+        }
+        let path = compare_path(base, head)?;
+        let out = self.run("compare diff size", &["api", &path, "--jq", "[.files[]?.changes // 0] | add // 0"], &[])?;
+        Ok(out.trim().parse::<u64>().unwrap_or(0))
     }
 }
 

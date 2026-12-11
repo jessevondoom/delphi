@@ -19,6 +19,14 @@ pub enum Attestation {
     /// An agent ran the command because the operator's turn said to, passing the operator's words. **Self-attested by the
     /// caller**, and recorded as such wherever it appears.
     ChatQuote(String),
+    /// An agent ran `--by-slice` under an operator slice quote (spec 094 §22.6). **Self-attested by the caller**.
+    ChatQuoteSlice {
+        quote: String,
+        quote_id: String,
+        slices: Vec<String>,
+        count: usize,
+        cap: usize,
+    },
 }
 
 impl Attestation {
@@ -26,12 +34,13 @@ impl Attestation {
         match self {
             Attestation::Tty => "tty",
             Attestation::ChatQuote(_) => "chat-quote",
+            Attestation::ChatQuoteSlice { .. } => "chat-quote-slice",
         }
     }
     pub fn quote(&self) -> Option<&str> {
         match self {
             Attestation::Tty => None,
-            Attestation::ChatQuote(q) => Some(q),
+            Attestation::ChatQuote(q) | Attestation::ChatQuoteSlice { quote: q, .. } => Some(q),
         }
     }
 }
@@ -101,8 +110,12 @@ impl Record {
             "checks": self.checks.iter().map(|(n, b)| json!({"name": n, "bucket": b})).collect::<Vec<_>>(),
             "gate_changing": self.gate_changing,
             "attestation": self.attestation.label(),
-            "self_attested": matches!(self.attestation, Attestation::ChatQuote(_)),
+            "self_attested": matches!(self.attestation, Attestation::ChatQuote(_) | Attestation::ChatQuoteSlice { .. }),
             "quote": self.attestation.quote(),
+            "quote_id": match &self.attestation {
+                Attestation::ChatQuoteSlice { quote_id, .. } => Some(quote_id.as_str()),
+                _ => None,
+            },
             "session": self.session,
         })
     }
@@ -112,6 +125,12 @@ impl Record {
         let how = match &self.attestation {
             Attestation::Tty => "the operator typed the PR number at a terminal (`tty`)".to_string(),
             Attestation::ChatQuote(q) => format!("an agent ran the command on the operator's instruction, quoted verbatim: \"{}\" (`chat-quote`, **self-attested by the caller**)", q.replace('"', "'")),
+            Attestation::ChatQuoteSlice { quote, quote_id, slices, count, cap } => format!(
+                "an agent ran the command on the operator's slice quote, quoted verbatim: \"{}\" (`chat-quote-slice`, quote `{quote_id}`, slices `{}`, {count} of {cap} on #{}, **self-attested by the caller**)",
+                quote.replace('"', "'"),
+                slices.join(", "),
+                self.pr
+            ),
         };
         format!(
             "Merged by `delphi merge` (spec 094).\n\n- head commit: `{}`\n- base: `{}` at `{}`\n- changed paths: {} (hash `{}`)\n- approval: {}\n{}",
@@ -207,6 +226,9 @@ impl Ledger {
     #[allow(dead_code)]
     pub fn read(&self) -> Vec<Value> {
         fs::read_to_string(&self.path).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+    }
+    pub fn line_count(&self) -> usize {
+        fs::read_to_string(&self.path).map(|s| s.lines().count()).unwrap_or(0)
     }
 }
 

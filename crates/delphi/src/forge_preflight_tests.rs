@@ -78,6 +78,9 @@ impl Forge for Fake {
     fn pr_file_stats(&self, _n: u64) -> Result<Vec<(String, u64)>, ForgeError> {
         Ok(Vec::new())
     }
+    fn compare_diff_lines(&self, _base: &str, _head: &str) -> Result<u64, ForgeError> {
+        Ok(0)
+    }
 }
 
 /// A ready pull request #7: queued, mergeable, green, one slice commit naming an approved spec, a code path.
