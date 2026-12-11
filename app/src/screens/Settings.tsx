@@ -8,21 +8,27 @@ import { tilde } from '../view.ts';
 type Props = { bridge: Bridge | null; info: Info | null; conn: Conn; prefs: Prefs; update: (patch: Partial<Prefs>) => void };
 type Tab = 'connectors' | 'routing' | 'workspace' | 'toml';
 const THEMES: { key: Prefs['theme']; label: string }[] = [{ key: 'system', label: 'Follow the system' }, { key: 'dark', label: 'Dark' }, { key: 'light', label: 'Light' }];
-const CAPABILITIES: { id: string; kind: string; host: string; seat: string; bridged: string; notes: string }[] = [
-  { id: 'claude', kind: 'CLI', host: '✓', seat: '✓', bridged: '✓', notes: 'keychain:bridge-claude · quota_source: oauth' },
-  { id: 'agy', kind: 'CLI', host: '✓', seat: '✓', bridged: '—', notes: 'Antigravity plugin · tools always on (no bridge)' },
-  { id: 'copilot', kind: 'CLI', host: '✓', seat: '✓', bridged: '✓', notes: 'keychain:bridge-copilot · quota_source: gh' },
-  { id: 'codex', kind: 'CLI', host: '✓', seat: '✓', bridged: '—', notes: 'Host + Seat only (tools always on)' },
-  { id: 'gemini', kind: 'CLI', host: '~', seat: '—', bridged: '—', notes: 'MCP-only host (settings.json)' },
+const CAPABILITIES: { id: string; connectHost?: string; kind: string; host: string; seat: string; bridged: string; notes: string }[] = [
+  { id: 'claude', connectHost: 'claude-code', kind: 'CLI', host: '✓', seat: '✓', bridged: '✓', notes: 'keychain:bridge-claude · quota_source: oauth' },
+  { id: 'agy', connectHost: 'agy', kind: 'CLI', host: '✓', seat: '✓', bridged: '—', notes: 'Antigravity plugin · tools always on (no bridge)' },
+  { id: 'copilot', connectHost: 'copilot', kind: 'CLI', host: '✓', seat: '✓', bridged: '✓', notes: 'keychain:bridge-copilot · quota_source: gh' },
+  { id: 'codex', connectHost: 'codex', kind: 'CLI', host: '✓', seat: '✓', bridged: '—', notes: 'Host + Seat only (tools always on)' },
+  { id: 'gemini', connectHost: 'gemini', kind: 'CLI', host: '~', seat: '—', bridged: '—', notes: 'MCP-only host (settings.json)' },
   { id: 'anthropic-api', kind: 'API', host: '—', seat: '✓', bridged: '✓', notes: 'Direct API (separate from CLI limits)' },
   { id: 'gemini-api', kind: 'API', host: '—', seat: '✓', bridged: '✓', notes: 'Direct API · cross-provider critic pool' },
   { id: 'local-ollama', kind: 'Local', host: '—', seat: '~', bridged: '—', notes: 'Emergency handoff stop-gap only' },
 ];
 
+type ConnectPlanState = { host: string; action: string; command: string; plan: string; plan_blake3: string; phrase: string };
+
 /** Screen 5b (spec 111 §5.5, specs/151 §2.5): central config.toml interface, capability matrix, and window preferences. */
 export function Settings({ bridge, info, conn, prefs, update }: Props) {
   const [tab, setTab] = useState<Tab>('workspace');
   const [session, setSession] = useState<Record<string, unknown>>({});
+  const [plan, setPlan] = useState<ConnectPlanState | null>(null);
+  const [phrase, setPhrase] = useState('');
+  const [connectBusy, setConnectBusy] = useState(false);
+  const [connectOut, setConnectOut] = useState('');
   useEffect(() => {
     if (!bridge || !conn.connected) return;
     let gone = false;
@@ -30,6 +36,28 @@ export function Settings({ bridge, info, conn, prefs, update }: Props) {
     return () => { gone = true; };
   }, [bridge, conn.connected]);
   const facts = daemonFacts(session);
+  const canControl = !!conn.grants?.includes('control');
+
+  const openPlan = (host: string, action: 'connect' | 'update' | 'remove') => {
+    setConnectOut('');
+    setPhrase('');
+    if (bridge?.connectPlan) {
+      setConnectBusy(true);
+      void bridge.connectPlan(host, action)
+        .then((p) => { setPlan(p); setConnectBusy(false); })
+        .catch((e: unknown) => { setConnectOut(e instanceof Error ? e.message : String(e)); setConnectBusy(false); });
+    } else {
+      const cmd = action === 'connect' ? `delphi connect ${host}` : `delphi connect ${host} --${action}`;
+      setPlan({ host, action, command: cmd, plan: `Run in a terminal: ${cmd} --dry-run`, plan_blake3: 'preview', phrase: `${action} ${host}` });
+    }
+  };
+  const runConnect = () => {
+    if (!plan || !bridge?.connectRun || phrase.trim() !== plan.phrase) return;
+    setConnectBusy(true);
+    void bridge.connectRun({ host: plan.host, action: plan.action, plan_blake3: plan.plan_blake3, phrase: phrase.trim() })
+      .then((r) => { setConnectOut(r.output || (r.ok ? 'Connected.' : r.command)); setConnectBusy(false); })
+      .catch((e: unknown) => { setConnectOut(e instanceof Error ? e.message : String(e)); setConnectBusy(false); });
+  };
 
   return (
     <main className="main" style={{ maxWidth: 920 }}>
@@ -52,7 +80,7 @@ export function Settings({ bridge, info, conn, prefs, update }: Props) {
           <div className="table-wrap">
             <table className="table">
               <thead>
-                <tr><th>CLI / Endpoint</th><th>Host</th><th>Seat</th><th>Bridged</th><th>Notes</th></tr>
+                <tr><th>CLI / Endpoint</th><th>Host</th><th>Seat</th><th>Bridged</th><th>Notes</th><th>Host Connect</th></tr>
               </thead>
               <tbody>
                 {CAPABILITIES.map((c) => (
@@ -62,11 +90,35 @@ export function Settings({ bridge, info, conn, prefs, update }: Props) {
                     <td>{c.seat}</td>
                     <td>{c.bridged}</td>
                     <td className="mono" style={{ fontSize: 12 }}>{c.notes}</td>
+                    <td>
+                      {c.connectHost ? (
+                        <div className="row" style={{ gap: 6 }}>
+                          <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'connect')}>Connect…</button>
+                          <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'update')}>Update…</button>
+                        </div>
+                      ) : <span className="muted">—</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {plan && (
+            <section className="card stack" aria-label="Dry-Run Plan & Consent">
+              <div className="row">
+                <strong>{plan.command}</strong>
+                <span className="chip line push">Dry-run plan</span>
+              </div>
+              <div className="code" style={{ whiteSpace: 'pre-wrap' }}>{plan.plan}</div>
+              <div className="row" style={{ gap: 8 }}>
+                <input className="field" style={{ flex: '1 1 220px' }} type="text" value={phrase} placeholder={`Type "${plan.phrase}" to confirm…`} onChange={(e) => setPhrase(e.target.value)} />
+                <button type="button" className="btn small" onClick={() => setPlan(null)}>Cancel</button>
+                <button type="button" className="btn" disabled={connectBusy || !canControl || !bridge?.connectRun || phrase.trim() !== plan.phrase} onClick={runConnect}>Confirm &amp; Run</button>
+              </div>
+              {!canControl && <div className="muted" style={{ fontSize: 12 }}>Requires <code>control</code> grant; run <code>{plan.command}</code> in a terminal.</div>}
+              {connectOut && <div className="daemon-line" role="status">{connectOut}</div>}
+            </section>
+          )}
         </section>
       )}
 

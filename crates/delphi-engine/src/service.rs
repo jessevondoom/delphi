@@ -111,6 +111,8 @@ pub struct EngineService {
     update: Mutex<app_update::State>,
     /// Host Panels in progress (`specs/086`): Round 1 is held here, in memory, until every seat has answered. A restart ends them.
     panels: Panels,
+    /// Dry-run `delphi connect` plans awaiting operator confirmation (`specs/152`).
+    connect_plans: crate::app_connect::ConnectPlans,
 }
 
 #[derive(Default)]
@@ -605,7 +607,9 @@ impl EngineService {
             research_web: Mutex::new(None),
             #[cfg(test)]
             research_host_wait: Mutex::new(None),
-            panels: Arc::new(Mutex::new(HashMap::new())) });
+            panels: Arc::new(Mutex::new(HashMap::new())),
+            connect_plans: crate::app_connect::ConnectPlans::default(),
+        });
         // An approved `request_research` card (`specs/058` §20): the mission's own scope decides where the pages go.
         if tokio::runtime::Handle::try_current().is_ok() {
             let weak = Arc::downgrade(&svc);
@@ -5559,6 +5563,83 @@ impl EngineService {
         tokio::task::spawn_blocking(move || crate::history_view::view(&ws, &settings, &dir)).await.map_err(|e| err(-32000, e.to_string()))
     }
 
+    /// `app.connect_status {host?}` (`specs/152` AC-1, `read`): read-only `delphi connect <host> --status`.
+    async fn app_connect_status(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        if ctx.scope != Scope::App {
+            return Err(err(code::FORBIDDEN, "`app.connect_status` is the desktop app's"));
+        }
+        let hosts: Vec<String> = match p["host"].as_str() {
+            Some(h) => vec![crate::app_connect::validate_host(h).map_err(|e| err(code::INVALID_PARAMS, e))?.to_string()],
+            None => crate::app_connect::CONNECT_HOSTS.iter().map(|s| s.to_string()).collect(),
+        };
+        tokio::task::spawn_blocking(move || {
+            let mut rows = Vec::with_capacity(hosts.len());
+            for h in hosts {
+                let res = crate::app_connect::run_self_connect(&[&h, "--status"]);
+                rows.push(match res {
+                    Ok(output) => json!({ "host": h, "ok": true, "output": output }),
+                    Err(error) => json!({ "host": h, "ok": false, "output": error }),
+                });
+            }
+            Ok(json!({ "hosts": rows }))
+        })
+        .await
+        .map_err(|e| err(-32000, e.to_string()))?
+    }
+
+    /// `app.connect_plan {host, action?}` (`specs/152` AC-1, `read`): read-only `--dry-run` plan + confirmation phrase.
+    async fn app_connect_plan(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+        if ctx.scope != Scope::App {
+            return Err(err(code::FORBIDDEN, "`app.connect_plan` is the desktop app's"));
+        }
+        let host = crate::app_connect::validate_host(p["host"].as_str().unwrap_or("")).map_err(|e| err(code::INVALID_PARAMS, e))?;
+        let action = crate::app_connect::validate_action(p["action"].as_str().unwrap_or("connect")).map_err(|e| err(code::INVALID_PARAMS, e))?;
+        let args: Vec<&'static str> = match action {
+            "connect" => vec![host, "--dry-run"],
+            "update" => vec![host, "--update", "--dry-run"],
+            "remove" => vec![host, "--remove", "--dry-run"],
+            _ => vec![host, "--dry-run"],
+        };
+        let plan = tokio::task::spawn_blocking(move || crate::app_connect::run_self_connect(&args))
+            .await
+            .map_err(|e| err(-32000, e.to_string()))?
+            .map_err(|e| err(code::INVALID_PARAMS, e))?;
+        let stored = self.connect_plans.record(host, action, &plan);
+        Ok(json!({
+            "host": host,
+            "action": action,
+            "command": stored.command,
+            "plan": plan,
+            "plan_blake3": stored.plan_blake3,
+            "phrase": stored.phrase,
+        }))
+    }
+
+    /// `app.connect_run {host, action, plan_blake3, phrase}` (`specs/152` AC-2, `control`): executes a verified `--dry-run` plan.
+    pub(crate) async fn connect_run_for_app(&self, p: &Value) -> RpcOutcome {
+        let host = crate::app_connect::validate_host(p["host"].as_str().unwrap_or("")).map_err(|e| err(code::INVALID_PARAMS, e))?;
+        let action = crate::app_connect::validate_action(p["action"].as_str().unwrap_or("")).map_err(|e| err(code::INVALID_PARAMS, e))?;
+        let plan_blake3 = p["plan_blake3"].as_str().unwrap_or("");
+        let phrase = p["phrase"].as_str().unwrap_or("");
+        let stored = self.connect_plans.take_verified(host, action, plan_blake3, phrase).map_err(|e| err(code::INVALID_PARAMS, e))?;
+        let args: Vec<&'static str> = match action {
+            "connect" => vec![host],
+            "update" => vec![host, "--update"],
+            "remove" => vec![host, "--remove"],
+            _ => vec![host],
+        };
+        let res = tokio::task::spawn_blocking(move || crate::app_connect::run_self_connect(&args))
+            .await
+            .map_err(|e| err(-32000, e.to_string()))?;
+        match res {
+            Ok(output) => Ok(json!({ "ok": true, "host": host, "action": action, "command": stored.command, "output": output })),
+            Err(why) => {
+                let tty_required = why.contains("controlling terminal") || why.contains("/dev/tty");
+                Ok(json!({ "ok": false, "tty_required": tty_required, "host": host, "action": action, "command": stored.command, "output": why }))
+            }
+        }
+    }
+
     /// `app.owed_list {mission_id?}` (`specs/138b` §2.2 P1 item 1, `read`): what the operator owes besides the cards, by kind, id, fixed
     /// label, age and count, with no body. The desktop app's alone; the list itself is [`app_requests`]'s.
     async fn app_owed_list(&self, p: Value, ctx: CallContext) -> RpcOutcome {
@@ -6926,6 +7007,8 @@ impl Extension for ServiceExt {
                 "history.view" => svc.history_view(params, ctx).await,
                 // `specs/138b` §2.2 P1: the app's owed list (`read`) and the mission notebook (`private`), the app scope's alone.
                 "app.owed_list" => svc.app_owed_list(params, ctx).await,
+                "app.connect_status" => svc.app_connect_status(params, ctx).await,
+                "app.connect_plan" => svc.app_connect_plan(params, ctx).await,
                 "app.notes_get" => svc.app_notes_get(params, ctx).await,
                 "app.decision_get" => svc.app_decision_get(params, ctx).await,
                 "app.export" => svc.app_export(params, ctx).await,
