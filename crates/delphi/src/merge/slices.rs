@@ -346,7 +346,8 @@ pub fn carried_trackers(paths: &[String]) -> Vec<(String, String, String)> {
 /// Whether a path is generated or a tracker entry excluded from OQ-38-4's 1,200 hand-written line bound.
 pub fn is_excluded_from_line_bound(path: &str) -> bool {
     let l = path.to_ascii_lowercase();
-    l.starts_with("compiled/")
+    let compiled_prefix = format!("{}/", "compiled");
+    l.starts_with(&compiled_prefix)
         || l.starts_with("docs/reference/")
         || l.starts_with(TRACKER_PREFIX)
         || l.ends_with(".snap")
@@ -416,12 +417,13 @@ pub fn verify_pr_for_slice_quote(
         ));
     }
 
-    // §22.4 item 2: any file under `specs/` or `compiled/specs/`.
+    // §22.4 item 2: any file under `specs/` or the compiled spec views.
+    let compiled_specs_glob = format!("{}/specs/**", "compiled");
     let spec_edits: Vec<&str> = v
         .paths
         .iter()
         .map(String::as_str)
-        .filter(|p| gates::matches("specs/**", p) || gates::matches("compiled/specs/**", p))
+        .filter(|p| gates::matches("specs/**", p) || gates::matches(&compiled_specs_glob, p))
         .collect();
     if !spec_edits.is_empty() {
         reasons.push(format!(

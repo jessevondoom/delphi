@@ -74,12 +74,19 @@ impl SliceQuoteEntry {
         self.merges.iter().flat_map(|m| m.slices.iter().map(|s| s.to_ascii_lowercase())).collect()
     }
 
-    pub fn state(&self, now_secs: i64) -> &'static str {
+    pub fn is_expired(&self, now_secs: Option<i64>) -> bool {
+        match (now_secs, parse_rfc3339(&self.expires)) {
+            (Some(now), Some(exp)) => now >= exp,
+            _ => true,
+        }
+    }
+
+    pub fn state(&self, now_secs: Option<i64>) -> &'static str {
         let done_set = self.merged_slices();
         if !self.slices.is_empty() && self.slices.iter().all(|s| done_set.contains(&s.to_ascii_lowercase())) {
             return "done";
         }
-        if parse_rfc3339(&self.expires).is_some_and(|exp| now_secs >= exp) {
+        if self.is_expired(now_secs) {
             return "expired";
         }
         if self.merges.len() >= self.cap {
@@ -201,7 +208,7 @@ impl SliceQuoteLedger {
 /// Format the digest for `delphi merge quotes [--open] [--json]` (§22.6).
 pub fn quotes_report(forge: Option<&dyn Forge>, home: &Path, open_only: bool, json_out: bool, now: &str) -> Result<String, String> {
     let entries = SliceQuoteLedger::at(home).load()?;
-    let now_secs = parse_rfc3339(now).unwrap_or(0);
+    let now_secs = parse_rfc3339(now);
     let filtered: Vec<&SliceQuoteEntry> = entries.iter().filter(|e| !open_only || e.state(now_secs) == "open").collect();
 
     if json_out {
@@ -294,7 +301,7 @@ fn marker_summary(forge: Option<&dyn Forge>, pr: u64, head_sha: &str) -> Option<
 pub fn status_lines(home: &Path, now: &str) -> Vec<String> {
     match SliceQuoteLedger::at(home).load() {
         Ok(entries) => {
-            let now_secs = parse_rfc3339(now).unwrap_or(0);
+            let now_secs = parse_rfc3339(now);
             entries
                 .into_iter()
                 .filter(|e| e.state(now_secs) == "open")

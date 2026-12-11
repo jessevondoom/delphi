@@ -294,10 +294,10 @@ fn decide_one_by_slice(ctx: &mut Ctx, n: u64, home: &std::path::Path) -> Outcome
 
     let qid = slice_ledger::quote_id(&quote.spec_path, &quote.quote);
     let now = (ctx.now)();
-    let now_secs = delphi_core::time::parse_rfc3339(&now).unwrap_or(0);
+    let now_secs = delphi_core::time::parse_rfc3339(&now);
     let existing = entries.iter().find(|e| e.id == qid);
     if let Some(entry) = existing {
-        if delphi_core::time::parse_rfc3339(&entry.expires).is_some_and(|exp| now_secs >= exp) {
+        if entry.is_expired(now_secs) {
             return Outcome::Refused {
                 pr: n,
                 reasons: vec![format!(
@@ -375,7 +375,7 @@ fn decide_one_by_slice(ctx: &mut Ctx, n: u64, home: &std::path::Path) -> Outcome
     if let Outcome::Merged { ref head, .. } = out {
         if existing.is_none() {
             let expires = slice_ledger::add_hours_rfc3339(&now, slice_ledger::DEFAULT_SLICE_QUOTE_HOURS).unwrap_or_else(|_| now.clone());
-            let _ = sq_ledger.append(&slice_ledger::LedgerEvent::Open {
+            if let Err(e) = sq_ledger.append(&slice_ledger::LedgerEvent::Open {
                 id: qid.clone(),
                 quote: quote.quote,
                 spec: quote.spec_path,
@@ -386,16 +386,20 @@ fn decide_one_by_slice(ctx: &mut Ctx, n: u64, home: &std::path::Path) -> Outcome
                 first_used: now.clone(),
                 expires,
                 cap,
-            });
+            }) {
+                eprintln!("delphi merge: failed to write {}: {e}", sq_ledger.path().display());
+            }
         }
-        let _ = sq_ledger.append(&slice_ledger::LedgerEvent::Merge {
+        if let Err(e) = sq_ledger.append(&slice_ledger::LedgerEvent::Merge {
             id: qid,
             pr: n,
             head_sha: head.clone(),
             slices: carried,
             time: now,
             ledger_line: ctx.ledger.line_count(),
-        });
+        }) {
+            eprintln!("delphi merge: failed to write {}: {e}", sq_ledger.path().display());
+        }
     }
     out
 }
