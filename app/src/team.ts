@@ -16,7 +16,8 @@ export type SkillRow = { name: string; path: string; source: string; layer: Laye
  * (it has no seat in this mission), `unread` when no state was read. Skill, lesson and authorization counts and the tier are not
  * served (§9.3), so they are not here.
  */
-export type RoleRow = AgentRow & { live: 'yes' | 'absent' | 'unread'; activity: string; doing: string; family: string };
+export type Seat = { activity: string; doing: string; family: string };
+export type RoleRow = AgentRow & { live: 'yes' | 'absent' | 'unread'; activity: string; doing: string; family: string; seats: Seat[] };
 
 const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
@@ -46,10 +47,12 @@ export function roleRows(roles: string[], docs: DocRow[], session: Record<string
   const seated = state ? roster(state) : [];
   const rank = (r: string) => { const i = MARK_ROLES.indexOf(r); return i < 0 ? MARK_ROLES.length : i; };
   return [...all].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map((role) => {
-    const r = seated.find((x) => x.role === role);
+    // Every seat the state lists for the role (a role can hold several), the first one's face on the chip.
+    const seats = seated.filter((x) => x.role === role).map((x) => ({ activity: x.activity, doing: x.doing, family: x.family }));
+    const r = seats[0];
     return {
       role, path: manifests.find((m) => m.role === role)?.path ?? '', flag: forbidden.includes(role) ? 'not allowed' : '',
-      live: !state ? 'unread' : r ? 'yes' : 'absent', activity: r?.activity ?? 'idle', doing: r?.doing ?? '', family: r?.family ?? '',
+      live: !state ? 'unread' : r ? 'yes' : 'absent', activity: r?.activity ?? 'idle', doing: r?.doing ?? '', family: r?.family ?? '', seats,
     };
   });
 }

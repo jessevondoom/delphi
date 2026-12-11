@@ -22,6 +22,16 @@ Tests: `app/test/s5_team_settings.test.tsx` (`specs/151 AC-9 (S5-fix)`: 13 roles
 
 Visual check (`npm --prefix app run check-visual`, fixture data, 1440x900, dark and light): 150 checks, 147 ok, 3 pending (bundle B's Chat, Councils and Decisions items), 0 failed; Settings now opens on Connectors & CLIs. Agents & Skills (overview and the builder's detail) and Settings compared against `view-team` and `view-settings`; a Chat capture with chips is in the pair set (chat-dark-app.png). Pairs are on the pull request; no PNG is committed.
 
+Review follow-up (red-team and advocate reads of #1125, 2026-12-11):
+- Every seat of a role is shown (`N seats` and a line each), not only the first.
+- The live lines say how fresh they are from what App already holds (`readAt`, the connection): `Live state as of <time>`, `Not connected: live state as of <time>`, or no state read. No new read.
+- One sentence above the cards says what is not available (counts, tier, hardening); the per-card `no manifest indexed` line is gone.
+- Agent page: the name and chip are the head bar's title (the manifest's own title is not drawn again, `DocView` `noTitle`), the breadcrumbs open the body, and `Teach Lesson` and `Quarantine` share one `Not live yet` tag in the head; the customizations section is one muted line.
+- Settings: the connector buttons say what they do (`Dry-run connect…`, `Dry-run update…`); no daemon read says whether a connector is set up, so both stay on every CLI row.
+- Handoffs: an amber `BODY · PRIVATE GRANT` tag (not READ-ONLY: an opened handoff can be resumed under `control`), and the body in the centred column.
+- Declined, with reason: hiding the `Markdown + Tools` / `Markdown-only` filters and drawing Teach and Quarantine as a line of text. §9.3 binds both: the filters "show `Not live yet`" and a control with no method "is drawn disabled with `Not live yet`".
+- Tests now render: `specs/151 AC-9 (S5-fix)` draws TeamBody (13 roles, two seats, freshness, disabled filter) and AgentPage (`disabled=""` on both controls, breadcrumbs under the head bar); `specs/151 AC-10 (S5-fix)` draws Settings on its connectors, routing and config.toml tabs (`Settings` takes the tab to open on).
+
 Owed before this slice is recorded built under §9.5:
 - **Real-daemon capture** (a scratch `--home <tmpdir>`; History and Handoffs are compared there, §9.4): _to be added._
 - **The operator's comparison note:** _to be added._

@@ -7,7 +7,8 @@ import { daemonFacts } from '../team.ts';
 import type { Conn, Info } from '../types.ts';
 import { tilde } from '../view.ts';
 
-type Props = { bridge: Bridge | null; info: Info | null; conn: Conn; prefs: Prefs; update: (patch: Partial<Prefs>) => void };
+/** `tab`: the tab to open on (Connectors & CLIs unless said; tests draw the others). */
+type Props = { bridge: Bridge | null; info: Info | null; conn: Conn; prefs: Prefs; update: (patch: Partial<Prefs>) => void; tab?: Tab };
 type Tab = 'connectors' | 'routing' | 'workspace' | 'toml';
 const THEMES: { key: Prefs['theme']; label: string }[] = [{ key: 'system', label: 'Follow the system' }, { key: 'dark', label: 'Dark' }, { key: 'light', label: 'Light' }];
 /**
@@ -35,8 +36,8 @@ const ROUTING = ['assignment', 'enable_dynamic_scaling', 'cross_provider_builder
  * Screen 5b (spec 111 §5.5, specs/151 §2.5): the four tabs, opening on Connectors & CLIs. It shows no configuration of its own: the
  * capability table is reference, and what no daemon read or method serves says `Not wired` or `Not live yet` (§9.3). It only narrows.
  */
-export function Settings({ bridge, info, conn, prefs, update }: Props) {
-  const [tab, setTab] = useState<Tab>('connectors');
+export function Settings({ bridge, info, conn, prefs, update, tab: first = 'connectors' }: Props) {
+  const [tab, setTab] = useState<Tab>(first);
   const [session, setSession] = useState<Record<string, unknown>>({});
   const [plan, setPlan] = useState<ConnectPlanState | null>(null);
   const [phrase, setPhrase] = useState('');
@@ -105,8 +106,8 @@ export function Settings({ bridge, info, conn, prefs, update }: Props) {
                   <td>
                     {c.connectHost ? (
                       <div className="row" style={{ gap: 6 }}>
-                        <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'connect')}>Connect…</button>
-                        <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'update')}>Update…</button>
+                        <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'connect')}>Dry-run connect…</button>
+                        <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'update')}>Dry-run update…</button>
                       </div>
                     ) : <span className="muted">—</span>}
                   </td>
