@@ -115,7 +115,9 @@ export function cleanSvg(doc: Document, still: boolean): boolean {
       const name = a.name.toLowerCase();
       const local = a.localName.toLowerCase();
       const address = ADDRESS.has(name) || ADDRESS.has(local);
-      if (name.startsWith('on') || local.startsWith('on') || (address && !a.value.trim().startsWith('#'))) el.removeAttributeNode(a);
+      // Spec 138a-A1 §12.3 item 2: no attribute the framework reads (a drag region among them) survives, in any case.
+      const framework = name.startsWith('data-tauri-') || local.startsWith('data-tauri-');
+      if (framework || name.startsWith('on') || local.startsWith('on') || (address && !a.value.trim().startsWith('#'))) el.removeAttributeNode(a);
       else if (loads(a.value) || a.value.includes('\\')) a.value = inertCss(a.value);
     }
     if (el.localName.toLowerCase() === 'style') el.textContent = inertCss(el.textContent ?? '');

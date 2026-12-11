@@ -89,6 +89,8 @@ h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0; }
 /* Window (Option B unified 52px bar + 4-group sidebar, specs/151 §2.1; sizes from the prototype's `.topbar` and `.sidebar`). */
 .app { height: 100%; display: flex; flex-direction: column; }
 .titlebar { position: relative; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 52px; flex: 0 0 52px; padding: 0 16px; background: var(--side); border-bottom: 1px solid var(--line); user-select: none; -webkit-user-select: none; }
+/* macOS, where the bar is the window's only one (spec 138a-A1): the traffic lights sit over its left end, so what the bar holds starts past them. */
+.titlebar.mac { padding-left: 78px; }
 .titlebar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .titlebar-right { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .icon-btn { position: relative; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }

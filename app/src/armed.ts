@@ -5,7 +5,7 @@
 // human clicked (§1.1): it makes an act need a drawn item and a wait.
 import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from './bridge.ts';
-import { ClickGuard, GUARD_MS, NonceQueue, type NonceItem } from './card.ts';
+import { ClickGuard, GUARD_MS, NonceQueue, watchMoves, type NonceItem } from './card.ts';
 
 const now = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -54,11 +54,8 @@ export function useArmed(bridge: Bridge | null, item: NonceItem | null, actable:
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const moved = () => { guard.current?.moved(); setShift((n) => n + 1); };
-    window.addEventListener('resize', moved);
-    window.addEventListener('focus', moved);
-    document.addEventListener('visibilitychange', moved);
-    return () => { window.removeEventListener('resize', moved); window.removeEventListener('focus', moved); document.removeEventListener('visibilitychange', moved); };
-  }, []);
+    return watchMoves(moved, { win: window, doc: document, onMove: bridge?.onMove ? (f) => bridge.onMove!(f) : undefined });
+  }, [bridge]);
   return {
     armed,
     stale,

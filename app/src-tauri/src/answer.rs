@@ -418,7 +418,14 @@ mod tests {
         let cap: Value = serde_json::from_str(include_str!("../capabilities/default.json")).expect("the capability is JSON");
         assert_eq!(cap["windows"], json!([MAIN_WINDOW]));
         assert!(cap.get("webviews").is_none() && cap.get("remote").is_none() && cap.get("platforms").is_none(), "{cap}");
-        assert_eq!(cap["permissions"], json!(["core:event:default"]));
+        // Spec 138a-A1 §12.2 item 1: exactly two framework permissions, in this order; a third, a reordering or a missing one fails.
+        assert_eq!(cap["permissions"], json!(["core:event:default", "core:window:allow-start-dragging"]));
+        // The framework loads every file of `capabilities/` and every inline capability: this file is the only one, and there is none inline.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut files: Vec<String> = std::fs::read_dir(&dir).expect("capabilities/").map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned()).collect();
+        files.sort();
+        assert_eq!(files, ["default.json"], "capabilities/ holds only default.json");
+        assert!(conf()["app"]["security"].get("capabilities").is_none(), "tauri.conf.json declares no inline capability");
         assert!(from_main_window("main") && !from_main_window("Main") && !from_main_window("") && !from_main_window("main2"));
         // The commands themselves refuse any other window: the answer and, for the control methods, the request.
         let lib = include_str!("lib.rs");
@@ -426,6 +433,15 @@ mod tests {
         assert!(body("answer").contains("answer::from_main_window(window.label())"), "the answer command checks its window");
         assert!(body("request").contains("answer::from_main_window(window.label())"), "the request command checks its window for a control");
         assert!(body("drive").contains("answer::from_main_window(window.label())"), "the claim of the driver seat checks its window");
+    }
+
+    /// Spec 138a-A1 §12.2 item 4: the `main` window draws its own title bar over the system's (macOS; Linux and Windows keep theirs).
+    #[test]
+    fn spec_138a_a1_the_main_window_has_an_overlay_title_bar() {
+        let windows = conf()["app"]["windows"].clone();
+        let main = windows.as_array().expect("windows").iter().find(|w| w["label"] == MAIN_WINDOW).expect("the main window").clone();
+        assert_eq!(main["titleBarStyle"], json!("Overlay"), "{main}");
+        assert_eq!(main["hiddenTitle"], json!(true), "{main}");
     }
 }
 

@@ -170,6 +170,11 @@ export interface Bridge {
   /** Point the window at one daemon of the list `daemons` last gave (spec 130 §3.2). Any other hash is refused, with the sentence to show. */
   attach(hash: string): Promise<void>;
   subscribe(l: Listener): () => void;
+  /**
+   * Call `f` each time the window moves (the framework's `tauri://move`, which the window may hear under `core:event:default`), so
+   * the answer buttons wait again (spec 138a-A1 §12.2 item 6). Nothing of the event reaches `f`. Returns how to stop. Only the app has it.
+   */
+  onMove?(f: () => void): () => void;
 }
 /** What the daemon's retrieval service answered: its status and its body. */
 export type KbReply = { status: number; body: unknown };
@@ -424,6 +429,8 @@ export function inertBridge(b: Bridge): Bridge {
     // confirmation (`blocked.ts`, `openChecked`); any other goes to `open_url` as before, which keeps its own checks.
     ...(b.openUrl ? { openUrl: (url: string) => openChecked(url, (u, t) => b.openUrl!(u, t), b.openAsk ? (u) => b.openAsk!(u) : undefined) } : {}),
     drive: (take) => clean(b.drive(take)),
+    // Spec 138a-A1: a window move carries nothing to the view, only that it happened.
+    ...(b.onMove ? { onMove: (f: () => void) => b.onMove!(() => f()) } : {}),
     daemons: (s) => clean(b.daemons(s)),
     workspaces: (s) => clean(b.workspaces(s)),
     needs: () => b.needs().then(needsOf),

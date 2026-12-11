@@ -35,6 +35,7 @@ import { councilAt, inboxCount, inboxRows } from './decisions.ts';
 import { owedRows, type OwedRow } from './owed.ts';
 import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
+import { isMac, stopDoubleClick } from './titlebar.ts';
 import { accepts, dotClass, type WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 import { defaultCouncil, isDecided, tilde, waiting } from './view.ts';
@@ -42,6 +43,8 @@ import type { ReactNode } from 'react';
 
 const MAX_EVENTS = 4000;
 const REFETCH_MS = 300;
+/** macOS: the title bar leaves room for the traffic lights (spec 138a-A1 §12.2 item 5). */
+const MAC = typeof navigator !== 'undefined' && isMac(navigator.userAgent ?? '');
 
 function useLight(theme: Prefs['theme']): boolean {
   const query = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
@@ -282,9 +285,10 @@ export function App() {
     // `still` on the root (every source `stillMotion` reads: the bridge's word, the workspace's `/reduce-motion`, the system's) stops
     // every transition and animation in the window; the media query alone would miss the first two.
     <div className={still.current ? 'app still' : 'app'}>
-      {/* Option B 52px bar (specs/151 §2.1, prototype `.topbar`). It sits under the native title bar: overlaying that bar needs a
-          drag region, and the window's capability grants no window command (spec 138a AC-5), so the system bar stays. */}
-      <header className="titlebar">
+      {/* Option B 52px bar (specs/151 §2.1, prototype `.topbar`). On macOS it is the window's only bar (spec 138a-A1): the system's
+          is hidden under it, the bar drags the window (its buttons still click) and leaves room on the left for the traffic lights.
+          A double click does nothing (`stopDoubleClick`). Linux and Windows keep their system bar above it. */}
+      <header className={MAC ? 'titlebar mac' : 'titlebar'} data-tauri-drag-region="deep" onMouseDown={stopDoubleClick} onMouseUp={stopDoubleClick}>
         <div className="titlebar-left">
           <button type="button" className="icon-btn" title="Toggle sidebar" aria-label="Show or hide the menu" aria-expanded={prefs.menu} onClick={() => update({ menu: !prefs.menu })}>
             <PanelIcon />
