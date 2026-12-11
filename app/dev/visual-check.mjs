@@ -143,6 +143,15 @@ for (const state of ['default', 'zero', 'offline', 'readonly', 'many', 'long']) 
   }
 }
 
+// Spec 151 §9.2 item 2 / AC-11: with the sidebar collapsed the waiting count is in the title row (the toggle's badge); opened again after.
+await go(`${origin}/?daemons=one#work`);
+await evaluate(`document.querySelector('header.titlebar .icon-btn').click()`);
+await sleep(300);
+await shot('state-collapsed-work');
+const badge = await evaluate(`(() => { const b = document.querySelector('header.titlebar .toggle-badge'); return b ? b.getBoundingClientRect().width > 0 && b.textContent : ''; })()`);
+fail('collapsed sidebar: the waiting count is visible in the title row', !!badge, String(badge));
+await evaluate(`document.querySelector('header.titlebar .icon-btn').click()`);
+
 const fails = results.filter((r) => r.level === 'FAIL');
 const pend = results.filter((r) => r.level === 'pending S2-S5');
 for (const r of [...fails, ...pend]) say(`${r.level}: ${r.name}${r.detail ? ` (${r.detail})` : ''}`);

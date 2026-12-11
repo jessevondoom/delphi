@@ -41,14 +41,19 @@ export function inboxRows({ state, cards, sources, fetches, owed }: InboxInput):
     const w = approvals[id];
     const c = byId.get(id);
     const red = c?.tier === 'red';
+    // Until `approval.list` gives the tier, a card is neither Red nor Amber here: never shown as the milder of the two.
+    const known = c?.tier === 'red' || c?.tier === 'amber';
     const since = w?.since_ms ?? 0;
     out.push({
       key: `approval:${id}`, kind: 'approval', id, title: w?.summary || c?.summary || 'A card waiting on you', role: w?.role || c?.role || '',
-      tag: red ? 'RED · CANNOT BE UNDONE' : 'APPROVAL', tone: red ? 'red' : 'amber', red, since,
+      tag: red ? 'RED · CANNOT BE UNDONE' : known ? 'APPROVAL' : 'TIER UNKNOWN', tone: red ? 'red' : known ? 'amber' : '', red, since,
       expires: red && since > 0 && c?.timeout_secs ? since + c.timeout_secs * 1000 : 0, group: 'approvals',
     });
   }
-  out.sort((a, b) => a.since - b.since);
+  // Red cards above the other approvals; within each, in the order they came, a card whose time is not known last, so a new card never
+  // lands at the top of its group.
+  const at = (r: InboxRow) => (r.since > 0 ? r.since : Number.MAX_SAFE_INTEGER);
+  out.sort((a, b) => Number(b.red) - Number(a.red) || at(a) - at(b));
   const listed = new Set<string>();
   for (const s of sources) { listed.add(s.id); out.push({ key: `source:${s.id}`, kind: 'source', id: s.id, title: s.host, role: '', tag: 'SOURCE · TRUST', tone: 'blue', red: false, since: 0, expires: 0, group: 'sources' }); }
   for (const f of fetches) {
@@ -76,6 +81,10 @@ export function inboxCount(rows: InboxRow[], unknown: boolean): string | undefin
   if (unknown) return rows.length > 0 ? `${rows.length}+?` : '?';
   return rows.length > 0 ? String(rows.length) : undefined;
 }
+
+/** The row a Decisions view selects when it is entered with nothing selected (advocate A1): the first, a Red card if any. Only on entry:
+ * an update of the list never changes the selection. */
+export const entryPick = (rows: InboxRow[]): InboxRow | null => rows.find((r) => r.red) ?? rows[0] ?? null;
 
 /** "3 new: show", or "3 new, 1 Red: show" when any of the new rows is a Red card. */
 export const newWords = (n: number, red: number): string => (n <= 0 ? '' : red > 0 ? `${n} new, ${red} Red: show` : `${n} new: show`);

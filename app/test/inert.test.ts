@@ -13,7 +13,8 @@ import { waitingWords } from '../src/rows.ts';
 import { Rich } from '../src/Rich.tsx';
 import { UpdateBanner } from '../src/UpdateBanner.tsx';
 import { Activity } from '../src/screens/Activity.tsx';
-import { Decisions } from '../src/screens/Decisions.tsx';
+import { Decisions, HereDetail } from '../src/screens/Decisions.tsx';
+import { inboxRows } from '../src/decisions.ts';
 import { CardBody, FetchRequestBody, SourceCardBody, SourceClaimsBody } from '../src/screens/Card.tsx';
 import { Council, CouncilFollow, CouncilStart } from '../src/screens/Council.tsx';
 import { DecisionBody, DecisionCard, DecisionFrame } from '../src/screens/Decision.tsx';
@@ -404,6 +405,11 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
     const html = draw(createElement(Council, { info, state: escapeDeep(escalated), events, light: false, pick: 0, view: 'detail', conn: hostileConn, send: async () => ({}) }));
     assertInert(html, 'an escalated Council with its follow buttons');
     assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]).filter((b) => b.startsWith('Follow')), ['Follow option 1', 'Follow option 2']);
+    // Spec 151 S2-fix: the same Council as a Decisions row, every word the fixture's (red-team P2f).
+    assertInert(draw(createElement(Decisions, { state: escapeDeep(escalated), info, light: false, cards: [], sources: [], fetches: [], owed: [], opened: { card: null, fetchCard: null, decision: null }, detail: null })), 'an escalated Council in Decisions');
+    const esc = escapeDeep(escalated);
+    const row = inboxRows({ state: esc, cards: [], sources: [], fetches: [], owed: [] }).find((r) => r.kind === 'council')!;
+    assertInert(draw(createElement(HereDetail, { row, state: esc, info, light: false, cards: [], sources: [], fetches: [], owed: [], opened: { card: null, fetchCard: null, decision: null }, detail: null, conn: hostileConn, send: async () => ({}), onOpenCouncil: () => {} })), 'an escalated Council in the Decisions detail', false);
   }
   // The decision card mounted whole: without `private` (the fixture in the connection's words), and with a hostile refusal read back.
   const hostileDecision = { kind: 'app', decision: async () => { throw new Error(`no\n${HOSTILE}`); } } as unknown as Bridge;

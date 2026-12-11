@@ -10,6 +10,8 @@
   --ok-bg: #14532d; --ok-fg: #dcfce7; --warn-bg: #7c2d12; --warn-fg: #ffedd5; --note-bg: #3a352f; --note-fg: #ece8e3;
   --gold: #facc15; --live: #22c55e; --primary-bg: #ece8e3; --primary-fg: #141210;
   --hover: #1f1c19; --dim: #7a736b; --badge-bg: #2a2622; --red: #ef4444; --amber: #f59e0b; --blue: #38bdf8;
+  /* Tag text: the tag colour itself in dark; in light, darker so 11px tag text clears WCAG AA on its tint (spec 151 A6). */
+  --red-ink: var(--red); --amber-ink: var(--amber); --live-ink: var(--live);
   --mono: ui-monospace, 'SF Mono', Menlo, Monaco, monospace;
   --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, 'Segoe UI', system-ui, sans-serif;
 }
@@ -23,7 +25,7 @@
     --eye: #0f172a; --ink: #1c1917; --sel: #ebe7e1;
     --ok-bg: #dcfce7; --ok-fg: #14532d; --warn-bg: #ffedd5; --warn-fg: #7c2d12; --note-bg: #e7e3dc; --note-fg: #292524;
     --gold: #a16207; --live: #15803d; --primary-bg: #1c1917; --primary-fg: #ffffff;
-    --hover: #e7e3dc; --dim: #787169; --badge-bg: #e4dfd7; --red: #dc2626; --amber: #b45309; --blue: #0369a1;
+    --hover: #e7e3dc; --dim: #787169; --badge-bg: #e4dfd7; --red: #dc2626; --amber: #b45309; --blue: #0369a1; --red-ink: #b91c1c; --amber-ink: #92400e; --live-ink: #166534;
   }
 }
 :root[data-theme='light'] {
@@ -35,7 +37,7 @@
   --eye: #0f172a; --ink: #1c1917; --sel: #ebe7e1;
   --ok-bg: #dcfce7; --ok-fg: #14532d; --warn-bg: #ffedd5; --warn-fg: #7c2d12; --note-bg: #e7e3dc; --note-fg: #292524;
   --gold: #a16207; --live: #15803d; --primary-bg: #1c1917; --primary-fg: #ffffff;
-  --hover: #e7e3dc; --dim: #787169; --badge-bg: #e4dfd7; --red: #dc2626; --amber: #b45309; --blue: #0369a1;
+  --hover: #e7e3dc; --dim: #787169; --badge-bg: #e4dfd7; --red: #dc2626; --amber: #b45309; --blue: #0369a1; --red-ink: #b91c1c; --amber-ink: #92400e; --live-ink: #166534;
 }
 
 * { box-sizing: border-box; }
@@ -168,9 +170,9 @@ h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0; }
 .btn.small { align-self: flex-start; padding: 4px 10px; font-size: 12px; color: var(--text2); }
 /* Status tags: outlined and tinted (prototype `.tag`). */
 .tag { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); font: 600 11px/1.4 var(--sans); white-space: nowrap; }
-.tag.red, .chip.warn { color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); background: color-mix(in srgb, var(--red) 8%, transparent); }
-.tag.amber { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent); }
-.tag.green, .chip.ok { color: var(--live); border: 1px solid color-mix(in srgb, var(--live) 40%, transparent); background: color-mix(in srgb, var(--live) 8%, transparent); }
+.tag.red, .chip.warn { color: var(--red-ink); border: 1px solid color-mix(in srgb, var(--red) 40%, transparent); background: color-mix(in srgb, var(--red) 8%, transparent); }
+.tag.amber { color: var(--amber-ink); border-color: color-mix(in srgb, var(--amber) 40%, transparent); background: color-mix(in srgb, var(--amber) 8%, transparent); }
+.tag.green, .chip.ok { color: var(--live-ink); border: 1px solid color-mix(in srgb, var(--live) 40%, transparent); background: color-mix(in srgb, var(--live) 8%, transparent); }
 .tag.blue { color: var(--blue); border-color: color-mix(in srgb, var(--blue) 40%, transparent); background: color-mix(in srgb, var(--blue) 8%, transparent); }
 .rel-time { font-size: 11.5px; color: var(--dim); }
 

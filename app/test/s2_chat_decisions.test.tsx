@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { Activity } from '../src/screens/Activity.tsx';
 import { Decisions, HereDetail, openedKey, opensWith } from '../src/screens/Decisions.tsx';
 import { NavButton, NAV_GROUPS } from '../src/components/Chrome.tsx';
-import { inboxCount, inboxRows, newWords, ordered } from '../src/decisions.ts';
+import { entryPick, inboxCount, inboxRows, newWords, ordered } from '../src/decisions.ts';
 import { insertAtCursor, POINTER_MAX } from '../src/compose.ts';
 import { cardsOf } from '../src/work.ts';
 import type { OwedRow } from '../src/owed.ts';
@@ -89,7 +89,7 @@ const all = {
 
 test('specs/151 AC-4 (S2-fix): every waiting card kind has a row in Decisions, opened on its own card view', () => {
   const rows = inboxRows(all);
-  assert.deepEqual(rows.map((r) => [r.kind, r.id]), [['approval', 'ap_1'], ['approval', 'ap_2'], ['source', 'raised:rd_1'], ['fetch', 'raised:rd_2'], ['owed', 'p1'], ['owed', 'raised:rd_3'], ['council', 't_7']], 'the owed source row is the source card already listed');
+  assert.deepEqual(rows.map((r) => [r.kind, r.id]), [['approval', 'ap_2'], ['approval', 'ap_1'], ['source', 'raised:rd_1'], ['fetch', 'raised:rd_2'], ['owed', 'p1'], ['owed', 'raised:rd_3'], ['council', 't_7']], 'the owed source row is the source card already listed');
   assert.deepEqual(rows.map(opensWith), ['card', 'card', 'card', 'fetch', 'here', 'decision', 'here']);
   assert.deepEqual(rows.map((r) => r.group), ['approvals', 'approvals', 'sources', 'sources', 'lessons', 'approvals', 'approvals']);
   const none = { card: null, fetchCard: null, decision: null };
@@ -102,6 +102,7 @@ test('specs/151 AC-4 (S2-fix): every waiting card kind has a row in Decisions, o
   }
   // The kinds answered elsewhere say where, or carry the Council's own Follow.
   const lesson = renderToStaticMarkup(createElement(HereDetail, { ...all, info, light: false, opened: none, detail: null, row: rows[4]! }));
+  assert.equal(rows[4]!.kind, 'owed');
   assert.match(lesson, /Review it with \/ratify in<div class="mono-box">delphi chat<\/div>/);
   const council = renderToStaticMarkup(createElement(HereDetail, { ...all, info, light: false, opened: none, detail: null, row: rows[6]!, onOpenCouncil: () => {} }));
   assert.ok(council.includes('Split 2-2.') && council.includes('Open in Councils') && council.includes('Right'), council);
@@ -128,6 +129,38 @@ test('specs/151 AC-4 (S2-fix): a Red card shows when it expires, Defer only move
   assert.equal(newWords(2, 1), '2 new, 1 Red: show');
   assert.equal(newWords(3, 0), '3 new: show');
   assert.equal(newWords(0, 0), '');
+});
+
+test('specs/151 AC-4 (S2-fix review): tier unknown, unknown expiry, Red first, arrival order, the entry pick, gone rows and read-only', () => {
+  // A card `approval.list` has not tiered yet is neither Red nor Amber (red-team P2a).
+  const untiered = inboxRows({ ...all, cards: [] });
+  assert.deepEqual(untiered.filter((r) => r.kind === 'approval').map((r) => [r.tag, r.tone]), [['TIER UNKNOWN', ''], ['TIER UNKNOWN', '']]);
+  // A Red card whose time is not known: its expiry is said to be unknown, never "no deadline" (P2b), and it sorts last in its group (P2e).
+  const late = inboxRows({ ...all, state: { ...all.state, approvals: { ...all.state.approvals, ap_3: { role: 'orchestrator', summary: 'late', since_ms: 0 }, ap_4: { role: 'orchestrator', summary: 'later', since_ms: 3_000 } } },
+    cards: cardsOf([...['ap_1', 'ap_2', 'ap_3', 'ap_4'].map((id, i) => ({ approval_id: id, task_id: `t_${i}`, tier: id === 'ap_1' ? 'amber' : 'red', timeout_secs: 600 }))]) });
+  assert.deepEqual(late.filter((r) => r.kind === 'approval').map((r) => r.id), ['ap_2', 'ap_4', 'ap_3', 'ap_1'], 'Red first (A3), each in arrival order, unknown time last');
+  const html = renderToStaticMarkup(createElement(Decisions, { ...all, state: { ...all.state, approvals: { ap_3: { role: 'orchestrator', summary: 'late', since_ms: 0 } } }, cards: cardsOf([{ approval_id: 'ap_3', task_id: 't', tier: 'red', timeout_secs: 600 }]), info, light: false, opened: { card: 'ap_3', fetchCard: null, decision: null }, detail: createElement('div', { id: 'card-view' }) }));
+  assert.ok(html.includes('expiry not known; unanswered, it is denied') && !html.includes('no deadline given'));
+  // Read-only (A4): one line at the top of the detail.
+  assert.ok(html.indexOf('Read-only: pair a key from a terminal to answer.') < html.indexOf('id="card-view"'));
+  assert.ok(!renderToStaticMarkup(createElement(Decisions, { ...all, conn: { connected: true, detail: '', paired: 'k' }, info, light: false, opened: { card: 'ap_2', fetchCard: null, decision: null }, detail: null })).includes('Read-only'));
+  // The entry pick: a Red card first; and it runs once, on entry only, so an arriving card never changes the selection (A1).
+  assert.equal(entryPick(inboxRows(all))!.id, 'ap_2');
+  assert.equal(entryPick(inboxRows({ ...all, cards: [] }))!.id, 'ap_1');
+  assert.equal(entryPick([]), null);
+  const view = src('screens/Decisions.tsx');
+  assert.match(view, /if \(entered\.current \|\| !state\) return;\s*entered\.current = true;\s*const first = active \? null : entryPick\(steady\.rows\);/);
+  // A row that went while the list was held opens nothing: disabled, and `open` returns first (P2c).
+  assert.match(view, /<SplitRow key=\{r\.key\} active=\{r\.key === active\} disabled=\{steady\.gone\.has\(r\.key\)\}/);
+  assert.match(view, /const open = \(r: InboxRow\) => \{\s*\/\/[^\n]*\n\s*if \(steady\.gone\.has\(r\.key\)\) return;/);
+  // The Defer note sits below the card view, so the card's buttons never move (P2d).
+  assert.ok(view.indexOf("{opensWith(sel) === 'here'") < view.indexOf('{deferred.includes(sel.key) && <div className="time">Deferred'));
+});
+
+test('specs/151 AC-3 (S2-fix review): a waiting entry whose card was answered says so and offers no card', () => {
+  const ev: Envelope[] = [{ seq: 1, timestamp: '2026-12-10T10:02:00Z', type: 'approval.requested', agent: 'orchestrator', task_id: 't1', payload: { role: 'orchestrator', summary: 'run it', approval_id: 'ap_9' } }];
+  const gone = renderToStaticMarkup(createElement(Activity, { bridge: null, info, state, events: ev, light: false, openCard: () => {} }));
+  assert.ok(gone.includes('<span class="tag">answered</span>') && !gone.includes('Open the card') && !gone.includes('waiting on you'));
 });
 
 test('specs/151 §9.2 item 2: the Decisions badge counts every kind, says ? when it cannot, and never 0', () => {

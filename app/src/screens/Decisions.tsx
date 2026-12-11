@@ -3,10 +3,10 @@
 // kind (drawn by the frame, App.tsx, so every answering path is the one it was), or for an owed item where it is answered. The rows keep
 // still under the pointer and after a click (spec 138b AC-18): new ones wait behind "N new: show", an answered one stays marked. Defer
 // moves a row down this list only; the daemon's expiry is untouched and a card that times out is denied (GOVERNANCE.md §5.4).
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plate } from '../Badge.tsx';
 import { PageHead, Split, SplitRow } from '../components/Page.tsx';
-import { inboxRows, newWords, ordered, type InboxRow } from '../decisions.ts';
+import { entryPick, inboxRows, newWords, ordered, type InboxRow } from '../decisions.ts';
 import { escapeHidden } from '../inert.ts';
 import { opensHere, isFetchRow, isSourceRow, owedWhere, type OwedRow } from '../owed.ts';
 import type { Asked, Request } from '../requests.ts';
@@ -51,7 +51,7 @@ export function opensWith(r: InboxRow): 'card' | 'fetch' | 'decision' | 'here' {
 }
 
 /** "expires 14:02": the daemon's deadline as a time, which nothing here changes. */
-const expiry = (r: InboxRow): string => (r.red ? (r.expires ? `expires ${clock(r.expires)}` : 'no deadline given') : '');
+const expiry = (r: InboxRow): string => (r.red ? (r.expires ? `expires ${clock(r.expires)}` : 'expiry not known; unanswered, it is denied') : '');
 
 export function Decisions(p: Props) {
   const { state, info, light, opened } = p;
@@ -68,6 +68,8 @@ export function Decisions(p: Props) {
   const n = (g: Pill) => steady.rows.filter((r) => g === 'all' || r.group === g).length;
 
   const open = (r: InboxRow) => {
+    // A row that is no longer waiting (answered or expired while the list was held) opens nothing.
+    if (steady.gone.has(r.key)) return;
     const how = opensWith(r);
     if (how === 'here') { p.onClear?.(); setPick(r.key); return; }
     setPick(null);
@@ -77,13 +79,23 @@ export function Decisions(p: Props) {
     else p.openDecision?.(r.id);
   };
 
+  // Entering Decisions with nothing selected selects the first row, a Red card first (A1); once only, so a card that arrives later never
+  // changes the selection. The card view's own guard arms as on any mount, so this selection answers nothing.
+  const entered = useRef(false);
+  useEffect(() => {
+    if (entered.current || !state) return;
+    entered.current = true;
+    const first = active ? null : entryPick(steady.rows);
+    if (first) open(first);
+  }, [state]);
+
   if (!state) return <main className="main"><PageHead title="Decisions" /><div className="empty">Waiting for the daemon's state.</div></main>;
   const list = (
     <div className="stack" role="none" style={{ gap: 6 }} {...steady.listProps}>
       {steady.waiting > 0 && <button type="button" className="btn small" onClick={steady.show}>{newWords(steady.waiting, redNew)}</button>}
       {shown.length === 0 && <div className="empty">{steady.rows.length === 0 ? 'Nothing is waiting on you.' : 'Nothing of this kind is waiting.'}</div>}
       {shown.map((r) => (
-        <SplitRow key={r.key} active={r.key === active} onPick={() => open(r)}>
+        <SplitRow key={r.key} active={r.key === active} disabled={steady.gone.has(r.key)} onPick={() => open(r)}>
           <span className="row" style={{ justifyContent: 'space-between' }} data-gone={steady.gone.has(r.key) ? 'yes' : undefined}>
             <span className={`tag ${r.tone}`}>{r.tag}</span>
             <span className="rel-time">{r.red ? expiry(r) : r.owed?.age ? `${r.owed.age} ago` : r.since ? clock(r.since) : ''}</span>
@@ -100,14 +112,16 @@ export function Decisions(p: Props) {
 
   const detail = !sel ? <div className="empty">Choose an item to see what it asks and answer it.</div> : (
     <div className="stack">
+      {!p.conn?.paired && <div className="time" role="note">Read-only: pair a key from a terminal to answer.</div>}
       <div className="row">
         <span className={`tag ${sel.tone}`}>{sel.red ? 'RED ACTION · CANNOT BE UNDONE' : sel.tag}</span>
         {sel.red && <span className="rel-time">{expiry(sel)}</span>}
         <span className="push" />
         {!deferred.includes(sel.key) && <button type="button" className="btn small" title="Moves it to the end of this list; its expiry does not change" onClick={() => setDeferred((d) => [...d, sel.key])}>Defer</button>}
       </div>
-      {deferred.includes(sel.key) && <div className="time">Deferred to the end of your list. {sel.red ? `It still ${expiry(sel)}; unanswered, it is denied.` : ''}</div>}
       {opensWith(sel) === 'here' ? <HereDetail row={sel} {...p} /> : p.detail}
+      {/* Below the card, so its answer buttons never move when it is deferred. */}
+      {deferred.includes(sel.key) && <div className="time">Deferred to the end of your list. {sel.red ? (sel.expires ? `It still ${expiry(sel)}; unanswered, it is denied.` : 'Its expiry is not known; unanswered, it is denied.') : ''}</div>}
     </div>
   );
 

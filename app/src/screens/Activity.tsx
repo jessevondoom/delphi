@@ -138,7 +138,7 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
                       <Plate info={info} role={e.role} light={light} face={one?.face} activity={e.kind === 'waiting' ? 'waiting_approval' : 'idle'} />
                       <span className="msg-who" style={{ color: colorOf(info, e.role, light) }}>{one?.name ?? nameOf(info, e.role)}</span>
                       <span className="msg-role">{sub}</span>
-                      {e.kind === 'waiting' && <span className="tag amber">waiting on you</span>}
+                      {e.kind === 'waiting' && (e.card && state.approvals?.[e.card] ? <span className="tag amber">waiting on you</span> : <span className="tag">answered</span>)}
                     </>
                   )}
                   <span className="rel-time">{clock(e.at_ms)}</span>
