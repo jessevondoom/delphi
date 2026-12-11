@@ -599,6 +599,8 @@ test('spec 138a-A1 a window move or a title-bar pointerdown re-arms the answer b
   for (const [what, act] of [
     ['a window move (tauri://move)', () => moves.forEach((f) => f())],
     ['a pointerdown on the title bar, the start of every drag', () => doc.fire('pointerdown', titleBar)],
+    // A long drag clamped at a screen edge may report no move: its release starts the wait again (red-team read of #1128, P2-3).
+    ['the pointerup that ends a drag begun on the title bar', () => doc.fire('pointerup', {})],
     ['a resize', () => win.fire('resize')],
     ['the window back in focus', () => win.fire('focus')],
     ['the window back in view', () => doc.fire('visibilitychange')],
@@ -611,8 +613,10 @@ test('spec 138a-A1 a window move or a title-bar pointerdown re-arms the answer b
   ready();
   doc.fire('pointerdown', elsewhere);
   doc.fire('pointerdown', { target: null });
-  assert.equal(g.accepts(), true, 'a pointerdown elsewhere in the window is a click, not a drag: no wait');
-  assert.equal(rearmed, 5);
+  doc.fire('pointerup', {});
+  assert.equal(g.accepts(), true, 'a press and release elsewhere in the window is a click, not a drag: no wait');
+  assert.equal(rearmed, 6);
+  assert.equal(doc.ls.get('pointerup')?.[0]?.capture, true);
   // Stopped: nothing is heard any more, the move listener included.
   stop();
   assert.equal(moves.size, 0);
@@ -624,6 +628,46 @@ test('spec 138a-A1 a window move or a title-bar pointerdown re-arms the answer b
     assert.equal(calls.length, n, file);
     assert.ok(!/addEventListener\('resize'/.test(src), `${file}: every move goes through watchMoves`);
   }
-  const appBridge = readFileSync(new URL('../src/bridge-app.ts', import.meta.url), 'utf8');
-  assert.match(appBridge, /onMove: \(f\) => \{\n\s+const p = listen\('tauri:\/\/move', \(\) => f\(\)\);/);
+});
+
+test('spec 138a-A1 the app hears tauri://move and calls back with nothing of the event; a failed listen is caught', async () => {
+  const g = globalThis as unknown as { window?: unknown };
+  const before = g.window;
+  const calls: { cmd: string; args: Record<string, unknown> }[] = [];
+  let handler: ((e: unknown) => void) | null = null;
+  let refuse = false;
+  const unregistered: unknown[] = [];
+  g.window = {
+    __TAURI_INTERNALS__: {
+      transformCallback: (cb: (e: unknown) => void) => { handler = cb; return 1; },
+      invoke: async (cmd: string, args: Record<string, unknown>) => { calls.push({ cmd, args }); if (refuse) throw new Error('not allowed'); return 7; },
+    },
+    __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: (...a: unknown[]) => unregistered.push(a) },
+  };
+  try {
+    const { appBridge } = await import('../src/bridge-app.ts');
+    const seen: unknown[][] = [];
+    const stop = appBridge().onMove!((...a: unknown[]) => { seen.push(a); });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(calls.map((c) => [c.cmd, c.args.event]), [['plugin:event|listen', 'tauri://move']]);
+    handler!({ event: 'tauri://move', id: 7, payload: { x: 10, y: 20, poison: '<b>x</b>' } });
+    assert.deepEqual(seen, [[]], 'the view gets that the window moved, and nothing of the event');
+    stop();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(calls.map((c) => c.cmd), ['plugin:event|listen', 'plugin:event|unlisten']);
+    assert.equal(unregistered.length, 1);
+    // A listen the framework refuses: no unhandled rejection, and stopping is still safe.
+    refuse = true;
+    const rejections: unknown[] = [];
+    const onRejection = (e: unknown) => rejections.push(e);
+    process.on('unhandledRejection', onRejection);
+    const stop2 = appBridge().onMove!(() => {});
+    await new Promise((r) => setTimeout(r, 10));
+    stop2();
+    await new Promise((r) => setTimeout(r, 10));
+    process.off('unhandledRejection', onRejection);
+    assert.deepEqual(rejections, []);
+  } finally {
+    g.window = before;
+  }
 });

@@ -35,7 +35,7 @@ import { councilAt, inboxCount, inboxRows } from './decisions.ts';
 import { owedRows, type OwedRow } from './owed.ts';
 import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
-import { isMac, stopDoubleClick } from './titlebar.ts';
+import { anchorUnder, isMac, stopDoubleClick } from './titlebar.ts';
 import { accepts, dotClass, type WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 import { defaultCouncil, isDecided, tilde, waiting } from './view.ts';
@@ -94,6 +94,7 @@ export function App() {
   // The daemons on this machine (spec 130): the start screen and the switcher are drawn from this list.
   const [list, setList] = useState<DaemonList | null>(null);
   const [switcher, setSwitcher] = useState(false);
+  const whereRef = useRef<HTMLSpanElement>(null);
   // The workspaces of the home (spec 136 §3.4), read while the list under the title row is open.
   const [wsList, setWsList] = useState<WorkspaceList | null>(null);
   // The daemon the window chose: a batch of events tagged with any other is dropped (spec 136 §3.4 item 7).
@@ -302,7 +303,7 @@ export function App() {
         </div>
         <div className="titlebar-right">
           {/* Option B top-right workspace switcher (specs/151 §2.1, specs/136 §3.6), with the cross-workspace total on it. */}
-          <span className="where">
+          <span className="where" ref={whereRef}>
           <button type="button" className="where-btn" aria-haspopup="dialog" aria-expanded={switcher} title={info?.workspace ? tilde(info.workspace) : undefined} onClick={() => { setChooseError(''); setSwitcher((o) => !o); }}>
             <span className="where-name">{info?.workspace_name || 'Workspaces'}</span>
             <span className="where-right">
@@ -317,13 +318,6 @@ export function App() {
             </span>
             <span className="sr-only"> list the workspaces</span>
           </button>
-          {switcher && (
-            <div className="switcher" role="dialog" aria-label="Workspaces" onKeyDown={(e) => { if (e.key === 'Escape') setSwitcher(false); }}>
-              {wsList ? <Workspaces list={wsList} current={chosen.current ?? list?.current ?? null} conn={conn} onChoose={choose} bridge={bridge} /> : <div className="daemon-line" role="status">Reading the workspaces.</div>}
-              {chooseError && <div className="empty" role="alert">{chooseError}</div>}
-              <button type="button" className="btn small" onClick={() => setSwitcher(false)}>Close</button>
-            </div>
-          )}
           </span>
           {/* Spec 120 §6 item 2: read-only or paired, and the grants held, always shown as text; a key that was not accepted says why. */}
           <span className="conn" role="status" aria-label={said.why ? `${said.text}: ${said.why}` : said.text}>
@@ -333,6 +327,11 @@ export function App() {
           </span>
         </div>
       </header>
+      {/* The switcher's menu is drawn outside the title bar (spec 138a-A1): inside it, a press on the menu's padding, scrollbar or
+          text would drag the window. It stays anchored under the button (`anchorUnder`). */}
+      {switcher && (
+        <SwitcherPanel anchor={whereRef} list={wsList} current={chosen.current ?? list?.current ?? null} conn={conn} onChoose={choose} bridge={bridge} error={chooseError} onClose={() => setSwitcher(false)} />
+      )}
       {bridge?.kind === 'fixture' && <div className="fixture-banner" role="note">FIXTURE DATA · sample data in a browser, no daemon</div>}
       {/* Spec 138b K3: the one question before a link to a rejected host opens. */}
       <OpenAsk />
@@ -400,6 +399,31 @@ export function App() {
           <Settings bridge={bridge} info={info} conn={conn} prefs={prefs} update={update} />
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * The workspace switcher's menu (specs/151 §2.1, specs/136 §3.6), drawn as a sibling of the title bar, never inside it: the bar is the
+ * window's drag region (spec 138a-A1), so a press anywhere in a menu inside it (its padding, its scrollbar, a row's text) would move
+ * the window. Fixed under the switcher's button, at the button's right edge, and placed again when the window resizes.
+ */
+export function SwitcherPanel({ anchor, list, current, conn, onChoose, bridge, error, onClose }: {
+  anchor: { current: Element | null }; list: WorkspaceList | null; current: string | null; conn: Conn | null; onChoose: (hash: string) => void;
+  bridge: Bridge | null; error: string; onClose: () => void;
+}) {
+  const [at, setAt] = useState(() => anchorUnder(anchor.current, typeof window === 'undefined' ? 0 : window.innerWidth));
+  useEffect(() => {
+    const place = () => setAt(anchorUnder(anchor.current, window.innerWidth));
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, []);
+  return (
+    <div className="switcher" role="dialog" aria-label="Workspaces" style={at} onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}>
+      {list ? <Workspaces list={list} current={current} conn={conn} onChoose={onChoose} bridge={bridge} /> : <div className="daemon-line" role="status">Reading the workspaces.</div>}
+      {error && <div className="empty" role="alert">{error}</div>}
+      <button type="button" className="btn small" onClick={onClose}>Close</button>
     </div>
   );
 }

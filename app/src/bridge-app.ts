@@ -76,8 +76,9 @@ export function appBridge(): Bridge {
     stopElsewhere: (hash) => invoke<unknown>('stop_elsewhere', { hash }).catch(said),
     // Spec 138a-A1 §12.2 item 6: the framework emits `tauri://move` to the window on every move; the answer buttons wait again.
     onMove: (f) => {
-      const p = listen('tauri://move', () => f());
-      return () => void p.then((off) => off()).catch(() => {});
+      // A refused or failed listen is caught at once, so it never surfaces as an unhandled rejection (red-team read of #1128, P2-4).
+      const p = listen('tauri://move', () => f()).catch(() => null);
+      return () => void p.then((off) => off?.());
     },
     subscribe(l: Listener) {
       const offs = [

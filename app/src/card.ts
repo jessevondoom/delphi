@@ -218,23 +218,28 @@ const onTitleBar = (e: Event): boolean => {
 
 /**
  * Call `moved` whenever what is under the pointer may have moved without the card drawing anything: the window resized, came back
- * into focus or into view, a drag of the window may start (a pointer down on the title bar) or the window moved (the framework's
- * `tauri://move`, through the bridge). A drag held against a screen edge stops the window while the pointer goes on, so after the
+ * into focus or into view, a drag of the window may start or has ended (a pointer down on the title bar, the next pointer up) or the
+ * window moved (the framework's `tauri://move`, through the bridge). A drag held against a screen edge stops the window while the pointer goes on, so after the
  * release an answer could sit under it (spec 138a-A1 §12.2 item 6). Returns how to stop listening.
  */
 export function watchMoves(moved: () => void, s: MoveSources): () => void {
-  const down = (e: Event) => { if (onTitleBar(e)) moved(); };
+  // A drag held against a screen edge may report no move at all: the release that ends a drag begun on the bar starts the wait again too.
+  let dragging = false;
+  const down = (e: Event) => { if (onTitleBar(e)) { dragging = true; moved(); } };
+  const up = () => { if (dragging) { dragging = false; moved(); } };
   s.win?.addEventListener('resize', moved);
   s.win?.addEventListener('focus', moved);
   s.doc?.addEventListener('visibilitychange', moved);
   // In the capture phase, so nothing on the way (the framework's drag script stops its `mousedown`) keeps it from this view.
   s.doc?.addEventListener('pointerdown', down, true);
+  s.doc?.addEventListener('pointerup', up, true);
   const off = s.onMove?.(moved);
   return () => {
     s.win?.removeEventListener('resize', moved);
     s.win?.removeEventListener('focus', moved);
     s.doc?.removeEventListener('visibilitychange', moved);
     s.doc?.removeEventListener('pointerdown', down, true);
+    s.doc?.removeEventListener('pointerup', up, true);
     off?.();
   };
 }

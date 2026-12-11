@@ -428,8 +428,9 @@ details.card > summary { cursor: pointer; }
 .where-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .where-right { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--muted); }
 .where-btn:hover { border-color: var(--muted); }
-/* The switcher's menu: anchored under the button (prototype `.ws-menu`), wide enough for the workspace cards it holds. */
-.switcher { position: absolute; top: 40px; right: 0; z-index: 40; width: min(640px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, .28); max-height: 70vh; overflow: auto; user-select: text; -webkit-user-select: text; }
+/* The switcher's menu: anchored under the button (prototype `.ws-menu`), wide enough for the workspace cards it holds. Fixed and
+   outside the title bar (spec 138a-A1), its top and right set from the button (`anchorUnder`). */
+.switcher { position: fixed; top: 50px; right: 16px; z-index: 40; width: min(640px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 10px; align-items: flex-start; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 12px 32px rgba(0, 0, 0, .28); max-height: 70vh; overflow: auto; user-select: text; -webkit-user-select: text; }
 .daemon-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; width: 100%; }
 .card.daemon { gap: 4px; align-items: stretch; }
 .daemon-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }

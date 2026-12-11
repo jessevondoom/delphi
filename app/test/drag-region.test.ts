@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { App } from '../src/App.tsx';
+import { App, SwitcherPanel } from '../src/App.tsx';
+import { fixtureBridge } from '../src/bridge.ts';
 import { isMac, stopDoubleClick } from '../src/titlebar.ts';
 import { parseXml } from './mini-dom.ts';
 
@@ -27,7 +28,9 @@ const files = (dir: string, rel = ''): { name: string; text: string }[] =>
 
 test('spec 138a-A1 only the title bar is a drag region', () => {
   const hits: string[] = [];
-  for (const { name, text } of files(SRC.pathname)) {
+  // The page the window loads, too (red-team read of #1128, P2-2).
+  const page = { name: '../index.html', text: readFileSync(new URL('../index.html', import.meta.url), 'utf8') };
+  for (const { name, text } of [...files(SRC.pathname), page]) {
     const lines = text.split('\n');
     lines.forEach((line) => { if (/data-tauri-drag-region|tauriDragRegion|start_dragging/i.test(line)) hits.push(`${name}:${line.trim()}`); });
   }
@@ -37,6 +40,12 @@ test('spec 138a-A1 only the title bar is a drag region', () => {
   const html = renderToStaticMarkup(createElement(App));
   assert.equal([...html.matchAll(/data-tauri-drag-region/gi)].length, 1, 'one drag region in the drawn window');
   assert.match(html, /<header class="titlebar" data-tauri-drag-region="deep">/);
+  // The switcher's menu is drawn after the bar, never inside it (red-team read of #1128, P1).
+  const app = readFileSync(new URL('App.tsx', SRC), 'utf8');
+  assert.equal([...app.matchAll(/<SwitcherPanel\b/g)].length, 1);
+  assert.ok(app.indexOf('<SwitcherPanel') > app.indexOf('</header>'), 'the switcher is a sibling of the title bar');
+  assert.equal([...app.matchAll(/className="switcher"/g)].length, 1);
+  assert.ok(app.indexOf('className="switcher"') > app.indexOf('export function SwitcherPanel('), 'only SwitcherPanel draws the menu');
 });
 
 test('spec 138a-A1 the traffic lights get room on macOS only, read from the user agent', () => {
@@ -55,7 +64,10 @@ test('spec 138a-A1 the vendored drag script is the framework\'s own', (t) => {
   const found = existsSync(registry)
     ? readdirSync(registry).map((d) => join(registry, d, `tauri-${TAURI}`, 'src', 'window', 'scripts', 'drag.js')).find((p) => existsSync(p))
     : undefined;
-  if (!found) { t.skip(`tauri ${TAURI} is not in this machine's Cargo registry`); return; }
+  // CI's app job runs these tests before it builds the bridge, and its cache keeps the registry's archives, not their unpacked source:
+  // there the comparison is the bridge's own test (`answer.rs`, `spec_138a_a1_the_vendored_drag_script_is_the_locked_tauri_crates_own`),
+  // which runs after the crate is unpacked and fails on CI when it is not found.
+  if (!found) { t.skip(`tauri ${TAURI} is not unpacked in this machine's Cargo registry; the bridge's test compares it`); return; }
   assert.equal(readFileSync(VENDORED, 'utf8'), readFileSync(found, 'utf8'), `${found} differs from the vendored copy`);
 });
 
@@ -93,14 +105,16 @@ type FakeEvent = {
 };
 
 /** The App's title bar in the small DOM, the drag script loaded on its document for `os`, and the calls it makes. */
-function window_(os: 'macos' | 'linux' | 'windows', { stop = true } = {}) {
+function window_(os: 'macos' | 'linux' | 'windows', { stop = true, panel = '' } = {}) {
   const html = renderToStaticMarkup(createElement(App));
   const header = /<header[\s\S]*?<\/header>/.exec(html)?.[0];
   assert.ok(header, 'the App draws a title bar');
   const win = new Target();
   const doc = new Target();
   doc.parent = win;
-  const bar = build((parseXml(header) as unknown as { documentElement: Mini }).documentElement, false, doc);
+  // The window's root holds the bar and, when open, the switcher's menu after it, as App draws them.
+  const root = build((parseXml(`<div class="app">${header}${panel}</div>`) as unknown as { documentElement: Mini }).documentElement, false, doc);
+  const bar = root.children[0]!;
   // The App's own handlers on the bar: React runs `onMouseDown`/`onMouseUp` between the bar and the document, as here.
   if (stop) for (const type of ['mousedown', 'mouseup']) bar.addEventListener(type, (e) => stopDoubleClick(e));
   const calls: string[] = [];
@@ -120,7 +134,7 @@ function window_(os: 'macos' | 'linux' | 'windows', { stop = true } = {}) {
     }
   };
   const click = (target: El, detail = 1) => { fire(target, 'mousedown', detail); fire(target, 'mouseup', detail); };
-  return { bar, calls, click };
+  return { root, bar, calls, click };
 }
 
 test('spec 138a-A1 a click on a title-bar button, its svg or its span starts no drag', () => {
@@ -153,5 +167,23 @@ test('spec 138a-A1 a double click on the title bar sends no toggle_maximize', ()
     const bare = window_(os, { stop: false });
     bare.click(bare.bar, 2);
     assert.ok(bare.calls.includes('plugin:window|internal_toggle_maximize'), `${os}: ${bare.calls.join(', ')}`);
+  }
+});
+
+test('spec 138a-A1 with the switcher open, a press on its padding, scrollbar, rows, text or footer starts no drag', async () => {
+  const b = await fixtureBridge();
+  const list = await b.workspaces(true);
+  assert.ok(list.workspaces.length > 0, 'the sample list has rows');
+  const panel = renderToStaticMarkup(createElement(SwitcherPanel, { anchor: { current: null }, list, current: list.workspaces[0]!.hash, conn: { connected: true, detail: '' }, onChoose: () => {}, bridge: null, error: 'That workspace could not be attached.', onClose: () => {} }));
+  for (const os of ['macos', 'linux', 'windows'] as const) {
+    const { root, calls, click } = window_(os, { panel });
+    const menu = root.children[1]!;
+    assert.equal(menu.className, 'switcher');
+    const inside = all(menu);
+    assert.ok(inside.length > 10, 'the menu, its rows and its footer');
+    assert.ok(inside.some((e) => e.getAttribute('role') === 'alert'), 'the error line');
+    // The menu itself stands for its padding and its scrollbar: a press there targets the menu.
+    for (const target of inside) { click(target); click(target, 2); }
+    assert.deepEqual(calls, [], `${os}: nothing in the menu moves the window`);
   }
 });
