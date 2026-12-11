@@ -13,6 +13,7 @@ import { waitingWords } from '../src/rows.ts';
 import { Rich } from '../src/Rich.tsx';
 import { UpdateBanner } from '../src/UpdateBanner.tsx';
 import { Activity } from '../src/screens/Activity.tsx';
+import { Decisions } from '../src/screens/Decisions.tsx';
 import { CardBody, FetchRequestBody, SourceCardBody, SourceClaimsBody } from '../src/screens/Card.tsx';
 import { Council, CouncilFollow, CouncilStart } from '../src/screens/Council.tsx';
 import { DecisionBody, DecisionCard, DecisionFrame } from '../src/screens/Decision.tsx';
@@ -67,7 +68,7 @@ const conn = { connected: true, detail: `attached\n${HOSTILE}`, paired: 'mac', g
  * the view's own text is drawn as React text nodes (the source check). A new view file fails the suite until it is listed.
  */
 const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
-  'screens/Card.tsx': 'drawn', 'screens/Work.tsx': 'drawn', 'screens/Activity.tsx': 'drawn', 'screens/Council.tsx': 'drawn',
+  'screens/Card.tsx': 'drawn', 'screens/Work.tsx': 'drawn', 'screens/Activity.tsx': 'drawn', 'screens/Decisions.tsx': 'drawn', 'screens/Council.tsx': 'drawn',
   'screens/Encyclopedia.tsx': 'drawn', 'DocView.tsx': 'drawn', 'screens/Memory.tsx': 'drawn', 'Rich.tsx': 'drawn',
   'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn', 'screens/Handoff.tsx': 'drawn', 'screens/Missions.tsx': 'drawn', 'screens/Org.tsx': 'drawn',
   'screens/Settings.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
@@ -385,7 +386,10 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   assertInert(draw(createElement(LiveReply, { live: { text: HOSTILE, dropped: 0 }, finished: true })), 'a finished reply in place of the live text');
   const org = orgOf(poison({ bundles: [{ id: 'acme/plat', title: 'x', version: '1', tier: 't', review_by: 'r', source: { kind: 'git', path: 'p' }, update_available: 'u', update_note: 'n', vectors: 'v' }], goals: [{ bundle: 'b', id: 'g', title: 't', horizon: 'h', measure: 'm', status: 's' }], perspectives: [{ bundle: 'b', id: 'p', title: 't', statement: 's' }], open: [`o\n${HOSTILE}`] }));
   assertInert(draw(createElement(OrgBody, { v: org! })), 'the Org view');
-  assertInert(draw(createElement(Activity, { bridge: null, info, state, events, light: false, openCard: () => {} })), 'Activity');
+  // Spec 151 §9.2 item 2: the waiting cards' summaries moved from Chat's rail to the Decisions list, which must show every mark escaped;
+  // Chat still must draw none raw.
+  assertInert(draw(createElement(Activity, { bridge: null, info, state, events, light: false, openCard: () => {} })), 'Activity', false);
+  assertInert(draw(createElement(Decisions, { state, info, light: false, cards, sources: [], fetches: [], owed: [], opened: { card: null, fetchCard: null, decision: null }, detail: null })), 'Decisions');
   for (const pick of state.councils.keys()) assertInert(draw(createElement(Council, { info, state, events, light: false, pick })), `Council ${pick}`);
   // Spec 138b P2: the start form and the follow buttons, with a connection whose words are the fixture's; no label is a ruling's.
   const hostileConn = { ...conn, grants: ['read', 'control'], methods: ['council.start', 'council.follow'], seat: { state: 'driving', holder: `x\n${HOSTILE}`, since: '' } } as unknown as typeof conn;
