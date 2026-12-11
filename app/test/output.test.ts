@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { DocRow } from '../src/kb.ts';
-import { canOpen, fileKind, groupCounts, groupOf, iconOf, items } from '../src/output.ts';
+import { canOpen, fileKind, groupCounts, groupOf, iconOf, items, tileAction } from '../src/output.ts';
 import type { OState } from '../src/types.ts';
 
 const sim = JSON.parse(readFileSync(new URL('../src/fixture/sim.json', import.meta.url), 'utf8')) as { state: OState };
@@ -78,4 +78,11 @@ test('an item carries the picture of what it is', () => {
   assert.equal(change('demo/index.html'), 'app');
   assert.equal(change('walk.mp4'), 'video');
   assert.equal(change('report.md', 'chart.png'), 'repo');
+});
+
+test('specs/151 AC-8: a tile has one action by kind', () => {
+  assert.deepEqual(tileAction({ group: 'change', files: ['out/proto.html', 'a.png'] }), { label: 'Open in Browser ↗', how: 'browser', file: 'out/proto.html' });
+  assert.deepEqual(tileAction({ group: 'change', files: ['a.png', 'b.jpg'] }), { label: 'Review Inline', how: 'review' });
+  assert.deepEqual(tileAction({ group: 'mission', path: 'missions/m/brief.md', files: [] }), { label: 'Open in the reader', how: 'reader' });
+  assert.deepEqual(tileAction({ group: 'build', files: [] }), { label: 'Details', how: 'review' });
 });

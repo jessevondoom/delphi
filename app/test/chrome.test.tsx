@@ -19,8 +19,8 @@ test('specs/151 AC-1: Option B sidebar defines the 4 groups and Settings footer'
     NAV_GROUPS.map((g) => ({ id: g.id, title: g.title, labels: g.items.map((i) => i.label) })),
     [
       { id: 'now', title: 'NOW', labels: ['Chat', 'Decisions', 'Councils'] },
-      { id: 'knowledge', title: 'KNOWLEDGE', labels: ['Research', 'Missions', 'Work Output'] },
-      { id: 'archive', title: 'ARCHIVE', labels: ['History', 'Handoffs'] },
+      { id: 'knowledge', title: 'KNOWLEDGE', labels: ['Research', 'Missions'] },
+      { id: 'archive', title: 'ARCHIVE', labels: ['Work Output', 'History', 'Handoffs'] },
       { id: 'team', title: 'TEAM', labels: ['Agents & Skills'] },
     ],
   );

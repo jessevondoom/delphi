@@ -117,3 +117,13 @@ export function groupCounts(all: Item[]): { group: Group; label: string; count: 
   const order: Group[] = ['change', 'mission', 'research', 'context', 'memory', 'build'];
   return order.map((group) => ({ group, label: GROUP_LABEL[group], count: all.filter((x) => x.group === group).length })).filter((g) => g.count > 0);
 }
+
+/** A tile's one action (specs/151 §2.3 item 3): a page opens in the system browser, a picture in the inline review, a document in the reader. */
+export type TileAction = { label: string; how: 'review' | 'browser' | 'reader'; file?: string };
+export function tileAction(x: Pick<Item, 'group' | 'path' | 'files'>): TileAction {
+  const page = [x.path ?? '', ...x.files].find((f) => /\.html?$/i.test(f));
+  if (page) return { label: 'Open in Browser ↗', how: 'browser', file: page };
+  if (iconOf(x) === 'image') return { label: 'Review Inline', how: 'review' };
+  if (x.path) return { label: 'Open in the reader', how: 'reader' };
+  return { label: 'Details', how: 'review' };
+}

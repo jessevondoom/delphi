@@ -27,13 +27,13 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { key: 'encyclopedia', label: 'Research', icon: <Icon><path d="M3.5 2.5h6l3 3v8h-9z" strokeLinejoin="round" /><path d="M9.5 2.5v3h3" /></Icon> },
       { key: 'missions', label: 'Missions', icon: <Icon><circle cx="8" cy="8" r="5.5" /><circle cx="8" cy="8" r="2.2" /></Icon> },
-      { key: 'output', label: 'Work Output', icon: <Icon><rect x="2.5" y="3" width="11" height="2.6" rx="0.6" /><path d="M3.5 5.6v7.4h9V5.6M6.5 8.5h3" strokeLinecap="round" /></Icon> },
     ],
   },
   {
     id: 'archive',
     title: 'ARCHIVE',
     items: [
+      { key: 'output', label: 'Work Output', icon: <Icon><rect x="2.5" y="3" width="11" height="2.6" rx="0.6" /><path d="M3.5 5.6v7.4h9V5.6M6.5 8.5h3" strokeLinecap="round" /></Icon> },
       { key: 'history', label: 'History', icon: <Icon><path d="M3 8a5 5 0 1 0 1.4-3.5M3 2.8v2.4h2.4" {...round} /><path d="M8 5.2v3l2 1.2" strokeLinecap="round" /></Icon> },
       { key: 'handoffs', label: 'Handoffs', icon: <Icon><path d="M3 5.5h9.5m0 0l-2.2-2.2M12.5 5.5l-2.2 2.2M13 10.5H3.5m0 0l2.2-2.2M3.5 10.5l2.2 2.2" {...round} /></Icon> },
     ],

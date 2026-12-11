@@ -132,10 +132,12 @@ export function CopyCommand({ label, command, request = null, small = false }: {
  * `asking` replaces the prompt and the bound when the request takes other words than the command does (a follow-up is a
  * question to the daemon and a narrowing note to the command).
  */
-export function Ask({ label, prompt, build, max, request, asking, small = false, lead }: {
-  label: string; prompt: string; build: (words: string) => string; max: number;
+export function Ask({ label, prompt, build, max, request, asking, small = false, lead, cls }: {
+  label: ReactNode; prompt: string; build: (words: string) => string; max: number;
   request?: (typed: string) => Request | null; asking?: { prompt: string; max: number };
   small?: boolean; lead?: ReactNode;
+  /** The closed button's class, where it is not a plain button (the section's low-contrast `+`, specs/151 §2.3 item 1). */
+  cls?: string;
 }) {
   const asker = useContext(Asking);
   const [open, setOpen] = useState(false);
@@ -155,7 +157,7 @@ export function Ask({ label, prompt, build, max, request, asking, small = false,
     const command = build(text);
     if (command) void toClipboard(command).then((ok) => setDone({ command, ok }));
   };
-  if (!open) return <button type="button" className={small ? 'btn small' : 'btn'} title={asks ? 'Opens one line to write in; sending it asks the daemon' : 'Composes a command for the clipboard; nothing is started from this window'} onClick={() => setOpen(true)}>{label}</button>;
+  if (!open) return <button type="button" className={cls ?? (small ? 'btn small' : 'btn')} title={asks ? 'Opens one line to write in; sending it asks the daemon' : 'Composes a command for the clipboard; nothing is started from this window'} onClick={() => setOpen(true)}>{label}</button>;
   const ready = asks ? request(text) !== null : build(text) !== '';
   return (
     <form className="ask open" onSubmit={send}>
