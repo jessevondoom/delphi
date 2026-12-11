@@ -330,7 +330,7 @@ Whether a given host's model prints the header in this format is the host's choi
 
 ## 13. Amendment 087-A2: the coordinating voice, said where every host connects (2026-12-10)
 
-**Status: draft.** Asked for by the operator on 2026-12-10 in a host session. They asked for the rule below to move out of a host's private memory and into Delphi, "wherever it's most likely to be enforced across all CLIs". The rule is the operator's own, given on 2026-12-05 in host sessions (§13.1). A draft is a proposal: no slice starts until the operator approves this amendment. Written by the orchestrator's host session on 2026-12-10; no Council has read it. It changes guidance text and the session-start hook's text only. No authority, gate or permission changes.
+**Status: approved.** Approved by the operator on 2026-12-10, in the host session that drafted it, in their words: "approve and merge 1110, merge 1109". They answered neither open decision, so OD-1 and OD-2 take the recommendations of §13.5: no reminder on every prompt, and the `orchestrator` as the default coordinating role. Spec 087 stays approved, with its original `approved_by`. Asked for by the operator on 2026-12-10 in a host session. They asked for the rule below to move out of a host's private memory and into Delphi, "wherever it's most likely to be enforced across all CLIs". The rule is the operator's own, given on 2026-12-05 in host sessions (§13.1). Written by the orchestrator's host session on 2026-12-10; no Council has read it. It changes guidance text and the session-start hook's text only. No authority, gate or permission changes.
 
 ### 13.1 Why
 
