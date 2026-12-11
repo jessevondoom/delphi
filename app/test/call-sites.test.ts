@@ -65,9 +65,11 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   assert.equal([...list.matchAll(/\bstopElsewhere\(/g)].length, 1);
   assert.match(list, /const onStop = \(\) => \{[\s\S]{0,120}stopElsewhere\(hash\)\.then\(/);
   assert.ok(!/['"`](task\.cancel|daemon\.stop|task\.submit|seat\.release)['"`]/.test(list), 'the list sends no other control');
-  // In the Work view (L1), the two sends are the Stop and Stop all handlers, through the frame's `send`; it never stops the daemon.
+  // In the Work view (L1), the sends are the Stop and Stop all handlers, through the frame's `send`, and Chat's strip's Stop all (spec 151
+  // §9.2 item 2), the same request from its own handler; it never stops the daemon.
   const work = all.find((f) => f.name === 'screens/Work.tsx')!.text;
-  assert.equal([...work.matchAll(/['"`]task\.cancel['"`]/g)].length, 2);
+  assert.equal([...work.matchAll(/['"`]task\.cancel['"`]/g)].length, 3);
+  assert.match(work, /export function RunStrip[\s\S]*?const stopAll = \(\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg: \{ all: true \} \}\)/);
   assert.match(work, /const stop = \(id: string\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg \}\)/);
   assert.match(work, /const stopAll = \(\) => \{[\s\S]{0,200}send\(\{ what: 'task\.cancel', arg: \{ all: true \} \}\)/);
   assert.ok(!/['"`]daemon\.stop['"`]/.test(work), 'the Work view never stops the daemon');

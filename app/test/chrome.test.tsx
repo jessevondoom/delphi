@@ -113,7 +113,10 @@ test('specs/151 AC-2: the prototype tokens, outlined pills and buttons, tinted t
   assert.match(rule('.btn'), /border-radius: 7px.*font: 500 12.5px/);
   assert.match(rule('.btn::before, .pill::before'), /inset: -8px -2px/, 'the hit area stays at least 44px tall');
   for (const v of ['.btn.primary', '.btn.danger', '.btn.good', '.tag.amber', '.tag.blue']) rule(v);
-  assert.match(rule('.tag.red, .chip.warn'), /color: var\(--red\)/);
+  assert.match(rule('.tag.red, .chip.warn'), /color: var\(--red-ink\)/);
+  // Light tag text is darkened to clear AA at 11px on its tint (advocate A6); dark keeps the tag colour itself.
+  assert.match(css, /--red-ink: var\(--red\); --amber-ink: var\(--amber\); --live-ink: var\(--live\);/);
+  assert.equal((css.match(/--red-ink: #b91c1c; --amber-ink: #92400e; --live-ink: #166534;/g) ?? []).length, 2, 'both light blocks');
   assert.match(rule('.sub'), /var\(--sans\)/);
   assert.match(rule('.time'), /var\(--sans\)/);
 });

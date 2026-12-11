@@ -61,16 +61,16 @@ test('spec 138b AC-18 needs-you and the Work view draw from the steady rows and 
   const act = renderToStaticMarkup(<Activity bridge={null} info={null} state={state} events={[]} light={false} openCard={() => {}} />);
   for (const html of [work, act]) assert.ok(!/new: show/.test(html), 'nothing waits on a first draw');
   // The lists are held by their own pointer and clicks, and "N new: show" is a button that lets the new rows in.
-  for (const file of ['../src/screens/Work.tsx', '../src/screens/Activity.tsx']) {
+  for (const file of ['../src/screens/Work.tsx', '../src/screens/Decisions.tsx']) {
     const src = readFileSync(new URL(file, import.meta.url), 'utf8');
     assert.match(src, /useSteadyRows\(/, file);
     assert.match(src, /\{\.\.\.steady\.listProps\}/, `${file}: the list element carries the pointer and click props`);
-    assert.match(src, /onClick=\{steady\.show\}>\{waitingWords\(steady\.waiting\)\}/, file);
+    assert.match(src, /onClick=\{steady\.show\}>\{(waitingWords\(steady\.waiting\)|newWords\(steady\.waiting, redNew\))\}/, file);
     assert.match(src, /steady\.rows/, file);
   }
-  // A row that went while the list was held keeps its place, marked, and offers no act.
-  const act2 = readFileSync(new URL('../src/screens/Activity.tsx', import.meta.url), 'utf8');
-  assert.match(act2, /steady\.gone\.has\(w\.id\) \? <span className="time">No longer waiting: answered or expired\.<\/span>/);
+  // A row that went while the list was held keeps its place, marked (spec 151 §9.2 item 2: the waiting cards' list is Decisions now).
+  const act2 = readFileSync(new URL('../src/screens/Decisions.tsx', import.meta.url), 'utf8');
+  assert.match(act2, /steady\.gone\.has\(r\.key\) && <span className="time">No longer waiting: answered or expired\.<\/span>/);
   const work2 = readFileSync(new URL('../src/screens/Work.tsx', import.meta.url), 'utf8');
   assert.match(work2, /LIVE\.includes\(r\.state\) && !steady\.gone\.has\(r\.id\) && <button/);
 });

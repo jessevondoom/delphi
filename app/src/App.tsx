@@ -28,13 +28,17 @@ import { Notes } from './screens/Notes.tsx';
 import { Org } from './screens/Org.tsx';
 import { LiveText, drawGate, type LiveEntry } from './live.ts';
 import { Chevron, FOOTER_ITEM, NAV_GROUPS, NavButton, PanelIcon } from './components/Chrome.tsx';
-import { sessionStill, stillMotion, watchMotion } from './card.ts';
-import { Work } from './screens/Work.tsx';
+import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
+import { Composer, Work } from './screens/Work.tsx';
+import { Decisions } from './screens/Decisions.tsx';
+import { councilAt, inboxCount, inboxRows } from './decisions.ts';
+import { owedRows, type OwedRow } from './owed.ts';
 import { cardsOf, fetchRefsOf, needsLine, sourceRefsOf, titleFor, type CardRef, type FetchRef, type Needs, type SourceRef } from './work.ts';
 import { Workspaces } from './screens/Workspaces.tsx';
 import { accepts, dotClass, type WorkspaceList } from './workspaces.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
 import { defaultCouncil, isDecided, tilde, waiting } from './view.ts';
+import type { ReactNode } from 'react';
 
 const MAX_EVENTS = 4000;
 const REFETCH_MS = 300;
@@ -71,6 +75,13 @@ export function App() {
   // Reads the cards and the source cards again: on a card's close, so an answered source card leaves the Work view at once.
   const refreshCards = useRef<() => void>(() => {});
   const [needs, setNeeds] = useState<Needs | null>(null);
+  // What else waits on the operator (`app.owed_list`, spec 138b P1), for the Decisions list and its count (spec 151 §9.2 item 2): read
+  // again whenever the cards are; `null` while it cannot be read, so the count says `?` rather than leave it out.
+  const [owed, setOwed] = useState<OwedRow[] | null>(null);
+  // Councils opened from a Decisions row land on that Council's detail rather than the front page.
+  const [councilView, setCouncilView] = useState<'front' | 'detail'>('front');
+  // The Council a Decisions row opened (its task id), so `Open in Councils` opens that one, not the default (red-team P1 on #1126).
+  const [councilOpened, setCouncilOpened] = useState<string | null>(null);
   // When the state was last read: the Work view's elapsed times count to it. Set by a read, never by a clock of its own.
   const [readAt, setReadAt] = useState(() => Date.now());
   // Counts the times a menu item was chosen: a screen showing a document goes back to its start when its item is chosen again.
@@ -217,6 +228,14 @@ export function App() {
 
   // In a browser the page's own title carries the count the app puts in the window's title (§2.4 item 4): a number only.
   useEffect(() => { if (bridge?.kind === 'fixture' && typeof document !== 'undefined') document.title = titleFor(needs); }, [bridge, needs]);
+  useEffect(() => {
+    if (!bridge || !conn.connected || (bridge.kind === 'app' && !conn.paired)) { setOwed(null); return; }
+    let gone = false;
+    bridge.owed().then((v) => { if (!gone) setOwed(owedRows(v)); }, () => { if (!gone) setOwed(null); });
+    return () => { gone = true; };
+  }, [bridge, conn.connected, conn.paired, cards, sources]);
+  // A card opened from Chat (its stream entry, or the Work view) is answered in the Decisions list.
+  useEffect(() => { if ((card || fetchCard || decision) && prefs.screen !== 'work') update({ screen: 'work' }); }, [card, fetchCard, decision]);
   // A daemon that went away may come back updated: whether it answers cards is learned again from its reply.
   useEffect(() => { if (!conn.connected) setOldDaemon(false); }, [conn.connected]);
 
@@ -230,12 +249,13 @@ export function App() {
     waits,
   }), [bridge, conn, events, waits]);
   const attachedDaemon = list?.daemons.find((d) => d.hash === list.current && d.state === 'running') ?? null;
+  // Spec 151 §9.6 (OD-3): Councils shows a live dot while any is in round 1 or 2, never a count; Decisions is the only count badge.
   const live = state?.councils.filter((c) => !isDecided(c)).length ?? 0;
-  const counts: Partial<Record<Screen, number>> = {
-    work: waits || undefined,
-    council: live || undefined,
-    encyclopedia: state?.pending_proposals || undefined,
-  };
+  const owedNote = bridge?.kind === 'app' && daemonLacks(conn, 'owed.list', 'read') ? 'This daemon must be updated to list what else waits on you: `delphi update`, then restart it.'
+    : bridge?.kind === 'app' && !conn.paired ? 'Lessons and decisions owed are listed only to a paired window: `delphi app` in a terminal pairs it.' : '';
+  const owedNow = owedNote ? null : owed;
+  const decisionsCount = inboxCount(inboxRows({ state, cards, sources, fetches, owed: owedNow }), !state || owedNow === null);
+  const counts: Partial<Record<Screen, number | string>> = { work: decisionsCount };
   const openScreen = (key: Screen) => {
     setVisit((v) => v + 1);
     setAsk('');
@@ -244,7 +264,19 @@ export function App() {
     setFetchCard(null);
     update({ screen: key });
   };
-  const council = state && state.councils.length ? Math.min(defaultCouncil(state), state.councils.length - 1) : 0;
+  const council = councilAt(state, councilOpened, state && state.councils.length ? Math.min(defaultCouncil(state), state.councils.length - 1) : 0);
+  // The card views answer from inside the Decisions list (spec 151 §9.2 item 2): the same views, keyed as before, in its detail.
+  const opened: ReactNode = decision ? (
+    <DecisionCard key={`${decision}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={decision} mission={state?.mission_id ?? ''} onClose={() => setDecision(null)} />
+  ) : fetchCard ? (
+    <FetchRequestView key={`${fetchCard}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={fetchCard} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setFetchCard(null); refreshCards.current(); }} />
+  ) : card?.startsWith('raised:') ? (
+    <SourceCardView key={`${card}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={card} where={list?.current ?? ''} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setCard(null); refreshCards.current(); }} />
+  ) : card ? (
+    <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
+  ) : null;
+  const send = bridge?.kind === 'app' ? asker.send : undefined;
+  const onStopped = () => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); };
 
   return (
     // `still` on the root (every source `stillMotion` reads: the bridge's word, the workspace's `/reduce-motion`, the system's) stops
@@ -256,6 +288,8 @@ export function App() {
         <div className="titlebar-left">
           <button type="button" className="icon-btn" title="Toggle sidebar" aria-label="Show or hide the menu" aria-expanded={prefs.menu} onClick={() => update({ menu: !prefs.menu })}>
             <PanelIcon />
+            {/* Spec 151 §9.2 item 2: while the sidebar is hidden the toggle carries the Decisions count, so a waiting card stays in sight. */}
+            {!prefs.menu && decisionsCount !== undefined && <span className="menu-badge toggle-badge" aria-label={`${decisionsCount} waiting for you`}>{decisionsCount}</span>}
           </button>
           <span className="brand">
             <span className="mark" role="img" aria-label="Delphi">{MARK_ROLES.map((r) => <span key={r} style={{ background: fillOf(info, r, light) }} />)}</span>
@@ -309,7 +343,7 @@ export function App() {
               <div key={g.id} className="menu-group">
                 <div className="menu-group-label">{g.title}</div>
                 <div className="menu-items">
-                  {g.items.map((it) => <NavButton key={it.key} item={it} current={prefs.screen === it.key} count={counts[it.key]} onOpen={() => openScreen(it.key)} />)}
+                  {g.items.map((it) => <NavButton key={it.key} item={it} current={prefs.screen === it.key} count={counts[it.key]} live={it.key === 'council' ? live : undefined} onOpen={() => { setCouncilView('front'); setCouncilOpened(null); openScreen(it.key); }} />)}
                 </div>
               </div>
             ))}
@@ -325,20 +359,17 @@ export function App() {
             <h1 className="title">No daemon to show</h1>
             <div className="empty">{conn.detail}. Start Delphi in a terminal with <span className="mono">delphi chat</span>, and this window attaches by itself. Without a key paired from a terminal it only reads.</div>
           </main>
-        ) : decision ? (
-          <DecisionCard key={`${decision}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={decision} mission={state?.mission_id ?? ''} onClose={() => setDecision(null)} />
-        ) : fetchCard ? (
-          <FetchRequestView key={`${fetchCard}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={fetchCard} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setFetchCard(null); refreshCards.current(); }} />
-        ) : card?.startsWith('raised:') ? (
-          <SourceCardView key={`${card}:${list?.current ?? ''}`} bridge={bridge} conn={conn} id={card} where={list?.current ?? ''} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => { setCard(null); refreshCards.current(); }} />
-        ) : card ? (
-          <CardView key={card} bridge={bridge} info={info} conn={conn} state={state} events={events} light={light} id={card} oldDaemon={oldDaemon} onOldDaemon={() => setOldDaemon(true)} onClose={() => setCard(null)} />
         ) : prefs.screen === 'activity' ? (
-          <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} />
+          <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
+            work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
+            composer={<Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />} />
         ) : prefs.screen === 'work' ? (
-          <Work bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openFetch={(id) => setFetchCard(id)} conn={conn} now={readAt} send={bridge?.kind === 'app' ? asker.send : undefined} events={events} openCard={(id) => setCard(id)} openDecision={(id) => setDecision(id)} live={liveShown} onStopped={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
+          <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision }} detail={opened}
+            openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)}
+            onClear={() => { setCard(null); setFetchCard(null); setDecision(null); }} onOpenCouncil={(id) => { setCouncilOpened(id); setCouncilView('detail'); update({ screen: 'council' }); }}
+            bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />
         ) : prefs.screen === 'council' ? (
-          <Council key={`${council}:${list?.current ?? ''}`} info={info} state={state} events={events} light={light} pick={council} bridge={bridge} conn={conn} send={bridge?.kind === 'app' ? asker.send : undefined} fixture={bridge?.kind === 'fixture'} />
+          <Council key={`${council}:${list?.current ?? ''}:${councilView}`} info={info} state={state} events={events} light={light} pick={council} view={councilView} bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />
         ) : prefs.screen === 'knowledge' ? (
           <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} conn={conn} ask={ask} jobs={{ can: !!bridge && bridge.kind === 'app' && canRunJobs(conn), send: asker.send }} />
         ) : prefs.screen === 'encyclopedia' ? (
@@ -354,7 +385,7 @@ export function App() {
         ) : prefs.screen === 'history' ? (
           <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
         ) : prefs.screen === 'missions' ? (
-          <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} events={events} onOpened={() => { void bridge?.state().then((s) => { setState(s); setReadAt(Date.now()); }).catch(() => {}); }} />
+          <Missions key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} events={events} onOpened={onStopped} onChat={() => openScreen('activity')} />
         ) : prefs.screen === 'handoffs' ? (
           <Handoffs key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
         ) : prefs.screen === 'org' ? (

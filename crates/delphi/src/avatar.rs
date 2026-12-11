@@ -427,9 +427,10 @@ fn hex_rgb(c: (u8, u8, u8)) -> String {
     format!("#{:02x}{:02x}{:02x}", c.0, c.1, c.2)
 }
 
-/// Everything the full-screen console needs to draw badges and mascots, as data, so a new role or face added
-/// above reaches it without touching TypeScript. `ui/test/fixtures/avatar-spec.json` is this value; a test keeps
-/// the two equal (`DELPHI_WRITE_UI_SPEC=1 cargo test -p delphi avatar` rewrites it).
+/// Everything the app (and, until spec 146's R1, the full-screen console) needs to draw badges and mascots, as data, so a
+/// new role or face added above reaches it without touching TypeScript. `app/src/avatar-spec.json` is this value, and so is
+/// `ui/test/fixtures/avatar-spec.json` while `ui/` exists; a test keeps them equal (`DELPHI_WRITE_UI_SPEC=1 cargo test -p
+/// delphi ui_spec` rewrites them).
 pub fn ui_spec() -> serde_json::Value {
     use serde_json::{json, Map, Value};
     let mut roles = Map::new();
@@ -719,16 +720,24 @@ mod tests {
         }
     }
 
-    /// The console draws from this data, so it must be the data the library has. Regenerate after adding a role or a face:
-    /// `DELPHI_WRITE_UI_SPEC=1 cargo test -p delphi ui_spec`, then read the diff.
+    /// The app draws from this data (`app/src/avatar-spec.json`), and the full-screen console too until it is deleted
+    /// (`specs/146` §2.4 item 4: R1 drops the console's copy), so each copy must be the data the library has. Regenerate
+    /// after adding a role or a face: `DELPHI_WRITE_UI_SPEC=1 cargo test -p delphi ui_spec`, then read the diff.
     #[test]
     fn ui_spec_fixture_is_current() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/test/fixtures/avatar-spec.json");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let want = serde_json::to_string_pretty(&ui_spec()).unwrap() + "\n";
-        if std::env::var("DELPHI_WRITE_UI_SPEC").is_ok() {
-            std::fs::write(&path, &want).unwrap();
+        let mut copies = vec!["app/src/avatar-spec.json"];
+        if root.join("ui").is_dir() {
+            copies.push("ui/test/fixtures/avatar-spec.json");
         }
-        assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), want, "ui/test/fixtures/avatar-spec.json is stale: run `DELPHI_WRITE_UI_SPEC=1 cargo test -p delphi ui_spec`");
+        for rel in copies {
+            let path = root.join(rel);
+            if std::env::var("DELPHI_WRITE_UI_SPEC").is_ok() {
+                std::fs::write(&path, &want).unwrap();
+            }
+            assert_eq!(std::fs::read_to_string(&path).unwrap_or_default(), want, "{rel} is stale: run `DELPHI_WRITE_UI_SPEC=1 cargo test -p delphi ui_spec`");
+        }
     }
 
     /// `specs/005e` §5 names the 16-colour fallback of each role; the console reads it from `ui_spec`.

@@ -4,7 +4,7 @@
 // chosen mission (`app.mission_open`). Both acts need `control` and the driver seat, send ids and the daemon's hash with the item's nonce,
 // and count only 500 ms after the view last moved. The view says a new session began only when the daemon's `session.started` for it
 // arrives. A mission's id is drawn inert; it goes into the copyable command only when it has the daemon's form, shell-quoted.
-import { PageHead } from '../components/Page.tsx';
+import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
 import { useEffect, useState } from 'react';
 import { useArmed } from '../armed.ts';
 import type { Bridge } from '../bridge.ts';
@@ -30,21 +30,28 @@ export function actWords(conn: Conn, kind: 'fixture' | 'app' | null, method: str
   return '';
 }
 
-/** The missions, drawn: each id inert, its last activity and flags, and "Choose". Exported so the inert suite draws it. */
-export function MissionRows({ rows, chosen, onChoose }: { rows: MissionRow[]; chosen?: string | null; onChoose?: (id: string) => void }) {
+/** A mission's tag (spec 151 §2.3 item 2): active where the daemon holds it open, closed otherwise. */
+export const missionTag = (r: MissionRow): string => (r.current || r.open ? 'ACTIVE' : 'CLOSED');
+
+/** The missions, drawn: each id inert, its last activity and flags, "Open Notebook →" on the one this app works in, and "Choose" on the
+ * rest (it opens Reopen). Exported so the inert suite draws it. */
+export function MissionRows({ rows, chosen, onChoose, onNotebook }: { rows: MissionRow[]; chosen?: string | null; onChoose?: (id: string) => void; onNotebook?: () => void }) {
   if (rows.length === 0) return <div className="empty">No mission yet.</div>;
   return (
-    <div className="stack">
+    <div className="stack" style={{ gap: 10 }}>
       {rows.map((r) => (
-        <article key={r.id} className={chosen === r.id ? 'card on' : 'card'}>
-          <div className="row">
-            <span className="mono"><Inert s={r.id} letters /></span>
-            {r.current && <span className="chip strong">this app works here</span>}
-            {r.open && !r.current && <span className="chip line">open in the daemon</span>}
-            {r.held && <span className="chip warn">held: read-only</span>}
-            <span className="time">{r.last ? <>last active <Inert s={r.last} /></> : 'no activity recorded'}</span>
+        <article key={r.id} className={chosen === r.id ? 'card on mission-row' : 'card mission-row'}>
+          <div className="stack" style={{ gap: 4 }}>
+            <div className="row">
+              <span className={r.current || r.open ? 'tag green' : 'tag'}>{missionTag(r)}</span>
+              <strong className="mono"><Inert s={r.id} letters /></strong>
+              {r.current && <span className="tag">this app works here</span>}
+              {r.held && <span className="tag red">held: read-only</span>}
+            </div>
+            <span className="rel-time">{r.last ? <>last active <Inert s={r.last} /></> : 'no activity recorded'}</span>
           </div>
-          {onChoose && !r.current && <div className="row"><button type="button" className="btn small" onClick={() => onChoose(r.id)}>Choose</button></div>}
+          {r.current && onNotebook && <button type="button" className="tag blue" onClick={onNotebook}>Open Notebook →</button>}
+          {onChoose && !r.current && <button type="button" className="btn small" onClick={() => onChoose(r.id)}>Choose</button>}
         </article>
       ))}
     </div>
@@ -85,7 +92,9 @@ export function ContextBody({ c }: { c: Record<string, unknown> }) {
 
 /** `where`: the attached workspace (its daemon's hash), so a switch clears what was shown and reads again. `events`: the daemon's events,
  * for the `session.started` that ends a new session's wait. `onOpened`: a mission was reopened, so the window reads its state again. */
-export function Missions({ bridge, conn, where = '', events = [], onOpened }: { bridge: Bridge | null; conn: Conn; where?: string; events?: Envelope[]; onOpened?: () => void }) {
+export function Missions({ bridge, conn, where = '', events = [], onOpened, onChat }: { bridge: Bridge | null; conn: Conn; where?: string; events?: Envelope[]; onOpened?: () => void; /** Continue in Chat. */ onChat?: () => void }) {
+  const [page, setPage] = useState<'list' | 'notebook'>('list');
+  const [only, setOnly] = useState<'active' | 'closed'>('active');
   const [list, setList] = useState<MissionList | null>(null);
   const [listSaid, setListSaid] = useState('');
   const [chosen, setChosen] = useState<string | null>(null);
@@ -181,13 +190,34 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened }: { 
   };
 
   const guard = { 'aria-disabled': !session.armed || busy ? true : undefined, 'data-guard': session.armed ? undefined : 'wait' } as const;
+  const notebook = page === 'notebook' && !!list;
+  const shown = list ? list.rows.filter((r) => (only === 'active') === (r.current || r.open)) : [];
   return (
     <main className="main">
-      <PageHead title="Missions" sub="Mission notebook, active session continuity, and earlier missions you can reopen." />
-      {noList ? <div className="empty">{noList}</div> : listSaid ? <div className="daemon-line" role="status"><Inert s={listSaid} /></div> : !list ? <div className="empty">Reading the missions.</div> : (
+      <PageHead title="Missions" sub="Mission scope, human intent and where you left off" right={notebook ? undefined : (
+        <div className="pills" role="group" aria-label="Show">
+          <button type="button" className="pill" aria-pressed={only === 'active'} onClick={() => setOnly('active')}>Active</button>
+          <button type="button" className="pill" aria-pressed={only === 'closed'} onClick={() => setOnly('closed')}>Closed</button>
+        </div>
+      )} />
+      <Narrow>
+      {noList ? <div className="empty">{noList}</div> : listSaid ? <div className="daemon-line" role="status"><Inert s={listSaid} /></div> : !list ? <div className="empty">Reading the missions.</div> : !notebook ? (
         <>
+          {row && <ReopenPanel row={row} cannot={openCannot} armed={reopen.armed} stale={reopen.stale} said={openSaid} busy={busy} onReopen={reopenMission} />}
+          {!row && openSaid && <div className="outcome" role="status"><Inert s={openSaid} /></div>}
+          <MissionRows rows={shown} chosen={chosen} onChoose={(id) => { setOpenSaid(''); setChosen(id); }} onNotebook={() => setPage('notebook')} />
+        </>
+      ) : (
+        <>
+          <div className="row">
+            <Crumbs trail={[{ label: 'Missions', go: () => setPage('list') }, { label: <Inert s={list.mission} letters /> }]} />
+            <span className="push" />
+            <button type="button" className="btn" disabled title="Not live yet">Pin Notebook · Not live yet</button>
+            {onChat && <button type="button" className="btn primary" onClick={onChat}>Continue in Chat</button>}
+          </div>
+          <div className="row"><h1 className="notebook-title mono"><Inert s={list.mission} letters /></h1><span className="tag green">ACTIVE</span></div>
           <section className="card" aria-label="This session">
-            <div className="row"><strong>This app works in</strong><span className="mono"><Inert s={list.mission} letters /></span><span className="time">session <Inert s={list.session} letters /></span></div>
+            <div className="row"><strong>This app works in session</strong><span className="mono"><Inert s={list.session} letters /></span></div>
             {newCannot ? <div className="empty cannot" role="note"><Inert s={newCannot} /></div> : (
               <div className="answers" role="group" aria-label="New session">
                 <button type="button" className="btn" {...guard} disabled={busy || waitFor !== null} onKeyDown={noEnter} onClick={newSession}>New session</button>
@@ -197,22 +227,25 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened }: { 
             {!newCannot && session.stale && waitFor === null && <div className="outcome" role="status" data-kind="stale">This session could not be confirmed with the daemon: another may have begun. Nothing was sent.</div>}
             {newSaid && <div className="outcome" role="status"><Inert s={newSaid} /></div>}
           </section>
+          <div className="notebook-grid">
+            {['HUMAN INTENT & WHY', 'GUARDRAILS & NON-GOALS'].map((h) => <section key={h} className="card"><div className="section-label">{h}</div><div className="empty">Not recorded for this mission: no daemon read serves it yet.</div></section>)}
+          </div>
           <section className="card" aria-label="What the next task is told">
-            <div className="row"><strong>What the next task is told of this session</strong>{!noContext && <button type="button" className="btn small" onClick={() => setFull((f) => !f)}>{full ? 'Hide the text' : 'Show the text'}</button>}</div>
+            <div className="row"><span className="section-label">WHERE WE LEFT OFF</span><span className="push" />{!noContext && <button type="button" className="btn small" onClick={() => setFull((f) => !f)}>{full ? 'Hide the text' : 'Show the text'}</button>}</div>
+            <div className="time">What the next task is told of this session.</div>
             {noContext ? <div className="empty" role="note"><Inert s={noContext} /></div> : contextSaid ? <div className="daemon-line" role="status"><Inert s={contextSaid} /></div> : context ? <ContextBody c={context} /> : <div className="empty">Reading.</div>}
           </section>
-          {row && <ReopenPanel row={row} cannot={openCannot} armed={reopen.armed} stale={reopen.stale} said={openSaid} busy={busy} onReopen={reopenMission} />}
-          {!row && openSaid && <div className="outcome" role="status"><Inert s={openSaid} /></div>}
+          <section className="card"><div className="section-label">WORKSTREAMS</div><div className="empty">Not recorded for this mission: no daemon read serves it yet.</div></section>
           <section className="card stack" aria-label="Mission notebook">
             <div className="row">
-              <span className="caps">Operator Scratchpad (Human Notes)</span>
-              <span className="time push">Saved locally</span>
+              <span className="section-label">OPERATOR SCRATCHPAD</span>
+              <span className="time push">Saved on this computer only; not synced</span>
             </div>
             <textarea className="field note-field" aria-label="Mission scratchpad" placeholder="Jot down human intent, guardrails, or where you left off…" value={scratch} onChange={(e) => onScratch(e.target.value)} />
           </section>
-          <MissionRows rows={list.rows} chosen={chosen} onChoose={(id) => { setOpenSaid(''); setChosen(id); }} />
         </>
       )}
+      </Narrow>
     </main>
   );
 }

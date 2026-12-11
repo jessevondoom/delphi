@@ -734,6 +734,7 @@ impl PtyConsole {
     }
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: the inline console goes; `delphi chat` never takes the screen: chat_line.rs `spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor`.
 #[test]
 fn the_inline_console_pins_a_block_prints_into_scrollback_and_never_takes_over_the_screen() {
     let m = mock(vec![reply_tool("toolu_1", "read_file", json!({"path": "@project/proj/src/lib.rs"})), reply_text("The file defines `needle`, which returns 42.\nIt takes no arguments.")]);
@@ -893,6 +894,7 @@ fn spec_138a_ac_10_console_refused_while_app_drives() {
 
 /// specs/136 AC-3, the full-screen console as the holder: a second full-screen console and a plain one beside it are each refused
 /// with the words and code 4, and the second full-screen one does not fall back to the inline console.
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_7_seat_refused_while_the_app_drives_and_taken_with_take`; the app: app_socket.rs `driver_refused_on_app_socket`.
 #[test]
 fn specs_136_ac_3_a_second_console_beside_the_full_screen_one_is_refused_without_a_fallback() {
     let m = mock(vec![reply_text("unused")]);
@@ -912,6 +914,7 @@ fn specs_136_ac_3_a_second_console_beside_the_full_screen_one_is_refused_without
     let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: the inline console goes; `delphi chat` prints a reply whole into scrollback and the app shows it on its own page (row 12 of the parity ledger).
 #[test]
 fn a_long_reply_is_cut_to_a_screenful_saved_whole_and_available_with_more() {
     let long: String = (1..=60).map(|i| format!("line {} of the long answer", i)).collect::<Vec<_>>().join("\n");
@@ -994,6 +997,7 @@ fn ui_launcher(dir: &Path) -> Option<PathBuf> {
 
 /// The full-screen console is a separate program (`ui/`, D-28). This drives it against the real daemon through the
 /// real `delphi chat` launcher; it runs only where `npm ci` has been done, and is skipped otherwise.
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_8_chat_reattaches_after_a_daemon_restart` (attach, send, the session so far) and `the_plain_console_is_still_there_and_gives_the_same_answers` (kept).
 #[test]
 fn the_full_screen_console_attaches_to_the_real_daemon_sends_a_task_and_replays_history() {
     let m = mock(vec![reply_text("Hello **from** the daemon.\n\n- one\n- two")]);
@@ -1036,6 +1040,7 @@ fn the_full_screen_console_attaches_to_the_real_daemon_sends_a_task_and_replays_
 /// `specs/005e` §6.7: a first run with no model. Declining the guided setup asks once, the console says plainly that
 /// nothing can answer, and a prompt is met by an attention card that names the problem and the fix: never
 /// "throttled", never the engine's bracketed wrapper.
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: start.rs `declining_the_guided_setup_is_asked_once_not_twice`; chat.rs `a_stopped_task_is_said_to_be_stopped` (no model, said plainly).
 #[test]
 fn declining_setup_asks_once_and_a_prompt_with_no_model_says_so_plainly() {
     let t = tempfile::Builder::new().prefix("dl").tempdir_in("/tmp").unwrap();
@@ -1076,6 +1081,7 @@ fn declining_setup_asks_once_and_a_prompt_with_no_model_says_so_plainly() {
 
 /// `specs/005e` §10.1: the footer promises `?`, so `?` must do something. On an empty prompt it opens the key list;
 /// inside text it is a character; Esc closes the list.
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: the full-screen console's own drawing; the key list is dropped (row 59), `delphi chat` has `/help`.
 #[test]
 fn question_mark_opens_the_key_list_on_an_empty_prompt_and_esc_closes_it() {
     let m = mock(vec![]);
@@ -1110,6 +1116,7 @@ fn question_mark_opens_the_key_list_on_an_empty_prompt_and_esc_closes_it() {
 /// `specs/005e` §7.2 and finding 6: a long reply starts at its label row instead of scrolling its beginning off the
 /// screen; a marker says how much waits below; `Space` pages, `Enter` on an empty prompt jumps to the end. The blocks
 /// are tinted from the terminal's own background, which the console asks for and this terminal answers.
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: the full-screen console's own drawing.
 #[test]
 fn a_long_reply_is_pinned_at_its_label_row_and_space_pages_and_enter_jumps_to_the_end() {
     let long = (1..=40).map(|i| format!("Paragraph {} of the long answer.", i)).collect::<Vec<_>>().join("\n\n");
@@ -1151,6 +1158,7 @@ fn a_long_reply_is_pinned_at_its_label_row_and_space_pages_and_enter_jumps_to_th
 
 /// The left deck is the knowledge window (it was the activity ticker; that log lives in the Observer). A finished span
 /// never leaves a `✔ finished` chip in the chat, and the deck beside the chat is the knowledge base.
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: the full-screen console's own drawing; the knowledge window is the app's (rows 48 and 54).
 #[test]
 fn the_left_deck_is_the_knowledge_window_and_a_finished_span_never_shows_in_the_chat() {
     let m = mock(vec![reply_text("Done and dusted.")]);
@@ -1183,6 +1191,7 @@ fn the_left_deck_is_the_knowledge_window_and_a_finished_span_never_shows_in_the_
 
 /// `specs/005e` §10.5, inline console: `Esc` clears the prompt first and, with it empty, stops the running task;
 /// `Ctrl+C` asks once when there is text or a task running, and leaves at once when nothing would be lost.
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_5_stop_cancels_a_task_waiting_on_a_card_and_nothing_runs` and `spec_146_ac_5_ctrl_c_at_idle_leaves_and_the_daemon_stays`.
 #[test]
 fn the_inline_console_stops_a_task_with_esc_and_asks_before_ctrl_c_throws_anything_away() {
     let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# E2E spec"}))]);
@@ -1224,6 +1233,7 @@ fn the_inline_console_stops_a_task_with_esc_and_asks_before_ctrl_c_throws_anythi
 }
 
 /// The same rule in the full-screen console: text in the prompt means the first `Ctrl+C` asks.
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_5_ctrl_c_at_idle_leaves_and_the_daemon_stays` (line mode keeps no draft).
 #[test]
 fn the_full_screen_console_asks_before_ctrl_c_throws_a_draft_away() {
     let m = mock(vec![]);
@@ -1246,6 +1256,7 @@ fn the_full_screen_console_asks_before_ctrl_c_throws_a_draft_away() {
     let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_5_stop_cancels_a_task_waiting_on_a_card_and_nothing_runs`.
 #[test]
 fn esc_stops_a_task_waiting_on_an_approval_in_the_full_screen_console_and_nothing_runs() {
     let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# never written"})), reply_text("Drafted.")]);
@@ -1346,6 +1357,7 @@ fn no_colour_session(full_screen: bool) {
     let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: it checks the helper of the two NO_COLOR tests below, which go with the consoles.
 #[test]
 fn the_colour_detector_sees_colour_and_ignores_attributes() {
     assert_eq!(colour_codes(b"a\x1b[38;2;1;2;3mb\x1b[39m\x1b[48;5;240mc"), vec!["\\x1b[38;2;1;2;3m", "\\x1b[48;5;240m"]);
@@ -1353,16 +1365,19 @@ fn the_colour_detector_sees_colour_and_ignores_attributes() {
     assert!(colour_codes(b"\x1b[1mbold\x1b[22m\x1b[2mdim\x1b[0m\x1b[7m\x1b[2J\x1b[10;5H").is_empty());
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_6_no_colour_code_under_no_color`.
 #[test]
 fn the_full_screen_console_writes_no_colour_code_under_no_color() {
     no_colour_session(true);
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_6_no_colour_code_under_no_color`.
 #[test]
 fn the_inline_console_writes_no_colour_code_under_no_color() {
     no_colour_session(false);
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: the handover is dropped (row 63); R1 removes it.
 #[test]
 fn a_console_of_another_release_hands_over_to_the_inline_console() {
     let m = mock(vec![]);
@@ -1381,6 +1396,7 @@ fn a_console_of_another_release_hands_over_to_the_inline_console() {
     let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_3_a_card_is_answered_inline_bound_to_its_payload` and `spec_146_t1_permissions_and_budget_change_at_a_terminal_and_read_back`; the app: app_socket.rs `spec_138a_ac_3_an_app_answer_is_bound_like_a_console_answer`.
 #[test]
 fn the_decision_inbox_approves_one_card_bound_to_its_payload_and_shift_tab_changes_the_mode() {
     let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# E2E spec\nbody"})), reply_text("Drafted specs/009-e2e.md.")]);
@@ -1428,6 +1444,7 @@ fn the_decision_inbox_approves_one_card_bound_to_its_payload_and_shift_tab_chang
     let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: the app's own tests under app/test (no terminal replacement, OD-1).
 #[test]
 fn research_panels_search_the_knowledge_base_cite_into_the_prompt_and_pin_to_the_notebook() {
     let m = mock(vec![reply_text("The ladder is described in specs/003-collaboration-and-council.md#ladder and in REVIEW.md.")]);
@@ -1495,6 +1512,7 @@ fn research_panels_search_the_knowledge_base_cite_into_the_prompt_and_pin_to_the
 /// One long, scripted sitting at the full-screen console against the real daemon: a task that needs approval, the
 /// decision inbox, a pin and an export, the approval mode, two window resizes, and a clean exit that gives the
 /// terminal back. Each step waits for what it expects, so a regression names the step that broke.
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor` and `spec_146_ac_3_a_card_is_answered_inline_bound_to_its_payload`.
 #[test]
 fn a_scripted_session_through_the_full_screen_console_ends_with_the_terminal_given_back() {
     let m = mock(vec![reply_tool("w1", "write_file", json!({"path": "specs/009-e2e.md", "content": "# never written"})), reply_text("Understood, nothing was written.")]);
@@ -1608,6 +1626,7 @@ fn a_scripted_session_through_the_full_screen_console_ends_with_the_terminal_giv
     let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_1_chat_writes_lines_only_and_never_moves_the_cursor` (the mouse is dropped, row 60).
 #[test]
 fn the_terminal_is_given_back_and_the_mouse_can_be_left_to_the_terminal() {
     let m = mock(vec![]);
@@ -1643,6 +1662,7 @@ fn the_terminal_is_given_back_and_the_mouse_can_be_left_to_the_terminal() {
     let _ = Command::new(DELPHI).args(["daemon", "stop", "--workspace", "e2e", "--home"]).arg(&e.home).env("DELPHI_E2E_KEY", KEY).output();
 }
 
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_8_chat_reattaches_after_a_daemon_restart`.
 #[test]
 fn the_console_survives_a_daemon_restart_and_picks_up_where_it_was() {
     let m = mock(vec![reply_text("First answer."), reply_text("Second answer, after the restart.")]);
@@ -2060,6 +2080,7 @@ fn hooks_that_are_not_ratified_do_not_run_and_the_command_says_so() {
 
 /// Sessions (`specs/030`) through a real daemon and the real console: a follow-up is told the conversation so far, `/context`
 /// says so, `/new` empties the screen and the context (leaving a line about the session before), and `/export all` covers both.
+/// Spec 146 §2.5: R1 deletes this test with the console it drives. Replaced by: chat_line.rs `spec_146_ac_7_new_session_after_the_ack` and `spec_146_ac_7_context_report`; `/export all` is the app's (138b P4a, row 36).
 #[test]
 fn a_new_session_clears_the_screen_and_the_context_and_export_all_covers_both_sessions() {
     let m = mock(vec![reply_text("Reply one."), reply_text("Reply two."), reply_text("Reply three.")]);

@@ -110,7 +110,383 @@ pub fn run(tree: &Tree) -> Report {
     check_done_when(tree, &mut r);
     check_tracker_slices(tree, &mut r);
     check_changelog_fragments(tree, &mut r);
+    check_parity_ledger(tree, &mut r);
     r
+}
+
+// ── the parity ledger of spec 146 (§12.3; AC-18 to AC-21) ───────────────────
+
+/// The ledger of the retirement's gate (`specs/146` §12.3 item 4).
+pub const PARITY_LEDGER: &str = "missions/2026-12-03-app-control-plane-138a/146-parity-ledger.md";
+const PARITY_SPEC: &str = "specs/146-";
+
+/// What may close a row: the status words of `specs/146` §5 (`gap` is a row nothing covers yet; it closes only by the 138b slice
+/// that owns it).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Kind {
+    App,
+    Terminal,
+    Chat,
+    A138,
+    B138,
+    Dropped,
+    Gap,
+}
+
+impl Kind {
+    fn word(self) -> &'static str {
+        match self {
+            Kind::App => "app",
+            Kind::Terminal => "terminal",
+            Kind::Chat => "chat",
+            Kind::A138 => "138a",
+            Kind::B138 => "138b",
+            Kind::Dropped => "dropped",
+            Kind::Gap => "gap",
+        }
+    }
+
+    fn parse(w: &str) -> Option<Kind> {
+        [Kind::App, Kind::Terminal, Kind::Chat, Kind::A138, Kind::B138, Kind::Dropped, Kind::Gap].into_iter().find(|k| k.word() == w)
+    }
+}
+
+/// The status words a status cell of the spec names. A row marked `**gap**` anywhere is a gap: whatever else its cell says is a
+/// fallback, not a status (§5.3). "terminal meanwhile" and "terminal fallback" name a fallback too.
+fn kinds_in(cell: &str) -> BTreeSet<Kind> {
+    let c = cell.to_ascii_lowercase();
+    if c.contains("**gap**") {
+        return [Kind::Gap, Kind::B138].into();
+    }
+    let word = |w: &str| Regex::new(&format!(r"(^|[^a-z0-9]){}([^a-z0-9]|$)", regex::escape(w))).unwrap();
+    let mut k = BTreeSet::new();
+    if c.contains("app (main)") {
+        k.insert(Kind::App);
+    }
+    for (w, kind) in [("138a", Kind::A138), ("138b", Kind::B138), ("chat", Kind::Chat), ("dropped", Kind::Dropped)] {
+        if word(w).is_match(&c) {
+            k.insert(kind);
+        }
+    }
+    if c.match_indices("terminal").any(|(i, _)| {
+        let after = &c[i + "terminal".len()..];
+        let before = c[..i].chars().next_back();
+        !before.is_some_and(|ch| ch.is_ascii_alphanumeric()) && !after.starts_with(" meanwhile") && !after.starts_with(" fallback") && !after.starts_with(|ch: char| ch.is_ascii_alphanumeric())
+    }) {
+        k.insert(Kind::Terminal);
+    }
+    k
+}
+
+/// What `specs/146` says of the parity rows, read from its text (AC-21): the statuses each row may take, the rows that need a
+/// rehearsal pass (§12.3 item 2), the 138a rows that need H6's live check (item 3), and the rows a halt keeps open (§12.4).
+#[derive(Default, Debug)]
+struct ParitySpec {
+    allowed: BTreeMap<u32, BTreeSet<Kind>>,
+    rehearsal: BTreeSet<u32>,
+    live: BTreeSet<u32>,
+    halt: BTreeSet<u32>,
+}
+
+fn numbers(s: &str) -> BTreeSet<u32> {
+    Regex::new(r"\d+").unwrap().find_iter(s).filter_map(|m| m.as_str().parse().ok()).collect()
+}
+
+/// The lines of the section whose heading starts with `start`, up to the next heading of the same or a higher level.
+fn section<'a>(text: &'a str, start: &str) -> Vec<&'a str> {
+    let level = start.chars().take_while(|c| *c == '#').count();
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let hashes = line.chars().take_while(|c| *c == '#').count();
+        if inside && hashes > 0 && hashes <= level && line[hashes..].starts_with(' ') {
+            break;
+        }
+        if line.starts_with(start) {
+            inside = true;
+            continue;
+        }
+        if inside {
+            out.push(line);
+        }
+    }
+    out
+}
+
+/// A table line's cells, outer pipes removed. A cell may hold a pipe inside backticks, so callers read cells from the ends only.
+fn cells(line: &str) -> Vec<&str> {
+    let t = line.trim();
+    let t = t.strip_prefix('|').unwrap_or(t);
+    let t = t.strip_suffix('|').unwrap_or(t);
+    t.split('|').map(str::trim).collect()
+}
+
+fn row_number(cell: &str) -> Option<u32> {
+    cell.split_whitespace().next()?.parse().ok()
+}
+
+fn parity_spec(text: &str) -> Result<ParitySpec, String> {
+    let mut p = ParitySpec::default();
+    // Section 5.1: the status column is the last.
+    for line in section(text, "### 5.1 ").into_iter().filter(|l| l.trim_start().starts_with('|')) {
+        let c = cells(line);
+        if let (Some(n), Some(status)) = (c.first().and_then(|f| row_number(f)), c.last()) {
+            p.allowed.insert(n, kinds_in(status));
+        }
+    }
+    if p.allowed.is_empty() {
+        return Err("no row of section 5.1's checklist could be read".into());
+    }
+    // §12.2 (146-A1): "Now: closed by" (the cell before the last) replaces the status of the rows it names, and adds row 66.
+    for line in section(text, "### 12.2 ").into_iter().filter(|l| l.trim_start().starts_with('|')) {
+        let c = cells(line);
+        if let (Some(n), true) = (c.first().and_then(|f| row_number(f)), c.len() >= 3) {
+            p.allowed.insert(n, kinds_in(c[c.len() - 2]));
+        }
+    }
+    // A later amendment's correction, in the form 146-A2 uses: `1. **Row 7** (...): `terminal`, ...`.
+    let reclass = Regex::new(r"^\s*\d+\.\s+\*\*Row (\d+)\*\*(.*)$").unwrap();
+    for line in text.lines() {
+        if let Some(m) = reclass.captures(line) {
+            p.allowed.insert(m[1].parse().unwrap_or(0), kinds_in(&m[2]));
+        }
+    }
+    let listed = |marker: &str, paren: bool| -> BTreeSet<u32> {
+        let Some(line) = text.lines().find(|l| l.contains(marker)) else { return BTreeSet::new() };
+        let rest = &line[line.find(marker).unwrap() + marker.len()..];
+        match paren {
+            true => rest.find('(').zip(rest.find(')')).map(|(a, b)| numbers(&rest[a..b])).unwrap_or_default(),
+            false => numbers(rest),
+        }
+    };
+    p.rehearsal = listed("**The six no-fallback rows**", true);
+    p.live = listed("**The 138a rows**", true);
+    p.halt = listed("The rows the remaining slices would close stay open:", false);
+    for (what, set) in [("the no-fallback rows (§12.3 item 2)", &p.rehearsal), ("the 138a rows (§12.3 item 3)", &p.live), ("the rows a halt keeps open (§12.4)", &p.halt)] {
+        if set.is_empty() {
+            return Err(format!("{what} could not be read"));
+        }
+    }
+    Ok(p)
+}
+
+/// Every test function under `crates/`: its name, and whether it is a test that is not ignored.
+fn rust_tests(tree: &Tree) -> BTreeMap<String, bool> {
+    let f = Regex::new(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]").unwrap();
+    let mut out: BTreeMap<String, bool> = BTreeMap::new();
+    for path in tree.files.keys().filter(|p| p.starts_with("crates/") && p.ends_with(".rs")) {
+        let Some(text) = tree.read(path) else { continue };
+        let mut attrs: Vec<String> = Vec::new();
+        for line in text.lines() {
+            let t = line.trim_start();
+            if t.starts_with("#[") {
+                attrs.push(t.to_string());
+                continue;
+            }
+            if t.starts_with("//") {
+                continue;
+            }
+            if let Some(m) = f.captures(line) {
+                let test = attrs.iter().any(|a| a.starts_with("#[test") || a.starts_with("#[tokio::test"));
+                let ignored = attrs.iter().any(|a| a.starts_with("#[ignore") || (a.starts_with("#[cfg_attr") && a.contains("ignore")));
+                let ok = out.entry(m[1].to_string()).or_insert(false);
+                *ok |= test && !ignored;
+            }
+            attrs.clear();
+        }
+    }
+    out
+}
+
+/// Why a named test does not count, or `None`. A Rust test is named by its function (a module or file prefix before `::` is
+/// allowed); a TypeScript test by `app/test/<file>::<title>` or `ui/test/<file>::<title>`.
+fn test_problem(tree: &Tree, rust: &BTreeMap<String, bool>, token: &str) -> Option<String> {
+    if let Some((file, title)) = token.split_once("::").filter(|(f, _)| f.ends_with(".ts") || f.ends_with(".tsx")) {
+        if !(file.starts_with("app/test/") || file.starts_with("ui/test/")) {
+            return Some(format!("`{token}`: a TypeScript test is named under app/test or ui/test"));
+        }
+        let Some(text) = tree.read(file) else { return Some(format!("`{token}`: {file} does not exist")) };
+        let calls: Vec<&str> = text.lines().filter(|l| l.contains(title) && (l.contains("test(") || l.contains("it(") || l.contains("test.") || l.contains("it."))).collect();
+        return match calls.first() {
+            None => Some(format!("`{token}`: no test of that title in {file}")),
+            Some(l) if l.contains(".skip(") || l.contains(".todo(") || l.contains(".fixme(") => Some(format!("`{token}` is skipped")),
+            Some(_) => None,
+        };
+    }
+    let name = token.rsplit("::").next().unwrap_or(token);
+    match rust.get(name) {
+        None => Some(format!("`{token}`: no function of that name under crates/")),
+        Some(false) => Some(format!("`{token}` is not a test that runs (no #[test], or #[ignore]d)")),
+        Some(true) => None,
+    }
+}
+
+fn backticked(cell: &str) -> Vec<&str> {
+    cell.split('`').skip(1).step_by(2).filter(|t| !t.is_empty()).collect()
+}
+
+fn has_date(s: &str) -> bool {
+    Regex::new(r"\b\d{4}-\d{2}-\d{2}\b").unwrap().is_match(s)
+}
+
+/// The value after `key:` in a `; `-separated cell, `operator-said:` taking the rest of the cell.
+fn field<'a>(cell: &'a str, key: &str) -> Option<&'a str> {
+    let pat = format!("{key}:");
+    let (at, _) = cell.match_indices(&pat).find(|(i, _)| cell[..*i].chars().next_back().is_none_or(|c| c == ' ' || c == ';'))?;
+    let rest = cell[at + key.len() + 1..].trim_start();
+    Some(if key == "operator-said" { rest.trim() } else { rest.split(';').next().unwrap_or("").trim() })
+}
+
+/// `specs/146` §12.3: the parity ledger has a line for every row of section 5.1 (as amended), each line's status is one the spec
+/// allows, a closed line carries evidence of its kind, every named test exists and runs, a closed slice row's tracker files say
+/// built or merged, and T1's AC-11 table is there. Once `ui/` is gone (R1), an open row, a missing table or a day trial that is
+/// absent, not a pass or without the operator's words fails too (AC-20). Source repo only, and only where spec 146 is.
+fn check_parity_ledger(tree: &Tree, r: &mut Report) {
+    const CHECK: &str = "parity-ledger";
+    if tree.mode != Mode::Repo {
+        return;
+    }
+    let Some(spec_text) = tree.files.keys().find(|k| k.starts_with(PARITY_SPEC) && k.ends_with(".md")).and_then(|k| tree.read(k)) else { return };
+    let spec = match parity_spec(&spec_text) {
+        Ok(s) => s,
+        Err(e) => return r.fail(CHECK, PARITY_SPEC, format!("{e}: the ledger is checked against the spec's own text")),
+    };
+    let Some(ledger) = tree.read(PARITY_LEDGER) else {
+        return r.fail(CHECK, PARITY_LEDGER, "the parity ledger is missing (specs/146 §12.3 item 4)");
+    };
+    let ui_gone = !tree.files.keys().any(|k| k.starts_with("ui/"));
+    let rust = rust_tests(tree);
+    let mut fail = |msg: String| r.fail(CHECK, PARITY_LEDGER, msg);
+    if !ledger.to_ascii_lowercase().contains("an agent never writes an `operator-said:` field") {
+        fail("the head must say that an agent never writes an `operator-said:` field (§12.3 item 4)".into());
+    }
+    let halt = ledger.lines().any(|l| l.trim_start().starts_with("halt:"));
+    let pr = Regex::new(r"#\d+").unwrap();
+    let tracker_ref = Regex::new(r"\b(\d\d\d[a-z]?)/([A-Za-z0-9][A-Za-z0-9.-]*)").unwrap();
+    let version = Regex::new(r"\b\d+\.\d+\.\d+\b").unwrap();
+    let mut seen: BTreeSet<u32> = BTreeSet::new();
+    for line in section(&ledger, "## Rows").into_iter().filter(|l| l.trim_start().starts_with('|')) {
+        let c = cells(line);
+        let Some(n) = c.first().and_then(|f| row_number(f)) else { continue };
+        if c.len() != 9 {
+            fail(format!("row {n}: a line has 9 cells (#, status, kind, closed by, evidence, tracker, rehearsal, live check, note); it has {}", c.len()));
+            continue;
+        }
+        let (status, kind_cell, closed_by, evidence, tracker, rehearsal, live) = (c[1], c[2], c[3], c[4], c[5], c[6], c[7]);
+        let Some(allowed) = spec.allowed.get(&n) else {
+            fail(format!("row {n} is not a row of specs/146 section 5.1"));
+            continue;
+        };
+        if !seen.insert(n) {
+            fail(format!("row {n} has more than one line"));
+        }
+        let mut kinds = BTreeSet::new();
+        for w in kind_cell.split('+').map(str::trim) {
+            match Kind::parse(w) {
+                Some(k) if allowed.contains(&k) => {
+                    kinds.insert(k);
+                }
+                Some(k) => fail(format!("row {n}: `{}` is not a status specs/146 gives this row (it allows {})", k.word(), allowed.iter().map(|k| k.word()).collect::<Vec<_>>().join(", "))),
+                None => fail(format!("row {n}: `{w}` is not a status word (app, terminal, chat, 138a, 138b, dropped, gap)")),
+            }
+        }
+        for t in backticked(evidence) {
+            if let Some(why) = test_problem(tree, &rust, t) {
+                fail(format!("row {n}: {why}"));
+            }
+        }
+        let tests = backticked(evidence).len();
+        let check = evidence.contains("check:") && has_date(evidence) && version.is_match(evidence);
+        match status {
+            "open" => {
+                if ui_gone {
+                    fail(format!("row {n} is open and ui/ is gone: R1 needs every row closed (AC-20)"));
+                }
+                continue;
+            }
+            "closed" => {}
+            other => {
+                fail(format!("row {n}: status `{other}` is neither `closed` nor `open`"));
+                continue;
+            }
+        }
+        if kinds.is_empty() || kinds.contains(&Kind::Gap) {
+            fail(format!("row {n}: a gap is closed only by the slice that owns it (status 138b), with its evidence"));
+        }
+        if halt && spec.halt.contains(&n) && kinds.iter().any(|k| !matches!(k, Kind::Terminal | Kind::Dropped)) {
+            fail(format!("row {n}: a halt keeps this row open unless an amendment reclasses it as terminal or dropped (§12.4)"));
+        }
+        if kinds.contains(&Kind::A138) || kinds.contains(&Kind::B138) {
+            if !pr.is_match(closed_by) {
+                fail(format!("row {n}: a slice's row names its merged pull request (#N) in `closed by`"));
+            }
+            if tests == 0 {
+                fail(format!("row {n}: a slice's row names a test that exercises the row's act"));
+            }
+            let refs: Vec<_> = tracker_ref.captures_iter(tracker).collect();
+            if refs.is_empty() {
+                fail(format!("row {n}: a slice's row names its tracker row (for example 138a/A1)"));
+            }
+            for m in refs {
+                let path = format!("{}/{}/{}.md", crate::tracker::DIR, &m[1], &m[2]);
+                match tree.read(&path).map(|t| crate::tracker::parse_slice_file(&path, &t)) {
+                    Some(Ok(f)) if f.state == "built" || f.state == "merged" => {}
+                    Some(Ok(f)) => fail(format!("row {n}: tracker row {}/{} is `{}`, not built or merged", &m[1], &m[2], f.state)),
+                    _ => fail(format!("row {n}: tracker row {}/{} is missing or unreadable", &m[1], &m[2])),
+                }
+            }
+        }
+        if (kinds.contains(&Kind::App) || kinds.contains(&Kind::Terminal) || kinds.contains(&Kind::Chat)) && tests == 0 && !check {
+            fail(format!("row {n}: an app (main), terminal or chat row names a test, or a recorded check with its date and `delphi --version` (`check: ...`)"));
+        }
+        if kinds.contains(&Kind::Dropped) && !(evidence.contains("OD-5") || evidence.contains("146-A") || closed_by.contains("OD-5") || closed_by.contains("146-A")) {
+            fail(format!("row {n}: a dropped row names the decision that dropped it (OD-5 or an amendment, 146-A…)"));
+        }
+        if spec.rehearsal.contains(&n) {
+            let said = field(rehearsal, "operator-said").is_some_and(|s| !s.is_empty());
+            let private = field(rehearsal, "private").is_some_and(|s| s.starts_with("yes") && s.len() > "yes".len());
+            let ok = field(rehearsal, "outcome") == Some("pass") && field(rehearsal, "date").is_some_and(has_date) && field(rehearsal, "delphi").is_some_and(|v| version.is_match(v)) && field(rehearsal, "app").is_some_and(|v| version.is_match(v)) && private && said;
+            if !ok {
+                fail(format!("row {n} closes only on a rehearsal pass: outcome: pass; date; delphi; app; private: yes (and how); operator-said (§12.3 item 2, AC-19)"));
+            }
+            let extra: &[&str] = match n {
+                19 => &["raised", "digest_answer", "digest_review", "review"],
+                33 => &["choose"],
+                _ => &[],
+            };
+            for k in extra {
+                if field(rehearsal, k).is_none_or(str::is_empty) {
+                    fail(format!("row {n}: the rehearsal records `{k}:` (§12.3 item 2)"));
+                }
+            }
+        }
+        if spec.live.contains(&n) && !(live.contains("pass") && has_date(live)) {
+            fail(format!("row {n}: a 138a row needs 138b H6's live check recorded as passed, with its date (§12.3 item 3)"));
+        }
+    }
+    for n in spec.allowed.keys().filter(|n| !seen.contains(n)) {
+        fail(format!("row {n} of specs/146 section 5.1 has no line in the ledger"));
+    }
+    let ac11: Vec<&str> = section(&ledger, "## AC-11").into_iter().filter(|l| l.trim_start().starts_with('|')).skip(2).collect();
+    if ac11.is_empty() {
+        fail("T1's AC-11 table (`## AC-11`, each console-only test with its replacement and result) is missing".into());
+    }
+    for line in ac11 {
+        let c = cells(line);
+        for t in c.get(2).map(|r| backticked(r)).unwrap_or_default() {
+            if let Some(why) = test_problem(tree, &rust, t) {
+                fail(format!("AC-11 table: {why}"));
+            }
+        }
+    }
+    let day = ledger.lines().find_map(|l| l.trim_start().strip_prefix("day-trial:"));
+    match day {
+        None => fail("the `day-trial:` line is missing (§12.3 item 6)".into()),
+        Some(d) if ui_gone && !(d.contains("pass") && has_date(d) && field(d, "operator-said").is_some_and(|s| !s.is_empty())) => {
+            fail("ui/ is gone and the day trial is not a recorded pass with its date and the operator's words (AC-20)".into())
+        }
+        Some(_) => {}
+    }
 }
 
 // ── per-slice tracker files (specs/135 §14.10) ─────────────────────────────
@@ -1628,5 +2004,218 @@ mod tests {
     fn normalize_paths() {
         assert_eq!(normalize("a/b/../c").as_deref(), Some("a/c"));
         assert_eq!(normalize("../x"), None);
+    }
+
+    // ── the parity ledger (specs/146 §12.3, AC-18 to AC-21) ──
+
+    const MINI_SPEC: &str = "# Spec 146\n\n### 5.1 The checklist\n\n| # | What | Where | Covered by | Status |\n| --: | :-- | :-- | :-- | :-- |\n| 1 | Type a prompt | composer | 138a D1 | 138a D1, D2 (not built); chat (exists) |\n| 7 | `/build` | run.ts | none | **gap**: a build request (138b, 3-4 h); terminal: chat `/build` |\n| 12 | `/more` | run.ts | the app | app (main) |\n| 19 | the decisions pane | x | x | **gap**: list them |\n| 20 | `/permissions` | x | x | terminal: chat `/permissions` |\n| 22 | `/decisions` | x | x | 138b; terminal meanwhile: `delphi decisions` |\n| 43 | `/pace sprint|frugal` | x | x | 138b |\n| 59 | `?` help | x | x | dropped |\n\n### 5.2 Summary\n\n### 12.2 Row corrections\n\n| Row | What | Was | Now: closed by | Terminal fallback after R1 |\n| --: | :-- | :-- | :-- | :-- |\n| 22 | `/decisions` | 138b | 138b C3 (`app.decisions_review`) | `delphi decisions` |\n| 43 | `/pace sprint|frugal` | 138b | 138b C1, toward `frugal` | chat `/pace` |\n| 66 (new) | other acts | (missing) | conditions: 138b P2. The other three: **dropped** | none |\n\n### 12.3 The gate\n\n2. **The six no-fallback rows** (19, 33) also need a pass in 138b H6's rehearsal.\n3. **The 138a rows** (1, 57) also need their live checks.\n\n### 12.4 A halt\n\n   - The rows the remaining slices would close stay open: 7, 22 and 43.\n\n## 13. Amendment 146-A2\n\n1. **Row 7** (`/build`): `terminal`, chat `/build` (on main).\n";
+
+    const ROWS_HEAD: &str = "| # | status | kind | closed by | evidence | tracker | rehearsal | live check | note |\n| --: | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |\n";
+
+    fn mini_rows() -> Vec<(u32, String)> {
+        [
+            (1, "| 1 | open | 138a | #989 | `good_test` | 138a/A1 | | not run | |"),
+            (7, "| 7 | closed | terminal | chat /build, on main | `good_test` | | | | |"),
+            (12, "| 12 | closed | app | the app, on main | check: 2026-12-11, delphi 0.7.2, opened a long reply on a scratch home, it showed whole | | | | |"),
+            (19, "| 19 | open | gap | | | | not run | | |"),
+            (20, "| 20 | closed | terminal + chat | chat /permissions, on main | `app/test/a.test.ts::a title` | | | | |"),
+            (22, "| 22 | open | 138b | | | | | | |"),
+            (43, "| 43 | open | 138b | | | | | | |"),
+            (59, "| 59 | closed | dropped | OD-5 | | | | | |"),
+            (66, "| 66 | closed | 138b + dropped | #1068 | `lib.rs::good_test`; the rest dropped by 146-A1 | 138b/P2 | | | |"),
+        ]
+        .into_iter()
+        .map(|(n, l)| (n, l.to_string()))
+        .collect()
+    }
+
+    fn ledger_text(rows: &[(u32, String)], extra: &str) -> String {
+        let body: String = rows.iter().map(|(_, l)| format!("{l}\n")).collect();
+        format!("# Ledger\n\nAn agent never writes an `operator-said:` field.\n{extra}\n## Rows\n\n{ROWS_HEAD}{body}\n## AC-11\n\n| Test today | What it proves | Replacement | Result |\n| :-- | :-- | :-- | :-- |\n| e2e x | y | `good_test` | passes |\n\nday-trial: open (not run)\n")
+    }
+
+    const TRACKER_BUILT: &str = "---\nstate: built\ndate: 2026-12-05\n---\n\nBuilt.\n";
+    const TRACKER_NOT_BUILT: &str = "---\nstate: not-built\ndate: 2026-12-05\n---\n\nNot built.\n";
+
+    /// The parity check's failures over the mini spec, a ledger and the files a ledger names; `ui` says whether `ui/` exists.
+    fn ledger_fails(ledger: &str, ui: bool) -> Vec<String> {
+        let t138a = format!("{}/138a/A1.md", crate::tracker::DIR);
+        let t138b = format!("{}/138b/P2.md", crate::tracker::DIR);
+        let t138b6 = format!("{}/138b/P6.md", crate::tracker::DIR);
+        let mut files = vec![
+            ("specs/146-retire.md", MINI_SPEC),
+            (PARITY_LEDGER, ledger),
+            ("crates/x/src/lib.rs", "#[cfg(test)]\nmod tests {\n    #[test]\n    fn good_test() {}\n    #[test]\n    #[ignore = \"needs a model\"]\n    fn ignored_test() {}\n    fn not_a_test() {}\n}\n"),
+            ("app/test/a.test.ts", "test('a title', () => {});\ntest.skip('a skipped title', () => {});\n"),
+            (t138a.as_str(), TRACKER_BUILT),
+            (t138b.as_str(), TRACKER_BUILT),
+            (t138b6.as_str(), TRACKER_NOT_BUILT),
+        ];
+        if ui {
+            files.push(("ui/src/main.tsx", "x"));
+        }
+        let (_t, tree) = tree_of(&files);
+        let mut r = Report::default();
+        check_parity_ledger(&tree, &mut r);
+        r.findings.into_iter().filter(|f| f.level == Level::Fail).map(|f| f.message).collect()
+    }
+
+    fn with_row(n: u32, line: &str) -> Vec<(u32, String)> {
+        mini_rows().into_iter().map(|(m, l)| if m == n { (m, line.to_string()) } else { (m, l) }).collect()
+    }
+
+    fn any(fails: &[String], needle: &str) -> bool {
+        fails.iter().any(|f| f.contains(needle))
+    }
+
+    #[test]
+    fn spec_146_ac_18_the_ledger_has_every_row_and_evidence_of_its_kind() {
+        assert_eq!(ledger_fails(&ledger_text(&mini_rows(), ""), true), Vec::<String>::new());
+        // A row of the spec with no line.
+        let missing: Vec<_> = mini_rows().into_iter().filter(|(n, _)| *n != 20).collect();
+        assert!(any(&ledger_fails(&ledger_text(&missing, ""), true), "row 20 of specs/146 section 5.1 has no line"));
+        // A row the spec does not have, and a row twice.
+        let mut extra = mini_rows();
+        extra.push((99, "| 99 | open | app | | | | | | |".into()));
+        extra.push((12, "| 12 | open | app | | | | | | |".into()));
+        let f = ledger_fails(&ledger_text(&extra, ""), true);
+        assert!(any(&f, "row 99 is not a row") && any(&f, "row 12 has more than one line"), "{f:?}");
+        // A closed app row with neither a test nor a recorded check; a check without a version is not one.
+        let f = ledger_fails(&ledger_text(&with_row(12, "| 12 | closed | app | on main | looked at it | | | | |"), ""), true);
+        assert!(any(&f, "row 12: an app (main), terminal or chat row names a test"), "{f:?}");
+        let f = ledger_fails(&ledger_text(&with_row(12, "| 12 | closed | app | on main | check: 2026-12-11, opened it | | | | |"), ""), true);
+        assert!(any(&f, "row 12: an app (main)"), "{f:?}");
+        // A closed slice row without its pull request, test or tracker row.
+        let f = ledger_fails(&ledger_text(&with_row(66, "| 66 | closed | 138b + dropped | P2 | 146-A1 | | | | |"), ""), true);
+        assert!(any(&f, "names its merged pull request") && any(&f, "names a test") && any(&f, "names its tracker row"), "{f:?}");
+        // A dropped row says who dropped it; a gap is never closed as a gap; a status is closed or open.
+        let f = ledger_fails(&ledger_text(&with_row(59, "| 59 | closed | dropped | nobody needs it | | | | | |"), ""), true);
+        assert!(any(&f, "row 59: a dropped row names the decision"), "{f:?}");
+        let f = ledger_fails(&ledger_text(&with_row(19, "| 19 | closed | gap | | `good_test` | | | | |"), ""), true);
+        assert!(any(&f, "row 19: a gap is closed only by the slice that owns it"), "{f:?}");
+        let f = ledger_fails(&ledger_text(&with_row(22, "| 22 | done | 138b | | | | | | |"), ""), true);
+        assert!(any(&f, "row 22: status `done`"), "{f:?}");
+        // The head says an agent never writes the operator's words.
+        let f = ledger_fails(&ledger_text(&mini_rows(), "").replace("An agent never writes", "Nobody writes"), true);
+        assert!(any(&f, "the head must say that an agent never writes"), "{f:?}");
+    }
+
+    #[test]
+    fn spec_146_ac_18_a_missing_or_ignored_test_or_an_unbuilt_tracker_row_fails() {
+        for (token, why) in [("missing_test", "no function of that name"), ("ignored_test", "is not a test that runs"), ("not_a_test", "is not a test that runs"), ("app/test/a.test.ts::a skipped title", "is skipped"), ("app/test/a.test.ts::no such title", "no test of that title"), ("app/test/gone.test.ts::a title", "does not exist"), ("app/src/a.ts::a title", "under app/test or ui/test")] {
+            let f = ledger_fails(&ledger_text(&with_row(7, &format!("| 7 | closed | terminal | on main | `{token}` | | | | |")), ""), true);
+            assert!(any(&f, why), "{token}: {f:?}");
+            // An open row's named test is checked too.
+            let f = ledger_fails(&ledger_text(&with_row(22, &format!("| 22 | open | 138b | | `{token}` | | | | |")), ""), true);
+            assert!(any(&f, why), "{token} on an open row: {f:?}");
+        }
+        let f = ledger_fails(&ledger_text(&with_row(66, "| 66 | closed | 138b + dropped | #1068 | `good_test`, 146-A1 | 138b/P6 | | | |"), ""), true);
+        assert!(any(&f, "tracker row 138b/P6 is `not-built`"), "{f:?}");
+        let f = ledger_fails(&ledger_text(&with_row(66, "| 66 | closed | 138b + dropped | #1068 | `good_test`, 146-A1 | 138b/P9 | | | |"), ""), true);
+        assert!(any(&f, "tracker row 138b/P9 is missing"), "{f:?}");
+        // T1's AC-11 table must be there, and its replacements must be tests that run.
+        let no_table = ledger_text(&mini_rows(), "").replace("## AC-11", "## Something else");
+        assert!(any(&ledger_fails(&no_table, true), "AC-11 table"));
+        let bad_table = ledger_text(&mini_rows(), "").replace("| `good_test` | passes |", "| `ignored_test` | passes |");
+        assert!(any(&ledger_fails(&bad_table, true), "AC-11 table: `ignored_test` is not a test that runs"));
+    }
+
+    #[test]
+    fn spec_146_ac_19_a_no_fallback_row_closes_only_on_a_rehearsal_pass_with_the_operators_words() {
+        let full = "outcome: pass; date: 2026-12-20; delphi: 0.8.0; app: 0.8.0; private: yes (the pairing offer); raised: a question decision; digest_answer: a claim review; digest_review: an acquisition; review: yes; operator-said: <the operator's words, as typed>";
+        let row = |rehearsal: &str| format!("| 19 | closed | 138b | #1029 | `good_test` | 138b/P2 | {rehearsal} | | |");
+        assert_eq!(ledger_fails(&ledger_text(&with_row(19, &row(full)), ""), true), Vec::<String>::new());
+        for (broken, what) in [
+            (full.replace("outcome: pass", "outcome: fail"), "a fail"),
+            (full.replace("outcome: pass", "outcome: not run"), "not run"),
+            (full.replace("private: yes (the pairing offer)", "private: no"), "private: no"),
+            (full.replace("private: yes (the pairing offer)", "private: yes"), "private without how"),
+            (full.replace("; operator-said: <the operator's words, as typed>", ""), "no operator-said"),
+            (full.replace("<the operator's words, as typed>", ""), "an empty operator-said"),
+            (full.replace("app: 0.8.0; ", ""), "no app version"),
+            ("not run".to_string(), "nothing recorded"),
+        ] {
+            let f = ledger_fails(&ledger_text(&with_row(19, &row(&broken)), ""), true);
+            assert!(any(&f, "row 19 closes only on a rehearsal pass"), "{what}: {f:?}");
+        }
+        // Row 19's rehearsal also records the three answers and whether the key held `review`.
+        let f = ledger_fails(&ledger_text(&with_row(19, &row(&full.replace("digest_review: an acquisition; review: yes; ", ""))), ""), true);
+        assert!(any(&f, "`digest_review:`") && any(&f, "`review:`"), "{f:?}");
+        // Field names are whole: `digest_review:` is not `review:`.
+        assert_eq!(field("digest_review: x; review: yes", "review"), Some("yes"));
+        assert_eq!(field("digest_review: x", "review"), None);
+    }
+
+    #[test]
+    fn spec_146_ac_19_a_138a_row_needs_its_live_check() {
+        let closed = |live: &str| with_row(1, &format!("| 1 | closed | 138a | #989 | `good_test` | 138a/A1 | | {live} | |"));
+        assert!(any(&ledger_fails(&ledger_text(&closed("not run"), ""), true), "row 1: a 138a row needs 138b H6's live check"));
+        assert!(any(&ledger_fails(&ledger_text(&closed("fail 2026-12-20"), ""), true), "row 1: a 138a row needs"));
+        assert!(any(&ledger_fails(&ledger_text(&closed("pass"), ""), true), "row 1: a 138a row needs"), "a pass has its date");
+        assert_eq!(ledger_fails(&ledger_text(&closed("pass, 2026-12-20, drive and Take over on the bundled app"), ""), true), Vec::<String>::new());
+    }
+
+    #[test]
+    fn spec_146_ac_20_without_ui_an_open_row_or_a_missing_day_trial_fails() {
+        let text = ledger_text(&mini_rows(), "");
+        assert!(ledger_fails(&text, true).is_empty(), "with ui/ an open row and an open day trial are allowed");
+        let f = ledger_fails(&text, false);
+        for n in [1, 19, 22, 43] {
+            assert!(any(&f, &format!("row {n} is open and ui/ is gone")), "{n}: {f:?}");
+        }
+        assert!(any(&f, "the day trial is not a recorded pass"), "{f:?}");
+        assert!(any(&ledger_fails(&text.replace("day-trial: open (not run)\n", ""), true), "the `day-trial:` line is missing"));
+        let passed = text.replace("day-trial: open (not run)", "day-trial: pass; date: 2026-12-21; delphi: 0.8.0; app: 0.8.0; rows added: none; operator-said: <the operator's words>");
+        assert!(!any(&ledger_fails(&passed, false), "day trial"), "a recorded pass with the operator's words");
+        assert!(any(&ledger_fails(&passed.replace("; operator-said: <the operator's words>", ""), false), "the day trial is not a recorded pass"));
+    }
+
+    #[test]
+    fn spec_146_ac_21_a_row_is_terminal_or_dropped_only_where_the_spec_says_so() {
+        // Row 7 is terminal by the amendment's correction; row 20 is terminal in section 5.1 but never dropped; row 22's "terminal
+        // meanwhile" is a fallback, and §12.2 made it 138b only; row 43's pipe inside backticks does not move its status cell.
+        for (n, line, want) in [
+            (20, "| 20 | closed | dropped | OD-5 | | | | | |", "row 20: `dropped` is not a status"),
+            (22, "| 22 | closed | terminal | delphi decisions | `good_test` | | | | |", "row 22: `terminal` is not a status"),
+            (43, "| 43 | closed | terminal | chat /pace | `good_test` | | | | |", "row 43: `terminal` is not a status"),
+            (19, "| 19 | closed | terminal | chat | `good_test` | | | | |", "row 19: `terminal` is not a status"),
+            (12, "| 12 | closed | appx | on main | `good_test` | | | | |", "row 12: `appx` is not a status word"),
+        ] {
+            assert!(any(&ledger_fails(&ledger_text(&with_row(n, line), ""), true), want), "{line}");
+        }
+        let spec = parity_spec(MINI_SPEC).unwrap();
+        assert_eq!(spec.allowed[&7], [Kind::Terminal, Kind::Chat].into());
+        assert_eq!(spec.allowed[&22], [Kind::B138].into());
+        assert_eq!(spec.allowed[&43], [Kind::B138].into());
+        assert_eq!(spec.allowed[&66], [Kind::B138, Kind::Dropped].into());
+        // A halt reclasses nothing: a halt row stays open unless the spec makes it terminal or dropped.
+        let halted = |rows: &[(u32, String)]| ledger_fails(&ledger_text(rows, "\nhalt: 2026-12-22, the operator's words recorded by the operator\n"), true);
+        assert!(halted(&mini_rows()).is_empty(), "row 7 is terminal by the amendment, so it may stay closed");
+        let f = halted(&with_row(22, "| 22 | closed | 138b | #1100 | `good_test` | 138b/P2 | | | |"));
+        assert!(any(&f, "row 22: a halt keeps this row open"), "{f:?}");
+        assert!(ledger_fails(&ledger_text(&with_row(22, "| 22 | closed | 138b | #1100 | `good_test` | 138b/P2 | | | |"), ""), true).is_empty(), "without a halt it closes on its evidence");
+    }
+
+    /// The statuses come from the spec's own text: the real spec 146 has rows 1 to 66, with the words of section 5.1 as §12.2 and
+    /// 146-A2 amend them; and the ledger in this repository passes the check.
+    #[test]
+    fn spec_146_the_rows_and_their_statuses_are_read_from_the_spec_and_the_ledger_passes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let path = fs::read_dir(root.join("specs")).unwrap().flatten().map(|e| e.path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with("146-")).unwrap();
+        let spec = parity_spec(&fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(spec.allowed.keys().copied().collect::<Vec<_>>(), (1..=66).collect::<Vec<_>>());
+        let is = |n: u32, k: Kind| spec.allowed[&n].contains(&k);
+        assert!(is(7, Kind::Terminal) && is(11, Kind::Terminal), "146-A2 keeps rows 7 and 11 at a terminal");
+        assert!(!is(8, Kind::Terminal) && is(8, Kind::Gap), "row 8's terminal fallback is not its status");
+        assert!(is(27, Kind::Terminal) && !is(22, Kind::Terminal) && !is(28, Kind::Terminal) && !is(41, Kind::Terminal));
+        assert_eq!(spec.allowed[&59], [Kind::Dropped].into());
+        assert!(is(66, Kind::Dropped) && is(66, Kind::B138));
+        assert_eq!(spec.rehearsal, [19, 33, 36, 39, 46, 51].into());
+        assert_eq!(spec.live, [1, 2, 4, 5, 6, 14, 18, 42, 57].into());
+        assert!(spec.halt.contains(&3) && spec.halt.contains(&43) && !spec.halt.contains(&19));
+        let mut r = Report::default();
+        check_parity_ledger(&Tree::from_repo(&root).unwrap(), &mut r);
+        let fails: Vec<_> = r.findings.iter().filter(|f| f.level == Level::Fail).map(|f| f.message.clone()).collect();
+        assert!(fails.is_empty(), "{fails:#?}");
     }
 }

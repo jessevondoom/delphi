@@ -23,7 +23,8 @@ import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, 
  * `events`: the daemon's events, for the composer to name who took the seat (`driver.taken`). `sources`: the open `source` cards
  * (spec 138b K1), each opened in the card view by `openCard` on the operator's click; the host is drawn as plain text. `fetches`: the
  * open `fetch_request` cards (spec 138b K2), each opened by `openFetch` on the operator's click; only a count of items is drawn. */
-type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; fetches?: FetchRef[]; openFetch?: (id: string) => void; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; /** Opens a raised decision or digest pick on the decision card (spec 138b P2), on the operator's click only. */ openDecision?: (id: string) => void; onStopped?: () => void; events?: Envelope[]; /** Spec 138b P7: each task's reply as it is written (`live.ts`, kept by the frame). */ live?: ReadonlyMap<string, LiveEntry> };
+type Props = { bridge: Bridge | null; state: OState | null; cards: CardRef[]; sources?: SourceRef[]; fetches?: FetchRef[]; openFetch?: (id: string) => void; conn: Conn; now: number; send?: (r: Request) => Promise<Asked>; openCard?: (id: string) => void; /** Opens a raised decision or digest pick on the decision card (spec 138b P2), on the operator's click only. */ openDecision?: (id: string) => void; onStopped?: () => void; events?: Envelope[]; /** Spec 138b P7: each task's reply as it is written (`live.ts`, kept by the frame). */ live?: ReadonlyMap<string, LiveEntry>;
+  /** Spec 151 §9.2 item 2: drawn inside Chat, one click from its strip, which holds the composer; no head and no composer of its own. */ embedded?: boolean };
 
 const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.message : String(e));
 
@@ -160,10 +161,40 @@ export function liveOf(entry: LiveEntry | undefined, live: boolean, output: stri
   return output ? { live: appended(undefined, output), finished: true } : null;
 }
 
+/**
+ * Chat's running-tasks strip (spec 151 §9.2 item 2): how many tasks run, the Work view one click away, and Stop all with its one
+ * confirmation (OD-7), the same request the Work view's own Stop all sends. Nothing here moves.
+ */
+export function RunStrip({ bridge, state, cards, conn, now, send, onStopped, workOpen, onWork }: { bridge: Bridge | null; state: OState; cards: CardRef[]; conn?: Conn; now: number; send?: (r: Request) => Promise<Asked>; onStopped?: () => void; workOpen: boolean; onWork: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [said, setSaid] = useState('');
+  const running = liveCount(workRows(state, cards, now));
+  const ask = stopAllConfirm(running);
+  const may = !!send && !!conn && bridge?.kind === 'app' && canControl(conn);
+  const stopAll = () => {
+    if (!send) return;
+    setConfirming(false);
+    setSaid('');
+    send({ what: 'task.cancel', arg: { all: true } }).then(() => { setSaid('Stopped every running task.'); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <>
+      <div className="run-strip" role="group" aria-label="Running tasks">
+        <span className="time">{running} {running === 1 ? 'task' : 'tasks'} running</span>
+        <button type="button" className="btn small" aria-pressed={workOpen} onClick={onWork}>{workOpen ? 'Back to the chat' : 'Work view'}</button>
+        <span className="push" />
+        {may && ask && !confirming && <button type="button" className="btn small danger" onClick={() => setConfirming(true)}>Stop all</button>}
+        {may && ask && confirming && <><button type="button" className="btn small danger" onClick={stopAll}>{ask}</button><button type="button" className="btn small" onClick={() => setConfirming(false)}>Keep them running</button></>}
+      </div>
+      {said && <div className="daemon-line" role="status">{said}</div>}
+    </>
+  );
+}
+
 /** Words only: the state is never told by a colour or a motion alone. */
 const STATE_CLASS: Record<string, string> = { 'waiting on a card': 'chip warn', running: 'chip strong', queued: 'chip line', blocked: 'chip warn' };
 
-export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, now, send, openCard, openDecision, onStopped, events, live }: Props) {
+export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, now, send, openCard, openDecision, onStopped, events, live, embedded }: Props) {
   // Stop all's one confirmation is open; what the last Stop came back with.
   const [confirming, setConfirming] = useState(false);
   const [said, setSaid] = useState('');
@@ -202,10 +233,13 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
     send({ what: 'task.cancel', arg: { all: true } }).then(() => { setSaid('Stopped every running task.'); onStopped?.(); }, (e: unknown) => setSaid(e instanceof Error ? e.message : String(e)));
   };
 
-  if (!state) return <main className="main"><PageHead title="Decisions" /><div className="empty">Waiting for the daemon's state.</div></main>;
+  if (!state) return <main className="main"><PageHead title="Work" /><div className="empty">Waiting for the daemon's state.</div></main>;
+  const Wrap = embedded ? 'section' : 'main';
   return (
-    <main className="main">
-      <PageHead title="Decisions" sub={`${state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} · ${running} running · ${rows.length} ${rows.length === 1 ? 'task' : 'tasks'}`}
+    <Wrap className={embedded ? 'work-view stack' : 'main'} aria-label={embedded ? 'Work view' : undefined}>
+      {/* Reserved for the "daemon restarted" banner (spec 138b P6): empty until that slice fills it. */}
+      <div className="restart-slot" data-slot="restart-banner" />
+      <PageHead title="Work" sub={`${state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} · ${running} running · ${rows.length} ${rows.length === 1 ? 'task' : 'tasks'}`}
         right={may && ask && !confirming ? <button type="button" className="btn" onClick={() => setConfirming(true)}>Stop all</button> : undefined} />
       {may && ask && confirming && (
         <div className="card gold row" role="group" aria-label="Stop all">
@@ -215,7 +249,7 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
       )}
       {!may && running > 0 && <div className="empty">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to stop.' : noControlWords(conn)}</div>}
       {said && <div className="daemon-line" role="status">{said}</div>}
-      <Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />
+      {!embedded && <Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} />}
       {bridge?.kind === 'app' && <ExportButtons bridge={bridge} conn={conn} mission={state.mission_id ?? ''} />}
       <OwedList rows={owed} note={owedNote} onOpen={openDecision ? (r) => (isSourceRow(r) ? openCard?.(r.id) : isFetchRow(r) ? openFetch?.(r.id) : openDecision(r.id)) : undefined} />
       {(steadyFetches.rows.length > 0 || steadyFetches.waiting > 0) && (
@@ -278,6 +312,11 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
           </article>
         ))}
       </div>
-    </main>
+      {/* Timers (spec 138b P6): listed and cancelled here, set from the composer, once a daemon read lists them. */}
+      <details className="timers-slot" data-slot="timers">
+        <summary className="caps">Timers</summary>
+        <div className="empty">Not live yet: no daemon read lists timers.</div>
+      </details>
+    </Wrap>
   );
 }

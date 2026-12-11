@@ -25,8 +25,9 @@ export type WorkRow = {
   prompt: string;
 };
 
-/** A waiting card as the Work view needs it from `approval.list`: its id and the task it holds up. */
-export type CardRef = { approval_id: string; task_id: string };
+/** A waiting card as the Work view needs it from `approval.list`: its id and the task it holds up; and, for the Decisions list (spec 151
+ * §9.2 item 2), its tier, timeout, role and summary when the reply carries them. */
+export type CardRef = { approval_id: string; task_id: string; tier?: string; timeout_secs?: number; role?: string; summary?: string };
 
 const TASK_ID = /^t_\d{1,22}$/;
 
@@ -35,7 +36,12 @@ export function cardsOf(list: unknown): CardRef[] {
   if (!Array.isArray(list)) return [];
   return list.flatMap((c) => {
     const o = (c ?? {}) as Record<string, unknown>;
-    return typeof o.approval_id === 'string' && typeof o.task_id === 'string' ? [{ approval_id: o.approval_id, task_id: o.task_id }] : [];
+    if (typeof o.approval_id !== 'string' || typeof o.task_id !== 'string') return [];
+    const extra = {
+      ...(typeof o.tier === 'string' ? { tier: o.tier } : {}), ...(typeof o.role === 'string' ? { role: o.role } : {}), ...(typeof o.summary === 'string' ? { summary: o.summary } : {}),
+      ...(typeof o.timeout_secs === 'number' && Number.isFinite(o.timeout_secs) && o.timeout_secs > 0 ? { timeout_secs: o.timeout_secs } : {}),
+    };
+    return [{ approval_id: o.approval_id, task_id: o.task_id, ...extra }];
   });
 }
 
