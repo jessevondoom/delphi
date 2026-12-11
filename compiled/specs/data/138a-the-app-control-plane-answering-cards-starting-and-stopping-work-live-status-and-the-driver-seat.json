@@ -133,12 +133,72 @@
       "line": 335,
       "number": "11",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 360,
+      "number": "12",
+      "title": "Amendment 138a-A1: the window may start a drag of itself (2026-12-11)"
+    },
+    {
+      "level": 3,
+      "line": 364,
+      "number": "12.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 368,
+      "number": "12.2",
+      "title": "The grant and its effect"
+    },
+    {
+      "level": 3,
+      "line": 376,
+      "number": "12.3",
+      "title": "Markup from text not typed by the operator"
+    },
+    {
+      "level": 3,
+      "line": 384,
+      "number": "12.4",
+      "title": "AC-5, reworded (the capability clause only)"
+    },
+    {
+      "level": 3,
+      "line": 388,
+      "number": "12.5",
+      "title": "Tests"
+    },
+    {
+      "level": 3,
+      "line": 395,
+      "number": "12.6",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 403,
+      "number": "12.7",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 413,
+      "number": "12.8",
+      "title": "Gate path"
+    },
+    {
+      "level": 3,
+      "line": 417,
+      "number": "12.9",
+      "title": "Decisions for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "e54f0072711e9c091ff3e714e765f0fe41f98ed68a6718905fb3592221bfa207"
+    "sha256": "8f7ee127da6a2a9e0e0a3bd6262c47dece8558ecc84e36798ee928b247baa8ad"
   },
   "source_status_at_hash": {
     "line": {
@@ -151,7 +211,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "e54f0072711e9c091ff3e714e765f0fe41f98ed68a6718905fb3592221bfa207",
+    "sha256": "8f7ee127da6a2a9e0e0a3bd6262c47dece8558ecc84e36798ee928b247baa8ad",
     "word": "approved"
   },
   "spec": {
