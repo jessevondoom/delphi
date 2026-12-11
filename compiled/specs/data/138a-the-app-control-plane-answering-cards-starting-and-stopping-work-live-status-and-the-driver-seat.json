@@ -154,51 +154,57 @@
     },
     {
       "level": 3,
-      "line": 376,
+      "line": 377,
       "number": "12.3",
       "title": "Markup from text not typed by the operator"
     },
     {
       "level": 3,
-      "line": 384,
+      "line": 385,
       "number": "12.4",
       "title": "AC-5, reworded (the capability clause only)"
     },
     {
       "level": 3,
-      "line": 388,
+      "line": 389,
       "number": "12.5",
       "title": "Tests"
     },
     {
       "level": 3,
-      "line": 395,
+      "line": 398,
       "number": "12.6",
       "title": "Slice"
     },
     {
       "level": 3,
-      "line": 403,
+      "line": 406,
       "number": "12.7",
       "title": "Options considered"
     },
     {
       "level": 3,
-      "line": 413,
+      "line": 416,
       "number": "12.8",
       "title": "Gate path"
     },
     {
       "level": 3,
-      "line": 417,
+      "line": 420,
       "number": "12.9",
       "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 425,
+      "number": "12.10",
+      "title": "Review of 2026-12-11"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "8f7ee127da6a2a9e0e0a3bd6262c47dece8558ecc84e36798ee928b247baa8ad"
+    "sha256": "e077e9f96daac659f39b7f5e6b45b311f7ab87c705226d92f66429e543cb4ab9"
   },
   "source_status_at_hash": {
     "line": {
@@ -211,7 +217,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "8f7ee127da6a2a9e0e0a3bd6262c47dece8558ecc84e36798ee928b247baa8ad",
+    "sha256": "e077e9f96daac659f39b7f5e6b45b311f7ab87c705226d92f66429e543cb4ab9",
     "word": "approved"
   },
   "spec": {
