@@ -134,38 +134,116 @@ Four sub-tabs providing a central interface to `$DELPHI_HOME/workspaces/<name>/c
 | :-- | :-- | :-- | :-- | :-- |
 | OD-1 | Should `ui/` deletion happen in a follow-up PR after S1–S5 close `specs/146` parity? | Yes — keep `ui/` untouched in S1–S5 and delete in one dedicated PR once parity closes | proposed: yes | none |
 
+
 ## 9. Amendment 151-A1: conformance to the prototype (2026-12-11)
 
-**Status: draft.** Asked for by the operator on 2026-12-11 in a host session, after they found the built app "far off" from this spec's prototype. A draft is a proposal: the parts below that change §2 or §5 bind only once the operator approves this amendment. Fix slices that bring the app to §2 *as already approved* (§9.4) do not wait for it. Written by the orchestrator's host session from an `architect` audit and a `strategist` plan (2026-12-11); no Council has read it. It changes no authority, gate or permission.
+**Status: draft.** Asked for by the operator on 2026-12-11 in a host session, after they found the built app far from this spec's prototype. A draft is a proposal: the parts below marked *proposed* bind only once the operator approves this amendment (OD-2). Fix slices that bring the app to §2 *as already approved* do not wait for it (§9.4). Written by the orchestrator's host session from an `architect` audit and a `strategist` plan (2026-12-11). Reviewed on 2026-12-11 by `strategist` and `red-team` host subagents (one model family, so the review is `homogeneous`); no Council has read it. It adds no method, grant, gate or permission.
 
 ### 9.1 Why
 
-S1-S5 were recorded built on 2026-12-10, but no slice record shows the manual visual comparison §6 requires. A side-by-side capture of the prototype and the built app (fixture data, all ten panels) shows the app kept the spec 111 page shapes and took only the names. Every screen lacks the prototype's three shared pieces (the bordered view header, the centred reading column, the split inbox). The sidebar has no icons, and Chat carries a right rail the prototype does not have. Several screens open on the wrong view (Councils opens a council's detail, Settings opens on its third tab). Settings prints a fixed `config.toml` labelled as the source of truth. The spec's §4 also names files that do not exist (`app/src/views/*`).
+The operator, 2026-12-11, verbatim: "the 151 spec and implementation are far off".
 
-### 9.2 Resolutions of text against prototype (operator, 2026-12-11)
+S1-S5 were recorded built on 2026-12-10, but no slice record shows the manual visual comparison that §6 requires. A side-by-side capture of the prototype and the built app (fixture data, all ten panels) shows the app kept the spec 111 page shapes and took only the names.
+- Every screen lacks the prototype's three shared pieces: the bordered view header, the centred reading column and the split inbox.
+- The sidebar has no icons, and Chat carries a right rail that the prototype does not have.
+- Two screens open on the wrong view: Councils opens a council's detail, and Settings opens on its third tab.
+- Settings prints a fixed `config.toml` and labels it the source of truth.
+- §4 names files that do not exist (`app/src/views/*`).
 
-1. **Work Output sits under ARCHIVE**, as in the prototype and the locked dark mockup. §2.1 item 2 now reads: **KNOWLEDGE:** `Research`, `Missions`; **ARCHIVE:** `Work Output`, `History`, `Handoffs`. AC-1 follows.
-2. **Chat has no right rail.** The agent roster's live status moves to `Agents & Skills`. The count of decisions waiting moves to the `Decisions` badge. A waiting entry in the Chat stream keeps its inline `Open the card`. The composer and the running-tasks strip with Stop (`specs/138a` §2.3, §2.5) move to Chat, under the stream. No answering path for a Red card is removed: Decisions answers every card in its split detail.
-3. **The sidebar holds only the four groups and Settings.** The per-Council list under the groups is removed; the Councils front page lists them (§2.2 item 3).
-4. **Titlebar words the prototype has no slot for stay, but move.** The cross-workspace waiting total (`specs/138a` §2.4 item 3) becomes a badge on the workspace switcher. The connection words (`specs/120` §6 item 2) show beside the live dot only when the window is not attached, not paired, or read-only; otherwise they are the dot's tooltip.
+### 9.2 Resolutions of text against prototype
 
-### 9.3 Panels the daemon cannot fill yet
+**Decided by the operator on 2026-12-11.** These are their verbatim answers to four questions:
+- Work Output: "ARCHIVE".
+- The Chat rail: "Move it". The option read: drop the rail from Chat, the agent list moves to Agents & Skills, the waiting count becomes the Decisions badge, an inline 'Open the card' link stays in the chat stream.
+- Unwired panels: "Show, marked 'not live'".
+- This amendment: "Yes, draft 151-A1".
 
-The operator's answer: draw the prototype's layout, and where no daemon read supplies the data, say so in place ("Not live yet" or "Not recorded for this mission"). **No panel shows invented or hard-coded values as if they were the operator's**: the fixed `config.toml` text and the fixed capability table are removed or labelled as reference. §7 gains, as not wired: per-role skill, lesson and authorization counts and tier; a skill's hardening (`Markdown + Tools` / `Markdown-only`); quota meters (`specs/149`); the `[connectors.*]` read; a mission's intent, guardrails and workstreams; a "featured" flag for articles; the capability matrix's live status column; the Council dissent count if `OState.councils` lacks it.
+That covers item 1, the parts of item 2 named in the rail answer, and §9.3. **Proposed by this amendment**, binding only through OD-2: the composer and Stop placement in item 2, item 3 and item 4.
+
+1. **Work Output sits under ARCHIVE**, as in the prototype and the locked dark mockup. §2.1 item 2 reads: **KNOWLEDGE:** `Research`, `Missions`; **ARCHIVE:** `Work Output`, `History`, `Handoffs`. AC-1 follows.
+2. **Chat has no right rail.**
+   - The roster's live status moves to `Agents & Skills`; where `observe.state` gives no per-role state, that screen says so.
+   - Every card kind that `waiting(state)`, `state.approvals`, the fetch list and the source-card list can hold has a row in Decisions, with `Open the card` and an answer control in the detail.
+   - The `Decisions` badge counts every waiting card of every one of those kinds. A count the daemon cannot give is shown as `?`, never `0`.
+   - A waiting entry in the Chat stream keeps its inline `Open the card`.
+   - The steady-list rules of `specs/138b` AC-18 apply unchanged to the Decisions list: cards never move under the pointer, new ones wait behind "N new: show", and an answered one stays marked.
+   - Parity (`specs/146`): row 44 stays closed by the roster in Agents & Skills and `usage.get`, and row 18 by Decisions and the inline `Open the card`.
+   - The rail is removed only after an app test shows a waiting card of each kind opened from Decisions, and one opened from its stream entry.
+   - *Proposed:* the composer and a running-tasks strip with Stop (`specs/138a` §2.3, §2.5) sit in Chat under the stream. The Work view of 138a §2.4 item 1 keeps every field and stays one click from the strip, and Stop all keeps its confirmation (138a OD-7). This is layout only.
+3. *Proposed:* **the sidebar holds only the four groups and Settings.** The per-Council list under the groups is removed; the Councils front page lists them (§2.2 item 3).
+4. *Proposed:* **the titlebar keeps its required words, restyled.**
+   - The connection words stay in the title row as dim text beside the live dot (`paired · <grants>` / `read-only` / `not attached`), with the grants also in `aria-label`, as `specs/120` §6 item 2 requires. The prototype's lack of a slot does not override another approved spec.
+   - The cross-workspace waiting total (`specs/138a` §2.4 item 3) becomes a badge on the workspace switcher, which is in the title row. It keeps the `not checked` state (never `0`).
+
+### 9.3 Panels and controls the daemon cannot serve yet
+
+The operator's answer is to draw the prototype's layout and say in place where no daemon read supplies the data. Each panel or section is in exactly one state:
+
+| State | Meaning |
+| :-- | :-- |
+| `live` | A daemon read serves it. |
+| `not wired` | No daemon read exists; the item is named in §7. |
+| `unavailable` | The read failed, or the daemon is older than the app. |
+| `reference` | Static text, never styled as data, never carrying a count or a status chip. |
+
+Rules for every panel and control:
+- **Numbers and chips come only from a daemon read.** The fixture supplies data only in a browser or dev build, under a persistent `FIXTURE DATA` banner; a release build never shows it.
+- **A control with no daemon method is drawn disabled with `Not live yet`**, never as an enabled button that does nothing. That covers Teach Lesson, `+ Expand this section` routing, `Approve Direction`, Bookmark, scratchpad sync, the routing and theme controls, `Run delphi doctor`, `Propose Ratified Changes` and `Resume in Chat`, where no method exists for them.
+- **Fix slices add no app method, no grant (`crates/delphi/tests/app_grants.toml`) and no daemon read.** A missing read or write is built under its own spec (149, 138a and the others).
+- **Removing the fixed `config.toml` text and labelling the fixed capability table as reference do not wait for approval:** §2.5 item 4 already requires a live-synced preview. Settings still only narrows; ratification stays at `/ratify` or the terminal (§3).
+- **The `Agents & Skills` filters follow §2.4 item 2.** `Markdown + Tools` and `Markdown-only` show `Not live yet` until the hardening field is served.
+
+§7 gains these as not wired:
+- per-role skill, lesson and authorization counts, and tier
+- a skill's hardening
+- quota meters (`specs/149`)
+- the `[connectors.*]` read
+- a mission's intent, guardrails and workstreams
+- a "featured" flag for articles
+- the capability matrix's live status column
+- the Council dissent count, where `OState.councils` lacks it
+- per-role live state, where `observe.state` lacks it
+- the write paths in the second rule above
 
 ### 9.4 Fix slices and errata
 
-- **§4 errata.** The screens are `app/src/screens/{Activity,Work,Council,Missions,Encyclopedia,Output,Team,Settings}.tsx`, not `app/src/views/*`.
-- **Fix slices `S1-fix` … `S5-fix`** close the same criteria as S1-S5 against §2 as approved (prototype normative for layout, grouping, hierarchy and flow), plus §9.2 and §9.3 once this amendment is approved. Each fix slice's record carries its screenshot comparison. S1-S5's records stay as they are.
+- **§4 errata.** The screens are `app/src/screens/{Activity,Work,Council,Missions,Encyclopedia,Output,Team,Settings}.tsx`, not `app/src/views/*`; the shared chrome is `app/src/components/Chrome.tsx` and `app/src/App.tsx`.
+- **Fix slices `S1-fix` … `S5-fix`** close the same criteria as S1-S5 against §2 as approved, in which the prototype is normative for layout, grouping, hierarchy and flow.
+  - Each is claimed (`forge claim 151 S<n>-fix`) and recorded in `tracker/151/S<n>-fix.md`, with the trailer `Implements-Spec: specs/151-app-control-evolution.md`.
+  - Bundles follow AGENTS.md: the same spec, at most 5 slices and about 1,200 lines, each slice its own commit passing the gates.
+  - A fix slice built before OD-2 builds none of the *proposed* parts of §9.2 and says so in its record.
+  - S1-S5's records each gain one prose line naming their fix slice; their state does not change.
 - **Fixture data** for missions, history and handoffs is added, so those panels can be compared at all.
+- The browser-dev fixture import bug in `app/src/bridge.ts` belongs to spec 111 and is fixed in its own pull request.
 
 ### 9.5 New criterion
 
-**AC-11:** `app/dev/visual-check.mjs` builds the app with fixture data, captures the prototype and the app panel by panel in dark and light, writes the pairs side by side, and checks the structure that must hold: the 52px titlebar; four sidebar groups with icons; Settings opens on `Connectors & CLIs`; Councils opens on its front page; operator chat bubbles on the right; inputs using the recessed tokens. It uses no new npm dependency and compares no pixels. A spec 151 slice is recorded built only with its output attached. §6 gains a row: `AC-11 | node app/dev/visual-check.mjs, its pairs attached to the slice record`.
+**AC-11:** `app/dev/visual-check.mjs` builds the app with fixture data, captures the prototype and the app panel by panel in dark and light, and writes the pairs side by side to an ignored directory outside `app/src`.
+
+It checks this structure:
+- the 52px titlebar
+- four sidebar groups, each item with an icon
+- Work Output under ARCHIVE
+- Settings opens on `Connectors & CLIs`
+- Councils opens on its front page
+- Chat has no right rail, and operator bubbles sit on the right
+- inputs use the recessed tokens
+- in each fixture state, every waiting card is reachable from Decisions
+
+It runs these fixture states: zero cards, one card of each kind, 50 cards, a 120-character summary, disconnected, and read-only.
+
+What it does not do:
+- It compares no pixels, adds no npm dependency, makes no network call beyond its local server, and writes nothing else.
+- It is not a CI check; wiring it into CI is its own pull request, since `.github/` is gate-changing.
+- Without Chrome it exits non-zero and names the reason.
+
+It is necessary, not sufficient. A spec 151 slice is recorded built only when its record lists the structural results, the pull request carries the image pairs, and the record also carries one capture against a real daemon (a scratch `--home <tmpdir>`) and the operator's own comparison note. No PNG is committed.
+
+§6 gains the row `AC-11 | node app/dev/visual-check.mjs; results in the slice record, pairs on the pull request, one real-daemon capture`.
 
 ### 9.6 Decisions for the operator
 
 | OD | Question | Recommendation | Blocks |
 | :-- | :-- | :-- | :-- |
-| OD-2 | Approve 151-A1 (§9.2, §9.3, AC-11) | Yes | §9.2 item 1 (Work Output move) and AC-11 |
+| OD-2 | Approve 151-A1: the *proposed* parts of §9.2, §9.3 and AC-11. Spec 151 has `reviewed_by: []`, so approval cites a cross-family `red-team` read or quotes the operator's waiver | Yes, with a cross-family read | §9.2 item 1 (the Work Output move), the *proposed* items, AC-11 |
 | OD-3 | Badge `Councils` with its live count, as the app does today, or badge only `Decisions`, as the prototype does | Only `Decisions` | none |

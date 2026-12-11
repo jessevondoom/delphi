@@ -106,43 +106,43 @@
     },
     {
       "level": 2,
-      "line": 137,
+      "line": 138,
       "number": "9",
       "title": "Amendment 151-A1: conformance to the prototype (2026-12-11)"
     },
     {
       "level": 3,
-      "line": 141,
+      "line": 142,
       "number": "9.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 145,
+      "line": 153,
       "number": "9.2",
-      "title": "Resolutions of text against prototype (operator, 2026-12-11)"
+      "title": "Resolutions of text against prototype"
     },
     {
       "level": 3,
-      "line": 152,
+      "line": 178,
       "number": "9.3",
-      "title": "Panels the daemon cannot fill yet"
+      "title": "Panels and controls the daemon cannot serve yet"
     },
     {
       "level": 3,
-      "line": 156,
+      "line": 208,
       "number": "9.4",
       "title": "Fix slices and errata"
     },
     {
       "level": 3,
-      "line": 162,
+      "line": 219,
       "number": "9.5",
       "title": "New criterion"
     },
     {
       "level": 3,
-      "line": 166,
+      "line": 244,
       "number": "9.6",
       "title": "Decisions for the operator"
     }
@@ -150,7 +150,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "925204c427c44d215d18676fac34ebdd8caa2969b0144e51fae965cc49426ee6"
+    "sha256": "7341afaeaa22744f7becfa022532fc775a5a41542bdb2375f9f822a0b41afe86"
   },
   "source_status_at_hash": {
     "line": {
@@ -163,7 +163,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "925204c427c44d215d18676fac34ebdd8caa2969b0144e51fae965cc49426ee6",
+    "sha256": "7341afaeaa22744f7becfa022532fc775a5a41542bdb2375f9f822a0b41afe86",
     "word": "approved"
   },
   "spec": {
