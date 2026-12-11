@@ -150,7 +150,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "7341afaeaa22744f7becfa022532fc775a5a41542bdb2375f9f822a0b41afe86"
+    "sha256": "1257a3bf807c0f2054bf1216f2db919771224748ed305cea3dc8b0f3154fd087"
   },
   "source_status_at_hash": {
     "line": {
@@ -163,7 +163,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "7341afaeaa22744f7becfa022532fc775a5a41542bdb2375f9f822a0b41afe86",
+    "sha256": "1257a3bf807c0f2054bf1216f2db919771224748ed305cea3dc8b0f3154fd087",
     "word": "approved"
   },
   "spec": {

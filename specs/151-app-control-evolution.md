@@ -247,3 +247,5 @@ It is necessary, not sufficient. A spec 151 slice is recorded built only when it
 | :-- | :-- | :-- | :-- |
 | OD-2 | Approve 151-A1: the *proposed* parts of §9.2, §9.3 and AC-11. Spec 151 has `reviewed_by: []`, so approval cites a cross-family `red-team` read or quotes the operator's waiver | Yes, with a cross-family read | §9.2 item 1 (the Work Output move), the *proposed* items, AC-11 |
 | OD-3 | Badge `Councils` with its live count, as the app does today, or badge only `Decisions`, as the prototype does | Only `Decisions` | none |
+
+**OD-3 answered by the operator, 2026-12-11** (verbatim: "approve all recommendations"): only `Decisions` carries a sidebar badge, provided a Council verdict waiting on the operator's `Choose & Follow` shows as a Decisions row. The fix slice that removes the `Councils` badge first confirms that, or adds the row, and says which in its record.
