@@ -21,6 +21,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Builds on:** spec 138a (the app answers cards, stops work, shows live status and holds the driver seat), spec 136 §3.2 (the driver seat), spec 120 (the app key and its grants), spec 122 (the app in the release, macOS only), spec 111 §10 (the narrator's retirement, the precedent for this one), spec 005 §3 and `crates/delphi/src/chat.rs` (the plain line console, which becomes `delphi chat`).
 > **Supersedes or amends, at R1:** section 7 lists every section, rule and file.
 > **Amendment 146-A1 (§12) was approved by the operator on 2026-12-05:** "approve 1020, merge 1020 and 1021". It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 and adds row 66 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` and one pipe rule over chat's widening acts (§12.5). Edits elsewhere in this text are marked **146-A1 (approved)**. A1-C3 may be claimed once this is on `main`. The operator decided the amendment's OQ-1 to OQ-7 as recommended on 2026-12-05 ("1020 decisions as recommended"; §12.9). A red-team read of fecf9d58 found no P0 ("approve with these P1 edits"); its findings were folded in at ad1cff4e (§12.11). The operator then approved the amendment.
+> **Amendment 146-A3 (§14) is a draft (2026-12-11):** it reclasses rows 10, 22, 28, 29, 30, 41 and 43 (138b C1-C3) to `terminal` with named commands, so R1 no longer waits on C1-C3; 138b P4b and P6 go ahead. Not approved: sections 1-13 govern until it is.
 
 ---
 
@@ -860,3 +861,60 @@ A `terminal` row closes with a named test or a recorded check. Rows 7 and 11 in 
 - 138b P5 (4-6 h) is not built, and 146's gap list loses rows 7 and 11.
 - R1's gate is unchanged apart from those two rows now counting as covered once their tests are named.
 - No slice is added, and no gate path changes.
+
+## 14. Amendment 146-A3 (draft, 2026-12-11): the C group's rows are kept at a terminal; P4b and P6 go ahead
+
+**Status: draft.** Not approved: sections 1 to 13 govern until an `approved_by:` line is written here by the session that holds the operator's words (135 §20.3), after the cross-family review the operator's spec-approval rule asks for. Drafted on 2026-12-11 by the orchestrator session that holds the operator's turn. The operator asked for a plan to finish the parity work, so that the app becomes the main point of control and the console can go. The session proposed this split, and the operator's words were "yes go", in answer to "Should I take the lean path: draft the 146-A3 amendment and start T1 now, with P4b and P6 to follow once the app session's bundle B merges?". As in §12 and §13, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+
+### 14.1 Why
+
+138b §4 puts a checkpoint before P4b. §12.4 says what follows if the operator halts there: the rows the remaining slices would close stay open, and R1 stays blocked unless an amendment to this spec reclasses each one as `terminal` with a named command, or as `dropped`. §12.4 item 2 already lists the command for each row.
+
+This amendment is the operator's answer at the checkpoint. The answer is not a whole halt, and not a whole go:
+
+1. **Go for P4b and P6.** P4b covers saving, dropping and citing (rows 49 and 52). P6 covers recovery after a restart and timers (rows 8 and 9). The app becomes the main interface, and it needs these. Neither row 49 nor any other has a verified terminal fallback (§12.4 item 2).
+2. **No build of C1, C2 or C3.** Their rows are settings, lessons and review queues: curation, which already works in `delphi chat` and at the terminal. The operator decided the same way for P5 (§13).
+
+### 14.2 The correction
+
+The seven rows C1, C2 and C3 would have closed are reclassed from `138b` to `terminal`, with the command named (§4 status words; OD-7: a `terminal` row counts as covered).
+
+| Row | What | `terminal` command | What the app keeps |
+| --: | :-- | :-- | :-- |
+| 10 | `/solo` | chat `/solo` (on main, decided by `settings_narrow::allowed` since A1-C3) | nothing new |
+| 41 | `/settings`: change one, or accept a proposed one | chat `/settings` (A1-C3) | the read-only Settings view (row 40, app (main)) |
+| 43 | `/pace sprint|frugal` | chat `/pace` (A1-C3) | nothing new |
+| 22 | `/decisions`: an optimistic build's provisional decisions | `delphi decisions`; chat `/decisions` | the needs-you list names them, read-only (138b P1, row 19) |
+| 28 | `/validate`: held-back research | chat `/validate` (A1-C3) | the app reads `validation.pending` (jobs grant) |
+| 29 | `/retro`: proposed rules, accept or reject | `delphi retro accept` and `reject` (a terminal and a typed yes; `accept` needs the daemon stopped) | proposed rules are listed in needs-you (138b P1, AC-5) |
+| 30 | `/teach`: a lesson as typed | `delphi teach` (a terminal and a typed yes) | nothing new |
+
+Rows 8, 9, 49 and 52 stay as 138b P6 and P4b close them. They are not reclassed.
+
+### 14.3 Evidence (§12.3)
+
+A `terminal` row closes with a named test or a recorded check, on its ledger line.
+
+- **Rows 10, 41, 43 and 28** have A1-C3's named tests in `crates/delphi/tests/chat_line.rs` and `chat.rs`, such as `spec_146_ac_15_a_piped_pace_sprint_is_refused_and_nothing_changes` and `spec_146_ac_17_a_held_entry_is_ratified_by_its_number_and_is_noted_not_validated`. T1's ledger names one for each row.
+- **Row 30** has `teach_and_unteach_refuse_stdin_that_is_not_a_terminal_and_write_nothing` (`crates/delphi/tests/cli.rs`) and `learn_teach_tests.rs`'s `ac1_teach_writes_the_lesson_with_its_goal_and_provenance_and_the_next_pack_carries_it`.
+- **Rows 22 and 29** have no named test of the act on main today, only a parse test of chat `/decisions`. Each needs a named test or a recorded check before its ledger line closes: `delphi decisions ratify` or `reject` on a scratch home with a provisional decision, and `delphi retro accept` or `reject` on a proposed rule. T1, or any later pull request, adds it to the ledger.
+
+### 14.4 What it changes
+
+- **138b C1, C2 and C3 (17-23 h) are not built for this retirement.** 138b's text is not edited here (one spec per pull request), and any of them may still be built later under 138b. If one is, it adds app coverage to its rows and changes no gate.
+- **§12.3's list of what R1 waits on loses C1, C2 and C3** (and P5, per §13). R1 still waits on 138b P4b, P6 and H6, on 146 T1, on the evidence of §12.3 items 1 to 6, and on the one-day trial.
+- **The ledger needs no `halt:` line** (§12.4): this is not a halt. The ledger's lines for these seven rows cite this section.
+- **The app, as the main interface,** drives work, answers every card and raised decision, and shows what is owed. Changing settings, ratifying lessons and working the review queues stay at a terminal, as do the rows §5.1 and §13 already keep there.
+- No slice is added, and no gate path changes.
+
+### 14.5 Decisions for the operator
+
+| # | Question | Recommendation |
+| :-- | :-- | :-- |
+| OQ-1 | Reclass rows 10, 22, 28, 29, 30, 41 and 43 to `terminal` as in §14.2? | **Yes.** Each has a command on main. Curation is rare, and building it in the app costs 17-23 h plus three red-team reads. |
+| OQ-2 | Build P4b and P6 rather than reclass rows 8, 9, 49 and 52? | **Yes.** Row 49 has no verified fallback. Restart recovery and save, drop and cite are what a primary interface cannot do without. |
+| OQ-3 | Should row 29's `delphi retro accept`, which needs the daemon stopped, count as a fallback? | **Yes, with the limit noted on its ledger line.** Accepting a rule is rare and deliberate. |
+
+### 14.6 Review
+
+None yet. The operator's rule for approving a spec asks for at least a cross-family red-team read before approval (a Council supersedes it, and the operator may waive it). It is to be recorded here.
