@@ -20,7 +20,7 @@ test('each role with a manifest is one row, the six of the mark first, and only 
 
 test('skills are listed by name with where each came from', () => {
   const rows = skillRows([row('skills/zeta/SKILL.md'), row('skills/alpha/SKILL.md', 'internal_generated'), row('skills/alpha/extra.md'), row('agents/x/AGENT.md')]);
-  assert.deepEqual(rows, [{ name: 'alpha', path: 'skills/alpha/SKILL.md', source: 'written by an agent' }, { name: 'zeta', path: 'skills/zeta/SKILL.md', source: 'ratified by the operator' }]);
+  assert.deepEqual(rows, [{ name: 'alpha', path: 'skills/alpha/SKILL.md', source: 'written by an agent', layer: 'system' }, { name: 'zeta', path: 'skills/zeta/SKILL.md', source: 'ratified by the operator', layer: 'system' }]);
 });
 
 test('the daemon\'s settings are shown as it sent them, and a field it did not send is left out', () => {
@@ -31,4 +31,9 @@ test('the daemon\'s settings are shown as it sent them, and a field it did not s
   ]);
   assert.deepEqual(daemonFacts({}), []);
   assert.deepEqual(daemonFacts({ budget: { cap_usd: 'lots' }, mode: 7 }), []);
+});
+
+test('specs/151 AC-9: a skill\'s layer is where the daemon indexed it', () => {
+  const rows = skillRows([row('skills/custom/mine/SKILL.md'), row('bundles/acme/eng/skills/theirs/SKILL.md'), row('skills/core/SKILL.md')]);
+  assert.deepEqual(rows.map((r) => [r.name, r.layer]), [['core', 'system'], ['mine', 'local'], ['theirs', 'org']]);
 });

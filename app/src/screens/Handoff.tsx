@@ -4,7 +4,7 @@
 // offers "Resume" (`app.handoff_resume`, `control`, with the seat). There is no default: nothing here resumes "the latest". The resume
 // sends the handoff's id and the daemon's hash with the item's nonce, 500 ms after the view last moved; the daemon takes no folder from
 // the app, runs the bound role (or the orchestrator, said here beforehand), and keeps the handoff's taint with the host as author.
-import { PageHead } from '../components/Page.tsx';
+import { Crumbs, PageHead } from '../components/Page.tsx';
 import { useEffect, useState } from 'react';
 import { useArmed } from '../armed.ts';
 import type { Bridge } from '../bridge.ts';
@@ -138,8 +138,9 @@ export function Handoffs({ bridge, conn, where = '' }: { bridge: Bridge | null; 
 
   return (
     <main className="main">
-      <PageHead title="Handoffs" sub="What a coding tool left for this mission's project, to carry on here. Open one to read it before you resume it."
-        right={open ? <button type="button" className="btn back" onClick={() => setOpen(null)}>Back</button> : undefined} />
+      <PageHead title="Handoffs" sub="What a coding tool left for this mission's project, to carry on here. Open one to read it before you resume it." />
+      {/* specs/151 §2.3.1: breadcrumbs, not a back button; the id is drawn inert, as in the list. */}
+      {open && <Crumbs trail={[{ label: 'Handoffs', go: () => setOpen(null) }, { label: <span className="mono"><Inert s={open} letters /></span> }]} />}
       {open ? (
         noBody ? <div className="empty" role="note"><Inert s={noBody} /></div>
           : readSaid ? <div className="empty" role="alert"><Inert s={readSaid} /></div>

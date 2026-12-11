@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
 import { NotLive } from '../components/NotLive.tsx';
-import { Agent, hasMascot } from '../Badge.tsx';
+import { Agent, knownRole } from '../Badge.tsx';
 import { DocView } from '../DocView.tsx';
 import { KindIcon } from '../KindIcon.tsx';
 import { fillOf } from '../avatar.ts';
@@ -43,7 +43,7 @@ export function Output({ bridge, info, state, light }: Props) {
   const shown = all.filter((x) => group === 'all' || x.group === group);
   const sel = picked ? all.find((x) => x.key === picked) : undefined;
   // A role is written as an agent always is; any other author (the operator, an import) is a name with no chip or colour.
-  const isRole = (role?: string): role is string => !!role && hasMascot(info, role);
+  const isRole = (role?: string): role is string => !!role && knownRole(info, role);
   const tint = (role?: string) => (isRole(role) ? ({ '--c': fillOf(info, role, light) } as CSSProperties) : undefined);
   const by = (x: Item) => (isRole(x.role) ? <Agent info={info} role={x.role} light={light} /> : x.role ? <span className="muted">{x.role}</span> : null);
   const outside = (act: ((p: string) => Promise<void>) | undefined, path: string) => { setSaid(''); void act?.(path).catch((e: unknown) => setSaid(String(e))); };

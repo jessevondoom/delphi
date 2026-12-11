@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { BLINK_FRAME_MS, PAN_MS, blinkFrames, blinks, colorOf, crownOf, faceOf, fillOf, mascotRow, motionOf, nameOf, nextBlinkDelay, spec } from './avatar.ts';
+import { BLINK_FRAME_MS, PAN_MS, blinkFrames, blinks, colorOf, faceOf, fillOf, motionOf, nameOf, nextBlinkDelay, spec } from './avatar.ts';
 import type { Info } from './types.ts';
 
 type Look = { info: Info | null; role: string; light: boolean; activity?: string; face?: string; size?: number };
@@ -54,24 +54,6 @@ export function Plate({ info, role, light, activity = 'idle', face, size = 12 }:
 }
 
 /**
- * The large form of a role's look: its crown, its seven-cell face on the plate, and its chin, as the avatar table draws its
- * mascot. It follows the same expressions and blinks on the same rule as the chip.
- */
-export function Mascot({ info, role, light, activity = 'idle', size = 22 }: Look) {
-  const { blink, pan } = useFrame(role, activity, 1);
-  const row = mascotRow(info, role, blink >= 0 ? 'blink' : pan ? 'thinking_right' : activity);
-  const crown = crownOf(info, role);
-  const fill = fillOf(info, role, light);
-  return (
-    <span className="mascot" style={{ fontSize: size, '--c': fill } as CSSProperties} role="img" aria-label={`${nameOf(info, role)}, ${activity.replace(/_/g, ' ')}`}>
-      <span className="mascot-crown" aria-hidden="true">{crown.cells.map((on, i) => <i key={i} style={on ? { background: crown.color } : undefined} className={on ? 'on' : undefined} />)}</span>
-      <span className="mascot-face" aria-hidden="true">{Array.from(row).slice(0, 7).map((c, i) => <i key={i}>{c}</i>)}</span>
-      <span className="mascot-chin" aria-hidden="true" />
-    </span>
-  );
-}
-
-/**
  * How an agent is always written: its chip, its name in bold in its colour, and its role after it in regular grey. `label` is a
  * one-off agent's own name. When the daemon's CLI sent no name of its own for a role, the name is the role and is written once.
  */
@@ -87,5 +69,5 @@ export function Agent({ label, size, ...look }: Look & { label?: string }) {
   );
 }
 
-/** Whether a role is one the avatar table knows, so its mascot can be drawn. */
-export const hasMascot = (info: Info | null, role: string): boolean => role in spec(info).roles;
+/** Whether a role is one the avatar table knows, so its chip can be drawn. */
+export const knownRole = (info: Info | null, role: string): boolean => role in spec(info).roles;

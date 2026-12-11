@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { PageHead } from '../components/Page.tsx';
+import { Narrow, PageHead } from '../components/Page.tsx';
+import { NotLive, NotWired } from '../components/NotLive.tsx';
 import type { Bridge } from '../bridge.ts';
 import type { Prefs } from '../prefs.ts';
 import { daemonFacts } from '../team.ts';
@@ -9,6 +10,10 @@ import { tilde } from '../view.ts';
 type Props = { bridge: Bridge | null; info: Info | null; conn: Conn; prefs: Prefs; update: (patch: Partial<Prefs>) => void };
 type Tab = 'connectors' | 'routing' | 'workspace' | 'toml';
 const THEMES: { key: Prefs['theme']; label: string }[] = [{ key: 'system', label: 'Follow the system' }, { key: 'dark', label: 'Dark' }, { key: 'light', label: 'Light' }];
+/**
+ * Reference (specs/151 §9.3): what each CLI or endpoint can do in Delphi, as Delphi documents it. It is about Delphi, not this machine:
+ * it carries no status and no count, and is labelled so where it is drawn.
+ */
 const CAPABILITIES: { id: string; connectHost?: string; kind: string; host: string; seat: string; bridged: string; notes: string }[] = [
   { id: 'claude', connectHost: 'claude-code', kind: 'CLI', host: '✓', seat: '✓', bridged: '✓', notes: 'keychain:bridge-claude · quota_source: oauth' },
   { id: 'agy', connectHost: 'agy', kind: 'CLI', host: '✓', seat: '✓', bridged: '—', notes: 'Antigravity plugin · tools always on (no bridge)' },
@@ -22,9 +27,16 @@ const CAPABILITIES: { id: string; connectHost?: string; kind: string; host: stri
 
 type ConnectPlanState = { host: string; action: string; command: string; plan: string; plan_blake3: string; phrase: string };
 
-/** Screen 5b (spec 111 §5.5, specs/151 §2.5): central config.toml interface, capability matrix, and window preferences. */
+const cap = (v: string) => <span className={`cap-check ${v === '✓' ? 'yes' : v === '~' ? 'part' : 'no'}`} aria-label={v === '✓' ? 'yes' : v === '~' ? 'partly' : 'no'}>{v}</span>;
+/** The `[routing]` and `[budget]` keys of §2.5 item 2: named, never valued, until a read serves this workspace's own (§9.3). */
+const ROUTING = ['assignment', 'enable_dynamic_scaling', 'cross_provider_builder_critic', 'max_cost_class ◆', 'single_call_harness', 'mission_budget_usd', 'emergency_endpoint'];
+
+/**
+ * Screen 5b (spec 111 §5.5, specs/151 §2.5): the four tabs, opening on Connectors & CLIs. It shows no configuration of its own: the
+ * capability table is reference, and what no daemon read or method serves says `Not wired` or `Not live yet` (§9.3). It only narrows.
+ */
 export function Settings({ bridge, info, conn, prefs, update }: Props) {
-  const [tab, setTab] = useState<Tab>('workspace');
+  const [tab, setTab] = useState<Tab>('connectors');
   const [session, setSession] = useState<Record<string, unknown>>({});
   const [plan, setPlan] = useState<ConnectPlanState | null>(null);
   const [phrase, setPhrase] = useState('');
@@ -71,35 +83,39 @@ export function Settings({ bridge, info, conn, prefs, update }: Props) {
         </div>
       )} />
 
+      <Narrow width={920}>
       {tab === 'connectors' && (
         <section className="stack">
-          <h2 className="caps">Model &amp; Host Capability Matrix ◆</h2>
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr><th>CLI / Endpoint</th><th>Host</th><th>Seat</th><th>Bridged</th><th>Notes</th><th>Host Connect</th></tr>
-              </thead>
-              <tbody>
-                {CAPABILITIES.map((c) => (
-                  <tr key={c.id}>
-                    <td><strong>{c.id}</strong> <span className="muted">{c.kind}</span></td>
-                    <td>{c.host}</td>
-                    <td>{c.seat}</td>
-                    <td>{c.bridged}</td>
-                    <td className="mono" style={{ fontSize: 12 }}>{c.notes}</td>
-                    <td>
-                      {c.connectHost ? (
-                        <div className="row" style={{ gap: 6 }}>
-                          <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'connect')}>Connect…</button>
-                          <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'update')}>Update…</button>
-                        </div>
-                      ) : <span className="muted">—</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="head-row">
+            <h2 className="caps">Model &amp; Host Capability Matrix ◆ <span className="tag">reference</span></h2>
+            <span className="rel-time">What each CLI or endpoint can serve in Delphi, not this machine's status · credentials stay in the Keychain</span>
           </div>
+          <table className="cap-table">
+            <thead>
+              <tr><th>CLI / Endpoint</th><th className="c" title="Interactive host where you @-address Delphi">Host</th><th className="c" title="Isolated Council, Panel, or agent span">Seat</th><th className="c" title="Tool-less single-turn background bridge">Bridged</th><th>Credential &amp; Notes</th><th>Host Connect</th></tr>
+            </thead>
+            <tbody>
+              {CAPABILITIES.map((c) => (
+                <tr key={c.id}>
+                  <td><strong>{c.id}</strong> <span className="rel-time">{c.kind}</span></td>
+                  <td className="c">{cap(c.host)}</td>
+                  <td className="c">{cap(c.seat)}</td>
+                  <td className="c">{cap(c.bridged)}</td>
+                  <td className="rel-time mono">{c.notes}</td>
+                  <td>
+                    {c.connectHost ? (
+                      <div className="row" style={{ gap: 6 }}>
+                        <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'connect')}>Connect…</button>
+                        <button type="button" className="btn small" disabled={connectBusy} onClick={() => openPlan(c.connectHost!, 'update')}>Update…</button>
+                      </div>
+                    ) : <span className="muted">—</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h2 className="caps">MCP connectors [connectors.*] ◆</h2>
+          <NotWired what="No daemon read serves this workspace's [connectors.*] table to the app yet; `delphi connectors status` in a terminal lists them." />
           {plan && (
             <section className="card stack" aria-label="Dry-Run Plan & Consent">
               <div className="row">
@@ -121,6 +137,17 @@ export function Settings({ bridge, info, conn, prefs, update }: Props) {
 
       {tab === 'routing' && (
         <>
+          <section className="stack">
+            <h2 className="caps">Consumption and remaining allowance</h2>
+            <NotWired what="Quota meters (spec 149: oauth and gh quota sources, the [bridge.limits] ledger, API spend) are not served to the app yet." />
+          </section>
+          <section className="stack" aria-label="Routing and budget">
+            <h2 className="caps">[routing] and [budget]</h2>
+            <div className="card">
+              {ROUTING.map((k) => <div key={k} className="setting-row"><code>{k}</code><NotLive label="Change" /></div>)}
+            </div>
+            <div className="rel-time">No value is shown: this workspace's own settings are not served to the app yet. Settings only narrows; ◆ sections change through /ratify.</div>
+          </section>
           <section className="stack">
             <h2 className="caps">Connection</h2>
             <dl className="facts">
@@ -161,15 +188,24 @@ export function Settings({ bridge, info, conn, prefs, update }: Props) {
             </div>
             <div className="muted" style={{ fontSize: 12 }}>Kept by this window only. Nothing here is written to Delphi's files.</div>
           </div>
+          <h2 className="caps">This workspace</h2>
+          <div className="card">
+            <div className="setting-row"><span><code>[theme] name</code></span><NotLive label="Change" /></div>
+            <div className="setting-row"><span>Reduce motion <span className="rel-time">(/reduce-motion in the console)</span></span><NotLive label="Change" /></div>
+            <div className="setting-row"><span><code>[privacy] default_mode</code></span><NotLive label="Change" /></div>
+            <div className="setting-row"><span>Daemon guardrails (narrowing only)</span><NotLive label="Narrow" /></div>
+          </div>
         </section>
       )}
 
       {tab === 'toml' && (
         <section className="stack">
-          <h2 className="caps">Source of truth (config.toml)</h2>
-          <div className="code">{`[workspace]\nname = "${info?.workspace_name || 'delphi'}"\n\n[routing]\nassignment = "static"\nenable_dynamic_scaling = true\nsingle_call_harness = "auto"\n\n# ◆ Ratified sections require /ratify in delphi chat`}</div>
+          <h2 className="caps">config.toml</h2>
+          <NotWired what="No daemon read serves this workspace's config.toml to the app yet (spec 151 §7), so no preview is drawn. It is the file config.toml in this workspace's folder under your Delphi home." />
+          <div className="row"><NotLive label="Run delphi doctor" /><NotLive label="Propose Ratified Changes (◆)" tone="primary" /></div>
         </section>
       )}
+      </Narrow>
     </main>
   );
 }

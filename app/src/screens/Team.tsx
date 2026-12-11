@@ -1,20 +1,23 @@
-import { useEffect, useMemo, useState } from 'react';
-import { PageHead } from '../components/Page.tsx';
-import { Agent, Mascot } from '../Badge.tsx';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
+import { NotLive, NotWired } from '../components/NotLive.tsx';
+import { Plate } from '../Badge.tsx';
 import { DocView } from '../DocView.tsx';
-import { spec } from '../avatar.ts';
+import { colorOf, nameOf, spec } from '../avatar.ts';
 import type { Bridge } from '../bridge.ts';
 import { docInAddress, listAll, type DocRow } from '../kb.ts';
-import { skillRows, teamRows } from '../team.ts';
-import type { Info } from '../types.ts';
+import { liveWords, roleRows, skillRows, type AgentRow, type Layer, type RoleRow, type SkillRow } from '../team.ts';
+import type { Info, OState } from '../types.ts';
 
-type Props = { bridge: Bridge | null; info: Info | null; light: boolean };
+type Props = { bridge: Bridge | null; info: Info | null; state?: OState | null; light: boolean };
+const LAYER: Record<Layer, string> = { local: 'Local Instance', org: 'Org Bundle', system: 'System' };
 
 /**
- * Screen 5a (spec 111 §5.5): the roles and the skills the workspace holds. Choosing one opens its manifest across the full
- * width, a role's headed by its mascot, with a way back. Read-only.
+ * Screen 5a (spec 111 §5.5, specs/151 §2.4 item 2): every role of the theme with its live state, and the skills the workspace holds.
+ * Choosing one opens its page under breadcrumbs. Read-only: what has no daemon method (Teach Lesson, Quarantine, a skill's
+ * hardening) is drawn disabled and says `Not live yet` (§9.3).
  */
-export function Team({ bridge, info, light }: Props) {
+export function Team({ bridge, info, state = null, light }: Props) {
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [skills, setSkills] = useState<DocRow[]>([]);
   const [session, setSession] = useState<Record<string, unknown>>({});
@@ -35,89 +38,119 @@ export function Team({ bridge, info, light }: Props) {
     return () => { gone = true; };
   }, [bridge]);
 
-  const known = spec(info).roles;
-  const agents = useMemo(() => teamRows(docs, session), [docs, session]);
-  const skillList = useMemo(() => skillRows(skills).filter((s) => !filter.trim() || s.name.toLowerCase().includes(filter.trim().toLowerCase())), [skills, docs, filter]);
+  const agents = useMemo(() => roleRows(Object.keys(info?.roles ?? {}), docs, session, state), [info, docs, session, state]);
+  const skillList = useMemo(() => skillRows(skills), [skills]);
+  const home = { label: 'Agents & Skills', go: () => setOpen('') };
 
   if (open) {
-    const role = agents.find((a) => a.path === open)?.role;
+    const agent = agents.find((a) => (open.startsWith('role:') ? a.role === open.slice(5) : a.path === open));
+    if (agent) return <AgentPage bridge={bridge} info={info} light={light} a={agent} home={home} />;
+    const skill = skillList.find((s) => s.path === open);
     return (
       <main className="main page">
-        <DocView bridge={bridge} info={info} light={light} path={open} back={{ label: 'Back to agents and skills', go: () => setOpen('') }}
-          lead={role && role in known ? <Mascot info={info} role={role} light={light} size={12} /> : undefined} />
+        <div className="head-row"><Crumbs trail={[home, { label: skill?.name ?? open.split('/').slice(-2, -1)[0] ?? open }]} />{skill && <span className="row"><span className="tag">{LAYER[skill.layer]}</span><span className="tag not-live">hardening: Not live yet</span></span>}</div>
+        <DocView bridge={bridge} info={info} light={light} path={open} />
       </main>
     );
   }
 
-  return <TeamBody info={info} light={light} agents={agents} skills={skillList} problem={problem} filter={filter} setFilter={setFilter} open={setOpen} />;
+  return <TeamBody info={info} light={light} agents={agents} skills={skillList} problem={problem} filter={filter} setFilter={setFilter} open={setOpen} live={state ? '' : 'No mission state is read, so no role shows what it is doing.'} />;
+}
+
+/** One role's page: its breadcrumbs, the controls it will have, its live line, and its manifest drawn unboxed. */
+function AgentPage({ bridge, info, light, a, home }: { bridge: Bridge | null; info: Info | null; light: boolean; a: RoleRow; home: { label: string; go: () => void } }) {
+  const name = nameOf(info, a.role);
+  return (
+    <main className="main page">
+      <Narrow width={920}>
+        <div className="head-row">
+          <Crumbs trail={[home, { label: name }]} />
+          <span className="row"><NotLive label="Teach Lesson" tone="primary" /><NotLive label="Quarantine" tone="danger" /></span>
+        </div>
+        <div className="row">
+          {a.role in spec(info).roles && <Plate info={info} role={a.role} light={light} activity={a.activity} size={14} />}
+          <h1 className="question" style={{ fontSize: 22, color: colorOf(info, a.role, light) }}>{name}</h1>
+          {name !== a.role && <span className="tag">{a.role}</span>}
+          {a.flag && <span className="chip warn">{a.flag}</span>}
+        </div>
+        <div className="rel-time" role="status">{liveWords(a)}{a.family ? ` · ${a.family}` : ''}</div>
+        <section className="stack" style={{ gap: 6 }}>
+          <h2 className="caps">Local customizations, lessons, and skills</h2>
+          <NotWired what="The role's skill matrix (loaded by default, authorized, not allowed), its lessons and its local and org-bundle layers are not served to the app yet." />
+        </section>
+        <div className="agent-prose">
+          {a.path ? <DocView bridge={bridge} info={info} light={light} path={a.path} /> : <div className="empty">No manifest for this role is indexed in this workspace's knowledge base.</div>}
+        </div>
+      </Narrow>
+    </main>
+  );
 }
 
 /** The roles and skills once read: drawn from what the daemon sent, through the window's bridge (spec 138b H1 draws it whole). */
-export function TeamBody({ info, light, agents, skills: skillList, problem, filter, setFilter, open: setOpen }: {
-  info: Info | null; light: boolean; agents: ReturnType<typeof teamRows>; skills: ReturnType<typeof skillRows>; problem: string;
-  filter: string; setFilter: (s: string) => void; open: (path: string) => void;
+export function TeamBody({ info, light, agents, skills: skillList, problem, filter, setFilter, open: setOpen, live = '' }: {
+  info: Info | null; light: boolean; agents: (AgentRow & Partial<RoleRow>)[]; skills: SkillRow[]; problem: string;
+  filter: string; setFilter: (s: string) => void; open: (path: string) => void; live?: string;
 }) {
-  const [layer, setLayer] = useState<'all' | 'local' | 'org' | 'system'>('all');
+  const [layer, setLayer] = useState<'all' | 'local' | 'org'>('all');
   const known = spec(info).roles;
-  const filteredSkills = skillList.filter((s) => {
-    const src = s.source.toLowerCase();
-    if (layer === 'local') return src.includes('local') || src.includes('operator') || src.includes('user');
-    if (layer === 'org') return src.includes('bundle') || src.includes('org');
-    if (layer === 'system') return !src.includes('local') && !src.includes('bundle') && !src.includes('org');
-    return true;
-  });
+  const words = filter.trim().toLowerCase();
+  const matches = (...xs: string[]) => !words || xs.some((x) => x.toLowerCase().includes(words));
+  const shownAgents = agents.filter((a) => matches(a.role, nameOf(info, a.role)));
+  const shownSkills = skillList.filter((s) => matches(s.name) && (layer === 'all' || s.layer === layer));
+  const custom = shownSkills.filter((s) => s.layer !== 'system');
+  const system = shownSkills.filter((s) => s.layer === 'system');
+  const skillCard = (s: SkillRow) => (
+    <button key={s.path} type="button" className="skill-card" onClick={() => setOpen(s.path)}>
+      <span className="row" style={{ width: '100%' }}><span className="mono" style={{ fontWeight: 600 }}>{s.name}</span><span className="tag push">{LAYER[s.layer]}</span></span>
+      <span className="rel-time">{s.source}</span>
+    </button>
+  );
   return (
     <main className="main">
-      <PageHead title="Agents & Skills" sub={<>All roles, local customizations, org bundles, and skills. Teaching prompts route through the orchestrator in <code>delphi chat</code>.</>} />
-      {problem && <div className="empty">{problem}</div>}
-
-      <section className="stack">
-        <h2 className="caps">Agents · {agents.length}</h2>
-        {agents.length === 0 && !problem && <div className="muted" style={{ fontSize: 13 }}>No agent manifest is listed in this workspace's knowledge base.</div>}
-        <div className="tiles" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
-          {agents.map((a) => (
-            <button key={a.path} type="button" className="card link" onClick={() => setOpen(a.path)}>
-              <span className="row">
-                {a.role in known ? <Agent info={info} role={a.role} light={light} /> : <strong>{a.role}</strong>}
-                {a.flag && <span className="chip warn push">{a.flag}</span>}
-              </span>
-              <span className="time" style={{ overflowWrap: 'anywhere' }}>{a.path}</span>
-            </button>
-          ))}
+      <PageHead title="Agents & Skills" sub="All roles of this workspace and its skills catalog · Quarantine narrows only" right={(
+        <div className="search-wrap">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
+          <input className="search-input head-search" type="search" aria-label="Filter agents or skills" placeholder="Filter agents or skills…" value={filter} onChange={(e) => setFilter(e.target.value)} />
         </div>
-      </section>
+      )} />
+      <Narrow width={980}>
+        {problem && <div className="empty">{problem}</div>}
+        <section className="stack" style={{ gap: 10 }}>
+          <div className="head-row"><h2 className="caps">All agents ({agents.length})</h2><span className="rel-time">{live || 'Live state from this mission'} · skill, lesson and authorization counts and the tier are not wired</span></div>
+          {agents.length === 0 && !problem && <div className="muted" style={{ fontSize: 13 }}>The daemon named no role, and no agent manifest is listed in this workspace's knowledge base.</div>}
+          <div className="team-grid">
+            {shownAgents.map((a) => (
+              <button key={a.role} type="button" className="card link team-card" style={{ '--c': colorOf(info, a.role, light) } as CSSProperties} onClick={() => setOpen(a.path || `role:${a.role}`)}>
+                <span className="row">
+                  {a.role in known && <Plate info={info} role={a.role} light={light} activity={a.activity ?? 'idle'} />}
+                  <span className="who">{nameOf(info, a.role)}</span>
+                  <span className="tag push">{a.role}</span>
+                </span>
+                {a.live && <span className="rel-time">{liveWords({ live: a.live, doing: a.doing ?? '' })}{a.family ? ` · ${a.family}` : ''}</span>}
+                <span className="row">{a.flag && <span className="chip warn">{a.flag}</span>}{!a.path && <span className="rel-time">no manifest indexed</span>}<span className="rel-time push">Inspect →</span></span>
+              </button>
+            ))}
+          </div>
+        </section>
 
-      <section className="stack">
-        <div className="head-row">
-          <div className="stack" style={{ gap: 6 }}>
-            <h2 className="caps">Skills · {filteredSkills.length}</h2>
-            <div className="pills" role="group" aria-label="Filter skills by layer">
+        <section className="stack" style={{ gap: 10 }}>
+          <div className="head-row">
+            <h2 className="caps">Skills catalog · {shownSkills.length}</h2>
+            <div className="pills" role="group" aria-label="Filter skills">
               <button type="button" className="pill" aria-pressed={layer === 'all'} onClick={() => setLayer('all')}>All</button>
               <button type="button" className="pill" aria-pressed={layer === 'local'} onClick={() => setLayer('local')}>Local Instance</button>
               <button type="button" className="pill" aria-pressed={layer === 'org'} onClick={() => setLayer('org')}>Org Bundle</button>
-              <button type="button" className="pill" aria-pressed={layer === 'system'} onClick={() => setLayer('system')}>System</button>
+              {/* A skill's hardening is not served (specs/151 §9.3): these two say so and filter nothing. */}
+              <button type="button" className="pill" disabled title="Not live yet: a skill's hardening is not served">Markdown + Tools</button>
+              <button type="button" className="pill" disabled title="Not live yet: a skill's hardening is not served">Markdown-only</button>
+              <span className="tag not-live">Not live yet</span>
             </div>
           </div>
-          <div className="stack" style={{ gap: 4, width: 280, maxWidth: '100%' }}>
-            <label htmlFor="skillq" className="muted" style={{ fontSize: 12 }}>Find a skill by name</label>
-            <div className="search-wrap">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
-              <input id="skillq" className="search-input" type="search" value={filter} onChange={(e) => setFilter(e.target.value)} />
-            </div>
-          </div>
-        </div>
-        <div className="tiles" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 8 }}>
-          {filteredSkills.map((s) => (
-            <button key={s.path} type="button" className="card link" style={{ padding: '10px 14px', gap: 4 }} onClick={() => setOpen(s.path)}>
-              <span className="row" style={{ width: '100%' }}>
-                <span style={{ fontWeight: 600 }}>{s.name}</span>
-                <span className="chip line push">{s.source}</span>
-              </span>
-              <span className="muted" style={{ fontSize: 12 }}>{s.path}</span>
-            </button>
-          ))}
-        </div>
-      </section>
+          <h3 className="caps" style={{ color: 'var(--amber)' }}>Local Instance &amp; Org Bundle skills</h3>
+          {custom.length === 0 ? <div className="muted" style={{ fontSize: 13 }}>No local or org-bundle skill is indexed.</div> : <div className="skill-grid">{custom.map(skillCard)}</div>}
+          {layer === 'all' && <><h3 className="caps">System skills</h3><div className="skill-grid">{system.map(skillCard)}</div></>}
+        </section>
+      </Narrow>
     </main>
   );
 }

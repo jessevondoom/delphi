@@ -2,7 +2,7 @@
 // returns for the open mission's project, newest first, and the project report. It is under the `private` grant: without it the view
 // says what the grant is and how to give it, and shows nothing else. With history off it says so, and nothing else. Every string is the
 // daemon's, escaped by the bridge and drawn as text; nothing here exports, copies, pins or saves, and nothing here moves.
-import { PageHead } from '../components/Page.tsx';
+import { Narrow, PageHead } from '../components/Page.tsx';
 import { useEffect, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
@@ -81,7 +81,7 @@ export function History({ bridge, conn, where = '' }: { bridge: Bridge | null; c
   return (
     <main className="main">
       <PageHead title="History" sub="Read-only: your exchanges with the agents in this project, as Delphi recorded them." right={<span className="tag amber">READ-ONLY · PRIVATE GRANT</span>} />
-      {blocked ? <div className="empty">{blocked}</div> : said ? <div className="daemon-line" role="status">{said}</div> : view ? <HistoryBody view={view} /> : <div className="empty">Reading the history.</div>}
+      <Narrow>{blocked ? <div className="empty">{blocked}</div> : said ? <div className="daemon-line" role="status">{said}</div> : view ? <HistoryBody view={view} /> : <div className="empty">Reading the history.</div>}</Narrow>
     </main>
   );
 }
