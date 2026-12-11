@@ -246,7 +246,7 @@
       "level": 2,
       "line": 865,
       "number": "14",
-      "title": "Amendment 146-A3 (draft, 2026-12-11): the C group's rows are kept at a terminal; P4b and P6 go ahead"
+      "title": "Amendment 146-A3 (operator, 2026-12-11): the C group's rows are kept at a terminal; P4b and P6 go ahead"
     },
     {
       "level": 3,
@@ -268,19 +268,19 @@
     },
     {
       "level": 3,
-      "line": 902,
+      "line": 911,
       "number": "14.4",
       "title": "What it changes"
     },
     {
       "level": 3,
-      "line": 910,
+      "line": 920,
       "number": "14.5",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 918,
+      "line": 928,
       "number": "14.6",
       "title": "Review"
     }
@@ -288,7 +288,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "9ebfc27ee24aab0079e1ab612cdc14be3b690581235f095b7a2567cdfd1e64b2"
+    "sha256": "0956f7778f2234f0c5eab2a52e9f958b77cd6695eaff35f10f0552e1ab3e5a20"
   },
   "source_status_at_hash": {
     "line": {
@@ -301,7 +301,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "9ebfc27ee24aab0079e1ab612cdc14be3b690581235f095b7a2567cdfd1e64b2",
+    "sha256": "0956f7778f2234f0c5eab2a52e9f958b77cd6695eaff35f10f0552e1ab3e5a20",
     "word": "approved"
   },
   "spec": {
@@ -316,10 +316,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4229,
+      "end": 4278,
       "end_line": 30,
       "line": 30,
-      "start": 3930
+      "start": 3979
     },
     "text": "The operator's words (2026-12-05): \"when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the \"delphi\" command to launch the app, with \"delphi chat\" still as a terminal interface.\""
   }
