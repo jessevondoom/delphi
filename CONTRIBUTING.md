@@ -56,13 +56,33 @@ How the jobs are laid out (`.github/workflows/ci.yml`): on Ubuntu the workspace 
 
 Bare `delphi` and `delphi init` create a real workspace. Whenever you run the binary to try something, pass `--home <tmpdir>` (or set `DELPHI_HOME`). `delphi help <command>` and `<command> --help` create nothing.
 
-Tests that start daemons hold pseudo-terminals until the process ends; if `openpty` starts failing, stop strays with `delphi daemon stop --home <home>` and check for left-over `delphi __core` processes. Builds fill disks quickly: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` helps. Never point several worktrees at one `CARGO_TARGET_DIR`: `crates/delphi/build.rs` writes absolute paths into `OUT_DIR`, so one worktree's tests can see another's files. Opt-in, if you start many worktrees: a compiler cache shared across them, each keeping its own `target/` (`RUSTC_WRAPPER=sccache`, `SCCACHE_BASEDIRS=<the directory that holds the worktrees>`), cut a second worktree's cold `cargo test --workspace --no-run` by about a fifth in a trial and saves no disk ([the trial](missions/2026-10-23-foundational-design/ci-local-gate-cache-trial-2026-11-22.md), spec 135 §14.12). Do not symlink `ui/node_modules` into a worktree (removing the worktree can empty the original); copy it instead (`cp -Rc` on macOS).
+Tests that start daemons hold pseudo-terminals until the process ends; if `openpty` starts failing, stop strays with `delphi daemon stop --home <home>` and check for left-over `delphi __core` processes. To see a leak, count the holders of the pseudo-terminal device: `lsof /dev/ptmx | awk 'NR>1{print $1}' | sort | uniq -c` (hundreds of `delphi` or `node` rows is one). Stop only a stray whose `--home` or `--workspace` is under a temporary directory and that is older than any test (about 30 minutes), by its PID; never a daemon on `~/.delphi`, and never by a pattern (`pkill -f`), which also stops other sessions' identical runs. Builds fill disks quickly: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0` helps. Never point several worktrees at one `CARGO_TARGET_DIR`: `crates/delphi/build.rs` writes absolute paths into `OUT_DIR`, so one worktree's tests can see another's files, and a library built from another branch with a newer timestamp counts as fresh. If two did share one, a failure that names something plainly in your sources (`cannot find X in delphi_core`, a `release::tests` file check, docs drift from a binary of the other branch) is stale output, not your change: `touch` the changed sources and `crates/delphi/build.rs`, then rerun. Opt-in, if you start many worktrees: a compiler cache shared across them, each keeping its own `target/` (`RUSTC_WRAPPER=sccache`, `SCCACHE_BASEDIRS=<the directory that holds the worktrees>`), cut a second worktree's cold `cargo test --workspace --no-run` by about a fifth in a trial and saves no disk ([the trial](missions/2026-10-23-foundational-design/ci-local-gate-cache-trial-2026-11-22.md), spec 135 §14.12). Do not symlink `ui/node_modules` into a worktree (removing the worktree can empty the original); copy it instead (`cp -Rc` on macOS).
+
+## Agent sessions in a worktree
+
+A Claude Code session isolated in a worktree (`.claude/worktrees/<name>`) refuses any shell command it cannot prove stays inside that worktree: heredocs (`<<EOF`), compound commands with `$(…)` around `git` or `gh`, `git -C` or `cd` into the main checkout, and `git log --format` or `gh --jq` strings with quotes or `%(…)`. Work with it, not around it:
+
+- Write scripts, commit messages and pull request bodies to a file in the session's temporary folder, then pass the file: `git commit -F <file>`, `gh pr create --body-file <file>`, `python3 -I <script>`.
+- Run `git` and `gh` as plain, separate calls, and use absolute paths: a `cd` into a subfolder can carry into the next call.
+- A push of several megabytes can fail with "remote end hung up": `git -c http.postBuffer=524288000 push`.
+- Never `git stash` bare: the stash is shared with every other worktree and session. Set work aside with a temporary commit.
 
 ## Pull requests
 
 Describe what changed and why, name the spec, and say how you checked it. If a step was skipped or a test is flaky, say so plainly. Releases are cut by the maintainers: bump the version in `crates/delphi/Cargo.toml` in its own PR, in which `cargo run -q -p delphi -- release changelog --write X.Y.Z` moves the fragments under `changelog.d/` into `CHANGELOG.md` (then add the release's summary above them), then tag `vX.Y.Z` on `main`; the release workflow builds, attests and publishes (running it by hand is a dry run).
 
 Words for approvals are fixed: **approve** a spec, **ratify** a proposal (`/ratify`, `/retro`; an end user's workspace), **accept** an update (`delphi update`), **answer** a decision (the decisions pane), **merge** a PR (`delphi merge`). The flow for merging core changes, and what is built so far, is in [Merging core changes](docs/guides/merging-core-changes.md) (spec 094).
+
+**What counts as approved in this repository** (the operator's rule, 2026-10-26). A status report lists only what truly waits on the operator, so it never lists these as awaiting ratification:
+
+- Work merged to `main`. The merge is the operator's act (spec 094), so the work is approved.
+- Files a signed release shipped, as the operator accepted them with `delphi update` (`specs/006` §3.7).
+- A fact the validator ratified under spec 040. It keeps the tier spec 040 gives it (L3 with `web_corroborated`). This rule raises no tier: only the operator's own ratification reaches `user_ratified`.
+
+Exceptions:
+
+- **Research truth packs** (`dev/train/suites/research/cases/*/truth/`) need the operator's own review (`delphi train verify`), even when merged.
+- **A new spec** stays `draft` until the operator approves it.
 
 ## Folding spec amendments
 
