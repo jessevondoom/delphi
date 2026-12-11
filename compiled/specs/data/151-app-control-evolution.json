@@ -145,12 +145,36 @@
       "line": 249,
       "number": "9.6",
       "title": "Decisions for the operator"
+    },
+    {
+      "level": 2,
+      "line": 258,
+      "number": "10",
+      "title": "Amendment 151-A2: what the build of 151-A1 found (2026-12-11)"
+    },
+    {
+      "level": 3,
+      "line": 262,
+      "number": "10.1",
+      "title": "Operator decision: badge-only avatars"
+    },
+    {
+      "level": 3,
+      "line": 269,
+      "number": "10.2",
+      "title": "Corrections to the text"
+    },
+    {
+      "level": 3,
+      "line": 278,
+      "number": "10.3",
+      "title": "Follow-up"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "1e504d93425804dfe43ae1b816b3d0c2643627cfbac47e0fca1d00df59ce13eb"
+    "sha256": "345ea02ab525da7eab40a0189d565512845a3b34a4eda0a067bd48714474e0e9"
   },
   "source_status_at_hash": {
     "line": {
@@ -163,7 +187,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "1e504d93425804dfe43ae1b816b3d0c2643627cfbac47e0fca1d00df59ce13eb",
+    "sha256": "345ea02ab525da7eab40a0189d565512845a3b34a4eda0a067bd48714474e0e9",
     "word": "approved"
   },
   "spec": {

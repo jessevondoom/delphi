@@ -254,3 +254,27 @@ It is necessary, not sufficient. A spec 151 slice is recorded built only when it
 | OD-3 | Badge `Councils` with its live count, as the app does today, or badge only `Decisions`, as the prototype does | Only `Decisions` | none |
 
 **OD-3 answered by the operator, 2026-12-11.** First answer (verbatim: "approve all recommendations"): only `Decisions` carries a count badge, provided a Council verdict waiting on the operator's `Choose & Follow` shows as a Decisions row. Refined the same day (verbatim): "show only live councils in the council badge, and maybe let it fade in/out to show it's a live action not a static count... more of a working indicator. i'm happy if @[architect] wants to think and pose an alternative suggestion". So: `Decisions` keeps the needs-you count badge. `Councils` carries no count badge: while at least one Council is in round 1 or round 2 it shows a 7px `--live` dot that fades slowly between full and 35% opacity (2.4 s, ease-in-out, alternating); with none live it shows nothing, never `0`. Under reduce motion (the bridge's flag, the workspace's `/reduce-motion` or the system setting) the dot is solid and still. The number of live Councils is in the item's accessible name ("2 councils in session") and tooltip, never announced. An escalated Council or a verdict waiting on `Choose & Follow` is a Decisions row, never the dot. The operator chose this form on 2026-12-11 ("Plain fading dot") over a dot with a dim count and a breathing ring on the icon. The fix slice that changes the sidebar badges first confirms a Council verdict waiting on `Choose & Follow` is a Decisions row, or adds it, and says which in its record.
+
+## 10. Amendment 151-A2: what the build of 151-A1 found (2026-12-11)
+
+**Status: draft.** Not approved: it binds nothing until the operator approves it. Written by the orchestrator's session from the reports of the builders of S2-fix to S5-fix (#1125, #1126) and one operator decision. Under spec 153's rule as applied by hand, it needs a cross-family `red-team` read and a strategist read before approval.
+
+### 10.1 Operator decision: badge-only avatars
+
+The operator, 2026-12-11 (verbatim): "i don't think we need to larger sizes of avatars now — they don't appear in any of the mockups for the app so can we remove those tests and go badge-only moving forward?" and then "the chat window does introduce new squares with faces — would we lose that in a badge-only rule? please make sure we do not".
+
+1. The app draws a role only as its chip: three face cells on a plate of the role's colour (`Plate` and `Agent` in `app/src/Badge.tsx`), wherever an agent appears, Chat included. The seven-cell mascot is gone from the app (#1125).
+2. The mascot fields (`mascot`, `mascot_face`, `crown`) stay in `avatar.rs`'s `ui_spec()` and in `app/src/avatar-spec.json` until spec 146's R1 deletes `ui/`, because the frozen console still draws them and `avatar.test.tsx` pins the app's table to the console's. R1 drops them and loosens that pin.
+
+### 10.2 Corrections to the text
+
+1. **Agents & Skills lists 13 roles, not 14.** `info.roles` holds 14 because it includes `operator`, which is the human, not an agent. §2.4's "all 13 roles" means `info.roles` without `operator`.
+2. **Decisions is the only count badge** (§9.2 item 2). The Research `pending_proposals` badge, which §2 never mentioned, is removed.
+3. **A Council verdict waiting on Choose & Follow is not a Decisions row.** `observe.state` does not say whether a verdict was followed, so listing one would invent a waiting state. Only an escalated Council is a Decisions row. §7 gains: "a 'verdict followed' field on a Council: not served."
+4. **The skill layer is inferred from the path.** Agents & Skills shows Local Instance for `skills/custom/`, Org Bundle for `bundles/`, and System otherwise. §7 gains: "a per-skill layer: not served; inferred from the indexed path."
+5. **Tracker state for a fix slice.** `forge finish` accepts only `built` for a finished slice. A fix slice's record says `state: built` and lists the real-daemon capture and the operator's comparison note as owed (§9.5); the slice counts as conformant only once both are filled.
+6. **§9.4's mascot removal from `ui_spec()`** moves to spec 146 R1 (10.1 item 2).
+
+### 10.3 Follow-up
+
+The Chat screen still draws the roster under its Work view (#1126 kept it while #1125 was open). Agents & Skills now carries it (#1125), so the Chat copy is removed in a small slice after spec 146's P6 merges, since P6 edits the same files.
