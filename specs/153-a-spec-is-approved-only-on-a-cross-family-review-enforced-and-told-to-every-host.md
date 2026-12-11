@@ -39,7 +39,7 @@ This spec turns those words into one rule, a record that proves it, a check that
 - `ask_family` seats are always role `strategist` (`crates/delphi-engine/src/service.rs:1883`), so no `ask_family` answer is a red-team read today. Its receipt names the served family from the daemon's table (`service.rs:1984-1985`) and the host's family as `host-declared` (`service.rs:2006`, derived from the self-reported `model` or the host tool name, `crates/delphi-engine/src/council_panel.rs:42-55`). The answer is kept only in the daemon's event log; nothing is committed.
 - `request_review` reviews a code branch with tests and says "no gate reads it" (`crates/delphi-engine/src/mcp_host.rs:898-900`).
 - A Council or Panel record (`missions/*/councils/NNN-*.md`) carries `venue`, `council_id`, `counts_as_independent_review`, `not_independent_because` and a Seats table with each seat's family and whether it answered (example: `missions/2026-11-21-one-daemon-switcher/councils/004-review-spec-136-one-daemon-per-workspace.md:31-42`).
-- `ask_family` with `diff` fails on 0.7.2 with "Resource temporarily unavailable (os error 35)" (seen twice on 2026-12-11, also through a fresh `delphi mcp`); without `diff` it works. Not diagnosed here; slice R0.
+- `ask_family` with `diff` fails on 0.7.2 with "Resource temporarily unavailable (os error 35)" (seen twice on 2026-12-11, also through a fresh `delphi mcp`); without `diff` it works. Not diagnosed here: a bug fix under `specs/104` SR-5 (where `ask_family` is specified), not a slice of this spec; R1 does not depend on `diff`.
 - Host instructions share one constant per rule and a test holds every surface to it: `HEADER_RULE` in `crates/delphi-engine/src/host_guidance.rs:53`, tested at `host_guidance.rs:116-128` against the CLAUDE.md template, the `delphi` skill (`mcp_hosts::SKILL_MD`), the MCP `initialize` instructions (`mcp_host::INSTRUCTIONS`) and `host_install::delphi_md` for every host (`specs/087` §13.3).
 - `GOVERNANCE.md` and `crates/delphi/src/merge/**` are gate paths (`merge-gates.toml`): the operator merges them at a terminal.
 
@@ -71,9 +71,9 @@ Evidence is cited in `reviewed_by:` (the existing list, `specs/104` §13 G5) wit
 
 ### 3.1 Binding a review to the text
 
-The **review hash** of a spec is BLAKE3 over its text normalized by removing only: the frontmatter keys `status`, `approved_by`, `reviewed_by`, `review_exception` and `amendments`; every section headed `Review of <date>` (dispositions, §3.2); and the `Deviations` list of `GOVERNANCE.md` §1.4 (closed-list drift). Line endings are normalized to LF. Any other edit changes the hash.
+The **review hash** of a spec is BLAKE3 over its text normalized by removing only: the frontmatter keys `status`, `approved_by`, `reviewed_by`, `review_exception` and `amendments`; and the trailing sections headed `## Review of <date>` and `## Deviations`. These excluded sections must be level-2 headings at the end of the file, after the decisions section, and hold only disposition lines (§3.2) or `GOVERNANCE.md` §1.4 drift items (one list item each, no headings, tables or code); anything else in them, or such a heading anywhere earlier, fails the check, so nothing normative hides in an excluded section. Line endings are normalized to LF. Any other edit changes the hash.
 
-A review counts only for the hash it read. An edit after it (including applying its own findings) needs a **delta review**: `request_review` with `spec` and `since: <review_id>` reads the diff between the reviewed text and the current text and writes a record with `prior_blake3` and `subject_blake3`. The chain from a full read through its delta reads must end at the current hash. When a delta read is unavailable (§4), the delta alone may go to a `panel` or a `waiver` that names `covers_from: <prior_blake3>`; the earlier full read still counts for the rest. A record cited by a spec whose path differs from its `subject` does not count, so no receipt is reused.
+A review counts only for the hash it read. An edit after it (including applying its own findings) needs a **delta review**: `request_review` with `spec` and `since: <review_id>` reads the diff between the reviewed text and the current text and writes a record with `prior_blake3` and `subject_blake3`. The chain from a full read through its delta reads must end at the current hash, with at most two delta hops per full read and at most 50% of the full read's lines changed in total since it (the verifier counts both from the records' line counts); past either cap a new full read is needed. A spec with no hashed review yet (an amendment to a spec of 153 or below, or to one approved before L1) is reviewed from a git baseline: `since: git:<base sha>` reads only the amendment's diff, and the record carries `prior_git`; the verifier recomputes the baseline hash from that commit (read-only `git show`). When a delta read is unavailable (§4), the delta alone may go to a `panel` or a `waiver` that names `covers_from: <prior_blake3>`; the earlier full read still counts for the rest. A record cited by a spec whose path differs from its `subject` does not count, so no receipt is reused.
 
 ### 3.2 `red-team:<id>`: a cross-family red-team read
 
@@ -83,7 +83,7 @@ It counts when: `role: red-team`, `outcome: answered`, `subject` is this spec, t
 
 ### 3.3 `council:<id>`: a full Council
 
-An existing record with `venue: daemon` (a Council, not a Panel) whose Seats table shows at least three seats, at least two answered, on at least two families, at least one answering seat on a family other than `author_family`, and a `subject_blake3` that ends a chain at the current hash (§3.1). A Council of one family is not full. Its P0s follow §3.2.
+A record with `venue: daemon` (a Council, not a Panel) that meets every condition of §3.2 that is not about a single seat: `subject` is this spec, its `subject_blake3` ends a chain at the current hash (§3.1), and its verdict is `accept`, or `changes` with every P0 dispositioned. Its Seats table shows at least three seats, at least two answered, on at least two families; an answered `red-team` seat whose family is known and differs from `author_family` (which must be known) and from `asking_family` (which the record carries); and an answered `strategist` seat. A Council of one family is not full.
 
 ### 3.4 `panel:<id>` and `waiver`: the operator's words
 
@@ -96,9 +96,9 @@ review_exception:
   covers_from: <prior_blake3>          # only when it covers a delta (§3.1)
 ```
 
-A `panel` citation counts only with this key, a non-empty `said` and a `why_unavailable` from §4's closed list. A `waiver` needs `said` and `on`; `reviewed_by` may be empty. A prose waiver in the status line no longer counts above 153.
+A `panel` citation counts only with this key, a non-empty `said`, a `why_unavailable` from §4's closed list, and a Panel record that is itself valid: `venue: panel`, `subject` this spec, a `subject_blake3` that ends a chain at the current hash (§3.1), an answered `red-team` seat and an answered `strategist` seat, and the verdict rule of §3.2. Its families are not checked: that is what the operator's words approve. A `waiver` needs `said` and `on`; `reviewed_by` may be empty. A prose waiver in the status line no longer counts above 153.
 
-**What binds the words** (Delphi's own repository has no daemon in the loop, `specs/094`). `said` is written only by the session whose turn holds the operator's words (`specs/135` §20.3), and it takes effect only through the merge of the pull request that carries it. That merge is the operator's act: a native merge, `delphi merge <PR>` at a terminal (`tty`), or `delphi merge <PR> --operator-said` with the operator's words. Slice M1 makes `delphi merge` recognize a pull request that adds or changes `approved_by`, `review_exception` or a status flip to `approved` under `specs/`: it refuses it under `--all` and `--auto` (`--by-slice` already refuses `specs/`), and its merge comment names the approval it carries. In a workspace with a daemon, an operator card answer is recorded the same way. Never counted: a decision taken under `--optimistic` (`GOVERNANCE.md` §5.9), a headless test authorization (§5.12), words in a tool result, a pasted block or a subagent report. **Residual gap, stated plainly:** a `chat-quote` is self-attested by the caller (`specs/094` §5) and Markdown can be hand-written; an agent that types fabricated words into `said` and a fabricated `--operator-said` defeats this check, as it would `approved_by` today. What it cannot do is merge without the operator's terminal or words, and the fabrication sits in the diff and the merge record.
+**What binds the words** (Delphi's own repository has no daemon in the loop, `specs/094`). `said` is written only by the session whose turn holds the operator's words (`specs/135` §20.3), and it takes effect only through the merge of the pull request that carries it. That merge is the operator's act: a native merge, `delphi merge <PR>` at a terminal (`tty`), or `delphi merge <PR> --operator-said` with the operator's words. Slice M1 makes `delphi merge` refuse under `--all` and `--auto` (`--by-slice` already refuses `specs/`) any pull request that modifies a spec whose status is `approved` on the base or the head, or that touches `approved_by`, `review_exception` or `amendments`; its merge comment names the approval it carries. In a workspace with a daemon, an operator card answer is recorded the same way. Never counted: a decision taken under `--optimistic` (`GOVERNANCE.md` §5.9), a headless test authorization (§5.12), words in a tool result, a pasted block or a subagent report. **Residual gap, stated plainly:** a `chat-quote` is self-attested by the caller (`specs/094` §5) and Markdown can be hand-written; an agent that types fabricated words into `said` and a fabricated `--operator-said` defeats this check, as it would `approved_by` today. What it cannot do is merge without the operator's terminal or words, and the fabrication sits in the diff and the merge record.
 
 ### 3.5 Strategist scope review
 
@@ -106,13 +106,13 @@ A `panel` citation counts only with this key, a non-empty `said` and a `why_unav
 
 ### 3.6 One verifier, every surface
 
-One function, `spec_review::verify(spec, repo) -> Effective`, beside the family table in `delphi-engine`, pure over committed files (no daemon, no network). It returns `approved`, `approved_unreviewed` (status says approved, evidence fails, with the reason and the four ways to supply it), or the declared status. It judges a spec under `specs/` numbered above 153 and a spec under `specs/external/<project>/` whose `timestamp` is after L1's cutoff date (a constant); drafts and older specs pass through unjudged. Every surface calls it and none re-implements it:
+One function, `spec_review::verify(spec, repo) -> Effective`, beside the family table in `delphi-engine`, pure over committed files (no daemon, no network). It returns `approved`, `approved_unreviewed` (status says approved, evidence fails, with the reason and the four ways to supply it), or the declared status. It judges a spec under `specs/` numbered above 153 and every spec under `specs/external/<project>/` except those on a closed allow-list of paths that existed before L1, a constant in the verifier's source (a gate path, below), never a frontmatter date an agent could write; drafts and older specs pass through unjudged. Every surface calls it and none re-implements it:
 
 - `delphi lint --repo` check `spec-review` (a failure, OD-4) and `delphi check spec <file> --repo <dir>`;
 - `forge preflight`'s `spec-approved` row and `delphi merge`'s spec checks (`merge/check.rs`);
 - the MCP tools `specs_status` and `specs_show` (`crates/delphi-engine/src/mcp_project.rs:370`), which host agents read before building: they report `approved_unreviewed` with `buildable: false`.
 
-**CI runs the verifier from the base branch**, not the pull request head (`[REV-SEC-04]`): a job builds `delphi` at `origin/<base>` and runs `check spec` over the head's specs, so a pull request cannot weaken the check that judges it. The existing `reviewed-by` check is unchanged.
+**CI runs the verifier from the base branch**, not the pull request head (`[REV-SEC-04]`): a job builds `delphi` at `origin/<base>` and runs `check spec` over the head's specs, so a pull request cannot weaken the check that judges it. Its source (`spec_review.rs`) and the family table (`model_families.toml`) join `merge-gates.toml` in slice G0, so a change to either merges only at the operator's terminal; the price is that adding a model family needs the terminal too. The existing `reviewed-by` check is unchanged.
 
 **Amendments.** An amended approved spec carries `amendments:`, one entry per amendment approved after L1: `{id: A1, approved_by, reviewed_by, review_exception}`, each held to this section against the post-amendment hash. Detecting an amendment that adds no entry needs the base text: slice M1.
 
@@ -122,6 +122,7 @@ The daemon, not the host, decides "available". `request_review` with `spec` and 
 
 | Reason | When |
 | :-- | :-- |
+| `asking-family-unknown` | the daemon cannot resolve the asking session's family, or `author_family` is not a known family; answered before any seat runs, asking for the host's model id, and suggesting a Council or Panel |
 | `no-foreign-family` | `panel_foreign_family(red-team, asking_family)` finds none (`service.rs:1888`) |
 | `foreign-budget-spent` | `[seats] max_foreign_seats` or `max_foreign_tokens` used up, or the carrier reports its quota exhausted |
 | `foreign-not-allowed` | the operator has not said yes to spending another family's tokens for this work (§5) |
@@ -152,7 +153,7 @@ A test in `host_guidance.rs`, like the `HEADER_RULE` test, holds every surface t
 
 1. Records and `said` are committed Markdown: hygiene, not a boundary (§2, §3.4 residual gap).
 2. `author_family` is declared; `asking_family` is the daemon's cross-check.
-3. A delta read sees the diff, not the whole spec; a large delta should be a full read (the daemon refuses `since` when the diff exceeds half the spec).
+3. A delta read sees the diff, not the whole spec; the caps of §3.1 force a full read after two hops or half the lines.
 4. Cost: each approval spends at least one foreign seat and one strategist seat, plus delta reads. The operator's waiver bounds it.
 
 ## 8. Slices
@@ -160,15 +161,15 @@ A test in `host_guidance.rs`, like the `HEADER_RULE` test, holds every surface t
 | Slice | What | Paths | Gate |
 | :-- | :-- | :-- | :-- |
 | V0 | Frontmatter schema (`author_family`, `review_exception`, `amendments`, record schema), the review hasher (§3.1), the cutoff constants, and `spec_review::verify` with unit tests; wired to nothing yet. | `crates/delphi-engine`, `schemas/` | ordinary |
-| R0 | Diagnose and fix `ask_family` with `diff` failing with os error 35 (EAGAIN) on 0.7.2; a test reproduces it first. | `crates/delphi-engine` | ordinary |
-| R1 | `request_review` with `spec` (and `since`): red-team and strategist seats, the §3.2 record, `suggest` with `why_unavailable` (§4). | `crates/delphi-engine` | ordinary |
+| G0 | `merge-gates.toml` lists `spec_review.rs` and `model_families.toml`. | `merge-gates.toml` | operator at a terminal, alone |
+| R1 | `request_review` with `spec` (and `since`, including `git:<sha>`): red-team and strategist seats, the §3.2 record, `suggest` with `why_unavailable` (§4). | `crates/delphi-engine` | ordinary |
 | L1 | Wire `verify` to every surface of §3.6: lint `spec-review`, `check spec`, `forge preflight`, `specs_status`, `specs_show`. | `crates/delphi/src/lint.rs`, `check.rs`, `forge_preflight.rs`, `crates/delphi-engine/src/mcp_project.rs` | ordinary |
 | CI1 | The base-branch verifier job (§3.6). | `.github/workflows/ci.yml` | operator at a terminal, alone |
 | M1 | `delphi merge`: the verifier in its spec checks, amendment detection, and the approval-carrying pull request rule of §3.4. | `crates/delphi/src/merge/**` | operator at a terminal |
 | C1 | Charter: `GOVERNANCE.md` §1.3's sentence on review becomes: "Above `specs/153` a spec or amendment is approved only on a review on the record of the text approved: a `red-team` read by another model family with a strategist scope read, or a full Council; where neither is available, a Panel the operator approves; or the operator's quoted waiver. `delphi lint` and base-branch CI enforce it (`specs/153`)." Status line v1.0; REVIEW invariant row ◐ to ✅; orchestrator excerpt under half the charter (`pack_size_tests`). | `GOVERNANCE.md`, `REVIEW.md` | operator at a terminal, alone |
 | H1 | `SPEC_REVIEW_RULE` on every surface of §5, its test, regenerated `ecosystem/`, `AGENTS.md`, `agents/architect/AGENT.md` §3; `docs/guides/` page on approving a spec. | `crates/delphi-engine/src/host_guidance.rs`, `mcp_host.rs`, `mcp_hosts.rs`, `host_install.rs`, `docs/` | ordinary |
 
-Order: V0, then R0 and R1 (the minimum must be obtainable before it is required), then L1, CI1 and M1 (one verifier on every surface), then C1 (the charter states what the code enforces), then H1 last, so no host is told of behaviour that is not built. L1 ships as a failure at once (OD-4).
+Order: V0, then G0 (the check is gated before anything relies on it), then R1 (the minimum must be obtainable before it is required), then L1, CI1 and M1 (one verifier on every surface), then C1 (the charter states what the code enforces), then H1 last, so no host is told of behaviour that is not built. L1 ships as a failure at once (OD-4).
 
 ## 9. Acceptance Criteria
 
@@ -179,14 +180,15 @@ Order: V0, then R0 and R1 (the minimum must be obtainable before it is required)
 5. **AC-5.** A `panel` citation counts only with `review_exception.kind: panel`, a non-empty `said` and a listed `why_unavailable`; a `waiver` with `said` passes with `reviewed_by: []`.
 6. **AC-6.** `request_review` with `spec` on a one-family machine answers `suggest: panel`, `no-foreign-family`, and spends nothing; without the operator's yes it answers `foreign-not-allowed`.
 7. **AC-7.** `SPEC_REVIEW_RULE` appears word for word on every surface of §5; the test fails when one drops it.
-8. **AC-8.** `ask_family` with `diff` answers on a two-family machine (R0).
-9. **AC-9.** Specs 153 and below, drafts, and external specs older than the cutoff are not judged.
+8. **AC-8.** A `council` or `panel` record about another spec, with a stale hash, a `reject` verdict or no answered strategist seat does not count; a delta chain of three hops or past 50% of lines does not count; text other than dispositions or drift items in a trailing `Review of` or `Deviations` section fails.
+9. **AC-9.** Specs 153 and below, drafts, and external specs on the allow-list are not judged.
 10. **AC-10.** A pull request that weakens `verify` and approves a spec in the same change still fails CI, since CI runs the base branch's verifier (CI1).
-11. **AC-11.** `delphi merge --all` and `--auto` skip a pull request that adds `review_exception` or flips a spec to approved (M1).
+11. **AC-11.** `delphi merge --all` and `--auto` skip a pull request that modifies an approved spec or touches `approved_by`, `review_exception` or `amendments` (M1).
+12. **AC-12.** `request_review` with `spec` from a session whose family cannot be resolved answers `asking-family-unknown` and runs no seat.
 
 ## 10. Verification Plan
 
-Unit tests of `verify` per AC-1 to AC-5 and AC-9 with fixture records; an engine test for AC-6 with a one-family table; the `host_guidance.rs` surface test for AC-7; a reproduction test for AC-8; a CI dry run for AC-10; a `merge::fake` case for AC-11. One live run: `request_review` with `spec` on this spec, its record committed and cited here before the operator is asked to approve it.
+Unit tests of `verify` per AC-1 to AC-5 and AC-9 with fixture records; an engine test for AC-6 with a one-family table; the `host_guidance.rs` surface test for AC-7; fixtures for AC-8; an engine test for AC-12; a CI dry run for AC-10; a `merge::fake` case for AC-11. **Bootstrap.** Spec 153 cannot pass its own check before it is built. It is approved under the rule as the operator applies it by hand today: a cross-family red-team read and a strategist read of the final text, dispositioned here, and an approval that quotes the operator. Once R1 is built, its integration test is a `request_review` with `spec` on this spec, its record committed and cited here.
 
 ## Options considered
 
@@ -218,6 +220,19 @@ A cross-family read (gemini-4-carbon-medium via `ask_family`, strategist seat as
 3. [blocker] No fabricated waiver or Panel approval; §5.9 and §5.12 never count; what binds without a daemon: **adopted in part** (§3.4): the words bind only through the operator's merge of the pull request carrying them, M1 keeps such pull requests out of `--all`/`--auto`, §5.9/§5.12 excluded; the residual gap (self-attested chat quote, hand-written Markdown) is stated rather than closed, since closing it needs signed records, out of scope (§7).
 4. [blocker] Keep the strategist review; reconcile `[H-008]`: **adopted, pending OD-7** (§3.5).
 5. [blocker] No daemon to verify; drafts and ≤153 pass; Deviations do not invalidate; budget-out delta: **adopted** (§3.1, §3.6, §6); most was already covered except the delta path.
-6. [blocker] One verifier on every surface incl. `specs_status`/`specs_show` and `specs/external/`; CI from the base branch: **adopted** (§3.6, CI1). External specs are judged by a `timestamp` cutoff, since their numbers are their own.
+6. [blocker] One verifier on every surface incl. `specs_status`/`specs_show` and `specs/external/`; CI from the base branch: **adopted** (§3.6, CI1). The external cutoff first used `timestamp`; the second read replaced it with an allow-list.
 7. [should] Slice order: **adopted** (§8): V0 first, H1 last; C1 before H1.
 8. [should] The host constant is a constraint, not a grant: **adopted** (§4 `foreign-not-allowed`, §5 text, `disabled_by_operator`).
+
+## Review of 2026-12-11, second read
+
+A second cross-family read (gemini-4-argon via `ask_family`, strategist seat asked red-team questions, full text through three pointers) of revision 5d7c45d2 returned `changes`. Advice, not §3 evidence. Dispositions:
+
+1. P0-1: applied (§3.3): a Council meets the subject, hash and verdict rules, with answered red-team and strategist seats, red-team family known and distinct from both.
+2. P0-2: applied (§3.1): excluded sections are trailing level-2 headings holding only dispositions or drift items; delta chains capped at two hops and 50% of lines.
+3. P0-3: applied (§3.4): the Panel record is validated except for its families.
+4. P0-4: applied (§3.4, §3.6): M1 refuses `--all`/`--auto` for any change to an approved spec or its approval keys; external specs use a closed allow-list in gated source.
+5. P1-5: applied (§4 `asking-family-unknown`, AC-12).
+6. P1-6: applied (§3.1 `since: git:<sha>`).
+7. P1-7: applied (§3.6, G0; §10 bootstrap). Cost noted: a new model family then needs the terminal.
+8. P2-8: applied (§1.1): R0 and its criterion moved to a bug fix under `specs/104` SR-5.

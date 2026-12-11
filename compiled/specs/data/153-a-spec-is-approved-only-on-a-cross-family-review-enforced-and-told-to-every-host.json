@@ -88,63 +88,69 @@
     },
     {
       "level": 2,
-      "line": 133,
+      "line": 134,
       "number": "5",
       "title": "The host instruction"
     },
     {
       "level": 2,
-      "line": 141,
+      "line": 142,
       "number": "6",
       "title": "Edge cases"
     },
     {
       "level": 2,
-      "line": 151,
+      "line": 152,
       "number": "7",
       "title": "Risks and limits"
     },
     {
       "level": 2,
-      "line": 158,
+      "line": 159,
       "number": "8",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 173,
+      "line": 174,
       "number": "9",
       "title": "Acceptance Criteria"
     },
     {
       "level": 2,
-      "line": 187,
+      "line": 189,
       "number": "10",
       "title": "Verification Plan"
     },
     {
       "level": 2,
-      "line": 191,
+      "line": 193,
       "number": null,
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 197,
+      "line": 199,
       "number": "11",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 212,
+      "line": 214,
       "number": null,
       "title": "Review of 2026-12-11"
+    },
+    {
+      "level": 2,
+      "line": 227,
+      "number": null,
+      "title": "Review of 2026-12-11, second read"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "fc3f0b4eef7a5e45a0d8541e0461fafb287dcef6edca0c73d368a81b548478d7"
+    "sha256": "93ed4affdc13830b370d582974f8e83b1dd4fd59469ac7b591530495ff73c1d4"
   },
   "source_status_at_hash": {
     "line": {
@@ -157,7 +163,7 @@
       },
       "text": "status: draft"
     },
-    "sha256": "fc3f0b4eef7a5e45a0d8541e0461fafb287dcef6edca0c73d368a81b548478d7",
+    "sha256": "93ed4affdc13830b370d582974f8e83b1dd4fd59469ac7b591530495ff73c1d4",
     "word": "draft"
   },
   "spec": {
