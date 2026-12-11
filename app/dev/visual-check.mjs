@@ -125,7 +125,7 @@ for (const [mode, light] of [['dark', false], ['light', true]]) {
       fail('operator chat bubbles are right-aligned', v.meRight !== false, v.meRight === null ? 'no operator turn in the sample' : '');
     }
     if (screen === 'settings') pending('Settings opens on Connectors & CLIs', /Connectors/.test(v.tab ?? ''), v.tab ?? '');
-    if (screen === 'council') pending('Councils opens on its front page', v.councilFront);
+    if (screen === 'council') fail('Councils opens on its front page', v.councilFront);
     if (screen === 'output') pending('Work Output under ARCHIVE (waits on the spec 151 amendment, PR #1116)', v.groups.find((g) => g.title === 'ARCHIVE')?.items.some((i) => i.label === 'Work Output') ?? false);
   }
 }

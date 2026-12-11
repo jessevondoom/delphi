@@ -211,6 +211,11 @@ h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0; }
 .notebook-title { font-size: 21px; font-weight: 600; overflow-wrap: anywhere; }
 .notebook-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 button.tag { cursor: pointer; background: transparent; }
+/* Spec 151 §9.6 (OD-3): the Councils item's live dot, a slow fade in CSS alone; solid and still under every reduce-motion source. */
+.nav-live { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--live); animation: nav-live-breathe 2.4s ease-in-out infinite alternate; }
+@keyframes nav-live-breathe { from { opacity: 1; } to { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .nav-live { animation: none; opacity: 1; } }
+.still .nav-live { animation: none; opacity: 1; }
 .toggle-badge { position: absolute; top: -4px; right: -10px; font-size: 10px; padding: 0 5px; }
 .tool-fold { align-self: flex-start; margin-top: 6px; padding: 3px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--hover); color: var(--muted); font-size: 12px; cursor: pointer; }
 .tool-fold:hover { color: var(--text); border-color: var(--line2); }

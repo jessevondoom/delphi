@@ -390,7 +390,9 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   // Chat still must draw none raw.
   assertInert(draw(createElement(Activity, { bridge: null, info, state, events, light: false, openCard: () => {} })), 'Activity', false);
   assertInert(draw(createElement(Decisions, { state, info, light: false, cards, sources: [], fetches: [], owed: [], opened: { card: null, fetchCard: null, decision: null }, detail: null })), 'Decisions');
-  for (const pick of state.councils.keys()) assertInert(draw(createElement(Council, { info, state, events, light: false, pick })), `Council ${pick}`);
+  // Spec 151 §2.2 item 3: the front page lists every Council; each detail is drawn too.
+  assertInert(draw(createElement(Council, { info, state, events, light: false, pick: 0 })), 'the Councils front page', false);
+  for (const pick of state.councils.keys()) assertInert(draw(createElement(Council, { info, state, events, light: false, pick, view: 'detail' })), `Council ${pick}`);
   // Spec 138b P2: the start form and the follow buttons, with a connection whose words are the fixture's; no label is a ruling's.
   const hostileConn = { ...conn, grants: ['read', 'control'], methods: ['council.start', 'council.follow'], seat: { state: 'driving', holder: `x\n${HOSTILE}`, since: '' } } as unknown as typeof conn;
   assertInert(draw(createElement(CouncilStart, { conn: hostileConn, send: async () => ({}) })), 'the Council start form', false);
@@ -399,7 +401,7 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   // are drawn as text above buttons that carry numbers only.
   const escalated = { ...state, councils: state.councils.map((c, i) => (i === 0 ? { ...c, task_id: 't_0001', phase: 'escalated', escalation: `split\n${HOSTILE}`, options: [[`PROCEED\n${HOSTILE}`, ['architect']], [`HOLD ${HOSTILE}`, ['red-team']]] as [string, string[]][], verdict_blake3: H } : c)) };
   if (escalated.councils.length > 0) {
-    const html = draw(createElement(Council, { info, state: escapeDeep(escalated), events, light: false, pick: 0, conn: hostileConn, send: async () => ({}) }));
+    const html = draw(createElement(Council, { info, state: escapeDeep(escalated), events, light: false, pick: 0, view: 'detail', conn: hostileConn, send: async () => ({}) }));
     assertInert(html, 'an escalated Council with its follow buttons');
     assert.deepEqual([...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]).filter((b) => b.startsWith('Follow')), ['Follow option 1', 'Follow option 2']);
   }

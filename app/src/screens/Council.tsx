@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { PageHead } from '../components/Page.tsx';
+import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
 import { Agent } from '../Badge.tsx';
 import { Rich } from '../Rich.tsx';
 import { colorOf, fillOf } from '../avatar.ts';
@@ -8,12 +8,17 @@ import { ClickGuard, GUARD_MS, NonceQueue } from '../card.ts';
 import { typedLine, type Asked, type Request } from '../requests.ts';
 import { noEnter } from './Card.tsx';
 import type { Conn, Envelope, Info, OState } from '../types.ts';
-import { STAGES, clock, councilEntries, isBlind, isDecided, seatsOf, stageOf } from '../view.ts';
+import { clock, councilEntries, isBlind, isDecided, seatsOf } from '../view.ts';
 import { canControl, noControlWords } from '../work.ts';
 
 /** `conn` and `send` (spec 138b P2 items 3-4): start a Council and follow its verdict from here, through the frame's `send`; absent in a
  * window that cannot (the sample data), which then says so. */
-type Props = { info: Info | null; state: OState | null; events: Envelope[]; light: boolean; pick: number; bridge?: Bridge | null; conn?: Conn; send?: (r: Request) => Promise<Asked>; fixture?: boolean };
+type Props = { info: Info | null; state: OState | null; events: Envelope[]; light: boolean; pick: number; bridge?: Bridge | null; conn?: Conn; send?: (r: Request) => Promise<Asked>; fixture?: boolean;
+  /** Spec 151 §2.2 item 3: the front page by default; `detail` opens on `pick` (a Council opened from its Decisions row). */
+  view?: 'front' | 'detail' };
+
+/** A live Council's one round tag (spec 151 §2.2 item 3, the prototype's single amber tag in place of the five stage pills). */
+export const roundTag = (phase: string): string => (phase === 'round 1' ? 'ROUND 1 OF 3 · BLIND STANCES' : phase === 'round 2' ? 'ROUND 2 OF 3 · CROSS-EXAMINATION' : phase === 'escalated' ? 'NEEDS YOUR DECISION' : 'VERDICT READY');
 
 const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
@@ -160,14 +165,15 @@ const SHOWN = 7;
 const KIND = { said: 'said', read: 'tool', council: 'council' } as Record<string, string>;
 
 /** Screen 2 (spec 111 §5.2): a council's question, stages and seats; its activity while it runs; its verdict once it is in. */
-export function Council({ info, state, events, light, pick, bridge, conn, send, fixture }: Props) {
+export function Council({ info, state, events, light, pick, bridge, conn, send, fixture, view = 'front' }: Props) {
   const [who, setWho] = useState('all');
   const [open, setOpen] = useState(false);
   const [more, setMore] = useState(false);
   const [selected, setSelected] = useState(pick);
-  const [viewMode, setViewMode] = useState<'detail' | 'front'>('detail');
+  const [viewMode, setViewMode] = useState<'detail' | 'front'>(view);
   const [filter, setFilter] = useState<'all' | 'live' | 'decided'>('all');
   const [query, setQuery] = useState('');
+  const [starting, setStarting] = useState(false);
   const c = state?.councils[selected] ?? state?.councils[pick];
   if (!state || !c) {
     return (
@@ -180,47 +186,54 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
   }
   if (viewMode === 'front') {
     const q = query.trim().toLowerCase();
-    const list = state.councils.map((item, idx) => ({ item, idx })).filter(({ item }) => {
+    const all = state.councils.map((item, idx) => ({ item, idx })).reverse();
+    const liveN = all.filter(({ item }) => !isDecided(item)).length;
+    const match = ({ item }: { item: typeof c }) => !q || item.proposition.toLowerCase().includes(q) || item.synthesis.toLowerCase().includes(q);
+    const live = filter === 'decided' ? [] : all.filter((x) => !isDecided(x.item) && match(x));
+    const saved = filter === 'live' ? [] : all.filter((x) => isDecided(x.item) && match(x));
+    const row = ({ item, idx }: { item: typeof c; idx: number }) => {
       const dec = isDecided(item);
-      if (filter === 'live' && dec) return false;
-      if (filter === 'decided' && !dec) return false;
-      return !q || item.proposition.toLowerCase().includes(q);
-    }).reverse();
+      return (
+        <button key={item.task_id} type="button" className="related-card" onClick={() => { setSelected(idx); setViewMode('detail'); }}>
+          <span className="stack" style={{ gap: 4 }}>
+            <span className="row">
+              <span className={dec ? (item.phase === 'escalated' ? 'tag amber' : 'tag green') : 'tag amber'}>{dec ? roundTag(item.phase) : `LIVE · ${roundTag(item.phase)}`}</span>
+              {item.unresolved.length > 0 && <span className="tag red">{item.unresolved.length} Dissent (Minority Report)</span>}
+              <span className="rel-time">{item.seats.length} seats</span>
+            </span>
+            <strong>{item.proposition}</strong>
+            <span className="rel-time">{item.seats.map((s) => info?.roles[s.role]?.name || s.role).join(', ')}</span>
+          </span>
+          <span className={dec ? 'tag' : 'tag blue'}>{dec ? 'Open record →' : 'Watch live →'}</span>
+        </button>
+      );
+    };
     return (
       <main className="main">
-        <PageHead title="Councils" sub={`${state.councils.length} ${state.councils.length === 1 ? 'council' : 'councils'} in this mission`} right={(
-          <div className="pills" role="group" aria-label="Filter councils">
-            <button type="button" className="pill" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All ({state.councils.length})</button>
-            <button type="button" className="pill" aria-pressed={filter === 'live'} onClick={() => setFilter('live')}>Active</button>
-            <button type="button" className="pill" aria-pressed={filter === 'decided'} onClick={() => setFilter('decided')}>Decided</button>
+        <PageHead title="Councils" sub="Blind Round 1, cross-examination in Round 2, then a verdict with its minority report" right={<button type="button" className="btn primary" aria-expanded={starting} onClick={() => setStarting((o) => !o)}>New Council</button>} />
+        <Narrow width={920}>
+          {starting && <CouncilStart conn={conn} send={send} fixture={fixture} />}
+          <div className="row">
+            <div className="search-wrap grow">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
+              <input className="search-input" type="search" aria-label="Search councils" placeholder="Search council questions or verdicts…" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </div>
+            <div className="pills" role="group" aria-label="Filter councils">
+              <button type="button" className="pill" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>All ({all.length})</button>
+              <button type="button" className="pill" aria-pressed={filter === 'live'} onClick={() => setFilter('live')}>Active ({liveN})</button>
+              <button type="button" className="pill" aria-pressed={filter === 'decided'} onClick={() => setFilter('decided')}>Decided ({all.length - liveN})</button>
+            </div>
           </div>
-        )} />
-        <div className="search-wrap">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
-          <input className="search-input" type="search" placeholder="Search council questions or verdicts…" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </div>
-        <div className="stack">
-          {list.length === 0 && <div className="empty">No matching councils.</div>}
-          {list.map(({ item, idx }) => {
-            const dec = isDecided(item);
-            return (
-              <button key={item.task_id} type="button" className="card link" onClick={() => { setSelected(idx); setViewMode('detail'); }}>
-                <div className="row">
-                  <span className={dec ? 'chip ok' : 'chip warn'}>{dec ? 'Verdict ready' : 'Live · Ephemeral'}</span>
-                  <span className="time">{item.seats.length} seats</span>
-                  {item.unresolved.length > 0 && <span className="chip warn">{item.unresolved.length} dissent</span>}
-                </div>
-                <strong>{item.proposition}</strong>
-              </button>
-            );
-          })}
-        </div>
+          {filter !== 'decided' && <div className="section-label amber">ONGOING COUNCIL (LIVE EPHEMERAL STATE)</div>}
+          {filter !== 'decided' && (live.length ? <div className="stack" style={{ gap: 8 }}>{live.map(row)}</div> : <div className="empty">No Council is in session.</div>)}
+          {filter !== 'live' && <div className="section-label">SAVED COUNCIL RECORDS</div>}
+          {filter !== 'live' && (saved.length ? <div className="stack" style={{ gap: 8 }}>{saved.map(row)}</div> : <div className="empty">{q ? 'No matching councils.' : 'No Council has reached a verdict yet.'}</div>)}
+        </Narrow>
       </main>
     );
   }
   const blind = isBlind(c);
   const decided = isDecided(c);
-  const stage = stageOf(c);
   const seats = seatsOf(c);
   const all = councilEntries(events, c);
   const matching = all.filter((e) => who === 'all' || e.role === who);
@@ -230,19 +243,12 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
 
   return (
     <main className="main">
-      <PageHead title="Councils" sub={`council · ${c.seats.length} seats${c.homogeneous ? ' · one model family' : ''}`} right={(
-        <>
-          {!decided && <span className="tag amber">EPHEMERAL LIVE VIEW</span>}
-          <button type="button" className="btn small" onClick={() => setViewMode('front')}>All councils</button>
-        </>
-      )} />
+      <PageHead title="Councils" sub={`${c.seats.length} seats${c.homogeneous ? ' · one model family' : ''}`} right={!decided ? <span className="tag amber">EPHEMERAL LIVE VIEW</span> : undefined} />
+      <Crumbs trail={[{ label: 'Councils', go: () => setViewMode('front') }, { label: c.proposition.length > 60 ? `${c.proposition.slice(0, 59)}…` : c.proposition }]} />
       <div className="stack" style={{ gap: 8 }}>
+        <span className={decided ? (c.phase === 'escalated' ? 'tag amber' : 'tag green') : 'tag amber'} style={{ alignSelf: 'flex-start' }}>{decided ? roundTag(c.phase) : `${roundTag(c.phase)} IN PROGRESS`}</span>
         <h1 className="question">{c.proposition}</h1>
       </div>
-
-      <ol className="stages" aria-label="Council stages">
-        {STAGES.map((label, i) => <li key={label} className={i === stage ? 'now' : i < stage ? 'past' : undefined} aria-current={i === stage ? 'step' : undefined}>{label}</li>)}
-      </ol>
 
       <div className="seats">
         {seats.map((s) => (
