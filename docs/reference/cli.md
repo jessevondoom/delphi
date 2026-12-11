@@ -757,11 +757,14 @@ Merge this repository's queued pull requests, with a recorded approval.
 
 ```
   delphi merge <PR>... [--operator-said "<the operator's words>"] [--wait 40m | --no-wait] [--lane-wait 3m] [--dry-run] [--no-batch] [--home <dir>]
+  delphi merge <PR> --operator-said "<words>" --by-slice [--wait 40m | --no-wait] [--lane-wait 3m] [--dry-run] [--home <dir>]
   delphi merge --auto [--operator-said "<words>"] [--max-prs <n>] [--for 4h] [--idle 30m] [--pause-after-errors <n>] [--poll 60s] [--batch[=N]] [--home <dir>]
   delphi merge --all [--operator-said "<words>"] [--wait 40m | --no-wait] [--lane-wait 3m] [--dry-run] [--no-batch]
   delphi merge --all | <PR>... --batch[=N] [--operator-said "<words>"] [--dry-run] [--home <dir>]
   delphi merge queue <PR>
   delphi merge status
+  delphi merge quotes [--open] [--json] [--home <dir>]
+  delphi merge mark-read <PR> --spec <SPEC> --slices <ids> --read-at <sha> --verdict <pass|pass-with-changes|do-not-merge> --seat <family/model> --record <path-or-url>
   delphi merge log [--open] [--pr <n>] [--json] [--home <dir>]
   delphi merge fix <PR> [--done | --needs-human "<why>"] [--home <dir>]
   delphi merge refresh <PR> [--home <dir>]

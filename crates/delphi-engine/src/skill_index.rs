@@ -756,7 +756,7 @@ pub(crate) mod tests {
     fn the_shipped_command_triggers_are_in_the_four_skills_and_their_bodies_are_unchanged() {
         let shipped = [
             ("spec-driven-build", "0980d0c7c607c20b609aec96400373e4ae7b5db4c1aa751a6caee1ce23675624", &["git commit"][..]),
-            ("git-pr-packaging", "4efd57826159ec1b3743d749455b49913599132ee331e81f957c191c4d95efe7", &["gh pr create", "gh pr ready", "delphi forge finish", "delphi merge"][..]),
+            ("git-pr-packaging", "d75d57535859ccec205d7882b325198f445931c56eae839decef09193f654077", &["gh pr create", "gh pr ready", "delphi forge finish", "delphi merge"][..]),
             ("git-merge-and-conflict-resolution", "2ddb6943a8dbdf4eef8cc3c4d0f5fff8157897b954c1849351f129afaf90dc16", &["git merge", "git rebase", "delphi forge sync"][..]),
             ("ci-triage", "04b497b3388988197f2172346c8993abf5fd4ea4ff115b6a96f94a823ddd13f2", &["gh run view", "gh run rerun", "gh pr checks"][..]),
         ];
