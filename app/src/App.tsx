@@ -381,7 +381,7 @@ export function App() {
         ) : prefs.screen === 'output' ? (
           <Output key={visit} bridge={bridge} info={info} state={state} light={light} />
         ) : prefs.screen === 'agents' ? (
-          <Team key={visit} bridge={bridge} info={info} light={light} />
+          <Team key={visit} bridge={bridge} info={info} state={state} light={light} connected={conn.connected} at={readAt} />
         ) : prefs.screen === 'history' ? (
           <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
         ) : prefs.screen === 'missions' ? (

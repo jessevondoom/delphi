@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
-import { PageHead } from '../components/Page.tsx';
+import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
+import { orgOf, orgRefusal, type OrgBundle } from './Org.tsx';
 import { DocView } from '../DocView.tsx';
 import { Ask, CopyCommand, Problem, useRead } from '../EncyParts.tsx';
 import { BlockedNotice, RejectedMark } from '../BlockedMark.tsx';
@@ -24,15 +25,16 @@ const FOLLOW_UP = { prompt: `A follow-up question, one line of at most ${QUESTIO
 type Go = (r: Route) => void;
 type Mark = (f: (m: Marks) => Marks) => void;
 
-const backWords = (r: Route | undefined): string => {
-  switch (r?.v) {
-    case 'topic': return 'Back to the topic page';
-    case 'source': return 'Back to the source';
-    case 'claim': return 'Back to the claim';
-    case 'research': return 'Back to the research topic';
-    case 'changes': return 'Back to changes';
-    case 'doc': return 'Back to the document';
-    default: return 'Back to the encyclopedia';
+/** What a level of the trail is called in the breadcrumbs (specs/151 §2.3 item 1: `Research › <Topic> › <Page>`). */
+const crumbWords = (r: Route, topics: Topic[]): string => {
+  switch (r.v) {
+    case 'home': return 'Research';
+    case 'topic': return topics.find((t) => t.slug === r.slug)?.title || r.slug;
+    case 'source': return 'Source';
+    case 'claim': return 'Claim';
+    case 'research': return 'Research topic';
+    case 'changes': return 'Changes';
+    default: return r.path.split('/').pop() || r.path;
   }
 };
 
@@ -53,7 +55,6 @@ export function Encyclopedia({ bridge, info, light, searchKb }: Props) {
   const loaded = useRef(false);
   const at = trail[trail.length - 1]!;
   const go: Go = useCallback((r) => setTrail((t) => [...t, r]), []);
-  const back = useCallback(() => setTrail((t) => (t.length > 1 ? t.slice(0, -1) : t)), []);
 
   useEffect(() => {
     if (!bridge) return;
@@ -81,8 +82,8 @@ export function Encyclopedia({ bridge, info, light, searchKb }: Props) {
   const lists = useRead<{ topics: Topic[] }>(bridge, 'pages.list');
   const research = useRead<{ topics: Research[] }>(bridge, 'topics.list');
   const topics = lists.data?.topics ?? [];
-  const from = trail[trail.length - 2];
-  const way = trail.length > 1 ? <button type="button" className="btn back" onClick={back}><span aria-hidden="true">←</span> {backWords(from)}</button> : null;
+  // Every level of the trail is a breadcrumb that goes back to it; there is no back button (specs/151 §2.3 item 1).
+  const way = <Crumbs trail={trail.map((r, i) => ({ label: crumbWords(r, topics), go: () => setTrail((t) => t.slice(0, i + 1)) }))} />;
   const shared = { bridge, go, way, topics, marksSaid };
   // The place in the trail is the key: a page opened again from itself (a see-also back to where one was) starts afresh.
   const key = `${trail.length}:${JSON.stringify(at)}`;
@@ -95,7 +96,7 @@ export function Encyclopedia({ bridge, info, light, searchKb }: Props) {
         : at.v === 'claim' ? <ClaimPage key={key} {...shared} id={at.id} />
         : at.v === 'research' ? <ResearchPage key={key} {...shared} id={at.id} />
         : at.v === 'changes' ? <ChangesPage key={key} {...shared} marks={marks} />
-        : <main className="main page"><DocView bridge={bridge} info={info} light={light} path={at.path} back={{ label: backWords(from), go: back }} /></main>}
+        : <main className="main page"><div className="row">{way}</div><DocView bridge={bridge} info={info} light={light} path={at.path} /></main>}
     </>
   );
 }
@@ -113,7 +114,7 @@ function TopicCard({ t, go, marks, note }: { t: Topic; go: Go; marks: Marks; not
         {pinned(marks, t.slug) && <span className="chip line">pinned</span>}
         {state && <span className="chip strong">{state}</span>}
         {!t.built && <span className="chip line">not built yet</span>}
-        {t.due && <span className="chip warn">due</span>}
+        {t.due && <span className="tag amber">due</span>}
         <span className="time push">{t.built ? `version ${t.version} · ${dayOfUnix(builtAt(t))}` : ''}</span>
       </span>
       {note}
@@ -121,30 +122,43 @@ function TopicCard({ t, go, marks, note }: { t: Topic; go: Go; marks: Marks; not
   );
 }
 
-function Home({ go, topics, marksSaid, problem, loaded, research, marks, mark, searchKb }: Shared & { problem: string; loaded: boolean; research: Research[]; marks: Marks; mark: Mark; searchKb: (q: string) => void }) {
+export function Home({ bridge, go, way, topics, marksSaid, problem, loaded, research, marks, mark, searchKb }: Shared & { problem: string; loaded: boolean; research: Research[]; marks: Marks; mark: Mark; searchKb: (q: string) => void }) {
   const [q, setQ] = useState('');
-  const [group, setGroup] = useState<'letter' | 'project'>('letter');
+  const [group, setGroup] = useState<'letter' | 'project'>('project');
+  const [browse, setBrowse] = useState<string | null>(null);
   const found = useMemo(() => matching(topics, q), [topics, q]);
   const pins = topics.filter((t) => pinned(marks, t.slug));
   const news = useMemo(() => newSince(marks, topics), [marks, topics]);
   const due = topics.filter((t) => t.due);
   const open = topics.filter((t) => (t.open_questions?.length ?? 0) > 0);
   const groups = useMemo(() => (group === 'letter' ? byLetter(topics) : byProject(topics, research)), [group, topics, research]);
+  // The daemon serves no "featured" flag (specs/151 §9.3), so the front page shows the pages built last and says so.
+  const recent = useMemo(() => topics.filter((t) => builtAt(t) !== null).sort((x, y) => (builtAt(y) ?? 0) - (builtAt(x) ?? 0)).slice(0, 4), [topics]);
   const loose = research.filter((r) => !r.page);
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const asked = words.length ? research.filter((r) => words.every((w) => r.question.toLowerCase().includes(w))) : [];
   const since = lastHere(marks);
+  // The mounted org bundles, as knowledge sources (`org.view`, the read the Org view uses); a refusal is said, never drawn as none.
+  const [bundles, setBundles] = useState<OrgBundle[] | null>(null);
+  const [orgSaid, setOrgSaid] = useState('');
+  useEffect(() => {
+    if (!bridge) return;
+    let gone = false;
+    bridge.org().then((r) => { if (!gone) setBundles(orgOf(r)?.bundles ?? []); }, (e: unknown) => { if (!gone) setOrgSaid(orgRefusal(e)); });
+    return () => { gone = true; };
+  }, [bridge]);
 
   return (
     <main className="main">
-      <PageHead title="Research" sub="Personal Wikipedia for this workspace — topics, agent lessons, and org bundle records, each one click from its source." />
-      <div className="stack" style={{ width: '100%', maxWidth: 920, gap: 28, margin: '0 auto' }}>
+      <PageHead title="Research" sub="Personal Wikipedia · topics, agent lessons and captured sources, each one click from its source" />
+      <Narrow width={920}>
+        <div className="head-row">{way}<span className="rel-time">{topics.length} {topics.length === 1 ? 'topic' : 'topics'} · {research.length} research {research.length === 1 ? 'topic' : 'topics'}{since ? ` · you were last here on ${dayOfUnix(since)}` : ''}</span></div>
         <form className="stack" style={{ gap: 6 }} role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) searchKb(q.trim()); }}>
-          <label htmlFor="encq" className="muted" style={{ fontSize: 12 }}>Find a topic by its title, its key terms or its open questions</label>
+          <label htmlFor="encq" className="sr-only">Find a topic by its title, its key terms or its open questions</label>
           <div className="row">
             <div className="search-wrap" style={{ flex: '1 1 320px' }}>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
-              <input id="encq" className="search-input" type="search" value={q} placeholder="Search encyclopedia entries, lessons, or org bundle docs…" onChange={(e) => setQ(e.target.value)} />
+              <input id="encq" className="search-input front-search" type="search" value={q} placeholder="Search encyclopedia entries, lessons, or org bundle docs…" onChange={(e) => setQ(e.target.value)} />
             </div>
             {q.trim() && <button type="submit" className="btn">Search the whole knowledge base</button>}
           </div>
@@ -160,24 +174,83 @@ function Home({ go, topics, marksSaid, problem, loaded, research, marks, mark, s
           </section>
         ) : (
           <>
-            <div className="row">
-              <button type="button" className="btn" onClick={() => go({ v: 'changes' })}>Changes</button>
-              <span className="muted" style={{ fontSize: 12 }}>{topics.length} {topics.length === 1 ? 'topic' : 'topics'} · {research.length} research {research.length === 1 ? 'topic' : 'topics'}{since ? ` · you were last here on ${dayOfUnix(since)}` : ''}</span>
-            </div>
             {topics.length === 0 && <div className="empty">No topic page yet. A research topic gets one by itself, and <span className="mono">delphi pages new &lt;title&gt;</span> in a terminal makes one you name.</div>}
-            {pins.length > 0 && (
-              <section className="stack">
-                <h2 className="caps">Bookmarked Pages</h2>
-                {pins.map((t) => <TopicCard key={t.slug} t={t} go={go} marks={marks} note={<span className="row"><span className="muted" style={{ fontSize: 12 }}>{t.change ?? ''}</span></span>} />)}
+            <section className="stack" style={{ gap: 8 }}>
+              <h2 className="caps">Bookmarked Pages</h2>
+              {pins.length === 0 ? <div className="muted" style={{ fontSize: 13 }}>No page is bookmarked. ☆ Bookmark on a page keeps it here.</div>
+                : pins.map((t) => <TopicCard key={t.slug} t={t} go={go} marks={marks} note={<span className="row"><span className="muted" style={{ fontSize: 12 }}>{t.change ?? ''}</span></span>} />)}
+            </section>
+            {recent.length > 0 && (
+              <section className="stack" style={{ gap: 8 }}>
+                <div className="head-row"><h2 className="caps">Recently built</h2><span className="rel-time">No page is marked featured; these are the pages built last.</span></div>
+                <div className="front-grid">
+                  {recent.map((t) => (
+                    <button key={t.slug} type="button" className="related-card stacked" onClick={() => go({ v: 'topic', slug: t.slug })}>
+                      <span className="row" style={{ width: '100%' }}>{t.due ? <span className="tag amber">due</span> : <span className="tag">version {t.version}</span>}<span className="rel-time push">{dayOfUnix(builtAt(t))}</span></span>
+                      <span style={{ fontSize: 14.5, fontWeight: 600 }}>{t.title}</span>
+                      {t.change && <span className="rel-time">{t.change}</span>}
+                    </button>
+                  ))}
+                </div>
               </section>
             )}
-            <section className="stack">
-              <h2 className="caps">New and changed since you were last here · {news.length}</h2>
+            <section className="stack" style={{ gap: 8 }}>
+              <div className="head-row">
+                <h2 className="caps">Topics &amp; Knowledge Sources</h2>
+                {topics.length > 0 && (
+                  <div className="pills" role="group" aria-label="Group the topics">
+                    <button type="button" className="pill" aria-pressed={group === 'letter'} onClick={() => setGroup('letter')}>By letter</button>
+                    <button type="button" className="pill" aria-pressed={group === 'project'} onClick={() => setGroup('project')}>By project</button>
+                  </div>
+                )}
+              </div>
+              {groups.map(([name, list]) => (
+                <div key={name} className="stack" style={{ gap: 6 }}>
+                  <button type="button" className="related-card" aria-expanded={browse === name} onClick={() => setBrowse(browse === name ? null : name)}>
+                    <span className="stack" style={{ gap: 2 }}>
+                      <span style={{ fontSize: 14, fontWeight: 600 }}>{name}</span>
+                      <span className="rel-time">{list.length} {list.length === 1 ? 'page' : 'pages'} · {list.slice(0, 3).map((t) => t.title).join(', ')}{list.length > 3 ? ', …' : ''}</span>
+                    </span>
+                    <span className="tag">{browse === name ? 'Close' : 'Browse →'}</span>
+                  </button>
+                  {browse === name && (
+                    <ul className="topic-list">
+                      {list.map((t) => (
+                        <li key={t.slug}>
+                          <button type="button" className="md-link" onClick={() => go({ v: 'topic', slug: t.slug })}>{t.title}</button>
+                          {fresh(marks, t) && <span className="chip strong">{fresh(marks, t)}</span>}
+                          {t.due && <span className="tag amber">due</span>}
+                          {!t.built && <span className="chip line">not built yet</span>}
+                          <button type="button" className="pin" aria-pressed={pinned(marks, t.slug)} onClick={() => mark((m) => togglePin(m, t.slug))}>{pinned(marks, t.slug) ? '★ Bookmarked' : '☆ Bookmark'}</button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              ))}
+              {(bundles ?? []).map((b) => (
+                <div key={b.id} className="card related-row">
+                  <span className="stack" style={{ gap: 2 }}>
+                    <span className="row"><span style={{ fontSize: 14, fontWeight: 600 }}>Org Bundle: {b.title || b.id}{b.version ? ` (${b.version})` : ''}</span><span className="tag amber">Org Bundle Source</span></span>
+                    <span className="rel-time">{[b.tier, b.stale ? 'stale' : '', b.reviewBy ? `review by ${b.reviewBy}` : ''].filter(Boolean).join(' · ')}</span>
+                  </span>
+                  <span className="tag">Mounted</span>
+                </div>
+              ))}
+              {orgSaid && <div className="muted" style={{ fontSize: 12 }} role="status">Org bundles: {orgSaid}</div>}
+              {loose.length > 0 && <h3 className="group-head">Research with no page yet · {loose.length}</h3>}
+              {loose.map((r) => <ResearchCard key={r.id} r={r} go={go} />)}
+            </section>
+            <section className="stack" style={{ gap: 8 }}>
+              <div className="head-row">
+                <h2 className="caps">New and changed since you were last here · {news.length}</h2>
+                <button type="button" className="btn small" onClick={() => go({ v: 'changes' })}>All changes</button>
+              </div>
               {news.length === 0 ? <div className="muted" style={{ fontSize: 13 }}>Nothing new: you have read every built page to its end.</div>
                 : news.map(({ topic, state }) => <TopicCard key={topic.slug} t={topic} go={go} marks={marks} note={<span style={{ fontSize: 13, color: 'var(--text2)' }}>{state === 'new' ? 'You have not read this page.' : `Rebuilt since you read version ${marks.read[topic.slug]?.version}: ${topic.change ?? 'no change line'}.`}</span>} />)}
             </section>
             {due.length > 0 && (
-              <section className="stack">
+              <section className="stack" style={{ gap: 8 }}>
                 <h2 className="caps">Due for a rebuild · {due.length}</h2>
                 {due.map((t) => (
                   <div key={t.slug} className="stack" style={{ gap: 6 }}>
@@ -188,47 +261,14 @@ function Home({ go, topics, marksSaid, problem, loaded, research, marks, mark, s
               </section>
             )}
             {open.length > 0 && (
-              <section className="stack">
+              <section className="stack" style={{ gap: 8 }}>
                 <h2 className="caps">With open questions · {open.length}</h2>
                 {open.map((t) => <TopicCard key={t.slug} t={t} go={go} marks={marks} note={<span style={{ fontSize: 13, color: 'var(--text2)' }}>{t.open_questions![0]}{t.open_questions!.length > 1 ? ` (and ${t.open_questions!.length - 1} more)` : ''}</span>} />)}
               </section>
             )}
-            {topics.length > 0 && (
-              <section className="stack">
-                <div className="head-row">
-                  <h2 className="caps">All topics</h2>
-                  <div className="pills" role="group" aria-label="Group the topics">
-                    <button type="button" className="pill" aria-pressed={group === 'letter'} onClick={() => setGroup('letter')}>By letter</button>
-                    <button type="button" className="pill" aria-pressed={group === 'project'} onClick={() => setGroup('project')}>By project</button>
-                  </div>
-                </div>
-                {groups.map(([name, list]) => (
-                  <div key={name} className="stack" style={{ gap: 6 }}>
-                    <h3 className="group-head">{name}</h3>
-                    <ul className="topic-list">
-                      {list.map((t) => (
-                        <li key={t.slug}>
-                          <button type="button" className="md-link" onClick={() => go({ v: 'topic', slug: t.slug })}>{t.title}</button>
-                          {fresh(marks, t) && <span className="chip strong">{fresh(marks, t)}</span>}
-                          {t.due && <span className="chip warn">due</span>}
-                          {!t.built && <span className="chip line">not built yet</span>}
-                          <button type="button" className="pin" aria-pressed={pinned(marks, t.slug)} onClick={() => mark((m) => togglePin(m, t.slug))}>{pinned(marks, t.slug) ? '★ Bookmarked' : '☆ Bookmark'}</button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </section>
-            )}
-            {loose.length > 0 && (
-              <section className="stack">
-                <h2 className="caps">Research with no page yet · {loose.length}</h2>
-                {loose.map((r) => <ResearchCard key={r.id} r={r} go={go} />)}
-              </section>
-            )}
           </>
         )}
-      </div>
+      </Narrow>
     </main>
   );
 }
@@ -401,7 +441,11 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
   const topicId = page.research_topics?.[0] ?? '';
   const built = dayOfUnix(version ? versions.data?.versions.find((v) => v.version === version)?.built : builtAt(listed ?? page));
   const toc = contents(p);
-  const cites = (labels: string[]): ReactNode => labels.map((l) => <button key={l} type="button" className="cite" aria-label={`Citation: ${l}`} onClick={() => setCiting([l])}>{l}</button>);
+  // Citations are numbered in the bibliography's order (a label it lacks takes the next number); the label is on the title.
+  const numbers = new Map(p.bibliography.map((r, i) => [r.label, i + 1]));
+  const numberOf = (l: string): number => { if (!numbers.has(l)) numbers.set(l, numbers.size + 1); return numbers.get(l)!; };
+  const citeMark = (labels: string[]): string => labels.map(numberOf).join(',');
+  const cites = (labels: string[]): ReactNode => labels.map((l) => <button key={l} type="button" className="cite num" title={l} aria-label={`Citation: ${l}`} onClick={() => setCiting([l])}>{numberOf(l)}</button>);
   const wrap = (b: Block, _i: number, drawn: ReactNode): ReactNode => {
     const text = blockText(b);
     const key = text ? passageKey(text) : '';
@@ -415,7 +459,7 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
       </div>
     );
   };
-  const ctx = { bridge, cite: setCiting, openPage: (s: string) => go({ v: 'topic', slug: s }), anchors: true, wrap };
+  const ctx = { bridge, cite: setCiting, citeMark, openPage: (s: string) => go({ v: 'topic', slug: s }), anchors: true, wrap };
   const plainCtx = { ...ctx, wrap: undefined };
   const shown = (e: unknown) => setSaid(e instanceof Error ? e.message : String(e));
   const ref = { slug, version: version ?? null };
@@ -442,14 +486,7 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
       <main className="main page ency-page">
         <div className="row no-print" style={{ fontSize: 12 }}>
           {way}
-          <span className="chip line">generated page</span>
-          {page.markdown && <span className="chip line">{version ? `an earlier version${number ? ` (${number})` : ''}` : `version ${page.version}`}</span>}
-          {built && <span className="time">built {built}</span>}
-          {page.outcome === 'claims_only' && <span className="chip warn">claims only: the draft did not pass its checks</span>}
-          {page.outcome === 'seed' && <span className="chip warn">seed draft: assembled by code from research notes, not written up and not validated</span>}
-          {page.outcome === 'pass_contested' && <span className="chip warn">cites a contested claim</span>}
-          {!version && page.due && <span className="chip warn">due: {page.due}</span>}
-          {page.valid_until_date && <span className="time">looked at again by {page.valid_until_date}</span>}
+          <button type="button" className="btn small push" aria-pressed={pinned(marks, slug)} onClick={() => mark((m) => togglePin(m, slug))}>{pinned(marks, slug) ? '★ Bookmarked' : '☆ Bookmark'}</button>
         </div>
         {version && (
           <div className="card gold no-print">
@@ -457,16 +494,16 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
             <div className="row"><button type="button" className="btn small" onClick={() => go({ v: 'topic', slug })}>Open the current version</button></div>
           </div>
         )}
-        <h1 className="question" style={{ fontSize: 28 }}>{page.title || p.title || slug}</h1>
+        {/* The trust warnings sit above the title too, so a narrow window (infobox below the article) still shows them first. */}
+        {(page.outcome === 'claims_only' || page.outcome === 'seed' || page.outcome === 'pass_contested') && (
+          <div className="row" role="note">
+            {page.outcome === 'claims_only' && <span className="chip warn">claims only: the draft did not pass its checks</span>}
+            {page.outcome === 'seed' && <span className="chip warn">seed draft: assembled by code from research notes, not written up and not validated</span>}
+            {page.outcome === 'pass_contested' && <span className="chip warn">cites a contested claim</span>}
+          </div>
+        )}
+        <h1 className="question" style={{ fontSize: 26 }}>{page.title || p.title || slug}</h1>
         {!version && page.change && <p className="changed"><span className="caps">What changed</span> {page.change}</p>}
-        <div className="row no-print">
-          <button type="button" className="btn small" aria-pressed={pinned(marks, slug)} onClick={() => mark((m) => togglePin(m, slug))}>{pinned(marks, slug) ? 'Unpin from the home page' : 'Pin to the home page'}</button>
-          {page.markdown && exportAllowed(page) && leaving !== 'refuse' && <button type="button" className="btn small" onClick={() => ask('export')}>Export as Markdown</button>}
-          {page.markdown && exportAllowed(page) && leaving !== 'refuse' && <button type="button" className="btn small" onClick={() => ask('print')}>Print or save as PDF</button>}
-          {page.markdown && (!exportAllowed(page) || leaving === 'refuse') && <span className="muted" style={{ fontSize: 12 }}>Not exported or printed: {page.export_refused ?? 'the page carries more of a source kept for reading on this machine than may leave it'}.</span>}
-          {!version && <CopyCommand small label="Rebuild now" command={rebuildCommand(slug)} request={rebuildRequest(slug)} />}
-          {topicId && <Ask small label="Ask a follow-up" prompt={`One line that narrows the next research run on this topic (at most ${NOTE_MAX} characters).`} max={NOTE_MAX} build={(w) => (w.trim() ? continueCommand(topicId, w) : '')} request={(typed) => followUpRequest(topicId, typed)} asking={FOLLOW_UP} />}
-        </div>
         {(said || marksSaid) && <div className="muted no-print" style={{ fontSize: 12 }} role="status">{[said, marksSaid].filter(Boolean).join(' ')}</div>}
         {confirming && (
           <div className="card gold no-print" role="alertdialog" aria-label="Confirm a labelled page leaving this machine">
@@ -479,6 +516,8 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
           </div>
         )}
 
+        <div className="wiki-grid">
+        <div className="wiki-article">
         {!page.markdown ? (
           <div className="empty">This topic has no page yet. {page.due ?? ''} The daemon builds it while idle; "Rebuild now" asks for it at once.</div>
         ) : (
@@ -502,17 +541,10 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
               </section>
             )}
 
-            {toc.length > 0 && (
-              <nav className="toc no-print" aria-label="Contents">
-                <h2 className="caps">Contents</h2>
-                <ol>{toc.map((c, i) => <li key={i} className={c.depth ? 'deep' : undefined}><button type="button" className="md-link" onClick={() => toSection(c.anchor)}>{pieces(c.title).filter((x) => x.t === 'text').map((x) => (x as { s: string }).s).join('').trim()}</button></li>)}</ol>
-              </nav>
-            )}
-
             {p.sections.map((s) => (
-              <section key={s.anchor} className="stack">
+              <section key={s.anchor} className="stack wiki-sec">
                 <div className="said doc"><Rich text={`## ${s.heading}\n\n${s.text}`} ctx={ctx} /></div>
-                {topicId && !version && <div className="no-print"><Ask small label="Research this section further" prompt={`What should the next run look for in "${s.heading}"? It may be left empty.`} max={NOTE_MAX - 20} build={(w) => continueCommand(topicId, sectionNote(s.heading, w))} request={(typed) => sectionRequest(topicId, s.anchor, typed)} asking={{ prompt: `What should the next run look for in this section? It may be left empty (at most ${sectionNoteRoom(s.anchor)} characters).`, max: Math.max(1, sectionNoteRoom(s.anchor)) }} /></div>}
+                {topicId && !version && <div className="expand-slot no-print"><Ask small cls="expand-sec-btn" label={<><span aria-hidden="true">+</span><span className="expand-label">Expand this section</span></>} prompt={`What should the next run look for in "${s.heading}"? It may be left empty.`} max={NOTE_MAX - 20} build={(w) => continueCommand(topicId, sectionNote(s.heading, w))} request={(typed) => sectionRequest(topicId, s.anchor, typed)} asking={{ prompt: `What should the next run look for in this section? It may be left empty (at most ${sectionNoteRoom(s.anchor)} characters).`, max: Math.max(1, sectionNoteRoom(s.anchor)) }} /></div>}
               </section>
             ))}
 
@@ -522,7 +554,7 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
                 <div className="table-wrap md-table">
                   <table className="table">
                     <thead><tr><th scope="col">Id</th><th scope="col">Status</th><th scope="col">Title</th><th scope="col">Author or origin</th><th scope="col">Date</th><th scope="col">Locator</th><th scope="col">Citation</th></tr></thead>
-                    <tbody>{p.bibliography.map((r) => <tr key={r.label}><td><button type="button" className="cite" aria-label={`Show ${r.label}`} onClick={() => setCiting([r.label])}>{r.label}</button></td><td><span className={statusChip(r.status)}>{r.status}</span></td><td>{r.title}</td><td>{r.origin}</td><td>{r.date}</td><td>{r.locator}</td><td>{r.citation}</td></tr>)}</tbody>
+                    <tbody>{p.bibliography.map((r, i) => <tr key={r.label}><td><span className="rel-time">{i + 1}</span> <button type="button" className="cite" aria-label={`Show ${r.label}`} onClick={() => setCiting([r.label])}>{r.label}</button></td><td><span className={statusChip(r.status)}>{r.status}</span></td><td>{r.title}</td><td>{r.origin}</td><td>{r.date}</td><td>{r.locator}</td><td>{r.citation}</td></tr>)}</tbody>
                   </table>
                 </div>
               )}
@@ -590,6 +622,34 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
           </section>
         ) : null}
         <div ref={end} className="page-end" aria-hidden="true" />
+        </div>
+        <aside className="wiki-infobox no-print" aria-label="About this page">
+          <h2 className="wiki-infobox-title">ABOUT THIS PAGE</h2>
+          <div className="wiki-kv"><span>Status</span><span className="row" style={{ justifyContent: 'flex-end', gap: 4 }}>
+            <span className="chip line">generated page</span>
+            {page.outcome === 'claims_only' && <span className="chip warn">claims only: the draft did not pass its checks</span>}
+            {page.outcome === 'seed' && <span className="chip warn">seed draft: assembled by code from research notes, not written up and not validated</span>}
+            {page.outcome === 'pass_contested' && <span className="chip warn">cites a contested claim</span>}
+          </span></div>
+          {page.markdown && <div className="wiki-kv"><span>Version</span><span>{version ? `an earlier version${number ? ` (${number})` : ''}` : `version ${page.version}`}</span></div>}
+          {built && <div className="wiki-kv"><span>Built</span><span>{built}</span></div>}
+          {page.valid_until_date && <div className="wiki-kv"><span>Looked at again by</span><span>{page.valid_until_date}</span></div>}
+          {!version && page.due && <div className="wiki-kv"><span>Due</span><span className="chip warn">{page.due}</span></div>}
+          <div className="stack infobox-actions">
+            {page.markdown && exportAllowed(page) && leaving !== 'refuse' && <button type="button" className="btn small" onClick={() => ask('export')}>Export as Markdown</button>}
+            {page.markdown && exportAllowed(page) && leaving !== 'refuse' && <button type="button" className="btn small" onClick={() => ask('print')}>Print or save as PDF</button>}
+            {page.markdown && (!exportAllowed(page) || leaving === 'refuse') && <span className="muted" style={{ fontSize: 12 }}>Not exported or printed: {page.export_refused ?? 'the page carries more of a source kept for reading on this machine than may leave it'}.</span>}
+            {!version && <CopyCommand small label="Rebuild now" command={rebuildCommand(slug)} request={rebuildRequest(slug)} />}
+            {topicId && <Ask small label="Ask a follow-up" prompt={`One line that narrows the next research run on this topic (at most ${NOTE_MAX} characters).`} max={NOTE_MAX} build={(w) => (w.trim() ? continueCommand(topicId, w) : '')} request={(typed) => followUpRequest(topicId, typed)} asking={FOLLOW_UP} />}
+          </div>
+          {toc.length > 0 && (
+            <nav className="wiki-toc" aria-label="Contents">
+              <h3 className="wiki-infobox-title">CONTENTS</h3>
+              <ol>{toc.map((c, i) => <li key={i} className={c.depth ? 'deep' : undefined}><button type="button" className="md-link" onClick={() => toSection(c.anchor)}>{pieces(c.title).filter((x) => x.t === 'text').map((x) => (x as { s: string }).s).join('').trim()}</button></li>)}</ol>
+            </nav>
+          )}
+        </aside>
+        </div>
       </main>
       {citing && <CitePanel labels={citing} page={page} bib={p.bibliography} bridge={bridge} go={go} close={() => setCiting(null)} />}
     </>

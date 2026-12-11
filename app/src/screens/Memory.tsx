@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Agent, Mascot } from '../Badge.tsx';
+import { Agent, Plate } from '../Badge.tsx';
 import { DocView } from '../DocView.tsx';
 import { Problem, useRead } from '../EncyParts.tsx';
 import { Rich } from '../Rich.tsx';
@@ -127,7 +127,7 @@ export function RoleBody({ info, light, role, episodes, back, open, m }: Props &
     <main className="main page">
       <div className="row">{way}</div>
       <div className="lead">
-        {role in spec(info).roles && <Mascot info={info} role={role} light={light} size={12} />}
+        {role in spec(info).roles && <Plate info={info} role={role} light={light} size={14} />}
         <div className="stack">
           <h1 className="question" style={{ fontSize: 26 }}>What the {info?.roles[role]?.name ?? role} has learned</h1>
           <span className="muted" style={{ fontSize: 13 }}>{lines.length} ratified {lines.length === 1 ? 'lesson' : 'lessons'} · {m.notes.length} provisional {m.notes.length === 1 ? 'note' : 'notes'} · {m.findings.length} {m.findings.length === 1 ? 'finding' : 'findings'} · {episodes.length} {episodes.length === 1 ? 'episode' : 'episodes'}</span>

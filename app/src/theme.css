@@ -59,13 +59,28 @@ h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0; }
 /* A blink and a pan are frames of the face set by the window (each chip on a timer of its own); only the ring is CSS. */
 @keyframes bdg-ring { 0%, 100% { box-shadow: 0 0 0 .22em rgba(250, 204, 21, 0); } 50% { box-shadow: 0 0 0 .22em rgba(250, 204, 21, .45); } }
 @media (prefers-reduced-motion: reduce) { .bdg { animation: none !important; } }
-/* The large form: crown, seven-cell face on the plate, chin. `--c` is the fill; 1em is one cell's height. */
-.mascot { display: inline-flex; flex-direction: column; flex: none; width: 7ch; font: 700 1em/1 var(--mono); }
-.mascot-crown { display: grid; grid-template-columns: repeat(7, 1fr); height: .42em; }
-.mascot-crown i.on { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); }
-.mascot-face { display: flex; padding: .42em 0; background: var(--c); border-radius: .16em .16em 0 0; }
-.mascot-face i { flex: 1; text-align: center; font-style: normal; color: var(--ink); white-space: pre; }
-.mascot-chin { height: .36em; border-radius: 0 0 .22em .22em; background: color-mix(in srgb, var(--c) 62%, #000); }
+/* Agents & Skills and Settings (specs/151 §2.4 item 2, §2.5; prototype `.team-grid`, `.skill-grid`, `.cap-table`, `.cap-check`). */
+.head-search { width: 215px; padding: 6px 10px 6px 30px; font-size: 12.5px; border-radius: 8px; }
+.team-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.card.team-card { gap: 8px; text-align: left; }
+.team-card .who { font-weight: 700; color: var(--c); }
+.skill-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.skill-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.skill-card:hover { border-color: var(--muted); background: var(--hover); }
+.pill:disabled { opacity: .5; cursor: not-allowed; }
+.agent-prose { font-size: 15px; line-height: 1.7; max-width: 72ch; display: flex; flex-direction: column; gap: 14px; }
+.cap-table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 13px; }
+.cap-table th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .05em; color: var(--dim); padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--hover); }
+.cap-table td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.cap-table tr:last-child td { border-bottom: none; }
+.cap-table .c { text-align: center; }
+.cap-check { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; font-size: 11px; font-weight: 700; }
+.cap-check.yes { background: color-mix(in srgb, var(--live) 14%, transparent); color: var(--live); border: 1px solid color-mix(in srgb, var(--live) 40%, transparent); }
+.cap-check.part { background: color-mix(in srgb, var(--amber) 12%, transparent); color: var(--amber); border: 1px solid color-mix(in srgb, var(--amber) 38%, transparent); }
+.cap-check.no { color: var(--dim); border: 1px solid var(--line); opacity: .55; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); }
+.setting-row:first-child { border-top: none; }
+@media (max-width: 980px) { .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .skill-grid { grid-template-columns: minmax(0, 1fr); } }
 /* An agent, always: chip, name in bold in its colour, role in regular grey. */
 .agent-id { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; line-height: 1.2; }
 .agent-id .who { font-weight: 700; color: var(--c); white-space: nowrap; }
@@ -117,7 +132,7 @@ h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0; }
 .swatch { flex: none; width: 10px; height: 10px; margin-top: 3px; border-radius: 2px; }
 
 /* Sample data in a browser (the draft amendment to spec 151 on PR #1116, §9.5): said at all times, never in the app, which has no fixture bridge. */
-.fixture-banner { flex: 0 0 auto; padding: 4px 16px; background: color-mix(in srgb, var(--amber) 12%, var(--side)); border-bottom: 1px solid var(--line); color: var(--amber); font: 600 11px/1.4 var(--sans); letter-spacing: .07em; text-align: center; }
+.fixture-banner { flex: 0 0 auto; padding: 4px 16px; background: color-mix(in srgb, var(--amber) 12%, var(--side)); border-bottom: 1px solid var(--line); color: color-mix(in srgb, var(--amber) 70%, var(--text)); font: 600 11px/1.4 var(--sans); letter-spacing: .07em; text-align: center; }
 
 /* Shared page primitives (prototype `view-head`, `narrow-col`, `split`, `breadcrumbs`; `components/Page.tsx`). */
 .view-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; flex-shrink: 0; margin: -20px -26px 0; padding: 16px 26px 12px; border-bottom: 1px solid var(--line); }
@@ -344,8 +359,8 @@ button.tag { cursor: pointer; background: transparent; }
 .note.orphan { max-width: 860px; font-size: 13px; }
 .note-field { display: block; height: 96px; margin-top: 4px; padding: 8px 10px; font-size: 13px; resize: vertical; }
 /* The way to add a note is quiet until the passage is pointed at or the keyboard reaches it. */
-.note-add { align-self: flex-start; opacity: .45; }
-.passage:hover .note-add, .note-add:focus-visible { opacity: 1; }
+.note-add { align-self: flex-start; opacity: 0; }
+.passage:hover .note-add, .passage:focus-within .note-add, .note-add:focus-visible { opacity: 1; }
 .terms { display: flex; flex-direction: column; gap: 8px; max-width: 860px; font-size: 14px; line-height: 1.55; }
 .terms dt { font-weight: 600; display: inline; }
 .terms dt::after { content: ': '; }
@@ -353,6 +368,44 @@ button.tag { cursor: pointer; background: transparent; }
 .toc { max-width: 860px; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
 .toc ol { list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .toc li.deep { padding-left: 18px; font-size: 13px; }
+/* Research and Work Output (specs/151 §2.3; prototype `.front-search`, `.related-card`, `.wiki-*`, `.expand-sec-btn`, `.output-thumb`). */
+.front-search { padding: 11px 14px 11px 34px; font-size: 14px; }
+.front-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.related-card { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.related-card:hover { border-color: var(--muted); background: var(--hover); }
+.related-card.stacked { flex-direction: column; align-items: flex-start; gap: 8px; }
+.card.related-row { flex-direction: row; justify-content: space-between; align-items: center; }
+.wiki-grid { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: 28px; align-items: start; }
+.wiki-article { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.wiki-article .said.doc { font-size: 14.5px; line-height: 1.7; }
+.wiki-article .rich .md-h2 { font-size: 16px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.wiki-infobox { position: sticky; top: 0; display: flex; flex-direction: column; padding: 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); font-size: 12.5px; }
+.wiki-infobox-title { font-size: 11px; font-weight: 600; letter-spacing: .06em; color: var(--dim); margin-bottom: 10px; }
+.wiki-kv { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.wiki-kv > span:first-child { color: var(--muted); flex: none; }
+.infobox-actions { gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.wiki-toc { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.wiki-toc ol { list-style: none; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+.wiki-toc li.deep { padding-left: 12px; }
+.wiki-sec { position: relative; }
+.wiki-sec > .expand-slot:not(:has(form)) { position: absolute; top: 0; right: 0; }
+.expand-sec-btn { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 6px; border: 1px solid transparent; background: transparent; color: var(--dim); font: 400 11.5px var(--sans); cursor: pointer; transition: color .15s ease, background .15s ease, border-color .15s ease; }
+.expand-sec-btn .expand-label { max-width: 0; overflow: hidden; white-space: nowrap; opacity: 0; transition: max-width .18s ease, opacity .15s ease; }
+.expand-sec-btn:hover, .expand-sec-btn:focus-visible { color: var(--text); background: var(--hover); border-color: var(--line); }
+.expand-sec-btn:hover .expand-label, .expand-sec-btn:focus-visible .expand-label { max-width: 150px; opacity: 1; }
+.out-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.card.out-tile { gap: 8px; }
+.card.out-tile.compact { gap: 6px; padding: 12px 14px; }
+.cite.num { padding: 0 3px; border: none; background: none; color: var(--blue); font: 600 11px/1 var(--sans); vertical-align: super; }
+.cite.num:hover { background: var(--hover); }
+.out-tile .out-thumb { width: 100%; height: 150px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
+.tag.kind { text-transform: uppercase; letter-spacing: .04em; }
+/* A control no daemon method serves (specs/151 §9.3): disabled, with its words beside it. */
+.not-live-ctl { display: inline-flex; align-items: center; gap: 6px; }
+.not-live-ctl .btn:disabled { opacity: .5; cursor: not-allowed; }
+.tag.not-live { border-style: dashed; color: var(--muted); }
+.not-wired { font-size: 13px; color: var(--muted); }
+@media (max-width: 980px) { .wiki-grid, .front-grid, .out-grid { grid-template-columns: minmax(0, 1fr); } .wiki-infobox { position: static; } }
 .cite-panel { max-width: 400px; flex-basis: 320px; align-self: flex-start; position: sticky; top: 0; max-height: 100vh; overflow-y: auto; }
 .cite-panel section { padding-top: 14px; border-top: 1px solid var(--line); }
 .ask { display: inline-flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -456,6 +509,7 @@ details.card > summary { cursor: pointer; }
 
 @media print {
   .titlebar, .menu, .aside, .no-print, .passage-notes, .fixture-banner { display: none !important; }
+  .wiki-grid { display: block; }
   html, body, #root, .app { height: auto; }
   .main { overflow: visible; }
   body { background: #fff; color: #000; }

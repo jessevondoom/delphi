@@ -9,7 +9,7 @@ export type AvatarRole = {
   /** Per activity: the three cells between the brackets, and which of them is the mouth (the rest are eyes). */
   badge: Record<string, { cells: string; mouth: number | null }>;
   blink_steps?: string[];
-  /** The mascot: its crown (seven cells, `▄` where there is a point), the crown's colour, and per activity its seven-cell face row. */
+  /** The console's mascot (crown, its colour, a seven-cell face row per activity): sent for `ui/` until spec 146 R1; the app is badge-only and draws none. */
   crown?: string;
   crown_rgb?: string;
   mascot?: Record<string, string>;
