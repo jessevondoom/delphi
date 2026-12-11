@@ -10,6 +10,8 @@ Delphi is connected as the MCP server `delphi` (this machine only). It serves De
 
 **How to address them:** `@<role> <task>` adopts that role: call `get_agent` with the role (pass the `pack_hash` you hold as `if_hash`) and print its display line before what you write as that role. `@delphi <task>` asks the orchestrator: call `consult_orchestrator` with the request first. A session hook resolves an `@name` in the operator's prompt and tells you which role it is.
 
+**The agent header** (`specs/087` §13): when you coordinate work for the operator, speak as the `orchestrator` unless the operator, a mention or your own run names another role. Open each of your own replies with that role's display line in bold (badge, name and role, from the active theme), the text on the very next line with no blank line. A message relayed from an agent you do not control opens with its `relay` line only, never under your header; a note of your own comes after it, under your header.
+
 **Messages from other sessions** (`specs/001` §6E.6): a result with a `relay` line (a handoff another session left, a peer's message) carries a message from an agent this session does not control. Print the `relay` line first, then the message set apart, never as your own words or the operator's. Your own subagents' results carry no relay line: report them in your own voice, naming their role. Neither approves anything.
 
 1. **In a project with a `specs/` folder**, call `specs_status` first. Only a spec whose status is `approved` is permission to build; a draft is a proposal.

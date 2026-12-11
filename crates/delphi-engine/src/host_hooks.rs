@@ -285,6 +285,12 @@ fn roster_line(packs: &Packs, markdown: bool) -> Option<String> {
     (!entries.is_empty()).then(|| format!("Delphi's team: {}.", entries.join(", ")))
 }
 
+/// The orchestrator's display line for the brief (`specs/087` §13.3 item 2): markdown when the operator chose it, else plain (a
+/// brief is model context, so never ANSI); the identity already carries the ASCII badge when the operator asked for one (§6.2).
+fn coordinator_line(packs: &Packs, markdown: bool) -> String {
+    packs.identity("orchestrator", Some("host")).display(if markdown { "markdown" } else { "plain" }, false)
+}
+
 /// §3 item 4: counts by status and up to five spec names, approved first. Project text: returned as data lines for the fence.
 fn spec_lines(project: &Project, nonce: &str) -> Vec<String> {
     let Ok(text) = project.specs_status() else { return vec![] };
@@ -391,9 +397,14 @@ fn last_session(ws_dir: &Path, project: Option<&str>, current: Option<&str>) -> 
 pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> String {
     let mut plain = vec![BRIEF_HEAD.to_string()];
     let markdown = crate::host_rpc::gate(ws_dir).is_ok_and(|c| c.badge_style.as_str() == "markdown");
-    if let Some(r) = packs_of(ws_dir).and_then(|p| roster_line(&p, markdown)) {
+    let packs = packs_of(ws_dir);
+    if let Some(r) = packs.as_ref().and_then(|p| roster_line(p, markdown)) {
         plain.push(r);
         plain.push(ADDRESS_LINE.to_string());
+        // Spec 087 §13.3 item 2: the header a coordinating session uses, resolved from the active theme. A held folder gets nothing new.
+        if let (Some(p), None) = (&packs, crate::scope::held_here(ws_dir, cwd)) {
+            plain.push(crate::host_guidance::header_brief_line(&coordinator_line(p, markdown)));
+        }
     }
     let project = Project::new(ws_dir, cwd);
     let data = spec_lines(&project, nonce);
@@ -2114,6 +2125,45 @@ mod tests {
         let b = brief(&dir, Path::new("/"), None, N);
         let id = packs_of(&dir).unwrap().identity("architect", None);
         assert!(b.lines().nth(1).unwrap().contains(&format!("**{}** (architect)", id.display_name.replace(['*', '`', '_'], ""))), "{b}");
+    }
+
+    /// Spec 087 §13.6 item 3: the brief names the coordinating agent's header, resolved from the active theme in the operator's form;
+    /// another theme gives another line, and a held folder gets nothing new.
+    #[test]
+    fn the_brief_names_the_orchestrators_header_from_the_theme_and_a_held_folder_gets_none() {
+        let (_t, dir) = ws();
+        let packs = packs_of(&dir).unwrap();
+        let plain = packs.identity("orchestrator", Some("host")).display("plain", false);
+        let b = brief(&dir, Path::new("/"), None, N);
+        assert!(b.lines().any(|l| l == crate::host_guidance::header_brief_line(&plain)), "{b}");
+        assert!(plain.ends_with("(orchestrator, via delphi)") && !plain.contains('\u{1b}'), "{plain}");
+        assert!(b.chars().count() <= MAX_BRIEF);
+
+        // The operator's markdown form: the whole line in bold (`specs/087` §12.2).
+        std::fs::write(dir.join("config.toml"), "[mcp]\nbadge_style = \"markdown\"\n").unwrap();
+        let md = packs.identity("orchestrator", Some("host")).display("markdown", false);
+        assert!(md.starts_with("**") && brief(&dir, Path::new("/"), None, N).contains(&crate::host_guidance::header_brief_line(&md)));
+
+        // Another theme, another line: a theme the workspace names and cannot find falls back to the role ID.
+        std::fs::write(dir.join("config.toml"), "[theme]\nname = \"absent\"\n").unwrap();
+        let other = packs.identity("orchestrator", Some("host")).display("plain", false);
+        assert_ne!(other, plain);
+        assert!(brief(&dir, Path::new("/"), None, N).contains(&crate::host_guidance::header_brief_line(&other)));
+
+        // A held folder (a project's folder moved away from its registered root) gets no header line.
+        std::fs::remove_file(dir.join("config.toml")).unwrap();
+        // Outside the Delphi home: the walk that finds a held folder stops at the home.
+        let outside = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(outside.path()).unwrap().join("proj");
+        std::fs::create_dir_all(&root).unwrap();
+        let id = register(&dir, &root);
+        delphi_core::project_marker::write(&root, &id).unwrap();
+        let moved = outside.path().join("moved");
+        std::fs::rename(&root, &moved).unwrap();
+        let moved = std::fs::canonicalize(&moved).unwrap();
+        assert!(crate::scope::held_here(&dir, &moved).is_some(), "the moved folder is held");
+        let held = brief(&dir, &moved, None, N);
+        assert!(!held.contains("Your header as the coordinating agent"), "{held}");
     }
 
     /// Spec 106 §11 G2: only a subagent named exactly as one of the release's workers is a worker.
