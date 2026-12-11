@@ -908,3 +908,73 @@ fn spec_146_ac_17_a_held_entry_is_ratified_by_its_number_and_is_noted_not_valida
     assert!(kept.contains("The held page's body."), "{kept}");
     let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
 }
+
+/// Spec 146-A2, row 7 of §5.1 (kept at a terminal): `/build` starts a build through `build.start` and says that the operator is
+/// asked before anything is merged; `/build --optimistic` says the merge waits for the review of each recorded decision.
+#[test]
+fn spec_146_a2_chat_build_starts_a_build_and_optimistic_says_the_merge_waits_for_review() {
+    let e = setup(vec![reply_text("Nothing to change.")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    c.keys("/build\r");
+    c.wait_for("/build needs a request");
+    c.keys("/build add a comment to src/lib.rs\r");
+    c.wait_for(" build started; you will be asked before anything is merged)");
+    c.keys("/build --optimistic add a second comment to src/lib.rs\r");
+    c.wait_for(" build started; it decides its worktree edits itself and records each; the merge waits for your review of every one (/decisions))");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert_lines_only(&c.out());
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
+
+/// Spec 146-A2, row 11 of §5.1 (kept at a terminal): `/quarantine <role>` stops the daemon dispatching to that role (a prompt to
+/// it and a build, when the builder is the role, are refused with the daemon's words) until `/unquarantine <role>`.
+#[test]
+fn spec_146_a2_chat_quarantine_refuses_the_role_until_unquarantine() {
+    let e = setup(vec![reply_text("Scout here.")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    c.keys("/quarantine scout\r");
+    c.wait_for("Agent 'scout' quarantined.");
+    c.keys("@scout say hello\r");
+    c.wait_for("Agent 'scout' is quarantined.");
+    c.keys("/quarantine builder\r");
+    c.wait_for("Agent 'builder' quarantined.");
+    c.keys("/build add a comment to src/lib.rs\r");
+    c.wait_for("Agent 'builder' is quarantined.");
+    assert!(!c.out().contains("build started"), "a quarantined builder starts no build:\n{}", c.out());
+    c.keys("/unquarantine scout\r");
+    c.wait_for("Agent 'scout' unquarantined.");
+    c.keys("@scout say hello\r");
+    c.wait_for("Scout here.");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert_lines_only(&c.out());
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
+
+/// Spec 146 T1, rows 20 and 24 of §5.1 (kept at a terminal): at a terminal, `/permissions <mode>` changes the approval mode and
+/// `/budget <usd>` the mission's ceiling, and each reads back.
+#[test]
+fn spec_146_t1_permissions_and_budget_change_at_a_terminal_and_read_back() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.wait_for("/help for commands");
+    c.keys("/permissions\r");
+    c.wait_for("mode: default · ");
+    c.keys("/permissions accept-edits\r");
+    c.wait_for("mode is now accept-edits");
+    c.keys("/permissions\r");
+    c.wait_for("mode: accept-edits · ");
+    c.keys("/permissions default\r");
+    c.wait_for("mode is now default");
+    c.keys("/budget 9\r");
+    c.wait_for("ceiling is now $9.00");
+    c.keys("/budget\r");
+    c.wait_for("ceiling $9.00 · spent");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert_lines_only(&c.out());
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
