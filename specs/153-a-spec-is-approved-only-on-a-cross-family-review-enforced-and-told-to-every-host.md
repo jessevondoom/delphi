@@ -3,8 +3,9 @@ id: spec-153
 title: "153: A spec is approved only on a cross-family review, enforced in code and told to every host"
 author: architect
 timestamp: "2026-12-11T10:00:00Z"
-status: draft
-reviewed_by: []
+status: approved
+approved_by: "operator (2026-12-11)"   # "138a-A1 is approved as is 153"; OD-7 as recommended
+reviewed_by: []   # four cross-family reads by gemini-4-argon/gemini-4-carbon-medium via ask_family (strategist seat asked red-team questions; the fourth, of this text, accepts) and a host strategist read, recorded in the Review sections; no committed review record exists yet (slice R1 builds it), so none is cited
 source_type: internal_generated
 confidence: medium
 source_mission: 2026-10-23-foundational-design
@@ -214,11 +215,13 @@ Unit tests of `verify` per AC-1 to AC-5, AC-8 and AC-9 with fixture records (spe
 | OD-4 | `spec-review` a failure at once, or a warning for one release like `specs/124` OD-4? | A failure at once: the operator said "hard", and only approvals above 153 are judged. |
 | OD-5 | Which Council counts as "full": the §3.3 thresholds (3 seats, 2 answering, 2 families)? | Yes as written. |
 | OD-6 | Must the `red-team` reader differ from the author's family only, or also from the asking session's? | Both (§2), since `author_family` is self-declared. |
-| OD-7 | Is the strategist scope read (any family) required alongside the cross-family red-team read, as `GOVERNANCE.md` §1.3 asks (§3.5)? | Yes; a strategist failure is rerun, not escalated. "At a minimum" adds to §1.3, it does not drop the strategist; one `request_review` runs both seats. **Open.** |
+| OD-7 | Is the strategist scope read (any family) required alongside the cross-family red-team read, as `GOVERNANCE.md` §1.3 asks (§3.5)? | Yes; a strategist failure is rerun, not escalated. "At a minimum" adds to §1.3, it does not drop the strategist; one `request_review` runs both seats. |
 
 **OD-1 to OD-6 answered by the operator, 2026-12-11** (verbatim: "Accept all six (Recommended)"): as recommended.
 
-OD-7 was raised by the review of 2026-12-11 and is not answered. The spec stays a draft until it has its own review under §3 and the operator approves it.
+**OD-7 answered by the operator, 2026-12-11** (verbatim: "138a-A1 is approved as is 153"): as recommended.
+
+Approved by the operator on 2026-12-11 (verbatim: "138a-A1 is approved as is 153") under §10: a cross-family red-team read of this text (the fourth read below, `accept`) and a strategist scope read, applied by hand until R1 records them.
 
 ## Review of 2026-12-11, first read
 
@@ -265,3 +268,9 @@ A strategist scope read in the host (same family as the author, so `homogeneous`
 - O4: applied (§3.5, §4, OD-7, AC-12): `strategist-unanswered` reruns the strategist seat, never a Panel.
 - O5: applied (§1.2, §3.6): the amendment ledger, git baseline, merge amendment detection and external specs move to specs/153-A1; M1 keeps its refusal.
 - O6: applied (§7 item 4): cost forecast dated, with a tripwire.
+
+## Review of 2026-12-11, fourth read
+
+A fourth read by gemini-4-argon (strategist seat asked red-team questions) of this text returned `accept`, with no P0 or P1.
+
+- F1: forwarded (§3.1 item 2, V0): the parser matches the OD answer line on one line with a bounded quote of at most 200 characters and no inner double quote.
