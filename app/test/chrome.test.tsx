@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { FOOTER_ITEM, NAV_GROUPS } from '../src/components/Chrome.tsx';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { App } from '../src/App.tsx';
+import { FOOTER_ITEM, NAV_GROUPS, NavButton } from '../src/components/Chrome.tsx';
+import { Crumbs, Narrow, PageHead } from '../src/components/Page.tsx';
+
+const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
+/** The declarations of the first rule whose selector is exactly `sel`. */
+const rule = (sel: string): string => {
+  const at = css.indexOf(`\n${sel} {`);
+  assert.ok(at >= 0, `no rule ${sel}`);
+  return css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at));
+};
 
 test('specs/151 AC-1: Option B sidebar defines the 4 groups and Settings footer', () => {
   assert.deepEqual(
@@ -13,13 +24,96 @@ test('specs/151 AC-1: Option B sidebar defines the 4 groups and Settings footer'
       { id: 'team', title: 'TEAM', labels: ['Agents & Skills'] },
     ],
   );
-  assert.deepEqual(FOOTER_ITEM, { key: 'settings', label: 'Settings' });
+  // Each item now carries the prototype's icon; the key and label are unchanged.
+  assert.deepEqual({ key: FOOTER_ITEM.key, label: FOOTER_ITEM.label }, { key: 'settings', label: 'Settings' });
+});
+
+test('specs/151 AC-1: every sidebar item draws a 15px stroke icon, muted until current, and no per-Council list', () => {
+  for (const it of [...NAV_GROUPS.flatMap((g) => g.items), FOOTER_ITEM]) {
+    const html = renderToStaticMarkup(<NavButton item={it} current={false} onOpen={() => {}} />);
+    assert.match(html, /<svg class="nav-icon" viewBox="0 0 16 16"[^>]*aria-hidden="true">/, it.label);
+  }
+  const on = renderToStaticMarkup(<NavButton item={FOOTER_ITEM} current count={3} onOpen={() => {}} />);
+  assert.match(on, /aria-current="page"/);
+  assert.match(on, /class="menu-badge">3</);
+  assert.match(rule('.menu'), /width: 204px; flex: 0 0 204px/);
+  assert.match(rule('.menu-item'), /height: 32px/);
+  assert.match(rule('.menu-item'), /color: var\(--muted\)/);
+  assert.ok(!/font-weight/.test(rule(".menu-item[aria-current='page']")), 'the current item is not bold');
+  assert.match(rule('.menu-badge, .badge'), /background: var\(--badge-bg\)/);
+  assert.ok(!/flex-wrap: wrap/.test(rule('.body')), 'the page never wraps under the sidebar');
+  const app = renderToStaticMarkup(<App />);
+  assert.ok(!app.includes('menu-rows') && !app.includes('menu-head'), 'the sidebar holds the 4 groups and Settings only (§2.1 item 2)');
+});
+
+test('specs/151 AC-1: the sidebar closes to width 0 and slides only when motion is allowed', () => {
+  assert.match(rule('.menu.collapsed'), /width: 0/);
+  assert.match(rule('.menu'), /transition: width 150ms/);
+  // Every source stillMotion reads stills it: the root's `still` class stops every transition and animation, the media query too.
+  assert.match(rule('.app.still, .app.still *, .app.still *::before, .app.still *::after'), /animation: none !important; transition: none !important/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.menu \{ transition: none !important; \} \}/);
+  const src = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  assert.match(src, /<div className=\{still\.current \? 'app still' : 'app'\}>/, 'the root takes its motion from stillMotion');
+  assert.match(src, /watchMotion\(/, 'a change of the system setting draws the window again');
+  // Server-drawn with no bridge and no media, motion is allowed: the root carries no still class.
+  const html = renderToStaticMarkup(<App />);
+  assert.match(html, /^<div class="app">/, 'motion allowed: no still class');
+});
+
+test('specs/151 AC-1: one fixed 52px title bar with the panel toggle, the switcher and the connection words always shown', () => {
+  assert.match(rule('.titlebar'), /height: 52px; flex: 0 0 52px/);
+  assert.ok(!/flex-wrap/.test(rule('.titlebar')));
+  assert.match(rule('.icon-btn'), /width: 28px; height: 28px/);
+  assert.match(rule('.mark span'), /width: 11px; height: 11px; border-radius: 3.5px/);
+  assert.match(rule('.wordmark'), /var\(--sans\)/);
+  assert.match(rule('.where-btn'), /width: 204px; height: 32px/);
+  assert.match(rule('.live-dot'), /width: 9px; height: 9px/);
+  const html = renderToStaticMarkup(<App />);
+  const bar = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+  // Spec 138a AC-5 over the prototype: no drag region, since the capability grants no window command; the system title bar stays.
+  assert.ok(!bar.includes('data-tauri-drag-region'));
+  assert.match(bar, /<rect x="1.75" y="2.5" width="12.5" height="11" rx="2"/, 'the panel icon, not a hamburger');
+  // Spec 120 §6 item 2 over the prototype: the connection words are text in the bar, not a tooltip only.
+  assert.match(bar, /class="conn" role="status" aria-label="[^"]+"><span class="live-dot [a-z]+" aria-hidden="true"><\/span><span class="conn-text">[^<]+</);
+  const cap = JSON.parse(readFileSync(new URL('../src-tauri/capabilities/default.json', import.meta.url), 'utf8'));
+  assert.deepEqual(cap.permissions, ['core:event:default']);
+});
+
+test('specs/151 AC-1: the page head, narrow column and breadcrumbs follow the prototype', () => {
+  const head = renderToStaticMarkup(<PageHead title="Chat" sub="mission m" right={<button type="button">x</button>} />);
+  assert.equal(head, '<div class="view-head"><div class="view-head-text"><h1 class="view-title">Chat</h1><div class="view-sub">mission m</div></div><div class="view-head-right"><button type="button">x</button></div></div>');
+  assert.match(rule('.view-title'), /font-size: 16px; font-weight: 600/);
+  assert.match(rule('.view-sub'), /12.5px\/1.4 var\(--sans\)/);
+  assert.match(rule('.view-head'), /border-bottom: 1px solid var\(--line\)/);
+  assert.match(renderToStaticMarkup(<Narrow width={920}>x</Narrow>), /max-width:920px/);
+  const crumbs = renderToStaticMarkup(<Crumbs trail={[{ label: 'Councils', go: () => {} }, { label: '#1' }]} />);
+  assert.match(crumbs, /<button type="button" class="crumb-btn">Councils<\/button><span class="crumb-sep" aria-hidden="true">›<\/span><button type="button" class="crumb-btn current" aria-current="page">#1<\/button>/);
+  // All 10 screens title themselves through PageHead.
+  for (const f of ['Activity', 'Work', 'Council', 'Encyclopedia', 'Missions', 'Output', 'History', 'Handoff', 'Team', 'Settings']) {
+    const src = readFileSync(new URL(`../src/screens/${f}.tsx`, import.meta.url), 'utf8');
+    assert.match(src, /<PageHead title=/, f);
+  }
 });
 
 test('specs/151 AC-2: theme.css defines recessed input tokens for dark and light modes', () => {
-  const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
   for (const token of ['--field-bg:', '--field-border:', '--field-shadow:', '--focus-ring:']) {
     assert.ok(css.includes(token), `missing ${token} in theme.css`);
   }
   assert.ok(css.includes('.search-input'), 'missing .search-input rule');
+});
+
+test('specs/151 AC-2: the prototype tokens, outlined pills and buttons, tinted tags', () => {
+  for (const [dark, light] of [['--hover: #1f1c19', '--hover: #e7e3dc'], ['--dim: #7a736b', '--dim: #787169'], ['--badge-bg: #2a2622', '--badge-bg: #e4dfd7'], ['--red: #ef4444', '--red: #dc2626'], ['--amber: #f59e0b', '--amber: #b45309'], ['--blue: #38bdf8', '--blue: #0369a1']]) {
+    assert.ok(css.includes(dark), dark);
+    assert.equal(css.split(light).length - 1, 2, `${light} in both light blocks`);
+  }
+  assert.match(css, /--sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter/);
+  assert.match(rule('.pill'), /border-radius: 7px; border: 1px solid var\(--line\); background: transparent/);
+  assert.match(rule(".pill[aria-pressed='true'], .pill[aria-selected='true']"), /background: var\(--panel\).*border-color: var\(--muted\)/);
+  assert.match(rule('.btn'), /border-radius: 7px.*font: 500 12.5px/);
+  assert.match(rule('.btn::before, .pill::before'), /inset: -8px -2px/, 'the hit area stays at least 44px tall');
+  for (const v of ['.btn.primary', '.btn.danger', '.btn.good', '.tag.amber', '.tag.blue']) rule(v);
+  assert.match(rule('.tag.red, .chip.warn'), /color: var\(--red\)/);
+  assert.match(rule('.sub'), /var\(--sans\)/);
+  assert.match(rule('.time'), /var\(--sans\)/);
 });

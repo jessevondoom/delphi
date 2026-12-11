@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react';
+import { PageHead } from '../components/Page.tsx';
 import { Agent, Plate } from '../Badge.tsx';
 import { Rich } from '../Rich.tsx';
 import { useSteadyRows, waitingWords } from '../rows.ts';
@@ -54,7 +55,7 @@ export function Activity({ bridge, info, state, events, light, openCard }: Props
   // Spec 138b AC-18: the cards waiting on the operator never move under the pointer or within 1 s of a click; new ones wait behind
   // "N new: show", and one answered meanwhile stays, marked, until the list is let go.
   const steady = useSteadyRows(state ? waiting(state) : [], (w) => w.id);
-  if (!state) return <main className="main"><h1 className="title">Chat</h1><div className="empty">Waiting for the daemon's state.</div></main>;
+  if (!state) return <main className="main"><PageHead title="Chat" /><div className="empty">Waiting for the daemon's state.</div></main>;
   const kinds = FILTERS.find((f) => f.key === filter)?.kinds ?? null;
   const known = spec(info).roles;
   const entries = stream(events, state, 200, (r) => r in known).filter((e) => !kinds || kinds.includes(e.kind));
@@ -66,15 +67,11 @@ export function Activity({ bridge, info, state, events, light, openCard }: Props
   return (
     <>
       <main className="main">
-        <div className="head-row">
-          <div className="stack" style={{ gap: 6 }}>
-            <h1 className="title">Chat</h1>
-            <div className="sub">{state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} · {agents.length} {agents.length === 1 ? 'agent' : 'agents'}</div>
-          </div>
+        <PageHead title="Chat" sub={`${state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} · ${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}`} right={(
           <div className="pills" role="group" aria-label="Show">
             {FILTERS.map((f) => <button key={f.key} type="button" className="pill" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.label}</button>)}
           </div>
-        </div>
+        )} />
         <div className="chat-stream">
           {entries.length === 0 && <div className="empty">Nothing to show yet. Messages appear here as agents work.</div>}
           {entries.map((e) => {

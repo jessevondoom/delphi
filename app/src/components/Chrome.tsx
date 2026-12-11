@@ -1,7 +1,14 @@
+import type { ReactNode } from 'react';
 import type { Screen } from '../prefs.ts';
 
-export type NavItem = { key: Screen; label: string };
+export type NavItem = { key: Screen; label: string; icon: ReactNode };
 export type NavGroup = { id: string; title: string; items: NavItem[] };
+
+/** A sidebar item's 15px stroke icon, its paths copied from the prototype's nav (specs/151 §1). */
+const Icon = ({ children }: { children: ReactNode }) => (
+  <svg className="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">{children}</svg>
+);
+const round = { strokeLinecap: 'round', strokeLinejoin: 'round' } as const;
 
 /** Option B 4-group sidebar navigation (specs/151 §2.1). */
 export const NAV_GROUPS: NavGroup[] = [
@@ -9,35 +16,59 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'now',
     title: 'NOW',
     items: [
-      { key: 'activity', label: 'Chat' },
-      { key: 'work', label: 'Decisions' },
-      { key: 'council', label: 'Councils' },
+      { key: 'activity', label: 'Chat', icon: <Icon><path d="M2.5 3.5h11v7.5h-6l-3 2.2v-2.2h-2z" strokeLinejoin="round" /></Icon> },
+      { key: 'work', label: 'Decisions', icon: <Icon><circle cx="8" cy="8" r="5.5" /><path d="M5.6 8.1l1.7 1.7 3.3-3.5" {...round} /></Icon> },
+      { key: 'council', label: 'Councils', icon: <Icon><circle cx="5.5" cy="5.5" r="2" /><circle cx="10.8" cy="6.2" r="1.7" /><path d="M2.3 12.5c.4-2 1.8-3 3.2-3s2.8 1 3.2 3M9.2 12.5c.3-1.4 1.3-2.2 2.4-2.2s2 .8 2.2 2.2" strokeLinecap="round" /></Icon> },
     ],
   },
   {
     id: 'knowledge',
     title: 'KNOWLEDGE',
     items: [
-      { key: 'encyclopedia', label: 'Research' },
-      { key: 'missions', label: 'Missions' },
-      { key: 'output', label: 'Work Output' },
+      { key: 'encyclopedia', label: 'Research', icon: <Icon><path d="M3.5 2.5h6l3 3v8h-9z" strokeLinejoin="round" /><path d="M9.5 2.5v3h3" /></Icon> },
+      { key: 'missions', label: 'Missions', icon: <Icon><circle cx="8" cy="8" r="5.5" /><circle cx="8" cy="8" r="2.2" /></Icon> },
+      { key: 'output', label: 'Work Output', icon: <Icon><rect x="2.5" y="3" width="11" height="2.6" rx="0.6" /><path d="M3.5 5.6v7.4h9V5.6M6.5 8.5h3" strokeLinecap="round" /></Icon> },
     ],
   },
   {
     id: 'archive',
     title: 'ARCHIVE',
     items: [
-      { key: 'history', label: 'History' },
-      { key: 'handoffs', label: 'Handoffs' },
+      { key: 'history', label: 'History', icon: <Icon><path d="M3 8a5 5 0 1 0 1.4-3.5M3 2.8v2.4h2.4" {...round} /><path d="M8 5.2v3l2 1.2" strokeLinecap="round" /></Icon> },
+      { key: 'handoffs', label: 'Handoffs', icon: <Icon><path d="M3 5.5h9.5m0 0l-2.2-2.2M12.5 5.5l-2.2 2.2M13 10.5H3.5m0 0l2.2-2.2M3.5 10.5l2.2 2.2" {...round} /></Icon> },
     ],
   },
   {
     id: 'team',
     title: 'TEAM',
     items: [
-      { key: 'agents', label: 'Agents & Skills' },
+      { key: 'agents', label: 'Agents & Skills', icon: <Icon><circle cx="6.2" cy="5.5" r="2.2" /><path d="M2.5 13c.5-2.2 2-3.3 3.7-3.3s3.2 1.1 3.7 3.3M11.5 6.5v3M10 8h3" strokeLinecap="round" /></Icon> },
     ],
   },
 ];
 
-export const FOOTER_ITEM: NavItem = { key: 'settings', label: 'Settings' };
+export const FOOTER_ITEM: NavItem = {
+  key: 'settings',
+  label: 'Settings',
+  icon: <Icon><circle cx="8" cy="8" r="2.2" /><path d="M8 2.2v1.3M8 12.5v1.3M2.2 8h1.3M12.5 8h1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M12.1 3.9l-.9.9M4.8 11.2l-.9.9" strokeLinecap="round" /></Icon>,
+};
+
+/** The titlebar's sidebar toggle: the prototype's "panel" icon. */
+export const PanelIcon = () => (
+  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35"><rect x="1.75" y="2.5" width="12.5" height="11" rx="2" /><line x1="6" y1="2.5" x2="6" y2="13.5" /></svg>
+);
+
+/** The switcher's chevron. */
+export const Chevron = () => (
+  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 4.5L6 7.5L9 4.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
+
+/** One sidebar item: icon and label on the left, an optional count on the right. */
+export function NavButton({ item, current, count, onOpen }: { item: NavItem; current: boolean; count?: number; onOpen: () => void }) {
+  return (
+    <button type="button" className="menu-item" aria-current={current ? 'page' : undefined} onClick={onOpen}>
+      <span className="nav-left">{item.icon}<span>{item.label}</span></span>
+      {count !== undefined && <span className="menu-badge">{count}</span>}
+    </button>
+  );
+}

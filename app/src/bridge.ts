@@ -185,7 +185,7 @@ type Fixture = { info?: Info; state: OState; events: Envelope[] };
 
 /** The fixture's knowledge base: the same reads, answered from a small file in the daemon's shapes. */
 async function fixtureKb(target: string): Promise<KbReply> {
-  const kb = (await import('./fixture/kb.json', { with: { type: 'json' } })).default as unknown as { search: unknown; documents: unknown; kinds: unknown; collections: unknown; eval_history: unknown; docs: Record<string, unknown> };
+  const kb = (await import('./fixture/kb.json')).default as unknown as { search: unknown; documents: unknown; kinds: unknown; collections: unknown; eval_history: unknown; docs: Record<string, unknown> };
   const [path, query = ''] = target.split('?');
   if (path === '/v1/search') return { status: 200, body: kb.search };
   if (path === '/v1/documents') return { status: 200, body: kb.documents };
@@ -204,12 +204,12 @@ async function fixtureData(): Promise<Fixture> {
     const got = await fetch(named);
     if (got.ok) return (await got.json()) as Fixture;
   }
-  return (await import('./fixture/sim.json', { with: { type: 'json' } })).default as unknown as Fixture;
+  return (await import('./fixture/sim.json')).default as unknown as Fixture;
 }
 
 /** The fixture's encyclopedia: the eleven reads, answered from a small file in the daemon's shapes (`fixture/ency.json`). */
 async function fixtureEncy(read: EncyRead, arg: Record<string, unknown> = {}): Promise<unknown> {
-  const all = (await import('./fixture/ency.json', { with: { type: 'json' } })).default as unknown as Record<string, unknown>;
+  const all = (await import('./fixture/ency.json')).default as unknown as Record<string, unknown>;
   const one = (key: unknown, what: string): unknown => {
     const found = (all[read] as Record<string, unknown> | undefined)?.[String(key)];
     if (found === undefined) throw new Error(`the daemon refused (-32000): no ${what} \`${String(key)}\``);
@@ -278,8 +278,22 @@ function fixtureMode(): 'none' | 'one' | 'several' {
   return typeof location !== 'undefined' ? 'several' : 'one';
 }
 
+/**
+ * `?state=zero|offline|readonly|many|long` (a browser only) draws the sample in one of the states the visual check compares (spec 151):
+ * no card waiting, no daemon, connected read-only, 50 cards, or a card with a 120-character summary. Absent, the sample as it is.
+ */
+function fixtureVariant(sim: Fixture): 'offline' | 'readonly' | null {
+  const named = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('state') : null;
+  const first = Object.values(sim.state.approvals ?? {})[0];
+  if (named === 'zero') sim.state = { ...sim.state, approvals: {} };
+  if (named === 'many' && first) sim.state = { ...sim.state, approvals: Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`ap_${i + 1}`, { ...first, summary: `${first.summary} (${i + 1})` }])) };
+  if (named === 'long' && first) sim.state = { ...sim.state, approvals: { ap_1: { ...first, summary: `run cargo test --workspace --locked and then ${'check every crate again '.repeat(4)}`.slice(0, 120) } } };
+  return named === 'offline' || named === 'readonly' ? named : null;
+}
+
 export async function fixtureBridge(): Promise<Bridge> {
   const sim = await fixtureData();
+  const variant = fixtureVariant(sim);
   const mode = fixtureMode();
   const all = fixtureDaemons();
   const listed = mode === 'none' ? [] : mode === 'one' ? [all[0]!] : all;
@@ -376,7 +390,7 @@ export async function fixtureBridge(): Promise<Bridge> {
       // A browser has no bridge to say the window came to the front: its own focus event does.
       const focus = () => l.focus?.();
       globalThis.addEventListener?.('focus', focus);
-      l.conn(held ? { connected: false, detail: 'Choose a daemon to show' } : mode === 'none' ? { connected: false, detail: 'No daemon is running' } : { connected: true, detail: 'sample data, no daemon' });
+      l.conn(held ? { connected: false, detail: 'Choose a daemon to show' } : mode === 'none' || variant === 'offline' ? { connected: false, detail: 'No daemon is running' } : { connected: true, detail: variant === 'readonly' ? 'sample data, no daemon, read-only' : 'sample data, no daemon' });
       return () => { listeners.delete(l); globalThis.removeEventListener?.('focus', focus); };
     },
   };
