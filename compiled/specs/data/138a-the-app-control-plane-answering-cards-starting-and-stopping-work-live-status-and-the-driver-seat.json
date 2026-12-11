@@ -133,12 +133,78 @@
       "line": 335,
       "number": "11",
       "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 360,
+      "number": "12",
+      "title": "Amendment 138a-A1: the window may start a drag of itself (2026-12-11)"
+    },
+    {
+      "level": 3,
+      "line": 364,
+      "number": "12.1",
+      "title": "Why"
+    },
+    {
+      "level": 3,
+      "line": 368,
+      "number": "12.2",
+      "title": "The grant and its effect"
+    },
+    {
+      "level": 3,
+      "line": 377,
+      "number": "12.3",
+      "title": "Markup from text not typed by the operator"
+    },
+    {
+      "level": 3,
+      "line": 385,
+      "number": "12.4",
+      "title": "AC-5, reworded (the capability clause only)"
+    },
+    {
+      "level": 3,
+      "line": 389,
+      "number": "12.5",
+      "title": "Tests"
+    },
+    {
+      "level": 3,
+      "line": 398,
+      "number": "12.6",
+      "title": "Slice"
+    },
+    {
+      "level": 3,
+      "line": 406,
+      "number": "12.7",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 416,
+      "number": "12.8",
+      "title": "Gate path"
+    },
+    {
+      "level": 3,
+      "line": 420,
+      "number": "12.9",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 427,
+      "number": "12.10",
+      "title": "Review of 2026-12-11"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138a-the-app-control-plane-answering-cards-starting-and-stopping-work-live-status-and-the-driver-seat.md",
-    "sha256": "e54f0072711e9c091ff3e714e765f0fe41f98ed68a6718905fb3592221bfa207"
+    "sha256": "b3a658b2dbdebb49aa51b3130fbddb6b045fa6f6a6a9e97186531d9e1b667ad9"
   },
   "source_status_at_hash": {
     "line": {
@@ -151,7 +217,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "e54f0072711e9c091ff3e714e765f0fe41f98ed68a6718905fb3592221bfa207",
+    "sha256": "b3a658b2dbdebb49aa51b3130fbddb6b045fa6f6a6a9e97186531d9e1b667ad9",
     "word": "approved"
   },
   "spec": {
@@ -166,10 +232,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4062,
+      "end": 4155,
       "end_line": 30,
       "line": 30,
-      "start": 3843
+      "start": 3936
     },
     "text": "The operator's goal (2026-11-21): the desktop app becomes Delphi's primary human interface. It answers approval cards, Red ones included; it starts and stops work; it shows what agents are doing. Never a signed Mac app."
   }
