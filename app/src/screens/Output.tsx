@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
 import { NotLive } from '../components/NotLive.tsx';
 import { Agent, knownRole } from '../Badge.tsx';
@@ -7,7 +7,7 @@ import { KindIcon } from '../KindIcon.tsx';
 import { fillOf } from '../avatar.ts';
 import type { Bridge } from '../bridge.ts';
 import { dayOf, listTarget, type DocRow } from '../kb.ts';
-import { GROUP_LABEL, canOpen, fileKind, groupCounts, iconOf, items, tileAction, type Group, type Item } from '../output.ts';
+import { GROUP_LABEL, ago, canOpen, fileKind, groupCounts, iconOf, items, tileAction, type Group, type Item } from '../output.ts';
 import type { Info, OState } from '../types.ts';
 import { clock } from '../view.ts';
 
@@ -39,6 +39,8 @@ export function Output({ bridge, info, state, light }: Props) {
   }, [bridge]);
 
   const all = useMemo(() => items(rows ?? [], state), [rows, state]);
+  // Relative times count to when the list was read, never to a clock of the screen's own.
+  const now = useMemo(() => Date.now(), [rows]);
   const groups = groupCounts(all);
   const shown = all.filter((x) => group === 'all' || x.group === group);
   const sel = picked ? all.find((x) => x.key === picked) : undefined;
@@ -118,18 +120,7 @@ export function Output({ bridge, info, state, light }: Props) {
 
       {view === 'grid' ? (
         <div className="out-grid">
-          {shown.map((x) => {
-            const a = tileAction(x);
-            return (
-              <article key={x.key} className="card out-tile" style={tint(x.role)}>
-                <button type="button" className="out-thumb" aria-label={`Open ${x.title}`} onClick={() => setPicked(x.key)}><KindIcon icon={iconOf(x)} size={34} /></button>
-                <span className="row"><span className="tag kind">{GROUP_LABEL[x.group]}</span>{x.status === 'draft' && <span className="tag amber">draft</span>}<span className="rel-time push">{when(x.at_ms)}</span></span>
-                <span style={{ fontWeight: 600, fontSize: 15, lineHeight: 1.35 }}>{x.title}</span>
-                {x.detail && <span className="rel-time">{x.detail}</span>}
-                <span className="row" style={{ marginTop: 'auto' }}>{by(x)}<button type="button" className="btn push" onClick={() => act(x)}>{a.how === 'browser' && !bridge?.open ? 'Details' : a.label}</button></span>
-              </article>
-            );
-          })}
+          {shown.map((x) => <Tile key={x.key} x={x} style={tint(x.role)} by={by(x)} now={now} canBrowse={!!bridge?.open} pick={() => setPicked(x.key)} act={() => act(x)} />)}
         </div>
       ) : shown.length > 0 && (
         // The list says what a thing is and who made it; where it lives and when it changed are on its own page.
@@ -151,5 +142,23 @@ export function Output({ bridge, info, state, light }: Props) {
       )}
       </Narrow>
     </main>
+  );
+}
+
+const TAG: Partial<Record<string, string>> = { image: 'tag kind blue', app: 'tag kind green' };
+
+/** One tile: a large thumbnail for a picture or a page, a compact tile for everything else; one action; when it was, relative. */
+export function Tile({ x, style, by, now, canBrowse, pick, act }: { x: Item; style?: CSSProperties; by: ReactNode; now: number; canBrowse: boolean; pick: () => void; act: () => void }) {
+  const icon = iconOf(x);
+  const a = tileAction(x);
+  const big = icon === 'image' || icon === 'app';
+  return (
+    <article className={big ? 'card out-tile' : 'card out-tile compact'} style={style}>
+      {big && <button type="button" className="out-thumb" aria-label={`Open ${x.title}`} onClick={pick}><KindIcon icon={icon} size={34} /></button>}
+      <span className="row">{!big && <KindIcon icon={icon} size={18} />}<span className={TAG[icon] ?? (x.group === 'change' ? 'tag kind amber' : 'tag kind')}>{GROUP_LABEL[x.group]}</span>{x.status === 'draft' && <span className="tag amber">draft</span>}<span className="rel-time push" title={when(x.at_ms)}>{ago(x.at_ms, now)}</span></span>
+      <span style={{ fontWeight: 600, fontSize: 15, lineHeight: 1.35 }}>{x.title}</span>
+      {x.detail && <span className="rel-time">{x.detail}</span>}
+      <span className="row" style={{ marginTop: 'auto' }}>{by}<button type="button" className="btn push" onClick={act}>{a.how === 'browser' && !canBrowse ? 'Details' : a.label}</button></span>
+    </article>
   );
 }

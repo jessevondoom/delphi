@@ -22,6 +22,14 @@ Tests: `app/test/s4_research_output.test.tsx` (`specs/151 AC-7 (S4-fix)`: front-
 
 Visual check (`npm --prefix app run check-visual`, fixture data, 1440x900, dark and light): 150 checks, 146 ok, 4 pending (S2/S3 and S5 items), 0 failed; Work Output under ARCHIVE now passes. Research front page, a topic page (`?topic=tides`) and Work Output compared against the prototype's `view-research` and `view-output`. Pairs are on the pull request; no PNG is committed.
 
+Review follow-up (red-team and advocate reads of #1125, 2026-12-11):
+- The trust warnings (claims only, seed draft, contested) also sit above the article title, so a window under 980px (infobox below the article) still shows them first; in print the article grid is one column.
+- Citations are small numbered marks in the bibliography's order (the label on hover and in the accessible name; the bibliography shows the numbers); "Add a note" shows on hover or focus within the passage and stays keyboard reachable.
+- Front page: Topics & Knowledge Sources is a row per project (or letter) with its page count, the first titles and `Browse →`, which opens its list; `due` is one colour (amber). No head search or filter pills.
+- Work Output: a large thumbnail only for a picture or a page; other items are compact tiles with the kind icon; tags tinted (picture blue, page green, recorded change amber); times relative to the read (`4m ago`, `Today`), the absolute time on hover.
+- Light mode: the `Not wired` / `Not live yet` tag text uses `--muted` and the FIXTURE DATA banner text is mixed toward the text colour, for contrast.
+- Tests now render: `specs/151 AC-7 (S4-fix)` draws the front page and checks the order in the HTML; `specs/151 AC-8 (S4-fix)` draws tiles (large vs compact, tag colour, relative time) and `NotLive` (`disabled=""`); `app/test/output.test.ts` adds `ago`.
+
 Owed before this slice is recorded built under §9.5:
 - **Real-daemon capture** (a scratch `--home <tmpdir>`): _to be added._
 - **The operator's comparison note:** _to be added._

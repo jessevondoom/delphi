@@ -114,7 +114,7 @@ function TopicCard({ t, go, marks, note }: { t: Topic; go: Go; marks: Marks; not
         {pinned(marks, t.slug) && <span className="chip line">pinned</span>}
         {state && <span className="chip strong">{state}</span>}
         {!t.built && <span className="chip line">not built yet</span>}
-        {t.due && <span className="chip warn">due</span>}
+        {t.due && <span className="tag amber">due</span>}
         <span className="time push">{t.built ? `version ${t.version} · ${dayOfUnix(builtAt(t))}` : ''}</span>
       </span>
       {note}
@@ -122,9 +122,10 @@ function TopicCard({ t, go, marks, note }: { t: Topic; go: Go; marks: Marks; not
   );
 }
 
-function Home({ bridge, go, way, topics, marksSaid, problem, loaded, research, marks, mark, searchKb }: Shared & { problem: string; loaded: boolean; research: Research[]; marks: Marks; mark: Mark; searchKb: (q: string) => void }) {
+export function Home({ bridge, go, way, topics, marksSaid, problem, loaded, research, marks, mark, searchKb }: Shared & { problem: string; loaded: boolean; research: Research[]; marks: Marks; mark: Mark; searchKb: (q: string) => void }) {
   const [q, setQ] = useState('');
-  const [group, setGroup] = useState<'letter' | 'project'>('letter');
+  const [group, setGroup] = useState<'letter' | 'project'>('project');
+  const [browse, setBrowse] = useState<string | null>(null);
   const found = useMemo(() => matching(topics, q), [topics, q]);
   const pins = topics.filter((t) => pinned(marks, t.slug));
   const news = useMemo(() => newSince(marks, topics), [marks, topics]);
@@ -205,18 +206,26 @@ function Home({ bridge, go, way, topics, marksSaid, problem, loaded, research, m
               </div>
               {groups.map(([name, list]) => (
                 <div key={name} className="stack" style={{ gap: 6 }}>
-                  <h3 className="group-head">{name}</h3>
-                  <ul className="topic-list">
-                    {list.map((t) => (
-                      <li key={t.slug}>
-                        <button type="button" className="md-link" onClick={() => go({ v: 'topic', slug: t.slug })}>{t.title}</button>
-                        {fresh(marks, t) && <span className="chip strong">{fresh(marks, t)}</span>}
-                        {t.due && <span className="chip warn">due</span>}
-                        {!t.built && <span className="chip line">not built yet</span>}
-                        <button type="button" className="pin" aria-pressed={pinned(marks, t.slug)} onClick={() => mark((m) => togglePin(m, t.slug))}>{pinned(marks, t.slug) ? '★ Bookmarked' : '☆ Bookmark'}</button>
-                      </li>
-                    ))}
-                  </ul>
+                  <button type="button" className="related-card" aria-expanded={browse === name} onClick={() => setBrowse(browse === name ? null : name)}>
+                    <span className="stack" style={{ gap: 2 }}>
+                      <span style={{ fontSize: 14, fontWeight: 600 }}>{name}</span>
+                      <span className="rel-time">{list.length} {list.length === 1 ? 'page' : 'pages'} · {list.slice(0, 3).map((t) => t.title).join(', ')}{list.length > 3 ? ', …' : ''}</span>
+                    </span>
+                    <span className="tag">{browse === name ? 'Close' : 'Browse →'}</span>
+                  </button>
+                  {browse === name && (
+                    <ul className="topic-list">
+                      {list.map((t) => (
+                        <li key={t.slug}>
+                          <button type="button" className="md-link" onClick={() => go({ v: 'topic', slug: t.slug })}>{t.title}</button>
+                          {fresh(marks, t) && <span className="chip strong">{fresh(marks, t)}</span>}
+                          {t.due && <span className="tag amber">due</span>}
+                          {!t.built && <span className="chip line">not built yet</span>}
+                          <button type="button" className="pin" aria-pressed={pinned(marks, t.slug)} onClick={() => mark((m) => togglePin(m, t.slug))}>{pinned(marks, t.slug) ? '★ Bookmarked' : '☆ Bookmark'}</button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               ))}
               {(bundles ?? []).map((b) => (
@@ -432,7 +441,11 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
   const topicId = page.research_topics?.[0] ?? '';
   const built = dayOfUnix(version ? versions.data?.versions.find((v) => v.version === version)?.built : builtAt(listed ?? page));
   const toc = contents(p);
-  const cites = (labels: string[]): ReactNode => labels.map((l) => <button key={l} type="button" className="cite" aria-label={`Citation: ${l}`} onClick={() => setCiting([l])}>{l}</button>);
+  // Citations are numbered in the bibliography's order (a label it lacks takes the next number); the label is on the title.
+  const numbers = new Map(p.bibliography.map((r, i) => [r.label, i + 1]));
+  const numberOf = (l: string): number => { if (!numbers.has(l)) numbers.set(l, numbers.size + 1); return numbers.get(l)!; };
+  const citeMark = (labels: string[]): string => labels.map(numberOf).join(',');
+  const cites = (labels: string[]): ReactNode => labels.map((l) => <button key={l} type="button" className="cite num" title={l} aria-label={`Citation: ${l}`} onClick={() => setCiting([l])}>{numberOf(l)}</button>);
   const wrap = (b: Block, _i: number, drawn: ReactNode): ReactNode => {
     const text = blockText(b);
     const key = text ? passageKey(text) : '';
@@ -446,7 +459,7 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
       </div>
     );
   };
-  const ctx = { bridge, cite: setCiting, openPage: (s: string) => go({ v: 'topic', slug: s }), anchors: true, wrap };
+  const ctx = { bridge, cite: setCiting, citeMark, openPage: (s: string) => go({ v: 'topic', slug: s }), anchors: true, wrap };
   const plainCtx = { ...ctx, wrap: undefined };
   const shown = (e: unknown) => setSaid(e instanceof Error ? e.message : String(e));
   const ref = { slug, version: version ?? null };
@@ -479,6 +492,14 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
           <div className="card gold no-print">
             <strong>You are reading an earlier version of this page{built ? `, built ${built}` : ''}.</strong>
             <div className="row"><button type="button" className="btn small" onClick={() => go({ v: 'topic', slug })}>Open the current version</button></div>
+          </div>
+        )}
+        {/* The trust warnings sit above the title too, so a narrow window (infobox below the article) still shows them first. */}
+        {(page.outcome === 'claims_only' || page.outcome === 'seed' || page.outcome === 'pass_contested') && (
+          <div className="row" role="note">
+            {page.outcome === 'claims_only' && <span className="chip warn">claims only: the draft did not pass its checks</span>}
+            {page.outcome === 'seed' && <span className="chip warn">seed draft: assembled by code from research notes, not written up and not validated</span>}
+            {page.outcome === 'pass_contested' && <span className="chip warn">cites a contested claim</span>}
           </div>
         )}
         <h1 className="question" style={{ fontSize: 26 }}>{page.title || p.title || slug}</h1>
@@ -533,7 +554,7 @@ function TopicView({ bridge, go, way, topics, marksSaid, slug, version, research
                 <div className="table-wrap md-table">
                   <table className="table">
                     <thead><tr><th scope="col">Id</th><th scope="col">Status</th><th scope="col">Title</th><th scope="col">Author or origin</th><th scope="col">Date</th><th scope="col">Locator</th><th scope="col">Citation</th></tr></thead>
-                    <tbody>{p.bibliography.map((r) => <tr key={r.label}><td><button type="button" className="cite" aria-label={`Show ${r.label}`} onClick={() => setCiting([r.label])}>{r.label}</button></td><td><span className={statusChip(r.status)}>{r.status}</span></td><td>{r.title}</td><td>{r.origin}</td><td>{r.date}</td><td>{r.locator}</td><td>{r.citation}</td></tr>)}</tbody>
+                    <tbody>{p.bibliography.map((r, i) => <tr key={r.label}><td><span className="rel-time">{i + 1}</span> <button type="button" className="cite" aria-label={`Show ${r.label}`} onClick={() => setCiting([r.label])}>{r.label}</button></td><td><span className={statusChip(r.status)}>{r.status}</span></td><td>{r.title}</td><td>{r.origin}</td><td>{r.date}</td><td>{r.locator}</td><td>{r.citation}</td></tr>)}</tbody>
                   </table>
                 </div>
               )}

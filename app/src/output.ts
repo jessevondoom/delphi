@@ -127,3 +127,15 @@ export function tileAction(x: Pick<Item, 'group' | 'path' | 'files'>): TileActio
   if (x.path) return { label: 'Open in the reader', how: 'reader' };
   return { label: 'Details', how: 'review' };
 }
+
+/** When, as the tile says it: `just now`, `4m ago`, `Today`, `Yesterday`, else the day; `now` is the caller's (no clock here). */
+export function ago(ms: number, now: number): string {
+  if (!ms) return '';
+  const min = Math.floor((now - ms) / 60_000);
+  if (min >= 0 && min < 1) return 'just now';
+  if (min >= 0 && min < 60) return `${min}m ago`;
+  const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+  if (day(ms) === day(now)) return 'Today';
+  if (day(ms) === day(now - 86_400_000)) return 'Yesterday';
+  return day(ms);
+}
