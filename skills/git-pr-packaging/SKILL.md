@@ -77,7 +77,7 @@ To leave draft run `delphi forge ready <PR>` (preflight says when), not a bare `
    - `Deviations:` `none`, or each place the build departed from the spec text (`GOVERNANCE.md` §1.4);
    - `Follow-ups:` ideas outside this slice.
 6. Report failures plainly. Do not describe a check as passing unless you ran it and read the output.
-7. Record the slice's state in its own file, `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md` (`specs/135` §14.10): frontmatter `state` (`not-built`, `approved`, `built`, `merged`, `run`, `deferred` or `superseded`), `date` (`YYYY-MM-DD`), optional `pr` and `title`, then prose on what was built, verified and left. Never add a row to `spec-tracker.md` (lesson topic `tracker`); `delphi forge tracker --spec <spec>` shows a spec's slices.
+7. Record the slice's state in its own file, `missions/2026-10-23-foundational-design/tracker/<spec>/<slice>.md` (`specs/135` §14.10): frontmatter `state` (`not-built`, `approved`, `built`, `merged`, `run`, `deferred` or `superseded`), `date` (`YYYY-MM-DD`), optional `pr` and `title`, then prose on what was built, verified and left. One tracker file per slice is load-bearing for `--by-slice` merges (`specs/094` §22.3). Never add a row to `spec-tracker.md` (lesson topic `tracker`); `delphi forge tracker --spec <spec>` shows a spec's slices.
 8. Push, then follow the opening section ("In this repository").
 
 ## When the command cannot run

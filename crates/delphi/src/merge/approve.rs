@@ -52,10 +52,13 @@ pub enum Target {
     /// `repair-base` (§11.3.4): it pushes a new branch and opens a pull request, so the operator confirms it; a quote must ask for a
     /// repair (`repair`, `recompile`). It merges nothing.
     Repair,
+    /// One pull request merged under an approved slice quote (`--by-slice`, spec 094 §22.2): bound in `slices.rs`.
+    #[allow(dead_code)]
+    Slices,
 }
 
 /// A quote is words from the operator, not a payload: bounded, printable, one paragraph at most.
-fn quote_ok(q: &str) -> Result<&str, String> {
+pub(super) fn quote_ok(q: &str) -> Result<&str, String> {
     let q = q.trim();
     if q.is_empty() {
         return Err("--operator-said needs the operator's own words".into());
@@ -76,6 +79,7 @@ pub fn quote_binds(quote: &str, target: Target) -> bool {
         Target::Batch => Regex::new(r"(?i)\b(all|every|each)\b").map(|re| re.is_match(quote)).unwrap_or(false),
         Target::Auto => Regex::new(r"(?i)\b(auto|automatic|automatically|as they (come|are queued|arrive|land))\b").map(|re| re.is_match(quote)).unwrap_or(false),
         Target::Repair => Regex::new(r"(?i)\b(repair|recompile)\b").map(|re| re.is_match(quote)).unwrap_or(false),
+        Target::Slices => false,
     }
 }
 
@@ -86,6 +90,7 @@ pub fn attest(term: &mut dyn Terminal, quote: Option<&str>, target: Target, gate
         Target::Batch => ("every queued pull request listed above".to_string(), "all".to_string()),
         Target::Auto => ("a bounded --auto session (it merges queued pull requests as they arrive, within the caps shown above)".to_string(), "auto".to_string()),
         Target::Repair => ("the repair pull request shown above (it pushes a new branch and opens a pull request; it merges nothing)".to_string(), "repair".to_string()),
+        Target::Slices => return Err("`--by-slice` is attested through `slices::verify_pr_for_slice_quote` with `--operator-said`".into()),
     };
     if gate_changing {
         if quote.is_some() {
@@ -104,6 +109,7 @@ pub fn attest(term: &mut dyn Terminal, quote: Option<&str>, target: Target, gate
                 Target::Batch => "the quote does not say `all`, `every` or `each`; the operator's request must ask for the whole queue (or run the command in a terminal)".to_string(),
                 Target::Auto => "the quote does not ask for automatic merging (`auto`, `automatically`, `as they come in`); a request to merge one pull request or `all` does not authorize a session (or run the command in a terminal)".to_string(),
                 Target::Repair => "the quote does not ask for a repair (`repair`, `recompile`); the operator's request must ask for it (or run the command in a terminal)".to_string(),
+                Target::Slices => "the quote does not bind under `--by-slice`".to_string(),
             });
         }
         return Ok(Attestation::ChatQuote(q.to_string()));
