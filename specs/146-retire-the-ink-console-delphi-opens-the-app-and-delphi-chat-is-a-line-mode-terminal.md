@@ -21,7 +21,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Builds on:** spec 138a (the app answers cards, stops work, shows live status and holds the driver seat), spec 136 §3.2 (the driver seat), spec 120 (the app key and its grants), spec 122 (the app in the release, macOS only), spec 111 §10 (the narrator's retirement, the precedent for this one), spec 005 §3 and `crates/delphi/src/chat.rs` (the plain line console, which becomes `delphi chat`).
 > **Supersedes or amends, at R1:** section 7 lists every section, rule and file.
 > **Amendment 146-A1 (§12) was approved by the operator on 2026-12-05:** "approve 1020, merge 1020 and 1021". It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 and adds row 66 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` and one pipe rule over chat's widening acts (§12.5). Edits elsewhere in this text are marked **146-A1 (approved)**. A1-C3 may be claimed once this is on `main`. The operator decided the amendment's OQ-1 to OQ-7 as recommended on 2026-12-05 ("1020 decisions as recommended"; §12.9). A red-team read of fecf9d58 found no P0 ("approve with these P1 edits"); its findings were folded in at ad1cff4e (§12.11). The operator then approved the amendment.
-> **Amendment 146-A3 (§14) is a draft (2026-12-11):** it reclasses rows 10, 22, 28, 29, 30, 41 and 43 (138b C1-C3) to `terminal` with named commands, so R1 no longer waits on C1-C3; 138b P4b and P6 go ahead. Not approved: sections 1-13 govern until it is.
+> **Amendment 146-A3 (§14) was approved by the operator on 2026-12-11:** "146-A3 is approved, but run the red team review to ensure there are no p0s". It reclasses rows 10, 22, 28, 29, 30, 41 and 43 (138b C1-C3) to `terminal` with named commands, so R1 no longer waits on C1-C3; 138b P4b and P6 go ahead.
 
 ---
 
@@ -862,9 +862,9 @@ A `terminal` row closes with a named test or a recorded check. Rows 7 and 11 in 
 - R1's gate is unchanged apart from those two rows now counting as covered once their tests are named.
 - No slice is added, and no gate path changes.
 
-## 14. Amendment 146-A3 (draft, 2026-12-11): the C group's rows are kept at a terminal; P4b and P6 go ahead
+## 14. Amendment 146-A3 (operator, 2026-12-11): the C group's rows are kept at a terminal; P4b and P6 go ahead
 
-**Status: draft.** Not approved: sections 1 to 13 govern until an `approved_by:` line is written here by the session that holds the operator's words (135 §20.3), after the cross-family review the operator's spec-approval rule asks for. Drafted on 2026-12-11 by the orchestrator session that holds the operator's turn. The operator asked for a plan to finish the parity work, so that the app becomes the main point of control and the console can go. The session proposed this split, and the operator's words were "yes go", in answer to "Should I take the lean path: draft the 146-A3 amendment and start T1 now, with P4b and P6 to follow once the app session's bundle B merges?". As in §12 and §13, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+**Status: approved.** `approved_by: operator (2026-12-11)  # "146-A3 is approved, but run the red team review to ensure there are no p0s"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). The cross-family red-team read the operator asked for is recorded in §14.6. Drafted on 2026-12-11 by the orchestrator session that holds the operator's turn. The operator asked for a plan to finish the parity work, so that the app becomes the main point of control and the console can go. The session proposed this split, and the operator's words were "yes go", in answer to "Should I take the lean path: draft the 146-A3 amendment and start T1 now, with P4b and P6 to follow once the app session's bundle B merges?". As in §12 and §13, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
 
 ### 14.1 Why
 
@@ -893,7 +893,16 @@ Rows 8, 9, 49 and 52 stay as 138b P6 and P4b close them. They are not reclassed.
 
 ### 14.3 Evidence (§12.3)
 
-A `terminal` row closes with a named test or a recorded check, on its ledger line.
+A `terminal` row closes with a named test or a recorded check, on its ledger line. **Reclassing a row does not close it.** Under §12.3 items 1 and 7, a row whose evidence is missing, fails or was not run stays open, and R1 does not start while it is open. The evidence for each row shows the act succeeding, not only a refusal, and covers each outcome the row names (from §14.6's read):
+
+- **Row 10:** chat `/solo` on, and `/solo off` at a terminal. From a pipe, `/solo off` and a bare `/solo` are refused by A1-C3's pipe rule, and the evidence also shows that refusal.
+- **Row 43:** chat `/pace` moving to `sprint` and to `frugal`, read back from `settings.get`.
+- **Row 41:** chat `/settings set` and `reset` on a role tier, read back, and a real proposal accepted (the change applied) and dismissed (the setting unchanged).
+- **Row 28:** chat `/validate` `list`, `pass`, `ratify` and `discard` on held entries, with a number from another project's list refused. The console's "promote" is `pass` (`ui/src/commands.json`), not a separate act.
+- **Row 22:** `delphi decisions ratify` and `reject` on real provisional decisions, each on its own fixture, with the outcome recorded and an unratified decision still blocking the merge. The parse test of chat `/decisions` is not evidence of either act.
+- **Row 29:** `delphi retro accept` refused while the daemon runs, with nothing applied. After a clean stop it is accepted with a typed yes, and the rule is still there after a restart. `reject` is exercised separately and applies nothing.
+- **Row 30:** the shipped `delphi teach` command at a terminal with its typed yes, the lesson persisting with its provenance (`learn_teach_tests.rs` exercises the writer; the CLI test covers the refusal).
+
 
 - **Rows 10, 41, 43 and 28** have A1-C3's named tests in `crates/delphi/tests/chat_line.rs` and `chat.rs`, such as `spec_146_ac_15_a_piped_pace_sprint_is_refused_and_nothing_changes` and `spec_146_ac_17_a_held_entry_is_ratified_by_its_number_and_is_noted_not_validated`. T1's ledger names one for each row.
 - **Row 30** has `teach_and_unteach_refuse_stdin_that_is_not_a_terminal_and_write_nothing` (`crates/delphi/tests/cli.rs`) and `learn_teach_tests.rs`'s `ac1_teach_writes_the_lesson_with_its_goal_and_provenance_and_the_next_pack_carries_it`.
@@ -902,7 +911,8 @@ A `terminal` row closes with a named test or a recorded check, on its ledger lin
 ### 14.4 What it changes
 
 - **138b C1, C2 and C3 (17-23 h) are not built for this retirement.** 138b's text is not edited here (one spec per pull request), and any of them may still be built later under 138b. If one is, it adds app coverage to its rows and changes no gate.
-- **§12.3's list of what R1 waits on loses C1, C2 and C3** (and P5, per §13). R1 still waits on 138b P4b, P6 and H6, on 146 T1, on the evidence of §12.3 items 1 to 6, and on the one-day trial.
+- **§12.3's list of what R1 waits on loses C1, C2 and C3** (and P5, per §13), and nothing else. Every other dependency stays: 138b H1-H3, P1-P4a, P4b, P6, P7 and H6; 146 C2, O1, T1 and A1-C3; the ledger and its lint; the evidence of §12.3 items 1 to 6, this section's rows included; and the one-day trial. Evidence that T1 does not carry may come in any later pull request, but before R1 starts.
+- **Row 19 is unchanged.** Raised decisions and digest items stay answerable in the app (138b P1, P2), including `app.digest_review`. What stays at a terminal is only these seven rows' acts: settings changes and proposals, solo and pace, provisional decisions, held research, the retro queue and typed lessons.
 - **The ledger needs no `halt:` line** (§12.4): this is not a halt. The ledger's lines for these seven rows cite this section.
 - **The app, as the main interface,** drives work, answers every card and raised decision, and shows what is owed. Changing settings, ratifying lessons and working the review queues stay at a terminal, as do the rows §5.1 and §13 already keep there.
 - No slice is added, and no gate path changes.
@@ -917,4 +927,13 @@ A `terminal` row closes with a named test or a recorded check, on its ledger lin
 
 ### 14.6 Review
 
-None yet. The operator's rule for approving a spec asks for at least a cross-family red-team read before approval (a Council supersedes it, and the operator may waive it). It is to be recorded here.
+The operator approved this amendment on the condition that a red-team read found no P0. **One cross-family read** (the OpenAI family, `gpt-6.2-sol` through the copilot carrier, seated as strategist, read-only with no tools; ask `t_0002`, 2026-12-11) read a packet of §14, §12.3, §12.4, the affected §5.1 rows and A1-C3's tracker notes. A first read (`t_0001`) was shown a packet missing §14 by mistake, and it said so; only `t_0002` counts.
+
+- **P0: none.** The read named one possible P0: row 28's "promote", if it were a separate act with no surviving path. It is not: it is `pass` (§14.3).
+- **P1, folded in above:**
+  - Reclassing a row is not closing it.
+  - Each row's evidence shows the act succeeding and covers each of its outcomes (§14.3).
+  - §14.4 is an explicit change to the dependency list.
+  - Evidence is due before R1.
+- **P2, folded in above:** row 19's app path is kept distinct from the seven terminal rows (§14.4).
+- **Not verified:** the read worked from the packet alone and did not check main, so it verifies no command. The ledger's evidence does that.
