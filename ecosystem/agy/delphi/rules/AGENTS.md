@@ -1,6 +1,6 @@
 # Delphi
 
-<!-- Generated for agy by Delphi release 0.7.1. Guidance for the host, not a grant of anything. -->
+<!-- Generated for agy by Delphi release 0.7.2. Guidance for the host, not a grant of anything. -->
 
 At the start of a session, call `session_brief` once (Delphi's tool, no arguments) unless a Delphi brief is already in your context: it names the team, this project's specs and what the last session left.
 
