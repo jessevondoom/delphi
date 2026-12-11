@@ -53,6 +53,9 @@ methods = [
     # spec 138b section 2.2 P7: the organization, read-only (spec 026 section 7.1): the added bundles, their goals and perspectives and the
     # open items, as the console's /org shows them. It writes nothing and starts no model call; changes stay with `delphi bundle`.
     "org.view",
+    # spec 138b section 2.2 P6 item 2: the timers, each with its id, role and time and no prompt; the prompt (the operator's typed text) is
+    # `app.timer_get`'s, under `private`.
+    "timer.list",
 ]
 
 # The first acting grant (spec 120 section 4.2). Each asks the daemon to start something the operator could start from a
@@ -126,6 +129,13 @@ methods = [
     "app.session_new",
     "app.mission_open",
     "app.connect_run",
+    # spec 138b section 2.2 P6: after a daemon restart, resume the work it left and the timers it held (the driver seat, fenced at commit;
+    # bound by the daemon's hash of the banner drawn), or leave it paused (no seat); set a timer (the seat; it carries the seat's generation
+    # and runs only while that generation holds, and never on its own after a restart) and cancel one (no seat).
+    "app.recovery_resume",
+    "app.recovery_pause",
+    "app.timer_set",
+    "app.timer_cancel",
 ]
 
 # The operator's private records (spec 138b section 3, OD-4; slice P1): the project history (spec 102 section 5.1) and the mission
@@ -145,6 +155,8 @@ methods = [
     # the next task would be told of the conversation (`/context`), which quotes the operator's prompts.
     "app.handoff_get",
     "app.session_context",
+    # spec 138b section 2.2 P6 item 2: a timer's prompt, the operator's typed text.
+    "app.timer_get",
 ]
 
 # Reviews that write rules, the index or memory, or start a capture (spec 138b section 3, OD-3). P2 adds the name with its first method,

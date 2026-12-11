@@ -163,6 +163,8 @@ fn read_list(bridge: &Bridge, which: nonce::ListOf, item: &Value) -> Result<Valu
         // Spec 138b P3: the handoff by its id (a private read), and the missions list for the session and a mission's row.
         nonce::ListOf::Handoff => bridge.work_read("handoff", &json!({"id": item["id"].as_str().unwrap_or("").strip_prefix("handoff:").unwrap_or("")})),
         nonce::ListOf::Missions => bridge.work_read("missions", &json!({})),
+        // Spec 138b P6: the restart banner, as `session.snapshot` lists it for the app's mission.
+        nonce::ListOf::Recovery => bridge.call(Method::SessionSnapshot, json!({})),
     }
 }
 
@@ -184,7 +186,10 @@ fn work_act(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces
     }
     let mut arg = arg.unwrap_or(Value::Null);
     let presented = nonce::strip(&mut arg);
-    nonces.take(presented.as_deref(), &work::bound(&arg), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
+    // Spec 138b P6: "Leave paused" and a timer's Cancel stop or narrow work and spend no nonce (`work::UNBOUND`); every other act does.
+    if let Some(bound) = work::bound(&arg) {
+        nonces.take(presented.as_deref(), &bound, std::time::Instant::now()).map_err(|r| r.words().to_string())?;
+    }
     let Some((method, params)) = work::act_params(&arg) else {
         return Err("that is not an act this app sends, or one of its fields is not of the shape it takes".into());
     };

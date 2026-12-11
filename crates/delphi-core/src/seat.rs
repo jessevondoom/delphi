@@ -24,13 +24,14 @@ pub const APP_HOLDER: &str = "app:";
 /// answer, a turn, a cancel, `/ratify`, a setting, the budget and the permission mode, a rewind, a timer. Reads are not fenced.
 /// `decision.reply` is left out: it waits for a model, and a take would wait behind it.
 /// `app.task_submit` is the app's turn (`specs/138a` §2.5 item 5); `app.council_start`, `app.council_follow` and `app.digest_review` are
-/// `specs/138b` §2.2 P2's acts that start or change work; `app.handoff_resume`, `app.session_new` and `app.mission_open` are P3's.
-pub const FENCED: [&str; 31] = [
+/// `specs/138b` §2.2 P2's acts that start or change work; `app.handoff_resume`, `app.session_new` and `app.mission_open` are P3's;
+/// `app.recovery_resume` (resume the work a restart left, or a timer it held) and `app.timer_set` are P6's.
+pub const FENCED: [&str; 33] = [
     "task.submit", "task.cancel", "session.new", "session.solo", "approval.resolve", "decision.resolve", "decision.confirm",
     "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass", "settings.set", "settings.accept",
     "settings.dismiss", "permissions.set", "permissions.revoke", "budget.set", "mission.rewind", "retro.accept", "retro.reject",
     "answer.accept", "timer.set", "timer.cancel", "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review",
-    "app.handoff_resume", "app.session_new", "app.mission_open",
+    "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume", "app.timer_set",
 ];
 
 /// The methods only a connection bound to the seat may send (136-A1 §12.2 item 1, F4), refused `driver_seat_required` without
@@ -40,11 +41,13 @@ pub const FENCED: [&str; 31] = [
 /// item 5, added by D1) is a new method of the app socket and needs the seat from its first release, whatever `seat_required` says
 /// ([`seat_required_now`]). `specs/138b` §2.2 P2 adds starting and following a Council (their console twins start work) and the digest
 /// picks whose answer acts (`app.digest_review`), each from its first release; P3 adds resuming a host handoff (it starts a task), a new
-/// session and reopening a mission (each changes what the driver works in).
-pub const SEAT_ONLY: [&str; 21] = [
+/// session and reopening a mission (each changes what the driver works in); P6 adds resuming after a restart and setting a timer (each
+/// starts or queues work; a timer the app sets also carries the seat's generation and runs only while it holds, P6 item 3).
+pub const SEAT_ONLY: [&str; 23] = [
     "session.new", "session.solo", "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass",
     "settings.set", "settings.accept", "settings.dismiss", "mission.rewind", "retro.accept", "retro.reject", "answer.accept",
     "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open",
+    "app.recovery_resume", "app.timer_set",
 ];
 
 /// Does `method` need a driver connection now? A console's seat-only method once enforcement is on (`enforced`, the version-skew
@@ -407,11 +410,12 @@ mod tests {
     /// whatever `seat_required` says; the answers and the reads are on neither.
     #[test]
     fn spec_138b_ac_2_new_app_methods_are_on_the_seat_lists() {
-        for m in ["app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open"] {
+        // `specs/138b` P6: resuming after a restart and setting a timer start or queue work.
+        for m in ["app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume", "app.timer_set"] {
             assert!(SEAT_ONLY.contains(&m) && FENCED.contains(&m), "{m}");
             assert!(seat_required_now(m, false), "{m} needs the seat with enforcement off");
         }
-        for m in ["app.decision_get", "app.decision_resolve", "app.digest_answer", "app.owed_list", "history.view", "app.notes_get", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "org.view"] {
+        for m in ["app.decision_get", "app.decision_resolve", "app.digest_answer", "app.owed_list", "history.view", "app.notes_get", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "org.view", "app.recovery_pause", "app.timer_cancel", "timer.list", "app.timer_get"] {
             assert!(!SEAT_ONLY.contains(&m) && !FENCED.contains(&m) && !seat_required_now(m, true), "{m} needs no seat");
         }
     }

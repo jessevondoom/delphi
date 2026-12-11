@@ -161,6 +161,8 @@ pub fn run(args: Vec<String>) -> ! {
         }
         daemon.set_extension(booted.service.extension());
         daemon.set_app_audit(booted.service.app_audit());
+        // `specs/138b` §2.2 P6 item 3: the timers the app sets read the seat, so the engine is given it before the first tick.
+        booted.service.set_seat_watch(daemon.seat_watch());
         booted.service.start_timers();
         // Spec 130 §2: the daemon announces itself for the desktop app. A failure to write it never stops the daemon.
         let mut presence = delphi_core::presence::Presence::new(&l, daemon.instance(), &daemon_version, &canon, &home);

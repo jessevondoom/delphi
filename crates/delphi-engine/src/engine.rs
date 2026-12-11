@@ -3335,7 +3335,7 @@ impl Engine {
                     },
                     None => None,
                 };
-                let req = NewTimer { mission_id: sc.m.id.clone(), target: sc.role.clone(), note: args["note"].as_str().unwrap_or("").into(), creator: sc.role.clone(), ceiling: sc.span.ceiling().as_str().into(), in_secs: args["in_secs"].as_i64(), at_unix, every_secs: args["every_secs"].as_i64() };
+                let req = NewTimer { mission_id: sc.m.id.clone(), target: sc.role.clone(), note: args["note"].as_str().unwrap_or("").into(), creator: sc.role.clone(), ceiling: sc.span.ceiling().as_str().into(), in_secs: args["in_secs"].as_i64(), at_unix, every_secs: args["every_secs"].as_i64(), seat: None, by: None };
                 match self.timers.set(req, now) {
                     Ok(t) => {
                         // Spec 103 OD-5: note which task set this timer (the daemon's own context, never a tool argument), so the task its wake

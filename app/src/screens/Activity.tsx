@@ -12,6 +12,7 @@ import { clock, roster, stream, type Entry } from '../view.ts';
 import type { CardRef } from '../work.ts';
 import { ReplyPin } from './Pin.tsx';
 import { RunStrip } from './Work.tsx';
+import { RestartBanner } from './Restart.tsx';
 
 /** `openCard`: the operator opened a waiting card (spec 138a §2.2). Called from a click only: a card never opens by itself.
  * `work`: the Work view (spec 138a §2.4), drawn by the frame, one click from the strip. `composer`: the composer, under the stream. */
@@ -107,8 +108,8 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
           {FILTERS.map((f) => <button key={f.key} type="button" className="pill" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.label}</button>)}
         </div>
       ) : undefined} />
-      {/* Reserved for the "daemon restarted" banner (spec 138b P6): empty until that slice fills it. */}
-      <div className="restart-slot" data-slot="restart-banner" />
+      {/* The "daemon restarted" banner (spec 138b P6): it never acts on its own. */}
+      <RestartBanner bridge={bridge} conn={conn ?? { connected: false, detail: '' }} events={events} mission={state.mission_id ?? ''} />
       {view === 'work' ? (
         <div className="chat-stream">{work}<Roster info={info} state={state} light={light} /></div>
       ) : (

@@ -58,6 +58,44 @@ pub struct Timer {
     pub last_fired_unix: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cancelled_by: Option<String>,
+    /// `specs/138b` §2.2 P6 item 3: a timer the desktop app set carries the driver seat as it stood when it was set, and the key that set
+    /// it. It runs only while that seat stands ([`SeatStamp::holds`]); after a daemon restart it is held until the operator resumes or
+    /// cancels it. `None` for every other timer (the console's, a role's), which run as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<SeatStamp>,
+    /// `app:<key name>` for a timer the app set (`specs/138b` §2.1 item 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+}
+
+/// The driver seat a timer was set under (`specs/138b` §2.2 P6 item 3): the daemon process's id and the seat's generation then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeatStamp {
+    pub daemon: String,
+    pub generation: u64,
+}
+
+/// Where a timer the app set stands against the seat now (`specs/138b` §2.2 P6 item 3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeatNow {
+    /// The same daemon, and no other holder has claimed the seat since: it runs.
+    Holds,
+    /// Another holder claimed the seat since (it took it, or found it free): it is not run, and that is recorded.
+    Lost,
+    /// Set under another daemon process (this one restarted since), or this daemon cannot read its seat: it never fires on its own and
+    /// waits in the restart banner for the operator to resume or cancel it.
+    Held,
+}
+
+impl SeatStamp {
+    /// `daemon` and `generation`: this daemon process's id and the seat's generation now, when the daemon can read them.
+    pub fn holds(&self, now: Option<(&str, u64)>) -> SeatNow {
+        match now {
+            Some((d, g)) if d == self.daemon && g == self.generation => SeatNow::Holds,
+            Some((d, _)) if d == self.daemon => SeatNow::Lost,
+            _ => SeatNow::Held,
+        }
+    }
 }
 
 impl Timer {
@@ -90,6 +128,10 @@ pub struct NewTimer {
     pub in_secs: Option<i64>,
     pub at_unix: Option<i64>,
     pub every_secs: Option<i64>,
+    /// `specs/138b` §2.2 P6 item 3: set by the desktop app under this seat; `None` otherwise.
+    pub seat: Option<SeatStamp>,
+    /// `app:<key name>` when the desktop app set it.
+    pub by: Option<String>,
 }
 
 /// What firing a timer did to it, for the `timer.fired` event.
@@ -194,7 +236,7 @@ impl TimerStore {
             return Err(TimerError(format!("`{}` already holds {} pending timers; cancel one first", req.creator, MAX_PENDING_PER_CREATOR)));
         }
         f.next_id += 1;
-        let t = Timer { id: format!("tm_{:04}", f.next_id), mission_id: req.mission_id, target: req.target, note, creator: req.creator, ceiling: req.ceiling, created_unix: now, due_unix: due, every_secs: req.every_secs, state: TimerState::Pending, fires: 0, last_fired_unix: None, cancelled_by: None };
+        let t = Timer { id: format!("tm_{:04}", f.next_id), mission_id: req.mission_id, target: req.target, note, creator: req.creator, ceiling: req.ceiling, created_unix: now, due_unix: due, every_secs: req.every_secs, state: TimerState::Pending, fires: 0, last_fired_unix: None, cancelled_by: None, seat: req.seat, by: req.by };
         f.timers.push(t.clone());
         Self::prune(&mut f);
         self.save(&f)?;
@@ -250,6 +292,20 @@ impl TimerStore {
             t.cancelled_by = Some(why.to_string());
         }
         self.save(&f)
+    }
+
+    /// `specs/138b` §2.2 P6 item 3: a pending timer the app set, held after a restart, is bound to the seat as it stands now, because the
+    /// operator resumed it from the restart banner (holding the seat). A timer that is not pending, or not the app's, is refused.
+    pub fn rebind(&self, id: &str, seat: SeatStamp) -> Result<Timer, TimerError> {
+        let mut f = self.inner.lock().unwrap();
+        let t = f.timers.iter_mut().find(|t| t.id == id && t.state == TimerState::Pending).ok_or_else(|| TimerError(format!("no pending timer `{}`", id)))?;
+        if t.seat.is_none() {
+            return Err(TimerError(format!("`{}` was not set from the app", id)));
+        }
+        t.seat = Some(seat);
+        let t = t.clone();
+        self.save(&f)?;
+        Ok(t)
     }
 
     /// Every timer: pending ones by due time, then the recent finished ones.

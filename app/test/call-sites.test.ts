@@ -176,7 +176,7 @@ test('spec 138b AC-7 a decision is answered from the decision card alone, and a 
 test('spec 138b AC-8 a handoff is resumed from the Handoff view alone, and a session begun and a mission reopened from the Missions view alone', () => {
   const all = files(SRC);
   const acts = all.filter((f) => /\.\s*workAct\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]work_act['"`]/.test(f.text)).map((f) => f.name);
-  assert.deepEqual(acts.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Handoff.tsx', 'screens/Missions.tsx']);
+  assert.deepEqual(acts.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Handoff.tsx', 'screens/Missions.tsx', 'screens/Restart.tsx']);
   assert.ok(acts.includes('bridge-app.ts'));
   const h = all.find((f) => f.name === 'screens/Handoff.tsx')!.text;
   assert.equal([...h.matchAll(/\bbridge\.workAct\(/g)].length, 1);
@@ -206,4 +206,18 @@ test('spec 138b P4a an export and a pin are sent from their own buttons alone, e
   assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'document', pointer: path, content_blake3: hash, mission, nonce \}\)/);
   // No button of these views takes its words from a reply, a path or a key name.
   for (const m of p.matchAll(/<button[^>]*>([^<]*)<\/button>/g)) assert.ok(!/\{(?!open)/.test(m[1]!) , m[0]);
+});
+
+test('spec 138b P6 the restart banner and the timers act from their own handlers alone, Resume and Set each with its nonce', () => {
+  const all = files(SRC);
+  const r = all.find((f) => f.name === 'screens/Restart.tsx')!.text;
+  // Four acts, four calls: Resume, Leave paused, Cancel, Set. Nothing on mount: every effect only reads.
+  assert.equal([...r.matchAll(/\bbridge\.workAct\(/g)].length, 4);
+  assert.match(r, /const resume = \(\) => \{[\s\S]{0,120}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = resumeArg\(banner, nonce\);\s*if \(!arg\) return;\s*run\(bridge\.workAct\(arg\)/);
+  assert.match(r, /const pause = \(\) => \{[\s\S]{0,80}run\(bridge\.workAct\(PAUSE_ARG\)/);
+  assert.match(r, /const cancel = \(id: string\) => \{[\s\S]{0,80}const arg = cancelArg\(id\);\s*if \(!arg\) return;[\s\S]{0,80}bridge\.workAct\(arg\)/);
+  assert.match(r, /const submit = \(\) => \{[\s\S]{0,80}const nonce = form\.take\(\);\s*if \(!nonce\) return;\s*const arg = setArg\(roles, role, note, minutes, repeat, nonce\);\s*if \(!arg\) return;[\s\S]{0,80}bridge\.workAct\(arg\)/);
+  for (const effect of r.split('useEffect(').slice(1).map((e) => e.split('}, [')[0]!)) assert.doesNotMatch(effect, /workAct|nonce\(|guardRearm/, 'an effect never acts');
+  // A timer's prompt is read only through the private read, by its id.
+  assert.equal([...r.matchAll(/workRead\('timer', \{ id \}\)/g)].length, 1);
 });

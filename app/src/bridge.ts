@@ -9,6 +9,7 @@ import { openChecked } from './blocked.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkAct } from './sessions.ts';
+import type { RestartAct } from './restart.ts';
 import type { WorkspaceList } from './workspaces.ts';
 import { needsFromDaemons, needsOf, type Needs } from './work.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
@@ -111,12 +112,15 @@ export interface Bridge {
    * body by its id, and the session's context, the text only with `full` (`private`, rejected with the sentence to show without it).
    * Handed over raw: the Handoff and Missions views draw every string with their own marks (`Inert`), as the decision card does.
    */
-  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context', arg?: { id?: string; full?: boolean }): Promise<unknown>;
+  workRead(what: 'handoffs' | 'handoff' | 'missions' | 'context' | 'timers' | 'timer', arg?: { id?: string; full?: boolean }): Promise<unknown>;
   /**
    * Spec 138b §2.2 P3: resume an opened handoff, start a new session, or reopen a mission: ids and the daemon's hash, with the item's
    * nonce; each needs `control` and the driver seat. Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
+   * Spec 138b P6: the restart banner's Resume (its hash, with its nonce; the seat) and Leave paused, and the timers panel's set (the timer
+   * form's nonce; the seat) and Cancel; called from `screens/Restart.tsx` alone. `workRead('timers')` lists the timers with no prompt
+   * (`read`), `workRead('timer', {id})` reads one timer's prompt (`private`).
    */
-  workAct(arg: WorkAct): Promise<unknown>;
+  workAct(arg: WorkAct | RestartAct): Promise<unknown>;
   /** Spec 152: read-only host connect `--status`, `--dry-run` plan, and `control`-gated execution. */
   connectStatus?(host?: string): Promise<unknown>;
   connectPlan?(host: string, action: 'connect' | 'update' | 'remove'): Promise<{ host: string; action: string; command: string; plan: string; plan_blake3: string; phrase: string }>;

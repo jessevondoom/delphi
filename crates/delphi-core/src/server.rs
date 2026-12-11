@@ -406,8 +406,43 @@ pub struct Daemon {
     /// call, so every commit is ordered before or after each take (136-A1 F2).
     /// Shared, so a fence can be held as an owned guard by work spawned apart from its session (`app_act`).
     seat: Arc<tokio::sync::RwLock<Seat>>,
-    /// The seat's generation, readable without the lock (by a commit that already holds it for reading).
-    seat_gen: AtomicU64,
+    /// The seat's generation, readable without the lock (by a commit that already holds it for reading). Shared with the engine's
+    /// timers through [`SeatWatch`] (`specs/138b` §2.2 P6 item 3).
+    seat_gen: Arc<AtomicU64>,
+}
+
+/// What the engine reads of the driver seat, without its lock (`specs/138b` §2.2 P6 item 3): this daemon process's id and the seat's
+/// generation now. A timer the app set carries both; when it is due it runs only while they are unchanged: the same daemon (a restart
+/// makes a new id, so a timer from before is held), and the same generation (any claim by another holder raises it, whether it took
+/// the seat or found it free). Read only; nothing here claims, frees or fences the seat.
+#[derive(Clone, Debug)]
+pub struct SeatWatch {
+    instance: String,
+    generation: Arc<AtomicU64>,
+}
+
+impl SeatWatch {
+    /// This daemon process's id ([`Daemon::instance`]).
+    pub fn instance(&self) -> &str {
+        &self.instance
+    }
+
+    /// The seat's generation now (0 before the first claim).
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    /// Tests: a watch on a seat at `generation` of a daemon whose id is `instance`; [`SeatWatch::set_generation`] moves it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn fixed(instance: &str, generation: u64) -> SeatWatch {
+        SeatWatch { instance: instance.to_string(), generation: Arc::new(AtomicU64::new(generation)) }
+    }
+
+    /// Tests: another holder claimed the seat.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_generation(&self, generation: u64) {
+        self.generation.store(generation, Ordering::SeqCst);
+    }
 }
 
 pub fn random_token() -> io::Result<String> {
@@ -483,7 +518,7 @@ impl Daemon {
             extension: Mutex::new(None),
             attempt_secret: Mutex::new(cfg_attempt_secret),
             seat: Arc::new(tokio::sync::RwLock::new(Seat::default())),
-            seat_gen: AtomicU64::new(0),
+            seat_gen: Arc::new(AtomicU64::new(0)),
         }))
     }
 
@@ -928,6 +963,11 @@ impl Daemon {
     /// The driver seat's generation now (0 before the first claim).
     pub fn seat_generation(&self) -> u64 {
         self.seat_gen.load(Ordering::SeqCst)
+    }
+
+    /// The seat as the engine's timers read it (`specs/138b` §2.2 P6 item 3): this daemon's id and the live generation.
+    pub fn seat_watch(&self) -> SeatWatch {
+        SeatWatch { instance: self.instance.clone(), generation: self.seat_gen.clone() }
     }
 
     /// Decide a console's claim under the seat lock (`specs/136` §3.2 item 3), close what it displaced, and log a take (item 5).

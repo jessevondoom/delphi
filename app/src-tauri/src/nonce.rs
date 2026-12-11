@@ -31,8 +31,8 @@ pub const LIFETIME: Duration = Duration::from_secs(60 * 60);
 pub const MAX_LIVE: usize = 64;
 
 /// The forms a nonce may be bound to (spec 138b §2.5 H2 item 1): the typed lesson and the settings form; and (spec 138b P4a) the export
-/// buttons, an act with no item hash to bind.
-pub const FORMS: [&str; 3] = ["lesson", "settings", "export"];
+/// buttons, an act with no item hash to bind; and (spec 138b P6) the timer form, which the operator types into.
+pub const FORMS: [&str; 4] = ["lesson", "settings", "export", "timer"];
 
 /// What a nonce is bound to.
 #[derive(Clone, PartialEq, Eq)]
@@ -343,6 +343,9 @@ pub enum ListOf {
     /// The app's session (`session:<mission id>`) or a mission's row (`mission:<mission id>`), spec 138b P3, read again with
     /// `app.missions_list`, which carries the daemon's `session_blake3` and each row's `mission_blake3`.
     Missions,
+    /// The restart banner (`recovery:<mission id>`, spec 138b P6), read again with `session.snapshot`, whose `recovery` carries the
+    /// daemon's `recovery_blake3` of the tasks and timers it lists; the snapshot must be of that mission.
+    Recovery,
 }
 
 /// The list an item's id is read again from, or `None` for an id of no kind this app draws an act for (and for a form). A `raised:` id
@@ -357,6 +360,7 @@ pub fn list_of(bound: &Bound) -> Option<ListOf> {
         Bound::Item { id, .. } if id.starts_with("doc:") => Some(ListOf::Doc),
         Bound::Item { id, .. } if id.starts_with("handoff:") => Some(ListOf::Handoff),
         Bound::Item { id, .. } if id.starts_with("session:") || id.starts_with("mission:") => Some(ListOf::Missions),
+        Bound::Item { id, .. } if id.starts_with("recovery:") => Some(ListOf::Recovery),
         _ => None,
     }
 }
@@ -412,6 +416,11 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         };
         return if ok { Ok(None) } else { Err("the session or the mission changed since it was drawn") };
     }
+    // The restart banner (spec 138b P6): the snapshot is of that mission and carries that hash of the tasks and timers it lists.
+    if which == Some(ListOf::Recovery) {
+        let ok = list["mission_id"].as_str() == id.strip_prefix("recovery:") && list["recovery"]["recovery_blake3"].as_str() == Some(hash);
+        return if ok { Ok(None) } else { Err("the restart banner changed since it was drawn") };
+    }
     // A reply (spec 138b P4a): the task the daemon holds must carry that hash of its reply as shown. No deadline.
     if which == Some(ListOf::Reply) {
         let (mission, task) = id.strip_prefix("reply:").and_then(|r| r.split_once(':')).unwrap_or(("", ""));
@@ -436,7 +445,7 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         Some(ListOf::Approvals) => (list.as_array().map(|a| a.as_slice()), "approval_id"),
         Some(ListOf::SourceCards) => (list["cards"].as_array().map(|a| a.as_slice()), "id"),
         Some(ListOf::Decision) => (one(), "id"),
-        Some(ListOf::Council | ListOf::Reply | ListOf::Doc | ListOf::Handoff | ListOf::Missions) | None => return Err("this app draws no item of that kind yet"),
+        Some(ListOf::Council | ListOf::Reply | ListOf::Doc | ListOf::Handoff | ListOf::Missions | ListOf::Recovery) | None => return Err("this app draws no item of that kind yet"),
     };
     // `sources.cards` lists the raised `fetch_request` cards beside the source cards (spec 138b K2, 098 A1-S6a): a `raised:` id is
     // vouched for by either list, by its id and its hash alike. The two share the daemon's one numbering of raised decisions.
@@ -1112,15 +1121,36 @@ mod tests {
         let clock = move || t0;
         let a = issue_for(&n, &json!({"id": "mission:m-earlier", "hash": H2}), false, |_| Ok(missions.clone()), &clock).unwrap();
         let open = json!({"act": "open_mission", "mission_id": "m-earlier", "payload_blake3": H2});
-        assert_eq!(n.take(Some(&a), &crate::work::bound(&json!({"act": "resume", "handoff_id": "m-earlier", "payload_blake3": H2})), t0 + GUARD), Err(Refused::OtherItem), "another kind of item");
+        assert_eq!(n.take(Some(&a), &crate::work::bound(&json!({"act": "resume", "handoff_id": "m-earlier", "payload_blake3": H2})).unwrap(), t0 + GUARD), Err(Refused::OtherItem), "another kind of item");
         let b = issue_for(&n, &json!({"id": "mission:m-earlier", "hash": H2}), false, |_| Ok(missions.clone()), &clock).unwrap();
-        assert_eq!(n.take(Some(&b), &crate::work::bound(&open), t0 + Duration::from_millis(100)), Err(Refused::TooSoon));
+        assert_eq!(n.take(Some(&b), &crate::work::bound(&open).unwrap(), t0 + Duration::from_millis(100)), Err(Refused::TooSoon));
         let c = issue_for(&n, &json!({"id": "mission:m-earlier", "hash": H2}), false, |_| Ok(missions.clone()), &clock).unwrap();
-        assert_eq!(n.take(Some(&c), &crate::work::bound(&open), t0 + GUARD), Ok(()));
+        assert_eq!(n.take(Some(&c), &crate::work::bound(&open).unwrap(), t0 + GUARD), Ok(()));
         // The command spends the nonce before the parameters are checked.
         let lib = include_str!("lib.rs");
         let act = lib.split("fn work_act(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
-        let (strip, take, build) = (act.find("nonce::strip(&mut arg)").unwrap(), act.find("nonces.take(presented.as_deref(), &work::bound(&arg)").unwrap(), act.find("work::act_params(&arg)").unwrap());
+        let (strip, take, build) = (act.find("nonce::strip(&mut arg)").unwrap(), act.find("nonces.take(presented.as_deref(), &bound,").unwrap(), act.find("work::act_params(&arg)").unwrap());
         assert!(strip < take && take < build, "{act}");
+        // Spec 138b P6: only the acts of `work::UNBOUND` skip the take, and the act word that picks that is the one that builds the call.
+        assert!(act.contains("if let Some(bound) = work::bound(&arg)") && crate::work::UNBOUND == ["recovery_pause", "timer_cancel"], "{act}");
+    }
+
+    /// Spec 138b P6 (AC-17, AC-24): Resume's nonce is issued only for the banner the daemon still lists with that hash, in that mission;
+    /// the timer form is a form of its own.
+    #[test]
+    fn spec_138b_p6_the_restart_banner_is_bound_by_its_hash_and_the_timer_form_is_a_form() {
+        let t0 = Instant::now();
+        let b = card("recovery:m-tides", H);
+        assert_eq!(list_of(&b), Some(ListOf::Recovery));
+        let snap = |m: &str, h: &str| serde_json::json!({"mission_id": m, "recovery": {"recovery_blake3": h, "tasks": [], "held_timers": []}});
+        assert_eq!(deadline_in(&snap("m-tides", H), &b, Some(ListOf::Recovery), t0), Ok(None));
+        assert!(deadline_in(&snap("m-tides", H2), &b, Some(ListOf::Recovery), t0).is_err(), "the banner changed");
+        assert!(deadline_in(&snap("m-other", H), &b, Some(ListOf::Recovery), t0).is_err(), "another mission's banner");
+        assert!(Bound::of(&serde_json::json!({"form": "timer"})) == Some(Bound::Form("timer")));
+        let n = Nonces::new();
+        let f = n.issue(Bound::Form("timer"), None, t0).unwrap();
+        assert_eq!(n.take(Some(&f), &Bound::Form("timer"), t0 + GUARD / 2), Err(Refused::TooSoon));
+        let f = n.issue(Bound::Form("timer"), None, t0).unwrap();
+        assert!(n.take(Some(&f), &Bound::Form("export"), t0 + GUARD).is_err(), "another form's");
     }
 }
