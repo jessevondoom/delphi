@@ -185,7 +185,7 @@ type Fixture = { info?: Info; state: OState; events: Envelope[] };
 
 /** The fixture's knowledge base: the same reads, answered from a small file in the daemon's shapes. */
 async function fixtureKb(target: string): Promise<KbReply> {
-  const kb = (await import('./fixture/kb.json', { with: { type: 'json' } })).default as unknown as { search: unknown; documents: unknown; kinds: unknown; collections: unknown; eval_history: unknown; docs: Record<string, unknown> };
+  const kb = (await import('./fixture/kb.json')).default as unknown as { search: unknown; documents: unknown; kinds: unknown; collections: unknown; eval_history: unknown; docs: Record<string, unknown> };
   const [path, query = ''] = target.split('?');
   if (path === '/v1/search') return { status: 200, body: kb.search };
   if (path === '/v1/documents') return { status: 200, body: kb.documents };
@@ -204,12 +204,12 @@ async function fixtureData(): Promise<Fixture> {
     const got = await fetch(named);
     if (got.ok) return (await got.json()) as Fixture;
   }
-  return (await import('./fixture/sim.json', { with: { type: 'json' } })).default as unknown as Fixture;
+  return (await import('./fixture/sim.json')).default as unknown as Fixture;
 }
 
 /** The fixture's encyclopedia: the eleven reads, answered from a small file in the daemon's shapes (`fixture/ency.json`). */
 async function fixtureEncy(read: EncyRead, arg: Record<string, unknown> = {}): Promise<unknown> {
-  const all = (await import('./fixture/ency.json', { with: { type: 'json' } })).default as unknown as Record<string, unknown>;
+  const all = (await import('./fixture/ency.json')).default as unknown as Record<string, unknown>;
   const one = (key: unknown, what: string): unknown => {
     const found = (all[read] as Record<string, unknown> | undefined)?.[String(key)];
     if (found === undefined) throw new Error(`the daemon refused (-32000): no ${what} \`${String(key)}\``);
