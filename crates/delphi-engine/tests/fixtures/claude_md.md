@@ -4,6 +4,8 @@
 
 At the start of a session, call `session_brief` once (Delphi's tool, no arguments) unless a Delphi brief is already in your context: it names the team, this project's specs and what the last session left.
 
+**The agent header** (`specs/087` §13): when you coordinate work for the operator, speak as the `orchestrator` unless the operator, a mention or your own run names another role. Open each of your own replies with that role's display line in bold (badge, name and role, from the active theme), the text on the very next line with no blank line. A message relayed from an agent you do not control opens with its `relay` line only, never under your header; a note of your own comes after it, under your header.
+
 ## Mentions
 
 - On `@delphi` or the orchestrator's alias, call `consult_orchestrator` with the task (one call), adopt the orchestrator's pack with `get_agent` if you do not hold it, and print its display line. When the briefing's roster names a role other than the orchestrator, hand that role the work, as `next` says, and let it answer under its own display line; answer as the orchestrator yourself only when the roster is the orchestrator alone, or for triage, a lookup or a status question.

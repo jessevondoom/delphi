@@ -73,6 +73,7 @@ pub fn delphi_md(host: &str, version: &str) -> String {
     };
     let brief = crate::host_guidance::BRIEF_LINE;
     let relay = crate::host_guidance::RELAY_RULE;
+    let header = crate::host_guidance::HEADER_RULE;
     format!(
         "# Delphi
 
@@ -85,6 +86,8 @@ Delphi is connected as the MCP server `delphi` (this machine only). It serves De
 **The team:** {roster}. The operator's theme may give them other names; `delphi_roster` lists them.
 
 **How to address them:** `@<role> <task>` adopts that role: call `get_agent` with the role (pass the `pack_hash` you hold as `if_hash`) and print its display line before what you write as that role. `@delphi <task>` asks the orchestrator: call `consult_orchestrator` with the request first. {mention}
+
+{header}
 
 {relay}
 
