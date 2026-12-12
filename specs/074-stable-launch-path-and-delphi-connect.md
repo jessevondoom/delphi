@@ -282,6 +282,13 @@ At an interactive terminal only (never headless, never when stdin is not a TTY, 
 
 ### 12.5 Slices and tests
 
+| Slice | Content | Depends on |
+| :-- | :-- | :-- |
+| U3a | §12.1: the read-only stale check covers every connected host | none |
+| U3b | §12.2: `delphi connect codex --update` | U3a |
+| U3c | §12.3: `delphi update` refreshes the files Delphi owns in file hosts; needs a cross-family red-team read before it is ready | U3a |
+| U3d | §12.4: one question at a terminal for the marketplace hosts | U3a, U3b |
+
 U3a, U3b, U3c and U3d, in that order, each one commit with its own tracker row. U3a: fixture homes for each host (stale, current, absent, unreadable; Codex with both installs; `CODEX_HOME`), and the exact cure strings. U3b: the fake host CLI records the argv; a foreign marketplace and an absent plugin are refused before anything runs. U3c: only manifest-listed stale files change; a foreign file, a symlink, an absent install and an instruction block are untouched; `--check` and `--no-hosts` write nothing; the audit event. U3d: no question without a TTY, under `--check`, or with nothing stale; a yes hands off to the consented plan.
 
 ### 12.6 Recorded proof (2026-12-12)
