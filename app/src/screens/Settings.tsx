@@ -8,7 +8,9 @@ import type { Conn, Info } from '../types.ts';
 import { tilde } from '../view.ts';
 
 /** `tab`: the tab to open on (Connectors & CLIs unless said; tests draw the others). */
-type Props = { bridge: Bridge | null; info: Info | null; conn: Conn; prefs: Prefs; update: (patch: Partial<Prefs>) => void; tab?: Tab };
+/** `still`: whether this window draws no motion, as App computed it (the environment's flag, the workspace's `/reduce-motion`, the
+ * system's setting); absent, the row says it was not read. */
+type Props = { bridge: Bridge | null; info: Info | null; conn: Conn; prefs: Prefs; update: (patch: Partial<Prefs>) => void; tab?: Tab; still?: boolean };
 type Tab = 'connectors' | 'routing' | 'workspace' | 'toml';
 const THEMES: { key: Prefs['theme']; label: string }[] = [{ key: 'system', label: 'Follow the system' }, { key: 'dark', label: 'Dark' }, { key: 'light', label: 'Light' }];
 /**
@@ -54,7 +56,7 @@ export function SetAt({ how }: { how: string }) {
  * capability table is reference, and what no daemon read or method serves says `Not wired` or `Not live yet` (§9.3). It shows and never
  * changes (§11.3 item 2): a setting is set at a terminal.
  */
-export function Settings({ bridge, info, conn, prefs, update, tab: first = 'connectors' }: Props) {
+export function Settings({ bridge, info, conn, prefs, update, tab: first = 'connectors', still }: Props) {
   const [tab, setTab] = useState<Tab>(first);
   const [session, setSession] = useState<Record<string, unknown>>({});
   const [usage, setUsage] = useState<unknown>(null);
@@ -216,7 +218,7 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
           <h2 className="caps">This workspace</h2>
           <div className="card">
             <div className="setting-row"><span><code>[theme] name</code></span><SetAt how="config.toml" /></div>
-            <div className="setting-row"><span>Reduce motion: {info ? <strong>{info.reduce_motion ? 'on' : 'off'}</strong> : <span className="rel-time">not read</span>}</span><SetAt how="delphi chat, /reduce-motion" /></div>
+            <div className="setting-row"><span>Reduce motion: {still === undefined ? <span className="rel-time">not read</span> : <><strong>{still ? 'on' : 'off'}</strong> <span className="rel-time">(in this window: <span className="mono">DELPHI_REDUCE_MOTION</span>, <span className="mono">/reduce-motion</span> or the system setting)</span></>}</span><SetAt how="delphi chat, /reduce-motion" /></div>
             <div className="setting-row"><span><code>[privacy] default_mode</code></span><SetAt how="config.toml" /></div>
             <div className="setting-row"><span>Daemon guardrails (narrowing only)</span><SetAt how="delphi chat, /permissions" /></div>
           </div>

@@ -67,7 +67,7 @@ test('specs/151 §11.3 item 1 (S7-fix): no Quarantine on the agent page or in Ag
 });
 
 test('specs/151 §11.3 item 2 (S7-fix): Settings shows and never changes; each row is set at a terminal, naming the command', () => {
-  const draw = (tab: 'routing' | 'workspace', reduce?: boolean) => renderToStaticMarkup(<Settings bridge={null} info={reduce === undefined ? null : { ...fixtureInfo(), reduce_motion: reduce }} conn={{ connected: false, detail: 'offline' }} prefs={DEFAULTS} update={() => {}} tab={tab} />);
+  const draw = (tab: 'routing' | 'workspace', still?: boolean) => renderToStaticMarkup(<Settings bridge={null} info={{ ...fixtureInfo(), reduce_motion: false }} conn={{ connected: false, detail: 'offline' }} prefs={DEFAULTS} update={() => {}} tab={tab} still={still} />);
   const routing = draw('routing');
   const workspace = draw('workspace', true);
   for (const h of [routing, workspace]) {
@@ -79,8 +79,10 @@ test('specs/151 §11.3 item 2 (S7-fix): Settings shows and never changes; each r
   assert.match(routing, /<code>max_cost_class ◆<\/code><span[^>]*>set at a terminal: <span class="mono">config\.toml, then \/ratify</);
   assert.match(routing, /<code>budget cap<\/code><span[^>]*>set at a terminal: <span class="mono">delphi chat, \/budget or \/settings</);
   assert.ok(routing.includes('use <span class="mono">delphi chat</span> in a terminal'));
-  assert.match(workspace, /Reduce motion: <strong>on<\/strong>/, 'the bridge\'s reduce_motion, read-only');
+  // The window's own still state (App's), not only the environment flag: on from /reduce-motion or the system while the flag is off (red-team P2-a).
+  assert.match(workspace, /Reduce motion: <strong>on<\/strong> <span class="rel-time">\(in this window: /, 'read-only, the window\'s computed state');
   assert.match(draw('workspace', false), /Reduce motion: <strong>off<\/strong>/);
+  assert.match(draw('workspace'), /Reduce motion: <span class="rel-time">not read<\/span>/);
   assert.match(workspace, /Daemon guardrails \(narrowing only\)<\/span><span[^>]*>set at a terminal: <span class="mono">delphi chat, \/permissions</);
   assert.ok(workspace.includes('<code>[theme] name</code></span><span class="rel-time push">set at a terminal'));
   assert.ok(workspace.includes('<code>[privacy] default_mode</code></span><span class="rel-time push">set at a terminal'));
