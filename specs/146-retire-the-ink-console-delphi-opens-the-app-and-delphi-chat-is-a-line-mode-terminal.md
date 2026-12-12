@@ -22,6 +22,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Supersedes or amends, at R1:** section 7 lists every section, rule and file.
 > **Amendment 146-A1 (§12) was approved by the operator on 2026-12-05:** "approve 1020, merge 1020 and 1021". It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 and adds row 66 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` and one pipe rule over chat's widening acts (§12.5). Edits elsewhere in this text are marked **146-A1 (approved)**. A1-C3 may be claimed once this is on `main`. The operator decided the amendment's OQ-1 to OQ-7 as recommended on 2026-12-05 ("1020 decisions as recommended"; §12.9). A red-team read of fecf9d58 found no P0 ("approve with these P1 edits"); its findings were folded in at ad1cff4e (§12.11). The operator then approved the amendment.
 > **Amendment 146-A3 (§14) was approved by the operator on 2026-12-11:** "146-A3 is approved, but run the red team review to ensure there are no p0s". It reclasses rows 10, 22, 28, 29, 30, 41 and 43 (138b C1-C3) to `terminal` with named commands, so R1 no longer waits on C1-C3; 138b P4b and P6 go ahead.
+> **Amendment 146-A4 (§15) was approved by the operator on 2026-12-11** ("yes i approve 146-A4 and please do run red team passes"): row 9 (timers) is kept at a terminal (chat `/timer`, `delphi timers`); the app has no timers, and 138b P6 is narrowed to the restart banner.
 
 ---
 
@@ -937,3 +938,30 @@ The operator approved this amendment on the condition that a red-team read found
   - Evidence is due before R1.
 - **P2, folded in above:** row 19's app path is kept distinct from the seven terminal rows (§14.4).
 - **Not verified:** the read worked from the packet alone and did not check main, so it verifies no command. The ledger's evidence does that.
+
+## 15. Amendment 146-A4 (operator, 2026-12-11): row 9 (timers) is kept at a terminal
+
+**Status: approved.** `approved_by: operator (2026-12-11)  # "yes i approve 146-A4 and please do run red team passes"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). Drafted on 2026-12-11 by the orchestrator session that holds the operator's turn, on the operator's decision while 138b P6 was in review. The words were "drop timers entirely for now — we can revisit later but for now let's just not worry about them". It came after the session explained P6's timer fence: a timer set from the app is dropped when the app itself reconnects. As in §12 to §14, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+
+### 15.1 The correction
+
+1. **Row 9** (`/timer` set, list, cancel) is reclassed from `gap` (owed by 138b P6) to `terminal`, with the commands named (OD-7: a `terminal` row counts as covered):
+   - chat `/timer [@role] <span> <note>`, `/timer list` and `/timer cancel <id>` (on main, `Input::Timer`, through `timers_cmd`);
+   - `delphi timers [list | set | cancel]`.
+2. **The app has no timers.** It sets, lists and cancels none, and its key holds no timer method. 138b P6 is narrowed to the restart banner for tasks (row 8). That is a separate erratum to 138b (one spec per pull request).
+3. **Row 8 is unchanged:** P6's restart banner, Resume and Leave paused, closes it.
+
+### 15.2 Evidence (§12.3)
+
+Row 9 closes with a named test or a recorded check on its ledger line. The test shows the act succeeding, as §14.3 asks: a timer set with chat `/timer`, listed, and cancelled, with `delphi timers list` agreeing. On main today the ledger cites `timers_cmd::tests::setting_a_timer_sends_the_role_the_time_and_the_whole_note` and `chat_words_become_timers_arguments`, which build the arguments, plus a parse test of `/timer`. None of them is evidence of the act. T1's ledger, or a later pull request, adds the test or the check before R1.
+
+### 15.3 What it changes
+
+- §12.3's list of what R1 waits on is unchanged: P6 is still a dependency, for row 8.
+- The timer fence of 138b §2.2 P6 item 3 (the seat generation, and holding a timer after a restart) is not built. Timers set at a terminal keep the daemon's existing behaviour.
+- **Revisiting it later** is a new amendment: timers in the app, with a decided rule for what a timer does when the seat changes hands, the app's own reconnect included. Nothing here forecloses it.
+- No slice is added, and no gate path changes.
+
+### 15.4 Review
+
+The operator approved it and asked for red-team passes. It is read in the same cross-family pass as 138b P6, the narrowed slice, and the result is recorded here.
