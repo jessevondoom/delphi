@@ -333,7 +333,9 @@ pub fn audit_refresh(delphi_home: &Path, event: &str, host: &str, release: &str,
     private_dir(&op).map_err(|e| format!("{}: {e}", op.display()))?;
     let path = op.join("connect-audit.jsonl");
     let mut f = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    writeln!(f, "{rec}").and_then(|_| f.sync_all()).map_err(|e| format!("{}: {e}", path.display()))
+    writeln!(f, "{rec}").and_then(|_| f.sync_all()).map_err(|e| format!("{}: {e}", path.display()))?;
+    // The log may be new: make its folder entry durable too.
+    std::fs::File::open(&op).and_then(|d| d.sync_all()).map_err(|e| format!("{}: {e}", op.display()))
 }
 
 fn now() -> i64 {

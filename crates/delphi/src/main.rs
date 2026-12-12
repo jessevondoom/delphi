@@ -736,13 +736,14 @@ fn refresh_file_hosts(args: &[String], delphi_home: &std::path::Path) {
         };
         let models = host_models(args, host).unwrap_or_default();
         let Ok(plan) = hi::plan(host, &root, release, launch, &models) else { continue };
-        let mut r = hi::refresh_owned(&plan, &record, &stable, false);
+        let mut r = hi::refresh_owned(&plan, &record, &stable, false, None);
         if write && !r.rewritten.is_empty() && r.held.is_none() {
             if let Err(e) = connect_run::audit_refresh(delphi_home, "update.refresh.start", host, release, &r.rewritten, None) {
                 println!("{host}: Delphi's files there were not refreshed: the audit record could not be written ({})", connect_cmd::sanitize(&e));
                 continue;
             }
-            r = hi::refresh_owned(&plan, &record, &stable, true);
+            let audited = r.rewritten.clone();
+            r = hi::refresh_owned(&plan, &record, &stable, true, Some(&audited));
             if let Err(e) = connect_run::audit_refresh(delphi_home, "update.refresh", host, release, &r.rewritten, r.held.as_deref()) {
                 println!("{host}: the audit record of this refresh could not be written ({})", connect_cmd::sanitize(&e));
             }
