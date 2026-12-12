@@ -1122,37 +1122,46 @@ fn spec_146_a3_chat_validate_passes_and_discards_held_entries_and_refuses_anothe
         std::fs::write(&p, format!("---\ntitle: \"{title}\"\nsource_url: \"{url}\"\nsource_class: \"{class}\"\nretrieved: \"2026-12-01\"\n---\n{title}'s body.\n")).unwrap();
         p
     };
-    let weak = held("example.org", "weak-page.md", "A weak page", "https://example.org/weak", "blog");
+    // Five weak pages: as many as make the weekly research nudge due (`research_digest::THRESHOLD`), so opening the mission writes
+    // its record, `local/digest.json`, in the same step and right after the automatic pass (`research_nudge`).
+    let weak: Vec<_> = (1..=5).map(|n| held("example.org", &format!("weak-{n}.md"), &format!("Weak page {n}"), &format!("https://example.org/weak-{n}"), "blog")).collect();
+    let digest = e.ws.join("local/digest.json");
+    assert!(!digest.exists());
     let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
     c.wait_for("/help for commands");
-    // Written once the mission is open: opening it starts the automatic pass (`research_nudge`, a directory scan spawned by
-    // `mission.open`), which would promote it first. Two seconds leave that pass long done.
-    std::thread::sleep(Duration::from_secs(2));
+    // The page from a trusted source is written only once that pass is over (its record is on disk), so it is still held when
+    // /validate lists it: the automatic pass would otherwise promote it first. A definite event, not a timer.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !digest.exists() {
+        assert!(Instant::now() < deadline, "opening the mission did not finish the automatic pass:\n{}", c.out());
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let trusted = held("www.britannica.com", "topic-x.md", "A trusted page", "https://www.britannica.com/topic/x", "reputable");
     c.keys("/validate\r");
-    c.wait_for("2 held entries. None is in the knowledge base until you ratify it.");
-    c.wait_for("  1. [blog] A weak page · https://example.org/weak");
-    c.wait_for("  2. [reputable] A trusted page · https://www.britannica.com/topic/x");
+    c.wait_for("6 held entries. None is in the knowledge base until you ratify it.");
+    c.wait_for("  1. [blog] Weak page 1 · https://example.org/weak-1");
+    c.wait_for("  6. [reputable] A trusted page · https://www.britannica.com/topic/x");
     // A number from the workspace's list does not name an entry of another project's.
     c.keys("/validate project=proj discard 1\r");
     c.wait_for("run /validate project=proj first to list held research (asked for #1)");
-    assert!(weak.exists(), "nothing was discarded");
+    assert!(weak.iter().all(|w| w.exists()), "nothing was discarded");
     c.keys("/validate pass\r");
     c.wait_for("the validator pass promoted 1 page whose source the list now trusts");
-    assert!(!trusted.exists() && weak.exists(), "only the page from a trusted source left the pending folder");
+    assert!(!trusted.exists() && weak.iter().all(|w| w.exists()), "only the page from a trusted source left the pending folder");
     let kept = std::fs::read_to_string(e.ws.join("local/knowledge/web/www.britannica.com/topic-x.md")).unwrap();
     assert!(kept.contains("A trusted page's body."), "{kept}");
     c.keys("/validate discard 1\r");
     c.wait_for("run /validate first to list held research (asked for #1)");
     c.keys("/validate\r");
-    c.wait_for("1 held entry. None is in the knowledge base until you ratify it.");
+    c.wait_for("5 held entries. None is in the knowledge base until you ratify it.");
     c.keys("/validate discard 1\r");
-    c.wait_for("discarded example.org/weak-page.md");
+    c.wait_for("discarded example.org/weak-1.md");
     c.keys("/validate\r");
-    c.wait_for("no held research.");
+    c.wait_for("4 held entries. None is in the knowledge base until you ratify it.");
     c.keys("/quit\r");
     assert_eq!(c.wait_exit(), 0);
-    assert!(!weak.exists() && !e.ws.join("local/knowledge/web/example.org/weak-page.md").exists(), "discarded, and not kept");
+    assert!(!weak[0].exists() && !e.ws.join("local/knowledge/web/example.org/weak-1.md").exists(), "discarded, and not kept");
+    assert!(weak[1..].iter().all(|w| w.exists()), "only the one named was discarded");
     assert_lines_only(&c.out());
     let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
 }
