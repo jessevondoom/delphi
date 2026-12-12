@@ -736,31 +736,19 @@ pub(crate) fn slice_tables(text: &str) -> SliceTables {
     out
 }
 
-/// A Markdown heading outside fenced blocks: `(line index, level, text after the hashes)`.
-fn headings(text: &str) -> Vec<(usize, usize, String)> {
-    let mut out = Vec::new();
-    let mut fence = false;
-    for (i, line) in text.lines().enumerate() {
-        if line.trim_start().starts_with("```") {
-            fence = !fence;
-            continue;
-        }
-        if fence {
-            continue;
-        }
-        let level = line.chars().take_while(|c| *c == '#').count();
-        if (1..=6).contains(&level) && line[level..].starts_with(' ') {
-            out.push((i, level, line[level..].trim().to_string()));
-        }
-    }
-    out
-}
-
-/// Does this heading's title, after its number (`8.`, `12.5`, `§3`), start with `Slices`?
-fn names_slices(title: &str) -> bool {
-    let number = Regex::new(r"^§?\s*[0-9]+(\.[0-9]+)*\.?\s+").expect("static");
-    let rest = number.find(title).map(|m| &title[m.end()..]).unwrap_or(title);
-    rest.strip_prefix("Slices").is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric()))
+/// The headings outside fenced blocks, by the one spec parser (`delphi_core::specdoc::outline`, spec 088 section 2):
+/// `(line index, level, text after the hashes, whether its title after its number starts with `Slices`)`.
+fn slices_headings(text: &str) -> Vec<(usize, usize, String, bool)> {
+    let lines: Vec<&str> = text.lines().collect();
+    delphi_core::specdoc::outline(text)
+        .into_iter()
+        .map(|h| {
+            let i = h.line - 1;
+            let raw = lines.get(i).map(|l| l.trim_start_matches('#').trim().to_string()).unwrap_or_default();
+            let slices = h.title.strip_prefix("Slices").is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric()));
+            (i, h.level as usize, raw, slices)
+        })
+        .collect()
 }
 
 /// The `slice-table` violations of a spec's text, or `None` for a spec that is not approved (drafts are not judged). Headings are
@@ -774,13 +762,13 @@ pub(crate) fn slice_table_violations(text: &str) -> Option<Vec<(String, SliceTab
     let mut out = Vec::new();
     let approved = approved_text(text);
     let tables = slice_tables(&approved);
-    let heads = headings(&approved);
+    let heads = slices_headings(&approved);
     let total = approved.lines().count();
-    for (k, (start, level, title)) in heads.iter().enumerate() {
-        if !names_slices(title) {
+    for (k, (start, level, title, slices)) in heads.iter().enumerate() {
+        if !slices {
             continue;
         }
-        let end = heads[k + 1..].iter().find(|(_, l, _)| l <= level).map(|(i, _, _)| *i).unwrap_or(total);
+        let end = heads[k + 1..].iter().find(|(_, l, _, _)| l <= level).map(|(i, _, _, _)| *i).unwrap_or(total);
         if !tables.headers.iter().any(|h| h > start && *h < end) {
             out.push((title.clone(), SliceTableKind::NoTable));
         }
@@ -2536,10 +2524,10 @@ mod tests {
         assert_eq!(slice_table_violations(&good), Some(vec![]), "a table in a subsection counts");
         assert_eq!(slice_table_violations(&slice_spec("draft", "## 8. Slices\n\nprose\n")), None);
         // Headings that say Slices after their number, in amendments too; other headings are not judged.
-        let amend = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n## 12. Amendment 999-A1 (operator)\n\n**Status: approved** today.\n\n### 12.5 Slices (one per pull request)\n\nprose only\n\n### 12.6 Slicer notes\n\n## Slice tables elsewhere\n"));
+        let amend = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n## 12. Amendment one (operator)\n\n**Status: approved** today.\n\n### 12.5 Slices (one per pull request)\n\nprose only\n\n### 12.6 Slicer notes\n\n## Slice tables elsewhere\n"));
         assert_eq!(slice_table_violations(&amend), Some(vec![("12.5 Slices (one per pull request)".to_string(), SliceTableKind::NoTable)]));
         // A draft amendment's headings bind nothing.
-        let draft_amend = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n## 13. Amendment 999-A2 (draft)\n\n**Status: draft**\n\n### 13.5 Slices\n\nprose only\n"));
+        let draft_amend = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n## 13. Amendment two (draft)\n\n**Status: draft**\n\n### 13.5 Slices\n\nprose only\n"));
         assert_eq!(slice_table_violations(&draft_amend), Some(vec![]));
         // A heading inside a fenced block is not a heading.
         let fenced = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n```\n## 9. Slices\n```\n"));
@@ -2548,7 +2536,7 @@ mod tests {
 
     #[test]
     fn an_id_in_two_tables_fails() {
-        let dup = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n## 12. Amendment 999-A1\n\n**Status: approved**\n\n### 12.5 Slices\n\n| Slice | What |\n| :-- | :-- |\n| `s2` | again |\n| S3 | three |\n"));
+        let dup = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n## 12. Amendment one\n\n**Status: approved**\n\n### 12.5 Slices\n\n| Slice | What |\n| :-- | :-- |\n| `s2` | again |\n| S3 | three |\n"));
         assert_eq!(slice_table_violations(&dup), Some(vec![("s2".to_string(), SliceTableKind::Duplicate)]));
     }
 
