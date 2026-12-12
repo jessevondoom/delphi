@@ -5,6 +5,7 @@ import type { Conn, OState } from './types.ts';
 import { composerMode, noControlWords, PROMPT_MAX, seatLine } from './work.ts';
 import { roster } from './view.ts';
 import { tokenWords } from './daemons.ts';
+import { escapeHidden } from './inert.ts';
 
 /** `flag` marks a role the operator has forbidden; nothing else about a role's standing is shown (operator, 2026-11-14). */
 export type AgentRow = { role: string; path: string; flag: '' | 'not allowed' };
@@ -183,4 +184,116 @@ export type TeachOutcome = { kind: 'sent'; task: string } | { kind: 'refused'; w
 export function teachOutcome(reply: unknown): TeachOutcome {
   const id = (reply as { task_id?: unknown } | null)?.task_id;
   return typeof id === 'string' && TASK.test(id) ? { kind: 'sent', task: id } : { kind: 'refused', why: 'The daemon returned no task id, so the request is not known to be queued.' };
+}
+
+// ---- An agent's page from its manifest and its memory (specs/151 §11.5 rows 9-10, slice S10a) ----
+
+/**
+ * What an agent's page draws from its manifest's front matter (`kb.get /v1/doc`): only the five keys §11.5 row 9 names, each only when
+ * this reader can read it. `job` is `role:`, the line under the name; `budget` is `max_turn_budget`; `read`, `write` and `execute` are
+ * `default_access_scope`'s. The *configured* tier is not served, so `tier` is the manifest's default only.
+ */
+export type Manifest = { job?: string; tier?: string; budget?: number; skills?: string[]; read?: string[]; write?: string[]; execute?: string[] };
+
+const HIDDEN = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
+const SKILL = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const TIER = /^[a-z][a-z0-9-]{0,31}$/;
+/** A scope entry: a path pattern or a tool name, with no space, quote, comma or bracket. */
+const SCOPE = /^[^\s,"'[\]]{1,200}$/;
+
+/** A scalar value: quoted, or bare with any trailing comment cut. */
+function scalar(v: string): string {
+  const q = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(v) ?? /^'([^']*)'\s*(?:#.*)?$/.exec(v);
+  return q ? q[1]!.replace(/\\(.)/g, '$1') : v.replace(/\s+#.*$/, '').trim();
+}
+
+/** `["a", 'b', c]` with an optional trailing comment, or `null` for anything else. */
+export function inlineList(v: string): string[] | null {
+  const m = /^\[(.*)\]\s*(?:#.*)?$/.exec(v.trim());
+  if (!m) return null;
+  const body = m[1]!.trim();
+  const out: string[] = [];
+  const item = /\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([^,"'\s][^,]*?))\s*(?:,|$)/y;
+  for (let at = 0; at < body.length;) {
+    item.lastIndex = at;
+    const x = item.exec(body);
+    if (!x || item.lastIndex === at) return null;
+    out.push(x[1] !== undefined ? x[1].replace(/\\(.)/g, '$1') : (x[2] ?? x[3] ?? ''));
+    at = item.lastIndex;
+  }
+  return out;
+}
+
+/** The lines indented under a key, up to the next key. */
+function under(lines: string[], i: number): string[] {
+  const out: string[] = [];
+  for (let j = i + 1; j < lines.length && /^\s/.test(lines[j]!); j++) out.push(lines[j]!);
+  return out;
+}
+const every = (xs: string[] | null, ok: RegExp): string[] | undefined => (xs && xs.every((x) => ok.test(x) && !HIDDEN.test(x)) ? xs : undefined);
+
+/**
+ * The manifest's front matter, read by a fixed-key reader (§11.5: no YAML library, nothing evaluated): `role`, `default_tier`,
+ * `max_turn_budget`, `authorized_skills` (a block or an inline list) and `default_access_scope`'s `read`, `write` and `execute` (inline
+ * lists). A key it cannot read, or one written twice, is left out, and so is not drawn.
+ */
+export function manifestFacts(text: string): Manifest {
+  const t = text.replace(/\r\n?/g, '\n');
+  if (!t.startsWith('---\n')) return {};
+  const end = t.indexOf('\n---', 3);
+  if (end < 0) return {};
+  const lines = t.slice(4, end).split('\n');
+  const got: Record<string, string[] | string | number | undefined> = {};
+  const seen = new Set<string>();
+  const put = (k: string, v: string[] | string | number | undefined) => { got[k] = seen.has(k) ? undefined : v; seen.add(k); };
+  lines.forEach((line, i) => {
+    const m = /^([a-z_]+):(.*)$/.exec(line);
+    if (!m) return;
+    const v = m[2]!.trim();
+    switch (m[1]) {
+      case 'role': { const s = scalar(v); put('job', s && s.length <= 200 && !HIDDEN.test(s) ? s : undefined); break; }
+      case 'default_tier': { const s = scalar(v); put('tier', TIER.test(s) ? s : undefined); break; }
+      case 'max_turn_budget': { const s = scalar(v); put('budget', /^\d{1,4}$/.test(s) ? Number(s) : undefined); break; }
+      case 'authorized_skills': {
+        const block = under(lines, i);
+        const xs = v ? inlineList(v) : block.length && block.every((l) => /^\s+-\s+\S/.test(l)) ? block.map((l) => scalar(l.replace(/^\s+-\s+/, ''))) : null;
+        put('skills', every(xs, SKILL));
+        break;
+      }
+      case 'default_access_scope': {
+        if (v) { for (const k of ['read', 'write', 'execute']) put(k, undefined); break; }
+        for (const l of under(lines, i)) {
+          const s = /^\s+(read|write|execute):\s*(.*)$/.exec(l);
+          if (s) put(s[1]!, every(inlineList(s[2]!), SCOPE));
+        }
+        break;
+      }
+    }
+  });
+  const out: Manifest = {};
+  for (const [k, v] of Object.entries(got)) if (v !== undefined) (out as Record<string, unknown>)[k] = v;
+  return out;
+}
+
+/** One lesson as the agent page lists it: a title, the line under it, and its state. */
+export type LessonItem = { title: string; note: string; state: 'open' | 'ratified'; from: string };
+/** Markdown's emphasis and backticks dropped, spaces folded, hidden characters escaped: drawn as text. */
+const plain = (s: string): string => escapeHidden(s.replace(/\*\*|`/g, '').replace(/[ \t\n\r]+/g, ' ').trim());
+
+/**
+ * A role's lessons and open notes (`memory.role`, §11.5 row 10): each `###` lesson of each lessons file with the lines under it (a
+ * file with no `###` gives its bullets), marked ratified with the scope it came from; then each provisional note, marked open.
+ */
+export function lessonItems(m: { lessons: { from: string; text: string }[]; notes: { text: string; label: string }[] }): LessonItem[] {
+  const out: LessonItem[] = [];
+  for (const f of m.lessons) {
+    const parts = f.text.replace(/\r\n?/g, '\n').split(/^###\s+/m).slice(1);
+    for (const p of parts) {
+      const [head = '', ...rest] = p.split('\n');
+      out.push({ title: plain(head), note: plain(rest.filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/^\s*[-*+>]\s+/, '')).join(' ')), state: 'ratified', from: plain(f.from) });
+    }
+    if (parts.length === 0) for (const l of f.text.split('\n')) { const b = /^\s*[-*+]\s+(.*\S)\s*$/.exec(l); if (b) out.push({ title: plain(b[1]!), note: '', state: 'ratified', from: plain(f.from) }); }
+  }
+  for (const n of m.notes) out.push({ title: plain(n.text), note: plain(n.label), state: 'open', from: '' });
+  return out;
 }

@@ -68,6 +68,12 @@ h1, h2, h3, p, dl, dd, ol, ul { margin: 0; padding: 0; }
 .skill-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
 .skill-card:hover { border-color: var(--muted); background: var(--hover); }
 .pill:disabled { opacity: .5; cursor: not-allowed; }
+/* An agent's page from its manifest and memory (specs/151 §11.5 rows 9-10; prototype `#agent-detail-body`, `.skill-pill`). */
+.agent-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.agent-facts .mono { font-size: 11.5px; overflow-wrap: anywhere; }
+.skill-pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 6px; background: var(--inset); border: 1px solid var(--line); color: var(--text); font: 400 11.5px var(--mono); cursor: pointer; }
+.skill-pill:hover { border-color: var(--muted); }
+span.skill-pill { cursor: default; }
 .agent-prose { font-size: 15px; line-height: 1.7; max-width: 72ch; display: flex; flex-direction: column; gap: 14px; }
 .cap-table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; font-size: 13px; }
 .cap-table th { text-align: left; font-size: 11px; font-weight: 600; letter-spacing: .05em; color: var(--dim); padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--hover); }

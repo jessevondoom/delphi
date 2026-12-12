@@ -189,6 +189,7 @@
   "memory.roles": {
     "roles": [
       { "findings": 0, "lesson_files": 1, "notes": 0, "role": "architect" },
+      { "findings": 0, "lesson_files": 1, "notes": 1, "role": "builder" },
       { "findings": 1, "lesson_files": 2, "notes": 2, "role": "scout" }
     ]
   },
@@ -210,6 +211,14 @@
         { "id": "pn-02", "role": "scout", "mission": "m9", "project": "Harbour & Co", "kind": "source", "created": "2026-11-15", "valid_until": null, "uses": 0, "tier": "L3", "source": "missions/m9", "text": "The harbour office keeps a second ledger for pilots.", "label": "unreviewed note by scout, 2026-11-15" }
       ],
       "role": "scout"
+    },
+    "builder": {
+      "findings": [],
+      "lessons": [{ "from": "workspace ratified", "text": "# Builder lessons\n\n### `[L-BLD-001]` Keep one slice to a commit\n- **T:** Several slices of one spec in one pull request.\n- **D:** One commit a slice, each with its own trailer.\n" }],
+      "notes": [
+        { "id": "pn-03", "role": "builder", "mission": "m9", "project": null, "kind": "method", "created": "2026-11-16", "valid_until": null, "uses": 1, "tier": "L3", "source": "missions/m9", "text": "Run the app gates before the Rust ones; they finish first.", "label": "unreviewed note by builder, 2026-11-16" }
+      ],
+      "role": "builder"
     },
     "architect": {
       "findings": [],

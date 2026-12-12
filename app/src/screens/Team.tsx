@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
 import { Plate } from '../Badge.tsx';
 import { DocView } from '../DocView.tsx';
 import { colorOf, nameOf, spec } from '../avatar.ts';
 import type { Bridge } from '../bridge.ts';
-import { docInAddress, listAll, type DocRow } from '../kb.ts';
+import { docInAddress, docTarget, listAll, type DocRow } from '../kb.ts';
+import { Problem, useRead } from '../EncyParts.tsx';
+import type { RoleCount, RoleMemory } from '../ency.ts';
 import { escapeHidden } from '../inert.ts';
 import type { Asked, Request } from '../requests.ts';
-import { liveWords, roleRows, skillRows, namedRoles, TEACH_TARGET, teachArg, teachCannot, teachChoices, teachOutcome, teachPrompt, teachRoom, type AgentRow, type Layer, type RoleRow, type SkillRow, type TeachOutcome } from '../team.ts';
+import { lessonItems, liveWords, manifestFacts, roleRows, skillRows, namedRoles, type LessonItem, type Manifest, TEACH_TARGET, teachArg, teachCannot, teachChoices, teachOutcome, teachPrompt, teachRoom, type AgentRow, type Layer, type RoleRow, type SkillRow, type TeachOutcome } from '../team.ts';
 import type { Conn, Info, OState } from '../types.ts';
 import { interactiveRoles } from '../work.ts';
 import { clock } from '../view.ts';
@@ -46,13 +48,16 @@ export function Team({ bridge, info, state = null, light, connected = true, at =
 
   const agents = useMemo(() => roleRows(Object.keys(info?.roles ?? {}), docs, session, state), [info, docs, session, state]);
   const skillList = useMemo(() => skillRows(skills), [skills]);
+  // Lesson and note counts per role (`memory.roles`, specs/151 §11.5 row 10): a role it does not list has none.
+  const counts = useRead<{ roles: RoleCount[] }>(bridge, 'memory.roles');
+  const openSkill = (name: string) => { const s = skillList.find((x) => x.name === name && x.layer === 'system') ?? skillList.find((x) => x.name === name); return s ? () => setOpen(s.path) : null; };
   const home = { label: 'Agents & Skills', go: () => setOpen('') };
   const fresh = freshWords(!!state, connected, at);
 
   if (open) {
     const agent = agents.find((a) => (open.startsWith('role:') ? a.role === open.slice(5) : a.path === open));
     // Keyed by role: opening another agent resets the teach box (the prototype's behaviour).
-    if (agent) return <AgentPage key={agent.role} bridge={bridge} info={info} light={light} a={agent} home={home} fresh={fresh} conn={conn} send={send} interactive={interactiveRoles(session)} onChat={onChat} />;
+    if (agent) return <AgentPage key={agent.role} bridge={bridge} info={info} light={light} a={agent} home={home} fresh={fresh} conn={conn} send={send} interactive={interactiveRoles(session)} onChat={onChat} openSkill={openSkill} />;
     const skill = skillList.find((s) => s.path === open);
     return (
       <main className="main page">
@@ -62,7 +67,7 @@ export function Team({ bridge, info, state = null, light, connected = true, at =
     );
   }
 
-  return <TeamBody info={info} light={light} agents={agents} skills={skillList} problem={problem} filter={filter} setFilter={setFilter} open={setOpen} live={fresh} />;
+  return <TeamBody info={info} light={light} agents={agents} skills={skillList} problem={problem} filter={filter} setFilter={setFilter} open={setOpen} live={fresh} memory={Array.isArray(counts.data?.roles) ? counts.data.roles : null} />;
 }
 
 /** How fresh the live lines are, from what App already holds: no state read, the daemon not attached, or the time of the read. */
@@ -96,12 +101,31 @@ export async function sendTeach(send: (r: Request) => Promise<Asked>, roles: str
   }
 }
 
-/** One role's page: its name in the head bar, Teach Lesson, its live lines, and its manifest drawn unboxed. */
-export function AgentPage({ bridge, info, light, a, home, fresh, conn, send, interactive = [], onChat }: {
+/** A role's manifest front matter, read with `kb.get /v1/doc` (specs/151 §11.5 row 9): its facts, or why there are none. */
+function useManifest(bridge: Bridge | null, path: string): { m: Manifest | null; said: string } {
+  const [got, setGot] = useState<{ path: string; m: Manifest | null; said: string }>({ path: '', m: null, said: '' });
+  useEffect(() => {
+    if (!bridge || !path) return;
+    let gone = false;
+    bridge.kb(docTarget(path)).then((r) => {
+      if (gone) return;
+      const text = (r.body as { text?: unknown } | null)?.text;
+      setGot(r.status === 200 && typeof text === 'string' ? { path, m: manifestFacts(text), said: '' } : { path, m: null, said: `The knowledge base answered ${r.status}.` });
+    }, (e: unknown) => { if (!gone) setGot({ path, m: null, said: e instanceof Error ? e.message : String(e) }); });
+    return () => { gone = true; };
+  }, [bridge, path]);
+  return got.path === path ? got : { m: null, said: '' };
+}
+
+/** One role's page: its name in the head bar, Teach Lesson, its live lines, its manifest's facts, its lessons, and its manifest drawn unboxed. */
+export function AgentPage({ bridge, info, light, a, home, fresh, conn, send, interactive = [], onChat, openSkill }: {
   bridge: Bridge | null; info: Info | null; light: boolean; a: RoleRow; home: { label: string; go: () => void }; fresh: string;
-  conn?: Conn; send?: (r: Request) => Promise<Asked>; interactive?: string[]; onChat?: () => void;
+  conn?: Conn; send?: (r: Request) => Promise<Asked>; interactive?: string[]; onChat?: () => void; openSkill?: (name: string) => (() => void) | null;
 }) {
   const name = nameOf(info, a.role);
+  const manifest = useManifest(bridge, a.path);
+  const memory = useRead<RoleMemory>(bridge, 'memory.role', { role: a.role });
+  const lessons = useMemo(() => (memory.data && Array.isArray(memory.data.lessons) && Array.isArray(memory.data.notes) ? lessonItems(memory.data) : null), [memory.data]);
   const [teach, setTeach] = useState(false);
   // Only roles the daemon names enter a header (P2-c): this agent ticked when it is one, the siblings not (the prototype).
   const named = namedRoles(Object.keys(info?.roles ?? {}), interactive);
@@ -131,8 +155,7 @@ export function AgentPage({ bridge, info, light, a, home, fresh, conn, send, int
         <Crumbs trail={[home, { label: name }]} />
         {teach && <TeachBox info={info} light={light} v={{ role: a.role, choices, named, ticked, typed, cannot, busy, outcome }} onTick={onTick} onTyped={onTyped} onSend={onSend} onChat={onChat} />}
         {a.flag && <span className="chip warn">{a.flag}</span>}
-        <SeatLines a={a} />
-        <div className="rel-time">Local customizations, lessons and the skill matrix are not served to the app yet.</div>
+        <AgentFacts m={manifest.m} said={manifest.said} lessons={lessons} lessonsSaid={memory.problem} openSkill={openSkill} seats={<SeatLines a={a} />} />
         <div className="agent-prose">
           {a.path ? <DocView bridge={bridge} info={info} light={light} path={a.path} noTitle /> : <div className="empty">No manifest for this role is indexed in this workspace's knowledge base.</div>}
         </div>
@@ -141,10 +164,70 @@ export function AgentPage({ bridge, info, light, a, home, fresh, conn, send, int
   );
 }
 
+/** What the page says is not served (specs/151 §9.3 as §11.5 corrects it). */
+export const AGENT_NOT_SERVED = "Not served to the app yet: the tier this workspace configures for the role, local customizations, the skills loaded by default, and a skill's hardening.";
+
+/**
+ * The agent page's data (specs/151 §11.5 rows 9-10, the prototype's `#agent-detail-body`): the manifest's `role:` line, its default
+ * tier, turn budget, write scope and tools, its lessons and open notes (`memory.role`), and its authorized skills. Each is drawn only
+ * when it was read, as text; nothing stands in for a key the reader could not read.
+ */
+export function AgentFacts({ m, said = '', lessons, lessonsSaid = '', openSkill, seats }: {
+  m: Manifest | null; said?: string; lessons: LessonItem[] | null; lessonsSaid?: string; openSkill?: (name: string) => (() => void) | null; seats?: ReactNode;
+}) {
+  const facts: [string, ReactNode][] = [];
+  if (m?.tier) facts.push(['Default Tier', <>{m.tier}<div className="rel-time">the manifest's default</div></>]);
+  if (m?.budget !== undefined) facts.push(['Turn Budget', `${m.budget} turns`]);
+  if (m?.write) facts.push(['Write Scope', <span className="mono">{m.write.length ? m.write.join(', ') : 'read-only'}</span>]);
+  if (m?.execute) facts.push(['Deterministic Tools', <span className="mono">{m.execute.length ? m.execute.join(', ') : 'none'}</span>]);
+  return (
+    <>
+      {m?.job && <div className="muted" style={{ fontSize: 14 }}>{m.job}</div>}
+      {seats}
+      {said && <div className="time" role="note">The manifest could not be read: {said}</div>}
+      {facts.length > 0 && (
+        <div className="agent-facts" aria-label="From the manifest">
+          {facts.map(([k, v]) => <div key={k} className="card" style={{ gap: 3 }}><div className="rel-time">{k}</div><div style={{ fontWeight: 600 }}>{v}</div></div>)}
+        </div>
+      )}
+      <div className="rel-time">{AGENT_NOT_SERVED}</div>
+      <section className="stack" aria-label="Lessons" style={{ gap: 8 }}>
+        <h2 className="caps">Open &amp; system lessons{lessons ? ` (${lessons.length})` : ''}</h2>
+        {lessons === null ? <Problem problem={lessonsSaid} waiting="Reading this role's lessons and notes." />
+          : lessons.length === 0 ? <div className="muted" style={{ fontSize: 13 }}>This role has no lesson and no open note.</div>
+          : lessons.slice(0, 60).map((l, i) => (
+            <div key={i} className="card" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+              <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+                <strong style={{ fontSize: 13.5, overflowWrap: 'anywhere' }}>{l.title}</strong>
+                {l.note && <span className="rel-time" style={{ overflowWrap: 'anywhere' }}>{l.note}</span>}
+              </div>
+              <span className={l.state === 'open' ? 'tag amber' : 'tag green'}>{l.state === 'open' ? 'Open · not reviewed' : `Ratified · ${l.from}`}</span>
+            </div>
+          ))}
+      </section>
+      {m?.skills && (
+        <section className="card" aria-label="Authorized skills">
+          <div className="caps">Authorized skills ({m.skills.length})</div>
+          <div className="pills">{m.skills.map((s) => { const go = openSkill?.(s); return go ? <button key={s} type="button" className="skill-pill" onClick={go}>{s}</button> : <span key={s} className="skill-pill">{s}</span>; })}</div>
+        </section>
+      )}
+    </>
+  );
+}
+
+/** A role's lesson and note counts on its card, from `memory.roles`; `null` when that was not read. */
+export function memoryWords(role: string, memory: RoleCount[] | null): string {
+  if (!memory) return '';
+  const r = memory.find((x) => x.role === role);
+  if (!r) return 'No lessons or open notes';
+  const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+  return `${n(r.lesson_files, 'lesson file', 'lesson files')} · ${n(r.notes, 'open note', 'open notes')}`;
+}
+
 /** The roles and skills once read: drawn from what the daemon sent, through the window's bridge (spec 138b H1 draws it whole). */
-export function TeamBody({ info, light, agents, skills: skillList, problem, filter, setFilter, open: setOpen, live = '' }: {
+export function TeamBody({ info, light, agents, skills: skillList, problem, filter, setFilter, open: setOpen, live = '', memory = null }: {
   info: Info | null; light: boolean; agents: (AgentRow & Partial<RoleRow>)[]; skills: SkillRow[]; problem: string;
-  filter: string; setFilter: (s: string) => void; open: (path: string) => void; live?: string;
+  filter: string; setFilter: (s: string) => void; open: (path: string) => void; live?: string; memory?: RoleCount[] | null;
 }) {
   const [layer, setLayer] = useState<'all' | 'local' | 'org'>('all');
   const known = spec(info).roles;
@@ -172,7 +255,7 @@ export function TeamBody({ info, light, agents, skills: skillList, problem, filt
         {problem && <div className="empty">{problem}</div>}
         <section className="stack" style={{ gap: 10 }}>
           <div className="head-row"><h2 className="caps">All agents ({agents.length})</h2>{live && <span className="rel-time">{live}</span>}</div>
-          <div className="rel-time">Not available yet: per-role skill, lesson and authorization counts, the tier, and a skill's hardening.</div>
+          <div className="rel-time">Each agent's page shows its manifest's default tier, turn budget, scopes and authorized skills, and its lessons. Not served yet: the tier this workspace configures, and a skill's hardening.</div>
           {agents.length === 0 && !problem && <div className="muted" style={{ fontSize: 13 }}>The daemon named no role, and no agent manifest is listed in this workspace's knowledge base.</div>}
           <div className="team-grid">
             {shownAgents.map((a) => (
@@ -183,6 +266,7 @@ export function TeamBody({ info, light, agents, skills: skillList, problem, filt
                   <span className="tag push">{a.role}</span>
                 </span>
                 <SeatLines a={a} />
+                {memoryWords(a.role, memory) && <span className="rel-time">{memoryWords(a.role, memory)}</span>}
                 <span className="row">{a.flag && <span className="chip warn">{a.flag}</span>}<span className="rel-time push">Inspect →</span></span>
               </button>
             ))}

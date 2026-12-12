@@ -264,7 +264,7 @@
       "stale": false,
       "links": [],
       "blake3": "b2",
-      "text": "---\nrole: builder\nsource_type: user_ratified\nstatus: active\n---\n\n# Builder\n\nBuilds from an approved spec, one slice at a time.\n"
+      "text": "---\nid: builder\nrole: \"Lead Engineer, Builder & Verification Specialist\"\ndefault_tier: workhorse\ndefault_access_scope:\n  read: [\"*\"]\n  write: [\"@worktree/**\"]\n  execute: [\"shell-worktree-scoped\", \"test-runner\"]\nauthorized_skills:\n  - tdd-execution\n  - git-pr-packaging\nmax_turn_budget: 40\nsource_type: user_ratified\nstatus: active\n---\n\n# Builder\n\nBuilds from an approved spec, one slice at a time.\n"
     },
     "missions/2026-10-25-rail/councils/001-a-table-or-a-broker.md": {
       "path": "missions/2026-10-25-rail/councils/001-a-table-or-a-broker.md",
