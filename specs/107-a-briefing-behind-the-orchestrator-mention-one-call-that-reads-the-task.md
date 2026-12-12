@@ -4,7 +4,7 @@ title: "107: A briefing behind the orchestrator mention: one call that reads the
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request.
-approved_by: operator (2026-11-13, in advance, on the plan)
+approved_by: "operator (2026-11-13, in advance, on the plan; amendment 107-A2 (§10): operator (2026-12-12, PR #1153, \"approve and merge 1153\"))"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -176,7 +176,7 @@ The operator's words, on 2026-12-05: "fix the 107 wording". That approves this a
 
 ## 10. Amendment 107-A2 (operator, 2026-12-12): the orchestrator dispatches, checks receipts, merges by the steps, and keeps builders in their own worktrees
 
-**Status: draft.** Drafted by an architect agent on 2026-12-12 at the operator's request. It adds to §8.3 item 4 (the manifest's *Delegating* section). It also amends one row of `specs/135` §4.2, for slice A2-G1 only.
+**Status: approved** by the operator on 2026-12-12 (PR #1153), in their words: "approve and merge 1153". It is approved as written, so each OD in §10.7 takes its recommendation. It was approved after the cross-family read recorded in §10.8 (openai gpt-6.2-sol via Copilot, a strategist seat asked red-team questions, NO-P0). Drafted by an architect agent on 2026-12-12 at the operator's request. It adds to §8.3 item 4 (the manifest's *Delegating* section). It also amends one row of `specs/135` §4.2, for slice A2-G1 only.
 
 The operator's words, 2026-12-12, verbatim: "make the changes you suggest to the orchestration role and follow your recommendation for red team. include both changes before the 0.7.3 release".
 

@@ -174,7 +174,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "3bacd29381f8a486cc3f84275facefbe1a2d96f119352df7350b0ad392c0474a"
+    "sha256": "dcf71ab6ccc956cad4ed9e129c835f771719accf717ff426797ae9f5d98a3ad0"
   },
   "source_status_at_hash": {
     "line": {
@@ -187,7 +187,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "3bacd29381f8a486cc3f84275facefbe1a2d96f119352df7350b0ad392c0474a",
+    "sha256": "dcf71ab6ccc956cad4ed9e129c835f771719accf717ff426797ae9f5d98a3ad0",
     "word": "approved"
   },
   "spec": {
@@ -202,10 +202,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2855,
+      "end": 2943,
       "end_line": 31,
       "line": 26,
-      "start": 2021
+      "start": 2109
     },
     "text": "| # | Observation (code on `main`, 2026-11-13) |\n| :-- | :-- |\n| E-1 | `consult_orchestrator` checks the task's length and otherwise ignores it. Its level comes from two enums, its pointers are `AGENTS.md`, `specs/` and the first three specs in listing order, and its constraints name this repository's Rust gates for every project. A report with no code was told to convene five roles and run `cargo test`. |\n| E-2 | Neither shipped skill mentions `consult_orchestrator`; 077 routes `@delphi` to it. |\n| E-3 | An orchestrator working in a host must make five calls (`specs_status`, `route`, `search_project`, `search_memory`, `delphi_roster`) to learn what one call could tell it. |\n| E-4 | A model answers as the orchestrator only through `request_help`, which the skill presents as help for when work leaves the host's expertise. |"
   }
