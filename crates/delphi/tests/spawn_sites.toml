@@ -257,7 +257,7 @@ class = "self"
 
 [[site]]
 file = "crates/delphi/src/main.rs"
-count = 2
+count = 3
 class = "self"
 
 [[site]]

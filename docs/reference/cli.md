@@ -970,7 +970,8 @@ The program, the built-in files, then the daemons.
 --rollback undoes all three steps. --review leaves the release's changes pending for /ratify.
 On macOS the desktop app goes too (DELPHI_NO_APP=1 skips it). Host plugins are not updated here: the last
 lines name a stale one and its command. At your own terminal it rewrites Delphi's unchanged files for
-Codex, Gemini CLI and Antigravity (--no-hosts skips that; --check only lists it).
+Codex, Gemini CLI and Antigravity (--no-hosts skips that; --check only lists it). It then asks once
+per stale Claude Code, Copilot or Codex plugin whether to run `delphi connect <host> --update` [y/N].
 
 ### `delphi train`
 

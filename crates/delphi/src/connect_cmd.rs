@@ -312,6 +312,42 @@ fn host_plugin_notes(home: &Path, release: &str, launch: &mcp_check::Launchable)
 /// open keeps the server it started (spec 074 §12, "the MCP server needs nothing here").
 pub const RESTART_NOTE: &str = "host plugins: the Delphi MCP server is this program, so it is current; a host session that was already open keeps the old server until you restart it (or reconnect with `/mcp`)";
 
+/// Spec 074 §12.4 (U3d): the marketplace hosts (Claude Code, Copilot CLI, Codex) whose Delphi plugin is older than `release` and
+/// that `delphi connect <host> --update` updates: the ones `delphi update` may ask about.
+pub fn stale_marketplace_hosts(home: &Path, release: &str, env: &dyn Fn(&str) -> Option<String>) -> Vec<&'static str> {
+    use mcp_check::State;
+    ["claude-code", "copilot", "codex"]
+        .into_iter()
+        .filter(|host| {
+            let c = if *host == "codex" { Some(mcp_check::check_codex_at(&mcp_check::codex_root(home, env("CODEX_HOME").as_deref()), release)) } else { mcp_check::check_host(host, home, release).ok() };
+            c.is_some_and(|c| c.state == State::Stale) && update_template(host).is_some_and(|t| !t.update.is_empty())
+        })
+        .collect()
+}
+
+/// Spec 074 §12.4: ask once per host, default no; a yes runs exactly `delphi connect <host> --update` (by `run`), whose own plan and
+/// typed phrase remain the gate. Returns the lines to print.
+pub fn ask_marketplace_updates(hosts: &[&str], ask: &mut dyn FnMut(&str) -> Option<String>, run: &mut dyn FnMut(&[String]) -> Option<i32>) -> Vec<String> {
+    let mut out = Vec::new();
+    for host in hosts {
+        let Some(answer) = ask(&format!("update the Delphi plugin in {host} now? [y/N] ")) else { break };
+        if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+            continue;
+        }
+        let argv = connect_update_argv(host);
+        match run(&argv) {
+            Some(0) => {}
+            code => out.push(format!("{host}: `delphi connect {host} --update` did not complete ({}); run it yourself to see why", code.map_or("signal".to_string(), |c| format!("exit {c}")))),
+        }
+    }
+    out
+}
+
+/// The one command a yes runs (spec 074 §12.4): no `--source`, nothing from the question.
+pub fn connect_update_argv(host: &str) -> Vec<String> {
+    vec!["connect".into(), host.into(), "--update".into()]
+}
+
 /// As [`host_plugin_notes`], with the host folders resolved by `env` (`CODEX_HOME`, `GEMINI_CLI_HOME`, `AGY_HOME`, `HOME`), as
 /// `delphi connect` resolves them.
 pub fn host_plugin_notes_env(home: &Path, release: &str, launch: &mcp_check::Launchable, env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
@@ -817,6 +853,56 @@ mod tests {
             assert_eq!(update_pointer("claude-code", s), None);
         }
         assert!(AUTO_UPDATE_TIP.contains("/plugin") && AUTO_UPDATE_TIP.contains("Enable auto-update") && !AUTO_UPDATE_TIP.contains('\n'));
+    }
+
+    /// specs/074 §12.4 (U3d): only the marketplace hosts whose plugin is older than this release are asked about; none are with
+    /// nothing installed or with a current plugin.
+    #[test]
+    fn spec_074_u3d_asks_only_about_stale_marketplace_hosts() {
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path();
+        let none = |_: &str| None;
+        assert!(stale_marketplace_hosts(home, "0.7.3", &none).is_empty());
+        std::fs::create_dir_all(home.join(".claude/plugins")).unwrap();
+        std::fs::write(home.join(".claude/plugins/installed_plugins.json"), r#"{"version":2,"plugins":{"delphi@delphi":[{"scope":"user","version":"0.5.4"}]}}"#).unwrap();
+        std::fs::write(home.join(".claude/settings.json"), r#"{"enabledPlugins":{"delphi@delphi":true}}"#).unwrap();
+        std::fs::create_dir_all(home.join(".codex/plugins/cache/delphi/delphi/0.7.3")).unwrap();
+        std::fs::write(home.join(".codex/config.toml"), "[plugins.\"delphi@delphi\"]\nenabled = true\n").unwrap();
+        assert_eq!(stale_marketplace_hosts(home, "0.7.3", &none), ["claude-code"], "codex is current; gemini and agy are never asked about");
+        std::fs::rename(home.join(".codex/plugins/cache/delphi/delphi/0.7.3"), home.join(".codex/plugins/cache/delphi/delphi/0.5.4")).unwrap();
+        assert_eq!(stale_marketplace_hosts(home, "0.7.3", &none), ["claude-code", "codex"]);
+    }
+
+    /// specs/074 §12.4 (U3d): one question per stale marketplace host, default no; only `y` or `yes` runs, and it runs exactly
+    /// `connect <host> --update`; no answer (no terminal) stops asking; a failed run is reported, not hidden.
+    #[test]
+    fn spec_074_u3d_one_question_per_host_default_no_runs_exactly_connect_update() {
+        let hosts = ["claude-code", "copilot", "codex"];
+        let mut answers = vec![Some("".to_string()), Some("YES\n".to_string()), Some("y".to_string())].into_iter();
+        let (mut asked, mut ran) = (Vec::new(), Vec::new());
+        let out = ask_marketplace_updates(
+            &hosts,
+            &mut |q| {
+                asked.push(q.to_string());
+                answers.next().flatten()
+            },
+            &mut |argv| {
+                ran.push(argv.to_vec());
+                Some(if argv[1] == "codex" { 1 } else { 0 })
+            },
+        );
+        assert_eq!(asked, ["update the Delphi plugin in claude-code now? [y/N] ", "update the Delphi plugin in copilot now? [y/N] ", "update the Delphi plugin in codex now? [y/N] "]);
+        assert_eq!(ran, [connect_update_argv("copilot"), connect_update_argv("codex")], "an empty answer is no");
+        assert_eq!(connect_update_argv("codex"), ["connect", "codex", "--update"]);
+        assert!(out.len() == 1 && out[0].starts_with("codex:") && out[0].contains("exit 1"), "{out:?}");
+        let mut none_ran = 0;
+        assert!(ask_marketplace_updates(&hosts, &mut |_| None, &mut |_| { none_ran += 1; Some(0) }).is_empty());
+        assert_eq!(none_ran, 0, "with no terminal to answer on, nothing runs");
+        for no in ["n", "no", "nope", "yess", "1"] {
+            let mut r = 0;
+            ask_marketplace_updates(&["copilot"], &mut |_| Some(no.into()), &mut |_| { r += 1; Some(0) });
+            assert_eq!(r, 0, "{no:?} is not a yes");
+        }
     }
 
     #[test]

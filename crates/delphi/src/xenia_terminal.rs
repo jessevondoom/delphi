@@ -130,3 +130,13 @@ pub(crate) fn inside_an_agent_seat() -> bool {
 pub(crate) fn seat_env(has: impl Fn(&str) -> bool) -> bool {
     has("DELPHI_BRIDGE_SOCKET") || has("DELPHI_BRIDGE_TOKEN") || has(delphi_core::registry_lock::SEAT_MARKER)
 }
+
+/// This process's group is the foreground job of its controlling terminal (spec 074 §12.4): a run under the app, the daemon or a
+/// detached script has no controlling terminal, or is not its foreground job.
+pub fn in_terminal_foreground() -> bool {
+    use std::os::fd::AsRawFd;
+    let Ok(tty) = std::fs::OpenOptions::new().read(true).open("/dev/tty") else { return false };
+    // SAFETY: tcgetpgrp reads the open descriptor only; getpgrp has no preconditions.
+    let fg = unsafe { libc::tcgetpgrp(tty.as_raw_fd()) };
+    fg > 0 && fg == unsafe { libc::getpgrp() }
+}
