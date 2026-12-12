@@ -401,3 +401,42 @@ fn specs_137_p16_no_gui_domain_falls_back_to_setsid() {
     assert_eq!(delphi_core::presence::read(&l.presence).unwrap().started_from.as_deref(), Some("setsid"));
     assert!(!delphi_core::starter::plist_path(&l).exists(), "a refused job file is removed");
 }
+
+/// specs/137 §4.1 item 1 (`DELPHI_RELEASE_VERSION` on every start path): a daemon whose environment arrives in the handoff file, as a
+/// service-started one's does, still reports the release `delphi __core` set in its own process, not the library crate's version, and
+/// not a value the handoff carries. Before the fix, applying the handoff's environment cleared it and `delphi daemon status` called
+/// every service-started daemon stale.
+#[test]
+fn specs_137_a_handoff_environment_keeps_the_programs_release_version() {
+    let s = Scratch::new();
+    let l = layout(&s.home, &s.ws).unwrap();
+    delphi_core::spawn::ensure_run_dir(&l.run_dir).unwrap();
+    let (id, secret) = handoff::new_attempt().unwrap();
+    let carried = vec![("HOME".to_string(), std::env::var("HOME").unwrap_or_default()), ("DELPHI_RELEASE_VERSION".to_string(), "0.0.1-stale".to_string())];
+    handoff::write(&handoff::path(&l, &id), &Handoff { attempt: id.clone(), secret: secret.clone(), env: Some(carried) }).unwrap();
+    let mut child = Command::new(DAEMON_EXE)
+        .args(["--daemon", "--workspace"])
+        .arg(&s.ws)
+        .arg("--home")
+        .arg(&s.home)
+        .args(["--attempt", &id, "--started-from", "launchd"])
+        .env("DELPHI_RELEASE_VERSION", "9.8.7-release")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(30);
+    let mut c = loop {
+        if let Ok(c) = Client::connect(&l.sock) {
+            break c;
+        }
+        assert!(child.try_wait().unwrap().is_none(), "the daemon exited before it was ready");
+        assert!(Instant::now() < until, "the daemon never answered");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let hello = c.hello_attempt(&secret).expect("the attempt secret's hello");
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(hello["binary_version"], json!("9.8.7-release"), "{hello}");
+}
