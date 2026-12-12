@@ -115,12 +115,60 @@
       "line": 169,
       "number": "9",
       "title": "Amendment 107-A1 (operator, 2026-12-05): the worker name follows spec 106"
+    },
+    {
+      "level": 2,
+      "line": 177,
+      "number": "10",
+      "title": "Amendment 107-A2 (operator, 2026-12-12): the orchestrator dispatches, checks receipts, merges by the steps, and keeps builders in their own worktrees"
+    },
+    {
+      "level": 3,
+      "line": 183,
+      "number": "10.1",
+      "title": "Problem (seen in one coordinating host session, 2026-12-12)"
+    },
+    {
+      "level": 3,
+      "line": 190,
+      "number": "10.2",
+      "title": "The change: the manifest (A2-M1)"
+    },
+    {
+      "level": 3,
+      "line": 208,
+      "number": "10.3",
+      "title": "The change: one guard in code (A2-G1, amends `specs/135` §4.2)"
+    },
+    {
+      "level": 3,
+      "line": 222,
+      "number": "10.4",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 229,
+      "number": "10.5",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 243,
+      "number": "10.6",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 253,
+      "number": "10.7",
+      "title": "Decisions for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "eea6004355ce2343bf937f1617907f1ad7d682f689bdb2d6bbb6e7450be7ec86"
+    "sha256": "d08ad61219608eebd007c6916385b2d9f15e9aabfdceba3262111fd73f8b68bc"
   },
   "source_status_at_hash": {
     "line": {
@@ -133,7 +181,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "eea6004355ce2343bf937f1617907f1ad7d682f689bdb2d6bbb6e7450be7ec86",
+    "sha256": "d08ad61219608eebd007c6916385b2d9f15e9aabfdceba3262111fd73f8b68bc",
     "word": "approved"
   },
   "spec": {
