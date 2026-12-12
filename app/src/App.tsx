@@ -46,7 +46,8 @@ const REFETCH_MS = 300;
 /** macOS: the title bar leaves room for the traffic lights (spec 138a-A1 §12.2 item 5). */
 const MAC = typeof navigator !== 'undefined' && isMac(navigator.userAgent ?? '');
 
-function useLight(theme: Prefs['theme']): boolean {
+/** Whether the window is light: the system's setting, unless Settings pinned one (`data-theme` on <html>). Exported for its test. */
+export function useLight(theme: Prefs['theme']): boolean {
   const query = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
   const [system, setSystem] = useState(query?.matches ?? false);
   useEffect(() => {
