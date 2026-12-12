@@ -443,7 +443,12 @@ A second cross-family read of the revised text (gemini-4-argon, strategist seat 
 
 ## 12. Amendment 151-A4: errata from the build of 151-A3 (2026-12-12)
 
-**Status: draft.** It binds nothing and grants no authority until the operator records approval here, with either the spec 153 cross-family `red-team` read recorded in §12.8 or the operator's explicit waiver. Written by the orchestrator's host session from the builders' reports and the `red-team` reviews of #1133, #1135 and #1142, all merged on 2026-12-12. It corrects text to match what was built and reviewed. It adds no slice, method, grant, read or gate, and changes no behaviour.
+**Status: draft.** It binds nothing and grants no authority until the operator records approval here, with either the spec 153 cross-family `red-team` read recorded in §12.8 or the operator's explicit waiver. Written by the orchestrator's host session from the builders' reports and the `red-team` reviews of #1133, #1135 and #1142, all merged on 2026-12-12. It is retrospective errata plus one proposed exception:
+- **Errata.** It corrects text to match what was built and reviewed.
+- **The exception (OD-9, §12.9).** It names, and asks the operator to ratify, one thing already built: S7-fix's read-only window command `usage`. That command grew the window's command surface by one; it adds no daemon method, grant or read.
+- **The breadcrumbs.** Approving this amendment also approves removing the Handoffs breadcrumbs (§12.2).
+
+It adds no slice, daemon method, grant, read or gate, and changes no behaviour beyond what is already built.
 
 ### 12.1 `@` autocomplete (amends §11.1 item 3; S8, #1133)
 
@@ -507,7 +512,13 @@ Each is drawn so only where no method exists. Each of §9.3's other items:
 
 ### 12.7 Conformance
 
-The built slices are S1-fix to S5-fix, S6-fix (#1134, after 146 P6 merged), S7-fix and S9 (#1135), S8 (#1133), and S10a, S10b and S10c (#1142). Each still carries §10.3's `conformance: owed: real-daemon capture, operator comparison note`. AC-11 stays unmet until the operator's notes turn them to `met`.
+The built slices are S1-fix to S5-fix, S6-fix (#1134, after 146 P6 merged), S7-fix and S9 (#1135), S8 (#1133), and S10a, S10b and S10c (#1142). `built` is not conformant. A slice turns to `conformance: met` only when its record holds all of these:
+- the AC-11 structural results;
+- the image pairs on its pull request;
+- one real-daemon capture;
+- the operator's own comparison note.
+
+A note alone does not close it. Each still carries §10.3's `conformance: owed: real-daemon capture, operator comparison note`. AC-11 stays unmet until the operator's notes turn them to `met`.
 
 ### 12.8 Reviews
 
@@ -541,7 +552,17 @@ Two further reads were run on the revised text on 2026-12-12, both under the ope
 
 **Found outside this amendment, not fixed here:** Settings always shows "Access: read-only (narrator scope)", even for a paired key with grants (`Settings.tsx`). That contradicts §9.2 item 4. It needs its own pull request.
 
-None of these reads leaves a committed record (`specs/153` slice R1). As of this revision, the spec 153 cross-family read counts only the two gemini-4-argon passes, which read the earlier text.
+None of these reads leaves a committed record (`specs/153` slice R1). The two gemini-4-argon passes read earlier text, before OD-9 existed, so they do not cover this revision.
+
+**The cross-family read of this revision.** An `ask_family` read served by **openai** (`gpt-6.2-sol` through copilot, per its receipt) read revision 34987a9ee2 on 2026-12-12. Its verdict was `NO-P0`. Its seat was a `strategist`, as every `ask_family` seat is, and it was asked the `red-team` questions. Whether a seat like that meets spec 153's cross-family `red-team` read is the operator's call, as it was for 151-A1. The operator's "run all the red teams you need" is not a waiver. The fold that followed changes wording only:
+
+| Finding | Disposition |
+| :-- | :-- |
+| P1: "changes no behaviour" hides the window command | Adopted: the status line calls 151-A4 retrospective errata plus one proposed exception (OD-9) |
+| P1: the earlier reads do not cover the final OD-9 text | Adopted: this read covers it, and the earlier passes are said not to |
+| P2: put the breadcrumb removal in the approval summary | Adopted (status line) |
+| P2: manifest defaults on every row; lesson counts are file counts | Already so in §12.3 ("counts of lesson files"); the page label is owed (§12.6) |
+| P2: `built` is not conformant; a note alone must not close AC-11 | Adopted (§12.7) |
 
 ### 12.9 Decision for the operator
 

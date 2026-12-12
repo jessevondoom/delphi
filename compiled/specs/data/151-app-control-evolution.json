@@ -250,55 +250,55 @@
     },
     {
       "level": 3,
-      "line": 448,
+      "line": 453,
       "number": "12.1",
       "title": "`@` autocomplete (amends §11.1 item 3; S8, #1133)"
     },
     {
       "level": 3,
-      "line": 456,
+      "line": 461,
       "number": "12.2",
       "title": "Handoffs (amends §11.2)"
     },
     {
       "level": 3,
-      "line": 460,
+      "line": 465,
       "number": "12.3",
       "title": "What is not served (amends §9.3)"
     },
     {
       "level": 3,
-      "line": 489,
+      "line": 494,
       "number": "12.4",
       "title": "Settings (amends §11.3 items 2-3)"
     },
     {
       "level": 3,
-      "line": 494,
+      "line": 499,
       "number": "12.5",
       "title": "Teach Lesson (amends §11.4; S9, #1135)"
     },
     {
       "level": 3,
-      "line": 500,
+      "line": 505,
       "number": "12.6",
       "title": "Agent page and Councils (amends §11.5 rows 2 and 10; S10a and S10c, #1142)"
     },
     {
       "level": 3,
-      "line": 508,
+      "line": 513,
       "number": "12.7",
       "title": "Conformance"
     },
     {
       "level": 3,
-      "line": 512,
+      "line": 523,
       "number": "12.8",
       "title": "Reviews"
     },
     {
       "level": 3,
-      "line": 546,
+      "line": 567,
       "number": "12.9",
       "title": "Decision for the operator"
     }
@@ -306,7 +306,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "09c14379c92f8647e5f80d19826469ff959ab7c8eb29c3943937cb2c7235fe3d"
+    "sha256": "e88e1646da6dfc1faa430a7bc0312397b5aa79cb3e2d0e83a11c72db7448b6a2"
   },
   "source_status_at_hash": {
     "line": {
@@ -319,7 +319,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "09c14379c92f8647e5f80d19826469ff959ab7c8eb29c3943937cb2c7235fe3d",
+    "sha256": "e88e1646da6dfc1faa430a7bc0312397b5aa79cb3e2d0e83a11c72db7448b6a2",
     "word": "approved"
   },
   "spec": {
