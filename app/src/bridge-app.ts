@@ -60,6 +60,8 @@ export function appBridge(): Bridge {
     org: () => invoke<unknown>('work_read', { what: 'org', arg: {} }).catch(said),
     // Spec 138b §18.2 P8: `app.settings_get` (`read`), by the fixed word `settings` (`src-tauri/src/work.rs`, `read_params`).
     settings: () => invoke<unknown>('work_read', { what: 'settings', arg: {} }).catch(said),
+    // Spec 138b §18.2 P9: `app.research_running` (`read`), by the fixed word `research_running`; no topic.
+    researchRunning: () => invoke<unknown>('work_read', { what: 'research_running', arg: {} }).catch(said),
     // Spec 138b §2.5 H2: the nonce of a drawn item, kept and checked by the bridge (`src-tauri/src/nonce.rs`).
     nonce: (item) => invoke<string>('nonce', { item }).catch(said),
     guardRearm: (item) => invoke<string>('guard_rearm', { item }).catch(said),

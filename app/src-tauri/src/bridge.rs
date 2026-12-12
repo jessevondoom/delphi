@@ -58,8 +58,11 @@ pub struct Conn {
 pub fn window_names(methods: Option<Vec<String>>) -> Option<Vec<String>> {
     methods.map(|m| {
         m.iter()
-            .filter_map(|x| x.strip_prefix("app."))
-            .map(|x| if x == "approval_resolve" { "answer".to_string() } else { x.replacen('_', ".", 1) })
+            .filter_map(|x| match x.strip_prefix("app.") {
+                Some(x) => Some(if x == "approval_resolve" { "answer".to_string() } else { x.replacen('_', ".", 1) }),
+                // A feature the daemon names beside a method (`specs/138b` §18.2 P9 item 3) reaches the window as it is.
+                None => crate::client::FEATURES.contains(&x.as_str()).then(|| x.clone()),
+            })
             .collect()
     })
 }
@@ -1314,8 +1317,9 @@ mod tests {
         // body, the context) and three controls, each seated. P7 adds `org.view`, a paired-only read of `read` (`ORG_READS`). P6 adds two
         // controls: resuming after a restart (seated) and leaving it paused. P4b adds one control, the save to the knowledge base. P8
         // (§18.2) adds `app.settings_get`, a paired-only read of `read` (`OWED_READS`): what `/settings` shows, proposals as a count.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 14, 3, 1, 63));
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (36, 6, 6, 1));
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 5, 4, 14, 3, 1, 65));
+        // P9 (§18.2) adds `app.research_running` (`OWED_READS`, no topic) and `app.research_cancel`, a request.
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (37, 7, 6, 1));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is
@@ -1695,6 +1699,9 @@ mod tests {
         let hello = crate::client::Hello::of(&json!({"grants": ["read"], "methods": ["app.research_ask", "app.<b>", "app.", 7, "app.ok_go"]}));
         assert_eq!(hello.methods, Some(vec!["app.research_ask".to_string(), "app.ok_go".to_string()]));
         assert_eq!(crate::client::Hello::of(&json!({"grants": ["read"]})).methods, None, "a daemon that predates the list");
+        // Spec 138b §18.2 P9 item 3: the feature of a new question reaches the window as it is; another bare word does not.
+        let hello = crate::client::Hello::of(&json!({"methods": ["app.research_ask", "research_ask.topic", "research_ask.other", "app.research_running", "app.research_cancel"]}));
+        assert_eq!(window_names(hello.methods), Some(["research.ask", "research_ask.topic", "research.running", "research.cancel"].map(String::from).to_vec()));
     }
 
     /// Spec 120 §2 items 3 to 5: started with a ticket and no key, the app makes a key, pairs it, keeps it where only the
@@ -1836,14 +1843,22 @@ mod tests {
         wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
         let window = json!({"topic_id": "tides-0123abcd", "section": "why-twice-a-day", "note": "in winter", "question": "why twice?", "follows": "tides-0123abcd", "slug": "tides", "claim": "c-1", "query": "free text", "text": "a page's words"});
         let mut sent = Vec::new();
-        for what in ["research.continue", "research.ask", "page.rebuild", "page.dispute"] {
+        // Spec 138b §18.2 P9: a research question and a continue need the seat; without it the bridge sends neither.
+        for what in ["research.continue", "research.ask"] {
+            let (method, params) = crate::ask::request(what, &window).unwrap();
+            assert!(bridge.request(method, params).unwrap_err().contains("driver seat"), "{what}");
+        }
+        for what in ["page.rebuild", "page.dispute"] {
             let (method, params) = crate::ask::request(what, &window).unwrap();
             assert_eq!(bridge.request(method, params.clone()).unwrap(), json!({"echo": method.name()}));
             sent.push((method.name().to_string(), params));
         }
         let on_wire: Vec<(String, Value)> = app.seen.lock().unwrap()[3..].iter().map(|r| (r["method"].as_str().unwrap().to_string(), r["params"].clone())).collect();
         assert_eq!(on_wire, sent);
-        assert_eq!(on_wire.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), ["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]);
+        assert_eq!(on_wire.iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), ["app.page_rebuild", "app.page_dispute"]);
+        // Spec 138b §18.2 P9: the cancel goes as the run's id alone.
+        let (m, p) = crate::ask::request("research.cancel", &json!({"run_id": "r-c1a2b-0", "topic": "free text"})).unwrap();
+        assert_eq!((bridge.request(m, p).unwrap(), app.seen.lock().unwrap().last().unwrap()["params"].clone()), (json!({"echo": "app.research_cancel"}), json!({"run_id": "r-c1a2b-0"})));
         assert!(on_wire.iter().all(|(_, p)| p.get("query").is_none() && p.get("text").is_none()), "{on_wire:?}");
         assert!(methods(&narrator_seen).is_empty());
         // A read is not a request, whatever it is called with.

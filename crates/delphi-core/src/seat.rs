@@ -25,13 +25,13 @@ pub const APP_HOLDER: &str = "app:";
 /// `decision.reply` is left out: it waits for a model, and a take would wait behind it.
 /// `app.task_submit` is the app's turn (`specs/138a` §2.5 item 5); `app.council_start`, `app.council_follow` and `app.digest_review` are
 /// `specs/138b` §2.2 P2's acts that start or change work; `app.handoff_resume`, `app.session_new` and `app.mission_open` are P3's;
-/// `app.recovery_resume` (resume the tasks a restart left) is P6's.
-pub const FENCED: [&str; 32] = [
+/// `app.recovery_resume` (resume the tasks a restart left) is P6's; `app.research_ask` and `app.research_continue` are P9's.
+pub const FENCED: [&str; 34] = [
     "task.submit", "task.cancel", "session.new", "session.solo", "approval.resolve", "decision.resolve", "decision.confirm",
     "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass", "settings.set", "settings.accept",
     "settings.dismiss", "permissions.set", "permissions.revoke", "budget.set", "mission.rewind", "retro.accept", "retro.reject",
     "answer.accept", "timer.set", "timer.cancel", "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review",
-    "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume",
+    "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume", "app.research_ask", "app.research_continue",
 ];
 
 /// The methods only a connection bound to the seat may send (136-A1 §12.2 item 1, F4), refused `driver_seat_required` without
@@ -42,11 +42,13 @@ pub const FENCED: [&str; 32] = [
 /// ([`seat_required_now`]). `specs/138b` §2.2 P2 adds starting and following a Council (their console twins start work) and the digest
 /// picks whose answer acts (`app.digest_review`), each from its first release; P3 adds resuming a host handoff (it starts a task), a new
 /// session and reopening a mission (each changes what the driver works in); P6 adds resuming the tasks a restart left (it starts work).
-pub const SEAT_ONLY: [&str; 22] = [
+/// P9 (§18.2 item 1) adds a research question and a continue, in every form (a new question, an expansion with `follows`, a continue):
+/// each starts a research run. A cancel (`app.research_cancel`) needs no seat, as 138a's stops don't.
+pub const SEAT_ONLY: [&str; 24] = [
     "session.new", "session.solo", "ratify.apply", "ratify.reject", "pending.ratify", "pending.discard", "pending.pass",
     "settings.set", "settings.accept", "settings.dismiss", "mission.rewind", "retro.accept", "retro.reject", "answer.accept",
     "app.task_submit", "app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open",
-    "app.recovery_resume",
+    "app.recovery_resume", "app.research_ask", "app.research_continue",
 ];
 
 /// Does `method` need a driver connection now? A console's seat-only method once enforcement is on (`enforced`, the version-skew
@@ -410,11 +412,11 @@ mod tests {
     #[test]
     fn spec_138b_ac_2_new_app_methods_are_on_the_seat_lists() {
         // `specs/138b` P6: resuming after a restart starts work; leaving it paused does not.
-        for m in ["app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume"] {
+        for m in ["app.council_start", "app.council_follow", "app.digest_review", "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume", "app.research_ask", "app.research_continue"] {
             assert!(SEAT_ONLY.contains(&m) && FENCED.contains(&m), "{m}");
             assert!(seat_required_now(m, false), "{m} needs the seat with enforcement off");
         }
-        for m in ["app.decision_get", "app.decision_resolve", "app.digest_answer", "app.owed_list", "history.view", "app.notes_get", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "org.view", "app.recovery_pause", "app.kb_save", "app.settings_get"] {
+        for m in ["app.decision_get", "app.decision_resolve", "app.digest_answer", "app.owed_list", "history.view", "app.notes_get", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "org.view", "app.recovery_pause", "app.kb_save", "app.settings_get", "app.research_running", "app.research_cancel"] {
             assert!(!SEAT_ONLY.contains(&m) && !FENCED.contains(&m) && !seat_required_now(m, true), "{m} needs no seat");
         }
     }

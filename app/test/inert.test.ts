@@ -27,6 +27,7 @@ import { Cards } from '../src/screens/Start.tsx';
 import { LiveReply, OwedList, Work } from '../src/screens/Work.tsx';
 import { OrgBody, orgOf } from '../src/screens/Org.tsx';
 import { RoleSettings } from '../src/screens/Settings.tsx';
+import { ResearchThis, RunningResearch } from '../src/screens/ResearchRun.tsx';
 import { settingsOf } from '../src/settings.ts';
 import { HistoryBody, type HistoryView } from '../src/screens/History.tsx';
 import { NotesBody, type NoteEntry } from '../src/screens/Notes.tsx';
@@ -76,7 +77,7 @@ const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/Card.tsx': 'drawn', 'screens/Work.tsx': 'drawn', 'screens/Activity.tsx': 'drawn', 'screens/Decisions.tsx': 'drawn', 'screens/Council.tsx': 'drawn',
   'screens/Encyclopedia.tsx': 'drawn', 'DocView.tsx': 'drawn', 'screens/Memory.tsx': 'drawn', 'Rich.tsx': 'drawn',
   'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn', 'screens/Handoff.tsx': 'drawn', 'screens/Missions.tsx': 'drawn', 'screens/Org.tsx': 'drawn', 'screens/Restart.tsx': 'drawn',
-  'screens/Settings.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
+  'screens/Settings.tsx': 'drawn', 'screens/ResearchRun.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
   'BlockedMark.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
   'EncyParts.tsx': 'reads', 'Jobs.tsx': 'reads', 'App.tsx': 'reads',
@@ -118,7 +119,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `sourceClaims` (138b K1b): a source card's claims, untrusted text, escaped as every read is (and again by `claimsOf`).
   // `usage` (151-A3 OD-7): the mission's token use from `usage.get`, escaped as every read is (Settings draws only its counts).
   // `settings` (138b §18.2 P8): `app.settings_get`, escaped as every read is (Settings draws it as text after `settingsOf`).
-  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org', 'settings'] as const;
+  // `researchRunning` (138b §18.2 P9): `app.research_running`, escaped as every read is (drawn as text after `runsOf`).
+  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org', 'settings', 'researchRunning'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
@@ -399,6 +401,10 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   const tiers = settingsOf(shown({ roles: [{ role: 'architect', shipped: 'frontier', override: 'fast', effective: 'fast' }], pace: 'balanced', tokens: { used: 1, calls: 1, council_cap: null }, proposals: { waiting: 1 } }));
   assertInert(draw(createElement(RoleSettings, { read: tiers, said: '', unavailable: false })), 'the role tiers in Settings', false);
   assertInert(draw(createElement(RoleSettings, { read: null, said: `x\n${HOSTILE}`, unavailable: true })), 'the role tiers\' notice', false);
+  // Spec 138b §18.2 P9: the running research and "Research this", with a hostile status line (a run's own fields are checked by `runsOf`).
+  const rs = { cannot: '', runs: [{ runId: 'r-c1a2b-0', ageS: 75, state: 'running' as const, label: 'Research in a project' }], said: `x\n${HOSTILE}`, busy: '', ask: () => {}, cancel: () => {} };
+  assertInert(draw(createElement(RunningResearch, { r: rs, conn: null })), 'the running research', false);
+  assertInert(draw(createElement(ResearchThis, { r: { ...rs, cannot: `x\n${HOSTILE}` }, conn: null, typed: 'q' })), 'the research notice', false);
   // Spec 151 §9.2 item 2: the waiting cards' summaries moved from Chat's rail to the Decisions list, which must show every mark escaped;
   // Chat still must draw none raw.
   assertInert(draw(createElement(Activity, { bridge: null, info, state, events, light: false, openCard: () => {} })), 'Activity', false);

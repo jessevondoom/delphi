@@ -56,6 +56,9 @@ methods = [
     # spec 138b section 18.2 P8 (138b-A7): what /settings shows, read-only: each role's shipped tier and override, the pace, token use
     # and the Council's token ceiling, and a count of the setting proposals waiting. No proposal's text, quote or title; it writes nothing.
     "app.settings_get",
+    # spec 138b section 18.2 P9 (138b-A7): the mission's running research, by id, age, state and a daemon-built label; never the topic,
+    # which is the operator's typed text. It writes nothing.
+    "app.research_running",
 ]
 
 # The first acting grant (spec 120 section 4.2). Each asks the daemon to start something the operator could start from a
@@ -67,6 +70,9 @@ methods = [
     "app.research_ask",
     "app.page_rebuild",
     "app.page_dispute",
+    # spec 138b section 18.2 P9: stop one running research of the key's mission, by its exact id; no seat, no nonce, no current-run
+    # fallback. Refused for a run that is not running or belongs to another mission.
+    "app.research_cancel",
 ]
 
 # The second acting grant (spec 120 section 13.2): one method, no parameter. The app cannot name a version, a URL, a channel or a

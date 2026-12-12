@@ -13,11 +13,12 @@ import {
 } from '../ency.ts';
 import { EMPTY, annotate, arrive, editNote, exportMarkdown, fresh, lastHere, markRead, newSince, parseMarks, passageKey, pinned, placed, togglePin, type Annotation, type Marks } from '../marks.ts';
 import { blockText, type Block } from '../md.ts';
-import { QUESTION_MAX, againRequest, disputeRequest, followUpRequest, rebuildRequest, sectionNoteRoom, sectionRequest } from '../requests.ts';
+import { type Request, QUESTION_MAX, againRequest, disputeRequest, followUpRequest, rebuildRequest, sectionNoteRoom, sectionRequest } from '../requests.ts';
 import { rawOf } from '../inert.ts';
-import type { Info } from '../types.ts';
+import type { Conn, Info } from '../types.ts';
+import { ResearchThis, RunningResearch, useResearch } from './ResearchRun.tsx';
 
-type Props = { bridge: Bridge | null; info: Info | null; light: boolean; searchKb: (q: string) => void };
+type Props = { bridge: Bridge | null; info: Info | null; light: boolean; searchKb: (q: string) => void; /** The attachment: its key, grants, methods and seat (spec 138b §18.2 P9's research controls). */ conn?: Conn | null; /** The app frame's request, for P9's question and cancel. */ send?: (r: Request) => Promise<unknown> };
 
 /** "Ask a follow-up" in a window that may ask: a question of its own, where the clipboard command takes a narrowing note. */
 const FOLLOW_UP = { prompt: `A follow-up question, one line of at most ${QUESTION_MAX} characters. The daemon researches it in this topic's project; a question it already holds a topic on continues that topic.`, max: QUESTION_MAX };
@@ -47,7 +48,7 @@ const statusChip = (shown: string): string => (shown.includes('validated') && !s
  * for the clipboard. A request carries ids and what was typed, never a page's words: "Research this section further"
  * sends the section's anchor, not its heading. The operator's marks (§5) are loaded once and kept through the bridge.
  */
-export function Encyclopedia({ bridge, info, light, searchKb }: Props) {
+export function Encyclopedia({ bridge, info, light, searchKb, conn = null, send }: Props) {
   // A page named in the address opens over the home page, so the way back is there.
   const [trail, setTrail] = useState<Route[]>(() => { const named = typeof location !== 'undefined' ? routeInAddress(location.search) : null; return named ? [{ v: 'home' }, named] : [{ v: 'home' }]; });
   const [marks, setMarks] = useState<Marks>(EMPTY);
@@ -90,7 +91,7 @@ export function Encyclopedia({ bridge, info, light, searchKb }: Props) {
 
   return (
     <>
-      {at.v === 'home' ? <Home {...shared} problem={lists.problem} loaded={lists.data !== null} research={research.data?.topics ?? []} marks={marks} mark={mark} searchKb={searchKb} />
+      {at.v === 'home' ? <Home {...shared} conn={conn} send={send} problem={lists.problem} loaded={lists.data !== null} research={research.data?.topics ?? []} marks={marks} mark={mark} searchKb={searchKb} />
         : at.v === 'topic' ? <TopicView key={key} {...shared} slug={at.slug} version={at.version} research={research.data?.topics ?? []} marks={marks} mark={mark} />
         : at.v === 'source' ? <SourcePage key={key} {...shared} id={at.id} quote={at.quote} />
         : at.v === 'claim' ? <ClaimPage key={key} {...shared} id={at.id} />
@@ -122,8 +123,10 @@ function TopicCard({ t, go, marks, note }: { t: Topic; go: Go; marks: Marks; not
   );
 }
 
-export function Home({ bridge, go, way, topics, marksSaid, problem, loaded, research, marks, mark, searchKb }: Shared & { problem: string; loaded: boolean; research: Research[]; marks: Marks; mark: Mark; searchKb: (q: string) => void }) {
+export function Home({ bridge, go, way, topics, marksSaid, problem, loaded, research, marks, mark, searchKb, conn = null, send }: Shared & { problem: string; loaded: boolean; research: Research[]; marks: Marks; mark: Mark; searchKb: (q: string) => void; conn?: Conn | null; send?: (r: Request) => Promise<unknown> }) {
   const [q, setQ] = useState('');
+  // Spec 138b §18.2 P9: "Research this" beside the search (the typed words, a new question) and the running research.
+  const run = useResearch(bridge, conn, send);
   const [group, setGroup] = useState<'letter' | 'project'>('project');
   const [browse, setBrowse] = useState<string | null>(null);
   const found = useMemo(() => matching(topics, q), [topics, q]);
@@ -160,9 +163,11 @@ export function Home({ bridge, go, way, topics, marksSaid, problem, loaded, rese
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
               <input id="encq" className="search-input front-search" type="search" value={q} placeholder="Search encyclopedia entries, lessons, or org bundle docs…" onChange={(e) => setQ(e.target.value)} />
             </div>
+            <ResearchThis r={run} conn={conn} typed={q} />
             {q.trim() && <button type="submit" className="btn">Search the whole knowledge base</button>}
           </div>
         </form>
+        <RunningResearch r={run} conn={conn} />
         {marksSaid && <div className="notice" role="status">{marksSaid}</div>}
         {!loaded ? <Problem problem={problem} waiting="Reading the topics." /> : q.trim() ? (
           <section className="stack">

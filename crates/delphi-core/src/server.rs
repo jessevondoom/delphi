@@ -1133,8 +1133,9 @@ impl Daemon {
                                 }
                             };
                             // `methods` (`specs/138b` §2.5 H3 item 1): the `app.*` methods this daemon serves that the key's grants
-                            // list, so the app can tell a daemon too old for a button from a key that lacks its grant.
-                            let methods = app_keys::app_methods(&key.grants);
+                            // list, so the app can tell a daemon too old for a button from a key that lacks its grant; and the features
+                            // of those methods ([`app_keys::FEATURES`], `specs/138b` §18.2 P9 item 3).
+                            let methods = app_keys::hello_methods(&key.grants);
                             let result = json!({"protocol_version": PROTOCOL_MAJOR, "binary_version": self.cfg.binary_version, "scope": Scope::App.as_str(), "pid": std::process::id(), "name": key.name, "grants": key.grants, "methods": methods});
                             Ok(Some(AppProven { name: key.name, id: req.id.clone(), result, claim }))
                         }
@@ -1562,11 +1563,17 @@ impl Daemon {
     /// that had begun to start work must not be cut halfway through a write, so the work is not part of that future. The revoke
     /// then asks the extension to cancel what the key started ([`Extension::app_requests_cancel`]); the extension stops each piece
     /// of work at a step of its own, and the answer to the closed session is thrown away.
-    async fn app_request(&self, req: Request, key: String) -> Response {
+    /// `fence` is the seat's read guard for a fenced request (`app.research_ask`, `app.research_continue`: `specs/138b` §18.2 P9): it moves
+    /// into the spawned work, as [`Self::app_act`]'s does, so a take waits for the request to be committed, or it is refused after it.
+    async fn app_request(&self, req: Request, key: String, fence: Option<tokio::sync::OwnedRwLockReadGuard<Seat>>) -> Response {
         let id = req.id.clone();
         let Some(ext) = self.extension.lock().unwrap().clone() else { return Response::err(id, code::METHOD_NOT_FOUND, "unknown method") };
         let (method, params) = (req.method, req.params);
-        let work = tokio::spawn(async move { ext.app_request(&key, &method, params).await });
+        let work = tokio::spawn(async move {
+            let out = ext.app_request(&key, &method, params).await;
+            drop(fence);
+            out
+        });
         match work.await {
             Ok(Some(Ok(v))) => Response::ok(id, v),
             Ok(Some(Err(e))) => Response { jsonrpc: "2.0".into(), id, result: None, error: Some(e) },
@@ -1684,7 +1691,7 @@ impl Daemon {
         // answered by the extension's own entry for them; from any other socket they do not exist.
         if app_keys::REQUEST_METHODS.contains(&req.method.as_str()) || app_keys::UPDATE_METHODS.contains(&req.method.as_str()) {
             return match (scope, peer.app.as_deref()) {
-                (Scope::App, Some(key)) => self.app_request(req, key.to_string()).await,
+                (Scope::App, Some(key)) => self.app_request(req, key.to_string(), fence.take()).await,
                 _ => Response::err(id, code::METHOD_NOT_FOUND, "unknown method"),
             };
         }
