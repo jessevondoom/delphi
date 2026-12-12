@@ -1,7 +1,8 @@
 // Agents and skills, and the daemon's settings, as the window lists them (spec 111 §5.5). Pure.
 import { MARK_ROLES } from './avatar.ts';
 import { sourceWords, type DocRow } from './kb.ts';
-import type { OState } from './types.ts';
+import type { Conn, OState } from './types.ts';
+import { composerMode, noControlWords, PROMPT_MAX, seatLine } from './work.ts';
 import { roster } from './view.ts';
 import { tokenWords } from './daemons.ts';
 
@@ -113,4 +114,56 @@ export function usageFacts(reply: unknown): Fact[] {
     { label: 'Cache read', value: tokenWords(total.cache_read_tokens) },
     { label: 'Model calls', value: String(total.calls) },
   ];
+}
+
+// ---- Teach Lesson (specs/151 §11.4, slice S9) ----
+
+/** The role every teach request goes to: the orchestrator, which never writes a lesson itself (§11.4). */
+export const TEACH_TARGET = 'orchestrator';
+/** The line between the code-written header and the operator's own text. */
+export const TEACH_DELIMITER = '----- lesson as typed by the operator -----';
+const ROLE_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const TASK = /^t_\d{1,22}$/;
+
+/** The two sibling checkboxes: the first two other interactive roles, in the order the daemon lists them (138a D2). */
+export const teachSiblings = (role: string, interactive: string[]): string[] => interactive.filter((r) => r !== role).slice(0, 2);
+
+/**
+ * The prompt a teach request sends (§11.4): a header written by code naming the ticked roles by id, in checkbox order, the delimiter
+ * line, then the operator's text exactly as typed. `null` when no role is ticked, a role is not of a role id's shape, the text is
+ * blank, or the whole is longer than a turn may be (`PROMPT_MAX`).
+ */
+export function teachPrompt(roles: string[], typed: string): string | null {
+  if (roles.length === 0 || roles.some((r) => !ROLE_ID.test(r) || r.length > 64) || !typed.trim()) return null;
+  const prompt = `Teach request for roles: ${roles.join(', ')}. Check the lesson below against the Rule of 25 and the roles' current lessons for contradictions; do not write any lesson yourself.\n${TEACH_DELIMITER}\n${typed}`;
+  return Array.from(prompt).length > PROMPT_MAX ? null : prompt;
+}
+
+/** The turn a teach request is: `app.task_submit` to the orchestrator with the assembled prompt. */
+export function teachArg(roles: string[], typed: string): { target: string; prompt: string } | null {
+  const prompt = teachPrompt(roles, typed);
+  return prompt === null ? null : { target: TEACH_TARGET, prompt };
+}
+
+/**
+ * Why Send cannot be pressed, or `''` when it can (§11.4): sample data, no daemon or no `control`, the orchestrator not interactive,
+ * or the driver seat not held by this app. Pressing Send never claims the seat: the composer in Chat does that.
+ */
+export function teachCannot(conn: Conn | null, kind: 'app' | 'fixture' | null, interactive: string[], who: string): string {
+  if (kind === 'fixture') return 'Sample data: there is no daemon to send a teach request to.';
+  if (kind !== 'app') return 'Not attached to a daemon.';
+  const mode = composerMode(conn);
+  if (mode === 'none') return noControlWords(conn);
+  if (!interactive.includes(TEACH_TARGET)) return `${who} is not an interactive role in this workspace, so a teach request cannot be routed: add \`orchestrator\` to \`[agents] interactive\` in config.toml.`;
+  if (mode === 'reader') return `Sending to ${who} needs the driver seat: press Drive here in Chat's composer, then come back.`;
+  if (mode !== 'driving') return seatLine(conn);
+  return '';
+}
+
+/** What came back from a teach request: the task id the daemon made, or the refusal to show. Green only on a task id (§11.4). */
+export type TeachOutcome = { kind: 'sent'; task: string } | { kind: 'refused'; why: string };
+
+export function teachOutcome(reply: unknown): TeachOutcome {
+  const id = (reply as { task_id?: unknown } | null)?.task_id;
+  return typeof id === 'string' && TASK.test(id) ? { kind: 'sent', task: id } : { kind: 'refused', why: 'The daemon returned no task id, so the request is not known to be queued.' };
 }

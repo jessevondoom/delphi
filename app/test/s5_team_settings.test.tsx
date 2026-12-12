@@ -54,7 +54,8 @@ test('specs/151 AC-9 (S5-fix): every role of the theme with each of its seats, h
   assert.match(html, /<button[^>]*disabled=""[^>]*>Markdown \+ Tools<\/button>/);
   assert.equal(freshWords(false, true, 0).startsWith('No mission state'), true);
   const page = renderToStaticMarkup(createElement(AgentPage, { bridge: null, info, light: false, a: rows.find((r) => r.role === 'builder')!, home: { label: 'Agents & Skills', go: () => {} }, fresh: 'x' }));
-  assert.match(page, /<button[^>]*disabled=""[^>]*>Teach Lesson<\/button><span class="tag not-live">Not live yet/);
+  // Teach Lesson is live since 151-A3 S9 (§11.4): an enabled toggle for the teach box.
+  assert.match(page, /<button type="button" class="btn primary" aria-expanded="false">Teach Lesson<\/button>/);
   assert.ok(page.includes('class="breadcrumbs"') && page.indexOf('view-head') < page.indexOf('breadcrumbs'));
 });
 

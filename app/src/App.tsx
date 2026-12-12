@@ -384,7 +384,7 @@ export function App() {
         ) : prefs.screen === 'output' ? (
           <Output key={visit} bridge={bridge} info={info} state={state} light={light} />
         ) : prefs.screen === 'agents' ? (
-          <Team key={visit} bridge={bridge} info={info} state={state} light={light} connected={conn.connected} at={readAt} />
+          <Team key={visit} bridge={bridge} info={info} state={state} light={light} connected={conn.connected} at={readAt} conn={conn} send={send} onChat={() => openScreen('activity')} />
         ) : prefs.screen === 'history' ? (
           <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
         ) : prefs.screen === 'missions' ? (

@@ -5,20 +5,25 @@ import { DocView } from '../DocView.tsx';
 import { colorOf, nameOf, spec } from '../avatar.ts';
 import type { Bridge } from '../bridge.ts';
 import { docInAddress, listAll, type DocRow } from '../kb.ts';
-import { liveWords, roleRows, skillRows, type AgentRow, type Layer, type RoleRow, type SkillRow } from '../team.ts';
-import type { Info, OState } from '../types.ts';
+import { escapeHidden } from '../inert.ts';
+import type { Asked, Request } from '../requests.ts';
+import { liveWords, roleRows, skillRows, TEACH_TARGET, teachArg, teachCannot, teachOutcome, teachPrompt, teachSiblings, type AgentRow, type Layer, type RoleRow, type SkillRow, type TeachOutcome } from '../team.ts';
+import type { Conn, Info, OState } from '../types.ts';
+import { interactiveRoles, PROMPT_MAX } from '../work.ts';
 import { clock } from '../view.ts';
 
 /** `connected` and `at`: whether the daemon is attached and when the state was last read (App's own), so the live lines say how fresh they are. */
-type Props = { bridge: Bridge | null; info: Info | null; state?: OState | null; light: boolean; connected?: boolean; at?: number };
+/** `conn`, `send` and `onChat`: for Teach Lesson (specs/151 §11.4), which sends one turn to the orchestrator; `send` only inside the app. */
+type Props = { bridge: Bridge | null; info: Info | null; state?: OState | null; light: boolean; connected?: boolean; at?: number; conn?: Conn; send?: (r: Request) => Promise<Asked>; onChat?: () => void };
 const LAYER: Record<Layer, string> = { local: 'Local Instance', org: 'Org Bundle', system: 'System' };
 
 /**
  * Screen 5a (spec 111 §5.5, specs/151 §2.4 item 2): every role of the theme with its live state, and the skills the workspace holds.
- * Choosing one opens its page under breadcrumbs. Read-only: what has no daemon method (Teach Lesson, a skill's hardening) is drawn
- * disabled and says `Not live yet` (§9.3). Quarantine is not in the app (§11.3 item 1, 146 §13.1): it stays at chat `/quarantine`.
+ * Choosing one opens its page under breadcrumbs. Read-only but for Teach Lesson (§11.4), which asks the orchestrator to check a lesson
+ * and writes none; a skill's hardening has no daemon read and says `Not live yet` (§9.3). Quarantine is not in the app (§11.3 item 1,
+ * 146 §13.1): it stays at chat `/quarantine`.
  */
-export function Team({ bridge, info, state = null, light, connected = true, at = 0 }: Props) {
+export function Team({ bridge, info, state = null, light, connected = true, at = 0, conn, send, onChat }: Props) {
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [skills, setSkills] = useState<DocRow[]>([]);
   const [session, setSession] = useState<Record<string, unknown>>({});
@@ -46,7 +51,8 @@ export function Team({ bridge, info, state = null, light, connected = true, at =
 
   if (open) {
     const agent = agents.find((a) => (open.startsWith('role:') ? a.role === open.slice(5) : a.path === open));
-    if (agent) return <AgentPage bridge={bridge} info={info} light={light} a={agent} home={home} fresh={fresh} />;
+    // Keyed by role: opening another agent resets the teach box (the prototype's behaviour).
+    if (agent) return <AgentPage key={agent.role} bridge={bridge} info={info} light={light} a={agent} home={home} fresh={fresh} conn={conn} send={send} interactive={interactiveRoles(session)} onChat={onChat} />;
     const skill = skillList.find((s) => s.path === open);
     return (
       <main className="main page">
@@ -76,16 +82,52 @@ function SeatLines({ a }: { a: AgentRow & Partial<RoleRow> }) {
   );
 }
 
-/** One role's page: its name in the head bar, the controls it will have, its live lines, and its manifest drawn unboxed. */
-export function AgentPage({ bridge, info, light, a, home, fresh }: { bridge: Bridge | null; info: Info | null; light: boolean; a: RoleRow; home: { label: string; go: () => void }; fresh: string }) {
+/**
+ * A teach request sent (§11.4): `app.task_submit` to the orchestrator with the assembled prompt, through the frame's `send`. The
+ * outcome is a task id or the refusal to show; `null` when there is nothing to send.
+ */
+export async function sendTeach(send: (r: Request) => Promise<Asked>, roles: string[], typed: string): Promise<TeachOutcome | null> {
+  const arg = teachArg(roles, typed);
+  if (!arg) return null;
+  try {
+    return teachOutcome(await send({ what: 'task.submit', arg }));
+  } catch (e) {
+    return { kind: 'refused', why: escapeHidden(e instanceof Error ? e.message : String(e)) };
+  }
+}
+
+/** One role's page: its name in the head bar, Teach Lesson, its live lines, and its manifest drawn unboxed. */
+export function AgentPage({ bridge, info, light, a, home, fresh, conn, send, interactive = [], onChat }: {
+  bridge: Bridge | null; info: Info | null; light: boolean; a: RoleRow; home: { label: string; go: () => void }; fresh: string;
+  conn?: Conn; send?: (r: Request) => Promise<Asked>; interactive?: string[]; onChat?: () => void;
+}) {
   const name = nameOf(info, a.role);
+  const [teach, setTeach] = useState(false);
+  const siblings = teachSiblings(a.role, interactive);
+  // This agent ticked, the siblings not (the prototype); what the operator typed is never set from anything else.
+  const [ticked, setTicked] = useState<string[]>([a.role]);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [outcome, setOutcome] = useState<TeachOutcome | null>(null);
+  const kind = bridge?.kind === 'fixture' ? 'fixture' : bridge?.kind === 'app' && send ? 'app' : null;
+  const cannot = teachCannot(conn ?? null, kind, interactive, nameOf(info, TEACH_TARGET));
+  const order = [a.role, ...siblings].filter((r) => ticked.includes(r));
+  const onTick = (r: string) => setTicked((t) => (t.includes(r) ? t.filter((x) => x !== r) : [...t, r]));
+  const onTyped = (s: string) => { setTyped(s); setOutcome((o) => (o?.kind === 'refused' ? null : o)); };
+  const onSend = () => {
+    if (!send || busy || cannot || outcome?.kind === 'sent') return;
+    setBusy(true);
+    setOutcome(null);
+    void sendTeach(send, order, typed).then((o) => { if (o) setOutcome(o); }).finally(() => setBusy(false));
+  };
   return (
     <main className="main page">
       <PageHead title={<span className="row">{a.role in spec(info).roles && <Plate info={info} role={a.role} light={light} activity={a.activity} size={13} />}<span style={{ color: colorOf(info, a.role, light) }}>{name}</span></span>}
         sub={<>{name !== a.role ? `${a.role} · ` : ''}{fresh}</>}
-        right={<span className="not-live-ctl"><button type="button" className="btn primary" disabled>Teach Lesson</button><span className="tag not-live">Not live yet</span></span>} />
+        right={<button type="button" className="btn primary" aria-expanded={teach} onClick={() => setTeach((t) => !t)}>Teach Lesson</button>} />
       <Narrow width={920}>
         <Crumbs trail={[home, { label: name }]} />
+        {teach && <TeachBox info={info} light={light} v={{ role: a.role, siblings, ticked, typed, cannot, busy, outcome }} onTick={onTick} onTyped={onTyped} onSend={onSend} onChat={onChat} />}
         {a.flag && <span className="chip warn">{a.flag}</span>}
         <SeatLines a={a} />
         <div className="rel-time">Local customizations, lessons and the skill matrix are not served to the app yet.</div>
@@ -164,5 +206,59 @@ export function TeamBody({ info, light, agents, skills: skillList, problem, filt
         </section>
       </Narrow>
     </main>
+  );
+}
+
+/** What the teach box is drawn from (specs/151 §11.4): the page's role, its two siblings, what is ticked and typed, and where the send stands. */
+export type TeachView = {
+  role: string; siblings: string[]; ticked: string[]; typed: string; cannot: string; busy: boolean; outcome: TeachOutcome | null;
+};
+
+/**
+ * The Teach Lesson box (§11.4, the prototype's `.teach-box`): the orchestrator's chip, the tag, the line, the lesson as typed, the
+ * roles to apply it to, the prompt exactly as it will be sent, and Send. The tag turns green only when the daemon returned a task id;
+ * a refusal keeps it blue and is shown. Nothing here says the lesson was learned: the orchestrator checks it, and finishing stays at a
+ * terminal (`delphi teach`, `delphi retro accept`).
+ */
+export function TeachBox({ info, light, v, onTick, onTyped, onSend, onChat }: {
+  info: Info | null; light: boolean; v: TeachView; onTick: (role: string) => void; onTyped: (s: string) => void; onSend: () => void; onChat?: () => void;
+}) {
+  const who = nameOf(info, TEACH_TARGET);
+  const sent = v.outcome?.kind === 'sent' ? v.outcome.task : '';
+  const roles = [v.role, ...v.siblings].filter((r) => v.ticked.includes(r));
+  const prompt = teachPrompt(roles, v.typed);
+  const label = (r: string) => `${nameOf(info, r)} (${r})`;
+  return (
+    <section className="card teach-box stack" aria-label="Teach Lesson" data-teach={sent ? 'sent' : v.outcome ? 'refused' : 'open'}>
+      <div className="row">
+        <span className="row" style={{ gap: 6 }}>
+          {TEACH_TARGET in spec(info).roles && <Plate info={info} role={TEACH_TARGET} light={light} activity="idle" size={13} />}
+          <strong style={{ color: colorOf(info, TEACH_TARGET, light) }}>{who}</strong>
+          <span className="rel-time">orchestrator · lesson promotion</span>
+        </span>
+        <span className={sent ? 'tag green push' : 'tag blue push'} role="status">{sent ? `Sent to ${who} for review` : `Routes via ${who}`}</span>
+      </div>
+      <div className="rel-time">Teaching prompts go to <strong>{who}</strong> first, who applies the Rule of 25, checks for contradictions, and offers to expand the lesson to sibling agents.</div>
+      <textarea className="field note-field" aria-label="The lesson to teach" placeholder="Write the lesson or guardrail to teach…" value={v.typed} disabled={!!sent} maxLength={PROMPT_MAX} onChange={(e) => onTyped(e.target.value)} />
+      <div className="row teach-roles">
+        <span>Also prompt {who} to apply to:</span>
+        {[v.role, ...v.siblings].map((r) => (
+          <label key={r} className="row" style={{ gap: 4 }}><input type="checkbox" checked={v.ticked.includes(r)} disabled={!!sent} onChange={() => onTick(r)} /> {label(r)}</label>
+        ))}
+      </div>
+      {prompt !== null && (
+        <div className="stack" style={{ gap: 4 }}>
+          <span className="caps rel-time">What {who} is sent</span>
+          <div className="code teach-prompt" style={{ whiteSpace: 'pre-wrap' }}>{prompt}</div>
+        </div>
+      )}
+      <div className="row">
+        {v.cannot ? <span className="time" role="note">{v.cannot}</span> : !sent && prompt === null ? <span className="time">{roles.length === 0 ? 'Tick at least one role.' : 'Write the lesson first.'}</span> : null}
+        {v.outcome?.kind === 'refused' && <span className="daemon-line" role="status">Not sent: {v.outcome.why}</span>}
+        {sent && <span className="time">Task <span className="mono">{sent}</span>. {who} replies in Chat; a lesson is only proposed there, and is finished at a terminal.</span>}
+        {sent && onChat && <button type="button" className="btn small" onClick={onChat}>Open in Chat</button>}
+        <button type="button" className="btn primary push" disabled={!!sent || v.busy || !!v.cannot || prompt === null} onClick={onSend}>{sent ? `Sent to ${who} ✓` : `Send to ${who}`}</button>
+      </div>
+    </section>
   );
 }
