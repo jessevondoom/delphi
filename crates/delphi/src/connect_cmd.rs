@@ -109,9 +109,38 @@ pub const TEMPLATES: [Template; 2] = [
     },
 ];
 
+/// Spec 074 §12.2 (U3b): Codex's update row, and only that. It is not in [`TEMPLATES`], so `delphi connect codex` keeps writing
+/// Delphi's own files (spec 110) and only `--update` uses it. Its add and remove rows are the commands an operator would type by
+/// hand and are never run by connect.
+pub const CODEX_UPDATE_TEMPLATE: Template = Template {
+    host: "codex",
+    exe: "codex",
+    id: "codex-v1",
+    proven_on: "Codex CLI 0.166.0",
+    // §12.6: it refreshed the snapshot and the installed plugin together, followed a branch moved under an unchanged ref, and left a
+    // second marketplace alone.
+    proven_update: "Codex CLI 0.166.0",
+    dirs: &[".local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"],
+    add: [&["plugin", "marketplace", "add", SOURCE_SLOT], &["plugin", "add", "delphi@delphi"]],
+    remove: [&["plugin", "remove", "delphi@delphi"], &["plugin", "marketplace", "remove", "delphi"]],
+    update: &[&["plugin", "marketplace", "upgrade", "delphi"]],
+    writes: "Codex's folder (CODEX_HOME, else ~/.codex): its marketplace snapshot under .tmp/marketplaces/delphi/ and the plugin cache under plugins/cache/delphi/",
+    manual_remove: "codex plugin remove delphi@delphi && codex plugin marketplace remove delphi",
+    manual_update: delphi_engine::mcp_check::CODEX_UPDATE,
+};
+
+/// The template `delphi connect <host> --update` uses: a host's full template, or Codex's update row.
+pub fn update_template(host: &str) -> Option<&'static Template> {
+    template(host).or_else(|| (host == "codex").then_some(&CODEX_UPDATE_TEMPLATE))
+}
+
 impl Template {
     /// The two commands an operator would type to do by hand what an add does, for `source`.
     pub fn manual_add(&self, source: &Source) -> String {
+        if self.host == "codex" {
+            let reference = source.reference.as_deref().map(|r| format!(" --ref {r}")).unwrap_or_default();
+            return format!("codex plugin marketplace add {}{reference} && codex plugin add delphi@delphi", source.repo);
+        }
         format!("{} plugin marketplace add {} && {} plugin install delphi@delphi", self.exe, source.arg(), self.exe)
     }
 }
@@ -299,7 +328,7 @@ pub fn host_plugin_notes_env(home: &Path, release: &str, launch: &mcp_check::Lau
         };
         installed |= matches!(c.state, State::Configured | State::Stale | State::Incompatible);
         if c.state == State::Stale {
-            let cure = match template(host).filter(|t| !t.update.is_empty()) {
+            let cure = match update_template(host).filter(|t| !t.update.is_empty()) {
                 Some(t) => format!("`delphi connect {host} --update` (or `{}`)", t.manual_update),
                 None => c.fix.as_deref().map_or_else(|| format!("see `delphi mcp --check {host}`"), |f| format!("`{}`", sanitize(f))),
             };
@@ -341,7 +370,7 @@ pub fn host_plugin_notes_env(home: &Path, release: &str, launch: &mcp_check::Lau
 
 /// Spec 074 §10.3 item 1: beside the host's own command, the consented way to cure a stale plugin, for a host with an update row.
 pub fn update_pointer(host: &str, state: mcp_check::State) -> Option<String> {
-    (state == mcp_check::State::Stale && template(host).is_some_and(|t| !t.update.is_empty())).then(|| format!("delphi connect {host} --update"))
+    (state == mcp_check::State::Stale && update_template(host).is_some_and(|t| !t.update.is_empty())).then(|| format!("delphi connect {host} --update"))
 }
 
 /// Spec 074 §10.3 item 2: how to let Claude Code keep the plugin current by itself. Claude Code documents only this interactive
@@ -407,15 +436,21 @@ pub fn cmd(args: &[String]) -> i32 {
         }
         return crate::connect_agy_statusline::cmd(&flags, Path::new(&home), &crate::home::delphi_home(None));
     }
+    // Spec 074 §12.2 (U3b): Codex's marketplace plugin has its own update row; every other Codex mode stays on Delphi's own files.
+    let codex_update = *host == "codex" && update;
+    if codex_update && named.is_some() {
+        eprintln!("delphi connect: `--source` is not taken for codex (spec 074 §11 item 8); its update follows the marketplace Codex already has, and only {SOURCE}");
+        return 2;
+    }
     // Spec 110 X2: Codex, Gemini CLI and AGY install Delphi's own files, not a marketplace plugin. `--remove --dry-run` previews a removal.
-    if crate::connect_files::handles(host) {
+    if crate::connect_files::handles(host) && !codex_update {
         if named.is_some() {
             eprintln!("delphi connect: `--source` is for the hosts that install the Delphi plugin from a marketplace (claude-code, copilot); {host} gets Delphi's own files");
             return 2;
         }
         if update {
-            // Spec 074 §10.2 item 6: these hosts have no marketplace plugin that connect manages.
-            eprintln!("delphi connect: `--update` is for the hosts that install the Delphi plugin (claude-code, copilot). For {host}, `delphi connect {host} --status` says what is stale and `delphi connect {host}` writes Delphi's files again");
+            // Spec 074 §10.2 item 6 as §12.2 amends it: Gemini CLI and Antigravity have no marketplace plugin that connect manages.
+            eprintln!("delphi connect: `--update` is for the hosts that install the Delphi plugin from a marketplace (claude-code, copilot, codex). For {host}, `delphi connect {host} --status` says what is stale and `delphi connect {host}` writes Delphi's files again");
             return 2;
         }
         if [status, dry, remove].iter().filter(|x| **x).count() > 1 && !(dry && remove && !status) || rest.iter().any(|a| a.starts_with("--") && !matches!(*a, "--status" | "--dry-run" | "--remove")) {
@@ -440,7 +475,7 @@ pub fn cmd(args: &[String]) -> i32 {
         }
         return crate::connect_theme::cmd(&flags, Path::new(&home), &crate::home::delphi_home(None));
     }
-    let Some(t) = template(host) else {
+    let Some(t) = (if codex_update { update_template(host) } else { template(host) }) else {
         eprintln!("delphi connect: `{}` is not a host connect supports (claude-code, copilot, codex, gemini); use the manual commands from `delphi mcp --print-config {}`", sanitize(host), sanitize(host));
         return 2;
     };
@@ -711,7 +746,8 @@ mod tests {
         std::fs::create_dir_all(home.join(".codex/plugins/cache/delphi/delphi/0.5.4")).unwrap();
         std::fs::write(home.join(".codex/config.toml"), "[plugins.\"delphi@delphi\"]\nenabled = true\n").unwrap();
         let notes = host_plugin_notes(home, "0.6.2", &ok);
-        assert!(notes.iter().any(|n| n.starts_with("codex: ") && n.contains("`codex plugin marketplace upgrade delphi`") && !n.contains("--update")), "{notes:?}");
+        // §12.2 (U3b): Codex now has an update row, so the consented update is named beside its own command.
+        assert!(notes.iter().any(|n| n.starts_with("codex: ") && n.contains("`delphi connect codex --update` (or `codex plugin marketplace upgrade delphi`)")), "{notes:?}");
     }
 
     /// specs/074 §12.1 items 2, 3 and 5 (U3a): a Codex install made by `delphi connect`, Gemini CLI and Antigravity's adapter are
@@ -775,7 +811,8 @@ mod tests {
         use mcp_check::State;
         assert_eq!(update_pointer("claude-code", State::Stale).as_deref(), Some("delphi connect claude-code --update"));
         assert_eq!(update_pointer("copilot", State::Stale).as_deref(), Some("delphi connect copilot --update"));
-        assert_eq!(update_pointer("codex", State::Stale), None, "codex has no row");
+        assert_eq!(update_pointer("codex", State::Stale).as_deref(), Some("delphi connect codex --update"), "specs/074 §12.2: codex has an update row");
+        assert_eq!(update_pointer("gemini", State::Stale), None, "gemini has no row");
         for s in [State::Configured, State::Missing, State::Incompatible, State::Unknown, State::Unverified] {
             assert_eq!(update_pointer("claude-code", s), None);
         }
@@ -792,7 +829,8 @@ mod tests {
         assert_eq!(cmd(&a(&["claude-code", "--dry-run", "--status"])), 2);
         assert_eq!(cmd(&a(&["claude-code", "--update", "--remove"])), 2, "one mode at a time");
         assert_eq!(cmd(&a(&["claude-code", "--update", "--status"])), 2);
-        assert_eq!(cmd(&a(&["codex", "--update"])), 2, "codex has no marketplace plugin that connect manages");
+        assert_eq!(cmd(&a(&["codex", "--update"])), 2, "specs/074 §12.2: codex's update needs a terminal like the others");
+        assert_eq!(cmd(&a(&["codex", "--update", "--source", "fastly/delphi"])), 2, "specs/074 §12.2: no --source for codex");
         assert_eq!(cmd(&a(&["gemini", "--update", "--dry-run"])), 2);
         // Spec 074 §11: a source is a GitHub owner/repo and nothing else, and only for the hosts with a marketplace.
         assert_eq!(cmd(&a(&["claude-code", "--dry-run", "--source"])), 2, "a value is needed");

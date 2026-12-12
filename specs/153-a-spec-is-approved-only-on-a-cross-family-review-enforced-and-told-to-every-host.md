@@ -4,7 +4,7 @@ title: "153: A spec is approved only on a cross-family review, enforced in code 
 author: architect
 timestamp: "2026-12-11T10:00:00Z"
 status: approved
-approved_by: "operator (2026-12-11)"   # "138a-A1 is approved as is 153"; OD-7 as recommended
+approved_by: "operator (2026-12-11); amendment 153-A2 (§12): operator (2026-12-12, PR #1152, at e02f160deeeb609c03d0e7dd0db55b11f009c842, \"approve 1152 at e02f160deeeb; I waive the red-team and strategist reads for that revision\")"   # "138a-A1 is approved as is 153"; OD-7 as recommended
 reviewed_by: []   # four cross-family reads by gemini-4-argon/gemini-4-carbon-medium via ask_family (strategist seat asked red-team questions; the fourth, of this text, accepts) and a host strategist read, recorded in the Review sections; no committed review record exists yet (slice R1 builds it), so none is cited
 source_type: internal_generated
 confidence: medium
@@ -222,6 +222,280 @@ Unit tests of `verify` per AC-1 to AC-5, AC-8 and AC-9 with fixture records (spe
 **OD-7 answered by the operator, 2026-12-11** (verbatim: "138a-A1 is approved as is 153"): as recommended.
 
 Approved by the operator on 2026-12-11 (verbatim: "138a-A1 is approved as is 153") under §10: a cross-family red-team read of this text (the fourth read below, `accept`) and a strategist scope read, applied by hand until R1 records them.
+
+## 12. Amendment 153-A2 (operator, 2026-12-12): a red-team seat for `ask_family`, and slice tables a quote can read
+
+**Status: approved** by the operator on 2026-12-12 (PR #1152), pinned to revision `e02f160deeeb609c03d0e7dd0db55b11f009c842`, in their words: "approve 1152 at e02f160deeeb; I waive the red-team and strategist reads for that revision". The operator waived both the red-team read and §10's strategist scope read for that revision (OD-A5). Each OD in §12.6 takes its recommendation. Only `status`, `approved_by` and this approval line changed after that revision. §13 (153-A3) stays a draft. Drafted by an architect agent on 2026-12-12 at the operator's request. It was narrowed on 2026-12-12 on the operator's words "split it and fix the p0": operator rulings as `review_exception` entries, and their verifier, are 153-A3 (§13; draft, to a Council after 0.7.3). 153-A1 stays reserved for the follow-on named in §1.2. Sections 1 to 11 keep their text, except where §12.2 items 5 and 6 say how to read them.
+
+The operator's words, 2026-12-12, verbatim: "make the changes you suggest to the orchestration role and follow your recommendation for red team. include both changes before the 0.7.3 release".
+
+### 12.1 Problem
+
+1. `ask_family` always seats the `strategist` (`crates/delphi-engine/src/service.rs`, `host_ask_family`: `let role = "strategist"`), even when the question is a red-team question. So no `ask_family` answer is a red-team read (§1.1). Every approval since 153 has needed the operator to rule that "the strategist-seat read counts".
+2. `request_review`, which §3.5, §4 and R1 name as the way a red-team read is obtained, reviews code branches (135 §6). It has been seen to hang when its carrier times out. It does not give a spec read today.
+3. A request for family `gemini` was served by `claude` on 2026-12-12 (receipt `family_requested: gemini`, `family_served: claude`). The answer's note says the served family is the one shown, but nothing marks the read as not cross-family, and it is easy to miss.
+4. The operator's quote "merge 074 U3b through U3d when ready" was refused: spec 074 §12 names its slices only in prose, and `delphi merge --by-slice` reads ids only from tables whose first header cell is `Slice` (094 §22.2).
+
+### 12.2 The change
+
+1. **`seat`** (A2-K1). `ask_family` gains an optional `seat`, from a closed list: `strategist` (the default, as today) or `red-team` (OD-A1).
+   - The seat runs that role's pack on the foreign family, with a brief for that seat. The red-team brief asks for findings with severities `P0`/`P1`/`P2` and ends with one line, `verdict: accept | changes | reject`. K1 parses neither.
+   - Any other value is refused before anything is spent, and the refusal names the list.
+   - With `diff` (135 §20.6), every batch's seat is the chosen seat.
+2. **The receipt says which seat answered.** The `task.created` payload, every receipt summary and the answer carry `seat`. `answered_by` and the signed `display` line are that seat's.
+3. **`cross_family`**: the daemon computes it from the receipt's served model through the family table, against the host's declared family. The value is `true`, `false`, or `null` when the host family is unknown. The host family stays `host-declared`, as today (§2 item 2). Every answer therefore carries `host_family_source` beside `cross_family`.
+   - A `cross_family: true` whose `host_family_source` is `host-declared` rests on the host's own word. A host that misdeclares its family would get a read by its own lineage marked cross-family. Such a read never counts for an approval by itself (item 6).
+   - The daemon never takes `seat`, `family_served` or `cross_family` from the request or from the answer's text. `seat` and `family_served` come only from the task and the receipt. `cross_family` is computed from the receipt and the host's declared family.
+   - When it is `false`, the note's first sentence is: "Not a cross-family read: <served> served it, the same family as yours."
+   - When it is `null`, the note's first sentence is: "Delphi cannot tell your family, so this read cannot count as cross-family."
+   - When `family_substituted` is also set, the substitution sentence (item 4) comes first, then this one.
+4. **A named family is a requirement** (OD-A2).
+   - With `family` named, the seat runs only on a model the family table maps to that family. When Delphi can tell before the call that the carrier would serve another family, nothing is run. The answer is `unanswered` with `family_unavailable: <family>`, and nothing is spent.
+   - When Delphi can tell only afterwards, the answer is returned with `family_substituted: true`. The note's first sentence says which family served it.
+   - Naming the host's own family stays refused, as today.
+5. **Reading R1** (OD-A3, text only; R1 is built in its planned order). Wherever §3.1, §3.5, §4, §5, §8 R1, AC-6 and AC-12 say "`request_review` with `spec`", read "`ask_family` with `seat: red-team` and `review: {spec, since?, rerun?}`".
+   - That call runs the red-team seat on a foreign family and the strategist scope seat on any family, as one job (104 R1: `ask_id`, `ask_result`, `cancel_job`), and writes the §3.2 record.
+   - `request_review` stays the code-branch review of 135 §6. Its hang is a bug fix under 135, not part of this amendment.
+   - **This changes R1's approved interface, not only its wording.** §4's strategist-only rerun keeps its `of: <review_id>`, as `review: {spec, rerun: strategist, of: <review_id>}`. §10's bootstrap integration test becomes this call on this spec. AC-6's and AC-12's refusals keep spending nothing and stay rerun-only, under the new call.
+6. **Until R1 is built** (the hand rule of §10). A read is shown to the operator as a red-team read for an approval only when the `ask_family` answer has all of: `seat: red-team`, `status: answered`, `cross_family: true`, no `family_substituted`, and a `family_served` that differs from the author's family.
+   - Anything else is advice, and is labelled so in the spec's `Review of` section. If the family table cannot map a served family, that family is "unknown", and unknown never matches.
+   - **Host-declared means unverified.** Today every read has `host_family_source: host-declared`: Delphi records the asking family, but the host sets it and nothing checks it. Until OD-A7 is built, read §2 ("item 2 is the check that does not rest on the author's word") and §7 item 2 ("`asking_family` is the daemon's cross-check") as: `asking_family` is the host's own word, recorded by the daemon and not verified.
+   - The operator is shown that fact, and such a read never counts automatically. **Until 153-A3**, the operator's ruling that it counts is recorded only as the operator's own words, verbatim. The words say the read counts, and they name the answer's `ask_id` and the git revision it read (its commit SHA, at least 12 hex characters, unique in the repository). The ruling is recorded in the pull request and in the spec's approval line, with the full SHA beside the words. Words that only mention the read, that say it does not count, or that do not name both the `ask_id` and the revision are not a ruling. A later edit of the spec needs a new read and a new ruling. A ruling is never recorded in a `Review of` section or in `review_exception`.
+   - R1's record applies the same rule: a substituted family or an unknown lineage disqualifies a read there too.
+   - **Fail closed until 153-A3** (a reading of §3.2 and §3.3, built in V0). `spec_review::verify` counts no red-team, delta or Council record whose `asking_family_source` is absent, unknown or `host-declared`. AC-2 and AC-4 read so. Today that is every record. So until 153-A3 gives the operator a checked way to rule on one, an approval above 153 rests on a waiver (§3.4) or waits. A Panel record is not judged on families (§3.4). This only narrows.
+   - Operator rulings as `review_exception` entries, and their verifier, are 153-A3 (draft, to a Council after 0.7.3).
+7. **Slice tables** (A2-L2). `delphi lint --repo` gains a check, `slice-table`, for approved specs:
+   - Every heading whose title, after its number, starts with `Slices` must contain a table whose header's first cell is `Slice` before the next heading of the same or higher level. Amendment sections are included.
+   - No id may be the first cell of two rows anywhere in the spec (094 §22.2 refusal 4).
+   - Drafts are not judged.
+   - Approved specs that fail today are listed in a closed baseline in `lint.rs`. The baseline lists each **violation**, not each file: the spec, the heading's text and the kind. A listed violation warns. Any violation not listed fails, even in a spec that has a listed one, and a renamed heading counts as a new violation. The list can only shrink: a test fails when an entry passes.
+   - The lint reads slice ids by 094 §22.2's definition without touching `crates/delphi/src/merge/**`. A test checks that its ids **and its refusals** match the merge parser's on shared fixtures. The fixtures include well-formed tables, malformed ones, tables inside a fenced block and duplicate ids.
+
+### 12.3 Authority
+
+No widening.
+- The seat is the same read-only, tool-less seat as today. It is offered no tools whatever its pack lists, enforced at run time for both packs and for every batch of a `diff` read. It cannot dispatch, and its answer is advice.
+- The consent rule is unchanged: `operator_confirmed`, or the ratified standing consent (104 R4), for each call. The `[seats]` caps are unchanged.
+- `seat` comes from a closed list, so a host cannot name a writing role.
+- `family_served` and `family_substituted` come from the daemon's receipt, never from the host. `cross_family` is computed by the daemon, but against the host's declared family, which Delphi records and does not verify (item 6). Nothing here makes that family a cross-check until OD-A7 is built. This narrows what counts.
+- No new process site and no new network read. The family pin can only refuse.
+- The fail-closed reading of item 6 only refuses. The hand rule gives no agent a way to rule: only the session holding the operator's words records them (§1.2).
+- `slice-table` reads committed text. It is not a gate path (`lint.rs` is outside `merge-gates.toml`).
+
+### 12.4 Acceptance criteria
+
+- **AC-A2-1.** `delphi specs compile` and `delphi lint --repo .` pass with this section. Spec 153 passes `slice-table`.
+- **AC-A2-2 (K1).** `ask_family` with `seat: red-team`:
+  - writes `seat: red-team` on its task and receipt;
+  - uses the red-team brief;
+  - answers with `answered_by: red-team` and the red-team display line;
+  - offers the seat no tools; the receipt's `tools_offered` is empty;
+  - carries `host_family_source`; an answer whose text claims another seat or family changes neither field.
+- **AC-A2-3 (K1).** Without `seat`, the answer is today's answer plus `seat: strategist` and `cross_family`. `ask_family_honors_context_pointers_and_sends_no_file_text_without_them` passes unchanged.
+- **AC-A2-4 (K1).** `seat: builder` and any unknown value are refused, naming the list. No task is created and nothing is spent.
+- **AC-A2-5 (K1).** `seat: red-team` without `operator_confirmed` and with standing consent at 0 gets today's refusal, and nothing is spent.
+- **AC-A2-6 (K1).** With a fake receipt:
+  - served family = host family gives `cross_family: false` and the fixed first sentence;
+  - unknown host family gives `null` and its sentence;
+  - a named family served by another gives `family_substituted: true`.
+- **AC-A2-7 (K1).** With `family` named and a carrier model that the table maps to another family, the answer is `unanswered` with `family_unavailable` and no seat is run.
+- **AC-A2-8 (K1).** A two-batch `diff` read with `seat: red-team` runs two red-team seats with two receipts, each with an empty `tools_offered`.
+- **AC-A2-9 (L2).** An approved spec with a `Slices` heading and no `Slice` table fails, naming the heading. With the table, it passes. An id that appears in two tables fails. A draft is not judged. A listed violation only warns. An unlisted violation in a spec with a listed one fails. An entry that passes fails the baseline test.
+- **AC-A2-10 (L2).** On shared fixtures (well-formed, malformed, fenced and duplicate tables), the lint's slice ids **and its refusals** match the `--by-slice` parser's.
+
+### 12.5 Slices
+
+| Slice | What | Files | Hours (est.) | Depends on |
+| :-- | :-- | :-- | --: | :-- |
+| A2-S0 | this section; no tracker file | this spec, `compiled/` | under 1 | operator approval |
+| A2-K1 | §12.2 items 1-4; the skill sentence "pass `seat: red-team` for a red-team read" | `crates/delphi-engine/src/mcp_host.rs` (tool schema), `service.rs` (`host_ask_family`, brief, fields), `host_rpc.rs` (parsing, if it lives there), the seat runner that picks the served model (`panel_foreign_run_seat`), `mcp_hosts.rs` (`SKILL_MD`), the engine's `ask_family` tests, the golden tool list, regenerated `ecosystem/` and `docs/reference/`; tracker `153/A2-K1.md` | 4-6 | A2-S0 |
+| A2-L2 | §12.2 item 7 | `crates/delphi/src/lint.rs` and its tests (check, baseline, agreement fixtures); tracker `153/A2-L2.md` | 2-3 | A2-S0 |
+
+A2-K1 and A2-L2 are both before 0.7.3. They can share one same-spec pull request: L2 first, then K1, which is riskier. Item 6's fail-closed reading is built in V0, in V0's own order.
+
+### 12.6 Decisions for the operator
+
+| OD | Question | Recommendation |
+| :-- | :-- | :-- |
+| OD-A1 | Which seats may `ask_family` take? | `strategist` and `red-team` only. Add more by amendment when a use is shown. |
+| OD-A2 | A named family that would be served by another family, or served by the host's family | Refuse before spending when Delphi can tell. Otherwise return the answer marked `family_substituted` / `cross_family: false`, and never count it. Alternatives: withhold the answer (tokens already spent), or mark only. |
+| OD-A3 | R1's entry point | `ask_family` with `seat` and `review` (§12.2 item 5). Fix the `request_review` hang under 135. |
+| OD-A4 | Which spec owns this | 153: it owns the check and the record. Alternative: 104 (`ask_family` as a job), with 153 following by its own amendment. |
+| OD-A5 | How is this amendment approved, before its own seat exists? | This narrowed revision is approved, if the operator so decides, on the operator's waiver of the red-team read ("you have my waver of the red team read for 1152", 2026-12-12), recorded verbatim in the pull request and the approval line, and pinned to this exact revision: ``e02f160deeeb609c03d0e7dd0db55b11f009c842``. A later commit may change only `status`, `approved_by` and the approval line. Any other edit needs fresh words from the operator. The waiver names the red-team read only. §10 also asks for a strategist scope read of the final text. The four strategist-seat reads in §12.7 read earlier revisions, not this one. So either the operator says the waiver covers that read too, or one strategist read of this revision is run first. A request to release is not a waiver. A strategist-seat read asked red-team questions is advice, not the read itself. |
+| OD-A6 | Where the `slice-table` lint lives | Here, as A2-L2 (an approval-shape check beside `spec-review`). Alternative: a 094 amendment, since 094 §22.2 defines the table. Spec 074 §12 gets its `Slice` table as its own erratum pull request (one spec per pull request), so the quote "merge 074 U3b through U3d" can resolve. |
+| OD-A7 | Bind the asking family to data the host cannot set (P0 of 2026-12-12)? | Yes, as a later amendment of 153 (not this one, and not 153-A1's scope unless the operator folds it in). The daemon derives the family from the connection's registered host, for example the plugin install that opened the MCP session, not from the call's `model`. Until then `host_family_source: host-declared` is shown as unverified, and such a read never counts without the operator's ruling (item 6; 153-A3 for the checked form). |
+
+### 12.7 Reviews of 153-A2
+
+Four reads, all through `ask_family` by the same family, seat and model. None leaves a committed record (`specs/153` slice R1).
+
+| Read | Revision read | Seat | family_served | served_model | Verdict |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| first, 2026-12-12, run for the coordinating session under the operator's words "run all the red teams you need" (§12 and the spec around it) | 7585b0250f | `strategist`, asked the `red-team` questions | openai (host family: claude, `host-declared`) | gpt-6.2-sol, through copilot | `P0 FOUND` |
+| second | bcdc4edada | same | same | same | `P0 FOUND` |
+| third | fac6c12a6a | same | same | same | `P0 FOUND` |
+| fourth, `t_0012` | 5d581b66 | same | same | same | `P0 FOUND` |
+
+First read:
+
+| Finding | Disposition |
+| :-- | :-- |
+| P0: `cross_family` rests on the host-declared family, so a misdeclaring host gets its own lineage counted | Adopted in part: `host_family_source` is carried and shown as unverified; a host-declared `cross_family: true` never counts automatically (item 6); no field is taken from the request or the answer's text (item 3). Binding the family to data the host cannot set is OD-A7, a follow-on. The P0 is closed only if the operator accepts that disposition. |
+| P2: enforce the empty tool list at run time, both packs and every batch | Adopted (§12.3, AC-A2-2, AC-A2-8) |
+| P1: unknown or substituted lineage must disqualify in R1 too; order of notices | Adopted (item 6; the notice order in item 3) |
+| P1: the R1 rereading changes the approved interface (`of:`, §10's test, AC-6/AC-12) | Adopted: stated as an interface change, with `of:` kept and the test and refusals carried (item 5) |
+| P1: a file-wide baseline hides new violations; parser agreement on refusals | Adopted: violation-level baseline; refusals compared on malformed, fenced and duplicate fixtures (item 7, AC-A2-9, AC-A2-10) |
+| P1: counting a strategist seat once contradicts item 6 | Adopted: OD-A5 asks for a Council or an explicit waiver |
+
+Second read:
+
+| Finding | Disposition |
+| :-- | :-- |
+| P0: no requirement for a recorded operator ruling, so a host-declared record could still pass | Adopted in part. The verifier (V0), not R1, judges records; R1 only writes them. Until 153-A3, the verifier counts no host-declared record at all (item 6, fail closed). The operator's named ruling that lifts this is forwarded to specs/153-A3 (§13). |
+| P1: AC-A2-10 checks ids only | Adopted: refusals too, on the named fixtures |
+
+Third read:
+
+| Finding | Disposition |
+| :-- | :-- |
+| P0: provenance must fail closed when absent or unknown, not only when `host-declared`; the hand rule's ruling must be verbatim and bound to the receipt | Adopted (item 6: fail closed on absent, unknown or host-declared; the hand ruling names the `ask_id` and the revision) |
+| P0: in the **approved** §3.4, a same-family Panel can count on generic operator words that do not name the Panel record | Forwarded to specs/153-A3 (§13) |
+| P1: a ruling recorded in the spec changes the hashed text and makes the review stale | Forwarded to specs/153-A3 (§13). Until then, item 6 keeps hand rulings out of the spec body and out of `review_exception`. |
+
+Fourth read (`t_0012`). Its P0 and most of its P1s are in material that moved to 153-A3:
+
+| Finding | Disposition |
+| :-- | :-- |
+| P0: `said` need only contain the id, so a negative sentence passes; `record_blake3` is not a digest of the record, so the ruling survives replacing it; the hand rule leaves the SHA outside `said` | Forwarded to specs/153-A3 (§13), where item 8 was moved and rebuilt. Here, the hand rule's words must say the read counts and name both the `ask_id` and the SHA (item 6). |
+| P1 (a): substitution by a ruling contradicts §3.4 and OD-A2; unknown source versus unknown lineage | Forwarded to specs/153-A3 (§13) |
+| P1 (b): stale R1 disposition; Panel checks; legacy single map; verifier order; hand evidence | Stale disposition fixed here (second read, above). The rest is forwarded to specs/153-A3 (§13). |
+| P1 (c): `counts` authenticity; a standalone reread route conflicts with OD-A5 and omits §10's scope read; pin the bootstrap waiver | Applied here: OD-A5 now pins the waiver to the exact revision, and the standalone reread route is removed and §10's scope read is named in OD-A5. The `counts` part is forwarded to specs/153-A3 (§13). |
+| P2: §12.3 and §7.2 overstate the daemon cross-check | Applied (item 6, §12.3) |
+
+This narrowed revision removes text and adds the hand rule's wording and item 6's fail-closed reading. It has not been reread. It is approved, if at all, on the operator's waiver pinned to its revision (OD-A5), not on these reads.
+
+## 13. Amendment 153-A3 (draft, 2026-12-12): operator rulings that name what they rule on
+
+**Status: draft.** Drafted by an architect agent on 2026-12-12, on the operator's words about 153-A2, verbatim: "split it and fix the p0". It holds the material moved out of 153-A2 (its former item 8), rebuilt so that the fourth read's P0 (`t_0012`) is closed. It goes to a Council (§3.3) after 0.7.3 (OD-B4). Sections 1 to 12 keep their text, except where §13.2 says how to read them.
+
+### 13.1 Problem
+
+1. **The words need not approve.** Under 153-A2's former item 8, `said` had only to *contain* a record's id. So "do not count red-team:t_0042" passed.
+2. **The ruling did not bind the record.** `record_blake3` was the spec's reviewed hash, copied from the record, not a digest of the record itself. A ruling survived replacing the record at the same id. Updating the hash fields let the same words follow a new revision. The hand rule kept the SHA outside `said`.
+3. **The approved §3.4 counts a Panel on generic words** that do not name the Panel (third read, P0).
+4. **153-A2 item 6 fails closed.** No host-declared record counts, and every record is host-declared until 153-A2 OD-A7 is built. The operator needs a checked way to rule that one read counts, without making the review stale (third read, P1). This is that way.
+
+### 13.2 The change
+
+1. **Rulings are `review_exception` entries** in the front matter, which §3.1 item 1 already leaves out of the review hash.
+   - `review_exception` is one entry (the map §3.4 shows) or a list of entries. A single map is one entry under exactly the same rules: nothing is grandfathered. A single-map `panel` entry with no `record`, or with words that are not a ruling clause, fails.
+   - A list holds at most one `waiver` entry, at most one `panel` entry, and at most one `counts` entry per record.
+   - A ruling written in the body or in a `Review of` section is not a ruling. It fails §3.1's section grammar there.
+
+   | Kind | Fields | What it does |
+   | :-- | :-- | :-- |
+   | `counts` | `record`, `record_b3`, `reviewed_b3`, `said`, `on` | lifts the provenance rule (item 3) for the one record it names |
+   | `panel` | `record`, `record_b3`, `reviewed_b3`, `why_unavailable`, `said`, `on` | approves the substitution of the one Panel it names (§3.4, item 4) |
+   | `waiver` | `covers_to`, `covers_from` (delta only), `said`, `on` | waives review of the text whose review hash is `covers_to` |
+
+   - `record` is the record's canonical id: `red-team:<review_id>`, `council:<council_id>` or `panel:<council_id>`. A path is not accepted.
+   - `record_b3` is BLAKE3 over the record file's bytes, with LF line endings. It is the record's own immutable digest.
+   - `reviewed_b3` is the spec hash the record read: its `subject_blake3`.
+   - For `waiver`, `covers_to` is now always required. A waiver binds the text it waives, and a later edit needs new words.
+
+2. **The ruling clause** (OD-B1). `said` holds the operator's words, verbatim. It must contain exactly one ruling clause, and the clause must match the entry:
+   - `counts <record> record b3:<r16> spec b3:<s16>`
+   - `approve panel <record> record b3:<r16> spec b3:<s16>`
+   - `waive review spec b3:<s16>`
+
+   `<r16>` and `<s16>` are the first 16 lowercase hex characters of `record_b3`, and of `reviewed_b3` (or, for a waiver, `covers_to`). The keywords are lowercase ASCII, as shown.
+   - The sentence holding the clause (the text between the sentence marks `.`, `!`, `?` or a line break) must contain none of: `not`, `no`, `never`, `without`, `unless`, `except`, `cannot`, or a word ending in `n't`. Words that only mention a record, or that negate the clause, are not a ruling.
+   - L1's `check spec` prints the clause each ruling would need, built from the committed files, so the operator can say it. Nothing prints or writes a clause into `said` for them.
+
+3. **What the verifier checks** (A3-V1, in `spec_review::verify`). For every `counts` and `panel` entry:
+   - the clause matches the entry's kind, `record`, `record_b3` and `reviewed_b3`;
+   - `record_b3` equals the digest of the record file as committed. **A record replaced at the same id, even with the same `subject_blake3`, fails.**
+   - `reviewed_b3` equals the record's `subject_blake3`;
+   - the record is cited in `reviewed_by`, and its `subject` is this spec;
+   - the record's place in a chain ending at the current hash, by §3.1, is unchanged.
+
+   **Changing a hash field to follow a new revision while keeping `said` fails**, because the words carry the digests. A delta read is a new record with its own id and digest, so it needs its own ruling when it is host-declared. A ruling on the full read covers that read only. Delta chaining is not replay.
+
+4. **What `counts` lifts** (OD-B3). Exactly one condition: 153-A2 item 6's provenance rule, for one record whose `asking_family_source` is `host-declared`.
+   - **Unknown source:** `asking_family_source` absent or unknown. This is a malformed record, which no ruling lifts. Rerun the read.
+   - **Unknown lineage:** a `served_family` or `asking_family` the family table cannot map. This never counts, with or without a ruling.
+   - Nor does a ruling make a same-family, substituted (`family_substituted: true`), unanswered or `reject` record count.
+   - **Substitution is persisted.** §3.2's record also carries `family_requested`, `family_substituted` and `cross_family`, from the receipt (a reading of §3.2, written by R1). The verifier rejects a record with `family_substituted: true`.
+   - §3.3's exception stands: an unknown `author_family` does not stop a Council. A `counts` entry on a Council record lifts only its provenance.
+
+5. **§3.4 reads so: a Panel substitutes only as a separate Panel.** A `panel` citation counts only with a `panel` entry that names that Panel record and meets item 3, and with all of §3.4 unchanged: a `why_unavailable` from §4's list, and a Panel record that is itself valid, including the verdict rule. A `reject` verdict still disqualifies. No ruling turns a failed red-team or Council record into a Panel: only a separate, valid Panel record, under §4's unavailability, may substitute (153-A2 OD-A2). The strategist scope seat (§3.5) needs no ruling, since OD-7 allows it on any family.
+
+6. **Who writes.** §1.2 reads: no agent writes any `review_exception` entry: `counts`, `panel` or `waiver`. A subagent drafts around them. The front-matter placement keeps the review hash still. It does not prove the words are the operator's: §3.4's residual gap and its merge binding stand unchanged, and M1 refuses `--all` and `--auto` for a pull request that touches `review_exception`.
+
+7. **Hand evidence is kept apart from committed citations.** Before V0, and for specs the verifier does not judge (153 and below, drafts, `specs/external/`), the hand rule of 153-A2 item 6 may also be written as an entry:
+   - `kind: counts`, `record: ask:<ask_id>`, `revision: <full commit SHA>`, and `said` containing `counts ask:<ask_id> at <SHA, at least 12 hex characters>`, under item 2's negation rule.
+   - An `ask:` id is never cited in `reviewed_by`, which holds committed records only.
+   - The verifier never counts an `ask:` entry. A judged spec whose only evidence is `ask:` entries is `approved_unreviewed`.
+
+8. **Order.** A3-V1 follows V0, and merges before L1 exposes approvals on any surface, and before CI1 makes `spec_review.rs` a gate path. If R1 is unbuilt, A3-V1 tests with fixture records.
+
+### 13.3 Authority
+
+No widening.
+- A `counts` entry lifts one condition for one record, named by id and two digests. It never lifts lineage, substitution, family, answer or verdict rules.
+- Naming the record narrows §3.4's Panel approval.
+- Binding `covers_to` narrows the waiver.
+- Rulings bind only through the operator's merge (§3.4). No agent writes one (item 6).
+- `spec_review.rs` gains checks only. No new path, gate, process site or network read.
+
+### 13.4 Acceptance criteria
+
+- **AC-A3-1 (A3-V1).** A `counts` entry whose clause matches its kind, `record`, `record_b3` and `reviewed_b3` makes a host-declared red-team, delta or Council record count, when every other §3.2 or §3.3 condition holds. The following all fail:
+  - `said` "do not count red-team:t_0042";
+  - `said` containing a matching clause in a sentence with a negation word;
+  - `said` naming the id without the clause;
+  - a clause for another kind or another record.
+- **AC-A3-2 (A3-V1).** **Same-hash record replacement:** the record file at the same id is rewritten with the same `subject_blake3` but another verdict or other findings. Its digest no longer matches `record_b3`, and the citation fails.
+- **AC-A3-3 (A3-V1).** **Changed-revision replay:**
+  - The spec is edited, the record is replaced, and the entry's `record_b3` and `reviewed_b3` are updated with `said` unchanged. This fails.
+  - A waiver whose `covers_to` is updated to a new hash with `said` unchanged fails.
+  - A full read with its ruling plus a delta read with its own ruling, chaining to the current hash, passes. The same chain without the delta's ruling fails.
+- **AC-A3-4 (A3-V1).** A `counts` entry does not make count:
+  - a record with absent or unknown `asking_family_source`;
+  - one with an unmapped family;
+  - one with `family_substituted: true`;
+  - a same-family, unanswered or `reject` record.
+
+  A Council with unknown `author_family`, two families heard and a valid `counts` entry passes.
+- **AC-A3-5 (A3-V1).** A `panel` citation passes only with an entry that names the Panel and meets item 3, plus a listed `why_unavailable` and a valid Panel record with the verdict rule met. Missing any one of these fails, even with a matching clause. A single-map `review_exception` with `kind: panel` and `said: "the Panel counts"` fails.
+- **AC-A3-6 (A3-V1).** A `counts` or `panel` entry whose record is not in `reviewed_by`, or whose `subject` is another spec, fails. An `ask:` id in `reviewed_by` fails. A judged spec with only `ask:` entries is `approved_unreviewed`.
+- **AC-A3-7 (A3-V1).** Adding or changing any `review_exception` entry leaves the review hash unchanged (AC-3 holds). A ruling written in a `Review of` section fails that section's grammar (§3.1, AC-8).
+- **AC-A3-8 (A3-V1).** A `waiver` without `covers_to`, or whose `covers_to` is not the current hash (directly, or through the §3.1 delta rule with `covers_from`), fails.
+
+### 13.5 Slices
+
+| Slice | What | Files | Hours (est.) | Depends on |
+| :-- | :-- | :-- | --: | :-- |
+| A3-S0 | this section; no tracker file | this spec, `compiled/` | under 1 | Council (OD-B4) and operator approval |
+| A3-V1 | §13.2 items 1-5 and 7 in `spec_review::verify`: entry list and single map, the ruling clause and negation rule, record digest, the `reviewed_by` and `subject` cross-checks, the `counts` scope, the Panel reading, `covers_to` on waivers, `ask:` entries; the clause printer L1 calls | `crates/delphi-engine/src/spec_review.rs`, `schemas/` (front matter and record schema: `family_requested`, `family_substituted`, `cross_family`), its unit tests; tracker `153/A3-V1.md` | 3-5 | V0, A3-S0 |
+
+A3-V1 merges after V0, before L1 and before CI1 (item 8). If V0 is unbuilt, the two can share one same-spec pull request, V0 first.
+
+### 13.6 Decisions for the operator
+
+153-A3's decisions are numbered OD-B<n>, since OD-A<n> belong to 153-A2.
+
+| OD | Question | Recommendation |
+| :-- | :-- | :-- |
+| OD-B1 | What must the operator's words contain? | A fixed ruling clause naming kind, canonical record id, the record's digest and the reviewed hash (16 hex each), in a sentence with no negation word. Rejected: free words that contain the id, which is the fourth read's P0. |
+| OD-B2 | Must a waiver's words carry a hash? | Yes: `waive review spec b3:<s16>`, so a waiver follows no later text. Alternative, closer to "operator can waive all of it by saying so": the word "waive" plus the spec number, with the hash only in `covers_to`, bound by M1 and the operator's merge. The operator chooses. |
+| OD-B3 | What does `counts` lift? | `host-declared` provenance only. Absent or unknown source, and unknown lineage, never count by a ruling. |
+| OD-B4 | How is 153-A3 approved? | By a Council (§3.3) after 0.7.3, whose `red-team` seat is the one 153-A2 A2-K1 provides (`ask_family` with `seat: red-team`), on a family other than the author's and the host's, with a strategist seat. Its findings are dispositioned here. A waiver is not recommended for a change to how approvals are checked. |
+| OD-B5 | Where does a ruling live? | A `review_exception` entry, already outside the hash and under M1 and §3.4. Rejected: a sibling ruling file under `missions/*/reviews/`, which needs a new path, a new M1 refusal clause, and still a pointer in the spec. |
+
+### 13.7 Simpler Alternative Considered
+
+No rulings at all: host-declared records never count until 153-A2 OD-A7 binds the asking family. Rejected for now, because until OD-A7 every record is host-declared, so §3.2's minimum would be unusable and every approval above 153 would rest on a waiver. If OD-A7 is built first, this amendment shrinks to items 1, 2, 5 and 8 (Panel naming and waiver binding). The Council should weigh that order.
 
 ## Review of 2026-12-11, first read
 

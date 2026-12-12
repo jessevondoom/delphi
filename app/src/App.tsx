@@ -30,6 +30,8 @@ import { LiveText, drawGate, type LiveEntry } from './live.ts';
 import { Chevron, FOOTER_ITEM, NAV_GROUPS, NavButton, PanelIcon } from './components/Chrome.tsx';
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Composer, Work } from './screens/Work.tsx';
+import { useCites } from './cites.ts';
+import { dropsOf, withDrop, type DropItem } from './drop.ts';
 import { Decisions } from './screens/Decisions.tsx';
 import { councilAt, inboxCount, inboxRows } from './decisions.ts';
 import { owedRows, type OwedRow } from './owed.ts';
@@ -92,6 +94,9 @@ export function App() {
   const [visit, setVisit] = useState(0);
   // A search the encyclopedia handed to the knowledge base (spec 117 §4 item 1): the words, until the screen is left.
   const [ask, setAsk] = useState('');
+  // Spec 138b P4b: files dropped on the window (the bridge's tokens and names, never a path) and the pointers cited into the composer.
+  const [drops, setDrops] = useState<DropItem[]>([]);
+  const cite = useCites();
   // The daemons on this machine (spec 130): the start screen and the switcher are drawn from this list.
   const [list, setList] = useState<DaemonList | null>(null);
   const [switcher, setSwitcher] = useState(false);
@@ -171,12 +176,17 @@ export function App() {
         focus: () => { all(); needsNow(); },
         needs: (n) => { if (!gone) setNeeds(n); },
         approvals: (l) => { if (!gone) setCards(cardsOf(l)); },
+        // A drop shows its files in Knowledge, where each is saved on the operator's click; nothing is saved by the drop itself.
+        // The Knowledge view is opened if it is not open, never drawn again from scratch: rows already listed keep their places.
+        drop: (p) => { if (gone) return; const got = dropsOf(p, Date.now()); if (got.length) { setDrops((old) => withDrop(old, got)); update({ screen: 'knowledge' }); } },
       });
       needsNow();
     });
     return () => { gone = true; off(); gate.current.stop(); if (timer.current) clearTimeout(timer.current); };
   }, []);
 
+  // Spec 138b P4b: another workspace starts with no dropped file and no cite of the last one.
+  useEffect(() => { setDrops([]); cite.uncite(null); }, [list?.current]); // eslint-disable-line react-hooks/exhaustive-deps
   // Spec 138b P7: a read of the state ends the live text of a task that ended (the finished reply replaces it) and clears it all when the
   // state names another mission.
   useEffect(() => { if (liveText.current.sync(state)) gate.current.request(); }, [state]);
@@ -366,7 +376,7 @@ export function App() {
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
             work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
-            composer={<Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} info={info} />} />
+            composer={<Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} />} />
         ) : prefs.screen === 'work' ? (
           <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision }} detail={opened}
             openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)}
@@ -375,7 +385,8 @@ export function App() {
         ) : prefs.screen === 'council' ? (
           <Council key={`${council}:${list?.current ?? ''}:${councilView}`} info={info} state={state} events={events} light={light} pick={council} view={councilView} bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />
         ) : prefs.screen === 'knowledge' ? (
-          <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} conn={conn} ask={ask} jobs={{ can: !!bridge && bridge.kind === 'app' && canRunJobs(conn), send: asker.send }} />
+          <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} conn={conn} ask={ask} jobs={{ can: !!bridge && bridge.kind === 'app' && canRunJobs(conn), send: asker.send }}
+            drops={drops} clearDrops={() => setDrops([])} onCite={cite.onCite} />
         ) : prefs.screen === 'encyclopedia' ? (
           <Asking.Provider value={asker}>
             <Encyclopedia key={visit} bridge={bridge} info={info} light={light} searchKb={(q) => { setAsk(q); setVisit((v) => v + 1); update({ screen: 'knowledge' }); }} />

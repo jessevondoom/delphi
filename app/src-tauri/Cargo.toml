@@ -27,6 +27,11 @@ ed25519-dalek = "2"
 # Linux), with no file descriptor and an error when it fails. Already in the tree through Tauri.
 getrandom = "0.3"
 
+# Files dropped on the window (spec 138b P4b; `src/drop.rs`): opened with `O_NOFOLLOW` and checked against this user's id. Already in
+# the tree through Tauri.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # Where the private key is kept on macOS: the login keychain (spec 120 §2 item 4). Elsewhere it is a file only the operator reads.
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
