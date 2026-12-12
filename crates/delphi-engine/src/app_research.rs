@@ -139,8 +139,8 @@ mod tests {
         "queued".into()
     }
 
-    fn running(svc: &Arc<EngineService>) -> impl std::future::Future<Output = RpcOutcome> + '_ {
-        async move { svc.extension().call("app.research_running", json!({}), CallContext { scope: Scope::App, client_id: 7 }).await.expect("handled") }
+    async fn running(svc: &Arc<EngineService>) -> RpcOutcome {
+        svc.extension().call("app.research_running", json!({}), CallContext { scope: Scope::App, client_id: 7 }).await.expect("handled")
     }
 
     /// `specs/138b` §18.2 P9 item 2 (row 53): `app.research_running` lists the app mission's running run by id, age, state and a fixed
