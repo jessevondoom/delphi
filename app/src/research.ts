@@ -42,7 +42,7 @@ export function ageWords(s: number): string {
 /** "Research this": the question the operator typed in the search, alone (no `follows`: it is a new question). */
 export function askRequest(typed: string): Request | null {
   const question = typedLine(typed, QUESTION_MAX);
-  return question ? { what: 'research.ask', arg: { question } } : null;
+  return question ? { what: 'research.ask', arg: { topic: question } } : null;
 }
 
 /** "Cancel": the run's id as the daemon made it, alone. */

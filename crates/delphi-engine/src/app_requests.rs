@@ -44,9 +44,10 @@ use std::sync::Arc;
 /// The four methods, in the grant table's order ([`delphi_core::app_keys::REQUEST_METHODS`]; a test holds the two equal).
 pub const METHODS: [&str; 4] = ["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"];
 /// What each method takes, and nothing else (AC-7). Every value is a string.
-pub const PARAMS: [(&str, &[&str]); 4] = [("app.research_continue", &["topic_id", "section", "note"]), ("app.research_ask", &["question", "follows"]), ("app.page_rebuild", &["slug"]), ("app.page_dispute", &["claim", "note"])];
+pub const PARAMS: [(&str, &[&str]); 4] = [("app.research_continue", &["topic_id", "section", "note"]), ("app.research_ask", &["topic", "question", "follows"]), ("app.page_rebuild", &["slug"]), ("app.page_dispute", &["claim", "note"])];
 /// The parameters that hold what the operator typed. Every other parameter is an id.
-pub const TYPED: [&str; 2] = ["note", "question"];
+/// `specs/138b` §18.2 P9: `topic` is a new question's text as the app sends it (`app.research_ask {topic}`); `question` stays, for older apps.
+pub const TYPED: [&str; 3] = ["note", "topic", "question"];
 /// Requests an hour for one key (§4.2 item 3).
 pub const PER_HOUR: usize = 30;
 /// Requests of one key running at once.
@@ -598,7 +599,7 @@ impl EngineService {
         self.app_event_write(payload).await;
     }
 
-    pub(super) async fn app_event_write(&self, payload: Value) {
+    async fn app_event_write(&self, payload: Value) {
         debug_assert!(payload["state"].as_str().is_some_and(|s| STATES.contains(&s)));
         if let Ok(m) = self.mission_at(None, None).await {
             let _ = m.append(EventEnvelope::new(&m.id, crate::app_audit::REQUEST_EVENT, payload)).await;
@@ -632,9 +633,13 @@ impl EngineService {
     /// `app.research_ask`: the console's `/research <question>`. A question that follows a topic is researched in that
     /// topic's project.
     async fn app_ask(self: &Arc<Self>, req: &Req, p: &Asked<'_>, cancel: &Arc<Cancel>) -> RpcOutcome {
-        let question = p.get("question").map(str::trim).unwrap_or("").to_string();
+        // `specs/138b` §18.2 P9: the app's form sends `topic`; `question` is the same field for older apps. Never both.
+        if p.get("topic").is_some() && p.get("question").is_some() {
+            return Err(err(code::INVALID_PARAMS, "send `topic` or `question`, not both"));
+        }
+        let question = p.get("topic").or(p.get("question")).map(str::trim).unwrap_or("").to_string();
         if question.is_empty() || question.chars().count() > QUESTION_MAX || question.chars().any(char::is_control) {
-            return Err(err(code::INVALID_PARAMS, format!("`question` is one line of 1 to {} characters", QUESTION_MAX)));
+            return Err(err(code::INVALID_PARAMS, format!("`topic` (or `question`) is one line of 1 to {} characters", QUESTION_MAX)));
         }
         let project = match req.ids["follows"].as_str() {
             None => None,
@@ -1029,7 +1034,7 @@ mod tests {
             let e = check("app.research_continue", &p).err().unwrap();
             assert!(e.contains("nothing else") && !e.contains("free text"), "{extra}: {e}");
         }
-        assert!(check("app.research_ask", &json!({"question": "why", "topic": "x"})).is_err());
+        assert!(check("app.research_ask", &json!({"question": "why", "query": "x"})).is_err());
         assert!(check("app.page_rebuild", &json!({"slug": "tides", "force": "yes"})).is_err());
         assert!(check("app.page_dispute", &json!({"claim": "c-1", "note": "wrong", "status": "refuted"})).is_err());
         for not_text in [json!(1), json!(true), json!(null), json!(["a"]), json!({"a": "b"})] {
@@ -1050,7 +1055,7 @@ mod tests {
         assert_eq!(delphi_core::app_keys::REQUEST_METHODS[4], "app.research_cancel");
         assert_eq!(PARAMS.iter().map(|(m, _)| *m).collect::<Vec<_>>(), METHODS);
         let typed: Vec<&str> = PARAMS.iter().flat_map(|(_, ps)| ps.iter().copied()).filter(|p| TYPED.contains(p)).collect();
-        assert_eq!(typed, ["note", "question", "note"]);
+        assert_eq!(typed, ["note", "topic", "question", "note"]);
     }
 
     /// `specs/138b` P1 (red-team read of #1049): pinned text cannot forge an entry. Only `/pin`'s exact heading after a blank line starts

@@ -83,6 +83,9 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
             }
             (Method::ResearchContinue, p)
         }
+        // Spec 138b §18.2 P9 item 1: a new question ("Research this") is `{topic}`, alone, as the approved text names it; a follow-up
+        // keeps `{question, follows}`, which every daemon reads.
+        "research.ask" if arg.get("question").is_none() && arg.get("topic").is_some() => (Method::ResearchAsk, json!({ "topic": typed(&arg["topic"]).filter(|q| !q.is_empty())? })),
         "research.ask" => {
             let question = typed(&arg["question"]).filter(|q| !q.is_empty())?;
             let mut p = json!({ "question": question });
@@ -206,6 +209,9 @@ mod tests {
         assert_eq!(request("research.continue", &json!({"topic_id": "tides-0123abcd"})).unwrap().1, json!({"topic_id": "tides-0123abcd"}));
         assert_eq!(request("research.continue", &json!({"topic_id": "tides-0123abcd", "note": "  "})).unwrap().1, json!({"topic_id": "tides-0123abcd"}));
         assert_eq!(request("research.ask", &json!({"question": "why"})).unwrap().1, json!({"question": "why"}));
+        // Spec 138b P9: a new question is `{topic}` alone; a `follows` beside a topic is not carried.
+        assert_eq!(request("research.ask", &json!({"topic": " why  do\ntides lag? ", "follows": "tides-0123abcd"})), Some((Method::ResearchAsk, json!({"topic": "why do tides lag?"}))));
+        assert!(request("research.ask", &json!({"topic": " "})).is_none());
         // Every request the window can name is one of the daemon's four, and the four are all it can name.
         let full = json!({"run_id": "r-c1a2b-0", "topic_id": "tides-0123abcd", "slug": "tides", "claim": "c-1", "note": "n", "question": "q"});
         let named: Vec<Method> = ["research.continue", "research.ask", "page.rebuild", "page.dispute", "research.cancel"].iter().map(|w| request(w, &full).unwrap().0).collect();

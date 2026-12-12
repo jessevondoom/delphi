@@ -51,31 +51,42 @@ impl EngineService {
         Ok(json!({"mission_id": mission, "runs": runs}))
     }
 
-    /// `app.research_cancel {run_id}` for the key `key`: stop that run, of the app's mission, if it is running.
+    /// `app.research_cancel {run_id}` for the key `key`: stop that run, of the app's mission, if it is queued or running (the running
+    /// list's two states; "not running" is a run that has ended). Every call that reaches here is the key's, authenticated, and writes
+    /// exactly one `app.request`, a malformed one included (its input is not copied: `ids` is then `{}`). The record goes to the mission
+    /// the cancel checked and authorized, resolved once; a record that cannot be written is said, never dropped.
     pub(super) async fn research_cancel_for_app(&self, key: &str, params: &Value) -> RpcOutcome {
+        let mission = self.app_mission();
+        let m = self.mission(Some(&mission)).await?;
         let run_id = match params.as_object() {
-            Some(o) if o.len() == 1 => o.get("run_id").and_then(Value::as_str).filter(|r| valid_run_id(r)),
+            Some(o) if o.len() == 1 => o.get("run_id").and_then(Value::as_str).filter(|r| valid_run_id(r)).map(str::to_string),
             _ => None,
         };
-        let Some(run_id) = run_id.map(str::to_string) else { return Err(err(code::INVALID_PARAMS, "`app.research_cancel` takes `run_id` alone: a research run's id")) };
         let request = self.app_asked.lock().unwrap().next_id(crate::host_rpc::now_ms());
-        let record = |state: &str, why: Option<&str>| {
-            let mut p = json!({"name": key, "request": request, "method": "app.research_cancel", "ids": {"run_id": run_id}, "state": state});
+        let write = |state: &'static str, why: Option<&str>| {
+            let mut p = json!({"name": key, "request": request, "method": "app.research_cancel", "ids": run_id.as_ref().map_or(json!({}), |r| json!({"run_id": r})), "state": state});
             if let Some(w) = why {
                 p["why"] = json!(w);
             }
-            p
+            let m = m.clone();
+            async move { m.append(delphi_core::event::EventEnvelope::new(&m.id, crate::app_audit::REQUEST_EVENT, p)).await.map(|_| ()).map_err(|e| err(code::INTERNAL, format!("the cancel's record could not be written: {e}"))) }
+        };
+        let Some(run_id) = run_id.clone() else {
+            write("refused", Some("`run_id` alone: a research run's id")).await?;
+            return Err(err(code::INVALID_PARAMS, "`app.research_cancel` takes `run_id` alone: a research run's id"));
         };
         // The key's record, read again now: a revoke or a grant taken away since the server looked applies here.
         if let Err(why) = self.app_holds(key, "request") {
-            self.app_event_write(record("refused", Some(&why))).await;
+            write("refused", Some(&why)).await?;
             return Err(err(code::FORBIDDEN, why));
         }
-        let mission = self.app_mission();
-        // Checked and stopped under the one lock that holds the run, so the run checked is the run stopped.
+        // Checked and stopped under the one lock that holds the run, so the run checked is the run stopped; the app's mission is read
+        // again there, so a reopen between the first look and the stop is refused rather than stopping a run of the mission left.
         let stopped: Result<(), (i64, &'static str)> = {
             let current = self.research.lock().unwrap();
+            let still = self.app_mission() == mission;
             match current.as_ref() {
+                _ if !still => Err((code::FORBIDDEN, "the app's mission changed; nothing was stopped")),
                 Some(r) if r.run_id == run_id && r.mission.as_deref() != Some(mission.as_str()) => Err((code::FORBIDDEN, "that research run belongs to another mission")),
                 Some(r) if r.run_id == run_id => {
                     if self.research_jobs.cancel(&run_id, crate::research_console::SESSION) {
@@ -89,11 +100,11 @@ impl EngineService {
         };
         match stopped {
             Ok(()) => {
-                self.app_event_write(record("cancelled", None)).await;
+                write("cancelled", None).await?;
                 Ok(json!({"request": request, "state": "cancelled", "run_id": run_id}))
             }
             Err((c, why)) => {
-                self.app_event_write(record("refused", Some(why))).await;
+                write("refused", Some(why)).await?;
                 Err(err(c, why))
             }
         }
@@ -221,10 +232,15 @@ mod tests {
         assert_eq!(state_of(&svc, "r-c1a2b-4").await, "running", "a refused cancel stops nothing");
         let records: Vec<_> = events_of(&f, "app.request").into_iter().filter(|e| e.payload["method"] == "app.research_cancel").collect();
         let states: Vec<&str> = records.iter().map(|e| e.payload["state"].as_str().unwrap()).collect();
-        assert_eq!(states, ["refused", "refused", "cancelled", "refused", "refused", "refused"], "one record per checked call; a malformed one writes none");
-        for e in &records {
-            assert_eq!(e.payload["ids"].as_object().unwrap().keys().collect::<Vec<_>>(), ["run_id"]);
-            assert!(!e.payload.to_string().contains(TOPIC_MARK));
+        // One record for every call, the six malformed ones first: refused, with no `ids` (the input is not copied).
+        let mut want = vec!["refused"; 6];
+        want.extend(["refused", "refused", "cancelled", "refused", "refused", "refused"]);
+        assert_eq!(states, want, "one record per call");
+        for (i, e) in records.iter().enumerate() {
+            let keys: Vec<&String> = e.payload["ids"].as_object().unwrap().keys().collect();
+            assert_eq!(keys.len(), if i < 6 { 0 } else { 1 }, "{e:?}");
+            assert!(!e.payload.to_string().contains(TOPIC_MARK) && !e.payload.to_string().contains("r-cXYZ") && !e.payload.to_string().contains("../x"));
+            assert_eq!(e.mission_id, svc.app_mission(), "recorded under the mission the cancel checked");
         }
     }
 }

@@ -9,19 +9,33 @@ import { test } from 'node:test';
 import { act, createElement } from 'react';
 import type { Bridge } from '../src/bridge.ts';
 import { inertBridge } from '../src/bridge.ts';
+import { EMPTY } from '../src/marks.ts';
 import { ASK_FEATURE, askRequest, cancelRequest, researchCannot, runsOf } from '../src/research.ts';
 import type { Request } from '../src/requests.ts';
 import type { Conn } from '../src/types.ts';
 import { assertInert } from './hostile.ts';
-import { all, click as press, html, installDom } from './mount-dom.ts';
+import { all, click as press, dispatch, find, html, installDom } from './mount-dom.ts';
 
 const doc = installDom();
+// React reads `oninput` on the document to choose real input events over its old polyfill; the small DOM has none (as at_complete).
+(doc as unknown as Record<string, unknown>).oninput = null;
 const { createRoot } = await import('react-dom/client');
 const { ResearchThis, RunningResearch, useResearch } = await import('../src/screens/ResearchRun.tsx');
+const { Home } = await import('../src/screens/Encyclopedia.tsx');
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** The methods as the window is told them: the daemon's hello for a key holding `read` and `request`, renamed as the bridge does. */
-const METHODS = ['owed.list', 'research.running', 'research.continue', 'research.ask', 'page.rebuild', 'page.dispute', 'research.cancel', ASK_FEATURE];
+/**
+ * The methods as the window is told them: the daemon's hello for a key holding `read` and `request` (`OWED_READS`, `REQUEST_METHODS`
+ * and the feature `FEATURES` names, in crates/delphi-core/src/app_keys.rs), renamed as the bridge's `window_names` does
+ * (app/src-tauri/src/bridge.rs: `app.` taken off, the first `_` made a `.`, a feature passed as it is). Built from the daemon's source.
+ */
+const constOf = (name: string): string[] => {
+  const src = readFileSync(new URL('../../crates/delphi-core/src/app_keys.rs', import.meta.url), 'utf8');
+  const line = src.split('\n').find((l) => l.includes(`pub const ${name}`))!;
+  return [...line.split('=')[1]!.matchAll(/"([^"]+)"/g)].map((x) => x[1]!);
+};
+const windowNames = (m: string[]) => m.flatMap((x) => (x.startsWith('app.') ? [x.slice(4).replace('_', '.')] : x === ASK_FEATURE ? [x] : []));
+const METHODS = windowNames([...constOf('OWED_READS'), ...constOf('REQUEST_METHODS'), ...constOf('FEATURES')]);
 const driving: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: ['read', 'request'], methods: METHODS, seat: { state: 'driving', holder: 'app:app-0a1b2c', since: '' }, epoch: 1 };
 const RUN = { run_id: 'r-c1a2b-0', age_s: 125, state: 'running', label: 'Research in the workspace' };
 
@@ -53,28 +67,85 @@ const click = async (b: unknown) => { await act(async () => { press(b as never);
 /** Where everything sits: the slot, the rows and the status line, in document order. */
 const layout = (host: unknown) => all(host as never, (e) => ['research-this', 'run-row', 'research-note'].some((c) => e.className.split(' ').includes(c))).map((e) => e.className);
 
-test('spec 138b P9 row 53: Research this sends app.research_ask with the typed question alone, and Cancel sends the exact run id', async () => {
+test('spec 138b P9 row 53: on the real Research front page, Research this sends app.research_ask {topic} with the typed words alone, and Cancel sends the exact run id', async () => {
+  // The front page itself (`Home`), its search box typed into, with the methods as the bridge names them; `send` is the app frame's,
+  // handing the bridge `request(what, arg)` (App.tsx), whose wire form `app/src-tauri/src/ask.rs` tests (`{topic}` alone).
+  assert.ok(METHODS.includes('research.running') && METHODS.includes('research.cancel') && METHODS.includes(ASK_FEATURE) && METHODS.includes('research.ask'), METHODS.join());
   const sent: Request[] = [];
   let runs: unknown[] = [];
-  const h = harness(() => ({ mission_id: 'm1', runs }), driving, sent);
-  const m = await mount(createElement(h.Front, { typed: '  why do  tides\nlag? ', c: driving }));
+  const asked = { n: 0 };
+  const raw = { kind: 'app', researchRunning: async () => { asked.n += 1; return { mission_id: 'm1', runs }; }, org: async () => ({ bundles: [] }) } as unknown as Bridge;
+  const bridge = { ...raw, researchRunning: inertBridge(raw).researchRunning } as Bridge;
+  const wire: Array<[string, unknown]> = [];
+  const send = async (r: Request) => { sent.push(r); wire.push([r.what, JSON.parse(JSON.stringify(r.arg))]); return { request: 'aq-1-1', state: 'queued' }; };
+  const page = (c: Conn) => createElement(Home, { bridge, go: () => {}, way: null, topics: [], marksSaid: '', problem: '', loaded: true, research: [], marks: EMPTY, mark: () => {}, searchKb: () => {}, conn: c, send });
+  const m = await mount(page(driving));
   try {
-    assert.equal(h.asked.n, 1, 'the running list is read when shown');
+    assert.equal(asked.n, 1, 'the running list is read when shown');
     assert.ok(html(m.host).includes('No research is running.'));
+    const box = find(m.host as never, (e) => e.getAttribute('id') === 'encq')!;
+    await act(async () => { Object.assign(box, { value: '  why do  tides\nlag? ' }); dispatch(box, 'input'); await sleep(0); });
     await click(buttons(m.host).find((b) => b.textContent === 'Research this')!);
-    assert.deepEqual(sent, [{ what: 'research.ask', arg: { question: 'why do tides lag?' } }], 'the typed words, one line, and no `follows`');
-    assert.equal(h.asked.n, 2, 'the list is read again after the question');
+    assert.deepEqual(sent, [{ what: 'research.ask', arg: { topic: 'why do tides lag?' } }], 'the typed words, one line, as `topic`, and no `follows`');
+    assert.equal(asked.n, 2, 'the list is read again after the question');
     runs = [RUN];
-    await m.render(createElement(h.Front, { typed: '', c: { ...driving, epoch: 2 } }));
-    const page = html(m.host);
-    assert.ok(page.includes('Research in the workspace') && page.includes('running · started 2 min ago') && page.includes('r-c1a2b-0'), page);
+    await m.render(page({ ...driving, epoch: 2 }));
+    const shown = html(m.host);
+    assert.ok(shown.includes('Research in the workspace') && shown.includes('running · started 2 min ago') && shown.includes('r-c1a2b-0'), shown);
     await click(buttons(m.host).find((b) => b.textContent === 'Cancel')!);
     assert.deepEqual(sent[1], { what: 'research.cancel', arg: { run_id: 'r-c1a2b-0' } }, 'the run id alone; no confirmation');
-    assert.equal(sent.length, 2);
+    assert.deepEqual(wire, [['research.ask', { topic: 'why do tides lag?' }], ['research.cancel', { run_id: 'r-c1a2b-0' }]], 'what the bridge is handed survives serialisation unchanged');
   } finally { await m.unmount(); }
   assert.equal(askRequest(' \n '), null);
   assert.equal(cancelRequest('../r-c1-0'), null);
   assert.equal(cancelRequest('r-cXY-1'), null);
+});
+
+test('spec 138b P9 P0: a press that begins on run A\'s Cancel and ends after a refresh put run B in the row sends no cancel for B', async () => {
+  const sent: Request[] = [];
+  let runs: unknown[] = [RUN];
+  const h = harness(() => ({ runs }), driving, sent);
+  const m = await mount(createElement(h.Front, { typed: 'q', c: driving }));
+  try {
+    const a = buttons(m.host).find((b) => b.textContent === 'Cancel')!;
+    await act(async () => { dispatch(a as never, 'pointerdown', { button: 0 }); dispatch(a as never, 'mousedown', { button: 0 }); await sleep(0); });
+    // A refresh lands between the press and its release (here the re-read after a question; a poll is the same): run B now holds
+    // the row, with no empty state between, so a slot-keyed button would be the same node with B's handler.
+    runs = [{ ...RUN, run_id: 'r-c9f9f-1' }];
+    await click(buttons(m.host).find((b) => b.textContent === 'Research this')!);
+    await act(async () => { await sleep(0); });
+    assert.ok(html(m.host).includes('r-c9f9f-1'), html(m.host));
+    sent.length = 0;
+    await act(async () => { dispatch(a as never, 'pointerup', { button: 0 }); dispatch(a as never, 'mouseup', { button: 0 }); dispatch(a as never, 'click', { button: 0 }); await sleep(0); });
+    assert.ok(sent.every((r) => r.arg.run_id !== 'r-c9f9f-1'), `no cancel for the new run: ${JSON.stringify(sent)}`);
+    assert.ok(sent.every((r) => r.arg.run_id === 'r-c1a2b-0'), 'anything sent names the run pressed');
+    const b = buttons(m.host).find((x) => x.textContent === 'Cancel')!;
+    assert.notEqual(b, a, 'the new run has its own button');
+  } finally { await m.unmount(); }
+});
+
+test('spec 138b P9 P1: when the daemon stops offering research, or a reply is malformed, the list is dropped and no Cancel stays', async () => {
+  const sent: Request[] = [];
+  let reply: unknown = { runs: [RUN] };
+  const h = harness(() => reply, driving, sent);
+  const m = await mount(createElement(h.Front, { typed: 'q', c: driving }));
+  try {
+    assert.ok(buttons(m.host).some((b) => b.textContent === 'Cancel'));
+    // Supported, then not: the same attachment, the feature gone (a downgrade, or the key's `request` taken away).
+    await m.render(createElement(h.Front, { typed: 'q', c: { ...driving, methods: METHODS.filter((x) => x !== 'research.cancel') } }));
+    assert.equal(buttons(m.host).length, 0, 'no control and no Cancel');
+    assert.ok(!html(m.host).includes('r-c1a2b-0'), 'the old run is not drawn');
+    await m.render(createElement(h.Front, { typed: 'q', c: { ...driving, grants: ['read'] } }));
+    assert.ok(!html(m.host).includes('r-c1a2b-0'));
+    // Back, then a malformed reply on the next attachment: nothing of the last list stays.
+    await m.render(createElement(h.Front, { typed: 'q', c: driving }));
+    assert.ok(html(m.host).includes('r-c1a2b-0'));
+    reply = { runs: [{ ...RUN, state: 'done' }] };
+    await m.render(createElement(h.Front, { typed: 'q', c: { ...driving, epoch: 3 } }));
+    assert.ok(!html(m.host).includes('r-c1a2b-0') && !buttons(m.host).some((b) => b.textContent === 'Cancel'), html(m.host));
+    assert.ok(html(m.host).includes('a running list this app does not read'));
+  } finally { await m.unmount(); }
+  assert.equal(sent.length, 0);
 });
 
 test('spec 138b P9 row 53: a new question needs the driver seat; a Cancel does not', async () => {
@@ -131,12 +202,14 @@ test('spec 138b P9 row 53: the running list draws no topic, and a reply not of i
   }
 });
 
-test('spec 138b P9: the Research front page draws Research this beside its search and the running research under it', () => {
+test('spec 138b P9: the Research front page draws Research this beside its search and the running research under it, and the Cancel keeps one width', () => {
   const src = readFileSync(new URL('../src/screens/Encyclopedia.tsx', import.meta.url), 'utf8');
   const search = src.indexOf('id="encq"');
   const ask = src.indexOf('<ResearchThis r={run}');
   const runs = src.indexOf('<RunningResearch r={run}');
   assert.ok(search > 0 && ask > search && runs > ask && src.slice(search, ask).includes('search-input'), 'beside the search, then the list');
   const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
-  for (const rule of [/\.research-this \{[^}]*height: 36px/, /\.research-hold \{[^}]*white-space: nowrap/, /\.running-research \.run-row \{[^}]*height: 44px/, /\.research-note \{[^}]*height: 1\.5em/]) assert.match(css, rule);
+  for (const rule of [/\.research-this \{[^}]*height: 36px/, /\.research-hold \{[^}]*white-space: nowrap/, /\.running-research \.run-row \{[^}]*height: 44px/, /\.research-note \{[^}]*height: 1\.5em/, /\.running-research \.run-cancel \{[^}]*width: 9\.5em/]) assert.match(css, rule);
+  const run = readFileSync(new URL('../src/screens/ResearchRun.tsx', import.meta.url), 'utf8');
+  assert.ok(run.includes('className="btn push run-cancel"') && run.includes('<CancelRun key={run.runId}'), 'the Cancel has the reserved width and is keyed by its run');
 });
