@@ -129,19 +129,36 @@ const TASK = /^t_\d{1,22}$/;
 export const teachSiblings = (role: string, interactive: string[]): string[] => interactive.filter((r) => r !== role).slice(0, 2);
 
 /**
- * The prompt a teach request sends (§11.4): a header written by code naming the ticked roles by id, in checkbox order, the delimiter
- * line, then the operator's text exactly as typed. `null` when no role is ticked, a role is not of a role id's shape, the text is
- * blank, or the whole is longer than a turn may be (`PROMPT_MAX`).
+ * The role ids the daemon names (red-team read of #1135, P2-c): its theme's roles (`info.roles`, without `operator`, the operator's
+ * own look) and its interactive roles. Only these may enter a teach header; a role known only from a manifest in the knowledge base
+ * may not.
  */
-export function teachPrompt(roles: string[], typed: string): string | null {
-  if (roles.length === 0 || roles.some((r) => !ROLE_ID.test(r) || r.length > 64) || !typed.trim()) return null;
-  const prompt = `Teach request for roles: ${roles.join(', ')}. Check the lesson below against the Rule of 25 and the roles' current lessons for contradictions; do not write any lesson yourself.\n${TEACH_DELIMITER}\n${typed}`;
-  return Array.from(prompt).length > PROMPT_MAX ? null : prompt;
+export const namedRoles = (themeRoles: string[], interactive: string[]): string[] => [...new Set([...themeRoles.filter((r) => r !== 'operator'), ...interactive])];
+
+/** The checkboxes, in order: the page's role when the daemon names it, then its two siblings. */
+export const teachChoices = (role: string, interactive: string[], named: string[]): string[] =>
+  [...(named.includes(role) ? [role] : []), ...teachSiblings(role, interactive).filter((r) => named.includes(r))];
+
+/** The code-written part of the prompt, up to and with the delimiter line. */
+const teachHead = (roles: string[]): string =>
+  `Teach request for roles: ${roles.join(', ')}. Check the lesson below against the Rule of 25 and the roles' current lessons for contradictions; do not write any lesson yourself.\n${TEACH_DELIMITER}\n`;
+
+/** How many characters the lesson may hold with these roles ticked: a turn's bound less the header and the delimiter (P2-b). */
+export const teachRoom = (roles: string[]): number => Math.max(0, PROMPT_MAX - Array.from(teachHead(roles)).length);
+
+/**
+ * The prompt a teach request sends (§11.4): a header written by code naming the ticked roles by id, in checkbox order, the delimiter
+ * line, then the operator's text exactly as typed. `null` when no role is ticked, a role is not of a role id's shape or is not one the
+ * daemon names (`named`), the text is blank, or the whole is longer than a turn may be (`PROMPT_MAX`).
+ */
+export function teachPrompt(roles: string[], typed: string, named: string[]): string | null {
+  if (roles.length === 0 || roles.some((r) => !ROLE_ID.test(r) || r.length > 64 || !named.includes(r)) || !typed.trim()) return null;
+  return Array.from(typed).length > teachRoom(roles) ? null : `${teachHead(roles)}${typed}`;
 }
 
 /** The turn a teach request is: `app.task_submit` to the orchestrator with the assembled prompt. */
-export function teachArg(roles: string[], typed: string): { target: string; prompt: string } | null {
-  const prompt = teachPrompt(roles, typed);
+export function teachArg(roles: string[], typed: string, named: string[]): { target: string; prompt: string } | null {
+  const prompt = teachPrompt(roles, typed, named);
   return prompt === null ? null : { target: TEACH_TARGET, prompt };
 }
 
