@@ -282,7 +282,7 @@
       "level": 2,
       "line": 720,
       "number": "18",
-      "title": "Amendment 138b-A7 (draft, 2026-12-12): P4b as built, and rows 40 and 53 brought into the app (P8, P9)"
+      "title": "Amendment 138b-A7 (operator, 2026-12-12): P4b as built, and rows 40 and 53 brought into the app (P8, P9)"
     },
     {
       "level": 3,
@@ -312,7 +312,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "4531b8a2820880b7c435a33dea31fae1ffe402b076879dabe419bb4bc56700a1"
+    "sha256": "cd012a80b15461f6e51e41ed7936eec88d7e8b5b6824de68eca3e2f2f18860b8"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +325,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "4531b8a2820880b7c435a33dea31fae1ffe402b076879dabe419bb4bc56700a1",
+    "sha256": "cd012a80b15461f6e51e41ed7936eec88d7e8b5b6824de68eca3e2f2f18860b8",
     "word": "approved"
   },
   "spec": {
@@ -340,10 +340,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 6220,
+      "end": 6231,
       "end_line": 33,
       "line": 33,
-      "start": 5747
+      "start": 5758
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }

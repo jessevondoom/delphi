@@ -24,7 +24,7 @@ tags: [spec, app, control-plane, parity, console-retirement, grants, cards, hard
 > **Amendment 138b-A1, §12 (operator, 2026-12-06):** the five corrections spec 146 §12.7 lists: chat `/attest` is `delphi kb attest`, not the Xenia signing card; row 28's terminal fallback is chat `/validate`; a halt at the checkpoint leaves rows 34, 35 and 37 closed; `private` is needed for all six no-fallback rows; C1's `SETTINGS_FROM_APP` is `settings_narrow::allowed`, shared with chat. §12 governs where it differs from sections 1 to 11.
 > **Amendment 138b-A2, §13 (operator, 2026-12-06):** §2.3 C3 item 3's last sentence about row 27 now matches §12.2 item 1: `delphi chat` has no `/attest` yet, and `delphi kb attest` is its terminal command. Resolves OQ-A1-2. §13 governs where it differs from sections 1 to 12.
 > **Amendment 138b-A6, §17 (operator, 2026-12-12; approved):** P6 is narrowed to the restart banner for tasks (no app timers, per 146-A4), and Resume and Leave paused are bound to what was drawn. §17 governs where it differs from sections 1 to 16.
-> **Amendment 138b-A7, §18 (draft, 2026-12-12):** P4b as built, with the operator's decision on who may hand the daemon a dropped file; and two new slices, P8 (row 40, Settings) and P9 (row 53, research), that bring those rows into the app in the prototype's layout. A draft: sections 1 to 17 govern until it is approved.
+> **Amendment 138b-A7, §18 (operator, 2026-12-12; approved):** P4b as built, with the operator's decision on who may hand the daemon a dropped file; and two new slices, P8 (row 40, Settings) and P9 (row 53, research), that bring those rows into the app in the prototype's layout. §18 governs where it differs from sections 1 to 17.
 
 ---
 
@@ -717,15 +717,15 @@ Six cross-family red-team reads of #1129, all on 2026-12-11. Each was the OpenAI
 
 
 
-## 18. Amendment 138b-A7 (draft, 2026-12-12): P4b as built, and rows 40 and 53 brought into the app (P8, P9)
+## 18. Amendment 138b-A7 (operator, 2026-12-12): P4b as built, and rows 40 and 53 brought into the app (P8, P9)
 
-**Status: draft.** Drafted on 2026-12-12 by the orchestrator session that holds the operator's turn. It records three of the operator's decisions, given that day in one turn ("1. go with b, 2. follow your recommendation, 3. in the app please, following the prototype layout, 4. merge 1136 and 1138 when ready"):
+**Status: approved.** `approved_by: operator (2026-12-12)  # "1139 and 1140 are approved, merge them. 1137 has conflicts — get it ready and i'll merge it"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). Drafted on 2026-12-12 by the orchestrator session that holds the operator's turn. It records three of the operator's decisions, given that day in one turn ("1. go with b, 2. follow your recommendation, 3. in the app please, following the prototype layout, 4. merge 1136 and 1138 when ready"):
 - **Item 1, "go with b":** a dropped file's path is taken from a local client running as the operator's own user (§18.1 item 1).
-- **Item 3, "in the app please, following the prototype layout":** rows 40 and 53 of spec 146 §5.1 are brought into the app by two new slices (§18.2). Item 2 (row 12) is spec 146's and is recorded there (146-A5).
+- **Item 3, "in the app please, following the prototype layout":** rows 40 and 53 of spec 146 §5.1 are brought into the app by two new slices (§18.2). Item 2 (row 12) is spec 146's and is recorded there (the 146 amendment of pull request #1140).
 
 It also records how P4b (#1137) was built, on the advice of the cross-family red-team reads (asks `t_0007` to `t_0011`, 2026-12-12).
 
-As in §12 to §17, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+As in §12 to §17, sections 1 to 11 are not edited: where they differ, this section's text governs.
 
 ### 18.1 P4b as built (erratum)
 
@@ -847,7 +847,7 @@ The operator decided on 2026-12-12 that the app should do these rows, "following
 - **Rows:**
   - Row 40 closes by P8, with a test that draws each role's settings from `app.settings_get`.
   - Row 53 closes by P9, with tests of a new question, a cancel and the existing expansion (`app.research_ask` with `follows`, and `app.research_continue`).
-  - Spec 146 records both rows as owned by 138b (146-A5).
+  - Spec 146 records both rows as owned by 138b (the 146 amendment of pull request #1140).
 
 ### 18.3 What it changes
 
@@ -876,4 +876,4 @@ A re-read (ask `t_0013`) found **no P0**. Its P1s are answered here:
 - **The expansion path:** checked on main, where neither research method is fenced. P9 fences every form.
 - **What existing keys gain:** the table above, with its tests.
 
-Its P2s on clause-specific edits and on row 12's test are answered in the same table and in 146-A5.
+Its P2s on clause-specific edits and on row 12's test are answered in the same table and in the 146 amendment of pull request #1140.
