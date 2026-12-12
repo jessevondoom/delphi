@@ -200,20 +200,26 @@ The operator's words, 2026-12-12, verbatim: "make the changes you suggest to the
    - then `delphi merge queue <PR>`;
    - then `delphi merge <PR> --operator-said "<their words, verbatim>"`, run from the repository's checkout.
    - Check a command's flags with `delphi help <command>`; never guess them. Stop at the first refusal and report it.
-4. **Each worker in its own worktree.** Every builder or writer you dispatch works in its own worktree, branched from `origin/main`. Use the host's worktree isolation where it has one. Otherwise the brief names the absolute path to create and forbids writing anywhere else, and the worker's first report states its `git rev-parse --show-toplevel`.
+4. **Each worker in its own worktree.** Every builder or writer you dispatch works in its own worktree, branched from `origin/main`.
+   - **Host isolation is required where the host has it.** In Claude Code, dispatch with the Agent tool's `isolation: "worktree"`. A path given in the brief is not enough: a subagent was seen working inside the parent session's worktree. That was seen once and not probed, and a later report cannot undo a write.
+   - **Before its first edit**, the worker reports its `git rev-parse --show-toplevel`, and you check that it differs from your own.
+   - **Where the host has no isolation**, provision the worktree yourself, verify its path before the worker starts, and forbid writes anywhere else. If you cannot verify it, do not dispatch a worker that writes.
+   - A worktree is not an OS sandbox: it separates files, not authority.
    - Before any commit of your own, run `git status` and commit only paths you wrote. Report any path you did not write to the operator; do not commit it.
 
 §3's role-creep counterweight gains: "never builds code or edits specs to save a dispatch (§2 item 11)".
 
 ### 10.3 The change: one guard in code (A2-G1, amends `specs/135` §4.2)
 
-A **first** claim (not a renewal by the same holder) is refused, exit 1, with nothing recorded, when the checkout:
+Every claim acquisition is checked before anything is recorded: a first claim, a `--take`, a `--local` claim and a remote claim (§14.11). The only exemption is a renewal: the same live claim, by the same holder, from the same worktree, which the guard verifies against the claim record. Any other acquisition is refused, exit 1, with nothing recorded, when the checkout:
 
 1. has uncommitted changes to tracked files (the refusal names up to 10 paths and says: claim before you start, in your own worktree);
 2. is on the repository's default branch; or
 3. is the worktree of a live claim for **another spec**. A second slice of the same spec is allowed, under the bundle rule.
 
-`--take` does not bypass these checks. The check reads `git status --porcelain` with the git calls the forge already makes. Where that is a new call site, it gets its `spawn_sites.toml` entry. `--local` and remote claims (§14.11) are checked locally the same way.
+**Same-spec bundles.** Rule 3 keeps a bundle's worktree shared. Rule 1 still refuses a new slice's claim once tracked edits have begun. A bundle therefore claims all its planned slices while the checkout is clean, or commits the current slice before claiming the next. The forge's refusal message says so.
+
+`--take` does not bypass these checks. The check reads `git status --porcelain`. If the implementation adds a new process-launch site, that site gets its `spawn_sites.toml` entry. If it uses an already-registered launcher, the builder checks that the entry covers this call, and says so in the slice record.
 
 **What it catches and what it does not:**
 - It catches a worker that starts its slice in the coordinator's checkout when that checkout is dirty, on `main`, or holds another spec's claim.
@@ -238,7 +244,9 @@ The rules narrow what the orchestrator does and grant nothing.
   - A renewal by the same holder in a dirty checkout succeeds.
   - A second slice of the same spec in the same worktree succeeds.
   - A clean worktree on a slice branch claims as before.
+  - Two same-spec claims made while clean, in one worktree, both succeed. A new same-spec slice claimed after a tracked edit is refused with the bundle hint.
   - The existing claim tests pass unchanged.
+- **AC-107A2-5 (G1).** `--take`, `--local` and a remote claim are each refused in a dirty checkout, and each records nothing. A renewal is exempt only when the holder, the claim and the worktree all match.
 
 ### 10.6 Slices
 
@@ -259,3 +267,18 @@ Both are before 0.7.3. They can share one same-spec pull request: M1 first, G1 l
 | OD-B3 | Exceptions to "you do not build" | Mission notes, handoff records and the 135 §20.3 approval lines only. |
 | OD-B4 | Also add a line to the builder's manifest ("work only in your worktree")? | No: the brief, rule 4 and G1 cover it, and the builder's manifest belongs to another spec. |
 | OD-B5 | How is this amendment approved? | As 153-A2 OD-A5: a cross-family read the operator rules on, or the operator's waiver (107 is not judged by the 153 lint). |
+
+### 10.8 Reviews
+
+| Read | Seat | family_served | served_model | Verdict |
+| :-- | :-- | :-- | :-- | :-- |
+| `ask_family`, 2026-12-12, run for the coordinating session under the operator's words "run all the red teams you need"; read f6540f77f0 | `strategist`, asked the `red-team` questions (every `ask_family` seat is a strategist until 153-A2's `seat` exists) | openai (host family: claude) | gpt-6.2-sol, through copilot | `NO-P0` |
+
+| Finding | Disposition |
+| :-- | :-- |
+| P1: rule 4 must require the host's isolation for writing workers; a path in the brief does not isolate | Adopted: Agent `isolation: "worktree"` in Claude Code. The worker's toplevel is checked against the parent's before its first edit. Without host isolation, a verified provisioned worktree, or no writing worker. The lock-inheritance observation is labelled unprobed. |
+| P1: "first claim" leaves `--take` and renewal open to misimplementation | Adopted: every acquisition is checked before recording; only a verified same-holder, same-claim, same-worktree renewal is exempt; AC-107A2-5 |
+| P1: a same-spec bundle stalls after its first edit | Adopted: claim all planned slices while clean, or commit before the next; tests in AC-107A2-4 |
+| P2: a git call is not necessarily a new spawn site | Adopted: an entry if a new launch site; otherwise the builder checks the existing entry covers it |
+
+This read leaves no committed record (`specs/153` slice R1). Whether a strategist seat meets the review rule is the operator's ruling (OD-B5).

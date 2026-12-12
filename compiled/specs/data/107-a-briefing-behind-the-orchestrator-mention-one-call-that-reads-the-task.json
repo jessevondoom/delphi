@@ -136,39 +136,45 @@
     },
     {
       "level": 3,
-      "line": 208,
+      "line": 212,
       "number": "10.3",
       "title": "The change: one guard in code (A2-G1, amends `specs/135` §4.2)"
     },
     {
       "level": 3,
-      "line": 222,
+      "line": 228,
       "number": "10.4",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 229,
+      "line": 235,
       "number": "10.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 243,
+      "line": 251,
       "number": "10.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 253,
+      "line": 261,
       "number": "10.7",
       "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 271,
+      "number": "10.8",
+      "title": "Reviews"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "d08ad61219608eebd007c6916385b2d9f15e9aabfdceba3262111fd73f8b68bc"
+    "sha256": "3bacd29381f8a486cc3f84275facefbe1a2d96f119352df7350b0ad392c0474a"
   },
   "source_status_at_hash": {
     "line": {
@@ -181,7 +187,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "d08ad61219608eebd007c6916385b2d9f15e9aabfdceba3262111fd73f8b68bc",
+    "sha256": "3bacd29381f8a486cc3f84275facefbe1a2d96f119352df7350b0ad392c0474a",
     "word": "approved"
   },
   "spec": {
