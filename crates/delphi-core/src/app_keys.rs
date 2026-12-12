@@ -129,6 +129,8 @@ pub const GRANTS: [Grant; 8] = [
             // `specs/138b` §18.2 P8 (138b-A7): what `/settings` shows, each role's tiers, the pace and token use, and a count of the
             // setting proposals waiting; no proposal's text, quote or title.
             "app.settings_get",
+            // `specs/138b` §18.2 P9 (138b-A7): the mission's running research, by id, age, state and a daemon-built label; no topic.
+            "app.research_running",
         ],
     },
     Grant { name: "request", methods: &REQUEST_METHODS },
@@ -195,7 +197,21 @@ pub fn is_act_method(method: &str) -> bool {
 pub const JOB_METHODS: [&str; 4] = ["bridge.preflight", "pages.rebuild", "memory.consolidate", "validation.pending"];
 
 /// The `request` grant's methods (`specs/120` §4.2): the only methods of the app socket that start anything.
-pub const REQUEST_METHODS: [&str; 4] = ["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"];
+/// `specs/138b` §18.2 P9 adds `app.research_cancel {run_id}`: it stops one running research of the key's mission, named by its exact id,
+/// with no seat and no nonce (the twin of `/research cancel`). It starts nothing; it is the request grant's because it changes work.
+pub const REQUEST_METHODS: [&str; 5] = ["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute", "app.research_cancel"];
+
+/// Features a daemon names in `app.hello`'s `methods` beside a method it serves, when the method alone is no proof of the form the app
+/// sends (`specs/138b` §18.2 P9 item 3): `research_ask.topic`, a new question typed in the app's form, fenced by the seat.
+pub const FEATURES: [(&str, &str); 1] = [("app.research_ask", "research_ask.topic")];
+
+/// `app.hello`'s `methods`: [`app_methods`], then the features of the methods named.
+pub fn hello_methods(held: &[String]) -> Vec<&'static str> {
+    let mut out = app_methods(held);
+    let features: Vec<&'static str> = FEATURES.iter().filter(|(m, _)| out.contains(m)).map(|(_, f)| *f).collect();
+    out.extend(features);
+    out
+}
 
 /// The `update` grant's one method (`specs/120` §13.2 item 2): it takes no parameter, so the app cannot name a version, a URL, a channel
 /// or a path. Never given at pairing ([`PAIRING_GRANTS`], [`CODE_GRANTS`]) and never derived: `delphi app grant <name> update` gives it.
@@ -209,7 +225,9 @@ pub const SOURCE_READS: [&str; 3] = ["sources.cards", "sources.blocked", "source
 /// `specs/138b` §2.2 P1 item 1: the `read` grant's list of what the operator owes, with no body; and P3's two lists, the host handoffs
 /// waiting for the mission's project and the missions, with no body and no operator text. Answered by the engine for the app alone.
 /// `specs/138b` §18.2 P8 adds `app.settings_get`: the values `/settings` shows, and a count of the proposals waiting, never their text.
-pub const OWED_READS: [&str; 6] = ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get"];
+/// `specs/138b` §18.2 P9 adds `app.research_running`: each running research run of the mission, by id, age, state and a daemon-built label;
+/// never its topic, which is the operator's typed text.
+pub const OWED_READS: [&str; 7] = ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running"];
 
 /// `specs/138b` §2.2 P7 (row 26): the `read` grant's view of the organization, `org.view` (026 §7.1), as the console's `/org` reads it:
 /// the added bundles, their goals and perspectives and the open items. A read that writes nothing and starts no model call; the engine
@@ -409,9 +427,9 @@ mod tests {
         read.sort();
         narrator.sort();
         assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(ORG_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
-        assert_eq!(read.len(), 33, "`specs/138b` §18.2 P8 adds `app.settings_get`");
+        assert_eq!(read.len(), 34, "`specs/138b` §18.2 P8 adds `app.settings_get`, P9 `app.research_running`");
         assert_eq!((GRANTS[0].name, read), ("read", narrator));
-        assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"][..]));
+        assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute", "app.research_cancel"][..]));
         // No acting method is a read, and none answers a card, changes a setting, a grant or a key (§5 item 3, §8).
         for m in GRANTS[1].methods {
             assert!(m.starts_with("app.") && !crate::server::NARRATOR_METHODS.contains(m) && !ENCYCLOPEDIA_READS.contains(m), "{m}");
@@ -433,7 +451,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 66, "33 reads (138b P8 adds `app.settings_get`), 4 requests, 1 update, 4 jobs, 3 answers, 14 controls, 6 private reads and 1 review; another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 68, "34 reads (138b P8 adds `app.settings_get`, P9 `app.research_running`), 5 requests (P9 adds `app.research_cancel`), 1 update, 4 jobs, 3 answers, 14 controls, 6 private reads and 1 review; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 8, "a ninth grant needs an approved spec (specs/120 §5 item 1); the eighth is 138b's `review`");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
@@ -552,6 +570,13 @@ mod tests {
         assert!(!is_act_method("app.settings_get"));
         let others: Vec<&str> = ["request", "update", "jobs", "answer", "control", "private", "review"].into_iter().collect();
         assert_eq!(check_call(&GRANTS, &held(&others), "app.settings_get"), Err(CallRefused::Lacks("read")));
+        // P9 (§18.2): the running list is `read`'s, a read; the cancel is `request`'s, not an act method (no `app.request` of the act path).
+        assert_eq!(under("app.research_running"), ["read"], "spec 138b AC-1: app.research_running");
+        assert_eq!(under("app.research_cancel"), ["request"], "spec 138b AC-1: app.research_cancel");
+        assert!(!is_act_method("app.research_running") && !is_act_method("app.research_cancel"));
+        assert_eq!(check_call(&GRANTS, &held(&others), "app.research_running"), Err(CallRefused::Lacks("read")));
+        let no_request: Vec<&str> = ["read", "update", "jobs", "answer", "control", "private", "review"].into_iter().collect();
+        assert_eq!(check_call(&GRANTS, &held(&no_request), "app.research_cancel"), Err(CallRefused::Lacks("request")));
         for m in ["timer.list", "timer.set", "timer.cancel", "app.timer_set", "app.timer_cancel", "app.timer_get"] {
             assert!(under(m).is_empty(), "spec 138b P6: no app timers: {m}");
         }
@@ -588,6 +613,9 @@ mod tests {
         assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.owed_list"), Ok(()));
         // P8 (§18.2, the table of what existing keys gain): the values `/settings` shows and a count of waiting proposals.
         assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.settings_get"), Ok(()));
+        // P9: the running list under `read`, the cancel under `request` (§18.2's table).
+        assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.research_running"), Ok(()));
+        assert_eq!(check_call(&GRANTS, &keys[0].grants, "app.research_cancel"), Ok(()));
     }
 
     /// `specs/138b` AC-1, OD-4 option B: terminal pairing offers `private` only where the carrier guards the key; a yes (the default) gives
@@ -734,8 +762,8 @@ mod code_tests {
     #[test]
     fn spec_138b_ac_18_app_methods_are_the_app_methods_of_the_grants_held() {
         let held = |g: &[&str]| app_methods(&g.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(held(&["read"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get"], "`read`'s `app.*` methods are the app's lists (`specs/138b` P1, P3, P8, `specs/152`)");
-        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.approval_resolve", "app.decision_resolve", "app.digest_answer"]);
+        assert_eq!(held(&["read"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running"], "`read`'s `app.*` methods are the app's lists (`specs/138b` P1, P3, P8, P9, `specs/152`)");
+        assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.approval_resolve", "app.decision_resolve", "app.digest_answer"]);
         assert_eq!(held(&["private"]), ["app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"], "`history.view` is not an `app.*` method");
         assert_eq!(held(&["review"]), ["app.digest_review"]);
         assert_eq!(held(&["control", "request"]), [&REQUEST_METHODS[..], &CONTROL_METHODS[..]].concat());
@@ -744,5 +772,10 @@ mod code_tests {
         let every = app_methods(&all);
         assert!(every.iter().all(|m| m.starts_with("app.")));
         assert_eq!(every.len(), all_methods().iter().filter(|(_, m)| m.starts_with("app.")).count());
+        // `specs/138b` §18.2 P9 item 3: hello names the feature beside the method that has it, and only there.
+        let hello = |g: &[&str]| hello_methods(&g.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(hello(&["request"]).last(), Some(&"research_ask.topic"));
+        assert!(!hello(&["read", "control"]).contains(&"research_ask.topic"), "a key without `request` is not told of it");
+        assert_eq!(hello(&["read"]), held(&["read"]));
     }
 }

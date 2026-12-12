@@ -166,7 +166,7 @@ impl Tally {
         self.asked.get(key).map_or(0, |a| a.len())
     }
 
-    fn next_id(&mut self, now_ms: i64) -> String {
+    pub(super) fn next_id(&mut self, now_ms: i64) -> String {
         self.made += 1;
         format!("aq-{:x}-{}", now_ms, self.made)
     }
@@ -242,6 +242,10 @@ impl EngineService {
         // The `update` grant's one method (`specs/120` §13.2), answered by [`super::app_update`].
         if delphi_core::app_keys::UPDATE_METHODS.contains(&method) && delphi_core::app_keys::is_name(key) {
             return Some(self.app_update_apply(key, params).await);
+        }
+        // `specs/138b` §18.2 P9 item 2: a cancel stops one run by its exact id; it starts nothing, so it is not counted ([`super::app_research`]).
+        if method == "app.research_cancel" && delphi_core::app_keys::is_name(key) {
+            return Some(self.research_cancel_for_app(key, &params).await);
         }
         if !METHODS.contains(&method) || !delphi_core::app_keys::is_name(key) {
             return None;
@@ -338,7 +342,7 @@ impl EngineService {
     }
 
     /// Does the key's record, read now, hold `grant`?
-    fn app_holds(&self, key: &str, grant: &str) -> Result<(), String> {
+    pub(super) fn app_holds(&self, key: &str, grant: &str) -> Result<(), String> {
         let keys = delphi_core::app_keys::KeyStore::at(&self.engine.ws.home).load().map_err(|_| "the key record cannot be read".to_string())?;
         match keys.iter().find(|k| k.name == key) {
             None => Err("this key is no longer paired".into()),
@@ -594,7 +598,7 @@ impl EngineService {
         self.app_event_write(payload).await;
     }
 
-    async fn app_event_write(&self, payload: Value) {
+    pub(super) async fn app_event_write(&self, payload: Value) {
         debug_assert!(payload["state"].as_str().is_some_and(|s| STATES.contains(&s)));
         if let Ok(m) = self.mission_at(None, None).await {
             let _ = m.append(EventEnvelope::new(&m.id, crate::app_audit::REQUEST_EVENT, payload)).await;
@@ -1041,7 +1045,9 @@ mod tests {
         let hostile = check("app.page_rebuild", &json!({"slug": "tides", "<script>alert(1)</script>\n": "x"})).err().unwrap();
         assert!(!hostile.contains('<') && !hostile.contains('\n'), "{hostile}");
         // The table is the grant's row, and every method has its parameters; only `note` and `question` are typed.
-        assert_eq!(METHODS, delphi_core::app_keys::REQUEST_METHODS);
+        // `specs/138b` §18.2 P9: the grant's fifth method, the cancel, is answered by `app_research.rs`, not counted here.
+        assert_eq!(METHODS[..], delphi_core::app_keys::REQUEST_METHODS[..4]);
+        assert_eq!(delphi_core::app_keys::REQUEST_METHODS[4], "app.research_cancel");
         assert_eq!(PARAMS.iter().map(|(m, _)| *m).collect::<Vec<_>>(), METHODS);
         let typed: Vec<&str> = PARAMS.iter().flat_map(|(_, ps)| ps.iter().copied()).filter(|p| TYPED.contains(p)).collect();
         assert_eq!(typed, ["note", "question", "note"]);

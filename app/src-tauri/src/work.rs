@@ -49,6 +49,8 @@ pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
         "org" => Some((Method::OrgView, json!({}))),
         // Spec 138b §18.2 P8: what `/settings` shows, proposals as a count; it takes no parameter.
         "settings" => Some((Method::SettingsGet, json!({}))),
+        // Spec 138b §18.2 P9: the running research, with no topic; it takes no parameter.
+        "research_running" => Some((Method::ResearchRunning, json!({}))),
         "handoff" => Some((Method::HandoffGet, json!({"handoff_id": handoff_id(&arg["id"])?}))),
         "context" => match &arg["full"] {
             Value::Null | Value::Bool(false) => Some((Method::SessionContext, json!({}))),
@@ -202,6 +204,8 @@ mod tests {
         // Spec 138b §18.2 P8: the settings by their word alone; a key, a value or an id the window sends is not passed on.
         assert_eq!(read_params("settings", &json!({"key": "role_tier.builder", "value": "frontier", "id": "sg_1"})), Some((Method::SettingsGet, json!({}))));
         assert!(!Method::SettingsGet.asks() && Method::SettingsGet.paired_only() && !Method::PRIVATE.contains(&Method::SettingsGet));
+        assert_eq!(read_params("research_running", &json!({"topic": "x", "run_id": "r-c1-0"})), Some((Method::ResearchRunning, json!({}))));
+        assert!(!Method::ResearchRunning.asks() && Method::ResearchRunning.paired_only() && Method::ResearchCancel.asks());
         for (w, a) in [("handoff", json!({"id": "latest"})), ("handoff", json!({})), ("context", json!({"full": "yes"})), ("history", json!({})), ("notes", json!({})), ("org.action", json!({})), ("bundle", json!({})), ("settings.set", json!({})), ("settings.accept", json!({}))] {
             assert_eq!(read_params(w, &a), None, "{w} {a}");
         }

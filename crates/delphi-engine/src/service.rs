@@ -39,6 +39,8 @@ pub mod app_work;
 #[path = "app_restart.rs"]
 pub mod app_restart;
 /// `specs/138b` §18.2 P8: `app.settings_get`, the app's read of what `/settings` shows, proposals as a count.
+#[path = "app_research.rs"]
+pub mod app_research;
 #[path = "app_settings.rs"]
 pub mod app_settings;
 #[path = "app_update.rs"]
@@ -5759,6 +5761,15 @@ impl EngineService {
 
     /// `app.settings_get {}` (`specs/138b` §18.2 P8, `read`): what `/settings` shows, proposals as a count only. The desktop app's alone;
     /// the read is [`app_settings`]'s.
+    /// `app.research_running {}` (`specs/138b` §18.2 P9 item 2, `read`): the app mission's running research, never its topic. The
+    /// desktop app's alone; the list is [`app_research`]'s.
+    async fn app_research_running(&self, ctx: &CallContext) -> RpcOutcome {
+        if ctx.scope != Scope::App {
+            return Err(err(code::FORBIDDEN, "`app.research_running` is the desktop app's"));
+        }
+        self.research_running_for_app().await
+    }
+
     async fn app_settings_get(&self, ctx: &CallContext) -> RpcOutcome {
         if ctx.scope != Scope::App {
             return Err(err(code::FORBIDDEN, "`app.settings_get` is the desktop app's"));
@@ -6044,7 +6055,7 @@ impl EngineService {
             if let Some(t) = &record {
                 let _ = rr::point_run(&ws.dir, rc::SESSION, &run_id, t, project_name);
             }
-            let run = rc::Run { question: topic.clone(), run_id: run_id.clone(), topic: record, project: project.is_some() };
+            let run = rc::Run { question: topic.clone(), run_id: run_id.clone(), topic: record, project: project.is_some(), mission: mission.as_ref().map(|m| m.id.clone()), started_ms: crate::host_rpc::now_ms() };
             *cur = Some(run.clone());
             (run, resume)
         };
@@ -7144,6 +7155,7 @@ impl Extension for ServiceExt {
                 "app.missions_list" => svc.app_work_read("app.missions_list", params, ctx).await,
                 // `specs/138b` §18.2 P8: what `/settings` shows (`read`), proposals as a count; a read that writes nothing.
                 "app.settings_get" => svc.app_settings_get(&ctx).await,
+                "app.research_running" => svc.app_research_running(&ctx).await,
                 "app.session_context" => svc.app_work_read("app.session_context", params, ctx).await,
                 "history.notice" => svc.history_notice(params, ctx).await,
                 "pending.pass" => svc.pending_pass(params, ctx).await,
@@ -15470,7 +15482,7 @@ mod tests {
             let _ = held.await;
             Ok(crate::research_jobs::Finish::Done(json!({})))
         });
-        *svc.research.lock().unwrap() = Some(crate::research_console::Run { question: "busy".into(), run_id: "s6-busy".into(), topic: None, project: false });
+        *svc.research.lock().unwrap() = Some(crate::research_console::Run { question: "busy".into(), run_id: "s6-busy".into(), topic: None, project: false, mission: None, started_ms: 0 });
         let busy = app_answers(&svc, ans(&now, json!({"decision": "approve", "selected": [0]}))).await.unwrap_err();
         assert_eq!((busy.code, busy.message.as_str()), (-32000, fetch_request::BUSY));
         assert_eq!(listed(&svc.sources_cards().await.unwrap()).len(), 1, "the card stays open");

@@ -41,6 +41,13 @@ fn id(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty() && s.len() <= 120 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')) && !s.contains("..") && !s.starts_with('.'))
 }
 
+/// A research run's id as the daemon makes one: `r-c`, lowercase hex, `-`, digits.
+fn run_id(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| {
+        s.len() <= 40 && s.strip_prefix("r-c").and_then(|r| r.split_once('-')).is_some_and(|(h, n)| !h.is_empty() && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
 /// A heading's anchor as the daemon makes one: lowercase letters, digits and hyphens.
 fn anchor(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty() && s.chars().count() <= ANCHOR_MAX && s.chars().all(|c| c == '-' || (c.is_alphanumeric() && c.to_lowercase().eq(std::iter::once(c)))))
@@ -85,6 +92,8 @@ pub fn request(what: &str, arg: &Value) -> Option<(Method, Value)> {
             (Method::ResearchAsk, p)
         }
         "page.rebuild" => (Method::PageRebuild, json!({ "slug": word(&arg["slug"], 60)? })),
+        // Spec 138b §18.2 P9 item 2: stop one running research by the daemon's id for it, and nothing else.
+        "research.cancel" => (Method::ResearchCancel, json!({ "run_id": run_id(&arg["run_id"])? })),
         // The update takes no parameter at all: whatever the window hands over is dropped, and the daemon names the release.
         "update.apply" => (Method::UpdateApply, json!({})),
         "page.dispute" => (Method::PageDispute, json!({ "claim": id(&arg["claim"])?, "note": typed(&arg["note"]).filter(|n| !n.is_empty())? })),
@@ -183,6 +192,12 @@ mod tests {
         assert_eq!((m, p), (Method::ResearchContinue, json!({"topic_id": "tides-0123abcd", "section": "why-twice-a-day", "note": "in winter"})));
         let (m, p) = request("research.ask", &full).unwrap();
         assert_eq!((m, p), (Method::ResearchAsk, json!({"question": "why twice?", "follows": "tides-0123abcd"})));
+        // Spec 138b §18.2 P9: "Research this" sends the typed question alone; a cancel the run's id alone.
+        assert_eq!(request("research.ask", &json!({"question": "why  do\ntides lag?", "topic": "x"})), Some((Method::ResearchAsk, json!({"question": "why do tides lag?"}))));
+        assert_eq!(request("research.cancel", &json!({"run_id": "r-c19a2b-3", "topic": "x", "mission_id": "m1"})), Some((Method::ResearchCancel, json!({"run_id": "r-c19a2b-3"}))));
+        for bad in [json!({}), json!({"run_id": "r-cXY-1"}), json!({"run_id": "../r-c1-1"}), json!({"run_id": 7}), json!({"run_id": "r-c1-"})] {
+            assert_eq!(request("research.cancel", &bad), None, "{bad}");
+        }
         let (m, p) = request("page.rebuild", &full).unwrap();
         assert_eq!((m, p), (Method::PageRebuild, json!({"slug": "tides"})));
         let (m, p) = request("page.dispute", &full).unwrap();
@@ -192,7 +207,8 @@ mod tests {
         assert_eq!(request("research.continue", &json!({"topic_id": "tides-0123abcd", "note": "  "})).unwrap().1, json!({"topic_id": "tides-0123abcd"}));
         assert_eq!(request("research.ask", &json!({"question": "why"})).unwrap().1, json!({"question": "why"}));
         // Every request the window can name is one of the daemon's four, and the four are all it can name.
-        let named: Vec<Method> = ["research.continue", "research.ask", "page.rebuild", "page.dispute"].iter().map(|w| request(w, &full).unwrap().0).collect();
+        let full = json!({"run_id": "r-c1a2b-0", "topic_id": "tides-0123abcd", "slug": "tides", "claim": "c-1", "note": "n", "question": "q"});
+        let named: Vec<Method> = ["research.continue", "research.ask", "page.rebuild", "page.dispute", "research.cancel"].iter().map(|w| request(w, &full).unwrap().0).collect();
         assert_eq!(named, Method::REQUESTS);
         assert!(named.iter().all(|m| m.asks() && !m.paired_only()));
     }

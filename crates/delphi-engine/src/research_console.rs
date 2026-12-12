@@ -51,6 +51,11 @@ pub struct Run {
     pub topic: Option<Topic>,
     /// The run belongs to a registered project.
     pub project: bool,
+    /// The mission it was started in, when one was open: what `app.research_running` and `app.research_cancel` bind a run to
+    /// (`specs/138b` §18.2 P9 item 2).
+    pub mission: Option<String>,
+    /// When it was queued, in milliseconds since the epoch: its age in the app's running list.
+    pub started_ms: i64,
 }
 
 fn host_of(url: &str) -> String {
@@ -222,7 +227,7 @@ mod tests {
         std::fs::create_dir_all(&ws).unwrap();
         let t = Topic::begin(&ws, &Begin { question: "Why do tides lag?", asked_by: Asker::operator(), project: None, depth: delphi_core::research::Depth::Quick, run_id: "r-1" }).unwrap();
         t.finish("r-1", "done", Some(&json!({"answer": "Tides lag because the estuary is shallow.", "claims": []})), &[], None, 0).unwrap();
-        let run = Run { question: "Why do tides lag?".into(), run_id: "r-1".into(), topic: Some(t), project: false };
+        let run = Run { question: "Why do tides lag?".into(), run_id: "r-1".into(), topic: Some(t), project: false, mission: None, started_ms: 0 };
         assert!(status(&run, None, home.path()).get("page").is_none(), "no page yet: none is named");
         let lib = Library::in_home(home.path());
         let slug = lib.topics_from_research(&ws, 1).remove(0);

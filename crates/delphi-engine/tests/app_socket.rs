@@ -626,7 +626,7 @@ async fn a_session_calls_only_the_methods_of_the_grants_its_key_holds_now() {
     assert_eq!(s.call("session.ping", json!({})).unwrap(), json!("pong"));
     assert_eq!(s.call("events.subscribe", json!({})).unwrap()["subscribed"], true);
     assert_eq!(s.call("session.snapshot", json!({})).unwrap()["clients"]["app"], 1);
-    for m in ["approval.resolve", "approval.relay_resolve", "budget.set", "permissions.set", "ratify.apply", "mission.rewind", "daemon.shutdown", "task.submit", "settings.set", "auth.pair_ticket", "app.keys", "app.revoke", "app.grant", "app.pair", "app.hello", "host.propose_note", "app.research_cancel", "app.page_promote", "nope"] {
+    for m in ["approval.resolve", "approval.relay_resolve", "budget.set", "permissions.set", "ratify.apply", "mission.rewind", "daemon.shutdown", "task.submit", "settings.set", "auth.pair_ticket", "app.keys", "app.revoke", "app.grant", "app.pair", "app.hello", "host.propose_note", "app.research_stop", "app.page_promote", "nope"] {
         match s.call(m, json!({"name": name, "grant": "request"})) {
             Err(ClientError::Rpc { code: c, message, .. }) => assert!(c == code::FORBIDDEN && message.contains("under no grant"), "{m}: {message}"),
             other => panic!("{m} must be refused, got {other:?}"),
@@ -714,7 +714,7 @@ impl delphi_core::server::Extension for Recorder {
 
     fn app_request(&self, key: &str, method: &str, params: Value) -> delphi_core::server::RpcFuture {
         self.asked.lock().unwrap().push((key.to_string(), method.to_string(), params));
-        let (finished, cancelled, stop, long) = (self.finished.clone(), self.cancelled.clone(), self.stop.clone(), method == "app.research_ask");
+        let (finished, cancelled, stop, long) = (self.finished.clone(), self.cancelled.clone(), self.stop.clone(), method == "app.page_dispute");
         Box::pin(async move {
             if long {
                 stop.notified().await;
@@ -729,7 +729,7 @@ impl delphi_core::server::Extension for Recorder {
     fn app_requests_cancel(&self, key: &str, whole: bool) -> delphi_core::server::RpcFuture {
         let on_record = KeyStore::at(&self.keys).load().unwrap().iter().any(|k| k.name == key && k.grants.iter().any(|g| g == "request"));
         self.cancels.lock().unwrap().push((key.to_string(), whole, on_record));
-        let running = self.asked.lock().unwrap().iter().filter(|(_, m, _)| m == "app.research_ask").count() > self.cancelled.load(std::sync::atomic::Ordering::SeqCst);
+        let running = self.asked.lock().unwrap().iter().filter(|(_, m, _)| m == "app.page_dispute").count() > self.cancelled.load(std::sync::atomic::Ordering::SeqCst);
         if running {
             self.stop.notify_one();
         }
@@ -793,7 +793,8 @@ async fn a_request_reaches_the_engine_only_from_a_key_that_holds_the_grant_and_i
     // Given back, and revoked while a request is being answered: the session is closed at once, and the request is cancelled.
     con.call("app.grant", json!({"name": name, "grant": "request"})).unwrap();
     let before = finished.load(Ordering::SeqCst);
-    let in_flight = std::thread::spawn(move || s.call("app.research_ask", json!({"question": "why"})));
+    // A dispute (the stub's long request): a research question needs the seat since `specs/138b` §18.2 P9, and this session holds none.
+    let in_flight = std::thread::spawn(move || s.call("app.page_dispute", json!({"claim": "c-1", "note": "wrong"})));
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while asked.lock().unwrap().len() < 2 {
         assert!(std::time::Instant::now() < deadline, "the request never reached the engine");
@@ -1333,7 +1334,7 @@ async fn spec_138b_ac_18_hello_lists_the_methods_the_key_may_call_here() {
     let name = f.pair(&A);
     let mut k = f.knock().unwrap();
     let hello = k.hello(&A, &name).unwrap();
-    assert_eq!(hello["methods"], json!(["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]), "`read`'s lists (138b P1, P3, P8; 152) and `request`'s four");
+    assert_eq!(hello["methods"], json!(["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.settings_get", "app.research_running", "app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute", "app.research_cancel", "research_ask.topic"]), "`read`'s lists (138b P1, P3, P8, P9; 152), `request`'s five and the feature of the new question (P9 item 3)");
     f.console().call("app.grant", json!({"name": name, "grant": "answer"})).unwrap();
     let mut k = f.knock().unwrap();
     let hello = k.hello(&A, &name).unwrap();
@@ -1459,6 +1460,11 @@ impl delphi_core::server::Extension for Driver {
             me.acts.lock().unwrap().push((method.clone(), me.daemon.seat_generation()));
             Some(Ok(json!({"committed": method})))
         })
+    }
+
+    /// The `request` grant's methods, recorded as the acts are (`specs/138b` §18.2 P9: a research question and a continue are fenced).
+    fn app_request(&self, key: &str, method: &str, params: Value) -> delphi_core::server::RpcFuture {
+        self.app_act(key, method, params)
     }
 }
 
@@ -1907,6 +1913,10 @@ async fn spec_138b_ac_2_a_take_between_call_and_commit_fails_each_seat_method() 
         // `specs/138b` P6: resuming the tasks a restart left. Seat routing only (the server's fence, against a stub engine); what the
         // engine does with a resume, the hash, the ids and the refusals, is tested in `delphi-engine/src/app_restart.rs`.
         ("app.recovery_resume", "control", json!({"payload_blake3": "0".repeat(64), "task_ids": ["t_0001"]})),
+        // `specs/138b` §18.2 P9: every form of a research question and a continue (the engine's own checks are in `app_requests.rs`).
+        ("app.research_ask", "request", json!({"question": "why do tides lag?"})),
+        ("app.research_ask", "request", json!({"question": "and in winter?", "follows": "tides-0123abcd"})),
+        ("app.research_continue", "request", json!({"topic_id": "tides-0123abcd", "section": "why", "note": "more"})),
     ];
     for (method, grant, params) in calls {
         let (f, ext, name) = driving(Duration::from_millis(300), &["control", grant]).await;
@@ -1953,11 +1963,16 @@ async fn spec_138b_ac_7_digest_review_needs_review_and_the_seat() {
     for m in ["app.digest_answer", "app.decision_resolve", "app.recovery_pause"] {
         assert_eq!(s.call(m, json!({})).unwrap()["committed"], m);
     }
-    assert_eq!(ext.acts.lock().unwrap().iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), ["app.digest_answer", "app.decision_resolve", "app.recovery_pause"], "nothing refused reached the engine");
+    // `specs/138b` §18.2 P9: a research question in every form, and a continue, start a run: each needs the seat. A cancel needs none.
+    for (m, p) in [("app.research_ask", json!({"question": "why?"})), ("app.research_ask", json!({"question": "why?", "follows": "tides-0123abcd"})), ("app.research_continue", json!({"topic_id": "tides-0123abcd"}))] {
+        assert_eq!(seat_refusal(s.call(m, p.clone())).1, "driver_seat_required", "{m} {p}");
+    }
+    assert_eq!(s.call("app.research_cancel", json!({"run_id": "r-c1a2b-0"})).unwrap()["committed"], "app.research_cancel", "a stop needs no seat");
+    assert_eq!(ext.acts.lock().unwrap().iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), ["app.digest_answer", "app.decision_resolve", "app.recovery_pause", "app.research_cancel"], "nothing refused reached the engine");
     let (mut app, _) = app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'a', None, false)).unwrap();
     assert_eq!(app.call("app.digest_review", review).unwrap()["committed"], "app.digest_review");
     // Taken away between two calls on the seat's connection: the session ends and the second is refused.
     f.console().call("app.grant", json!({"name": name, "grant": "review", "remove": true})).unwrap();
     assert!(app.call("app.digest_review", json!({})).is_err());
-    assert_eq!(ext.acts.lock().unwrap().len(), 4);
+    assert_eq!(ext.acts.lock().unwrap().len(), 5);
 }
