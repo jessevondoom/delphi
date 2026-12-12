@@ -202,45 +202,51 @@
     },
     {
       "level": 3,
-      "line": 310,
+      "line": 316,
       "number": "11.2",
       "title": "Builder choices, recorded"
     },
     {
       "level": 3,
-      "line": 319,
+      "line": 325,
       "number": "11.3",
       "title": "Conflicts: the newer spec wins"
     },
     {
       "level": 3,
-      "line": 330,
+      "line": 336,
       "number": "11.4",
       "title": "Teach Lesson, as in the prototype"
     },
     {
       "level": 3,
-      "line": 356,
+      "line": 369,
       "number": "11.5",
       "title": "Data check: what existing reads already serve"
     },
     {
       "level": 3,
-      "line": 384,
+      "line": 399,
       "number": "11.6",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 397,
+      "line": 413,
       "number": "11.7",
       "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 423,
+      "number": "11.8",
+      "title": "Reviews"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "618f12c81ff706e94aca44c993435382a23e31c916732d5cbea5635e89aa2aa4"
+    "sha256": "14269937142dd93b91848a4561c1edd04b99105f4b2421ee3db81cea6208c8b3"
   },
   "source_status_at_hash": {
     "line": {
@@ -253,7 +259,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "618f12c81ff706e94aca44c993435382a23e31c916732d5cbea5635e89aa2aa4",
+    "sha256": "14269937142dd93b91848a4561c1edd04b99105f4b2421ee3db81cea6208c8b3",
     "word": "approved"
   },
   "spec": {
