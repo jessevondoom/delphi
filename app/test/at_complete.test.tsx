@@ -62,10 +62,16 @@ test('specs/151 S8: roles carry the theme name (role ID when none) and filter by
 
 test('specs/151 S8: a pick removes the leading @word and one following space; arrows wrap', () => {
   assert.equal(atPick('@bu'), '');
-  assert.equal(atPick('@bu fix the build'), 'fix the build');
-  assert.equal(atPick('@bu  two spaces'), ' two spaces', 'only one space is removed');
-  assert.equal(atPick('@bu\nnext line'), '\nnext line', 'a newline is not a space');
-  assert.equal(atPick('@bu mail a@b.c'), 'mail a@b.c', 'a later @ is kept');
+  assert.equal(atPick('@bu fix the build', 3), 'fix the build');
+  assert.equal(atPick('@bu  two spaces', 3), ' two spaces', 'only one space is removed');
+  assert.equal(atPick('@bu\nnext line', 3), '\nnext line', 'a newline is not a space');
+  assert.equal(atPick('@bu mail a@b.c', 3), 'mail a@b.c', 'a later @ is kept');
+  // Never delete text after the caret (red-team read of #1133, P2-1): only the `@` through the caret goes.
+  assert.equal(atPick('@red flags in the plan', 1), 'red flags in the plan', '@ typed before existing text: the text stays');
+  assert.equal(atPick('@builder now', 3), 'ilder now', 'caret mid-word: what follows it stays, and no space is removed');
+  assert.equal(atQuery('@red flags', 1), '', 'the query is only what is before the caret');
+  assert.equal(atQuery('@builder', 3), 'bu');
+  assert.equal(atPick('hi @bu', 6), 'hi @bu', 'no leading @: nothing removed');
   assert.equal(atMove(0, 3, 'ArrowDown'), 1);
   assert.equal(atMove(2, 3, 'ArrowDown'), 0);
   assert.equal(atMove(0, 3, 'ArrowUp'), 2);
@@ -88,17 +94,19 @@ const conn: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grants: 
 const bridge = {
   kind: 'app',
   session: async () => ({ interactive_agents: ['orchestrator', 'builder', 'red-team', 'scout'] }),
-  info: async () => ({ workspace_name: 'w', version: 'x', roles: { orchestrator: { name: 'Athena', chassis: '', face: '' }, builder: { name: 'Hephaestus', chassis: '', face: '' }, 'red-team': { name: 'Eris', chassis: '', face: '' }, scout: { name: 'Hermes-Scout', chassis: '', face: '' } } }),
+  info: async () => { throw new Error('the composer reads no info of its own: App passes it'); },
   drive: async () => ({}),
 } as unknown as Bridge;
 let sent = 0;
+const info = { workspace_name: 'w', version: 'x', roles: { orchestrator: { name: 'Athena', chassis: '', face: '' }, builder: { name: 'Hephaestus', chassis: '', face: '' }, 'red-team': { name: 'Eris', chassis: '', face: '' }, scout: { name: 'Hermes-Scout', chassis: '', face: '' } } } as never;
+const status = (host: Element) => find(host, (e) => e.getAttribute('role') === 'status' && e.getAttribute('aria-live') === 'polite')?.textContent ?? null;
 const send = async () => { sent += 1; return { ok: true } as never; };
 
 async function mount() {
   const host = (document as unknown as { createElement(t: string): Element }).createElement('div');
   (document as unknown as { body: Element }).body.appendChild(host);
   const root = createRoot(host as never);
-  await act(async () => { root.render(createElement(Composer, { bridge, conn, send })); });
+  await act(async () => { root.render(createElement(Composer, { bridge, conn, send, info })); });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   const box = find(host, (e) => e.tagName === 'textarea')!;
   const select = find(host, (e) => e.tagName === 'select')! as Element & { value: string };
@@ -111,7 +119,7 @@ async function mount() {
       dispatch(document as never, 'selectionchange');
     });
   };
-  const key = async (k: string) => act(async () => { dispatch(box, 'keydown', { key: k }); });
+  const key = async (k: string, extra: Record<string, unknown> = {}) => { let ev: { defaultPrevented: boolean } | null = null; await act(async () => { ev = dispatch(box, 'keydown', { key: k, ...extra }); }); return ev! as { defaultPrevented: boolean }; };
   const options = () => all(host, (e) => e.getAttribute('role') === 'option');
   return { host, box, select, type, key, options, root };
 }
@@ -123,7 +131,9 @@ test('specs/151 S8: in the Composer, @ first opens the roles; keys move and pick
   await m.type('@');
   assert.equal(m.options().length, 4, 'every interactive role');
   assert.equal(m.options()[1].textContent, 'Hephaestus builder', 'theme name and role ID');
-  assert.equal(m.box.getAttribute('aria-expanded'), 'true');
+  assert.equal(m.box.getAttribute('role'), null, 'the text box keeps its own textbox role');
+  assert.equal(m.box.getAttribute('aria-autocomplete'), 'list');
+  assert.equal(status(m.host), '4 roles match; arrows move, Enter or Tab picks, Esc closes', 'a polite count');
   const list = find(m.host, (e) => e.getAttribute('role') === 'listbox')!;
   assert.equal(m.box.getAttribute('aria-controls'), list.getAttribute('id'));
   assert.equal(m.box.getAttribute('aria-activedescendant'), m.options()[0].getAttribute('id'));
@@ -137,7 +147,9 @@ test('specs/151 S8: in the Composer, @ first opens the roles; keys move and pick
   assert.equal(m.select.value, 'builder', 'To is set as the picker sets it');
   assert.equal((m.box as unknown as { value: string }).value, 'fix it', 'the @word and one space are gone');
   assert.equal(m.options().length, 0, 'closed after the pick');
-  assert.equal(m.box.getAttribute('aria-expanded'), 'false');
+  assert.equal(m.box.getAttribute('aria-autocomplete'), null, 'no list ARIA while closed');
+  assert.equal(m.box.getAttribute('aria-controls'), null);
+  assert.equal(status(m.host), '', 'the status line stays, empty');
   assert.equal(m.box.getAttribute('aria-activedescendant'), null);
   assert.equal(sent, 0, 'nothing is sent on a pick (§11.1 item 3, Limits)');
   await act(async () => { m.root.unmount(); });
@@ -169,5 +181,32 @@ test('specs/151 S8: Tab picks the active row after the arrows; Esc closes; a lat
   assert.equal(down.defaultPrevented, true, 'the text box keeps focus');
   await act(async () => { click(opt); });
   assert.equal(m.select.value, 'orchestrator');
+  await act(async () => { m.root.unmount(); });
+});
+
+test('specs/151 S8 (review of #1133): keys pass through while closed; an IME composition never picks; a mid-text pick keeps what follows the caret', async () => {
+  const m = await mount();
+  await m.type('plain text');
+  for (const k of ['Enter', 'Tab', 'ArrowDown', 'Escape']) assert.equal((await m.key(k)).defaultPrevented, false, `${k} with the list closed is the text box's own`);
+  // An input method composing (keyCode 229, or isComposing): Enter confirms the composition and picks nothing.
+  await m.type('@bu');
+  assert.equal(m.options().length, 1);
+  assert.equal((await m.key('Enter', { keyCode: 229 })).defaultPrevented, false);
+  assert.equal((await m.key('ArrowDown', { keyCode: 229 })).defaultPrevented, false);
+  assert.equal(m.select.value, 'orchestrator', 'no pick during composition');
+  assert.equal(m.options().length, 1, 'still open');
+  // The operator puts the caret before existing text and types `@`: picking keeps their text whole.
+  await m.type('@red flags in the plan', 1);
+  assert.equal(m.options().length, 4, 'the query is what is before the caret: empty, every role');
+  await m.key('ArrowDown');
+  await m.key('Enter');
+  assert.equal(m.select.value, 'builder');
+  assert.equal((m.box as unknown as { value: string }).value, 'red flags in the plan');
+  // A caret mid-word: only the `@` through the caret goes.
+  await m.type('@scoutish now', 3);
+  assert.deepEqual(m.options().map((o) => o.textContent), ['Hermes-Scout scout']);
+  await m.key('Tab');
+  assert.equal(m.select.value, 'scout');
+  assert.equal((m.box as unknown as { value: string }).value, 'outish now');
   await act(async () => { m.root.unmount(); });
 });

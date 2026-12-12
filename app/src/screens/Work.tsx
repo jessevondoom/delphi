@@ -17,7 +17,7 @@ import { RestartBanner } from './Restart.tsx';
 import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
-import { useAtComplete } from '../components/AtList.tsx';
+import { useAtComplete, type AtInfo } from '../components/AtList.tsx';
 import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, noControlWords, PROMPT_MAX, seatLine, stopAllConfirm, stopOne, takenBy, turnArg, workRows, type CardRef, type FetchRef, type SeatActs, type SourceRef } from '../work.ts';
 
 /** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
@@ -37,7 +37,7 @@ const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.m
  * per press; when a console took the seat it is disabled with one line and "Take over". The turn's output comes into the Work view
  * from the events the window already reads; Stop on it is the row's Stop. Nothing here moves.
  */
-export function Composer({ bridge, conn, send, events, onSent }: { bridge: Bridge | null; conn: Conn; send?: (r: Request) => Promise<Asked>; events?: Envelope[]; onSent?: () => void }) {
+export function Composer({ bridge, conn, send, events, onSent, info }: { bridge: Bridge | null; conn: Conn; send?: (r: Request) => Promise<Asked>; events?: Envelope[]; onSent?: () => void; info?: AtInfo }) {
   const [roles, setRoles] = useState<string[]>([]);
   const [role, setRole] = useState('');
   // What the operator typed: never set from anything else.
@@ -62,7 +62,7 @@ export function Composer({ bridge, conn, send, events, onSent }: { bridge: Bridg
     void bridge.session().then((s) => { if (gone) return; const r = interactiveRoles(s); setRoles(r); setRole((cur) => (r.includes(cur) ? cur : r[0] ?? '')); }).catch(() => {});
     return () => { gone = true; };
   }, [app, bridge, conn.connected]);
-  const at = useAtComplete({ bridge, roles, typed, setTyped, setRole, disabled: mode === 'held' || mode === 'lost' });
+  const at = useAtComplete({ info, roles, typed, setTyped, setRole, disabled: mode === 'held' || mode === 'lost' });
 
   if (!app) return <section className="card composer" aria-label="Send a turn"><div className="time">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to send a turn to.' : noControlWords(conn)}</div></section>;
   if (mode === 'none') return <section className="card composer" aria-label="Send a turn"><div className="time">{noControlWords(conn)}</div></section>;
