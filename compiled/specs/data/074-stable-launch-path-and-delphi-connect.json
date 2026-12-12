@@ -126,7 +126,7 @@
       "level": 2,
       "line": 235,
       "number": "12",
-      "title": "Amendment (proposed 2026-12-12, not approved): every connected host in the update moment"
+      "title": "Amendment (2026-12-12): every connected host in the update moment"
     },
     {
       "level": 3,
@@ -168,20 +168,20 @@
   "schema_version": 1,
   "source": {
     "path": "specs/074-stable-launch-path-and-delphi-connect.md",
-    "sha256": "a3667aacdf47310542313758716423b6ede0e15bb2e0f35d760a8f3a6d23e514"
+    "sha256": "062fb41c11df4523539f7075fa6f209095a2f6e72aa5f0db7700bf7dc6195a4c"
   },
   "source_status_at_hash": {
     "line": {
       "kind": "quote",
       "span": {
-        "end": 818,
+        "end": 1041,
         "end_line": 6,
         "line": 6,
         "start": 179
       },
-      "text": "status: approved   # by the operator, 2026-11-04 (\"approve 074\"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, \"do all 4. make any needed spec adjustments.\"): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, \"plesse do make it configurable. on the install side too not the repo side. we want to support forks.\"): approves F1, unreviewed."
+      "text": "status: approved   # by the operator, 2026-11-04 (\"approve 074\"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, \"do all 4. make any needed spec adjustments.\"): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, \"plesse do make it configurable. on the install side too not the repo side. we want to support forks.\"): approves F1, unreviewed. Amended 2026-12-12 (§12, PR #1141, \"1141 is approved, run a red team to ensure no p0s, and merge 1141 after red team is satisfied\"): approves U3a, U3b, U3c and U3d, subject to a cross-family red-team read with no P0 open."
     },
-    "sha256": "a3667aacdf47310542313758716423b6ede0e15bb2e0f35d760a8f3a6d23e514",
+    "sha256": "062fb41c11df4523539f7075fa6f209095a2f6e72aa5f0db7700bf7dc6195a4c",
     "word": "approved"
   },
   "spec": {

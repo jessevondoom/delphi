@@ -3,8 +3,8 @@ id: spec-074-stable-launch-path-and-delphi-connect
 title: "074: A stable launch path for host plugins, and `delphi connect`"
 author: architect
 timestamp: 2026-11-04T02:10:00Z
-status: approved   # by the operator, 2026-11-04 ("approve 074"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, "do all 4. make any needed spec adjustments."): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, "plesse do make it configurable. on the install side too not the repo side. we want to support forks."): approves F1, unreviewed.
-approved_by: operator (2026-11-04; §10 on 2026-11-14)
+status: approved   # by the operator, 2026-11-04 ("approve 074"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, "do all 4. make any needed spec adjustments."): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, "plesse do make it configurable. on the install side too not the repo side. we want to support forks."): approves F1, unreviewed. Amended 2026-12-12 (§12, PR #1141, "1141 is approved, run a red team to ensure no p0s, and merge 1141 after red team is satisfied"): approves U3a, U3b, U3c and U3d, subject to a cross-family red-team read with no P0 open.
+approved_by: operator (2026-11-04; §10 on 2026-11-14; §12 on 2026-12-12)
 source_type: internal_generated
 confidence: low
 source_mission: 2026-10-23-foundational-design
@@ -232,9 +232,9 @@ Slice **F1**, one commit.
 **Not run.** No host was run with a non-default source in this slice: the argv differs from the proven add row only in the repository name. The organization's allowlist was read from its synced settings; a marketplace under the allowed organization was not created or installed.
 
 
-## 12. Amendment (proposed 2026-12-12, not approved): every connected host in the update moment
+## 12. Amendment (2026-12-12): every connected host in the update moment
 
-**Status.** A proposal. Nothing in this section is approved until the operator approves it in their own words; the approval line goes in the front matter as for §10 and §11. Per the operator's review rule, it needs a cross-family red-team read before approval unless the operator waives it.
+**Approval.** The operator, 2026-12-12, on PR #1141: "1141 is approved, run a red team to ensure no p0s, and merge 1141 after red team is satisfied". The red-team read and its disposition are recorded in §12.7.
 
 **Why.** §10.2 made `delphi update` the one moment a stale host plugin is named, but that moment covers less than it should. Read against the code and the host CLIs on 2026-12-12: (a) the cure printed for a stale Codex plugin, `codex plugin add delphi@delphi`, does not update it (§12.6); (b) Gemini CLI is never named, though `host_install::check` already compares its extension's release; (c) a Codex install made by `delphi connect codex` (spec 110: `codex mcp add` and a block in `AGENTS.md`) reads as "not installed", so its versioned block falls behind without a word; (d) Copilot CLI is never named (§10.2's stated limit), though the installed copy carries its release (§12.4); (e) for the three hosts whose Delphi files come from the binary itself (Codex by connect, Gemini CLI, Antigravity), the operator is told to run a command that only rewrites files Delphi owns, which `delphi update` could do itself. Antigravity is already named (`check_agy`), and stays as it is apart from U3c.
 
