@@ -280,31 +280,31 @@
     },
     {
       "level": 2,
-      "line": 718,
+      "line": 720,
       "number": "18",
       "title": "Amendment 138b-A7 (draft, 2026-12-12): P4b as built, and rows 40 and 53 brought into the app (P8, P9)"
     },
     {
       "level": 3,
-      "line": 728,
+      "line": 730,
       "number": "18.1",
       "title": "P4b as built (erratum)"
     },
     {
       "level": 3,
-      "line": 779,
+      "line": 788,
       "number": "18.2",
       "title": "Rows 40 and 53 in the app: slices P8 and P9"
     },
     {
       "level": 3,
-      "line": 815,
+      "line": 852,
       "number": "18.3",
       "title": "What it changes"
     },
     {
       "level": 3,
-      "line": 822,
+      "line": 862,
       "number": "18.4",
       "title": "Review"
     }
@@ -312,7 +312,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "18ac27a7a25681b5e9d8a0e9a5f8bba9f469187d0a82f1d59dbf17e1bf3b94f5"
+    "sha256": "4531b8a2820880b7c435a33dea31fae1ffe402b076879dabe419bb4bc56700a1"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +325,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "18ac27a7a25681b5e9d8a0e9a5f8bba9f469187d0a82f1d59dbf17e1bf3b94f5",
+    "sha256": "4531b8a2820880b7c435a33dea31fae1ffe402b076879dabe419bb4bc56700a1",
     "word": "approved"
   },
   "spec": {
