@@ -22,6 +22,11 @@ export type ResearchState = {
 export const RUN_POLL_MS = 5000;
 /** Rows no good read has confirmed for this long are dropped, and their Cancel with them. */
 export const RUN_STALE_MS = 15000;
+/** A read that has not settled in this long is retired: its rows are marked stale and the next read is scheduled. */
+export const RUN_DEADLINE_MS = 10000;
+const LATE_WORDS = 'The daemon did not answer the running list in time; it is read again shortly.';
+/** A cancel that stopped its run but whose record of the outcome the daemon could not write (`audit: incomplete`). */
+export const AUDIT_INCOMPLETE = 'Cancelled: the run stopped, but the daemon could not write the audit record of it.';
 const STALE_WORDS = 'The running list has not been read for a while; it shows again when a read lands.';
 
 /** The list as read, bound to the bridge and the attachment (`conn.epoch`) it was read under: drawn and acted on only under those. */
@@ -38,7 +43,7 @@ type Listed = { runs: Run[]; bridge: Bridge; epoch: number | undefined };
  * daemon's shape or a read fails, and when no good read has landed for `RUN_STALE_MS`. The two handlers check the capability, the seat,
  * and (a cancel) the list's binding and the run's presence again when pressed, against what is drawn now.
  */
-export function useResearch(bridge: Bridge | null, conn: Conn | null, send?: (r: Request) => Promise<unknown>, timing: { poll: number; stale: number } = { poll: RUN_POLL_MS, stale: RUN_STALE_MS }): ResearchState {
+export function useResearch(bridge: Bridge | null, conn: Conn | null, send?: (r: Request) => Promise<unknown>, timing: { poll: number; stale: number; deadline?: number } = { poll: RUN_POLL_MS, stale: RUN_STALE_MS, deadline: RUN_DEADLINE_MS }): ResearchState {
   const cannot = researchCannot(conn, bridge?.kind === 'fixture') || (send ? '' : 'This window cannot ask the daemon.');
   const [listed, setListed] = useState<Listed | null>(null);
   const [said, setSaid] = useState('');
@@ -46,6 +51,7 @@ export function useResearch(bridge: Bridge | null, conn: Conn | null, send?: (r:
   const epoch = conn?.epoch;
   const kick = useRef<() => void>(() => {});
   const { poll, stale } = timing;
+  const deadline = timing.deadline ?? RUN_DEADLINE_MS;
   useEffect(() => {
     setListed(null);
     setSaid('');
@@ -62,30 +68,44 @@ export function useResearch(bridge: Bridge | null, conn: Conn | null, send?: (r:
     const later = () => {
       next = setTimeout(() => { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') later(); else read(); }, poll);
     };
+    // Each read has a number; a reply to a read that was retired (past its deadline) or superseded is not drawn.
+    let serial = 0;
     const read = () => {
       if (gone) return;
       if (inFlight) { again = true; return; }
       clearTimeout(next);
       inFlight = true;
+      const mine = ++serial;
+      const settled = () => {
+        clearTimeout(late);
+        if (gone || mine !== serial) return;
+        inFlight = false;
+        if (again) { again = false; read(); } else later();
+      };
+      // The window's own deadline (the bridge has none): past it the call is retired, its rows marked stale, and the next read scheduled.
+      const late = setTimeout(() => {
+        if (gone || mine !== serial) return;
+        serial += 1;
+        setListed(null);
+        setSaid(LATE_WORDS);
+        inFlight = false;
+        if (again) { again = false; read(); } else later();
+      }, deadline);
       bridge.researchRunning().then(
         (r) => {
-          if (gone) return;
+          if (gone || mine !== serial) return;
           const v = runsOf(r);
-          if (v) { setListed({ runs: v, bridge, epoch }); setSaid((x) => (x === STALE_WORDS ? '' : x)); expire(); }
+          if (v) { setListed({ runs: v, bridge, epoch }); setSaid((x) => (x === STALE_WORDS || x === LATE_WORDS ? '' : x)); expire(); }
           else { setListed(null); setSaid('The daemon sent a running list this app does not read.'); }
         },
-        (e: unknown) => { if (!gone) { setListed(null); setSaid(researchRefused(e)); } },
-      ).finally(() => {
-        inFlight = false;
-        if (gone) return;
-        if (again) { again = false; read(); } else later();
-      });
+        (e: unknown) => { if (!gone && mine === serial) { setListed(null); setSaid(researchRefused(e)); } },
+      ).finally(settled);
     };
     kick.current = read;
     expire();
     read();
     return () => { gone = true; clearTimeout(next); clearTimeout(expiry); kick.current = () => {}; };
-  }, [bridge, cannot, epoch, poll, stale]);
+  }, [bridge, cannot, epoch, poll, stale, deadline]);
   const runs = !cannot && listed && listed.bridge === bridge && listed.epoch === epoch ? listed.runs : null;
   // What a handler checks when pressed: the connection and the list as drawn now, not as they were when the handler was made.
   const now = useRef({ conn, cannot, runs });
@@ -94,7 +114,8 @@ export function useResearch(bridge: Bridge | null, conn: Conn | null, send?: (r:
     if (!send || !req || busy) return;
     setBusy(doing);
     send(req).then(
-      () => { setBusy(''); setSaid(done); kick.current(); },
+      // A cancel's reply may say the run stopped but its record could not be written: said as such, never as a plain "Cancelled."
+      (reply) => { setBusy(''); setSaid((reply as { audit?: unknown } | null)?.audit === 'incomplete' ? AUDIT_INCOMPLETE : done); kick.current(); },
       (e: unknown) => { setBusy(''); setSaid(researchRefused(e)); kick.current(); },
     );
   }, [send, busy]);

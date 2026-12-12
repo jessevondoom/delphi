@@ -24,6 +24,9 @@ pub fn valid_run_id(s: &str) -> bool {
     s.len() <= 40 && !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// The `why` of a cancel's intent record: what a `waiting` cancel with no later record of the same request means.
+pub const INTENT_WHY: &str = "stop asked; the outcome follows as this request's next record, and without one it is unknown, not cancelled";
+
 /// The running list's label: fixed words, from where the run was started; nothing the operator typed.
 fn label(run: &crate::research_console::Run) -> &'static str {
     if run.project {
@@ -89,30 +92,39 @@ impl EngineService {
             write("refused", Some(&why)).await.map_err(unrecorded)?;
             return Err(err(code::FORBIDDEN, why));
         }
-        // The intent, before anything is stopped.
-        write("waiting", None).await.map_err(unrecorded)?;
-        let stopped: Result<(), (i64, &'static str)> = {
+        // The intent, before anything is stopped. Its `why` says what a `waiting` cancel with no later record of the same request means:
+        // an outcome that is not known (the outcome's record failed, or the daemon stopped between the two), never a cancel.
+        write("waiting", Some(INTENT_WHY)).await.map_err(unrecorded)?;
+        let stopped: Result<(), (i64, String)> = {
             let current = self.research.lock().unwrap();
             let still = self.app_mission() == mission;
+            // The key's record read a last time, under the lock and after the intent: a revoke or a grant taken away since the first
+            // look stops nothing.
+            let holds = self.app_holds(key, "request");
             match current.as_ref() {
-                _ if !still => Err((code::FORBIDDEN, "the app's mission changed; nothing was stopped")),
-                Some(r) if r.run_id == run_id && r.mission.as_deref() != Some(mission.as_str()) => Err((code::FORBIDDEN, "that research run belongs to another mission")),
+                _ if !still => Err((code::FORBIDDEN, "the app's mission changed; nothing was stopped".to_string())),
+                _ if holds.is_err() => Err((code::FORBIDDEN, holds.err().unwrap_or_default())),
+                Some(r) if r.run_id == run_id && r.mission.as_deref() != Some(mission.as_str()) => Err((code::FORBIDDEN, "that research run belongs to another mission".to_string())),
                 Some(r) if r.run_id == run_id => {
                     if self.research_jobs.cancel(&run_id, crate::research_console::SESSION) {
                         Ok(())
                     } else {
-                        Err((code::NOT_FOUND, "that research run is not running"))
+                        Err((code::NOT_FOUND, "that research run is not running".to_string()))
                     }
                 }
-                _ => Err((code::NOT_FOUND, "no research run is running with that id")),
+                _ => Err((code::NOT_FOUND, "no research run is running with that id".to_string())),
             }
         };
         match stopped {
-            Ok(()) => match write("cancelled", None).await {
+            // The outcome is written once more if the first try fails; a run stopped whose outcome is still not written answers so.
+            Ok(()) => match match write("cancelled", None).await {
+                Ok(()) => Ok(()),
+                Err(_) => write("cancelled", None).await,
+            } {
                 Ok(()) => Ok(json!({"request": request, "state": "cancelled", "run_id": run_id})),
                 Err(e) => Ok(json!({"request": request, "state": "cancelled", "run_id": run_id, "audit": "incomplete", "why": format!("the run was stopped; its outcome could not be recorded: {e}")})),
             },
-            Err((c, why)) => match write("refused", Some(why)).await {
+            Err((c, why)) => match write("refused", Some(&why)).await {
                 Ok(()) => Err(err(c, why)),
                 Err(e) => Err(err(c, format!("{why} (and its outcome could not be recorded: {e})"))),
             },
@@ -304,5 +316,52 @@ mod tests {
         drop(held);
         reopen.join().unwrap();
         assert_eq!(svc.app_mission(), "m-reopened");
+    }
+
+    /// `specs/138b` §18.2 P9 item 2 (red-team read of 7013e16a): the grant is read a last time under the research lock, after the intent
+    /// is written and right before the stop. A revoke that lands between the two stops nothing and is recorded as the same request's
+    /// `refused` outcome; the intent reads as not known until then, never as a cancel.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn spec_138b_p9_a_grant_taken_between_the_intent_and_the_stop_stops_nothing() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = Arc::new(EngineService::new(f.engine.clone(), "m1"));
+        svc.adopt(f.m.clone());
+        hold(&f, &["read", "request"]);
+        let release = held_run(&svc, "r-c1a2b-6", Some("m1"));
+        assert_eq!(state_of(&svc, "r-c1a2b-6").await, "running");
+        let cancels = || events_of(&f, "app.request").into_iter().filter(|e| e.payload["method"] == "app.research_cancel").collect::<Vec<_>>();
+        // The research lock is held (by a thread of its own, so no lock is held across an await here), so the cancel writes its intent
+        // and then waits at the stop.
+        let (locked_tx, locked_rx) = std::sync::mpsc::channel::<()>();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let holder = svc.clone();
+        let held = std::thread::spawn(move || {
+            let _guard = holder.research.lock().unwrap();
+            locked_tx.send(()).unwrap();
+            let _ = go_rx.recv();
+        });
+        locked_rx.recv().unwrap();
+        let ext = svc.extension();
+        let call = tokio::spawn(async move { ext.app_request(KEY, "app.research_cancel", json!({"run_id": "r-c1a2b-6"})).await.expect("handled") });
+        for _ in 0..500 {
+            if !cancels().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let intent = cancels();
+        assert_eq!(intent.len(), 1, "the intent is written before the stop");
+        assert_eq!((intent[0].payload["state"].as_str(), intent[0].payload["why"].as_str()), (Some("waiting"), Some(INTENT_WHY)));
+        // `request` is taken away while the cancel waits at the stop.
+        hold(&f, &["read"]);
+        go_tx.send(()).unwrap();
+        held.join().unwrap();
+        let e = call.await.unwrap().unwrap_err();
+        assert_eq!(e.code, code::FORBIDDEN, "{}", e.message);
+        assert_eq!(state_of(&svc, "r-c1a2b-6").await, "running", "nothing stopped");
+        let records = cancels();
+        assert_eq!(records.iter().map(|r| r.payload["state"].as_str().unwrap()).collect::<Vec<_>>(), ["waiting", "refused"]);
+        assert_eq!(records[1].payload["request"], records[0].payload["request"], "the refusal is the same request's outcome");
+        let _ = release.send(());
     }
 }

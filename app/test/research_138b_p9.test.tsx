@@ -40,10 +40,10 @@ const driving: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grant
 const RUN = { run_id: 'r-c1a2b-0', age_s: 125, state: 'running', label: 'Research in the workspace' };
 
 /** A bridge whose running list answers `runs()`, as the app's bridge hands it over (escaped); `sent` keeps every request. */
-function harness(runs: () => unknown, conn: Conn, sent: Request[], asked = { n: 0 }, timing?: { poll: number; stale: number }) {
+function harness(runs: () => unknown, conn: Conn, sent: Request[], asked = { n: 0 }, timing?: { poll: number; stale: number; deadline?: number }, reply: (r: Request) => unknown = () => ({ request: 'aq-1-1', state: 'queued' })) {
   const raw = { kind: 'app', researchRunning: async () => { asked.n += 1; return runs(); } } as unknown as Bridge;
   const bridge = { ...raw, researchRunning: inertBridge(raw).researchRunning } as Bridge;
-  const send = async (r: Request) => { sent.push(r); return { request: 'aq-1-1', state: 'queued' }; };
+  const send = async (r: Request) => { sent.push(r); return reply(r); };
   function Front({ typed, c }: { typed: string; c: Conn }) {
     const r = useResearch(bridge, c, send, timing);
     return createElement('div', null, createElement(ResearchThis, { r, conn: c, typed }), createElement(RunningResearch, { r, conn: c }));
@@ -194,6 +194,56 @@ test('spec 138b P9 P1: one read is in flight at a time, the next is 5 s after it
     const src = readFileSync(new URL('../src/screens/ResearchRun.tsx', import.meta.url), 'utf8');
     assert.ok(/RUN_POLL_MS = 5000/.test(src) && /RUN_STALE_MS = 15000/.test(src), 'the shipped timings: 5 s and 15 s');
   } finally { await m.unmount(); }
+});
+
+test('spec 138b P9 P1: a cancel that stopped its run but whose audit record failed is said so, not as a plain Cancelled', async () => {
+  const sent: Request[] = [];
+  const h = harness(() => ({ runs: [RUN] }), driving, sent, { n: 0 }, undefined, () => ({ request: 'aq-1-2', state: 'cancelled', run_id: 'r-c1a2b-0', audit: 'incomplete' }));
+  const m = await mount(createElement(h.Front, { typed: '', c: driving }));
+  try {
+    await click(buttons(m.host).find((b) => b.textContent === 'Cancel')!);
+    assert.equal(sent.length, 1);
+    const note = all(m.host as never, (e) => e.className.split(' ').includes('research-note'))[0]!;
+    assert.equal(note.textContent, 'Cancelled: the run stopped, but the daemon could not write the audit record of it.');
+  } finally { await m.unmount(); }
+});
+
+test('spec 138b P9 P1: a running-list read that never settles is retired at its deadline, the rows go stale, and the next read repopulates', async (t) => {
+  const sent: Request[] = [];
+  const asked = { n: 0 };
+  let hang = false;
+  const h = harness(() => (hang ? new Promise(() => {}) : { runs: [RUN] }), driving, sent, asked);
+  // Fake timers for the hook's own clocks (the shipped 5 s poll, 10 s deadline, 15 s stale time); promises settle as usual.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const tick = async (ms: number) => { await act(async () => { t.mock.timers.tick(ms); await flush(); }); };
+  const host = doc.createElement('div');
+  doc.body.appendChild(host);
+  const root = createRoot(host as never);
+  await act(async () => { root.render(createElement(h.Front, { typed: '', c: driving })); await flush(); });
+  try {
+    assert.ok(html(host).includes('r-c1a2b-0'), html(host));
+    assert.equal(asked.n, 1);
+    hang = true;
+    await tick(5000);
+    assert.equal(asked.n, 2, 'the poll read goes out 5 s after the first settled, and never settles');
+    await tick(9000);
+    assert.ok(html(host).includes('r-c1a2b-0'), 'within its deadline the rows stay');
+    assert.equal(asked.n, 2, 'no second read while one is in flight');
+    // Past 10 s the stuck call is retired: the rows are marked stale (no Cancel), and the next read is scheduled.
+    await tick(1000);
+    assert.ok(!html(host).includes('r-c1a2b-0') && !buttons(host).some((b) => b.textContent === 'Cancel'), html(host));
+    assert.ok(html(host).includes('did not answer the running list in time'));
+    hang = false;
+    await tick(5000);
+    assert.equal(asked.n, 3, 'the next read went out');
+    assert.ok(html(host).includes('r-c1a2b-0') && buttons(host).some((b) => b.textContent === 'Cancel'), 'and repopulated the rows');
+    assert.ok(!html(host).includes('did not answer'), 'the stale notice goes');
+  } finally {
+    await act(async () => { root.unmount(); });
+    doc.body.removeChild(host);
+    t.mock.timers.reset();
+  }
 });
 
 test('spec 138b P9 row 53: a new question needs the driver seat; a Cancel does not', async () => {
