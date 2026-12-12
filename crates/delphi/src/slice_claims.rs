@@ -254,9 +254,20 @@ pub fn claim(r: &ClaimReq) -> Out {
         return Out::fail(2, "no branch is checked out here: name the holder with --by");
     };
     let repo_id = facts.common.display().to_string();
+    let top = facts.top.display().to_string();
     let fmt = |s: i64| delphi_core::time::format_unix_millis(s, 0);
+    // Read before the lock is taken: git may be slow, and the guard decides under the lock.
+    let checkout = crate::claim_refs::read_checkout(&facts.top);
     let res = with_file(r.home, |f| {
         let existing = f.claims.iter().position(|c| c.same_slice(&repo_id, &t.stem, &t.slice));
+        // Spec 107 §10.3: every acquisition is checked before anything is recorded; only the same live claim, by the same holder,
+        // from the same worktree (a renewal) is exempt.
+        let renewal = existing.map(|i| &f.claims[i]).is_some_and(|c| c.by == by && c.live(r.now) && c.worktree.as_deref() == Some(top.as_str()));
+        if !renewal {
+            if let Some(why) = guard(&checkout, facts.branch.as_deref(), f, &repo_id, &t.stem, &top, r.now) {
+                return Ok((Err(why), false));
+            }
+        }
         let mut note = String::new();
         let mut took_from = None;
         if let Some(i) = existing {
@@ -285,6 +296,44 @@ pub fn claim(r: &ClaimReq) -> Out {
         Ok(Err(why)) => Out { code: 1, out: String::new(), err: format!("{}{}", warn, why) },
         Err(e) => Out::fail(4, e),
     }
+}
+
+/// The most paths a refusal names (spec 107 §10.3 item 1).
+const NAMED_PATHS: usize = 10;
+
+/// Spec 107 §10.3 (amends spec 135 §4.2): why a checkout may not take a claim, or `None`. Refused when the checkout has uncommitted
+/// changes to tracked files, is on the repository's default branch, or is the worktree of a live claim for another spec. When git
+/// fails to read the checkout the claim is refused; a directory git does not take for a repository has nothing to guard but the
+/// third rule, which reads the claims file.
+fn guard(checkout: &crate::claim_refs::Checkout, branch: Option<&str>, f: &File, repo_id: &str, stem: &str, top: &str, now: i64) -> Option<String> {
+    if let crate::claim_refs::Checkout::Unread(why) = checkout {
+        return Some(format!("refused: cannot read this checkout's git state: {}", why));
+    }
+    if let crate::claim_refs::Checkout::Read { changed, .. } = checkout {
+        if !changed.is_empty() {
+            let mut names = changed.iter().take(NAMED_PATHS).map(|p| format!("  {}\n", p)).collect::<String>();
+            if changed.len() > NAMED_PATHS {
+                names.push_str(&format!("  and {} more\n", changed.len() - NAMED_PATHS));
+            }
+            return Some(format!(
+                "refused: this checkout has uncommitted changes to tracked files:\n{}Claim before you start, in your own worktree. A same-spec bundle claims all its planned slices while the checkout is clean, or commits the current slice before claiming the next (spec 107 §10.3).",
+                names
+            ));
+        }
+    }
+    if checkout.on_default(branch) {
+        return Some(format!(
+            "refused: this checkout is on {}, the repository's default branch. Claim from your own worktree on a slice branch (`git worktree add -b <branch> <dir> origin/main`) (spec 107 §10.3).",
+            branch.unwrap_or_default()
+        ));
+    }
+    if let Some(c) = f.claims.iter().find(|c| c.repo == repo_id && c.spec != stem && c.live(now) && c.worktree.as_deref() == Some(top)) {
+        return Some(format!(
+            "refused: this worktree holds a live claim for another spec: {}\nOne worktree builds one spec; a second slice of the same spec may share it. Claim this slice from its own worktree (spec 107 §10.3).",
+            describe(c, now)
+        ));
+    }
+    None
 }
 
 pub fn release(repo: &Path, home: &Path, spec: &str, slice: &str, by: Option<&str>, now: i64) -> Out {
@@ -388,3 +437,7 @@ pub fn claims_of_branch(repo: &Path, home: &Path, now: i64) -> Vec<Claim> {
 #[cfg(test)]
 #[path = "slice_claims_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "slice_claims_guard_tests.rs"]
+mod guard_tests;
