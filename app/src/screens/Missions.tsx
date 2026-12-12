@@ -212,7 +212,6 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened, onCh
           <div className="row">
             <Crumbs trail={[{ label: 'Missions', go: () => setPage('list') }, { label: <Inert s={list.mission} letters /> }]} />
             <span className="push" />
-            <button type="button" className="btn" disabled title="Not live yet">Pin Notebook · Not live yet</button>
             {onChat && <button type="button" className="btn primary" onClick={onChat}>Continue in Chat</button>}
           </div>
           <div className="row"><h1 className="notebook-title mono"><Inert s={list.mission} letters /></h1><span className="tag green">ACTIVE</span></div>

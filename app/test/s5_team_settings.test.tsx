@@ -54,7 +54,7 @@ test('specs/151 AC-9 (S5-fix): every role of the theme with each of its seats, h
   assert.match(html, /<button[^>]*disabled=""[^>]*>Markdown \+ Tools<\/button>/);
   assert.equal(freshWords(false, true, 0).startsWith('No mission state'), true);
   const page = renderToStaticMarkup(createElement(AgentPage, { bridge: null, info, light: false, a: rows.find((r) => r.role === 'builder')!, home: { label: 'Agents & Skills', go: () => {} }, fresh: 'x' }));
-  assert.match(page, /<button[^>]*disabled=""[^>]*>Teach Lesson<\/button><button[^>]*disabled=""[^>]*>Quarantine<\/button><span class="tag not-live">Not live yet/);
+  assert.match(page, /<button[^>]*disabled=""[^>]*>Teach Lesson<\/button><span class="tag not-live">Not live yet/);
   assert.ok(page.includes('class="breadcrumbs"') && page.indexOf('view-head') < page.indexOf('breadcrumbs'));
 });
 
@@ -67,7 +67,7 @@ test('specs/151 AC-10 (S5-fix): Settings opens on Connectors & CLIs, the matrix 
   assert.ok(!/Source of truth|assignment = |enable_dynamic_scaling = /.test(toml), 'no fixed config.toml text');
   assert.match(toml, /<button[^>]*disabled=""[^>]*>Run delphi doctor<\/button>/);
   assert.match(toml, /<button[^>]*disabled=""[^>]*>Propose Ratified Changes \(◆\)<\/button>/);
-  assert.match(draw('routing'), /<code>assignment<\/code><span class="not-live-ctl"><button[^>]*disabled=""/);
+  assert.match(draw('routing'), /<code>assignment<\/code><span class="rel-time push">set at a terminal/);
 });
 
 test('badge-only (operator, 2026-12-11): the app draws chips and no seven-cell mascot', () => {

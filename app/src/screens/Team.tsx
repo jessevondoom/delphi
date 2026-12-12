@@ -15,8 +15,8 @@ const LAYER: Record<Layer, string> = { local: 'Local Instance', org: 'Org Bundle
 
 /**
  * Screen 5a (spec 111 §5.5, specs/151 §2.4 item 2): every role of the theme with its live state, and the skills the workspace holds.
- * Choosing one opens its page under breadcrumbs. Read-only: what has no daemon method (Teach Lesson, Quarantine, a skill's
- * hardening) is drawn disabled and says `Not live yet` (§9.3).
+ * Choosing one opens its page under breadcrumbs. Read-only: what has no daemon method (Teach Lesson, a skill's hardening) is drawn
+ * disabled and says `Not live yet` (§9.3). Quarantine is not in the app (§11.3 item 1, 146 §13.1): it stays at chat `/quarantine`.
  */
 export function Team({ bridge, info, state = null, light, connected = true, at = 0 }: Props) {
   const [docs, setDocs] = useState<DocRow[]>([]);
@@ -83,7 +83,7 @@ export function AgentPage({ bridge, info, light, a, home, fresh }: { bridge: Bri
     <main className="main page">
       <PageHead title={<span className="row">{a.role in spec(info).roles && <Plate info={info} role={a.role} light={light} activity={a.activity} size={13} />}<span style={{ color: colorOf(info, a.role, light) }}>{name}</span></span>}
         sub={<>{name !== a.role ? `${a.role} · ` : ''}{fresh}</>}
-        right={<span className="not-live-ctl"><button type="button" className="btn primary" disabled>Teach Lesson</button><button type="button" className="btn danger" disabled>Quarantine</button><span className="tag not-live">Not live yet</span></span>} />
+        right={<span className="not-live-ctl"><button type="button" className="btn primary" disabled>Teach Lesson</button><span className="tag not-live">Not live yet</span></span>} />
       <Narrow width={920}>
         <Crumbs trail={[home, { label: name }]} />
         {a.flag && <span className="chip warn">{a.flag}</span>}
@@ -118,7 +118,7 @@ export function TeamBody({ info, light, agents, skills: skillList, problem, filt
   );
   return (
     <main className="main">
-      <PageHead title="Agents & Skills" sub="All roles of this workspace and its skills catalog · Quarantine narrows only" right={(
+      <PageHead title="Agents & Skills" sub="All roles of this workspace and its skills catalog" right={(
         <div className="search-wrap">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5L14 14" strokeLinecap="round" /></svg>
           <input className="search-input head-search" type="search" aria-label="Filter agents or skills" placeholder="Filter agents or skills…" value={filter} onChange={(e) => setFilter(e.target.value)} />

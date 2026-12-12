@@ -313,6 +313,13 @@ fn session(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
     bridge.call(Method::SessionSnapshot, json!({}))
 }
 
+/// `usage.get` (a narrator read): the current mission's token use, grouped by mission. Settings draws its tokens and calls, never
+/// its money (specs/151 §11.7 OD-7).
+#[tauri::command(async)]
+fn usage(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
+    bridge.call(Method::UsageGet, json!({ "group": "mission" }))
+}
+
 /// One knowledge base read (`kb.get`): search, a listing, a document or a picture beside one, and nothing else under
 /// `/v1/`. A picture's size is clamped here as well as by the daemon (`bridge::kb_target`).
 #[tauri::command(async)]
@@ -740,7 +747,7 @@ pub fn run() {
                 let _ = window.emit("delphi://focus", ());
             }
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

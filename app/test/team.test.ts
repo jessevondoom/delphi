@@ -26,8 +26,7 @@ test('skills are listed by name with where each came from', () => {
 test('the daemon\'s settings are shown as it sent them, and a field it did not send is left out', () => {
   const facts = daemonFacts({ mission_id: 'm1', mode: 'default', budget: { cap_usd: 25, spent_usd: 3.4, available_usd: 21.1 }, solo_mode: false, running_tasks: [{}, {}], pending_approvals: [] });
   assert.deepEqual(facts, [
-    { label: 'Mission', value: 'm1' }, { label: 'Approvals', value: 'default' }, { label: 'Budget cap', value: '$25.00' }, { label: 'Spent', value: '$3.40' },
-    { label: 'Still available', value: '$21.10' }, { label: 'Solo mode', value: 'off' }, { label: 'Tasks running', value: '2' }, { label: 'Waiting on you', value: '0' },
+    { label: 'Mission', value: 'm1' }, { label: 'Approvals', value: 'default' }, { label: 'Solo mode', value: 'off' }, { label: 'Tasks running', value: '2' }, { label: 'Waiting on you', value: '0' },
   ]);
   assert.deepEqual(daemonFacts({}), []);
   assert.deepEqual(daemonFacts({ budget: { cap_usd: 'lots' }, mode: 7 }), []);

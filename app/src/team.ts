@@ -3,6 +3,7 @@ import { MARK_ROLES } from './avatar.ts';
 import { sourceWords, type DocRow } from './kb.ts';
 import type { OState } from './types.ts';
 import { roster } from './view.ts';
+import { tokenWords } from './daemons.ts';
 
 /** `flag` marks a role the operator has forbidden; nothing else about a role's standing is shown (operator, 2026-11-14). */
 export type AgentRow = { role: string; path: string; flag: '' | 'not allowed' };
@@ -71,22 +72,45 @@ export function skillRows(docs: DocRow[]): SkillRow[] {
 }
 
 export type Fact = { label: string; value: string };
-const money = (v: unknown): string => (typeof v === 'number' && Number.isFinite(v) ? `$${v.toFixed(2)}` : '');
-
-/** What the daemon says about itself in `session.snapshot`, as label and value pairs; a field it did not send is left out. */
+/**
+ * What the daemon says about itself in `session.snapshot`, as label and value pairs; a field it did not send is left out. The budget's
+ * dollar fields are not drawn: limits are tokens, never money (specs/151 §11.7 OD-7); token use is `usageFacts`'s.
+ */
 export function daemonFacts(session: Record<string, unknown>): Fact[] {
   const facts: Fact[] = [];
   const add = (label: string, value: string) => { if (value) facts.push({ label, value }); };
   add('Mission', typeof session.mission_id === 'string' ? session.mission_id : '');
   add('Approvals', typeof session.mode === 'string' ? session.mode : '');
-  const budget = (session.budget ?? {}) as Record<string, unknown>;
-  add('Budget cap', money(budget.cap_usd));
-  add('Spent', money(budget.spent_usd));
-  add('Still available', money(budget.available_usd));
   if (typeof session.solo_mode === 'boolean') add('Solo mode', session.solo_mode ? 'on' : 'off');
   const running = Array.isArray(session.running_tasks) ? session.running_tasks.length : null;
   if (running !== null) add('Tasks running', String(running));
   const waits = Array.isArray(session.pending_approvals) ? session.pending_approvals.length : null;
   if (waits !== null) add('Waiting on you', String(waits));
   return facts;
+}
+
+const count = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0);
+const TOKEN_FIELDS = ['input_tokens', 'cache_read_tokens', 'cache_write_tokens', 'output_tokens', 'thinking_tokens'] as const;
+
+/**
+ * The mission's token use from a `usage.get` reply (specs/151 §11.7 OD-7): the token columns and the calls, summed over its rows.
+ * Tokens only: the reply's `cost_usd` and `budget` are not read. Empty for a reply of another shape or with no rows.
+ */
+export function usageFacts(reply: unknown): Fact[] {
+  const rows = (reply as { rows?: unknown } | null)?.rows;
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const total = { calls: 0, input_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, output_tokens: 0, thinking_tokens: 0 };
+  for (const r of rows) {
+    const o = (r ?? {}) as Record<string, unknown>;
+    total.calls += count(o.calls);
+    for (const f of TOKEN_FIELDS) total[f] += count(o[f]);
+  }
+  const all = TOKEN_FIELDS.reduce((n, f) => n + total[f], 0);
+  return [
+    { label: 'Tokens used', value: tokenWords(all) },
+    { label: 'Input', value: tokenWords(total.input_tokens) },
+    { label: 'Output', value: tokenWords(total.output_tokens) },
+    { label: 'Cache read', value: tokenWords(total.cache_read_tokens) },
+    { label: 'Model calls', value: String(total.calls) },
+  ];
 }
