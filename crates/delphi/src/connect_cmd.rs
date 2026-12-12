@@ -269,28 +269,72 @@ pub fn confirmation(host: &str, plan: &str) -> String {
     format!("CONNECT {host} {h}")
 }
 
-/// Spec 074 §10.2 item 1: what `delphi update` says about the host plugins once the program is current. One line for each host
-/// whose Delphi plugin is older than this release, with the cure, and one when a plugin is installed and cannot be launched.
-/// Read-only: it runs no host CLI and writes nothing.
-pub fn host_plugin_notes(home: &Path, release: &str, launch: &mcp_check::Launchable) -> Vec<String> {
+/// Spec 074 §10.2 item 1 and §12.1 (U3a): what `delphi update` says about the host plugins once the program is current. One line
+/// for each connected host whose Delphi files are older than this release, with the cure, and one when a plugin is installed and
+/// cannot be launched. Read-only: it runs no host CLI and writes nothing. The hosts' own folders come from `HOME` alone; see
+/// [`host_plugin_notes_env`] for the one that reads `CODEX_HOME` and `GEMINI_CLI_HOME`.
+#[cfg(test)]
+fn host_plugin_notes(home: &Path, release: &str, launch: &mcp_check::Launchable) -> Vec<String> {
+    let h = home.to_string_lossy().to_string();
+    host_plugin_notes_env(home, release, launch, &move |k: &str| (k == "HOME").then(|| h.clone())).into_iter().filter(|l| l != RESTART_NOTE).collect()
+}
+
+/// Printed once when any host has Delphi installed: the MCP server is the program just updated, but a host session that stayed
+/// open keeps the server it started (spec 074 §12, "the MCP server needs nothing here").
+pub const RESTART_NOTE: &str = "host plugins: the Delphi MCP server is this program, so it is current; a host session that was already open keeps the old server until you restart it (or reconnect with `/mcp`)";
+
+/// As [`host_plugin_notes`], with the host folders resolved by `env` (`CODEX_HOME`, `GEMINI_CLI_HOME`, `AGY_HOME`, `HOME`), as
+/// `delphi connect` resolves them.
+pub fn host_plugin_notes_env(home: &Path, release: &str, launch: &mcp_check::Launchable, env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    use delphi_engine::host_install as hi;
     use mcp_check::State;
     let mut out = Vec::new();
     let mut installed = false;
     for host in ["claude-code", "copilot", "codex", "agy"] {
-        let Ok(c) = mcp_check::check_host(host, home, release) else { continue };
+        let c = if host == "codex" {
+            mcp_check::check_codex_at(&mcp_check::codex_root(home, env("CODEX_HOME").as_deref()), release)
+        } else {
+            let Ok(c) = mcp_check::check_host(host, home, release) else { continue };
+            c
+        };
         installed |= matches!(c.state, State::Configured | State::Stale | State::Incompatible);
-        if c.state != State::Stale {
+        if c.state == State::Stale {
+            let cure = match template(host).filter(|t| !t.update.is_empty()) {
+                Some(t) => format!("`delphi connect {host} --update` (or `{}`)", t.manual_update),
+                None => c.fix.as_deref().map_or_else(|| format!("see `delphi mcp --check {host}`"), |f| format!("`{}`", sanitize(f))),
+            };
+            out.push(format!("{host}: the Delphi plugin there was not updated with the program: {}. Update it: {cure}", sanitize(&c.detail)));
+        } else if host == "agy" && c.state == State::Configured {
+            // §12.1 item 5: the release matches but the capability map the plugin carries is not this binary's.
+            let adapter = delphi_engine::mcp_hosts::adapter_json("agy").and_then(|want| mcp_check::check_agy_adapter(home, &want));
+            if let Some((false, detail)) = adapter {
+                out.push(format!("agy: the Delphi plugin there was not updated with the program: {}. Update it: `delphi connect agy`", sanitize(&detail)));
+            }
+        }
+    }
+    // §12.1 items 2 and 3: the hosts whose Delphi files `delphi connect` writes itself (Codex by connect, Gemini CLI), judged by
+    // the server entry and the instruction section. The role files are left out: a model mapping makes them differ on purpose.
+    for host in ["codex", "gemini"] {
+        let Ok(root) = hi::host_root(host, env) else { continue };
+        let rows = hi::check(host, &root, release);
+        let judged: Vec<_> = rows.iter().filter(|(item, _, _)| matches!(*item, "server" | "instruction section")).collect();
+        if judged.iter().all(|(_, st, _)| *st == hi::Status::Absent) {
             continue;
         }
-        let cure = match template(host).filter(|t| !t.update.is_empty()) {
-            Some(t) => format!("`delphi connect {host} --update` (or `{}`)", t.manual_update),
-            None => c.fix.as_deref().map_or_else(|| format!("see `delphi mcp --check {host}`"), |f| format!("`{}`", sanitize(f))),
-        };
-        out.push(format!("{host}: the Delphi plugin there was not updated with the program: {}. Update it: {cure}", sanitize(&c.detail)));
+        installed = true;
+        let stale: Vec<String> = judged.iter().filter(|(_, st, _)| *st == hi::Status::Stale).map(|(item, _, d)| format!("{item} ({})", sanitize(d))).collect();
+        if stale.is_empty() {
+            continue;
+        }
+        let (label, caveat) = if host == "codex" { ("codex (by `delphi connect`)", "") } else { ("gemini", "; unverified on a live Gemini CLI (spec 110 §8)") };
+        out.push(format!("{label}: Delphi's files there were not updated with the program: {}{caveat}. Update them: `delphi connect {host}`", stale.join("; ")));
     }
     // Not launchable, or launchable as another install: either way the plugin does not run the program just updated.
     if installed && (!launch.ok || !launch.this_binary) {
         out.push(format!("host plugins: launchable: {}", sanitize(&launch.line())));
+    }
+    if installed {
+        out.push(RESTART_NOTE.to_string());
     }
     out
 }
@@ -667,7 +711,62 @@ mod tests {
         std::fs::create_dir_all(home.join(".codex/plugins/cache/delphi/delphi/0.5.4")).unwrap();
         std::fs::write(home.join(".codex/config.toml"), "[plugins.\"delphi@delphi\"]\nenabled = true\n").unwrap();
         let notes = host_plugin_notes(home, "0.6.2", &ok);
-        assert!(notes.iter().any(|n| n.starts_with("codex: ") && n.contains("`codex plugin add delphi@delphi`") && !n.contains("--update")), "{notes:?}");
+        assert!(notes.iter().any(|n| n.starts_with("codex: ") && n.contains("`codex plugin marketplace upgrade delphi`") && !n.contains("--update")), "{notes:?}");
+    }
+
+    /// specs/074 §12.1 items 2, 3 and 5 (U3a): a Codex install made by `delphi connect`, Gemini CLI and Antigravity's adapter are
+    /// named when they fall behind, with `delphi connect <host>` as the cure; the folders follow the hosts' own variables; nothing
+    /// is said for a host with nothing installed.
+    #[test]
+    fn spec_074_u3a_update_names_connect_installs_gemini_and_the_agy_adapter() {
+        use delphi_engine::host_install as hi;
+        let t = tempfile::tempdir().unwrap();
+        let home = t.path();
+        let ok = mcp_check::Launchable { ok: true, this_binary: true, detail: "x".into() };
+        let h = home.to_string_lossy().to_string();
+        let env_home = move |k: &str| (k == "HOME").then(|| h.clone());
+        // An operator's own AGENTS.md with no Delphi block is not an install: silent.
+        std::fs::create_dir_all(home.join(".codex")).unwrap();
+        std::fs::write(home.join(".codex/AGENTS.md"), "my own rules\n").unwrap();
+        assert!(host_plugin_notes_env(home, "0.7.2", &ok, &env_home).is_empty());
+        // Codex by connect: a block written by an older release is stale; the cure is connect, not a marketplace command.
+        std::fs::write(home.join(".codex/AGENTS.md"), format!("my own rules\n\n{}", hi::block("codex", "0.7.0"))).unwrap();
+        let notes: Vec<String> = host_plugin_notes_env(home, "0.7.2", &ok, &env_home).into_iter().filter(|l| l != RESTART_NOTE).collect();
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].starts_with("codex (by `delphi connect`): ") && notes[0].contains("instruction section") && notes[0].ends_with("`delphi connect codex`"), "{notes:?}");
+        std::fs::write(home.join(".codex/AGENTS.md"), format!("my own rules\n\n{}", hi::block("codex", "0.7.2"))).unwrap();
+        assert_eq!(host_plugin_notes_env(home, "0.7.2", &ok, &env_home), vec![RESTART_NOTE.to_string()], "current: only the restart note");
+        // Gemini CLI: the extension declares the server for another release.
+        let ext = home.join(".gemini/extensions/delphi");
+        std::fs::create_dir_all(&ext).unwrap();
+        std::fs::write(ext.join("gemini-extension.json"), hi::gemini_extension_json("0.7.0", "/x/delphi")).unwrap();
+        let notes: Vec<String> = host_plugin_notes_env(home, "0.7.2", &ok, &env_home).into_iter().filter(|l| l != RESTART_NOTE).collect();
+        assert!(notes.len() == 1 && notes[0].starts_with("gemini: ") && notes[0].contains("unverified on a live Gemini CLI") && notes[0].ends_with("`delphi connect gemini`"), "{notes:?}");
+        std::fs::remove_dir_all(home.join(".gemini")).unwrap();
+        // CODEX_HOME moves the folder that is read: the stale block under ~/.codex is no longer looked at.
+        let elsewhere = home.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(home.join(".codex/AGENTS.md"), hi::block("codex", "0.7.0")).unwrap();
+        let (h2, e2) = (home.to_string_lossy().to_string(), elsewhere.to_string_lossy().to_string());
+        let env_codex = move |k: &str| match k {
+            "HOME" => Some(h2.clone()),
+            "CODEX_HOME" => Some(e2.clone()),
+            _ => None,
+        };
+        assert!(host_plugin_notes_env(home, "0.7.2", &ok, &env_codex).is_empty(), "CODEX_HOME names a folder with nothing installed");
+        std::fs::remove_file(home.join(".codex/AGENTS.md")).unwrap();
+        // Antigravity: the release matches but the adapter is not this binary's.
+        let agy = home.join(".gemini/config/plugins/delphi");
+        std::fs::create_dir_all(&agy).unwrap();
+        std::fs::write(agy.join("plugin.json"), r#"{"name":"delphi","version":"0.7.2"}"#).unwrap();
+        std::fs::write(agy.join("adapter.json"), "{}").unwrap();
+        let notes: Vec<String> = host_plugin_notes_env(home, "0.7.2", &ok, &env_home).into_iter().filter(|l| l != RESTART_NOTE).collect();
+        assert!(notes.len() == 1 && notes[0].starts_with("agy: ") && notes[0].contains("adapter") && notes[0].ends_with("`delphi connect agy`"), "{notes:?}");
+        std::fs::write(agy.join("adapter.json"), delphi_engine::mcp_hosts::adapter_json("agy").unwrap()).unwrap();
+        let all = host_plugin_notes_env(home, "0.7.2", &ok, &env_home);
+        assert_eq!(all, vec![RESTART_NOTE.to_string()], "the adapter this binary writes: only the restart note, since a host is connected");
+        std::fs::remove_dir_all(home.join(".gemini")).unwrap();
+        assert!(host_plugin_notes_env(home, "0.7.2", &ok, &env_home).is_empty(), "nothing connected: not even the restart note");
     }
 
     /// Spec 074 §10.3: the consented update is named beside the host's own command only where it exists and only for a stale plugin.
