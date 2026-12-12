@@ -963,15 +963,14 @@ The program, the built-in files, then the daemons.
 
 ```
   delphi update [--check] [--version vX.Y.Z | --dev] [--rollback] [--review] [--no-restart] [--allow-downgrade]
-    [--only-newer] [--workspace <name>] [--home <dir>]
+    [--only-newer] [--no-hosts] [--workspace <name>] [--home <dir>]
 ```
 
---dev installs the latest dev build of main (built on request). --only-newer refuses a --version not newer than this.
---rollback undoes all three steps. --review leaves the release's changes pending for
-/ratify instead of ratifying them. On macOS the desktop app goes with them (DELPHI_NO_APP=1 skips it).
-A host's Delphi plugin is not part of the program and is not updated here: when one is older than
-the release now installed, the last lines name the host and the command (`delphi connect <host> --update`),
-and say so when an installed plugin cannot be launched. Nothing is run or written for that.
+--dev installs the latest dev build of main. --only-newer refuses a --version not newer than this.
+--rollback undoes all three steps. --review leaves the release's changes pending for /ratify.
+On macOS the desktop app goes too (DELPHI_NO_APP=1 skips it). Host plugins are not updated here: the last
+lines name a stale one and its command. At your own terminal it rewrites Delphi's unchanged files for
+Codex, Gemini CLI and Antigravity (--no-hosts skips that; --check only lists it).
 
 ### `delphi train`
 

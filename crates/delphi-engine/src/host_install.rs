@@ -304,8 +304,18 @@ pub fn render(plan: &Plan) -> String {
     o
 }
 
-/// What a file of Delphi's own folders may be: only paths under the host's Delphi folder or, for Codex, `delphi-*.toml` in its agents folder.
+/// An absolute path of plain names only: no `.`, no `..` (`Path::starts_with` compares components and lets `..` through).
+fn plain_path(path: &Path) -> bool {
+    use std::path::Component;
+    path.is_absolute() && path.components().all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
+}
+
+/// What a file of Delphi's own folders may be: only paths under the host's Delphi folder or, for Codex, `delphi-*.toml` in its agents
+/// folder, and never a path with a `.` or `..` component (spec 074 §12.3 item 1, for `--remove` as for a refresh).
 pub fn is_owned(host: &str, root: &Path, path: &Path) -> bool {
+    if !plain_path(path) || !plain_path(root) {
+        return false;
+    }
     if path.starts_with(owned_dir(host, root)) {
         return true;
     }
@@ -321,8 +331,15 @@ pub fn write_owned(plan: &Plan) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> 
 /// never sees an extra manifest file inside `~/.gemini/config/plugins/delphi/`).
 pub fn write_owned_manifest(plan: &Plan, manifest_path: Option<&Path>) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
     let owned = owned_dir(&plan.host, &plan.root);
-    let mpath = manifest_path.map(Path::to_path_buf).unwrap_or_else(|| owned.join(MANIFEST));
-    let mut manifest = read_manifest_at(&mpath);
+    let legacy = owned.join(MANIFEST);
+    let mpath = manifest_path.map(Path::to_path_buf).unwrap_or_else(|| legacy.clone());
+    let source = manifest_source(&mpath, &legacy);
+    // A record in Delphi's home is read through its pinned folder; one that fails those checks vouches for nothing (red-team read 4).
+    let mut manifest = if source == mpath && mpath != legacy { pinned_record(&mpath).map(|r| r.2).unwrap_or_default() } else { read_manifest_at(source) };
+    if source == legacy && mpath != legacy {
+        // An old manifest from the host root vouches only for this release's planned files, never for anything carried along.
+        manifest.retain(|k, _| plan.files.iter().any(|f| f.path.to_string_lossy() == *k));
+    }
     let (mut written, mut skipped) = (Vec::new(), Vec::new());
     for f in &plan.files {
         if !is_owned(&plan.host, &plan.root, &f.path) {
@@ -348,8 +365,307 @@ pub fn write_owned_manifest(plan: &Plan, manifest_path: Option<&Path>) -> Result
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-    std::fs::write(&mpath, text).map_err(|e| format!("{}: {e}", mpath.display()))?;
+    let (Some(mdir), Some(mname)) = (mpath.parent(), mpath.file_name()) else { return Err(format!("{} is not a file path", mpath.display())) };
+    let fd = pinned::dir(mdir, Path::new("")).map_err(|e| format!("the install record was not written: {e}"))?;
+    pinned::write(&fd, mname, &text)?;
+    if mpath != legacy {
+        std::fs::remove_file(&legacy).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }).map_err(|e| format!("the record is written, but the old manifest {} could not be removed: {e}", legacy.display()))?;
+    }
     Ok((written, skipped))
+}
+
+/// Spec 074 §12.3 item 1: the record in Delphi's home when there is one; otherwise a manifest written inside the host root before
+/// §12.3, read only by a consented `delphi connect` or `--remove` (as before) and never copied ahead: the record is written only
+/// once a connect has finished, from what it wrote or found current, and the old manifest is then deleted.
+fn manifest_source<'a>(record: &'a Path, legacy: &'a Path) -> &'a Path {
+    if record.exists() {
+        record
+    } else {
+        legacy
+    }
+}
+
+/// Spec 074 §12.3 item 1: the record that vouches for an install lives in Delphi's home, never in the folder it vouches for:
+/// `<delphi_home>/operator/<host>-installed.json` (Antigravity's has always been there).
+pub fn record_path(delphi_home: &Path, host: &str) -> PathBuf {
+    delphi_home.join("operator").join(format!("{host}-installed.json"))
+}
+
+/// What a refresh by `delphi update` did, or would do, for one host (spec 074 §12.3).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Refresh {
+    /// Rewritten (or, under `--check` or away from a terminal, would be).
+    pub rewritten: Vec<PathBuf>,
+    /// Stale, but changed since Delphi wrote it: left as it is.
+    pub modified: Vec<PathBuf>,
+    /// In this release's plan but not in the record (new in this release, or never written): only `delphi connect` adds it.
+    pub unrecorded: Vec<PathBuf>,
+    /// Why nothing was rewritten for this host at all, when that is so.
+    pub held: Option<String>,
+}
+
+/// The server command in a host's server declaration (Antigravity's `mcp_config.json`, Gemini CLI's `gemini-extension.json`).
+fn command_in(bytes: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    v["mcpServers"]["delphi"]["command"].as_str().map(str::to_string)
+}
+
+fn launch_bearing(path: &Path) -> bool {
+    path.file_name().is_some_and(|n| n == "mcp_config.json" || n == "gemini-extension.json")
+}
+
+/// Directory-relative file operations under a host root, never following a symlink (spec 074 §12.3 item 1): the directory a file is
+/// in is opened once, component by component with `O_NOFOLLOW`, and the read, the temporary file and the rename all go through it.
+mod pinned {
+    use std::ffi::{CString, OsStr};
+    use std::io::{Read, Write};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::{Component, Path};
+
+    fn c(s: &OsStr) -> Result<CString, String> {
+        CString::new(s.as_bytes()).map_err(|_| "a path holds a NUL byte".to_string())
+    }
+
+    /// Owned by this user, of the given kind (`S_IFDIR` or `S_IFREG`), not writable by group or others (mode bits or ACL).
+    fn ours(fd: &OwnedFd, kind: libc::mode_t) -> bool {
+        // SAFETY: fstat writes only into `st`, which lives for the call; geteuid has no preconditions.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        (unsafe { libc::fstat(fd.as_raw_fd(), &mut st) == 0 && st.st_uid == libc::geteuid() && st.st_mode & libc::S_IFMT == kind && st.st_mode & 0o022 == 0 }) && !acl_grants_write(fd)
+    }
+
+    /// macOS: an extended ACL can let another user write what the mode bits say they cannot; any ALLOW entry granting a write, append,
+    /// delete, attribute, security or owner change counts (deny entries, such as a home folder's `everyone deny delete`, do not).
+    /// Elsewhere a POSIX ACL's mask shows in the group bits, which the mode check already reads.
+    #[cfg(target_os = "macos")]
+    fn acl_grants_write(fd: &OwnedFd) -> bool {
+        use std::ffi::c_void;
+        unsafe extern "C" {
+            fn acl_get_fd_np(fd: libc::c_int, ty: libc::c_int) -> *mut c_void;
+            fn acl_get_entry(acl: *mut c_void, id: libc::c_int, entry: *mut *mut c_void) -> libc::c_int;
+            fn acl_get_tag_type(entry: *mut c_void, tag: *mut libc::c_int) -> libc::c_int;
+            fn acl_get_permset(entry: *mut c_void, set: *mut *mut c_void) -> libc::c_int;
+            fn acl_get_perm_np(set: *mut c_void, perm: libc::c_int) -> libc::c_int;
+            fn acl_free(obj: *mut c_void) -> libc::c_int;
+        }
+        const ACL_TYPE_EXTENDED: libc::c_int = 0x100;
+        const ACL_EXTENDED_ALLOW: libc::c_int = 1;
+        // WRITE_DATA, DELETE, APPEND_DATA, DELETE_CHILD, WRITE_ATTRIBUTES, WRITE_EXTATTRIBUTES, WRITE_SECURITY, CHANGE_OWNER.
+        const WRITES: [libc::c_int; 8] = [1 << 2, 1 << 4, 1 << 5, 1 << 6, 1 << 8, 1 << 10, 1 << 12, 1 << 13];
+        // SAFETY: the ACL returned is freed once below; entries and permsets point into it and are not used after.
+        unsafe {
+            let acl = acl_get_fd_np(fd.as_raw_fd(), ACL_TYPE_EXTENDED);
+            if acl.is_null() {
+                // No extended ACL (ENOENT), or one that cannot be read: only the former is safe.
+                return std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOENT);
+            }
+            let grants;
+            let mut entry: *mut c_void = std::ptr::null_mut();
+            let mut id = 0; // ACL_FIRST_ENTRY, then ACL_NEXT_ENTRY (-1)
+            loop {
+                if acl_get_entry(acl, id, &mut entry) != 0 {
+                    // The end of the list is EINVAL; anything else is an ACL that cannot be read, which vouches for nothing.
+                    grants = std::io::Error::last_os_error().raw_os_error() != Some(libc::EINVAL);
+                    break;
+                }
+                id = -1;
+                let (mut tag, mut set) = (0, std::ptr::null_mut());
+                if acl_get_tag_type(entry, &mut tag) != 0 || acl_get_permset(entry, &mut set) != 0 {
+                    grants = true;
+                    break;
+                }
+                if tag == ACL_EXTENDED_ALLOW && WRITES.iter().any(|&p| acl_get_perm_np(set, p) != 0) {
+                    grants = true;
+                    break;
+                }
+            }
+            acl_free(acl);
+            grants
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn acl_grants_write(_fd: &OwnedFd) -> bool {
+        false
+    }
+
+    fn openat(dir: Option<&OwnedFd>, name: &CString, flags: libc::c_int, mode: libc::c_uint) -> Option<OwnedFd> {
+        let base = dir.map_or(libc::AT_FDCWD, |d| d.as_raw_fd());
+        // SAFETY: `name` is a valid C string; a returned descriptor is owned by nothing else, so OwnedFd may close it.
+        let fd = unsafe { libc::openat(base, name.as_ptr(), flags | libc::O_NOFOLLOW | libc::O_CLOEXEC, mode) };
+        (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
+    }
+
+    /// A folder above a host root or Delphi's home: root's or this user's, and others cannot replace what is in it: not writable by
+    /// group or others, or sticky (as `/tmp` is, so others cannot rename or remove the next folder, which must be root's or ours).
+    fn ancestor(fd: &OwnedFd) -> bool {
+        // SAFETY: as in `ours`.
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        (unsafe { libc::fstat(fd.as_raw_fd(), &mut st) == 0 && (st.st_uid == 0 || st.st_uid == libc::geteuid()) && st.st_mode & libc::S_IFMT == libc::S_IFDIR && (st.st_mode & 0o022 == 0 || st.st_mode & libc::S_ISVTX != 0) }) && !acl_grants_write(fd)
+    }
+
+    /// The directory `root/rel`, opened from `/` one component at a time without following a symlink: every folder above `root` is
+    /// root's or this user's and others cannot write it; `root` and every folder below it are this user's and others cannot write them.
+    pub fn dir(root: &Path, rel: &Path) -> Result<OwnedFd, String> {
+        if !root.is_absolute() {
+            return Err(format!("{} is not an absolute path", root.display()));
+        }
+        let flags = libc::O_RDONLY | libc::O_DIRECTORY;
+        let mut fd = openat(None, &c(OsStr::new("/"))?, flags, 0).filter(ancestor).ok_or("/ cannot be opened")?;
+        let above: Vec<_> = root.components().filter(|c| !matches!(c, Component::RootDir)).collect();
+        for (i, comp) in above.iter().chain(rel.components().collect::<Vec<_>>().iter()).enumerate() {
+            let Component::Normal(n) = comp else { return Err(format!("{} is not a plain path", root.join(rel).display())) };
+            let next = openat(Some(&fd), &c(n)?, flags, 0);
+            let ok = if i + 1 < above.len() { next.filter(ancestor) } else { next.filter(|d| ours(d, libc::S_IFDIR)) };
+            fd = ok.ok_or_else(|| format!("{} is a symlink, or a folder others can write (in {})", n.to_string_lossy(), root.join(rel).display()))?;
+        }
+        Ok(fd)
+    }
+
+    /// Write `text` as `name` in `dir` by a new temporary file there and a rename in that same directory.
+    pub fn write(dir: &OwnedFd, name: &OsStr, text: &str) -> Result<(), String> {
+        let tmp = c(OsStr::new(&format!(".{}.delphi-{}", name.to_string_lossy(), std::process::id())))?;
+        let target = c(name)?;
+        let f = openat(Some(dir), &tmp, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o600).ok_or_else(|| format!("could not create a temporary file beside {}", name.to_string_lossy()))?;
+        let mut f = std::fs::File::from(f);
+        // SAFETY: names are valid C strings relative to the same open directory.
+        let unlink = || unsafe { libc::unlinkat(dir.as_raw_fd(), tmp.as_ptr(), 0) };
+        if let Err(e) = f.write_all(text.as_bytes()).and_then(|_| f.sync_all()) {
+            unlink();
+            return Err(format!("{}: {e}", name.to_string_lossy()));
+        }
+        if unsafe { libc::renameat(dir.as_raw_fd(), tmp.as_ptr(), dir.as_raw_fd(), target.as_ptr()) } != 0 {
+            let e = std::io::Error::last_os_error();
+            unlink();
+            return Err(format!("{}: {e}", name.to_string_lossy()));
+        }
+        Ok(())
+    }
+
+    /// The bytes of a regular file of this user's in `dir`, read without following a symlink.
+    pub fn read(dir: &OwnedFd, name: &OsStr) -> Option<Vec<u8>> {
+        let fd = openat(Some(dir), &c(name).ok()?, libc::O_RDONLY, 0).filter(|f| ours(f, libc::S_IFREG))?;
+        let mut out = Vec::new();
+        std::fs::File::from(fd).read_to_end(&mut out).ok()?;
+        Some(out)
+    }
+
+    /// Replace `name` in `dir` with `text` by a new temporary file and a rename in that same directory, but only if the file still
+    /// hashes to `expect` just before the rename; `Ok(false)` (and nothing changed) when it does not.
+    pub fn replace(dir: &OwnedFd, name: &OsStr, text: &str, expect: &str) -> Result<bool, String> {
+        let tmp = c(OsStr::new(&format!(".{}.delphi-{}", name.to_string_lossy(), std::process::id())))?;
+        let target = c(name)?;
+        let f = openat(Some(dir), &tmp, libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL, 0o644).ok_or_else(|| format!("could not create a temporary file beside {}", name.to_string_lossy()))?;
+        let mut f = std::fs::File::from(f);
+        let unlink = || unsafe { libc::unlinkat(dir.as_raw_fd(), tmp.as_ptr(), 0) };
+        if let Err(e) = f.write_all(text.as_bytes()).and_then(|_| f.sync_all()) {
+            unlink();
+            return Err(format!("{}: {e}", name.to_string_lossy()));
+        }
+        drop(f);
+        if read(dir, name).is_none_or(|b| crate::workspace::hash(&b) != expect) {
+            unlink();
+            return Ok(false);
+        }
+        // SAFETY: both names are valid C strings relative to the same open directory.
+        if unsafe { libc::renameat(dir.as_raw_fd(), tmp.as_ptr(), dir.as_raw_fd(), target.as_ptr()) } != 0 {
+            let e = std::io::Error::last_os_error();
+            unlink();
+            return Err(format!("{}: {e}", name.to_string_lossy()));
+        }
+        Ok(true)
+    }
+}
+
+/// The record's folder, pinned from `/` (spec 074 §12.3 item 1): the record is read and replaced through it, so the record checked is
+/// the record read; it vouches only when it is the operator's, a regular file, and others cannot write it.
+fn pinned_record(record: &Path) -> Result<(std::os::fd::OwnedFd, std::ffi::OsString, BTreeMap<String, String>), String> {
+    let (Some(dir), Some(name)) = (record.parent(), record.file_name()) else { return Err(format!("{} is not a file path", record.display())) };
+    let fd = pinned::dir(dir, Path::new(""))?;
+    let bytes = pinned::read(&fd, name).ok_or_else(|| format!("{} is a symlink, not yours, or writable by others", record.display()))?;
+    let map = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", record.display()))?;
+    Ok((fd, name.to_os_string(), map))
+}
+
+/// Spec 074 §12.3 (U3c): bring the files Delphi wrote for a file host up to this release, for `delphi update`.
+///
+/// The files are this release's `plan`'s; the record (in Delphi's home, [`record_path`], trusted only when it is the operator's and
+/// others cannot write it) only supplies the hash each was written with. A file is rewritten only when it is in the record, stale,
+/// still holds exactly the bytes Delphi wrote (checked again just before the rename) and lies under the host root with no symlink on
+/// the way. Nothing is rewritten for a host whose server command would change, unless the new one is `stable`, or whose old command
+/// cannot be read. With `write` false it only says what it would do. The record is updated after each file, so an interrupted run
+/// leaves a file that the next run reports as changed, never one it trusts wrongly.
+pub fn refresh_owned(plan: &Plan, record: &Path, stable: &str, write: bool, only: Option<&[PathBuf]>) -> Refresh {
+    let mut out = Refresh::default();
+    if std::fs::symlink_metadata(record).is_err() {
+        out.held = Some(format!("no record of this install in Delphi's home ({}); `delphi connect {}` writes one", record.display(), plan.host));
+        return out;
+    }
+    let (record_dir, record_name, mut map) = match pinned_record(record) {
+        Ok(r) => r,
+        Err(e) => {
+            out.held = Some(e);
+            return out;
+        }
+    };
+    // First pass: decide every file, reading through pinned directories; nothing is written yet.
+    let mut todo = Vec::new();
+    for f in &plan.files {
+        if f.state == Status::Current {
+            continue;
+        }
+        let key = f.path.to_string_lossy().to_string();
+        let (Some(recorded), true) = (map.get(&key).cloned(), f.state != Status::Absent) else {
+            out.unrecorded.push(f.path.clone());
+            continue;
+        };
+        let (Some(parent), Some(name)) = (f.path.parent(), f.path.file_name()) else { continue };
+        let pinned_dir = is_owned(&plan.host, &plan.root, &f.path).then(|| parent.strip_prefix(&plan.root).ok()).flatten().and_then(|rel| pinned::dir(&plan.root, rel).ok());
+        let Some(dir) = pinned_dir else {
+            out.modified.push(f.path.clone());
+            continue;
+        };
+        let Some(bytes) = pinned::read(&dir, name).filter(|b| crate::workspace::hash(b) == recorded) else {
+            out.modified.push(f.path.clone());
+            continue;
+        };
+        if launch_bearing(&f.path) {
+            let (Some(old), Some(new)) = (command_in(&bytes), command_in(f.text.as_bytes())) else {
+                out.held = Some(format!("the server command in {} cannot be read; `delphi connect {}` shows its plan first", f.path.display(), plan.host));
+                return Refresh { held: out.held, ..Default::default() };
+            };
+            if new != old && new != stable {
+                out.held = Some(format!("the server command would change from {old} to {new}; `delphi connect {}` shows that in its plan first", plan.host));
+                return Refresh { held: out.held, ..Default::default() };
+            }
+        }
+        todo.push((f, key, recorded, dir, name.to_os_string()));
+    }
+    for (f, key, recorded, dir, name) in todo {
+        if only.is_some_and(|o| !o.contains(&f.path)) {
+            continue;
+        }
+        if !write {
+            out.rewritten.push(f.path.clone());
+            continue;
+        }
+        match pinned::replace(&dir, &name, &f.text, &recorded) {
+            Ok(true) => {
+                map.insert(key, crate::workspace::hash(f.text.as_bytes()));
+                out.rewritten.push(f.path.clone());
+                if let Err(e) = serde_json::to_string_pretty(&map).map_err(|e| e.to_string()).and_then(|t| pinned::write(&record_dir, &record_name, &t)) {
+                    out.held = Some(format!("rewritten, but the record could not be updated ({e}); `delphi connect {}` writes it again", plan.host));
+                    break;
+                }
+            }
+            Ok(false) => out.modified.push(f.path.clone()),
+            Err(e) => {
+                out.held = Some(e);
+                break;
+            }
+        }
+    }
+    out
 }
 
 fn read_manifest_at(path: &Path) -> BTreeMap<String, String> {
@@ -390,9 +706,10 @@ pub fn remove_owned(host: &str, root: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
 /// As [`remove_owned`], reading and removing the manifest at `manifest_path` when given.
 pub fn remove_owned_manifest(host: &str, root: &Path, manifest_path: Option<&Path>) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let owned = owned_dir(host, root);
-    let mpath = manifest_path.map(Path::to_path_buf).unwrap_or_else(|| owned.join(MANIFEST));
+    let legacy = owned.join(MANIFEST);
+    let mpath = manifest_path.map(Path::to_path_buf).unwrap_or_else(|| legacy.clone());
     let (mut removed, mut kept) = (Vec::new(), Vec::new());
-    for (path, h) in read_manifest_at(&mpath) {
+    for (path, h) in read_manifest_at(manifest_source(&mpath, &legacy)) {
         let p = PathBuf::from(&path);
         if !is_owned(host, root, &p) {
             continue;
@@ -408,6 +725,7 @@ pub fn remove_owned_manifest(host: &str, root: &Path, manifest_path: Option<&Pat
         }
     }
     let _ = std::fs::remove_file(&mpath);
+    let _ = std::fs::remove_file(&legacy);
     for sub in ["assets", "rules", "skills/delphi", "skills/delphi-council", "skills", "agents"] {
         let _ = std::fs::remove_dir(owned.join(sub));
     }
@@ -515,6 +833,112 @@ mod tests {
         move |k: &str| m.get(k).cloned()
     }
 
+    /// specs/074 §12.3 (U3c): a refresh rewrites only files of this release's plan that the record in Delphi's home lists and that
+    /// still hold the bytes Delphi wrote; it never follows a symlink, never changes the server command except to the stable path,
+    /// writes nothing without a record or with `write` false, and leaves new files to `delphi connect`.
+    #[test]
+    fn spec_074_u3c_refresh_rewrites_only_what_delphi_wrote_and_is_unchanged() {
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let root = base.join("g/.gemini");
+        let dh = base.join("dh");
+        let record = record_path(&dh, "gemini");
+        let (old_launch, stable) = ("/opt/delphi/bin/delphi", "/h/.local/bin/delphi");
+        std::fs::create_dir_all(&root).unwrap();
+        let v1 = plan("gemini", &root, "0.7.0", old_launch, &BTreeMap::new()).unwrap();
+        write_owned_manifest(&v1, Some(&record)).unwrap();
+        let ext = owned_dir("gemini", &root).join("gemini-extension.json");
+        assert!(ext.is_file() && record.is_file() && !owned_dir("gemini", &root).join(MANIFEST).exists(), "the record is in Delphi's home only");
+        let v2 = plan("gemini", &root, "0.7.2", old_launch, &BTreeMap::new()).unwrap();
+        // No record: nothing at all.
+        let none = refresh_owned(&v2, &dh.join("operator/none.json"), stable, true, None);
+        assert!(none.held.as_deref().is_some_and(|h| h.contains("no record")) && none.rewritten.is_empty());
+        // `write` false: listed, not written.
+        let dry = refresh_owned(&v2, &record, stable, false, None);
+        assert!(dry.rewritten.contains(&ext) && std::fs::read_to_string(&ext).unwrap().contains("0.7.0"), "{dry:?}");
+        // A new server command that is not the stable path: held for connect's plan.
+        let moved = plan("gemini", &root, "0.7.2", "/somewhere/else/delphi", &BTreeMap::new()).unwrap();
+        let held = refresh_owned(&moved, &record, stable, true, None);
+        assert!(held.held.as_deref().is_some_and(|h| h.contains("server command would change")) && held.rewritten.is_empty(), "{held:?}");
+        // The stable path is allowed as a new command.
+        let to_stable = plan("gemini", &root, "0.7.2", stable, &BTreeMap::new()).unwrap();
+        assert!(refresh_owned(&to_stable, &record, stable, false, None).held.is_none());
+        // An edited file is left alone; an intact one is rewritten and the record follows.
+        let md = owned_dir("gemini", &root).join("DELPHI.md");
+        std::fs::write(&md, "mine now").unwrap();
+        let r = refresh_owned(&v2, &record, stable, true, None);
+        assert!(r.held.is_none() && r.rewritten.contains(&ext) && r.modified.contains(&md), "{r:?}");
+        assert!(std::fs::read_to_string(&ext).unwrap().contains("0.7.2") && std::fs::read_to_string(&md).unwrap() == "mine now");
+        let again = refresh_owned(&plan("gemini", &root, "0.7.2", old_launch, &BTreeMap::new()).unwrap(), &record, stable, true, None);
+        assert!(again.rewritten.is_empty(), "the record now holds the new hash, so the file is current: {again:?}");
+        // A symlink on the way: not written through.
+        let real = base.join("elsewhere");
+        std::fs::create_dir_all(&real).unwrap();
+        let ext_dir = owned_dir("gemini", &root);
+        let moved_dir = base.join("moved-ext");
+        std::fs::rename(&ext_dir, &moved_dir).unwrap();
+        std::os::unix::fs::symlink(&moved_dir, &ext_dir).unwrap();
+        let v3 = plan("gemini", &root, "0.7.3", old_launch, &BTreeMap::new()).unwrap();
+        let linked = refresh_owned(&v3, &record, stable, true, None);
+        assert!(linked.rewritten.is_empty() && linked.modified.contains(&ext), "{linked:?}");
+        assert!(std::fs::read_to_string(moved_dir.join("gemini-extension.json")).unwrap().contains("0.7.2"), "nothing written through the link");
+        std::fs::remove_file(&ext_dir).unwrap();
+        std::fs::rename(&moved_dir, &ext_dir).unwrap();
+        // A record others can write vouches for nothing.
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&record, std::fs::Permissions::from_mode(0o666)).unwrap();
+        let loose = refresh_owned(&v3, &record, stable, true, None);
+        assert!(loose.held.as_deref().is_some_and(|h| h.contains("writable by others")) && loose.rewritten.is_empty(), "{loose:?}");
+        std::fs::set_permissions(&record, std::fs::Permissions::from_mode(0o600)).unwrap();
+        // macOS: an ACL that lets others write vouches for nothing either, though the mode bits look private (red-team read 3).
+        #[cfg(target_os = "macos")]
+        {
+            let acl = |op: &str, rule: &str| std::process::Command::new("/bin/chmod").args([op, rule]).arg(&record).status().is_ok_and(|s| s.success());
+            // A harmless deny entry first, so the check walks past it to the grant.
+            assert!(acl("+a", "everyone deny delete"), "chmod +a failed: the ACL check would go untested");
+            let benign = refresh_owned(&v3, &record, stable, false, None);
+            assert!(benign.held.is_none(), "a deny entry alone is fine: {benign:?}");
+            assert!(acl("+a#", "1 everyone allow write") || acl("+a", "everyone allow write"));
+            let acled = refresh_owned(&v3, &record, stable, true, None);
+            assert!(acled.held.as_deref().is_some_and(|h| h.contains("writable by others")) && acled.rewritten.is_empty(), "{acled:?}");
+            assert!(std::process::Command::new("/bin/chmod").arg("-N").arg(&record).status().is_ok_and(|s| s.success()));
+        }
+        // A server declaration whose command cannot be read holds the whole host (fails closed).
+        let mut map = read_manifest_at(&record);
+        std::fs::write(&ext, "{}").unwrap();
+        map.insert(ext.to_string_lossy().to_string(), crate::workspace::hash(b"{}"));
+        std::fs::write(&record, serde_json::to_string(&map).unwrap()).unwrap();
+        let blind = refresh_owned(&v3, &record, stable, true, None);
+        assert!(blind.held.as_deref().is_some_and(|h| h.contains("cannot be read")) && blind.rewritten.is_empty(), "{blind:?}");
+    }
+
+    /// specs/074 §12.3 (U3c): a `..` component never counts as inside Delphi's folder (for a refresh and for `--remove`), and an old
+    /// manifest inside the host root is moved to Delphi's home by a consented connect, never trusted where it lay.
+    #[test]
+    fn spec_074_u3c_dot_dot_is_never_owned_and_an_old_manifest_moves_to_delphis_home() {
+        let root = Path::new("/h/.codex");
+        assert!(is_owned("codex", root, Path::new("/h/.codex/delphi/DELPHI.md")));
+        assert!(!is_owned("codex", root, Path::new("/h/.codex/delphi/../../.zshrc")));
+        assert!(!is_owned("codex", Path::new("/h/../h/.codex"), Path::new("/h/../h/.codex/delphi/x")));
+        // An old manifest in the host root is read by a consented connect, never copied ahead: the record is written only when the
+        // connect finishes, then the old manifest is deleted; a refresh never reads it.
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let root = base.join(".codex");
+        let v1 = plan("codex", &root, "0.7.0", "/x/delphi", &BTreeMap::new()).unwrap();
+        write_owned(&v1).unwrap();
+        let old = owned_dir("codex", &root).join(MANIFEST);
+        assert!(old.is_file());
+        let record = record_path(&base.join("dh"), "codex");
+        std::fs::create_dir_all(record.parent().unwrap()).unwrap();
+        let v2 = plan("codex", &root, "0.7.2", "/x/delphi", &BTreeMap::new()).unwrap();
+        let r = refresh_owned(&v2, &record, "/s", true, None);
+        assert!(r.held.as_deref().is_some_and(|h| h.contains("no record")) && r.rewritten.is_empty(), "{r:?}");
+        let (written, _) = write_owned_manifest(&v2, Some(&record)).unwrap();
+        assert!(!written.is_empty() && record.is_file() && !old.exists(), "the stale files the old manifest vouched for were rewritten, then it went");
+        assert!(read_manifest_at(&record).keys().all(|k| v2.files.iter().any(|f| f.path.to_string_lossy() == *k)));
+    }
+
     #[test]
     fn the_host_folder_comes_from_the_hosts_own_variable_then_home() {
         assert_eq!(host_root("codex", &env_of(&[("HOME", "/h"), ("CODEX_HOME", "/c")])).unwrap(), PathBuf::from("/c"));
@@ -589,7 +1013,7 @@ mod tests {
     #[test]
     fn a_codex_install_writes_only_delphis_files_and_remove_takes_out_exactly_those() {
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join(".codex");
+        let root = std::fs::canonicalize(t.path()).unwrap().join(".codex");
         std::fs::create_dir_all(root.join("agents")).unwrap();
         std::fs::write(root.join("agents/mine.toml"), "mine").unwrap();
         std::fs::write(root.join("AGENTS.md"), "# My rules\n").unwrap();
@@ -625,7 +1049,7 @@ mod tests {
     #[test]
     fn an_install_never_overwrites_a_file_it_did_not_write() {
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join(".codex");
+        let root = std::fs::canonicalize(t.path()).unwrap().join(".codex");
         std::fs::create_dir_all(root.join("delphi")).unwrap();
         std::fs::write(root.join("delphi/adapter.json"), "the operator's own").unwrap();
         let p = plan("codex", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
@@ -641,7 +1065,7 @@ mod tests {
     #[test]
     fn a_gemini_install_is_one_extension_folder_and_touches_no_operator_file() {
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join(".gemini");
+        let root = std::fs::canonicalize(t.path()).unwrap().join(".gemini");
         let p = plan("gemini", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
         assert!(p.instruction.is_none() && p.add_server.is_none());
         assert!(p.files.iter().all(|f| f.path.starts_with(root.join("extensions/delphi"))));
@@ -658,8 +1082,8 @@ mod tests {
     #[test]
     fn an_agy_install_uses_same_absolute_command_never_inlines_and_keeps_manifest_outside() {
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join(".gemini");
-        let dh = t.path().join("delphi-home");
+        let root = std::fs::canonicalize(t.path()).unwrap().join(".gemini");
+        let dh = std::fs::canonicalize(t.path()).unwrap().join("delphi-home");
         let mpath = dh.join("operator/agy-installed.json");
         let p = plan("agy", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
         assert!(p.instruction.is_none() && p.add_server.is_none());

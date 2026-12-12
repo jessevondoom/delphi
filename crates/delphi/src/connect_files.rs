@@ -57,8 +57,11 @@ fn run_host(home: &Path, argv: &[String]) -> Result<(), String> {
     }
 }
 
-fn agy_manifest_path() -> Option<PathBuf> {
-    Some(crate::home::delphi_home(None).join("operator/agy-installed.json"))
+/// Spec 074 §12.3: every file host's install record lives in Delphi's home (`operator/<host>-installed.json`), never in the folder
+/// it vouches for. A manifest from before that, inside Delphi's folder in the host root, is read only by this consented command and
+/// deleted once the record is written (never copied ahead of a finished connect).
+fn manifest_path(delphi_home: &Path, host: &str, _root: &Path) -> Result<PathBuf, String> {
+    Ok(hi::record_path(delphi_home, host))
 }
 pub fn check_lines(host: &str) -> Result<Vec<String>, String> {
     let root = hi::host_root(host, &env)?;
@@ -89,7 +92,7 @@ pub fn cmd(host: &str, status: bool, dry: bool, remove: bool, models: &BTreeMap<
         return 2;
     }
     if remove {
-        return remove_cmd(host, &root, &home, release, dry);
+        return remove_cmd(host, &root, &home, &crate::home::delphi_home(None), release, dry);
     }
     let launch = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| delphi_engine::mcp_hosts::absolute_command(&exe, env("HOME").as_deref()));
     let launch = match (launch, dry) {
@@ -115,7 +118,14 @@ pub fn cmd(host: &str, status: bool, dry: bool, remove: bool, models: &BTreeMap<
         println!("Dry run: nothing was run or written.");
         return 0;
     }
-    match hi::write_owned_manifest(&plan, (host == "agy").then(agy_manifest_path).flatten().as_deref()) {
+    let record = match manifest_path(&crate::home::delphi_home(None), host, &root) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("delphi connect: {e}");
+            return 1;
+        }
+    };
+    match hi::write_owned_manifest(&plan, Some(&record)) {
         Ok((written, skipped)) => {
             for p in written {
                 println!("wrote {}", sanitize(&p.display().to_string()));
@@ -181,7 +191,7 @@ fn sanitize_lines(text: &str) -> String {
     text.lines().map(|l| sanitize(l) + "\n").collect()
 }
 
-fn remove_cmd(host: &str, root: &Path, home: &Path, release: &str, dry: bool) -> i32 {
+fn remove_cmd(host: &str, root: &Path, home: &Path, delphi_home: &Path, release: &str, dry: bool) -> i32 {
     let plan = match hi::plan(host, root, release, "delphi", &BTreeMap::new()) {
         Ok(p) => p,
         Err(e) => {
@@ -189,7 +199,7 @@ fn remove_cmd(host: &str, root: &Path, home: &Path, release: &str, dry: bool) ->
             return 2;
         }
     };
-    let manifest_shown = if host == "agy" { agy_manifest_path().unwrap_or_else(|| hi::owned_dir(host, root).join(hi::MANIFEST)) } else { hi::owned_dir(host, root).join(hi::MANIFEST) };
+    let manifest_shown = hi::record_path(delphi_home, host);
     println!("delphi connect {host} --remove: Delphi's files recorded in {} (a file changed since it was written is kept), then, at a terminal on a yes each:", sanitize(&manifest_shown.display().to_string()));
     if let Some(argv) = &plan.remove_server {
         println!("  {}", argv.join(" "));
@@ -201,7 +211,14 @@ fn remove_cmd(host: &str, root: &Path, home: &Path, release: &str, dry: bool) ->
         println!("Dry run: nothing was run or removed.");
         return 0;
     }
-    let (removed, kept) = hi::remove_owned_manifest(host, root, (host == "agy").then(agy_manifest_path).flatten().as_deref());
+    let record = match manifest_path(delphi_home, host, root) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("delphi connect: {e}");
+            return 1;
+        }
+    };
+    let (removed, kept) = hi::remove_owned_manifest(host, root, Some(&record));
     for p in removed {
         println!("removed {}", sanitize(&p.display().to_string()));
     }
@@ -251,7 +268,8 @@ mod tests {
             return;
         }
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join("codex-home");
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let root = base.join("codex-home");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("AGENTS.md"), "# Mine\n").unwrap();
         let plan = hi::plan("codex", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
@@ -259,9 +277,12 @@ mod tests {
         assert!(root.join("delphi/DELPHI.md").is_file() && root.join("delphi/adapter.json").is_file() && !root.join("agents").exists());
         assert_eq!(std::fs::read_to_string(root.join("AGENTS.md")).unwrap(), "# Mine\n");
         assert!(!root.join("config.toml").exists(), "no host command ran");
-        let code = remove_cmd("codex", &root, t.path(), "1.0.0", false);
+        // specs/074 §12.3 (U3c): a manifest written inside the host root before §12.3 is still honoured by a consented remove.
+        let dh = base.join("dh");
+        let code = remove_cmd("codex", &root, &base, &dh, "1.0.0", false);
         assert_eq!(code, 0);
         assert!(!root.join("delphi").exists());
+        assert!(!hi::record_path(&dh, "codex").exists(), "removed with the install");
         assert_eq!(std::fs::read_to_string(root.join("AGENTS.md")).unwrap(), "# Mine\n");
     }
 
