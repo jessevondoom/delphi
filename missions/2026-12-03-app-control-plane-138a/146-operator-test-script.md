@@ -12,7 +12,7 @@ tags: [spec-146, parity, ledger, retirement, live-check, rehearsal]
 
 # Spec 146 R1 gate: the operator's test script
 
-This script closes the open rows of [the parity ledger](146-parity-ledger.md). Run it on release 0.7.3 (or the first release after it that carries the slices named below). When every row passes and the day trial is done, R1 can go for approval. R1 deletes the Ink console in `ui/`.
+This script closes the open rows of [the parity ledger](146-parity-ledger.md). Run it on release 0.7.3. Row 53 (C4) needs the first release that carries 138b P9; if 0.7.3 does not, run C4 on the next one. When every row passes and the day trial is done, R1 can go for approval. R1 deletes the Ink console in `ui/`.
 
 **How the results reach the ledger.**
 
@@ -21,15 +21,15 @@ This script closes the open rows of [the parity ledger](146-parity-ledger.md). R
 - Live-check rows close as a pass with its date. Rehearsal rows close only with the full line given in their section, `private: yes` included.
 - A fail or a skipped step leaves the row open. Write what happened in **Notes**. That is still useful.
 
-The names of buttons and views below come from `app/src` on `main` at b847a4a0. Rows 49 and 52 use names from pull request #1137 (138b P4b), which is not merged yet. Rows 40 and 53 are not built yet. If a name on screen differs from the one here, note it.
+The names of buttons and views below come from `app/src` on `main` at 450c28ac, which carries 138b P4b (pull request #1137, rows 49 and 52) and P8 (#1164, row 40). Row 53 uses names from pull request #1165 (138b P9), which is not merged yet. Part U is run in your own Terminal, not in the app. If a name on screen differs from the one here, note it.
 
 ## 0. Setup
 
-1. Update:
+1. Update to 0.7.3:
    ```sh
    delphi update
    ```
-   On macOS this also updates `~/Applications/Delphi.app`.
+   On macOS this also updates `~/Applications/Delphi.app`. Part U2 watches the second `delphi update` after this one, so if you are coming from 0.7.2, read Part U before you run it again.
 2. Write down the versions:
    - `delphi --version`: ____________
    - The app: menu bar **Delphi > About Delphi**. If there is no About item, use Finder: select `Delphi.app`, then **File > Get Info**. App version: ____________
@@ -445,13 +445,13 @@ outcome: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; private: y
 
 ---
 
-## Part C: rows that wait on slices not yet shipped
+## Part C: rows built by 138b P4b, P8 and P9
 
-Run each of these once the release carries its slice. The ledger owner's bar for these rows is this live check (138b H6), not the merge. Each result goes in the row's live-check cell or its note, as free text. A pass here does not close the row by itself; the session that owns the ledger closes it.
+P4b and P8 are merged; P9 is not yet. Run each of these once the release carries its slice. The ledger owner's bar for these rows is this live check (138b H6), not the merge. Each result goes in the row's live-check cell or its note, as free text. A pass here does not close the row by itself; the session that owns the ledger closes it.
 
-### C1. Row 52: save a reply, and a file dropped from Finder (after 138b P4b ships)
+### C1. Row 52: save a reply, and a file dropped from Finder (138b P4b)
 
-P4b is pull request #1137, open at the time of writing. Use the **scratch** home for the drops if you prefer not to add test pages to your knowledge base.
+P4b is pull request #1137, merged. Use the **scratch** home for the drops if you prefer not to add test pages to your knowledge base.
 
 **Steps:**
 1. **A reply.** In **Chat**, open a finished reply whole and press **Save to the knowledge base**.
@@ -477,7 +477,7 @@ Notes: ____________
 
 **Say:** ____________
 
-### C2. Row 49: cite a document into the composer (after 138b P4b ships)
+### C2. Row 49: cite a document into the composer (138b P4b)
 
 **Steps:**
 1. Open **Research**, search, and open a knowledge-base document. Press **Cite in prompt**.
@@ -499,17 +499,36 @@ Notes: ____________
 
 **Say:** ____________
 
-### C3. Row 40: Settings shows each role's settings (once 138b P8 is built)
+### C3. Row 40: Settings shows each role's settings (138b P8)
 
-P8 adds `app.settings_get`, a read, and a role table under **Settings > Routing & Quotas**. The names below come from 138b §18.2, not from built code.
+P8 is pull request #1164, merged. It adds `app.settings_get`, a read under `read` that needs no seat, and two sections under **Settings > Routing & Quotas**: **Role tiers ([roles] · /settings)** and **Pace, tokens and proposals**. The names below come from `app/src/settings.ts` and `Settings.tsx` on `main`.
+
+**Proves:** Settings shows the values `/settings` prints, read-only, with each row naming the terminal command that changes it; the rows hold their place while loading, and a refresh keeps the last values.
 
 **Steps:**
-1. Open **Settings > Routing & Quotas** and read the role table. Then open **Workspace & Theme**.
-2. In a terminal, `delphi chat`, then `/settings` and `/pace`. Compare.
+1. Open **Settings > Routing & Quotas**. Find **Role tiers ([roles] · /settings)**. Read its table: the columns **Role**, **Shipped tier**, **Override** and **In force**, and the line beside the heading.
+2. Read the card **Pace, tokens and proposals** under it: **Pace**, **Tokens used this mission**, **Council token ceiling** and **Setting proposals**.
+3. In a terminal, run `delphi chat`, then `/settings` and `/pace`. Compare with steps 1 and 2.
+4. Look for any control in the two sections that changes a value.
+5. Open **Workspace & Theme** and read the **Reduce motion** row.
+6. Go back to **Routing & Quotas** and run `delphi daemon restart` in a terminal. Watch the two sections while the app reconnects.
+7. Leave Settings for another view and open **Settings > Routing & Quotas** again. Watch the table as it opens.
 
-**Expected:** each role's tier and override, the pace and the token budget, the same values `/settings` prints. Waiting proposals appear as a count only. Reduce motion shows under Workspace & Theme. Nothing in Settings changes a value; each row names the terminal command that does (`/settings`, `/pace`, `/budget`). No money amounts in the new fields.
+**Expected:**
+- Step 1: one row for each of the 13 roles, always in the same order (orchestrator, builder, architect, investigator, scout, strategist, red-team, writer, messenger, validator, administrator, assistant, advocate). **Override** says `none` where no override is set. The line beside the heading reads "set at a terminal: `/settings set role_tier.<role> <tier>`, `/settings reset <role>`".
+- Step 2: each row names the terminal command that changes it:
+  - **Pace:** "set at a terminal: `delphi chat, /pace`".
+  - **Tokens used this mission:** a token count and "(N model calls)", then "a count, not a setting; the mission's ceiling: `delphi chat, /budget`".
+  - **Council token ceiling:** a token count, or `off`, then "set at a terminal: `config.toml [budget] council_budget_tokens, read when the daemon starts`".
+  - **Setting proposals:** "none waiting", or "N waiting for your yes · answered at a terminal", then "set at a terminal: `delphi chat, /settings accept <n> or /settings dismiss <n>; ◆ through /ratify`". Only the count shows, never a proposal's text.
+- Step 3: the tiers, overrides and pace match what `/settings` and `/pace` print. All amounts are tokens. No money amount appears anywhere in the two sections.
+- Step 4: there is none. Nothing in the two sections changes a value.
+- Step 5: "Reduce motion: on" or "off", with "set at a terminal: `delphi chat, /reduce-motion`".
+- Step 6: the last values stay on screen while the app reconnects. They never blank out, and no row moves.
+- Step 7: if you catch it loading, every cell shows `…` with all 13 rows already in place, and the table does not jump when the values arrive.
+- If the values cannot be read here (no paired key, a key without `read`, or a daemon without `app.settings_get`), every cell shows `—` and the line under the heading says why, for example "This daemon must be updated to show these settings here: `delphi update`, then restart it. Until then, /settings in `delphi chat` shows them."
 
-**Failure looks like:** values that differ from `/settings`; a proposal's text shown; any control that changes a setting.
+**Failure looks like:** values that differ from `/settings`; a proposal's text shown; any control that changes a setting; a money amount; rows that blank out or move during the restart or while loading; a missing role or one out of order.
 
 Live-check result (free text, for the row's live-check cell or note): `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; <what was run>`
 Result: pass / fail  Date: ______  delphi: ______  app: ______
@@ -517,22 +536,41 @@ Notes: ____________
 
 **Say:** ____________
 
-### C4. Row 53: Research this, and cancel (once 138b P9 is built)
+### C4. Row 53: Research this, and cancel (138b P9)
 
-P9 adds **Research this**, a list of running research and **Cancel**, all on the Research front page. The names below come from 138b §18.2, not from built code.
+Names checked against PR #1165 at 7013e16a; recheck if it changes before merge.
+
+P9 adds **Research this** beside the search on the Research front page, a **Running research** card with a **Cancel** on its row, and seat fences on research questions: a new question, a follow-up and an expansion of a topic page each start a run, so each needs the driver seat. A Cancel does not need the seat. Run this once the release carries P9.
+
+**Before you start:** the app's key needs `request` as well as the grants in Section 0. Check `delphi app list`; if it is missing, run `delphi app grant <name> request`.
+
+**Proves:** a new question starts one run from the app, only with the seat; the running list shows the run without its question; Cancel stops the run you pressed it on and no other, without the seat.
 
 **Steps:**
-1. Open **Research**. Type a new question and press **Research this**.
-2. Release the seat (**Release the seat** in the composer) and try again.
-3. With the run going, find it in the running list on the Research front page and press **Cancel**.
-4. Open an existing topic page and expand it (the expansion that works today).
+1. In **Chat > Work view**, if you hold the seat, press **Release the seat**. Open **Research**. Type a new question in the front page's search. Look at **Research this** and at the status line of **Running research**.
+2. Go back to the Work view and press **Drive here**. Return to **Research**, type the question again if it was cleared, and press **Research this**.
+3. Read the row under **Running research**.
+4. Press **Research this** again while the run is going.
+5. Write down the run's id from the row (it starts `r-c`). Go to the Work view and press **Release the seat**. Return to **Research** and press **Cancel** on the row.
+6. **Cancel across a refresh (the P0 from review).** Start a new run (steps 2 and 3) and write down its id. The list is read again about every 5 seconds. Press the mouse button down on **Cancel**, hold it for about 10 seconds, then let go.
+7. Open an existing topic page and expand it, first without the seat, then with it (**Drive here** in the Work view).
 
-**Expected:** step 1 starts one run. Step 2 is refused for want of the seat. The running list shows the run's id, age and state, not your question's text. Cancel stops that run only, without a confirmation. Step 4 still works.
+**Expected:**
+- Step 1: **Research this** is disabled, and its hover and the status line say "A new question starts a research run, so it needs the driver seat: press Drive here in the Work view, then come back." Nothing is sent.
+- Step 2: the button reads "Asking…", then the status line says "Asked: the run appears under Running research." One run starts.
+- Step 3: the row shows a fixed label ("Research in a project" or "Research in the workspace"), the state, its age ("started N s ago") and the run's id. Your question's text does not appear in the list. The heading line reads "a new question needs the driver seat; a Cancel does not".
+- Step 4: "Refused: a research run is already going. Cancel it, or wait for it to end." No second run starts.
+- Step 5: Cancel works without the seat, and asks no confirmation. The button reads "Cancelling…", then "Cancelled." The run with the id you wrote down stops. After the next read the row says "No research is running."
+- Step 6: the run with the id you wrote down is cancelled ("Cancelled."). If the row showed a different run by the time you let go, the press is dropped and nothing is cancelled; that is correct. If the run had left the list, the app says "That run is no longer listed; nothing was cancelled."
+- Step 7: without the seat the expansion is refused for want of the seat (write down the words). With the seat it works as before.
+- On a daemon without P9, a notice takes the button's place: "This daemon must be updated to research from the app: `delphi update`, then restart it. Until then, use /research in `delphi chat`."
 
-**Failure looks like:** a run starts without the seat; Cancel stops another run; the topic text appears in the running list.
+**Failure looks like:** a run starts without the seat; a second run starts while one is going; the question's text appears in the running list; Cancel asks for the seat or a confirmation; Cancel stops a run other than the one whose id you wrote down; an expansion runs without the seat.
 
 Live-check result (free text, for the row's live-check cell or note): `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; <what was run>`
 Result: pass / fail  Date: ______  delphi: ______  app: ______
+Run id cancelled at step 5: ______  at step 6: ______
+Step 7 refusal words: ____________
 Notes: ____________
 
 **Say:** ____________
@@ -649,6 +687,92 @@ Notes: ____________
 
 **Say:** ____________
 
+---
+
+## Part U: the plugin and file-host refresh (spec 074 U3b–U3d)
+
+These steps are the terminal proof of spec 074's U3b, U3c and U3d (`tracker/074/U3b.md`, `U3c.md`, `U3d.md`). They are not ledger rows: the results go to the session that owns those slices.
+
+**Run every step in your own Terminal app**, typed by you. Not in an agent's shell or a Claude Code Bash tool, and not piped, unless a step says so: the questions and the refresh only happen at your own terminal, and a step checks that they do not happen elsewhere. Install 0.7.3 with `install.sh` or `delphi update` first (Section 0).
+
+### U1. U3b: `delphi connect <host> --update` (Codex shown)
+
+**Proves:** a stale host plugin is upgraded only after you type the exact phrase, and only Delphi's marketplace is touched. Codex is shown; Claude Code (`claude-code`) and Copilot (`copilot`) take the same shape.
+
+**Steps:**
+1. Run `delphi mcp --check codex`.
+2. Run `delphi connect codex --update`. Read the plan. At the prompt, type a wrong phrase first.
+3. Run `delphi connect codex --update` again, and this time type the exact phrase the plan asks for.
+4. Run `delphi mcp --check codex` again.
+
+**Expected:**
+- Step 1 shows the Delphi plugin stale.
+- Step 2: the plan shows `codex plugin marketplace upgrade delphi`, a `CODEX_HOME` line, and "Codex's other marketplaces are not upgraded". The wrong phrase gets "not confirmed; nothing was run".
+- Step 3 runs the upgrade.
+- Step 4 shows the plugin current. Any other Codex marketplace is unchanged.
+
+**Failure looks like:** the upgrade runs on a wrong phrase; another Codex marketplace is upgraded; `--check` still shows stale after the upgrade.
+
+Result: pass / fail  Date: ______  delphi: ______  Host tried: codex / claude-code / copilot
+Notes: ____________
+
+**Say:** ____________
+
+### U2. U3d: the y/N question in `delphi update`
+
+**Proves:** `delphi update` offers to update a stale host plugin with a y/N question, only at your own terminal, and a plain Enter runs nothing.
+
+**Important:** the question appears only on the **second** `delphi update` after you install from 0.7.2. The first update asks nothing, because the old 0.7.2 program does not pass the flag. Run `delphi update` again: it says you are already on the newest release, and this time the new program asks.
+
+**Steps:**
+1. Have a stale Claude Code, Copilot or Codex plugin (for example, do this before U1, or on a host U1 did not upgrade).
+2. Run `delphi update` a second time after installing 0.7.3. Read past the host lines.
+3. At the question, press Enter.
+4. Run `delphi update` again and answer `y`.
+5. Run each of these, and check that none of them asks: `delphi update --check`, `delphi update --no-hosts`, `delphi update | cat`. If you can, also have an agent run `delphi update` from its Bash tool.
+
+**Expected:**
+- Step 2: after the host lines, `update the Delphi plugin in <host> now? [y/N]`.
+- Step 3: nothing runs; it goes on to the next host.
+- Step 4: connect's plan and its typed phrase appear, as in U1.
+- Step 5: no question in any of them.
+
+**Failure looks like:** a question on the first update from 0.7.2 (write it down: it is not a fail of U3d, but it is unexpected); no question on the second; Enter runs something; a question under `--check`, `--no-hosts`, a pipe or an agent's shell.
+
+Result: pass / fail  Date: ______  delphi: ______  Updated from: ______
+First update asked: yes / no
+Notes: ____________
+
+**Say:** ____________
+
+### U3. U3c: file-host refresh (Gemini CLI or Antigravity)
+
+**Proves:** Delphi keeps its record of a file host's install in its own home, refreshes its own files on update, leaves files you changed alone, and rewrites nothing unless the update runs at your own terminal. Gemini CLI is shown; Antigravity connected by `delphi connect` takes the same shape.
+
+Steps 1 and 2 run on 0.7.3. Steps 3 to 5 need the release after it, because there must be newer files to refresh.
+
+**Steps:**
+1. With a Gemini install made before 0.7.3, run `delphi update`.
+2. Run `delphi connect gemini`. Check whether `~/.delphi/operator/gemini-installed.json` exists, and whether `installed.json` is still in the host folder (`~/.gemini/extensions/delphi/`).
+3. On the next release, run `delphi update` at your terminal. Then read the end of `~/.delphi/operator/connect-audit.jsonl`.
+4. Before the update after that one (or on a second machine or home), edit `~/.gemini/extensions/delphi/DELPHI.md`, then run `delphi update`.
+5. Run `delphi update --check`, then `delphi update | cat`.
+
+**Expected:**
+- Step 1: "no record of this install in Delphi's home … `delphi connect gemini` writes one".
+- Step 2: the record is `~/.delphi/operator/gemini-installed.json`, and the in-folder `installed.json` is gone.
+- Step 3: "gemini: refreshed N of Delphi's files to release X". The audit file gains `update.refresh.start` and `update.refresh` lines.
+- Step 4: the edited file is "left as they are (changed since Delphi wrote them)".
+- Step 5: `--check` only lists "would refresh" and changes nothing. The piped run says "not rewritten, because this update is not running at your own terminal".
+
+**Failure looks like:** the record stays in the host folder after `connect`; an edited file is overwritten; anything is rewritten under `--check` or a pipe; no audit lines after a refresh.
+
+Result: pass / fail  Date: ______  delphi: ______  Host: gemini / antigravity
+Steps 3 to 5 run on release: ______
+Notes: ____________
+
+**Say:** ____________
+
 ## Part D: the day trial
 
 **What it is:** one normal working day driven from the app and `delphi chat` only, with no `delphi-ui` and no `delphi --full-screen` or `--inline`. It is a hard gate for R1 (§12.3 item 6).
@@ -684,6 +808,6 @@ day-trial: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; rows add
 ## After you finish
 
 1. Send this filled script to the orchestrator session that owns the 146 ledger.
-2. That session copies each result into [the ledger](146-parity-ledger.md): the live-check cells, the rehearsal lines and the `day-trial:` line.
+2. That session copies each result into [the ledger](146-parity-ledger.md): the live-check cells, the rehearsal lines and the `day-trial:` line. Part U's results are not ledger rows: they go to the spec 074 U3b, U3c and U3d tracker entries.
 3. Into `operator-said:` it copies only your words from the **Say:** lines, verbatim. Where a **Say:** line is empty, the row stays open.
 4. Anything that failed stays open with your notes, and is run again on the next release.
