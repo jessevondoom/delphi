@@ -121,12 +121,54 @@
       "line": 212,
       "number": "11",
       "title": "Amendment (2026-11-15): the source is the installer's to name"
+    },
+    {
+      "level": 2,
+      "line": 235,
+      "number": "12",
+      "title": "Amendment (proposed 2026-12-12, not approved): every connected host in the update moment"
+    },
+    {
+      "level": 3,
+      "line": 243,
+      "number": "12.1",
+      "title": "U3a: the stale check covers every connected host (read-only)"
+    },
+    {
+      "level": 3,
+      "line": 253,
+      "number": "12.2",
+      "title": "U3b: `delphi connect codex --update`"
+    },
+    {
+      "level": 3,
+      "line": 263,
+      "number": "12.3",
+      "title": "U3c: `delphi update` refreshes the files Delphi owns in file hosts"
+    },
+    {
+      "level": 3,
+      "line": 272,
+      "number": "12.4",
+      "title": "U3d: one question at a terminal for the marketplace hosts"
+    },
+    {
+      "level": 3,
+      "line": 276,
+      "number": "12.5",
+      "title": "Slices and tests"
+    },
+    {
+      "level": 3,
+      "line": 280,
+      "number": "12.6",
+      "title": "Recorded proof (2026-12-12)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/074-stable-launch-path-and-delphi-connect.md",
-    "sha256": "51146fc7c2c11da41fd56a5cf7a5e1103ddbebdea38b4e867f9022d4bb4a5846"
+    "sha256": "a3667aacdf47310542313758716423b6ede0e15bb2e0f35d760a8f3a6d23e514"
   },
   "source_status_at_hash": {
     "line": {
@@ -139,7 +181,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-04 (\"approve 074\"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, \"do all 4. make any needed spec adjustments.\"): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, \"plesse do make it configurable. on the install side too not the repo side. we want to support forks.\"): approves F1, unreviewed."
     },
-    "sha256": "51146fc7c2c11da41fd56a5cf7a5e1103ddbebdea38b4e867f9022d4bb4a5846",
+    "sha256": "a3667aacdf47310542313758716423b6ede0e15bb2e0f35d760a8f3a6d23e514",
     "word": "approved"
   },
   "spec": {
