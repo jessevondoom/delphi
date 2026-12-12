@@ -334,7 +334,8 @@ pub fn write_owned_manifest(plan: &Plan, manifest_path: Option<&Path>) -> Result
     let legacy = owned.join(MANIFEST);
     let mpath = manifest_path.map(Path::to_path_buf).unwrap_or_else(|| legacy.clone());
     let source = manifest_source(&mpath, &legacy);
-    let mut manifest = read_manifest_at(source);
+    // A record in Delphi's home is read through its pinned folder; one that fails those checks vouches for nothing (red-team read 4).
+    let mut manifest = if source == mpath && mpath != legacy { pinned_record(&mpath).map(|r| r.2).unwrap_or_default() } else { read_manifest_at(source) };
     if source == legacy && mpath != legacy {
         // An old manifest from the host root vouches only for this release's planned files, never for anything carried along.
         manifest.retain(|k, _| plan.files.iter().any(|f| f.path.to_string_lossy() == *k));
@@ -458,17 +459,22 @@ mod pinned {
                 // No extended ACL (ENOENT), or one that cannot be read: only the former is safe.
                 return std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOENT);
             }
-            let mut grants = false;
+            let grants;
             let mut entry: *mut c_void = std::ptr::null_mut();
             let mut id = 0; // ACL_FIRST_ENTRY, then ACL_NEXT_ENTRY (-1)
-            while acl_get_entry(acl, id, &mut entry) == 0 {
+            loop {
+                if acl_get_entry(acl, id, &mut entry) != 0 {
+                    // The end of the list is EINVAL; anything else is an ACL that cannot be read, which vouches for nothing.
+                    grants = std::io::Error::last_os_error().raw_os_error() != Some(libc::EINVAL);
+                    break;
+                }
                 id = -1;
                 let (mut tag, mut set) = (0, std::ptr::null_mut());
                 if acl_get_tag_type(entry, &mut tag) != 0 || acl_get_permset(entry, &mut set) != 0 {
                     grants = true;
                     break;
                 }
-                if tag == ACL_EXTENDED_ALLOW && WRITES.iter().any(|&p| acl_get_perm_np(set, p) == 1) {
+                if tag == ACL_EXTENDED_ALLOW && WRITES.iter().any(|&p| acl_get_perm_np(set, p) != 0) {
                     grants = true;
                     break;
                 }
@@ -888,11 +894,14 @@ mod tests {
         #[cfg(target_os = "macos")]
         {
             let acl = |op: &str, rule: &str| std::process::Command::new("/bin/chmod").args([op, rule]).arg(&record).status().is_ok_and(|s| s.success());
-            if acl("+a", "everyone allow write") {
-                let acled = refresh_owned(&v3, &record, stable, true, None);
-                assert!(acled.held.as_deref().is_some_and(|h| h.contains("writable by others")) && acled.rewritten.is_empty(), "{acled:?}");
-                assert!(acl("-a", "everyone allow write"));
-            }
+            // A harmless deny entry first, so the check walks past it to the grant.
+            assert!(acl("+a", "everyone deny delete"), "chmod +a failed: the ACL check would go untested");
+            let benign = refresh_owned(&v3, &record, stable, false, None);
+            assert!(benign.held.is_none(), "a deny entry alone is fine: {benign:?}");
+            assert!(acl("+a#", "1 everyone allow write") || acl("+a", "everyone allow write"));
+            let acled = refresh_owned(&v3, &record, stable, true, None);
+            assert!(acled.held.as_deref().is_some_and(|h| h.contains("writable by others")) && acled.rewritten.is_empty(), "{acled:?}");
+            assert!(std::process::Command::new("/bin/chmod").arg("-N").arg(&record).status().is_ok_and(|s| s.success()));
         }
         // A server declaration whose command cannot be read holds the whole host (fails closed).
         let mut map = read_manifest_at(&record);
