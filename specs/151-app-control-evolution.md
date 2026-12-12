@@ -440,3 +440,68 @@ Two reads of the first draft (#1131, 2026-12-11) both returned `changes`. One wa
 | S10b was too wide | strategist | Adopted: split into S10b and S10c, with the §11.5 rows named |
 
 A second cross-family read of the revised text (gemini-4-argon, strategist seat asked red-team questions) returned `accept`.
+
+## 12. Amendment 151-A4: errata from the build of 151-A3 (2026-12-12)
+
+**Status: draft.** It awaits the operator's approval and, under spec 153, a cross-family `red-team` read unless the operator waives it. Written by the orchestrator's host session from the builders' reports and the `red-team` reviews of #1133, #1135 and #1142, all merged on 2026-12-12. It corrects text to match what was built and reviewed. It adds no slice, method, grant, read or gate, and changes no behaviour.
+
+### 12.1 `@` autocomplete (amends §11.1 item 3; S8, #1133)
+
+- **The query** is the text between the leading `@` and the caret, not the whole first word.
+- **Picking** removes the `@` through the caret, plus one following space when the caret is at the word's end. With the caret mid-word, the text after it stays (red-team P2-1: a pick must never delete text the operator typed after the caret). In the normal case, typing at the end, this is the same as "removes the leading `@word`".
+- **The list stays closed** while the caret is past the leading word, while an input method is composing (`isComposing` or key code 229), and while the seat is held or lost.
+- **Accessibility.** The text box keeps its own role. `aria-autocomplete`, `aria-controls` and `aria-activedescendant` are set only while the list is open, and a polite status line gives the match count.
+- Display names come from the `info` the window already reads; the composer makes no read of its own.
+
+### 12.2 Handoffs (amends §11.2)
+
+§11.2's "Handoffs got breadcrumbs only" is superseded by §11.5 row 14 as built in S10c (#1142). Handoffs is a split view: the list on the left with the opened row marked, and the handoff beside it. The split replaces the breadcrumbs. A list row only opens a handoff; `Resume` stays in the opened handoff, armed as before. A stale handoff says "Choose it in the list again."
+
+### 12.3 What is not served (amends §9.3)
+
+§9.3's rule "a control with no daemon method is drawn disabled with `Not live yet`" now lists, of its original items, only:
+- `+ Expand this section` routing
+- Bookmark
+- scratchpad sync
+- `Run delphi doctor`
+- `Propose Ratified Changes`
+- `Resume in Chat`
+
+Each is drawn so only where no method exists. Teach Lesson is built (§11.4). `Approve Direction` is removed (§11.1 item 1). The routing and theme controls are removed, and their values are shown read-only (§11.3 item 2).
+
+§9.3's not-wired list replaces "per-role skill, lesson and authorization counts, and tier" with the following, as §11.5 rows 9-10 and S10a found:
+- **Served now:**
+  - each role's manifest default tier, turn budget, write scope, deterministic tools and authorized skills (from `AGENT.md` through `kb.get /v1/doc`);
+  - its lessons and open notes (`memory.role`);
+  - the per-role counts of lesson files and open notes (`memory.roles`).
+- **Not served:**
+  - the configured tier;
+  - a skill's hardening;
+  - a role's skills not allowed, and the skills loaded by default;
+  - local customizations.
+
+### 12.4 Settings (amends §11.3 items 2-3)
+
+- **Reduce motion** shows the window's real state: still when `DELPHI_REDUCE_MOTION`, `NO_COLOR`, the workspace's `/reduce-motion` or the system setting says so. It is not the bridge's environment flag alone, which could read "off" while the window was still (red-team P2-a on #1135). The row names those sources, and reads "not read" when the window has no state to pass.
+- **Token use** (OD-7) reaches the window through one read-only window command, `usage`. It sends `usage.get`, which the app key already holds (`Method::NARRATOR`, the `read` grant in `app_grants.toml`), so it is not a new daemon method, read or grant. §11.3 item 3's "already serves" meant served to the app key; the window had no command for it until S7-fix.
+
+### 12.5 Teach Lesson (amends §11.4; S9, #1135)
+
+- **The seat.** `Send` never claims the driver seat. Without the seat, `Send` is disabled and the box points to `Drive here` in Chat's composer. "With the composer's seat flow" in §11.4 means the composer's refusals, not its claim.
+- **Roles in the header.** Only role IDs the daemon names can appear: those in `info.roles` except `operator`, plus `interactive_agents`. A role known only from a manifest path gets no checkbox, and the box says why. The same filter applies to the page's own role and to the siblings (red-team P2-c).
+- **Length.** The text box's limit is the prompt limit minus the header and delimiter for the ticked roles. A lesson pushed over by ticking more roles keeps `Send` disabled with "Over the length limit by N characters: shorten the lesson or tick fewer roles."
+
+### 12.6 Agent page and Councils (amends §11.5 rows 2 and 10; S10a and S10c, #1142)
+
+- **Lessons.** A lessons file is tagged "Ratified · <scope>" only when `memory.role` labels its source "<scope> ratified". The plain `workspace` source is the workspace's working copy (`local/memory/agents/<role>/lessons.md`), not a ratified copy, so it is tagged "Workspace lessons file · not ratified" (red-team P1 on #1142).
+- **Layout.** The manifest facts, lessons and authorized skills sit above the manifest's full text, so a long `AGENT.md` does not push them out of view.
+- **Front matter.** It closes only at a line of exactly `---` (trailing spaces allowed). A value that is only `>`, `|`, `>-` or `|-` is unreadable and not drawn.
+- **Councils.** A seat's `recommendation` is drawn with hidden characters escaped and cut at 80 characters with an ellipsis, in the stance line and in the seat's chip.
+
+### 12.7 Conformance
+
+S1-fix to S10c are `built`. Each still carries §10.3's `conformance: owed: real-daemon capture, operator comparison note`. AC-11 stays unmet until the operator's notes turn them to `met`.
+
+### 12.8 Reviews
+
+Pending: a cross-family `red-team` read (spec 153), unless the operator waives it.
