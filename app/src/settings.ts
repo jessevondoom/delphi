@@ -77,3 +77,14 @@ export function settingsCannot(kind: string | null, conn: Conn): string {
   if (daemonLacks(conn, 'settings.get', 'read')) return 'This daemon must be updated to show these settings here: `delphi update`, then restart it. Until then, /settings in `delphi chat` shows them.';
   return '';
 }
+
+/**
+ * A failed `app.settings_get`, in words. The daemon's text is data: only its shape picks the words. FORBIDDEN (-32001, the key may
+ * not read, or no longer may) and every other failure clear the values shown (red-team t_0016 (a)); only a malformed reply keeps them.
+ */
+export function readRefusedWords(e: unknown): string {
+  const raw = typeof e === 'string' ? e : e instanceof Error ? e.message : String(e);
+  if (/^the daemon refused \(-32001\)/.test(raw)) return "Refused: this app's key may not read these settings now (`delphi app grant <name> read` gives it). Nothing is shown.";
+  if (/paired key/.test(raw)) return 'Not read: this window has no paired key (run `delphi app` in a terminal once). Nothing is shown.';
+  return `Not read: ${raw.slice(0, 200)}. Nothing is shown until the daemon answers.`;
+}

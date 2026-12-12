@@ -86,6 +86,13 @@ span.skill-pill { cursor: default; }
 .cap-check.no { color: var(--dim); border: 1px solid var(--line); opacity: .55; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 0; border-top: 1px solid var(--line); }
 .setting-row:first-child { border-top: none; }
+/* Spec 138b P8 (AC-18, red-team t_0016 (b)): Settings' role tiers move no row between `…`, `—`, values and the notice. The status
+   line is one line, always reserved; the table's cells never wrap; each value row is one line. Long text ends in an ellipsis. */
+.settings-note { height: 1.5em; line-height: 1.5em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.settings-tiers { table-layout: fixed; }
+.settings-tiers th, .settings-tiers td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.settings-values .setting-row { flex-wrap: nowrap; }
+.settings-values .setting-row > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 @media (max-width: 980px) { .team-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .skill-grid { grid-template-columns: minmax(0, 1fr); } }
 /* An agent, always: chip, name in bold in its colour, role in regular grey. */
 .agent-id { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; line-height: 1.2; }

@@ -3,7 +3,7 @@ import { Narrow, PageHead } from '../components/Page.tsx';
 import { NotLive, NotWired } from '../components/NotLive.tsx';
 import type { Bridge } from '../bridge.ts';
 import type { Prefs } from '../prefs.ts';
-import { CANONICAL_ROLES, councilShown, settingsCannot, settingsOf, tokensShown, waitingWords, type SettingsRead } from '../settings.ts';
+import { CANONICAL_ROLES, councilShown, readRefusedWords, settingsCannot, settingsOf, tokensShown, waitingWords, type SettingsRead } from '../settings.ts';
 import { daemonFacts, usageFacts } from '../team.ts';
 import type { Conn, Info } from '../types.ts';
 import { escapeHidden } from '../inert.ts';
@@ -69,18 +69,22 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
   // Spec 138b §18.2 P8: what `/settings` shows, from `app.settings_get`. A refresh keeps the rows drawn until the new reply is in.
   const [read, setRead] = useState<SettingsRead | null>(null);
   const [readSaid, setReadSaid] = useState('');
-  const cannot = settingsCannot(bridge ? bridge.kind : null, conn);
+  // A refusal of the read itself (the key may not read, or the bridge would not ask): nothing it showed before still stands.
+  const [refused, setRefused] = useState('');
+  const blocked = settingsCannot(bridge ? bridge.kind : null, conn);
+  const cannot = blocked || refused;
   useEffect(() => {
-    if (!bridge || cannot) return;
+    if (!bridge || blocked) return;
     let gone = false;
-    // The values drawn stay until a good reply replaces them; a reply not of the daemon's shape is said, and changes nothing drawn.
+    // A reply not of the daemon's shape is said, and the last good values stay. A refusal (FORBIDDEN, or any failure of the read)
+    // clears them: the view shows the unavailable state, with the reason, until a later read is answered (red-team t_0016 (a)).
     bridge.settings().then(
-      (r) => { if (gone) return; const v = settingsOf(r); if (v) { setRead(v); setReadSaid(''); } else setReadSaid('The daemon sent settings this app does not read: the values shown are the last it read.'); },
-      (e: unknown) => { if (!gone) setReadSaid(e instanceof Error ? e.message : String(e)); },
+      (r) => { if (gone) return; const v = settingsOf(r); if (v) { setRead(v); setReadSaid(''); setRefused(''); } else setReadSaid('The daemon sent settings this app does not read: the values shown are the last it read.'); },
+      (e: unknown) => { if (!gone) { setRead(null); setReadSaid(''); setRefused(readRefusedWords(e)); } },
     );
     return () => { gone = true; };
     // A refresh is a new attachment (`conn.epoch`, as the restart banner reads it), not a new bridge object.
-  }, [bridge, cannot, conn.connected, conn.epoch]);
+  }, [bridge, blocked, conn.connected, conn.epoch]);
   useEffect(() => {
     if (!bridge || !conn.connected) return;
     let gone = false;
@@ -274,8 +278,8 @@ export function RoleSettings({ read, said, unavailable }: { read: SettingsRead |
           <h2 className="caps">Role tiers ([roles] · /settings)</h2>
           <span className="rel-time">set at a terminal: <span className="mono">/settings set role_tier.&lt;role&gt; &lt;tier&gt;</span>, <span className="mono">/settings reset &lt;role&gt;</span></span>
         </div>
-        <div className="rel-time settings-note" role="status">{said ? escapeHidden(said) : '\u00a0'}</div>
-        <table className="cap-table" aria-busy={read || unavailable ? 'false' : 'true'}>
+        <div className="rel-time settings-note" role="status" title={said ? escapeHidden(said) : undefined}>{said ? escapeHidden(said) : '\u00a0'}</div>
+        <table className="cap-table settings-tiers" aria-busy={read || unavailable ? 'false' : 'true'}>
           <thead><tr><th>Role</th><th>Shipped tier</th><th>Override</th><th>In force</th></tr></thead>
           <tbody>
             {CANONICAL_ROLES.map((role) => {
@@ -294,7 +298,7 @@ export function RoleSettings({ read, said, unavailable }: { read: SettingsRead |
       </section>
       <section className="stack" aria-label="Pace, tokens and proposals">
         <h2 className="caps">Pace, tokens and proposals</h2>
-        <div className="card">
+        <div className="card settings-values">
           <div className="setting-row"><span>Pace: <strong>{cell(read?.pace)}</strong></span><SetAt how="delphi chat, /pace" /></div>
           <div className="setting-row"><span>Tokens used this mission: <strong>{cell(read ? tokensShown(read.tokens.used) : undefined)}</strong> <span className="rel-time">({cell(read ? String(read.tokens.calls) : undefined)} model calls)</span></span><span className="rel-time push">a count, not a setting; the mission's ceiling: <span className="mono">delphi chat, /budget</span></span></div>
           <div className="setting-row"><span>Council token ceiling: <strong>{cell(read ? councilShown(read.tokens.councilCap) : undefined)}</strong></span><SetAt how="config.toml [budget] council_budget_tokens, read when the daemon starts" /></div>

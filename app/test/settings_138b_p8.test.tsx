@@ -144,6 +144,46 @@ test('spec 138b P8 row 40: a malformed reply keeps the last good values and says
   assert.equal(settingsOf(reply({ roles: [good.roles[0], good.roles[0]] })), null, 'a role twice');
 });
 
+test('spec 138b P8 row 40: a refusal after a good read clears the values and shows the unavailable state', async () => {
+  let n = 0;
+  const bridge = bridgeOf(async () => { n += 1; if (n === 2) throw new Error('the daemon refused (-32001): this key does not hold `read`'); return reply(); });
+  const m = await mount(<Settings bridge={bridge} info={info} conn={paired} prefs={DEFAULTS} update={() => {}} tab="routing" />);
+  try {
+    const shape = layout(m.host);
+    assert.ok(html(m.host).includes('Pace: <strong>frugal</strong>'));
+    // Hello unchanged (still lists `read`): only the attachment is new.
+    await m.render(<Settings bridge={bridge} info={info} conn={{ ...paired, epoch: 2 }} prefs={DEFAULTS} update={() => {}} tab="routing" />);
+    const page = html(m.host);
+    assert.ok(!page.includes('frugal') && !page.includes('frontier') && !page.includes('400k'), 'no value of the earlier read remains');
+    assert.ok(page.includes('Pace: <strong>—</strong>') && page.includes('may not read these settings now'), 'the unavailable state, with the reason');
+    assert.deepEqual(cells(m.host).slice(8, 12), ['architect', '—', '—', '—']);
+    assert.deepEqual(layout(m.host), shape, 'and nothing moves');
+    // Answered again at the next attachment.
+    await m.render(<Settings bridge={bridge} info={info} conn={{ ...paired, epoch: 3 }} prefs={DEFAULTS} update={() => {}} tab="routing" />);
+    assert.ok(html(m.host).includes('Pace: <strong>frugal</strong>'), 'a later good read shows again');
+  } finally { await m.unmount(); }
+});
+
+test('spec 138b P8 row 40: the stylesheet keeps the status line one reserved line and the cells unwrapped (AC-18)', () => {
+  const css = readFileSync(new URL('../src/theme.css', import.meta.url), 'utf8');
+  const rule = (sel: string) => new RegExp(`(^|\\n)${sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(css)?.[2] ?? '';
+  assert.match(rule('.settings-note'), /height: 1\.5em/);
+  assert.match(rule('.settings-note'), /white-space: nowrap/);
+  assert.match(rule('.settings-note'), /text-overflow: ellipsis/);
+  assert.match(rule('.settings-tiers th, .settings-tiers td'), /white-space: nowrap/);
+  assert.match(rule('.settings-tiers'), /table-layout: fixed/);
+  assert.match(rule('.settings-values .setting-row'), /flex-wrap: nowrap/);
+  assert.match(rule('.settings-values .setting-row > span'), /white-space: nowrap/);
+});
+
+test('spec 138b P8: the Settings markup carries the classes the stylesheet holds steady', async () => {
+  const m = await mount(<Settings bridge={bridgeOf(async () => reply())} info={info} conn={paired} prefs={DEFAULTS} update={() => {}} tab="routing" />);
+  try {
+    const has = (c: string) => all(m.host as never, (e) => e.className.split(' ').includes(c)).length;
+    assert.deepEqual([has('settings-note'), has('settings-tiers'), has('settings-values')], [1, 1, 1]);
+  } finally { await m.unmount(); }
+});
+
 test('spec 138b P8 row 40: every daemon string is drawn inert', async () => {
   const short = '<img src=x onerror=alert(1)>‮x';
   const hostile = reply({ roles: [{ role: 'builder', shipped: short, override: short, effective: short }, { role: 'scout', shipped: `‮${short.slice(0, 20)}`, override: null, effective: 'x' }], pace: short });
