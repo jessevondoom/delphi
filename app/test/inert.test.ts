@@ -119,13 +119,14 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
   // hands back the daemon's `{ok}` only, never drawn. `exportMission` (138b P4a) hands back the path the bridge wrote, which it built
-  // from the mission's checked id and the time, drawn inert; `pin` the daemon's `{pinned}`, never drawn.
+  // from the mission's checked id and the time, drawn inert; `pin` the daemon's `{pinned}`, never drawn. `kbSave` (138b P4b) the daemon's
+  // fixed outcome word, read by `savedLine` into this app's own sentence; nothing else of it is drawn.
   // `sourcesBlocked` (138b K3) is checked by `blockedOf`, which keeps only hosts of a host's shape; a view draws only the one a link matched.
   // `openAsk` (138b K3) hands back a token the bridge made, never drawn.
   // `workRead` (138b P3), like `decision`, is drawn by the Handoff and Missions views' own marks after `handoffOf`, `handoffRows` and
   // `missionsOf` check its shape (below); `workAct` hands back ids the views check before drawing.
   // `onMove` (138a-A1) calls back with nothing: only that the window moved.
-  const OTHER = ['kind', 'needs', 'subscribe', 'onMove', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere'];
+  const OTHER = ['kind', 'needs', 'subscribe', 'onMove', 'approvals', 'sourceCards', 'sourcesBlocked', 'answer', 'decision', 'decide', 'exportMission', 'pin', 'kbSave', 'workRead', 'workAct', 'nonce', 'guardRearm', 'marks', 'saveMarks', 'exportPage', 'print', 'reveal', 'open', 'openUrl', 'openAsk', 'attach', 'startWorkspace', 'stopElsewhere'];
   for (const k of Object.keys(b)) assert.ok([...READS, ...OTHER].includes(k), `the bridge gained ${k}: say what it hands the window and test it here`);
   for (const k of READS) assert.ok(k in b, k);
   // The app's own bridge, member by member: what the window is given inside the app.

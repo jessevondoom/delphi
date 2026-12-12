@@ -287,8 +287,24 @@ pub fn counts(ws: &Path) -> (usize, usize) {
     (pages, shown)
 }
 
+/// Who chose a page and where its text came from, when the operator chose it in the desktop app rather than handing a file over at a
+/// terminal (`specs/138b` §2.2 P4b, AC-23): the source's author (a role, or "a file dropped on the app"), the source's most-tainted level
+/// and the key that selected it. Selection is not authorship: the page's `author` is the source's, `selected_by` is the
+/// key's, and the page's own trust fields stay the import's (`external_untrusted`, not validated), whatever the source's level.
+pub struct Selected<'a> {
+    pub author: &'a str,
+    pub source_taint: delphi_core::provenance::Tier,
+    pub selected_by: &'a str,
+}
+
 /// Import one page. `resolve` maps a link target to a ratified, non-summary entry of the knowledge base, if there is one (§6.2).
 pub fn import(ws: &Path, input: &Input, resolve: &dyn Fn(&str) -> Option<String>) -> Result<Imported, String> {
+    import_with(ws, input, resolve, None)
+}
+
+/// [`import`], with the provenance of a page the operator selected in the app (`specs/138b` §2.2 P4b): its author is the source's and
+/// `selected_by` the key's, each a plain line; every trust field is the import's own.
+pub fn import_with(ws: &Path, input: &Input, resolve: &dyn Fn(&str) -> Option<String>, selected: Option<&Selected>) -> Result<Imported, String> {
     if input.text.len() > MAX_BYTES {
         return Err(format!("the file is {} bytes, over the {}-byte limit for one page", input.text.len(), MAX_BYTES));
     }
@@ -357,10 +373,24 @@ pub fn import(ws: &Path, input: &Input, resolve: &dyn Fn(&str) -> Option<String>
             warnings.push("the page had edits made after import; they are kept in the prior copy under .versions/".into());
         }
     }
+    // `specs/138b` P4b: a page the operator selected in the app names its source's author and level and the key that chose it, each a
+    // quoted plain line; never `author: operator`, and the trust fields below are the import's own whatever the source's level was.
+    let (author, chosen) = match selected {
+        None => ("operator-import".to_string(), String::new()),
+        Some(s) => {
+            let author = plain(s.author, AUTHOR_MAX);
+            let author = if author.is_empty() || author.eq_ignore_ascii_case("operator") { "an agent".to_string() } else { author };
+            let by: String = s.selected_by.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':')).take(AUTHOR_MAX).collect();
+            let level = s.source_taint.name();
+            (quoted(&author), format!("selected_by: {}\nsource_taint: {level}\n", quoted(&by)))
+        }
+    };
     let front = format!(
-        "---\nid: {id}\ntitle: {title}\nkind: summary\nauthor: operator-import\nsource_type: external_untrusted\ntaint: external_untrusted\norigin: operator_import\ninclusion: ratified\nvalidation: none\nconfidence: low\nindex_worthy: {iw}\nretrieved: {ret}\nimported: {now}\nvalid_until: {vu}\nchecked: {now}\noriginal_sha256: {sha}\nbody_sha256: {bsha}\nbibliography: {id}.bib.md\n---\n\n",
+        "---\nid: {id}\ntitle: {title}\nkind: summary\nauthor: {author}\n{chosen}source_type: external_untrusted\ntaint: external_untrusted\norigin: operator_import\ninclusion: ratified\nvalidation: none\nconfidence: low\nindex_worthy: {iw}\nretrieved: {ret}\nimported: {now}\nvalid_until: {vu}\nchecked: {now}\noriginal_sha256: {sha}\nbody_sha256: {bsha}\nbibliography: {id}.bib.md\n---\n\n",
         id = id,
         title = quoted(&title),
+        author = author,
+        chosen = chosen,
         iw = index_worthy,
         ret = retrieved,
         now = date_of(input.now_secs),

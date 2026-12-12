@@ -130,6 +130,10 @@ methods = [
     # hash of the banner drawn), or leave them paused (no seat). No timer method is the app's (the operator's decision of 2026-12-11).
     "app.recovery_resume",
     "app.recovery_pause",
+    # spec 138b section 2.2 P4b: save a finished reply (bound by the daemon's hash of what was drawn; refused when it quotes a prompt or
+    # carries private content) or a file dropped on the window (the bridge's path for its own drop token, never one the window names) to
+    # the knowledge base, through `delphi kb import`'s path: untrusted, not validated, the source's author kept. No seat.
+    "app.kb_save",
 ]
 
 # The operator's private records (spec 138b section 3, OD-4; slice P1): the project history (spec 102 section 5.1) and the mission

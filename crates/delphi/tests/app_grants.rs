@@ -64,8 +64,9 @@ const EXPECTED: [(&str, &[&str]); 8] = [
     ("answer", &["app.approval_resolve", "app.decision_resolve", "app.digest_answer"]),
     // `specs/138b` §2.2 P4a: a pin to the mission notebook under `control`; the daemon-built export under `private`. `specs/138b` §2.2
     // P3: resuming a host handoff, a new session, reopening a mission (each needs the seat); a host handoff's body and the session's context.
-    // `specs/138b` §2.2 P6: after a restart, resume the tasks (the seat) or leave them paused (no seat).
-    ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause"]),
+    // `specs/138b` §2.2 P6: after a restart, resume the tasks (the seat) or leave them paused (no seat). P4b: save a reply or a dropped
+    // file to the knowledge base (no seat).
+    ("control", &["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"]),
     // `specs/138b` §3 (OD-4), slice P1: the operator's private records, the history and the mission notebook; P2: a decision's body.
     ("private", &["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"]),
     // `specs/138b` §3 (OD-3), slice P2: the digest picks whose answer acts (an acquisition, consolidation, a provisional note, accept-all).

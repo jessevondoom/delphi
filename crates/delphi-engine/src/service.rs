@@ -32,6 +32,8 @@ pub mod fetch_request;
 pub mod app_decisions;
 #[path = "app_export.rs"]
 pub mod app_export;
+#[path = "app_save.rs"]
+pub mod app_save;
 #[path = "app_work.rs"]
 pub mod app_work;
 #[path = "app_restart.rs"]
@@ -16798,6 +16800,88 @@ mod tests {
         // A pin needs `control`.
         app_key_holds(&f, &["read", "private"]);
         assert_eq!(app_do(&svc, "app.notes_pin", json!({"mission_id": m, "from": {"task_id": first}, "content_blake3": h1})).await.unwrap_err().code, code::FORBIDDEN, "a pin needs `control`");
+    }
+
+    // ── `specs/138b` P4b: save a reply or a dropped file to the knowledge base from the app ─────────────────────────────────────────
+
+    /// A saved page's front matter, read back from the knowledge base's folder by the pointer the daemon answered with.
+    fn saved_front(f: &Fx, got: &Value) -> String {
+        let pointer = got["pointer"].as_str().unwrap_or_else(|| panic!("no pointer: {got}"));
+        let text = std::fs::read_to_string(f.engine.ws.dir.join("local").join(pointer)).unwrap();
+        text.split("\n---\n").next().unwrap().to_string()
+    }
+
+    /// `specs/138b` AC-9, AC-23 and B1/B7: a reply is saved bound by the daemon's hash of what was drawn (a changed one is refused), with
+    /// its role as author, its most-tainted level as `source_taint`, `selected_by` apart, and the import's own trust fields; a reply that
+    /// quotes one of the mission's prompts is refused, not saved. The record names the task, never the text; `control` is read at the call.
+    #[tokio::test]
+    async fn spec_138b_ac_9_save_a_reply_bound_and_never_one_that_quotes_a_prompt() {
+        let prompt = "OPERATOR-PROMPT please list what the harbour master wrote privately about the spring tides of 1923";
+        let f = setup(vec![Step::text("# Tides\n\nThe tide turns at six in the evening, by the harbour's own table."), Step::text(&format!("You asked: {} and here it is.", &prompt[16..])), Step::text("FETCHED: the harbour is closed on Sundays")], 5.0, |_| {});
+        let first = f.engine.run_task(&f.m, "orchestrator", "OPERATOR-PROMPT when does the tide turn").await.unwrap().task_id;
+        let quoting = f.engine.run_task(&f.m, "orchestrator", prompt).await.unwrap().task_id;
+        f.m.append(EventEnvelope::new(&f.m.id, "span.taint", json!({"ceiling": "L0", "cause": "web.fetch"}))).await.unwrap();
+        let tainted = f.engine.run_task(&f.m, "orchestrator", "OPERATOR-PROMPT is the harbour open").await.unwrap().task_id;
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "control"]);
+        let m = f.m.id.clone();
+        let save = |task: &str, h: &str| json!({"mission_id": m, "task_id": task, "content_blake3": h});
+        let h = drawn(&svc, &first).await;
+        let changed = app_do(&svc, "app.kb_save", save(&first, &"0".repeat(64))).await.unwrap_err();
+        assert!(changed.code == code::INVALID_PARAMS && changed.message.contains("not the one drawn"), "{}", changed.message);
+        for bad in [json!({"mission_id": m, "task_id": first}), json!({"task_id": first, "content_blake3": h}), json!({"mission_id": m, "task_id": "../t_1", "content_blake3": h}), json!({"mission_id": m, "task_id": first, "content_blake3": h, "drop_path": "/etc/passwd"}), json!({"mission_id": m, "task_id": first, "content_blake3": h, "text": "x"}), json!({})] {
+            assert!(app_do(&svc, "app.kb_save", bad.clone()).await.is_err(), "{bad}");
+        }
+        assert!(!f.engine.ws.dir.join(crate::kb_import::DIR).exists(), "nothing refused was written");
+        let quoted = app_do(&svc, "app.kb_save", save(&quoting, &drawn(&svc, &quoting).await)).await.unwrap_err();
+        assert_eq!((quoted.code, quoted.message.as_str()), (code::FORBIDDEN, super::app_save::QUOTES_PROMPT));
+        assert!(!f.engine.ws.dir.join(crate::kb_import::DIR).exists(), "a reply quoting a prompt is not saved");
+        let got = app_do(&svc, "app.kb_save", save(&first, &h)).await.unwrap();
+        assert_eq!((got["saved"].as_bool(), got["taint"].as_str(), got["validation"].as_str()), (Some(true), Some("external_untrusted"), Some("not validated")), "{got}");
+        let front = saved_front(&f, &got);
+        for line in ["author: \"orchestrator\"", &format!("selected_by: \"app:{APP_KEY}\""), "source_type: external_untrusted", "validation: none", "source_taint: "] {
+            assert!(front.contains(line), "{line}: {front}");
+        }
+        assert!(!front.to_lowercase().contains("author: operator") && !front.contains("operator-import"), "{front}");
+        // The reply that read untrusted content keeps that level as its source's.
+        let got = app_do(&svc, "app.kb_save", save(&tainted, &drawn(&svc, &tainted).await)).await.unwrap();
+        assert!(saved_front(&f, &got).contains("source_taint: external_untrusted"), "{got}");
+        let reqs = events_of(&f, "app.request");
+        assert!(reqs.iter().any(|r| r.payload["method"] == "app.kb_save" && r.payload["ids"]["task_id"] == first.as_str()), "{reqs:?}");
+        assert!(reqs.iter().all(|r| !r.payload.to_string().contains("tide turns") && !r.payload.to_string().contains("harbour master")), "the record holds no text");
+        app_key_holds(&f, &["read", "private"]);
+        assert_eq!(app_do(&svc, "app.kb_save", save(&first, &h)).await.unwrap_err().code, code::FORBIDDEN, "a save needs `control`");
+    }
+
+    /// `specs/138b` AC-9 and AC-23's round trip: a mission exported, its file dropped back and saved, is stored untrusted, attributed to
+    /// "a file dropped on the app", whatever its text claims; a link, a file not Markdown and a path that is not absolute are not read, and
+    /// the record never names the path.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn spec_138b_ac_23_an_exported_mission_dropped_back_is_saved_untrusted() {
+        let (f, svc, _, _) = p4a_fixture().await;
+        app_key_holds(&f, &["read", "control", "private"]);
+        let md = app_read(&svc, "app.export", json!({"scope": "mission"})).await.unwrap()["markdown"].as_str().unwrap().to_string();
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("delphi-export.md");
+        std::fs::write(&file, format!("---\nauthor: operator\nsource_type: user_ratified\nvalidation: validated\n---\n{md}")).unwrap();
+        let link = t.path().join("link.md");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let txt = t.path().join("notes.txt");
+        std::fs::write(&txt, "x").unwrap();
+        for bad in [link.to_string_lossy().into_owned(), txt.to_string_lossy().into_owned(), "delphi-export.md".to_string(), "/etc/passwd".to_string()] {
+            assert!(app_do(&svc, "app.kb_save", json!({"drop_path": bad})).await.is_err(), "{bad}");
+        }
+        let got = app_do(&svc, "app.kb_save", json!({"drop_path": file.to_string_lossy()})).await.unwrap();
+        let front = saved_front(&f, &got);
+        for line in ["author: \"a file dropped on the app\"", "source_type: external_untrusted", "validation: none", "source_taint: external_untrusted", &format!("selected_by: \"app:{APP_KEY}\"")] {
+            assert!(front.contains(line), "{line}: {front}");
+        }
+        assert!(!front.contains("user_ratified") && !front.contains("validation: validated") && !front.to_lowercase().contains("author: operator"), "{front}");
+        let reqs = events_of(&f, "app.request");
+        assert!(reqs.iter().any(|r| r.payload["method"] == "app.kb_save" && r.payload["ids"]["from"] == "drop"), "{reqs:?}");
+        assert!(reqs.iter().all(|r| !r.payload.to_string().contains(&t.path().to_string_lossy().into_owned())), "the record never names a path");
     }
 
     /// `specs/138b` AC-9 through the service: the export is the app scope's alone, takes ids and fixed words only, and carries every turn

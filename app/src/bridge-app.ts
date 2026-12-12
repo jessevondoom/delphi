@@ -47,6 +47,9 @@ export function appBridge(): Bridge {
     // (`src-tauri/src/lib.rs`, `export_mission` and `pin`; `src-tauri/src/export.rs`).
     exportMission: (arg) => invoke<string>('export_mission', { arg }).catch(said),
     pin: (arg) => invoke<unknown>('pin', { arg }).catch(said),
+    // Spec 138b P4b: a reply's save with its nonce, or a dropped file's by its token; the bridge resolves the token to the path it kept
+    // (`src-tauri/src/lib.rs`, `kb_save`; `src-tauri/src/drop.rs`).
+    kbSave: (arg) => invoke<unknown>('kb_save', { arg }).catch(said),
     // Spec 138b P3: reads by a fixed word and acts by a fixed act; the bridge builds the daemon's parameters from the ids and hashes
     // alone and spends the act's nonce first (`src-tauri/src/work.rs`, `src-tauri/src/lib.rs`, `work_read` and `work_act`).
     workRead: (what, arg) => invoke<unknown>('work_read', { what, arg: arg ?? {} }).catch(said),
@@ -92,6 +95,8 @@ export function appBridge(): Bridge {
         listen('delphi://focus', () => l.focus?.()),
         listen<unknown>('delphi://needs', (m) => l.needs?.(needsOf(m.payload))),
         listen<unknown>('delphi://approvals', (m) => l.approvals?.(m.payload)),
+        // Spec 138b P4b: what the bridge took from a native drop (tokens, names, sizes; never a path).
+        listen<unknown>('delphi://drop', (m) => l.drop?.(m.payload)),
       ];
       // The bridge may have attached before the window listened: ask where it stands.
       void invoke<Conn>('conn').then((c) => l.conn(c)).catch(() => {});

@@ -332,8 +332,8 @@ pub enum ListOf {
     Decision,
     /// A Council's verdict (`council:<task id>`), read again from `observe.state`, whose Councils carry the daemon's `verdict_blake3`.
     Council,
-    /// A finished reply to pin (`reply:<mission>:<task id>`, spec 138b P4a), read again from `observe.state`, whose tasks carry
-    /// `output_blake3`; the state must be of that mission.
+    /// A finished reply to pin (`reply:<mission>:<task id>`, spec 138b P4a) or to save (`save:<mission>:<task id>`, P4b), read again
+    /// from `observe.state`, whose tasks carry `output_blake3`; the state must be of that mission.
     Reply,
     /// A document to pin (`doc:<mission>:<hash of the pointer>`, spec 138b P4a), read again with `kb.get`, whose reply carries the
     /// document's `blake3`. The bridge builds the id ([`crate::export::pin_item`]), so a nonce names one mission and one pointer.
@@ -356,7 +356,8 @@ pub fn list_of(bound: &Bound) -> Option<ListOf> {
         Bound::Item { id, .. } if id.starts_with("raised:") => Some(ListOf::SourceCards),
         Bound::Item { id, .. } if id.starts_with("digest:") => Some(ListOf::Decision),
         Bound::Item { id, .. } if id.starts_with("council:") => Some(ListOf::Council),
-        Bound::Item { id, .. } if id.starts_with("reply:") => Some(ListOf::Reply),
+        // A reply to pin (P4a) or to save to the knowledge base (P4b): the same read, under its own prefix so neither's nonce is the other's.
+        Bound::Item { id, .. } if id.starts_with("reply:") || id.starts_with("save:") => Some(ListOf::Reply),
         Bound::Item { id, .. } if id.starts_with("doc:") => Some(ListOf::Doc),
         Bound::Item { id, .. } if id.starts_with("handoff:") => Some(ListOf::Handoff),
         Bound::Item { id, .. } if id.starts_with("session:") || id.starts_with("mission:") => Some(ListOf::Missions),
@@ -423,7 +424,7 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
     }
     // A reply (spec 138b P4a): the task the daemon holds must carry that hash of its reply as shown. No deadline.
     if which == Some(ListOf::Reply) {
-        let (mission, task) = id.strip_prefix("reply:").and_then(|r| r.split_once(':')).unwrap_or(("", ""));
+        let (mission, task) = id.strip_prefix("reply:").or_else(|| id.strip_prefix("save:")).and_then(|r| r.split_once(':')).unwrap_or(("", ""));
         if list["mission_id"].as_str() != Some(mission) {
             return Err("the daemon's open mission is not the one the reply was drawn in");
         }

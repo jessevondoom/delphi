@@ -177,8 +177,9 @@ pub const ANSWER_METHODS: [&str; 3] = ["app.approval_resolve", "app.decision_res
 /// `specs/138b` §2.2 P2 adds starting a Council and following its verdict, both needing the seat ([`crate::seat::SEAT_ONLY`]); P4a adds a
 /// pin to the mission notebook, which needs no seat (a record of the operator's selection, as the console's `/pin` is); P3 adds resuming a
 /// host handoff, starting a new session and reopening an earlier mission, each needing the seat. P6 adds, after a daemon restart,
-/// resuming the tasks it left, which needs the seat, and leaving them paused, which does not.
-pub const CONTROL_METHODS: [&str; 13] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause"];
+/// resuming the tasks it left, which needs the seat, and leaving them paused, which does not. P4b adds a save to the knowledge base (a
+/// reply, or a file dropped on the window), which needs no seat: a record of the operator's selection, as `delphi kb import` is.
+pub const CONTROL_METHODS: [&str; 14] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"];
 
 /// Is `method` one of the `answer`, `control` or `review` grants' methods, answered by [`crate::server::Extension::app_act`]?
 pub fn is_act_method(method: &str) -> bool {
@@ -488,8 +489,8 @@ mod tests {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
             CONTROL_METHODS,
-            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause"],
-            "138b P2 adds the Councils, P4a the pin, P3 the handoff, the session and the mission, P6 resuming or pausing after a restart"
+            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.kb_save"],
+            "138b P2 adds the Councils, P4a the pin, P3 the handoff, the session and the mission, P6 resuming or pausing after a restart, P4b the save"
         );
         for m in CONTROL_METHODS {
             assert!(is_act_method(m), "{m}");
@@ -520,7 +521,7 @@ mod tests {
         // P2 (§3): a raised decision and a record-only digest answer under `answer`; Councils under `control`; the digest picks that act
         // under `review`, a grant no pairing gives. Each act is answered by `app_act`.
         // P4a: the pin under `control`, an act; the export under `private`, a read (`specs/138b` §3, 138b-A1 item 4).
-        for (m, g) in [("app.decision_resolve", "answer"), ("app.digest_answer", "answer"), ("app.council_start", "control"), ("app.council_follow", "control"), ("app.digest_review", "review"), ("app.notes_pin", "control")] {
+        for (m, g) in [("app.decision_resolve", "answer"), ("app.digest_answer", "answer"), ("app.council_start", "control"), ("app.council_follow", "control"), ("app.digest_review", "review"), ("app.notes_pin", "control"), ("app.kb_save", "control")] {
             assert_eq!(under(m), [g], "{m}");
             assert!(is_act_method(m), "{m}");
             let others: Vec<&str> = ["read", "request", "update", "jobs", "answer", "control", "private", "review"].into_iter().filter(|o| *o != g).collect();
@@ -568,7 +569,7 @@ mod tests {
         // What it inherits under `answer` and `control` (§3): raised decisions, the digest's record-only answers, and the Councils.
         // P4a adds the pin; P3 the handoff, the session and the mission under `control`, and the two lists under `read`.
         // P6 adds resuming or pausing after a restart under `control`.
-        for m in ["app.decision_resolve", "app.digest_answer", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.handoff_list", "app.missions_list", "app.recovery_resume", "app.recovery_pause"] {
+        for m in ["app.decision_resolve", "app.digest_answer", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.handoff_list", "app.missions_list", "app.recovery_resume", "app.recovery_pause", "app.kb_save"] {
             assert_eq!(check_call(&GRANTS, &keys[0].grants, m), Ok(()), "{m}");
         }
         // The export is `private`'s (`specs/138b` §2.2 P4a item 1): a key with `control` and no `private` is refused it.

@@ -1,6 +1,6 @@
 // The composer's one insert point (spec 151 §9.2 item 2; seam asked for by spec 138b P4b row 49): a validated pointer put at the cursor of
-// what the operator is typing, so Knowledge's "Cite in prompt" can call it later. Pure: the text and the selection in, the new text and
-// cursor out. Nothing calls it yet.
+// what the operator is typing. Pure: the text and the selection in, the new text and cursor out. Nothing calls it: spec 138b §2.2 P4b
+// item 4 makes a cite a pointer chip beside the composer, not text in it, so "Cite in prompt" uses `citeOk` and `withCites` below.
 
 /** The longest pointer it inserts. */
 export const POINTER_MAX = 512;
@@ -22,4 +22,29 @@ export function insertAtCursor(text: string, start: number, end: number, pointer
   const tail = after === '' || /^\s/.test(after) ? '' : ' ';
   const put = `${lead}${pointer}${tail}`;
   return { text: before + put + after, cursor: before.length + lead.length + pointer.length };
+}
+
+/**
+ * A knowledge-base pointer "Cite in prompt" may put in the composer (spec 138b §2.2 P4b item 4, AC-9): a relative path of one line, with
+ * no whitespace, control or bidirectional character, no backslash, no `.`, `..` or empty segment, not starting with `/` or `-`. The
+ * daemon's pointer form (`app_export::is_pointer`).
+ */
+export function citeOk(p: string): boolean {
+  return validPointer(p) && !p.startsWith('/') && !p.startsWith('-') && !/[\\\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/u.test(p) && !p.split('/').some((s) => s === '' || s === '.' || s === '..');
+}
+
+/** At most this many cites go with one turn. */
+export const CITES_MAX = 8;
+
+/** The cites the composer holds after adding `p`: once each, in order, at most `CITES_MAX`; a pointer that fails `citeOk` is not added. */
+export function addCite(cites: readonly string[], p: string): string[] {
+  if (!citeOk(p) || cites.includes(p) || cites.length >= CITES_MAX) return [...cites];
+  return [...cites, p];
+}
+
+/** The turn as sent: what the operator typed, then each cite that passes `citeOk` as `@<pointer>`, on a line of its own. */
+export function withCites(typed: string, cites: readonly string[]): string {
+  const ok = cites.filter(citeOk).slice(0, CITES_MAX);
+  if (ok.length === 0) return typed;
+  return `${typed.trimEnd()}\n\n${ok.map((c) => `@${c}`).join(' ')}`;
 }
