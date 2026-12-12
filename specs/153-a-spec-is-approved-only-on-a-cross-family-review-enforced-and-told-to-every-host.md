@@ -259,9 +259,9 @@ The operator's words, 2026-12-12, verbatim: "make the changes you suggest to the
    - **This changes R1's approved interface, not only its wording.** §4's strategist-only rerun keeps its `of: <review_id>`, as `review: {spec, rerun: strategist, of: <review_id>}`. §10's bootstrap integration test becomes this call on this spec. AC-6's and AC-12's refusals keep spending nothing and stay rerun-only, under the new call.
 6. **Until R1 is built** (the hand rule of §10). A read is shown to the operator as a red-team read for an approval only when the `ask_family` answer has all of: `seat: red-team`, `status: answered`, `cross_family: true`, no `family_substituted`, and a `family_served` that differs from the author's family.
    - Anything else is advice, and is labelled so in the spec's `Review of` section. A served family the table cannot map is "unknown", and unknown never matches.
-   - While `host_family_source` is `host-declared`, which is every read today, the operator is shown that fact. They rule that the read counts, as they do today, with the receipt in front of them. It never counts automatically. Binding the asking family to session data the host cannot set is OD-A7.
+   - While `host_family_source` is `host-declared`, which is every read today, the operator is shown that fact. It never counts automatically. It counts only on the operator's ruling with the receipt in front of them, and that ruling is recorded verbatim in the spec's `Review of` section, naming the answer's `ask_id` and the revision it read. Binding the asking family to session data the host cannot set is OD-A7.
    - R1's record applies the same rule: a substituted family or an unknown lineage disqualifies a read there too.
-   - **R1's verifier rejects a record whose `asking_family_source` is `host-declared`** unless the spec carries an operator ruling recorded verbatim for that record. The ruling names the record's `review_id` and `subject_blake3`. This covers full reads, delta reads and Council records whose asking family is host-declared. Until OD-A7 is built, every record needs such a ruling.
+   - **R1's verifier fails closed on provenance.** It rejects any record in the chain whose `asking_family_source` is absent, unknown or `host-declared`, unless the spec carries an operator ruling recorded verbatim for that record. The ruling names the record's `review_id` and `subject_blake3`. This covers full reads, delta reads and Council records whose asking family is host-declared. Until OD-A7 is built, every record needs such a ruling.
 7. **Slice tables** (A2-L2). `delphi lint --repo` gains a check, `slice-table`, for approved specs:
    - Every heading whose title, after its number, starts with `Slices` must contain a table whose header's first cell is `Slice` before the next heading of the same or higher level. Amendment sections are included.
    - No id may be the first cell of two rows anywhere in the spec (094 §22.2 refusal 4).
@@ -345,7 +345,15 @@ A reread (the same family, seat and model, gpt-6.2-sol through copilot; read rev
 | P0: R1's verifier has no requirement for a recorded operator ruling, so a host-declared record could still pass | Adopted: R1 rejects a host-declared record without a verbatim operator ruling naming its `review_id` and `subject_blake3`. This covers full, delta and Council records (item 6, AC-A2-11). |
 | P1: AC-A2-10 checks ids only | Adopted: refusals too, on the named fixtures |
 
-The other dispositions were confirmed reflected. Neither read leaves a committed record (`specs/153` slice R1). This last fold is owed one more reread, or the operator's waiver.
+The other dispositions were confirmed reflected. A third read (same family, seat and model; read revision fac6c12a6a) returned `P0 FOUND`:
+
+| Finding | Disposition |
+| :-- | :-- |
+| P0: provenance must fail closed when absent or unknown, not only when `host-declared`; the hand rule's ruling must be verbatim and bound to the receipt | Adopted (item 6) |
+| P0: in the **approved** §3.4, a same-family Panel can count on generic operator words that do not name the Panel record | **Open.** This predates 153-A2 and lies outside it. It needs its own amendment: the ruling names the Panel's id and `subject_blake3`. For the operator and the architect. |
+| P1: a ruling recorded in the spec changes the hashed text and makes the review stale; no hash-excluded field is defined | **Open, needs design.** Where a ruling lives (hash-excluded metadata or a separate record) is the architect's to specify before R1. AC-A2-11 depends on it. |
+
+None of these reads leaves a committed record (`specs/153` slice R1). The last fold was not reread. With two items open, this amendment is not ready for approval on the reads alone. It needs the architect's pass on the two open items and a reread, or the operator's ruling or waiver.
 
 ## Review of 2026-12-11, first read
 
