@@ -312,7 +312,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/001-governance-and-manifests.md",
-    "sha256": "19f035d31e52c201370d07c3a0a585f10af31be8fbe082e469ecbfca814c658b"
+    "sha256": "946939941f658bad368c9e69800c2e9308f2a41b2e39069a021762d9d67650b9"
   },
   "source_status_at_hash": {
     "line": {
@@ -325,7 +325,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002"
     },
-    "sha256": "19f035d31e52c201370d07c3a0a585f10af31be8fbe082e469ecbfca814c658b",
+    "sha256": "946939941f658bad368c9e69800c2e9308f2a41b2e39069a021762d9d67650b9",
     "word": "approved"
   },
   "spec": {
@@ -340,10 +340,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 2237,
+      "end": 2293,
       "end_line": 32,
       "line": 27,
-      "start": 1746
+      "start": 1802
     },
     "text": "This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):\n1. Declarative **Agent Manifest Schema** (`agents/<role>/AGENT.md`).\n2. Progressive-Disclosure **Skill Package Schema** (`skills/<skill>/SKILL.md` + `scripts/`).\n3. Inter-Agent **Structured Handoff Envelope** (`HandoffEnvelope`).\n4. Knowledge Base & Memory **Provenance / Information Flow Control (IFC) Frontmatter**.\n5. **Canonical Role IDs & Theme Packs** (§6)."
   }

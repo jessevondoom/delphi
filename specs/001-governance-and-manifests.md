@@ -4,7 +4,7 @@ title: "001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
 author: architect
 timestamp: 2026-10-23T07:48:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002
-approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05)   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
+approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158")   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -21,7 +21,7 @@ tags: [spec]
 
 > **Amendment 001-A7 (§6F) is approved** (operator, 2026-12-06, in the words "approve and merge 1037, 1038, and 1039 when you're ready"). It adds `xenia_tier: local` to the messenger envelope (§6E.2) and a pointer from §6E.5 to `specs/011` §13.3.
 
-> **Amendment 001-A8 (§6G) is a draft.** It proposes core personas and a persona switch. Nothing in it may be claimed or built until the operator approves it on `main`. The rest of this spec keeps its approval.
+> **Amendment 001-A8 (§6G) is approved** (operator, 2026-12-12, in the words "approve and merge 1158"). It adds one core persona per role and the `[theme] persona` switch (default off).
 
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
@@ -494,7 +494,7 @@ AC-E14 and AC-E15 are 011's AC-A1-2. Hours: under 1, on top of A6-S1. Nothing is
 
 ## 6G. Amendment 001-A8 (draft, 2026-12-12): one core persona per role, and a switch for the persona slot
 
-**Status: draft.** An architect subagent drafted it on 2026-12-12 for the orchestrator session that holds the operator's turn. No Council or Panel has read it. Spec 001 keeps its approval, and so do §6E and §6F. This section changes §6.2, §6.3, §6.4, §6.5 and tests 9 and 10 (§7) only as stated below. The operator asked for it on 2026-12-12, in a host session. Verbatim:
+**Status: approved** by the operator on 2026-12-12 (PR #1158), pinned to revision `4ccfdca58a0231f55f52448b995281d97c595dc4`, in their words: "approve and merge 1158". Each OD in §6G.7 takes its recommendation. No cross-family read was run: the operator approved it in answer to the orchestrator's question whether to hold it for a red-team read after 0.7.3 or approve it sooner on a waiver, so the approval stands on the operator's waiver (`specs/153` §3.4). An architect subagent drafted it on 2026-12-12 for the orchestrator session that holds the operator's turn. No Council or Panel has read it. Spec 001 keeps its approval, and so do §6E and §6F. This section changes §6.2, §6.3, §6.4, §6.5 and tests 9 and 10 (§7) only as stated below. The operator asked for it on 2026-12-12, in a host session. Verbatim:
 
 1. "yes i do want to turn on the persona slot so i support doing the experiment and learning the consequences"
 2. "i'd like for the core personas to remain consistent across themes, so audit them and find a consistent version, biasing towards the current greek theme but assuming the others were written later after lessons. write the toggle/boolean into settings as suggested, and i suppose we need to implement that part before the experiment, yeah?"
