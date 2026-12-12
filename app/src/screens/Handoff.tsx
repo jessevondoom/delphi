@@ -4,7 +4,7 @@
 // offers "Resume" (`app.handoff_resume`, `control`, with the seat). There is no default: nothing here resumes "the latest". The resume
 // sends the handoff's id and the daemon's hash with the item's nonce, 500 ms after the view last moved; the daemon takes no folder from
 // the app, runs the bound role (or the orchestrator, said here beforehand), and keeps the handoff's taint with the host as author.
-import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
+import { PageHead, Split, SplitRow } from '../components/Page.tsx';
 import { useEffect, useState } from 'react';
 import { useArmed } from '../armed.ts';
 import type { Bridge } from '../bridge.ts';
@@ -20,23 +20,25 @@ export const HANDOFF_PRIVATE = "A handoff's body is a private record (a host wro
 
 const errorOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** The list, drawn: each row's id, host, time and size, and "Open". Exported so the inert suite draws it. */
-export function HandoffList({ rows, onOpen }: { rows: HandoffRow[]; onOpen?: (id: string) => void }) {
+/**
+ * The list, drawn as the split view's rows (specs/151 §11.5 row 14, the prototype's `.split-list`): each row's host, time, id and size;
+ * choosing one opens it beside the list. Nothing here resumes. Exported so the inert suite draws it.
+ */
+export function HandoffList({ rows, active = null, onOpen }: { rows: HandoffRow[]; active?: string | null; onOpen?: (id: string) => void }) {
   if (rows.length === 0) return <div className="empty">No host handoff waits for this mission's project. A coding tool leaves one with <span className="mono">handoff_put</span>.</div>;
   return (
-    <div className="stack">
+    <>
       {rows.map((r) => (
-        <article key={r.id} className="card">
-          <div className="row">
-            <span className="mono"><Inert s={r.id} letters /></span>
-            <span className="chip line">from <Inert s={r.host} letters /></span>
-            <span className="time"><Inert s={r.at} /></span>
-            <span className="time">{sizeWords(r.size)}</span>
-          </div>
-          {onOpen && <div className="row"><button type="button" className="btn small" onClick={() => onOpen(r.id)}>Open</button></div>}
-        </article>
+        <SplitRow key={r.id} active={r.id === active} onPick={() => onOpen?.(r.id)}>
+          <span className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="tag blue">host <Inert s={r.host} letters /></span>
+            <span className="rel-time"><Inert s={r.at} /></span>
+          </span>
+          <span className="split-title mono"><Inert s={r.id} letters /></span>
+          <span className="split-who">{sizeWords(r.size)}</span>
+        </SplitRow>
       ))}
-    </div>
+    </>
   );
 }
 
@@ -66,7 +68,7 @@ export function HandoffBody(p: HandoffBodyProps) {
       </section>
       {p.said && <div className="outcome" role="status"><Inert s={p.said} /></div>}
       {!p.sent && p.cannot && <div className="empty cannot" role="note"><Inert s={p.cannot} /></div>}
-      {!p.sent && !p.cannot && p.stale && <div className="outcome" role="status" data-kind="stale">This handoff could not be confirmed with the daemon: it changed or is gone, or the daemon could not be read. Nothing was sent. Go back and open it again.</div>}
+      {!p.sent && !p.cannot && p.stale && <div className="outcome" role="status" data-kind="stale">This handoff could not be confirmed with the daemon: it changed or is gone, or the daemon could not be read. Nothing was sent. Choose it in the list again.</div>}
       {!p.sent && !p.cannot && (
         <div className="answers" role="group" aria-label="Resume">
           <button type="button" className="btn" {...guard} disabled={p.busy} onKeyDown={noEnter} onClick={p.onResume}>Resume in this mission</button>
@@ -136,24 +138,22 @@ export function Handoffs({ bridge, conn, where = '' }: { bridge: Bridge | null; 
     );
   };
 
+  // specs/151 §11.5 row 14: the list beside the opened handoff, as the prototype's split view (it replaces §11.2's breadcrumbs).
+  const list = noList ? <div className="empty">{noList}</div>
+    : listSaid ? <div className="daemon-line" role="status"><Inert s={listSaid} /></div>
+    : rows ? <HandoffList rows={rows} active={open} onOpen={(id) => setOpen(id)} />
+    : <div className="empty">Reading the handoffs.</div>;
+  const detail = !open ? <div className="empty">{rows?.length ? 'Choose a handoff to read it before you resume it.' : 'Nothing is open.'}</div>
+    : noBody ? <div className="empty" role="note"><Inert s={noBody} /></div>
+    : readSaid ? <div className="empty" role="alert"><Inert s={readSaid} /></div>
+    : h === null ? <div className="empty" role="status">Reading the handoff.</div>
+    : h === 'gone' ? <div className="empty" role="status">This handoff is no longer waiting, or this app cannot draw it.</div>
+    : <HandoffBody h={h} cannot={cannot} armed={armed.armed} stale={armed.stale} said={said} sent={sent} busy={busy} onResume={resume} />;
   return (
-    <main className="main">
+    <main className="main inbox">
       {/* Not read-only: an opened handoff can be resumed (`control`); reading a body takes the private grant, which the tag says. */}
       <PageHead title="Handoffs" sub="What a coding tool left for this mission's project, to carry on here. Open one to read it before you resume it." right={<span className="tag amber">BODY · PRIVATE GRANT</span>} />
-      <Narrow>
-      {/* specs/151 §2.3.1: breadcrumbs, not a back button; the id is drawn inert, as in the list. */}
-      {open && <Crumbs trail={[{ label: 'Handoffs', go: () => setOpen(null) }, { label: <span className="mono"><Inert s={open} letters /></span> }]} />}
-      {open ? (
-        noBody ? <div className="empty" role="note"><Inert s={noBody} /></div>
-          : readSaid ? <div className="empty" role="alert"><Inert s={readSaid} /></div>
-          : h === null ? <div className="empty" role="status">Reading the handoff.</div>
-          : h === 'gone' ? <div className="empty" role="status">This handoff is no longer waiting, or this app cannot draw it.</div>
-          : <HandoffBody h={h} cannot={cannot} armed={armed.armed} stale={armed.stale} said={said} sent={sent} busy={busy} onResume={resume} />
-      ) : noList ? <div className="empty">{noList}</div>
-        : listSaid ? <div className="daemon-line" role="status"><Inert s={listSaid} /></div>
-        : rows ? <HandoffList rows={rows} onOpen={(id) => setOpen(id)} />
-        : <div className="empty">Reading the handoffs.</div>}
-      </Narrow>
+      <Split label="Host handoffs" list={list} detail={detail} />
     </main>
   );
 }
