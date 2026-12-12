@@ -12,7 +12,7 @@ import { html, installDom } from './mount-dom.ts';
 
 const doc = installDom();
 const { createRoot } = await import('react-dom/client');
-const { AGENT_NOT_SERVED, AgentFacts, AgentPage, TeamBody, memoryWords } = await import('../src/screens/Team.tsx');
+const { AGENT_NOT_SERVED, AgentFacts, AgentPage, TeamBody, lessonTag, memoryWords } = await import('../src/screens/Team.tsx');
 
 const info = fixtureInfo();
 const repo = new URL('../../', import.meta.url);
@@ -42,6 +42,10 @@ test('specs/151 §11.5 (S10a): a key the reader cannot read is left out, and not
   assert.deepEqual(manifestFacts(fm('default_access_scope:\n  write: "@worktree/**"\n  execute: []')), { execute: [] }, 'a scope that is not a list is left out');
   assert.deepEqual(manifestFacts(fm('role: "a‮b"\nmemory_scope: "memory/x"\ntitle: X')), {}, 'a hidden character, and keys not named, are not read');
   assert.deepEqual(manifestFacts(fm('authorized_skills:\n  - a\n  - b\nmax_turn_budget: 9')), { skills: ['a', 'b'], budget: 9 });
+  // Red-team read of #1142: a block scalar's marker alone is unreadable (P2-2); only a line of exactly `---` closes (P2-3).
+  for (const marker of ['>', '|', '>-', '|-']) assert.deepEqual(manifestFacts(fm(`role: ${marker}\n  Lead Engineer\ndefault_tier: ${marker}\nmax_turn_budget: ${marker}`)), {}, marker);
+  assert.deepEqual(manifestFacts('---\ndefault_tier: fast\n----\nmax_turn_budget: 9\n---  \n# x\n'), { tier: 'fast', budget: 9 }, 'a ---- line does not close the front matter');
+  assert.deepEqual(manifestFacts('---\ndefault_tier: fast\n---\n'), { tier: 'fast' });
   assert.deepEqual(inlineList('["*", \'a b\', c-d]  # note'), ['*', 'a b', 'c-d']);
   assert.deepEqual(inlineList('[]'), []);
   for (const bad of ['["a"', 'a, b', '[a, "b]']) assert.equal(inlineList(bad), null, bad);
@@ -53,15 +57,22 @@ test('specs/151 §11.5 row 10 (S10a): lessons from each `###` of a lessons file,
   assert.equal(items[0]!.title, '[L-BLD-001] TUI State Animation & Blink Anchors');
   assert.ok(items[0]!.note.startsWith('T: Implementing stateful terminal avatars. D: '), items[0]!.note);
   assert.equal(items.length, lessons.split(/^### /m).length, 'one item a `###` lesson, and the note');
-  assert.ok(items.slice(0, -1).every((i) => i.state === 'ratified' && i.from === 'workspace ratified') && items.at(-1)!.state === 'open');
+  assert.ok(items.slice(0, -1).every((i) => i.state === 'ratified' && i.from === 'workspace') && items.at(-1)!.state === 'open');
   assert.deepEqual(lessonItems({ lessons: [{ from: 'w', text: '- one\n- two\n' }], notes: [] }).map((i) => i.title), ['one', 'two'], 'a file with no `###` gives its bullets');
+  // Red-team read of #1142, P1: the daemon's plain "workspace" source is the working copy (local/memory/agents/<role>/lessons.md), not ratified.
+  const three = lessonItems({ lessons: [{ from: 'operator ratified', text: '### A\n' }, { from: 'workspace ratified', text: '### B\n' }, { from: 'workspace', text: '### C\n' }], notes: [] });
+  assert.deepEqual(three.map((i) => [i.state, i.from]), [['ratified', 'operator'], ['ratified', 'workspace'], ['working', 'workspace']]);
+  assert.deepEqual(three.map(lessonTag), ['Ratified · operator', 'Ratified · workspace', 'Workspace lessons file · not ratified']);
+  const tags = renderToStaticMarkup(createElement(AgentFacts, { m: {}, lessons: three }));
+  assert.equal(tags.split('class="tag green"').length - 1, 2, 'only the two ratified files are drawn green');
+  assert.ok(tags.includes('<span class="tag">Workspace lessons file · not ratified</span>'));
 });
 
 test('specs/151 §11.5 rows 9-10 (S10a): the page draws the manifest\'s facts, the lessons and the skills, and says what is not served', () => {
   const m = manifestFacts(readFileSync(new URL('agents/scout/AGENT.md', repo), 'utf8'));
   const items = lessonItems({ lessons: [{ from: 'workspace ratified', text: '### Ask one page at a time\n- slow site\n' }], notes: [{ text: 'A second ledger.', label: 'unreviewed note by scout' }] });
   const page = renderToStaticMarkup(createElement(AgentFacts, { m, lessons: items, openSkill: (s: string) => (s === 'repo-cartography' ? () => {} : null) }));
-  for (const s of ['Broad Discovery, Repository Cartographer &amp; Literature Scout', 'Default Tier', 'fast', '25 turns', 'Write Scope', 'missions/**/research/**, context/domains/**', 'Deterministic Tools', 'repo-mapper, web-search, dependency-auditor', 'Open &amp; system lessons (2)', 'Ask one page at a time', 'Ratified · workspace ratified', 'Open · not reviewed', 'Authorized skills (6)']) assert.ok(page.includes(s), s);
+  for (const s of ['Broad Discovery, Repository Cartographer &amp; Literature Scout', 'Default Tier', 'fast', '25 turns', 'Write Scope', 'missions/**/research/**, context/domains/**', 'Deterministic Tools', 'repo-mapper, web-search, dependency-auditor', 'Open &amp; system lessons (2)', 'Ask one page at a time', 'Ratified · workspace', 'Open · not reviewed', 'Authorized skills (6)']) assert.ok(page.includes(s), s);
   assert.ok(page.includes(AGENT_NOT_SERVED.replace(/'/g, '&#x27;')), 'the configured tier and the hardening stay not served');
   assert.ok(page.includes('<button type="button" class="skill-pill">repo-cartography</button>') && page.includes('<span class="skill-pill">literature-survey</span>'), 'a skill the catalog holds opens; another is text');
   assert.ok(!/lessons and the skill matrix are not served/.test(page));

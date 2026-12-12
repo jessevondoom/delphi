@@ -203,6 +203,8 @@ const SCOPE = /^[^\s,"'[\]]{1,200}$/;
 
 /** A scalar value: quoted, or bare with any trailing comment cut. */
 function scalar(v: string): string {
+  // A block scalar's marker alone (`>`, `|`, `>-`, `|-`): its text is on the lines under it, which this reader does not read.
+  if (/^[>|][-+]?\d*\s*(?:#.*)?$/.test(v)) return '';
   const q = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/.exec(v) ?? /^'([^']*)'\s*(?:#.*)?$/.exec(v);
   return q ? q[1]!.replace(/\\(.)/g, '$1') : v.replace(/\s+#.*$/, '').trim();
 }
@@ -240,7 +242,10 @@ const every = (xs: string[] | null, ok: RegExp): string[] | undefined => (xs && 
 export function manifestFacts(text: string): Manifest {
   const t = text.replace(/\r\n?/g, '\n');
   if (!t.startsWith('---\n')) return {};
-  const end = t.indexOf('\n---', 3);
+  // The closing delimiter is a line of exactly `---` (trailing blanks allowed); a `----` line is not one.
+  const close = /\n---[ \t]*(?:\n|$)/g;
+  close.lastIndex = 3;
+  const end = close.exec(t)?.index ?? -1;
   if (end < 0) return {};
   const lines = t.slice(4, end).split('\n');
   const got: Record<string, string[] | string | number | undefined> = {};
@@ -276,7 +281,9 @@ export function manifestFacts(text: string): Manifest {
 }
 
 /** One lesson as the agent page lists it: a title, the line under it, and its state. */
-export type LessonItem = { title: string; note: string; state: 'open' | 'ratified'; from: string };
+/** `state`: `ratified` for a file the daemon labels "<scope> ratified" (`from` is then the scope alone); `working` for the workspace's
+ * own working copy (`local/memory/agents/<role>/lessons.md`, labelled plain "workspace"), which is not ratified; `open` for a note. */
+export type LessonItem = { title: string; note: string; state: 'open' | 'ratified' | 'working'; from: string };
 /** Markdown's emphasis and backticks dropped, spaces folded, hidden characters escaped: drawn as text. */
 const plain = (s: string): string => escapeHidden(s.replace(/\*\*|`/g, '').replace(/[ \t\n\r]+/g, ' ').trim());
 
@@ -287,12 +294,14 @@ const plain = (s: string): string => escapeHidden(s.replace(/\*\*|`/g, '').repla
 export function lessonItems(m: { lessons: { from: string; text: string }[]; notes: { text: string; label: string }[] }): LessonItem[] {
   const out: LessonItem[] = [];
   for (const f of m.lessons) {
+    const ratified = / ratified$/.test(f.from);
+    const kind = { state: ratified ? 'ratified' as const : 'working' as const, from: plain(f.from.replace(/ ratified$/, '')) };
     const parts = f.text.replace(/\r\n?/g, '\n').split(/^###\s+/m).slice(1);
     for (const p of parts) {
       const [head = '', ...rest] = p.split('\n');
-      out.push({ title: plain(head), note: plain(rest.filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/^\s*[-*+>]\s+/, '')).join(' ')), state: 'ratified', from: plain(f.from) });
+      out.push({ title: plain(head), note: plain(rest.filter((l) => !/^\s*#/.test(l)).map((l) => l.replace(/^\s*[-*+>]\s+/, '')).join(' ')), ...kind });
     }
-    if (parts.length === 0) for (const l of f.text.split('\n')) { const b = /^\s*[-*+]\s+(.*\S)\s*$/.exec(l); if (b) out.push({ title: plain(b[1]!), note: '', state: 'ratified', from: plain(f.from) }); }
+    if (parts.length === 0) for (const l of f.text.split('\n')) { const b = /^\s*[-*+]\s+(.*\S)\s*$/.exec(l); if (b) out.push({ title: plain(b[1]!), note: '', ...kind }); }
   }
   for (const n of m.notes) out.push({ title: plain(n.text), note: plain(n.label), state: 'open', from: '' });
   return out;

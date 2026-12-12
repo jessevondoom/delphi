@@ -201,7 +201,7 @@ export function AgentFacts({ m, said = '', lessons, lessonsSaid = '', openSkill,
                 <strong style={{ fontSize: 13.5, overflowWrap: 'anywhere' }}>{l.title}</strong>
                 {l.note && <span className="rel-time" style={{ overflowWrap: 'anywhere' }}>{l.note}</span>}
               </div>
-              <span className={l.state === 'open' ? 'tag amber' : 'tag green'}>{l.state === 'open' ? 'Open · not reviewed' : `Ratified · ${l.from}`}</span>
+              <span className={l.state === 'open' ? 'tag amber' : l.state === 'ratified' ? 'tag green' : 'tag'}>{lessonTag(l)}</span>
             </div>
           ))}
       </section>
@@ -214,6 +214,10 @@ export function AgentFacts({ m, said = '', lessons, lessonsSaid = '', openSkill,
     </>
   );
 }
+
+/** A lesson's tag: ratified with its scope only, the workspace's working copy as not ratified, a note as open (red-team read of #1142). */
+export const lessonTag = (l: LessonItem): string =>
+  l.state === 'open' ? 'Open · not reviewed' : l.state === 'ratified' ? `Ratified · ${l.from}` : l.from === 'workspace' ? 'Workspace lessons file · not ratified' : `Lessons file (${l.from}) · not ratified`;
 
 /** A role's lesson and note counts on its card, from `memory.roles`; `null` when that was not read. */
 export function memoryWords(role: string, memory: RoleCount[] | null): string {
