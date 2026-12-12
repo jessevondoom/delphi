@@ -23,6 +23,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Amendment 146-A1 (§12) was approved by the operator on 2026-12-05:** "approve 1020, merge 1020 and 1021". It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 and adds row 66 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` and one pipe rule over chat's widening acts (§12.5). Edits elsewhere in this text are marked **146-A1 (approved)**. A1-C3 may be claimed once this is on `main`. The operator decided the amendment's OQ-1 to OQ-7 as recommended on 2026-12-05 ("1020 decisions as recommended"; §12.9). A red-team read of fecf9d58 found no P0 ("approve with these P1 edits"); its findings were folded in at ad1cff4e (§12.11). The operator then approved the amendment.
 > **Amendment 146-A3 (§14) was approved by the operator on 2026-12-11:** "146-A3 is approved, but run the red team review to ensure there are no p0s". It reclasses rows 10, 22, 28, 29, 30, 41 and 43 (138b C1-C3) to `terminal` with named commands, so R1 no longer waits on C1-C3; 138b P4b and P6 go ahead.
 > **Amendment 146-A4 (§15) was approved by the operator on 2026-12-11** ("yes i approve 146-A4 and please do run red team passes"): row 9 (timers) is kept at a terminal (chat `/timer`, `delphi timers`); the app has no timers, and 138b P6 is narrowed to the restart banner.
+> **Amendment 146-A5 (§16), a draft of 2026-12-12:** row 12 is met by the app's in-place "Show all"; rows 40 and 53 are brought into the app by 138b's new slices P8 and P9 (138b-A7). A draft: sections 1 to 15 govern until it is approved.
 
 ---
 
@@ -965,3 +966,36 @@ Row 9 closes with a named test or a recorded check on its ledger line. The test 
 ### 15.4 Review
 
 The operator approved it and asked for red-team passes. It is read in the same cross-family pass as 138b P6, the narrowed slice, and the result is recorded here.
+
+## 16. Amendment 146-A5 (draft, 2026-12-12): row 12 met in place; rows 40 and 53 owned by 138b
+
+**Status: draft.** Drafted on 2026-12-12 by the orchestrator session that holds the operator's turn, from the operator's decisions on the three app rows that T1-app (#1136) found short. The operator's words were "2. follow your recommendation, 3. in the app please, following the prototype layout". As in §12 to §15, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+
+### 16.1 The corrections
+
+1. **Row 12** (`/more`): `app`, met in place.
+   - Its app column ("the app shows a whole reply on its own page", 111 §5 item 3) is met by the app's view: a long reply shows its start, and `Show all` draws the whole reply in place, inert.
+   - **An explicit exception:** for this gate, a separate reply page is not required. This replaces the "own page" of 111 §5 item 3 for 146's checklist only (the operator's decision, "follow your recommendation", 2026-12-12). Spec 111 itself is not edited.
+   - The row's test must show the entire reply drawn inert after `Show all`, not only its start. The ledger's evidence is checked for that before the row closes. This row is not evidence for 138b's AC-24.
+   - Evidence, on main since #1136: `app/test/parity_146_rows.test.tsx::spec 146 row 12 mounted: a long reply in Chat shows its start, and Show all draws the whole reply in place, inert`.
+2. **Row 40** (`/settings`, see each role's settings) is reclassed from `app` to `138b`.
+   - It is owed by 138b P8 (138b-A7 §18.2): `app.settings_get` and a read-only Settings in spec 151's prototype layout.
+   - Changing a setting stays where §14 put it (rows 10, 41 and 43).
+3. **Row 53** (`/research`, research expand) is reclassed from `app` to `138b`.
+   - It is owed by 138b P9 (138b-A7 §18.2): a new question from the Research front page, and `app.research_cancel`.
+   - `app.research_ask` and `app.research_continue` stay as they are.
+
+### 16.2 Evidence (§12.3)
+
+- Row 12 closes on its ledger line with the test named in §16.1 item 1.
+- Rows 40 and 53 close as 138b rows: P8 and P9 merged, a test that exercises each row's act, and their tracker rows.
+
+### 16.3 What it changes
+
+- §12.3's list of what R1 waits on gains 138b P8 and P9.
+- No gate path changes in this text. P8 and P9 each change `app_grants.toml` and merge at a terminal.
+- The ledger's rows 12, 40 and 53 are updated when this is approved, in the same pull request as the approval.
+
+### 16.4 Review
+
+A cross-family red-team read of this text with 138b-A7 (ask `t_0012`, 2026-12-12) found no P0 in it. Its P2 on row 12 is answered in §16.1 item 1: the exception is explicit and scoped, and the test must show the whole reply. Rows 40 and 53 stay open until P8 and P9 merge with their tests.
