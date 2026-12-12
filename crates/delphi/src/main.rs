@@ -697,7 +697,9 @@ fn cmd_update(args: &[String]) -> i32 {
 fn print_host_plugin_notes() {
     let Some(h) = std::env::var("HOME").ok().filter(|h| std::path::Path::new(h).is_absolute()) else { return };
     let user_home = std::path::Path::new(&h);
-    for line in connect_cmd::host_plugin_notes(user_home, env!("CARGO_PKG_VERSION"), &launchable_now(user_home)) {
+    // Spec 074 §12.1: the hosts' folders as `delphi connect` resolves them (`CODEX_HOME`, `GEMINI_CLI_HOME`, `AGY_HOME`).
+    let env = |k: &str| std::env::var(k).ok();
+    for line in connect_cmd::host_plugin_notes_env(user_home, env!("CARGO_PKG_VERSION"), &launchable_now(user_home), &env) {
         println!("{line}");
     }
 }

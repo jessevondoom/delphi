@@ -12,6 +12,7 @@ pub mod answer;
 pub mod ask;
 pub mod bridge;
 pub mod client;
+pub mod drop;
 pub mod ency;
 pub mod export;
 pub mod key;
@@ -141,6 +142,9 @@ fn issue_nonce(window: &tauri::WebviewWindow, bridge: &Bridge, nonces: &nonce::N
     // window's own words.
     if item["of"] == "pin" {
         item = export::pin_item(&item).ok_or("that is not an item this app pins")?;
+    } else if item["of"] == "save" {
+        // A reply to save (spec 138b P4b): `save:<mission>:<task id>`, so a pin's nonce is never a save's.
+        item = drop::save_item(&item).ok_or("that is not an item this app saves")?;
     }
     let for_read = item.clone();
     nonce::issue_for(nonces, &item, rearm, |which| read_list(bridge, which, &for_read), &std::time::Instant::now)
@@ -248,6 +252,19 @@ fn pin(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: Sta
     nonces.take(presented.as_deref(), &export::pin_bound(&arg), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
     let params = export::pin_params(&arg).ok_or("that is not a pin this app sends, or one of its fields is not of the shape it takes")?;
     bridge.request(Method::NotesPin, params)
+}
+
+/// Save to the knowledge base (spec 138b §2.2 P4b; `app.kb_save`, `control`, no seat). Either a finished reply, by its task id and the
+/// daemon's hash of what was drawn, with the item's nonce spent first against the one parse that is sent (`drop::save_request`); or a file dropped on the window, by the token
+/// the bridge gave for it (`drop::drop_params`: the path is this bridge's, taken once; a window that names a path is refused). The `main`
+/// window only.
+#[tauri::command(async)]
+fn kb_save(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: State<'_, nonce::Nonces>, drops: State<'_, drop::Drops>, arg: Option<Value>) -> Result<Value, String> {
+    if !answer::from_main_window(window.label()) {
+        return Err("a save is made from the main window only".into());
+    }
+    let params = drop::save_request(&drops, &nonces, arg, std::time::Instant::now())?;
+    bridge.request(Method::KbSave, params)
 }
 
 /// `sources.cards` (spec 138b §2.4 K1): the open `source` cards, each with its host, its counts, its mission and the hash an answer is
@@ -714,6 +731,8 @@ pub fn run() {
             app.manage(bridge.clone());
             // The nonces of drawn items: in this process's memory only (spec 138b §2.5 H2).
             app.manage(nonce::Nonces::new());
+            // The paths of files dropped on the window, by token (spec 138b P4b): in this process's memory only.
+            app.manage(drop::Drops::new());
             // The bridge's copy of the rejected hosts and the one confirmation token (spec 138b K3).
             let gate = Arc::new(open_gate::Gate::new());
             app.manage(gate.clone());
@@ -742,12 +761,18 @@ pub fn run() {
             Ok(())
         })
         // Focus rebuilds the window's view (spec 138a §2.4 item 2): the window is told, and reads again.
-        .on_window_event(|window, event| {
-            if let tauri::WindowEvent::Focused(true) = event {
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Focused(true) => {
                 let _ = window.emit("delphi://focus", ());
             }
+            // A file dropped on the main window (spec 138b P4b): the bridge keeps the paths and the window is sent tokens, names and sizes.
+            tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) if answer::from_main_window(window.label()) => {
+                let got = window.state::<drop::Drops>().receive(paths, std::time::Instant::now());
+                let _ = window.emit("delphi://drop", got);
+            }
+            _ => {}
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, kb_save, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

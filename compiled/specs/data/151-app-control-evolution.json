@@ -241,12 +241,72 @@
       "line": 425,
       "number": "11.8",
       "title": "Reviews"
+    },
+    {
+      "level": 2,
+      "line": 444,
+      "number": "12",
+      "title": "Amendment 151-A4: errata from the build of 151-A3 (2026-12-12)"
+    },
+    {
+      "level": 3,
+      "line": 453,
+      "number": "12.1",
+      "title": "`@` autocomplete (amends §11.1 item 3; S8, #1133)"
+    },
+    {
+      "level": 3,
+      "line": 461,
+      "number": "12.2",
+      "title": "Handoffs (amends §11.2)"
+    },
+    {
+      "level": 3,
+      "line": 465,
+      "number": "12.3",
+      "title": "What is not served (amends §9.3)"
+    },
+    {
+      "level": 3,
+      "line": 494,
+      "number": "12.4",
+      "title": "Settings (amends §11.3 items 2-3)"
+    },
+    {
+      "level": 3,
+      "line": 499,
+      "number": "12.5",
+      "title": "Teach Lesson (amends §11.4; S9, #1135)"
+    },
+    {
+      "level": 3,
+      "line": 505,
+      "number": "12.6",
+      "title": "Agent page and Councils (amends §11.5 rows 2 and 10; S10a and S10c, #1142)"
+    },
+    {
+      "level": 3,
+      "line": 513,
+      "number": "12.7",
+      "title": "Conformance"
+    },
+    {
+      "level": 3,
+      "line": 523,
+      "number": "12.8",
+      "title": "Reviews"
+    },
+    {
+      "level": 3,
+      "line": 567,
+      "number": "12.9",
+      "title": "Decision for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "4926663d0ca74c710eb2ad27a0e0d6970079597e89ca1b298f860fcc67bf3b76"
+    "sha256": "5fc508476bdfb3314b134394366ef12fcfd2df58a29cd2ee7403c94541b1c87e"
   },
   "source_status_at_hash": {
     "line": {
@@ -259,7 +319,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "4926663d0ca74c710eb2ad27a0e0d6970079597e89ca1b298f860fcc67bf3b76",
+    "sha256": "5fc508476bdfb3314b134394366ef12fcfd2df58a29cd2ee7403c94541b1c87e",
     "word": "approved"
   },
   "spec": {
@@ -274,10 +334,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1210,
+      "end": 1329,
       "end_line": 19,
       "line": 19,
-      "start": 924
+      "start": 1043
     },
     "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
   }

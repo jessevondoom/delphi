@@ -382,6 +382,10 @@ status: approved
     }
 
     fn run_slice(f: &FakeForge, home: &Path, pr: u64, quote: &str, now: &'static str) -> Outcome {
+        crate::merge::slices::past_inherited_lock(|| run_slice_once(f, home, pr, quote, now))
+    }
+
+    fn run_slice_once(f: &FakeForge, home: &Path, pr: u64, quote: &str, now: &'static str) -> Outcome {
         TEST_NOW.with(|c| c.set(now));
         let ledger = Ledger::at(home);
         let errors = Errors::at(home);

@@ -160,13 +160,13 @@
     },
     {
       "level": 3,
-      "line": 287,
+      "line": 294,
       "number": "12.6",
       "title": "Recorded proof (2026-12-12)"
     },
     {
       "level": 3,
-      "line": 302,
+      "line": 309,
       "number": "12.7",
       "title": "Red-team read and what changed (2026-12-12)"
     }
@@ -174,7 +174,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/074-stable-launch-path-and-delphi-connect.md",
-    "sha256": "5f70757ed5d26e5af2655bbc544d7c48fdab8bc99088d0e13bd6a91d78f79a05"
+    "sha256": "d716102352cfd5e09e5a55165abc0c0d44d19b54152c795c92a3ee3822922c2a"
   },
   "source_status_at_hash": {
     "line": {
@@ -187,7 +187,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-04 (\"approve 074\"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, \"do all 4. make any needed spec adjustments.\"): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, \"plesse do make it configurable. on the install side too not the repo side. we want to support forks.\"): approves F1, unreviewed. Amended 2026-12-12 (§12, PR #1141, \"1141 is approved, run a red team to ensure no p0s, and merge 1141 after red team is satisfied\"): approves U3a, U3b, U3c and U3d, subject to a cross-family red-team read with no P0 open."
     },
-    "sha256": "5f70757ed5d26e5af2655bbc544d7c48fdab8bc99088d0e13bd6a91d78f79a05",
+    "sha256": "d716102352cfd5e09e5a55165abc0c0d44d19b54152c795c92a3ee3822922c2a",
     "word": "approved"
   },
   "spec": {

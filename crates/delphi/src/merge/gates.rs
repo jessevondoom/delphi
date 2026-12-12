@@ -8,7 +8,7 @@
 pub const GATES_FILE: &str = "merge-gates.toml";
 
 /// The list (spec 094 OD-5, narrowed by §20.4 on 2026-12-03 to the charter, the rubric, CI, this list and the merge command's own
-/// source). `merge-gates.toml` in the repository root carries the same entries.
+/// source; spec 138a OD-2 added the app window's permissions on 2026-12-11). `merge-gates.toml` in the repository root carries the same entries.
 pub const DEFAULT_GATES: &[&str] = &[
     ".github/**",
     "deny.toml",
@@ -21,6 +21,9 @@ pub const DEFAULT_GATES: &[&str] = &[
     "crates/delphi/tests/app_grants.toml",
     "crates/delphi-engine/src/service_gates_tests.rs",
     "crates/delphi/src/merge/**",
+    // Spec 138a OD-2 (operator, 2026-12-11): the app window's permissions.
+    "app/src-tauri/capabilities/**",
+    "app/src-tauri/tauri.conf.json",
 ];
 
 /// Where a list came from, so the verdict can say.
@@ -125,6 +128,9 @@ mod tests {
             "crates/delphi/tests/deny_policy.rs",
             "crates/delphi/tests/app_grants.toml",
             "crates/delphi-engine/src/service_gates_tests.rs",
+            // Spec 138a OD-2: the app window's permissions.
+            "app/src-tauri/capabilities/default.json",
+            "app/src-tauri/tauri.conf.json",
         ] {
             assert_eq!(hits(&all, &[p.to_string()]).len(), 1, "{p}");
         }
@@ -139,6 +145,9 @@ mod tests {
             "CONTRIBUTING.md",
             "crates/delphi/tests/spawn_sites.toml",
             "context/heuristics.md",
+            // The rest of the app is not: only the window's permissions are (138a OD-2).
+            "app/src/App.tsx",
+            "app/src-tauri/src/lib.rs",
         ] {
             assert!(hits(&all, &[p.to_string()]).is_empty(), "{p} is not gate-changing");
         }

@@ -128,6 +128,9 @@ pub enum Method {
     /// paused (`control`, no seat). Sent only by the restart banner.
     RecoveryResume,
     RecoveryPause,
+    /// `specs/138b` §2.2 P4b: save a finished reply (by its id and the daemon's hash) or a file dropped on the window (by the path the
+    /// bridge kept for its own drop token) to the knowledge base (`control`, no seat). Sent only by `lib.rs`'s `kb_save`.
+    KbSave,
     /// `specs/138b` §18.2 P8: `app.settings_get`, what `/settings` shows (each role's tiers, the pace, token use) and a count of the
     /// setting proposals waiting, never their text; a row of the daemon's `read` grant (`OWED_READS`). Paired-only; it writes nothing.
     SettingsGet,
@@ -141,7 +144,7 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 13] = [
+    pub const CONTROLS: [Method; 14] = [
         Method::TaskCancel,
         Method::DaemonStop,
         Method::TaskSubmit,
@@ -155,6 +158,7 @@ impl Method {
         Method::ConnectRun,
         Method::RecoveryResume,
         Method::RecoveryPause,
+        Method::KbSave,
     ];
     /// The `answer` grant's methods (spec 138a §2.2, spec 138b P2; `delphi_core::app_keys::ANSWER_METHODS`).
     pub const ANSWERS: [Method; 3] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer];
@@ -189,7 +193,7 @@ impl Method {
     pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
-    pub const ALL: [Method; 62] = [
+    pub const ALL: [Method; 63] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -251,6 +255,7 @@ impl Method {
         Method::ConnectRun,
         Method::RecoveryResume,
         Method::RecoveryPause,
+        Method::KbSave,
         Method::SettingsGet,
     ];
 
@@ -346,6 +351,7 @@ impl Method {
             Method::ConnectRun => "app.connect_run",
             Method::RecoveryResume => "app.recovery_resume",
             Method::RecoveryPause => "app.recovery_pause",
+            Method::KbSave => "app.kb_save",
             Method::SettingsGet => "app.settings_get",
         }
     }
