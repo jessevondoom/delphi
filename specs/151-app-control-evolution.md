@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11)"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11)"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -254,3 +254,44 @@ It is necessary, not sufficient. A spec 151 slice is recorded built only when it
 | OD-3 | Badge `Councils` with its live count, as the app does today, or badge only `Decisions`, as the prototype does | Only `Decisions` | none |
 
 **OD-3 answered by the operator, 2026-12-11.** First answer (verbatim: "approve all recommendations"): only `Decisions` carries a count badge, provided a Council verdict waiting on the operator's `Choose & Follow` shows as a Decisions row. Refined the same day (verbatim): "show only live councils in the council badge, and maybe let it fade in/out to show it's a live action not a static count... more of a working indicator. i'm happy if @[architect] wants to think and pose an alternative suggestion". So: `Decisions` keeps the needs-you count badge. `Councils` carries no count badge: while at least one Council is in round 1 or round 2 it shows a 7px `--live` dot that fades slowly between full and 35% opacity (2.4 s, ease-in-out, alternating); with none live it shows nothing, never `0`. Under reduce motion (the bridge's flag, the workspace's `/reduce-motion` or the system setting) the dot is solid and still. The number of live Councils is in the item's accessible name ("2 councils in session") and tooltip, never announced. An escalated Council or a verdict waiting on `Choose & Follow` is a Decisions row, never the dot. The operator chose this form on 2026-12-11 ("Plain fading dot") over a dot with a dim count and a breathing ring on the icon. The fix slice that changes the sidebar badges first confirms a Council verdict waiting on `Choose & Follow` is a Decisions row, or adds it, and says which in its record.
+
+## 10. Amendment 151-A2: what the build of 151-A1 found (2026-12-11)
+
+**Status: approved** by the operator on 2026-12-11 (verbatim: "approve 151-A2 and merge 1127"), after the reads recorded in §10.6; OD-4 as recommended. Written by the orchestrator's session from the reports of the builders of S2-fix to S5-fix (#1125, #1126) and one operator decision. Under spec 153's rule as applied by hand, it needed a cross-family `red-team` read and a strategist read before approval; both are recorded in §10.6.
+
+### 10.1 Operator decision: badge-only avatars
+
+The operator, 2026-12-11 (verbatim): "i don't think we need to larger sizes of avatars now — they don't appear in any of the mockups for the app so can we remove those tests and go badge-only moving forward?" and then "the chat window does introduce new squares with faces — would we lose that in a badge-only rule? please make sure we do not".
+
+1. The app draws a role only as its chip: three face cells on a plate of the role's colour (`Plate` and `Agent` in `app/src/Badge.tsx`), wherever an agent appears, Chat included. The seven-cell mascot is gone from the app (#1125).
+2. The mascot fields (`mascot`, `mascot_face`, `crown`) stay in `avatar.rs`'s `ui_spec()` and in `app/src/avatar-spec.json` until `ui/` is deleted, because the frozen console still draws them and `avatar.test.tsx` pins the app's table to the console's. Dropping them and loosening that pin is proposed for spec 146 R1, through spec 146; this amendment does not bind spec 146.
+
+### 10.2 Corrections to the text
+
+1. **Agents & Skills lists 13 roles, not 14.** `info.roles` holds 14 because it includes `operator`, which is the human, not an agent. §2.4's "all 13 roles" means `info.roles` without `operator`.
+2. **Decisions is the only count badge** (§9.2 item 2). The Research `pending_proposals` badge is removed.
+3. **The skill layer is read from the served path.** Agents & Skills shows Local Instance for a skill under `skills/custom/`, Org Bundle under `bundles/`, and System otherwise: the path is daemon data and the folders are the fixed layout of a Delphi home, so nothing is invented. §7 gains: "a per-skill layer field: not served; the app reads it from the indexed path."
+
+### 10.3 Amends §9.5: conformance is recorded apart from `built`
+
+`forge finish` accepts only `built` for a finished slice, and S1-fix to S5-fix merged (#1119, #1125, #1126) before their real-daemon captures and the operator's comparison notes existed. So §9.5's "recorded built only when …" is replaced, for fix slices, by: a fix slice's record says `state: built` and carries a second line, `conformance: owed: real-daemon capture, operator comparison note`. AC-11 is not met, and S1 to S5 are not conformant, until that line reads `conformance: met`. A pull request of a fix slice repeats the owed line in its body.
+
+### 10.4 Open: a verdict waiting on Choose & Follow
+
+The operator's OD-3 answer (§9.6) took the count badge off `Councils` "provided a Council verdict waiting on `Choose & Follow` shows as a Decisions row". That row cannot be built yet: `observe.state` does not say whether a verdict was followed, and a fix slice may add no daemon read (§9.3). Until a "verdict followed" read is built under its own spec, it is `not wired`, and §7 gains: "a 'verdict followed' field on a Council: not served." OD-4 asks the operator how to hold the condition meanwhile.
+
+### 10.5 Follow-up slice S6-fix
+
+#1126 kept the roster under Chat's Work view while #1125 was open; Agents & Skills now carries it. Removing the Chat copy is slice S6-fix, recorded in `tracker/151/S6-fix.md`, built after spec 146's P6 merges because P6 edits the same files. 151-A1 is not complete until S6-fix lands.
+
+### 10.6 Decisions and reviews
+
+| OD | Question | Recommendation |
+| :-- | :-- | :-- |
+| OD-4 | Until a "verdict followed" read exists, does `Councils` stay without a count badge (the OD-3 condition waived for now), or does it get its live count back? | Stay without: the live dot already says a Council is running, an escalated Council is a Decisions row, and a verdict the operator has not followed is visible on the Council's own page. Revisit when the read is built. |
+
+Reviews of this draft, 2026-12-11: a cross-family read (gemini-4-argon via `ask_family`, strategist seat asked red-team questions) returned `changes`; a strategist scope read in the host returned `changes`. Both found the OD-3 condition dropped (now §10.4 and OD-4) and §9.5 weakened (now §10.3, with the owed line); the strategist found two wording overreaches (fixed in 10.1 item 2, and a correction removed); the cross-family read asked for S6-fix to be tracked (§10.5) and for the skill layer to be `not wired` (not adopted: the path is served data, §10.2 item 3).
+
+A second cross-family read of the revised text (gemini-4-argon) returned `accept`.
+
+**OD-4 answered by the operator, 2026-12-11** (verbatim: "approve 151-A2 and merge 1127"): as recommended.
