@@ -53,7 +53,7 @@ async function mount(el: ReactElement) {
 const cells = (host: unknown) => all(host as never, (e) => e.tagName === 'td').map((e) => e.textContent);
 const NO_CHANGE = /(>|\s)(Change|Narrow|Accept|Dismiss|Apply|Save|Reset)(<|\s)/;
 
-test('spec 138b P8 row 40: Settings draws each role\'s shipped tier, override and tier in force from app.settings_get, and offers no change', async () => {
+test("spec 138b P8 row 40: Settings draws each role's shipped tier, override and tier in force from app.settings_get, and offers no change", async () => {
   const asked = { n: 0 };
   const m = await mount(<Settings bridge={bridgeOf(async () => reply(), asked)} info={info} conn={paired} prefs={DEFAULTS} update={() => {}} tab="routing" />);
   try {
