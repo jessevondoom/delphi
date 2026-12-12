@@ -17,6 +17,7 @@ import { RestartBanner } from './Restart.tsx';
 import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
+import { useAtComplete } from '../components/AtList.tsx';
 import { canControl, composer, composerMode, interactiveRoles, liveCount, LIVE, noControlWords, PROMPT_MAX, seatLine, stopAllConfirm, stopOne, takenBy, turnArg, workRows, type CardRef, type FetchRef, type SeatActs, type SourceRef } from '../work.ts';
 
 /** `send`: the frame's one way to the bridge's `request` (App.tsx), which a Stop and a turn go through; absent where nothing can be
@@ -61,6 +62,7 @@ export function Composer({ bridge, conn, send, events, onSent }: { bridge: Bridg
     void bridge.session().then((s) => { if (gone) return; const r = interactiveRoles(s); setRoles(r); setRole((cur) => (r.includes(cur) ? cur : r[0] ?? '')); }).catch(() => {});
     return () => { gone = true; };
   }, [app, bridge, conn.connected]);
+  const at = useAtComplete({ bridge, roles, typed, setTyped, setRole, disabled: mode === 'held' || mode === 'lost' });
 
   if (!app) return <section className="card composer" aria-label="Send a turn"><div className="time">{bridge?.kind === 'fixture' ? 'Sample data: there is no daemon to send a turn to.' : noControlWords(conn)}</div></section>;
   if (mode === 'none') return <section className="card composer" aria-label="Send a turn"><div className="time">{noControlWords(conn)}</div></section>;
@@ -91,7 +93,8 @@ export function Composer({ bridge, conn, send, events, onSent }: { bridge: Bridg
         {mode === 'driving' && <button type="button" className="btn small" disabled={busy} onClick={release}>Release the seat</button>}
         {blocked && <button type="button" className="btn small" disabled={busy} onClick={takeOver}>Take over</button>}
       </div>
-      <textarea className="field note-field" aria-label="Your turn" value={typed} disabled={blocked} maxLength={PROMPT_MAX} onChange={(e) => setTyped(e.target.value)} />
+      <textarea className="field note-field" aria-label="Your turn" value={typed} disabled={blocked} maxLength={PROMPT_MAX} onChange={(e) => setTyped(e.target.value)} {...at.input} />
+      {at.list}
       <div className="row">
         <span className="time" role="status">{seatLine(conn, takenBy(events ?? [], conn.paired))}</span>
         <span className="push" />

@@ -466,6 +466,10 @@ details.card > summary { cursor: pointer; }
 .composer { display: flex; flex-direction: column; gap: 8px; }
 .composer .field.small { height: 32px; width: auto; min-width: 160px; font-size: 13px; }
 .composer .note-field { height: 120px; }
+/* Spec 151-A3 S8: the @ list under the composer's text box. It appears and goes at once: no animation, no transition. */
+.at-list { list-style: none; margin: 0; padding: 4px; max-height: 220px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.at-option { display: flex; gap: 8px; align-items: baseline; padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.at-option.active { background: var(--badge-bg); box-shadow: inset 2px 0 0 var(--blue); }
 @media (prefers-reduced-motion: reduce) { .composer, .composer * { animation: none !important; transition: none !important; } }
 
 /* The card view (spec 138a §2.2). Nothing here moves, so there is nothing for reduce motion to still;
