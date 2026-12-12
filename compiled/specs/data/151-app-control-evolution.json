@@ -187,12 +187,60 @@
       "line": 287,
       "number": "10.6",
       "title": "Decisions and reviews"
+    },
+    {
+      "level": 2,
+      "line": 299,
+      "number": "11",
+      "title": "Amendment 151-A3: leftover prototype elements (2026-12-11)"
+    },
+    {
+      "level": 3,
+      "line": 305,
+      "number": "11.1",
+      "title": "Dropped, for now"
+    },
+    {
+      "level": 3,
+      "line": 310,
+      "number": "11.2",
+      "title": "Builder choices, recorded"
+    },
+    {
+      "level": 3,
+      "line": 319,
+      "number": "11.3",
+      "title": "Conflicts: the newer spec wins"
+    },
+    {
+      "level": 3,
+      "line": 330,
+      "number": "11.4",
+      "title": "Teach Lesson, as in the prototype"
+    },
+    {
+      "level": 3,
+      "line": 356,
+      "number": "11.5",
+      "title": "Data check: what existing reads already serve"
+    },
+    {
+      "level": 3,
+      "line": 384,
+      "number": "11.6",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 397,
+      "number": "11.7",
+      "title": "Decisions for the operator"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "44f542194aaa6bed4a9e8dbb92148d5893763d5242d37f9082cfc9db6b8c7cb3"
+    "sha256": "618f12c81ff706e94aca44c993435382a23e31c916732d5cbea5635e89aa2aa4"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +253,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "44f542194aaa6bed4a9e8dbb92148d5893763d5242d37f9082cfc9db6b8c7cb3",
+    "sha256": "618f12c81ff706e94aca44c993435382a23e31c916732d5cbea5635e89aa2aa4",
     "word": "approved"
   },
   "spec": {
