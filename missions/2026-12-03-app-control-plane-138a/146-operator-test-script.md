@@ -120,24 +120,41 @@ Notes: ____________
 
 **Say:** ____________
 
-### A4. Row 5: stop a task, Stop all, stop a workspace
+### A4. Row 5: stop a task, and Stop all, in the attached workspace
 
-**Proves:** cancel one, cancel all, and stop a workspace from the app.
+**Proves:** cancel one task and cancel all, from the Work view of the workspace the window is attached to (138a AC-7).
 
 **Steps:**
 1. Start three tasks that take a while (for example three research questions).
 2. In Chat, press **Work view** (above the composer). On one task's row press **Stop**.
 3. Press **Stop all**. Read the confirmation, press **Keep them running** once, then **Stop all** again and confirm with the button that names the count ("Stop all 2 running tasks").
 4. With nothing running, check whether **Stop all** is offered.
-5. Open the workspace switcher (the workspace name in the title bar). Next to another running workspace, press **Stop**.
 
 **Expected:**
-- Stop on one task stops only that task, with no confirmation.
-- Stop all asks once, naming the running count. After the confirmation, every task of this workspace is stopped.
+- Stop on one task stops only that task and never asks.
+- Stop all asks once, naming the running count, and only when tasks run. After the confirmation, every task of this workspace is stopped.
 - With nothing running, Stop all is not offered.
-- Stop in the switcher stops that workspace's daemon (`delphi workspaces` shows it stopped). With tasks running there it asks once, with a button naming the count and **Keep it running** (138b H4); with none it stops on one click.
 
-**Failure looks like:** a task keeps running after its Stop; Stop all asks when nothing runs, or never asks; a stopped task shows as running.
+**Failure looks like:** a task keeps running after its Stop; Stop on one task asks; Stop all asks when nothing runs, or never asks; a stopped task shows as running.
+
+Result: pass / fail  Date: ______  delphi: ______  app: ______
+Notes: ____________
+
+**Say:** ____________
+
+### A4b. Stop a workspace the window is not attached to (138b H4; part of row 5's live check)
+
+**Proves:** a workspace other than the attached one can be stopped from the app, with one confirmation when it has tasks running (138b OD-5).
+
+**Steps:**
+1. Have a second workspace running with one task in progress (`delphi workspaces` lists it as working).
+2. Open the workspace switcher (the workspace name in the title bar). Next to that second workspace, press **Stop**.
+3. Read the confirmation and press **Keep it running**. Then press **Stop** again and confirm with the button that names the count.
+4. Repeat on a running workspace with no task running.
+
+**Expected:** with tasks running, the first press asks once, with a button that names the count and **Keep it running**. After the confirmation, that workspace's daemon stops (`delphi workspaces` shows it stopped). With no task running, one press stops it. The attached workspace is not touched.
+
+**Failure looks like:** no confirmation while tasks run; a confirmation with no count; the wrong workspace stops.
 
 Result: pass / fail  Date: ______  delphi: ______  app: ______
 Notes: ____________
@@ -238,7 +255,7 @@ Notes: ____________
 
 ### A10. Row 8: the restart banner (Resume, Leave paused)
 
-Row 8 is P6's (merged, #1129). It closes from this live check, not from the merge.
+Row 8 is P6's (merged, #1129). The ledger owner's bar for it is this live check, 138b H6. The result goes in the row's live-check cell or its note, as free text. A pass here does not close the row by itself; the session that owns the ledger closes it.
 
 **Proves:** after a restart with tasks running, the app shows what waits and acts only when you press a button.
 
@@ -257,7 +274,7 @@ Row 8 is P6's (merged, #1129). It closes from this live check, not from the merg
 
 **Failure looks like:** tasks resume without a press; the banner does not appear; Resume resumes a different set than the one shown.
 
-Live-check line: `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>`
+Live-check result (free text, for the row's live-check cell or note): `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; <what was run>`
 Result: pass / fail  Date: ______  delphi: ______  app: ______
 Notes: ____________
 
@@ -273,23 +290,32 @@ The ledger's `rehearsal` cell takes one line. Keep `operator-said:` last and do 
 
 ### B1. Row 19: everything you owe, answered
 
-**Proves:** the owed list lists every raised and digest decision, and each is answered from the app.
+**Proves:** the needs-you list in the app (the owed list, 138b P1) shows every raised decision and the digest's current item, and each is answered on the app's decision card (138b P2).
 
-**Prepare:** you need three items waiting:
-- a **non-Council raised decision**: a `question` or `release` decision. Ask the orchestrator in Chat to raise a question decision for you to answer (it uses `raise_decision`);
-- one digest item answered by keep or dismiss: a **claim review** or a **staged note**;
-- one digest item that needs `review`: an **acquisition**, a **consolidation proposal**, a **provisional note** or the **accept-all** card. Research runs usually leave some; check `delphi decisions list` in a terminal for what waits (reading only).
+**How the digest works (read from the code):** no timer builds it. The daemon works out the digest's current item when the app asks, from the library and the mission's events. It offers **one item at a time**, in a fixed order: claim reviews first, then an acquisition batch, then a staged note, then a consolidation proposal, then provisional notes. The accept-all card is separate. At most 10 items a day are offered unless `[memory] digest_daily` says otherwise. So to see one item of each kind, answer the first and the next one appears.
 
-**Steps:**
-1. Open **Decisions**. Use the **All** pill. Find the three items.
+**Setup (the orchestrator session prepares this for you before the rehearsal):**
+1. **A claim review** (answered with keep or dismiss). Two claims that nearly agree make a pair that may disagree:
+   ```sh
+   delphi claims add "the retry limit for the billing service is three attempts" --home "$SCRATCH"
+   delphi claims add "the retry limit for the billing service is five attempts" --home "$SCRATCH"
+   delphi claims review --home "$SCRATCH"    # reading only: the pair should be listed
+   ```
+   Claims are kept once per install, so use the scratch home unless you want these two in your real library.
+2. **A digest item that needs `review`.** The simplest is a **provisional note**: from a Claude Code session using the Delphi plugin on the same home, the session calls `propose_note` with a short note. A note is offered after any claim review, so it shows once the pair is answered. Other kinds also count: an acquisition batch needs `[library.acquire] enabled = true` and a day's run; the accept-all card needs accept-all turned on (`delphi validation accept-all --list`). **Not verified:** that a note proposed this way is offered on the same day. If none appears, the session says so and finds another kind before the rehearsal.
+3. **A non-Council raised decision.** In the app's Chat, ask the orchestrator to raise a `question` decision for you to answer (`raise_decision`).
+4. The app's key holds `private` and `review` (`delphi app list`).
+
+**Steps (in the app only):**
+1. Open **Decisions** and use the **All** pill. The raised decision and the digest's current item are both in the list.
 2. Open the raised decision. Read the card ("A decision waiting on you", "Raised by …"). Pick an answer.
-3. Open the claim review or staged note. Answer it.
-4. Open the acquisition, consolidation, provisional note or accept-all item. Answer it.
+3. Open the digest item (the claim review). Answer **keep** or **dismiss**.
+4. Wait for the next digest item (the provisional note, or the kind the session prepared). Open it and answer it.
 5. Check that each one leaves the list (or is marked answered).
 
-**Expected:** each card shows its title, summary and choices, drawn inert. Each answer is taken once. Step 4 is refused if the key lacks `review`.
+**Expected:** each card shows its title, summary and choices, drawn inert. Each answer is taken once. The claim review offers only keep and dismiss in the app. Step 4 is refused if the key lacks `review`, and asks for the driver seat if the app is not driving.
 
-**Failure looks like:** an item is missing from the list; an answer is refused with `private` held; an answered item stays.
+**Failure looks like:** an item is missing from the list; an answer is refused with `private` and `review` held; an answered item stays.
 
 Result: pass / fail  Date: ______  delphi: ______  app: ______
 Notes: ____________
@@ -297,31 +323,31 @@ Notes: ____________
 Ledger line (copy, fill in, leave `operator-said:` for your words):
 
 ```
-outcome: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; private: yes (<how>); raised: <kind and what it asked>; digest_answer: <claim review or staged note>; digest_review: <acquisition, consolidation, provisional note or accept-all>; review: yes; operator-said:
+outcome: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; private: yes (<how>); raised: <kind and what it asked>; digest_answer: <claim review or staged note>; digest_review: <provisional note, acquisition, consolidation or accept-all>; review: yes; operator-said:
 ```
 
 **Say:** ____________
 
-### B2. Row 33: a Council's Follow and Choose
+### B2. Row 33: a Council's choice, and Follow
 
-**Proves:** a Council that asks you to choose is answered from the app, and Follow starts its next steps.
+**Proves:** a Council that asks you to choose is answered from the app's decision card, and Follow starts its next steps.
 
 **Prepare:** a Council that ends by asking you to choose. Start one in **Councils > New Council** (or **Start a Council**) on a real question with two clear options.
 
 **Steps:**
-1. When it finishes, open **Decisions**. Open the Council's choice (or press **Open in Councils** and go from there).
-2. Read the options and pick one.
+1. When it finishes, open **Decisions**. The Council's choice is in the list as a raised decision. Open it there: it opens on the same decision card as row 19. **Open in Councils** only takes you to the Council's page; it is not where you answer.
+2. Read the options on the card and pick one. Write down the option.
 3. In **Councils**, on that Council, press **Follow the next steps**.
 
-**Expected:** the choice opens with your key's `private`. The pick is taken once. Follow starts work once, and it shows in Chat's Work view.
+**Expected:** the card opens with your key's `private`. The choice is taken once and the item leaves the list. Follow starts work once, and it shows in Chat's Work view.
 
-**Failure looks like:** the choice is refused; Follow starts twice or not at all.
+**Failure looks like:** the card is refused; the choice is taken twice or not at all; Follow starts twice or not at all.
 
 Result: pass / fail  Date: ______  delphi: ______  app: ______
 Notes: ____________
 
 ```
-outcome: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; private: yes (<how>); choose: <the option chosen>; operator-said:
+outcome: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; private: yes (<how>); choose: <the option chosen on the card>; operator-said:
 ```
 
 **Say:** ____________
@@ -376,10 +402,11 @@ outcome: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; private: y
 
 **Prepare:** a handoff from a host. In Claude Code with the Delphi plugin, ask it to write a handoff (`handoff_put`) for a small task.
 
-**Steps:**
-1. Open **Handoffs** (sidebar, ARCHIVE). Open the handoff.
+**Steps (in the app only):**
+1. Open **Handoffs** (sidebar, ARCHIVE). The handoff is in the list. Open it.
 2. Read **Written by**, **Bound to**, **Runs as**, **Taint** and the body.
-3. Press **Resume in this mission**.
+3. Make sure the app holds the driver seat (**Drive here** in the composer). Resume needs it.
+4. Press **Resume in this mission**.
 
 **Expected:** the body shows under "BODY · PRIVATE GRANT". Resume starts one task in this mission, run by the role it names, with the handoff's taint kept. No folder is asked for.
 
@@ -420,7 +447,7 @@ outcome: pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; private: y
 
 ## Part C: rows that wait on slices not yet shipped
 
-Run each of these once the release carries its slice. They close from this live check, not at merge.
+Run each of these once the release carries its slice. The ledger owner's bar for these rows is this live check (138b H6), not the merge. Each result goes in the row's live-check cell or its note, as free text. A pass here does not close the row by itself; the session that owns the ledger closes it.
 
 ### C1. Row 52: save a reply, and a file dropped from Finder (after 138b P4b ships)
 
@@ -429,23 +456,23 @@ P4b is pull request #1137, open at the time of writing. Use the **scratch** home
 **Steps:**
 1. **A reply.** In **Chat**, open a finished reply whole and press **Save to the knowledge base**.
 2. **A reply that quotes you.** Send a prompt of at least 40 characters, ask the agent to repeat it word for word, and try to save that reply.
-3. **A file from your home folder.** Make `~/Desktop/drop-test.md` with a line of text. Drag it from Finder onto the app window. Open **Research**, search for anything, and find **Dropped files** on the Knowledge page. Press its **Save to the knowledge base**.
-4. **A file under `/tmp`.** Run `echo "# tmp drop" > /tmp/drop-test.md`. In Finder press Cmd+Shift+G, type `/tmp`, and drag `drop-test.md` onto the window. Try to save it.
+3. **A file from an ordinary folder.** Make `~/Desktop/drop-test.md` (or one in `~/Documents`) with a line of text. Drag it from Finder onto the app window. Open **Research**, search for anything, and find **Dropped files** on the Knowledge page. Press its **Save to the knowledge base**.
+4. **A file under `/tmp` (an expected refusal).** Run `echo "# tmp drop" > /tmp/drop-test.md`. In Finder press Cmd+Shift+G, type `/tmp`, and drag `drop-test.md` onto the window.
 5. **Not Markdown.** Drop a `.txt` or a folder.
 
 **Expected:**
 - Step 1 says "Saved to the knowledge base. It is untrusted and not validated, and keeps who wrote it; you are recorded as the one who chose it."
 - Step 2 is refused, and nothing is saved.
 - Step 3 saves the file. The page is untrusted and attributed to "a file dropped on the app".
-- Step 4: **not verified.** On macOS `/tmp` is a link to `/private/tmp`. If Finder hands the app `/private/tmp/drop-test.md`, it saves as in step 3. If it hands `/tmp/drop-test.md`, the row says "reached through a linked folder: drop the file from where it is" and offers no Save. Either is correct. **Write down which one you saw**: it settles the open question.
+- Step 4 is refused: the row says "reached through a linked folder: drop the file from where it is" and offers no Save. On macOS `/tmp` is a link to `/private/tmp`, and P4b refuses a path that is not canonical. If it saves instead, write down what you saw: Finder may have handed the app the `/private/tmp` path.
 - Step 5 says why it was not taken ("not a Markdown file (`.md`)" or "a folder or a special file: drop one Markdown file").
 - Nothing is saved by the drop alone, only by Save.
 
-**Failure looks like:** a save without pressing Save; a quoting reply saved; a page shown as written by you or as trusted; a `/tmp` file saved under a path that is not its real one.
+**Failure looks like:** a save without pressing Save; a quoting reply saved; a page shown as written by you or as trusted; the Desktop or Documents file refused.
 
-Live-check line: `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>`
+Live-check result (free text, for the row's live-check cell or note): `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; <what was run>`
 Result: pass / fail  Date: ______  delphi: ______  app: ______
-`/tmp` drop: saved as `/private/tmp/…` / refused as linked folder / other: ____________
+`/tmp` drop: refused as linked folder (expected) / saved / other: ____________
 Notes: ____________
 
 **Say:** ____________
@@ -466,7 +493,7 @@ Notes: ____________
 
 **Failure looks like:** the pointer is pasted into the text box as text; the agent does not see the document; more than 8 go with one turn.
 
-Live-check line: `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>`
+Live-check result (free text, for the row's live-check cell or note): `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; <what was run>`
 Result: pass / fail  Date: ______  delphi: ______  app: ______
 Notes: ____________
 
@@ -474,21 +501,25 @@ Notes: ____________
 
 ### C3. Row 40: Settings shows each role's settings (once 138b P8 is built)
 
+P8 adds `app.settings_get`, a read, and a role table under **Settings > Routing & Quotas**. The names below come from 138b §18.2, not from built code.
+
 **Steps:**
-1. Open **Settings > Routing & Quotas**. Then **Workspace & Theme**.
+1. Open **Settings > Routing & Quotas** and read the role table. Then open **Workspace & Theme**.
 2. In a terminal, `delphi chat`, then `/settings` and `/pace`. Compare.
 
 **Expected:** each role's tier and override, the pace and the token budget, the same values `/settings` prints. Waiting proposals appear as a count only. Reduce motion shows under Workspace & Theme. Nothing in Settings changes a value; each row names the terminal command that does (`/settings`, `/pace`, `/budget`). No money amounts in the new fields.
 
 **Failure looks like:** values that differ from `/settings`; a proposal's text shown; any control that changes a setting.
 
-Live-check line: `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>`
+Live-check result (free text, for the row's live-check cell or note): `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; <what was run>`
 Result: pass / fail  Date: ______  delphi: ______  app: ______
 Notes: ____________
 
 **Say:** ____________
 
 ### C4. Row 53: Research this, and cancel (once 138b P9 is built)
+
+P9 adds **Research this**, a list of running research and **Cancel**, all on the Research front page. The names below come from 138b §18.2, not from built code.
 
 **Steps:**
 1. Open **Research**. Type a new question and press **Research this**.
@@ -500,7 +531,7 @@ Notes: ____________
 
 **Failure looks like:** a run starts without the seat; Cancel stops another run; the topic text appears in the running list.
 
-Live-check line: `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>`
+Live-check result (free text, for the row's live-check cell or note): `pass; date: <YYYY-MM-DD>; delphi: <version>; app: <version>; <what was run>`
 Result: pass / fail  Date: ______  delphi: ______  app: ______
 Notes: ____________
 
