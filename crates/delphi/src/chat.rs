@@ -62,7 +62,7 @@ pub enum Input {
     Council { proposition: String, seats: Vec<String>, author: Option<String> },
     /// `/distill [<path|missions/id>…]`: the writer drafts bundle knowledge from allow-listed sources into a staging directory (`specs/027` §2.3).
     Distill(Vec<String>),
-    /// `/more`: the rest of a reply the inline console shortened.
+    /// `/more`: the rest of a reply that was cut after a screenful (`specs/146` §2.2 item 4).
     More,
     /// `/solo [on | off]`: toggle solo dialog mode (`specs/063` §3.3).
     Solo(Option<String>),
@@ -1078,6 +1078,14 @@ pub struct Renderer {
     /// Council seats answer in parallel, so their live text is not streamed; their stances are shown whole.
     council: bool,
     quiet: HashSet<String>,
+    /// Lines of each span's reply printed so far; past [`REPLY_LINES`] the rest is held back (`specs/146` §2.2 item 4).
+    printed: HashMap<String, usize>,
+    /// What was held back of each span's reply once it was cut.
+    held: std::collections::BTreeMap<String, String>,
+    /// Where a cut reply is saved whole: the workspace and the mission. None in tests that save nothing.
+    replies: Option<(PathBuf, String)>,
+    /// The lines `/more` prints, set when a cut reply finishes.
+    more: Option<Vec<String>>,
 }
 
 /// Two spaces at the left of every non-empty line.
@@ -1099,7 +1107,54 @@ fn brief(args: &Value) -> String {
 
 impl Renderer {
     pub fn new(names: HashMap<String, String>) -> Renderer {
-        Renderer { names, spans: HashMap::new(), streamed: HashSet::new(), last_span: None, council: false, quiet: HashSet::new() }
+        Renderer { names, spans: HashMap::new(), streamed: HashSet::new(), last_span: None, council: false, quiet: HashSet::new(), printed: HashMap::new(), held: Default::default(), replies: None, more: None }
+    }
+
+    /// Save a cut reply whole under `ws_dir`'s mission `mission` (`missions/<mission>/replies/<task>.md`).
+    pub fn saving_replies(mut self, ws_dir: &Path, mission: &str) -> Renderer {
+        self.replies = Some((ws_dir.to_path_buf(), mission.to_string()));
+        self
+    }
+
+    /// The lines of the last cut reply, once: what `/more` prints.
+    pub fn take_more(&mut self) -> Option<Vec<String>> {
+        self.more.take()
+    }
+
+    /// The part of `text` a span may still print, and the part held back: a reply is cut after [`REPLY_LINES`] lines.
+    fn cut(&mut self, span: &str, text: &str) -> String {
+        if let Some(h) = self.held.get_mut(span) {
+            h.push_str(text);
+            return String::new();
+        }
+        let n = self.printed.entry(span.to_string()).or_insert(0);
+        let left = REPLY_LINES - *n;
+        match text.match_indices('\n').nth(left.saturating_sub(1)).filter(|_| left > 0) {
+            Some((i, _)) => {
+                *n = REPLY_LINES;
+                self.held.insert(span.to_string(), text[i + 1..].to_string());
+                text[..=i].to_string()
+            }
+            None => {
+                *n += text.matches('\n').count();
+                text.to_string()
+            }
+        }
+    }
+
+    /// A reply finished: what was held back of it becomes `/more`, and the reply is saved whole. The line that says so, if any.
+    fn finish_cut(&mut self, task_id: &str, role: &str, whole: &str, rest: Vec<String>) -> String {
+        self.printed.clear();
+        if rest.is_empty() {
+            return String::new();
+        }
+        let n = rest.len();
+        let saved = self.replies.as_ref().and_then(|(ws, mission)| {
+            let r = Reply { task_id: task_id.to_string(), role: role.to_string(), name: String::new(), text: whole.to_string(), status: "done".into() };
+            save_reply(ws, mission, &r, &delphi_core::time::now_rfc3339()).ok().map(|_| format!("missions/{}/replies/{}.md   ", mission, task_id))
+        });
+        self.more = Some(rest);
+        format!("\n… {} more line{} · {}/more prints them\n", n, if n == 1 { "" } else { "s" }, saved.unwrap_or_default())
     }
 
     fn name(&self, role: &str) -> String {
@@ -1126,7 +1181,8 @@ impl Renderer {
                 self.last_span = Some(k.clone());
             }
             self.streamed.insert(k.clone());
-            out.push_str(text);
+            let shown = self.cut(k, text);
+            out.push_str(&shown);
         }
         out
     }
@@ -1238,17 +1294,27 @@ impl Renderer {
                 self.last_span = None;
                 self.council = false;
                 let text = p["text"].as_str().unwrap_or("");
+                let mut roots: Vec<String> = self.spans.iter().filter(|(_, (_, d))| *d == 0).map(|(k, _)| k.clone()).collect();
+                roots.sort();
+                let role = roots.first().and_then(|k| self.spans.get(k)).map(|(r, _)| r.clone()).unwrap_or_else(|| "orchestrator".into());
+                // What was held back of the streamed reply (each span's, in order), as lines for `/more`.
+                let held: Vec<String> = std::mem::take(&mut self.held).into_values().filter(|h| !h.trim().is_empty()).flat_map(|h| h.trim_end().lines().map(String::from).collect::<Vec<_>>()).collect();
                 Some(match p["status"].as_str() {
-                    Some("escalated") => format!("\n! {} needs you\n{}\n", tid, indent(&crate::escalation::classify(text).body())),
-                    _ if root_streamed => format!("\n✓ {} done\n", tid),
+                    Some("escalated") => {
+                        self.printed.clear();
+                        format!("\n! {} needs you\n{}\n", tid, indent(&crate::escalation::classify(text).body()))
+                    }
+                    _ if root_streamed => format!("{}\n✓ {} done\n", self.finish_cut(tid, &role, text, held).trim_end_matches('\n'), tid),
                     _ => {
-                        // A reply that finished before any live frame arrived still says who is speaking.
-                        let mut roots: Vec<&String> = self.spans.iter().filter(|(_, (_, d))| *d == 0).map(|(k, _)| k).collect();
-                        roots.sort();
-                        match roots.first() {
-                            Some(k) => format!("\n{}: {}\n✓ {} done\n", self.span_name(k), text, tid),
-                            None => format!("\n{}: {}\n✓ {} done\n", self.name("orchestrator"), text, tid),
-                        }
+                        // A reply that finished before any live frame arrived still says who is speaking, and is cut as a streamed one is.
+                        let name = match roots.first() {
+                            Some(k) => self.span_name(k),
+                            None => self.name("orchestrator"),
+                        };
+                        let lines: Vec<&str> = text.lines().collect();
+                        let (shown, rest) = if lines.len() > REPLY_LINES { (lines[..REPLY_LINES].join("\n"), lines[REPLY_LINES..].iter().map(|l| l.to_string()).collect()) } else { (text.to_string(), Vec::new()) };
+                        let note = self.finish_cut(tid, &role, text, rest);
+                        format!("\n{}: {}\n{}✓ {} done\n", name, shown, note.trim_start_matches('\n'), tid)
                     }
                 })
             }
@@ -1537,6 +1603,28 @@ pub struct Reply {
     pub status: String,
 }
 
+/// A reply longer than this many lines is cut; the rest is saved whole with the mission and printed by `/more` (`specs/146` §2.2
+/// item 4, "today's behaviour": the inline console's cut, which line mode now makes too).
+pub const REPLY_LINES: usize = 24;
+
+/// Keep a whole reply as a document in the mission (`missions/<mission>/replies/<task>.md`). It is the agent's own
+/// output, so it is marked as generated, and it carries the frontmatter every workspace document has.
+pub fn save_reply(ws_dir: &Path, mission: &str, r: &Reply, now_rfc3339: &str) -> std::io::Result<std::path::PathBuf> {
+    let dir = delphi_core::sessions::dir(ws_dir, mission).join("replies");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join(format!("{}.md", r.task_id));
+    let doc = format!(
+        "---\nid: reply-{task}\ntitle: \"Reply to {task}\"\nauthor: {role}\ntimestamp: {now}\nsource_type: internal_generated\nconfidence: medium\nstatus: active\nsource_mission: {mission}\ntags: [reply]\n---\n\n{text}\n",
+        task = r.task_id,
+        role = r.role,
+        now = now_rfc3339,
+        mission = mission,
+        text = r.text.trim_end()
+    );
+    std::fs::write(&path, doc)?;
+    Ok(path)
+}
+
 pub fn set_sink(tx: Option<std::sync::mpsc::Sender<Out>>) {
     *SINK.lock().unwrap() = tx;
 }
@@ -1724,10 +1812,23 @@ fn handle_event(shared: &Shared, e: &Value) {
         emit(Out::Reply(reply));
         return;
     }
-    if let Some(s) = shared.renderer.lock().unwrap().event(e) {
+    let (line, more) = {
+        let mut r = shared.renderer.lock().unwrap();
+        (r.event(e), r.take_more())
+    };
+    if let Some(rest) = more {
+        *shared.more.lock().unwrap() = rest;
+    }
+    if let Some(s) = line {
         // After the stream that came before it; and while a card waits, followed by that card's prompt again.
         shared.print(|screen| Some(screen.note(&s, Instant::now())));
     }
+}
+
+/// What `/more` prints: the lines the last cut reply held back, once (`specs/146` §2.2 item 4).
+pub(crate) fn more_text(more: &Mutex<Vec<String>>) -> String {
+    let rest = std::mem::take(&mut *more.lock().unwrap());
+    if rest.is_empty() { "nothing more: the last reply was shown whole\n".to_string() } else { format!("{}\n", rest.join("\n")) }
 }
 
 pub(crate) fn is_tty() -> bool {
@@ -1820,7 +1921,7 @@ pub(crate) fn connect(home: &Path, ws_dir: &Path, mission: Option<String>, names
         }
     }
     let screen = Screen::new(is_tty(), inline());
-    let shared = Arc::new(Shared { screen: Mutex::new(screen), obs: Mutex::new(obs), renderer: Mutex::new(Renderer::new(names.clone())), names, more: Mutex::new(Vec::new()), running: AtomicUsize::new(0), failures: AtomicUsize::new(0), closed: AtomicBool::new(false), seat: Mutex::new(seat), stopped: Mutex::new(None), mission_id: mission_id.clone(), fresh_cmd: Mutex::new(None) });
+    let shared = Arc::new(Shared { screen: Mutex::new(screen), obs: Mutex::new(obs), renderer: Mutex::new(Renderer::new(names.clone()).saving_replies(ws_dir, &mission_id)), names, more: Mutex::new(Vec::new()), running: AtomicUsize::new(0), failures: AtomicUsize::new(0), closed: AtomicBool::new(false), seat: Mutex::new(seat), stopped: Mutex::new(None), mission_id: mission_id.clone(), fresh_cmd: Mutex::new(None) });
     let s2 = shared.clone();
     std::thread::spawn(move || reader(ev, s2));
     // The stream's writer: whatever reply text arrived is written at most once each 16 ms (`specs/146` §2.2 item 4), and held
@@ -1912,8 +2013,7 @@ impl Session {
             Input::Mission => self.shared.say(&format!("mission {}\n", self.mission_id)),
             Input::Missions => self.shared.say(&crate::missions::render(&crate::missions::list(&self.ws_dir), std::time::SystemTime::now())),
             Input::More => {
-                let rest = std::mem::take(&mut *self.shared.more.lock().unwrap());
-                self.shared.say(&if rest.is_empty() { "nothing more: the last reply was shown whole\n".to_string() } else { format!("{}\n", rest.join("\n")) });
+                self.shared.say(&more_text(&self.shared.more));
             }
             Input::Resume(tasks) => match self.cmd.call("recovery.resume", json!({"mission_id": self.mission_id, "tasks": if tasks.is_empty() { Value::Null } else { json!(tasks) }})) {
                 Ok(v) => {
@@ -3041,6 +3141,47 @@ mod tests {
     fn a_stopped_task_is_said_to_be_stopped() {
         let mut r = Renderer::new(names());
         assert_eq!(r.event(&json!({"type": "task.cancelled", "task_id": "t_0001", "payload": {}})).unwrap(), "\n■ stopped\n");
+    }
+
+    /// Spec 146 §2.2 item 4: in line mode a reply longer than a screenful is cut after [`REPLY_LINES`] lines, wherever the frames
+    /// split it; the rest is held back, saved whole with the mission, and is what `/more` prints. A reply that came whole (never
+    /// streamed) is cut the same way, and a short one is not cut at all.
+    #[test]
+    fn spec_146_t1_fix_a_long_reply_is_cut_saved_whole_and_more_prints_the_rest() {
+        let ws = tempfile::tempdir().unwrap();
+        let mut r = Renderer::new(names()).saving_replies(ws.path(), "m1");
+        r.event(&json!({"type": "dag.node.added", "payload": {"node_id": "sp_orchestrator_1", "role": "orchestrator", "depth": 0}}));
+        let whole: String = (1..=30).map(|i| format!("line {i}\n")).collect();
+        // Frames of 7 bytes, so the cut falls inside a frame.
+        let bytes = whole.as_bytes();
+        let printed: String = bytes.chunks(7).map(|c| r.frame(&json!({"spans": {"sp_orchestrator_1": {"text": String::from_utf8_lossy(c)}}}))).collect();
+        assert_eq!(printed, format!("\nAthena: {}", (1..=REPLY_LINES).map(|i| format!("line {i}\n")).collect::<String>()), "only the first screenful is printed");
+        let done = r.event(&json!({"type": "task.output", "task_id": "t_0001", "payload": {"status": "done", "text": whole}})).unwrap();
+        assert_eq!(done, "\n… 6 more lines · missions/m1/replies/t_0001.md   /more prints them\n✓ t_0001 done\n");
+        assert_eq!(r.take_more(), Some((25..=30).map(|i| format!("line {i}")).collect::<Vec<_>>()));
+        assert_eq!(r.take_more(), None, "taken once");
+        let saved = std::fs::read_to_string(delphi_core::sessions::dir(ws.path(), "m1").join("replies/t_0001.md")).unwrap();
+        assert!(saved.contains("line 1\n") && saved.contains("line 30") && saved.contains("source_type: internal_generated"), "{saved}");
+        // The next reply starts its own count, and a short one is printed whole with nothing for /more.
+        r.event(&json!({"type": "dag.node.added", "payload": {"node_id": "sp_orchestrator_2", "role": "orchestrator", "depth": 0}}));
+        assert_eq!(r.frame(&json!({"spans": {"sp_orchestrator_2": {"text": "short\nreply\n"}}})), "\nAthena: short\nreply\n");
+        assert_eq!(r.event(&json!({"type": "task.output", "task_id": "t_0002", "payload": {"status": "done", "text": "short\nreply"}})).unwrap(), "\n✓ t_0002 done\n");
+        assert_eq!(r.take_more(), None);
+        // A reply that arrived whole is cut the same way.
+        let mut fresh = Renderer::new(names()).saving_replies(ws.path(), "m1");
+        let out = fresh.event(&json!({"type": "task.output", "task_id": "t_0003", "payload": {"status": "done", "text": whole.trim_end()}})).unwrap();
+        assert!(out.starts_with("\nAthena: line 1\n") && out.contains("line 24\n… 6 more lines · missions/m1/replies/t_0003.md") && !out.contains("line 25"), "{out}");
+        assert_eq!(fresh.take_more().map(|m| m.len()), Some(6));
+    }
+
+    /// Spec 146 §2.2 item 4 and item 10: `/more` prints what the last cut reply held back, once; with nothing held it says so.
+    #[test]
+    fn spec_146_t1_fix_more_prints_the_held_lines_once() {
+        let more = std::sync::Mutex::new(Vec::new());
+        assert_eq!(more_text(&more), "nothing more: the last reply was shown whole\n");
+        *more.lock().unwrap() = vec!["line 25".into(), "line 26".into()];
+        assert_eq!(more_text(&more), "line 25\nline 26\n");
+        assert_eq!(more_text(&more), "nothing more: the last reply was shown whole\n");
     }
 
     #[test]

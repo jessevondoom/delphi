@@ -1,0 +1,13 @@
+---
+state: built
+date: 2026-12-12
+title: "T1 follow-up: the parity lint reads approved amendments only and 146-A3's table; the terminal rows closed with tests of each act; /more in line mode"
+---
+
+Built 2026-12-12 on T1 (#1123), under 146-A3 (§14) and 146-A4 (§15), both approved.
+
+- **`check_parity_ledger`** (`crates/delphi/src/lint.rs`): a `## ` amendment section counts only when it is approved (its heading says `(APPROVED)`, or a `**Status: approved` line comes before its first subsection); a draft, or one with no status, changes no row. Corrections are read in document order in either form: the `N. **Row N**` line (with "reclassed from X to Y" read as Y, so 146-A4's row 9 is `terminal`, not `138b`), and a table with a `` `terminal` command `` column (146-A3 §14.2), whose rows become `terminal` plus what the command cell names (chat), read from the row's end so a pipe inside backticks moves nothing. Tests: `lint::tests::spec_146_t1_fix_a_draft_amendment_is_ignored`, `lint::tests::spec_146_t1_fix_the_a3_table_is_honoured`, and the real-spec test now checks rows 9, 10, 22, 28, 29, 30, 41 and 43.
+- **The ledger**: rows 9, 10, 22, 23, 28, 29, 30, 41 and 43 closed with a named test of each act as §14.3 and §15.2 ask (the ledger names them). New tests: `chat_line.rs` `spec_146_a4_chat_timer_…` (row 9), `spec_146_a3_chat_pace_…` (43), `spec_146_a3_chat_settings_…` (41), `spec_146_a3_chat_validate_…` (28), `spec_146_a3_delphi_retro_accept_…` (29), `spec_146_a3_delphi_teach_…` (30); `finalize::tests::spec_146_a3_decisions_ratify_and_reject_act_on_real_provisional_decisions` (22) and `finalize::tests::spec_146_row_23_build_merge_runs_the_gates_and_the_merge_card_again_on_a_kept_branch` (23). Row 10 closes on A1-C3's existing tests.
+- **`/more` in `delphi chat`** (§2.2 item 4, T1's finding): line mode cuts a reply after 24 lines (streamed or whole), saves it whole as `missions/<mission>/replies/<task>.md`, says how many lines are held, and `/more` prints them once. `save_reply` and `REPLY_LINES` moved from `console.rs` to `chat.rs`. Tests: `chat::tests::spec_146_t1_fix_a_long_reply_is_cut_saved_whole_and_more_prints_the_rest`, `chat::tests::spec_146_t1_fix_more_prints_the_held_lines_once`, `chat_line.rs::spec_146_t1_fix_a_long_reply_is_cut_saved_whole_and_more_prints_the_rest`.
+
+**Not verified.** The two `finalize` tests return early where no sandbox exists (as their neighbours do); CI's bubblewrap job runs them. Row 22's act is shown through the daemon methods `delphi decisions` sends, with the command's mapping covered by the existing `decisions::tests`; no test runs the `delphi decisions` binary against a live optimistic build. Rows 12, 40, 49, 50, 52, 53 and 58 were not touched (another builder's).

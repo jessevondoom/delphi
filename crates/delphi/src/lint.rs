@@ -225,7 +225,36 @@ fn row_number(cell: &str) -> Option<u32> {
     cell.split_whitespace().next()?.parse().ok()
 }
 
+/// Is this `## ` section an amendment the operator approved? Its heading says `(APPROVED)`, or its own text, before its first
+/// subsection, has a `**Status: approved` line. A draft, or an amendment that states no status, is not.
+fn amendment_approved(heading: &str, body: &[&str]) -> bool {
+    heading.contains("(APPROVED)") || body.iter().take_while(|l| !l.starts_with("### ")).any(|l| l.trim_start().to_ascii_lowercase().starts_with("**status: approved"))
+}
+
+/// The spec's text without the amendments that are not approved (`specs/146` §12, §13: a draft amendment is a proposal and binds
+/// nothing). Sections that are not amendments are kept whole.
+fn approved_text(text: &str) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        if line.starts_with("## ") && line.contains("Amendment") {
+            let end = lines[i + 1..].iter().position(|l| l.starts_with("## ") || l.starts_with("# ")).map(|j| i + 1 + j).unwrap_or(lines.len());
+            if amendment_approved(line, &lines[i + 1..end]) {
+                out.extend(&lines[i..end]);
+            }
+            i = end;
+            continue;
+        }
+        out.push(line);
+        i += 1;
+    }
+    out.join("\n")
+}
+
 fn parity_spec(text: &str) -> Result<ParitySpec, String> {
+    let text = &approved_text(text);
     let mut p = ParitySpec::default();
     // Section 5.1: the status column is the last.
     for line in section(text, "### 5.1 ").into_iter().filter(|l| l.trim_start().starts_with('|')) {
@@ -244,11 +273,32 @@ fn parity_spec(text: &str) -> Result<ParitySpec, String> {
             p.allowed.insert(n, kinds_in(c[c.len() - 2]));
         }
     }
-    // A later amendment's correction, in the form 146-A2 uses: `1. **Row 7** (...): `terminal`, ...`.
+    // A later amendment's correction, in document order, in either form an approved amendment uses:
+    // - a line `1. **Row 7** (...): `terminal`, ...` (146-A2), or `... is reclassed from `gap` (...) to `terminal`, ...` (146-A4), whose
+    //   status is what follows "to";
+    // - a table whose header has a `` `terminal` command `` column (146-A3 §14.2): each row it lists is `terminal`, plus whatever
+    //   that row's command cell names (chat).
     let reclass = Regex::new(r"^\s*\d+\.\s+\*\*Row (\d+)\*\*(.*)$").unwrap();
+    let mut command_col: Option<usize> = None; // counted from the row's end: a cell may hold a pipe inside backticks
     for line in text.lines() {
+        if line.trim_start().starts_with('|') {
+            let c = cells(line);
+            if c.first().is_some_and(|f| f.eq_ignore_ascii_case("row")) {
+                command_col = c.iter().position(|h| h.to_ascii_lowercase().contains("`terminal` command")).map(|i| c.len() - 1 - i);
+            } else if let (Some(k), Some(n)) = (command_col, c.first().and_then(|f| row_number(f))) {
+                if let Some(cell) = c.len().checked_sub(1 + k).filter(|i| *i > 0).map(|i| c[i]) {
+                    let mut kinds = kinds_in(cell);
+                    kinds.insert(Kind::Terminal);
+                    p.allowed.insert(n, kinds);
+                }
+            }
+            continue;
+        }
+        command_col = None;
         if let Some(m) = reclass.captures(line) {
-            p.allowed.insert(m[1].parse().unwrap_or(0), kinds_in(&m[2]));
+            let rest = &m[2];
+            let rest = rest.find("reclassed from").and_then(|i| rest[i..].find(" to ").map(|j| &rest[i + j + " to ".len()..])).unwrap_or(rest);
+            p.allowed.insert(m[1].parse().unwrap_or(0), kinds_in(rest));
         }
     }
     let listed = |marker: &str, paren: bool| -> BTreeSet<u32> {
@@ -2008,7 +2058,7 @@ mod tests {
 
     // ── the parity ledger (specs/146 §12.3, AC-18 to AC-21) ──
 
-    const MINI_SPEC: &str = "# Spec 146\n\n### 5.1 The checklist\n\n| # | What | Where | Covered by | Status |\n| --: | :-- | :-- | :-- | :-- |\n| 1 | Type a prompt | composer | 138a D1 | 138a D1, D2 (not built); chat (exists) |\n| 7 | `/build` | run.ts | none | **gap**: a build request (138b, 3-4 h); terminal: chat `/build` |\n| 12 | `/more` | run.ts | the app | app (main) |\n| 19 | the decisions pane | x | x | **gap**: list them |\n| 20 | `/permissions` | x | x | terminal: chat `/permissions` |\n| 22 | `/decisions` | x | x | 138b; terminal meanwhile: `delphi decisions` |\n| 43 | `/pace sprint|frugal` | x | x | 138b |\n| 59 | `?` help | x | x | dropped |\n\n### 5.2 Summary\n\n### 12.2 Row corrections\n\n| Row | What | Was | Now: closed by | Terminal fallback after R1 |\n| --: | :-- | :-- | :-- | :-- |\n| 22 | `/decisions` | 138b | 138b C3 (`app.decisions_review`) | `delphi decisions` |\n| 43 | `/pace sprint|frugal` | 138b | 138b C1, toward `frugal` | chat `/pace` |\n| 66 (new) | other acts | (missing) | conditions: 138b P2. The other three: **dropped** | none |\n\n### 12.3 The gate\n\n2. **The six no-fallback rows** (19, 33) also need a pass in 138b H6's rehearsal.\n3. **The 138a rows** (1, 57) also need their live checks.\n\n### 12.4 A halt\n\n   - The rows the remaining slices would close stay open: 7, 22 and 43.\n\n## 13. Amendment 146-A2\n\n1. **Row 7** (`/build`): `terminal`, chat `/build` (on main).\n";
+    const MINI_SPEC: &str = "# Spec 146\n\n### 5.1 The checklist\n\n| # | What | Where | Covered by | Status |\n| --: | :-- | :-- | :-- | :-- |\n| 1 | Type a prompt | composer | 138a D1 | 138a D1, D2 (not built); chat (exists) |\n| 7 | `/build` | run.ts | none | **gap**: a build request (138b, 3-4 h); terminal: chat `/build` |\n| 12 | `/more` | run.ts | the app | app (main) |\n| 19 | the decisions pane | x | x | **gap**: list them |\n| 20 | `/permissions` | x | x | terminal: chat `/permissions` |\n| 22 | `/decisions` | x | x | 138b; terminal meanwhile: `delphi decisions` |\n| 43 | `/pace sprint|frugal` | x | x | 138b |\n| 59 | `?` help | x | x | dropped |\n\n### 5.2 Summary\n\n### 12.2 Row corrections\n\n| Row | What | Was | Now: closed by | Terminal fallback after R1 |\n| --: | :-- | :-- | :-- | :-- |\n| 22 | `/decisions` | 138b | 138b C3 (`app.decisions_review`) | `delphi decisions` |\n| 43 | `/pace sprint|frugal` | 138b | 138b C1, toward `frugal` | chat `/pace` |\n| 66 (new) | other acts | (missing) | conditions: 138b P2. The other three: **dropped** | none |\n\n### 12.3 The gate\n\n2. **The six no-fallback rows** (19, 33) also need a pass in 138b H6's rehearsal.\n3. **The 138a rows** (1, 57) also need their live checks.\n\n### 12.4 A halt\n\n   - The rows the remaining slices would close stay open: 7, 22 and 43.\n\n## 13. Amendment 146-A2\n\n**Status: approved.**\n\n1. **Row 7** (`/build`): `terminal`, chat `/build` (on main).\n";
 
     const ROWS_HEAD: &str = "| # | status | kind | closed by | evidence | tracker | rehearsal | live check | note |\n| --: | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |\n";
 
@@ -2039,11 +2089,16 @@ mod tests {
 
     /// The parity check's failures over the mini spec, a ledger and the files a ledger names; `ui` says whether `ui/` exists.
     fn ledger_fails(ledger: &str, ui: bool) -> Vec<String> {
+        ledger_fails_with(MINI_SPEC, ledger, ui)
+    }
+
+    /// As [`ledger_fails`], over the spec text given.
+    fn ledger_fails_with(spec: &str, ledger: &str, ui: bool) -> Vec<String> {
         let t138a = format!("{}/138a/A1.md", crate::tracker::DIR);
         let t138b = format!("{}/138b/P2.md", crate::tracker::DIR);
         let t138b6 = format!("{}/138b/P6.md", crate::tracker::DIR);
         let mut files = vec![
-            ("specs/146-retire.md", MINI_SPEC),
+            ("specs/146-retire.md", spec),
             (PARITY_LEDGER, ledger),
             ("crates/x/src/lib.rs", "#[cfg(test)]\nmod tests {\n    #[test]\n    fn good_test() {}\n    #[test]\n    #[ignore = \"needs a model\"]\n    fn ignored_test() {}\n    fn not_a_test() {}\n}\n"),
             ("app/test/a.test.ts", "test('a title', () => {});\ntest.skip('a skipped title', () => {});\n"),
@@ -2196,6 +2251,57 @@ mod tests {
         assert!(ledger_fails(&ledger_text(&with_row(22, "| 22 | closed | 138b | #1100 | `good_test` | 138b/P2 | | | |"), ""), true).is_empty(), "without a halt it closes on its evidence");
     }
 
+    /// A draft amendment proposes and binds nothing: its corrections, in either form, change no row's status until it is approved.
+    #[test]
+    fn spec_146_t1_fix_a_draft_amendment_is_ignored() {
+        let amendment = |status: &str| format!("{MINI_SPEC}\n## 14. Amendment X-A3 (operator, 2026-12-12): rows 22 and 43\n\n{status}\n\n### 14.1 The correction\n\n1. **Row 43** (`/pace`): `terminal`, chat `/pace`.\n\n| Row | What | `terminal` command | What the app keeps |\n| --: | :-- | :-- | :-- |\n| 22 | `/decisions` | `delphi decisions`; chat `/decisions` | nothing |\n");
+        for status in ["**Status: draft.** Not approved; the operator has not seen it.", "", "**Status: proposed, not approved.**"] {
+            let spec = parity_spec(&amendment(status)).unwrap();
+            assert_eq!(spec.allowed[&43], [Kind::B138].into(), "{status:?}");
+            assert_eq!(spec.allowed[&22], [Kind::B138].into(), "{status:?}");
+            let line = "| 43 | closed | terminal + chat | chat /pace | `good_test` | | | | |";
+            let mut files_spec = amendment(status);
+            files_spec.push('\n');
+            let f = ledger_fails_with(&files_spec, &ledger_text(&with_row(43, line), ""), true);
+            assert!(any(&f, "row 43: `terminal` is not a status"), "{status:?}: {f:?}");
+        }
+        let spec = parity_spec(&amendment("**Status: approved.** `approved_by: operator (2026-12-12)`")).unwrap();
+        assert_eq!(spec.allowed[&43], [Kind::Terminal, Kind::Chat].into());
+        assert_eq!(spec.allowed[&22], [Kind::Terminal, Kind::Chat].into());
+        // An approved amendment's heading may say so instead.
+        let spec = parity_spec(&amendment("").replace("rows 22 and 43\n", "rows 22 and 43 (APPROVED)\n")).unwrap();
+        assert_eq!(spec.allowed[&43], [Kind::Terminal, Kind::Chat].into());
+    }
+
+    /// 146-A3 §14.2's form: a table with a `` `terminal` command `` column makes each row it lists `terminal` (plus chat where the
+    /// command is chat's), read from the row's end so a pipe inside backticks (`/pace sprint|frugal`) moves nothing; "reclassed from
+    /// `gap` (owed by 138b P6) to `terminal`" (146-A4) is `terminal` only.
+    #[test]
+    fn spec_146_t1_fix_the_a3_table_is_honoured() {
+        let text = format!("{MINI_SPEC}\n## 14. Amendment 146-A3 (operator, 2026-12-11): the C group\n\n**Status: approved.**\n\n### 14.2 The correction\n\n| Row | What | `terminal` command | What the app keeps |\n| --: | :-- | :-- | :-- |\n| 22 | `/decisions` | `delphi decisions`; chat `/decisions` | the needs-you list (138b P1, row 19) |\n| 43 | `/pace sprint|frugal` | chat `/pace` (A1-C3) | nothing new |\n| 20 | `/permissions` | `delphi retro accept` and `reject` (a terminal and a typed yes) | proposed rules (138b P1) |\n\nRows 8 and 9 stay as 138b P6 closes them.\n\n## 15. Amendment 146-A4\n\n**Status: approved.**\n\n1. **Row 7** (`/timer`) is reclassed from `gap` (owed by 138b P6) to `terminal`, with the commands named:\n");
+        let spec = parity_spec(&text).unwrap();
+        assert_eq!(spec.allowed[&22], [Kind::Terminal, Kind::Chat].into());
+        assert_eq!(spec.allowed[&43], [Kind::Terminal, Kind::Chat].into());
+        assert_eq!(spec.allowed[&20], [Kind::Terminal].into(), "the app-keeps cell's 138b is not the row's status");
+        assert_eq!(spec.allowed[&7], [Kind::Terminal].into(), "what it was reclassed from is not a status, and the later amendment wins");
+        // The ledger may now close rows 22 and 43 at a terminal, with evidence; `138b` is no longer theirs.
+        let rows = |r22: &str, r43: &str| -> Vec<(u32, String)> {
+            mini_rows()
+                .into_iter()
+                .map(|(n, l)| match n {
+                    20 => (n, "| 20 | closed | terminal | chat /permissions | `good_test` | | | | |".to_string()),
+                    22 => (n, r22.to_string()),
+                    43 => (n, r43.to_string()),
+                    _ => (n, l),
+                })
+                .collect()
+        };
+        let closed = rows("| 22 | closed | terminal + chat | delphi decisions | `good_test` | | | | |", "| 43 | closed | terminal | chat /pace | check: 2026-12-12, delphi 0.7.2, on a scratch home: /pace sprint then /pace read back sprint | | | | |");
+        assert_eq!(ledger_fails_with(&text, &ledger_text(&closed, ""), true), Vec::<String>::new());
+        let f = ledger_fails_with(&text, &ledger_text(&rows("| 22 | open | 138b | | | | | | |", "| 43 | open | terminal | | | | | | |"), ""), true);
+        assert!(any(&f, "row 22: `138b` is not a status"), "{f:?}");
+    }
+
     /// The statuses come from the spec's own text: the real spec 146 has rows 1 to 66, with the words of section 5.1 as §12.2 and
     /// 146-A2 amend them; and the ledger in this repository passes the check.
     #[test]
@@ -2207,7 +2313,14 @@ mod tests {
         let is = |n: u32, k: Kind| spec.allowed[&n].contains(&k);
         assert!(is(7, Kind::Terminal) && is(11, Kind::Terminal), "146-A2 keeps rows 7 and 11 at a terminal");
         assert!(!is(8, Kind::Terminal) && is(8, Kind::Gap), "row 8's terminal fallback is not its status");
-        assert!(is(27, Kind::Terminal) && !is(22, Kind::Terminal) && !is(28, Kind::Terminal) && !is(41, Kind::Terminal));
+        assert!(is(27, Kind::Terminal));
+        // 146-A3 §14.2's table keeps the C group's rows at a terminal; 146-A4 does the same for row 9 (timers).
+        for n in [10, 22, 28, 41, 43] {
+            assert_eq!(spec.allowed[&n], [Kind::Terminal, Kind::Chat].into(), "row {n}");
+        }
+        for n in [9, 29, 30] {
+            assert_eq!(spec.allowed[&n], [Kind::Terminal].into(), "row {n}");
+        }
         assert_eq!(spec.allowed[&59], [Kind::Dropped].into());
         assert!(is(66, Kind::Dropped) && is(66, Kind::B138));
         assert_eq!(spec.rehearsal, [19, 33, 36, 39, 46, 51].into());

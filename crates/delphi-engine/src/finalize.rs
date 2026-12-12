@@ -864,6 +864,104 @@ mod tests {
         assert_eq!(fs::read_to_string(f.root.join("proj/src/new.rs")).unwrap(), "pub fn b() {}\n");
     }
 
+    /// The daemon's console-scope methods, called as `delphi chat` and `delphi decisions` call them (the same dispatch the socket
+    /// uses), over this fixture's engine and mission.
+    fn console_ext(f: &Fx) -> Arc<dyn delphi_core::server::Extension> {
+        let svc = crate::service::EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        svc.extension()
+    }
+
+    async fn rpc(ext: &Arc<dyn delphi_core::server::Extension>, method: &str, params: Value) -> delphi_core::server::RpcOutcome {
+        ext.call(method, params, delphi_core::server::CallContext { scope: delphi_core::proto::Scope::Console, client_id: 1 }).await.unwrap_or_else(|| panic!("{method} is not a daemon method"))
+    }
+
+    /// Spec 146-A3 §14.3, row 22 (kept at a terminal): `delphi decisions ratify` and `reject`, and chat `/decisions`, send
+    /// `decisions.list` and then `decisions.review` with the hash shown (`decisions::tests` in the `delphi` crate). Here those two
+    /// methods act on real provisional decisions, each resolution on its own optimistic build: while the decision is unreviewed the
+    /// merge waits and no card is shown; ratified, the merge card comes and the build merges; rejected, nothing merges and the branch
+    /// is kept. The review is recorded on the decision.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_a3_decisions_ratify_and_reject_act_on_real_provisional_decisions() {
+        for resolution in ["ratified", "rejected"] {
+            let Some(f) = optimistic_fixture(builder_steps()) else { return };
+            let out = run_build(&f).await;
+            audited(&f, &out.task_id).await;
+            let ext = console_ext(&f);
+            let listed = rpc(&ext, "decisions.list", json!({"mission_id": f.m.id})).await.unwrap();
+            assert_eq!(listed["pending"], 1, "{listed}");
+            let d = &listed["decisions"][0];
+            let (id, hash) = (d["decision_id"].as_str().unwrap().to_string(), d["payload_blake3"].as_str().unwrap().to_string());
+            assert_eq!((d["tool"].as_str(), d["outcome"].as_str()), (Some("write_file"), Some("allow")), "a real decision of the build: {d}");
+            let (e, m, t) = (f.engine.clone(), f.m.clone(), out.task_id.clone());
+            let fin = tokio::spawn(async move { e.finalize_build(&m, &t).await });
+            wait_event(&f, "decisions.review_requested").await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(f.engine.broker.pending().is_empty(), "{resolution}: an unreviewed decision holds the merge, and no card is shown");
+            assert!(!f.root.join("proj/src/new.rs").exists());
+            // A stale hash is refused and changes nothing.
+            assert!(rpc(&ext, "decisions.review", json!({"mission_id": f.m.id, "decision_id": id, "payload_blake3": "0000", "resolution": resolution})).await.is_err());
+            let done = rpc(&ext, "decisions.review", json!({"mission_id": f.m.id, "decision_id": id, "payload_blake3": hash, "resolution": resolution, "note": "checked at a terminal"})).await.unwrap();
+            assert_eq!((done["decision_id"].as_str(), done["resolution"].as_str()), (Some(id.as_str()), Some(resolution)));
+            let after = rpc(&ext, "decisions.list", json!({"mission_id": f.m.id})).await.unwrap();
+            assert_eq!(after["pending"], 0);
+            assert_eq!((after["decisions"][0]["review"]["resolution"].as_str(), after["decisions"][0]["review"]["note"].as_str()), (Some(resolution), Some("checked at a terminal")));
+            if resolution == "ratified" {
+                let c = card(&f).await;
+                assert_eq!((c.tool.as_str(), c.tier), ("merge", crate::approval::Tier::Red));
+                assert_eq!(c.payload["decisions"][0]["reviewed"], "ratified");
+                f.engine.broker.resolve(&c.approval_id, &c.payload_blake3, Answer::Allow, "console-1").unwrap();
+                assert!(matches!(fin.await.unwrap().unwrap(), BuildOutcome::Merged { .. }));
+                assert!(f.root.join("proj/src/new.rs").exists(), "merged once ratified");
+            } else {
+                match fin.await.unwrap().unwrap() {
+                    BuildOutcome::DecisionsRejected { ids, .. } => assert_eq!(ids, vec![id.clone()]),
+                    other => panic!("{:?}", other),
+                }
+                assert!(f.engine.broker.pending().is_empty(), "no merge card after a rejection");
+                assert!(!f.root.join("proj/src/new.rs").exists() && f.engine.exec.known_worktree(&out.task_id).is_some(), "nothing merged; the branch is kept");
+            }
+        }
+    }
+
+    /// Spec 146 §5.1 row 23 (kept at a terminal): chat `/merge <task>` sends `build.merge` (`chat.rs`, `Input::Merge`). A build stopped
+    /// at its gates keeps its branch; `build.merge` runs the gates and the merge card again on that kept branch, and once the operator
+    /// allows, it merges and records `build.merge_finished` as merged. A task with no kept branch is refused.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_row_23_build_merge_runs_the_gates_and_the_merge_card_again_on_a_kept_branch() {
+        let f = build_fixture(&["/bin/sh", "-c", "test -f src/new.rs"], builder_steps());
+        if f.engine.exec.sandbox.is_none() {
+            return;
+        }
+        let out = run_build(&f).await;
+        // The build's own merge step: not audited yet, so it stops at the gates, shows no card and keeps the branch.
+        assert!(matches!(f.engine.finalize_build(&f.m, &out.task_id).await.unwrap(), BuildOutcome::Blocked(_)));
+        assert!(f.engine.broker.pending().is_empty() && f.engine.exec.known_worktree(&out.task_id).is_some());
+        let evaluated = events_of(&f, "gates.evaluated").len();
+        audited(&f, &out.task_id).await;
+        let ext = console_ext(&f);
+        assert!(rpc(&ext, "build.merge", json!({"mission_id": f.m.id, "task_id": "t_0099"})).await.is_err(), "no kept branch, nothing to merge");
+        let started = rpc(&ext, "build.merge", json!({"mission_id": f.m.id, "task_id": out.task_id})).await.unwrap();
+        assert_eq!(started["task_id"], out.task_id.as_str());
+        let c = card(&f).await;
+        assert_eq!((c.tool.as_str(), c.tier), ("merge", crate::approval::Tier::Red));
+        assert_eq!(c.payload["gates"].as_array().unwrap().len(), 6);
+        assert!(events_of(&f, "gates.evaluated").len() > evaluated, "the gates ran again");
+        assert!(!f.root.join("proj/src/new.rs").exists(), "nothing merged before the answer");
+        f.engine.broker.resolve(&c.approval_id, &c.payload_blake3, Answer::Allow, "console-1").unwrap();
+        let mut finished = None;
+        for _ in 0..1000 {
+            finished = events_of(&f, "build.merge_finished").into_iter().next();
+            if finished.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let finished = finished.expect("build.merge_finished was recorded");
+        assert_eq!(finished.payload["outcome"], "merged", "{}", finished.payload);
+        assert_eq!(fs::read_to_string(f.root.join("proj/src/new.rs")).unwrap(), "pub fn b() {}\n", "merged into the operator's checkout");
+    }
+
     #[tokio::test]
     async fn a_rejected_decision_stops_the_merge_and_keeps_the_branch() {
         let Some(f) = optimistic_fixture(builder_steps()) else { return };
