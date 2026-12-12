@@ -30,7 +30,7 @@ import { LiveText, drawGate, type LiveEntry } from './live.ts';
 import { Chevron, FOOTER_ITEM, NAV_GROUPS, NavButton, PanelIcon } from './components/Chrome.tsx';
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Composer, Work } from './screens/Work.tsx';
-import { addCite } from './compose.ts';
+import { addCite, citeResult } from './compose.ts';
 import { dropsOf, withDrop, type DropItem } from './drop.ts';
 import { Decisions } from './screens/Decisions.tsx';
 import { councilAt, inboxCount, inboxRows } from './decisions.ts';
@@ -176,7 +176,8 @@ export function App() {
         needs: (n) => { if (!gone) setNeeds(n); },
         approvals: (l) => { if (!gone) setCards(cardsOf(l)); },
         // A drop shows its files in Knowledge, where each is saved on the operator's click; nothing is saved by the drop itself.
-        drop: (p) => { if (gone) return; const got = dropsOf(p, Date.now()); if (got.length) { setDrops((old) => withDrop(old, got)); setVisit((v) => v + 1); update({ screen: 'knowledge' }); } },
+        // The Knowledge view is opened if it is not open, never drawn again from scratch: rows already listed keep their places.
+        drop: (p) => { if (gone) return; const got = dropsOf(p, Date.now()); if (got.length) { setDrops((old) => withDrop(old, got)); update({ screen: 'knowledge' }); } },
       });
       needsNow();
     });
@@ -384,7 +385,7 @@ export function App() {
           <Council key={`${council}:${list?.current ?? ''}:${councilView}`} info={info} state={state} events={events} light={light} pick={council} view={councilView} bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />
         ) : prefs.screen === 'knowledge' ? (
           <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} conn={conn} ask={ask} jobs={{ can: !!bridge && bridge.kind === 'app' && canRunJobs(conn), send: asker.send }}
-            drops={drops} clearDrops={() => setDrops([])} onCite={(p) => setCites((c) => addCite(c, p))} />
+            drops={drops} clearDrops={() => setDrops([])} onCite={(p) => { const r = citeResult(cites, p); if (r === 'added') setCites((c) => addCite(c, p)); return r; }} />
         ) : prefs.screen === 'encyclopedia' ? (
           <Asking.Provider value={asker}>
             <Encyclopedia key={visit} bridge={bridge} info={info} light={light} searchKb={(q) => { setAsk(q); setVisit((v) => v + 1); update({ screen: 'knowledge' }); }} />

@@ -255,7 +255,7 @@ fn pin(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces: Sta
 }
 
 /// Save to the knowledge base (spec 138b §2.2 P4b; `app.kb_save`, `control`, no seat). Either a finished reply, by its task id and the
-/// daemon's hash of what was drawn, with the item's nonce spent first (`drop::save_bound`); or a file dropped on the window, by the token
+/// daemon's hash of what was drawn, with the item's nonce spent first against the one parse that is sent (`drop::save_request`); or a file dropped on the window, by the token
 /// the bridge gave for it (`drop::drop_params`: the path is this bridge's, taken once; a window that names a path is refused). The `main`
 /// window only.
 #[tauri::command(async)]
@@ -263,14 +263,7 @@ fn kb_save(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces:
     if !answer::from_main_window(window.label()) {
         return Err("a save is made from the main window only".into());
     }
-    let mut arg = arg.unwrap_or(Value::Null);
-    if arg.get("drop_token").is_some() {
-        let params = drop::drop_params(&drops, &arg, std::time::Instant::now()).map_err(String::from)?;
-        return bridge.request(Method::KbSave, params);
-    }
-    let presented = nonce::strip(&mut arg);
-    nonces.take(presented.as_deref(), &drop::save_bound(&arg), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
-    let params = drop::save_params(&arg).ok_or("that is not a save this app sends, or one of its fields is not of the shape it takes")?;
+    let params = drop::save_request(&drops, &nonces, arg, std::time::Instant::now())?;
     bridge.request(Method::KbSave, params)
 }
 

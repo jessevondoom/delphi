@@ -9,7 +9,7 @@
 //!   not skip private-scope entries for the app (build-time check B7: `kb_search` filters no label and `kb_get` reads as the operator),
 //!   so a reply that quotes one of the mission's prompts (a run of [`QUOTE_RUN`] characters in common) is refused, not saved, as is a
 //!   reply whose label is private or cannot be computed (the export's gate), and one that quotes more of a held source than may be kept.
-//! - **A dropped file**, `{drop_path}`: the path is the bridge's, resolved from the opaque token the window was given for a native drop
+//! - **A dropped file**, `{drop_path, drop_blake3}`: the path and the hash of the bytes are the bridge's, resolved from the opaque token the window was given for a native drop
 //!   (`app/src-tauri/src/drop.rs`); the window never names it. Only a regular `.md` file the daemon's user owns, opened without following
 //!   a link, with one name, under `kb import`'s size limit and in UTF-8, is read. It is stored as `kb import` stores any file
 //!   (`external_untrusted`, not validated), attributed to [`DROPPED_AUTHOR`], whatever its text claims.
@@ -72,6 +72,31 @@ pub fn quotes_a_prompt(reply: &str, prompts: &[&str]) -> bool {
     prompts.iter().any(|p| squeezed(p).windows(QUOTE_RUN).any(|w| runs.contains(w)))
 }
 
+/// Every piece of the operator's own words the mission's log holds, which a saved reply must not quote: each task's prompt (a turn
+/// typed in the console or the app's composer, a follow-up, a handoff resumed, a Council proposition, a task a timer woke), a timer's
+/// note, the reason typed on an answered card, a decision's note and conditions, a setting's quoted words and reason, a mission note,
+/// and a command run from the operator's shell.
+pub fn operator_texts(events: &[delphi_core::event::EventEnvelope]) -> Vec<&str> {
+    let mut out = Vec::new();
+    for e in events {
+        let fields: &[&str] = match e.kind.as_str() {
+            "task.created" => &["prompt"],
+            "timer.set" | "timer.fired" | "timer.cancelled" => &["note"],
+            "approval.resolved" => &["reason"],
+            "decision.resolved" | "decision.reviewed" => &["note"],
+            "setting.changed" => &["quote", "reason"],
+            "mission.note" => &["text"],
+            "operator.shell" => &["command"],
+            _ => &[],
+        };
+        out.extend(fields.iter().filter_map(|f| e.payload[*f].as_str()));
+        if e.kind.starts_with("decision.") {
+            out.extend(e.payload["conditions"].as_array().into_iter().flatten().filter_map(Value::as_str));
+        }
+    }
+    out
+}
+
 /// Why a dropped file is not read, in the window's words; never the path.
 #[derive(Debug, PartialEq, Eq)]
 pub enum NotRead {
@@ -87,7 +112,7 @@ impl NotRead {
     pub fn words(&self) -> &'static str {
         match self {
             NotRead::NotMarkdown => "only a Markdown file (`.md`) is saved from a drop",
-            NotRead::NotPlain => "that is a link, a folder or a special file, not one plain file: it is not read",
+            NotRead::NotPlain => "that is a link, a folder or a special file, or a file reached through a link, not one plain file: it is not read",
             NotRead::NotYours => "that file is not owned by you: it is not read",
             NotRead::TooLarge => "that file is over the 2 MB limit for one page: import it at a terminal with `delphi kb import`",
             NotRead::NotText => "that file is not UTF-8 text: it is not read",
@@ -96,17 +121,22 @@ impl NotRead {
     }
 }
 
-/// Read a dropped file for a save: its name and its text. Only an absolute path to a regular `.md` file the daemon's user owns, opened
-/// without following a link (`O_NOFOLLOW`, and `O_NONBLOCK` so a pipe swapped in cannot hold the open), with one name, under
-/// [`crate::kb_import::MAX_BYTES`] and in UTF-8. What was opened must be the file at that name (same device and inode).
-pub fn read_dropped(path: &Path) -> Result<(String, String), NotRead> {
+/// Read a dropped file for a save: its name and its text. Only an absolute, canonical path (no link in any component, no `.` or `..`)
+/// to a regular `.md` file the daemon's user owns, opened without following a link (`O_NOFOLLOW`, and `O_NONBLOCK` so a pipe swapped in
+/// cannot hold the open), with one name, under [`crate::kb_import::MAX_BYTES`] and in UTF-8. What was opened must be the file at that
+/// name (same device and inode), and the bytes read from it must be the bytes the bridge read at the drop (`expect`, their BLAKE3): a
+/// file put at that name since the drop is refused. The text returned is those bytes, read once from the descriptor opened here.
+pub fn read_dropped(path: &Path, expect: &str) -> Result<(String, String), NotRead> {
     use std::io::Read;
-    if !path.is_absolute() || path.as_os_str().len() > PATH_MAX {
+    if !path.is_absolute() || path.as_os_str().len() > PATH_MAX || path.to_str().is_none() {
         return Err(NotRead::Gone);
     }
     let name = path.file_name().and_then(|n| n.to_str()).ok_or(NotRead::NotMarkdown)?.to_string();
     if name.starts_with('.') || !name.to_ascii_lowercase().ends_with(".md") || name.len() <= 3 {
         return Err(NotRead::NotMarkdown);
+    }
+    if std::fs::canonicalize(path).map_err(|_| NotRead::Gone)? != path {
+        return Err(NotRead::NotPlain);
     }
     let named = std::fs::symlink_metadata(path).map_err(|_| NotRead::Gone)?;
     if !named.file_type().is_file() {
@@ -146,6 +176,9 @@ pub fn read_dropped(path: &Path) -> Result<(String, String), NotRead> {
     if bytes.len() > crate::kb_import::MAX_BYTES {
         return Err(NotRead::TooLarge);
     }
+    if blake3::hash(&bytes).to_hex().as_str() != expect {
+        return Err(NotRead::Gone);
+    }
     let text = String::from_utf8(bytes).map_err(|_| NotRead::NotText)?;
     Ok((name, text))
 }
@@ -161,7 +194,7 @@ fn saved(r: &crate::kb_import::Imported) -> Value {
 }
 
 impl EngineService {
-    /// `app.kb_save {mission_id, task_id, content_blake3}` or `app.kb_save {drop_path}` (`specs/138b` §2.2 P4b, AC-9, AC-23; `control`,
+    /// `app.kb_save {mission_id, task_id, content_blake3}` or `app.kb_save {drop_path, drop_blake3}` (`specs/138b` §2.2 P4b, AC-9, AC-23; `control`,
     /// no seat), for the key `by` (`app:<key name>`). Returns the ids for the record and the outcome.
     pub(super) async fn kb_save_for_app(&self, p: &Value, by: &str) -> (Value, RpcOutcome) {
         let bad = |ids: Value, m: &str| (ids, Err(err(code::INVALID_PARAMS, m)));
@@ -170,14 +203,17 @@ impl EngineService {
         match (obj.get("drop_path"), obj.get("task_id")) {
             (Some(path), None) => {
                 let ids = json!({"from": "drop"});
-                if obj.len() != 1 {
+                if obj.len() != 2 {
                     return bad(ids, "a dropped file is saved by its drop alone");
                 }
                 let Some(path) = path.as_str().map(std::path::PathBuf::from) else { return bad(ids, "`drop_path` is the bridge's path of a dropped file") };
+                let Some(expect) = obj.get("drop_blake3").and_then(Value::as_str).filter(|h| is_hash(h)).map(str::to_string) else {
+                    return bad(ids, "`drop_blake3` is the bridge's hash of the bytes dropped: 64 lower-case hex digits");
+                };
                 let ws = self.engine.ws.dir.clone();
                 let _one = SAVE.lock().await;
                 let done = tokio::task::spawn_blocking(move || -> Result<Value, (i64, String)> {
-                    let (name, text) = read_dropped(&path).map_err(|w| (code::INVALID_PARAMS, w.words().to_string()))?;
+                    let (name, text) = read_dropped(&path, &expect).map_err(|w| (code::INVALID_PARAMS, w.words().to_string()))?;
                     let sel = crate::kb_import::Selected { author: DROPPED_AUTHOR, source_taint: Tier::L0, selected_by: &selected };
                     crate::kb::import_text_with(&ws, &name, &text, Some(&sel)).map(|r| saved(&r)).map_err(|e| (code::INVALID_PARAMS, e))
                 })
@@ -226,7 +262,7 @@ impl EngineService {
                 return Err((code::FORBIDDEN, PRIVATE_REPLY.to_string()));
             }
             // B7: a reply that quotes one of the mission's prompts would put the operator's words under `read`.
-            let prompts: Vec<&str> = events.iter().filter(|e| e.kind == "task.created").filter_map(|e| e.payload["prompt"].as_str()).collect();
+            let prompts = operator_texts(&events);
             if quotes_a_prompt(&shown, &prompts) {
                 return Err((code::FORBIDDEN, QUOTES_PROMPT.to_string()));
             }
@@ -262,37 +298,78 @@ mod tests {
         assert!(quotes_a_prompt(prompt, &["x", prompt]));
     }
 
+    fn h(b: &[u8]) -> String {
+        blake3::hash(b).to_hex().to_string()
+    }
+
+    /// A temporary folder by its canonical path (on macOS the system's temporary folder is reached through `/var`, a link).
+    fn dir() -> (tempfile::TempDir, std::path::PathBuf) {
+        let t = tempfile::tempdir().unwrap();
+        let p = std::fs::canonicalize(t.path()).unwrap();
+        (t, p)
+    }
+
     #[cfg(unix)]
     #[test]
     fn spec_138b_ac_9_only_a_plain_own_md_file_under_the_limit_is_read() {
-        let t = tempfile::tempdir().unwrap();
-        let ok = t.path().join("notes.md");
-        std::fs::write(&ok, "# Notes\n\nbody\n").unwrap();
-        assert_eq!(read_dropped(&ok).unwrap(), ("notes.md".to_string(), "# Notes\n\nbody\n".to_string()));
-        let txt = t.path().join("notes.txt");
+        let (_t, d) = dir();
+        let ok = d.join("notes.md");
+        let body = b"# Notes\n\nbody\n";
+        std::fs::write(&ok, body).unwrap();
+        assert_eq!(read_dropped(&ok, &h(body)).unwrap(), ("notes.md".to_string(), "# Notes\n\nbody\n".to_string()));
+        let txt = d.join("notes.txt");
         std::fs::write(&txt, "x").unwrap();
-        assert_eq!(read_dropped(&txt), Err(NotRead::NotMarkdown));
-        assert_eq!(read_dropped(Path::new("notes.md")), Err(NotRead::Gone), "a relative path is never read");
-        let link = t.path().join("link.md");
+        assert_eq!(read_dropped(&txt, &h(b"x")), Err(NotRead::NotMarkdown));
+        assert_eq!(read_dropped(Path::new("notes.md"), &h(body)), Err(NotRead::Gone), "a relative path is never read");
+        let link = d.join("link.md");
         std::os::unix::fs::symlink(&ok, &link).unwrap();
-        assert_eq!(read_dropped(&link), Err(NotRead::NotPlain), "a link is not followed");
-        let dir = t.path().join("folder.md");
-        std::fs::create_dir(&dir).unwrap();
-        assert_eq!(read_dropped(&dir), Err(NotRead::NotPlain));
-        let hard = t.path().join("hard.md");
+        assert_eq!(read_dropped(&link, &h(body)), Err(NotRead::NotPlain), "a link is not followed");
+        let folder = d.join("folder.md");
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(read_dropped(&folder, &h(body)), Err(NotRead::NotPlain));
+        let hard = d.join("hard.md");
         std::fs::hard_link(&ok, &hard).unwrap();
-        assert_eq!(read_dropped(&hard), Err(NotRead::NotPlain), "a file with a second name is not read");
+        assert_eq!(read_dropped(&hard, &h(body)), Err(NotRead::NotPlain), "a file with a second name is not read");
         std::fs::remove_file(&hard).unwrap();
-        let big = t.path().join("big.md");
-        std::fs::write(&big, vec![b'a'; crate::kb_import::MAX_BYTES + 1]).unwrap();
-        assert_eq!(read_dropped(&big), Err(NotRead::TooLarge));
-        let bin = t.path().join("bin.md");
+        let big = d.join("big.md");
+        let bigb = vec![b'a'; crate::kb_import::MAX_BYTES + 1];
+        std::fs::write(&big, &bigb).unwrap();
+        assert_eq!(read_dropped(&big, &h(&bigb)), Err(NotRead::TooLarge));
+        let bin = d.join("bin.md");
         std::fs::write(&bin, [0xff, 0xfe, 0x00]).unwrap();
-        assert_eq!(read_dropped(&bin), Err(NotRead::NotText));
-        assert_eq!(read_dropped(&t.path().join("gone.md")), Err(NotRead::Gone));
-        assert_eq!(read_dropped(&t.path().join(".hidden.md")), Err(NotRead::NotMarkdown));
+        assert_eq!(read_dropped(&bin, &h(&[0xff, 0xfe, 0x00])), Err(NotRead::NotText));
+        assert_eq!(read_dropped(&d.join("gone.md"), &h(body)), Err(NotRead::Gone));
+        assert_eq!(read_dropped(&d.join(".hidden.md"), &h(body)), Err(NotRead::NotMarkdown));
         for w in [NotRead::NotMarkdown, NotRead::NotPlain, NotRead::NotYours, NotRead::TooLarge, NotRead::NotText, NotRead::Gone] {
             assert!(!w.words().contains('/'), "the words never name a path");
         }
+    }
+
+    /// Red-team read of #1137, P0: the save is bound to the bytes dropped, not the name. Another qualifying file put at the same name
+    /// after the drop is refused; so is a path through a linked folder, and a path that is not UTF-8.
+    #[cfg(unix)]
+    #[test]
+    fn spec_138b_ac_9_a_drop_is_bound_to_its_bytes_not_its_name() {
+        let (_t, d) = dir();
+        let at = d.join("notes.md");
+        std::fs::write(&at, "# Dropped\n").unwrap();
+        let dropped = h(b"# Dropped\n");
+        // Swapped after the drop: a new file, plain, one link, the operator's own, at the same name.
+        let other = d.join("other.md");
+        std::fs::write(&other, "# Swapped in\n").unwrap();
+        std::fs::rename(&other, &at).unwrap();
+        assert_eq!(read_dropped(&at, &dropped), Err(NotRead::Gone), "a file put at the dropped name is refused");
+        assert_eq!(read_dropped(&at, &h(b"# Swapped in\n")).unwrap().1, "# Swapped in\n", "only the bytes the bridge hashed are read");
+        // A linked parent folder: the last component is plain, but the path goes through a link.
+        let real = d.join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::write(real.join("n.md"), "x").unwrap();
+        std::os::unix::fs::symlink(&real, d.join("via")).unwrap();
+        assert_eq!(read_dropped(&d.join("via").join("n.md"), &h(b"x")), Err(NotRead::NotPlain));
+        assert!(read_dropped(&real.join("n.md"), &h(b"x")).is_ok());
+        assert_eq!(read_dropped(&d.join("real/../real/n.md"), &h(b"x")), Err(NotRead::NotPlain), "a path not in its canonical form");
+        use std::os::unix::ffi::OsStrExt;
+        let raw = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/\xff\xfe.md"));
+        assert_eq!(read_dropped(&raw, &h(b"x")), Err(NotRead::Gone), "a path that is not UTF-8 is never read");
     }
 }

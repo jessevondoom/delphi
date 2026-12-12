@@ -10,9 +10,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { ClickGuard, GUARD_MS, NonceQueue, daemonLacks, grantCommand, type NonceItem } from '../card.ts';
-import { citeOk } from '../compose.ts';
+import { CITES_MAX, citeOk, type CiteResult } from '../compose.ts';
 import { sizeWords, type DropItem } from '../drop.ts';
 import { privateWords } from '../owed.ts';
+import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn } from '../types.ts';
 import { Inert, noEnter } from './Card.tsx';
 
@@ -227,11 +228,19 @@ export function DocPin({ bridge, conn, mission, path, hash }: { bridge: Bridge |
 
 /** "Cite in prompt" on an open document (row 49): the document's pointer, checked against the pointer form, put beside the composer as a
  * chip and sent as `@<pointer>` with the next turn. It sends nothing to the daemon; a pointer that fails the check offers no button. */
-export function CiteButton({ pointer, onCite }: { pointer: string; onCite: (pointer: string) => void }) {
+/** What the operator is told after "Cite in prompt", by what it did. */
+export const CITE_WORDS: Record<CiteResult, string> = {
+  added: 'Cited: it goes with your next turn in Chat.',
+  already: 'Already cited: it goes with your next turn in Chat.',
+  full: `Not cited: a turn carries at most ${CITES_MAX} cites. Remove one beside the composer, then cite this again.`,
+  refused: 'Not cited: this document has no name a turn can carry.',
+};
+
+export function CiteButton({ pointer, onCite }: { pointer: string; onCite: (pointer: string) => CiteResult }) {
   const [line, setLine] = useState('');
   useEffect(() => { setLine(''); }, [pointer]);
   if (!citeOk(pointer)) return null;
-  const cite = () => { onCite(pointer); setLine('Cited: it goes with your next turn in Chat.'); };
+  const cite = () => setLine(CITE_WORDS[onCite(pointer)]);
   return (
     <div className="row">
       <button type="button" className="btn" onKeyDown={noEnter} onClick={cite}>Cite in prompt</button>
@@ -249,7 +258,9 @@ export function DropSaves({ bridge, conn, drops, onClear }: { bridge: Bridge | n
   const [done, setDone] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   useEffect(() => { setDone({}); }, [conn.paired]);
-  if (drops.length === 0) return null;
+  // AC-18: a drop while the pointer is over the list, or within 1 s of a click there, waits behind "N new: show"; no row moves under it.
+  const steady = useSteadyRows([...drops], (d) => d.key);
+  if (drops.length === 0 && steady.rows.length === 0) return null;
   const cannot = saveWords(conn, bridge?.kind ?? null);
   const save = (d: DropItem) => {
     if (!bridge || busy || !d.token || done[d.key]) return;
@@ -264,15 +275,19 @@ export function DropSaves({ bridge, conn, drops, onClear }: { bridge: Bridge | n
       <div className="row"><strong>Dropped files</strong><span className="push" /><button type="button" className="btn small" onKeyDown={noEnter} onClick={onClear}>Clear</button></div>
       <div className="time">Saved as untrusted and not validated, attributed to a file dropped on the app, whatever the file says. Only a Markdown file you own is read.</div>
       {cannot && <div className="time"><Inert s={cannot} /></div>}
-      {drops.map((d) => (
-        <div key={d.key} className="row">
-          <span className="mono"><Inert s={d.name} /></span>
-          {d.token ? <span className="time">{sizeWords(d.size)}</span> : <span className="time">not taken: <Inert s={d.refused ?? ''} /></span>}
-          <span className="push" />
-          {d.token && !cannot && !done[d.key] && <button type="button" className="btn small" disabled={busy !== null} onKeyDown={noEnter} onClick={() => save(d)}>Save to the knowledge base</button>}
-          {done[d.key] && <span className="daemon-line" role="status"><Inert s={done[d.key]!} /></span>}
-        </div>
-      ))}
+      <div className="stack" data-list="drops" {...steady.listProps}>
+        {steady.rows.map((d) => (
+          <div key={d.key} className="row" data-drop={d.key}>
+            <span className="mono"><Inert s={d.name} /></span>
+            {d.token ? <span className="time">{sizeWords(d.size)}</span> : <span className="time">not taken: <Inert s={d.refused ?? ''} /></span>}
+            <span className="push" />
+            {steady.gone.has(d.key) ? <span className="time">cleared</span>
+              : d.token && !cannot && !done[d.key] && <button type="button" className="btn small" disabled={busy !== null} onKeyDown={noEnter} onClick={() => save(d)}>Save to the knowledge base</button>}
+            {done[d.key] && <span className="daemon-line" role="status"><Inert s={done[d.key]!} /></span>}
+          </div>
+        ))}
+      </div>
+      {steady.waiting > 0 && <div className="row"><button type="button" className="btn small" onKeyDown={noEnter} onClick={steady.show}>{waitingWords(steady.waiting)}</button></div>}
     </section>
   );
 }

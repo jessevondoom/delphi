@@ -37,6 +37,16 @@ export function citeOk(p: string): boolean {
 export const CITES_MAX = 8;
 
 /** The cites the composer holds after adding `p`: once each, in order, at most `CITES_MAX`; a pointer that fails `citeOk` is not added. */
+/** What "Cite in prompt" did: the pointer added, already there, refused because the turn carries [`CITES_MAX`] already, or refused. */
+export type CiteResult = 'added' | 'already' | 'full' | 'refused';
+
+/** What adding `p` to `cites` would do, without doing it. */
+export function citeResult(cites: readonly string[], p: string): CiteResult {
+  if (!citeOk(p)) return 'refused';
+  if (cites.includes(p)) return 'already';
+  return cites.length >= CITES_MAX ? 'full' : 'added';
+}
+
 export function addCite(cites: readonly string[], p: string): string[] {
   if (!citeOk(p) || cites.includes(p) || cites.length >= CITES_MAX) return [...cites];
   return [...cites, p];

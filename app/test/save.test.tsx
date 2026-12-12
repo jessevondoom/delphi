@@ -2,7 +2,7 @@
 // and the save buttons' words.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addCite, citeOk, CITES_MAX, withCites } from '../src/compose.ts';
+import { addCite, citeOk, citeResult, CITES_MAX, withCites } from '../src/compose.ts';
 import { dropsOf, withDrop, DROPS_MAX } from '../src/drop.ts';
 import { saveWords, savedLine } from '../src/screens/Pin.tsx';
 
@@ -18,6 +18,10 @@ test('spec 138b AC-9 cite inserts only a pointer that passes the pointer check',
   assert.deepEqual(c, ['kb/a.md'], 'once each, and never a pointer that fails the check');
   for (let i = 0; i < 20; i++) c = addCite(c, `kb/n${i}.md`);
   assert.equal(c.length, CITES_MAX);
+  assert.equal(citeResult(c, 'kb/new.md'), 'full', 'the ninth is refused, and said so');
+  assert.equal(citeResult(c, c[0]!), 'already');
+  assert.equal(citeResult(c, '../x'), 'refused');
+  assert.equal(citeResult([], 'kb/a.md'), 'added');
   assert.equal(withCites('What does it say?  ', ['kb/a.md', 'kb/b.md']), 'What does it say?\n\n@kb/a.md @kb/b.md');
   assert.equal(withCites('typed', []), 'typed');
   assert.equal(withCites('typed', ['../x', 'kb/a b']), 'typed', 'a pointer that fails the check is never sent');
@@ -32,9 +36,13 @@ test('spec 138b AC-9 a drop reaches the window as tokens and names; anything els
   assert.equal(got[2]!.token, null, 'a token not of its form is no token');
   assert.ok(!JSON.stringify(got).includes('/etc/passwd'), 'a path the payload carried is not kept');
   assert.deepEqual(dropsOf('x', 1), []);
+  const old = Array.from({ length: 4 }, (_, i) => ({ ...got[0]!, key: `0:${i}` }));
+  const added = withDrop(old, got);
+  assert.deepEqual(added.slice(0, 4), old, 'a new drop goes after the rows listed: none of them moves');
+  assert.equal(added[4], got[0]);
   const many = withDrop(Array.from({ length: DROPS_MAX }, () => got[0]!), got);
   assert.equal(many.length, DROPS_MAX);
-  assert.equal(many[0], got[0]);
+  assert.equal(many[DROPS_MAX - 1], got[2]);
 });
 
 test('spec 138b P4b the save says what stands in its way, and the outcome in its own words', () => {

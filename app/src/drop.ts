@@ -24,9 +24,9 @@ export function dropsOf(payload: unknown, at: number): DropItem[] {
   });
 }
 
-/** The newest drop first, the list bounded. */
+/** A new drop goes after the rows already listed, so none of them moves (AC-18); the list keeps the newest [`DROPS_MAX`]. */
 export function withDrop(old: readonly DropItem[], added: readonly DropItem[]): DropItem[] {
-  return [...added, ...old].slice(0, DROPS_MAX);
+  return [...old, ...added].slice(-DROPS_MAX);
 }
 
 /** A size as the operator reads it. */

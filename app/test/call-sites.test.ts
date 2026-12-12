@@ -205,7 +205,8 @@ test('spec 138b P4a an export and a pin are sent from their own buttons alone, e
   assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'reply', task_id: task, content_blake3: hash, mission, nonce \}\)/);
   assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'document', pointer: path, content_blake3: hash, mission, nonce \}\)/);
   // No button of these views takes its words from a reply, a path or a key name.
-  for (const m of p.matchAll(/<button[^>]*>([^<]*)<\/button>/g)) assert.ok(!/\{(?!open)/.test(m[1]!) , m[0]);
+  // (`waitingWords` is a count in fixed words: "2 new: show".)
+  for (const m of p.matchAll(/<button[^>]*>([^<]*)<\/button>/g)) assert.ok(!/\{(?!open|waitingWords\(steady\.waiting\)\})/.test(m[1]!) , m[0]);
 });
 
 test('spec 138b P4b a save is sent from its own buttons alone, a reply\'s with its nonce and a drop\'s by its token; no path and no drag-drop listener', () => {
@@ -222,7 +223,7 @@ test('spec 138b P4b a save is sent from its own buttons alone, a reply\'s with i
   }
   // A cite is a chip the composer sends as `@<pointer>`, added only through `addCite` (which checks the pointer form).
   const app = all.find((f) => f.name === 'App.tsx')!.text;
-  assert.match(app, /onCite=\{\(p\) => setCites\(\(c\) => addCite\(c, p\)\)\}/);
+  assert.match(app, /onCite=\{\(p\) => \{ const r = citeResult\(cites, p\); if \(r === 'added'\) setCites\(\(c\) => addCite\(c, p\)\); return r; \}\}/);
   assert.equal([...app.matchAll(/setCites\(/g)].length, 3, 'added by addCite, removed by the chip or a sent turn, cleared on a switch');
 });
 

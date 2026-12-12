@@ -408,7 +408,7 @@ impl EngineService {
             "app.notes_pin" => &["mission_id", "from", "content_blake3"],
             // `specs/138b` §2.2 P4b: a reply by its mission, task id and the daemon's hash of it, or a dropped file by the path the bridge
             // resolved from its own drop token (the window is given a token, never the path).
-            "app.kb_save" => &["mission_id", "task_id", "content_blake3", "drop_path"],
+            "app.kb_save" => &["mission_id", "task_id", "content_blake3", "drop_path", "drop_blake3"],
             // `specs/138b` §2.2 P3: a handoff's id and the daemon's hash of it (never a folder); the hash of the session drawn; a
             // mission's id and the hash of its row.
             "app.handoff_resume" => &["handoff_id", "payload_blake3"],

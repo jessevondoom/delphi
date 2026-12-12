@@ -9,10 +9,11 @@ import { rawOf } from '../inert.ts';
 import type { Conn, Info, OState } from '../types.ts';
 import { CiteButton, DocPin, DropSaves } from './Pin.tsx';
 import type { DropItem } from '../drop.ts';
+import type { CiteResult } from '../compose.ts';
 
 type Props = { bridge: Bridge | null; info: Info | null; state: OState | null; light: boolean; /** The connection, for the pin's grant (spec 138b P4a); absent: no pin is offered. */ conn?: Conn; /** A search handed over from another screen: it runs at once. */ ask?: string; /** The job buttons (spec 143 §2.8 item 2): whether the window's key holds `jobs`, and the frame's way to ask. */ jobs?: { can: boolean; send: (r: Request) => Promise<Asked> };
   /** Spec 138b P4b: files dropped on the window (tokens and names; never a path), and "Cite in prompt" into the composer. */
-  drops?: readonly DropItem[]; clearDrops?: () => void; onCite?: (pointer: string) => void };
+  drops?: readonly DropItem[]; clearDrops?: () => void; onCite?: (pointer: string) => CiteResult };
 
 /** Ask the bridge for one read and take its body when the daemon said 200; anything else is a sentence for the screen. */
 async function read<T>(bridge: Bridge, target: string): Promise<T> {

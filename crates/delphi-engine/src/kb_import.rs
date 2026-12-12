@@ -297,6 +297,12 @@ pub struct Selected<'a> {
     pub selected_by: &'a str,
 }
 
+/// The level a page's `source_taint` names (`external_untrusted` … `user_ratified`).
+fn tier_named(s: &str) -> Option<delphi_core::provenance::Tier> {
+    use delphi_core::provenance::Tier;
+    [Tier::L0, Tier::L1, Tier::L2, Tier::L3, Tier::L4, Tier::L5].into_iter().find(|t| t.name() == s)
+}
+
 /// Import one page. `resolve` maps a link target to a ratified, non-summary entry of the knowledge base, if there is one (§6.2).
 pub fn import(ws: &Path, input: &Input, resolve: &dyn Fn(&str) -> Option<String>) -> Result<Imported, String> {
     import_with(ws, input, resolve, None)
@@ -360,11 +366,18 @@ pub fn import_with(ws: &Path, input: &Input, resolve: &dyn Fn(&str) -> Option<St
     let bibliography = dir.join(format!("{}.bib.md", id));
     let original = sha(input.text.as_bytes());
     let prior = std::fs::read_to_string(&page).ok();
-    let outcome = match &prior {
-        Some(p) if crate::workspace::split_frontmatter(p).0.and_then(|f| f.get("original_sha256").and_then(|v| v.as_str().map(String::from))).as_deref() == Some(original.as_str()) => Outcome::Unchanged,
+    let prior_field = |k: &str| prior.as_deref().and_then(|p| crate::workspace::split_frontmatter(p).0.and_then(|f| f.get(k).and_then(|v| v.as_str().map(String::from))));
+    let mut outcome = match &prior {
+        Some(_) if prior_field("original_sha256").as_deref() == Some(original.as_str()) => Outcome::Unchanged,
         Some(_) => Outcome::NewVersion,
         None => Outcome::New,
     };
+    // `specs/138b` P4b: the same text selected again keeps the most-tainted level of every selection of it (a page imported at a terminal,
+    // with no `source_taint`, counts as `external_untrusted`), so a later save never makes the page's source look cleaner.
+    let source_taint = selected.map(|s| match outcome {
+        Outcome::Unchanged => s.source_taint.min(prior_field("source_taint").and_then(|t| tier_named(&t)).unwrap_or(delphi_core::provenance::Tier::L0)),
+        _ => s.source_taint,
+    });
 
     if let (Outcome::NewVersion, Some(p)) = (&outcome, &prior) {
         let (fm, old_body) = crate::workspace::split_frontmatter(p);
@@ -375,16 +388,24 @@ pub fn import_with(ws: &Path, input: &Input, resolve: &dyn Fn(&str) -> Option<St
     }
     // `specs/138b` P4b: a page the operator selected in the app names its source's author and level and the key that chose it, each a
     // quoted plain line; never `author: operator`, and the trust fields below are the import's own whatever the source's level was.
-    let (author, chosen) = match selected {
-        None => ("operator-import".to_string(), String::new()),
+    let (author, chosen, mine) = match selected {
+        None => ("operator-import".to_string(), String::new(), None),
         Some(s) => {
             let author = plain(s.author, AUTHOR_MAX);
             let author = if author.is_empty() || author.eq_ignore_ascii_case("operator") { "an agent".to_string() } else { author };
             let by: String = s.selected_by.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':')).take(AUTHOR_MAX).collect();
-            let level = s.source_taint.name();
-            (quoted(&author), format!("selected_by: {}\nsource_taint: {level}\n", quoted(&by)))
+            let level = source_taint.unwrap_or(delphi_core::provenance::Tier::L0).name();
+            (quoted(&author), format!("selected_by: {}\nsource_taint: {level}\n", quoted(&by)), Some((author, by, level)))
         }
     };
+    // A selection of text already in the library records who chose it this time: the page is rewritten (its prior copy kept) when its
+    // author, `selected_by` or `source_taint` differ, never its trust fields, which are the import's own either way.
+    if let (Outcome::Unchanged, Some((a, by, level))) = (&outcome, &mine) {
+        let had = (prior_field("author"), prior_field("selected_by"), prior_field("source_taint"));
+        if had != (Some(a.clone()), Some(by.clone()), Some(level.to_string())) {
+            outcome = Outcome::NewVersion;
+        }
+    }
     let front = format!(
         "---\nid: {id}\ntitle: {title}\nkind: summary\nauthor: {author}\n{chosen}source_type: external_untrusted\ntaint: external_untrusted\norigin: operator_import\ninclusion: ratified\nvalidation: none\nconfidence: low\nindex_worthy: {iw}\nretrieved: {ret}\nimported: {now}\nvalid_until: {vu}\nchecked: {now}\noriginal_sha256: {sha}\nbody_sha256: {bsha}\nbibliography: {id}.bib.md\n---\n\n",
         id = id,
