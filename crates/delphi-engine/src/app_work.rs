@@ -557,8 +557,9 @@ mod tests {
         // The running list, which a `read` key sees through `observe.*` and `session.snapshot`, names the handoff, never its text.
         let snap = read(&svc, "session.snapshot", json!({})).await.unwrap();
         assert!(!snap.to_string().contains(mark), "{snap}");
+        // Since 138b P6 (red-team read of #1129, P1 d) the app is sent no running task's prompt at all.
         if let Some(t) = snap["running_tasks"].as_array().and_then(|a| a.first()) {
-            assert_eq!(t["prompt"], json!(format!("handoff:{SESSION}")));
+            assert!(t.get("prompt").is_none(), "{t}");
         }
 
         // Resumed once: not listed, not opened, not resumed again, by the app or by the console (red-team read of #1072).

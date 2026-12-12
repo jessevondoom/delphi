@@ -213,8 +213,9 @@ test('spec 138b P6 the restart banner acts from its own handlers alone, Resume w
   const r = all.find((f) => f.name === 'screens/Restart.tsx')!.text;
   // Two acts, two calls: Resume and Leave paused. Nothing on mount: every effect only reads.
   assert.equal([...r.matchAll(/\bbridge\.workAct\(/g)].length, 2);
-  assert.match(r, /const resume = \(\) => \{[\s\S]{0,120}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = resumeArg\(banner, nonce\);\s*if \(!arg\) return;\s*run\(bridge\.workAct\(arg\)/);
-  assert.match(r, /const pause = \(\) => \{[\s\S]{0,80}run\(bridge\.workAct\(PAUSE_ARG\)/);
+  assert.match(r, /const resume = \(\) => \{[\s\S]{0,500}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = resumeArg\(banner, nonce, allShown\);\s*if \(!arg\) return;\s*run\(bridge\.workAct\(arg\)/);
+  assert.match(r, /const pause = \(\) => \{[\s\S]{0,200}const arg = pauseArg\(banner\);\s*if \(!arg\) return;\s*run\(bridge\.workAct\(arg\)/);
+  // What the acts do when clicked is tested mounted in test/restart.test.tsx (red-team read of #1129, P1 g).
   for (const effect of r.split('useEffect(').slice(1).map((e) => e.split('}, [')[0]!)) assert.doesNotMatch(effect, /workAct|nonce\(|guardRearm/, 'an effect never acts');
   // No timer is read or set from the app (the operator's decision of 2026-12-11).
   assert.ok(!all.some((f) => !PLUMBING.includes(f.name) && /workRead\(\s*['"`]timers?['"`]/.test(f.text)));

@@ -412,9 +412,9 @@ impl EngineService {
             "app.session_new" => &["payload_blake3"],
             "app.mission_open" => &["mission_id", "payload_blake3"],
             "app.connect_run" => &["host", "action", "plan_blake3", "phrase"],
-            // `specs/138b` §2.2 P6: the banner's hash and the task ids it drew; nothing.
+            // `specs/138b` §2.2 P6: the banner's hash and the task ids it drew; the mission the banner was drawn for.
             "app.recovery_resume" => &["payload_blake3", "task_ids"],
-            "app.recovery_pause" => &[],
+            "app.recovery_pause" => &["mission_id"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -503,12 +503,9 @@ impl EngineService {
                 }
             }
             // `specs/138b` §2.2 P6: the server has checked the seat for a resume and holds its fence until it returns. The record names
-            // the tasks by id.
-            "app.recovery_resume" => match self.recovery_resume_for_app(params).await {
-                Ok((ids, v)) => (ids, Ok(v)),
-                Err(e) => (json!({}), Err(e)),
-            },
-            "app.recovery_pause" => (json!({}), Ok(self.recovery_pause_for_app())),
+            // the tasks by the ids that are of the daemon's form, refused or not, never the raw input.
+            "app.recovery_resume" => self.recovery_resume_for_app(params, by).await,
+            "app.recovery_pause" => self.recovery_pause_for_app(params),
             "app.connect_run" => {
                 if obj.values().any(|v| !v.is_string()) {
                     return bad("every parameter is a string");

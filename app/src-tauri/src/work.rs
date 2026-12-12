@@ -30,9 +30,9 @@ fn ids(v: &Value, form: fn(&Value) -> Option<&str>) -> Option<Vec<Value>> {
     }
 }
 
-/// A task id as the daemon makes one: `t_` and letters or digits, at most 64.
+/// A task id as the daemon makes one: `t_` and 1 to 12 digits (the daemon checks the same form).
 fn task_id(v: &Value) -> Option<&str> {
-    v.as_str().filter(|s| s.len() <= 64 && s.strip_prefix("t_").is_some_and(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')))
+    v.as_str().filter(|s| s.strip_prefix("t_").is_some_and(|d| (1..=12).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit())))
 }
 
 fn hash(v: &Value) -> Option<&str> {
@@ -116,10 +116,27 @@ pub fn act_params(arg: &Value) -> Option<(Method, Value)> {
     Some((method, params))
 }
 
+/// The `work_act` command's body, after the window check: take the nonce out and spend it on the item the arguments name (spec 138b P6:
+/// "Leave paused" spends none, [`UNBOUND`]), then build the parameters and `send` them. A missing, early, reused or wrong-item nonce, or a
+/// malformed act, never reaches `send`.
+pub fn act(nonces: &crate::nonce::Nonces, mut arg: Value, now: std::time::Instant, send: impl FnOnce(Method, Value) -> Result<Value, String>) -> Result<Value, String> {
+    let presented = crate::nonce::strip(&mut arg);
+    if let Some(bound) = bound(&arg) {
+        nonces.take(presented.as_deref(), &bound, now).map_err(|r| r.words().to_string())?;
+    }
+    let Some((method, params)) = act_params(&arg) else {
+        return Err("that is not an act this app sends, or one of its fields is not of the shape it takes".into());
+    };
+    send(method, params)
+}
+
 /// Spec 138b §2.2 P6's acts: `Some(None)` when the act is P6's and a field is missing or not of its shape; `None` for any other act.
 /// - `recovery_resume {mission_id, payload_blake3, task_ids}`: the banner's hash and the task ids it drew, at least one (the mission id
 ///   only names the nonce's item and is not sent: the daemon holds the app's mission);
-/// - `recovery_pause {}`.
+/// - `recovery_pause {mission_id}`: the mission the banner was drawn for; the daemon refuses it when the app's mission changed since.
+///
+/// Resume names every task the banner drew (the daemon refuses a subset), so the nonce's hash, which covers every row drawn, binds the
+/// exact selection.
 #[allow(clippy::type_complexity)]
 fn p6_params(method: Method, arg: &Value) -> Option<Option<(&'static [&'static str], Value)>> {
     let p: Option<(&'static [&'static str], Value)> = match method {
@@ -131,7 +148,7 @@ fn p6_params(method: Method, arg: &Value) -> Option<Option<(&'static [&'static s
             }
             Some((&["act", "mission_id", "payload_blake3", "task_ids"][..], json!({"payload_blake3": hash(&arg["payload_blake3"])?, "task_ids": tasks})))
         })(),
-        Method::RecoveryPause => Some((&["act"][..], json!({}))),
+        Method::RecoveryPause => mission_id(&arg["mission_id"]).map(|m| (&["act", "mission_id"][..], json!({"mission_id": m}))),
         _ => return None,
     };
     Some(p)
@@ -192,8 +209,9 @@ mod tests {
         let resume = json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"]});
         assert_eq!(act_params(&resume), Some((Method::RecoveryResume, json!({"payload_blake3": H, "task_ids": ["t_0001"]}))));
         assert!(bound(&resume) == Some(Bound::Item { id: "recovery:m-tides".into(), hash: H.into(), sel: None }));
-        assert_eq!(act_params(&json!({"act": "recovery_pause"})), Some((Method::RecoveryPause, json!({}))));
-        assert!(bound(&json!({"act": "recovery_pause"})).is_none());
+        let pause = json!({"act": "recovery_pause", "mission_id": "m-tides"});
+        assert_eq!(act_params(&pause), Some((Method::RecoveryPause, json!({"mission_id": "m-tides"}))));
+        assert!(bound(&pause).is_none());
         for bad in [
             json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H}),
             json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": []}),
@@ -202,7 +220,12 @@ mod tests {
             json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"], "timer_ids": ["tm_0001"]}),
             json!({"act": "recovery_resume", "payload_blake3": H, "task_ids": ["t_0001"]}),
             json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"], "cwd": "/tmp"}),
-            json!({"act": "recovery_pause", "mission_id": "m-tides"}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_abc"]}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_1234567890123"]}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": vec!["t_1"; 65]}),
+            json!({"act": "recovery_pause"}),
+            json!({"act": "recovery_pause", "mission_id": "../m"}),
+            json!({"act": "recovery_pause", "mission_id": "m-tides", "task_ids": ["t_0001"]}),
             json!({"act": "timer_set", "target": "orchestrator", "note": "x", "in_secs": 60}),
             json!({"act": "timer_cancel", "id": "tm_0001"}),
         ] {

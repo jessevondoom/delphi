@@ -1126,13 +1126,13 @@ mod tests {
         assert_eq!(n.take(Some(&b), &crate::work::bound(&open).unwrap(), t0 + Duration::from_millis(100)), Err(Refused::TooSoon));
         let c = issue_for(&n, &json!({"id": "mission:m-earlier", "hash": H2}), false, |_| Ok(missions.clone()), &clock).unwrap();
         assert_eq!(n.take(Some(&c), &crate::work::bound(&open).unwrap(), t0 + GUARD), Ok(()));
-        // The command spends the nonce before the parameters are checked.
+        // The command is the window check and then `work::act`, which spends the nonce before the parameters are checked (its behaviour is
+        // tested in `spec_138b_p6_the_bridge_sends_no_rpc_without_the_banner_s_nonce`).
         let lib = include_str!("lib.rs");
-        let act = lib.split("fn work_act(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
-        let (strip, take, build) = (act.find("nonce::strip(&mut arg)").unwrap(), act.find("nonces.take(presented.as_deref(), &bound,").unwrap(), act.find("work::act_params(&arg)").unwrap());
-        assert!(strip < take && take < build, "{act}");
-        // Spec 138b P6: only the acts of `work::UNBOUND` skip the take, and the act word that picks that is the one that builds the call.
-        assert!(act.contains("if let Some(bound) = work::bound(&arg)") && crate::work::UNBOUND == ["recovery_pause"], "{act}");
+        let cmd = lib.split("fn work_act(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        assert!(cmd.contains("work::act(&nonces, arg.unwrap_or(Value::Null), std::time::Instant::now(), |method, params| bridge.request(method, params))"), "{cmd}");
+        assert!(!cmd.contains("bridge.call") && cmd.matches("bridge.").count() == 1, "the one send is through `work::act`: {cmd}");
+        assert_eq!(crate::work::UNBOUND, ["recovery_pause"]);
     }
 
     /// Spec 138b P6 (AC-17, AC-24): Resume's nonce is issued only for the banner the daemon still lists with that hash, in that mission;
@@ -1147,5 +1147,53 @@ mod tests {
         assert!(deadline_in(&snap("m-tides", H2), &b, Some(ListOf::Recovery), t0).is_err(), "the banner changed");
         assert!(deadline_in(&snap("m-other", H), &b, Some(ListOf::Recovery), t0).is_err(), "another mission's banner");
         assert!(Bound::of(&serde_json::json!({"form": "timer"})).is_none(), "no timer form");
+    }
+
+    /// Red-team read of #1129, P1 (g): at the bridge's entry for acts (`work_act`'s body, `work::act`), a Resume with a missing, early,
+    /// reused or wrong-item nonce sends no RPC; one with the banner's nonce after 500 ms sends exactly the ids drawn. "Leave paused"
+    /// sends with no nonce, and a nonce passed with it is taken out and never sent.
+    #[test]
+    fn spec_138b_p6_the_bridge_sends_no_rpc_without_the_banner_s_nonce() {
+        use std::cell::RefCell;
+        let t0 = Instant::now();
+        let n = Nonces::new();
+        let snap = serde_json::json!({"mission_id": "m-tides", "recovery": {"recovery_blake3": H, "tasks": [{"task_id": "t_0001"}, {"task_id": "t_0002"}]}});
+        let clock = move || t0;
+        let issue = |id: &str, h: &str| issue_for(&n, &serde_json::json!({"id": id, "hash": h}), false, |_| Ok(snap.clone()), &clock);
+        let sent: RefCell<Vec<(crate::client::Method, Value)>> = RefCell::new(vec![]);
+        let send = |m, p| {
+            sent.borrow_mut().push((m, p));
+            Ok(serde_json::json!({"ok": true}))
+        };
+        let resume = |nonce: Option<&str>| {
+            let mut a = serde_json::json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001", "t_0002"]});
+            if let Some(x) = nonce {
+                a["nonce"] = serde_json::json!(x);
+            }
+            a
+        };
+        assert!(crate::work::act(&n, resume(None), t0 + GUARD, send).is_err(), "missing");
+        let early = issue("recovery:m-tides", H).unwrap();
+        assert!(crate::work::act(&n, resume(Some(&early)), t0 + Duration::from_millis(100), send).is_err(), "early");
+        let used = issue("recovery:m-tides", H).unwrap();
+        assert!(crate::work::act(&n, resume(Some(&used)), t0 + GUARD, send).is_ok(), "the banner's nonce, after 500 ms");
+        assert!(crate::work::act(&n, resume(Some(&used)), t0 + GUARD, send).is_err(), "reused");
+        assert!(issue("recovery:m-other", H).is_err(), "no nonce for another mission's banner");
+        let other = issue_for(&n, &serde_json::json!({"id": "mission:m-old", "hash": H}), false, |_| Ok(serde_json::json!({"missions": [{"mission_id": "m-old", "mission_blake3": H}]})), &clock).unwrap();
+        assert!(crate::work::act(&n, resume(Some(&other)), t0 + GUARD, send).is_err(), "wrong item: a mission row's nonce");
+        let wrong_hash = issue("recovery:m-tides", H).unwrap();
+        let mut stale = resume(Some(&wrong_hash));
+        stale["payload_blake3"] = serde_json::json!(H2);
+        assert!(crate::work::act(&n, stale, t0 + GUARD, send).is_err(), "another banner's hash");
+        let malformed = issue("recovery:m-tides", H).unwrap();
+        let mut bad = resume(Some(&malformed));
+        bad["task_ids"] = serde_json::json!(["t_0001", "../x"]);
+        assert!(crate::work::act(&n, bad, t0 + GUARD, send).is_err(), "a malformed act");
+        assert!(crate::work::act(&n, resume(Some(&malformed)), t0 + GUARD, send).is_err(), "its nonce was spent all the same");
+        assert_eq!(sent.borrow().len(), 1, "one RPC only: {:?}", sent.borrow());
+        assert_eq!(sent.borrow()[0], (crate::client::Method::RecoveryResume, serde_json::json!({"payload_blake3": H, "task_ids": ["t_0001", "t_0002"]})));
+        let pause = serde_json::json!({"act": "recovery_pause", "mission_id": "m-tides", "nonce": "ab".repeat(16)});
+        assert!(crate::work::act(&n, pause, t0, send).is_ok());
+        assert_eq!(sent.borrow()[1], (crate::client::Method::RecoveryPause, serde_json::json!({"mission_id": "m-tides"})), "no nonce sent");
     }
 }

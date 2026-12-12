@@ -706,13 +706,14 @@ test('spec 138b AC-22 and AC-10 the restart banner (P6) draws every role and id 
   const banner = bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, paused: false, tasks: [{ task_id: 't_0001', role: 'builder', action: `review ${HOSTILE}` }] } })!;
   assert.ok(banner, 'a banner of the daemon\'s shape is drawn');
   // A task not of its form makes the whole banner undrawable, so Resume is never armed on a list not drawn whole.
-  assert.equal(bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [{ task_id: `t_1${HOSTILE}`, role: 'builder' }] } }), null);
-  assert.equal(bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [{ task_id: 't_0001', role: '<b>builder</b>' }] } }), null);
+  assert.equal(bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [{ task_id: `t_1${HOSTILE}`, role: 'builder', action: 'x' }] } }), null);
+  assert.equal(bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [{ task_id: 't_0001', role: '<b>builder</b>', action: 'x' }] } }), null);
+  // The planned action is drawn (the hash covers it: red-team read of #1129, P0-1), inert, and never as a button or a link.
   const body = draw(createElement(BannerBody, { b: banner }));
   assertInert(body, 'the restart banner', false);
-  assert.ok(!body.includes('<button') && !body.includes('<a ') && !body.includes('review'), 'no button, link or agent text from what the daemon listed');
+  assert.ok(!body.includes('<button') && !body.includes('<a ') && body.includes('review'), 'the action drawn as text; no button or link from what the daemon listed');
   // Mounted whole against a hostile daemon: nothing is drawn of the banner until a read lists one.
   const hostile = { kind: 'app', session: async () => { throw new Error(HOSTILE); }, workRead: async () => { throw new Error(`no\n${HOSTILE}`); }, nonce: async () => 'x', guardRearm: async () => 'x' } as unknown as Bridge;
-  const c = { ...conn, detail: `x\n${HOSTILE}`, grants: ['read', 'control'], methods: ['app.recovery_resume', 'app.recovery_pause'], paired: `app-0a1b2c${HOSTILE}` };
+  const c = { ...conn, detail: `x\n${HOSTILE}`, grants: ['read', 'control'], methods: ['recovery.resume', 'recovery.pause'], paired: `app-0a1b2c${HOSTILE}` };
   assertInert(draw(createElement(RestartBanner, { bridge: hostile, conn: c, mission: 'm-tides' })), 'the banner slot', false);
 });

@@ -184,16 +184,7 @@ fn work_act(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces
     if !answer::from_main_window(window.label()) {
         return Err("work is started from the main window only".into());
     }
-    let mut arg = arg.unwrap_or(Value::Null);
-    let presented = nonce::strip(&mut arg);
-    // Spec 138b P6: "Leave paused" starts nothing and spends no nonce (`work::UNBOUND`); every other act does.
-    if let Some(bound) = work::bound(&arg) {
-        nonces.take(presented.as_deref(), &bound, std::time::Instant::now()).map_err(|r| r.words().to_string())?;
-    }
-    let Some((method, params)) = work::act_params(&arg) else {
-        return Err("that is not an act this app sends, or one of its fields is not of the shape it takes".into());
-    };
-    bridge.request(method, params)
+    work::act(&nonces, arg.unwrap_or(Value::Null), std::time::Instant::now(), |method, params| bridge.request(method, params))
 }
 
 /// `app.decision_get` (spec 138b §2.2 P2 items 1-2, `private`): one raised decision or digest pick of the mission the window shows, its

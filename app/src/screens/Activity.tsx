@@ -109,7 +109,7 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
         </div>
       ) : undefined} />
       {/* The "daemon restarted" banner (spec 138b P6): it never acts on its own. */}
-      <RestartBanner bridge={bridge} conn={conn ?? { connected: false, detail: '' }} events={events} mission={state.mission_id ?? ''} />
+      <RestartBanner bridge={bridge} conn={conn ?? { connected: false, detail: '' }} events={events} mission={state.mission_id ?? ''} workspace={info?.workspace ?? ''} />
       {view === 'work' ? (
         <div className="chat-stream">{work}<Roster info={info} state={state} light={light} /></div>
       ) : (
