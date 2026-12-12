@@ -24,6 +24,7 @@ tags: [spec, app, control-plane, parity, console-retirement, grants, cards, hard
 > **Amendment 138b-A1, §12 (operator, 2026-12-06):** the five corrections spec 146 §12.7 lists: chat `/attest` is `delphi kb attest`, not the Xenia signing card; row 28's terminal fallback is chat `/validate`; a halt at the checkpoint leaves rows 34, 35 and 37 closed; `private` is needed for all six no-fallback rows; C1's `SETTINGS_FROM_APP` is `settings_narrow::allowed`, shared with chat. §12 governs where it differs from sections 1 to 11.
 > **Amendment 138b-A2, §13 (operator, 2026-12-06):** §2.3 C3 item 3's last sentence about row 27 now matches §12.2 item 1: `delphi chat` has no `/attest` yet, and `delphi kb attest` is its terminal command. Resolves OQ-A1-2. §13 governs where it differs from sections 1 to 12.
 > **Amendment 138b-A6, §17 (operator, 2026-12-12; approved):** P6 is narrowed to the restart banner for tasks (no app timers, per 146-A4), and Resume and Leave paused are bound to what was drawn. §17 governs where it differs from sections 1 to 16.
+> **Amendment 138b-A7, §18 (draft, 2026-12-12):** P4b as built, with the operator's decision on who may hand the daemon a dropped file; and two new slices, P8 (row 40, Settings) and P9 (row 53, research), that bring those rows into the app in the prototype's layout. A draft: sections 1 to 17 govern until it is approved.
 
 ---
 
@@ -713,3 +714,111 @@ Six cross-family red-team reads of #1129, all on 2026-12-11. Each was the OpenAI
 - **t_0005's P1 checks:** two needed a fix: a record with no launch on cancellation, and a connection epoch. The other two already held.
 - **t_0006's P2s:** shortened row text disarms Resume (AC-24), and a panicking worker is handled. These go into the final commit.
 - **Not verified:** each read worked from diff excerpts and did not check main, and nothing has run live (138b H6).
+
+## 18. Amendment 138b-A7 (draft, 2026-12-12): P4b as built, and rows 40 and 53 brought into the app (P8, P9)
+
+**Status: draft.** Drafted on 2026-12-12 by the orchestrator session that holds the operator's turn. It records three of the operator's decisions, given that day in one turn ("1. go with b, 2. follow your recommendation, 3. in the app please, following the prototype layout, 4. merge 1136 and 1138 when ready"):
+- **Item 1, "go with b":** a dropped file's path is taken from a local client running as the operator's own user (§18.1 item 1).
+- **Item 3, "in the app please, following the prototype layout":** rows 40 and 53 of spec 146 §5.1 are brought into the app by two new slices (§18.2). Item 2 (row 12) is spec 146's and is recorded there (146-A5).
+
+It also records how P4b (#1137) was built, on the advice of the cross-family red-team reads (asks `t_0007` to `t_0011`, 2026-12-12).
+
+As in §12 to §17, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+
+### 18.1 P4b as built (erratum)
+
+1. **Who may hand the daemon a dropped file's path** (§2.1 rule 1, §3, AC-9).
+   - **Was:** only the bridge, from a native drop.
+   - **Reads:** the daemon takes `{drop_path, drop_blake3}` on `app.kb_save` only on its app socket.
+     - That socket is a Unix socket, and it drops any peer whose uid is not the daemon's before a key is proven. No relay, remote or other-scope path reaches `app.kb_save`.
+     - So a drop path comes from a local process of the operator's own user holding a paired key with `control`. That process could already import the same file with `delphi kb import`, so this grants nothing new (the operator's choice "b", 2026-12-12).
+     - A source test pins the socket's shape: `app_save::tests::spec_138b_a_drop_path_is_taken_only_on_the_local_same_uid_app_socket`.
+     - A key kind marking the app's own key (option "a") is not built. Building it later is a separate slice that changes the pairing record.
+2. **What the window sends, and what the bridge binds.**
+   - The window sends `app.kb_save` only `{drop_token}`, or a reply's `{from, task_id, content_blake3, mission, nonce}`. The bridge refuses any other field, a path included.
+   - At the native drop, the bridge:
+     - refuses a path that is not UTF-8, without lossy conversion;
+     - requires the canonical path to equal the path;
+     - opens the file through each folder with `openat` and `O_NOFOLLOW`, and the file with `O_NOFOLLOW | O_NONBLOCK`;
+     - requires a regular file with one link, owned by the user, of at most 2 MB;
+     - reads it and binds the token to its canonical path and the BLAKE3 hash of its bytes.
+   - A token works once and lives 2 minutes. A drop holds at most 16 files, and the bridge holds at most 32 tokens; past that it refuses the drop rather than evicting an older one.
+   - The daemon repeats every check, opens the same way, hashes the bytes it read, refuses unless they match `drop_blake3`, and imports exactly those bytes, never reopening by name. The `app.request` record says `{from: "drop"}` and never the path.
+3. **Not a boundary here: Tauri shows the window a dropped path.** Tauri's own window manager (2.12.5) emits `tauri://drag-drop` with full paths on every native drop, and `core:event:default` lets a script listen.
+   - The app's window code does not listen; a static test, `app/test/call-sites.test.ts`, enforces that.
+   - No command takes a path from the window, so §3's boundary holds. The window *can learn* where a dropped file lives; it cannot have it read.
+   - Closing this needs `dragDropEnabled: false`, which also stops the native event, or a capability change. Both are out of scope.
+4. **Stricter than §2.2 P4b:**
+   1. A reply whose label is private, or that has no label, is refused whatever grants the key holds (the saved entry would be readable under `read`).
+   2. A reply that quotes more of a held source than may be kept is refused, as a pin is.
+   3. A reply that quotes any of the operator's own words in the mission's log is refused, not only a task's prompt. A quote is a shared run of 40 characters, with whitespace collapsed. The words checked are:
+      - every `task.created` prompt;
+      - timer notes;
+      - approval reasons;
+      - decision notes and conditions;
+      - setting quotes and reasons;
+      - mission notes;
+      - `operator.shell` commands.
+
+      B7 is answered no: the app's `kb.search` and `kb.get` do not skip private entries.
+   4. The same text saved again keeps the most tainted `source_taint` of every selection of it. A page first imported at a terminal counts as `external_untrusted`.
+      - The page is rewritten, with its prior copy archived first, to name this selection.
+      - The earlier taint's author is kept apart as `taint_source_author` and `taint_source_selected_by`.
+      - The trust fields never change.
+5. **The save's nonce** is H2's, bound to a `save:<mission>:<task>` item, so a pin's nonce (`reply:`) cannot be spent as a save's.
+6. **The stored label** is `delphi kb import`'s existing wording, `summary · operator-imported · external_unvalidated`. B1 is answered as follows: a save keeps `kb import`'s trust fields (`external_untrusted`, `validation: none`, `inclusion: ratified`). In place of `operator-import` it names the role, or "a file dropped on the app", and adds `source_taint` and `selected_by: app:<key name>`.
+7. **The cite is a chip** beside the composer, as §2.2 P4b says. At most 8 go with a turn, and the button says when the limit refuses one. Spec 151's `insertAtCursor` is not used.
+8. **Files.** The code is in the following files, not those §4's row lists:
+   - `crates/delphi-engine/src/app_save.rs` (new);
+   - `app/src-tauri/src/drop.rs` (new);
+   - `app/src/drop.ts` and `app/src/cites.ts` (new);
+   - the save, drop and cite views in `app/src/screens/Pin.tsx`, shown on Knowledge.
+
+   `app.kb_save` is in `control`, with no seat.
+
+### 18.2 Rows 40 and 53 in the app: slices P8 and P9
+
+The operator decided on 2026-12-12 that the app should do these rows, "following the prototype layout". The layout is spec 151's prototype (`specs/assets/151-app-control-evolution/app-evolution-prototype.html`), as amended by 151-A1 to 151-A3. Each new method follows §2.1. A row that a method serves is drawn inert, and holds its place while it loads (AC-18).
+
+**P8: Settings shows each role's settings (row 40, `/settings`).**
+1. **The read:** a new method, `app.settings_get {}`, under `read`, with no seat. It is the twin of `settings.get` (chat `/settings` show). It returns the same fields:
+   - each role's shipped tier and its override;
+   - the pace, and the token budget (tokens, never money);
+   - the proposals waiting for a yes.
+
+   A proposal's own text and quote are returned only to a key holding `review`; without it, the method returns their count.
+2. **The view:** Settings fills the rows that 151-A3 §11.3 item 2 leaves reading "set at a terminal", in the tabs §2.5 of spec 151 gives them:
+   - role tiers, overrides, pace and budget under `Routing & Quotas`;
+   - reduce motion under `Workspace & Theme`, as the bridge's `reduce_motion` flag, read-only.
+
+   **Settings still changes nothing.** Each row names the terminal command that changes it (`/settings`, `/pace`, `/budget`; `◆` through `/ratify`). Rows 10, 41 and 43 stay at a terminal (146-A3). A proposal is answered at a terminal.
+3. **Money:** nothing is drawn as dollars. OD-7 of spec 151 is not decided here.
+
+**P9: research, a new question and a cancel (row 53, `/research`).**
+1. **Ask:** the Research front page (spec 151 §2.3 item 1) offers `Research this` beside its search.
+   - It sends `app.research_ask {topic}`, without `follows`. The daemon already accepts that, and it is typed text in an app form (§2.1 rule 1).
+   - It is under `request` and takes what `app.research_ask` takes today: no new grant, and the same checks as `/research <topic>`.
+2. **Cancel:** a new method, `app.research_cancel {run_id}`, under `request`, with no seat and no nonce. It is the twin of `research.cancel` (chat `/research cancel`).
+   - It stops only the run named. It is refused when the run is not running, or belongs to another mission.
+   - A stop never confirms, as 138a's stops don't.
+   - The front page lists the running research with its own `Cancel`. Rows hold steady under the pointer (AC-18).
+3. **Old daemons:** where the daemon lacks either method, the control is replaced by an "update the daemon" notice of the same size (H3).
+
+**For both slices:**
+- **Owner:** each changes `app_grants.toml` and merges at a terminal, with a red-team read first.
+- **Ordering:** each screen is owned by spec 151's session. A slice is built after 151's work on that screen has merged (S7-fix and S9 touch Settings), and that session is told before the build starts.
+- **Rows:**
+  - Row 40 closes by P8, with a test that draws each role's settings from `app.settings_get`.
+  - Row 53 closes by P9, with tests of a new question and a cancel.
+  - Spec 146 records both rows as owned by 138b (146-A5).
+
+### 18.3 What it changes
+
+- **Behaviour:** P4b's boundary is stated as built (§18.1 item 1). The app gains a read of settings and a research cancel.
+- **Slices and hours:** P8 is about 4-6 h, and P9 about 4-6 h. Each is one reviewed slice.
+- **Gate paths:** none in this text. P4b, P8 and P9 each change `app_grants.toml` and merge at a terminal.
+- **Criteria:** AC-9 reads "a drop path is taken only from a local client of the operator's own user, bound to the dropped bytes" for P4b. P8 and P9 each close AC-1 for their row.
+
+### 18.4 Review
+
+To be recorded: a cross-family red-team read of this text before approval.

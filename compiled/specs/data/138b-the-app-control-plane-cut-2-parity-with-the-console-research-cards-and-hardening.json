@@ -10,279 +10,309 @@
     },
     {
       "level": 2,
-      "line": 30,
+      "line": 31,
       "number": "1",
       "title": "Scope and objectives"
     },
     {
       "level": 3,
-      "line": 45,
+      "line": 46,
       "number": "1.1",
       "title": "Non-goals"
     },
     {
       "level": 3,
-      "line": 55,
+      "line": 56,
       "number": "1.2",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 60,
+      "line": 61,
       "number": "1.3",
       "title": "Options considered"
     },
     {
       "level": 2,
-      "line": 70,
+      "line": 71,
       "number": "2",
       "title": "Design"
     },
     {
       "level": 3,
-      "line": 72,
+      "line": 73,
       "number": "2.1",
       "title": "Rules every new method follows"
     },
     {
       "level": 3,
-      "line": 86,
+      "line": 87,
       "number": "2.2",
       "title": "Group P: parity with the console (slices P1-P7)"
     },
     {
       "level": 3,
-      "line": 160,
+      "line": 161,
       "number": "2.3",
       "title": "Group C: the rows 146 already gave to 138b (slices C1-C3)"
     },
     {
       "level": 3,
-      "line": 182,
+      "line": 183,
       "number": "2.4",
       "title": "Group K: card kinds for spec 098 (slices K1, K2)"
     },
     {
       "level": 3,
-      "line": 199,
+      "line": 200,
       "number": "2.5",
       "title": "Group H: hardening and live checks (slices H1-H6)"
     },
     {
       "level": 3,
-      "line": 230,
+      "line": 231,
       "number": "2.6",
       "title": "What spec 146 needs (a separate amendment, one spec per pull request)"
     },
     {
       "level": 2,
-      "line": 240,
+      "line": 241,
       "number": "3",
       "title": "Authority"
     },
     {
       "level": 2,
-      "line": 297,
+      "line": 298,
       "number": "4",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 336,
+      "line": 337,
       "number": "5",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 363,
+      "line": 364,
       "number": "6",
       "title": "Observed premises and build-time checks"
     },
     {
       "level": 2,
-      "line": 391,
+      "line": 392,
       "number": "7",
       "title": "Verification plan"
     },
     {
       "level": 2,
-      "line": 421,
+      "line": 422,
       "number": "8",
       "title": "What is not verified"
     },
     {
       "level": 2,
-      "line": 431,
+      "line": 432,
       "number": "9",
       "title": "Decisions for the operator"
     },
     {
       "level": 2,
-      "line": 461,
+      "line": 462,
       "number": "10",
       "title": "Deferred to spec 138c"
     },
     {
       "level": 2,
-      "line": 475,
+      "line": 476,
       "number": "11",
       "title": "Review"
     },
     {
       "level": 2,
-      "line": 495,
+      "line": 496,
       "number": "12",
       "title": "Amendment 138b-A1 (operator, 2026-12-06): the five corrections spec 146 §12.7 lists (erratum)"
     },
     {
       "level": 3,
-      "line": 499,
+      "line": 500,
       "number": "12.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 503,
+      "line": 504,
       "number": "12.2",
       "title": "The corrections"
     },
     {
       "level": 3,
-      "line": 531,
+      "line": 532,
       "number": "12.3",
       "title": "Against what is built and being built"
     },
     {
       "level": 3,
-      "line": 537,
+      "line": 538,
       "number": "12.4",
       "title": "Slice"
     },
     {
       "level": 3,
-      "line": 545,
+      "line": 546,
       "number": "12.5",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 550,
+      "line": 551,
       "number": "12.6",
       "title": "Decisions"
     },
     {
       "level": 2,
-      "line": 564,
+      "line": 565,
       "number": "13",
       "title": "Amendment 138b-A2 (operator, 2026-12-06): row 27's terminal command (erratum)"
     },
     {
       "level": 3,
-      "line": 568,
+      "line": 569,
       "number": "13.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 572,
+      "line": 573,
       "number": "13.2",
       "title": "The correction"
     },
     {
       "level": 3,
-      "line": 579,
+      "line": 580,
       "number": "13.3",
       "title": "Slice"
     },
     {
       "level": 2,
-      "line": 583,
+      "line": 584,
       "number": "14",
       "title": "Amendment 138b-A3 (operator, 2026-12-06): K1's \"Show claims\" deferred, and links to rejected hosts marked"
     },
     {
       "level": 3,
-      "line": 587,
+      "line": 588,
       "number": "14.1",
       "title": "Why"
     },
     {
       "level": 3,
-      "line": 592,
+      "line": 593,
       "number": "14.2",
       "title": "The changes"
     },
     {
       "level": 3,
-      "line": 606,
+      "line": 607,
       "number": "14.3",
       "title": "What it changes"
     },
     {
       "level": 2,
-      "line": 612,
+      "line": 613,
       "number": "15",
       "title": "Amendment 138b-A4 (operator, 2026-12-07): P2's typed-note length and the record-only choices (erratum)"
     },
     {
       "level": 3,
-      "line": 616,
+      "line": 617,
       "number": "15.1",
       "title": "The corrections"
     },
     {
       "level": 3,
-      "line": 625,
+      "line": 626,
       "number": "15.2",
       "title": "What it changes"
     },
     {
       "level": 2,
-      "line": 630,
+      "line": 631,
       "number": "16",
       "title": "Amendment 138b-A5 (operator, 2026-12-07): P3 and P4a as built, stricter than the text (erratum)"
     },
     {
       "level": 3,
-      "line": 634,
+      "line": 635,
       "number": "16.1",
       "title": "The corrections"
     },
     {
       "level": 3,
-      "line": 648,
+      "line": 649,
       "number": "16.2",
       "title": "What it changes"
     },
     {
       "level": 2,
-      "line": 655,
+      "line": 656,
       "number": "17",
       "title": "Amendment 138b-A6 (operator, 2026-12-12): P6 narrowed to the restart banner for tasks, and bound to what was drawn (erratum)"
     },
     {
       "level": 3,
-      "line": 663,
+      "line": 664,
       "number": "17.1",
       "title": "The corrections"
     },
     {
       "level": 3,
-      "line": 692,
+      "line": 693,
       "number": "17.2",
       "title": "What it changes"
     },
     {
       "level": 3,
-      "line": 699,
+      "line": 700,
       "number": "17.3",
+      "title": "Review"
+    },
+    {
+      "level": 2,
+      "line": 718,
+      "number": "18",
+      "title": "Amendment 138b-A7 (draft, 2026-12-12): P4b as built, and rows 40 and 53 brought into the app (P8, P9)"
+    },
+    {
+      "level": 3,
+      "line": 728,
+      "number": "18.1",
+      "title": "P4b as built (erratum)"
+    },
+    {
+      "level": 3,
+      "line": 779,
+      "number": "18.2",
+      "title": "Rows 40 and 53 in the app: slices P8 and P9"
+    },
+    {
+      "level": 3,
+      "line": 815,
+      "number": "18.3",
+      "title": "What it changes"
+    },
+    {
+      "level": 3,
+      "line": 822,
+      "number": "18.4",
       "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "8b5cba9c0d1f7e29839d3496e0d6a9cc46e1c9f6d025a8a1788054f5c99323d3"
+    "sha256": "18ac27a7a25681b5e9d8a0e9a5f8bba9f469187d0a82f1d59dbf17e1bf3b94f5"
   },
   "source_status_at_hash": {
     "line": {
@@ -295,7 +325,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "8b5cba9c0d1f7e29839d3496e0d6a9cc46e1c9f6d025a8a1788054f5c99323d3",
+    "sha256": "18ac27a7a25681b5e9d8a0e9a5f8bba9f469187d0a82f1d59dbf17e1bf3b94f5",
     "word": "approved"
   },
   "spec": {
@@ -310,10 +340,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 5897,
-      "end_line": 32,
-      "line": 32,
-      "start": 5424
+      "end": 6220,
+      "end_line": 33,
+      "line": 33,
+      "start": 5747
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }
