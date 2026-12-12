@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11)"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11)"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -295,3 +295,148 @@ Reviews of this draft, 2026-12-11: a cross-family read (gemini-4-argon via `ask_
 A second cross-family read of the revised text (gemini-4-argon) returned `accept`.
 
 **OD-4 answered by the operator, 2026-12-11** (verbatim: "approve 151-A2 and merge 1127"): as recommended.
+
+## 11. Amendment 151-A3: leftover prototype elements (2026-12-11)
+
+**Status: approved** by the operator on 2026-12-11 (verbatim: "yes to your recommendations. go"), after the reads in §11.8 and a second cross-family read that accepts; OD-5, OD-7 and OD-8 as recommended. Written by an `architect` host subagent for the orchestrator's session, from a gap audit of the prototype against §2, §9, §10, specs 138a, 138b, 146 and `app/src`. Revised once after two reads (§11.8). It adds no app method, no grant and no daemon read.
+
+The operator, 2026-12-11, verbatim: "drop the pin notebook and approve direction button for now. you can also remove the @-pills (though i'd love to see @ autocomplete), record the builder choices, go with the newer spec for any conflicts and build the "teach lesson" as it appears in the prototype, and finally are there any of the data-dependent iteams we could build?"
+
+### 11.1 Dropped, for now
+
+1. **`Pin Notebook`** (Missions notebook) and **`Approve Direction`** (Work Output's picture view) are removed, not drawn as `Not live yet`. §2.3 items 2-3 and §9.3's list lose them.
+2. **The `@`-handle pills** under the Chat composer are not built. The app has none today, and the composer keeps its `To` role picker (`Work.tsx`, 138a D2).
+3. *Proposed* (OD-5; the operator "would love to see" it): **`@` autocomplete** in the composer. Pure app work.
+   - **When it opens.** Only when `@` is the first character of the composer's input. It lists the interactive roles (`interactive_agents` of `session.snapshot`, `work.ts` `interactiveRoles`), each by the active theme's display name from `info.roles` and its role ID, filtered by what follows the `@`.
+   - **Keys.** Arrow keys move, Enter or Tab picks, and Esc closes.
+   - **Picking** sets `To` exactly as the picker does. It removes the leading `@word` and one following space, so the prompt stays the operator's own text.
+   - **`@` anywhere else** in the text stays literal and never changes `To`.
+   - **Limits.** Nothing is sent on a pick, a role not listed cannot be picked, and the list does not animate.
+
+### 11.2 Builder choices, recorded
+
+Each was made while building S1-fix to S5-fix (tracker `151/S*-fix.md`), and this amendment records it as the spec's text:
+- Research: no head search and no `All / Topics / Lessons / Sources` pills; the front page's own search does that work (S4-fix). **Featured** is **Recently built**: the four pages built last, since no "featured" flag is served (§9.3). The infobox has no `Vouched by` row, because the page reply has no such field.
+- Work Output opens on the grid (`?view=list` keeps the list). A tile shows the kind icon, not the picture (§11.5).
+- Agents & Skills: one sentence names what is not served. The hardening filters stay disabled with `Not live yet` (§9.3).
+- The mascot fields stay in `avatar.rs` until `ui/` is deleted (§10.1 item 2). Handoffs got breadcrumbs only; its split view is in §11.5.
+- The system title bar above the 52px bar (S1-fix, §9.4) was resolved by 138a T1 (#1128).
+
+### 11.3 Conflicts: the newer spec wins
+
+1. **No Quarantine in the app** (146 §13.1 item 2, 2026-12-07). The agent page's `Quarantine` and the subtitle "Quarantine narrows only" are removed. Quarantine stays at chat `/quarantine`.
+2. **Settings shows and never changes** (146 §14.2, 2026-12-11: rows 10, 41, 43 at a terminal; 138b C1 not built).
+   - The `Change` and `Narrow` controls on `[routing]`, `[budget]`, `[theme] name`, `[privacy] default_mode`, reduce motion and the guardrails are removed.
+   - Each row shows its value once a config read serves it. Until then it reads "set at a terminal", naming the command where one exists (`delphi chat`, `/settings`, `/pace`, `/budget`; `◆` through `/ratify`).
+   - Reduce motion shows the bridge's `reduce_motion` flag, read-only.
+   - Wording that sends the operator to "the console" names `delphi chat`, because the console is frozen (146).
+3. **Money: open, depends on OD-7.** Settings draws the daemon's budget as dollars (`team.ts:83-85`, from `session.snapshot`'s `budget.cap_usd`), and §2.5 item 2 names `mission_budget_usd`. The operator's standing rule is that limits are tokens, never money. Nothing changes here until OD-7 is answered.
+4. **Teach Lesson**: the operator chose the prototype's form (§11.4) over 138b C2 item 2's direct typed form for this one item. §2.4 item 2 already describes the prototype's form.
+
+### 11.4 Teach Lesson, as in the prototype
+
+**The prototype's flow**:
+1. The agent page's head has a primary `Teach Lesson` button that toggles a box under the breadcrumbs.
+2. The box shows the orchestrator's chip with "orchestrator · lesson promotion" and a blue `Routes via <orchestrator's display name>` tag.
+3. Under them, the line: "Teaching prompts go to <orchestrator> first, who applies the Rule of 25, checks for contradictions, and offers to expand the lesson to sibling agents."
+4. Then a textarea ("Write the lesson or guardrail to teach…") and the row "Also prompt <orchestrator> to apply to:". It has a checkbox for this agent, checked, and two sibling roles, unchecked.
+5. Pressing `Send to <orchestrator>` turns the tag green ("Sent to <orchestrator> for review") and disables the button ("Sent to <orchestrator> ✓"). Opening another agent resets the box.
+
+**Built with existing methods** (slice S9, which depends on nothing else here):
+- **Siblings.** Exactly the prototype's two checkboxes, both unchecked: the first two other interactive roles in roster order (138a D2). There is no "More roles".
+- **The prompt.** `Send` calls `app.task_submit {target: "orchestrator", prompt}` (138a §2.1 item 5; the `control` grant and the driver seat, with the composer's seat flow and refusals). The prompt is a header written by code, a delimiter line, then the operator's text verbatim:
+  ```
+  Teach request for roles: <role-id>[, <role-id>…]. Check the lesson below against the Rule of 25 and the roles' current lessons for contradictions; do not write any lesson yourself.
+  ----- lesson as typed by the operator -----
+  <the operator's text>
+  ```
+  - The roles are the ticked ones, by role ID, in checkbox order.
+  - The box shows the assembled prompt before `Send`.
+  - This one call site is an exception to `work.ts`'s "exactly as typed" rule: the header is code text, and the lesson is typed.
+  - Without `control`, or when `orchestrator` is not interactive, the button is disabled and the box says why.
+- **The tag.** It turns green ("Sent to <orchestrator> for review", with the task id and `Open in Chat`) only when `app.task_submit` returns a task id. A refusal keeps it blue and shows the refusal. It never says the lesson was learned.
+- **The orchestrator never writes a lesson.**
+  - For a rule across roles it calls `suggest_rule` (`tools.rs:554`: orchestrator only, `add`/`merge`/`demote`, workspace or operator scope), so the change is a `/retro` proposal.
+  - For one role's lesson it replies with the exact `delphi teach <role> '<T: … D: …>'` for the operator to type. The lesson is single-quoted, with each `'` written as `'\''` (146 §14.2 row 30).
+  - No agent tool proposes a lesson for a named role: `suggest_rule` has no `role` field, and `note` stages only for the writer.
+- **Finishing stays at a terminal.** Proposed rules appear read-only in Decisions (138b P1) and are accepted with `delphi retro accept` (146 §14.2 row 29). Rows 29 and 30 stay `terminal`; S9 closes neither. **Finishing in the app is out of scope for 151; it belongs to spec 138b C2.**
+
+**Proposed amendment to 138b C2** (another session's spec; this binds nothing there):
+- (a) The agent page's Teach Lesson is this routed form. A C2 typed form, if one is ever built, stays never pre-filled, and above all is never filled from the orchestrator's reply: that would turn agent text into an operator lesson accepted at once.
+- (b) C2's `app.retro_accept` would let the operator finish in the app. It needs the `review` grant and a change to `app_grants.toml`, which is a gate file.
+- (c) A per-role proposal needs a `role` on `suggest_rule`. That is an engine change under the learning specs (031, 050), not 138b.
+
+### 11.5 Data check: what existing reads already serve
+
+**This table answers the operator's question; it schedules nothing.** Building its `now` rows is OD-8.
+
+| # | Item | Read and evidence | Class |
+| --: | :-- | :-- | :-- |
+| 1 | Relayed cross-session messages | `messenger.delivered` events; drawn already (`relay.ts:33`, `Activity.tsx:119-127`) | built; a fixture entry is missing |
+| 2 | Council per-seat stance line | `council.critique` `recommendation` (`observe.rs:1042-1046`); the detail already shows it (`Council.tsx:276`) | now (layout) |
+| 3 | Council record path | `council.verdict` `path` (`observe.rs:1060`); shown (`Council.tsx:303`) | now (layout: beside the crumbs) |
+| 4 | Council "Lint-verified vs Round 2" | `council::lint_artifact` exists (`council.rs:1189`), and no read serves its result | needs a read; skip |
+| 5 | Mission status line | `app.missions_list` `last_active`, `open`, `current` for every row (`app_work.rs:355-357`). The count of tasks waiting for a model (`observe.rs:899-903`) is for the current mission only; other rows show only `missions_list` fields | now |
+| 6 | Mission `PAUSED`, steward, slices blocked, workstream status | not served (`held` is a held folder, not a pause: `scope.rs:153`) | needs a read |
+| 7 | History grouped by session | a history record has no session id (`history_record.rs:241-261`); grouping by time would be a guess | needs a read |
+| 8 | History per-session title or summary | not on any app read | needs a read |
+| 9 | Agent detail from `AGENT.md` | `kb.get /v1/doc` serves the file's whole text, YAML header included (`kbserve.rs:384`, `393`). All 13 `agents/*/AGENT.md` carry `role`, `default_tier`, `authorized_skills`, `max_turn_budget`, `default_access_scope` | now |
+| 10 | Agent lessons and open notes | `memory.role`: lessons with `from`, provisional notes (`encyclopedia.rs:242-256`); counts in `memory.roles` (`:223-239`) | now |
+| 11 | Work Output thumbnails | `/v1/image` serves only a picture inside an indexed document's folder (`kbserve.rs:398-450`); an agent-recorded file is not one | needs a read |
+| 12 | Research "Inspect in Work Output" | a document's figure is not a Work Output entry (`output.ts` lists documents and recorded changes) | needs a read |
+| 13 | Research Spec Brief; lessons-to-topic link | no page kind and no link are served | skip |
+| 14 | Handoffs split view | `app.handoff_list`, `app.handoff_get` (`app_grants.toml`, `read` and `private`) | now (layout) |
+
+**If OD-8 is yes**, this corrects §9.3: the manifest's default tier and authorized skills (row 9), and the lesson counts (row 10), are served. The *configured* tier and a skill's hardening are not. The front matter is read by a small fixed-key reader with no new dependency and drawn inert; a key it cannot read is not drawn.
+
+§7 gains, as not served:
+- a Council's lint result (a field on `council.verdict`, under spec 003 or 123)
+- a mission's pause state, steward and workstream status (138b)
+- a session id on history records, and a session's title or summary (138b)
+- a picture of a project file outside an indexed document, and a document figure as a Work Output entry (spec 118's picture rules)
+- a "spec brief" page kind (specs 097 and 117)
+
+### 11.6 Slices
+
+| Slice | What | Lines (est.) | Depends on |
+| :-- | :-- | --: | :-- |
+| S6-fix | Unchanged (§10.5): remove the Chat roster | 40-80 | 146 P6 |
+| S7-fix | §11.1 item 1, §11.3 items 1-2, wording; §11.3 item 3 only as OD-7 decides. It touches no P6 file, so it does not wait | 150-250 | OD-7 for item 3 only |
+| S8 | `@` autocomplete (§11.1 item 3) | 200-300 | OD-5 yes |
+| S9 | Teach Lesson (§11.4), with its prompt-header test, seat refusals, the tag rule and inert drawing | 250-350 | none |
+| S10a | Agent detail from the manifest and `memory.role` (§11.5 rows 9-10) | 220-320 | OD-8 yes |
+| S10b | The mission status line (§11.5 row 5) | 60-120 | OD-8 yes |
+| S10c | The Handoffs split, Council head placement, the relay fixture entry (§11.5 rows 14, 2-3, 1) | 200-300 | OD-8 yes |
+
+Each slice is claimed, tracked in `tracker/151/<slice>.md`, and owes §10.3's `conformance:` line.
+
+### 11.7 Decisions for the operator
+
+| OD | Question | Recommendation |
+| :-- | :-- | :-- |
+| OD-5 | Is `@` autocomplete (§11.1 item 3, S8) in scope? | Yes: pure app work and no new method. |
+| OD-7 | Settings' dollar budget rows: keep them, or replace them with the token use that `usage.get` already serves? | Replace them with tokens, and show the cap only as "set at a terminal". |
+| OD-8 | Build the `now` rows of §11.5 (S10a, S10b, S10c)? | Yes, S10a first. |
+
+OD-6 is not used: finishing Teach Lesson in the app was taken out of 151 (§11.4). That leaves it at a terminal for now, and it belongs to 138b C2.
+
+**OD-5 to OD-8 answered by the operator, 2026-12-11** (verbatim: "yes to your recommendations. go"): as recommended.
+
+### 11.8 Reviews
+
+Two reads of the first draft (#1131, 2026-12-11) both returned `changes`. One was cross-family: gemini-4-argon through `ask_family`, a `strategist` seat asked the `red-team` questions. The other was a host `strategist` read. Where they conflicted, the orchestrator's session decided. Dispositions:
+
+| Finding | From | Disposition |
+| :-- | :-- | :-- |
+| The data table read as a build plan | both | Adopted: §11.5 schedules nothing; OD-8 decides; S10a-c depend on it |
+| OD-6 (in-app finishing) is not 151's to decide | strategist | Adopted: out of scope for 151; OD-6 removed; the 138b C2 note kept |
+| Sibling checkboxes were wider than the prototype, with a manifest dependency | both | Adopted: two unchecked interactive roles in roster order; S9 depends on nothing |
+| The prompt header was unspecified; the `delphi teach` reply was not shell-safe | gemini | Adopted: exact header and delimiter, preview before `Send`; single quotes with `'\''` |
+| The tag could claim success on a refusal | strategist | Adopted: green only on a returned task id; never "learned" |
+| A gendered pronoun in the prompt line | strategist | Adopted: "who applies" |
+| Data rows overclaimed | gemini | Checked in code: History-by-session and "Inspect in Work Output" reclassed to needs a read; the waiting count limited to the current mission; `AGENT.md` front matter confirmed served |
+| OD-7 was written as settled | strategist | Adopted: §11.3 item 3 and S7-fix's part depend on OD-7 |
+| `@` could trigger anywhere in the text | gemini | Adopted: only at the input's start; a later `@` stays literal |
+| S10b was too wide | strategist | Adopted: split into S10b and S10c, with the §11.5 rows named |
+
+A second cross-family read of the revised text (gemini-4-argon, strategist seat asked red-team questions) returned `accept`.

@@ -187,12 +187,66 @@
       "line": 287,
       "number": "10.6",
       "title": "Decisions and reviews"
+    },
+    {
+      "level": 2,
+      "line": 299,
+      "number": "11",
+      "title": "Amendment 151-A3: leftover prototype elements (2026-12-11)"
+    },
+    {
+      "level": 3,
+      "line": 305,
+      "number": "11.1",
+      "title": "Dropped, for now"
+    },
+    {
+      "level": 3,
+      "line": 316,
+      "number": "11.2",
+      "title": "Builder choices, recorded"
+    },
+    {
+      "level": 3,
+      "line": 325,
+      "number": "11.3",
+      "title": "Conflicts: the newer spec wins"
+    },
+    {
+      "level": 3,
+      "line": 336,
+      "number": "11.4",
+      "title": "Teach Lesson, as in the prototype"
+    },
+    {
+      "level": 3,
+      "line": 369,
+      "number": "11.5",
+      "title": "Data check: what existing reads already serve"
+    },
+    {
+      "level": 3,
+      "line": 399,
+      "number": "11.6",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 413,
+      "number": "11.7",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 425,
+      "number": "11.8",
+      "title": "Reviews"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "44f542194aaa6bed4a9e8dbb92148d5893763d5242d37f9082cfc9db6b8c7cb3"
+    "sha256": "4926663d0ca74c710eb2ad27a0e0d6970079597e89ca1b298f860fcc67bf3b76"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +259,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "44f542194aaa6bed4a9e8dbb92148d5893763d5242d37f9082cfc9db6b8c7cb3",
+    "sha256": "4926663d0ca74c710eb2ad27a0e0d6970079597e89ca1b298f860fcc67bf3b76",
     "word": "approved"
   },
   "spec": {
@@ -220,10 +274,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1162,
+      "end": 1210,
       "end_line": 19,
       "line": 19,
-      "start": 876
+      "start": 924
     },
     "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
   }
