@@ -349,6 +349,14 @@ test('spec 138b P1 (2) mounted: a reconnect to the same mission, key and workspa
   await act(async () => { f.release(); await sleep(0); });
   await flush();
   assert.equal(all(m.slot(), (e) => !!e.getAttribute('data-task')).length, 1, 'drawn once its read returned');
+  // A reconnect the window sees only as a new epoch (`connected` true before and after, both changes drawn at once).
+  await act(async () => { await sleep(GUARD_WAIT); });
+  assert.equal(m.btn('resume')!.getAttribute('aria-disabled'), null, 'armed again');
+  f.pend();
+  await m.render({ bridge: f.bridge, conn: { ...conn, epoch: 7 }, mission: 'm-tides' });
+  await off('same-scope reconnect seen only as a new epoch');
+  await act(async () => { f.release(); await sleep(0); });
+  await flush();
   // Another key: the same at once.
   f.pend();
   await m.render({ bridge: f.bridge, conn: { ...conn, paired: 'app-other' }, mission: 'm-tides' });
@@ -384,6 +392,40 @@ test('spec 138b H3 mounted: a method this daemon lacks gets an update notice in 
   assert.deepEqual([m.btn('resume'), m.btn('pause')], [null, null]);
   assert.equal(all(m.slot(), (e) => !!e.getAttribute('data-notice')).length, 2);
   assert.deepEqual(f.acts(), []);
+  await m.unmount();
+});
+
+test('spec 138b AC-24 mounted: a click in the same tick as a change, before any effect has run, is refused on the first changed draw', async () => {
+  const { flushSync } = await import('react-dom');
+  const f = fakeBridge();
+  const m = mount({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await m.render({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await flush();
+  await act(async () => { await sleep(GUARD_WAIT); });
+  assert.equal(m.btn('resume')!.getAttribute('aria-disabled'), null, 'armed on the drawn banner');
+  // Each change is committed synchronously and clicked at once, in the same tick: the effects of the changed draw (the nonce asked
+  // again, the wait restarted) have not run, which the bridge shows (no nonce or guard call since).
+  for (const [why, p] of [
+    ['a reconnect (a new epoch, `connected` true throughout)', { conn: { ...conn, epoch: 2 } }],
+    ['another key', { conn: { ...conn, paired: 'app-other' } }],
+  ] as const) {
+    const asked = f.calls.filter((c) => c.name === 'nonce' || c.name === 'guardRearm').length;
+    let refusedOnFirstDraw = false;
+    await act(async () => {
+      flushSync(() => { m.root.render(<div className="view" data-view="work"><RestartBanner bridge={f.bridge} mission="m-tides" {...{ conn }} {...p} /><div className="row" data-row="below"><button type="button">a row of the view</button></div></div>); });
+      const effectsRan = f.calls.filter((c) => c.name === 'nonce' || c.name === 'guardRearm').length !== asked;
+      const btn = m.btn('resume');
+      if (btn) click(btn);
+      refusedOnFirstDraw = !effectsRan && f.acts().length === 0;
+    });
+    assert.ok(refusedOnFirstDraw, `${why}: refused before any effect ran`);
+    assert.deepEqual(f.acts(), [], why);
+  }
+  // A changed banner (another hash) on the same connection: the same.
+  f.set(snap([task(1, 'starts its step again')], H2));
+  await m.render({ bridge: f.bridge, conn: { ...conn, paired: 'app-other' }, mission: 'm-tides', events: [{ type: 'task.failed', seq: 21, timestamp: 't', payload: {} }] });
+  await flush();
+  assert.deepEqual(f.acts(), [], 'nothing sent on the old arm');
   await m.unmount();
 });
 

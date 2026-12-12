@@ -76,42 +76,9 @@ pub(super) fn pick(mission: &str, st: Option<&PlanState>, pick: &Pick) -> Result
     }
 }
 
-/// Ids marked resumed under the recovery lock and not yet started: released (unmarked) when dropped, unless [`Reserved::keep`] was called
-/// once the resume was recorded. A failed record, or the call dropped at its await, so leaves no id marked and not started.
-pub(super) struct Reserved<'a> {
-    recovery: &'a std::sync::Mutex<std::collections::HashMap<String, PlanState>>,
-    mission: String,
-    ids: Vec<String>,
-    kept: bool,
-}
-
-impl<'a> Reserved<'a> {
-    pub(super) fn new(recovery: &'a std::sync::Mutex<std::collections::HashMap<String, PlanState>>, mission: &str, ids: Vec<String>) -> Self {
-        Reserved { recovery, mission: mission.to_string(), ids, kept: false }
-    }
-    pub(super) fn ids(&self) -> &[String] {
-        &self.ids
-    }
-    /// The ids, now theirs to start: dropping this no longer releases them.
-    pub(super) fn keep(mut self) -> Vec<String> {
-        self.kept = true;
-        std::mem::take(&mut self.ids)
-    }
-}
-
-impl Drop for Reserved<'_> {
-    fn drop(&mut self) {
-        if self.kept || self.ids.is_empty() {
-            return;
-        }
-        let mut g = self.recovery.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(st) = g.get_mut(&self.mission) {
-            for id in &self.ids {
-                st.resumed.remove(id);
-            }
-        }
-    }
-}
+/// In tests, a resume by this name fails to be recorded (`EngineService::record_resumed`).
+#[cfg(test)]
+pub(super) const FAIL_RECORD_BY: &str = "app:fail-record-test";
 
 /// A pending timer as `session.snapshot` sends it to `scope`: whole for the console; for anyone else without its prompt (`note`) or the
 /// key that cancelled it. (The app is sent no timers at all.)
@@ -183,7 +150,7 @@ impl EngineService {
 
     /// `app.recovery_resume {payload_blake3, task_ids}`: every task the banner drew, by id, bound by its hash; checked and marked in one
     /// critical section ([`EngineService::resume_recovered`]). The record holds the ids of the daemon's form only.
-    pub(super) async fn recovery_resume_for_app(&self, p: &Value, by: &str) -> (Value, RpcOutcome) {
+    pub(super) async fn recovery_resume_for_app(self: &std::sync::Arc<Self>, p: &Value, by: &str) -> (Value, RpcOutcome) {
         let bad = |m: &str| err(code::INVALID_PARAMS, m);
         let raw: &[Value] = p["task_ids"].as_array().map(Vec::as_slice).unwrap_or(&[]);
         let valid: Vec<String> = raw.iter().filter_map(task_id).take(RESUME_MAX).map(String::from).collect();
@@ -384,41 +351,65 @@ mod tests {
         assert_eq!(act(&svc, "app.recovery_pause", json!({"mission_id": "m1"})).await.unwrap_err().code, code::FORBIDDEN);
     }
 
-    /// Red-team re-read of #1129, P1 (1): ids reserved under the lock are released when the resume is not recorded (a failed append, or
-    /// the call dropped at its await), and kept once it is.
-    #[test]
-    fn a_reservation_is_released_unless_the_resume_was_recorded() {
-        let map = std::sync::Mutex::new(std::collections::HashMap::from([("m1".to_string(), plan(&[row("t_0001", "builder", "a"), row("t_0002", "scout", "b")]))]));
-        let mark = |ids: &[&str]| map.lock().unwrap().get_mut("m1").unwrap().resumed.extend(ids.iter().map(|s| s.to_string()));
-        let marked = || map.lock().unwrap().get("m1").unwrap().resumed.len();
-        mark(&["t_0001", "t_0002"]);
-        drop(Reserved::new(&map, "m1", vec!["t_0001".into(), "t_0002".into()]));
-        assert_eq!(marked(), 0, "dropped before it was recorded: released");
-        mark(&["t_0001"]);
-        assert_eq!(Reserved::new(&map, "m1", vec!["t_0001".into()]).keep(), vec!["t_0001".to_string()]);
-        assert_eq!(marked(), 1, "kept once recorded");
-    }
-
-    /// Red-team re-read of #1129, P1 (1): a resume dropped at its await (the caller cancelled) leaves nothing marked and nothing started.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_resume_cancelled_at_its_record_strands_nothing() {
-        let f = setup(vec![], 5.0, |_| {});
+    fn one_task(f: &Fx) -> (Arc<EngineService>, String) {
         let svc = EngineService::new(f.engine.clone(), &f.m.id);
         svc.adopt(f.m.clone());
         let rows = [row("t_0001", "builder", "a")];
         svc.recovery.lock().unwrap().insert(f.m.id.clone(), plan(&rows));
-        let hash = banner_hash(&f.m.id, &rows);
+        (svc, banner_hash(&f.m.id, &rows))
+    }
+
+    fn marked(svc: &EngineService, m: &str) -> bool {
+        svc.recovery.lock().unwrap().get(m).unwrap().resumed.contains("t_0001")
+    }
+
+    fn started(svc: &EngineService) -> bool {
+        svc.aborts.lock().unwrap().contains_key("t_0001")
+    }
+
+    /// Red-team re-reads of #1129, P1 (1) and (2): while the record is pending the ids ARE reserved; a caller dropped then does not cut
+    /// the record from the start: the record commits and the task starts all the same (no audit entry without a launch).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_resume_whose_caller_is_dropped_at_the_record_still_records_and_starts() {
+        let f = setup(vec![], 5.0, |_| {});
+        let (svc, hash) = one_task(&f);
         {
-            let fut = svc.resume_recovered(&f.m, Pick::Banner { hash: hash.clone(), ids: vec!["t_0001".into()] }, Some("app:k"));
-            let mut fut = Box::pin(fut);
-            // Poll once (the ids are reserved and the record is under way), then drop it, as a cancelled caller does.
+            let mut fut = Box::pin(svc.resume_recovered(&f.m, Pick::Banner { hash: hash.clone(), ids: vec!["t_0001".into()] }, Some("app:k")));
             let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
             assert!(fut.as_mut().poll(&mut cx).is_pending(), "the record is under way");
+            assert!(marked(&svc, &f.m.id), "reserved while the record is pending");
         }
-        assert!(svc.recovery.lock().unwrap().get(&f.m.id).unwrap().resumed.is_empty(), "released");
-        assert!(svc.running.lock().unwrap().is_empty() && events_of(&f, "task.created").is_empty(), "nothing started");
-        // And the banner can be resumed after all.
-        assert_eq!(svc.resume_recovered(&f.m, Pick::Banner { hash, ids: vec!["t_0001".into()] }, Some("app:k")).await, Ok(vec!["t_0001".to_string()]));
+        for _ in 0..300 {
+            if !events_of(&f, "recovery.resumed").is_empty() && started(&svc) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(events_of(&f, "recovery.resumed").len(), 1, "recorded");
+        assert!(started(&svc) && marked(&svc, &f.m.id), "and started: the drop did not cut the two apart");
+        assert_eq!(svc.resume_recovered(&f.m, Pick::Banner { hash, ids: vec!["t_0001".into()] }, Some("app:k")).await, Err(BANNER_CHANGED), "not twice");
+    }
+
+    /// Red-team re-read of #1129, P1 (2): a record that fails (deterministically, in tests, by [`FAIL_RECORD_BY`]) is a refusal: nothing
+    /// is left reserved or started, and a retry that records succeeds.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_resume_whose_record_fails_is_refused_with_nothing_started_and_a_retry_succeeds() {
+        let f = setup(vec![], 5.0, |_| {});
+        let (svc, hash) = one_task(&f);
+        let pick = || Pick::Banner { hash: hash.clone(), ids: vec!["t_0001".into()] };
+        assert_eq!(svc.resume_recovered(&f.m, pick(), Some(FAIL_RECORD_BY)).await, Err(NOT_RECORDED));
+        assert!(!marked(&svc, &f.m.id) && !started(&svc) && events_of(&f, "recovery.resumed").is_empty(), "refused: nothing reserved, recorded or started");
+        assert_eq!(svc.resume_recovered(&f.m, pick(), Some("app:k")).await, Ok(vec!["t_0001".to_string()]));
+        assert!(marked(&svc, &f.m.id) && started(&svc) && events_of(&f, "recovery.resumed").len() == 1);
+    }
+
+    /// Red-team re-read of #1129, P1 (1): the app's acts run spawned apart from the RPC that asked, with the seat's fence held until they
+    /// return, so the RPC's caller going away cancels neither.
+    #[test]
+    fn the_app_s_acts_run_apart_from_the_rpc_with_the_fence_held() {
+        let server = include_str!("../../delphi-core/src/server.rs");
+        let body = server.split("async fn app_act(&self, req: Request").nth(1).and_then(|s| s.split("\n    }\n").next()).unwrap();
+        assert!(body.contains("let work = tokio::spawn(async move {\n            let out = ext.app_act(&key, &method, params).await;\n            drop(fence);"), "{body}");
     }
 
     /// Red-team read of #1129, P0-1, and re-read P1 (4), the daemon's half: a nonce and hash that matched when issued but went stale

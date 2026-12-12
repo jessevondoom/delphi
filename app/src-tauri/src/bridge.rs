@@ -46,6 +46,10 @@ pub struct Conn {
     /// the seat since it attached (it never claims on attaching, on a reconnect or on a refusal; only on the operator's act).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seat: Option<Seat>,
+    /// Which attachment this is (spec 138b P6, red-team re-read of #1129): a new number each time the bridge attaches, so a window
+    /// that sees `connected` stay true across a reconnect (both changes drawn at once) still knows it is another connection. 0 while
+    /// detached.
+    pub epoch: u64,
 }
 
 /// The daemon's `app.*` methods in the window's words (spec 138b §2.5 H3 item 1): the answer to a card is `answer`, as the window's
@@ -62,7 +66,7 @@ pub fn window_names(methods: Option<Vec<String>>) -> Option<Vec<String>> {
 
 impl Conn {
     fn off(detail: &str) -> Conn {
-        Conn { connected: false, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, seat: None }
+        Conn { connected: false, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, seat: None, epoch: 0 }
     }
 }
 
@@ -297,6 +301,8 @@ pub struct Bridge {
     /// This process's id as a driver (spec 138a §2.5 item 1): random, made once when the app starts, never derived from the key or
     /// its name, so two copies of the app holding the same key are two holders.
     instance: String,
+    /// How many times the bridge has attached: the next [`Conn::epoch`].
+    epochs: std::sync::atomic::AtomicU64,
     /// The app socket the paired session is on, while it is: where a claim of the seat is made, and a reading connection reopened.
     app_path: Mutex<Option<PathBuf>>,
     /// Where the window is told what changed, once [`Bridge::run`] has it: a claim, a refusal and a lost seat change the connection's state.
@@ -351,6 +357,7 @@ impl Bridge {
             listed: Mutex::new(Vec::new()),
             summaries: Mutex::new(SummaryCache::new()),
             instance: new_instance(),
+            epochs: std::sync::atomic::AtomicU64::new(0),
             app_path: Mutex::new(None),
             sink: Mutex::new(None),
             redo: AtomicBool::new(false),
@@ -714,7 +721,7 @@ impl Bridge {
     }
 
     fn set_conn(&self, sink: &dyn Sink, connected: bool, detail: &str) {
-        self.say(sink, Conn { connected, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, seat: None });
+        self.say(sink, Conn { connected, detail: detail.to_string(), paired: None, grants: Vec::new(), methods: None, unpaired_because: String::new(), pair_code: None, seat: None, epoch: 0 });
     }
 
     fn say(&self, sink: &dyn Sink, mut c: Conn) {
@@ -745,7 +752,7 @@ impl Bridge {
             match self.attach_paired(app, keys) {
                 Ok(Some((events, name, hello))) => {
                     let detail = format!("Connected to the daemon, paired as {name}");
-                    return Ok((events, Conn { connected: true, detail, paired: Some(name), grants: hello.grants, methods: window_names(hello.methods), unpaired_because: String::new(), pair_code: None, seat: None }));
+                    return Ok((events, Conn { connected: true, detail, paired: Some(name), grants: hello.grants, methods: window_names(hello.methods), unpaired_because: String::new(), pair_code: None, seat: None, epoch: 0 }));
                 }
                 Ok(None) => {}
                 Err(why) => why_not_paired = why,
@@ -757,7 +764,7 @@ impl Bridge {
         events.call(Method::Subscribe, json!({}))?;
         *self.calls.lock().unwrap() = Some(calls);
         let detail = if why_not_paired.is_empty() { "Connected to the daemon, read-only".to_string() } else { format!("Connected to the daemon, read-only ({why_not_paired})") };
-        Ok((events, Conn { connected: true, detail, paired: None, grants: Vec::new(), methods: None, unpaired_because: why_not_paired, pair_code: None, seat: None }))
+        Ok((events, Conn { connected: true, detail, paired: None, grants: Vec::new(), methods: None, unpaired_because: why_not_paired, pair_code: None, seat: None, epoch: 0 }))
     }
 
     /// With no key, no ticket and an app socket to ask on, ask the daemon's operator to approve this app by a code (spec 120
@@ -961,8 +968,9 @@ impl Bridge {
                     *self.info.lock().unwrap() = info;
                     *self.current.lock().unwrap() = Some(socket.clone());
                     match self.attach(&socket, app.as_deref()) {
-                        Ok((mut events, conn)) => {
+                        Ok((mut events, mut conn)) => {
                             wait = Duration::from_millis(500);
+                            conn.epoch = self.epochs.fetch_add(1, Ordering::SeqCst) + 1;
                             self.say(sink.as_ref(), conn.clone());
                             self.maybe_ask_to_pair(app.as_deref(), &conn, &sink);
                             let lost = self.pump(&mut events, sink.as_ref());

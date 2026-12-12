@@ -3350,7 +3350,7 @@ impl EngineService {
     }
 
     /// `recovery.resume`: continue the chosen tasks (default: all) in the background.
-    async fn recovery_resume(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+    async fn recovery_resume(self: &Arc<Self>, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         let m = self.mission(p["mission_id"].as_str()).await?;
         let wanted: Option<Vec<String>> = p["tasks"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect());
@@ -3364,26 +3364,60 @@ impl EngineService {
     /// stale banner refuses with nothing resumed and a task is never resumed twice. `by` (the app's `app:<key>`) is recorded on a
     /// `recovery.resumed` event before the tasks start. Returns the ids resumed.
     ///
-    /// Three steps (red-team re-read of #1129, P1 1): (1) under the recovery lock, check and RESERVE the ids (mark them resumed), and
-    /// release the lock; (2) outside it, with no lock held across the await, record `recovery.resumed {task_ids, by}`: if that fails,
-    /// or the call is dropped at the await, the reservation is released ([`app_restart::Reserved`]) and nothing starts; (3) only then
-    /// start the tasks, with no await between the record and the last start.
-    pub(crate) async fn resume_recovered(&self, m: &Arc<MissionState>, pick: app_restart::Pick, by: Option<&str>) -> Result<Vec<String>, &'static str> {
-        let (rec, reserved) = {
+    /// Three steps (red-team re-reads of #1129): (1) under the recovery lock, check and RESERVE the ids (mark them resumed), and release
+    /// the lock; (2) with no lock held, record `recovery.resumed {task_ids, by}`; (3) start the tasks. Steps 2 and 3 run in one task
+    /// spawned apart from the caller, so a caller dropped at the await cannot cut them in two: a record that commits is always followed by
+    /// the start (the event log's own commit already finishes when its caller is dropped, `MissionState::append_batch`), and a record
+    /// that fails releases the reservation and starts nothing (`NOT_RECORDED`). The app's acts also run spawned apart from the RPC, with
+    /// the seat's fence held until they return (`delphi_core::server`'s `app_act`). The console's resume records nothing and never awaits.
+    pub(crate) async fn resume_recovered(self: &Arc<Self>, m: &Arc<MissionState>, pick: app_restart::Pick, by: Option<&str>) -> Result<Vec<String>, &'static str> {
+        let (rec, ids) = {
             let mut g = self.recovery.lock().unwrap();
             let st = g.get_mut(&m.id);
             let ids = app_restart::pick(&m.id, st.as_deref(), &pick)?;
             let Some(st) = st else { return Ok(vec![]) };
             st.resumed.extend(ids.iter().cloned());
-            (st.plan.rec.clone(), app_restart::Reserved::new(&self.recovery, &m.id, ids))
+            (st.plan.rec.clone(), ids)
         };
-        if let Some(by) = by.filter(|_| !reserved.ids().is_empty()) {
-            if m.append(EventEnvelope::new(&m.id, "recovery.resumed", json!({"task_ids": reserved.ids(), "by": by}))).await.is_err() {
+        let Some(by) = by.filter(|_| !ids.is_empty()).map(String::from) else {
+            self.launch_resumed(m, &rec, &ids);
+            return Ok(ids);
+        };
+        let (svc, m) = (self.clone(), m.clone());
+        let step = tokio::spawn(async move {
+            if svc.record_resumed(&m, &ids, &by).await.is_err() {
+                svc.unreserve(&m.id, &ids);
                 return Err(app_restart::NOT_RECORDED);
             }
+            svc.launch_resumed(&m, &rec, &ids);
+            Ok(ids)
+        });
+        step.await.unwrap_or(Err(app_restart::NOT_RECORDED))
+    }
+
+    /// `recovery.resumed {task_ids, by}` (the app's resume). In tests, `by` of [`app_restart::FAIL_RECORD_BY`] fails it, so the failure
+    /// path can be shown without breaking the event log.
+    async fn record_resumed(&self, m: &Arc<MissionState>, ids: &[String], by: &str) -> Result<(), ()> {
+        #[cfg(test)]
+        if by == app_restart::FAIL_RECORD_BY {
+            tokio::task::yield_now().await;
+            return Err(());
         }
-        let ids = reserved.keep();
-        for tid in &ids {
+        m.append(EventEnvelope::new(&m.id, "recovery.resumed", json!({"task_ids": ids, "by": by}))).await.map(|_| ()).map_err(|_| ())
+    }
+
+    /// Release ids reserved by [`Self::resume_recovered`] whose resume was not recorded.
+    fn unreserve(&self, mission: &str, ids: &[String]) {
+        if let Some(st) = self.recovery.lock().unwrap().get_mut(mission) {
+            for id in ids {
+                st.resumed.remove(id);
+            }
+        }
+    }
+
+    /// Start the resumed tasks in the background. No await: once begun, every one is started.
+    fn launch_resumed(&self, m: &Arc<MissionState>, rec: &Arc<crate::recovery::Recovered>, ids: &[String]) {
+        for tid in ids {
             let (engine, running, m2, rec2, tid2) = (self.engine.clone(), self.running.clone(), m.clone(), rec.clone(), tid.clone());
             let target = rec.tasks.get(tid).map(|t| t.target.clone()).unwrap_or_default();
             let prompt = rec.tasks.get(tid).map(|t| t.prompt.chars().take(120).collect::<String>()).unwrap_or_default();
@@ -3399,7 +3433,6 @@ impl EngineService {
             });
             self.aborts.lock().unwrap().insert(tid.clone(), h.abort_handle());
         }
-        Ok(ids)
     }
 
     fn budget_json(m: &MissionState) -> Value {

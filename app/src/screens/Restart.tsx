@@ -31,9 +31,12 @@ export const SAID_HEIGHT = 40;
 /** The heading's one line: it never wraps, so the answers below it keep their place whatever it says. */
 export const HEAD_HEIGHT = 20;
 
+/** One line, cut with an ellipsis: a row or a notice never wraps, so nothing beside or below it moves. */
+const ONE_LINE: CSSProperties = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' };
+
 /** In place of a control whose method this daemon lacks: the same box as the button, saying to update; nothing to click. */
 function UpdateNotice({ act, small }: { act: string; small?: boolean }) {
-  return <span className={small ? 'btn small' : 'btn'} data-notice={act} role="note" aria-disabled>Update the daemon (`delphi update`)</span>;
+  return <span className={small ? 'btn small' : 'btn'} data-notice={act} role="note" aria-disabled style={ONE_LINE}>Update the daemon (`delphi update`)</span>;
 }
 
 /** What stands between the window and an act: `''` when nothing does. `seat`: the act needs the driver seat. `method`: the act in the
@@ -51,7 +54,7 @@ export function restartWords(conn: Conn, kind: 'fixture' | 'app' | null, method:
  * resumed or went while the list was held. Exported so the inert suite draws it. */
 export function TaskRow({ t, gone }: { t: BannerTask; gone?: boolean }) {
   return (
-    <div className="row" data-task={t.id} data-gone={gone ? 'true' : undefined}>
+    <div className="row" data-task={t.id} data-gone={gone ? 'true' : undefined} style={ONE_LINE}>
       <span className="tag">task</span>
       <strong><Inert s={t.role} letters /></strong>
       <span className="time mono"><Inert s={t.id} letters /></span>
@@ -112,7 +115,7 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '' }:
   // another mission, key or workspace, even one that comes back to the same values. Nothing read or said in one is drawn or armed in
   // another, from the very draw of the change.
   const gens = useRef<{ gen: number; key: unknown[] }>({ gen: 0, key: [] });
-  const key = [bridge, conn.connected, mission, conn.paired ?? '', workspace];
+  const key = [bridge, conn.connected, conn.epoch ?? 0, mission, conn.paired ?? '', workspace];
   if (key.length !== gens.current.key.length || key.some((k, i) => k !== gens.current.key[i])) gens.current = { gen: gens.current.gen + 1, key };
   const scope = gens.current.gen;
   const [read, setRead] = useState<Read>({ scope: -1, banner: null, failed: '' });
