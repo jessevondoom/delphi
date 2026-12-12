@@ -9,6 +9,12 @@
 #       --avail avail.json --out /path/to/new/dir
 #
 # An arm whose model `avail.json` says is exhausted (or unlisted) is skipped with the reason, not built.
+#
+# An arm may also set the theme and the persona slot of its own copy (specs/001 section 6G.2 item 4); the operator's home is
+# never touched:
+#   [arm.theme]
+#   name = "greek"
+#   persona = "theme"     # off | core | theme (true means theme, false means off)
 
 # ── solo Claude: one model on every tier ──
 [[arm]]

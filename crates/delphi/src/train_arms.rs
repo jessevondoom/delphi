@@ -34,6 +34,16 @@ pub struct ArmDef {
     /// Endpoints this arm brings that the operator's home does not have, by id. They exist only in the arm's throwaway copy: the
     /// operator's ratified access block is never edited. This is how one Copilot login is run as several vendors' models.
     pub endpoints: BTreeMap<String, ExtraEndpoint>,
+    /// `[arm.theme]` (`specs/001` §6G.2 item 4): the theme and the persona switch this arm's copy runs with. Written into the arm's
+    /// throwaway `config.toml` only; absent keeps the home's own.
+    pub theme: Option<ArmTheme>,
+}
+
+/// `[arm.theme]`: `name` (a theme pack) and `persona` (`off`, `core` or `theme`), each optional.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ArmTheme {
+    pub name: Option<String>,
+    pub persona: Option<String>,
 }
 
 /// An endpoint an arm adds to its own throwaway home: a carrier (`harness`) serving one vendor's models (`family`). The credential
@@ -49,7 +59,8 @@ const HARNESSES: [&str; 4] = ["claude", "agy", "codex", "copilot"];
 
 const TIERS: [&str; 3] = ["fast", "workhorse", "frontier"];
 
-/// Read `arms-defs.toml`: `[[arm]]` with `name`, `note`, `[arm.models.<endpoint>]` tier tables, optional `[arm.role_family]`.
+/// Read `arms-defs.toml`: `[[arm]]` with `name`, `note`, `[arm.models.<endpoint>]` tier tables, optional `[arm.role_family]` and
+/// `[arm.theme]` (`name`, `persona`).
 pub fn parse_defs(path: &Path) -> Result<Vec<ArmDef>, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{}: {}", path.display(), e))?;
     let t: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("{}: {}", path.display(), e.message()))?;
@@ -96,8 +107,33 @@ pub fn parse_defs(path: &Path) -> Result<Vec<ArmDef>, String> {
             }
             endpoints.insert(id.clone(), ExtraEndpoint { family: family.to_string(), harness: harness.to_string() });
         }
+        let theme = match a.get("theme") {
+            None => None,
+            Some(v) => {
+                let t = v.as_table().ok_or(format!("{}: theme is not a table", at))?;
+                if let Some(k) = t.keys().find(|k| !matches!(k.as_str(), "name" | "persona")) {
+                    return Err(format!("{}: theme.{} is not a key (name, persona)", at, k));
+                }
+                let name = match t.get("name") {
+                    None => None,
+                    Some(n) => Some(n.as_str().filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).ok_or(format!("{}: theme.name must be a theme's name (letters, digits, `-` and `_`)", at))?.to_string()),
+                };
+                let persona = match t.get("persona") {
+                    None => None,
+                    Some(p) => {
+                        let mut probe = toml::value::Table::new();
+                        probe.insert("persona".into(), p.clone());
+                        let mut root = toml::value::Table::new();
+                        root.insert("theme".into(), toml::Value::Table(probe));
+                        let mode = delphi_adapter::config::PersonaMode::of_config(&toml::Value::Table(root)).map_err(|e| format!("{}: {}", at, e))?;
+                        Some(mode.as_str().to_string())
+                    }
+                };
+                Some(ArmTheme { name, persona })
+            }
+        };
         let role_family = a.get("role_family").and_then(|v| v.as_table()).map(|t| t.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect());
-        out.push(ArmDef { name: name.into(), note: a.get("note").and_then(|v| v.as_str()).unwrap_or("").into(), models, role_family, endpoints });
+        out.push(ArmDef { name: name.into(), note: a.get("note").and_then(|v| v.as_str()).unwrap_or("").into(), models, role_family, endpoints, theme });
     }
     if out.is_empty() {
         return Err(format!("{}: no [[arm]] tables", path.display()));
@@ -272,6 +308,17 @@ fn rewrite_config(config: &str, def: &ArmDef, exec_env: &BTreeMap<String, String
         access.remove("role_family");
     } else {
         access.insert("role_family".into(), toml::Value::Table(rf));
+    }
+    // `[arm.theme]`: the theme and persona switch of this copy only (`specs/001` §6G.2 item 4). `[theme]` is no ratified block, so the
+    // seal below does not change.
+    if let Some(th) = &def.theme {
+        let theme = t.entry("theme").or_insert_with(|| toml::Value::Table(Default::default())).as_table_mut().ok_or("[theme] is not a table")?;
+        if let Some(n) = &th.name {
+            theme.insert("name".into(), toml::Value::String(n.clone()));
+        }
+        if let Some(p) = &th.persona {
+            theme.insert("persona".into(), toml::Value::String(p.clone()));
+        }
     }
     // The gates and the Builder's commands run `cargo`: say where it is, and share one build cache across every arm's builds.
     if !exec_env.is_empty() {
@@ -482,7 +529,37 @@ mod tests {
     }
 
     fn def(name: &str, ep: &str, m: [&str; 3]) -> ArmDef {
-        ArmDef { name: name.into(), note: String::new(), models: [(ep.to_string(), TIERS.iter().zip(m).map(|(t, m)| (t.to_string(), m.to_string())).collect())].into(), role_family: None, endpoints: BTreeMap::new() }
+        ArmDef { name: name.into(), note: String::new(), models: [(ep.to_string(), TIERS.iter().zip(m).map(|(t, m)| (t.to_string(), m.to_string())).collect())].into(), role_family: None, endpoints: BTreeMap::new(), theme: None }
+    }
+
+    /// AC-P10 (`specs/001` §6G.2 item 4): `[arm.theme]` writes `name` and `persona` into the arm's copy of `config.toml` only, the
+    /// operator's file is unchanged, the copy still loads unprompted, and a bad value is refused when the definitions are read.
+    #[test]
+    fn arm_theme_fields() {
+        let t = tempfile::tempdir().unwrap();
+        let src = source(t.path());
+        let before = fs::read_to_string(src.join("workspaces/w/config.toml")).unwrap();
+        let defs = t.path().join("arms-defs.toml");
+        let base = "[[arm]]\nname = \"persona-on\"\n[arm.models.claude-sub]\nfast = \"haiku\"\nworkhorse = \"haiku\"\nfrontier = \"haiku\"\n";
+        fs::write(&defs, format!("{base}[arm.theme]\nname = \"ponies\"\npersona = true\n")).unwrap();
+        let d = parse_defs(&defs).unwrap();
+        assert_eq!(d[0].theme, Some(ArmTheme { name: Some("ponies".into()), persona: Some("theme".into()) }), "true is written as \"theme\"");
+        let out = t.path().join("homes/persona-on");
+        let b = build_arm(&src, "w", &d[0], &out, &BTreeMap::new()).unwrap();
+        assert!(b.problems.is_empty(), "{:?}", b.problems);
+        let cfg: toml::Value = toml::from_str(&fs::read_to_string(out.join("workspaces/w/config.toml")).unwrap()).unwrap();
+        assert_eq!((cfg["theme"]["name"].as_str(), cfg["theme"]["persona"].as_str()), (Some("ponies"), Some("theme")));
+        assert_eq!(fs::read_to_string(src.join("workspaces/w/config.toml")).unwrap(), before, "the operator's config.toml is only read");
+        // Without `[arm.theme]` the copy has no persona key of its own.
+        fs::write(&defs, base).unwrap();
+        let plain = t.path().join("homes/plain");
+        build_arm(&src, "w", &parse_defs(&defs).unwrap()[0], &plain, &BTreeMap::new()).unwrap();
+        assert!(!fs::read_to_string(plain.join("workspaces/w/config.toml")).unwrap().contains("persona"));
+        for (bad, want) in [("persona = \"loud\"", "[theme] persona"), ("name = \"../x\"", "theme.name"), ("voice = \"x\"", "theme.voice is not a key")] {
+            fs::write(&defs, format!("{base}[arm.theme]\n{bad}\n")).unwrap();
+            let e = parse_defs(&defs).unwrap_err();
+            assert!(e.contains(want), "{bad}: {e}");
+        }
     }
 
     #[test]

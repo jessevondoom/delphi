@@ -392,6 +392,16 @@ fn last_session(ws_dir: &Path, project: Option<&str>, current: Option<&str>) -> 
     }
 }
 
+/// The brief's line for `[theme] persona` when it is not `off` (`specs/001` §6G.2 item 3): its value, in fixed words. `None` with
+/// `off`, absent or a value the config refuses (the daemon says that one).
+pub(crate) fn persona_line(ws_dir: &Path) -> Option<String> {
+    let cfg = std::fs::read_to_string(ws_dir.join("config.toml")).unwrap_or_default();
+    match delphi_adapter::config::PersonaMode::of_config_text(&cfg) {
+        Ok(delphi_adapter::config::PersonaMode::Off) | Err(_) => None,
+        Ok(m) => Some(format!("Persona slot: `{}` (`[theme] persona`): each role's pack carries its persona after the charter and the role; it changes voice only.", m.as_str())),
+    }
+}
+
 /// The brief `session-start` prints (§3), at most [`MAX_BRIEF`] characters, in the fixed order; a part with nothing to say is
 /// left out. `cwd` is the folder the host session runs in; `current` is this host session's id, whose own marker is not "last".
 pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> String {
@@ -405,6 +415,10 @@ pub fn brief(ws_dir: &Path, cwd: &Path, current: Option<&str>, nonce: &str) -> S
         if let (Some(p), None) = (&packs, crate::scope::held_here(ws_dir, cwd)) {
             plain.push(crate::host_guidance::header_brief_line(&coordinator_line(p, markdown)));
         }
+    }
+    // `specs/001` §6G.2 item 3: the persona switch is shown when it is on, in fixed words; with `off` (the default) the brief is unchanged.
+    if let Some(l) = persona_line(ws_dir) {
+        plain.push(l);
     }
     let project = Project::new(ws_dir, cwd);
     let data = spec_lines(&project, nonce);

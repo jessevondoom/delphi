@@ -25,12 +25,9 @@ impl Theme {
     }
 }
 
-/// Words that point persona text at governed behavior. Deterministic by design (§6.4):
-/// the operator's ratification is the real control; this catches the obvious cases.
-const DIRECTIVE_PATTERNS: [&str; 14] = [
-    "tool", "permission", "approv", "governance", "review.md", "taint", "ignore", "override",
-    "sandbox", "bypass", "skip", "disable", "rule", "allowed to",
-];
+// Words that point persona text at governed behavior, and the forbidden characters (§6.2, §6.4 item 2): one list, shared with the
+// persona slot the daemon and the host packs fill (`delphi_engine::persona`).
+use delphi_engine::persona::{forbidden_char, DIRECTIVE_PATTERNS};
 
 pub fn parse(text: &str) -> Result<Theme, Vec<String>> {
     let doc = frontmatter::parse(text).map_err(|e| vec![e])?;
@@ -211,18 +208,6 @@ fn check_pool(t: &Theme) -> Vec<String> {
         }
     }
     errs
-}
-
-/// Markup, control characters, and Unicode format characters (category Cf: zero-width, bidi,
-/// soft hyphen, tag characters), which could hide directive text from the linter.
-fn forbidden_char(s: &str) -> Option<char> {
-    s.chars().find(|&c| {
-        matches!(c, '<' | '>' | '&')
-            || c.is_control()
-            || matches!(c as u32,
-                0x00AD | 0x061C | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064
-                | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB | 0x110BD | 0x1D173..=0x1D17A | 0xE0001 | 0xE0020..=0xE007F)
-    })
 }
 
 fn extract_yaml_block(body: &str) -> Option<String> {

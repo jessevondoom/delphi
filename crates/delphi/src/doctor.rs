@@ -1403,6 +1403,14 @@ fn check_ratified(ws: &Workspace, home: &Path, tree: &Tree, r: &mut Report) {
         broken += 1;
         r.fail("3 taint-audit", format!("themes/{}/theme.md", theme), "configured theme is not ratified (specs/001 §6.4); it will not load");
     }
+    // `[theme] persona` is not ratified (specs/001 §6G.2 item 3, OD-7): it only selects ratified text, so its value is shown here.
+    match delphi_adapter::config::PersonaMode::of_config_text(&cfg) {
+        Ok(m) => r.push(Level::Ok, "3 taint-audit", "config.toml [theme] persona", format!("{}: what fills each role's persona slot, in the daemon's seats and the host packs (specs/001 §6G)", m.as_str())),
+        Err(e) => {
+            broken += 1;
+            r.fail("3 taint-audit", "config.toml [theme] persona", e);
+        }
+    }
     // Operator scope (001-A1): fail closed when the lock is unreadable.
     let op = home.join("operator");
     match read_lock(&op.join("ratified.lock")) {

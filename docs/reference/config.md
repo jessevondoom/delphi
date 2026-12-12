@@ -17,6 +17,7 @@ Defaults are those of the template; "—" means no default.
 | `[privacy] identifiers` | `[]` | repo names, hosts and terms that must never appear in operator-scope rules |
 | `[privacy] default_mode` | `orchestrator` | `orchestrator` or `council` |
 | `[theme] name` | `greek` | display names, window labels and voice only; behavior never depends on it |
+| `[theme] persona` | `off` | what fills each role's persona slot, in the daemon's seats and the host packs alike (spec 001 §6G): `off` leaves it empty; `theme` serves the active theme's persona for the role, checked by the theme lint; `core` (the role's core persona alone) is refused until spec 001 slice P1. `true` means `theme`, `false` means `off`; any other value is refused when the config loads. It is not ratified: it only selects text that already is |
 | `[tui] auto_spawn_narrator` | `false` | ignored: the terminal's second window is retired ([the desktop app](../guides/desktop-app.md)) |
 | `[tui] frame_rate_hz` | `60` | |
 | `[tui] hide_bibliographies` | `true` | KB searches resolve to summary markdown pages instead of bibliography sidecars (spec 075) |
