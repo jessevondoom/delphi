@@ -210,7 +210,7 @@ const CMDS: &[Cmd] = &[
     Cmd { group: "Inspect", name: "specs", about: "compile the specs into one JSON file each, and read them", synopsis: "  delphi specs compile [--check] [--repo <path>]\n  delphi specs show <spec> [--section <n>] [--json] [--for <label>]\n  delphi specs list [--group <g>] [--status <s>] [--json]\n  delphi specs report [--json]\n  delphi specs view [index|<group>] [--repo <path>]", detail: "show prints a compiled spec and refuses one whose source has changed since; --section prints that section of the source spec itself, with its hash; --for labels the read (a slice or a branch) for the counter. list shows every spec and whether its compiled file is current. report prints the read counter: reads made through these commands and the Delphi tools, never a host that opens the files directly. A lookup never creates the Delphi home; --home names it. compile: Reads specs/*.md and compiled/groups.toml and writes compiled/specs/data/<spec>.json, each a quotation of its source with a hash (spec 088), and nothing else: the pages for people to review are printed by view. It never edits a spec and never decides anything: the source spec stays the authority. --check compares instead of writing and fails when a file is stale, missing or has no source, or when a file the compile does not write (a left-over page such as an old index) is there. A failed compile writes nothing. Run it from the repository root or pass --repo. view: prints the index of every spec (view index) or one group's page, rendered from the committed JSON and the groups file by the same renderer (spec 088 sections 14 and 15: no page is committed); with no argument, lists index and the group ids and titles. It writes nothing and is only as current as the committed JSON." },
     Cmd { group: "Inspect", name: "check", about: "the deterministic checks behind the built-in skills", synopsis: "  delphi check <dag|handoff|provenance|rules|review-md|spec|brief|kb|tui|skill> <path> [--repo <path>]\n  delphi check fact <claim.json> [--home <dir>] [--offline]\n  delphi check record <mission-dir> --event <seq> [--hash <h>]", detail: "`record` verifies one event in a mission log: its hash chain against the daemon's stored head (no model,\nno network). An agent-authored event only warns \"an agent wrote this\". `fact` reads {claim, needed_for, kind,\nsnapshots: [ids]} and checks the claim against snapshots the daemon stored: origins, independence, classes.\nIt runs no model; the judge and the contradiction search are the daemon's. It looks a stored publisher\npage's DOI up at doi.org, as the daemon does; `--offline` skips that." },
     Cmd { group: "Maintain", name: "self-install", about: "put this program on your PATH, as install.sh does", synopsis: "  delphi self-install [--allow-downgrade]", detail: "Copies the running delphi to ~/.local/bin/delphi (or $DELPHI_INSTALL_DIR/delphi): written under a temporary name,\nmode 0755, then moved into place. It never writes over a symbolic link or over a file that is not a delphi\n(a regular program holding delphi's own text; the file is read, never run), and prints what it did. A delphi\nnewer than this one (its version is read from its bytes) is kept unless --allow-downgrade is given. The desktop\napp carries a copy of delphi and shows this command, to be run from that copy, when no delphi is installed.\nNeeds no terminal. Refused inside an agent seat." },
-    Cmd { group: "Maintain", name: "update", about: "the program, the built-in files, then the daemons", synopsis: "  delphi update [--check] [--version vX.Y.Z | --dev] [--rollback] [--review] [--no-restart] [--allow-downgrade]\n    [--only-newer] [--workspace <name>] [--home <dir>]", detail: "--dev installs the latest dev build of main (built on request). --only-newer refuses a --version not newer than this.\n--rollback undoes all three steps. --review leaves the release's changes pending for\n/ratify instead of ratifying them. On macOS the desktop app goes with them (DELPHI_NO_APP=1 skips it).\nA host's Delphi plugin is not part of the program and is not updated here: when one is older than\nthe release now installed, the last lines name the host and the command (`delphi connect <host> --update`),\nand say so when an installed plugin cannot be launched. Nothing is run or written for that." },
+    Cmd { group: "Maintain", name: "update", about: "the program, the built-in files, then the daemons", synopsis: "  delphi update [--check] [--version vX.Y.Z | --dev] [--rollback] [--review] [--no-restart] [--allow-downgrade]\n    [--only-newer] [--no-hosts] [--workspace <name>] [--home <dir>]", detail: "--dev installs the latest dev build of main. --only-newer refuses a --version not newer than this.\n--rollback undoes all three steps. --review leaves the release's changes pending for /ratify.\nOn macOS the desktop app goes too (DELPHI_NO_APP=1 skips it). Host plugins are not updated here: the last\nlines name a stale one and its command. At your own terminal it rewrites Delphi's unchanged files for\nCodex, Gemini CLI and Antigravity (--no-hosts skips that; --check only lists it)." },
     Cmd { group: "Maintain", name: "train", about: "training mode: check, price and run cases that test Delphi itself", synopsis: "  delphi train validate [--suite <name>] [--repo <path>]\n  delphi train plan --budget-usd <n> [--suite <name>] [--split dev|holdout|all] [--seeds <n>] [--home <new dir>] [--repo <path>]\n  delphi train run --budget-usd <n> --template-home <dir> --work-dir <new dir> [--overlay <dir> | --arms-file <f>] [--case <id>] [--seeds <n>] [--resume] [--pace-window <0-1>] [--allow-sleep] [--dry-run]\n  delphi train run --bench <benchmark.toml> --arms-file <routing arms> --budget-usd <n> --work-dir <new dir> [--resume] [--dry-run]\n  delphi train gate --work-dir <dir of a run> --bench <benchmark.toml>", detail: "For a source checkout (it needs dev/train/suites). validate reads every case and names what is wrong; plan lists the cases a run\nwould use and the most it could cost, and refuses a budget below that. Neither runs anything or calls a model.\nrun SPENDS MONEY: each case runs `delphi run` in a copy of the template home, baseline and (with --overlay) candidate, and prints pass rates.\nrun --bench is the routing gate of specs/056 §10.6: two arms that differ only in [arm.routing] assignment, per-run token caps,\nthe token ceiling printed first and a yes typed at a terminal; gate prints the five criteria, the verdict and the contrast.\nExit codes: 0 ok · 1 problems · 2 usage · 3 over budget." },
     Cmd { group: "Maintain", name: "xenia", about: "the org's shared, signed memory store: join, sync, status, publish, endorse", synopsis: "  delphi xenia whoami | help [topic] | explain <slug or message>   [--json]\n  delphi xenia join <url> --org <o> --store <s> --admin <fingerprint> --head <epoch>:<hash> [--allow-local]\n  delphi xenia sync [--auto-update-bundles] | status [--store <org>/<store>] [--json]\n  delphi xenia publish <file> --title <t> --summary <s> --promoted [--tags a,b] [--review-by <date>]\n  delphi xenia publish --bundle <dir> --url <https url> --pin <git-tree|git-commit>:<sha> [--id <record>]\n  delphi xenia endorse|dispute|retract|withdraw|restore <id> [--scope a,b] [--note <n>] [--reason <r>]\n  delphi xenia republish --old <did> | admin add|remove|rotate|show|sign|publish|refresh|genesis ...", detail: "Commands that sign show the exact bytes and want the card's code typed at a terminal. Start: `delphi xenia help`." },
     Cmd { group: "Maintain", name: "docs", about: "print the command reference or a man page", synopsis: "  delphi docs cli | man | catalog [--repo <dir>] | execute-names [--repo <dir>] | coverage\n  delphi docs ecosystem [--repo <dir>] --check | --write", detail: "Generated from the table behind --help, so it is never out of date. `cli` is Markdown (it is docs/reference/cli.md); `man` is roff; `catalog` lists the built-in roles and skills from their manifests (docs/reference/catalog.md), read from a checkout. `execute-names` lists every `execute` name of the built-in roles with what grants it: the daemon, a host only, or nothing (docs/reference/execute-names.md; specs/124). `coverage` is Markdown (docs/reference/harness-coverage.md): the disposition of every flag and command of the claude, agy and codex CLIs, from the manifests Delphi checks against each CLI\'s --help (specs/046). `ecosystem --check` fails when the plugin and marketplace files (`ecosystem/`, `.claude-plugin/marketplace.json`) differ from what this release generates; `--write` regenerates them (specs/071)." },
@@ -645,6 +645,7 @@ fn cmd_update(args: &[String]) -> i32 {
         // This is the freshly installed program (it is how the old one asks for the workspace step), so its release is the one to compare.
         if !has("--rollback") {
             print_host_plugin_notes();
+            refresh_file_hosts(args, &home);
         }
         return code;
     }
@@ -671,7 +672,7 @@ fn cmd_update(args: &[String]) -> i32 {
         }
         let mut step = vec!["update".to_string(), "--workspaces-only".into(), "--home".into(), home.to_string_lossy().to_string()];
         step.extend(only.iter().flat_map(|w| ["--workspace".to_string(), w.clone()]));
-        step.extend(["--allow-downgrade", "--review", "--require-signed"].iter().filter(|f| has(f)).map(|f| f.to_string()));
+        step.extend(["--allow-downgrade", "--review", "--require-signed", "--check", "--no-hosts"].iter().filter(|f| has(f)).map(|f| f.to_string()));
         if event == selfupdate::Event::RolledBack {
             step.push("--rollback".into());
         }
@@ -683,6 +684,7 @@ fn cmd_update(args: &[String]) -> i32 {
     // Spec 074 §10.2: the program was already the newest, so this process is the one whose release the host plugins are compared with.
     if already_newest {
         print_host_plugin_notes();
+        refresh_file_hosts(args, &home);
     }
     // The CLIs may have changed with the machine; map them again with the program just installed, without waiting.
     if code == 0 && !has("--check") {
@@ -701,6 +703,60 @@ fn print_host_plugin_notes() {
     let env = |k: &str| std::env::var(k).ok();
     for line in connect_cmd::host_plugin_notes_env(user_home, env!("CARGO_PKG_VERSION"), &launchable_now(user_home), &env) {
         println!("{line}");
+    }
+}
+
+/// Spec 074 §12.3 (U3c): bring the files Delphi owns in Codex (an install by `delphi connect`), Gemini CLI and Antigravity up to this
+/// release. Only at the operator's own terminal (stdout and stderr a terminal, not inside an agent seat): a run the app, the daemon
+/// or an agent started reports instead of writing, as `--check` does. `--no-hosts` skips this; `--rollback` never reaches it.
+fn refresh_file_hosts(args: &[String], delphi_home: &std::path::Path) {
+    use delphi_engine::host_install as hi;
+    use std::io::IsTerminal;
+    let has = |n: &str| args.iter().any(|a| a == n);
+    if has("--no-hosts") || has("--rollback") {
+        return;
+    }
+    let Some(h) = std::env::var("HOME").ok().filter(|h| std::path::Path::new(h).is_absolute()) else { return };
+    let env = |k: &str| std::env::var(k).ok();
+    let release = env!("CARGO_PKG_VERSION");
+    let at_terminal = std::io::stdout().is_terminal() && std::io::stderr().is_terminal() && !xenia_terminal::inside_an_agent_seat();
+    let write = at_terminal && !has("--check");
+    let stable = std::path::Path::new(&h).join(delphi_engine::mcp_check::STABLE_REL).display().to_string();
+    let launch = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| delphi_engine::mcp_hosts::absolute_command(&exe, Some(&h)));
+    for host in hi::FILE_HOSTS {
+        let Ok(root) = hi::host_root(host, &env) else { continue };
+        let record = hi::record_path(delphi_home, host);
+        let old_manifest = hi::owned_dir(host, &root).join(hi::MANIFEST);
+        if !record.exists() && !old_manifest.exists() {
+            continue;
+        }
+        let Ok(launch) = launch.as_deref() else {
+            println!("{host}: Delphi's files there were not refreshed: this program has no absolute launch path; run `delphi connect {host}`");
+            continue;
+        };
+        let models = host_models(args, host).unwrap_or_default();
+        let Ok(plan) = hi::plan(host, &root, release, launch, &models) else { continue };
+        let r = hi::refresh_owned(&plan, &record, &stable, write);
+        let list = |v: &[PathBuf]| v.iter().map(|p| connect_cmd::sanitize(&p.display().to_string())).collect::<Vec<_>>().join(", ");
+        if let Some(why) = &r.held {
+            println!("{host}: Delphi's files there were not refreshed: {}", connect_cmd::sanitize(why));
+        }
+        if !r.rewritten.is_empty() {
+            if write {
+                connect_run::audit_refresh(delphi_home, host, release, &r.rewritten);
+                println!("{host}: refreshed {} of Delphi's files to release {release}: {}. Restart the host's session to load them", r.rewritten.len(), list(&r.rewritten));
+            } else if has("--check") {
+                println!("{host}: would refresh {} of Delphi's files to release {release}: {}", r.rewritten.len(), list(&r.rewritten));
+            } else {
+                println!("{host}: {} of Delphi's files are behind; not rewritten, because this update is not running at your own terminal. Run `delphi connect {host}`, or `delphi update` yourself", r.rewritten.len());
+            }
+        }
+        if !r.modified.is_empty() {
+            println!("{host}: left as they are (changed since Delphi wrote them): {}. `delphi connect {host}` shows the replacement before it writes", list(&r.modified));
+        }
+        if !r.unrecorded.is_empty() {
+            println!("{host}: not written by an update (new in this release, or never written by Delphi): {}. `delphi connect {host}` adds them", list(&r.unrecorded));
+        }
     }
 }
 

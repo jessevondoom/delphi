@@ -304,8 +304,18 @@ pub fn render(plan: &Plan) -> String {
     o
 }
 
-/// What a file of Delphi's own folders may be: only paths under the host's Delphi folder or, for Codex, `delphi-*.toml` in its agents folder.
+/// An absolute path of plain names only: no `.`, no `..` (`Path::starts_with` compares components and lets `..` through).
+fn plain_path(path: &Path) -> bool {
+    use std::path::Component;
+    path.is_absolute() && path.components().all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
+}
+
+/// What a file of Delphi's own folders may be: only paths under the host's Delphi folder or, for Codex, `delphi-*.toml` in its agents
+/// folder, and never a path with a `.` or `..` component (spec 074 §12.3 item 1, for `--remove` as for a refresh).
 pub fn is_owned(host: &str, root: &Path, path: &Path) -> bool {
+    if !plain_path(path) || !plain_path(root) {
+        return false;
+    }
     if path.starts_with(owned_dir(host, root)) {
         return true;
     }
@@ -350,6 +360,158 @@ pub fn write_owned_manifest(plan: &Plan, manifest_path: Option<&Path>) -> Result
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
     std::fs::write(&mpath, text).map_err(|e| format!("{}: {e}", mpath.display()))?;
     Ok((written, skipped))
+}
+
+/// Spec 074 §12.3 item 1: the record that vouches for an install lives in Delphi's home, never in the folder it vouches for:
+/// `<delphi_home>/operator/<host>-installed.json` (Antigravity's has always been there).
+pub fn record_path(delphi_home: &Path, host: &str) -> PathBuf {
+    delphi_home.join("operator").join(format!("{host}-installed.json"))
+}
+
+/// Move an install manifest made before §12.3 (inside Delphi's folder in the host root) to the record in Delphi's home, when there
+/// is no record yet. Called only by a consented `delphi connect`, which rewrites what the manifest lists anyway; a refresh never
+/// trusts a manifest inside the host root.
+pub fn migrate_manifest(host: &str, root: &Path, record: &Path) -> Result<(), String> {
+    let old = owned_dir(host, root).join(MANIFEST);
+    if record.exists() || !old.is_file() {
+        return Ok(());
+    }
+    let map = read_manifest_at(&old);
+    if let Some(parent) = record.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    std::fs::write(record, serde_json::to_string_pretty(&map).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", record.display()))?;
+    std::fs::remove_file(&old).map_err(|e| format!("{}: {e}", old.display()))
+}
+
+/// What a refresh by `delphi update` did, or would do, for one host (spec 074 §12.3).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Refresh {
+    /// Rewritten (or, under `--check` or away from a terminal, would be).
+    pub rewritten: Vec<PathBuf>,
+    /// Stale, but changed since Delphi wrote it: left as it is.
+    pub modified: Vec<PathBuf>,
+    /// In this release's plan but not in the record (new in this release, or never written): only `delphi connect` adds it.
+    pub unrecorded: Vec<PathBuf>,
+    /// Why nothing was rewritten for this host at all, when that is so.
+    pub held: Option<String>,
+}
+
+/// The command a host's server declaration runs now: Antigravity's `mcp_config.json`, Gemini CLI's `gemini-extension.json`.
+fn declared_command(host: &str, root: &Path) -> Option<String> {
+    let file = match host {
+        "agy" => owned_dir(host, root).join("mcp_config.json"),
+        "gemini" => owned_dir(host, root).join("gemini-extension.json"),
+        _ => return None,
+    };
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+    v["mcpServers"]["delphi"]["command"].as_str().map(str::to_string)
+}
+
+/// A real directory or file the operator owns, not a symlink, at every component from `root` down to `path` (`root` included).
+fn no_link_below(root: &Path, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    let Ok(rest) = path.strip_prefix(root) else { return false };
+    let mut at = root.to_path_buf();
+    let check = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink() && m.uid() == me);
+    if !check(&at) {
+        return false;
+    }
+    for c in rest.components() {
+        at.push(c);
+        if !check(&at) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Write `text` over `path` by a temporary file in the same directory and a rename, never following a symlink at the target.
+fn replace_file(path: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = path.parent().ok_or("no parent directory")?;
+    let name = path.file_name().and_then(|n| n.to_str()).ok_or("no file name")?;
+    let tmp = dir.join(format!(".{name}.delphi-{}", std::process::id()));
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).custom_flags(libc::O_NOFOLLOW).open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let wrote = f.write_all(text.as_bytes()).and_then(|_| f.sync_all());
+    drop(f);
+    if let Err(e) = wrote.and_then(|_| std::fs::rename(&tmp, path)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{}: {e}", path.display()));
+    }
+    Ok(())
+}
+
+/// Spec 074 §12.3 (U3c): bring the files Delphi wrote for a file host up to this release, for `delphi update`.
+///
+/// The files are this release's `plan`'s; the record (in Delphi's home, [`record_path`]) only supplies the hash each was written
+/// with. A file is rewritten only when it is in the record, stale, still holds exactly the bytes Delphi wrote, and lies under the
+/// host root with no symlink on the way. Nothing is rewritten for a host whose server command would change, unless the new one is
+/// `stable` (the stable launch path), or when there is no record. With `write` false it only says what it would do.
+pub fn refresh_owned(plan: &Plan, record: &Path, stable: &str, write: bool) -> Refresh {
+    let mut out = Refresh::default();
+    let Ok(m) = std::fs::symlink_metadata(record) else {
+        out.held = Some(format!("no record of this install in Delphi's home ({}); `delphi connect {}` writes one", record.display(), plan.host));
+        return out;
+    };
+    if !m.is_file() {
+        out.held = Some(format!("{} is not a regular file", record.display()));
+        return out;
+    }
+    let mut map = read_manifest_at(record);
+    let new_command = plan.files.iter().find_map(|f| {
+        let name = f.path.file_name()?.to_str()?;
+        if !matches!(name, "mcp_config.json" | "gemini-extension.json") {
+            return None;
+        }
+        serde_json::from_str::<serde_json::Value>(&f.text).ok()?["mcpServers"]["delphi"]["command"].as_str().map(str::to_string)
+    });
+    if let (Some(new), Some(old)) = (new_command.as_deref(), declared_command(&plan.host, &plan.root)) {
+        if new != old && new != stable {
+            out.held = Some(format!("the server command would change from {old} to {new}; `delphi connect {}` shows that in its plan first", plan.host));
+            return out;
+        }
+    }
+    let mut changed = false;
+    for f in &plan.files {
+        if f.state == Status::Current {
+            continue;
+        }
+        let key = f.path.to_string_lossy().to_string();
+        let Some(recorded) = map.get(&key).cloned() else {
+            out.unrecorded.push(f.path.clone());
+            continue;
+        };
+        if f.state == Status::Absent {
+            out.unrecorded.push(f.path.clone());
+            continue;
+        }
+        let intact = std::fs::read(&f.path).is_ok_and(|b| crate::workspace::hash(&b) == recorded);
+        if !is_owned(&plan.host, &plan.root, &f.path) || !no_link_below(&plan.root, &f.path) || !intact {
+            out.modified.push(f.path.clone());
+            continue;
+        }
+        if write {
+            if let Err(e) = replace_file(&f.path, &f.text) {
+                out.held = Some(e);
+                break;
+            }
+            map.insert(key, crate::workspace::hash(f.text.as_bytes()));
+            changed = true;
+        }
+        out.rewritten.push(f.path.clone());
+    }
+    if changed {
+        if let Ok(text) = serde_json::to_string_pretty(&map) {
+            if let Err(e) = replace_file(record, &text) {
+                out.held = Some(format!("rewritten, but the record could not be updated ({e}); `delphi connect {}` writes it again", plan.host));
+            }
+        }
+    }
+    out
 }
 
 fn read_manifest_at(path: &Path) -> BTreeMap<String, String> {
@@ -513,6 +675,78 @@ mod tests {
     fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let m: BTreeMap<String, String> = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         move |k: &str| m.get(k).cloned()
+    }
+
+    /// specs/074 §12.3 (U3c): a refresh rewrites only files of this release's plan that the record in Delphi's home lists and that
+    /// still hold the bytes Delphi wrote; it never follows a symlink, never changes the server command except to the stable path,
+    /// writes nothing without a record or with `write` false, and leaves new files to `delphi connect`.
+    #[test]
+    fn spec_074_u3c_refresh_rewrites_only_what_delphi_wrote_and_is_unchanged() {
+        let t = tempfile::tempdir().unwrap();
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let root = base.join("g/.gemini");
+        let dh = base.join("dh");
+        let record = record_path(&dh, "gemini");
+        let (old_launch, stable) = ("/opt/delphi/bin/delphi", "/h/.local/bin/delphi");
+        std::fs::create_dir_all(&root).unwrap();
+        let v1 = plan("gemini", &root, "0.7.0", old_launch, &BTreeMap::new()).unwrap();
+        write_owned_manifest(&v1, Some(&record)).unwrap();
+        let ext = owned_dir("gemini", &root).join("gemini-extension.json");
+        assert!(ext.is_file() && record.is_file() && !owned_dir("gemini", &root).join(MANIFEST).exists(), "the record is in Delphi's home only");
+        let v2 = plan("gemini", &root, "0.7.2", old_launch, &BTreeMap::new()).unwrap();
+        // No record: nothing at all.
+        let none = refresh_owned(&v2, &dh.join("operator/none.json"), stable, true);
+        assert!(none.held.as_deref().is_some_and(|h| h.contains("no record")) && none.rewritten.is_empty());
+        // `write` false: listed, not written.
+        let dry = refresh_owned(&v2, &record, stable, false);
+        assert!(dry.rewritten.contains(&ext) && std::fs::read_to_string(&ext).unwrap().contains("0.7.0"), "{dry:?}");
+        // A new server command that is not the stable path: held for connect's plan.
+        let moved = plan("gemini", &root, "0.7.2", "/somewhere/else/delphi", &BTreeMap::new()).unwrap();
+        let held = refresh_owned(&moved, &record, stable, true);
+        assert!(held.held.as_deref().is_some_and(|h| h.contains("server command would change")) && held.rewritten.is_empty(), "{held:?}");
+        // The stable path is allowed as a new command.
+        let to_stable = plan("gemini", &root, "0.7.2", stable, &BTreeMap::new()).unwrap();
+        assert!(refresh_owned(&to_stable, &record, stable, false).held.is_none());
+        // An edited file is left alone; an intact one is rewritten and the record follows.
+        let md = owned_dir("gemini", &root).join("DELPHI.md");
+        std::fs::write(&md, "mine now").unwrap();
+        let r = refresh_owned(&v2, &record, stable, true);
+        assert!(r.held.is_none() && r.rewritten.contains(&ext) && r.modified.contains(&md), "{r:?}");
+        assert!(std::fs::read_to_string(&ext).unwrap().contains("0.7.2") && std::fs::read_to_string(&md).unwrap() == "mine now");
+        let again = refresh_owned(&plan("gemini", &root, "0.7.2", old_launch, &BTreeMap::new()).unwrap(), &record, stable, true);
+        assert!(again.rewritten.is_empty(), "the record now holds the new hash, so the file is current: {again:?}");
+        // A symlink on the way: not written through.
+        let real = base.join("elsewhere");
+        std::fs::create_dir_all(&real).unwrap();
+        let ext_dir = owned_dir("gemini", &root);
+        let moved_dir = base.join("moved-ext");
+        std::fs::rename(&ext_dir, &moved_dir).unwrap();
+        std::os::unix::fs::symlink(&moved_dir, &ext_dir).unwrap();
+        let v3 = plan("gemini", &root, "0.7.3", old_launch, &BTreeMap::new()).unwrap();
+        let linked = refresh_owned(&v3, &record, stable, true);
+        assert!(linked.rewritten.is_empty() && linked.modified.contains(&ext), "{linked:?}");
+        assert!(std::fs::read_to_string(moved_dir.join("gemini-extension.json")).unwrap().contains("0.7.2"), "nothing written through the link");
+    }
+
+    /// specs/074 §12.3 (U3c): a `..` component never counts as inside Delphi's folder (for a refresh and for `--remove`), and an old
+    /// manifest inside the host root is moved to Delphi's home by a consented connect, never trusted where it lay.
+    #[test]
+    fn spec_074_u3c_dot_dot_is_never_owned_and_an_old_manifest_moves_to_delphis_home() {
+        let root = Path::new("/h/.codex");
+        assert!(is_owned("codex", root, Path::new("/h/.codex/delphi/DELPHI.md")));
+        assert!(!is_owned("codex", root, Path::new("/h/.codex/delphi/../../.zshrc")));
+        assert!(!is_owned("codex", Path::new("/h/../h/.codex"), Path::new("/h/../h/.codex/delphi/x")));
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join(".codex");
+        let old = owned_dir("codex", &root).join(MANIFEST);
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, r#"{"/x":"abc"}"#).unwrap();
+        let record = record_path(&t.path().join("dh"), "codex");
+        migrate_manifest("codex", &root, &record).unwrap();
+        assert!(!old.exists() && read_manifest_at(&record).get("/x").map(String::as_str) == Some("abc"));
+        std::fs::write(&old, r#"{"/y":"planted"}"#).unwrap();
+        migrate_manifest("codex", &root, &record).unwrap();
+        assert!(!read_manifest_at(&record).contains_key("/y"), "an existing record is never replaced by one from the host root");
     }
 
     #[test]

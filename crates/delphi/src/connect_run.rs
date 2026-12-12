@@ -323,6 +323,18 @@ fn audit(delphi_home: &Path, t: &Template, action: &str, exe: &HostExe, result: 
     }
 }
 
+/// Spec 074 §12.3 item 4: each refresh of a file host's Delphi files by `delphi update` is an audit event, beside connect's own.
+pub fn audit_refresh(delphi_home: &Path, host: &str, release: &str, files: &[PathBuf]) {
+    let names: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
+    let rec = json!({"type": "update.refresh", "at": now(), "host": host, "release": release, "files": names});
+    let op = delphi_home.join("operator");
+    if private_dir(&op).is_ok() {
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(op.join("connect-audit.jsonl")) {
+            let _ = writeln!(f, "{rec}");
+        }
+    }
+}
+
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs() as i64)
 }
