@@ -36,6 +36,9 @@ pub mod app_export;
 pub mod app_work;
 #[path = "app_restart.rs"]
 pub mod app_restart;
+/// `specs/138b` §18.2 P8: `app.settings_get`, the app's read of what `/settings` shows, proposals as a count.
+#[path = "app_settings.rs"]
+pub mod app_settings;
 #[path = "app_update.rs"]
 pub mod app_update;
 
@@ -5752,6 +5755,15 @@ impl EngineService {
         self.owed_list_for_app(p).await
     }
 
+    /// `app.settings_get {}` (`specs/138b` §18.2 P8, `read`): what `/settings` shows, proposals as a count only. The desktop app's alone;
+    /// the read is [`app_settings`]'s.
+    async fn app_settings_get(&self, ctx: &CallContext) -> RpcOutcome {
+        if ctx.scope != Scope::App {
+            return Err(err(code::FORBIDDEN, "`app.settings_get` is the desktop app's"));
+        }
+        self.settings_for_app().await
+    }
+
     /// `app.notes_get {mission_id?}` (`specs/138b` §2.2 P1 item 5, `private`): the mission notebook's entries. The desktop app's alone
     /// (the console reads the file itself); the read is [`app_requests`]'s.
     async fn app_notes_get(&self, p: Value, ctx: CallContext) -> RpcOutcome {
@@ -7128,6 +7140,8 @@ impl Extension for ServiceExt {
                 "app.handoff_list" => svc.app_work_read("app.handoff_list", params, ctx).await,
                 "app.handoff_get" => svc.app_work_read("app.handoff_get", params, ctx).await,
                 "app.missions_list" => svc.app_work_read("app.missions_list", params, ctx).await,
+                // `specs/138b` §18.2 P8: what `/settings` shows (`read`), proposals as a count; a read that writes nothing.
+                "app.settings_get" => svc.app_settings_get(&ctx).await,
                 "app.session_context" => svc.app_work_read("app.session_context", params, ctx).await,
                 "history.notice" => svc.history_notice(params, ctx).await,
                 "pending.pass" => svc.pending_pass(params, ctx).await,
@@ -16324,6 +16338,83 @@ mod tests {
         let requests = events_of(&f, "app.request");
         assert_eq!((requests.len(), requests[0].payload["request"].as_str()), (1, Some(request.as_str())));
         assert!(events_of(&f, "app.refused").iter().any(|e| e.payload["name"] == json!(name)), "a refusal that named the key says so");
+    }
+
+    /// `specs/138b` §18.2 P8 (row 40), through the daemon's real app socket: `app.settings_get` answers a key holding `read` alone, and one
+    /// holding `read` and `review`, with each role's tiers and a count of the proposals waiting; neither reply carries the marker put in a
+    /// proposal's text, quote and title. With `read` taken away it is refused, and after a revoke the key has no session. The read starts
+    /// nothing and writes nothing: no model call, no event but the server's own key records, and the overrides file is unchanged.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_p8_app_settings_get_counts_proposals_and_carries_no_proposal_text_for_read_or_review() {
+        use super::app_settings::tests::{proposal, MARK_QUOTE, MARK_TEXT, MARK_TITLE};
+        use delphi_core::app_keys::test_sign;
+        let f = setup(vec![], 5.0, |_| {});
+        let mut o = crate::settings_store::load(&f.engine.ws.dir);
+        o.role_tier.insert("builder".into(), "fast".into());
+        crate::settings_store::save(&f.engine.ws.dir, &o).unwrap();
+        let overrides = fs::read(crate::settings_store::path(&f.engine.ws.dir)).unwrap();
+        f.m.append(proposal(&f.m.id, 1)).await.unwrap();
+        let s = serve_app(&f).await;
+        let kinds = |f: &Fx| f.m.replay().unwrap().into_iter().map(|e| e.kind).filter(|k| !k.starts_with("app.")).collect::<Vec<_>>();
+        let before = kinds(&f);
+        let (sock, app_sock, token, instance) = (s.sock.clone(), s.app_sock.clone(), s.console.clone(), s.instance.clone());
+        let (read_only, with_review, refused, revoked) = blocking(move || {
+            let socket = app_sock.to_string_lossy().into_owned();
+            let seed = [47u8; 32];
+            let sign = |nonce: &str| test_sign(&seed, nonce, &instance, 1, &socket);
+            let mut console = Client::connect(&sock).unwrap();
+            console.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            console.hello(&token).unwrap();
+            let ticket = console.call("auth.pair_ticket", json!({})).unwrap();
+            let (mut first, nonce) = knock(&app_sock).unwrap();
+            let name = first.call("app.pair", json!({"ticket": ticket["ticket"], "public_key": sign(&nonce).0, "app_version": "0.1.0"})).unwrap()["name"].as_str().unwrap().to_string();
+            drop(first);
+            // `read` alone: every other grant the pairing gave is taken away.
+            for g in ["request", "answer", "control", "review"] {
+                let _ = console.call("app.grant", json!({"name": name, "grant": g, "remove": true}));
+            }
+            let open = |name: &str| {
+                let (mut app, nonce) = knock(&app_sock).unwrap();
+                let hello = app.call("app.hello", json!({"name": name, "signature": sign(&nonce).1, "protocol_version": 1})).unwrap();
+                (app, hello)
+            };
+            let (mut app, hello) = open(&name);
+            assert_eq!(hello["grants"], json!(["read"]), "the key holds `read` alone");
+            assert!(hello["methods"].as_array().unwrap().iter().any(|m| m == "app.settings_get"), "{hello}");
+            let read_only = app.call("app.settings_get", json!({})).unwrap();
+            console.call("app.grant", json!({"name": name, "grant": "review"})).unwrap();
+            let with_review = app.call("app.settings_get", json!({})).unwrap();
+            // `read` taken away: the open session is closed (a grant taken away ends the key's sessions), and a new one is refused.
+            console.call("app.grant", json!({"name": name, "grant": "read", "remove": true})).unwrap();
+            let _ = app.set_read_timeout(Some(Duration::from_secs(3)));
+            assert!(app.call("app.settings_get", json!({})).is_err(), "the session that held `read` reads nothing more");
+            let (mut bare, _) = open(&name);
+            let refused = rpc_code(bare.call("app.settings_get", json!({})));
+            // Given back, a new session reads again; then the key is revoked.
+            console.call("app.grant", json!({"name": name, "grant": "read"})).unwrap();
+            let (mut app, _) = open(&name);
+            assert!(app.call("app.settings_get", json!({})).is_ok(), "given back, it is answered again");
+            console.call("app.revoke", json!({"name": name})).unwrap();
+            let _ = app.set_read_timeout(Some(Duration::from_secs(3)));
+            let revoked = app.call("app.settings_get", json!({}));
+            (read_only, with_review, refused, matches!(revoked, Err(ClientError::Closed) | Err(ClientError::Io(_)) | Err(ClientError::Rpc { .. })))
+        })
+        .await;
+        for (who, v) in [("read", &read_only), ("read and review", &with_review)] {
+            assert_eq!(v["proposals"], json!({"waiting": 1}), "{who}");
+            let builder = v["roles"].as_array().unwrap().iter().find(|r| r["role"] == "builder").expect("the builder is a working role").clone();
+            assert_eq!((builder["override"].as_str(), builder["effective"].as_str()), (Some("fast"), Some("fast")), "{who}");
+            let text = v.to_string();
+            for mark in [MARK_TEXT, MARK_QUOTE, MARK_TITLE] {
+                assert!(!text.contains(mark), "the reply to a key holding {who} carries {mark}: {text}");
+            }
+        }
+        assert_eq!(refused, Some(code::FORBIDDEN), "refused without `read`");
+        assert!(revoked, "a revoked key reads nothing");
+        assert_eq!(kinds(&f), before, "the read wrote no event of the engine's");
+        assert!(events_of(&f, "app.request").iter().all(|e| e.payload["method"] != "app.settings_get"), "a read leaves no request record");
+        assert_eq!(fs::read(crate::settings_store::path(&f.engine.ws.dir)).unwrap(), overrides, "the overrides file is unchanged");
+        assert_eq!(f.model.requests().len(), 0, "no model call");
     }
 
     /// The red-team's third fixture (`specs/120` §9): a document that tries to cause a request. A source, a claim, a topic page and

@@ -128,6 +128,9 @@ pub enum Method {
     /// paused (`control`, no seat). Sent only by the restart banner.
     RecoveryResume,
     RecoveryPause,
+    /// `specs/138b` §18.2 P8: `app.settings_get`, what `/settings` shows (each role's tiers, the pace, token use) and a count of the
+    /// setting proposals waiting, never their text; a row of the daemon's `read` grant (`OWED_READS`). Paired-only; it writes nothing.
+    SettingsGet,
 }
 
 impl Method {
@@ -179,13 +182,14 @@ impl Method {
     /// The source reads the app makes (spec 138b K1, K1b and K3), of the daemon's `SOURCE_READS`: paired-only, as the encyclopedia's are.
     pub const SOURCE_READS: [Method; 3] = [Method::SourcesCards, Method::SourcesClaims, Method::SourcesBlocked];
     /// `specs/138b` §2.2 P1 item 1: the `read` grant's owed list (`delphi_core::app_keys::OWED_READS`).
-    /// P3 adds the host handoffs waiting and the missions, lists with no body; `specs/152` adds host connect status and `--dry-run` plans.
-    pub const OWED: [Method; 5] = [Method::OwedList, Method::HandoffList, Method::MissionsList, Method::ConnectStatus, Method::ConnectPlan];
+    /// P3 adds the host handoffs waiting and the missions, lists with no body; `specs/152` adds host connect status and `--dry-run` plans;
+    /// P8 (§18.2) adds what `/settings` shows, proposals as a count.
+    pub const OWED: [Method; 6] = [Method::OwedList, Method::HandoffList, Method::MissionsList, Method::ConnectStatus, Method::ConnectPlan, Method::SettingsGet];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
     pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
-    pub const ALL: [Method; 61] = [
+    pub const ALL: [Method; 62] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -247,6 +251,7 @@ impl Method {
         Method::ConnectRun,
         Method::RecoveryResume,
         Method::RecoveryPause,
+        Method::SettingsGet,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -341,6 +346,7 @@ impl Method {
             Method::ConnectRun => "app.connect_run",
             Method::RecoveryResume => "app.recovery_resume",
             Method::RecoveryPause => "app.recovery_pause",
+            Method::SettingsGet => "app.settings_get",
         }
     }
 }

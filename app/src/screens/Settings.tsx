@@ -3,8 +3,10 @@ import { Narrow, PageHead } from '../components/Page.tsx';
 import { NotLive, NotWired } from '../components/NotLive.tsx';
 import type { Bridge } from '../bridge.ts';
 import type { Prefs } from '../prefs.ts';
+import { councilShown, settingsCannot, settingsOf, tokensShown, waitingWords, type SettingsRead } from '../settings.ts';
 import { daemonFacts, usageFacts } from '../team.ts';
 import type { Conn, Info } from '../types.ts';
+import { escapeHidden } from '../inert.ts';
 import { tilde } from '../view.ts';
 
 /** `tab`: the tab to open on (Connectors & CLIs unless said; tests draw the others). */
@@ -64,6 +66,19 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
   const [phrase, setPhrase] = useState('');
   const [connectBusy, setConnectBusy] = useState(false);
   const [connectOut, setConnectOut] = useState('');
+  // Spec 138b §18.2 P8: what `/settings` shows, from `app.settings_get`. A refresh keeps the rows drawn until the new reply is in.
+  const [read, setRead] = useState<SettingsRead | null>(null);
+  const [readSaid, setReadSaid] = useState('');
+  const cannot = settingsCannot(bridge ? bridge.kind : null, conn);
+  useEffect(() => {
+    if (!bridge || cannot) return;
+    let gone = false;
+    bridge.settings().then(
+      (r) => { if (gone) return; const v = settingsOf(r); if (v) { setRead(v); setReadSaid(''); } else setReadSaid('The daemon sent its settings in a shape this app does not read.'); },
+      (e: unknown) => { if (!gone) setReadSaid(e instanceof Error ? e.message : String(e)); },
+    );
+    return () => { gone = true; };
+  }, [bridge, cannot, conn.connected]);
   useEffect(() => {
     if (!bridge || !conn.connected) return;
     let gone = false;
@@ -168,6 +183,7 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
             <div className="rel-time">Token use of this mission, from the daemon's usage ledger. The budget cap is set at a terminal (<span className="mono">delphi chat</span>, <span className="mono">/budget</span>).</div>
             <NotWired what="Quota meters (spec 149: oauth and gh quota sources, the [bridge.limits] ledger) are not served to the app yet." />
           </section>
+          <RoleSettings read={read} said={cannot || readSaid} known={info ? Object.keys(info.roles) : []} />
           <section className="stack" aria-label="Routing and budget">
             <h2 className="caps">[routing] and [budget]</h2>
             <div className="card">
@@ -234,5 +250,57 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
       )}
       </Narrow>
     </main>
+  );
+}
+
+/** The rows a role table reserves before its first reply: the roles this window knows of, or as many as the daemon has. */
+const RESERVED = 13;
+const placeholder = (role: string): { role: string; cells: [string, string, string] } => ({ role, cells: ['…', '…', '…'] });
+
+/**
+ * Spec 138b §18.2 P8 (row 40): each role's tiers, the pace, the mission's tokens and the proposals waiting, read-only, under Routing &
+ * Quotas (spec 151 §2.5 item 2; the prototype's card layout). Every row holds its place while the read is out (AC-18): before the first
+ * reply the rows are drawn with `…`, and a refresh keeps the last values. Where the values cannot be read (`said`: no key, no `read`, or a
+ * daemon without `app.settings_get`), the notice takes the rows' place in a box of the same height. Settings changes nothing: each row
+ * names the terminal command that does. Every daemon string is a text node.
+ */
+export function RoleSettings({ read, said, known }: { read: SettingsRead | null; said: string; known: string[] }) {
+  const rows = read ? read.roles.map((r) => ({ role: r.role, cells: [r.shipped, r.override ?? 'none', r.effective] as [string, string, string] }))
+    : (known.length > 0 ? known : Array.from({ length: RESERVED }, () => '')).map(placeholder);
+  const height = Math.max(rows.length, 1) * 41 + 38;
+  const value = (v: string | undefined) => (said ? '—' : v ?? '…');
+  return (
+    <>
+      <section className="stack" aria-label="Role tiers">
+        <div className="head-row">
+          <h2 className="caps">Role tiers ([roles] · /settings)</h2>
+          <span className="rel-time">set at a terminal: <span className="mono">/settings set role_tier.&lt;role&gt; &lt;tier&gt;</span>, <span className="mono">/settings reset &lt;role&gt;</span></span>
+        </div>
+        {said ? <div className="card settings-hold" role="note" style={{ minHeight: height }}>{escapeHidden(said)}</div> : (
+          <table className="cap-table" aria-busy={read ? 'false' : 'true'}>
+            <thead><tr><th>Role</th><th>Shipped tier</th><th>Override</th><th>In force</th></tr></thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={r.role || `reserved-${i}`}>
+                  <td><strong>{r.role || '…'}</strong></td>
+                  <td className="mono">{r.cells[0]}</td>
+                  <td className="mono">{r.cells[1]}</td>
+                  <td className="mono">{r.cells[2]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+      <section className="stack" aria-label="Pace, tokens and proposals">
+        <h2 className="caps">Pace, tokens and proposals</h2>
+        <div className="card">
+          <div className="setting-row"><span>Pace: <strong>{value(read?.pace)}</strong></span><SetAt how="delphi chat, /pace" /></div>
+          <div className="setting-row"><span>Tokens used this mission: <strong>{value(read ? tokensShown(read.tokens.used) : undefined)}</strong> <span className="rel-time">({value(read ? String(read.tokens.calls) : undefined)} model calls)</span></span><SetAt how="delphi chat, /budget" /></div>
+          <div className="setting-row"><span>Council token ceiling: <strong>{value(read ? councilShown(read.tokens.councilCap) : undefined)}</strong></span><SetAt how="config.toml, [budget] council_budget_tokens" /></div>
+          <div className="setting-row"><span>Setting proposals: <strong>{value(read ? waitingWords(read.waiting) : undefined)}</strong></span><SetAt how="delphi chat, /settings accept <n> or /settings dismiss <n>; ◆ through /ratify" /></div>
+        </div>
+      </section>
+    </>
   );
 }
