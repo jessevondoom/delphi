@@ -1,6 +1,7 @@
 ---
 state: built
 date: 2026-12-12
+eval_waived: "kb.rs gains import_text_with, a wrapper that passes the save's author and taint to kb import; no search, index or ranking code changes"
 title: "save and cite (rows 52, 49): save a reply or a file dropped on the window to the knowledge base, untrusted and attributed; cite a document into the composer (AC-1, AC-9, AC-23)"
 ---
 

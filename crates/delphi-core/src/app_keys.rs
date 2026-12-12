@@ -429,7 +429,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 64, "32 reads, 4 requests, 1 update, 4 jobs, 3 answers, 13 controls, 6 private reads and 1 review; another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 65, "32 reads, 4 requests, 1 update, 4 jobs, 3 answers, 14 controls, 6 private reads and 1 review; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 8, "a ninth grant needs an approved spec (specs/120 §5 item 1); the eighth is 138b's `review`");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();

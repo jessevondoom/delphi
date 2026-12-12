@@ -366,7 +366,7 @@ pub enum AppCommand {
 
 /// Every command the app's window can invoke, by name. The registry test fails on a command that is not here, and on a row whose
 /// command is gone.
-pub const APP_COMMANDS: [(&str, AppCommand); 38] = [
+pub const APP_COMMANDS: [(&str, AppCommand); 39] = [
     ("info", AppCommand::NotASink { why: "where the daemon's sockets are, to the window" }),
     ("conn", AppCommand::NotASink { why: "the connection's state, to the window" }),
     ("state", AppCommand::NotASink { why: "a daemon read shown in the window on this machine: the operator's own view (§2.4 item 1)" }),
@@ -396,6 +396,7 @@ pub const APP_COMMANDS: [(&str, AppCommand); 38] = [
     // `specs/138b` §2.2 P4a: the app's one new sink, the daemon-built export written into Downloads (the daemon's label gate runs in
     // `export.rs`, at the page-export sink, before it answers); and a pin to the mission notebook on this machine.
     ("export_mission", AppCommand::Sink { sink: Sink::PageExport, asks: "bridge.export_read(" }),
+    ("kb_save", AppCommand::NotASink { why: "saves a shown reply (its task id and the daemon's hash) or a file dropped on the window (the bridge's token for it, a path only between the bridge and the daemon) to the knowledge base of this machine, untrusted; nothing leaves the machine (specs/138b §2.2 P4b)" }),
     ("pin", AppCommand::NotASink { why: "pins a reply, a document or typed text to the mission notebook on the daemon of this machine: a task id or a pointer, the daemon's hash and typed text only (specs/138b §2.2 P4a)" }),
     ("work_read", AppCommand::NotASink { why: "`app.handoff_list`, `app.missions_list` and `org.view` (`read`), `app.handoff_get` and `app.session_context` (`private`): host handoffs, missions, the session's context and the organization, shown in the window on this machine; reads only (specs/138b §2.2 P3, P7)" }),
     ("work_act", AppCommand::NotASink { why: "resumes an opened host handoff, starts a new session or reopens a mission on the daemon of this machine: ids and the daemon's hashes only, with the item's nonce (specs/138b §2.2 P3)" }),
