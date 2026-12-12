@@ -1426,6 +1426,15 @@ pub fn manifest_errors(fm: &Mapping, dir: &str) -> Vec<String> {
     if string_seq(fm.get(Value::String("authorized_skills".into()))).is_none() {
         errs.push("authorized_skills must be a list of strings".into());
     }
+    // `persona_core` (`specs/001` §6G.1 item 1): the role's one working clause for the persona slot. The shipped roles carry one
+    // (`tests/persona_core.rs`); a manifest without one leaves that role's slot empty.
+    match fm.get(Value::String("persona_core".into())) {
+        None => {}
+        Some(v) => match v.as_str() {
+            None => errs.push("persona_core must be a string".into()),
+            Some(c) => errs.extend(delphi_engine::persona::core_errors(c).into_iter().map(|e| format!("persona_core {e}"))),
+        },
+    }
     errs
 }
 

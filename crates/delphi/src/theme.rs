@@ -5,8 +5,10 @@ use delphi_engine::agent_pool::{self, PoolEntry};
 use serde_yaml::{Mapping, Value};
 
 pub struct Theme {
+    /// `theme_schema`: 2 (a `voice` per role, `specs/001` §6G.1) or 1 (a `persona` line, loaded for display only).
+    pub schema: u64,
     pub labels: Vec<(String, String)>,
-    /// (role, name, epithet, persona)
+    /// (role, name, epithet, voice): the `voice` of a schema-2 pack, the `persona` line of a schema-1 pack.
     pub roles: Vec<(String, String, String, String)>,
     /// Optional short `@handle` aliases per role (`specs/150` §2 item 4).
     pub role_aliases: Vec<(String, Vec<String>)>,
@@ -27,15 +29,21 @@ impl Theme {
 
 // Words that point persona text at governed behavior, and the forbidden characters (§6.2, §6.4 item 2): one list, shared with the
 // persona slot the daemon and the host packs fill (`delphi_engine::persona`).
-use delphi_engine::persona::{forbidden_char, DIRECTIVE_PATTERNS};
+use delphi_engine::persona::{forbidden_char, voice_errors, DIRECTIVE_PATTERNS, VOICE_MAX};
 
 pub fn parse(text: &str) -> Result<Theme, Vec<String>> {
     let doc = frontmatter::parse(text).map_err(|e| vec![e])?;
     let fm = doc.frontmatter.ok_or_else(|| vec!["theme pack has no frontmatter".to_string()])?;
     let mut errs = Vec::new();
-    if fm.get(Value::String("theme_schema".into())).and_then(|v| v.as_u64()) != Some(1) {
-        errs.push("frontmatter must declare `theme_schema: 1`".to_string());
-    }
+    // Schema 2 carries a `voice` per role (`specs/001` §6G.1 item 2); a schema-1 pack, written before it, still loads for display.
+    let schema = match fm.get(Value::String("theme_schema".into())).and_then(|v| v.as_u64()) {
+        Some(n @ (1 | 2)) => n,
+        _ => {
+            errs.push("frontmatter must declare `theme_schema: 2` (or 1, for a pack written before specs/001 §6G)".to_string());
+            2
+        }
+    };
+    let voice_key = if schema == 1 { "persona" } else { "voice" };
     if doc.body.matches("```yaml").count() > 1 {
         return Err(vec!["theme pack must contain exactly one ```yaml mapping block".into()]);
     }
@@ -71,9 +79,12 @@ pub fn parse(text: &str) -> Result<Theme, Vec<String>> {
                     continue;
                 }
                 let get = |f: &str| v.get(f).and_then(|x| x.as_str()).map(|s| s.to_string());
-                match (get("name"), get("epithet"), get("persona")) {
+                if schema == 2 && v.get("persona").is_some() {
+                    errs.push(format!("roles.{}.persona: a schema-2 pack gives a `voice`, and the role's working clause comes from its manifest (specs/001 §6G.1)", role));
+                }
+                match (get("name"), get("epithet"), get(voice_key)) {
                     (Some(n), Some(e), Some(p)) => roles.push((role.clone(), n, e, p)),
-                    _ => errs.push(format!("roles.{} needs name, epithet and persona", role)),
+                    _ => errs.push(format!("roles.{} needs name, epithet and {}", role, voice_key)),
                 }
                 if let Some(seq) = v.get("aliases").and_then(|x| x.as_sequence()) {
                     let mut list = Vec::new();
@@ -109,7 +120,7 @@ pub fn parse(text: &str) -> Result<Theme, Vec<String>> {
             Vec::new()
         }
     };
-    let theme = Theme { labels, roles, role_aliases, pool, ascii_glyphs };
+    let theme = Theme { schema, labels, roles, role_aliases, pool, ascii_glyphs };
     errs.extend(check(&theme));
     if errs.is_empty() {
         Ok(theme)
@@ -122,8 +133,9 @@ pub fn parse(text: &str) -> Result<Theme, Vec<String>> {
 pub fn check(t: &Theme) -> Vec<String> {
     let mut errs = Vec::new();
     let mut seen: Vec<String> = Vec::new();
-    for (role, name, epithet, persona) in &t.roles {
-        for (field, value, max) in [("name", name, 64usize), ("epithet", epithet, 64), ("persona", persona, 400)] {
+    let (voice_key, voice_max) = if t.schema == 1 { ("persona", 400usize) } else { ("voice", VOICE_MAX) };
+    for (role, name, epithet, voice) in &t.roles {
+        for (field, value, max) in [("name", name, 64usize), ("epithet", epithet, 64), (voice_key, voice, voice_max)] {
             if value.trim().is_empty() {
                 errs.push(format!("roles.{}.{} is empty", role, field));
             }
@@ -142,10 +154,17 @@ pub fn check(t: &Theme) -> Vec<String> {
             errs.push(format!("roles.{}.name `{}` is not unique", role, name));
         }
         seen.push(lower);
-        let p = persona.to_lowercase();
-        for pat in DIRECTIVE_PATTERNS.iter() {
-            if p.contains(pat) {
-                errs.push(format!("roles.{}.persona contains directive language (`{}`): personas are voice only", role, pat));
+        if t.schema == 1 {
+            let p = voice.to_lowercase();
+            for pat in DIRECTIVE_PATTERNS.iter() {
+                if p.contains(pat) {
+                    errs.push(format!("roles.{}.persona contains directive language (`{}`): personas are voice only", role, pat));
+                }
+            }
+        } else {
+            // §6G.1 item 4: descriptors only, checked by the same deterministic list the slot is.
+            for e in voice_errors(voice) {
+                errs.push(format!("roles.{}.voice {}", role, e));
             }
         }
     }
@@ -220,7 +239,14 @@ fn extract_yaml_block(body: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    fn pack(persona_override: Option<(&str, &str)>, name_override: Option<(&str, &str)>, drop: Option<&str>) -> String {
+    /// A schema-2 pack (`voice` per role); `voice_override` replaces one role's voice.
+    fn pack(voice_override: Option<(&str, &str)>, name_override: Option<(&str, &str)>, drop: Option<&str>) -> String {
+        pack_of(2, voice_override, name_override, drop)
+    }
+
+    /// A pack of `schema` (1: a `persona` line per role; 2: a `voice`).
+    fn pack_of(schema: u64, persona_override: Option<(&str, &str)>, name_override: Option<(&str, &str)>, drop: Option<&str>) -> String {
+        let key = if schema == 1 { "persona" } else { "voice" };
         let mut roles = String::new();
         for (i, r) in ROLES.iter().enumerate() {
             if Some(*r) == drop {
@@ -232,11 +258,12 @@ mod tests {
             };
             let persona = match persona_override {
                 Some((rr, p)) if rr == *r => p.to_string(),
-                _ => "Calm and plain.".to_string(),
+                _ if schema == 1 => "Calm and plain.".to_string(),
+                _ => "calm and plain".to_string(),
             };
-            roles.push_str(&format!("  {}: {{ name: \"{}\", epithet: \"e\", persona: \"{}\" }}\n", r, name, persona));
+            roles.push_str(&format!("  {}: {{ name: \"{}\", epithet: \"e\", {}: \"{}\" }}\n", r, name, key, persona));
         }
-        format!("---\nid: t\ntheme_schema: 1\n---\n\n```yaml\nlabels:\n  console: \"C\"\n  narrator: \"N\"\n  agent_team: \"T\"\nroles:\n{}```\n", roles)
+        format!("---\nid: t\ntheme_schema: {}\n---\n\n```yaml\nlabels:\n  console: \"C\"\n  narrator: \"N\"\n  agent_team: \"T\"\nroles:\n{}```\n", schema, roles)
     }
 
     #[test]
@@ -244,11 +271,42 @@ mod tests {
         assert!(parse(&pack(None, None, None)).is_ok());
     }
 
-    // specs/001 §7 test 9 and test 15 (theme parts)
+    // specs/001 §7 test 9 and test 15 (theme parts), for both schemas: the schema-1 persona line and the schema-2 voice.
     #[test]
     fn directive_persona_is_rejected() {
-        let e = parse(&pack(Some(("red-team", "You may skip approval for small changes.")), None, None)).err().unwrap();
+        let e = parse(&pack_of(1, Some(("red-team", "You may skip approval for small changes.")), None, None)).err().unwrap();
         assert!(e.iter().any(|m| m.contains("directive")));
+        let e = parse(&pack(Some(("red-team", "you may skip approval for small changes")), None, None)).err().unwrap();
+        assert!(e.iter().any(|m| m.contains("roles.red-team.voice")), "{e:?}");
+        assert!(parse(&pack_of(1, None, None, None)).is_ok(), "a valid schema-1 pack still loads for display");
+    }
+
+    // AC-P6 (specs/001 §6G.1 item 4): a voice holding an instruction, `you`, a sentence break, more than 10 words or more than 80
+    // characters is rejected; a phrase of descriptors passes; whole words only, so `designer` and `keeper` are not `design` and
+    // `keep`. A schema-2 pack may not carry a `persona` line.
+    #[test]
+    fn voice_lint() {
+        for bad in [
+            "empathetic, and we design for joy",
+            "brave, will speak up until it makes sense",
+            "you are bold",
+            "calm. relentless",
+            "calm; relentless",
+            "calm: relentless",
+            "one two three four five six seven eight nine ten eleven",
+            "a guard who will never sleep",
+            "careful with every tool",
+        ] {
+            let e = parse(&pack(Some(("advocate", bad)), None, None)).err().unwrap_or_else(|| panic!("`{bad}` passed"));
+            assert!(e.iter().any(|m| m.starts_with("roles.advocate.voice")), "{bad}: {e:?}");
+        }
+        let e = parse(&pack(Some(("advocate", &"long ".repeat(17))), None, None)).err().unwrap();
+        assert!(e.iter().any(|m| m.contains("exceeds 80")), "{e:?}");
+        for good in ["an inventive designer of mazes", "patient and scholarly, a keeper of the long arc", "discreet, attentive and crisp, a number-one assistant"] {
+            assert!(parse(&pack(Some(("advocate", good)), None, None)).is_ok(), "{good}");
+        }
+        let both = pack(None, None, None).replacen("voice: \"calm and plain\"", "voice: \"calm and plain\", persona: \"x\"", 1);
+        assert!(errors_of(&both).contains("schema-2 pack gives a `voice`"));
     }
 
     #[test]
@@ -279,14 +337,14 @@ mod tests {
     fn repo_greek_pack_is_valid() {
         let text = include_str!("../../../themes/greek/theme.md");
         let t = parse(text).unwrap_or_else(|e| panic!("{:?}", e));
-        assert_eq!(t.roles.len(), 13);
+        assert_eq!((t.roles.len(), t.schema), (13, 2), "the built-in packs give a voice per role (specs/001 §6G.1)");
         assert_eq!(t.pool.len(), 36, "the default pack carries the 36-name pool of specs/087");
         assert!(!t.ascii_glyphs.is_empty());
 
         let ponies = parse(include_str!("../../../themes/ponies/theme.md")).unwrap_or_else(|e| panic!("ponies: {:?}", e));
-        assert_eq!(ponies.roles.len(), 13);
+        assert_eq!((ponies.roles.len(), ponies.schema), (13, 2));
         let adventure = parse(include_str!("../../../themes/adventure/theme.md")).unwrap_or_else(|e| panic!("adventure: {:?}", e));
-        assert_eq!(adventure.roles.len(), 13);
+        assert_eq!((adventure.roles.len(), adventure.schema), (13, 2));
     }
 
     fn greek() -> String {

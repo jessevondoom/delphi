@@ -1011,9 +1011,6 @@ impl PersonaMode {
             toml::Value::String(s) if s == "theme" => PersonaMode::Theme,
             other => return Err(format!("[theme] persona = {} is not valid: use \"off\", \"core\" or \"theme\" (true means \"theme\", false means \"off\")", other)),
         };
-        if mode == PersonaMode::Core {
-            return Err(CORE_NEEDS_P1.to_string());
-        }
         Ok(mode)
     }
 
@@ -1025,9 +1022,6 @@ impl PersonaMode {
         }
     }
 }
-
-/// Why `core` is refused until the core personas exist (`specs/001` §6G.2 item 1, AC-P5).
-pub const CORE_NEEDS_P1: &str = "[theme] persona = \"core\" needs each role's core persona (`persona_core`), which arrives with spec 001 slice P1 and is not in this release: use \"off\" or \"theme\"";
 
 /// `[theme]` as this program reads it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -3369,13 +3363,13 @@ mod bridge_jobs_tests {
 mod persona_tests {
     use super::*;
 
-    /// AC-P3 (`specs/001` §6G.2 item 1): `[theme] persona` takes `off`, `theme` and the booleans (`true` is `theme`, `false` is
+    /// AC-P3 (`specs/001` §6G.2 item 1): `[theme] persona` takes `off`, `core`, `theme` and the booleans (`true` is `theme`, `false` is
     /// `off`); absent is `off`; an unknown value is refused when the config loads, naming the key and the values.
     #[test]
     fn theme_persona_values() {
         let with = |extra: &str| Config::parse(&format!("{}\n{}", super::tests::SAMPLE, extra));
         assert_eq!(with("").unwrap().theme.persona, PersonaMode::Off);
-        for (line, want) in [("persona = \"off\"", PersonaMode::Off), ("persona = \"theme\"", PersonaMode::Theme), ("persona = true", PersonaMode::Theme), ("persona = false", PersonaMode::Off)] {
+        for (line, want) in [("persona = \"off\"", PersonaMode::Off), ("persona = \"core\"", PersonaMode::Core), ("persona = \"theme\"", PersonaMode::Theme), ("persona = true", PersonaMode::Theme), ("persona = false", PersonaMode::Off)] {
             assert_eq!(with(&format!("[theme]\nname = \"greek\"\n{line}\n")).unwrap().theme.persona, want, "{line}");
         }
         for bad in ["persona = \"on\"", "persona = 1", "persona = \"Theme\"", "persona = []"] {
@@ -3384,12 +3378,5 @@ mod persona_tests {
         }
         assert_eq!(PersonaMode::of_config_text("[theme]\npersona = true\n"), Ok(PersonaMode::Theme));
         assert_eq!(PersonaMode::of_config_text("not toml ["), Ok(PersonaMode::Off));
-    }
-
-    /// AC-P5: before the core personas exist, `core` is refused at load with a message naming slice P1.
-    #[test]
-    fn core_is_refused_until_p1() {
-        let e = Config::parse(&format!("{}\n[theme]\npersona = \"core\"\n", super::tests::SAMPLE)).unwrap_err().join("; ");
-        assert!(e.contains("persona = \"core\"") && e.contains("slice P1"), "{e}");
     }
 }

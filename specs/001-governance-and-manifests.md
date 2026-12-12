@@ -256,11 +256,11 @@ Prompt-level spotlighting is defense in depth; this table is the actual control 
 Every machine-facing surface names agents by **canonical role ID** only: governance, specs, manifests (`agents/<role>/`), memory paths, frontmatter `author`, `HandoffEnvelope` `caller_agent`/`target_agent`, event logs, config and CLI flags. The nine IDs are listed in §2.1, plus `operator` for the human. Theme names never appear in shared or persisted artifacts. That way teammates with different themes read the same files, and changing a theme never breaks a path, an index or a rule.
 
 ### 6.2 Theme Pack Format
-A theme pack is a directory holding `theme.md`, with YAML frontmatter (`theme_schema: 1`) and one fenced YAML mapping:
+A theme pack is a directory holding `theme.md`, with YAML frontmatter (`theme_schema: 2`; see §6G) and one fenced YAML mapping:
 ```yaml
 labels:   { console: string, narrator: string, agent_team: string }   # window and team labels
-roles:                                                              # exactly the nine canonical IDs
-  <role>: { name: string, epithet: string, persona: string }         # persona: ≤ 400 chars, voice only
+roles:                                                              # the canonical IDs of §2.1 (13 at this writing)
+  <role>: { name: string, epithet: string, voice: string }           # voice: ≤ 80 chars, descriptors only
 ```
 **Field rules:** every string field rejects `<`, `>`, `&`, ASCII control characters, Unicode bidi controls and tag characters (`U+E0000`–`U+E007F`). `name`, `epithet` and each `labels.*` value are ≤ 64 characters. The nine `name` values must be unique (case-insensitive) and must not equal any canonical role ID. A human-facing rationale (why each figure fits its role) may follow; it is never loaded. Built-in packs ship in the binary (seeded from this repo's `themes/`, Greek by default). User packs live in `$DELPHI_HOME/themes/<name>/`. Each install picks one in `config.toml` `[theme] name`. The theme is per user, not per team.
 
@@ -275,7 +275,7 @@ roles:                                                              # exactly th
 
 ### 6.5 Creating a Theme (`delphi theme new <name>`)
 1. **Research:** Scout surveys the theme (sources, figures, archetypes) under the usual taint rules, so its output is $L_0$ / $L_3$.
-2. **Mapping:** Architect proposes a figure for each canonical role, with a one-line rationale tying the archetype to the role's responsibility and blind spot. It also proposes window labels.
+2. **Mapping:** Architect proposes a figure for each canonical role, with a one-line rationale tying the archetype to the role's responsibility and blind spot, and a voice per figure, not a persona (§6G.1). It also proposes window labels.
 3. **Check:** Red-Team reviews the draft for persona text that tries to change behavior, and the §6.4 linter runs.
 4. **Ratify:** the operator reviews the pack in the console (`/theme review`) and ratifies or edits it. Only then does it enter `ratified.lock` and become selectable with `delphi theme use <name>`.
 

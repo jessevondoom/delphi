@@ -369,13 +369,13 @@ impl Packs {
     /// The persona slot of `role` as `[theme] persona` sets it (`specs/001` §6G.2 item 2): the same text a daemon seat of this
     /// workspace gets. `Ok(None)` is an empty slot (`off`, the default). A value the config refuses is an error here too, as the
     /// daemon refuses to load it; text that fails the slot's checks is never served (the slot stays empty and the log says why).
-    fn persona_slot(&self, role: &str) -> Result<Option<String>, String> {
+    fn persona_slot(&self, role: &str, core: Option<&str>) -> Result<Option<String>, String> {
         let cfg = std::fs::read_to_string(self.ws.dir.join("config.toml")).unwrap_or_default();
         let mode = delphi_adapter::config::PersonaMode::of_config_text(&cfg)?;
         if mode == delphi_adapter::config::PersonaMode::Off {
             return Ok(None);
         }
-        match crate::persona::slot(mode, &crate::persona::pack_text(&self.ws), role) {
+        match crate::persona::slot(mode, &crate::persona::pack_text(&self.ws), role, core) {
             Ok(s) => Ok(s),
             Err(why) => {
                 delphi_core::elog::error("mcp", "persona_slot_refused", &format!("the persona of `{role}` is left out of its pack: {why}"), json!({"role": role, "mode": mode.as_str()}));
@@ -644,7 +644,7 @@ impl Packs {
             skill_index.push_str("\n(`list_skills` gives each skill's description.)");
         }
 
-        let persona = self.persona_slot(role)?;
+        let persona = self.persona_slot(role, manifest.persona_core.as_deref())?;
         let nonce = hash(format!("{}\0{}\0{}\0{}\0{}", snap.governance, role_body, snap.heuristics, snap.lessons, snap.guidance).as_bytes())[..12].to_string();
         let ipr = Ipr {
             governance: snap.governance.clone(),

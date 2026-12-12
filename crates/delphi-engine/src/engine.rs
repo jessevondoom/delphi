@@ -1419,7 +1419,7 @@ impl Engine {
                 skills: skill_index.text,
                 // `specs/001` §6G.2: the role's persona as `[theme] persona` sets it; empty when `off` (the default). A bundle agent
                 // wears a pool name of its own (`specs/087` §4.3) and gets no role persona.
-                persona: if sc.bundle_agent.is_some() { None } else { self.persona_slot(&sc.role, fresh, &m.id) },
+                persona: if sc.bundle_agent.is_some() { None } else { self.persona_slot(&sc.role, sc.manifest.persona_core.as_deref(), fresh, &m.id) },
                 guidance: {
                     let g = [snapshot.guidance.as_str(), sc.bundle_agent.as_ref().map(|a| a.block.as_str()).unwrap_or("")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
                     (!g.is_empty()).then_some(g)
@@ -2411,12 +2411,12 @@ impl Engine {
     /// The persona slot of a daemon seat for `role` (`specs/001` §6G.2 item 2): the same text a host pack of this workspace gets.
     /// `None` with `off`, the default, so the prompt is the one built before the switch existed. Text that fails the slot's checks
     /// is never served: the slot stays empty, and the first prompt of the span logs why (`fresh`).
-    fn persona_slot(&self, role: &str, fresh: bool, mission: &str) -> Option<String> {
+    fn persona_slot(&self, role: &str, core: Option<&str>, fresh: bool, mission: &str) -> Option<String> {
         let mode = self.cfg.get().theme.persona;
         if mode == delphi_adapter::config::PersonaMode::Off {
             return None;
         }
-        match crate::persona::slot(mode, &crate::persona::pack_text(&self.ws), role) {
+        match crate::persona::slot(mode, &crate::persona::pack_text(&self.ws), role, core) {
             Ok(s) => s,
             Err(why) => {
                 if fresh {

@@ -18,7 +18,8 @@ default_mode = "orchestrator" # orchestrator | council
 [theme]
 name = "greek"                 # display names, window labels and persona voice only (specs/001 §6); behavior never depends on it
 persona = "off"                # off (default) | core | theme: what fills each role's persona slot, for the daemon's seats and the
-                               # host packs alike (specs/001 §6G). true means "theme", false means "off". "core" needs slice P1.
+                               # host packs alike (specs/001 §6G): core = the role's own clause from its AGENT.md; theme = the
+                               # theme's name and voice, then that clause. true means "theme", false means "off".
 
 [tui]
 auto_spawn_narrator = false   # Ignored: the terminal's second window is retired (see the desktop app guide)

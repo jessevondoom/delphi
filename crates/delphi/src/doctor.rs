@@ -1411,6 +1411,11 @@ fn check_ratified(ws: &Workspace, home: &Path, tree: &Tree, r: &mut Report) {
             r.fail("3 taint-audit", "config.toml [theme] persona", e);
         }
     }
+    // OD-4 (specs/001 §6G.1 item 5): a pack written before §6G still loads for display, and its persona lines never reach the slot.
+    let pack_text = fs::read_to_string(home.join("themes").join(&theme).join("theme.md")).or_else(|_| fs::read_to_string(ws.dir.join("local/ratified/themes").join(&theme).join("theme.md"))).unwrap_or_default();
+    if delphi_engine::persona::pack_schema(&pack_text) == 1 {
+        r.warn("3 taint-audit", format!("themes/{}/theme.md", theme), "theme pack is schema 1 (written before specs/001 §6G): it loads for display, and its persona lines are never loaded; with [theme] persona on, the slot holds the role's name and its manifest's persona_core only. Rewrite it with a `voice` per role (theme_schema: 2) to give the roles a voice");
+    }
     // Operator scope (001-A1): fail closed when the lock is unreadable.
     let op = home.join("operator");
     match read_lock(&op.join("ratified.lock")) {
