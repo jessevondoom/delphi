@@ -7,6 +7,7 @@ import type { Bridge } from '../bridge.ts';
 import { ClickGuard, GUARD_MS, NonceQueue } from '../card.ts';
 import { typedLine, type Asked, type Request } from '../requests.ts';
 import { noEnter } from './Card.tsx';
+import { escapeHidden } from '../inert.ts';
 import type { Conn, Envelope, Info, OState } from '../types.ts';
 import { clock, councilEntries, isBlind, isDecided, seatsOf } from '../view.ts';
 import { canControl, noControlWords } from '../work.ts';
@@ -19,7 +20,15 @@ type Props = { info: Info | null; state: OState | null; events: Envelope[]; ligh
 
 /** A live Council's one round tag (spec 151 §2.2 item 3, the prototype's single amber tag in place of the five stage pills). */
 /** A seat's stance line (§11.5 row 2): its Round 2 recommendation as the daemon recorded it, or that none is in. */
-export const stanceLine = (critique: { recommendation: string } | null): string => (critique?.recommendation ? `Recommends ${critique.recommendation}` : 'No Round 2 recommendation yet');
+export const stanceLine = (critique: { recommendation: string } | null): string => (critique?.recommendation ? `Recommends ${stanceWords(critique.recommendation)}` : 'No Round 2 recommendation yet');
+
+/** The longest recommendation a stance line or chip draws, in characters, before it is cut with an ellipsis. */
+export const STANCE_MAX = 80;
+/** A seat's recommendation as a line draws it (red-team read of #1142, P2-4): cut at `STANCE_MAX` characters, then hidden characters escaped. */
+export function stanceWords(rec: string): string {
+  const chars = Array.from(rec.replace(/[ \t\n\r]+/g, ' ').trim());
+  return escapeHidden(chars.length > STANCE_MAX ? `${chars.slice(0, STANCE_MAX - 1).join('')}…` : chars.join(''));
+}
 
 export const roundTag = (phase: string): string => (phase === 'round 1' ? 'ROUND 1 OF 3 · BLIND STANCES' : phase === 'round 2' ? 'ROUND 2 OF 3 · CROSS-EXAMINATION' : phase === 'escalated' ? 'NEEDS YOUR DECISION' : 'VERDICT READY');
 
@@ -292,7 +301,7 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
               <div className="card">
                 <div className="row">
                   <span className="caps">Round 2 · critique</span>
-                  {s.critique.recommendation && <span className="chip line push">recommends {s.critique.recommendation}</span>}
+                  {s.critique.recommendation && <span className="chip line push">recommends {stanceWords(s.critique.recommendation)}</span>}
                 </div>
                 <div className="said" style={{ fontSize: 13 }}><Rich text={s.critique.text} /></div>
                 {s.critique.findings.map(([severity, title], k) => <div key={k} className="row" style={{ fontSize: 12 }}><span className={severity === 'major' || severity === 'critical' ? 'chip warn' : 'chip'}>{severity}</span><span>{title}</span></div>)}

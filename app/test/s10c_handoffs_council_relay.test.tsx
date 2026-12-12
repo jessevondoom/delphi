@@ -16,7 +16,7 @@ import { byText, click, find, html, installDom } from './mount-dom.ts';
 const doc = installDom();
 const { createRoot } = await import('react-dom/client');
 const { HandoffList, Handoffs } = await import('../src/screens/Handoff.tsx');
-const { Council, stanceLine } = await import('../src/screens/Council.tsx');
+const { Council, STANCE_MAX, stanceLine, stanceWords } = await import('../src/screens/Council.tsx');
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const A = 'ho_host_abcdef0123456789';
@@ -76,6 +76,16 @@ test('specs/151 §11.5 rows 2-3 (S10c): the record path sits beside the crumbs, 
   const grid = /aria-label="Where each seat stands">([\s\S]*?)<div class="seats">/.exec(page)![1]!;
   assert.ok(grid.includes('Recommends proceed with changes') && grid.includes('No Round 2 recommendation yet'));
   assert.equal(stanceLine(null), 'No Round 2 recommendation yet');
+  // Red-team read of #1142, P2-4: the recommendation is cut at STANCE_MAX characters with an ellipsis and its hidden characters escaped,
+  // in the stance line and in the seat's chip alike.
+  const long = `proceed ${'x'.repeat(200)}`;
+  assert.equal(Array.from(stanceWords(long)).length, STANCE_MAX);
+  assert.ok(stanceWords(long).endsWith('…') && stanceWords('proceed') === 'proceed');
+  const evil = `proceed\u202Eevil`;
+  assert.ok(!stanceWords(evil).includes('\u202E') && stanceWords(evil).includes('\\u{202E}'));
+  const cut = renderToStaticMarkup(createElement(Council, { info, state: council([{ role: 'red-team', recommendation: `${long}\u202E`, concur: false, findings: [], text: 'x' }]), events: [], light: false, pick: 0, view: 'detail' }));
+  assert.ok(!cut.includes('x'.repeat(100)) && !cut.includes('\u202E'), 'neither the line nor the chip draws it whole or raw');
+  assert.ok(cut.includes(`Recommends ${stanceWords(long)}`) && cut.includes(`recommends ${stanceWords(long)}`));
   // No critique in: no stance lines at all; no path: nothing beside the crumbs.
   const bare = renderToStaticMarkup(createElement(Council, { info, state: council([], ''), events: [], light: false, pick: 0, view: 'detail' }));
   assert.ok(!bare.includes('Where each seat stands') && !bare.includes('councils/'));

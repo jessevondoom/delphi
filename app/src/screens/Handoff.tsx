@@ -68,7 +68,7 @@ export function HandoffBody(p: HandoffBodyProps) {
       </section>
       {p.said && <div className="outcome" role="status"><Inert s={p.said} /></div>}
       {!p.sent && p.cannot && <div className="empty cannot" role="note"><Inert s={p.cannot} /></div>}
-      {!p.sent && !p.cannot && p.stale && <div className="outcome" role="status" data-kind="stale">This handoff could not be confirmed with the daemon: it changed or is gone, or the daemon could not be read. Nothing was sent. Go back and open it again.</div>}
+      {!p.sent && !p.cannot && p.stale && <div className="outcome" role="status" data-kind="stale">This handoff could not be confirmed with the daemon: it changed or is gone, or the daemon could not be read. Nothing was sent. Choose it in the list again.</div>}
       {!p.sent && !p.cannot && (
         <div className="answers" role="group" aria-label="Resume">
           <button type="button" className="btn" {...guard} disabled={p.busy} onKeyDown={noEnter} onClick={p.onResume}>Resume in this mission</button>
