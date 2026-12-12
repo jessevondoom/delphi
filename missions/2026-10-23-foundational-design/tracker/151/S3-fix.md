@@ -20,4 +20,4 @@ Real-daemon capture (scratch `--home <tmpdir>`, Councils and Missions): _pending
 
 Operator's comparison note: _pending_.
 
-conformance: owed: real-daemon capture, operator comparison note (§9.5; amendment 151-A2 §10.3, draft).
+conformance: owed: real-daemon capture, operator comparison note (§9.5; amendment 151-A2 §10.3).

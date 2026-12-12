@@ -192,7 +192,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "df0d4962d1905d9bd1dbd22a4abe43121dd0156c7d6069374fe082e743c0fc79"
+    "sha256": "44f542194aaa6bed4a9e8dbb92148d5893763d5242d37f9082cfc9db6b8c7cb3"
   },
   "source_status_at_hash": {
     "line": {
@@ -205,7 +205,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "df0d4962d1905d9bd1dbd22a4abe43121dd0156c7d6069374fe082e743c0fc79",
+    "sha256": "44f542194aaa6bed4a9e8dbb92148d5893763d5242d37f9082cfc9db6b8c7cb3",
     "word": "approved"
   },
   "spec": {
@@ -220,10 +220,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1114,
+      "end": 1162,
       "end_line": 19,
       "line": 19,
-      "start": 828
+      "start": 876
     },
     "text": "Define the target information architecture, window chrome, and 10-panel operator experience for the Tauri + React desktop application (`app/`), advancing the transition begun in `specs/146` where `delphi` opens the desktop app and the legacy `ui/` console is retired once parity closes."
   }

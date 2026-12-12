@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11)"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11)"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -257,7 +257,7 @@ It is necessary, not sufficient. A spec 151 slice is recorded built only when it
 
 ## 10. Amendment 151-A2: what the build of 151-A1 found (2026-12-11)
 
-**Status: draft.** Not approved: it binds nothing until the operator approves it. Written by the orchestrator's session from the reports of the builders of S2-fix to S5-fix (#1125, #1126) and one operator decision. Under spec 153's rule as applied by hand, it needs a cross-family `red-team` read and a strategist read before approval; both are recorded in §10.6.
+**Status: approved** by the operator on 2026-12-11 (verbatim: "approve 151-A2 and merge 1127"), after the reads recorded in §10.6; OD-4 as recommended. Written by the orchestrator's session from the reports of the builders of S2-fix to S5-fix (#1125, #1126) and one operator decision. Under spec 153's rule as applied by hand, it needed a cross-family `red-team` read and a strategist read before approval; both are recorded in §10.6.
 
 ### 10.1 Operator decision: badge-only avatars
 
@@ -291,3 +291,7 @@ The operator's OD-3 answer (§9.6) took the count badge off `Councils` "provided
 | OD-4 | Until a "verdict followed" read exists, does `Councils` stay without a count badge (the OD-3 condition waived for now), or does it get its live count back? | Stay without: the live dot already says a Council is running, an escalated Council is a Decisions row, and a verdict the operator has not followed is visible on the Council's own page. Revisit when the read is built. |
 
 Reviews of this draft, 2026-12-11: a cross-family read (gemini-4-argon via `ask_family`, strategist seat asked red-team questions) returned `changes`; a strategist scope read in the host returned `changes`. Both found the OD-3 condition dropped (now §10.4 and OD-4) and §9.5 weakened (now §10.3, with the owed line); the strategist found two wording overreaches (fixed in 10.1 item 2, and a correction removed); the cross-family read asked for S6-fix to be tracked (§10.5) and for the skill layer to be `not wired` (not adopted: the path is served data, §10.2 item 3).
+
+A second cross-family read of the revised text (gemini-4-argon) returned `accept`.
+
+**OD-4 answered by the operator, 2026-12-11** (verbatim: "approve 151-A2 and merge 1127"): as recommended.

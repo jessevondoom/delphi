@@ -23,4 +23,4 @@ Followed other specs over the prototype:
 
 Tests (`app/test/chrome.test.tsx`, `specs/151 AC-1` and `AC-2`): the 4 groups and footer (the footer assertion now compares key and label, since items carry an icon); an svg on every item, muted and not bold, 204px, no per-Council list; collapse and reduce motion; the root `still` class and `watchMotion`; the 52px bar, panel icon, switcher, live dot, connection words as text and the unchanged capability; `PageHead`, `Narrow` and `Crumbs` markup and `PageHead` on all 10 screens; tokens in dark and both light blocks, pills, buttons and their hit area, tags, sans `.sub` and `.time`. `app/test/workspaces.test.tsx` passes unchanged (the switcher button is still the first thing in `.where`).
 
-conformance: owed: real-daemon capture, operator comparison note (§9.5; amendment 151-A2 §10.3, draft).
+conformance: owed: real-daemon capture, operator comparison note (§9.5; amendment 151-A2 §10.3).
