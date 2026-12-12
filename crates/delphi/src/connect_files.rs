@@ -58,11 +58,10 @@ fn run_host(home: &Path, argv: &[String]) -> Result<(), String> {
 }
 
 /// Spec 074 §12.3: every file host's install record lives in Delphi's home (`operator/<host>-installed.json`), never in the folder
-/// it vouches for. A manifest from before that, inside Delphi's folder in the host root, is moved there by this consented command.
-fn manifest_path(delphi_home: &Path, host: &str, root: &Path) -> Result<PathBuf, String> {
-    let record = hi::record_path(delphi_home, host);
-    hi::migrate_manifest(host, root, &record)?;
-    Ok(record)
+/// it vouches for. A manifest from before that, inside Delphi's folder in the host root, is read only by this consented command and
+/// deleted once the record is written (never copied ahead of a finished connect).
+fn manifest_path(delphi_home: &Path, host: &str, _root: &Path) -> Result<PathBuf, String> {
+    Ok(hi::record_path(delphi_home, host))
 }
 pub fn check_lines(host: &str) -> Result<Vec<String>, String> {
     let root = hi::host_root(host, &env)?;
@@ -277,7 +276,7 @@ mod tests {
         assert!(root.join("delphi/DELPHI.md").is_file() && root.join("delphi/adapter.json").is_file() && !root.join("agents").exists());
         assert_eq!(std::fs::read_to_string(root.join("AGENTS.md")).unwrap(), "# Mine\n");
         assert!(!root.join("config.toml").exists(), "no host command ran");
-        // specs/074 §12.3 (U3c): the manifest written inside the host root before §12.3 is moved to the record in Delphi's home.
+        // specs/074 §12.3 (U3c): a manifest written inside the host root before §12.3 is still honoured by a consented remove.
         let dh = t.path().join("dh");
         let code = remove_cmd("codex", &root, t.path(), &dh, "1.0.0", false);
         assert_eq!(code, 0);

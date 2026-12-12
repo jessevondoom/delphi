@@ -719,7 +719,7 @@ fn refresh_file_hosts(args: &[String], delphi_home: &std::path::Path) {
     let Some(h) = std::env::var("HOME").ok().filter(|h| std::path::Path::new(h).is_absolute()) else { return };
     let env = |k: &str| std::env::var(k).ok();
     let release = env!("CARGO_PKG_VERSION");
-    let at_terminal = std::io::stdout().is_terminal() && std::io::stderr().is_terminal() && !xenia_terminal::inside_an_agent_seat();
+    let at_terminal = std::io::stdout().is_terminal() && std::io::stderr().is_terminal() && in_the_terminals_foreground() && !xenia_terminal::inside_an_agent_seat();
     let write = at_terminal && !has("--check");
     let stable = std::path::Path::new(&h).join(delphi_engine::mcp_check::STABLE_REL).display().to_string();
     let launch = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| delphi_engine::mcp_hosts::absolute_command(&exe, Some(&h)));
@@ -736,15 +736,26 @@ fn refresh_file_hosts(args: &[String], delphi_home: &std::path::Path) {
         };
         let models = host_models(args, host).unwrap_or_default();
         let Ok(plan) = hi::plan(host, &root, release, launch, &models) else { continue };
-        let r = hi::refresh_owned(&plan, &record, &stable, write);
+        let mut r = hi::refresh_owned(&plan, &record, &stable, false);
+        if write && !r.rewritten.is_empty() && r.held.is_none() {
+            if let Err(e) = connect_run::audit_refresh(delphi_home, "update.refresh.start", host, release, &r.rewritten, None) {
+                println!("{host}: Delphi's files there were not refreshed: the audit record could not be written ({})", connect_cmd::sanitize(&e));
+                continue;
+            }
+            r = hi::refresh_owned(&plan, &record, &stable, true);
+            if let Err(e) = connect_run::audit_refresh(delphi_home, "update.refresh", host, release, &r.rewritten, r.held.as_deref()) {
+                println!("{host}: the audit record of this refresh could not be written ({})", connect_cmd::sanitize(&e));
+            }
+        }
         let list = |v: &[PathBuf]| v.iter().map(|p| connect_cmd::sanitize(&p.display().to_string())).collect::<Vec<_>>().join(", ");
         if let Some(why) = &r.held {
             println!("{host}: Delphi's files there were not refreshed: {}", connect_cmd::sanitize(why));
         }
         if !r.rewritten.is_empty() {
-            if write {
-                connect_run::audit_refresh(delphi_home, host, release, &r.rewritten);
+            if write && r.held.is_none() {
                 println!("{host}: refreshed {} of Delphi's files to release {release}: {}. Restart the host's session to load them", r.rewritten.len(), list(&r.rewritten));
+            } else if write {
+                println!("{host}: refreshed {} of Delphi's files before stopping: {}", r.rewritten.len(), list(&r.rewritten));
             } else if has("--check") {
                 println!("{host}: would refresh {} of Delphi's files to release {release}: {}", r.rewritten.len(), list(&r.rewritten));
             } else {
@@ -758,6 +769,16 @@ fn refresh_file_hosts(args: &[String], delphi_home: &std::path::Path) {
             println!("{host}: not written by an update (new in this release, or never written by Delphi): {}. `delphi connect {host}` adds them", list(&r.unrecorded));
         }
     }
+}
+
+/// The terminal this process belongs to has it (its process group) in the foreground: a run under the app, the daemon or a detached
+/// script has no controlling terminal, or is not its foreground job (spec 074 §12.3 item 1).
+fn in_the_terminals_foreground() -> bool {
+    use std::os::fd::AsRawFd;
+    let Ok(tty) = std::fs::OpenOptions::new().read(true).open("/dev/tty") else { return false };
+    // SAFETY: tcgetpgrp reads the open descriptor only; getpgrp has no preconditions.
+    let fg = unsafe { libc::tcgetpgrp(tty.as_raw_fd()) };
+    fg > 0 && fg == unsafe { libc::getpgrp() }
 }
 
 /// Restart every (or the named) workspace's running daemon with the freshly installed `exe`, so none keeps running the

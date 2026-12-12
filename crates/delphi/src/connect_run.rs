@@ -324,15 +324,16 @@ fn audit(delphi_home: &Path, t: &Template, action: &str, exe: &HostExe, result: 
 }
 
 /// Spec 074 §12.3 item 4: each refresh of a file host's Delphi files by `delphi update` is an audit event, beside connect's own.
-pub fn audit_refresh(delphi_home: &Path, host: &str, release: &str, files: &[PathBuf]) {
+/// `event` is `update.refresh.start` (written before any file, so a refresh that cannot be audited does not happen) or
+/// `update.refresh` (what happened, partial writes included).
+pub fn audit_refresh(delphi_home: &Path, event: &str, host: &str, release: &str, files: &[PathBuf], held: Option<&str>) -> Result<(), String> {
     let names: Vec<String> = files.iter().map(|p| p.display().to_string()).collect();
-    let rec = json!({"type": "update.refresh", "at": now(), "host": host, "release": release, "files": names});
+    let rec = json!({"type": event, "at": now(), "host": host, "release": release, "files": names, "held": held});
     let op = delphi_home.join("operator");
-    if private_dir(&op).is_ok() {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(op.join("connect-audit.jsonl")) {
-            let _ = writeln!(f, "{rec}");
-        }
-    }
+    private_dir(&op).map_err(|e| format!("{}: {e}", op.display()))?;
+    let path = op.join("connect-audit.jsonl");
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    writeln!(f, "{rec}").and_then(|_| f.sync_all()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 fn now() -> i64 {
