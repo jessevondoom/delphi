@@ -18,6 +18,8 @@ export function appBridge(): Bridge {
     state: () => invoke<OState>('state'),
     snapshot: async () => (await invoke<{ events?: Envelope[] }>('snapshot')).events ?? [],
     session: () => invoke<Record<string, unknown>>('session'),
+    // Specs/151 §11.7 OD-7: the mission's token use (`src-tauri/src/lib.rs`, `usage`).
+    usage: () => invoke<unknown>('usage').catch(said),
     needs: async () => needsOf(await invoke<unknown>('needs')),
     kb: (target: string) => invoke<KbReply>('kb', { target }),
     // The bridge names the daemon's method from `read` and builds its parameters from `arg` (`src-tauri/src/ency.rs`).

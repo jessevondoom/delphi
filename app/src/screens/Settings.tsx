@@ -3,12 +3,14 @@ import { Narrow, PageHead } from '../components/Page.tsx';
 import { NotLive, NotWired } from '../components/NotLive.tsx';
 import type { Bridge } from '../bridge.ts';
 import type { Prefs } from '../prefs.ts';
-import { daemonFacts } from '../team.ts';
+import { daemonFacts, usageFacts } from '../team.ts';
 import type { Conn, Info } from '../types.ts';
 import { tilde } from '../view.ts';
 
 /** `tab`: the tab to open on (Connectors & CLIs unless said; tests draw the others). */
-type Props = { bridge: Bridge | null; info: Info | null; conn: Conn; prefs: Prefs; update: (patch: Partial<Prefs>) => void; tab?: Tab };
+/** `still`: whether this window draws no motion, as App computed it (the environment's flag, the workspace's `/reduce-motion`, the
+ * system's setting); absent, the row says it was not read. */
+type Props = { bridge: Bridge | null; info: Info | null; conn: Conn; prefs: Prefs; update: (patch: Partial<Prefs>) => void; tab?: Tab; still?: boolean };
 type Tab = 'connectors' | 'routing' | 'workspace' | 'toml';
 const THEMES: { key: Prefs['theme']; label: string }[] = [{ key: 'system', label: 'Follow the system' }, { key: 'dark', label: 'Dark' }, { key: 'light', label: 'Light' }];
 /**
@@ -29,16 +31,35 @@ const CAPABILITIES: { id: string; connectHost?: string; kind: string; host: stri
 type ConnectPlanState = { host: string; action: string; command: string; plan: string; plan_blake3: string; phrase: string };
 
 const cap = (v: string) => <span className={`cap-check ${v === '✓' ? 'yes' : v === '~' ? 'part' : 'no'}`} aria-label={v === '✓' ? 'yes' : v === '~' ? 'partly' : 'no'}>{v}</span>;
-/** The `[routing]` and `[budget]` keys of §2.5 item 2: named, never valued, until a read serves this workspace's own (§9.3). */
-const ROUTING = ['assignment', 'enable_dynamic_scaling', 'cross_provider_builder_critic', 'max_cost_class ◆', 'single_call_harness', 'mission_budget_usd', 'emergency_endpoint'];
+/**
+ * The `[routing]` and `[budget]` keys of §2.5 item 2: named, never valued, until a read serves this workspace's own (§9.3). Settings
+ * shows and never changes (§11.3 item 2): each row says it is set at a terminal, and with what where a command exists. The budget cap
+ * is named without its dollar key (§11.7 OD-7: limits are tokens, never money).
+ */
+const ROUTING: { key: string; how: string }[] = [
+  { key: 'assignment', how: 'config.toml' },
+  { key: 'enable_dynamic_scaling', how: 'config.toml' },
+  { key: 'cross_provider_builder_critic', how: 'config.toml' },
+  { key: 'max_cost_class ◆', how: 'config.toml, then /ratify' },
+  { key: 'single_call_harness', how: 'config.toml' },
+  { key: 'emergency_endpoint', how: 'config.toml' },
+  { key: 'budget cap', how: 'delphi chat, /budget or /settings' },
+];
+
+/** A row's value until a config read serves it (specs/151 §11.3 item 2): set at a terminal, naming the command where one exists. */
+export function SetAt({ how }: { how: string }) {
+  return <span className="rel-time push">set at a terminal{how && <>: <span className="mono">{how}</span></>}</span>;
+}
 
 /**
  * Screen 5b (spec 111 §5.5, specs/151 §2.5): the four tabs, opening on Connectors & CLIs. It shows no configuration of its own: the
- * capability table is reference, and what no daemon read or method serves says `Not wired` or `Not live yet` (§9.3). It only narrows.
+ * capability table is reference, and what no daemon read or method serves says `Not wired` or `Not live yet` (§9.3). It shows and never
+ * changes (§11.3 item 2): a setting is set at a terminal.
  */
-export function Settings({ bridge, info, conn, prefs, update, tab: first = 'connectors' }: Props) {
+export function Settings({ bridge, info, conn, prefs, update, tab: first = 'connectors', still }: Props) {
   const [tab, setTab] = useState<Tab>(first);
   const [session, setSession] = useState<Record<string, unknown>>({});
+  const [usage, setUsage] = useState<unknown>(null);
   const [plan, setPlan] = useState<ConnectPlanState | null>(null);
   const [phrase, setPhrase] = useState('');
   const [connectBusy, setConnectBusy] = useState(false);
@@ -47,9 +68,11 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
     if (!bridge || !conn.connected) return;
     let gone = false;
     bridge.session().then((s) => { if (!gone) setSession(s); }).catch(() => {});
+    bridge.usage?.().then((u) => { if (!gone) setUsage(u); }).catch(() => {});
     return () => { gone = true; };
   }, [bridge, conn.connected]);
   const facts = daemonFacts(session);
+  const tokens = usageFacts(usage);
   const canControl = !!conn.grants?.includes('control');
 
   const openPlan = (host: string, action: 'connect' | 'update' | 'remove') => {
@@ -140,14 +163,17 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
         <>
           <section className="stack">
             <h2 className="caps">Consumption and remaining allowance</h2>
-            <NotWired what="Quota meters (spec 149: oauth and gh quota sources, the [bridge.limits] ledger, API spend) are not served to the app yet." />
+            {tokens.length > 0 ? <dl className="facts" aria-label="Token use this mission">{tokens.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>
+              : <div className="empty">{conn.connected ? 'No token use is recorded for this mission yet.' : 'Token use is shown when a daemon is connected.'}</div>}
+            <div className="rel-time">Token use of this mission, from the daemon's usage ledger. The budget cap is set at a terminal (<span className="mono">delphi chat</span>, <span className="mono">/budget</span>).</div>
+            <NotWired what="Quota meters (spec 149: oauth and gh quota sources, the [bridge.limits] ledger) are not served to the app yet." />
           </section>
           <section className="stack" aria-label="Routing and budget">
             <h2 className="caps">[routing] and [budget]</h2>
             <div className="card">
-              {ROUTING.map((k) => <div key={k} className="setting-row"><code>{k}</code><NotLive label="Change" /></div>)}
+              {ROUTING.map((r) => <div key={r.key} className="setting-row"><code>{r.key}</code><SetAt how={r.how} /></div>)}
             </div>
-            <div className="rel-time">No value is shown: this workspace's own settings are not served to the app yet. Settings only narrows; ◆ sections change through /ratify.</div>
+            <div className="rel-time">No value is shown: this workspace's own settings are not served to the app yet. The app shows settings and never changes them; ◆ sections change through /ratify.</div>
           </section>
           <section className="stack">
             <h2 className="caps">Connection</h2>
@@ -165,7 +191,7 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
             {facts.length === 0 ? <div className="empty">{conn.connected ? 'The daemon has not answered yet.' : 'Shown when a daemon is connected.'}</div> : (
               <dl className="facts">{facts.map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.value}</dd></div>)}</dl>
             )}
-            <div style={{ fontSize: 13, color: 'var(--text2)' }}>To change these, use the console: <span className="mono">/permissions</span>, <span className="mono">/budget</span>.</div>
+            <div style={{ fontSize: 13, color: 'var(--text2)' }}>To change these, use <span className="mono">delphi chat</span> in a terminal: <span className="mono">/permissions</span>, <span className="mono">/budget</span>.</div>
           </section>
         </>
       )}
@@ -191,10 +217,10 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
           </div>
           <h2 className="caps">This workspace</h2>
           <div className="card">
-            <div className="setting-row"><span><code>[theme] name</code></span><NotLive label="Change" /></div>
-            <div className="setting-row"><span>Reduce motion <span className="rel-time">(/reduce-motion in the console)</span></span><NotLive label="Change" /></div>
-            <div className="setting-row"><span><code>[privacy] default_mode</code></span><NotLive label="Change" /></div>
-            <div className="setting-row"><span>Daemon guardrails (narrowing only)</span><NotLive label="Narrow" /></div>
+            <div className="setting-row"><span><code>[theme] name</code></span><SetAt how="config.toml" /></div>
+            <div className="setting-row"><span>Reduce motion: {still === undefined ? <span className="rel-time">not read</span> : <><strong>{still ? 'on' : 'off'}</strong> <span className="rel-time">(in this window: <span className="mono">DELPHI_REDUCE_MOTION</span>, <span className="mono">/reduce-motion</span> or the system setting)</span></>}</span><SetAt how="delphi chat, /reduce-motion" /></div>
+            <div className="setting-row"><span><code>[privacy] default_mode</code></span><SetAt how="config.toml" /></div>
+            <div className="setting-row"><span>Daemon guardrails (narrowing only)</span><SetAt how="delphi chat, /permissions" /></div>
           </div>
         </section>
       )}

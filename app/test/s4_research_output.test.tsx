@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Crumbs } from '../src/components/Page.tsx';
-import { NotLive } from '../src/components/NotLive.tsx';
 import type { Topic } from '../src/ency.ts';
 import { EMPTY } from '../src/marks.ts';
 import type { Item } from '../src/output.ts';
@@ -47,6 +46,4 @@ test('specs/151 AC-8 (S4-fix): Work Output opens on the grid; a picture gets a l
   const change = tile(['src/x.rs']);
   assert.ok(change.includes('card out-tile compact') && !change.includes('out-thumb') && change.includes('tag kind amber'));
   assert.match(change, /title="[^"]+">4m ago</, 'relative, the absolute time on hover');
-  assert.match(renderToStaticMarkup(createElement(NotLive, { label: 'Approve Direction', tone: 'primary' })), /<button[^>]*disabled=""[^>]*>Approve Direction<\/button><span class="tag not-live">Not live yet/);
-  assert.ok(readFileSync(new URL('../src/screens/Output.tsx', import.meta.url), 'utf8').includes('<NotLive label="Approve Direction"'));
 });

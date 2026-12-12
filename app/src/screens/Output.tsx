@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Crumbs, Narrow, PageHead } from '../components/Page.tsx';
-import { NotLive } from '../components/NotLive.tsx';
 import { Agent, knownRole } from '../Badge.tsx';
 import { DocView } from '../DocView.tsx';
 import { KindIcon } from '../KindIcon.tsx';
@@ -59,10 +58,9 @@ export function Output({ bridge, info, state, light }: Props) {
 
   if (sel?.path) return <main className="main page"><div className="row">{crumbs(sel)}</div><DocView bridge={bridge} info={info} light={light} path={sel.path} /></main>;
   if (sel) {
-    const pictures = sel.files.some((f) => fileKind(f) === 'image');
     return (
       <main className="main page">
-        <div className="row">{crumbs(sel)}<span className="chip line">{GROUP_LABEL[sel.group]}</span><span className="chip">{sel.status}</span>{pictures && <span className="push"><NotLive label="Approve Direction" tone="primary" /></span>}</div>
+        <div className="row">{crumbs(sel)}<span className="chip line">{GROUP_LABEL[sel.group]}</span><span className="chip">{sel.status}</span></div>
         <h1 className="question" style={{ fontSize: 26 }}>{sel.title}</h1>
         <dl className="facts">
           {sel.role && <div><dt>By</dt><dd>{by(sel)}</dd></div>}

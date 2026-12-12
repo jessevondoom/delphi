@@ -101,9 +101,8 @@ test('specs/151 AC-6 (S3-fix): Missions lists missions first, the notebook opens
   assert.ok(html.includes('Open Notebook →') && html.includes('>Choose</button>'));
   const view = src('screens/Missions.tsx');
   for (const h of ['HUMAN INTENT &amp; WHY', 'GUARDRAILS &amp; NON-GOALS', 'WHERE WE LEFT OFF', 'WORKSTREAMS', 'OPERATOR SCRATCHPAD', 'Continue in Chat']) assert.ok(view.includes(h.replace(/&amp;/g, '&')), h);
-  // §9.3: no invented intent or guardrails, and the unwired Pin is drawn disabled, labelled.
+  // §9.3: no invented intent or guardrails. Pin Notebook is removed (151-A3 §11.1 item 1; rendered in s7_removals_settings.test.tsx).
   assert.ok(view.includes('Not recorded for this mission: no daemon read serves it yet.'));
-  assert.match(view, /disabled title="Not live yet">Pin Notebook · Not live yet</);
 });
 
 test('specs/151 §9.6 (S3-fix review P1): Open in Councils opens the escalated Council of its row, not the live default', () => {

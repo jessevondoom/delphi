@@ -114,7 +114,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // marks, tested below), the operator's own marks, or an act that hands back no text of another's.
   // `owed` and `privy` (138b P1): the owed list and the private reads, escaped as every read is.
   // `sourceClaims` (138b K1b): a source card's claims, untrusted text, escaped as every read is (and again by `claimsOf`).
-  const READS = ['info', 'state', 'snapshot', 'session', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org'] as const;
+  // `usage` (151-A3 OD-7): the mission's token use from `usage.get`, escaped as every read is (Settings draws only its counts).
+  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
