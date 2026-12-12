@@ -121,25 +121,73 @@
       "line": 212,
       "number": "11",
       "title": "Amendment (2026-11-15): the source is the installer's to name"
+    },
+    {
+      "level": 2,
+      "line": 235,
+      "number": "12",
+      "title": "Amendment (2026-12-12): every connected host in the update moment"
+    },
+    {
+      "level": 3,
+      "line": 243,
+      "number": "12.1",
+      "title": "U3a: the stale check covers every connected host (read-only)"
+    },
+    {
+      "level": 3,
+      "line": 253,
+      "number": "12.2",
+      "title": "U3b: `delphi connect codex --update`"
+    },
+    {
+      "level": 3,
+      "line": 263,
+      "number": "12.3",
+      "title": "U3c: `delphi update` refreshes the files Delphi owns in file hosts"
+    },
+    {
+      "level": 3,
+      "line": 279,
+      "number": "12.4",
+      "title": "U3d: one question at a terminal for the marketplace hosts"
+    },
+    {
+      "level": 3,
+      "line": 283,
+      "number": "12.5",
+      "title": "Slices and tests"
+    },
+    {
+      "level": 3,
+      "line": 287,
+      "number": "12.6",
+      "title": "Recorded proof (2026-12-12)"
+    },
+    {
+      "level": 3,
+      "line": 302,
+      "number": "12.7",
+      "title": "Red-team read and what changed (2026-12-12)"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/074-stable-launch-path-and-delphi-connect.md",
-    "sha256": "51146fc7c2c11da41fd56a5cf7a5e1103ddbebdea38b4e867f9022d4bb4a5846"
+    "sha256": "5f70757ed5d26e5af2655bbc544d7c48fdab8bc99088d0e13bd6a91d78f79a05"
   },
   "source_status_at_hash": {
     "line": {
       "kind": "quote",
       "span": {
-        "end": 818,
+        "end": 1041,
         "end_line": 6,
         "line": 6,
         "start": 179
       },
-      "text": "status: approved   # by the operator, 2026-11-04 (\"approve 074\"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, \"do all 4. make any needed spec adjustments.\"): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, \"plesse do make it configurable. on the install side too not the repo side. we want to support forks.\"): approves F1, unreviewed."
+      "text": "status: approved   # by the operator, 2026-11-04 (\"approve 074\"), after a Council (3 seats, 2 rounds, all APPROVE-WITH-AMENDMENTS, amendments folded in): approves L0, L1 and C1. C2 was gated on the recorded GitHub-source proof (requirement 7), recorded in §8 on 2026-11-04, and is built; C3 stays gated on its own proof and a Council re-review. Amended 2026-11-14 (§10, \"do all 4. make any needed spec adjustments.\"): approves S1, U1, U2 and R1, on a summary and without a Council. Amended 2026-11-15 (§11, \"plesse do make it configurable. on the install side too not the repo side. we want to support forks.\"): approves F1, unreviewed. Amended 2026-12-12 (§12, PR #1141, \"1141 is approved, run a red team to ensure no p0s, and merge 1141 after red team is satisfied\"): approves U3a, U3b, U3c and U3d, subject to a cross-family red-team read with no P0 open."
     },
-    "sha256": "51146fc7c2c11da41fd56a5cf7a5e1103ddbebdea38b4e867f9022d4bb4a5846",
+    "sha256": "5f70757ed5d26e5af2655bbc544d7c48fdab8bc99088d0e13bd6a91d78f79a05",
     "word": "approved"
   },
   "spec": {
