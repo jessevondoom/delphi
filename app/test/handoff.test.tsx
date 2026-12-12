@@ -14,8 +14,10 @@ const buttons = (html: string): string[] => [...html.matchAll(/<button[^>]*>([\s
 
 test('spec 138b AC-8 resume only on an opened handoff', () => {
   const rows = handoffRows({ handoffs: [{ handoff_id: ID, host: 'codex', at: '2026-12-07T10:00:00.000Z', size_bytes: 900 }] });
-  // The list offers "Open" and nothing that resumes: there is no default and no "latest".
-  assert.deepEqual(buttons(renderToStaticMarkup(createElement(HandoffList, { rows, onOpen: () => {} }))), ['Open']);
+  // The list's rows open a handoff beside it (specs/151 §11.5 row 14) and nothing there resumes: there is no default and no "latest".
+  const list = buttons(renderToStaticMarkup(createElement(HandoffList, { rows, onOpen: () => {} })));
+  assert.equal(list.length, 1);
+  assert.ok(list[0]!.includes(ID) && !/Resume/.test(list[0]!), list[0]);
   const h = handoffOf({ handoff: { handoff_id: ID, host: 'codex', taint: 'external_untrusted', target_agent: 'builder', runs_as: 'builder', falls_back: false, body: 'Objective: finish', payload_blake3: H } })!;
   const html = renderToStaticMarkup(createElement(HandoffBody, { h, cannot: '', armed: false, said: '', sent: false, busy: false, onResume: () => {} }));
   assert.deepEqual(buttons(html), ['Resume in this mission']);
