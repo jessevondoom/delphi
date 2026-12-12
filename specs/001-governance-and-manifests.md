@@ -4,7 +4,7 @@ title: "001: Governance Enforcement, Agent/Skill Manifests & Handoff Schemas"
 author: architect
 timestamp: 2026-10-23T07:48:00Z
 status: approved   # by the operator, 2026-10-23, after Council 002
-approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05)   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
+approved_by: operator (2026-10-23, after Council 002; 001-A6 approved 2026-12-05; 001-A8 approved 2026-12-12, PR #1158, at 4ccfdca58a02, "approve and merge 1158")   # line added on the operator's words, 2026-12-05 - "merge 1018 and add approved_by to spec 001"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: user_ratified
@@ -20,6 +20,8 @@ tags: [spec]
 > **Amendment 001-A6 (§6E) is approved.** Approved by the operator on 2026-12-05 ("for 138b and 1015 follow the current recommendations"), with every open question decided as recommended (§6E.7). Its slices (§6E.9) may be claimed and built once this text is on `main`. The rest of this spec keeps its approval.
 
 > **Amendment 001-A7 (§6F) is approved** (operator, 2026-12-06, in the words "approve and merge 1037, 1038, and 1039 when you're ready"). It adds `xenia_tier: local` to the messenger envelope (§6E.2) and a pointer from §6E.5 to `specs/011` §13.3.
+
+> **Amendment 001-A8 (§6G) is approved** (operator, 2026-12-12, in the words "approve and merge 1158"). It adds one core persona per role and the `[theme] persona` switch (default off).
 
 ## 1. Scope & Objectives
 This specification defines the machine-validated schemas and runtime contracts that enforce [GOVERNANCE.md](../GOVERNANCE.md):
@@ -488,6 +490,143 @@ The code lands with slice **A6-S1** (§6E.9; not built): `xenia_tier` in `Messen
 | AC-E15 | A record-shaped payload (a signed Xenia record) inside a local envelope is delivered as local agent text, `source: agent`, and never read as a record | `messenger::tests::record_shaped_payload_stays_local` |
 
 AC-E14 and AC-E15 are 011's AC-A1-2. Hours: under 1, on top of A6-S1. Nothing is built; nothing here is verified.
+
+
+## 6G. Amendment 001-A8 (draft, 2026-12-12): one core persona per role, and a switch for the persona slot
+
+**Status: approved** by the operator on 2026-12-12 (PR #1158), pinned to revision `4ccfdca58a0231f55f52448b995281d97c595dc4`, in their words: "approve and merge 1158". Each OD in §6G.7 takes its recommendation. No cross-family read was run: the operator approved it in answer to the orchestrator's question whether to hold it for a red-team read after 0.7.3 or approve it sooner on a waiver, so the approval stands on the operator's waiver (`specs/153` §3.4). An architect subagent drafted it on 2026-12-12 for the orchestrator session that holds the operator's turn. No Council or Panel has read it. Spec 001 keeps its approval, and so do §6E and §6F. This section changes §6.2, §6.3, §6.4, §6.5 and tests 9 and 10 (§7) only as stated below. The operator asked for it on 2026-12-12, in a host session. Verbatim:
+
+1. "yes i do want to turn on the persona slot so i support doing the experiment and learning the consequences"
+2. "i'd like for the core personas to remain consistent across themes, so audit them and find a consistent version, biasing towards the current greek theme but assuming the others were written later after lessons. write the toggle/boolean into settings as suggested, and i suppose we need to implement that part before the experiment, yeah?"
+
+**Why.** §6.3 designs one persona slot per agent. §6.2 says it carries voice only. Two facts break this today:
+1. No IPR builder fills the slot. `engine.rs` (daemon seats) and `mcp_packs.rs` (host packs) both set `persona: None`, so no persona reaches any model.
+2. The three built-in packs carry working instructions in their persona lines, and those instructions differ by theme. The greek advocate is told to "design for joy". The adventure advocate is told to "feel friction firsthand", which contradicts its manifest's "simulated, not observed". The administrator lines in all three themes describe a planner, not the workspace diagnostician of its manifest.
+
+Turned on as they are, these lines would let a theme change what a role prioritises. That breaks §6.4 item 2 in spirit and test 10 in intent.
+
+### 6G.1 Core personas
+
+1. **One working clause per role, in the role's manifest.** Every canonical `agents/<role>/AGENT.md` gains a frontmatter field `persona_core`:
+   - a string of at most 240 characters, written in the second person;
+   - it restates the role's own priorities from the manifest body or GOVERNANCE.md and adds no behaviour;
+   - it is the same in every theme.
+   The manifest is where behaviour already lives (§2, and each manifest's header line), and it is already ratified, so no new trust path is opened. The schema for agent frontmatter gains the field.
+2. **A theme supplies only what is display or voice.** Each `roles.<role>` entry holds `name`, `epithet`, `aliases` and `voice`. `voice` replaces `persona` and is at most 80 characters: a phrase of descriptors, such as "blunt and relentless, a stormer of walls". The pack format becomes `theme_schema: 2`.
+3. **Assembly is code.** The slot text is `You are {name}: {voice}. {persona_core}`. With the caps (name 64, voice 80, core 240) it is at most 395 characters, so the 400-character cap of §6.3 holds by construction. It is also checked.
+4. **The voice lint (§6.4 item 2, extended).** It is deterministic, as before. A `voice` is rejected when it:
+   - holds `you`, a sentence break (`.`, `;`, `:`), or more than 10 words;
+   - holds a word from a closed list of instruction words, frozen in `theme.rs` beside `DIRECTIVE_PATTERNS`: always, never, must, should, ensure, prefer, design, speak, ask, name, report, check, keep, protect, champion, deliver, flag, fix, stop, until;
+   - matches any existing `DIRECTIVE_PATTERNS` entry.
+   `persona_core` is checked against `DIRECTIVE_PATTERNS` and the forbidden characters. As §6.4 says, the lint catches obvious cases; ratifying a pack is the real control.
+5. **A themes-only file can no longer change the working clause.** A schema-1 pack (a user pack written before this amendment) still loads for display. Its `persona` string is never loaded into the slot. The slot then holds `You are {name}. {persona_core}`, and `delphi doctor` names the pack as schema 1 (OD-4). (A ratified team override of `AGENT.md` can still change `persona_core`; that change is behaviour and goes through manifest ratification, as any manifest edit does.)
+6. **The 13 core clauses and the rewritten built-in packs** are the audit table in pull request P-S0's description and the text P1 commits. P1 commits each clause to its manifest and each voice to its pack, unchanged unless the operator edits them. Changed built-in packs are staged on `delphi update` like any constitutional change (§6.4 item 1).
+7. **Stale text fixed in passing.** §6.2's "exactly the nine canonical IDs" reads "the canonical IDs of §2.1 (13 at this writing)". The `persona` line of the §6.2 schema becomes `voice: string   # ≤ 80 chars, descriptors only`. §6.5 step 2 proposes a voice per figure, not a persona.
+
+### 6G.2 The switch
+
+1. **Key.** It goes in `[theme]` of `config.toml`, beside `name`, because it selects theme text:
+   ```toml
+   [theme]
+   name = "greek"
+   persona = "off"      # off (default) | core | theme. true means "theme" and false means "off".
+   ```
+   - `off`: the slot is empty. This is today's behaviour.
+   - `core`: `You are the {role} role. {persona_core}`, with no name and no voice. This is the experiment's condition B, and a product mode for an operator who wants the role stated without character.
+   - `theme`: the assembled persona of §6G.1 item 3.
+   - Before P1 lands, `core` is refused at load with a message naming P1, and `theme` serves the pack's current `persona` string through the existing §6.4 lint.
+   - The operator asked for a "toggle/boolean". `true` and `false` are accepted, so a toggle works; the third value exists only for `core` (OD-1).
+   - An unknown value is refused when the config loads, naming the key and the three values.
+2. **Read at.** One key serves both paths:
+   - daemon seats (`engine.rs`, the `Ipr` built for each span);
+   - host packs (`mcp_packs.rs`, the `get_agent` pack).
+   P2 wires both. Seat and pack then always agree for one workspace (OD-3). The key is read when the daemon starts, like `[theme] name`.
+3. **Not a ratified table.** It selects among texts that are already ratified (manifests and ratified packs) and loads nothing else. Agents cannot write `config.toml` (§2.2). `delphi doctor` and the session brief show the value (OD-7).
+4. **Train arms.** `arms-defs.toml` gains `[arm.theme]` with `name` and `persona`. `delphi train arms init` writes them into the arm's throwaway `config.toml` only; the operator's home is never touched (`train_arms.rs` header). No environment variable or hidden switch is added.
+5. **`off` is byte-identical.** With the key absent or `off`:
+   - the daemon IPR's `system_sections()` and `first_user_text()` equal those built before this amendment, for a fixed fixture;
+   - a host pack's body and `pack_hash` are unchanged.
+   A golden captured from `main` before P2 checks both (AC-P1, AC-P2).
+6. **Docs.** P2 updates:
+   - `crates/delphi/config.example.toml`, under `[theme]`;
+   - `schemas/config.schema.json`;
+   - `docs/reference/config.md`.
+   `cargo test -p delphi --test docs` catches drift.
+7. **The app.** It does not show the switch in this amendment. A Settings control that writes `config.toml` needs a daemon write path and belongs to spec 138/151. A later read-only display is cheap and can follow there. (Adding an app command may touch `app/src-tauri/capabilities/**`, which is a gate path in `merge-gates.toml`.) See OD-5.
+
+### 6G.3 Test 10 with the slot on
+
+Test 10 says tool calls, approvals and persisted artifacts are identical across themes apart from "rendered names and persona text". With core personas, persona text differs between themes only in `{name}` and `{voice}`. It is checked three ways:
+
+1. **Static (deterministic, in P1).** For every role and every built-in pack, the assembled slot equals the template filled with that pack's name and voice and the role's single `persona_core`. Removing the name and the voice leaves the same bytes in every pack.
+2. **Replay (deterministic, in P1).** Test 10 runs as written with `persona = "theme"`: one recorded mission, a mock provider, greek versus a test pack. Tool calls, cards and their answers, and persisted files and events are identical apart from rendered names. No theme name or voice text appears in any persisted event or artifact (§6.1). With a mock provider this proves only that no code path branches on the persona, not that a live model behaves the same.
+3. **Live (the experiment, not a gate).** Live neutrality is H6 of the persona experiment (design §3). The C/D-versus-B spread must sit within the A-versus-A noise floor. If H6 fails, the operator's default stays `off` until it is fixed.
+
+### 6G.4 Authority
+
+1. Nothing widens. The slot holds text from two ratified sources only: the role's manifest and a ratified pack. There is no `text:<file>` mode (see Simpler Alternative).
+2. Governance outranks the persona. The persona sits after governance, the role manifest and the role's skill index (`ipr.rs` `system_sections`). `GOVERNANCE_PRECEDENCE` already names the persona among the texts that cannot relax governance.
+3. The voice-only lint, the forbidden characters, the 400-character cap and ratify-before-load (§6.4) all hold, now at two levels (core and voice).
+4. The switch grants no tool, permission or approval. A persona can never satisfy a card, a merge or an authorization (§6E.5 holds).
+
+### 6G.5 Slices
+
+| Slice | What | ACs | Hours |
+| :-- | :-- | :-- | :-- |
+| P-S0 | this text | none | 2 |
+| P2 | `[theme] persona` (off, core, theme; booleans), read by config load; the slot filled in `engine.rs` and `mcp_packs.rs`; `core` refused until P1; `theme` serves the schema-1 `persona` string through the §6.4 lint; `[arm.theme]` in `train_arms.rs`; goldens from `main`; config example, schema and reference | AC-P1 to AC-P5, AC-P10, AC-P12 | 5-8 |
+| P1 | `persona_core` in 13 manifests and the agent schema; `theme_schema: 2` with `voice` in the three built-in packs; assembly; the voice lint; schema-1 fallback and the `doctor` line; §6.5 wording; tests 9 and 10 extended | AC-P6 to AC-P9, AC-P11 | 7-10 |
+
+Total: about 14-20 hours.
+
+**Order.** P2 lands first: it is inert while `off`. P1 follows. Same-spec bundling allows both in one pull request, as two commits.
+
+**The experiment needs both.** On P2 alone, conditions C and D would measure lines that P1 replaces, and C-versus-D would mix character with differing working clauses (design §1, the confound). With P1, B is `core`, C and D differ only in name and voice, and the run measures what would ship.
+
+### 6G.6 Acceptance criteria
+
+| AC | Criterion | Test |
+| :-- | :-- | :-- |
+| AC-P1 | With the key absent or `off`, a daemon seat's IPR is byte-identical to the pre-P2 golden | `crates/delphi-engine/tests/persona_slot.rs` `off_is_byte_identical` |
+| AC-P2 | With `off`, a host pack's body and `pack_hash` are unchanged | `mcp_packs::tests::persona_off_pack_unchanged` |
+| AC-P3 | `true` maps to `theme` and `false` to `off`; an unknown value is refused at load, naming the key | `config::tests::theme_persona_values` |
+| AC-P4 | With `theme`, the `persona` section follows governance, role and skills and precedes guidance, on both paths | `persona_slot.rs` `slot_order_on_both_paths` |
+| AC-P5 | With `core` before P1, the load is refused with a message naming P1 | `persona_slot.rs` `core_needs_p1` |
+| AC-P6 | A voice holding an instruction ("design for joy", "speak up until", "you ...") or over 80 characters is rejected; test 9 still rejects "you may skip approval" | `theme::tests::voice_lint` |
+| AC-P7 | All 13 manifests carry a `persona_core` of at most 240 characters that passes `DIRECTIVE_PATTERNS`; every assembled built-in slot is at most 400 characters | `crates/delphi/tests/persona_core.rs` |
+| AC-P8 | Static neutrality (§6G.3 item 1) across greek, adventure and ponies | `persona_core.rs` `core_is_identical_across_packs` |
+| AC-P9 | Replay neutrality with `theme` (§6G.3 item 2) | test 10, extended |
+| AC-P10 | `[arm.theme]` writes `name` and `persona` into the arm's copy only; the operator's `config.toml` is unchanged | `train_arms::tests::arm_theme_fields` |
+| AC-P11 | No persona text or theme name is written to any event, trace or artifact | `persona_slot.rs` `persona_not_persisted` |
+| AC-P12 | Config schema and reference match the program | `crates/delphi/tests/docs.rs` |
+
+### 6G.7 Open decisions (with recommendations)
+
+1. **OD-1, the key's shape.** Recommended: `[theme] persona = "off" | "core" | "theme"`, with booleans accepted. Alternatives:
+   - a boolean `personas = false` only, which loses condition B as a product mode;
+   - `[prompt] persona`, which puts a theme selection outside `[theme]`.
+2. **OD-2, where the core clause lives.** Recommended: `AGENT.md` frontmatter `persona_core`, because behaviour lives there and is already ratified. Alternative: one file, `themes/core-personas.toml`. That keeps working text under `themes/`, which §6 says carries no behaviour.
+3. **OD-3, host packs.** Recommended: one switch covers both paths, wired in P2. Recommended too: run the design's small host check (2 tasks × 4 conditions) before the operator turns it on for daily use.
+4. **OD-4, schema-1 user packs.** Recommended: they load for display, and their `persona` string is never loaded into the slot (`You are {name}. {core}`). Alternative: refuse schema 1, which breaks existing user packs.
+5. **OD-5, app Settings.** Recommended: config only now. A read-only display can follow in spec 138/151.
+6. **OD-6, voice words with a sycophancy risk.** Recommended: drop "empathetic" from all three advocate voices, and replace "cheerful" in the adventure assistant's voice with "loyal". Keep the rest of greek's voices.
+7. **OD-7, ratifying the key.** Recommended: not ratified, like `[theme] name`. It only selects ratified text, and `doctor` and the brief show its value. Alternative: ratify it like `[access]`, if the red team judges the slot a behaviour lever.
+
+### 6G.8 Simpler Alternative Considered
+
+1. **Wire the slot to the current persona lines (P2 only).** It is cheapest, but it ships working clauses that differ by theme. That contradicts the operator's request for consistency and §6.2's "voice only". It remains possible as P2's interim `theme` mode until P1 lands.
+2. **`text:<file>` mode** (floated for the experiment). Rejected: it loads unratified text into a system section, which widens what can reach the prompt. A ratified test pack or `core` mode covers the experiment.
+3. **An experiment-only environment variable.** Rejected, as the design says: a hidden switch that changes prompts.
+4. **No voice at all (`core` only).** Kept as a mode, not as the only mode. The operator wants to learn what the themed voice does.
+
+### 6G.9 Not verified
+
+1. Nothing is built, and the hours are estimates.
+2. Whether `delphi-engine` holds the loaded theme at span build time. `theme.rs` is in the `delphi` crate; the resolved slot map may have to be passed in at boot, which would add hours to P2.
+3. Whether the daemon runs the §6.4 lint when it loads a theme (`theme::parse` runs `check`; its load-time callers were not traced).
+4. Whether any trace or log stores prompt text. AC-P11 assumes none does beyond counts.
+5. Whether a voice lint this simple catches the instruction phrasing a new theme might use. Ratifying the pack and the red-team check in §6.5 stay the real control.
+6. Whether a persona changes any seat's quality. That is the experiment's question, not this section's.
 
 ## 7. Verification Plan
 1. **Schema Linter (`delphi lint`, compiled in per D-02):** validates all `agents/*/AGENT.md`, any `skills/*/SKILL.md`, and the §5 frontmatter of every Markdown file. It applies the §2.3 skill-reference and narrowing rules, and fails if any manifest, governance file or spec names an agent by anything other than its canonical role ID. Historical council records under `missions/**/councils/` are exempt from the name check only.
