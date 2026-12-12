@@ -258,7 +258,7 @@
       "level": 2,
       "line": 655,
       "number": "17",
-      "title": "Amendment 138b-A6 (draft, 2026-12-11): P6 narrowed to the restart banner for tasks, and bound to what was drawn (erratum)"
+      "title": "Amendment 138b-A6 (operator, 2026-12-12): P6 narrowed to the restart banner for tasks, and bound to what was drawn (erratum)"
     },
     {
       "level": 3,
@@ -282,7 +282,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "3e0f762664c153cb4fe0451cff9cef89fa18f674de7bd39b73d42b59910ce8a7"
+    "sha256": "8b5cba9c0d1f7e29839d3496e0d6a9cc46e1c9f6d025a8a1788054f5c99323d3"
   },
   "source_status_at_hash": {
     "line": {
@@ -295,7 +295,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "3e0f762664c153cb4fe0451cff9cef89fa18f674de7bd39b73d42b59910ce8a7",
+    "sha256": "8b5cba9c0d1f7e29839d3496e0d6a9cc46e1c9f6d025a8a1788054f5c99323d3",
     "word": "approved"
   },
   "spec": {
@@ -310,10 +310,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 5883,
+      "end": 5897,
       "end_line": 32,
       "line": 32,
-      "start": 5410
+      "start": 5424
     },
     "text": "The operator's goal is unchanged from 138a (2026-11-21): the desktop app becomes Delphi's primary human interface. 138a gave it the minimum: answer any card, stop work, see work, drive, start a workspace. Spec 146 decided to delete the Ink console once nothing it does is lost, and listed what the app still lacks (146 §5.1): 18 gap rows, plus 8 rows it assigned to \"138b's listed items\" (146 §5.2). Its OD-8 put the 18 gaps into this spec as its first group (146 §5.4)."
   }

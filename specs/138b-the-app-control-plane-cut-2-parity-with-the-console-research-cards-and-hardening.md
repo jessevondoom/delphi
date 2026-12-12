@@ -23,7 +23,7 @@ tags: [spec, app, control-plane, parity, console-retirement, grants, cards, hard
 > **Leaves for spec 138c:** section 10 (notifications, the activity feed and undo, batch answers, the execute preview, the merge classifier), written after 138a §2.7's counts (OD-1, OD-2).
 > **Amendment 138b-A1, §12 (operator, 2026-12-06):** the five corrections spec 146 §12.7 lists: chat `/attest` is `delphi kb attest`, not the Xenia signing card; row 28's terminal fallback is chat `/validate`; a halt at the checkpoint leaves rows 34, 35 and 37 closed; `private` is needed for all six no-fallback rows; C1's `SETTINGS_FROM_APP` is `settings_narrow::allowed`, shared with chat. §12 governs where it differs from sections 1 to 11.
 > **Amendment 138b-A2, §13 (operator, 2026-12-06):** §2.3 C3 item 3's last sentence about row 27 now matches §12.2 item 1: `delphi chat` has no `/attest` yet, and `delphi kb attest` is its terminal command. Resolves OQ-A1-2. §13 governs where it differs from sections 1 to 12.
-> **Amendment 138b-A6, §17 (draft, 2026-12-11):** P6 is narrowed to the restart banner for tasks (no app timers, per 146-A4), and Resume and Leave paused are bound to what was drawn. A draft: sections 1-16 govern until it is approved.
+> **Amendment 138b-A6, §17 (operator, 2026-12-12; approved):** P6 is narrowed to the restart banner for tasks (no app timers, per 146-A4), and Resume and Leave paused are bound to what was drawn. §17 governs where it differs from sections 1 to 16.
 
 ---
 
@@ -652,13 +652,13 @@ No slice is added or changed, and no tracker file is written: this section build
 - **Criteria:** AC-8 and AC-9 read with the bindings above.
 - **Gate paths:** none.
 
-## 17. Amendment 138b-A6 (draft, 2026-12-11): P6 narrowed to the restart banner for tasks, and bound to what was drawn (erratum)
+## 17. Amendment 138b-A6 (operator, 2026-12-12): P6 narrowed to the restart banner for tasks, and bound to what was drawn (erratum)
 
-**Status: draft.** Drafted on 2026-12-11 by the orchestrator session that holds the operator's turn. It records two things:
+**Status: approved.** `approved_by: operator (2026-12-12)  # "138b-A6 is approved merge 1132"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). Drafted on 2026-12-11 by the orchestrator session that holds the operator's turn. It records two things:
 - the operator's decision while P6 (#1129) was in review: "drop timers entirely for now — we can revisit later but for now let's just not worry about them", carried into spec 146 by amendment 146-A4 (§15 there, approved and merged in #1130);
 - the bindings P6 was built with on the advice of the cross-family red-team reads (asks `t_0001` and `t_0002`, 2026-12-11).
 
-As in §12 to §16, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+As in §12 to §16, sections 1 to 11 are not edited: where they differ, this section's text governs.
 
 ### 17.1 The corrections
 
