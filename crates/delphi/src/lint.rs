@@ -111,6 +111,7 @@ pub fn run(tree: &Tree) -> Report {
     check_tracker_slices(tree, &mut r);
     check_changelog_fragments(tree, &mut r);
     check_parity_ledger(tree, &mut r);
+    check_slice_tables(tree, &mut r);
     r
 }
 
@@ -625,6 +626,181 @@ fn check_options_considered(tree: &Tree, r: &mut Report) {
         }
         if !strip_fences(&doc.body).lines().any(|l| l.starts_with('#') && l.to_lowercase().contains("options considered")) {
             r.push(OPTIONS_CONSIDERED_LEVEL, "spec-options", path.clone(), format!("a spec numbered above {OPTIONS_CONSIDERED_EXEMPT_THROUGH} needs an \"Options considered\" section: at least three designs, one conventional, one that removes a named constraint and one by a named method, each with how it would be tested (spec 124 section 7; the `divergent-options` skill)"));
+        }
+    }
+}
+
+// ── slice tables a merge quote can read (specs/153 §12.2 item 7) ─────────────
+
+/// What `slice-table` found wrong in an approved spec.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SliceTableKind {
+    /// A heading whose title, after its number, starts with `Slices` has no `Slice` table before the next heading of its level.
+    NoTable,
+    /// An id is the first cell of two rows of the spec's `Slice` tables (spec 094 §22.2 refusal 4).
+    Duplicate,
+}
+
+impl SliceTableKind {
+    fn word(self) -> &'static str {
+        match self {
+            SliceTableKind::NoTable => "no-table",
+            SliceTableKind::Duplicate => "duplicate",
+        }
+    }
+}
+
+/// The approved specs that failed `slice-table` when it was added, one entry per **violation**: the spec, the subject (the
+/// heading's text for `no-table`, the id in lower case for `duplicate`) and the kind. A listed violation warns; any other
+/// violation fails, even in a spec with a listed one, and a renamed heading is a new violation. The list only shrinks:
+/// `every_slice_table_baseline_entry_still_fails` fails when an entry passes, so fix the spec and delete its line together
+/// (specs/153 §12.2 item 7).
+const SLICE_TABLE_BASELINE: &[(&str, &str, &str)] = &[
+    ("specs/020-harness-tool-bridge.md", "10. Slices", "no-table"),
+    ("specs/040-validator-role-and-fact-ratification.md", "19.5 Slices", "no-table"),
+    ("specs/056-discovered-model-assignment.md", "m5", "duplicate"),
+    ("specs/056-discovered-model-assignment.md", "m7", "duplicate"),
+    ("specs/062-delphi-as-host-agent-mcp-server.md", "11. Slices (one per pull request; none starts before approval)", "no-table"),
+    ("specs/068-research-capture-and-summary-pages.md", "9. Slices (one per pull request)", "no-table"),
+    ("specs/071-host-plugin-marketplace-and-durable-mcp-enablement.md", "10. Slices (one per pull request; none starts before approval)", "no-table"),
+    ("specs/080-kb-read-count-report.md", "1. Slices", "no-table"),
+    ("specs/083-learning-signals-and-host-diagnostics.md", "s1", "duplicate"),
+    ("specs/083-learning-signals-and-host-diagnostics.md", "s2", "duplicate"),
+    ("specs/083-learning-signals-and-host-diagnostics.md", "s3", "duplicate"),
+    ("specs/083-learning-signals-and-host-diagnostics.md", "s4", "duplicate"),
+    ("specs/084-outcome-flip-question-resume-recap-learn-history.md", "s1", "duplicate"),
+    ("specs/084-outcome-flip-question-resume-recap-learn-history.md", "s2", "duplicate"),
+    ("specs/084-outcome-flip-question-resume-recap-learn-history.md", "s3", "duplicate"),
+    ("specs/084-outcome-flip-question-resume-recap-learn-history.md", "s4", "duplicate"),
+    ("specs/098-where-agents-run-host-first-locus-and-the-inside-exceptions.md", "13. Slices (one pull request each; none starts before approval)", "no-table"),
+    ("specs/123-the-council-and-panel-from-a-host-who-sat-what-it-cost-a-tail-and-the-loop.md", "13. Slices and pull requests", "no-table"),
+    ("specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md", "s0", "duplicate"),
+    ("specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md", "s1", "duplicate"),
+    ("specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md", "s2", "duplicate"),
+    ("specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md", "s3", "duplicate"),
+    ("specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md", "s4", "duplicate"),
+    ("specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md", "s5", "duplicate"),
+    ("specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md", "s6a", "duplicate"),
+];
+
+/// The slice tables of a spec as `delphi merge --by-slice` reads them (spec 094 §22.2): every table whose header's first cell is
+/// `Slice` (any case), a separator row right under it, and each row's first cell, backticks trimmed, as an id, in document order.
+/// The reading is the merge parser's own, kept here because `crates/delphi/src/merge/**` is a gate path this check does not touch;
+/// `slice_table_reading_matches_the_merge_parser` holds the two together on shared fixtures. Like the parser, it does not skip
+/// fenced blocks.
+pub(crate) struct SliceTables {
+    /// Slice ids in document order.
+    pub ids: Vec<String>,
+    /// Ids (lower case) that are the first cell of two rows.
+    pub dups: BTreeSet<String>,
+    /// The line index of each `Slice` header row.
+    pub headers: Vec<usize>,
+}
+
+pub(crate) fn slice_tables(text: &str) -> SliceTables {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = SliceTables { ids: Vec::new(), dups: BTreeSet::new(), headers: Vec::new() };
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    let row_cells = |l: &str| -> Vec<String> { l.trim_matches('|').split('|').map(|c| c.trim().to_string()).collect() };
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i].trim();
+        if line.starts_with('|') {
+            let header = row_cells(line).first().is_some_and(|c| c.eq_ignore_ascii_case("slice"));
+            // The separator test, exactly as the parser writes it: `|` and `---`, or `:--` or `--:` anywhere.
+            let sep = lines.get(i + 1).is_some_and(|l| {
+                let t = l.trim();
+                (t.starts_with('|') && t.contains("---")) || t.contains(":--") || t.contains("--:")
+            });
+            if header && sep {
+                out.headers.push(i);
+                i += 2;
+                while i < lines.len() && lines[i].trim().starts_with('|') {
+                    if let Some(first) = row_cells(lines[i].trim()).first() {
+                        let id = first.trim_matches('`').trim();
+                        if !id.is_empty() && !id.chars().all(|c| c == '-' || c == ':' || c == ' ') {
+                            let lower = id.to_ascii_lowercase();
+                            if !seen.insert(lower.clone()) {
+                                out.dups.insert(lower);
+                            }
+                            out.ids.push(id.to_string());
+                        }
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The headings outside fenced blocks, by the one spec parser (`delphi_core::specdoc::outline`, spec 088 section 2):
+/// `(line index, level, text after the hashes, whether its title after its number starts with `Slices`)`.
+fn slices_headings(text: &str) -> Vec<(usize, usize, String, bool)> {
+    let lines: Vec<&str> = text.lines().collect();
+    delphi_core::specdoc::outline(text)
+        .into_iter()
+        .map(|h| {
+            let i = h.line - 1;
+            let raw = lines.get(i).map(|l| l.trim_start_matches('#').trim().to_string()).unwrap_or_default();
+            let slices = h.title.strip_prefix("Slices").is_some_and(|after| !after.starts_with(|c: char| c.is_alphanumeric()));
+            (i, h.level as usize, raw, slices)
+        })
+        .collect()
+}
+
+/// The `slice-table` violations of a spec's text, or `None` for a spec that is not approved (drafts are not judged). Headings are
+/// read in the approved text only (a draft amendment binds nothing); duplicates over the whole file, since the merge parser
+/// reads every table in it.
+pub(crate) fn slice_table_violations(text: &str) -> Option<Vec<(String, SliceTableKind)>> {
+    let fm = frontmatter_of(text)?;
+    if !get_str(&fm, "status").is_some_and(|s| s.trim().eq_ignore_ascii_case("approved")) {
+        return None;
+    }
+    let mut out = Vec::new();
+    let approved = approved_text(text);
+    let tables = slice_tables(&approved);
+    let heads = slices_headings(&approved);
+    let total = approved.lines().count();
+    for (k, (start, level, title, slices)) in heads.iter().enumerate() {
+        if !slices {
+            continue;
+        }
+        let end = heads[k + 1..].iter().find(|(_, l, _, _)| l <= level).map(|(i, _, _, _)| *i).unwrap_or(total);
+        if !tables.headers.iter().any(|h| h > start && *h < end) {
+            out.push((title.clone(), SliceTableKind::NoTable));
+        }
+    }
+    for id in slice_tables(text).dups {
+        out.push((id, SliceTableKind::Duplicate));
+    }
+    Some(out)
+}
+
+/// Every approved spec names its slices in a table whose header's first cell is `Slice`, under each heading that says `Slices`,
+/// and no id is the first cell of two rows, so that a slice quote (`delphi merge --by-slice`, spec 094 §22.2) can read it. A
+/// violation in [`SLICE_TABLE_BASELINE`] warns; any other fails. Source repo only (a workspace's own `specs/` is the operator's).
+fn check_slice_tables(tree: &Tree, r: &mut Report) {
+    check_slice_tables_against(tree, r, SLICE_TABLE_BASELINE);
+}
+
+fn check_slice_tables_against(tree: &Tree, r: &mut Report, baseline: &[(&str, &str, &str)]) {
+    if tree.mode != Mode::Repo {
+        return;
+    }
+    for path in tree.files.keys().filter(|p| p.strip_prefix("specs/").is_some_and(|n| !n.contains('/') && n.ends_with(".md"))) {
+        let Some(found) = tree.read(path).as_deref().and_then(slice_table_violations) else { continue };
+        for (subject, kind) in found {
+            let listed = baseline.iter().any(|(p, s, k)| p == path && *s == subject && *k == kind.word());
+            let level = if listed { Level::Warn } else { Level::Fail };
+            let msg = match kind {
+                SliceTableKind::NoTable => format!("heading `{subject}` names slices but has no table whose header's first cell is `Slice` before the next heading of its level, so a slice quote cannot read them (`delphi merge --by-slice`, spec 094 §22.2; specs/153 §12.2 item 7)"),
+                SliceTableKind::Duplicate => format!("slice id `{subject}` is the first cell of two rows of this spec's `Slice` tables, so a slice quote naming it is refused (spec 094 §22.2 refusal 4; specs/153 §12.2 item 7)"),
+            };
+            let msg = if listed { format!("{msg} [baseline: fix it and delete its line from `SLICE_TABLE_BASELINE` in crates/delphi/src/lint.rs]") } else { msg };
+            r.push(level, "slice-table", path.clone(), msg);
         }
     }
 }
@@ -2330,5 +2506,117 @@ mod tests {
         check_parity_ledger(&Tree::from_repo(&root).unwrap(), &mut r);
         let fails: Vec<_> = r.findings.iter().filter(|f| f.level == Level::Fail).map(|f| f.message.clone()).collect();
         assert!(fails.is_empty(), "{fails:#?}");
+    }
+
+    // ── slice-table (specs/153 §12.2 item 7; AC-A2-9, AC-A2-10) ──────────────
+
+    fn slice_spec(status: &str, body: &str) -> String {
+        format!("---\nid: spec-999\ntitle: X\nstatus: {status}\n---\n# 999. X\n\n{body}")
+    }
+
+    const SLICE_TABLE: &str = "| Slice | What |\n| :-- | :-- |\n| S1 | one |\n| S2 | two |\n";
+
+    #[test]
+    fn a_slices_heading_needs_a_slice_table_and_a_draft_is_not_judged() {
+        let bare = slice_spec("approved", "## 8. Slices\n\nS1 then S2, in prose.\n\n## 9. Acceptance\n\n| Slice | What |\n| :-- | :-- |\n| S1 | late |\n");
+        assert_eq!(slice_table_violations(&bare), Some(vec![("8. Slices".to_string(), SliceTableKind::NoTable)]), "a table under the next heading does not count");
+        let good = slice_spec("approved", &format!("## 8. Slices\n\n### 8.1 Order\n\n{SLICE_TABLE}\n## 9. Acceptance\n"));
+        assert_eq!(slice_table_violations(&good), Some(vec![]), "a table in a subsection counts");
+        assert_eq!(slice_table_violations(&slice_spec("draft", "## 8. Slices\n\nprose\n")), None);
+        // Headings that say Slices after their number, in amendments too; other headings are not judged.
+        let amend = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n## 12. Amendment one (operator)\n\n**Status: approved** today.\n\n### 12.5 Slices (one per pull request)\n\nprose only\n\n### 12.6 Slicer notes\n\n## Slice tables elsewhere\n"));
+        assert_eq!(slice_table_violations(&amend), Some(vec![("12.5 Slices (one per pull request)".to_string(), SliceTableKind::NoTable)]));
+        // A draft amendment's headings bind nothing.
+        let draft_amend = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n## 13. Amendment two (draft)\n\n**Status: draft**\n\n### 13.5 Slices\n\nprose only\n"));
+        assert_eq!(slice_table_violations(&draft_amend), Some(vec![]));
+        // A heading inside a fenced block is not a heading.
+        let fenced = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n```\n## 9. Slices\n```\n"));
+        assert_eq!(slice_table_violations(&fenced), Some(vec![]));
+    }
+
+    #[test]
+    fn an_id_in_two_tables_fails() {
+        let dup = slice_spec("approved", &format!("## 8. Slices\n\n{SLICE_TABLE}\n## 12. Amendment one\n\n**Status: approved**\n\n### 12.5 Slices\n\n| Slice | What |\n| :-- | :-- |\n| `s2` | again |\n| S3 | three |\n"));
+        assert_eq!(slice_table_violations(&dup), Some(vec![("s2".to_string(), SliceTableKind::Duplicate)]));
+    }
+
+    #[test]
+    fn a_listed_violation_warns_and_an_unlisted_one_in_the_same_spec_fails() {
+        let text = slice_spec("approved", &format!("## 8. Slices\n\nprose\n\n## 9. Slices again\n\nprose\n\n## 10. Slices, more\n\n{SLICE_TABLE}{}", "| S1 | dup |\n"));
+        let (_t, tree) = tree_of(&[("specs/999-x.md", &text)]);
+        let baseline: &[(&str, &str, &str)] = &[("specs/999-x.md", "8. Slices", "no-table")];
+        let mut r = Report::default();
+        check_slice_tables_against(&tree, &mut r, baseline);
+        let got: Vec<(Level, String)> = r.findings.iter().map(|f| (f.level, f.message.clone())).collect();
+        assert_eq!(got.len(), 3, "{got:#?}");
+        assert!(got[0].0 == Level::Warn && got[0].1.contains("`8. Slices`") && got[0].1.contains("baseline"), "{got:#?}");
+        assert!(got[1].0 == Level::Fail && got[1].1.contains("`9. Slices again`"), "{got:#?}");
+        assert!(got[2].0 == Level::Fail && got[2].1.contains("`s1`"), "{got:#?}");
+        // A renamed heading is a new violation.
+        let renamed: &[(&str, &str, &str)] = &[("specs/999-x.md", "8. Slices (old name)", "no-table")];
+        let mut r = Report::default();
+        check_slice_tables_against(&tree, &mut r, renamed);
+        assert!(r.findings.iter().all(|f| f.level == Level::Fail), "{:#?}", r.findings);
+    }
+
+    /// The list only shrinks: an entry whose violation is gone fails here, so the fix and the deletion land together.
+    #[test]
+    fn every_slice_table_baseline_entry_still_fails() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut passing = Vec::new();
+        for (path, subject, kind) in SLICE_TABLE_BASELINE {
+            let text = fs::read_to_string(root.join(path)).unwrap_or_default();
+            let found = slice_table_violations(&text).unwrap_or_default();
+            if !found.iter().any(|(s, k)| s == subject && k.word() == *kind) {
+                passing.push(format!("{path} {subject} {kind}"));
+            }
+        }
+        assert!(passing.is_empty(), "these baseline entries pass now; delete them from SLICE_TABLE_BASELINE: {passing:#?}");
+        let mut uniq = BTreeSet::new();
+        assert!(SLICE_TABLE_BASELINE.iter().all(|e| uniq.insert(*e)), "a baseline entry is listed twice");
+        // The repository itself: nothing unlisted.
+        let mut r = Report::default();
+        check_slice_tables(&Tree::from_repo(&root).unwrap(), &mut r);
+        let fails: Vec<_> = r.findings.iter().filter(|f| f.level == Level::Fail).map(|f| format!("{} {}", f.location, f.message)).collect();
+        assert!(fails.is_empty(), "{fails:#?}");
+    }
+
+    /// AC-A2-10: on shared fixtures the lint reads the same ids as `delphi merge --by-slice`, and refuses the same ids.
+    #[test]
+    fn slice_table_reading_matches_the_merge_parser() {
+        let fixtures: &[(&str, &str)] = &[
+            ("well-formed", "## 8. Slices\n\n| Slice | What |\n| :-- | :-- |\n| S1 | a |\n| `S2a` | b |\n| A1-S3 | c |\n\n### more\n\n| slice | x |\n|---|---|\n| P4 | d |\n"),
+            ("malformed: no separator", "| Slice | What |\n| S1 | a |\n| S2 | b |\n"),
+            ("malformed: not first cell", "| What | Slice |\n| :-- | :-- |\n| a | S1 |\n"),
+            ("malformed: blank and dash cells", "| Slice | What |\n| --- | --- |\n|  | a |\n| -- | b |\n| S1 | c |\nS2 | not a row\n| S3 | after a break |\n"),
+            ("malformed: loose separator", "| Slice | What |\n:-- | --:\n| S1 | a |\n"),
+            ("fenced", "```\n| Slice | What |\n| :-- | :-- |\n| F1 | in a fence |\n```\n\n| Slice | What |\n| :-- | :-- |\n| F2 | out |\n"),
+            ("duplicate", "| Slice | What |\n| :-- | :-- |\n| D1 | a |\n| D2 | b |\n\n| Slice | Again |\n| :-- | :-- |\n| d1 | c |\n| D3 | d |\n"),
+            ("none", "## 8. Slices\n\nD1 then D2, in prose.\n"),
+        ];
+        for (name, body) in fixtures {
+            let text = slice_spec("approved", body);
+            let lint = slice_tables(&text);
+            let (parsed, dups) = crate::merge::slices::parse_spec_slices(&text);
+            let ids: Vec<String> = parsed.iter().map(|s| s.id.clone()).collect();
+            assert_eq!(lint.ids, ids, "{name}: ids");
+            assert_eq!(lint.dups, dups, "{name}: duplicates");
+            let lint_dups: BTreeSet<String> = slice_table_violations(&text).unwrap().into_iter().filter(|(_, k)| *k == SliceTableKind::Duplicate).map(|(s, _)| s).collect();
+            assert_eq!(lint_dups, dups, "{name}: duplicate violations");
+            // Refusals, through the quote parser itself: an id the lint calls a duplicate is refused, any other is read; a
+            // spec with no table is refused whole.
+            let files = vec!["specs/999-x.md".to_string()];
+            let quote = |id: &str| crate::merge::slices::parse_slice_quote(&format!("merge 999 {id} when ready"), &files, |_| Ok(text.clone()));
+            if lint.ids.is_empty() {
+                let e = quote("D1").unwrap_err();
+                assert!(e.contains("no slice tables"), "{name}: {e}");
+            }
+            for id in &lint.ids {
+                match quote(id) {
+                    Ok(q) => assert!(!lint.dups.contains(&id.to_ascii_lowercase()) && q.slices == vec![id.clone()], "{name}: {id} read as {:?}", q.slices),
+                    Err(e) => assert!(lint.dups.contains(&id.to_ascii_lowercase()) && e.contains("listed twice"), "{name}: {id}: {e}"),
+                }
+            }
+        }
     }
 }

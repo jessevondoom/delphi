@@ -1572,6 +1572,20 @@ impl Engine {
         self.available_families().iter().any(|f| f == family)
     }
 
+    /// Can Delphi tell, before any call, that a seat pinned to `family` would be served by another family (`specs/153` §12.2 item 4)?
+    /// Only when the family has usable models and the family table maps every one of them to a different, known family. A model the
+    /// table does not map, or a carrier alias, cannot be told apart beforehand: the seat runs and the receipt decides afterwards.
+    pub fn family_pin_unservable(&self, family: &str) -> bool {
+        let cfg = self.cfg.get();
+        let table = self.family_table();
+        let models: Vec<String> = cfg.pool_entries().into_iter().filter(|k| k.family == family && self.endpoint_usable(&k.endpoint_id)).map(|k| k.model_id).collect();
+        !models.is_empty()
+            && models.iter().all(|m| {
+                let f = crate::seat::resolve(&table, Some(m)).family;
+                f != crate::seat::UNKNOWN && f != family
+            })
+    }
+
     /// The families that actually sat in a Panel: the host's own (host-reported) plus the SERVED family of each of Delphi's seats that
     /// ended `ok`, from the receipts (`specs/091` SR-3). `unknown` never counts. A seat counts only if it gave a stance (SR-3, amended
     /// 2026-11-21): with `round1` (the released Round 1), a seat Delphi ran that abstained adds no family, and the host's family counts
