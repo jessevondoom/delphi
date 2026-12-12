@@ -1288,10 +1288,10 @@ mod tests {
         // `sources.claims`, the same kind of read (its grant row is #1063), and K3 `sources.blocked`, another (granted in #1042).
         // Spec 138b P2 adds a private read (a decision's body), two answers, two controls (the Councils) and the `review` grant's one.
         // Spec 138b P4a adds a private read (the export) and a control (the pin); P3 two lists (`read`), two private reads (a handoff's
-        // body, the context) and three controls, each seated. P7 adds `org.view`, a paired-only read of `read` (`ORG_READS`). P6 adds
-        // `timer.list` (`read`, `TIMER_READS`), a private read (a timer's prompt) and four controls, two of them seated.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 15, 3, 1, 65));
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len(), Method::TIMERS.len()), (37, 5, 7, 1, 1));
+        // body, the context) and three controls, each seated. P7 adds `org.view`, a paired-only read of `read` (`ORG_READS`). P6 adds two
+        // controls: resuming after a restart (seated) and leaving it paused.
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 13, 3, 1, 61));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (35, 5, 6, 1));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is
@@ -1459,8 +1459,6 @@ mod tests {
                 Method::DecisionGet => bridge.decision_read("raised:rd_001", Some("m-1")),
                 Method::HandoffGet => bridge.work_read("handoff", &json!({"id": "ho_host_abcdef0123456789"})),
                 Method::SessionContext => bridge.work_read("context", &json!({"full": true})),
-                // P6: a timer's prompt, by its id.
-                Method::TimerGet => bridge.work_read("timer", &json!({"id": "tm_0001"})),
                 // `app.export` (138b P4a) is read by its own call, with its scope; the refusal is the same.
                 Method::Export => bridge.export_read("mission", Some("m-1"), None),
                 _ => bridge.private_read(m, Some("m-1")),

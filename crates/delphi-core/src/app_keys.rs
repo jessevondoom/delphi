@@ -126,8 +126,6 @@ pub const GRANTS: [Grant; 8] = [
             "app.connect_plan",
             // `specs/138b` §2.2 P7: the organization (026 §7.1), read-only: bundles, goals, perspectives and open items.
             "org.view",
-            // `specs/138b` §2.2 P6 item 2: the timers, each with its id, role and time and no prompt (the prompt is `app.timer_get`'s).
-            "timer.list",
         ],
     },
     Grant { name: "request", methods: &REQUEST_METHODS },
@@ -146,9 +144,8 @@ pub const GRANTS: [Grant; 8] = [
 /// P2 adds `app.decision_get`: a raised or digest decision's body, which an agent wrote and which can quote the operator. P4a adds
 /// `app.export`: the daemon-built export of a session or a mission, which holds the operator's prompts and the replies (§2.2 P4a item 1).
 /// P3 adds `app.handoff_get` (a host handoff's body, which a host wrote and which can quote the operator) and `app.session_context` (what
-/// the next task would be told of the conversation: the operator's prompts and the replies). P6 adds `app.timer_get`: a timer's prompt,
-/// which the operator typed (§2.2 P6 item 2).
-pub const PRIVATE_METHODS: [&str; 7] = ["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context", "app.timer_get"];
+/// the next task would be told of the conversation: the operator's prompts and the replies).
+pub const PRIVATE_METHODS: [&str; 6] = ["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"];
 
 /// The `review` grant's methods (`specs/138b` §3, OD-3). P2 adds `app.digest_review`: the digest picks whose answer starts a capture (an
 /// acquisition), moves memory (a consolidation proposal, a provisional note) or changes validation (the accept-all card's reject). It needs
@@ -180,9 +177,8 @@ pub const ANSWER_METHODS: [&str; 3] = ["app.approval_resolve", "app.decision_res
 /// `specs/138b` §2.2 P2 adds starting a Council and following its verdict, both needing the seat ([`crate::seat::SEAT_ONLY`]); P4a adds a
 /// pin to the mission notebook, which needs no seat (a record of the operator's selection, as the console's `/pin` is); P3 adds resuming a
 /// host handoff, starting a new session and reopening an earlier mission, each needing the seat. P6 adds, after a daemon restart,
-/// resuming the work it left (and the timers it held), which needs the seat, and leaving it paused, which does not; and setting a timer
-/// (the seat) and cancelling one (no seat).
-pub const CONTROL_METHODS: [&str; 15] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.timer_set", "app.timer_cancel"];
+/// resuming the tasks it left, which needs the seat, and leaving them paused, which does not.
+pub const CONTROL_METHODS: [&str; 13] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause"];
 
 /// Is `method` one of the `answer`, `control` or `review` grants' methods, answered by [`crate::server::Extension::app_act`]?
 pub fn is_act_method(method: &str) -> bool {
@@ -214,11 +210,6 @@ pub const OWED_READS: [&str; 5] = ["app.owed_list", "app.handoff_list", "app.mis
 /// the added bundles, their goals and perspectives and the open items. A read that writes nothing and starts no model call; the engine
 /// answers it for the console and the app, and refuses the narrator, a relay and a host. Changes stay with `delphi bundle`.
 pub const ORG_READS: [&str; 1] = ["org.view"];
-
-/// `specs/138b` §2.2 P6 item 2 (row 9): the `read` grant's list of timers, `timer.list`, each timer's id, role and time **with its prompt
-/// stripped** for every caller but the console; the prompt, the operator's typed text, is `app.timer_get`'s, under `private`. A read that
-/// writes nothing; not a narrator method.
-pub const TIMER_READS: [&str; 1] = ["timer.list"];
 
 pub const ENCYCLOPEDIA_READS: [&str; 11] = ["pages.list", "pages.get", "pages.versions", "pages.links", "topics.list", "topics.get", "library.source", "library.claim", "memory.roles", "memory.role", "changes.since"];
 
@@ -409,11 +400,11 @@ mod tests {
     #[test]
     fn the_read_grant_is_the_narrator_list_and_request_is_its_four_methods() {
         let mut read: Vec<&str> = GRANTS[0].methods.to_vec();
-        let mut narrator: Vec<&str> = crate::server::NARRATOR_METHODS.iter().chain(ENCYCLOPEDIA_READS.iter()).chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(ORG_READS.iter()).chain(TIMER_READS.iter()).copied().collect();
+        let mut narrator: Vec<&str> = crate::server::NARRATOR_METHODS.iter().chain(ENCYCLOPEDIA_READS.iter()).chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(ORG_READS.iter()).copied().collect();
         read.sort();
         narrator.sort();
-        assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(ORG_READS.iter()).chain(TIMER_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
-        assert_eq!(read.len(), 33);
+        assert!(ENCYCLOPEDIA_READS.iter().chain(SOURCE_READS.iter()).chain(OWED_READS.iter()).chain(ORG_READS.iter()).chain(PRIVATE_METHODS.iter()).all(|m| !crate::server::NARRATOR_METHODS.contains(m)), "the encyclopedia's, the source and the owed reads and the private records are not narrator methods");
+        assert_eq!(read.len(), 32);
         assert_eq!((GRANTS[0].name, read), ("read", narrator));
         assert_eq!((GRANTS[1].name, GRANTS[1].methods), ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"][..]));
         // No acting method is a read, and none answers a card, changes a setting, a grant or a key (§5 item 3, §8).
@@ -437,7 +428,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 68, "33 reads, 4 requests, 1 update, 4 jobs, 3 answers, 15 controls, 7 private reads and 1 review; another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 64, "32 reads, 4 requests, 1 update, 4 jobs, 3 answers, 13 controls, 6 private reads and 1 review; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 8, "a ninth grant needs an approved spec (specs/120 §5 item 1); the eighth is 138b's `review`");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
@@ -497,11 +488,8 @@ mod tests {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
             CONTROL_METHODS,
-            [
-                "app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume",
-                "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause", "app.timer_set", "app.timer_cancel",
-            ],
-            "138b P2 adds the Councils, P4a the pin, P3 the handoff, the session and the mission, P6 recovery and timers"
+            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause"],
+            "138b P2 adds the Councils, P4a the pin, P3 the handoff, the session and the mission, P6 resuming or pausing after a restart"
         );
         for m in CONTROL_METHODS {
             assert!(is_act_method(m), "{m}");
@@ -520,7 +508,7 @@ mod tests {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let under = |m: &str| GRANTS.iter().filter(|g| g.methods.contains(&m)).map(|g| g.name).collect::<Vec<_>>();
         assert_eq!(under("app.owed_list"), ["read"]);
-        assert_eq!(PRIVATE_METHODS, ["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context", "app.timer_get"]);
+        assert_eq!(PRIVATE_METHODS, ["history.view", "app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"]);
         for m in PRIVATE_METHODS {
             assert_eq!(under(m), ["private"], "{m}");
             assert_eq!(check_call(&GRANTS, &held(&["read", "request", "update", "jobs", "answer", "control", "review"]), m), Err(CallRefused::Lacks("private")), "{m}");
@@ -546,13 +534,16 @@ mod tests {
             let others: Vec<&str> = ["read", "request", "update", "jobs", "answer", "control", "private", "review"].into_iter().filter(|o| *o != g).collect();
             assert_eq!(check_call(&GRANTS, &held(&others), m), Err(CallRefused::Lacks(g)), "{m}");
         }
-        // P6 (§3): the timers' list under `read` (prompts stripped); resuming after a restart, leaving it paused, setting and cancelling
-        // a timer under `control`; a timer's prompt under `private` (checked in the loop above).
-        for (m, g) in [("timer.list", "read"), ("app.recovery_resume", "control"), ("app.recovery_pause", "control"), ("app.timer_set", "control"), ("app.timer_cancel", "control")] {
-            assert_eq!(under(m), [g], "spec 138b AC-1: {m}");
-            assert_eq!(is_act_method(m), g == "control", "{m}");
-            let others: Vec<&str> = ["read", "request", "update", "jobs", "answer", "control", "private", "review"].into_iter().filter(|o| *o != g).collect();
-            assert_eq!(check_call(&GRANTS, &held(&others), m), Err(CallRefused::Lacks(g)), "{m}");
+        // P6 (§3): resuming after a restart and leaving it paused are `control`'s. No timer method is the app's (the operator's decision
+        // of 2026-12-11).
+        for m in ["app.recovery_resume", "app.recovery_pause"] {
+            assert_eq!(under(m), ["control"], "spec 138b AC-1: {m}");
+            assert!(is_act_method(m), "{m}");
+            let others: Vec<&str> = ["read", "request", "update", "jobs", "answer", "private", "review"].into_iter().collect();
+            assert_eq!(check_call(&GRANTS, &held(&others), m), Err(CallRefused::Lacks("control")), "{m}");
+        }
+        for m in ["timer.list", "timer.set", "timer.cancel", "app.timer_set", "app.timer_cancel", "app.timer_get"] {
+            assert!(under(m).is_empty(), "spec 138b P6: no app timers: {m}");
         }
         // `specs/138b` §3: `review` is given at terminal pairing where the carrier guards the key, and never by code or elsewhere.
         assert!(is_grant("review") && !PAIRING_GRANTS.contains(&"review") && TERMINAL_PAIRING_GRANTS.contains(&"review") && !CODE_GRANTS.contains(&"review"));
@@ -576,8 +567,8 @@ mod tests {
         }
         // What it inherits under `answer` and `control` (§3): raised decisions, the digest's record-only answers, and the Councils.
         // P4a adds the pin; P3 the handoff, the session and the mission under `control`, and the two lists under `read`.
-        // P6 adds recovery and timers under `control`, and the timers' list under `read`.
-        for m in ["app.decision_resolve", "app.digest_answer", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.handoff_list", "app.missions_list", "app.recovery_resume", "app.recovery_pause", "app.timer_set", "app.timer_cancel", "timer.list"] {
+        // P6 adds resuming or pausing after a restart under `control`.
+        for m in ["app.decision_resolve", "app.digest_answer", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.handoff_list", "app.missions_list", "app.recovery_resume", "app.recovery_pause"] {
             assert_eq!(check_call(&GRANTS, &keys[0].grants, m), Ok(()), "{m}");
         }
         // The export is `private`'s (`specs/138b` §2.2 P4a item 1): a key with `control` and no `private` is refused it.
@@ -733,7 +724,7 @@ mod code_tests {
         let held = |g: &[&str]| app_methods(&g.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(held(&["read"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan"], "`read`'s `app.*` methods are the app's lists (`specs/138b` P1, P3, `specs/152`)");
         assert_eq!(held(&["read", "answer"]), ["app.owed_list", "app.handoff_list", "app.missions_list", "app.connect_status", "app.connect_plan", "app.approval_resolve", "app.decision_resolve", "app.digest_answer"]);
-        assert_eq!(held(&["private"]), ["app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context", "app.timer_get"], "`history.view` is not an `app.*` method");
+        assert_eq!(held(&["private"]), ["app.notes_get", "app.decision_get", "app.export", "app.handoff_get", "app.session_context"], "`history.view` is not an `app.*` method");
         assert_eq!(held(&["review"]), ["app.digest_review"]);
         assert_eq!(held(&["control", "request"]), [&REQUEST_METHODS[..], &CONTROL_METHODS[..]].concat());
         assert!(held(&["no-such-grant"]).is_empty());

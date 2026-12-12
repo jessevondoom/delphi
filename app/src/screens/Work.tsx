@@ -13,7 +13,7 @@ import { appended, droppedWords, type Live, type LiveEntry } from '../live.ts';
 import { daemonLacks } from '../card.ts';
 import { isFetchRow, isSourceRow, opensHere, owedRows, owedWhere, type OwedRow } from '../owed.ts';
 import { ExportButtons, ReplyPin } from './Pin.tsx';
-import { RestartBanner, Timers } from './Restart.tsx';
+import { RestartBanner } from './Restart.tsx';
 import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
@@ -313,10 +313,10 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
           </article>
         ))}
       </div>
-      {/* Timers (spec 138b P6): listed (no prompt), a prompt shown on request, cancelled and set here. */}
+      {/* Timers (spec 138b P6): listed and cancelled here, set from the composer, once a daemon read lists them. */}
       <details className="timers-slot" data-slot="timers">
         <summary className="caps">Timers</summary>
-        <Timers bridge={bridge} conn={conn} events={events} mission={state.mission_id ?? ''} />
+        <div className="empty">Not live yet: no daemon read lists timers.</div>
       </details>
     </Wrap>
   );

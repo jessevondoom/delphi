@@ -115,7 +115,7 @@ export type NonceItem =
     }
   /** A reply or a document to pin (138b P4a): the bridge builds the item's id from the mission and the task or the pointer. */
   | { of: 'pin'; from: 'reply' | 'document'; mission: string; task_id?: string; pointer?: string; hash: string }
-  | { form: 'lesson' | 'settings' | 'export' | 'timer' };
+  | { form: 'lesson' | 'settings' | 'export' };
 export const nonceItem = (card: Card): NonceItem => ({ id: card.approval_id, hash: card.payload_blake3 });
 
 /**

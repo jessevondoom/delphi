@@ -31,8 +31,8 @@ pub const LIFETIME: Duration = Duration::from_secs(60 * 60);
 pub const MAX_LIVE: usize = 64;
 
 /// The forms a nonce may be bound to (spec 138b §2.5 H2 item 1): the typed lesson and the settings form; and (spec 138b P4a) the export
-/// buttons, an act with no item hash to bind; and (spec 138b P6) the timer form, which the operator types into.
-pub const FORMS: [&str; 4] = ["lesson", "settings", "export", "timer"];
+/// buttons, an act with no item hash to bind.
+pub const FORMS: [&str; 3] = ["lesson", "settings", "export"];
 
 /// What a nonce is bound to.
 #[derive(Clone, PartialEq, Eq)]
@@ -344,7 +344,7 @@ pub enum ListOf {
     /// `app.missions_list`, which carries the daemon's `session_blake3` and each row's `mission_blake3`.
     Missions,
     /// The restart banner (`recovery:<mission id>`, spec 138b P6), read again with `session.snapshot`, whose `recovery` carries the
-    /// daemon's `recovery_blake3` of the tasks and timers it lists; the snapshot must be of that mission.
+    /// daemon's `recovery_blake3` of the tasks it lists; the snapshot must be of that mission.
     Recovery,
 }
 
@@ -416,7 +416,7 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         };
         return if ok { Ok(None) } else { Err("the session or the mission changed since it was drawn") };
     }
-    // The restart banner (spec 138b P6): the snapshot is of that mission and carries that hash of the tasks and timers it lists.
+    // The restart banner (spec 138b P6): the snapshot is of that mission and carries that hash of the tasks it lists.
     if which == Some(ListOf::Recovery) {
         let ok = list["mission_id"].as_str() == id.strip_prefix("recovery:") && list["recovery"]["recovery_blake3"].as_str() == Some(hash);
         return if ok { Ok(None) } else { Err("the restart banner changed since it was drawn") };
@@ -1132,25 +1132,20 @@ mod tests {
         let (strip, take, build) = (act.find("nonce::strip(&mut arg)").unwrap(), act.find("nonces.take(presented.as_deref(), &bound,").unwrap(), act.find("work::act_params(&arg)").unwrap());
         assert!(strip < take && take < build, "{act}");
         // Spec 138b P6: only the acts of `work::UNBOUND` skip the take, and the act word that picks that is the one that builds the call.
-        assert!(act.contains("if let Some(bound) = work::bound(&arg)") && crate::work::UNBOUND == ["recovery_pause", "timer_cancel"], "{act}");
+        assert!(act.contains("if let Some(bound) = work::bound(&arg)") && crate::work::UNBOUND == ["recovery_pause"], "{act}");
     }
 
     /// Spec 138b P6 (AC-17, AC-24): Resume's nonce is issued only for the banner the daemon still lists with that hash, in that mission;
-    /// the timer form is a form of its own.
+    /// there is no timer form (no app timers, the operator's decision of 2026-12-11).
     #[test]
-    fn spec_138b_p6_the_restart_banner_is_bound_by_its_hash_and_the_timer_form_is_a_form() {
+    fn spec_138b_p6_the_restart_banner_is_bound_by_its_hash() {
         let t0 = Instant::now();
         let b = card("recovery:m-tides", H);
         assert_eq!(list_of(&b), Some(ListOf::Recovery));
-        let snap = |m: &str, h: &str| serde_json::json!({"mission_id": m, "recovery": {"recovery_blake3": h, "tasks": [], "held_timers": []}});
+        let snap = |m: &str, h: &str| serde_json::json!({"mission_id": m, "recovery": {"recovery_blake3": h, "tasks": []}});
         assert_eq!(deadline_in(&snap("m-tides", H), &b, Some(ListOf::Recovery), t0), Ok(None));
         assert!(deadline_in(&snap("m-tides", H2), &b, Some(ListOf::Recovery), t0).is_err(), "the banner changed");
         assert!(deadline_in(&snap("m-other", H), &b, Some(ListOf::Recovery), t0).is_err(), "another mission's banner");
-        assert!(Bound::of(&serde_json::json!({"form": "timer"})) == Some(Bound::Form("timer")));
-        let n = Nonces::new();
-        let f = n.issue(Bound::Form("timer"), None, t0).unwrap();
-        assert_eq!(n.take(Some(&f), &Bound::Form("timer"), t0 + GUARD / 2), Err(Refused::TooSoon));
-        let f = n.issue(Bound::Form("timer"), None, t0).unwrap();
-        assert!(n.take(Some(&f), &Bound::Form("export"), t0 + GUARD).is_err(), "another form's");
+        assert!(Bound::of(&serde_json::json!({"form": "timer"})).is_none(), "no timer form");
     }
 }

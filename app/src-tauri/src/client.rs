@@ -124,15 +124,10 @@ pub enum Method {
     ConnectStatus,
     ConnectPlan,
     ConnectRun,
-    /// `specs/138b` §2.2 P6: the timers (`read`, each prompt stripped by the daemon); a timer's prompt (`private`); after a daemon restart,
-    /// resuming what the banner drew (`control`, with the seat) and leaving it paused (`control`, no seat); setting a timer (`control`, with
-    /// the seat) and cancelling one (`control`, no seat). The acts are sent only by the restart banner and the timers panel.
-    TimerList,
-    TimerGet,
+    /// `specs/138b` §2.2 P6: after a daemon restart, resuming the tasks the banner drew (`control`, with the seat) and leaving them
+    /// paused (`control`, no seat). Sent only by the restart banner.
     RecoveryResume,
     RecoveryPause,
-    TimerSet,
-    TimerCancel,
 }
 
 impl Method {
@@ -143,7 +138,7 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 15] = [
+    pub const CONTROLS: [Method; 13] = [
         Method::TaskCancel,
         Method::DaemonStop,
         Method::TaskSubmit,
@@ -157,8 +152,6 @@ impl Method {
         Method::ConnectRun,
         Method::RecoveryResume,
         Method::RecoveryPause,
-        Method::TimerSet,
-        Method::TimerCancel,
     ];
     /// The `answer` grant's methods (spec 138a §2.2, spec 138b P2; `delphi_core::app_keys::ANSWER_METHODS`).
     pub const ANSWERS: [Method; 3] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer];
@@ -166,7 +159,7 @@ impl Method {
     pub const REVIEWS: [Method; 1] = [Method::DigestReview];
     /// The methods the daemon refuses without the driver seat (`delphi_core::seat::SEAT_ONLY`'s `app.*` rows): sent on the seat's
     /// connection only ([`crate::bridge::Bridge::request`]).
-    pub const SEATED: [Method; 9] = [Method::TaskSubmit, Method::CouncilStart, Method::CouncilFollow, Method::DigestReview, Method::HandoffResume, Method::SessionNew, Method::MissionOpen, Method::RecoveryResume, Method::TimerSet];
+    pub const SEATED: [Method; 8] = [Method::TaskSubmit, Method::CouncilStart, Method::CouncilFollow, Method::DigestReview, Method::HandoffResume, Method::SessionNew, Method::MissionOpen, Method::RecoveryResume];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -189,12 +182,10 @@ impl Method {
     /// P3 adds the host handoffs waiting and the missions, lists with no body; `specs/152` adds host connect status and `--dry-run` plans.
     pub const OWED: [Method; 5] = [Method::OwedList, Method::HandoffList, Method::MissionsList, Method::ConnectStatus, Method::ConnectPlan];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
-    pub const PRIVATE: [Method; 7] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext, Method::TimerGet];
+    pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
-    /// `specs/138b` §2.2 P6 item 2: the timers' list (`delphi_core::app_keys::TIMER_READS`), paired-only; the daemon strips each prompt.
-    pub const TIMERS: [Method; 1] = [Method::TimerList];
-    pub const ALL: [Method; 65] = [
+    pub const ALL: [Method; 61] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -254,17 +245,13 @@ impl Method {
         Method::ConnectStatus,
         Method::ConnectPlan,
         Method::ConnectRun,
-        Method::TimerList,
-        Method::TimerGet,
         Method::RecoveryResume,
         Method::RecoveryPause,
-        Method::TimerSet,
-        Method::TimerCancel,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
     pub fn paired_only(self) -> bool {
-        Method::PAIRED_ONLY.contains(&self) || Method::SOURCE_READS.contains(&self) || Method::OWED.contains(&self) || Method::PRIVATE.contains(&self) || Method::ORG.contains(&self) || Method::TIMERS.contains(&self)
+        Method::PAIRED_ONLY.contains(&self) || Method::SOURCE_READS.contains(&self) || Method::OWED.contains(&self) || Method::PRIVATE.contains(&self) || Method::ORG.contains(&self)
     }
 
     /// Whether this is one of the four requests, the update or a job: a method that asks the daemon to start something (the preflight
@@ -352,12 +339,8 @@ impl Method {
             Method::ConnectStatus => "app.connect_status",
             Method::ConnectPlan => "app.connect_plan",
             Method::ConnectRun => "app.connect_run",
-            Method::TimerList => "timer.list",
-            Method::TimerGet => "app.timer_get",
             Method::RecoveryResume => "app.recovery_resume",
             Method::RecoveryPause => "app.recovery_pause",
-            Method::TimerSet => "app.timer_set",
-            Method::TimerCancel => "app.timer_cancel",
         }
     }
 }

@@ -3325,8 +3325,8 @@ impl EngineService {
         Ok(())
     }
 
-    /// Tasks of a recovery plan not yet resumed, as JSON for the console; and (`specs/138b` §2.2 P6) for the app's restart banner, the
-    /// timers a restart holds (no prompt), whether the operator left the work paused, and the daemon's hash of the two lists.
+    /// Tasks of a recovery plan not yet resumed, as JSON for the console; and (`specs/138b` §2.2 P6) for the app's restart banner,
+    /// whether the operator left the work paused and the daemon's hash of the tasks listed.
     fn recovery_json(&self, mission: &str) -> Value {
         let mut out = {
             let g = self.recovery.lock().unwrap();
@@ -3490,19 +3490,6 @@ impl EngineService {
     pub async fn timer_tick(&self) {
         let now = (self.engine.clock_unix)();
         for t in self.engine.timers.due(now) {
-            // `specs/138b` §2.2 P6 item 3: a timer the app set runs only while the seat it was set under stands. After a restart it is
-            // held for the banner and never fires on its own; once another holder claimed the seat it is not run, and that is recorded.
-            match self.timer_seat(&t) {
-                None | Some(timers::SeatNow::Holds) => {}
-                Some(timers::SeatNow::Held) => continue,
-                Some(timers::SeatNow::Lost) => {
-                    if let Ok(m) = self.mission(Some(&t.mission_id)).await {
-                        let _ = m.append(EventEnvelope::new(&m.id, "timer.failed", json!({"timer_id": t.id, "reason": app_restart::SEAT_LOST}))).await;
-                    }
-                    let _ = self.engine.timers.abandon(&t.id, "the driver seat changed hands");
-                    continue;
-                }
-            }
             let Ok(m) = self.mission(Some(&t.mission_id)).await else { continue };
             if !self.engine.can_work(&t.target) {
                 let _ = m.append(EventEnvelope::new(&m.id, "timer.failed", json!({"timer_id": t.id, "reason": format!("`{}` is no longer an available role", t.target)}))).await;
@@ -4010,11 +3997,14 @@ impl EngineService {
         out
     }
 
-    /// `timer.list`: every timer, whole for the console; for any other caller (the app, under `read`) each prompt is stripped
-    /// (`specs/138b` §2.2 P6 item 2): the prompt is `app.timer_get`'s, under `private`.
-    fn timers_json(&self, scope: Scope) -> Value {
+    fn timers_json(&self) -> Value {
         let now = (self.engine.clock_unix)();
-        json!({"now": delphi_core::time::format_unix_millis(now, 0).replace(".000Z", "Z"), "timers": self.timers_for(scope)})
+        let one = |t: &timers::Timer| {
+            let mut v = t.to_json();
+            v["relative"] = json!(timers::relative(t.due_unix, now));
+            v
+        };
+        json!({"now": delphi_core::time::format_unix_millis(now, 0).replace(".000Z", "Z"), "timers": self.engine.timers.list().iter().map(one).collect::<Vec<_>>()})
     }
 
     /// `timer.set`: the operator sets a wake for a role. Console only.
@@ -4032,7 +4022,7 @@ impl EngineService {
             Some(s) => Some(delphi_core::time::parse_rfc3339(s).ok_or_else(|| err(code::INVALID_PARAMS, "`at` must be an RFC 3339 time"))?),
             None => None,
         };
-        let req = timers::NewTimer { mission_id: m.id.clone(), target, note: p["note"].as_str().unwrap_or("").into(), creator: timers::OPERATOR.into(), ceiling: Tier::L5.as_str().into(), in_secs: p["in_secs"].as_i64(), at_unix, every_secs: p["every_secs"].as_i64(), seat: None, by: None };
+        let req = timers::NewTimer { mission_id: m.id.clone(), target, note: p["note"].as_str().unwrap_or("").into(), creator: timers::OPERATOR.into(), ceiling: Tier::L5.as_str().into(), in_secs: p["in_secs"].as_i64(), at_unix, every_secs: p["every_secs"].as_i64() };
         let t = self.engine.timers.set(req, (self.engine.clock_unix)()).map_err(|e| err(code::INVALID_PARAMS, e.0))?;
         let _ = m.append(EventEnvelope::new(&m.id, "timer.set", t.to_json())).await;
         Ok(t.to_json())
@@ -5712,9 +5702,6 @@ impl EngineService {
             self.handoff_get_for_app(p).await
         } else if method == "app.missions_list" {
             self.missions_list_for_app().await
-        } else if method == "app.timer_get" {
-            // `specs/138b` §2.2 P6 item 2: one timer's prompt, `private`; [`app_restart`]'s.
-            self.app_timer_get(p, ctx.scope).await
         } else {
             self.session_context_for_app(p).await
         }
@@ -6704,7 +6691,8 @@ impl EngineService {
         });
     }
 
-    /// `session.snapshot`. The timers are whole for the console and stripped of their prompts for anyone else (`specs/138b` §2.2 P6).
+    /// `session.snapshot`. The pending timers are whole for the console; for any other caller (the app and the narrator, under `read`)
+    /// each timer's prompt (`note`), the operator's typed text, is left out (`specs/138b` §2.2 P6: a prompt is not a `read`).
     async fn snapshot(&self, p: Value, scope: Scope) -> RpcOutcome {
         let m = self.mission(p["mission_id"].as_str()).await?;
         let running: Vec<Value> = self.running.lock().unwrap().iter().map(|(id, r)| json!({"task_id": id, "target": r.target, "prompt": r.prompt, "seconds": r.started.elapsed().as_secs()})).collect();
@@ -6718,7 +6706,7 @@ impl EngineService {
             "pending_proposals": crate::ratify::list(&self.engine.ws.home, &self.engine.ws.dir).len(),
             "notices": self.notices_json(),
             "running_tasks": running,
-            "timers": self.timers_for(scope).into_iter().filter(|t| t["state"] == "pending").collect::<Vec<_>>(),
+            "timers": self.timers_json()["timers"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["state"] == "pending").map(|t| app_restart::timer_for(t, scope)).collect::<Vec<_>>(),
             "enabled_agents": self.engine.settings.enabled_agents,
             "interactive_agents": self.engine.active_interactive(),
             "forbidden_agents": self.engine.settings.forbidden_agents,
@@ -7032,7 +7020,7 @@ impl Extension for ServiceExt {
                 "settings.accept" => svc.settings_accept(params, ctx).await,
                 "settings.dismiss" => svc.settings_dismiss(params, ctx).await,
                 "task.cancel" => svc.task_cancel(params, ctx).await,
-                "timer.list" => Ok(svc.timers_json(ctx.scope)),
+                "timer.list" => Ok(svc.timers_json()),
                 "timer.set" => svc.timer_set(params, ctx).await,
                 "timer.cancel" => svc.timer_cancel(params, ctx).await,
                 "build.start" => svc.build_start(params, ctx).await,
@@ -7053,8 +7041,6 @@ impl Extension for ServiceExt {
                 "app.handoff_get" => svc.app_work_read("app.handoff_get", params, ctx).await,
                 "app.missions_list" => svc.app_work_read("app.missions_list", params, ctx).await,
                 "app.session_context" => svc.app_work_read("app.session_context", params, ctx).await,
-                // `specs/138b` §2.2 P6 item 2: a timer's prompt (`private`), the app scope's alone.
-                "app.timer_get" => svc.app_work_read("app.timer_get", params, ctx).await,
                 "history.notice" => svc.history_notice(params, ctx).await,
                 "pending.pass" => svc.pending_pass(params, ctx).await,
                 "pending.list" => svc.pending_list(params, ctx).await,

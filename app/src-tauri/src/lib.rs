@@ -186,7 +186,7 @@ fn work_act(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces
     }
     let mut arg = arg.unwrap_or(Value::Null);
     let presented = nonce::strip(&mut arg);
-    // Spec 138b P6: "Leave paused" and a timer's Cancel stop or narrow work and spend no nonce (`work::UNBOUND`); every other act does.
+    // Spec 138b P6: "Leave paused" starts nothing and spends no nonce (`work::UNBOUND`); every other act does.
     if let Some(bound) = work::bound(&arg) {
         nonces.take(presented.as_deref(), &bound, std::time::Instant::now()).map_err(|r| r.words().to_string())?;
     }

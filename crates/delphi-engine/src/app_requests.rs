@@ -90,8 +90,6 @@ pub struct Tally {
     made: u64,
     /// The mission the app reopened (`app.mission_open`, `specs/138b` §2.2 P3 item 4); `None` for the daemon's open one.
     pub(crate) mission: Option<String>,
-    /// The daemon's driver seat, as the app's timers read it (`specs/138b` §2.2 P6 item 3); `None` until the daemon sets it.
-    pub(crate) seat: Option<delphi_core::server::SeatWatch>,
     /// The missions whose restart banner the operator answered "Leave paused" (`app.recovery_pause`); in memory, as the plan is.
     pub(crate) recovery_paused: std::collections::HashSet<String>,
     /// Tests: where a request waits, once, for the test to let it go on (`"admitted"`: counted and entered, before the second look at
@@ -414,11 +412,9 @@ impl EngineService {
             "app.session_new" => &["payload_blake3"],
             "app.mission_open" => &["mission_id", "payload_blake3"],
             "app.connect_run" => &["host", "action", "plan_blake3", "phrase"],
-            // `specs/138b` §2.2 P6: the banner's hash and the ids it drew; nothing; a timer's role, the typed note and its times; a timer's id.
-            "app.recovery_resume" => &["payload_blake3", "task_ids", "timer_ids"],
+            // `specs/138b` §2.2 P6: the banner's hash and the task ids it drew; nothing.
+            "app.recovery_resume" => &["payload_blake3", "task_ids"],
             "app.recovery_pause" => &[],
-            "app.timer_set" => &["target", "note", "in_secs", "every_secs"],
-            "app.timer_cancel" => &["id"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -506,18 +502,13 @@ impl EngineService {
                     _ => (json!({"mission_id": short("mission_id", 64)}), self.mission_open_for_app(params).await),
                 }
             }
-            // `specs/138b` §2.2 P6: the server has checked the seat for a resume and a set, and holds its fence until they return. The
-            // record names tasks, timers and roles by id, never a timer's note.
+            // `specs/138b` §2.2 P6: the server has checked the seat for a resume and holds its fence until it returns. The record names
+            // the tasks by id.
             "app.recovery_resume" => match self.recovery_resume_for_app(params).await {
                 Ok((ids, v)) => (ids, Ok(v)),
                 Err(e) => (json!({}), Err(e)),
             },
             "app.recovery_pause" => (json!({}), Ok(self.recovery_pause_for_app())),
-            "app.timer_set" => match self.timer_set_for_app(params, by).await {
-                Ok((ids, v)) => (ids, Ok(v)),
-                Err(e) => (json!({"target": params["target"].as_str().map(|t| t.chars().take(64).collect::<String>())}), Err(e)),
-            },
-            "app.timer_cancel" => (json!({"timer_id": super::app_restart::timer_id(&params["id"])}), self.timer_cancel_for_app(params, by).await),
             "app.connect_run" => {
                 if obj.values().any(|v| !v.is_string()) {
                     return bad("every parameter is a string");

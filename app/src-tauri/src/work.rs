@@ -21,21 +21,6 @@ pub fn mission_id(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty() && s.len() <= 64 && !s.starts_with('-') && !s.starts_with("host-") && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
 }
 
-/// A timer's id as the daemon makes one: `tm_` and four to nine digits (spec 138b P6).
-pub fn timer_id(v: &Value) -> Option<&str> {
-    v.as_str().filter(|s| s.strip_prefix("tm_").is_some_and(|d| (4..=9).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit())))
-}
-
-/// A role's id as the daemon names one: a lowercase letter, then lowercase letters, digits, `_` and `-`, at most 64.
-fn role_id(v: &Value) -> Option<&str> {
-    v.as_str().filter(|s| (1..=64).contains(&s.len()) && s.as_bytes()[0].is_ascii_lowercase() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-'))
-}
-
-/// The longest timer note the daemon keeps (`timers::MAX_NOTE_CHARS`), and the furthest ahead and the shortest repeat it takes.
-pub const TIMER_NOTE_MAX: usize = 500;
-pub const TIMER_HORIZON_SECS: i64 = 30 * 86_400;
-pub const TIMER_EVERY_MIN: i64 = 60;
-
 /// The ids of a resume, as sent: a list of at most 64 ids each of its form; `[]` when absent.
 fn ids(v: &Value, form: fn(&Value) -> Option<&str>) -> Option<Vec<Value>> {
     match v {
@@ -62,9 +47,6 @@ pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
         "missions" => Some((Method::MissionsList, json!({}))),
         // Spec 138b §2.2 P7: the organization, read-only; it takes no parameter.
         "org" => Some((Method::OrgView, json!({}))),
-        // Spec 138b §2.2 P6 item 2: the timers (`read`; the daemon strips each prompt), and one timer's prompt by its id (`private`).
-        "timers" => Some((Method::TimerList, json!({}))),
-        "timer" => Some((Method::TimerGet, json!({"id": timer_id(&arg["id"])?}))),
         "handoff" => Some((Method::HandoffGet, json!({"handoff_id": handoff_id(&arg["id"])?}))),
         "context" => match &arg["full"] {
             Value::Null | Value::Bool(false) => Some((Method::SessionContext, json!({}))),
@@ -76,30 +58,27 @@ pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
 }
 
 /// The acts, by the word the window names them with, and the daemon's method for each.
-pub const ACTS: [(&str, Method); 7] = [
+pub const ACTS: [(&str, Method); 5] = [
     ("resume", Method::HandoffResume),
     ("new_session", Method::SessionNew),
     ("open_mission", Method::MissionOpen),
-    // Spec 138b §2.2 P6: the restart banner's two answers, and the timers panel's set and cancel.
+    // Spec 138b §2.2 P6: the restart banner's two answers.
     ("recovery_resume", Method::RecoveryResume),
     ("recovery_pause", Method::RecoveryPause),
-    ("timer_set", Method::TimerSet),
-    ("timer_cancel", Method::TimerCancel),
 ];
 
-/// The acts that stop or narrow work and take no nonce (spec 138b §3: "Leave paused" and a timer's Cancel; no seat either). A nonce sent
-/// with one is taken out and never reaches the daemon.
-pub const UNBOUND: [&str; 2] = ["recovery_pause", "timer_cancel"];
+/// The acts that start nothing and take no nonce (spec 138b §3: "Leave paused"; no seat either). A nonce sent with one is taken out
+/// and never reaches the daemon.
+pub const UNBOUND: [&str; 1] = ["recovery_pause"];
 
 /// The item an act's arguments name, as they came (not yet checked for shape): what its nonce is spent against before the parameters
 /// are built, so a malformed act uses its nonce up too. An unknown act is bound to no item the bridge ever issues a nonce for.
 /// `None` for an act of [`UNBOUND`]: it spends no nonce. Spec 138b P6: Resume after a restart is bound to `recovery:<mission id>` and the
-/// daemon's hash of the banner drawn; a timer is set from the `timer` form.
+/// daemon's hash of the banner drawn.
 pub fn bound(arg: &Value) -> Option<Bound> {
     let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
     let id = match arg["act"].as_str() {
         Some(a) if UNBOUND.contains(&a) => return None,
-        Some("timer_set") => return Some(Bound::Form("timer")),
         Some("resume") => format!("handoff:{}", s("handoff_id")),
         Some("new_session") => format!("session:{}", s("mission_id")),
         Some("open_mission") => format!("mission:{}", s("mission_id")),
@@ -138,34 +117,21 @@ pub fn act_params(arg: &Value) -> Option<(Method, Value)> {
 }
 
 /// Spec 138b §2.2 P6's acts: `Some(None)` when the act is P6's and a field is missing or not of its shape; `None` for any other act.
-/// - `recovery_resume {mission_id, payload_blake3, task_ids?, timer_ids?}`: the banner's hash and the ids it drew (the mission id only
-///   names the nonce's item and is not sent: the daemon holds the app's mission);
-/// - `recovery_pause {}`; `timer_cancel {id}`;
-/// - `timer_set {target, note, in_secs, every_secs?}`: a role's id, the note the operator typed (1 to 500 characters), and whole seconds
-///   within the daemon's limits. Never a time of day, a mission or a path.
+/// - `recovery_resume {mission_id, payload_blake3, task_ids}`: the banner's hash and the task ids it drew, at least one (the mission id
+///   only names the nonce's item and is not sent: the daemon holds the app's mission);
+/// - `recovery_pause {}`.
 #[allow(clippy::type_complexity)]
 fn p6_params(method: Method, arg: &Value) -> Option<Option<(&'static [&'static str], Value)>> {
     let p: Option<(&'static [&'static str], Value)> = match method {
         Method::RecoveryResume => (|| {
             mission_id(&arg["mission_id"])?;
-            let (tasks, timers) = (ids(&arg["task_ids"], task_id)?, ids(&arg["timer_ids"], timer_id)?);
-            if tasks.is_empty() && timers.is_empty() {
+            let tasks = ids(&arg["task_ids"], task_id)?;
+            if tasks.is_empty() {
                 return None;
             }
-            Some((&["act", "mission_id", "payload_blake3", "task_ids", "timer_ids"][..], json!({"payload_blake3": hash(&arg["payload_blake3"])?, "task_ids": tasks, "timer_ids": timers})))
+            Some((&["act", "mission_id", "payload_blake3", "task_ids"][..], json!({"payload_blake3": hash(&arg["payload_blake3"])?, "task_ids": tasks})))
         })(),
         Method::RecoveryPause => Some((&["act"][..], json!({}))),
-        Method::TimerCancel => timer_id(&arg["id"]).map(|id| (&["act", "id"][..], json!({"id": id}))),
-        Method::TimerSet => (|| {
-            let note = arg["note"].as_str().map(str::trim).filter(|n| !n.is_empty() && n.chars().count() <= TIMER_NOTE_MAX)?;
-            let in_secs = arg["in_secs"].as_i64().filter(|s| (1..=TIMER_HORIZON_SECS).contains(s))?;
-            let mut params = json!({"target": role_id(&arg["target"])?, "note": note, "in_secs": in_secs});
-            match &arg["every_secs"] {
-                Value::Null => {}
-                v => params["every_secs"] = json!(v.as_i64().filter(|e| (TIMER_EVERY_MIN..=TIMER_HORIZON_SECS).contains(e))?),
-            }
-            Some((&["act", "target", "note", "in_secs", "every_secs"][..], params))
-        })(),
         _ => return None,
     };
     Some(p)
@@ -219,42 +185,30 @@ mod tests {
         }
     }
 
-    /// Spec 138b AC-10, AC-17 and AC-2 (the bridge's half of P6): Resume is the banner's hash and the ids it drew, bound to the banner's
-    /// nonce; a timer is a role, the typed note and whole seconds, from the `timer` form; "Leave paused" and Cancel spend no nonce. No
-    /// time of day, mission, path or label is ever passed on.
+    /// Spec 138b AC-10, AC-17 and AC-2 (the bridge's half of P6): Resume is the banner's hash and the task ids it drew, bound to the
+    /// banner's nonce; "Leave paused" spends no nonce. No timer act, mission, path or label is ever passed on.
     #[test]
-    fn spec_138b_p6_acts_are_ids_a_hash_and_typed_words() {
-        let resume = json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"], "timer_ids": ["tm_0003"]});
-        assert_eq!(act_params(&resume), Some((Method::RecoveryResume, json!({"payload_blake3": H, "task_ids": ["t_0001"], "timer_ids": ["tm_0003"]}))));
+    fn spec_138b_p6_acts_are_ids_and_a_hash() {
+        let resume = json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"]});
+        assert_eq!(act_params(&resume), Some((Method::RecoveryResume, json!({"payload_blake3": H, "task_ids": ["t_0001"]}))));
         assert!(bound(&resume) == Some(Bound::Item { id: "recovery:m-tides".into(), hash: H.into(), sel: None }));
-        let set = json!({"act": "timer_set", "target": "orchestrator", "note": "  look at CI  ", "in_secs": 600});
-        assert_eq!(act_params(&set), Some((Method::TimerSet, json!({"target": "orchestrator", "note": "look at CI", "in_secs": 600}))));
-        assert!(bound(&set) == Some(Bound::Form("timer")));
         assert_eq!(act_params(&json!({"act": "recovery_pause"})), Some((Method::RecoveryPause, json!({}))));
-        assert_eq!(act_params(&json!({"act": "timer_cancel", "id": "tm_0003"})), Some((Method::TimerCancel, json!({"id": "tm_0003"}))));
-        assert!(bound(&json!({"act": "recovery_pause"})).is_none() && bound(&json!({"act": "timer_cancel", "id": "tm_0003"})).is_none());
+        assert!(bound(&json!({"act": "recovery_pause"})).is_none());
         for bad in [
             json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": []}),
             json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": "00", "task_ids": ["t_0001"]}),
             json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["$(rm -rf ~)"]}),
-            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "timer_ids": ["tm_1"]}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"], "timer_ids": ["tm_0001"]}),
             json!({"act": "recovery_resume", "payload_blake3": H, "task_ids": ["t_0001"]}),
             json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"], "cwd": "/tmp"}),
             json!({"act": "recovery_pause", "mission_id": "m-tides"}),
-            json!({"act": "timer_cancel", "id": "../tm_0001"}),
-            json!({"act": "timer_cancel"}),
-            json!({"act": "timer_set", "target": "orchestrator", "note": "", "in_secs": 60}),
-            json!({"act": "timer_set", "target": "orchestrator", "note": "x".repeat(501), "in_secs": 60}),
-            json!({"act": "timer_set", "target": "Orchestrator <b>", "note": "x", "in_secs": 60}),
-            json!({"act": "timer_set", "target": "orchestrator", "note": "x", "in_secs": 0}),
-            json!({"act": "timer_set", "target": "orchestrator", "note": "x", "in_secs": 60, "every_secs": 5}),
-            json!({"act": "timer_set", "target": "orchestrator", "note": "x", "in_secs": 60, "at": "2027-01-01T00:00:00Z"}),
-            json!({"act": "timer_set", "target": "orchestrator", "note": "x", "in_secs": 60, "mission_id": "m-1"}),
+            json!({"act": "timer_set", "target": "orchestrator", "note": "x", "in_secs": 60}),
+            json!({"act": "timer_cancel", "id": "tm_0001"}),
         ] {
             assert_eq!(act_params(&bad), None, "{bad}");
         }
-        assert_eq!(read_params("timers", &json!({"id": "tm_0001"})), Some((Method::TimerList, json!({}))));
-        assert_eq!(read_params("timer", &json!({"id": "tm_0001"})), Some((Method::TimerGet, json!({"id": "tm_0001"}))));
-        assert_eq!(read_params("timer", &json!({"id": "latest"})), None);
+        assert_eq!(read_params("timers", &json!({})), None, "no timer read");
+        assert_eq!(read_params("timer", &json!({"id": "tm_0001"})), None, "no timer read");
     }
 }

@@ -29,8 +29,8 @@ import { OrgBody, orgOf } from '../src/screens/Org.tsx';
 import { HistoryBody, type HistoryView } from '../src/screens/History.tsx';
 import { NotesBody, type NoteEntry } from '../src/screens/Notes.tsx';
 import { DocPin, ExportButtons, ReplyPin, ReplyText } from '../src/screens/Pin.tsx';
-import { BannerBody, RestartBanner, TimerRows, Timers } from '../src/screens/Restart.tsx';
-import { bannerOf, timerRows } from '../src/restart.ts';
+import { BannerBody, RestartBanner } from '../src/screens/Restart.tsx';
+import { bannerOf } from '../src/restart.ts';
 import { owedRows } from '../src/owed.ts';
 import { StopElsewhereView, Workspaces, stopRefusal } from '../src/screens/Workspaces.tsx';
 import type { Envelope, OState } from '../src/types.ts';
@@ -702,24 +702,17 @@ test('spec 138b K3 links to rejected hosts are marked, inert, and only the match
   forgetBlocked();
 });
 
-test('spec 138b AC-22 and AC-10 the restart banner and the timers (P6) draw every role, id and time inert, and no button takes its words from them', () => {
-  const banner = bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, paused: false, tasks: [{ task_id: 't_0001', role: 'builder', action: `review ${HOSTILE}` }], held_timers: [{ id: 'tm_0003', target: 'orchestrator', due_at: `2026-12-11T10:00:00Z${HOSTILE}`, from_app: true, held: true }] } })!;
+test('spec 138b AC-22 and AC-10 the restart banner (P6) draws every role and id inert, and no button takes its words from them', () => {
+  const banner = bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, paused: false, tasks: [{ task_id: 't_0001', role: 'builder', action: `review ${HOSTILE}` }] } })!;
   assert.ok(banner, 'a banner of the daemon\'s shape is drawn');
-  // A task or timer not of its form makes the whole banner undrawable, so Resume is never armed on a list not drawn whole.
-  assert.equal(bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [{ task_id: `t_1${HOSTILE}`, role: 'builder' }], held_timers: [] } }), null);
-  assert.equal(bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [], held_timers: [{ id: 'tm_0003', target: `<b>orchestrator</b>` }] } }), null);
+  // A task not of its form makes the whole banner undrawable, so Resume is never armed on a list not drawn whole.
+  assert.equal(bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [{ task_id: `t_1${HOSTILE}`, role: 'builder' }] } }), null);
+  assert.equal(bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [{ task_id: 't_0001', role: '<b>builder</b>' }] } }), null);
   const body = draw(createElement(BannerBody, { b: banner }));
   assertInert(body, 'the restart banner', false);
-  assert.ok(!body.includes('<button') && !body.includes('<a '), 'no button or link from what the daemon listed');
-  const rows = timerRows({ timers: [{ id: 'tm_0001', target: 'builder', state: 'pending', relative: `in 5m ${HOSTILE}`, note: 'never read', from_app: true }, { id: `tm_2${HOSTILE}`, target: 'builder', state: 'pending' }, { id: 'tm_0009', target: 'x', state: 'fired' }] });
-  assert.deepEqual(rows.pending.map((r) => r.id), ['tm_0001'], 'an id not of its form is left out');
-  const list = draw(createElement(TimerRows, { rows: rows.pending, prompts: { tm_0001: `look at <img src=x> ${HOSTILE}` }, onShow: () => {}, onCancel: () => {} }));
-  assertInert(list, 'the timers');
-  assert.deepEqual([...list.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)].map((m) => m[1]), ['Cancel'], 'the app\'s words only');
-  assert.ok(!draw(createElement(TimerRows, { rows: rows.pending, onShow: () => {} })).includes('never read'), 'no prompt is drawn from the list');
-  // Mounted whole against a hostile daemon: nothing is drawn of the banner until a read lists one, and refusals are inert.
+  assert.ok(!body.includes('<button') && !body.includes('<a ') && !body.includes('review'), 'no button, link or agent text from what the daemon listed');
+  // Mounted whole against a hostile daemon: nothing is drawn of the banner until a read lists one.
   const hostile = { kind: 'app', session: async () => { throw new Error(HOSTILE); }, workRead: async () => { throw new Error(`no\n${HOSTILE}`); }, nonce: async () => 'x', guardRearm: async () => 'x' } as unknown as Bridge;
-  const c = { ...conn, detail: `x\n${HOSTILE}`, grants: ['read', 'control', 'private'], methods: ['app.recovery_resume', 'app.recovery_pause', 'app.timer_set', 'app.timer_cancel', 'app.timer_get'], paired: `app-0a1b2c${HOSTILE}` };
+  const c = { ...conn, detail: `x\n${HOSTILE}`, grants: ['read', 'control'], methods: ['app.recovery_resume', 'app.recovery_pause'], paired: `app-0a1b2c${HOSTILE}` };
   assertInert(draw(createElement(RestartBanner, { bridge: hostile, conn: c, mission: 'm-tides' })), 'the banner slot', false);
-  assertInert(draw(createElement(Timers, { bridge: hostile, conn: c, mission: 'm-tides' })), 'the timers view', false);
 });

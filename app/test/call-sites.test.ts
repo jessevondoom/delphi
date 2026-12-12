@@ -208,16 +208,14 @@ test('spec 138b P4a an export and a pin are sent from their own buttons alone, e
   for (const m of p.matchAll(/<button[^>]*>([^<]*)<\/button>/g)) assert.ok(!/\{(?!open)/.test(m[1]!) , m[0]);
 });
 
-test('spec 138b P6 the restart banner and the timers act from their own handlers alone, Resume and Set each with its nonce', () => {
+test('spec 138b P6 the restart banner acts from its own handlers alone, Resume with its nonce', () => {
   const all = files(SRC);
   const r = all.find((f) => f.name === 'screens/Restart.tsx')!.text;
-  // Four acts, four calls: Resume, Leave paused, Cancel, Set. Nothing on mount: every effect only reads.
-  assert.equal([...r.matchAll(/\bbridge\.workAct\(/g)].length, 4);
+  // Two acts, two calls: Resume and Leave paused. Nothing on mount: every effect only reads.
+  assert.equal([...r.matchAll(/\bbridge\.workAct\(/g)].length, 2);
   assert.match(r, /const resume = \(\) => \{[\s\S]{0,120}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = resumeArg\(banner, nonce\);\s*if \(!arg\) return;\s*run\(bridge\.workAct\(arg\)/);
   assert.match(r, /const pause = \(\) => \{[\s\S]{0,80}run\(bridge\.workAct\(PAUSE_ARG\)/);
-  assert.match(r, /const cancel = \(id: string\) => \{[\s\S]{0,80}const arg = cancelArg\(id\);\s*if \(!arg\) return;[\s\S]{0,80}bridge\.workAct\(arg\)/);
-  assert.match(r, /const submit = \(\) => \{[\s\S]{0,80}const nonce = form\.take\(\);\s*if \(!nonce\) return;\s*const arg = setArg\(roles, role, note, minutes, repeat, nonce\);\s*if \(!arg\) return;[\s\S]{0,80}bridge\.workAct\(arg\)/);
   for (const effect of r.split('useEffect(').slice(1).map((e) => e.split('}, [')[0]!)) assert.doesNotMatch(effect, /workAct|nonce\(|guardRearm/, 'an effect never acts');
-  // A timer's prompt is read only through the private read, by its id.
-  assert.equal([...r.matchAll(/workRead\('timer', \{ id \}\)/g)].length, 1);
+  // No timer is read or set from the app (the operator's decision of 2026-12-11).
+  assert.ok(!all.some((f) => !PLUMBING.includes(f.name) && /workRead\(\s*['"`]timers?['"`]/.test(f.text)));
 });
