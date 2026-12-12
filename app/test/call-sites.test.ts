@@ -37,7 +37,7 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
     const calls = [...text.matchAll(/\.\s*answer\s*\(|\[\s*['"`]answer['"`]\s*\]|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]answer['"`]/g)].length;
     if (calls) answers.push(name);
     // The daemon's method is never named in the window: only the bridge's Rust side does.
-    assert.ok(!/['"`](app\.approval_resolve|approval\.resolve|app\.task_cancel|app\.daemon_stop|daemon\.shutdown|app\.task_submit|app\.seat_release|task_submit|seat_release|app\.hello|app\.decision_get|app\.decision_resolve|app\.digest_answer|app\.digest_review|app\.council_start|app\.council_follow|app\.export|app\.notes_pin|digest\.act|app\.handoff_resume|app\.handoff_get|app\.handoff_list|app\.session_new|app\.session_context|app\.mission_open|app\.missions_list)['"`]/.test(text), `${name} names a daemon method`);
+    assert.ok(!/['"`](app\.approval_resolve|approval\.resolve|app\.task_cancel|app\.daemon_stop|daemon\.shutdown|app\.task_submit|app\.seat_release|task_submit|seat_release|app\.hello|app\.decision_get|app\.decision_resolve|app\.digest_answer|app\.digest_review|app\.council_start|app\.council_follow|app\.export|app\.notes_pin|digest\.act|app\.handoff_resume|app\.handoff_get|app\.handoff_list|app\.session_new|app\.session_context|app\.mission_open|app\.missions_list|app\.kb_save|drop_path)['"`]/.test(text), `${name} names a daemon method`);
     // A control is the request the bridge knows as `task.cancel`, `daemon.stop`, `task.submit` or `seat.release` (D2).
     if (/['"`](task\.cancel|daemon\.stop|task\.submit|seat\.release|council\.start|council\.follow)['"`]/.test(text)) controls.push(name);
     // The claim of the driver seat (D2): the bridge's `drive`, by any name, or an `invoke` of the command.
@@ -213,7 +213,31 @@ test('spec 138b P4a an export and a pin are sent from their own buttons alone, e
   assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'reply', task_id: task, content_blake3: hash, mission, nonce \}\)/);
   assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'document', pointer: path, content_blake3: hash, mission, nonce \}\)/);
   // No button of these views takes its words from a reply, a path or a key name.
-  for (const m of p.matchAll(/<button[^>]*>([^<]*)<\/button>/g)) assert.ok(!/\{(?!open)/.test(m[1]!) , m[0]);
+  // (`waitingWords` is a count in fixed words: "2 new: show".)
+  for (const m of p.matchAll(/<button[^>]*>([^<]*)<\/button>/g)) assert.ok(!/\{(?!open|waitingWords\(steady\.waiting\)\})/.test(m[1]!) , m[0]);
+});
+
+test('spec 138b P4b a save is sent from its own buttons alone, a reply\'s with its nonce and a drop\'s by its token; no path and no drag-drop listener', () => {
+  const all = files(SRC);
+  const sites = (re: RegExp) => all.filter((f) => re.test(f.text)).map((f) => f.name).filter((n) => !PLUMBING.includes(n)).sort();
+  assert.deepEqual(sites(/\.\s*kbSave\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]kb_save['"`]/), ['screens/Pin.tsx']);
+  const p = all.find((f) => f.name === 'screens/Pin.tsx')!.text;
+  assert.equal([...p.matchAll(/\bbridge\.kbSave\(/g)].length, 2, 'a reply\'s and a dropped file\'s');
+  assert.match(p, /const save = \(\) => \{[\s\S]{0,80}const nonce = saving\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.kbSave\(\{ from: 'reply', task_id: task, content_blake3: hash, mission, nonce \}\)/);
+  assert.match(p, /const save = \(d: DropItem\) => \{[\s\S]{0,120}bridge\.kbSave\(\{ drop_token: d\.token \}\)/);
+  // The window never listens to Tauri's own drag-drop events (which carry paths) and never handles a path: only the bridge's tokens.
+  for (const { name, text } of all) {
+    assert.ok(!/tauri:\/\/drag|onDragDropEvent|getCurrentWebview|\.paths\b/.test(text), `${name} reads a drop's paths`);
+  }
+  // A cite is a chip the composer sends as `@<pointer>`, added only through `citeResult` and `addCite` (`cites.ts`), which check the
+  // pointer form and the limit; App holds them and passes them on, and changes them nowhere else.
+  const app = all.find((f) => f.name === 'App.tsx')!.text;
+  assert.match(app, /onCite=\{cite\.onCite\}/);
+  assert.match(app, /cites=\{cite\.cites\} uncite=\{cite\.uncite\}/);
+  assert.ok(!/setCites|addCite\(/.test(app));
+  const c = all.find((f) => f.name === 'cites.ts')!.text;
+  assert.equal([...c.matchAll(/setCites\(/g)].length, 2, 'added after citeResult says so, removed by the chip, a sent turn or a switch');
+  assert.match(c, /const r = citeResult\(cites, p\);\s*if \(r === 'added'\) setCites\(\(c\) => addCite\(c, p\)\);/);
 });
 
 test('spec 138b P6 the restart banner acts from its own handlers alone, Resume with its nonce', () => {

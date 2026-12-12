@@ -406,6 +406,9 @@ impl EngineService {
             // `specs/138b` §2.2 P4a item 2: the mission, what is pinned (a task id, a pointer and lines, or typed text) and the daemon's
             // hash of what was drawn.
             "app.notes_pin" => &["mission_id", "from", "content_blake3"],
+            // `specs/138b` §2.2 P4b: a reply by its mission, task id and the daemon's hash of it, or a dropped file by the path the bridge
+            // resolved from its own drop token (the window is given a token, never the path).
+            "app.kb_save" => &["mission_id", "task_id", "content_blake3", "drop_path", "drop_blake3"],
             // `specs/138b` §2.2 P3: a handoff's id and the daemon's hash of it (never a folder); the hash of the session drawn; a
             // mission's id and the hash of its row.
             "app.handoff_resume" => &["handoff_id", "payload_blake3"],
@@ -489,6 +492,9 @@ impl EngineService {
                 Ok((ids, v)) => (ids, Ok(v)),
                 Err((ids, e)) => (ids, Err(e)),
             },
+            // `specs/138b` §2.2 P4b: no seat (a record of the operator's selection). The record names the reply's task id, or that a file
+            // was dropped; never a path or any text.
+            "app.kb_save" => self.kb_save_for_app(params, by).await,
             // `specs/138b` §2.2 P3: the server has already checked the seat and holds its fence until these return. The record names the
             // handoff or the mission, never a body.
             "app.handoff_resume" | "app.session_new" | "app.mission_open" => {

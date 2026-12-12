@@ -11,6 +11,7 @@ import type { Bridge } from '../bridge.ts';
 import { escapeHidden } from '../inert.ts';
 import { appended, droppedWords, type Live, type LiveEntry } from '../live.ts';
 import { daemonLacks } from '../card.ts';
+import { withCites } from '../compose.ts';
 import { isFetchRow, isSourceRow, opensHere, owedRows, owedWhere, type OwedRow } from '../owed.ts';
 import { ExportButtons, ReplyPin } from './Pin.tsx';
 import { RestartBanner } from './Restart.tsx';
@@ -37,7 +38,10 @@ const errorWords = (e: unknown): string => escapeHidden(e instanceof Error ? e.m
  * per press; when a console took the seat it is disabled with one line and "Take over". The turn's output comes into the Work view
  * from the events the window already reads; Stop on it is the row's Stop. Nothing here moves.
  */
-export function Composer({ bridge, conn, send, events, onSent, info }: { bridge: Bridge | null; conn: Conn; send?: (r: Request) => Promise<Asked>; events?: Envelope[]; onSent?: () => void; info?: AtInfo }) {
+export function Composer({ bridge, conn, send, events, onSent, info, cites = [], uncite }: { bridge: Bridge | null; conn: Conn; send?: (r: Request) => Promise<Asked>; events?: Envelope[]; onSent?: () => void; info?: AtInfo;
+  /** Spec 138b P4b (row 49): the pointers "Cite in prompt" put beside the composer, as chips, sent as `@<pointer>` with the turn; `uncite`
+   * removes one, or every one (`null`) once a turn carried them. The only strings not typed here that reach a turn. */
+  cites?: readonly string[]; uncite?: (pointer: string | null) => void }) {
   const [roles, setRoles] = useState<string[]>([]);
   const [role, setRole] = useState('');
   // What the operator typed: never set from anything else.
@@ -73,7 +77,7 @@ export function Composer({ bridge, conn, send, events, onSent, info }: { bridge:
     p.then((v) => { if (v !== null) done?.(v); }, (e: unknown) => setLine(errorWords(e))).finally(() => setBusy(false));
   };
   // Send: in `reader` the seat is claimed first; a refusal of the turn is shown, never answered with a claim.
-  const sendTurn = () => run(ctl.current.send(mode, role, typed), (v) => { setTyped(''); const id = (v as { task_id?: unknown } | null)?.task_id; setLine(typeof id === 'string' ? `Sent to ${role}: ${id}.` : `Sent to ${role}.`); onSent?.(); });
+  const sendTurn = () => run(ctl.current.send(mode, role, withCites(typed, cites)), (v) => { setTyped(''); uncite?.(null); const id = (v as { task_id?: unknown } | null)?.task_id; setLine(typeof id === 'string' ? `Sent to ${role}: ${id}.` : `Sent to ${role}.`); onSent?.(); });
   const driveHere = () => run(ctl.current.driveHere(mode));
   const takeOver = () => run(ctl.current.takeOver(mode));
   const release = () => run(ctl.current.release(mode), () => setLine('The driver seat is free: a console can attach without `--take`.'));
@@ -95,6 +99,11 @@ export function Composer({ bridge, conn, send, events, onSent, info }: { bridge:
       </div>
       <textarea className="field note-field" aria-label="Your turn" value={typed} disabled={blocked} maxLength={PROMPT_MAX} onChange={(e) => setTyped(e.target.value)} {...at.input} />
       {at.list}
+      {cites.length > 0 && (
+        <div className="row" aria-label="Cited">
+          {cites.map((c) => <span key={c} className="chip line mono">@{c}<button type="button" className="btn small" aria-label={`Remove the cite ${c}`} onClick={() => uncite?.(c)}>×</button></span>)}
+        </div>
+      )}
       <div className="row">
         <span className="time" role="status">{seatLine(conn, takenBy(events ?? [], conn.paired))}</span>
         <span className="push" />

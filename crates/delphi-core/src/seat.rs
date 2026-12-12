@@ -414,7 +414,7 @@ mod tests {
             assert!(SEAT_ONLY.contains(&m) && FENCED.contains(&m), "{m}");
             assert!(seat_required_now(m, false), "{m} needs the seat with enforcement off");
         }
-        for m in ["app.decision_get", "app.decision_resolve", "app.digest_answer", "app.owed_list", "history.view", "app.notes_get", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "org.view", "app.recovery_pause"] {
+        for m in ["app.decision_get", "app.decision_resolve", "app.digest_answer", "app.owed_list", "history.view", "app.notes_get", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "org.view", "app.recovery_pause", "app.kb_save"] {
             assert!(!SEAT_ONLY.contains(&m) && !FENCED.contains(&m) && !seat_required_now(m, true), "{m} needs no seat");
         }
     }

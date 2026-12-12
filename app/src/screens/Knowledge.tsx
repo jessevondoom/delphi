@@ -7,9 +7,13 @@ import type { Bridge } from '../bridge.ts';
 import { dayOf, docInAddress, headingOf, listTarget, searchTarget, sourceWords, titleOf, type Collection, type DocRow, type Hit, type SearchBody } from '../kb.ts';
 import { rawOf } from '../inert.ts';
 import type { Conn, Info, OState } from '../types.ts';
-import { DocPin } from './Pin.tsx';
+import { CiteButton, DocPin, DropSaves } from './Pin.tsx';
+import type { DropItem } from '../drop.ts';
+import type { CiteResult } from '../compose.ts';
 
-type Props = { bridge: Bridge | null; info: Info | null; state: OState | null; light: boolean; /** The connection, for the pin's grant (spec 138b P4a); absent: no pin is offered. */ conn?: Conn; /** A search handed over from another screen: it runs at once. */ ask?: string; /** The job buttons (spec 143 §2.8 item 2): whether the window's key holds `jobs`, and the frame's way to ask. */ jobs?: { can: boolean; send: (r: Request) => Promise<Asked> } };
+type Props = { bridge: Bridge | null; info: Info | null; state: OState | null; light: boolean; /** The connection, for the pin's grant (spec 138b P4a); absent: no pin is offered. */ conn?: Conn; /** A search handed over from another screen: it runs at once. */ ask?: string; /** The job buttons (spec 143 §2.8 item 2): whether the window's key holds `jobs`, and the frame's way to ask. */ jobs?: { can: boolean; send: (r: Request) => Promise<Asked> };
+  /** Spec 138b P4b: files dropped on the window (tokens and names; never a path), and "Cite in prompt" into the composer. */
+  drops?: readonly DropItem[]; clearDrops?: () => void; onCite?: (pointer: string) => CiteResult };
 
 /** Ask the bridge for one read and take its body when the daemon said 200; anything else is a sentence for the screen. */
 async function read<T>(bridge: Bridge, target: string): Promise<T> {
@@ -22,7 +26,7 @@ async function read<T>(bridge: Bridge, target: string): Promise<T> {
  * Screen 3 (spec 111 §5.3): a start page (search, what is on the shelf, what changed last), a page of results, and a document
  * across the full width with a way back. One of the three shows at a time; there is no column beside a document.
  */
-export function Knowledge({ bridge, info, state, light, conn, ask, jobs }: Props) {
+export function Knowledge({ bridge, info, state, light, conn, ask, jobs, drops = [], clearDrops, onCite }: Props) {
   // A search named in the address (`?q=`) runs at once: a link to a search, for a browser and for looking at the page.
   const asked = ask?.trim() || (typeof location !== 'undefined' ? (new URLSearchParams(location.search).get('q') ?? '').trim() : '');
   const [text, setText] = useState(asked);
@@ -67,7 +71,10 @@ export function Knowledge({ bridge, info, state, light, conn, ask, jobs }: Props
     return (
       <main className="main page">
         <DocView bridge={bridge} info={info} light={light} path={open.path} hit={open.hit} back={{ label: query ? `Back to results for “${query}”` : 'Back to the knowledge base', go: () => setOpen(null) }}
-          act={conn && bridge?.kind === 'app' ? (doc) => <DocPin bridge={bridge} conn={conn} mission={state?.mission_id ?? ''} path={rawOf(doc, 'path')} hash={doc.blake3} /> : undefined} />
+          act={conn && bridge?.kind === 'app' ? (doc) => <>
+            <DocPin bridge={bridge} conn={conn} mission={state?.mission_id ?? ''} path={rawOf(doc, 'path')} hash={doc.blake3} />
+            {onCite && <CiteButton pointer={rawOf(doc, 'path')} onCite={onCite} />}
+          </> : undefined} />
       </main>
     );
   }
@@ -81,6 +88,7 @@ export function Knowledge({ bridge, info, state, light, conn, ask, jobs }: Props
             <p style={{ fontSize: 15, color: 'var(--text2)' }}>What the team knows, where it came from, and what is waiting on you.</p>
           </div>
           {search(true)}
+          {conn && <DropSaves bridge={bridge} conn={conn} drops={drops} onClear={() => clearDrops?.()} />}
           {!!state?.pending_proposals && (
             <section className="card gold">
               <strong>{state.pending_proposals === 1 ? '1 proposed entry is waiting for your review' : `${state.pending_proposals} proposed entries are waiting for your review`}</strong>

@@ -4,7 +4,7 @@
 import { BUILT_IN } from './avatar.ts';
 import type { Daemon, DaemonList } from './daemons.ts';
 import type { EncyRead, PageRef } from './ency.ts';
-import type { AnswerArg, DecideArg, ExportArg, FetchAnswerArg, NonceItem, PinArg, SourceAnswerArg } from './card.ts';
+import type { AnswerArg, DecideArg, ExportArg, FetchAnswerArg, NonceItem, PinArg, SaveArg, SourceAnswerArg } from './card.ts';
 import { openChecked } from './blocked.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
@@ -24,6 +24,9 @@ export type Listener = {
   /** Spec 138b P7: a `delta.frame` (text still being written), with the hash of the daemon it came from. Never persisted. Its text is
    * an agent's: `live.ts` keeps it and the Work view escapes it as it draws it, over the whole of what is shown. */
   frame?(params: unknown, from?: string): void;
+  /** Spec 138b P4b: files dropped on the window, as the bridge took them from the native drop: a token, a name and a size for each it
+   * would save, or a name and why not. Never a path. `drop.ts` reads it. */
+  drop?(items: unknown): void;
 };
 export interface Bridge {
   /** `fixture` when no daemon is behind it. */
@@ -109,6 +112,11 @@ export interface Bridge {
    * the daemon's hash of what was drawn, with its nonce. Called from the pin buttons alone (`screens/Pin.tsx`).
    */
   pin(arg: PinArg): Promise<unknown>;
+  /**
+   * Save to the knowledge base (spec 138b §2.2 P4b, `app.kb_save` under `control`): a finished reply bound by the daemon's hash of what
+   * was drawn, with its nonce, or a dropped file by its token. Called from the save buttons alone (`screens/Pin.tsx`).
+   */
+  kbSave(arg: SaveArg): Promise<unknown>;
   /**
    * Spec 138b §2.2 P3: the host handoffs waiting for the mission's project and the missions (`read`, lists with no body); one handoff's
    * body by its id, and the session's context, the text only with `full` (`private`, rejected with the sentence to show without it).
@@ -360,6 +368,7 @@ export async function fixtureBridge(): Promise<Bridge> {
     decide: async () => { throw new Error('sample data: there is no daemon to answer'); },
     exportMission: async () => { throw new Error('sample data: there is no daemon to export from'); },
     pin: async () => { throw new Error('sample data: there is no daemon to pin to'); },
+    kbSave: async () => { throw new Error('sample data: there is no daemon to save to'); },
     workRead: async () => { throw new Error('sample data: there is no daemon to read handoffs, missions or sessions from'); },
     workAct: async () => { throw new Error('sample data: there is no daemon to act on'); },
     // Spec 138b P7: one sample bundle, in `org.view`'s shape (026 §7.1); nothing here changes it.

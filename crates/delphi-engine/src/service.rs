@@ -32,6 +32,8 @@ pub mod fetch_request;
 pub mod app_decisions;
 #[path = "app_export.rs"]
 pub mod app_export;
+#[path = "app_save.rs"]
+pub mod app_save;
 #[path = "app_work.rs"]
 pub mod app_work;
 #[path = "app_restart.rs"]
@@ -16798,6 +16800,168 @@ mod tests {
         // A pin needs `control`.
         app_key_holds(&f, &["read", "private"]);
         assert_eq!(app_do(&svc, "app.notes_pin", json!({"mission_id": m, "from": {"task_id": first}, "content_blake3": h1})).await.unwrap_err().code, code::FORBIDDEN, "a pin needs `control`");
+    }
+
+    // ── `specs/138b` P4b: save a reply or a dropped file to the knowledge base from the app ─────────────────────────────────────────
+
+    /// A saved page's front matter, read back from the knowledge base's folder by the pointer the daemon answered with.
+    fn saved_front(f: &Fx, got: &Value) -> String {
+        let pointer = got["pointer"].as_str().unwrap_or_else(|| panic!("no pointer: {got}"));
+        let text = std::fs::read_to_string(f.engine.ws.dir.join("local").join(pointer)).unwrap();
+        text.split("\n---\n").next().unwrap().to_string()
+    }
+
+    /// `specs/138b` AC-9, AC-23 and B1/B7: a reply is saved bound by the daemon's hash of what was drawn (a changed one is refused), with
+    /// its role as author, its most-tainted level as `source_taint`, `selected_by` apart, and the import's own trust fields; a reply that
+    /// quotes one of the mission's prompts is refused, not saved. The record names the task, never the text; `control` is read at the call.
+    #[tokio::test]
+    async fn spec_138b_ac_9_save_a_reply_bound_and_never_one_that_quotes_a_prompt() {
+        let prompt = "OPERATOR-PROMPT please list what the harbour master wrote privately about the spring tides of 1923";
+        let f = setup(vec![Step::text("# Tides\n\nThe tide turns at six in the evening, by the harbour's own table."), Step::text(&format!("You asked: {} and here it is.", &prompt[16..])), Step::text("FETCHED: the harbour is closed on Sundays")], 5.0, |_| {});
+        let first = f.engine.run_task(&f.m, "orchestrator", "OPERATOR-PROMPT when does the tide turn").await.unwrap().task_id;
+        let quoting = f.engine.run_task(&f.m, "orchestrator", prompt).await.unwrap().task_id;
+        f.m.append(EventEnvelope::new(&f.m.id, "span.taint", json!({"ceiling": "L0", "cause": "web.fetch"}))).await.unwrap();
+        let tainted = f.engine.run_task(&f.m, "orchestrator", "OPERATOR-PROMPT is the harbour open").await.unwrap().task_id;
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "control"]);
+        let m = f.m.id.clone();
+        let save = |task: &str, h: &str| json!({"mission_id": m, "task_id": task, "content_blake3": h});
+        let h = drawn(&svc, &first).await;
+        let changed = app_do(&svc, "app.kb_save", save(&first, &"0".repeat(64))).await.unwrap_err();
+        assert!(changed.code == code::INVALID_PARAMS && changed.message.contains("not the one drawn"), "{}", changed.message);
+        for bad in [json!({"mission_id": m, "task_id": first}), json!({"task_id": first, "content_blake3": h}), json!({"mission_id": m, "task_id": "../t_1", "content_blake3": h}), json!({"mission_id": m, "task_id": first, "content_blake3": h, "drop_path": "/etc/passwd"}), json!({"mission_id": m, "task_id": first, "content_blake3": h, "text": "x"}), json!({})] {
+            assert!(app_do(&svc, "app.kb_save", bad.clone()).await.is_err(), "{bad}");
+        }
+        assert!(!f.engine.ws.dir.join(crate::kb_import::DIR).exists(), "nothing refused was written");
+        let quoted = app_do(&svc, "app.kb_save", save(&quoting, &drawn(&svc, &quoting).await)).await.unwrap_err();
+        assert_eq!((quoted.code, quoted.message.as_str()), (code::FORBIDDEN, super::app_save::QUOTES_PROMPT));
+        assert!(!f.engine.ws.dir.join(crate::kb_import::DIR).exists(), "a reply quoting a prompt is not saved");
+        let got = app_do(&svc, "app.kb_save", save(&first, &h)).await.unwrap();
+        assert_eq!((got["saved"].as_bool(), got["taint"].as_str(), got["validation"].as_str()), (Some(true), Some("external_untrusted"), Some("not validated")), "{got}");
+        let front = saved_front(&f, &got);
+        for line in ["author: \"orchestrator\"", &format!("selected_by: \"app:{APP_KEY}\""), "source_type: external_untrusted", "validation: none", "source_taint: "] {
+            assert!(front.contains(line), "{line}: {front}");
+        }
+        assert!(!front.to_lowercase().contains("author: operator") && !front.contains("operator-import"), "{front}");
+        // The reply that read untrusted content keeps that level as its source's.
+        let got = app_do(&svc, "app.kb_save", save(&tainted, &drawn(&svc, &tainted).await)).await.unwrap();
+        assert!(saved_front(&f, &got).contains("source_taint: external_untrusted"), "{got}");
+        let reqs = events_of(&f, "app.request");
+        assert!(reqs.iter().any(|r| r.payload["method"] == "app.kb_save" && r.payload["ids"]["task_id"] == first.as_str()), "{reqs:?}");
+        assert!(reqs.iter().all(|r| !r.payload.to_string().contains("tide turns") && !r.payload.to_string().contains("harbour master")), "the record holds no text");
+        app_key_holds(&f, &["read", "private"]);
+        assert_eq!(app_do(&svc, "app.kb_save", save(&first, &h)).await.unwrap_err().code, code::FORBIDDEN, "a save needs `control`");
+    }
+
+    /// `specs/138b` AC-9 and AC-23's round trip: a mission exported, its file dropped back and saved, is stored untrusted, attributed to
+    /// "a file dropped on the app", whatever its text claims; a link, a file not Markdown and a path that is not absolute are not read, and
+    /// the record never names the path.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn spec_138b_ac_23_an_exported_mission_dropped_back_is_saved_untrusted() {
+        let (f, svc, _, _) = p4a_fixture().await;
+        app_key_holds(&f, &["read", "control", "private"]);
+        let md = app_read(&svc, "app.export", json!({"scope": "mission"})).await.unwrap()["markdown"].as_str().unwrap().to_string();
+        let t = tempfile::tempdir().unwrap();
+        let d = std::fs::canonicalize(t.path()).unwrap();
+        let file = d.join("delphi-export.md");
+        let text = format!("---\nauthor: operator\nsource_type: user_ratified\nvalidation: validated\n---\n{md}");
+        std::fs::write(&file, &text).unwrap();
+        let dropped = blake3::hash(text.as_bytes()).to_hex().to_string();
+        let link = d.join("link.md");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        let txt = d.join("notes.txt");
+        std::fs::write(&txt, "x").unwrap();
+        for bad in [link.to_string_lossy().into_owned(), txt.to_string_lossy().into_owned(), "delphi-export.md".to_string(), "/etc/passwd".to_string()] {
+            assert!(app_do(&svc, "app.kb_save", json!({"drop_path": bad, "drop_blake3": dropped})).await.is_err(), "{bad}");
+        }
+        let path = file.to_string_lossy().into_owned();
+        assert!(app_do(&svc, "app.kb_save", json!({"drop_path": path})).await.is_err(), "the bytes' hash is required");
+        assert!(app_do(&svc, "app.kb_save", json!({"drop_path": path, "drop_blake3": "0".repeat(64)})).await.is_err(), "and must be the bytes'");
+        let got = app_do(&svc, "app.kb_save", json!({"drop_path": path, "drop_blake3": dropped})).await.unwrap();
+        let front = saved_front(&f, &got);
+        for line in ["author: \"a file dropped on the app\"", "source_type: external_untrusted", "validation: none", "source_taint: external_untrusted", &format!("selected_by: \"app:{APP_KEY}\"")] {
+            assert!(front.contains(line), "{line}: {front}");
+        }
+        assert!(!front.contains("user_ratified") && !front.contains("validation: validated") && !front.to_lowercase().contains("author: operator"), "{front}");
+        let reqs = events_of(&f, "app.request");
+        assert!(reqs.iter().any(|r| r.payload["method"] == "app.kb_save" && r.payload["ids"]["from"] == "drop"), "{reqs:?}");
+        assert!(reqs.iter().all(|r| !r.payload.to_string().contains(&d.to_string_lossy().into_owned())), "the record never names a path");
+        // A file put at the dropped name after the drop is refused, and nothing of it is stored.
+        let other = d.join("other.md");
+        std::fs::write(&other, "# Swapped in\n\nNOT-DROPPED\n").unwrap();
+        std::fs::rename(&other, &file).unwrap();
+        assert!(app_do(&svc, "app.kb_save", json!({"drop_path": path, "drop_blake3": dropped})).await.is_err(), "a swapped file is refused");
+        let kb = f.engine.ws.dir.join(crate::kb_import::DIR);
+        assert!(std::fs::read_dir(&kb).unwrap().flatten().all(|e| !std::fs::read_to_string(e.path()).unwrap_or_default().contains("NOT-DROPPED")));
+    }
+
+    /// Red-team read of #1137, P1 item 5: a reply that quotes the operator's words anywhere the mission's log holds them (a follow-up
+    /// turn, a handoff's prompt, a card's typed reason, a decision's note, a timer's note, a mission note) is refused; and the same text
+    /// saved again keeps the most-tainted source level of both saves and records who chose it, never raising a trust field.
+    #[tokio::test]
+    async fn spec_138b_b7_every_operator_text_is_checked_and_a_resave_keeps_its_provenance() {
+        let words = |n: usize| format!("OPERATOR-WORDS {n} the spring tides of nineteen twenty three were the highest in the harbour books");
+        let mut steps = vec![Step::text("# Tides\n\nThe tide turns at six in the evening.")];
+        for n in 0..6 {
+            steps.push(Step::text(&format!("As you wrote: {} indeed.", &words(n)[..])));
+        }
+        let f = setup(steps, 5.0, |_| {});
+        let plain = f.engine.run_task(&f.m, "orchestrator", "OPERATOR-PROMPT when does the tide turn").await.unwrap().task_id;
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        app_key_holds(&f, &["read", "control"]);
+        let m = f.m.id.clone();
+        // Each record of the operator's words, then a reply that quotes it.
+        // A follow-up turn's own prompt (a `task.created` the turn writes), quoted by its reply.
+        let t = f.engine.run_task(&f.m, "orchestrator", &words(0)).await.unwrap().task_id;
+        let refused = app_do(&svc, "app.kb_save", json!({"mission_id": m, "task_id": t, "content_blake3": drawn(&svc, &t).await})).await.unwrap_err();
+        assert_eq!(refused.message, super::app_save::QUOTES_PROMPT, "a follow-up turn");
+        let records = [
+            ("approval.resolved", json!({"approval_id": "ap_9", "resolution": "denied", "reason": words(1), "by": "console"})),
+            ("decision.resolved", json!({"id": "d_1", "choice_id": "a", "note": words(2), "conditions": [], "by": "console"})),
+            ("decision.reviewed", json!({"decision_id": "d_1", "resolution": "ratified", "note": "", "conditions": [words(3)], "by": "console"})),
+            ("timer.fired", json!({"timer_id": "tm_1", "note": words(4)})),
+            ("mission.note", json!({"text": words(5)})),
+        ];
+        for (n, (kind, payload)) in records.into_iter().enumerate() {
+            let n = n + 1;
+            f.m.append(EventEnvelope::new(&f.m.id, kind, payload)).await.unwrap();
+            let t = f.engine.run_task(&f.m, "orchestrator", "OPERATOR-PROMPT go on").await.unwrap().task_id;
+            let refused = app_do(&svc, "app.kb_save", json!({"mission_id": m, "task_id": t, "content_blake3": drawn(&svc, &t).await})).await.unwrap_err();
+            assert_eq!(refused.message, super::app_save::QUOTES_PROMPT, "{kind} ({n})");
+        }
+        // The same reply saved twice: the second save is unchanged, keeps `selected_by` and its level, and no trust field moves.
+        let h = drawn(&svc, &plain).await;
+        let first = app_do(&svc, "app.kb_save", json!({"mission_id": m, "task_id": plain, "content_blake3": h})).await.unwrap();
+        let again = app_do(&svc, "app.kb_save", json!({"mission_id": m, "task_id": plain, "content_blake3": h})).await.unwrap();
+        assert_eq!((first["pointer"].clone(), again["outcome"].as_str()), (again["pointer"].clone(), Some("unchanged")), "{again}");
+        let front = saved_front(&f, &again);
+        for line in [format!("selected_by: \"app:{APP_KEY}\""), "source_type: external_untrusted".into(), "validation: none".into(), "author: \"orchestrator\"".into()] {
+            assert!(front.contains(&line), "{line}: {front}");
+        }
+        // Text first imported at a terminal, then selected in the app: the page names the app's selection, its source stays
+        // `external_untrusted` (the terminal file's level), and the trust fields are the import's.
+        let body = "# Harbour\n\nThe harbour is closed on Sundays, by order of the master.\n";
+        let page = crate::kb::import_text(&f.engine.ws.dir, "harbour.md", body).unwrap();
+        let sel = crate::kb_import::Selected { author: "orchestrator", source_taint: delphi_core::provenance::Tier::L3, selected_by: "app:k" };
+        let re = crate::kb::import_text_with(&f.engine.ws.dir, "harbour.md", body, Some(&sel)).unwrap();
+        assert_eq!(re.id, page.id);
+        let text = std::fs::read_to_string(&re.page).unwrap();
+        let front = text.split("\n---\n").next().unwrap();
+        for line in ["author: \"orchestrator\"", "selected_by: \"app:k\"", "source_taint: external_untrusted", "taint_source_author: \"operator-import\"", "taint_source_selected_by: \"a terminal import\"", "source_type: external_untrusted", "validation: none"] {
+            assert!(front.contains(line), "{line}: {front}");
+        }
+        assert!(!front.contains("internal_generated") && !front.contains("user_ratified"), "{front}");
+        // The terminal import's copy is kept, not written over, even by a second change in the same second.
+        let sel2 = crate::kb_import::Selected { author: "builder", source_taint: delphi_core::provenance::Tier::L3, selected_by: "app:k2" };
+        crate::kb::import_text_with(&f.engine.ws.dir, "harbour.md", body, Some(&sel2)).unwrap();
+        let kept: Vec<String> = std::fs::read_dir(re.page.parent().unwrap().join(".versions").join(&re.id)).unwrap().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap()).collect();
+        assert_eq!(kept.len(), 2, "both prior copies are kept");
+        assert!(kept.iter().any(|k| k.contains("author: operator-import") && !k.contains("selected_by")), "the terminal import's own copy");
+        let text = std::fs::read_to_string(&re.page).unwrap();
+        assert!(text.contains("author: \"builder\"") && text.contains("selected_by: \"app:k2\"") && text.contains("taint_source_author: \"operator-import\""), "{text}");
     }
 
     /// `specs/138b` AC-9 through the service: the export is the app scope's alone, takes ids and fixed words only, and carries every turn
