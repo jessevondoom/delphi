@@ -223,6 +223,95 @@ Unit tests of `verify` per AC-1 to AC-5, AC-8 and AC-9 with fixture records (spe
 
 Approved by the operator on 2026-12-11 (verbatim: "138a-A1 is approved as is 153") under §10: a cross-family red-team read of this text (the fourth read below, `accept`) and a strategist scope read, applied by hand until R1 records them.
 
+## 12. Amendment 153-A2 (operator, 2026-12-12): a red-team seat for `ask_family`, and slice tables a quote can read
+
+**Status: draft.** Drafted by an architect agent on 2026-12-12 at the operator's request. 153-A1 stays reserved for the follow-on named in §1.2. Sections 1 to 11 keep their text except where §12.3 says how to read them.
+
+The operator's words, 2026-12-12, verbatim: "make the changes you suggest to the orchestration role and follow your recommendation for red team. include both changes before the 0.7.3 release".
+
+### 12.1 Problem
+
+1. `ask_family` always seats the `strategist` (`crates/delphi-engine/src/service.rs`, `host_ask_family`: `let role = "strategist"`), even when the question is a red-team question. So no `ask_family` answer is a red-team read (§1.1). Every approval since 153 has needed the operator to rule that "the strategist-seat read counts".
+2. `request_review`, which §3.5, §4 and R1 name as the way a red-team read is obtained, reviews code branches (135 §6). It has been seen to hang when its carrier times out. It does not give a spec read today.
+3. A request for family `gemini` was served by `claude` on 2026-12-12 (receipt `family_requested: gemini`, `family_served: claude`). The answer's note says the served family is the one shown, but nothing marks the read as not cross-family, and it is easy to miss.
+4. The operator's quote "merge 074 U3b through U3d when ready" was refused: spec 074 §12 names its slices only in prose, and `delphi merge --by-slice` reads ids only from tables whose first header cell is `Slice` (094 §22.2).
+
+### 12.2 The change
+
+1. **`seat`** (A2-K1). `ask_family` gains an optional `seat`, from a closed list: `strategist` (the default, as today) or `red-team` (OD-A1).
+   - The seat runs that role's pack on the foreign family, with a brief for that seat. The red-team brief asks for findings with severities `P0`/`P1`/`P2` and ends with one line, `verdict: accept | changes | reject`. K1 parses neither.
+   - Any other value is refused before anything is spent, and the refusal names the list.
+   - With `diff` (135 §20.6), every batch's seat is the chosen seat.
+2. **The receipt says which seat answered.** The `task.created` payload, every receipt summary and the answer carry `seat`. `answered_by` and the signed `display` line are that seat's.
+3. **`cross_family`**: the daemon computes it from the receipt's served model through the family table. The value is `true`, `false`, or `null` when the host family is unknown. The host family stays `host-declared`, as today.
+   - When it is `false`, the note's first sentence is: "Not a cross-family read: <served> served it, the same family as yours."
+   - When it is `null`, the note's first sentence is: "Delphi cannot tell your family, so this read cannot count as cross-family."
+4. **A named family is a requirement** (OD-A2).
+   - With `family` named, the seat runs only on a model the family table maps to that family. When Delphi can tell before the call that the carrier would serve another family, nothing is run. The answer is `unanswered` with `family_unavailable: <family>`, and nothing is spent.
+   - When Delphi can tell only afterwards, the answer is returned with `family_substituted: true`. The note's first sentence says which family served it.
+   - Naming the host's own family stays refused, as today.
+5. **Reading R1** (OD-A3, text only; R1 is built in its planned order). Wherever §3.1, §3.5, §4, §5, §8 R1, AC-6 and AC-12 say "`request_review` with `spec`", read "`ask_family` with `seat: red-team` and `review: {spec, since?, rerun?}`".
+   - That call runs the red-team seat on a foreign family and the strategist scope seat on any family, as one job (104 R1: `ask_id`, `ask_result`, `cancel_job`), and writes the §3.2 record.
+   - `request_review` stays the code-branch review of 135 §6. Its hang is a bug fix under 135, not part of this amendment.
+6. **Until R1 is built** (the hand rule of §10). A read is shown to the operator as a red-team read for an approval only when the `ask_family` answer has all of: `seat: red-team`, `status: answered`, `cross_family: true`, no `family_substituted`, and a `family_served` that differs from the author's family. Anything else is advice, and is labelled so in the spec's `Review of` section.
+7. **Slice tables** (A2-L2). `delphi lint --repo` gains a check, `slice-table`, for approved specs:
+   - Every heading whose title, after its number, starts with `Slices` must contain a table whose header's first cell is `Slice` before the next heading of the same or higher level. Amendment sections are included.
+   - No id may be the first cell of two rows anywhere in the spec (094 §22.2 refusal 4).
+   - Drafts are not judged.
+   - Approved specs that fail today are listed in a closed baseline in `lint.rs`. They get a warning, not a failure. The list can only shrink: a test fails when an entry passes.
+   - The lint reads slice ids by 094 §22.2's definition without touching `crates/delphi/src/merge/**`. A test checks that its ids match the merge parser's on shared fixtures.
+
+### 12.3 Authority
+
+No widening.
+- The seat is the same read-only, tool-less seat as today. It is offered no tools whatever its pack lists, it cannot dispatch, and its answer is advice.
+- The consent rule is unchanged: `operator_confirmed`, or the ratified standing consent (104 R4), for each call. The `[seats]` caps are unchanged.
+- `seat` comes from a closed list, so a host cannot name a writing role.
+- `cross_family` and `family_substituted` come from the daemon's receipt, never from the host. The host's family is still host-declared, and this narrows what counts (§7 item 2).
+- No new process site and no new network read. The family pin can only refuse.
+- `slice-table` reads committed text. It is not a gate path (`lint.rs` is outside `merge-gates.toml`).
+
+### 12.4 Acceptance criteria
+
+- **AC-A2-1.** `delphi specs compile` and `delphi lint --repo .` pass with this section. Spec 153 passes `slice-table`.
+- **AC-A2-2 (K1).** `ask_family` with `seat: red-team`:
+  - writes `seat: red-team` on its task and receipt;
+  - uses the red-team brief;
+  - answers with `answered_by: red-team` and the red-team display line;
+  - offers the seat no tools.
+- **AC-A2-3 (K1).** Without `seat`, the answer is today's answer plus `seat: strategist` and `cross_family`. `ask_family_honors_context_pointers_and_sends_no_file_text_without_them` passes unchanged.
+- **AC-A2-4 (K1).** `seat: builder` and any unknown value are refused, naming the list. No task is created and nothing is spent.
+- **AC-A2-5 (K1).** `seat: red-team` without `operator_confirmed` and with standing consent at 0 gets today's refusal, and nothing is spent.
+- **AC-A2-6 (K1).** With a fake receipt:
+  - served family = host family gives `cross_family: false` and the fixed first sentence;
+  - unknown host family gives `null` and its sentence;
+  - a named family served by another gives `family_substituted: true`.
+- **AC-A2-7 (K1).** With `family` named and a carrier model that the table maps to another family, the answer is `unanswered` with `family_unavailable` and no seat is run.
+- **AC-A2-8 (K1).** A two-batch `diff` read with `seat: red-team` runs two red-team seats with two receipts.
+- **AC-A2-9 (L2).** An approved spec with a `Slices` heading and no `Slice` table fails, naming the heading. With the table, it passes. An id that appears in two tables fails. A draft is not judged. A baseline entry only warns. An entry that passes fails the baseline test.
+- **AC-A2-10 (L2).** The lint's slice ids match the `--by-slice` parser's on shared fixtures.
+
+### 12.5 Slices
+
+| Slice | What | Files | Hours (est.) | Depends on |
+| :-- | :-- | :-- | --: | :-- |
+| A2-S0 | this section; no tracker file | this spec, `compiled/` | under 1 | operator approval |
+| A2-K1 | §12.2 items 1-4; the skill sentence "pass `seat: red-team` for a red-team read" | `crates/delphi-engine/src/mcp_host.rs` (tool schema), `service.rs` (`host_ask_family`, brief, fields), `host_rpc.rs` (parsing, if it lives there), the seat runner that picks the served model (`panel_foreign_run_seat`), `mcp_hosts.rs` (`SKILL_MD`), the engine's `ask_family` tests, the golden tool list, regenerated `ecosystem/` and `docs/reference/`; tracker `153/A2-K1.md` | 4-6 | A2-S0 |
+| A2-L2 | §12.2 item 7 | `crates/delphi/src/lint.rs` and its tests (check, baseline, agreement fixtures); tracker `153/A2-L2.md` | 2-3 | A2-S0 |
+
+Both are before 0.7.3. They can share one same-spec pull request: L2 first, K1 last as the riskier.
+
+### 12.6 Decisions for the operator
+
+| OD | Question | Recommendation |
+| :-- | :-- | :-- |
+| OD-A1 | Which seats may `ask_family` take? | `strategist` and `red-team` only. Add more by amendment when a use is shown. |
+| OD-A2 | A named family that would be served by another family, or served by the host's family | Refuse before spending when Delphi can tell. Otherwise return the answer marked `family_substituted` / `cross_family: false`, and never count it. Alternatives: withhold the answer (tokens already spent), or mark only. |
+| OD-A3 | R1's entry point | `ask_family` with `seat` and `review` (§12.2 item 5). Fix the `request_review` hang under 135. |
+| OD-A4 | Which spec owns this | 153: it owns the check and the record. Alternative: 104 (`ask_family` as a job), with 153 following by its own amendment. |
+| OD-A5 | How is this amendment approved, before its own seat exists? | On today's `ask_family` read, asked red-team questions, on a receipt the operator sees is a foreign family, ruled to count once; or by the operator's waiver. |
+| OD-A6 | Where the `slice-table` lint lives | Here, as A2-L2 (an approval-shape check beside `spec-review`). Alternative: a 094 amendment, since 094 §22.2 defines the table. Spec 074 §12 gets its `Slice` table as its own erratum pull request (one spec per pull request), so the quote "merge 074 U3b through U3d" can resolve. |
+
 ## Review of 2026-12-11, first read
 
 A cross-family read (gemini-4-carbon-medium via `ask_family`, strategist seat asked red-team questions) returned `changes`; its context was truncated to little beyond the frontmatter, so it is advice, not §3 evidence. Its findings 1-8 are recorded as C1-C8.

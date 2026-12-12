@@ -137,30 +137,72 @@
     {
       "level": 2,
       "line": 226,
+      "number": "12",
+      "title": "Amendment 153-A2 (operator, 2026-12-12): a red-team seat for `ask_family`, and slice tables a quote can read"
+    },
+    {
+      "level": 3,
+      "line": 232,
+      "number": "12.1",
+      "title": "Problem"
+    },
+    {
+      "level": 3,
+      "line": 239,
+      "number": "12.2",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 264,
+      "number": "12.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 274,
+      "number": "12.4",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 294,
+      "number": "12.5",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 304,
+      "number": "12.6",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 2,
+      "line": 315,
       "number": null,
       "title": "Review of 2026-12-11, first read"
     },
     {
       "level": 2,
-      "line": 239,
+      "line": 328,
       "number": null,
       "title": "Review of 2026-12-11, second read"
     },
     {
       "level": 2,
-      "line": 252,
+      "line": 341,
       "number": null,
       "title": "Review of 2026-12-11, third read"
     },
     {
       "level": 2,
-      "line": 261,
+      "line": 350,
       "number": null,
       "title": "Review of 2026-12-11, strategist read"
     },
     {
       "level": 2,
-      "line": 272,
+      "line": 361,
       "number": null,
       "title": "Review of 2026-12-11, fourth read"
     }
@@ -168,7 +210,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "4293da721129d0157d9b982d0669daf9d6c0be0077b5976f51cd098cd4a863a6"
+    "sha256": "684b3e735f169f1643b0ee334e29380f945fd20cc3ed09ae430adc73a92bdca5"
   },
   "source_status_at_hash": {
     "line": {
@@ -181,7 +223,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "4293da721129d0157d9b982d0669daf9d6c0be0077b5976f51cd098cd4a863a6",
+    "sha256": "684b3e735f169f1643b0ee334e29380f945fd20cc3ed09ae430adc73a92bdca5",
     "word": "approved"
   },
   "spec": {
