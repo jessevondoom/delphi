@@ -448,14 +448,14 @@ A second cross-family read of the revised text (gemini-4-argon, strategist seat 
 ### 12.1 `@` autocomplete (amends §11.1 item 3; S8, #1133)
 
 - **The query** is the text between the leading `@` and the caret, not the whole first word.
-- **Picking** removes the `@` through the caret, plus one following space when the caret is at the word's end. With the caret mid-word, the text after it stays (red-team P2-1: a pick must never delete text the operator typed after the caret). In the normal case, typing at the end, this is the same as "removes the leading `@word`".
+- **Picking** removes the `@` through the caret, plus one following space when the caret is at the word's end. With the caret mid-word, the text after it stays (red-team P2-1: a pick must never delete text the operator typed after the caret). In the normal case, typing at the end, this is the same as "removes the leading `@word`". With the caret mid-word, the rest of the handle stays in the box ("@arch|itect hi" becomes "itect hi"), where the operator sees it before sending.
 - **The list stays closed** while the caret is past the leading word, while an input method is composing (`isComposing` or key code 229), and while this window does not hold the seat (another client holds it, or it is lost).
 - **Accessibility.** The text box keeps its own role. `aria-autocomplete`, `aria-controls` and `aria-activedescendant` are set only while the list is open, and a polite status line gives the match count.
 - Display names come from the `info` the window already reads; the composer makes no read of its own.
 
 ### 12.2 Handoffs (amends §11.2)
 
-§11.2's "Handoffs got breadcrumbs only" is superseded by §11.5 row 14 as built in S10c (#1142). Handoffs is a split view: the list on the left with the opened row marked, and the handoff beside it. The split replaces the breadcrumbs. A list row only opens a handoff; `Resume` stays in the opened handoff, armed as before. A stale handoff says "Choose it in the list again."
+§11.2's "Handoffs got breadcrumbs only" is superseded by §11.5 row 14 as built in S10c (#1142). Handoffs is a split view: the list on the left with the opened row marked, and the handoff beside it. The split replaces the breadcrumbs. That removal was the builder's choice, recorded here for the operator's approval with this amendment. A list row only opens a handoff; `Resume` stays in the opened handoff, armed as before. A stale handoff says "Choose it in the list again."
 
 ### 12.3 What is not served (amends §9.3)
 
@@ -467,11 +467,16 @@ A second cross-family read of the revised text (gemini-4-argon, strategist seat 
 - `Propose Ratified Changes`
 - `Resume in Chat`
 
-Each is drawn so only where no method exists. Teach Lesson is built (§11.4). `Approve Direction` is removed (§11.1 item 1). The routing and theme controls are removed, and their values are shown read-only (§11.3 item 2).
+Each is drawn so only where no method exists. Each of §9.3's other items:
+- Teach Lesson is built (§11.4).
+- `Approve Direction` is removed (§11.1 item 1).
+- The routing and theme controls are removed (§11.3 item 2). Their rows say "set at a terminal" and show no value, because no config read serves the workspace's values yet (138b C1).
 
-§9.3's not-wired list replaces "per-role skill, lesson and authorization counts, and tier" with the following, as §11.5 rows 9-10 and S10a found:
+§9.3's rule on the `Agents & Skills` hardening filters is unchanged: `Markdown + Tools` and `Markdown-only` stay disabled with `Not live yet`.
+
+§9.3's not-wired list replaces only its first entry, "per-role skill, lesson and authorization counts, and tier", with the following, as §11.5 rows 9-10 and S10a found. Every other entry of that list stands: quota meters, the `[connectors.*]` read, a mission's intent, guardrails and workstreams, the "featured" flag, the capability matrix's live status, the Council dissent count, per-role live state, and the write paths.
 - **Served now:**
-  - each role's manifest `default_tier`, `max_turn_budget`, `authorized_skills`, and the `read`, `write` and `execute` lists of `default_access_scope` (drawn as the write scope and the deterministic tools), all from `AGENT.md` through `kb.get /v1/doc`;
+  - each role's manifest `default_tier`, `max_turn_budget`, `authorized_skills`, and the `read`, `write` and `execute` lists of `default_access_scope` (drawn as the write scope and the deterministic tools), all from `AGENT.md` through `kb.get /v1/doc`. These are the manifest's **defaults**, not the role's effective permissions;
   - its lessons and open notes (`memory.role`);
   - the per-role counts of lesson files and open notes (`memory.roles`).
 - **Not served:**
@@ -483,8 +488,8 @@ Each is drawn so only where no method exists. Teach Lesson is built (§11.4). `A
 
 ### 12.4 Settings (amends §11.3 items 2-3)
 
-- **Reduce motion** shows the window's real state: still when `DELPHI_REDUCE_MOTION`, `NO_COLOR`, the workspace's `/reduce-motion` or the system setting says so. It is not the bridge's environment flag alone, which could read "off" while the window was still (red-team P2-a on #1135). The row names those sources, and reads "not read" when the window has no state to pass.
-- **Token use** (OD-7, answered by the operator on 2026-12-11 as recommended, §11.7) reaches the window through one new read-only **window command**, `usage`: a Tauri command in `app/src-tauri/src/lib.rs`, listed in `APP_COMMANDS` (`crates/delphi-engine/src/egress.rs`). It sends only `usage.get`, a daemon method the app key already holds (`Method::NARRATOR`, the `read` grant in `app_grants.toml`). §9.3's "no app method, no grant and no daemon read" means the daemon's methods, grants and reads; none is added. The window's command surface does grow by this one read-only command. It was recorded as a deviation on #1135, reviewed by `red-team` there, and merged on the operator's words "merge 1135". OD-7's "the token use that `usage.get` already serves" meant served to the app key: the window had no command for it until S7-fix.
+- **Reduce motion** shows the window's real state: still when `DELPHI_REDUCE_MOTION`, `NO_COLOR`, the workspace's `/reduce-motion` or the system setting says so. It is not the bridge's environment flag alone, which could read "off" while the window was still (red-team P2-a on #1135). The row names `DELPHI_REDUCE_MOTION`, `/reduce-motion` and the system setting (not `NO_COLOR`), and reads "not read" when the window has no state to pass.
+- **Token use** (OD-7, answered by the operator on 2026-12-11 as recommended, §11.7) reaches the window through one new read-only **window command**, `usage`: a Tauri command in `app/src-tauri/src/lib.rs`, listed in `APP_COMMANDS` (`crates/delphi-engine/src/egress.rs`). It sends only `usage.get`, a daemon method the app key already holds (`Method::NARRATOR`, the `read` grant in `app_grants.toml`). No daemon method, grant or read is added. It is still a deviation from §9.3's rule "Fix slices add no app method, no grant … and no daemon read": the window's command surface grows by one command. It was recorded as a deviation on #1135 and reviewed by `red-team` there. Merging #1135 did not ratify a reading of §9.3, so this amendment asks for it as **OD-9** (§12.9). If OD-9 is yes, §9.3's rule gains exactly one exception, the read-only window command `usage` sending only `usage.get`. The rule otherwise stands for every later fix slice, and no other window command may cite this one. OD-7's "the token use that `usage.get` already serves" meant served to the app key: the window had no command for it until S7-fix.
 
 ### 12.5 Teach Lesson (amends §11.4; S9, #1135)
 
@@ -494,14 +499,15 @@ Each is drawn so only where no method exists. Teach Lesson is built (§11.4). `A
 
 ### 12.6 Agent page and Councils (amends §11.5 rows 2 and 10; S10a and S10c, #1142)
 
-- **Lessons.** A lessons file is tagged "Ratified · <scope>" only when `memory.role` labels its source "<scope> ratified". The plain `workspace` source is the workspace's working copy (`local/memory/agents/<role>/lessons.md`), not a ratified copy, so it is tagged "Workspace lessons file · not ratified" (red-team P1 on #1142).
+- **Lessons.** A lessons file is tagged "Ratified · <scope>" only when `memory.role` labels its source "<scope> ratified". The plain `workspace` source is the workspace's working copy (`local/memory/agents/<role>/lessons.md`), not a ratified copy, so it is tagged "Workspace lessons file · not ratified" (red-team P1 on #1142). Any other source that is not "<scope> ratified" is tagged "Lessons file (<source>) · not ratified".
+- **Labels.** Only Default Tier is labelled "the manifest's default" on the page. Turn Budget, Write Scope and Deterministic Tools carry no such label, although they are also defaults (§12.3). The page should say so; that is a one-line fix owed to a later slice, not made by this amendment.
 - **Layout.** The manifest facts, lessons and authorized skills sit above the manifest's full text, so a long `AGENT.md` does not push them out of view.
 - **Front matter.** It closes only at a line of exactly `---` (trailing spaces allowed). A value that is only `>`, `|`, `>-` or `|-` is unreadable and not drawn.
 - **Councils.** A seat's `recommendation` is drawn with hidden characters escaped and cut at 80 characters with an ellipsis, in the stance line and in the seat's chip.
 
 ### 12.7 Conformance
 
-S1-fix to S10c are `built`. Each still carries §10.3's `conformance: owed: real-daemon capture, operator comparison note`. AC-11 stays unmet until the operator's notes turn them to `met`.
+The built slices are S1-fix to S5-fix, S6-fix (#1134, after 146 P6 merged), S7-fix and S9 (#1135), S8 (#1133), and S10a, S10b and S10c (#1142). Each still carries §10.3's `conformance: owed: real-daemon capture, operator comparison note`. AC-11 stays unmet until the operator's notes turn them to `met`.
 
 ### 12.8 Reviews
 
@@ -515,4 +521,30 @@ A cross-family read (`ask_family`, gemini-4-argon through copilot; a `strategist
 | P2: the role filter widens the siblings beyond interactive roles | Checked in `teachChoices`: the siblings remain interactive only, and the filter only narrows. The text now says so. |
 | P2: the intro could read as self-executing | Adopted: the status line says it binds nothing until approval plus the read or a waiver. |
 
-A second cross-family read of the revised text (gemini-4-argon, the same seat and questions, 2026-12-12) returned `accept`, with no findings left. Both reads leave no committed record (`specs/153` slice R1), and neither was checked against the code: the first read's code claims were checked by the orchestrator's session, as the table says.
+A second read of the revised text (gemini-4-argon, the same seat and model, 2026-12-12) returned `accept`, with no findings left. It is not independent of the first. On the first P1, "adopted in part" means the window command was named as such, but the reading of §9.3 was kept; the reads below reversed that.
+
+Two further reads were run on the revised text on 2026-12-12, both under the operator's words "run all the red teams you need":
+- A `red-team` host subagent, same family (Claude): `NO-P0`. Its claims were checked against `main`.
+- An `ask_family` read that requested gemini but was **served by claude** (claude-sonnet-5-5 per its receipt), in a `strategist` seat asked red-team questions: `NO-P0`. Because a Claude model served it, it is **not** a cross-family read.
+
+| Finding | From | Disposition |
+| :-- | :-- | :-- |
+| P1: the `usage` command redefines §9.3 for every later fix slice | both | Adopted: it is now a deviation, with one named exception put to the operator as OD-9 |
+| P1: "their values are shown read-only" is false (Settings shows "set at a terminal" and no value) | red-team | Adopted, checked in `Settings.tsx` |
+| P2: write scope and tools are manifest defaults, not effective permissions | red-team | Adopted in §12.3; the missing page label is recorded in §12.6 as owed |
+| P2: a third lesson tag exists | red-team | Adopted, checked in `Team.tsx` |
+| P2: the reduce-motion row omits `NO_COLOR` | red-team | Adopted: the claim now names what the row shows |
+| P2: name the built slices | both | Adopted (§12.7); S6-fix merged in #1134 |
+| P2: account for each §9.3 item, including the hardening filters; the rest of the not-wired list stands | strategist seat | Adopted (§12.3) |
+| P2: removing the breadcrumbs is a choice | strategist seat | Adopted: recorded as the builder's choice, for the operator |
+| P2: a mid-word pick leaves the rest of the handle | red-team | Adopted: a sentence in §12.1 |
+
+**Found outside this amendment, not fixed here:** Settings always shows "Access: read-only (narrator scope)", even for a paired key with grants (`Settings.tsx`). That contradicts §9.2 item 4. It needs its own pull request.
+
+None of these reads leaves a committed record (`specs/153` slice R1). As of this revision, the spec 153 cross-family read counts only the two gemini-4-argon passes, which read the earlier text.
+
+### 12.9 Decision for the operator
+
+| OD | Question | Recommendation |
+| :-- | :-- | :-- |
+| OD-9 | Ratify the read-only window command `usage` (S7-fix, #1135) as the one exception to §9.3's "no app method" rule for fix slices? | Yes. It sends only `usage.get`, which the app key already holds, and it replaced dollar figures with token use (OD-7). The rule otherwise stands. If no, S7-fix's token rows go back to "set at a terminal" in a follow-up slice. |
