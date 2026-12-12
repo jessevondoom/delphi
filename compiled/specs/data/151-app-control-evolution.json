@@ -268,31 +268,31 @@
     },
     {
       "level": 3,
-      "line": 483,
+      "line": 484,
       "number": "12.4",
       "title": "Settings (amends §11.3 items 2-3)"
     },
     {
       "level": 3,
-      "line": 488,
+      "line": 489,
       "number": "12.5",
       "title": "Teach Lesson (amends §11.4; S9, #1135)"
     },
     {
       "level": 3,
-      "line": 494,
+      "line": 495,
       "number": "12.6",
       "title": "Agent page and Councils (amends §11.5 rows 2 and 10; S10a and S10c, #1142)"
     },
     {
       "level": 3,
-      "line": 501,
+      "line": 502,
       "number": "12.7",
       "title": "Conformance"
     },
     {
       "level": 3,
-      "line": 505,
+      "line": 506,
       "number": "12.8",
       "title": "Reviews"
     }
@@ -300,7 +300,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/151-app-control-evolution.md",
-    "sha256": "8abf8419834c1e4255295a58a5d382477bc377a3ae345e06fdb239a6704625e4"
+    "sha256": "3d465b67aa33025f9a07cd9440668d8af918473bde6bb95a1416e44db815a2bd"
   },
   "source_status_at_hash": {
     "line": {
@@ -313,7 +313,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "8abf8419834c1e4255295a58a5d382477bc377a3ae345e06fdb239a6704625e4",
+    "sha256": "3d465b67aa33025f9a07cd9440668d8af918473bde6bb95a1416e44db815a2bd",
     "word": "approved"
   },
   "spec": {

@@ -443,13 +443,13 @@ A second cross-family read of the revised text (gemini-4-argon, strategist seat 
 
 ## 12. Amendment 151-A4: errata from the build of 151-A3 (2026-12-12)
 
-**Status: draft.** It awaits the operator's approval and, under spec 153, a cross-family `red-team` read unless the operator waives it. Written by the orchestrator's host session from the builders' reports and the `red-team` reviews of #1133, #1135 and #1142, all merged on 2026-12-12. It corrects text to match what was built and reviewed. It adds no slice, method, grant, read or gate, and changes no behaviour.
+**Status: draft.** It binds nothing and grants no authority until the operator records approval here, with either the spec 153 cross-family `red-team` read recorded in §12.8 or the operator's explicit waiver. Written by the orchestrator's host session from the builders' reports and the `red-team` reviews of #1133, #1135 and #1142, all merged on 2026-12-12. It corrects text to match what was built and reviewed. It adds no slice, method, grant, read or gate, and changes no behaviour.
 
 ### 12.1 `@` autocomplete (amends §11.1 item 3; S8, #1133)
 
 - **The query** is the text between the leading `@` and the caret, not the whole first word.
 - **Picking** removes the `@` through the caret, plus one following space when the caret is at the word's end. With the caret mid-word, the text after it stays (red-team P2-1: a pick must never delete text the operator typed after the caret). In the normal case, typing at the end, this is the same as "removes the leading `@word`".
-- **The list stays closed** while the caret is past the leading word, while an input method is composing (`isComposing` or key code 229), and while the seat is held or lost.
+- **The list stays closed** while the caret is past the leading word, while an input method is composing (`isComposing` or key code 229), and while this window does not hold the seat (another client holds it, or it is lost).
 - **Accessibility.** The text box keeps its own role. `aria-autocomplete`, `aria-controls` and `aria-activedescendant` are set only while the list is open, and a polite status line gives the match count.
 - Display names come from the `info` the window already reads; the composer makes no read of its own.
 
@@ -471,24 +471,25 @@ Each is drawn so only where no method exists. Teach Lesson is built (§11.4). `A
 
 §9.3's not-wired list replaces "per-role skill, lesson and authorization counts, and tier" with the following, as §11.5 rows 9-10 and S10a found:
 - **Served now:**
-  - each role's manifest default tier, turn budget, write scope, deterministic tools and authorized skills (from `AGENT.md` through `kb.get /v1/doc`);
+  - each role's manifest `default_tier`, `max_turn_budget`, `authorized_skills`, and the `read`, `write` and `execute` lists of `default_access_scope` (drawn as the write scope and the deterministic tools), all from `AGENT.md` through `kb.get /v1/doc`;
   - its lessons and open notes (`memory.role`);
   - the per-role counts of lesson files and open notes (`memory.roles`).
 - **Not served:**
   - the configured tier;
   - a skill's hardening;
   - a role's skills not allowed, and the skills loaded by default;
-  - local customizations.
+  - local customizations;
+  - per-role skill counts beyond the manifest's `authorized_skills`, and authorization counts (no read counts grants or skills used per role).
 
 ### 12.4 Settings (amends §11.3 items 2-3)
 
 - **Reduce motion** shows the window's real state: still when `DELPHI_REDUCE_MOTION`, `NO_COLOR`, the workspace's `/reduce-motion` or the system setting says so. It is not the bridge's environment flag alone, which could read "off" while the window was still (red-team P2-a on #1135). The row names those sources, and reads "not read" when the window has no state to pass.
-- **Token use** (OD-7) reaches the window through one read-only window command, `usage`. It sends `usage.get`, which the app key already holds (`Method::NARRATOR`, the `read` grant in `app_grants.toml`), so it is not a new daemon method, read or grant. §11.3 item 3's "already serves" meant served to the app key; the window had no command for it until S7-fix.
+- **Token use** (OD-7, answered by the operator on 2026-12-11 as recommended, §11.7) reaches the window through one new read-only **window command**, `usage`: a Tauri command in `app/src-tauri/src/lib.rs`, listed in `APP_COMMANDS` (`crates/delphi-engine/src/egress.rs`). It sends only `usage.get`, a daemon method the app key already holds (`Method::NARRATOR`, the `read` grant in `app_grants.toml`). §9.3's "no app method, no grant and no daemon read" means the daemon's methods, grants and reads; none is added. The window's command surface does grow by this one read-only command. It was recorded as a deviation on #1135, reviewed by `red-team` there, and merged on the operator's words "merge 1135". OD-7's "the token use that `usage.get` already serves" meant served to the app key: the window had no command for it until S7-fix.
 
 ### 12.5 Teach Lesson (amends §11.4; S9, #1135)
 
 - **The seat.** `Send` never claims the driver seat. Without the seat, `Send` is disabled and the box points to `Drive here` in Chat's composer. "With the composer's seat flow" in §11.4 means the composer's refusals, not its claim.
-- **Roles in the header.** Only role IDs the daemon names can appear: those in `info.roles` except `operator`, plus `interactive_agents`. A role known only from a manifest path gets no checkbox, and the box says why. The same filter applies to the page's own role and to the siblings (red-team P2-c).
+- **Roles in the header.** This narrows §11.4 and widens nothing. The siblings are still the first two other interactive roles (`interactive_agents`) in roster order. A role then enters the header only if the daemon names it: in `info.roles` except `operator`, or in `interactive_agents`. That covers the page's own role and each sibling. A role known only from a manifest path gets no checkbox, and the box says why (red-team P2-c).
 - **Length.** The text box's limit is the prompt limit minus the header and delimiter for the ticked roles. A lesson pushed over by ticking more roles keeps `Send` disabled with "Over the length limit by N characters: shorten the lesson or tick fewer roles."
 
 ### 12.6 Agent page and Councils (amends §11.5 rows 2 and 10; S10a and S10c, #1142)
@@ -504,4 +505,14 @@ S1-fix to S10c are `built`. Each still carries §10.3's `conformance: owed: real
 
 ### 12.8 Reviews
 
-Pending: a cross-family `red-team` read (spec 153), unless the operator waives it.
+A cross-family read (`ask_family`, gemini-4-argon through copilot; a `strategist` seat asked the `red-team` questions; 2026-12-12) returned `changes`. Its findings were checked against `app/src` on `main`:
+
+| Finding | Disposition |
+| :-- | :-- |
+| P1: the `usage` command breaks §9.3's "no app method" and misquotes §11.3 | Adopted in part. §12.4 now names it a new window command and says what §9.3's rule covers, and cites OD-7 (§11.7), not §11.3. |
+| P1: "while the seat is held or lost" reads as always closed | Adopted: "while this window does not hold the seat". |
+| P1: "deterministic tools" is not a manifest key, and the counts are dropped | Checked: it is `default_access_scope.execute`, which is now named. The skill and authorization counts are added to Not served. |
+| P2: the role filter widens the siblings beyond interactive roles | Checked in `teachChoices`: the siblings remain interactive only, and the filter only narrows. The text now says so. |
+| P2: the intro could read as self-executing | Adopted: the status line says it binds nothing until approval plus the read or a waiver. |
+
+A second cross-family read of the revised text (gemini-4-argon, the same seat and questions, 2026-12-12) returned `accept`, with no findings left. Both reads leave no committed record (`specs/153` slice R1), and neither was checked against the code: the first read's code claims were checked by the orchestrator's session, as the table says.
