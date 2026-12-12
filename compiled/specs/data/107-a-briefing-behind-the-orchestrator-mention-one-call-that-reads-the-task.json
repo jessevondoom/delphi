@@ -178,69 +178,75 @@
     },
     {
       "level": 3,
-      "line": 296,
+      "line": 302,
       "number": "11.1",
       "title": "Found (one host session, 2026-12-12, and the code on `main`)"
     },
     {
       "level": 3,
-      "line": 315,
+      "line": 321,
       "number": "11.2",
       "title": "The change in the briefing (A3-K1)"
     },
     {
       "level": 3,
-      "line": 368,
+      "line": 401,
       "number": "11.3",
       "title": "Abstract, don't withhold (the personal-premise rule)"
     },
     {
       "level": 3,
-      "line": 389,
+      "line": 447,
       "number": "11.4",
       "title": "The skill `open-inquiry` (A3-S1)"
     },
     {
       "level": 3,
-      "line": 463,
+      "line": 567,
       "number": "11.5",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 472,
+      "line": 577,
       "number": "11.6",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 496,
+      "line": 660,
       "number": "11.7",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 506,
+      "line": 676,
       "number": "11.8",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 519,
+      "line": 691,
       "number": "11.9",
       "title": "Simpler alternative considered"
     },
     {
       "level": 3,
-      "line": 525,
+      "line": 699,
       "number": "11.10",
       "title": "Not verified"
+    },
+    {
+      "level": 3,
+      "line": 712,
+      "number": "11.11",
+      "title": "Reviews of 107-A3"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/107-a-briefing-behind-the-orchestrator-mention-one-call-that-reads-the-task.md",
-    "sha256": "5319477314d3c8f8b619b5a77339161727c2fc0ad4d7b51c9091b9709fb62958"
+    "sha256": "c18e33c02b82c1178a1ef20f5a8997009054d6da2f2e668bfa845c2a603873c1"
   },
   "source_status_at_hash": {
     "line": {
@@ -253,7 +259,7 @@
       },
       "text": "status: approved   # by the operator, 2026-11-13, in a host session (\"approve all your plans and suggestions and go\"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request."
     },
-    "sha256": "5319477314d3c8f8b619b5a77339161727c2fc0ad4d7b51c9091b9709fb62958",
+    "sha256": "c18e33c02b82c1178a1ef20f5a8997009054d6da2f2e668bfa845c2a603873c1",
     "word": "approved"
   },
   "spec": {
