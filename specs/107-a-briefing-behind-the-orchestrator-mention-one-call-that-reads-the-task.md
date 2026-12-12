@@ -4,7 +4,7 @@ title: "107: A briefing behind the orchestrator mention: one call that reads the
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 3: route the orchestrator mention to `request_help`, make `consult_orchestrator` read the task, fix the skill text) BEFORE this text was written; the operator has not read the text. Section 8 (2026-11-16) is an amendment written from the operator's words of that day; it takes effect when the operator merges its pull request.
-approved_by: operator (2026-11-13, in advance, on the plan)
+approved_by: "operator (2026-11-13, in advance, on the plan; amendment 107-A2 (§10): operator (2026-12-12, PR #1153, \"approve and merge 1153\"))"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -173,3 +173,112 @@ The operator's words, on 2026-12-05: "fix the 107 wording". That approves this a
 **Why.** §8.2 items 5 and 8 and §8.3 item 1 spelled the worker literally (`<id>-worker`, `scout-worker`), while §2 item 1 defines the briefing's `worker` field as [`specs/106`](106-compact-packs-and-role-subagents-a-charter-excerpt-a-hash-check-and-a-worker-file-for-every-role.md)'s worker name. Spec 106's amendment 106-A6 (§13, slice G8) renamed the Claude Code worker to `delphi:<role>` and moved the seats to `<role>-seat`; Copilot, Antigravity and Codex keep `delphi-<role>-worker`. The code takes the name from `mcp_hosts::worker_agent_name`.
 
 **The change.** Wording only; no behaviour of this spec changes. Wherever this spec names a role's worker, it means spec 106's worker name for that role on the calling host, for example `delphi:scout` in Claude Code, and never a spelling of its own. The calling host decides how the worker starts. §8.2 items 5 and 8 and §8.3 item 1 are reworded to say so; when spec 106 renames a worker again, this spec follows without an amendment.
+
+## 10. Amendment 107-A2 (operator, 2026-12-12): the orchestrator dispatches, checks receipts, merges by the steps, and keeps builders in their own worktrees
+
+**Status: approved** by the operator on 2026-12-12 (PR #1153), in their words: "approve and merge 1153". It is approved as written, so each OD in §10.7 takes its recommendation. It was approved after the cross-family read recorded in §10.8 (openai gpt-6.2-sol via Copilot, a strategist seat asked red-team questions, NO-P0). Drafted by an architect agent on 2026-12-12 at the operator's request. It adds to §8.3 item 4 (the manifest's *Delegating* section). It also amends one row of `specs/135` §4.2, for slice A2-G1 only.
+
+The operator's words, 2026-12-12, verbatim: "make the changes you suggest to the orchestration role and follow your recommendation for red team. include both changes before the 0.7.3 release".
+
+### 10.1 Problem (seen in one coordinating host session, 2026-12-12)
+
+1. The orchestrator diagnosed a bug and started a branch to fix it itself. It stopped only when the operator asked "shouldn't you be dispatching a builder thread?".
+2. It did not compare `family_served` with the host family, so a same-family read could have counted as cross-family.
+3. It ran `delphi merge` without `delphi merge queue` first, and with a `--repo` flag `merge` does not take. Both were refused harmlessly.
+4. A builder subagent briefed to create its own worktree edited the orchestrator's worktree instead. Nothing caught it until unexpected files showed in the orchestrator's `git diff`.
+
+### 10.2 The change: the manifest (A2-M1)
+
+`agents/orchestrator/AGENT.md` §2 item 11 gains four rules, said for inside and outside:
+
+1. **You do not build.** Never edit code, specs, skills, manifests or docs yourself. Diagnose only as far as a brief needs, then dispatch: the builder for code, the architect for a spec or amendment, the writer for docs.
+   - Exceptions: your mission notes and handoff records, and the approval lines `specs/135` §20.3 reserves to the session holding the operator's words.
+2. **A cross-family read counts only on its receipt.** It counts when the answer's `family_served` differs from its `host_family` and `cross_family` is `true`. It is a red-team read only with `seat: red-team` (`specs/153` §12).
+   - Show any answer that has `family_substituted` or `cross_family: false`/`null` to the operator with that fact first. Never count a strategist seat as red-team; that is the operator's ruling to make.
+3. **Merges follow the steps.** Only on the operator's own words for that merge:
+   - `delphi forge preflight <PR>`;
+   - then `delphi merge queue <PR>`;
+   - then `delphi merge <PR> --operator-said "<their words, verbatim>"`, run from the repository's checkout.
+   - Check a command's flags with `delphi help <command>`; never guess them. Stop at the first refusal and report it.
+4. **Each worker in its own worktree.** Every builder or writer you dispatch works in its own worktree, branched from `origin/main`.
+   - **Host isolation is required where the host has it.** In Claude Code, dispatch with the Agent tool's `isolation: "worktree"`. A path given in the brief is not enough: a subagent was seen working inside the parent session's worktree. That was seen once and not probed, and a later report cannot undo a write.
+   - **Before its first edit**, the worker reports its `git rev-parse --show-toplevel`, and you check that it differs from your own.
+   - **Where the host has no isolation**, provision the worktree yourself, verify its path before the worker starts, and forbid writes anywhere else. If you cannot verify it, do not dispatch a worker that writes.
+   - A worktree is not an OS sandbox: it separates files, not authority.
+   - Before any commit of your own, run `git status` and commit only paths you wrote. Report any path you did not write to the operator; do not commit it.
+
+§3's role-creep counterweight gains: "never builds code or edits specs to save a dispatch (§2 item 11)".
+
+### 10.3 The change: one guard in code (A2-G1, amends `specs/135` §4.2)
+
+Every claim acquisition is checked before anything is recorded: a first claim, a `--take`, a `--local` claim and a remote claim (§14.11). The only exemption is a renewal: the same live claim, by the same holder, from the same worktree, which the guard verifies against the claim record. Any other acquisition is refused, exit 1, with nothing recorded, when the checkout:
+
+1. has uncommitted changes to tracked files (the refusal names up to 10 paths and says: claim before you start, in your own worktree);
+2. is on the repository's default branch; or
+3. is the worktree of a live claim for **another spec**. A second slice of the same spec is allowed, under the bundle rule.
+
+**Same-spec bundles.** Rule 3 keeps a bundle's worktree shared. Rule 1 still refuses a new slice's claim once tracked edits have begun. A bundle therefore claims all its planned slices while the checkout is clean, or commits the current slice before claiming the next. The forge's refusal message says so.
+
+`--take` does not bypass these checks. The check reads `git status --porcelain`. If the implementation adds a new process-launch site, that site gets its `spawn_sites.toml` entry. If it uses an already-registered launcher, the builder checks that the entry covers this call, and says so in the slice record.
+
+**What it catches and what it does not:**
+- It catches a worker that starts its slice in the coordinator's checkout when that checkout is dirty, on `main`, or holds another spec's claim.
+- It does not catch a worker that claims correctly in its own worktree and then writes into another one by absolute path. That case needs a host hook (OD-B2) and rule 4's `git status` check.
+
+### 10.4 Authority
+
+The rules narrow what the orchestrator does and grant nothing.
+- The guard only refuses a local claim. A claim still binds only sessions that ask (135 §4.4).
+- Nothing changes who merges: the operator's words, verbatim, per merge (094 §3.2).
+- No gate path is touched: `slice_claims.rs`, `AGENT.md` and the goldens are outside `merge-gates.toml`.
+
+### 10.5 Acceptance criteria
+
+- **AC-107A2-1.** `delphi specs compile` and `delphi lint --repo .` pass, `slice-table` included.
+- **AC-107A2-2 (M1).** The manifest carries the four rules and the counterweight sentence. The orchestrator's worker files, the catalog and the pack goldens (106 §3 item 1, §11 G1) are regenerated and match. The pack-size tests pass.
+- **AC-107A2-3 (G1).** A first claim:
+  - in a checkout with a modified tracked file exits 1, names it and records nothing;
+  - on the default branch exits 1;
+  - in a worktree holding a live claim for another spec exits 1, naming that claim.
+- **AC-107A2-4 (G1).**
+  - A renewal by the same holder in a dirty checkout succeeds.
+  - A second slice of the same spec in the same worktree succeeds.
+  - A clean worktree on a slice branch claims as before.
+  - Two same-spec claims made while clean, in one worktree, both succeed. A new same-spec slice claimed after a tracked edit is refused with the bundle hint.
+  - The existing claim tests pass unchanged.
+- **AC-107A2-5 (G1).** `--take`, `--local` and a remote claim are each refused in a dirty checkout, and each records nothing. A renewal is exempt only when the holder, the claim and the worktree all match.
+
+### 10.6 Slices
+
+| Slice | What | Files | Hours (est.) | Depends on |
+| :-- | :-- | :-- | --: | :-- |
+| A2-S0 | this section; no tracker file | this spec, `compiled/` | under 1 | operator approval |
+| A2-M1 | §10.2 | `agents/orchestrator/AGENT.md`; regenerated `ecosystem/` worker files, `docs/reference/catalog.md` if it changes, the orchestrator pack goldens; tracker `107/A2-M1.md` | 1-2 | A2-S0 |
+| A2-G1 | §10.3 | `crates/delphi/src/slice_claims.rs` and its tests, `forge_cmd.rs` (message), `crates/delphi/tests/spawn_sites.toml` if a new site; tracker `107/A2-G1.md` | 2-3 | A2-S0 |
+
+Both are before 0.7.3. They can share one same-spec pull request: M1 first, G1 last.
+
+### 10.7 Decisions for the operator
+
+| OD | Question | Recommendation |
+| :-- | :-- | :-- |
+| OD-B1 | Which spec | 107: it owns the manifest's *Delegating* section. Alternative: 135, which owns the claim and the merge practice. |
+| OD-B2 | The guard | G1 now. Defer a Claude Code `PreToolUse` hook that refuses a subagent's write into the parent's worktree. It needs a probe showing the hook input identifies the subagent (not verified), and it covers one host only. |
+| OD-B3 | Exceptions to "you do not build" | Mission notes, handoff records and the 135 §20.3 approval lines only. |
+| OD-B4 | Also add a line to the builder's manifest ("work only in your worktree")? | No: the brief, rule 4 and G1 cover it, and the builder's manifest belongs to another spec. |
+| OD-B5 | How is this amendment approved? | As 153-A2 OD-A5: a cross-family read the operator rules on, or the operator's waiver (107 is not judged by the 153 lint). |
+
+### 10.8 Reviews
+
+| Read | Seat | family_served | served_model | Verdict |
+| :-- | :-- | :-- | :-- | :-- |
+| `ask_family`, 2026-12-12, run for the coordinating session under the operator's words "run all the red teams you need"; read f6540f77f0 | `strategist`, asked the `red-team` questions (every `ask_family` seat is a strategist until 153-A2's `seat` exists) | openai (host family: claude) | gpt-6.2-sol, through copilot | `NO-P0` |
+
+| Finding | Disposition |
+| :-- | :-- |
+| P1: rule 4 must require the host's isolation for writing workers; a path in the brief does not isolate | Adopted: Agent `isolation: "worktree"` in Claude Code. The worker's toplevel is checked against the parent's before its first edit. Without host isolation, a verified provisioned worktree, or no writing worker. The lock-inheritance observation is labelled unprobed. |
+| P1: "first claim" leaves `--take` and renewal open to misimplementation | Adopted: every acquisition is checked before recording; only a verified same-holder, same-claim, same-worktree renewal is exempt; AC-107A2-5 |
+| P1: a same-spec bundle stalls after its first edit | Adopted: claim all planned slices while clean, or commit before the next; tests in AC-107A2-4 |
+| P2: a git call is not necessarily a new spawn site | Adopted: an entry if a new launch site; otherwise the builder checks the existing entry covers it |
+
+This read leaves no committed record (`specs/153` slice R1). Whether a strategist seat meets the review rule is the operator's ruling (OD-B5).
