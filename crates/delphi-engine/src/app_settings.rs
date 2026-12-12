@@ -118,4 +118,45 @@ pub(super) mod tests {
         }
         assert_eq!(trace(&f), before);
     }
+
+    /// A usage line as the engine writes one, for the ledger.
+    fn usage(mission: &str, seq: u64, input: u64, output: u64) -> EventEnvelope {
+        let mut e = EventEnvelope::new(
+            mission,
+            "agent.usage",
+            json!({"provider": "anthropic", "input_tokens": input, "cache_read_tokens": 10, "cache_write_tokens": 5, "output_tokens": output, "thinking_tokens": 3, "cost_usd": 0.5, "reserved_usd": 1.0, "usage_source": "reported", "cost_model": "metered", "outcome": "ok"}),
+        );
+        e.seq = seq;
+        e.agent = Some("builder".into());
+        e.span_id = Some(format!("sp_{seq}"));
+        e.task_id = Some(format!("t_{seq}"));
+        e.endpoint_id = Some("direct".into());
+        e.access_path = Some("api".into());
+        e.model_tier = Some("workhorse".into());
+        e.model_id = Some("model-a".into());
+        e.attempt = Some(1);
+        e
+    }
+
+    /// Red-team t_0014 P2: the token counters are the app's mission's exactly, never another mission's, and never money.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_p8_token_counters_are_the_app_mission_s_alone() {
+        let f = setup(vec![], 5.0, |_| {});
+        {
+            let mut l = f.engine.ledger.lock().unwrap();
+            let next = l.last_applied(&f.m.id).unwrap() + 1;
+            l.apply(&usage(&f.m.id, next, 100, 50)).unwrap();
+            l.apply(&usage(&f.m.id, next + 1, 200, 60)).unwrap();
+            l.apply(&usage("m-other", 1, 9_999, 9_999)).unwrap();
+        }
+        let svc = Arc::new(EngineService::new(f.engine.clone(), "m1"));
+        svc.adopt(f.m.clone());
+        let v = svc.extension().call("app.settings_get", json!({}), CallContext { scope: Scope::App, client_id: 7 }).await.expect("handled").unwrap();
+        let t = &v["tokens"];
+        assert_eq!(v["mission_id"], json!(f.m.id));
+        assert_eq!((t["input"].as_u64(), t["output"].as_u64(), t["cache_read"].as_u64(), t["cache_write"].as_u64(), t["thinking"].as_u64(), t["calls"].as_u64()), (Some(300), Some(110), Some(20), Some(10), Some(6), Some(2)));
+        assert_eq!(t["used"].as_u64(), Some(300 + 110 + 20 + 10 + 6), "every token class of this mission, and none of m-other's");
+        assert!(!v.to_string().contains("9999") && !v.to_string().contains("cost"), "{v}");
+    }
+
 }

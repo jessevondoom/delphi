@@ -15,12 +15,20 @@ export type SettingsRead = {
   waiting: number;
 };
 
-/** The most roles drawn: the daemon has thirteen. */
-export const ROLES_MAX = 32;
+/**
+ * The daemon's canonical roles, in its order (`crates/delphi-engine/src/frontmatter.rs`, `ROLES`; `test/settings_138b_p8.test.tsx` holds
+ * the two equal). Settings draws one row for each, in this order, in every state, so a reply that is partial or in another order moves
+ * no row (AC-18). A role the reply does not carry keeps its row with `—`.
+ */
+export const CANONICAL_ROLES = ['orchestrator', 'builder', 'architect', 'investigator', 'scout', 'strategist', 'red-team', 'writer', 'messenger', 'validator', 'administrator', 'assistant', 'advocate'] as const;
 const word = (v: unknown, max: number): string | null => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : null);
 const count = (v: unknown): number | null => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null);
 
-/** `app.settings_get`'s reply, as Settings draws it, or `null` when it is not of the daemon's shape. A role row not of its shape is left out. */
+/**
+ * `app.settings_get`'s reply, as Settings draws it, or `null` when any part is not of the daemon's shape: a role row that is malformed,
+ * names no canonical role or repeats one, or a Council ceiling that is neither `null` (off) nor a count. Nothing is guessed: a cap that
+ * cannot be read is never shown as "off", the less restrictive reading (red-team t_0015 P1-5); the view keeps its last good values.
+ */
 export function settingsOf(reply: unknown): SettingsRead | null {
   if (!reply || typeof reply !== 'object') return null;
   const r = reply as Record<string, unknown>;
@@ -30,18 +38,21 @@ export function settingsOf(reply: unknown): SettingsRead | null {
   const used = count(t.used);
   const calls = count(t.calls);
   const waiting = count(p.waiting);
-  if (!Array.isArray(r.roles) || pace === null || used === null || calls === null || waiting === null) return null;
+  const councilCap = t.council_cap === null ? null : count(t.council_cap);
+  if (!Array.isArray(r.roles) || r.roles.length > CANONICAL_ROLES.length || pace === null || used === null || calls === null || waiting === null) return null;
+  if (t.council_cap !== null && councilCap === null) return null;
   const roles: RoleTier[] = [];
-  for (const x of r.roles.slice(0, ROLES_MAX)) {
+  for (const x of r.roles) {
     const o = (x ?? {}) as Record<string, unknown>;
     const role = word(o.role, 64);
     const shipped = word(o.shipped, 64);
     const effective = word(o.effective, 64);
-    const override = o.override === null || o.override === undefined ? null : word(o.override, 64);
-    if (role === null || shipped === null || effective === null || (o.override != null && override === null)) continue;
+    const override = o.override === null ? null : word(o.override, 64);
+    if (role === null || shipped === null || effective === null || (o.override !== null && override === null)) return null;
+    if (!(CANONICAL_ROLES as readonly string[]).includes(role) || roles.some((y) => y.role === role)) return null;
     roles.push({ role, shipped, override, effective });
   }
-  return { roles, pace, tokens: { used, calls, councilCap: t.council_cap === null || t.council_cap === undefined ? null : count(t.council_cap) }, waiting };
+  return { roles, pace, tokens: { used, calls, councilCap }, waiting };
 }
 
 /** How many tokens, in words; the Council's ceiling says when it is off. */

@@ -1262,6 +1262,21 @@ mod tests {
         }
     }
 
+    /// Spec 138b P8, red-team t_0015 P1-2: the daemon's hello names `app.settings_get`; the window is told it as `settings.get`, the
+    /// word `settingsCannot` (`app/src/settings.ts`) looks for, so a current daemon is never said to need an update. The hello's list
+    /// is built here from the daemon's own `OWED_READS` line, as `app_methods` sends it for a key holding `read`.
+    #[test]
+    fn spec_138b_p8_the_hello_s_app_settings_get_reaches_the_window_as_the_word_settings_checks() {
+        let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
+        let owed = grants.lines().find(|l| l.contains("pub const OWED_READS")).and_then(|l| l.split_once('=')).map(|(_, r)| r.to_string()).expect("the owed list is where it was");
+        let hello: Vec<String> = owed.split('"').skip(1).step_by(2).map(String::from).collect();
+        assert!(hello.contains(&"app.settings_get".to_string()), "{hello:?}");
+        let words = window_names(Some(hello)).unwrap();
+        assert!(words.contains(&"settings.get".to_string()), "{words:?}");
+        let view = include_str!("../../src/settings.ts");
+        assert!(view.contains("daemonLacks(conn, 'settings.get', 'read')"), "the view checks the word the bridge sends");
+    }
+
     #[test]
     fn every_method_the_app_can_send_is_on_the_daemons_narrator_allowlist() {
         // The daemon's own list, read from its source, so a method removed there fails here.

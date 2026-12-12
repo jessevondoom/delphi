@@ -397,8 +397,8 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   assertInert(draw(createElement(OrgBody, { v: org! })), 'the Org view');
   // Spec 138b §18.2 P8: the role tiers and the pace from a hostile `app.settings_get`, and its notice.
   const tiers = settingsOf(shown({ roles: [{ role: 'architect', shipped: 'frontier', override: 'fast', effective: 'fast' }], pace: 'balanced', tokens: { used: 1, calls: 1, council_cap: null }, proposals: { waiting: 1 } }));
-  assertInert(draw(createElement(RoleSettings, { read: tiers, said: '', known: [] })), 'the role tiers in Settings', false);
-  assertInert(draw(createElement(RoleSettings, { read: null, said: `x\n${HOSTILE}`, known: [] })), 'the role tiers\' notice', false);
+  assertInert(draw(createElement(RoleSettings, { read: tiers, said: '', unavailable: false })), 'the role tiers in Settings', false);
+  assertInert(draw(createElement(RoleSettings, { read: null, said: `x\n${HOSTILE}`, unavailable: true })), 'the role tiers\' notice', false);
   // Spec 151 §9.2 item 2: the waiting cards' summaries moved from Chat's rail to the Decisions list, which must show every mark escaped;
   // Chat still must draw none raw.
   assertInert(draw(createElement(Activity, { bridge: null, info, state, events, light: false, openCard: () => {} })), 'Activity', false);

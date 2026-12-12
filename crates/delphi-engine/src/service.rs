@@ -16359,7 +16359,7 @@ mod tests {
         let s = serve_app(&f).await;
         let kinds = |f: &Fx| f.m.replay().unwrap().into_iter().map(|e| e.kind).filter(|k| !k.starts_with("app.")).collect::<Vec<_>>();
         let before = kinds(&f);
-        let (sock, app_sock, token, instance) = (s.sock.clone(), s.app_sock.clone(), s.console.clone(), s.instance.clone());
+        let (sock, app_sock, token, instance, home) = (s.sock.clone(), s.app_sock.clone(), s.console.clone(), s.instance.clone(), f.engine.ws.home.clone());
         let (read_only, with_review, refused, revoked) = blocking(move || {
             let socket = app_sock.to_string_lossy().into_owned();
             let seed = [47u8; 32];
@@ -16385,7 +16385,26 @@ mod tests {
             assert!(hello["methods"].as_array().unwrap().iter().any(|m| m == "app.settings_get"), "{hello}");
             let read_only = app.call("app.settings_get", json!({})).unwrap();
             console.call("app.grant", json!({"name": name, "grant": "review"})).unwrap();
+            let (mut app, hello) = open(&name);
+            assert_eq!(hello["grants"], json!(["read", "review"]), "reopened, the key holds `read` and `review` exactly");
             let with_review = app.call("app.settings_get", json!({})).unwrap();
+            // Red-team t_0014 P1-1: the grant is read again at every call. On this ONE open connection the key's record loses `read`
+            // without the session being closed (written to the record directly, as a revoke at another daemon of the home is read):
+            // the next call is refused; given back in the record, the same connection reads again.
+            let store = delphi_core::app_keys::KeyStore::at(&home);
+            let set_read = |on: bool| {
+                let mut keys = store.load().unwrap();
+                let k = keys.iter_mut().find(|k| k.name == name).unwrap();
+                k.grants.retain(|g| g != "read");
+                if on {
+                    k.grants.insert(0, "read".into());
+                }
+                store.save(&keys).unwrap();
+            };
+            set_read(false);
+            assert_eq!(rpc_code(app.call("app.settings_get", json!({}))), Some(code::FORBIDDEN), "refused on the same open connection");
+            set_read(true);
+            assert!(app.call("app.settings_get", json!({})).is_ok(), "the same connection reads again once the record holds `read`");
             // `read` taken away: the open session is closed (a grant taken away ends the key's sessions), and a new one is refused.
             console.call("app.grant", json!({"name": name, "grant": "read", "remove": true})).unwrap();
             let _ = app.set_read_timeout(Some(Duration::from_secs(3)));
