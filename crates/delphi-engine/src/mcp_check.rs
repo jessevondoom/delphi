@@ -359,9 +359,11 @@ fn launch_path_in(home: &Path, install_dir: Option<&Path>, machine_dirs: &[std::
     }
 }
 
-/// Copilot CLI (1.0.105): `~/.copilot/settings.json` `enabledPlugins`. A plugin from a local marketplace is loaded live and records no
-/// release, so only enabled or not is known and the release is never compared.
-pub fn check_copilot(home: &Path) -> Check {
+/// Copilot CLI: `~/.copilot/settings.json` `enabledPlugins`, and the release the installed copy carries in
+/// `~/.copilot/installed-plugins/delphi/delphi/.claude-plugin/plugin.json` (spec 074 §12.1 item 4). Proven on Copilot CLI 1.0.123
+/// (2026-12-12, throwaway HOME): `copilot plugin update delphi@delphi` rewrote that file from 0.7.0 to 0.7.1 in place. A copy with no
+/// readable release (a plugin from a local marketplace, loaded live) keeps the old answer: enabled, not compared.
+pub fn check_copilot(home: &Path, binary_release: &str) -> Check {
     let settings = match safe_read(&home.join(".copilot/settings.json")) {
         Ok(Some(b)) => b,
         Ok(None) => return unknown("no Copilot CLI settings were found, so this cannot be checked"),
@@ -370,16 +372,37 @@ pub fn check_copilot(home: &Path) -> Check {
     let Ok(settings) = serde_json::from_slice::<serde_json::Value>(&settings) else { return unknown("settings.json is not valid JSON") };
     let fix = fix_install("copilot", "install");
     match settings["enabledPlugins"].get(PLUGIN_KEY).and_then(|v| v.as_bool()) {
-        Some(true) => Check { state: State::Configured, detail: "the Delphi plugin is installed and enabled (Copilot CLI records no release, so it is not compared)".into(), fix: None },
-        Some(false) => Check { state: State::Missing, detail: "the Delphi plugin is installed but disabled".into(), fix: Some(format!("copilot plugin install {PLUGIN_KEY}")) },
-        None => Check { state: State::Missing, detail: "the Delphi plugin is not installed".into(), fix: Some(fix) },
+        Some(true) => {}
+        Some(false) => return Check { state: State::Missing, detail: "the Delphi plugin is installed but disabled".into(), fix: Some(format!("copilot plugin install {PLUGIN_KEY}")) },
+        None => return Check { state: State::Missing, detail: "the Delphi plugin is not installed".into(), fix: Some(fix) },
+    }
+    let installed = safe_read(&home.join(".copilot/installed-plugins/delphi/delphi/.claude-plugin/plugin.json")).ok().flatten();
+    let release = installed.and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["version"].as_str().and_then(parse_release));
+    match release {
+        Some(r) => compare(r, binary_release, &format!("copilot plugin update {PLUGIN_KEY}")),
+        None => Check { state: State::Configured, detail: "the Delphi plugin is installed and enabled (its installed copy records no release, so it is not compared)".into(), fix: None },
     }
 }
 
-/// Codex (0.166.0): `~/.codex/config.toml` `[plugins."delphi@delphi"] enabled`, and the release from the cache directory name under
-/// `~/.codex/plugins/cache/delphi/delphi/`.
+/// The command that updates a stale Codex marketplace plugin: it refreshes the marketplace snapshot and the installed plugin
+/// together; `codex plugin add` alone leaves the old release in place (spec 074 §12.6, Codex CLI 0.166.0).
+pub const CODEX_UPDATE: &str = "codex plugin marketplace upgrade delphi";
+
+/// Codex's own folder: `CODEX_HOME` when it is an absolute path, else `<home>/.codex` (spec 074 §12.1 item 1), as
+/// `host_install::host_root` reads it.
+pub fn codex_root(home: &Path, codex_home: Option<&str>) -> std::path::PathBuf {
+    codex_home.filter(|v| !v.is_empty() && Path::new(v).is_absolute()).map_or_else(|| home.join(".codex"), std::path::PathBuf::from)
+}
+
+/// Codex (0.166.0), in the folder `CODEX_HOME` names or `~/.codex`: see [`check_codex_at`].
 pub fn check_codex(home: &Path, binary_release: &str) -> Check {
-    let cfg = match safe_read(&home.join(".codex/config.toml")) {
+    check_codex_at(&codex_root(home, std::env::var("CODEX_HOME").ok().as_deref()), binary_release)
+}
+
+/// Codex (0.166.0): `<root>/config.toml` `[plugins."delphi@delphi"] enabled`, and the release from the cache directory name under
+/// `<root>/plugins/cache/delphi/delphi/`.
+pub fn check_codex_at(root: &Path, binary_release: &str) -> Check {
+    let cfg = match safe_read(&root.join("config.toml")) {
         Ok(Some(b)) => b,
         Ok(None) => return unknown("no Codex configuration was found, so this cannot be checked"),
         Err(e) => return unknown(format!("config.toml {e}")),
@@ -392,7 +415,7 @@ pub fn check_codex(home: &Path, binary_release: &str) -> Check {
         Some(Some(false)) => return Check { state: State::Missing, detail: "the Delphi plugin is installed but disabled".into(), fix: Some(fix) },
         Some(_) => {}
     }
-    let cache = home.join(".codex/plugins/cache/delphi/delphi");
+    let cache = root.join("plugins/cache/delphi/delphi");
     let mut best: Option<(u64, u64, u64)> = None;
     if let Ok(rd) = std::fs::read_dir(&cache) {
         for e in rd.flatten() {
@@ -402,7 +425,7 @@ pub fn check_codex(home: &Path, binary_release: &str) -> Check {
         }
     }
     let Some(plugin_release) = best else { return unknown("the plugin is enabled but its installed release cannot be read") };
-    compare(plugin_release, binary_release, &format!("codex plugin add {PLUGIN_KEY}"))
+    compare(plugin_release, binary_release, CODEX_UPDATE)
 }
 
 fn compare(plugin_release: (u64, u64, u64), binary_release: &str, update: &str) -> Check {
@@ -479,7 +502,7 @@ pub fn check_agy_adapter(home: &Path, expected_json: &str) -> Option<(bool, Stri
 pub fn check_host(host: &str, home: &Path, binary_release: &str) -> Result<Check, String> {
     match host {
         "claude-code" => Ok(check_claude_code(home, binary_release)),
-        "copilot" => Ok(check_copilot(home)),
+        "copilot" => Ok(check_copilot(home, binary_release)),
         "codex" => Ok(check_codex(home, binary_release)),
         "agy" => Ok(check_agy(home, binary_release)),
         "gemini" => Ok(Check { state: State::Unverified, detail: "Gemini CLI could not be run in a live check (spec 110 section 8); the lines below read what `delphi connect gemini` wrote".into(), fix: None }),
@@ -781,36 +804,69 @@ mod tests {
     #[test]
     fn copilot_is_read_from_enabled_plugins_and_never_echoes_a_secret() {
         let t = tempfile::tempdir().unwrap();
-        assert_eq!(check_copilot(t.path()).state, State::Unknown);
+        assert_eq!(check_copilot(t.path(), "0.5.3").state, State::Unknown);
         write(t.path(), ".copilot/settings.json", r#"{"enabledPlugins":{"delphi@delphi":true},"token":"sk-SECRET"}"#);
-        let c = check_copilot(t.path());
+        let c = check_copilot(t.path(), "0.5.3");
         assert_eq!(c.state, State::Configured);
         assert!(!format!("{c:?}").contains("SECRET"));
         write(t.path(), ".copilot/settings.json", r#"{"enabledPlugins":{"delphi@delphi":false}}"#);
-        assert_eq!(check_copilot(t.path()).state, State::Missing);
+        assert_eq!(check_copilot(t.path(), "0.5.3").state, State::Missing);
         write(t.path(), ".copilot/settings.json", "{}");
-        assert_eq!(check_copilot(t.path()).state, State::Missing);
+        assert_eq!(check_copilot(t.path(), "0.5.3").state, State::Missing);
         write(t.path(), ".copilot/settings.json", "// comment\n{");
-        assert_eq!(check_copilot(t.path()).state, State::Unknown);
+        assert_eq!(check_copilot(t.path(), "0.5.3").state, State::Unknown);
     }
 
     #[test]
     fn codex_reads_the_toml_flag_and_the_cache_release() {
         let on = "[plugins.\"delphi@delphi\"]\nenabled = true\n";
         let t = tempfile::tempdir().unwrap();
-        assert_eq!(check_codex(t.path(), "0.5.3").state, State::Unknown);
+        assert_eq!(check_codex_at(&t.path().join(".codex"), "0.5.3").state, State::Unknown);
         write(t.path(), ".codex/config.toml", "[tui]\nx = 1\n");
-        assert_eq!(check_codex(t.path(), "0.5.3").state, State::Missing);
+        assert_eq!(check_codex_at(&t.path().join(".codex"), "0.5.3").state, State::Missing);
         write(t.path(), ".codex/config.toml", on);
-        assert_eq!(check_codex(t.path(), "0.5.3").state, State::Unknown, "no cache directory");
+        assert_eq!(check_codex_at(&t.path().join(".codex"), "0.5.3").state, State::Unknown, "no cache directory");
         std::fs::create_dir_all(t.path().join(".codex/plugins/cache/delphi/delphi/0.5.3")).unwrap();
-        assert_eq!(check_codex(t.path(), "0.5.3").state, State::Configured);
-        assert_eq!(check_codex(t.path(), "0.6.0").state, State::Stale);
-        assert_eq!(check_codex(t.path(), "0.5.0").state, State::Incompatible);
+        assert_eq!(check_codex_at(&t.path().join(".codex"), "0.5.3").state, State::Configured);
+        assert_eq!(check_codex_at(&t.path().join(".codex"), "0.6.0").state, State::Stale);
+        assert_eq!(check_codex_at(&t.path().join(".codex"), "0.5.0").state, State::Incompatible);
         write(t.path(), ".codex/config.toml", "[plugins.\"delphi@delphi\"]\nenabled = false\n");
-        assert_eq!(check_codex(t.path(), "0.5.3").state, State::Missing);
+        assert_eq!(check_codex_at(&t.path().join(".codex"), "0.5.3").state, State::Missing);
         write(t.path(), ".codex/config.toml", "= not toml");
-        assert_eq!(check_codex(t.path(), "0.5.3").state, State::Unknown);
+        assert_eq!(check_codex_at(&t.path().join(".codex"), "0.5.3").state, State::Unknown);
+    }
+
+    /// specs/074 §12.1 item 4 (U3a): Copilot's release is read from the installed copy and compared; no readable release keeps the
+    /// old answer, so the plugin is never called stale on a guess.
+    #[test]
+    fn spec_074_u3a_copilot_compares_the_installed_copys_release() {
+        let t = tempfile::tempdir().unwrap();
+        write(t.path(), ".copilot/settings.json", r#"{"enabledPlugins":{"delphi@delphi":true}}"#);
+        assert_eq!(check_copilot(t.path(), "0.7.1").state, State::Configured, "no installed copy: not compared");
+        write(t.path(), ".copilot/installed-plugins/delphi/delphi/.claude-plugin/plugin.json", r#"{"name":"delphi","version":"0.7.0"}"#);
+        let c = check_copilot(t.path(), "0.7.1");
+        assert_eq!((c.state, c.fix.as_deref()), (State::Stale, Some("copilot plugin update delphi@delphi")));
+        assert_eq!(check_copilot(t.path(), "0.7.0").state, State::Configured);
+        assert_eq!(check_copilot(t.path(), "0.6.9").state, State::Incompatible);
+        write(t.path(), ".copilot/installed-plugins/delphi/delphi/.claude-plugin/plugin.json", r#"{"version":"not a release"}"#);
+        assert_eq!(check_copilot(t.path(), "0.7.1").state, State::Configured);
+    }
+
+    /// specs/074 §12.1 item 1 (U3a): Codex's folder is `CODEX_HOME` when absolute, else `~/.codex`; a stale plugin's cure is
+    /// `codex plugin marketplace upgrade delphi`, because `codex plugin add` alone left the old release (§12.6).
+    #[test]
+    fn spec_074_u3a_codex_reads_codex_home_and_names_the_marketplace_upgrade() {
+        let h = Path::new("/h");
+        assert_eq!(codex_root(h, None), Path::new("/h/.codex"));
+        assert_eq!(codex_root(h, Some("/elsewhere")), Path::new("/elsewhere"));
+        assert_eq!(codex_root(h, Some("relative")), Path::new("/h/.codex"), "a relative CODEX_HOME is ignored, as host_root does");
+        assert_eq!(codex_root(h, Some("")), Path::new("/h/.codex"));
+        let t = tempfile::tempdir().unwrap();
+        write(t.path(), "c/config.toml", "[plugins.\"delphi@delphi\"]\nenabled = true\n");
+        std::fs::create_dir_all(t.path().join("c/plugins/cache/delphi/delphi/0.7.0")).unwrap();
+        let c = check_codex_at(&t.path().join("c"), "0.7.2");
+        assert_eq!((c.state, c.fix.as_deref()), (State::Stale, Some("codex plugin marketplace upgrade delphi")));
+        assert!(!format!("{c:?}").contains("plugin add"), "the cure that does nothing is gone");
     }
 
     /// `specs/147 AC-13`: `check_agy` reads `plugin.json` safely, reports Configured/Stale/Incompatible/Missing, detects duplicate

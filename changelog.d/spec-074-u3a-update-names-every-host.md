@@ -1,0 +1,4 @@
+---
+section: Fixed
+---
+- **`delphi update` names a stale Delphi install in more hosts** (spec 074 §12.1): a stale Codex plugin now shows the command that actually updates it, `codex plugin marketplace upgrade delphi` (the old hint, `codex plugin add delphi@delphi`, left the old release in place), and the check reads `CODEX_HOME`. A Codex install made by `delphi connect codex`, a Gemini CLI extension, and an Antigravity plugin whose `adapter.json` is not this release's are now named too, each with `delphi connect <host>` as the cure. Copilot CLI's plugin is now compared too, from the release its installed copy carries (cure `delphi connect copilot --update`). After the lines, `delphi update` says that a host session left open keeps the old MCP server until it restarts. Gemini CLI's check is not verified on a live host.
