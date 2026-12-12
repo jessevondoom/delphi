@@ -264,7 +264,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "0e7101dbb5d017c64cab482976178a5ff2921bcc413f65bdc48feb402cb7f84c"
+    "sha256": "fb51fc8f1e90879e2a91be7c3b0016f85b6a4ba0ce022796369fe0d387ba355e"
   },
   "source_status_at_hash": {
     "line": {
@@ -277,7 +277,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "0e7101dbb5d017c64cab482976178a5ff2921bcc413f65bdc48feb402cb7f84c",
+    "sha256": "fb51fc8f1e90879e2a91be7c3b0016f85b6a4ba0ce022796369fe0d387ba355e",
     "word": "approved"
   },
   "spec": {
@@ -292,10 +292,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1015,
+      "end": 1213,
       "end_line": 19,
       "line": 19,
-      "start": 926
+      "start": 1124
     },
     "text": "The operator's words, 2026-12-11, said of approving a spec or a spec amendment, verbatim:"
   }
