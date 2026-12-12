@@ -26,6 +26,8 @@ import { Settings } from '../src/screens/Settings.tsx';
 import { Cards } from '../src/screens/Start.tsx';
 import { LiveReply, OwedList, Work } from '../src/screens/Work.tsx';
 import { OrgBody, orgOf } from '../src/screens/Org.tsx';
+import { RoleSettings } from '../src/screens/Settings.tsx';
+import { settingsOf } from '../src/settings.ts';
 import { HistoryBody, type HistoryView } from '../src/screens/History.tsx';
 import { NotesBody, type NoteEntry } from '../src/screens/Notes.tsx';
 import { DocPin, ExportButtons, ReplyPin, ReplyText } from '../src/screens/Pin.tsx';
@@ -115,7 +117,8 @@ test('spec 138b AC-22 every read the window makes passes the fixture through ine
   // `owed` and `privy` (138b P1): the owed list and the private reads, escaped as every read is.
   // `sourceClaims` (138b K1b): a source card's claims, untrusted text, escaped as every read is (and again by `claimsOf`).
   // `usage` (151-A3 OD-7): the mission's token use from `usage.get`, escaped as every read is (Settings draws only its counts).
-  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org'] as const;
+  // `settings` (138b §18.2 P8): `app.settings_get`, escaped as every read is (Settings draws it as text after `settingsOf`).
+  const READS = ['info', 'state', 'snapshot', 'session', 'usage', 'kb', 'ency', 'request', 'drive', 'daemons', 'workspaces', 'owed', 'privy', 'sourceClaims', 'org', 'settings'] as const;
   // `nonce` and `guardRearm` (138b H2) hand back 32 hex digits the bridge made, never text of another's.
   // `sourceCards` (138b K1), like `approvals`, is drawn by the card view's own marks after `sourceCardsOf` checks its shape (below).
   // `decision` (138b P2), like the cards, is drawn by the decision card's own marks after `decisionOf` checks its shape (below); `decide`
@@ -392,6 +395,10 @@ test('spec 138b AC-22 the shared hostile fixture is inert in every view', async 
   assertInert(draw(createElement(LiveReply, { live: { text: HOSTILE, dropped: 0 }, finished: true })), 'a finished reply in place of the live text');
   const org = orgOf(poison({ bundles: [{ id: 'acme/plat', title: 'x', version: '1', tier: 't', review_by: 'r', source: { kind: 'git', path: 'p' }, update_available: 'u', update_note: 'n', vectors: 'v' }], goals: [{ bundle: 'b', id: 'g', title: 't', horizon: 'h', measure: 'm', status: 's' }], perspectives: [{ bundle: 'b', id: 'p', title: 't', statement: 's' }], open: [`o\n${HOSTILE}`] }));
   assertInert(draw(createElement(OrgBody, { v: org! })), 'the Org view');
+  // Spec 138b §18.2 P8: the role tiers and the pace from a hostile `app.settings_get`, and its notice.
+  const tiers = settingsOf(shown({ roles: [{ role: 'architect', shipped: 'frontier', override: 'fast', effective: 'fast' }], pace: 'balanced', tokens: { used: 1, calls: 1, council_cap: null }, proposals: { waiting: 1 } }));
+  assertInert(draw(createElement(RoleSettings, { read: tiers, said: '', unavailable: false })), 'the role tiers in Settings', false);
+  assertInert(draw(createElement(RoleSettings, { read: null, said: `x\n${HOSTILE}`, unavailable: true })), 'the role tiers\' notice', false);
   // Spec 151 §9.2 item 2: the waiting cards' summaries moved from Chat's rail to the Decisions list, which must show every mark escaped;
   // Chat still must draw none raw.
   assertInert(draw(createElement(Activity, { bridge: null, info, state, events, light: false, openCard: () => {} })), 'Activity', false);

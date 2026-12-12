@@ -1262,6 +1262,21 @@ mod tests {
         }
     }
 
+    /// Spec 138b P8, red-team t_0015 P1-2: the daemon's hello names `app.settings_get`; the window is told it as `settings.get`, the
+    /// word `settingsCannot` (`app/src/settings.ts`) looks for, so a current daemon is never said to need an update. The hello's list
+    /// is built here from the daemon's own `OWED_READS` line, as `app_methods` sends it for a key holding `read`.
+    #[test]
+    fn spec_138b_p8_the_hello_s_app_settings_get_reaches_the_window_as_the_word_settings_checks() {
+        let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
+        let owed = grants.lines().find(|l| l.contains("pub const OWED_READS")).and_then(|l| l.split_once('=')).map(|(_, r)| r.to_string()).expect("the owed list is where it was");
+        let hello: Vec<String> = owed.split('"').skip(1).step_by(2).map(String::from).collect();
+        assert!(hello.contains(&"app.settings_get".to_string()), "{hello:?}");
+        let words = window_names(Some(hello)).unwrap();
+        assert!(words.contains(&"settings.get".to_string()), "{words:?}");
+        let view = include_str!("../../src/settings.ts");
+        assert!(view.contains("daemonLacks(conn, 'settings.get', 'read')"), "the view checks the word the bridge sends");
+    }
+
     #[test]
     fn every_method_the_app_can_send_is_on_the_daemons_narrator_allowlist() {
         // The daemon's own list, read from its source, so a method removed there fails here.
@@ -1297,9 +1312,10 @@ mod tests {
         // Spec 138b P2 adds a private read (a decision's body), two answers, two controls (the Councils) and the `review` grant's one.
         // Spec 138b P4a adds a private read (the export) and a control (the pin); P3 two lists (`read`), two private reads (a handoff's
         // body, the context) and three controls, each seated. P7 adds `org.view`, a paired-only read of `read` (`ORG_READS`). P6 adds two
-        // controls: resuming after a restart (seated) and leaving it paused. P4b adds one control, the save to the knowledge base.
-        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 14, 3, 1, 62));
-        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (35, 5, 6, 1));
+        // controls: resuming after a restart (seated) and leaving it paused. P4b adds one control, the save to the knowledge base. P8
+        // (§18.2) adds `app.settings_get`, a paired-only read of `read` (`OWED_READS`): what `/settings` shows, proposals as a count.
+        assert_eq!((Method::NARRATOR.len(), Method::PAIRED_ONLY.len(), Method::SOURCE_READS.len(), Method::REQUESTS.len(), Method::JOBS.len(), Method::CONTROLS.len(), Method::ANSWERS.len(), Method::REVIEWS.len(), Method::ALL.len()), (9, 11, 3, 4, 4, 14, 3, 1, 63));
+        assert_eq!((reads.len(), Method::OWED.len(), Method::PRIVATE.len(), Method::ORG.len()), (36, 6, 6, 1));
         let grants = include_str!("../../../crates/delphi-core/src/app_keys.rs");
         let read = grants.split("name: \"read\"").nth(1).and_then(|s| s.split("Grant {").next()).expect("the grant table is where it was");
         // Spec 138b §3: the private reads are exactly the daemon's `PRIVATE_METHODS`, that list is the `private` grant's row, and none is
@@ -1495,6 +1511,8 @@ mod tests {
         // The two lists of P3 are `read`'s, sent on the paired key; a handoff id not of the daemon's form is never sent.
         assert_eq!(bridge.work_read("handoffs", &json!({})).unwrap(), json!({"echo": "app.handoff_list"}));
         assert_eq!(bridge.work_read("missions", &json!({})).unwrap(), json!({"echo": "app.missions_list"}));
+        // Spec 138b §18.2 P8: the settings read is `read`'s, sent on the paired key with no parameter.
+        assert_eq!(bridge.work_read("settings", &json!({"key": "role_tier.builder"})).unwrap(), json!({"echo": "app.settings_get"}));
         assert!(bridge.work_read("handoff", &json!({"id": "latest"})).is_err() && bridge.private_read(Method::HandoffGet, None).is_err());
         bridge.stop();
 
@@ -1505,8 +1523,9 @@ mod tests {
         let (bridge, rx) = start(sock);
         wait_for(&rx, |g| matches!(g, Got::Conn(true, _)));
         assert_eq!(bridge.call(Method::OwedList, json!({})).unwrap_err(), crate::client::NOT_PAIRED);
+        assert_eq!(bridge.work_read("settings", &json!({})).unwrap_err(), crate::client::NOT_PAIRED);
         assert_eq!(bridge.private_read(Method::NotesGet, None).unwrap_err(), NOT_PAIRED_TO_ASK);
-        assert!(!methods(&seen).iter().any(|m| m == "app.owed_list" || m == "app.notes_get" || m == "history.view"));
+        assert!(!methods(&seen).iter().any(|m| m == "app.owed_list" || m == "app.notes_get" || m == "history.view" || m == "app.settings_get"));
         bridge.stop();
     }
 
