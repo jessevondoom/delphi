@@ -12,7 +12,8 @@
 #
 # Narrowed by spec 094 section 20.4 (operator, 2026-12-03) to the charter, the rubric, CI, this list, the merge command's own
 # source, the dependency policy and the safety ratchet tests (operator: "follow your recommendation on the ratchet that's
-# safer"). AGENTS.md, CONTRIBUTING.md, context/heuristics.md, spawn_sites and skills merge on the operator's words in chat.
+# safer"). Spec 138a OD-2 (operator, 2026-12-11) adds the app window's permissions: its capability files and
+# tauri.conf.json (the content security policy, the windows and any inline capability). AGENTS.md, CONTRIBUTING.md, context/heuristics.md, spawn_sites and skills merge on the operator's words in chat.
 
 paths = [
     ".github/**",
@@ -26,4 +27,6 @@ paths = [
     "crates/delphi/tests/app_grants.toml",
     "crates/delphi-engine/src/service_gates_tests.rs",
     "crates/delphi/src/merge/**",
+    "app/src-tauri/capabilities/**",
+    "app/src-tauri/tauri.conf.json",
 ]
