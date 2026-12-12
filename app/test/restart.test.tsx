@@ -33,15 +33,24 @@ function fakeBridge() {
   let hold: Promise<void> | null = null;
   let release = () => {};
   let actWith: () => Promise<unknown> = async () => ({ ok: true });
+  // A read answered synchronously when `fire` is called (a thenable, not a promise), so a test can commit its draw inside `flushSync`.
+  let syncRead = false;
+  let fireRead: ((v: unknown) => void) | null = null;
   let n = 0;
   const bridge = {
     kind: 'app',
-    session: async () => {
+    session: (() => {
+      if (syncRead) {
+        calls.push({ name: 'session' });
+        return { then: (ok: (v: unknown) => void) => { fireRead = ok; } };
+      }
+      return (async () => {
       calls.push({ name: 'session' });
       if (hold) await hold;
       if (next instanceof Error) throw next;
       return structuredClone(next) as Record<string, unknown>;
-    },
+      })();
+    }) as unknown as () => Promise<Record<string, unknown>>,
     nonce: async (item: unknown) => { calls.push({ name: 'nonce', arg: item }); return `nonce-${++n}`; },
     guardRearm: async (item: unknown) => { calls.push({ name: 'guardRearm', arg: item }); return `nonce-${++n}`; },
     workAct: async (arg: unknown) => { calls.push({ name: 'workAct', arg }); return actWith(); },
@@ -52,6 +61,8 @@ function fakeBridge() {
     pend: () => { hold = new Promise<void>((r) => { release = () => { hold = null; r(); }; }); },
     release: () => release(),
     actWith: (f: () => Promise<unknown>) => { actWith = f; },
+    syncReads: (on: boolean) => { syncRead = on; },
+    fire: (v: unknown) => { const ok = fireRead; fireRead = null; ok?.(structuredClone(v)); },
     acts: () => calls.filter((c) => c.name === 'workAct').map((c) => c.arg),
     reads: () => calls.filter((c) => c.name === 'session').length,
   };
@@ -280,6 +291,8 @@ test('spec 138b AC-22 mounted with reduce motion on: a hostile action and a host
   await flush();
   assert.ok(bannerOf(snap([task(1, HOSTILE)])), 'the hostile action is within the drawn length');
   assertInert(html(m.slot()), 'the banner with a hostile action', false);
+  await press(m.btn('show-all'));
+  assertInert(html(m.slot()), 'the banner with a hostile action, in full', false);
   await act(async () => { await sleep(GUARD_WAIT); });
   await press(m.btn('resume'));
   await flush();
@@ -395,37 +408,80 @@ test('spec 138b H3 mounted: a method this daemon lacks gets an update notice in 
   await m.unmount();
 });
 
-test('spec 138b AC-24 mounted: a click in the same tick as a change, before any effect has run, is refused on the first changed draw', async () => {
+test('spec 138b AC-24 mounted: a click on the first committed draw of a change, before any effect has run, is refused (hash, epoch, key)', async () => {
   const { flushSync } = await import('react-dom');
   const f = fakeBridge();
   const m = mount({ bridge: f.bridge, conn, mission: 'm-tides' });
+  const draw = (c: Conn) => <div className="view" data-view="work"><RestartBanner bridge={f.bridge} conn={c} mission="m-tides" /><div className="row" data-row="below"><button type="button">a row of the view</button></div></div>;
+  const asked = () => f.calls.filter((c) => c.name === 'nonce' || c.name === 'guardRearm').length;
+  // Armed on the banner as drawn: before each case, drawn again with the original connection and the guard stood 500 ms.
+  const rearm = async () => {
+    f.syncReads(false);
+    await m.render({ bridge: f.bridge, conn, mission: 'm-tides', events: [{ type: 'task.created', seq: f.reads() + 100, timestamp: 't', payload: {} }] });
+    await flush();
+    await act(async () => { await sleep(GUARD_WAIT); });
+    assert.equal(m.btn('resume')!.getAttribute('aria-disabled'), null, 'armed before the change');
+  };
+  /** Commit `change` synchronously and click Resume at once, in the same task: no effect of the changed draw has run. */
+  const clickOnFirstDraw = async (why: string, change: () => void) => {
+    const before = asked();
+    let effectsRan = true;
+    await act(async () => {
+      flushSync(change);
+      effectsRan = asked() !== before;
+      const b = m.btn('resume');
+      if (b) click(b);
+    });
+    assert.equal(effectsRan, false, `${why}: clicked before any effect of the changed draw ran`);
+    assert.deepEqual(f.acts(), [], `${why}: refused on the first changed draw`);
+  };
   await m.render({ bridge: f.bridge, conn, mission: 'm-tides' });
   await flush();
+  // A hash-only change: the read that brings it is answered synchronously, inside the committed draw.
+  await rearm();
+  f.syncReads(true);
+  await m.render({ bridge: f.bridge, conn, mission: 'm-tides', events: [{ type: 'task.failed', seq: 9001, timestamp: 't', payload: {} }] });
   await act(async () => { await sleep(GUARD_WAIT); });
-  assert.equal(m.btn('resume')!.getAttribute('aria-disabled'), null, 'armed on the drawn banner');
-  // Each change is committed synchronously and clicked at once, in the same tick: the effects of the changed draw (the nonce asked
-  // again, the wait restarted) have not run, which the bridge shows (no nonce or guard call since).
-  for (const [why, p] of [
-    ['a reconnect (a new epoch, `connected` true throughout)', { conn: { ...conn, epoch: 2 } }],
-    ['another key', { conn: { ...conn, paired: 'app-other' } }],
-  ] as const) {
-    const asked = f.calls.filter((c) => c.name === 'nonce' || c.name === 'guardRearm').length;
-    let refusedOnFirstDraw = false;
-    await act(async () => {
-      flushSync(() => { m.root.render(<div className="view" data-view="work"><RestartBanner bridge={f.bridge} mission="m-tides" {...{ conn }} {...p} /><div className="row" data-row="below"><button type="button">a row of the view</button></div></div>); });
-      const effectsRan = f.calls.filter((c) => c.name === 'nonce' || c.name === 'guardRearm').length !== asked;
-      const btn = m.btn('resume');
-      if (btn) click(btn);
-      refusedOnFirstDraw = !effectsRan && f.acts().length === 0;
-    });
-    assert.ok(refusedOnFirstDraw, `${why}: refused before any effect ran`);
-    assert.deepEqual(f.acts(), [], why);
-  }
-  // A changed banner (another hash) on the same connection: the same.
-  f.set(snap([task(1, 'starts its step again')], H2));
-  await m.render({ bridge: f.bridge, conn: { ...conn, paired: 'app-other' }, mission: 'm-tides', events: [{ type: 'task.failed', seq: 21, timestamp: 't', payload: {} }] });
+  assert.equal(m.btn('resume')!.getAttribute('aria-disabled'), null, 'still armed on the old banner while the read is out');
+  await clickOnFirstDraw('a hash-only change', () => f.fire(snap([task(1, 'starts its step again')], H2)));
+  assert.ok(m.slot().textContent.includes('starts its step again'), 'the changed banner was drawn in that commit');
+  f.set(snap([task(1)]));
+  await rearm();
+  await clickOnFirstDraw('a reconnect seen only as a new epoch', () => m.root.render(draw({ ...conn, epoch: 2 })));
+  await rearm();
+  await clickOnFirstDraw('another key', () => m.root.render(draw({ ...conn, paired: 'app-other' })));
+  await m.unmount();
+});
+
+test('spec 138b AC-24 mounted: a row whose text is cut is a cut item: marked, Resume refused, then shown in full, 500 ms, the exact send', async () => {
+  const f = fakeBridge();
+  const long = `rewrites the parser module from the last checkpoint, then reruns ${'the whole suite '.repeat(4)}and reports`;
+  const tasks = [task(1), task(2, long)];
+  f.set(snap(tasks));
+  const m = mount({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await m.render({ bridge: f.bridge, conn, mission: 'm-tides' });
   await flush();
-  assert.deepEqual(f.acts(), [], 'nothing sent on the old arm');
+  const row2 = () => find(m.slot(), (e) => e.getAttribute('data-task') === 't_0002')!;
+  assert.equal(row2().getAttribute('data-cut'), 'true', 'marked as cut');
+  assert.equal(row2().style.whiteSpace, 'nowrap', 'on one line while collapsed');
+  assert.ok(m.btn('show-all'), 'Show all is offered for a cut row, with only two tasks');
+  const at = layout(m);
+  await act(async () => { await sleep(GUARD_WAIT); });
+  assert.equal(m.btn('resume')!.getAttribute('aria-disabled'), 'true', 'Resume is off while a row is cut');
+  await press(m.btn('resume'));
+  assert.deepEqual(f.acts(), [], 'refused while cut');
+  assert.match(m.said(), /in full/);
+  await press(m.btn('show-all'));
+  assert.equal(row2().getAttribute('data-cut'), null);
+  assert.equal(row2().style.whiteSpace, 'normal', 'the whole text, wrapping inside the list');
+  assert.ok(row2().textContent.includes(long), 'every word the hash covers is drawn');
+  assert.deepEqual([layout(m).height, layout(m).below, layout(m).buttons], [at.height, at.below, at.buttons], 'nothing outside the list moved');
+  await press(m.btn('resume'));
+  assert.deepEqual(f.acts(), [], 'not before 500 ms more');
+  await act(async () => { await sleep(GUARD_WAIT); });
+  await press(m.btn('resume'));
+  const sent = f.acts() as { payload_blake3: string; task_ids: string[] }[];
+  assert.deepEqual([sent.length, sent[0]?.payload_blake3, sent[0]?.task_ids], [1, H, ['t_0001', 't_0002']]);
   await m.unmount();
 });
 

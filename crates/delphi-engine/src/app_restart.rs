@@ -21,6 +21,7 @@ pub const NOTHING_NAMED: &str = "name the tasks to resume: the app resumes what 
 pub const NOT_IN_BANNER: &str = "that task is not waiting in the restart banner";
 pub const ALL_DRAWN: &str = "the app resumes every task the banner drew, or none: name them all, as drawn";
 pub const MISSION_CHANGED: &str = "the mission changed since the banner was drawn: read it again";
+pub const IN_DOUBT: &str = "the resume did not finish cleanly and may have been recorded: nothing more is done from the app; see the daemon's log and use /resume at a terminal";
 pub const NOT_RECORDED: &str = "the resume could not be recorded, so nothing was resumed: try again";
 /// The most ids one resume names; a banner with more is resumed at a terminal (`/resume`).
 pub const RESUME_MAX: usize = 64;
@@ -79,6 +80,16 @@ pub(super) fn pick(mission: &str, st: Option<&PlanState>, pick: &Pick) -> Result
 /// In tests, a resume by this name fails to be recorded (`EngineService::record_resumed`).
 #[cfg(test)]
 pub(super) const FAIL_RECORD_BY: &str = "app:fail-record-test";
+/// In tests, a resume by this name panics after its record and before its start (`EngineService::resume_recovered`).
+#[cfg(test)]
+pub(super) const PANIC_AFTER_RECORD_BY: &str = "app:panic-after-record-test";
+
+/// Whether `recovery.resumed` was appended.
+pub(super) enum Recorded {
+    Yes,
+    No,
+    InDoubt,
+}
 
 /// A pending timer as `session.snapshot` sends it to `scope`: whole for the console; for anyone else without its prompt (`note`) or the
 /// key that cancelled it. (The app is sent no timers at all.)
@@ -167,7 +178,7 @@ impl EngineService {
                 return Err(bad(NOTHING_NAMED));
             }
             let m = self.app_mission_unheld().await?;
-            let resumed = self.resume_recovered(&m, Pick::Banner { hash: hash.to_string(), ids: valid.clone() }, Some(by)).await.map_err(|e| if e == NOT_RECORDED { err(code::NOT_FOUND, e) } else { bad(e) })?;
+            let resumed = self.resume_recovered(&m, Pick::Banner { hash: hash.to_string(), ids: valid.clone() }, Some(by)).await.map_err(|e| if e == NOT_RECORDED || e == IN_DOUBT { err(code::NOT_FOUND, e) } else { bad(e) })?;
             self.app_asked.lock().unwrap().recovery_paused.remove(&m.id);
             Ok::<Value, RpcError>(json!({"resumed": resumed, "mission_id": m.id}))
         }
@@ -401,6 +412,19 @@ mod tests {
         assert!(!marked(&svc, &f.m.id) && !started(&svc) && events_of(&f, "recovery.resumed").is_empty(), "refused: nothing reserved, recorded or started");
         assert_eq!(svc.resume_recovered(&f.m, pick(), Some("app:k")).await, Ok(vec!["t_0001".to_string()]));
         assert!(marked(&svc, &f.m.id) && started(&svc) && events_of(&f, "recovery.resumed").len() == 1);
+    }
+
+    /// Red-team read of d6d12645, P2: a step that fails after its record (here a panic between the record and the start) is answered
+    /// `IN_DOUBT`, never `NOT_RECORDED`; the ids stay reserved, so the committed batch is not offered again for a blind retry.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_resume_that_fails_after_its_record_is_in_doubt_and_not_offered_again() {
+        let f = setup(vec![], 5.0, |_| {});
+        let (svc, hash) = one_task(&f);
+        let pick = || Pick::Banner { hash: hash.clone(), ids: vec!["t_0001".into()] };
+        assert_eq!(svc.resume_recovered(&f.m, pick(), Some(PANIC_AFTER_RECORD_BY)).await, Err(IN_DOUBT));
+        assert_eq!(events_of(&f, "recovery.resumed").len(), 1, "it was recorded");
+        assert!(marked(&svc, &f.m.id) && !started(&svc), "kept reserved, not started");
+        assert_eq!(svc.resume_recovered(&f.m, pick(), Some("app:k")).await, Err(BANNER_CHANGED), "no blind retry from the app");
     }
 
     /// Red-team re-read of #1129, P1 (1): the app's acts run spawned apart from the RPC that asked, with the seat's fence held until they

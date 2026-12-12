@@ -18,6 +18,11 @@ export const ACTION_MAX = 1000;
 export const RESUME_MAX = 64;
 /** The rows drawn before "Show all". */
 export const CUT = 4;
+/** The longest row (role, id and action) drawn on one line; a longer one is cut with an ellipsis until the list is shown in full. */
+export const ROW_CHARS = 72;
+
+/** Whether a row's text (all of which the hash covers) is longer than one line holds, so it is cut while the list is collapsed. */
+export const rowCut = (t: BannerTask): boolean => [...`${t.role} ${t.id} ${t.action}`].length > ROW_CHARS;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -51,10 +56,11 @@ export type RestartAct =
   | { act: 'recovery_resume'; mission_id: string; payload_blake3: string; task_ids: string[]; nonce: string }
   | { act: 'recovery_pause'; mission_id: string };
 
-/** Why Resume cannot be sent from the window as the banner is drawn: `''` when it can. `allDrawn`: every row is on the screen. */
+/** Why Resume cannot be sent from the window as the banner is drawn: `''` when it can. `allDrawn`: every row is on the screen, none of
+ * its text cut. */
 export function resumeBlocked(b: Banner, allDrawn: boolean): string {
   if (b.tasks.length > RESUME_MAX) return `More than ${RESUME_MAX} tasks wait: resume them at a terminal (\`/resume\`). Nothing was sent.`;
-  if (!allDrawn) return 'Resume continues every task listed: press Show all to see them first. Nothing was sent.';
+  if (!allDrawn) return 'Resume continues every task listed: press Show all to see each of them in full first. Nothing was sent.';
   return '';
 }
 

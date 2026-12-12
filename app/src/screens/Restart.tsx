@@ -12,11 +12,11 @@
 //
 // Every role, id and action is drawn inert. Nothing here moves on its own: no spinner, no countdown. Timers set from the app are out
 // by the operator's decision of 2026-12-11.
-import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { useArmed } from '../armed.ts';
 import type { Bridge } from '../bridge.ts';
 import { daemonLacks } from '../card.ts';
-import { bannerCursor, bannerItem, bannerOf, CUT, pauseArg, refusalOf, RESUME_MAX, resumeArg, resumeBlocked, type Banner, type BannerTask } from '../restart.ts';
+import { bannerCursor, bannerItem, bannerOf, CUT, pauseArg, refusalOf, RESUME_MAX, resumeArg, resumeBlocked, rowCut, type Banner, type BannerTask } from '../restart.ts';
 import { HOLD_MS, useSteadyRows } from '../rows.ts';
 import type { Conn, Envelope } from '../types.ts';
 import { canControl, noControlWords } from '../work.ts';
@@ -50,11 +50,16 @@ export function restartWords(conn: Conn, kind: 'fixture' | 'app' | null, method:
   return '';
 }
 
+/** Shown in full: a row wraps (inside the list's bounded area) and nothing of it is cut. */
+const FULL: CSSProperties = { whiteSpace: 'normal', overflowWrap: 'anywhere' };
+
 /** One task row, drawn inert: its role, its id and its planned action, all three of which the daemon's hash covers. `gone`: it was
- * resumed or went while the list was held. Exported so the inert suite draws it. */
-export function TaskRow({ t, gone }: { t: BannerTask; gone?: boolean }) {
+ * resumed or went while the list was held. `full`: drawn whole, wrapping; otherwise on one line, and `cut` marks one whose text the line
+ * cuts (AC-24: Resume waits until it is shown whole). Exported so the inert suite draws it. */
+export function TaskRow({ t, gone, full = true, cut = false }: { t: BannerTask; gone?: boolean; full?: boolean; cut?: boolean }) {
   return (
-    <div className="row" data-task={t.id} data-gone={gone ? 'true' : undefined} style={ONE_LINE}>
+    <div className="row" data-task={t.id} data-gone={gone ? 'true' : undefined} data-cut={!full && cut ? 'true' : undefined} style={full ? FULL : ONE_LINE}>
+      {!full && cut && <span className="tag amber" title="Cut: press Show all to read it whole">cut</span>}
       <span className="tag">task</span>
       <strong><Inert s={t.role} letters /></strong>
       <span className="time mono"><Inert s={t.id} letters /></span>
@@ -160,7 +165,18 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '' }:
   // What is DISPLAYED (kept steady through the hover and the 1 s after a click) and what Resume is ELIGIBLE to send are apart: the list
   // is cut only until Show all, for the generation; Resume is eligible only while every row of the latest read is drawn, in its order and
   // as read, and its guard starts again (with a nonce for the new hash) whenever that changes (red-team re-read of #1129, P0).
-  const allShown = !!banner && (banner.tasks.length <= CUT || expanded === scope);
+  // A row whose text one line cuts (longer than `ROW_CHARS`, or measured wider than its line in the window) is a cut item, as a row
+  // below the cut is: Resume waits until the list is shown in full (red-team read of d6d12645, AC-24).
+  const full = expanded === scope;
+  const [measured, setMeasured] = useState<{ scope: number; ids: string[] }>({ scope: -1, ids: [] });
+  const cutIds = new Set([...(banner?.tasks ?? []).filter(rowCut).map((t) => t.id), ...(measured.scope === scope ? measured.ids : [])]);
+  const allShown = !!banner && (full || (banner.tasks.length <= CUT && !banner.tasks.some((t) => cutIds.has(t.id))));
+  useLayoutEffect(() => {
+    const list = slot.current?.querySelector?.('[data-area="tasks"]');
+    if (!list || full) return;
+    const over = [...list.querySelectorAll('[data-task]')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.getAttribute('data-task') ?? '');
+    if (over.join() !== (measured.scope === scope ? measured.ids : []).join()) setMeasured({ scope, ids: over });
+  });
   const drawnIsRead = !!banner && steady.waiting === 0 && steady.gone.size === 0 && JSON.stringify(steady.rows) === JSON.stringify(banner.tasks);
   const resumeCannot = restartWords(conn, kind, 'recovery.resume', true);
   // H3 (red-team re-read of #1129, P1 3): a method this daemon lacks gets no button, only an "update" notice in its place.
@@ -199,15 +215,15 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '' }:
   if (!reserved) return <div ref={slot} className="restart-slot" data-slot="restart-banner" />;
   if (!banner && !everShown && !current.failed) return <div ref={slot} className="restart-slot" data-slot="restart-banner" data-state="reserved" style={box} />;
   const resumeOff = !banner || !!resumeCannot || !!blocked || !drawnIsRead || !armed.armed || busy;
-  const rows = allShown ? steady.rows : steady.rows.slice(0, CUT);
+  const rows = full || (banner?.tasks.length ?? 0) <= CUT ? steady.rows : steady.rows.slice(0, CUT);
   const note = banner ? resumeCannot || (banner.tasks.length > RESUME_MAX ? blocked : '') : '';
   return (
     <div ref={slot} className="restart-slot" data-slot="restart-banner" data-state="shown" style={box}>
       <section className="card gold stack" role="region" aria-label="After a restart" style={{ height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
         <strong style={{ display: 'block', height: HEAD_HEIGHT, lineHeight: `${HEAD_HEIGHT}px`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 'none' }}>{banner ? `The daemon restarted. This work waits for you${banner.paused ? ' (left paused)' : ''}.` : current.failed ? 'After a restart' : 'The daemon restarted. Nothing waits any more.'}</strong>
         <div className="stack" data-area="tasks" style={{ gap: 4, height: LIST_HEIGHT, overflowY: 'auto', flex: 'none' }} {...steady.listProps}>
-          {rows.map((t) => <TaskRow key={t.id} t={t} gone={steady.gone.has(t.id)} />)}
-          {banner && !allShown && <button type="button" className="btn small" data-act="show-all" onKeyDown={noEnter} onClick={() => setExpanded(scope)}>Show all {banner.tasks.length}</button>}
+          {rows.map((t) => <TaskRow key={t.id} t={t} gone={steady.gone.has(t.id)} full={full} cut={cutIds.has(t.id)} />)}
+          {banner && !allShown && <button type="button" className="btn small" data-act="show-all" onKeyDown={noEnter} onClick={() => setExpanded(scope)}>Show all {banner.tasks.length} in full</button>}
           {steady.waiting > 0 && <button type="button" className="btn small" data-act="show-new" onKeyDown={noEnter} onClick={steady.show}>{`${steady.waiting} new: show`}</button>}
         </div>
         <div className="answers" role="group" aria-label="After a restart" style={{ flex: 'none' }}>

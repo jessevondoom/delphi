@@ -3384,26 +3384,60 @@ impl EngineService {
             return Ok(ids);
         };
         let (svc, m) = (self.clone(), m.clone());
+        let mission = m.id.clone();
+        // How far the spawned step got: 0 reserved, 1 recorded, 2 started. Read only if the step itself fails (a panic).
+        let stage = Arc::new(std::sync::atomic::AtomicU8::new(0));
+        let reached = stage.clone();
         let step = tokio::spawn(async move {
-            if svc.record_resumed(&m, &ids, &by).await.is_err() {
-                svc.unreserve(&m.id, &ids);
-                return Err(app_restart::NOT_RECORDED);
+            match svc.record_resumed(&m, &ids, &by).await {
+                app_restart::Recorded::Yes => {}
+                // Known not appended: the reservation is released and the resume may be asked again.
+                app_restart::Recorded::No => {
+                    svc.unreserve(&m.id, &ids);
+                    return Err(app_restart::NOT_RECORDED);
+                }
+                // The commit itself was lost: whether it was written is not known, so nothing is released or started.
+                app_restart::Recorded::InDoubt => {
+                    delphi_core::elog::warn("engine", "recovery_resume_in_doubt", "the record of an app resume was lost mid-commit", json!({"mission": m.id, "task_ids": ids}));
+                    return Err(app_restart::IN_DOUBT);
+                }
+            }
+            reached.store(1, std::sync::atomic::Ordering::SeqCst);
+            #[cfg(test)]
+            if by == app_restart::PANIC_AFTER_RECORD_BY {
+                panic!("a test's failure between the record and the start");
             }
             svc.launch_resumed(&m, &rec, &ids);
+            reached.store(2, std::sync::atomic::Ordering::SeqCst);
             Ok(ids)
         });
-        step.await.unwrap_or(Err(app_restart::NOT_RECORDED))
+        match step.await {
+            Ok(out) => out,
+            // The step panicked: what it had reached is logged; the ids stay reserved (a committed or partly started batch is never
+            // offered again for a blind retry), and the answer is never `NOT_RECORDED`.
+            Err(e) => {
+                let at = ["reserved", "recorded", "started"][usize::from(stage.load(std::sync::atomic::Ordering::SeqCst).min(2))];
+                delphi_core::elog::warn("engine", "recovery_resume_failed", &e.to_string(), json!({"mission": mission, "stage": at}));
+                Err(app_restart::IN_DOUBT)
+            }
+        }
     }
 
     /// `recovery.resumed {task_ids, by}` (the app's resume). In tests, `by` of [`app_restart::FAIL_RECORD_BY`] fails it, so the failure
     /// path can be shown without breaking the event log.
-    async fn record_resumed(&self, m: &Arc<MissionState>, ids: &[String], by: &str) -> Result<(), ()> {
+    /// An error from the append other than a lost commit task means the event was not appended (`Recorded::No`); a lost commit task
+    /// (`EngineError::Join`) leaves it unknown (`Recorded::InDoubt`).
+    async fn record_resumed(&self, m: &Arc<MissionState>, ids: &[String], by: &str) -> app_restart::Recorded {
         #[cfg(test)]
         if by == app_restart::FAIL_RECORD_BY {
             tokio::task::yield_now().await;
-            return Err(());
+            return app_restart::Recorded::No;
         }
-        m.append(EventEnvelope::new(&m.id, "recovery.resumed", json!({"task_ids": ids, "by": by}))).await.map(|_| ()).map_err(|_| ())
+        match m.append(EventEnvelope::new(&m.id, "recovery.resumed", json!({"task_ids": ids, "by": by}))).await {
+            Ok(_) => app_restart::Recorded::Yes,
+            Err(crate::mission::EngineError::Join(_)) => app_restart::Recorded::InDoubt,
+            Err(_) => app_restart::Recorded::No,
+        }
     }
 
     /// Release ids reserved by [`Self::resume_recovered`] whose resume was not recorded.
