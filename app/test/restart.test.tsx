@@ -290,6 +290,103 @@ test('spec 138b AC-22 mounted with reduce motion on: a hostile action and a host
   await m.unmount();
 });
 
+test('spec 138b AC-18 mounted: an expanded list refreshed under the pointer stays expanded and in place; Resume is off at once and re-arms on the new list', async () => {
+  const f = fakeBridge();
+  const six = [1, 2, 3, 4, 5, 6].map((n) => task(n));
+  f.set(snap(six));
+  const m = mount({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await m.render({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await flush();
+  await press(m.btn('show-all'));
+  const rowOf = (id: string) => find(m.slot(), (e) => e.getAttribute('data-task') === id);
+  const sixth = path(m.host, rowOf('t_0006')!).join('.');
+  await act(async () => { await sleep(GUARD_WAIT); });
+  assert.equal(m.btn('resume')!.getAttribute('aria-disabled'), null, 'armed on the whole list');
+  const at = layout(m);
+  // The pointer rests on task 6; a refresh changes one task's action, so the daemon's hash changes.
+  await act(async () => { pointerInto(rowOf('t_0006')!, doc.body); });
+  const changed = six.map((t, i) => (i === 2 ? { ...t, action: 'starts its step again' } : t));
+  f.set(snap(changed, H2));
+  await m.render({ bridge: f.bridge, conn, mission: 'm-tides', events: [{ type: 'task.failed', seq: 11, timestamp: 't', payload: {} }] });
+  await flush();
+  assert.equal(all(m.slot(), (e) => !!e.getAttribute('data-task')).length, 6, 'not cut back to 4');
+  assert.equal(path(m.host, rowOf('t_0006')!).join('.'), sixth, 'the row under the pointer is where it was');
+  assert.deepEqual([layout(m).height, layout(m).below, layout(m).buttons], [at.height, at.below, at.buttons]);
+  assert.ok(m.slot().textContent.includes('starts its step again'), 'the refreshed action is drawn');
+  assert.equal(m.btn('resume')!.getAttribute('aria-disabled'), 'true', 'Resume is off at once on the new hash');
+  await press(m.btn('resume'));
+  assert.deepEqual(f.acts(), [], 'nothing sent on the old banner');
+  await act(async () => { await sleep(GUARD_WAIT); });
+  await press(m.btn('resume'));
+  const sent = f.acts() as { payload_blake3: string; task_ids: string[] }[];
+  assert.deepEqual([sent.length, sent[0]?.payload_blake3, sent[0]?.task_ids], [1, H2, six.map((t) => t.task_id)], 'the new list, once drawn whole, with its own hash');
+  await m.unmount();
+});
+
+test('spec 138b P1 (2) mounted: a reconnect to the same mission, key and workspace, and a key change, draw nothing stale and arm nothing until that read returns', async () => {
+  const f = fakeBridge();
+  const m = mount({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await m.render({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await flush();
+  await act(async () => { await sleep(GUARD_WAIT); });
+  assert.equal(m.btn('resume')!.getAttribute('aria-disabled'), null, 'armed');
+  const off = async (why: string) => {
+    assert.equal(all(m.slot(), (e) => !!e.getAttribute('data-task')).length, 0, `${why}: no stale row`);
+    for (const b of ['resume', 'pause']) {
+      const el = m.btn(b)!;
+      assert.ok(el.getAttribute('disabled') !== null || el.getAttribute('aria-disabled') === 'true', `${why}: ${b} off`);
+      await press(el);
+    }
+    assert.deepEqual(f.acts(), [], `${why}: nothing sent`);
+  };
+  // The connection drops and comes back to the very same scope: a new generation, so nothing is drawn until its own read returns.
+  await m.render({ bridge: f.bridge, conn: { ...conn, connected: false }, mission: 'm-tides' });
+  f.pend();
+  await m.render({ bridge: f.bridge, conn, mission: 'm-tides' });
+  await off('same-scope reconnect');
+  await act(async () => { await sleep(GUARD_WAIT); });
+  await off('same-scope reconnect, read still out');
+  await act(async () => { f.release(); await sleep(0); });
+  await flush();
+  assert.equal(all(m.slot(), (e) => !!e.getAttribute('data-task')).length, 1, 'drawn once its read returned');
+  // Another key: the same at once.
+  f.pend();
+  await m.render({ bridge: f.bridge, conn: { ...conn, paired: 'app-other' }, mission: 'm-tides' });
+  await off('key change');
+  await act(async () => { f.release(); await sleep(0); });
+  // A bridge replaced by another is a new generation too.
+  const g = fakeBridge();
+  g.pend();
+  await m.render({ bridge: g.bridge, conn: { ...conn, paired: 'app-other' }, mission: 'm-tides' });
+  await off('bridge replaced');
+  assert.deepEqual(g.acts(), []);
+  await act(async () => { g.release(); await sleep(0); });
+  await m.unmount();
+});
+
+test('spec 138b H3 mounted: a method this daemon lacks gets an update notice in its place, never a button', async () => {
+  const f = fakeBridge();
+  const noResume: Conn = { ...conn, methods: ['recovery.pause', 'session.snapshot'] };
+  const m = mount({ bridge: f.bridge, conn: noResume, mission: 'm-tides' });
+  await m.render({ bridge: f.bridge, conn: noResume, mission: 'm-tides' });
+  await flush();
+  assert.equal(m.btn('resume'), null, 'no Resume button');
+  const notice = find(m.slot(), (e) => e.getAttribute('data-notice') === 'resume')!;
+  assert.match(notice.textContent, /delphi update/);
+  assert.equal(notice.className, 'btn', 'the same box as the button it stands for');
+  assert.ok(m.btn('pause'), 'Leave paused is still offered');
+  const answers = find(m.slot(), (e) => e.getAttribute('role') === 'group')!;
+  assert.equal(answers.childNodes.indexOf(notice as never), 0, 'in the button\'s place');
+  // A daemon that predates the method list lacks both.
+  const old: Conn = { ...conn, methods: undefined };
+  await m.render({ bridge: f.bridge, conn: old, mission: 'm-tides' });
+  await flush();
+  assert.deepEqual([m.btn('resume'), m.btn('pause')], [null, null]);
+  assert.equal(all(m.slot(), (e) => !!e.getAttribute('data-notice')).length, 2);
+  assert.deepEqual(f.acts(), []);
+  await m.unmount();
+});
+
 test('spec 138b P6 the arguments, the cursor and the refusals', () => {
   const b = bannerOf(snap([task(1), task(2)]))!;
   assert.deepEqual(resumeArg(b, 'n', true), { act: 'recovery_resume', mission_id: 'm-tides', payload_blake3: H, task_ids: ['t_0001', 't_0002'], nonce: 'n' });

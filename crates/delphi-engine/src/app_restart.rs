@@ -21,6 +21,7 @@ pub const NOTHING_NAMED: &str = "name the tasks to resume: the app resumes what 
 pub const NOT_IN_BANNER: &str = "that task is not waiting in the restart banner";
 pub const ALL_DRAWN: &str = "the app resumes every task the banner drew, or none: name them all, as drawn";
 pub const MISSION_CHANGED: &str = "the mission changed since the banner was drawn: read it again";
+pub const NOT_RECORDED: &str = "the resume could not be recorded, so nothing was resumed: try again";
 /// The most ids one resume names; a banner with more is resumed at a terminal (`/resume`).
 pub const RESUME_MAX: usize = 64;
 
@@ -71,6 +72,43 @@ pub(super) fn pick(mission: &str, st: Option<&PlanState>, pick: &Pick) -> Result
                 return Err(ALL_DRAWN);
             }
             Ok(rows.into_iter().map(|r| r.id).collect())
+        }
+    }
+}
+
+/// Ids marked resumed under the recovery lock and not yet started: released (unmarked) when dropped, unless [`Reserved::keep`] was called
+/// once the resume was recorded. A failed record, or the call dropped at its await, so leaves no id marked and not started.
+pub(super) struct Reserved<'a> {
+    recovery: &'a std::sync::Mutex<std::collections::HashMap<String, PlanState>>,
+    mission: String,
+    ids: Vec<String>,
+    kept: bool,
+}
+
+impl<'a> Reserved<'a> {
+    pub(super) fn new(recovery: &'a std::sync::Mutex<std::collections::HashMap<String, PlanState>>, mission: &str, ids: Vec<String>) -> Self {
+        Reserved { recovery, mission: mission.to_string(), ids, kept: false }
+    }
+    pub(super) fn ids(&self) -> &[String] {
+        &self.ids
+    }
+    /// The ids, now theirs to start: dropping this no longer releases them.
+    pub(super) fn keep(mut self) -> Vec<String> {
+        self.kept = true;
+        std::mem::take(&mut self.ids)
+    }
+}
+
+impl Drop for Reserved<'_> {
+    fn drop(&mut self) {
+        if self.kept || self.ids.is_empty() {
+            return;
+        }
+        let mut g = self.recovery.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(st) = g.get_mut(&self.mission) {
+            for id in &self.ids {
+                st.resumed.remove(id);
+            }
         }
     }
 }
@@ -162,7 +200,7 @@ impl EngineService {
                 return Err(bad(NOTHING_NAMED));
             }
             let m = self.app_mission_unheld().await?;
-            let resumed = self.resume_recovered(&m, Pick::Banner { hash: hash.to_string(), ids: valid.clone() }, Some(by)).await.map_err(bad)?;
+            let resumed = self.resume_recovered(&m, Pick::Banner { hash: hash.to_string(), ids: valid.clone() }, Some(by)).await.map_err(|e| if e == NOT_RECORDED { err(code::NOT_FOUND, e) } else { bad(e) })?;
             self.app_asked.lock().unwrap().recovery_paused.remove(&m.id);
             Ok::<Value, RpcError>(json!({"resumed": resumed, "mission_id": m.id}))
         }
@@ -178,6 +216,7 @@ mod tests {
     use crate::model::Step;
     use crate::testkit::{events_of, setup, Fx};
     use delphi_core::server::CallContext;
+    use std::future::Future;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -345,8 +384,46 @@ mod tests {
         assert_eq!(act(&svc, "app.recovery_pause", json!({"mission_id": "m1"})).await.unwrap_err().code, code::FORBIDDEN);
     }
 
-    /// Red-team read of #1129, P0-1: a banner that changed between the draw and the act (here the console resumed one of its tasks) is
-    /// refused whole: no task is marked or started by the app's act, and there is no empty success.
+    /// Red-team re-read of #1129, P1 (1): ids reserved under the lock are released when the resume is not recorded (a failed append, or
+    /// the call dropped at its await), and kept once it is.
+    #[test]
+    fn a_reservation_is_released_unless_the_resume_was_recorded() {
+        let map = std::sync::Mutex::new(std::collections::HashMap::from([("m1".to_string(), plan(&[row("t_0001", "builder", "a"), row("t_0002", "scout", "b")]))]));
+        let mark = |ids: &[&str]| map.lock().unwrap().get_mut("m1").unwrap().resumed.extend(ids.iter().map(|s| s.to_string()));
+        let marked = || map.lock().unwrap().get("m1").unwrap().resumed.len();
+        mark(&["t_0001", "t_0002"]);
+        drop(Reserved::new(&map, "m1", vec!["t_0001".into(), "t_0002".into()]));
+        assert_eq!(marked(), 0, "dropped before it was recorded: released");
+        mark(&["t_0001"]);
+        assert_eq!(Reserved::new(&map, "m1", vec!["t_0001".into()]).keep(), vec!["t_0001".to_string()]);
+        assert_eq!(marked(), 1, "kept once recorded");
+    }
+
+    /// Red-team re-read of #1129, P1 (1): a resume dropped at its await (the caller cancelled) leaves nothing marked and nothing started.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_resume_cancelled_at_its_record_strands_nothing() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        let rows = [row("t_0001", "builder", "a")];
+        svc.recovery.lock().unwrap().insert(f.m.id.clone(), plan(&rows));
+        let hash = banner_hash(&f.m.id, &rows);
+        {
+            let fut = svc.resume_recovered(&f.m, Pick::Banner { hash: hash.clone(), ids: vec!["t_0001".into()] }, Some("app:k"));
+            let mut fut = Box::pin(fut);
+            // Poll once (the ids are reserved and the record is under way), then drop it, as a cancelled caller does.
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            assert!(fut.as_mut().poll(&mut cx).is_pending(), "the record is under way");
+        }
+        assert!(svc.recovery.lock().unwrap().get(&f.m.id).unwrap().resumed.is_empty(), "released");
+        assert!(svc.running.lock().unwrap().is_empty() && events_of(&f, "task.created").is_empty(), "nothing started");
+        // And the banner can be resumed after all.
+        assert_eq!(svc.resume_recovered(&f.m, Pick::Banner { hash, ids: vec!["t_0001".into()] }, Some("app:k")).await, Ok(vec!["t_0001".to_string()]));
+    }
+
+    /// Red-team read of #1129, P0-1, and re-read P1 (4), the daemon's half: a nonce and hash that matched when issued but went stale
+    /// after issuance (here the console resumed one of the banner's tasks) are refused whole by the daemon: no task is marked or started
+    /// by the app's act, and there is no empty success.
     #[tokio::test(flavor = "multi_thread")]
     async fn spec_138b_ac_24_a_banner_changed_after_the_draw_resumes_nothing() {
         let f = setup(vec![], 5.0, |_| {});
@@ -362,6 +439,7 @@ mod tests {
         assert_eq!(act(&svc, "app.recovery_resume", json!({"payload_blake3": hash, "task_ids": ["t_0001", "t_0002"]})).await.unwrap_err().message, BANNER_CHANGED);
         assert_eq!(svc.recovery.lock().unwrap().get(&f.m.id).unwrap().resumed, before, "nothing marked");
         assert!(events_of(&f, "recovery.resumed").is_empty());
+        assert!(!svc.running.lock().unwrap().contains_key("t_0001"), "nothing started for the app");
         // Drawn again: the one task left, resumed whole.
         let hash = call(&svc, Scope::App, "session.snapshot", json!({})).await.unwrap()["recovery"]["recovery_blake3"].as_str().unwrap().to_string();
         assert_eq!(act(&svc, "app.recovery_resume", json!({"payload_blake3": hash, "task_ids": ["t_0001"]})).await.unwrap()["resumed"], json!(["t_0001"]));

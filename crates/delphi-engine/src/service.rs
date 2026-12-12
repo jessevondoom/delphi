@@ -3363,18 +3363,26 @@ impl EngineService {
     /// selection and marking them resumed happen in one critical section under the recovery lock (red-team read of #1129, P0-1), so a
     /// stale banner refuses with nothing resumed and a task is never resumed twice. `by` (the app's `app:<key>`) is recorded on a
     /// `recovery.resumed` event before the tasks start. Returns the ids resumed.
+    ///
+    /// Three steps (red-team re-read of #1129, P1 1): (1) under the recovery lock, check and RESERVE the ids (mark them resumed), and
+    /// release the lock; (2) outside it, with no lock held across the await, record `recovery.resumed {task_ids, by}`: if that fails,
+    /// or the call is dropped at the await, the reservation is released ([`app_restart::Reserved`]) and nothing starts; (3) only then
+    /// start the tasks, with no await between the record and the last start.
     pub(crate) async fn resume_recovered(&self, m: &Arc<MissionState>, pick: app_restart::Pick, by: Option<&str>) -> Result<Vec<String>, &'static str> {
-        let (rec, ids) = {
+        let (rec, reserved) = {
             let mut g = self.recovery.lock().unwrap();
             let st = g.get_mut(&m.id);
             let ids = app_restart::pick(&m.id, st.as_deref(), &pick)?;
             let Some(st) = st else { return Ok(vec![]) };
             st.resumed.extend(ids.iter().cloned());
-            (st.plan.rec.clone(), ids)
+            (st.plan.rec.clone(), app_restart::Reserved::new(&self.recovery, &m.id, ids))
         };
-        if let Some(by) = by.filter(|_| !ids.is_empty()) {
-            let _ = m.append(EventEnvelope::new(&m.id, "recovery.resumed", json!({"task_ids": ids, "by": by}))).await;
+        if let Some(by) = by.filter(|_| !reserved.ids().is_empty()) {
+            if m.append(EventEnvelope::new(&m.id, "recovery.resumed", json!({"task_ids": reserved.ids(), "by": by}))).await.is_err() {
+                return Err(app_restart::NOT_RECORDED);
+            }
         }
+        let ids = reserved.keep();
         for tid in &ids {
             let (engine, running, m2, rec2, tid2) = (self.engine.clone(), self.running.clone(), m.clone(), rec.clone(), tid.clone());
             let target = rec.tasks.get(tid).map(|t| t.target.clone()).unwrap_or_default();

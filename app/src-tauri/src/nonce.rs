@@ -1150,7 +1150,7 @@ mod tests {
     }
 
     /// Red-team read of #1129, P1 (g): at the bridge's entry for acts (`work_act`'s body, `work::act`), a Resume with a missing, early,
-    /// reused or wrong-item nonce sends no RPC; one with the banner's nonce after 500 ms sends exactly the ids drawn. "Leave paused"
+    /// reused or wrong-item nonce, or a hash that does not match its nonce's, sends no RPC; one with the banner's nonce after 500 ms sends exactly the ids drawn. "Leave paused"
     /// sends with no nonce, and a nonce passed with it is taken out and never sent.
     #[test]
     fn spec_138b_p6_the_bridge_sends_no_rpc_without_the_banner_s_nonce() {
@@ -1181,10 +1181,13 @@ mod tests {
         assert!(issue("recovery:m-other", H).is_err(), "no nonce for another mission's banner");
         let other = issue_for(&n, &serde_json::json!({"id": "mission:m-old", "hash": H}), false, |_| Ok(serde_json::json!({"missions": [{"mission_id": "m-old", "mission_blake3": H}]})), &clock).unwrap();
         assert!(crate::work::act(&n, resume(Some(&other)), t0 + GUARD, send).is_err(), "wrong item: a mission row's nonce");
-        let wrong_hash = issue("recovery:m-tides", H).unwrap();
-        let mut stale = resume(Some(&wrong_hash));
-        stale["payload_blake3"] = serde_json::json!(H2);
-        assert!(crate::work::act(&n, stale, t0 + GUARD, send).is_err(), "another banner's hash");
+        // A hash other than the one the nonce was issued for (a mismatch at the bridge). A nonce and hash that matched when issued but
+        // went stale afterwards pass here and are refused by the daemon, with nothing marked or started:
+        // `app_restart::tests::spec_138b_ac_24_a_banner_changed_after_the_draw_resumes_nothing`.
+        let issued_for_h = issue("recovery:m-tides", H).unwrap();
+        let mut mismatch = resume(Some(&issued_for_h));
+        mismatch["payload_blake3"] = serde_json::json!(H2);
+        assert!(crate::work::act(&n, mismatch, t0 + GUARD, send).is_err(), "a hash mismatch: another banner's hash than the nonce's");
         let malformed = issue("recovery:m-tides", H).unwrap();
         let mut bad = resume(Some(&malformed));
         bad["task_ids"] = serde_json::json!(["t_0001", "../x"]);

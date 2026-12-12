@@ -28,6 +28,13 @@ export const BANNER_HEIGHT = 196;
 export const LIST_HEIGHT = 92;
 /** The bounded area what was said scrolls in. */
 export const SAID_HEIGHT = 40;
+/** The heading's one line: it never wraps, so the answers below it keep their place whatever it says. */
+export const HEAD_HEIGHT = 20;
+
+/** In place of a control whose method this daemon lacks: the same box as the button, saying to update; nothing to click. */
+function UpdateNotice({ act, small }: { act: string; small?: boolean }) {
+  return <span className={small ? 'btn small' : 'btn'} data-notice={act} role="note" aria-disabled>Update the daemon (`delphi update`)</span>;
+}
 
 /** What stands between the window and an act: `''` when nothing does. `seat`: the act needs the driver seat. `method`: the act in the
  * window's words (`recovery.resume`). A daemon without the method says "update" before any word about the key's grants. */
@@ -91,7 +98,7 @@ function useViewHold(slot: RefObject<HTMLDivElement | null>): boolean {
   return over.current || left > 0;
 }
 
-type Read = { scope: string; banner: Banner | null; failed: string };
+type Read = { scope: number; banner: Banner | null; failed: string };
 
 /**
  * The restart banner (`data-slot="restart-banner"`). `mission`: the mission the frame shows; a read of another is dropped. `workspace`:
@@ -101,11 +108,18 @@ type Read = { scope: string; banner: Banner | null; failed: string };
 export function RestartBanner({ bridge, conn, events, mission, workspace = '' }: { bridge: Bridge | null; conn: Conn; events?: Envelope[]; mission: string; workspace?: string }) {
   const kind = bridge?.kind ?? null;
   const live = !!bridge && kind === 'app' && conn.connected;
-  const scope = JSON.stringify([live, mission, conn.paired ?? '', workspace]);
-  const [read, setRead] = useState<Read>({ scope: '', banner: null, failed: '' });
-  const [said, setSaid] = useState<{ scope: string; words: string }>({ scope: '', words: '' });
+  // The generation of what is read (red-team re-read of #1129, P1 2): a new one for another bridge, a connection lost or regained, or
+  // another mission, key or workspace, even one that comes back to the same values. Nothing read or said in one is drawn or armed in
+  // another, from the very draw of the change.
+  const gens = useRef<{ gen: number; key: unknown[] }>({ gen: 0, key: [] });
+  const key = [bridge, conn.connected, mission, conn.paired ?? '', workspace];
+  if (key.length !== gens.current.key.length || key.some((k, i) => k !== gens.current.key[i])) gens.current = { gen: gens.current.gen + 1, key };
+  const scope = gens.current.gen;
+  const [read, setRead] = useState<Read>({ scope: -1, banner: null, failed: '' });
+  const [said, setSaid] = useState<{ scope: number; words: string }>({ scope: -1, words: '' });
   const [busy, setBusy] = useState(false);
-  const [all, setAll] = useState<{ scope: string; hash: string } | null>(null);
+  // "Show all" opens the DISPLAYED list for this generation, whatever its hash: a refresh never cuts it back under the pointer.
+  const [expanded, setExpanded] = useState(-1);
   const [reads, setReads] = useState(0);
   const [everShown, setEverShown] = useState(false);
   const seq = useRef(0);
@@ -140,13 +154,19 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '' }:
   if (want !== reserved && !held) setReserved(want);
 
   const steady = useSteadyRows(banner?.tasks ?? [], (t) => t.id);
-  const allShown = !!banner && (banner.tasks.length <= CUT || (all?.scope === scope && all.hash === banner.hash));
-  const drawnIsRead = !!banner && steady.waiting === 0 && steady.gone.size === 0 && steady.rows.length === banner.tasks.length;
+  // What is DISPLAYED (kept steady through the hover and the 1 s after a click) and what Resume is ELIGIBLE to send are apart: the list
+  // is cut only until Show all, for the generation; Resume is eligible only while every row of the latest read is drawn, in its order and
+  // as read, and its guard starts again (with a nonce for the new hash) whenever that changes (red-team re-read of #1129, P0).
+  const allShown = !!banner && (banner.tasks.length <= CUT || expanded === scope);
+  const drawnIsRead = !!banner && steady.waiting === 0 && steady.gone.size === 0 && JSON.stringify(steady.rows) === JSON.stringify(banner.tasks);
   const resumeCannot = restartWords(conn, kind, 'recovery.resume', true);
+  // H3 (red-team re-read of #1129, P1 3): a method this daemon lacks gets no button, only an "update" notice in its place.
+  const resumeLacks = kind === 'app' && daemonLacks(conn, 'recovery.resume', 'control');
+  const pauseLacks = kind === 'app' && daemonLacks(conn, 'recovery.pause', 'control');
   const pauseCannot = restartWords(conn, kind, 'recovery.pause', false);
   const blocked = banner ? resumeBlocked(banner, allShown) : '';
   const words = said.scope === scope ? said.words : '';
-  const armed = useArmed(bridge, banner ? bannerItem(banner) : null, !!banner && !resumeCannot && !blocked && drawnIsRead && !busy, JSON.stringify([scope, banner?.hash ?? '', steady.rows.map((t) => t.id), allShown, resumeCannot, busy, words]));
+  const armed = useArmed(bridge, banner ? bannerItem(banner) : null, !!banner && !resumeCannot && !blocked && drawnIsRead && !busy, JSON.stringify([scope, banner?.hash ?? '', steady.rows, allShown, resumeCannot, busy, words]));
 
   const run = (p: Promise<unknown>, done: string) => {
     const at = scope;
@@ -181,15 +201,15 @@ export function RestartBanner({ bridge, conn, events, mission, workspace = '' }:
   return (
     <div ref={slot} className="restart-slot" data-slot="restart-banner" data-state="shown" style={box}>
       <section className="card gold stack" role="region" aria-label="After a restart" style={{ height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
-        <strong>{banner ? `The daemon restarted. This work waits for you${banner.paused ? ' (left paused)' : ''}.` : current.failed ? 'After a restart' : 'The daemon restarted. Nothing waits any more.'}</strong>
+        <strong style={{ display: 'block', height: HEAD_HEIGHT, lineHeight: `${HEAD_HEIGHT}px`, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: 'none' }}>{banner ? `The daemon restarted. This work waits for you${banner.paused ? ' (left paused)' : ''}.` : current.failed ? 'After a restart' : 'The daemon restarted. Nothing waits any more.'}</strong>
         <div className="stack" data-area="tasks" style={{ gap: 4, height: LIST_HEIGHT, overflowY: 'auto', flex: 'none' }} {...steady.listProps}>
           {rows.map((t) => <TaskRow key={t.id} t={t} gone={steady.gone.has(t.id)} />)}
-          {banner && !allShown && <button type="button" className="btn small" data-act="show-all" onKeyDown={noEnter} onClick={() => setAll({ scope, hash: banner.hash })}>Show all {banner.tasks.length}</button>}
+          {banner && !allShown && <button type="button" className="btn small" data-act="show-all" onKeyDown={noEnter} onClick={() => setExpanded(scope)}>Show all {banner.tasks.length}</button>}
           {steady.waiting > 0 && <button type="button" className="btn small" data-act="show-new" onKeyDown={noEnter} onClick={steady.show}>{`${steady.waiting} new: show`}</button>}
         </div>
         <div className="answers" role="group" aria-label="After a restart" style={{ flex: 'none' }}>
-          <button type="button" className="btn" data-act="resume" aria-disabled={resumeOff ? true : undefined} data-guard={armed.armed ? undefined : 'wait'} disabled={!banner || busy} onKeyDown={noEnter} onClick={resume}>Resume</button>
-          <button type="button" className="btn small" data-act="pause" aria-disabled={!banner || !!pauseCannot || banner.paused ? true : undefined} disabled={!banner || busy || banner.paused} onKeyDown={noEnter} onClick={pause}>Leave paused</button>
+          {resumeLacks ? <UpdateNotice act="resume" /> : <button type="button" className="btn" data-act="resume" aria-disabled={resumeOff ? true : undefined} data-guard={armed.armed ? undefined : 'wait'} disabled={!banner || busy} onKeyDown={noEnter} onClick={resume}>Resume</button>}
+          {pauseLacks ? <UpdateNotice act="pause" small /> : <button type="button" className="btn small" data-act="pause" aria-disabled={!banner || !!pauseCannot || banner.paused ? true : undefined} disabled={!banner || busy || banner.paused} onKeyDown={noEnter} onClick={pause}>Leave paused</button>}
           {banner && !resumeOff ? null : <span className="sr-only">Resume takes a click in a moment, once every task is drawn.</span>}
         </div>
         <div data-area="said" role="status" style={{ height: SAID_HEIGHT, overflowY: 'auto', flex: 'none' }}>
