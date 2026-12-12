@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11)"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11); amendment 151-A4 (§12): operator (2026-12-12, PR #1147, \"approve 1147, OD-9 yes, the strategist-seat read counts\")"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -443,7 +443,7 @@ A second cross-family read of the revised text (gemini-4-argon, strategist seat 
 
 ## 12. Amendment 151-A4: errata from the build of 151-A3 (2026-12-12)
 
-**Status: draft.** It binds nothing and grants no authority until the operator records approval here, with either the spec 153 cross-family `red-team` read recorded in §12.8 or the operator's explicit waiver. Written by the orchestrator's host session from the builders' reports and the `red-team` reviews of #1133, #1135 and #1142, all merged on 2026-12-12. It is retrospective errata plus one proposed exception:
+**Status: approved** by the operator on 2026-12-12 (PR #1147), in their words: "approve 1147, OD-9 yes, the strategist-seat read counts". OD-9 is answered yes (§12.9). The operator ruled that the cross-family read recorded in §12.8 (openai gpt-6.2-sol via Copilot, a strategist seat asked red-team questions, NO-P0) counts as the spec 153 read for this amendment. Written by the orchestrator's host session from the builders' reports and the `red-team` reviews of #1133, #1135 and #1142, all merged on 2026-12-12. It is retrospective errata plus one proposed exception:
 - **Errata.** It corrects text to match what was built and reviewed.
 - **The exception (OD-9, §12.9).** It names, and asks the operator to ratify, one thing already built: S7-fix's read-only window command `usage`. That command grew the window's command surface by one; it adds no daemon method, grant or read.
 - **The breadcrumbs.** Approving this amendment also approves removing the Handoffs breadcrumbs (§12.2).
@@ -568,4 +568,4 @@ None of these reads leaves a committed record (`specs/153` slice R1). The two ge
 
 | OD | Question | Recommendation |
 | :-- | :-- | :-- |
-| OD-9 | Ratify the read-only window command `usage` (S7-fix, #1135) as the one exception to §9.3's "no app method" rule for fix slices? | Yes. It sends only `usage.get`, which the app key already holds, and it replaced dollar figures with token use (OD-7). The rule otherwise stands. If no, S7-fix's token rows go back to "set at a terminal" in a follow-up slice. |
+| OD-9 | Ratify the read-only window command `usage` (S7-fix, #1135) as the one exception to §9.3's "no app method" rule for fix slices? | Yes. **Answered yes by the operator, 2026-12-12.** It sends only `usage.get`, which the app key already holds, and it replaced dollar figures with token use (OD-7). The rule otherwise stands. If no, S7-fix's token rows go back to "set at a terminal" in a follow-up slice. |
