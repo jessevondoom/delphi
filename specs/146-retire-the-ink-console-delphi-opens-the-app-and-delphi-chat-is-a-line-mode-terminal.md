@@ -22,7 +22,7 @@ tags: [spec, console, tui, app, control-plane, chat, ci, retirement]
 > **Supersedes or amends, at R1:** section 7 lists every section, rule and file.
 > **Amendment 146-A1 (§12) was approved by the operator on 2026-12-05:** "approve 1020, merge 1020 and 1021". It is the companion that approved spec 138b depends on (138b §2.6). It makes R1's gate take evidence per row, the six no-fallback workflows rehearsed on the bundled app and the one-day trial (§12.3), corrects rows 19, 22, 27, 28, 41 and 43 and adds row 66 (§12.2), and adds a `delphi chat` slice, A1-C3, for `/settings`, `/pace`, `/attest` and `/validate` and one pipe rule over chat's widening acts (§12.5). Edits elsewhere in this text are marked **146-A1 (approved)**. A1-C3 may be claimed once this is on `main`. The operator decided the amendment's OQ-1 to OQ-7 as recommended on 2026-12-05 ("1020 decisions as recommended"; §12.9). A red-team read of fecf9d58 found no P0 ("approve with these P1 edits"); its findings were folded in at ad1cff4e (§12.11). The operator then approved the amendment.
 > **Amendment 146-A3 (§14) was approved by the operator on 2026-12-11:** "146-A3 is approved, but run the red team review to ensure there are no p0s". It reclasses rows 10, 22, 28, 29, 30, 41 and 43 (138b C1-C3) to `terminal` with named commands, so R1 no longer waits on C1-C3; 138b P4b and P6 go ahead.
-> **Amendment 146-A4 (§15) is a draft (2026-12-11):** row 9 (timers) is kept at a terminal (chat `/timer`, `delphi timers`); the app has no timers, and 138b P6 is narrowed to the restart banner.
+> **Amendment 146-A4 (§15) was approved by the operator on 2026-12-11** ("yes i approve 146-A4 and please do run red team passes"): row 9 (timers) is kept at a terminal (chat `/timer`, `delphi timers`); the app has no timers, and 138b P6 is narrowed to the restart banner.
 
 ---
 
@@ -941,7 +941,7 @@ The operator approved this amendment on the condition that a red-team read found
 
 ## 15. Amendment 146-A4 (operator, 2026-12-11): row 9 (timers) is kept at a terminal
 
-**Status: draft.** Drafted on 2026-12-11 by the orchestrator session that holds the operator's turn, on the operator's decision while 138b P6 was in review. The words were "drop timers entirely for now — we can revisit later but for now let's just not worry about them". It came after the session explained P6's timer fence: a timer set from the app is dropped when the app itself reconnects. As in §12 to §14, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+**Status: approved.** `approved_by: operator (2026-12-11)  # "yes i approve 146-A4 and please do run red team passes"`, recorded by the orchestrator session that holds the operator's turn (135 §20.3). Drafted on 2026-12-11 by the orchestrator session that holds the operator's turn, on the operator's decision while 138b P6 was in review. The words were "drop timers entirely for now — we can revisit later but for now let's just not worry about them". It came after the session explained P6's timer fence: a timer set from the app is dropped when the app itself reconnects. As in §12 to §14, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
 
 ### 15.1 The correction
 
@@ -964,4 +964,4 @@ Row 9 closes with a named test or a recorded check on its ledger line. The test 
 
 ### 15.4 Review
 
-The operator decides whether this reclass needs a cross-family read of its own (§14.6's rule), or whether it is read together with 138b P6's red-team read, which covers the narrowed slice.
+The operator approved it and asked for red-team passes. It is read in the same cross-family pass as 138b P6, the narrowed slice, and the result is recorded here.

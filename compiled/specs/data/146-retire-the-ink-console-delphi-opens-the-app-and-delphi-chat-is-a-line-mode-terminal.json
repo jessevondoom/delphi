@@ -318,7 +318,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "04c5d8db47f036cae90dc224f840ffbcfc166589af16678fb8b8e219fe1caf4d"
+    "sha256": "898c59f2325f8133e20bbdd736124a61468c32584f89e9132f736318fb631979"
   },
   "source_status_at_hash": {
     "line": {
@@ -331,7 +331,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "04c5d8db47f036cae90dc224f840ffbcfc166589af16678fb8b8e219fe1caf4d",
+    "sha256": "898c59f2325f8133e20bbdd736124a61468c32584f89e9132f736318fb631979",
     "word": "approved"
   },
   "spec": {
@@ -346,10 +346,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4474,
+      "end": 4552,
       "end_line": 31,
       "line": 31,
-      "start": 4175
+      "start": 4253
     },
     "text": "The operator's words (2026-12-05): \"when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the \"delphi\" command to launch the app, with \"delphi chat\" still as a terminal interface.\""
   }
