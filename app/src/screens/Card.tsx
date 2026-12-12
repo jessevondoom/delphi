@@ -11,7 +11,7 @@ import { Agent } from '../Badge.tsx';
 import type { Bridge } from '../bridge.ts';
 import {
   ClickGuard, DECISION_LABEL, GUARD_MS, REASON_MAX, ability, abilityWords, answerArg, answeredElsewhere, cardFields, cardsOf, coversWords, deadlineOf,
-  deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, type Ability, type Card, type Decision, type Outcome,
+  deadlineWords, NonceQueue, nonceItem, offered, outcomeOf, raisedAt, raisedWords, refusedOf, sessionStill, stillMotion, watchMotion, watchMoves, type Ability, type Card, type Decision, type Outcome,
   SOURCE_CHOICES, SOURCE_COUNTS, SOURCE_LABEL, SOURCE_SCOPE, sourceAnswerArg, sourceCardsOf, sourceConfirm, sourceNonceItem, sourceOutcomeOf, sourceRefusedOf,
   type SourceCard, type SourceChoice, type SourceKind, type SourceOutcome,
   FETCH_CHOICES, FETCH_LABEL, FETCH_MARK_WORDS, FETCH_SUMMARY, FETCH_TYPE_WORDS, fetchAnswerArg, fetchConfirm, fetchNonceItem, fetchOutcomeOf, fetchRefusedOf,
@@ -242,15 +242,13 @@ export function CardView({ bridge, info, conn, state, events, light, id, oldDaem
     const t = setTimeout(() => tick((n) => n + 1), Math.max(GUARD_MS, guard.current?.wait() ?? GUARD_MS));
     return () => clearTimeout(t);
   }, [layout, armed, nonce, shift]);
-  // The window resized, came back into focus or into view: what is under the pointer may have moved, so the buttons wait again.
+  // The window resized, came back into focus or into view, or moved (a drag from the title bar, spec 138a-A1): what is under the
+  // pointer may have moved, so the buttons wait again.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const moved = () => { guard.current?.moved(); setShift((n) => n + 1); };
-    window.addEventListener('resize', moved);
-    window.addEventListener('focus', moved);
-    document.addEventListener('visibilitychange', moved);
-    return () => { window.removeEventListener('resize', moved); window.removeEventListener('focus', moved); document.removeEventListener('visibilitychange', moved); };
-  }, []);
+    return watchMoves(moved, { win: window, doc: document, onMove: bridge?.onMove ? (f) => bridge.onMove!(f) : undefined });
+  }, [bridge]);
   // The time left, once a second, only when motion is allowed (AC-9).
   useEffect(() => {
     if (still) return;
@@ -456,11 +454,8 @@ export function SourceCardView({ bridge, conn, id, oldDaemon, onOldDaemon, onClo
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const moved = () => { guard.current?.moved(); setShift((n) => n + 1); };
-    window.addEventListener('resize', moved);
-    window.addEventListener('focus', moved);
-    document.addEventListener('visibilitychange', moved);
-    return () => { window.removeEventListener('resize', moved); window.removeEventListener('focus', moved); document.removeEventListener('visibilitychange', moved); };
-  }, []);
+    return watchMoves(moved, { win: window, doc: document, onMove: bridge?.onMove ? (f) => bridge.onMove!(f) : undefined });
+  }, [bridge]);
 
   const sendSource = (choice: SourceChoice) => {
     if (!bridge || !card || card === 'gone' || !guard.current?.accepts() || !nonce || inFlight.current || outcome?.kind === 'sending') return;
@@ -672,11 +667,8 @@ export function FetchRequestView({ bridge, conn, id, oldDaemon, onOldDaemon, onC
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const moved = () => { guard.current?.moved(); setShift((n) => n + 1); };
-    window.addEventListener('resize', moved);
-    window.addEventListener('focus', moved);
-    document.addEventListener('visibilitychange', moved);
-    return () => { window.removeEventListener('resize', moved); window.removeEventListener('focus', moved); document.removeEventListener('visibilitychange', moved); };
-  }, []);
+    return watchMoves(moved, { win: window, doc: document, onMove: bridge?.onMove ? (f) => bridge.onMove!(f) : undefined });
+  }, [bridge]);
 
   const blocked = useBlocked();
   const toggle = (i: number) => { if (outcome?.kind !== 'sending') setTicked((t) => (t.includes(i) ? t.filter((x) => x !== i) : [...t, i])); };

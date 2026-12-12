@@ -10,7 +10,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import {
-  ClickGuard, DECISION_KIND, GUARD_MS, NOTE_MAX, NonceQueue, decideArg, decideRefusedOf, decideWords, decidedWords, decisionNonceItem, decisionOf,
+  ClickGuard, DECISION_KIND, GUARD_MS, NOTE_MAX, NonceQueue, decideArg, decideRefusedOf, decideWords, decidedWords, decisionNonceItem, decisionOf, watchMoves,
   type DecisionView, type Outcome,
 } from '../card.ts';
 import { DECISION_PRIVATE, privateWords } from '../owed.ts';
@@ -184,11 +184,8 @@ export function DecisionCard({ bridge, conn, id, mission, onClose }: Props) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const moved = () => { guard.current?.moved(); setShift((n) => n + 1); };
-    window.addEventListener('resize', moved);
-    window.addEventListener('focus', moved);
-    document.addEventListener('visibilitychange', moved);
-    return () => { window.removeEventListener('resize', moved); window.removeEventListener('focus', moved); document.removeEventListener('visibilitychange', moved); };
-  }, []);
+    return watchMoves(moved, { win: window, doc: document, onMove: bridge?.onMove ? (f) => bridge.onMove!(f) : undefined });
+  }, [bridge]);
 
   const choose = (choice: string) => {
     if (!bridge || !d || d === 'gone' || !guard.current?.accepts() || !nonce || inFlight.current || outcome?.kind === 'sending') return;

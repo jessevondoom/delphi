@@ -418,7 +418,25 @@ mod tests {
         let cap: Value = serde_json::from_str(include_str!("../capabilities/default.json")).expect("the capability is JSON");
         assert_eq!(cap["windows"], json!([MAIN_WINDOW]));
         assert!(cap.get("webviews").is_none() && cap.get("remote").is_none() && cap.get("platforms").is_none(), "{cap}");
-        assert_eq!(cap["permissions"], json!(["core:event:default"]));
+        // Spec 138a-A1 §12.2 item 1: exactly two framework permissions, in this order; a third, a reordering or a missing one fails.
+        assert_eq!(cap["permissions"], json!(["core:event:default", "core:window:allow-start-dragging"]));
+        // The framework loads every file of `capabilities/` and every inline capability: this file is the only one, and there is none inline.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("capabilities");
+        let mut files: Vec<String> = std::fs::read_dir(&dir).expect("capabilities/").map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned()).collect();
+        files.sort();
+        assert_eq!(files, ["default.json"], "capabilities/ holds only default.json");
+        assert!(conf()["app"]["security"].get("capabilities").is_none(), "tauri.conf.json declares no inline capability");
+        // No platform configuration merged over it (red-team read of #1128, P2-1): none may add a capability or a window.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for other in ["tauri.macos.conf.json", "tauri.linux.conf.json", "tauri.windows.conf.json", "tauri.ios.conf.json", "tauri.android.conf.json", "Tauri.toml", "tauri.conf.json5"] {
+            assert!(!root.join(other).exists(), "{other} would be merged over tauri.conf.json");
+        }
+        // And no capability is added at run time.
+        for entry in std::fs::read_dir(root.join("src")).expect("src/") {
+            let path = entry.expect("an entry").path();
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            assert!(!text.contains(&["add", "_capability"].concat()), "{} adds a capability at run time", path.display());
+        }
         assert!(from_main_window("main") && !from_main_window("Main") && !from_main_window("") && !from_main_window("main2"));
         // The commands themselves refuse any other window: the answer and, for the control methods, the request.
         let lib = include_str!("lib.rs");
@@ -426,6 +444,34 @@ mod tests {
         assert!(body("answer").contains("answer::from_main_window(window.label())"), "the answer command checks its window");
         assert!(body("request").contains("answer::from_main_window(window.label())"), "the request command checks its window for a control");
         assert!(body("drive").contains("answer::from_main_window(window.label())"), "the claim of the driver seat checks its window");
+    }
+
+    /// Spec 138a-A1 §12.2 item 4: the `main` window draws its own title bar over the system's (macOS; Linux and Windows keep theirs).
+    #[test]
+    fn spec_138a_a1_the_main_window_has_an_overlay_title_bar() {
+        let windows = conf()["app"]["windows"].clone();
+        let main = windows.as_array().expect("windows").iter().find(|w| w["label"] == MAIN_WINDOW).expect("the main window").clone();
+        assert_eq!(main["titleBarStyle"], json!("Overlay"), "{main}");
+        assert_eq!(main["hiddenTitle"], json!(true), "{main}");
+    }
+
+    /// Spec 138a-A1 §12.5: the app's tests run the framework's own drag script, kept beside them (`app/test/vendor/`) so they run where
+    /// the crate's source is not unpacked. Here, after the crate was built, the copy is compared with the locked Tauri's own.
+    #[test]
+    fn spec_138a_a1_the_vendored_drag_script_is_the_locked_tauri_crates_own() {
+        let lock = include_str!("../Cargo.lock");
+        let version = lock.split("\n[[package]]\nname = \"tauri\"\nversion = \"").nth(1).and_then(|s| s.split('"').next()).expect("tauri in Cargo.lock");
+        let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("app/");
+        let vendored = std::fs::read_to_string(app.join(format!("test/vendor/tauri-{version}-drag.js"))).unwrap_or_else(|e| panic!("app/test/vendor/tauri-{version}-drag.js: copy it from the tauri {version} crate (src/window/scripts/drag.js): {e}"));
+        let cargo_home = std::env::var_os("CARGO_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".cargo")));
+        let found = cargo_home.and_then(|h| std::fs::read_dir(h.join("registry").join("src")).ok()).and_then(|dirs| {
+            dirs.filter_map(Result::ok).map(|d| d.path().join(format!("tauri-{version}/src/window/scripts/drag.js"))).find(|p| p.exists())
+        });
+        match found {
+            Some(p) => assert_eq!(vendored, std::fs::read_to_string(&p).expect("drag.js"), "{} differs from the vendored copy", p.display()),
+            // On CI the crate was just unpacked to build these tests: not finding it there is a failure, not a skip.
+            None => assert!(std::env::var_os("CI").is_none(), "tauri {version}'s drag.js is not in the Cargo registry"),
+        }
     }
 }
 
