@@ -704,6 +704,33 @@
    }
   },
   {
+   "type": "messenger.delivered",
+   "timestamp": "2026-11-14T14:30:55.000Z",
+   "payload": {
+    "envelope_id": "me_01KC0000000000000000000001",
+    "route": "cross_session",
+    "kind": "note",
+    "content_blake3": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+    "to_session": "s-2",
+    "envelope": {
+     "schema": 1,
+     "envelope_id": "me_01KC0000000000000000000001",
+     "kind": "note",
+     "route": "cross_session",
+     "xenia_tier": "local",
+     "from": { "role": "builder", "session": "7c21e0a4" },
+     "to": { "role": "orchestrator", "session": "any" },
+     "mission": "host-7c21e0a4",
+     "provenance": { "source": "agent" },
+     "payload_ref": "note.json:n1",
+     "content_blake3": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "scope": { "workspace": "ws_0123456789abcdef", "project": null, "private": false },
+     "sent_ms": 1794666655000
+    },
+    "text": "The retry queue's tests pass on my side; I am leaving the claim loop to you."
+   }
+  },
+  {
    "type": "change.recorded",
    "timestamp": "2026-11-14T14:31:00.000Z",
    "task_id": "t_1",

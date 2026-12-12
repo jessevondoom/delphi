@@ -7,6 +7,7 @@ import type { Bridge } from '../bridge.ts';
 import { ClickGuard, GUARD_MS, NonceQueue } from '../card.ts';
 import { typedLine, type Asked, type Request } from '../requests.ts';
 import { noEnter } from './Card.tsx';
+import { escapeHidden } from '../inert.ts';
 import type { Conn, Envelope, Info, OState } from '../types.ts';
 import { clock, councilEntries, isBlind, isDecided, seatsOf } from '../view.ts';
 import { canControl, noControlWords } from '../work.ts';
@@ -18,6 +19,17 @@ type Props = { info: Info | null; state: OState | null; events: Envelope[]; ligh
   view?: 'front' | 'detail' };
 
 /** A live Council's one round tag (spec 151 §2.2 item 3, the prototype's single amber tag in place of the five stage pills). */
+/** A seat's stance line (§11.5 row 2): its Round 2 recommendation as the daemon recorded it, or that none is in. */
+export const stanceLine = (critique: { recommendation: string } | null): string => (critique?.recommendation ? `Recommends ${stanceWords(critique.recommendation)}` : 'No Round 2 recommendation yet');
+
+/** The longest recommendation a stance line or chip draws, in characters, before it is cut with an ellipsis. */
+export const STANCE_MAX = 80;
+/** A seat's recommendation as a line draws it (red-team read of #1142, P2-4): cut at `STANCE_MAX` characters, then hidden characters escaped. */
+export function stanceWords(rec: string): string {
+  const chars = Array.from(rec.replace(/[ \t\n\r]+/g, ' ').trim());
+  return escapeHidden(chars.length > STANCE_MAX ? `${chars.slice(0, STANCE_MAX - 1).join('')}…` : chars.join(''));
+}
+
 export const roundTag = (phase: string): string => (phase === 'round 1' ? 'ROUND 1 OF 3 · BLIND STANCES' : phase === 'round 2' ? 'ROUND 2 OF 3 · CROSS-EXAMINATION' : phase === 'escalated' ? 'NEEDS YOUR DECISION' : 'VERDICT READY');
 
 const clockNow = (): number => (typeof performance !== 'undefined' ? performance.now() : Date.now());
@@ -244,11 +256,27 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
   return (
     <main className="main">
       <PageHead title="Councils" sub={`${c.seats.length} seats${c.homogeneous ? ' · one model family' : ''}`} right={!decided ? <span className="tag amber">EPHEMERAL LIVE VIEW</span> : undefined} />
-      <Crumbs trail={[{ label: 'Councils', go: () => setViewMode('front') }, { label: c.proposition.length > 60 ? `${c.proposition.slice(0, 59)}…` : c.proposition }]} />
+      {/* specs/151 §11.5 row 3: the record's path beside the crumbs, as the prototype's head. */}
+      <div className="head-row">
+        <Crumbs trail={[{ label: 'Councils', go: () => setViewMode('front') }, { label: c.proposition.length > 60 ? `${c.proposition.slice(0, 59)}…` : c.proposition }]} />
+        {c.path && <span className="rel-time mono" title="Where the Council's record is kept">{c.path}</span>}
+      </div>
       <div className="stack" style={{ gap: 8 }}>
         <span className={decided ? (c.phase === 'escalated' ? 'tag amber' : 'tag green') : 'tag amber'} style={{ alignSelf: 'flex-start' }}>{decided ? roundTag(c.phase) : `${roundTag(c.phase)} IN PROGRESS`}</span>
         <h1 className="question">{c.proposition}</h1>
       </div>
+
+      {/* specs/151 §11.5 row 2: one stance line a seat, from its Round 2 critique's recommendation (the prototype's `.seat-grid`). */}
+      {seats.some((s) => s.critique) && (
+        <div className="seat-grid" aria-label="Where each seat stands">
+          {seats.map((s) => (
+            <div key={s.role} className="card" style={{ gap: 6 }}>
+              <Agent info={info} role={s.role} light={light} />
+              <div className="rel-time">{stanceLine(s.critique)}</div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="seats">
         {seats.map((s) => (
@@ -273,7 +301,7 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
               <div className="card">
                 <div className="row">
                   <span className="caps">Round 2 · critique</span>
-                  {s.critique.recommendation && <span className="chip line push">recommends {s.critique.recommendation}</span>}
+                  {s.critique.recommendation && <span className="chip line push">recommends {stanceWords(s.critique.recommendation)}</span>}
                 </div>
                 <div className="said" style={{ fontSize: 13 }}><Rich text={s.critique.text} /></div>
                 {s.critique.findings.map(([severity, title], k) => <div key={k} className="row" style={{ fontSize: 12 }}><span className={severity === 'major' || severity === 'critical' ? 'chip warn' : 'chip'}>{severity}</span><span>{title}</span></div>)}
@@ -300,7 +328,6 @@ export function Council({ info, state, events, light, pick, bridge, conn, send, 
               </div>
             )}
             <CouncilFollow key={c.task_id} council={c.task_id} verdict={c.verdict_blake3 ?? ''} options={c.phase === 'escalated' ? c.options.length : 0} bridge={bridge} conn={conn} send={send} fixture={fixture} />
-            {c.path && <div className="time">{c.path}</div>}
           </div>
           <div className="dissent card">
             <div className="caps">Verbatim Minority Report &amp; Objections</div>
