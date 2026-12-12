@@ -268,7 +268,8 @@ mod tests {
             return;
         }
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join("codex-home");
+        let base = std::fs::canonicalize(t.path()).unwrap();
+        let root = base.join("codex-home");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("AGENTS.md"), "# Mine\n").unwrap();
         let plan = hi::plan("codex", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
@@ -277,8 +278,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(root.join("AGENTS.md")).unwrap(), "# Mine\n");
         assert!(!root.join("config.toml").exists(), "no host command ran");
         // specs/074 §12.3 (U3c): a manifest written inside the host root before §12.3 is still honoured by a consented remove.
-        let dh = t.path().join("dh");
-        let code = remove_cmd("codex", &root, t.path(), &dh, "1.0.0", false);
+        let dh = base.join("dh");
+        let code = remove_cmd("codex", &root, &base, &dh, "1.0.0", false);
         assert_eq!(code, 0);
         assert!(!root.join("delphi").exists());
         assert!(!hi::record_path(&dh, "codex").exists(), "removed with the install");

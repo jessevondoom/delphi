@@ -364,7 +364,9 @@ pub fn write_owned_manifest(plan: &Plan, manifest_path: Option<&Path>) -> Result
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
     let text = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
-    std::fs::write(&mpath, text).map_err(|e| format!("{}: {e}", mpath.display()))?;
+    let (Some(mdir), Some(mname)) = (mpath.parent(), mpath.file_name()) else { return Err(format!("{} is not a file path", mpath.display())) };
+    let fd = pinned::dir(mdir, Path::new("")).map_err(|e| format!("the install record was not written: {e}"))?;
+    pinned::write(&fd, mname, &text)?;
     if mpath != legacy {
         std::fs::remove_file(&legacy).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }).map_err(|e| format!("the record is written, but the old manifest {} could not be removed: {e}", legacy.display()))?;
     }
@@ -424,11 +426,61 @@ mod pinned {
         CString::new(s.as_bytes()).map_err(|_| "a path holds a NUL byte".to_string())
     }
 
-    /// Owned by this user, of the given kind (`S_IFDIR` or `S_IFREG`), not writable by group or others.
+    /// Owned by this user, of the given kind (`S_IFDIR` or `S_IFREG`), not writable by group or others (mode bits or ACL).
     fn ours(fd: &OwnedFd, kind: libc::mode_t) -> bool {
         // SAFETY: fstat writes only into `st`, which lives for the call; geteuid has no preconditions.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        unsafe { libc::fstat(fd.as_raw_fd(), &mut st) == 0 && st.st_uid == libc::geteuid() && st.st_mode & libc::S_IFMT == kind && st.st_mode & 0o022 == 0 }
+        (unsafe { libc::fstat(fd.as_raw_fd(), &mut st) == 0 && st.st_uid == libc::geteuid() && st.st_mode & libc::S_IFMT == kind && st.st_mode & 0o022 == 0 }) && !acl_grants_write(fd)
+    }
+
+    /// macOS: an extended ACL can let another user write what the mode bits say they cannot; any ALLOW entry granting a write, append,
+    /// delete, attribute, security or owner change counts (deny entries, such as a home folder's `everyone deny delete`, do not).
+    /// Elsewhere a POSIX ACL's mask shows in the group bits, which the mode check already reads.
+    #[cfg(target_os = "macos")]
+    fn acl_grants_write(fd: &OwnedFd) -> bool {
+        use std::ffi::c_void;
+        unsafe extern "C" {
+            fn acl_get_fd_np(fd: libc::c_int, ty: libc::c_int) -> *mut c_void;
+            fn acl_get_entry(acl: *mut c_void, id: libc::c_int, entry: *mut *mut c_void) -> libc::c_int;
+            fn acl_get_tag_type(entry: *mut c_void, tag: *mut libc::c_int) -> libc::c_int;
+            fn acl_get_permset(entry: *mut c_void, set: *mut *mut c_void) -> libc::c_int;
+            fn acl_get_perm_np(set: *mut c_void, perm: libc::c_int) -> libc::c_int;
+            fn acl_free(obj: *mut c_void) -> libc::c_int;
+        }
+        const ACL_TYPE_EXTENDED: libc::c_int = 0x100;
+        const ACL_EXTENDED_ALLOW: libc::c_int = 1;
+        // WRITE_DATA, DELETE, APPEND_DATA, DELETE_CHILD, WRITE_ATTRIBUTES, WRITE_EXTATTRIBUTES, WRITE_SECURITY, CHANGE_OWNER.
+        const WRITES: [libc::c_int; 8] = [1 << 2, 1 << 4, 1 << 5, 1 << 6, 1 << 8, 1 << 10, 1 << 12, 1 << 13];
+        // SAFETY: the ACL returned is freed once below; entries and permsets point into it and are not used after.
+        unsafe {
+            let acl = acl_get_fd_np(fd.as_raw_fd(), ACL_TYPE_EXTENDED);
+            if acl.is_null() {
+                // No extended ACL (ENOENT), or one that cannot be read: only the former is safe.
+                return std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOENT);
+            }
+            let mut grants = false;
+            let mut entry: *mut c_void = std::ptr::null_mut();
+            let mut id = 0; // ACL_FIRST_ENTRY, then ACL_NEXT_ENTRY (-1)
+            while acl_get_entry(acl, id, &mut entry) == 0 {
+                id = -1;
+                let (mut tag, mut set) = (0, std::ptr::null_mut());
+                if acl_get_tag_type(entry, &mut tag) != 0 || acl_get_permset(entry, &mut set) != 0 {
+                    grants = true;
+                    break;
+                }
+                if tag == ACL_EXTENDED_ALLOW && WRITES.iter().any(|&p| acl_get_perm_np(set, p) == 1) {
+                    grants = true;
+                    break;
+                }
+            }
+            acl_free(acl);
+            grants
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn acl_grants_write(_fd: &OwnedFd) -> bool {
+        false
     }
 
     fn openat(dir: Option<&OwnedFd>, name: &CString, flags: libc::c_int, mode: libc::c_uint) -> Option<OwnedFd> {
@@ -438,11 +490,12 @@ mod pinned {
         (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd) })
     }
 
-    /// Owned by root or this user and not writable by group or others: a folder above a host root or Delphi's home.
+    /// A folder above a host root or Delphi's home: root's or this user's, and others cannot replace what is in it: not writable by
+    /// group or others, or sticky (as `/tmp` is, so others cannot rename or remove the next folder, which must be root's or ours).
     fn ancestor(fd: &OwnedFd) -> bool {
         // SAFETY: as in `ours`.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
-        unsafe { libc::fstat(fd.as_raw_fd(), &mut st) == 0 && (st.st_uid == 0 || st.st_uid == libc::geteuid()) && st.st_mode & libc::S_IFMT == libc::S_IFDIR && st.st_mode & 0o022 == 0 }
+        (unsafe { libc::fstat(fd.as_raw_fd(), &mut st) == 0 && (st.st_uid == 0 || st.st_uid == libc::geteuid()) && st.st_mode & libc::S_IFMT == libc::S_IFDIR && (st.st_mode & 0o022 == 0 || st.st_mode & libc::S_ISVTX != 0) }) && !acl_grants_write(fd)
     }
 
     /// The directory `root/rel`, opened from `/` one component at a time without following a symlink: every folder above `root` is
@@ -831,6 +884,16 @@ mod tests {
         let loose = refresh_owned(&v3, &record, stable, true, None);
         assert!(loose.held.as_deref().is_some_and(|h| h.contains("writable by others")) && loose.rewritten.is_empty(), "{loose:?}");
         std::fs::set_permissions(&record, std::fs::Permissions::from_mode(0o600)).unwrap();
+        // macOS: an ACL that lets others write vouches for nothing either, though the mode bits look private (red-team read 3).
+        #[cfg(target_os = "macos")]
+        {
+            let acl = |op: &str, rule: &str| std::process::Command::new("/bin/chmod").args([op, rule]).arg(&record).status().is_ok_and(|s| s.success());
+            if acl("+a", "everyone allow write") {
+                let acled = refresh_owned(&v3, &record, stable, true, None);
+                assert!(acled.held.as_deref().is_some_and(|h| h.contains("writable by others")) && acled.rewritten.is_empty(), "{acled:?}");
+                assert!(acl("-a", "everyone allow write"));
+            }
+        }
         // A server declaration whose command cannot be read holds the whole host (fails closed).
         let mut map = read_manifest_at(&record);
         std::fs::write(&ext, "{}").unwrap();
@@ -941,7 +1004,7 @@ mod tests {
     #[test]
     fn a_codex_install_writes_only_delphis_files_and_remove_takes_out_exactly_those() {
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join(".codex");
+        let root = std::fs::canonicalize(t.path()).unwrap().join(".codex");
         std::fs::create_dir_all(root.join("agents")).unwrap();
         std::fs::write(root.join("agents/mine.toml"), "mine").unwrap();
         std::fs::write(root.join("AGENTS.md"), "# My rules\n").unwrap();
@@ -977,7 +1040,7 @@ mod tests {
     #[test]
     fn an_install_never_overwrites_a_file_it_did_not_write() {
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join(".codex");
+        let root = std::fs::canonicalize(t.path()).unwrap().join(".codex");
         std::fs::create_dir_all(root.join("delphi")).unwrap();
         std::fs::write(root.join("delphi/adapter.json"), "the operator's own").unwrap();
         let p = plan("codex", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
@@ -993,7 +1056,7 @@ mod tests {
     #[test]
     fn a_gemini_install_is_one_extension_folder_and_touches_no_operator_file() {
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join(".gemini");
+        let root = std::fs::canonicalize(t.path()).unwrap().join(".gemini");
         let p = plan("gemini", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
         assert!(p.instruction.is_none() && p.add_server.is_none());
         assert!(p.files.iter().all(|f| f.path.starts_with(root.join("extensions/delphi"))));
@@ -1010,8 +1073,8 @@ mod tests {
     #[test]
     fn an_agy_install_uses_same_absolute_command_never_inlines_and_keeps_manifest_outside() {
         let t = tempfile::tempdir().unwrap();
-        let root = t.path().join(".gemini");
-        let dh = t.path().join("delphi-home");
+        let root = std::fs::canonicalize(t.path()).unwrap().join(".gemini");
+        let dh = std::fs::canonicalize(t.path()).unwrap().join("delphi-home");
         let mpath = dh.join("operator/agy-installed.json");
         let p = plan("agy", &root, "1.0.0", "/usr/local/bin/delphi", &BTreeMap::new()).unwrap();
         assert!(p.instruction.is_none() && p.add_server.is_none());
