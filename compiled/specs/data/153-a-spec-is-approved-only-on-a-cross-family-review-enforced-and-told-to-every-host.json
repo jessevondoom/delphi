@@ -137,30 +137,126 @@
     {
       "level": 2,
       "line": 226,
+      "number": "12",
+      "title": "Amendment 153-A2 (operator, 2026-12-12): a red-team seat for `ask_family`, and slice tables a quote can read"
+    },
+    {
+      "level": 3,
+      "line": 232,
+      "number": "12.1",
+      "title": "Problem"
+    },
+    {
+      "level": 3,
+      "line": 239,
+      "number": "12.2",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 274,
+      "number": "12.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 285,
+      "number": "12.4",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 306,
+      "number": "12.5",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 316,
+      "number": "12.6",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 328,
+      "number": "12.7",
+      "title": "Reviews of 153-A2"
+    },
+    {
+      "level": 2,
+      "line": 377,
+      "number": "13",
+      "title": "Amendment 153-A3 (draft, 2026-12-12): operator rulings that name what they rule on"
+    },
+    {
+      "level": 3,
+      "line": 381,
+      "number": "13.1",
+      "title": "Problem"
+    },
+    {
+      "level": 3,
+      "line": 388,
+      "number": "13.2",
+      "title": "The change"
+    },
+    {
+      "level": 3,
+      "line": 442,
+      "number": "13.3",
+      "title": "Authority"
+    },
+    {
+      "level": 3,
+      "line": 451,
+      "number": "13.4",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 475,
+      "number": "13.5",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 484,
+      "number": "13.6",
+      "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 496,
+      "number": "13.7",
+      "title": "Simpler Alternative Considered"
+    },
+    {
+      "level": 2,
+      "line": 500,
       "number": null,
       "title": "Review of 2026-12-11, first read"
     },
     {
       "level": 2,
-      "line": 239,
+      "line": 513,
       "number": null,
       "title": "Review of 2026-12-11, second read"
     },
     {
       "level": 2,
-      "line": 252,
+      "line": 526,
       "number": null,
       "title": "Review of 2026-12-11, third read"
     },
     {
       "level": 2,
-      "line": 261,
+      "line": 535,
       "number": null,
       "title": "Review of 2026-12-11, strategist read"
     },
     {
       "level": 2,
-      "line": 272,
+      "line": 546,
       "number": null,
       "title": "Review of 2026-12-11, fourth read"
     }
@@ -168,7 +264,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "4293da721129d0157d9b982d0669daf9d6c0be0077b5976f51cd098cd4a863a6"
+    "sha256": "fb51fc8f1e90879e2a91be7c3b0016f85b6a4ba0ce022796369fe0d387ba355e"
   },
   "source_status_at_hash": {
     "line": {
@@ -181,7 +277,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "4293da721129d0157d9b982d0669daf9d6c0be0077b5976f51cd098cd4a863a6",
+    "sha256": "fb51fc8f1e90879e2a91be7c3b0016f85b6a4ba0ce022796369fe0d387ba355e",
     "word": "approved"
   },
   "spec": {
@@ -196,10 +292,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 1015,
+      "end": 1213,
       "end_line": 19,
       "line": 19,
-      "start": 926
+      "start": 1124
     },
     "text": "The operator's words, 2026-12-11, said of approving a spec or a spec amendment, verbatim:"
   }
