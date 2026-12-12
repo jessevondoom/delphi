@@ -240,7 +240,8 @@ fn fmt_time(s: i64) -> String {
 pub enum Checkout {
     /// git read it. `default_branch` is `origin/HEAD`'s branch, or `None` when it is not set (then `main` and `master` count).
     Read { changed: Vec<String>, default_branch: Option<String> },
-    /// git does not take the directory for a repository (a checkout made of files only, as the claim tests build): nothing to read.
+    /// The directory is no repository git can read (its git directory has no object store, as in the claim tests' checkouts made
+    /// of files only): nothing to read.
     NotGit,
     /// git did not answer: the reason, for a warning.
     Unread(String),
@@ -261,10 +262,15 @@ impl Checkout {
 /// --untracked-files=no` without optional locks, and `git symbolic-ref` of `refs/remotes/origin/HEAD`. Read-only; every argument
 /// is a constant.
 pub fn read_checkout(top: &Path) -> Checkout {
+    // Decided from the files, not from git's message (its wording differs between versions): a git directory with no object
+    // store is not a repository git can read.
+    match slice_claims::git_facts(top) {
+        Ok(f) if f.common.join("objects").is_dir() => {}
+        _ => return Checkout::NotGit,
+    }
     let r = Remote { top: top.to_path_buf() };
     let changed = match r.run(&["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"], None) {
         Err(e) => return Checkout::Unread(e),
-        Ok((false, _, err)) if err.contains("not a git repository") => return Checkout::NotGit,
         Ok((false, out, err)) => return Checkout::Unread(last_line(&err).or_else(|| last_line(&out)).unwrap_or_else(|| "git failed".into())),
         Ok((true, out, _)) => out
             .lines()
