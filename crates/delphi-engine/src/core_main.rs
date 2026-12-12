@@ -192,7 +192,13 @@ pub fn run(args: Vec<String>) -> ! {
 }
 
 /// Replace this process's environment with the handoff's (`specs/137` §4.1 item 1): nothing the service manager gave it stays.
+///
+/// One exception, which is no inherited value: `DELPHI_RELEASE_VERSION`, which `delphi __core` sets in this very process to the
+/// release of the program running (§4.1 item 1 gives it to every daemon "on every start path"). The launcher's environment does not
+/// carry it, so clearing it would make a service-started daemon report the library crate's version and every client think it stale.
+/// The value this process set for itself wins over any the handoff carries; with none set, the handoff's (if any) stays.
 fn apply_env(env: &[(String, String)]) {
+    let own_release = std::env::var_os(RELEASE_VERSION);
     for (k, _) in std::env::vars_os() {
         // SAFETY: called before this process starts any thread (the runtime, the log and the watchers come later).
         unsafe { std::env::remove_var(k) };
@@ -201,7 +207,14 @@ fn apply_env(env: &[(String, String)]) {
         // SAFETY: as above, one thread.
         unsafe { std::env::set_var(k, v) };
     }
+    if let Some(v) = own_release {
+        // SAFETY: as above, one thread.
+        unsafe { std::env::set_var(RELEASE_VERSION, v) };
+    }
 }
+
+/// The variable through which `delphi __core` tells the daemon its program's release.
+const RELEASE_VERSION: &str = "DELPHI_RELEASE_VERSION";
 
 /// The exit status of a daemon that found the workspace lock held (`specs/137` §4.2 item 3).
 pub const LOCK_LOST: i32 = 4;
