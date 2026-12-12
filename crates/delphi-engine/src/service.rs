@@ -16702,11 +16702,14 @@ mod tests {
             taker.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
             // A console's claim with `take` (the hello `chat::connect` sends; spelled out so only the console's code sends `driver`, AC-8).
             taker.call("hello", json!({"protocol_version": delphi_core::proto::PROTOCOL_MAJOR, "binary_version": env!("CARGO_PKG_VERSION"), "token": token, "driver": {"instance": "c".repeat(32), "role": "command", "tty": "ttys00c", "take": true}})).unwrap();
-            let _ = driving.set_read_timeout(Some(Duration::from_secs(3)));
+            let _ = driving.set_read_timeout(Some(Duration::from_secs(10)));
+            // Each answer is a refusal or the take's close; a read that times out is neither, and fails the test.
             out.extend(forms.iter().map(|(m, p)| match driving.call(m, p.clone()) {
                 Err(ClientError::Rpc { code, .. }) => Some(code),
-                Err(_) => Some(0),
-                Ok(_) => None,
+                Err(ClientError::Closed) => Some(0),
+                Err(ClientError::Io(e)) if matches!(e.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::NotConnected) => Some(0),
+                Err(ClientError::Io(e)) => panic!("{m}: no answer and no close ({:?}: {e}); a timeout is not a refusal", e.kind()),
+                Ok(v) => panic!("{m} was answered after the take: {v}"),
             }));
             out
         })
@@ -16714,7 +16717,9 @@ mod tests {
         let seat_required = Some(delphi_core::proto::code::DRIVER_SEAT_REQUIRED);
         assert_eq!(&codes[..3], &[seat_required; 3], "each form refused without the seat");
         assert_eq!(codes[3], Some(code::NOT_FOUND), "the cancel was answered by the engine, with no seat");
-        // After the take the old seat connection is refused `driver_seat_lost`, or closed by the take (0): never answered.
+        // After the take the old seat connection is refused `driver_seat_lost`, or closed by the take (0): never answered, never left
+        // silent. (A take between admission and commit, synchronised, is `tests/app_socket.rs`
+        // `spec_138b_ac_2_a_take_between_call_and_commit_fails_each_seat_method`: the real engine has no point to hold a request at.)
         for c in &codes[4..] {
             assert!(matches!(c, Some(x) if *x == delphi_core::proto::code::DRIVER_SEAT_LOST || *x == 0), "{codes:?}");
         }

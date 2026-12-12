@@ -2106,6 +2106,37 @@ mod tests {
         (bridge, rx, app)
     }
 
+    /// Spec 138b §18.2 P9 (red-team read of #1165), at the transport boundary: the window's request as `app/src/research.ts` builds it
+    /// (`{what, arg}`, serialised as `invoke` hands it over) goes through `ask::request` and the bridge to the app socket, and the frame
+    /// the daemon reads is `app.research_ask` with `{topic}` alone, on the connection that holds the seat; a Cancel is
+    /// `app.research_cancel` with `{run_id}` alone. A mixed form reaches no socket.
+    #[test]
+    fn spec_138b_p9_ask_and_cancel_reach_the_socket_as_the_daemon_reads_them() {
+        let t = tempfile::tempdir().unwrap();
+        let (bridge, _rx, app) = seat_bridge(t.path(), "p9");
+        bridge.drive(false).unwrap();
+        let holder = app.state.lock().unwrap().holder.clone().map(|(n, _)| n);
+        let send = |window: &str| -> Result<Value, String> {
+            let w: Value = serde_json::from_str(window).unwrap();
+            let (method, params) = crate::ask::request(w["what"].as_str().unwrap(), &w["arg"]).ok_or("not a request")?;
+            bridge.request(method, params)
+        };
+        let last = || app.seen.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(send(r#"{"what":"research.ask","arg":{"topic":"why do  tides\nlag?"}}"#).unwrap(), json!({"echo": "app.research_ask"}));
+        let frame = last();
+        assert_eq!((frame["jsonrpc"].as_str(), frame["method"].as_str(), frame["params"].clone()), (Some("2.0"), Some("app.research_ask"), json!({"topic": "why do tides lag?"})));
+        assert_eq!(app.state.lock().unwrap().holder.clone().map(|(n, _)| n), holder, "sent while the seat is held, on its connection");
+        assert_eq!(send(r#"{"what":"research.cancel","arg":{"run_id":"r-c1a2b-0"}}"#).unwrap(), json!({"echo": "app.research_cancel"}));
+        let frame = last();
+        assert_eq!((frame["method"].as_str(), frame["params"].clone()), (Some("app.research_cancel"), json!({"run_id": "r-c1a2b-0"})));
+        let before = app.seen.lock().unwrap().len();
+        for mixed in [r#"{"what":"research.ask","arg":{"topic":"why","follows":"tides-0123abcd"}}"#, r#"{"what":"research.ask","arg":{"topic":"why","question":"why"}}"#] {
+            assert!(send(mixed).is_err(), "{mixed}");
+        }
+        assert_eq!(app.seen.lock().unwrap().len(), before, "a mixed form reaches no socket");
+        bridge.stop();
+    }
+
     /// Spec 138a AC-10 (the app's half, D2): the bridge sends no `driver` on opening or on a reconnect; the operator's "Drive here"
     /// claims with this process's instance id and no `take`; a console's take closes the app's connection and the seat is shown lost,
     /// with no claim sent in reply; "Take over" sends `take` once; after the daemon goes away and comes back (as after sleep or a

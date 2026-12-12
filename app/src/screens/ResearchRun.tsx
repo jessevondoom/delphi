@@ -18,57 +18,89 @@ export type ResearchState = {
   cancel: (runId: string) => void;
 };
 
-/** How often the running list is read again while the front page is shown and visible: a run ends without the app being told. */
+/** The running list is read again this long after the last read settled, while the page is visible: a run ends without the app being told. */
 export const RUN_POLL_MS = 5000;
+/** Rows no good read has confirmed for this long are dropped, and their Cancel with them. */
+export const RUN_STALE_MS = 15000;
+const STALE_WORDS = 'The running list has not been read for a while; it shows again when a read lands.';
+
+/** The list as read, bound to the bridge and the attachment (`conn.epoch`) it was read under: drawn and acted on only under those. */
+type Listed = { runs: Run[]; bridge: Bridge; epoch: number | undefined };
 
 /**
- * The front page's research state: the running list, read when shown, at each new attachment, after a question or a cancel, and every
- * `RUN_POLL_MS` while the page is visible (a read, not motion: nothing on screen changes with time unless the list does). `send` is the
- * app frame's request (App.tsx, the one place that asks); none in a window that may not ask.
+ * The front page's research state: the running list, read when shown, at each new attachment, after a question or a cancel, and again
+ * `RUN_POLL_MS` after each read settles while the page is visible (a read, not motion: nothing on screen changes with time unless the
+ * list does). One read is in flight at a time. `send` is the app frame's request (App.tsx, the one place that asks); none in a window
+ * that may not ask.
  *
- * Stale rows are never offered (P1, red-team read of #1163): when the controls cannot be offered, the attachment changes or a reply is
- * not of the daemon's shape, the list is dropped, so no Cancel is drawn for a run the app no longer knows. The two handlers check the
- * capability, the seat and (a cancel) the run's presence again when pressed, against what is drawn now.
+ * Stale rows are never offered (red-team reads of #1163 and #1165): the list is bound to the bridge and the attachment it was read
+ * under, and is drawn, and its Cancel acts, only under those; it is dropped when the controls cannot be offered, a reply is not of the
+ * daemon's shape or a read fails, and when no good read has landed for `RUN_STALE_MS`. The two handlers check the capability, the seat,
+ * and (a cancel) the list's binding and the run's presence again when pressed, against what is drawn now.
  */
-export function useResearch(bridge: Bridge | null, conn: Conn | null, send?: (r: Request) => Promise<unknown>): ResearchState {
+export function useResearch(bridge: Bridge | null, conn: Conn | null, send?: (r: Request) => Promise<unknown>, timing: { poll: number; stale: number } = { poll: RUN_POLL_MS, stale: RUN_STALE_MS }): ResearchState {
   const cannot = researchCannot(conn, bridge?.kind === 'fixture') || (send ? '' : 'This window cannot ask the daemon.');
-  const [runs, setRuns] = useState<Run[] | null>(null);
+  const [listed, setListed] = useState<Listed | null>(null);
   const [said, setSaid] = useState('');
   const [busy, setBusy] = useState('');
-  const [tick, setTick] = useState(0);
   const epoch = conn?.epoch;
+  const kick = useRef<() => void>(() => {});
+  const { poll, stale } = timing;
+  useEffect(() => {
+    setListed(null);
+    setSaid('');
+    if (!bridge || cannot) return;
+    let gone = false;
+    let inFlight = false;
+    let again = false;
+    let next: ReturnType<typeof setTimeout> | undefined;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
+    const expire = () => {
+      clearTimeout(expiry);
+      expiry = setTimeout(() => { if (!gone) { setListed(null); setSaid(STALE_WORDS); } }, stale);
+    };
+    const later = () => {
+      next = setTimeout(() => { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') later(); else read(); }, poll);
+    };
+    const read = () => {
+      if (gone) return;
+      if (inFlight) { again = true; return; }
+      clearTimeout(next);
+      inFlight = true;
+      bridge.researchRunning().then(
+        (r) => {
+          if (gone) return;
+          const v = runsOf(r);
+          if (v) { setListed({ runs: v, bridge, epoch }); setSaid((x) => (x === STALE_WORDS ? '' : x)); expire(); }
+          else { setListed(null); setSaid('The daemon sent a running list this app does not read.'); }
+        },
+        (e: unknown) => { if (!gone) { setListed(null); setSaid(researchRefused(e)); } },
+      ).finally(() => {
+        inFlight = false;
+        if (gone) return;
+        if (again) { again = false; read(); } else later();
+      });
+    };
+    kick.current = read;
+    expire();
+    read();
+    return () => { gone = true; clearTimeout(next); clearTimeout(expiry); kick.current = () => {}; };
+  }, [bridge, cannot, epoch, poll, stale]);
+  const runs = !cannot && listed && listed.bridge === bridge && listed.epoch === epoch ? listed.runs : null;
   // What a handler checks when pressed: the connection and the list as drawn now, not as they were when the handler was made.
   const now = useRef({ conn, cannot, runs });
   now.current = { conn, cannot, runs };
-  useEffect(() => {
-    setRuns(null);
-    setSaid('');
-  }, [bridge, cannot, epoch]);
-  useEffect(() => {
-    if (!bridge || cannot) return;
-    let gone = false;
-    bridge.researchRunning().then(
-      (r) => { if (gone) return; const v = runsOf(r); setRuns(v); if (!v) setSaid('The daemon sent a running list this app does not read.'); },
-      (e: unknown) => { if (!gone) { setRuns(null); setSaid(researchRefused(e)); } },
-    );
-    return () => { gone = true; };
-  }, [bridge, cannot, epoch, tick]);
-  useEffect(() => {
-    if (!bridge || cannot) return;
-    const every = setInterval(() => { if (typeof document === 'undefined' || document.visibilityState !== 'hidden') setTick((t) => t + 1); }, RUN_POLL_MS);
-    return () => clearInterval(every);
-  }, [bridge, cannot]);
   const act = useCallback((req: Request | null, doing: string, done: string) => {
     if (!send || !req || busy) return;
     setBusy(doing);
     send(req).then(
-      () => { setBusy(''); setSaid(done); setTick((t) => t + 1); },
-      (e: unknown) => { setBusy(''); setSaid(researchRefused(e)); setTick((t) => t + 1); },
+      () => { setBusy(''); setSaid(done); kick.current(); },
+      (e: unknown) => { setBusy(''); setSaid(researchRefused(e)); kick.current(); },
     );
   }, [send, busy]);
   return {
     cannot,
-    runs: cannot ? null : runs,
+    runs,
     said,
     busy,
     ask: (typed) => {

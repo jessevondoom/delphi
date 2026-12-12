@@ -715,8 +715,17 @@ async fn spec_138a_ac_6_an_agent_with_only_delphi_tools_reaches_no_app_method() 
             }
             // `specs/138b` P1: the app's owed list and notebook are the app socket's alone; the history is the console's and the app's.
             // P4a: the export, too (the pin is a `control` act, above); P3: the handoffs, the missions and the context; P8: the settings.
-            for m in ["app.owed_list", "app.notes_get", "app.decision_get", "app.export", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "app.settings_get", "app.research_running", "app.research_cancel", "app.research_ask", "app.research_continue"] {
+            for m in ["app.owed_list", "app.notes_get", "app.decision_get", "app.export", "app.handoff_list", "app.handoff_get", "app.missions_list", "app.session_context", "app.settings_get", "app.research_running", "app.research_cancel"] {
                 assert!(matches!(rpc_code(c.call(m, json!({}))), Some(code::METHOD_NOT_FOUND | code::FORBIDDEN)), "{m} on the {where_} socket");
+            }
+            // `specs/138b` §18.2 P9 (red-team read of #1165): the research requests, each in a well-formed shape the app socket would take,
+            // are refused by the scope gate itself (`server.rs`: the `request` grant's methods do not exist off the app socket), not by a
+            // later check of their parameters, seat or grant.
+            for (m, p) in [("app.research_ask", json!({"topic": "x"})), ("app.research_ask", json!({"question": "x", "follows": "tides-0123abcd"})), ("app.research_continue", json!({"topic_id": "tides-0123abcd"})), ("app.research_cancel", json!({"run_id": "r-c1a2b-0"}))] {
+                match c.call(m, p.clone()) {
+                    Err(ClientError::Rpc { code, message, .. }) => assert_eq!((code, message.as_str()), (code::METHOD_NOT_FOUND, "unknown method"), "{m} {p} on the {where_} socket"),
+                    other => panic!("{m} {p} on the {where_} socket: {other:?}"),
+                }
             }
             if where_ != "console" {
                 // `specs/138b` P7: the organization is the console's and the app's (`read`), never an agent's or a relay's.

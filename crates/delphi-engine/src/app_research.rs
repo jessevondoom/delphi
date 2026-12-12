@@ -52,12 +52,20 @@ impl EngineService {
     }
 
     /// `app.research_cancel {run_id}` for the key `key`: stop that run, of the app's mission, if it is queued or running (the running
-    /// list's two states; "not running" is a run that has ended). Every call that reaches here is the key's, authenticated, and writes
-    /// exactly one `app.request`, a malformed one included (its input is not copied: `ids` is then `{}`). The record goes to the mission
-    /// the cancel checked and authorized, resolved once; a record that cannot be written is said, never dropped.
+    /// list's two states; "not running" is a run that has ended).
+    ///
+    /// The record (`app.request`, under the mission the cancel checked): a call refused before any stop is tried (a malformed one, its
+    /// input not copied: `ids` `{}`; a key without `request`) writes one `refused`. A well-formed call writes its intent (`waiting`)
+    /// before the stop, and nothing is stopped if that cannot be written; then its outcome (`cancelled` or `refused`). So a reply tells
+    /// "stopped, record incomplete" (`state: cancelled` with `audit: incomplete`) apart from "not stopped" (an error). The app's mission
+    /// that cannot be opened is said as such, before anything is written or stopped.
+    ///
+    /// The mission fence: the app's mission changes only under the research lock ([`Self::set_app_mission`]), and the cancel reads the
+    /// mission again and stops the run under that same lock, so no reopen falls between the check and the stop. The lock order is
+    /// `research`, then `app_asked`; nothing takes them the other way round.
     pub(super) async fn research_cancel_for_app(&self, key: &str, params: &Value) -> RpcOutcome {
         let mission = self.app_mission();
-        let m = self.mission(Some(&mission)).await?;
+        let m = self.mission(Some(&mission)).await.map_err(|e| err(code::INTERNAL, format!("the app's mission could not be opened, so nothing was recorded or stopped: {}", e.message)))?;
         let run_id = match params.as_object() {
             Some(o) if o.len() == 1 => o.get("run_id").and_then(Value::as_str).filter(|r| valid_run_id(r)).map(str::to_string),
             _ => None,
@@ -69,19 +77,20 @@ impl EngineService {
                 p["why"] = json!(w);
             }
             let m = m.clone();
-            async move { m.append(delphi_core::event::EventEnvelope::new(&m.id, crate::app_audit::REQUEST_EVENT, p)).await.map(|_| ()).map_err(|e| err(code::INTERNAL, format!("the cancel's record could not be written: {e}"))) }
+            async move { m.append(delphi_core::event::EventEnvelope::new(&m.id, crate::app_audit::REQUEST_EVENT, p)).await.map(|_| ()).map_err(|e| e.to_string()) }
         };
+        let unrecorded = |e: String| err(code::INTERNAL, format!("nothing was stopped: the cancel's record could not be written: {e}"));
         let Some(run_id) = run_id.clone() else {
-            write("refused", Some("`run_id` alone: a research run's id")).await?;
+            write("refused", Some("`run_id` alone: a research run's id")).await.map_err(unrecorded)?;
             return Err(err(code::INVALID_PARAMS, "`app.research_cancel` takes `run_id` alone: a research run's id"));
         };
         // The key's record, read again now: a revoke or a grant taken away since the server looked applies here.
         if let Err(why) = self.app_holds(key, "request") {
-            write("refused", Some(&why)).await?;
+            write("refused", Some(&why)).await.map_err(unrecorded)?;
             return Err(err(code::FORBIDDEN, why));
         }
-        // Checked and stopped under the one lock that holds the run, so the run checked is the run stopped; the app's mission is read
-        // again there, so a reopen between the first look and the stop is refused rather than stopping a run of the mission left.
+        // The intent, before anything is stopped.
+        write("waiting", None).await.map_err(unrecorded)?;
         let stopped: Result<(), (i64, &'static str)> = {
             let current = self.research.lock().unwrap();
             let still = self.app_mission() == mission;
@@ -99,15 +108,22 @@ impl EngineService {
             }
         };
         match stopped {
-            Ok(()) => {
-                write("cancelled", None).await?;
-                Ok(json!({"request": request, "state": "cancelled", "run_id": run_id}))
-            }
-            Err((c, why)) => {
-                write("refused", Some(why)).await?;
-                Err(err(c, why))
-            }
+            Ok(()) => match write("cancelled", None).await {
+                Ok(()) => Ok(json!({"request": request, "state": "cancelled", "run_id": run_id})),
+                Err(e) => Ok(json!({"request": request, "state": "cancelled", "run_id": run_id, "audit": "incomplete", "why": format!("the run was stopped; its outcome could not be recorded: {e}")})),
+            },
+            Err((c, why)) => match write("refused", Some(why)).await {
+                Ok(()) => Err(err(c, why)),
+                Err(e) => Err(err(c, format!("{why} (and its outcome could not be recorded: {e})"))),
+            },
         }
+    }
+
+    /// The app's mission, changed (`app.mission_open`) under the research lock, then `app_asked`'s: a cancel that checks the mission and
+    /// stops a run under the research lock sees one mission throughout (`specs/138b` §18.2 P9 item 2, red-team read of #1165).
+    pub(super) fn set_app_mission(&self, mission: Option<String>) {
+        let _fence = self.research.lock().unwrap();
+        self.app_asked.lock().unwrap().mission = mission;
     }
 }
 
@@ -232,15 +248,61 @@ mod tests {
         assert_eq!(state_of(&svc, "r-c1a2b-4").await, "running", "a refused cancel stops nothing");
         let records: Vec<_> = events_of(&f, "app.request").into_iter().filter(|e| e.payload["method"] == "app.research_cancel").collect();
         let states: Vec<&str> = records.iter().map(|e| e.payload["state"].as_str().unwrap()).collect();
-        // One record for every call, the six malformed ones first: refused, with no `ids` (the input is not copied).
+        // The six malformed calls: one `refused` each, with no `ids` (the input is not copied). Each well-formed call that holds `request`
+        // writes its intent (`waiting`) before the stop and then its outcome; the two refused for the grant write one `refused`.
         let mut want = vec!["refused"; 6];
-        want.extend(["refused", "refused", "cancelled", "refused", "refused", "refused"]);
-        assert_eq!(states, want, "one record per call");
+        want.extend(["waiting", "refused", "waiting", "refused", "waiting", "cancelled", "waiting", "refused", "refused", "refused"]);
+        assert_eq!(states, want, "the records, in order");
         for (i, e) in records.iter().enumerate() {
             let keys: Vec<&String> = e.payload["ids"].as_object().unwrap().keys().collect();
             assert_eq!(keys.len(), if i < 6 { 0 } else { 1 }, "{e:?}");
+            if e.payload["state"] == "waiting" {
+                assert_eq!(records[i + 1].payload["request"], e.payload["request"], "the outcome is the same request's");
+            }
             assert!(!e.payload.to_string().contains(TOPIC_MARK) && !e.payload.to_string().contains("r-cXYZ") && !e.payload.to_string().contains("../x"));
             assert_eq!(e.mission_id, svc.app_mission(), "recorded under the mission the cancel checked");
         }
+    }
+
+    /// `specs/138b` §18.2 P9 item 2 (red-team read of #1165): an app mission that cannot be opened is said before anything is written or
+    /// stopped, in its own words; the run keeps going.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_p9_a_cancel_whose_mission_cannot_be_opened_says_so_and_writes_and_stops_nothing() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = Arc::new(EngineService::new(f.engine.clone(), "m1"));
+        svc.adopt(f.m.clone());
+        hold(&f, &["read", "request"]);
+        let release = held_run(&svc, "r-c1a2b-5", Some("m1"));
+        let before = events_of(&f, "app.request").len();
+        // A mission id that cannot be opened (not of the form), set as the app's.
+        svc.app_asked.lock().unwrap().mission = Some("Not A Mission".into());
+        let e = svc.extension().app_request(KEY, "app.research_cancel", json!({"run_id": "r-c1a2b-5"})).await.expect("handled").unwrap_err();
+        assert_eq!(e.code, code::INTERNAL);
+        assert!(e.message.starts_with("the app's mission could not be opened, so nothing was recorded or stopped"), "{}", e.message);
+        assert_eq!(events_of(&f, "app.request").len(), before, "nothing written");
+        assert_eq!(state_of(&svc, "r-c1a2b-5").await, "running", "nothing stopped");
+        let _ = release.send(());
+    }
+
+    /// `specs/138b` §18.2 P9 item 2 (red-team read of #1165): the app's mission changes only under the research lock, so while a cancel
+    /// holds that lock (from its mission check to its stop) a reopen waits, and the cancel sees one mission throughout.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_p9_a_mission_change_waits_for_the_research_lock_a_cancel_holds() {
+        let f = setup(vec![], 5.0, |_| {});
+        let svc = Arc::new(EngineService::new(f.engine.clone(), "m1"));
+        svc.adopt(f.m.clone());
+        let held = svc.research.lock().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = svc.clone();
+        let reopen = std::thread::spawn(move || {
+            tx.send(()).unwrap();
+            other.set_app_mission(Some("m-reopened".into()));
+        });
+        rx.recv().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        assert_eq!(svc.app_asked.lock().unwrap().mission, None, "the reopen waits while the research lock is held");
+        drop(held);
+        reopen.join().unwrap();
+        assert_eq!(svc.app_mission(), "m-reopened");
     }
 }

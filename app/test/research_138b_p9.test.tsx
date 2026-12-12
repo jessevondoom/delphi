@@ -40,12 +40,12 @@ const driving: Conn = { connected: true, detail: '', paired: 'app-0a1b2c', grant
 const RUN = { run_id: 'r-c1a2b-0', age_s: 125, state: 'running', label: 'Research in the workspace' };
 
 /** A bridge whose running list answers `runs()`, as the app's bridge hands it over (escaped); `sent` keeps every request. */
-function harness(runs: () => unknown, conn: Conn, sent: Request[], asked = { n: 0 }) {
+function harness(runs: () => unknown, conn: Conn, sent: Request[], asked = { n: 0 }, timing?: { poll: number; stale: number }) {
   const raw = { kind: 'app', researchRunning: async () => { asked.n += 1; return runs(); } } as unknown as Bridge;
   const bridge = { ...raw, researchRunning: inertBridge(raw).researchRunning } as Bridge;
   const send = async (r: Request) => { sent.push(r); return { request: 'aq-1-1', state: 'queued' }; };
   function Front({ typed, c }: { typed: string; c: Conn }) {
-    const r = useResearch(bridge, c, send);
+    const r = useResearch(bridge, c, send, timing);
     return createElement('div', null, createElement(ResearchThis, { r, conn: c, typed }), createElement(RunningResearch, { r, conn: c }));
   }
   return { Front, asked, bridge };
@@ -146,6 +146,54 @@ test('spec 138b P9 P1: when the daemon stops offering research, or a reply is ma
     assert.ok(html(m.host).includes('a running list this app does not read'));
   } finally { await m.unmount(); }
   assert.equal(sent.length, 0);
+});
+
+test('spec 138b P9 P1: rows read under one attachment are not drawn or acted on under the next, capabilities unchanged', async () => {
+  const sent: Request[] = [];
+  let reply: () => Promise<unknown> = async () => ({ runs: [RUN] });
+  const raw = { kind: 'app', researchRunning: () => reply() } as unknown as Bridge;
+  const bridge = { ...raw, researchRunning: inertBridge(raw).researchRunning } as Bridge;
+  const send = async (r: Request) => { sent.push(r); return {}; };
+  function Front({ c }: { c: Conn }) {
+    const r = useResearch(bridge, c, send);
+    return createElement('div', null, createElement(RunningResearch, { r, conn: c }));
+  }
+  const m = await mount(createElement(Front, { c: driving }));
+  try {
+    const old = buttons(m.host).find((b) => b.textContent === 'Cancel')!;
+    assert.ok(old && html(m.host).includes('r-c1a2b-0'));
+    // A new attachment (a reconnect, or another daemon of the home) with the same methods, grants and seat; its first read is slow.
+    reply = () => new Promise(() => {});
+    await m.render(createElement(Front, { c: { ...driving, epoch: 2 } }));
+    assert.ok(!html(m.host).includes('r-c1a2b-0'), 'the old list is not drawn under the new attachment');
+    assert.equal(buttons(m.host).length, 0, 'no Cancel');
+    await click(old);
+    assert.equal(sent.length, 0, 'a Cancel of the old list does not act');
+  } finally { await m.unmount(); }
+});
+
+test('spec 138b P9 P1: one read is in flight at a time, the next is 5 s after it settles, and rows no good read confirms expire', async () => {
+  const sent: Request[] = [];
+  const asked = { n: 0 };
+  let slow = false;
+  const h = harness(() => (slow ? new Promise(() => {}) : { runs: [RUN] }), driving, sent, asked, { poll: 20, stale: 120 });
+  const m = await mount(createElement(h.Front, { typed: '', c: driving }));
+  try {
+    await act(async () => { await sleep(70); });
+    assert.ok(asked.n >= 2, `read again after each settles: ${asked.n}`);
+    assert.ok(html(m.host).includes('r-c1a2b-0'));
+    // The daemon stops answering: the read in flight is the only one, and the rows go once no good read has landed for the stale time.
+    slow = true;
+    await act(async () => { await sleep(40); });
+    const n = asked.n;
+    await act(async () => { await sleep(100); });
+    assert.equal(asked.n, n, 'no read is sent while one is in flight');
+    await act(async () => { await sleep(120); });
+    assert.ok(!html(m.host).includes('r-c1a2b-0') && !buttons(m.host).some((b) => b.textContent === 'Cancel'), html(m.host));
+    assert.ok(html(m.host).includes('has not been read for a while'));
+    const src = readFileSync(new URL('../src/screens/ResearchRun.tsx', import.meta.url), 'utf8');
+    assert.ok(/RUN_POLL_MS = 5000/.test(src) && /RUN_STALE_MS = 15000/.test(src), 'the shipped timings: 5 s and 15 s');
+  } finally { await m.unmount(); }
 });
 
 test('spec 138b P9 row 53: a new question needs the driver seat; a Cancel does not', async () => {

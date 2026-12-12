@@ -402,7 +402,8 @@ impl EngineService {
             return Err(err(code::INVALID_PARAMS, MISSION_CHANGED));
         }
         let m = self.mission(Some(id)).await?;
-        self.app_asked.lock().unwrap().mission = (m.id != self.default_mission).then(|| m.id.clone());
+        // Under the research lock (`set_app_mission`): a research cancel checks the mission and stops a run under it (138b P9).
+        self.set_app_mission((m.id != self.default_mission).then(|| m.id.clone()));
         Ok(json!({"mission_id": m.id, "budget": EngineService::budget_json(&m), "recovery": self.recovery_json(&m.id)}))
     }
 }

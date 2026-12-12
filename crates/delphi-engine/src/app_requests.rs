@@ -202,6 +202,12 @@ pub fn check<'a>(method: &str, p: &'a Value) -> Result<Asked<'a>, String> {
             return Err(format!("`{}` is at most {} characters", k, TEXT_MAX));
         }
     }
+    // `specs/138b` §18.2 P9 item 1: `app.research_ask` has two forms and only two. `{topic}` alone is a new question; `{question}`, with
+    // or without `follows`, is the older form a follow-up keeps. Any mix (`{topic, question}`, `{topic, follows}`) is refused here, as
+    // the bridge refuses it (`app/src-tauri/src/ask.rs`, `request`), never read as one of the two.
+    if method == "app.research_ask" && obj.contains_key("topic") && obj.len() != 1 {
+        return Err("`app.research_ask` takes `{topic}` alone, or `{question}` with an optional `follows`".to_string());
+    }
     Ok(Asked(p))
 }
 
@@ -633,10 +639,7 @@ impl EngineService {
     /// `app.research_ask`: the console's `/research <question>`. A question that follows a topic is researched in that
     /// topic's project.
     async fn app_ask(self: &Arc<Self>, req: &Req, p: &Asked<'_>, cancel: &Arc<Cancel>) -> RpcOutcome {
-        // `specs/138b` §18.2 P9: the app's form sends `topic`; `question` is the same field for older apps. Never both.
-        if p.get("topic").is_some() && p.get("question").is_some() {
-            return Err(err(code::INVALID_PARAMS, "send `topic` or `question`, not both"));
-        }
+        // `specs/138b` §18.2 P9: `{topic}` alone (a new question) or `{question}` (with an optional `follows`); [`check`] refused a mix.
         let question = p.get("topic").or(p.get("question")).map(str::trim).unwrap_or("").to_string();
         if question.is_empty() || question.chars().count() > QUESTION_MAX || question.chars().any(char::is_control) {
             return Err(err(code::INVALID_PARAMS, format!("`topic` (or `question`) is one line of 1 to {} characters", QUESTION_MAX)));
@@ -1035,6 +1038,13 @@ mod tests {
             assert!(e.contains("nothing else") && !e.contains("free text"), "{extra}: {e}");
         }
         assert!(check("app.research_ask", &json!({"question": "why", "query": "x"})).is_err());
+        // `specs/138b` P9 item 1: the two forms, and no mix of them.
+        assert!(check("app.research_ask", &json!({"topic": "why"})).is_ok());
+        assert!(check("app.research_ask", &json!({"question": "why", "follows": "tides-0123abcd"})).is_ok());
+        assert!(check("app.research_ask", &json!({"question": "why"})).is_ok());
+        for mixed in [json!({"topic": "why", "follows": "tides-0123abcd"}), json!({"topic": "why", "question": "why"}), json!({"topic": "why", "question": "why", "follows": "tides-0123abcd"})] {
+            assert!(check("app.research_ask", &mixed).err().unwrap().contains("`{topic}` alone"), "{mixed}");
+        }
         assert!(check("app.page_rebuild", &json!({"slug": "tides", "force": "yes"})).is_err());
         assert!(check("app.page_dispute", &json!({"claim": "c-1", "note": "wrong", "status": "refuted"})).is_err());
         for not_text in [json!(1), json!(true), json!(null), json!(["a"]), json!({"a": "b"})] {
