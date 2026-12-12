@@ -539,6 +539,116 @@ Notes: ____________
 
 ---
 
+## Part S: spec 151 and 138a T1 (the app's look and its new controls)
+
+These steps close the 138a T1 manual check (`tracker/138a/T1.md`), the hands-on part of 151 S8 and S9, and the `conformance: owed` line of 151 S1-fix to S10c (`tracker/151/*.md`, spec 151 §10.3). Run them on the same release as Part A. A2 already covers sending to a role picked with `@`; S2 covers only what A2 does not.
+
+### S1. 138a T1: the title bar drags the window (macOS)
+
+**Proves:** the bar moves the window, its buttons still work, and a double click does nothing.
+
+**Steps:**
+1. Drag the window by an empty part of the title bar, then by the Delphi wordmark.
+2. Click the sidebar toggle, then the workspace switcher (its icon and its label). With the switcher open, click a row, select some of its text, and press on its padding and its scrollbar.
+3. Double-click an empty part of the title bar.
+4. Look at the traffic lights (the red, yellow and green window buttons).
+5. Open a waiting card in Decisions. Drag the window by the bar, release, then click Allow or Deny at once.
+
+**Expected:**
+1. The window follows the drag both times.
+2. Each button works. The switcher's menu opens under its button. Rows click, text selects, and a press on the padding or scrollbar does not move the window.
+3. Nothing happens: no zoom, no full screen.
+4. They sit clear of the sidebar toggle and the role dots.
+5. The card's buttons wait a moment before a click counts, as they do when a card first opens.
+
+**Failure looks like:** the window does not move; a button or switcher row moves the window instead of clicking; a double click zooms; the traffic lights overlap a control; a click right after the drag answers the card at once.
+
+Result: pass / fail  Date: ______  macOS: ______  app: ______
+Notes: ____________
+
+**Say:** ____________
+
+### S2. 151 S8: `@` autocomplete details
+
+**Proves:** the list only helps you pick a role. It never sends anything and never edits text you typed.
+
+**Steps:**
+1. In Chat's composer (press **Drive here** if shown), type `@s`. Move through the list with the arrow keys, then press Esc.
+2. Clear the box. Type `@scout ` and pick the scout with Enter, then press Cmd+Z.
+3. Clear the box and type `red flags in the plan`. Move the cursor to the very start, type `@`, then pick any role with Tab.
+4. Clear the box and type `please ask @scout about it`.
+
+**Expected:**
+1. The list opens, filters to roles starting with "s", follows the arrows, and closes on Esc. Nothing is sent.
+2. The **To** picker shows the scout and `@scout ` leaves the box. Write down what Cmd+Z does: it may bring back `@scout `, or do nothing. Either is acceptable if it never sends and never deletes other text.
+3. **To** changes, the `@` disappears, and `red flags in the plan` is still there, whole.
+4. No list opens, and **To** does not change. A later `@` stays as typed.
+
+**Failure looks like:** a pick sends the message; any text you typed is deleted; the list opens for an `@` that is not the first character; it animates while reduce motion is on.
+
+Result: pass / fail  Date: ______  app: ______
+Cmd+Z did: ____________
+Notes: ____________
+
+**Say:** ____________
+
+### S3. 151 S9: Teach Lesson
+
+**Proves:** a lesson from the agent page goes to the orchestrator as a request, never as a lesson already learned.
+
+**Steps:**
+1. Open **Agents & Skills**, then one agent (for example the builder), and press **Teach Lesson**.
+2. Read the box. Type a short lesson, for example `Run the gates before you push.` Tick one sibling.
+3. Read the prompt preview, then press **Send to <orchestrator's name>**. Do not press **Drive here** in Chat first.
+4. In Chat, press **Drive here**. Go back to the agent page and press **Send** again.
+5. Open the task with **Open in Chat** and read the orchestrator's answer.
+
+**Expected:**
+1. A box opens under the breadcrumbs. It shows the orchestrator's chip, a blue "Routes via …" tag, and a line saying teaching prompts go to the orchestrator first.
+2. This agent's box is ticked. Two sibling boxes are unticked.
+3. The preview shows a code-written first line naming the ticked role IDs, then `----- lesson as typed by the operator -----`, then your text exactly. With no seat, **Send** is disabled, the box says why, and nothing is sent.
+4. The tag turns green, says "Sent to … for review", and shows a task id.
+5. The orchestrator writes no lesson itself. It proposes a rule (shown read-only in Decisions) or gives you a `delphi teach …` command to type. Nowhere does the app say the lesson was learned.
+
+**Failure looks like:** Send works without the seat; the tag turns green without a task id; the prompt differs from the preview; anything says "learned"; the orchestrator writes the lesson itself.
+
+Result: pass / fail  Date: ______  app: ______
+What the orchestrator did: ____________
+Notes: ____________
+
+**Say:** ____________
+
+### S4. 151 S1-fix to S10c: compare each screen with the prototype
+
+**Proves:** the app looks like the approved prototype against a real daemon, not only with sample data. This turns each slice's `conformance: owed` into `conformance: met`.
+
+**What it needs from you:**
+- **Captures.** One screenshot per screen below, from the app connected to a real daemon. Either take them yourself, or allow a session to take them: **System Settings > Privacy & Security > Screen Recording**, turn on your terminal app, and say so.
+- **The prototype.** Open `specs/assets/151-app-control-evolution/app-evolution-prototype.html` in a browser, beside the app.
+- **One note per screen**, in your own words: "matches", or what differs and whether that is acceptable.
+
+**Steps:** for each screen, open it in the app and in the prototype, look at both, and write the note.
+
+| Screen | Slices | Note |
+| :-- | :-- | :-- |
+| Title bar, sidebar (four groups, icons) | S1-fix | ____ |
+| Chat (no right rail, your bubbles on the right, no roster copy) | S2-fix, S6-fix | ____ |
+| Decisions, Councils front page and detail (record path by the crumbs, one stance line per seat) | S2-fix, S3-fix, S10c | ____ |
+| Missions (status line per row, waiting count on the current mission only) | S3-fix, S10b | ____ |
+| Research, Work Output (under ARCHIVE, grid first) | S4-fix, S7-fix | ____ |
+| Agents & Skills, and one agent's page (facts, lessons, skills, Teach Lesson) | S5-fix, S10a, S9 | ____ |
+| Settings (opens on Connectors & CLIs, values read-only, tokens not dollars) | S5-fix, S7-fix | ____ |
+| History, Handoffs (split view) | S5-fix, S10c | ____ |
+
+**Expected:** every row matches, or differs only where spec 151 §9.3, §11 or §12 says a part is not served or was changed on purpose.
+
+**Failure looks like:** a panel shows a number or a status with no daemon behind it; a control that does nothing is drawn as enabled; a screen's layout is far from the prototype.
+
+Result: pass / fail  Date: ______  app: ______  Captures by: me / a session
+Notes: ____________
+
+**Say:** ____________
+
 ## Part D: the day trial
 
 **What it is:** one normal working day driven from the app and `delphi chat` only, with no `delphi-ui` and no `delphi --full-screen` or `--inline`. It is a hard gate for R1 (§12.3 item 6).
