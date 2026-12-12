@@ -268,15 +268,21 @@
     },
     {
       "level": 3,
-      "line": 685,
+      "line": 692,
       "number": "17.2",
       "title": "What it changes"
+    },
+    {
+      "level": 3,
+      "line": 699,
+      "number": "17.3",
+      "title": "Review"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "62709410ac1787d8de356e239c833a67088a357be0c82f627b86a43fbcefa2c6"
+    "sha256": "bb4dcbb1df3c121a92b4cb1c9607acb7a57273484f5109a1b613fc11196f869d"
   },
   "source_status_at_hash": {
     "line": {
@@ -289,7 +295,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "62709410ac1787d8de356e239c833a67088a357be0c82f627b86a43fbcefa2c6",
+    "sha256": "bb4dcbb1df3c121a92b4cb1c9607acb7a57273484f5109a1b613fc11196f869d",
     "word": "approved"
   },
   "spec": {
