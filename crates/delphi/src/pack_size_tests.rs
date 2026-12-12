@@ -11,7 +11,8 @@ const MEASURED: &[(&str, Option<usize>)] = &[
     // Every role measured again for `specs/134` (charter §1.3 and §1.4 grew; every compact pack carries the charter excerpt).
     // The earlier sizes (spec 106 P2, spec 109 Q6, G1, and spec 124 S2/S3 for six roles) are in git history; spec 106 §9's table
     // still shows the sizes before spec 124, and spec 134 amends no spec by text.
-    ("orchestrator", Some(23408)),
+    // The orchestrator measured again for spec 107 A2-M1 (§10.2's four rules): 25,470 bytes, under the 26,624 bound below.
+    ("orchestrator", Some(25470)),
     ("architect", Some(19559)),
     ("builder", Some(19089)),
     ("scout", Some(20945)),
