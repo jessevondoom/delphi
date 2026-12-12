@@ -74,6 +74,24 @@ pub fn may_run_here() -> Result<(), String> {
     Ok(())
 }
 
+/// Spec 074 §12.2: Codex's folder as its own check reads it, `CODEX_HOME` when absolute, else `~/.codex`.
+fn codex_dir(home: &Path) -> PathBuf {
+    mcp_check::codex_root(home, std::env::var("CODEX_HOME").ok().as_deref())
+}
+
+/// Spec 074 §12.2: what a host CLI gets beyond the allowlist so that the folder its command acts on is the folder the check read.
+/// Only Codex, and only `CODEX_HOME` when it is set to an absolute path; the plan prints it, so it is part of what is consented to.
+pub fn host_extra_env(host: &str, codex_home: Option<&str>) -> Vec<(String, String)> {
+    match codex_home.filter(|v| host == "codex" && !v.is_empty() && Path::new(v).is_absolute()) {
+        Some(v) => vec![("CODEX_HOME".to_string(), v.to_string())],
+        None => Vec::new(),
+    }
+}
+
+fn extra_env_now(host: &str) -> Vec<(String, String)> {
+    host_extra_env(host, std::env::var("CODEX_HOME").ok().as_deref())
+}
+
 /// The environment a host CLI gets: an allowlist, never a pass-through.
 pub fn host_env(home: &Path, tmp: &Path) -> Vec<(String, String)> {
     host_env_from(home, tmp, std::env::vars())
@@ -119,6 +137,7 @@ pub fn marketplace_source(host: &str, home: &Path) -> Option<Option<String>> {
             let m = if host == "copilot" { v.get("extraKnownMarketplaces")?.get("delphi")? } else { v.get("delphi")? };
             Some(if m["source"]["source"] == "github" { m["source"]["repo"].as_str().map(str::to_string) } else { None })
         }
+        "codex" => mcp_check::codex_marketplace(&codex_dir(home)).map(|(repo, _)| repo),
         _ => None,
     }
 }
@@ -129,6 +148,7 @@ pub fn marketplace_ref(host: &str, home: &Path) -> Option<String> {
     let path = match host {
         "claude-code" => home.join(".claude/plugins/known_marketplaces.json"),
         "copilot" => home.join(".copilot/settings.json"),
+        "codex" => return mcp_check::codex_marketplace(&codex_dir(home)).and_then(|(_, r)| r),
         _ => return None,
     };
     let v = read_json(&path)?;
@@ -162,6 +182,7 @@ pub fn installed_release(host: &str, home: &Path) -> Option<String> {
             read_json(&home.join(".copilot/settings.json"))?["enabledPlugins"].get("delphi@delphi")?.as_bool()?;
             Some(copilot_installed(home).map_or_else(|| "unrecorded".to_string(), |(v, _)| v))
         }
+        "codex" => mcp_check::codex_plugin_release(&codex_dir(home)),
         _ => None,
     }
 }
@@ -281,6 +302,8 @@ struct Run<'a> {
     exe: &'a HostExe,
     home: &'a Path,
     tmp: &'a Path,
+    /// Spec 074 §12.2: `CODEX_HOME` for Codex, as the plan printed it; empty for every other host.
+    extra: Vec<(String, String)>,
 }
 
 impl Run<'_> {
@@ -294,6 +317,7 @@ impl Run<'_> {
             .args(&argv[1..])
             .env_clear()
             .envs(host_env(self.home, self.tmp))
+            .envs(self.extra.iter().cloned())
             .current_dir(self.tmp)
             .stdin(Stdio::null())
             .status()
@@ -413,7 +437,7 @@ pub fn connect_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pa
     let linked = planned_link(proof, link, home, delphi_home, t, exe).map_err(Refusal::Failed)?;
     let kept = if linked { " The link at ~/.local/bin/delphi was made and stays." } else { "" };
     let tmp = run_dir(delphi_home).map_err(Refusal::Failed)?;
-    let r = Run { exe, home, tmp: &tmp };
+    let r = Run { exe, home, tmp: &tmp, extra: extra_env_now(t.host) };
     let steps = connect_cmd::add_argv(&exe.canonical, t, source);
     let mut done = 0;
     let mut err = None;
@@ -499,6 +523,9 @@ pub fn updatable_from(t: &Template, home: &Path, source: &Source) -> Result<(), 
         return Err(format!("no update commands are recorded for {}", t.host));
     }
     if installed_release(t.host, home).is_none() {
+        if t.host == "codex" {
+            return Err("Codex has no enabled Delphi marketplace plugin to update. An install made by `delphi connect codex` is updated by running `delphi connect codex` again; a marketplace plugin is added by hand with `codex plugin marketplace add jessevondoom/delphi --ref stable && codex plugin add delphi@delphi`".into());
+        }
         return Err(format!("the Delphi plugin is not installed in {}, so there is nothing to update; `delphi connect {}` adds it", t.host, t.host));
     }
     match marketplace_source(t.host, home) {
@@ -541,6 +568,9 @@ pub fn update_plan_from(t: &Template, exe: &HostExe, pre: &mcp_check::Check, lin
     }
     o.push_str("working directory: a private temporary directory made at run time\n");
     o.push_str("environment: only a fixed safe PATH, HOME, LANG and LC_*, TERM and a private TMPDIR; proxy, token, loader, Git, npm, Python, Ruby and XDG variables are dropped\n");
+    for (k, v) in extra_env_now(t.host) {
+        o.push_str(&format!("  and {k}={}, so the command acts on the folder the state below was read from\n", sanitize(&v)));
+    }
     let follows = match marketplace_ref(t.host, home) {
         Some(r) => format!("its branch `{}`", sanitize(&r)),
         None => "its default branch, which moves between releases".to_string(),
@@ -558,7 +588,11 @@ pub fn update_plan_from(t: &Template, exe: &HostExe, pre: &mcp_check::Check, lin
     o.push_str(&link_line(link, home));
     o.push_str("network: github.com, as the host decides\n");
     o.push_str(&format!("state found now: {}: {}\n", pre.state.name(), sanitize(&pre.detail)));
-    o.push_str("this would update: the installed `delphi@delphi` plugin, to the release the marketplace publishes\n");
+    if t.host == "codex" {
+        o.push_str("this would update: Codex's `delphi` marketplace snapshot and, with it, the installed `delphi@delphi` plugin, to the release the marketplace publishes; Codex's other marketplaces are not upgraded (spec 074 §12.6)\n");
+    } else {
+        o.push_str("this would update: the installed `delphi@delphi` plugin, to the release the marketplace publishes\n");
+    }
     o.push_str("nothing is removed; if connect made a record of this host and it still describes the installed copy, it is rewritten to the updated copy (otherwise it is left, and `--remove` keeps refusing)\n");
     o.push_str("failure: there is no automatic rollback; the host's own message is not shown, only its exit status, with the manual cure\n");
     o
@@ -585,7 +619,7 @@ pub fn update_from(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Pat
     let linked = planned_link(proof, link, home, delphi_home, t, exe).map_err(Refusal::Failed)?;
     let kept = if linked { " The link at ~/.local/bin/delphi was made and stays." } else { "" };
     let tmp = run_dir(delphi_home).map_err(Refusal::Failed)?;
-    let r = Run { exe, home, tmp: &tmp };
+    let r = Run { exe, home, tmp: &tmp, extra: extra_env_now(t.host) };
     let mut failed = None;
     for s in &connect_cmd::argv(&exe.canonical, t.update) {
         if let Err(m) = r.step(proof, s) {
@@ -648,7 +682,7 @@ pub fn remove_confirmation(host: &str, plan: &str) -> String {
 pub fn remove(t: &Template, proof: &ConsentProof, exe: &HostExe, home: &Path, delphi_home: &Path) -> Result<String, Refusal> {
     removable(t, home, delphi_home).map_err(Refusal::NotAllowed)?;
     let tmp = run_dir(delphi_home).map_err(Refusal::Failed)?;
-    let r = Run { exe, home, tmp: &tmp };
+    let r = Run { exe, home, tmp: &tmp, extra: extra_env_now(t.host) };
     let steps = connect_cmd::argv(&exe.canonical, &t.remove);
     let mut failed = None;
     for s in &steps {
@@ -733,9 +767,16 @@ mod tests {
             )
         };
         // An update installs this release again; Copilot's copy also changes, so its content digest moves.
-        let on_update = if tm.host == "copilot" { format!(r#"{on_install}; echo '{{"updated":true}}' > "$HOME/.copilot/installed-plugins/delphi/delphi/.mcp.json""#) } else { on_install.clone() };
+        let on_update = if tm.host == "copilot" {
+            format!(r#"{on_install}; echo '{{"updated":true}}' > "$HOME/.copilot/installed-plugins/delphi/delphi/.mcp.json""#)
+        } else if tm.host == "codex" {
+            // Codex's upgrade replaces the cached copy with the release the marketplace publishes, in the folder it was given.
+            format!(r#"c="${{CODEX_HOME:-$HOME/.codex}}/plugins/cache/delphi/delphi"; rm -rf "$c"; mkdir -p "$c/{rel}""#)
+        } else {
+            on_install.clone()
+        };
         let script = format!(
-            "#!/bin/sh\necho \"$@\" >> \"$HOME/argv.log\"\nenv | sort > \"$HOME/env.log\"\ncase \"$*\" in *\"{fail_on}\"*) exit 3;; esac\ncase \"$*\" in\n  \"plugin marketplace add jessevondoom/delphi#stable\") {on_add};;\n  \"plugin install delphi@delphi\") {on_install};;\n  \"plugin update delphi@delphi\") {on_update};;\n  \"plugin marketplace update delphi\") :;;\n  \"plugin uninstall delphi@delphi\") {on_uninstall};;\n  \"plugin marketplace remove delphi\") {on_remove};;\nesac\n"
+            "#!/bin/sh\necho \"$@\" >> \"$HOME/argv.log\"\nenv | sort > \"$HOME/env.log\"\ncase \"$*\" in *\"{fail_on}\"*) exit 3;; esac\ncase \"$*\" in\n  \"plugin marketplace add jessevondoom/delphi#stable\") {on_add};;\n  \"plugin install delphi@delphi\") {on_install};;\n  \"plugin update delphi@delphi\") {on_update};;\n  \"plugin marketplace update delphi\") :;;\n  \"plugin marketplace upgrade delphi\") {on_update};;\n  \"plugin uninstall delphi@delphi\") {on_uninstall};;\n  \"plugin marketplace remove delphi\") {on_remove};;\nesac\n"
         );
         let p = dir.join(tm.exe);
         std::fs::write(&p, script).unwrap();
@@ -932,6 +973,57 @@ mod tests {
         assert!(env.contains(&format!("PATH={SAFE_PATH}")) && !env.contains("GITHUB_TOKEN"));
         assert!(read_record(&dh, "claude-code").unwrap().is_none(), "an update of a hand-installed plugin makes no record, so it authorises no removal");
         assert!(std::fs::read_to_string(dh.join("operator/connect-audit.jsonl")).unwrap().contains("\"action\":\"update\""));
+    }
+
+    /// specs/074 §12.2 (U3b): `delphi connect codex --update` runs exactly `codex plugin marketplace upgrade delphi` with the
+    /// allowlisted environment, its plan names the proof and that other marketplaces are left alone, and it is refused before anything
+    /// runs for a plugin that is absent, disabled or from another repository.
+    #[test]
+    fn spec_074_u3b_codex_update_runs_the_one_proven_command_and_refuses_what_is_not_ours() {
+        let t = tempfile::tempdir().unwrap();
+        let (home, dh) = homes(&t);
+        let tm = &connect_cmd::CODEX_UPDATE_TEMPLATE;
+        assert!(connect_cmd::template("codex").is_none(), "plain `delphi connect codex` keeps writing Delphi's own files");
+        assert_eq!(connect_cmd::update_template("codex").map(|u| u.id), Some("codex-v1"));
+        let exe = fake_host(&t, tm, "never-matches");
+        let release = env!("CARGO_PKG_VERSION");
+        // Nothing installed: refused, with the cure for an install made by connect.
+        let e = update(tm, &consent::for_test(), &exe, &home, &dh, release, &Link::Unavailable).unwrap_err();
+        assert!(matches!(e, Refusal::NotAllowed(_)) && e.message().contains("`delphi connect codex` again"), "{}", e.message());
+        // A marketplace from another repository: refused.
+        let codex = home.join(".codex");
+        std::fs::create_dir_all(codex.join("plugins/cache/delphi/delphi/0.0.1")).unwrap();
+        std::fs::write(codex.join("config.toml"), "[marketplaces.delphi]\nsource_type = \"git\"\nsource = \"https://github.com/someone/else.git\"\nref = \"stable\"\n\n[plugins.\"delphi@delphi\"]\nenabled = true\n").unwrap();
+        let e = update(tm, &consent::for_test(), &exe, &home, &dh, release, &Link::Unavailable).unwrap_err();
+        assert!(e.message().contains("is someone/else, not jessevondoom/delphi"), "{}", e.message());
+        // Disabled: not something to update.
+        std::fs::write(codex.join("config.toml"), "[marketplaces.delphi]\nsource_type = \"git\"\nsource = \"https://github.com/jessevondoom/delphi.git\"\nref = \"stable\"\n\n[plugins.\"delphi@delphi\"]\nenabled = false\n").unwrap();
+        assert!(update(tm, &consent::for_test(), &exe, &home, &dh, release, &Link::Unavailable).is_err());
+        assert!(!home.join("argv.log").exists(), "the host CLI was never run");
+        // Ours, enabled, stale: the plan, then the one command.
+        std::fs::write(codex.join("config.toml"), "[marketplaces.delphi]\nsource_type = \"git\"\nsource = \"https://github.com/jessevondoom/delphi.git\"\nref = \"stable\"\n\n[plugins.\"delphi@delphi\"]\nenabled = true\n").unwrap();
+        let pre = mcp_check::check_host("codex", &home, release).unwrap();
+        assert_eq!(pre.state, State::Stale);
+        let plan = update_plan(tm, &exe, &pre, &Link::Present("yes (x)".into()), &home);
+        assert!(plan.contains("plugin marketplace upgrade delphi") && plan.contains("proven on Codex CLI 0.166.0") && plan.contains("its branch `stable`") && !plan.contains("WARNING"), "{plan}");
+        assert!(plan.contains("Codex's other marketplaces are not upgraded"), "{plan}");
+        assert!(update_confirmation("codex", &plan).starts_with("UPDATE codex "));
+        let out = update(tm, &consent::for_test(), &exe, &home, &dh, release, &Link::Present(String::new())).unwrap();
+        assert!(out.starts_with("updated: ") && out.contains(release), "{out}");
+        assert_eq!(std::fs::read_to_string(home.join("argv.log")).unwrap(), "plugin marketplace upgrade delphi\n", "one fixed command, nothing else");
+        let env = std::fs::read_to_string(home.join("env.log")).unwrap();
+        assert!(env.contains(&format!("PATH={SAFE_PATH}")) && !env.contains("CODEX_HOME"), "no CODEX_HOME unless the operator's shell set one: {env}");
+        assert!(read_record(&dh, "codex").unwrap().is_none(), "an update makes no record");
+        assert!(std::fs::read_to_string(dh.join("operator/connect-audit.jsonl")).unwrap().contains("\"template\":\"codex-v1\""));
+    }
+
+    /// specs/074 §12.2 (U3b): `CODEX_HOME` reaches the command only for Codex and only as an absolute path, so check and command
+    /// look at one folder.
+    #[test]
+    fn spec_074_u3b_codex_home_is_passed_only_to_codex_and_only_when_absolute() {
+        assert_eq!(host_extra_env("codex", Some("/c")), vec![("CODEX_HOME".to_string(), "/c".to_string())]);
+        assert!(host_extra_env("codex", Some("rel")).is_empty() && host_extra_env("codex", Some("")).is_empty() && host_extra_env("codex", None).is_empty());
+        assert!(host_extra_env("claude-code", Some("/c")).is_empty() && host_extra_env("copilot", Some("/c")).is_empty());
     }
 
     #[test]
