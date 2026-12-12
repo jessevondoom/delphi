@@ -243,9 +243,12 @@ The operator's words, 2026-12-12, verbatim: "make the changes you suggest to the
    - Any other value is refused before anything is spent, and the refusal names the list.
    - With `diff` (135 §20.6), every batch's seat is the chosen seat.
 2. **The receipt says which seat answered.** The `task.created` payload, every receipt summary and the answer carry `seat`. `answered_by` and the signed `display` line are that seat's.
-3. **`cross_family`**: the daemon computes it from the receipt's served model through the family table. The value is `true`, `false`, or `null` when the host family is unknown. The host family stays `host-declared`, as today.
+3. **`cross_family`**: the daemon computes it from the receipt's served model through the family table. The value is `true`, `false`, or `null` when the host family is unknown. The host family stays `host-declared`, as today (§2 item 2). Every answer therefore carries `host_family_source` beside `cross_family`.
+   - A `cross_family: true` whose `host_family_source` is `host-declared` rests on the host's own word. A host that misdeclares its family would get a read by its own lineage marked cross-family. Such a read never counts for an approval by itself (item 6).
+   - The daemon never takes `seat`, `family_served` or `cross_family` from the request or from the answer's text. They come only from the task and the receipt.
    - When it is `false`, the note's first sentence is: "Not a cross-family read: <served> served it, the same family as yours."
    - When it is `null`, the note's first sentence is: "Delphi cannot tell your family, so this read cannot count as cross-family."
+   - When `family_substituted` is also set, the substitution sentence (item 4) comes first, then this one.
 4. **A named family is a requirement** (OD-A2).
    - With `family` named, the seat runs only on a model the family table maps to that family. When Delphi can tell before the call that the carrier would serve another family, nothing is run. The answer is `unanswered` with `family_unavailable: <family>`, and nothing is spent.
    - When Delphi can tell only afterwards, the answer is returned with `family_substituted: true`. The note's first sentence says which family served it.
@@ -253,18 +256,22 @@ The operator's words, 2026-12-12, verbatim: "make the changes you suggest to the
 5. **Reading R1** (OD-A3, text only; R1 is built in its planned order). Wherever §3.1, §3.5, §4, §5, §8 R1, AC-6 and AC-12 say "`request_review` with `spec`", read "`ask_family` with `seat: red-team` and `review: {spec, since?, rerun?}`".
    - That call runs the red-team seat on a foreign family and the strategist scope seat on any family, as one job (104 R1: `ask_id`, `ask_result`, `cancel_job`), and writes the §3.2 record.
    - `request_review` stays the code-branch review of 135 §6. Its hang is a bug fix under 135, not part of this amendment.
-6. **Until R1 is built** (the hand rule of §10). A read is shown to the operator as a red-team read for an approval only when the `ask_family` answer has all of: `seat: red-team`, `status: answered`, `cross_family: true`, no `family_substituted`, and a `family_served` that differs from the author's family. Anything else is advice, and is labelled so in the spec's `Review of` section.
+   - **This changes R1's approved interface, not only its wording.** §4's strategist-only rerun keeps its `of: <review_id>`, as `review: {spec, rerun: strategist, of: <review_id>}`. §10's bootstrap integration test becomes this call on this spec. AC-6's and AC-12's refusals keep spending nothing and stay rerun-only, under the new call.
+6. **Until R1 is built** (the hand rule of §10). A read is shown to the operator as a red-team read for an approval only when the `ask_family` answer has all of: `seat: red-team`, `status: answered`, `cross_family: true`, no `family_substituted`, and a `family_served` that differs from the author's family.
+   - Anything else is advice, and is labelled so in the spec's `Review of` section. A served family the table cannot map is "unknown", and unknown never matches.
+   - While `host_family_source` is `host-declared`, which is every read today, the operator is shown that fact. They rule that the read counts, as they do today, with the receipt in front of them. It never counts automatically. Binding the asking family to session data the host cannot set is OD-A7.
+   - R1's record applies the same rule: a substituted family or an unknown lineage disqualifies a read there too.
 7. **Slice tables** (A2-L2). `delphi lint --repo` gains a check, `slice-table`, for approved specs:
    - Every heading whose title, after its number, starts with `Slices` must contain a table whose header's first cell is `Slice` before the next heading of the same or higher level. Amendment sections are included.
    - No id may be the first cell of two rows anywhere in the spec (094 §22.2 refusal 4).
    - Drafts are not judged.
-   - Approved specs that fail today are listed in a closed baseline in `lint.rs`. They get a warning, not a failure. The list can only shrink: a test fails when an entry passes.
-   - The lint reads slice ids by 094 §22.2's definition without touching `crates/delphi/src/merge/**`. A test checks that its ids match the merge parser's on shared fixtures.
+   - Approved specs that fail today are listed in a closed baseline in `lint.rs`. The baseline lists each **violation**, not each file: the spec, the heading's text and the kind. A listed violation warns. Any violation not listed fails, even in a spec that has a listed one, and a renamed heading counts as a new violation. The list can only shrink: a test fails when an entry passes.
+   - The lint reads slice ids by 094 §22.2's definition without touching `crates/delphi/src/merge/**`. A test checks that its ids **and its refusals** match the merge parser's on shared fixtures. The fixtures include well-formed tables, malformed ones, tables inside a fenced block and duplicate ids.
 
 ### 12.3 Authority
 
 No widening.
-- The seat is the same read-only, tool-less seat as today. It is offered no tools whatever its pack lists, it cannot dispatch, and its answer is advice.
+- The seat is the same read-only, tool-less seat as today. It is offered no tools whatever its pack lists, enforced at run time for both packs and for every batch of a `diff` read. It cannot dispatch, and its answer is advice.
 - The consent rule is unchanged: `operator_confirmed`, or the ratified standing consent (104 R4), for each call. The `[seats]` caps are unchanged.
 - `seat` comes from a closed list, so a host cannot name a writing role.
 - `cross_family` and `family_substituted` come from the daemon's receipt, never from the host. The host's family is still host-declared, and this narrows what counts (§7 item 2).
@@ -278,7 +285,8 @@ No widening.
   - writes `seat: red-team` on its task and receipt;
   - uses the red-team brief;
   - answers with `answered_by: red-team` and the red-team display line;
-  - offers the seat no tools.
+  - offers the seat no tools; the receipt's `tools_offered` is empty;
+  - carries `host_family_source`; an answer whose text claims another seat or family changes neither field.
 - **AC-A2-3 (K1).** Without `seat`, the answer is today's answer plus `seat: strategist` and `cross_family`. `ask_family_honors_context_pointers_and_sends_no_file_text_without_them` passes unchanged.
 - **AC-A2-4 (K1).** `seat: builder` and any unknown value are refused, naming the list. No task is created and nothing is spent.
 - **AC-A2-5 (K1).** `seat: red-team` without `operator_confirmed` and with standing consent at 0 gets today's refusal, and nothing is spent.
@@ -287,8 +295,8 @@ No widening.
   - unknown host family gives `null` and its sentence;
   - a named family served by another gives `family_substituted: true`.
 - **AC-A2-7 (K1).** With `family` named and a carrier model that the table maps to another family, the answer is `unanswered` with `family_unavailable` and no seat is run.
-- **AC-A2-8 (K1).** A two-batch `diff` read with `seat: red-team` runs two red-team seats with two receipts.
-- **AC-A2-9 (L2).** An approved spec with a `Slices` heading and no `Slice` table fails, naming the heading. With the table, it passes. An id that appears in two tables fails. A draft is not judged. A baseline entry only warns. An entry that passes fails the baseline test.
+- **AC-A2-8 (K1).** A two-batch `diff` read with `seat: red-team` runs two red-team seats with two receipts, each with an empty `tools_offered`.
+- **AC-A2-9 (L2).** An approved spec with a `Slices` heading and no `Slice` table fails, naming the heading. With the table, it passes. An id that appears in two tables fails. A draft is not judged. A listed violation only warns. An unlisted violation in a spec with a listed one fails. An entry that passes fails the baseline test.
 - **AC-A2-10 (L2).** The lint's slice ids match the `--by-slice` parser's on shared fixtures.
 
 ### 12.5 Slices
@@ -309,8 +317,26 @@ Both are before 0.7.3. They can share one same-spec pull request: L2 first, K1 l
 | OD-A2 | A named family that would be served by another family, or served by the host's family | Refuse before spending when Delphi can tell. Otherwise return the answer marked `family_substituted` / `cross_family: false`, and never count it. Alternatives: withhold the answer (tokens already spent), or mark only. |
 | OD-A3 | R1's entry point | `ask_family` with `seat` and `review` (§12.2 item 5). Fix the `request_review` hang under 135. |
 | OD-A4 | Which spec owns this | 153: it owns the check and the record. Alternative: 104 (`ask_family` as a job), with 153 following by its own amendment. |
-| OD-A5 | How is this amendment approved, before its own seat exists? | On today's `ask_family` read, asked red-team questions, on a receipt the operator sees is a foreign family, ruled to count once; or by the operator's waiver. |
+| OD-A5 | How is this amendment approved, before its own seat exists? | Item 6 never counts a strategist seat as `red-team`. So: a qualifying Council (§3.3), or the operator's explicit waiver for this revision, recorded verbatim. A strategist-seat read asked red-team questions is advice that informs that ruling, not the read itself. A request to release is not a waiver. |
+| OD-A7 | Bind the asking family to data the host cannot set (P0 of 2026-12-12)? | Yes, as a follow-on (153-A1): the daemon derives the family from the connection's registered host, for example the plugin install that opened the MCP session, not from the call's `model`. Until then `host_family_source: host-declared` is shown and never counts automatically (item 6). |
 | OD-A6 | Where the `slice-table` lint lives | Here, as A2-L2 (an approval-shape check beside `spec-review`). Alternative: a 094 amendment, since 094 §22.2 defines the table. Spec 074 §12 gets its `Slice` table as its own erratum pull request (one spec per pull request), so the quote "merge 074 U3b through U3d" can resolve. |
+
+### 12.7 Reviews of 153-A2
+
+| Read | Seat | family_served | served_model | Verdict |
+| :-- | :-- | :-- | :-- | :-- |
+| `ask_family`, 2026-12-12, run for the coordinating session under the operator's words "run all the red teams you need"; read 7585b0250f (§12 and the spec around it) | `strategist`, asked the `red-team` questions | openai (host family: claude, `host-declared`) | gpt-6.2-sol, through copilot | `P0 FOUND` |
+
+| Finding | Disposition |
+| :-- | :-- |
+| P0: `cross_family` rests on the host-declared family, so a misdeclaring host gets its own lineage counted | Adopted in part: `host_family_source` is carried and shown; a host-declared `cross_family: true` never counts automatically (item 6); no field is taken from the request or the answer's text (item 3). Binding the family to data the host cannot set is OD-A7, a follow-on. The P0 is closed only if the operator accepts that disposition. |
+| P2: enforce the empty tool list at run time, both packs and every batch | Adopted (§12.3, AC-A2-2, AC-A2-8) |
+| P1: unknown or substituted lineage must disqualify in R1 too; order of notices | Adopted (item 6; the notice order in item 3) |
+| P1: the R1 rereading changes the approved interface (`of:`, §10's test, AC-6/AC-12) | Adopted: stated as an interface change, with `of:` kept and the test and refusals carried (item 5) |
+| P1: a file-wide baseline hides new violations; parser agreement on refusals | Adopted: violation-level baseline; refusals compared on malformed, fenced and duplicate fixtures (item 7, AC-A2-9, AC-A2-10) |
+| P1: counting a strategist seat once contradicts item 6 | Adopted: OD-A5 now asks for a Council or an explicit waiver |
+
+This read leaves no committed record (`specs/153` slice R1). The fold above was not reread. A reread of this revision is owed before approval, or the operator's waiver.
 
 ## Review of 2026-12-11, first read
 

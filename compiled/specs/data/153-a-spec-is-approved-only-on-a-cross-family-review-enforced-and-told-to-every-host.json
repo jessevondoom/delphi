@@ -154,55 +154,61 @@
     },
     {
       "level": 3,
-      "line": 264,
+      "line": 271,
       "number": "12.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 274,
+      "line": 281,
       "number": "12.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 294,
+      "line": 302,
       "number": "12.5",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 304,
+      "line": 312,
       "number": "12.6",
       "title": "Decisions for the operator"
     },
     {
-      "level": 2,
-      "line": 315,
-      "number": null,
-      "title": "Review of 2026-12-11, first read"
-    },
-    {
-      "level": 2,
-      "line": 328,
-      "number": null,
-      "title": "Review of 2026-12-11, second read"
+      "level": 3,
+      "line": 324,
+      "number": "12.7",
+      "title": "Reviews of 153-A2"
     },
     {
       "level": 2,
       "line": 341,
       "number": null,
+      "title": "Review of 2026-12-11, first read"
+    },
+    {
+      "level": 2,
+      "line": 354,
+      "number": null,
+      "title": "Review of 2026-12-11, second read"
+    },
+    {
+      "level": 2,
+      "line": 367,
+      "number": null,
       "title": "Review of 2026-12-11, third read"
     },
     {
       "level": 2,
-      "line": 350,
+      "line": 376,
       "number": null,
       "title": "Review of 2026-12-11, strategist read"
     },
     {
       "level": 2,
-      "line": 361,
+      "line": 387,
       "number": null,
       "title": "Review of 2026-12-11, fourth read"
     }
@@ -210,7 +216,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "684b3e735f169f1643b0ee334e29380f945fd20cc3ed09ae430adc73a92bdca5"
+    "sha256": "395b5c01f2f53fae5b1ce93300eaf6b0a28d0e331228e44ecf9353f8a8036a8e"
   },
   "source_status_at_hash": {
     "line": {
@@ -223,7 +229,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "684b3e735f169f1643b0ee334e29380f945fd20cc3ed09ae430adc73a92bdca5",
+    "sha256": "395b5c01f2f53fae5b1ce93300eaf6b0a28d0e331228e44ecf9353f8a8036a8e",
     "word": "approved"
   },
   "spec": {
