@@ -154,61 +154,61 @@
     },
     {
       "level": 3,
-      "line": 271,
+      "line": 272,
       "number": "12.3",
       "title": "Authority"
     },
     {
       "level": 3,
-      "line": 281,
+      "line": 282,
       "number": "12.4",
       "title": "Acceptance criteria"
     },
     {
       "level": 3,
-      "line": 302,
+      "line": 304,
       "number": "12.5",
       "title": "Slices"
     },
     {
       "level": 3,
-      "line": 312,
+      "line": 314,
       "number": "12.6",
       "title": "Decisions for the operator"
     },
     {
       "level": 3,
-      "line": 324,
+      "line": 326,
       "number": "12.7",
       "title": "Reviews of 153-A2"
     },
     {
       "level": 2,
-      "line": 341,
+      "line": 350,
       "number": null,
       "title": "Review of 2026-12-11, first read"
     },
     {
       "level": 2,
-      "line": 354,
+      "line": 363,
       "number": null,
       "title": "Review of 2026-12-11, second read"
     },
     {
       "level": 2,
-      "line": 367,
+      "line": 376,
       "number": null,
       "title": "Review of 2026-12-11, third read"
     },
     {
       "level": 2,
-      "line": 376,
+      "line": 385,
       "number": null,
       "title": "Review of 2026-12-11, strategist read"
     },
     {
       "level": 2,
-      "line": 387,
+      "line": 396,
       "number": null,
       "title": "Review of 2026-12-11, fourth read"
     }
@@ -216,7 +216,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/153-a-spec-is-approved-only-on-a-cross-family-review-enforced-and-told-to-every-host.md",
-    "sha256": "395b5c01f2f53fae5b1ce93300eaf6b0a28d0e331228e44ecf9353f8a8036a8e"
+    "sha256": "a935626bbad41108781fd1dbedb8a7f1514264a54798be364c17eb944242d294"
   },
   "source_status_at_hash": {
     "line": {
@@ -229,7 +229,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "395b5c01f2f53fae5b1ce93300eaf6b0a28d0e331228e44ecf9353f8a8036a8e",
+    "sha256": "a935626bbad41108781fd1dbedb8a7f1514264a54798be364c17eb944242d294",
     "word": "approved"
   },
   "spec": {

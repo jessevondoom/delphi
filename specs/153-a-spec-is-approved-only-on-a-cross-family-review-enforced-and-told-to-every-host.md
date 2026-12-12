@@ -261,6 +261,7 @@ The operator's words, 2026-12-12, verbatim: "make the changes you suggest to the
    - Anything else is advice, and is labelled so in the spec's `Review of` section. A served family the table cannot map is "unknown", and unknown never matches.
    - While `host_family_source` is `host-declared`, which is every read today, the operator is shown that fact. They rule that the read counts, as they do today, with the receipt in front of them. It never counts automatically. Binding the asking family to session data the host cannot set is OD-A7.
    - R1's record applies the same rule: a substituted family or an unknown lineage disqualifies a read there too.
+   - **R1's verifier rejects a record whose `asking_family_source` is `host-declared`** unless the spec carries an operator ruling recorded verbatim for that record. The ruling names the record's `review_id` and `subject_blake3`. This covers full reads, delta reads and Council records whose asking family is host-declared. Until OD-A7 is built, every record needs such a ruling.
 7. **Slice tables** (A2-L2). `delphi lint --repo` gains a check, `slice-table`, for approved specs:
    - Every heading whose title, after its number, starts with `Slices` must contain a table whose header's first cell is `Slice` before the next heading of the same or higher level. Amendment sections are included.
    - No id may be the first cell of two rows anywhere in the spec (094 §22.2 refusal 4).
@@ -297,7 +298,8 @@ No widening.
 - **AC-A2-7 (K1).** With `family` named and a carrier model that the table maps to another family, the answer is `unanswered` with `family_unavailable` and no seat is run.
 - **AC-A2-8 (K1).** A two-batch `diff` read with `seat: red-team` runs two red-team seats with two receipts, each with an empty `tools_offered`.
 - **AC-A2-9 (L2).** An approved spec with a `Slices` heading and no `Slice` table fails, naming the heading. With the table, it passes. An id that appears in two tables fails. A draft is not judged. A listed violation only warns. An unlisted violation in a spec with a listed one fails. An entry that passes fails the baseline test.
-- **AC-A2-10 (L2).** The lint's slice ids match the `--by-slice` parser's on shared fixtures.
+- **AC-A2-10 (L2).** On shared fixtures (well-formed, malformed, fenced and duplicate tables), the lint's slice ids **and its refusals** match the `--by-slice` parser's.
+- **AC-A2-11 (R1, when built).** A record with `asking_family_source: host-declared` and no operator ruling naming its `review_id` and `subject_blake3` fails the verifier. The same holds for a delta record and for a Council record. With that ruling, it passes.
 
 ### 12.5 Slices
 
@@ -336,7 +338,14 @@ Both are before 0.7.3. They can share one same-spec pull request: L2 first, K1 l
 | P1: a file-wide baseline hides new violations; parser agreement on refusals | Adopted: violation-level baseline; refusals compared on malformed, fenced and duplicate fixtures (item 7, AC-A2-9, AC-A2-10) |
 | P1: counting a strategist seat once contradicts item 6 | Adopted: OD-A5 now asks for a Council or an explicit waiver |
 
-This read leaves no committed record (`specs/153` slice R1). The fold above was not reread. A reread of this revision is owed before approval, or the operator's waiver.
+A reread (the same family, seat and model, gpt-6.2-sol through copilot; read revision bcdc4edada) returned `P0 FOUND`, narrower than the first:
+
+| Finding | Disposition |
+| :-- | :-- |
+| P0: R1's verifier has no requirement for a recorded operator ruling, so a host-declared record could still pass | Adopted: R1 rejects a host-declared record without a verbatim operator ruling naming its `review_id` and `subject_blake3`. This covers full, delta and Council records (item 6, AC-A2-11). |
+| P1: AC-A2-10 checks ids only | Adopted: refusals too, on the named fixtures |
+
+The other dispositions were confirmed reflected. Neither read leaves a committed record (`specs/153` slice R1). This last fold is owed one more reread, or the operator's waiver.
 
 ## Review of 2026-12-11, first read
 
