@@ -318,7 +318,7 @@
       "level": 2,
       "line": 970,
       "number": "16",
-      "title": "Amendment 146-A5 (draft, 2026-12-12): row 12 met in place; rows 40 and 53 owned by 138b"
+      "title": "Amendment 146-A5 (operator, 2026-12-12): row 12 met in place; rows 40 and 53 owned by 138b"
     },
     {
       "level": 3,
@@ -348,7 +348,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "623a405a8a3817d694bc6df66eafb3aacdafad5fa2bd2de8084efcd1284ded10"
+    "sha256": "b5acc75f61efe3bf7f0995d40c56280d7816bc2dab5c16e8d524da55fbdea9a8"
   },
   "source_status_at_hash": {
     "line": {
@@ -361,7 +361,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "623a405a8a3817d694bc6df66eafb3aacdafad5fa2bd2de8084efcd1284ded10",
+    "sha256": "b5acc75f61efe3bf7f0995d40c56280d7816bc2dab5c16e8d524da55fbdea9a8",
     "word": "approved"
   },
   "spec": {
@@ -376,10 +376,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4791,
+      "end": 4854,
       "end_line": 32,
       "line": 32,
-      "start": 4492
+      "start": 4555
     },
     "text": "The operator's words (2026-12-05): \"when the app is ready to be a control plane i think we should remove the TUI entirely to save compilation and testing steps and reduce the potential for conflicts. we shift the \"delphi\" command to launch the app, with \"delphi chat\" still as a terminal interface.\""
   }
