@@ -11,7 +11,7 @@ import type { Bridge } from '../bridge.ts';
 import { daemonLacks } from '../card.ts';
 import { privateWords } from '../owed.ts';
 import { missionCommand, missionItem, missionsOf, newSessionArg, openArg, refusalOf, sessionBegan, sessionItem, type MissionRow, type Missions as MissionList } from '../sessions.ts';
-import type { Conn, Envelope } from '../types.ts';
+import type { Conn, Envelope, OState } from '../types.ts';
 import { canControl, noControlWords } from '../work.ts';
 import { Inert, noEnter } from './Card.tsx';
 
@@ -33,9 +33,27 @@ export function actWords(conn: Conn, kind: 'fixture' | 'app' | null, method: str
 /** A mission's tag (spec 151 §2.3 item 2): active where the daemon holds it open, closed otherwise. */
 export const missionTag = (r: MissionRow): string => (r.current || r.open ? 'ACTIVE' : 'CLOSED');
 
-/** The missions, drawn: each id inert, its last activity and flags, "Open Notebook →" on the one this app works in, and "Choose" on the
- * rest (it opens Reopen). Exported so the inert suite draws it. */
-export function MissionRows({ rows, chosen, onChoose, onNotebook }: { rows: MissionRow[]; chosen?: string | null; onChoose?: (id: string) => void; onNotebook?: () => void }) {
+/**
+ * How many tasks of the daemon's state wait for a model (`observe.state` nodes, specs/151 §11.5 row 5), for the mission that state is
+ * of: the current one only. `null` for any other row, or with no state read; never an invented 0.
+ */
+export function waitingForModel(state: OState | null | undefined, r: MissionRow): number | null {
+  if (!state || !r.current || (state.mission_id !== undefined && state.mission_id !== r.id)) return null;
+  return Object.values(state.nodes ?? {}).filter((n) => typeof n.waiting === 'string' && n.waiting.startsWith('waiting for a model')).length;
+}
+
+/** A mission's status line (§11.5 row 5): `app.missions_list`'s last activity, open and current, and for the current one the count
+ * `waitingForModel` gives. The time is the daemon's text, drawn inert by the row. */
+export function missionStatus(r: MissionRow, waiting: number | null): string[] {
+  const out = [r.open ? 'open in the daemon' : 'not open in the daemon'];
+  if (r.current) out.push('this app works here');
+  if (waiting !== null) out.push(`${waiting} ${waiting === 1 ? 'task' : 'tasks'} waiting for a model`);
+  return out;
+}
+
+/** The missions, drawn: each id inert, its status line, "Open Notebook →" on the one this app works in, and "Choose" on the rest (it
+ * opens Reopen). `state`: the daemon's state, for the current mission's waiting count. Exported so the inert suite draws it. */
+export function MissionRows({ rows, chosen, onChoose, onNotebook, state = null }: { rows: MissionRow[]; chosen?: string | null; onChoose?: (id: string) => void; onNotebook?: () => void; state?: OState | null }) {
   if (rows.length === 0) return <div className="empty">No mission yet.</div>;
   return (
     <div className="stack" style={{ gap: 10 }}>
@@ -45,10 +63,9 @@ export function MissionRows({ rows, chosen, onChoose, onNotebook }: { rows: Miss
             <div className="row">
               <span className={r.current || r.open ? 'tag green' : 'tag'}>{missionTag(r)}</span>
               <strong className="mono"><Inert s={r.id} letters /></strong>
-              {r.current && <span className="tag">this app works here</span>}
               {r.held && <span className="tag red">held: read-only</span>}
             </div>
-            <span className="rel-time">{r.last ? <>last active <Inert s={r.last} /></> : 'no activity recorded'}</span>
+            <span className="rel-time" data-status="mission">{r.last ? <>Last active <Inert s={r.last} /></> : 'No activity recorded'}{missionStatus(r, waitingForModel(state, r)).map((w) => ` · ${w}`).join('')}</span>
           </div>
           {r.current && onNotebook && <button type="button" className="tag blue" onClick={onNotebook}>Open Notebook →</button>}
           {onChoose && !r.current && <button type="button" className="btn small" onClick={() => onChoose(r.id)}>Choose</button>}
@@ -92,7 +109,7 @@ export function ContextBody({ c }: { c: Record<string, unknown> }) {
 
 /** `where`: the attached workspace (its daemon's hash), so a switch clears what was shown and reads again. `events`: the daemon's events,
  * for the `session.started` that ends a new session's wait. `onOpened`: a mission was reopened, so the window reads its state again. */
-export function Missions({ bridge, conn, where = '', events = [], onOpened, onChat }: { bridge: Bridge | null; conn: Conn; where?: string; events?: Envelope[]; onOpened?: () => void; /** Continue in Chat. */ onChat?: () => void }) {
+export function Missions({ bridge, conn, where = '', events = [], onOpened, onChat, state = null }: { bridge: Bridge | null; conn: Conn; where?: string; events?: Envelope[]; onOpened?: () => void; /** Continue in Chat. */ onChat?: () => void; /** The daemon's state, for the current mission's waiting count. */ state?: OState | null }) {
   const [page, setPage] = useState<'list' | 'notebook'>('list');
   const [only, setOnly] = useState<'active' | 'closed'>('active');
   const [list, setList] = useState<MissionList | null>(null);
@@ -205,7 +222,7 @@ export function Missions({ bridge, conn, where = '', events = [], onOpened, onCh
         <>
           {row && <ReopenPanel row={row} cannot={openCannot} armed={reopen.armed} stale={reopen.stale} said={openSaid} busy={busy} onReopen={reopenMission} />}
           {!row && openSaid && <div className="outcome" role="status"><Inert s={openSaid} /></div>}
-          <MissionRows rows={shown} chosen={chosen} onChoose={(id) => { setOpenSaid(''); setChosen(id); }} onNotebook={() => setPage('notebook')} />
+          <MissionRows rows={shown} state={state} chosen={chosen} onChoose={(id) => { setOpenSaid(''); setChosen(id); }} onNotebook={() => setPage('notebook')} />
         </>
       ) : (
         <>

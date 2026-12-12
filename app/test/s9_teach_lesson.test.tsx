@@ -92,7 +92,7 @@ test('specs/151 §11.4 (S9) mounted: Teach Lesson opens the box; nothing is sent
   const a = rows.find((r) => r.role === 'builder')!;
   const sent: Request[] = [];
   const send = async (r: Request): Promise<Asked> => { sent.push(r); return { task_id: 't_7' } as Asked; };
-  const page = (conn: Conn) => <AgentPage key="builder" bridge={{ kind: 'app' } as unknown as Bridge} info={info} light={false} a={a} home={{ label: 'Agents & Skills', go: () => {} }} fresh="x" conn={conn} send={send} interactive={['architect', 'builder', 'orchestrator']} />;
+  const page = (conn: Conn) => <AgentPage key="builder" bridge={{ kind: 'app', ency: () => Promise.reject(new Error('not read here')), kb: () => Promise.reject(new Error('not read here')) } as unknown as Bridge} info={info} light={false} a={a} home={{ label: 'Agents & Skills', go: () => {} }} fresh="x" conn={conn} send={send} interactive={['architect', 'builder', 'orchestrator']} />;
   const m = await mount(page({ ...driving, seat: undefined }));
   assert.ok(!html(m.host).includes('Routes via'), 'the box is closed at first');
   await act(async () => { click(byText(m.host, 'button', 'Teach Lesson')!); await sleep(0); });
