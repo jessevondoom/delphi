@@ -388,6 +388,24 @@ pub fn parse_red_team_marker(comment: &str) -> Option<RedTeamMarker> {
     })
 }
 
+/// Tests only: run `f` again while its sole refusal is a held `slice.lock`. In the multi-threaded test binary a child that another
+/// test forks holds a copy of every open descriptor until its `exec`, and a `flock` belongs to the open file description, so a
+/// merge that has ended can leave its lock alive in such a child for a moment and the next merge in the same home is refused.
+/// The command itself never retries (§22.4 item 5: refused at once); its process starts no child while another merge's lock
+/// could still be open. The held-lock test calls `merge_one_by_slice` directly, without this.
+#[cfg(test)]
+pub(crate) fn past_inherited_lock(mut f: impl FnMut() -> super::Outcome) -> super::Outcome {
+    for _ in 0..200 {
+        let out = f();
+        let held = matches!(&out, super::Outcome::Refused { reasons, .. } if reasons.len() == 1 && reasons[0].contains("slice.lock is held"));
+        if !held {
+            return out;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    f()
+}
+
 /// Acquire `$DELPHI_HOME/merge/slice.lock` without waiting (§22.4 item 5).
 pub fn take_slice_lock(home: &Path) -> Result<std::fs::File, String> {
     let lock_path = home.join("merge").join(SLICE_LOCK_FILE);
@@ -713,7 +731,7 @@ status: approved
         st.files.insert((head.into(), tracker), format!("# {slice}\n\nBuilt.\n"));
     }
 
-    fn run_slice(f: &FakeForge, home: &Path, pr: u64, quote: &str) -> Outcome {
+    fn run_slice_once(f: &FakeForge, home: &Path, pr: u64, quote: &str) -> Outcome {
         let ledger = Ledger::at(home);
         let errors = Errors::at(home);
         let mut term = SilentTerm;
@@ -734,6 +752,10 @@ status: approved
             lane: None,
         };
         merge_one_by_slice(&mut ctx, pr, home)
+    }
+
+    fn run_slice(f: &FakeForge, home: &Path, pr: u64, quote: &str) -> Outcome {
+        super::past_inherited_lock(|| run_slice_once(f, home, pr, quote))
     }
 
     #[test]
@@ -835,6 +857,6 @@ status: approved
         let f_lock = FakeForge::default();
         setup_138b_pr(&f_lock, 26, "h26", "H2", &["src/a.rs"]);
         let _held = take_slice_lock(t.path()).unwrap();
-        assert!(matches!(run_slice(&f_lock, t.path(), 26, "merge 138b H2"), Outcome::Refused { .. }));
+        assert!(matches!(run_slice_once(&f_lock, t.path(), 26, "merge 138b H2"), Outcome::Refused { .. }));
     }
 }
