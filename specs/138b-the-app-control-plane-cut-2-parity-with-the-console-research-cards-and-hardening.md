@@ -23,6 +23,7 @@ tags: [spec, app, control-plane, parity, console-retirement, grants, cards, hard
 > **Leaves for spec 138c:** section 10 (notifications, the activity feed and undo, batch answers, the execute preview, the merge classifier), written after 138a §2.7's counts (OD-1, OD-2).
 > **Amendment 138b-A1, §12 (operator, 2026-12-06):** the five corrections spec 146 §12.7 lists: chat `/attest` is `delphi kb attest`, not the Xenia signing card; row 28's terminal fallback is chat `/validate`; a halt at the checkpoint leaves rows 34, 35 and 37 closed; `private` is needed for all six no-fallback rows; C1's `SETTINGS_FROM_APP` is `settings_narrow::allowed`, shared with chat. §12 governs where it differs from sections 1 to 11.
 > **Amendment 138b-A2, §13 (operator, 2026-12-06):** §2.3 C3 item 3's last sentence about row 27 now matches §12.2 item 1: `delphi chat` has no `/attest` yet, and `delphi kb attest` is its terminal command. Resolves OQ-A1-2. §13 governs where it differs from sections 1 to 12.
+> **Amendment 138b-A6, §17 (draft, 2026-12-11):** P6 is narrowed to the restart banner for tasks (no app timers, per 146-A4), and Resume and Leave paused are bound to what was drawn. A draft: sections 1-16 govern until it is approved.
 
 ---
 
@@ -650,3 +651,40 @@ No slice is added or changed, and no tracker file is written: this section build
 - **Slices and hours:** no slice or hours change.
 - **Criteria:** AC-8 and AC-9 read with the bindings above.
 - **Gate paths:** none.
+
+## 17. Amendment 138b-A6 (draft, 2026-12-11): P6 narrowed to the restart banner for tasks, and bound to what was drawn (erratum)
+
+**Status: draft.** Drafted on 2026-12-11 by the orchestrator session that holds the operator's turn. It records two things:
+- the operator's decision while P6 (#1129) was in review: "drop timers entirely for now — we can revisit later but for now let's just not worry about them", carried into spec 146 by amendment 146-A4 (§15 there, approved and merged in #1130);
+- the bindings P6 was built with on the advice of the cross-family red-team reads (asks `t_0001` and `t_0002`, 2026-12-11).
+
+As in §12 to §16, sections 1 to 11 are not edited: where they differ, this section's text governs once approved.
+
+### 17.1 The corrections
+
+1. **§2.2 P6, items 2 and 3 (timers, and the seat-generation fence) are not built.** The app sets, lists, cancels and reads no timer. Its key holds no timer method: `app.timer_set`, `app.timer_cancel` and `app.timer_get` are not added, and `timer.list` is not added to `read`. Timers set at a terminal keep the daemon's existing behaviour. Row 9 is `terminal` (146-A4).
+2. **§2.2 P6 item 1, Resume.**
+   - **Was:** `app.recovery_resume {task_ids?}`.
+   - **Reads:** `app.recovery_resume {payload_blake3, task_ids?}`.
+     - `payload_blake3` is the daemon's hash of the banner as drawn: the mission, and each held task's id, role and planned action, built from one snapshot of the recovery state.
+     - The daemon checks the hash and the selected ids, and marks exactly those tasks resumed, in one critical section under the seat fence and the recovery lock. A banner that has changed is refused, with no partial commit.
+     - Without `task_ids` nothing is resumed: there is no "resume all" default.
+     - The act takes H2's nonce bound to the banner (and to the selection, when a subset is chosen), with the 500 ms guard.
+     - The resumed tasks carry `by: app:<key name>`.
+3. **§2.2 P6 item 1, Leave paused:** `app.recovery_pause {mission_id}` is bound to the mission drawn, needs no seat and no nonce, and is offered to a key with `control` whether or not it holds the seat.
+4. **App snapshots carry no timers.** `session.snapshot` gives a caller other than the console no timer collection (146-A4: the app lists none). The console's reply is unchanged.
+5. **§3's table:**
+   - Row 9's app methods are struck.
+   - Row 8's nonce column reads "yes" for `app.recovery_resume` and "no" for `app.recovery_pause`.
+6. **§4, P6's row:** it closes AC-1, AC-2 and AC-10 for row 8 only. Its files no longer include where timers fire in `crates/delphi-engine/src/`.
+7. **Criteria:**
+   - AC-2's sentences on timers (a timer set from the app after another holder took the seat; a timer after a daemon restart) do not apply.
+   - AC-10 reads: "the restart banner never acts on its own".
+   - Its timer sentences are struck.
+
+### 17.2 What it changes
+
+- **Behaviour:** the app has no timers (the operator's decision). Resume and Leave paused are bound more tightly than §2.2 wrote.
+- **Slices and hours:** P6 shrinks. No slice is added.
+- **Gate paths:** none in this text. P6 itself still changes `app_grants.toml` and merges at a terminal.
+- **Revisiting timers in the app** is a later amendment, with a decided rule for what a timer does when the seat changes hands, including the app's own reconnect.
