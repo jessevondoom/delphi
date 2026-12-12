@@ -3,8 +3,10 @@ import { Narrow, PageHead } from '../components/Page.tsx';
 import { NotLive, NotWired } from '../components/NotLive.tsx';
 import type { Bridge } from '../bridge.ts';
 import type { Prefs } from '../prefs.ts';
+import { CANONICAL_ROLES, councilShown, readRefusedWords, settingsCannot, settingsOf, tokensShown, waitingWords, type SettingsRead } from '../settings.ts';
 import { daemonFacts, usageFacts } from '../team.ts';
 import type { Conn, Info } from '../types.ts';
+import { escapeHidden } from '../inert.ts';
 import { tilde } from '../view.ts';
 
 /** `tab`: the tab to open on (Connectors & CLIs unless said; tests draw the others). */
@@ -64,6 +66,25 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
   const [phrase, setPhrase] = useState('');
   const [connectBusy, setConnectBusy] = useState(false);
   const [connectOut, setConnectOut] = useState('');
+  // Spec 138b §18.2 P8: what `/settings` shows, from `app.settings_get`. A refresh keeps the rows drawn until the new reply is in.
+  const [read, setRead] = useState<SettingsRead | null>(null);
+  const [readSaid, setReadSaid] = useState('');
+  // A refusal of the read itself (the key may not read, or the bridge would not ask): nothing it showed before still stands.
+  const [refused, setRefused] = useState('');
+  const blocked = settingsCannot(bridge ? bridge.kind : null, conn);
+  const cannot = blocked || refused;
+  useEffect(() => {
+    if (!bridge || blocked) return;
+    let gone = false;
+    // A reply not of the daemon's shape is said, and the last good values stay. A refusal (FORBIDDEN, or any failure of the read)
+    // clears them: the view shows the unavailable state, with the reason, until a later read is answered (red-team t_0016 (a)).
+    bridge.settings().then(
+      (r) => { if (gone) return; const v = settingsOf(r); if (v) { setRead(v); setReadSaid(''); setRefused(''); } else setReadSaid('The daemon sent settings this app does not read: the values shown are the last it read.'); },
+      (e: unknown) => { if (!gone) { setRead(null); setReadSaid(''); setRefused(readRefusedWords(e)); } },
+    );
+    return () => { gone = true; };
+    // A refresh is a new attachment (`conn.epoch`, as the restart banner reads it), not a new bridge object.
+  }, [bridge, blocked, conn.connected, conn.epoch]);
   useEffect(() => {
     if (!bridge || !conn.connected) return;
     let gone = false;
@@ -168,6 +189,7 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
             <div className="rel-time">Token use of this mission, from the daemon's usage ledger. The budget cap is set at a terminal (<span className="mono">delphi chat</span>, <span className="mono">/budget</span>).</div>
             <NotWired what="Quota meters (spec 149: oauth and gh quota sources, the [bridge.limits] ledger) are not served to the app yet." />
           </section>
+          <RoleSettings read={cannot ? null : read} unavailable={!!cannot} said={cannot || readSaid} />
           <section className="stack" aria-label="Routing and budget">
             <h2 className="caps">[routing] and [budget]</h2>
             <div className="card">
@@ -234,5 +256,55 @@ export function Settings({ bridge, info, conn, prefs, update, tab: first = 'conn
       )}
       </Narrow>
     </main>
+  );
+}
+
+/**
+ * Spec 138b §18.2 P8 (row 40): each role's tiers, the pace, the mission's tokens and the proposals waiting, read-only, under Routing &
+ * Quotas (spec 151 §2.5 item 2; the prototype's card layout). One layout in every state (AC-18, H3): a status line, then one table row
+ * for each of the daemon's canonical roles in its order, then the card of rows. Loading draws `…` in each cell; a role the reply lacks,
+ * and every cell when the values cannot be read here (`unavailable`: no key, no `read`, or a daemon without `app.settings_get`), draws
+ * `—`; the status line says why. `read` is the last good reply: a refresh or a malformed reply keeps it. Settings changes nothing: each
+ * row names the terminal command that does. Every daemon string is a text node.
+ */
+export function RoleSettings({ read, said, unavailable }: { read: SettingsRead | null; said: string; unavailable: boolean }) {
+  const blank = unavailable ? '—' : '…';
+  const cell = (v: string | undefined) => (unavailable ? '—' : read ? v ?? '—' : '…');
+  const byRole = new Map((read?.roles ?? []).map((r) => [r.role, r]));
+  return (
+    <>
+      <section className="stack" aria-label="Role tiers">
+        <div className="head-row">
+          <h2 className="caps">Role tiers ([roles] · /settings)</h2>
+          <span className="rel-time">set at a terminal: <span className="mono">/settings set role_tier.&lt;role&gt; &lt;tier&gt;</span>, <span className="mono">/settings reset &lt;role&gt;</span></span>
+        </div>
+        <div className="rel-time settings-note" role="status" title={said ? escapeHidden(said) : undefined}>{said ? escapeHidden(said) : '\u00a0'}</div>
+        <table className="cap-table settings-tiers" aria-busy={read || unavailable ? 'false' : 'true'}>
+          <thead><tr><th>Role</th><th>Shipped tier</th><th>Override</th><th>In force</th></tr></thead>
+          <tbody>
+            {CANONICAL_ROLES.map((role) => {
+              const r = byRole.get(role);
+              return (
+                <tr key={role}>
+                  <td><strong>{role}</strong></td>
+                  <td className="mono">{read && !unavailable ? (r ? r.shipped : '—') : blank}</td>
+                  <td className="mono">{read && !unavailable ? (r ? r.override ?? 'none' : '—') : blank}</td>
+                  <td className="mono">{read && !unavailable ? (r ? r.effective : '—') : blank}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </section>
+      <section className="stack" aria-label="Pace, tokens and proposals">
+        <h2 className="caps">Pace, tokens and proposals</h2>
+        <div className="card settings-values">
+          <div className="setting-row"><span>Pace: <strong>{cell(read?.pace)}</strong></span><SetAt how="delphi chat, /pace" /></div>
+          <div className="setting-row"><span>Tokens used this mission: <strong>{cell(read ? tokensShown(read.tokens.used) : undefined)}</strong> <span className="rel-time">({cell(read ? String(read.tokens.calls) : undefined)} model calls)</span></span><span className="rel-time push">a count, not a setting; the mission's ceiling: <span className="mono">delphi chat, /budget</span></span></div>
+          <div className="setting-row"><span>Council token ceiling: <strong>{cell(read ? councilShown(read.tokens.councilCap) : undefined)}</strong></span><SetAt how="config.toml [budget] council_budget_tokens, read when the daemon starts" /></div>
+          <div className="setting-row"><span>Setting proposals: <strong>{cell(read ? waitingWords(read.waiting) : undefined)}</strong></span><SetAt how="delphi chat, /settings accept <n> or /settings dismiss <n>; ◆ through /ratify" /></div>
+        </div>
+      </section>
+    </>
   );
 }

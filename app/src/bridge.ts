@@ -137,6 +137,10 @@ export interface Bridge {
   /** Spec 138b P7: `org.view` (`read`; 026 §7.1): the added bundles, their goals and perspectives, and the open items. A read of a paired
    * key, escaped as every read is; the Org view draws it as text and offers no change (changes stay with `delphi bundle`). */
   org(): Promise<unknown>;
+  /** Spec 138b §18.2 P8: `app.settings_get` (`read`): what `/settings` shows, each role's tiers, the pace, token use and a count of the
+   * setting proposals waiting (never their text). A read of a paired key, escaped as every read is; Settings draws it as text and
+   * changes nothing. */
+  settings(): Promise<unknown>;
   /**
    * A nonce for an item the window drew or a form it opened (spec 138b §2.5 H2): every bound act carries one, issued at least 500 ms
    * before. The bridge keeps it in memory, checks it on the act and takes it out before the daemon is asked. `guardRearm` voids the
@@ -380,6 +384,14 @@ export async function fixtureBridge(): Promise<Bridge> {
       slice: { bytes: 812, cap: 4096, bundles: ['acme/platform'], trimmed: [] },
       unavailable: ['map connector'],
     }),
+    // Spec 138b §18.2 P8: sample settings in `app.settings_get`'s shape; nothing here changes them.
+    settings: async () => ({
+      mission_id: sim.state.mission_id,
+      roles: [{ role: 'architect', shipped: 'frontier', override: null, effective: 'frontier' }, { role: 'builder', shipped: 'workhorse', override: 'frontier', effective: 'frontier' }, { role: 'scout', shipped: 'fast', override: null, effective: 'fast' }],
+      pace: 'balanced',
+      tokens: { used: 184000, input: 120000, output: 60000, cache_read: 4000, cache_write: 0, thinking: 0, calls: 14, council_cap: 400000 },
+      proposals: { waiting: 1 },
+    }),
     // Sample data owes nothing beyond its cards, and holds no private records.
     owed: async () => ({ mission_id: sim.state.mission_id, items: [] }),
     privy: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },
@@ -438,6 +450,7 @@ export function inertBridge(b: Bridge): Bridge {
     request: (w, a) => clean(b.request(w, a)),
     owed: () => clean(b.owed()),
     org: () => clean(b.org()),
+    settings: () => clean(b.settings()),
     // Spec 138b K1b: a source card's claims, untrusted text, escaped as every other read is (the claims view escapes them again).
     ...(b.sourceClaims ? { sourceClaims: (h: string, c?: string | null) => clean(b.sourceClaims!(h, c)) } : {}),
     privy: (r, m) => clean(b.privy(r, m)),
