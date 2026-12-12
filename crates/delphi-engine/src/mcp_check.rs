@@ -415,17 +415,50 @@ pub fn check_codex_at(root: &Path, binary_release: &str) -> Check {
         Some(Some(false)) => return Check { state: State::Missing, detail: "the Delphi plugin is installed but disabled".into(), fix: Some(fix) },
         Some(_) => {}
     }
-    let cache = root.join("plugins/cache/delphi/delphi");
+    let Some(plugin_release) = codex_cache_release(root) else { return unknown("the plugin is enabled but its installed release cannot be read") };
+    compare(plugin_release, binary_release, CODEX_UPDATE)
+}
+
+/// The highest release among Codex's cached copies of the Delphi plugin under `<root>/plugins/cache/delphi/delphi/`.
+fn codex_cache_release(root: &Path) -> Option<(u64, u64, u64)> {
     let mut best: Option<(u64, u64, u64)> = None;
-    if let Ok(rd) = std::fs::read_dir(&cache) {
-        for e in rd.flatten() {
-            if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
-                best = best.max(e.file_name().to_str().and_then(parse_release));
-            }
+    for e in std::fs::read_dir(root.join("plugins/cache/delphi/delphi")).ok()?.flatten() {
+        if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            best = best.max(e.file_name().to_str().and_then(parse_release));
         }
     }
-    let Some(plugin_release) = best else { return unknown("the plugin is enabled but its installed release cannot be read") };
-    compare(plugin_release, binary_release, CODEX_UPDATE)
+    best
+}
+
+/// Spec 074 §12.2 (U3b): the release of the Delphi marketplace plugin Codex has installed and enabled in `root`, printed from its
+/// parsed numbers; `None` when it is not installed, not enabled, or has no readable release.
+pub fn codex_plugin_release(root: &Path) -> Option<String> {
+    let cfg = String::from_utf8(safe_read(&root.join("config.toml")).ok()??).ok()?.parse::<toml::Table>().ok()?;
+    cfg.get("plugins")?.get(PLUGIN_KEY)?.get("enabled")?.as_bool().filter(|on| *on)?;
+    codex_cache_release(root).map(show)
+}
+
+/// Spec 074 §12.2 (U3b): the `[marketplaces.delphi]` entry of Codex's `config.toml` in `root`: its GitHub `owner/repo` (`Some(None)`
+/// when it is present but not a GitHub git source) and its `ref`.
+pub fn codex_marketplace(root: &Path) -> Option<(Option<String>, Option<String>)> {
+    let cfg = String::from_utf8(safe_read(&root.join("config.toml")).ok()??).ok()?.parse::<toml::Table>().ok()?;
+    let m = cfg.get("marketplaces")?.get("delphi")?.as_table()?;
+    let reference = m.get("ref").and_then(|r| r.as_str()).map(str::to_string);
+    let repo = (m.get("source_type").and_then(|t| t.as_str()) == Some("git"))
+        .then(|| m.get("source").and_then(|s| s.as_str()))
+        .flatten()
+        .and_then(github_repo_of);
+    Some((repo, reference))
+}
+
+/// `owner/repo` from `https://github.com/owner/repo[.git]`, and nothing else (no other host, no extra path, no query).
+fn github_repo_of(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("https://github.com/")?;
+    let rest = rest.strip_suffix(".git").unwrap_or(rest);
+    let mut parts = rest.split('/');
+    let (owner, repo) = (parts.next()?, parts.next()?);
+    let ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')) && !s.starts_with('.');
+    (parts.next().is_none() && ok(owner) && ok(repo)).then(|| format!("{owner}/{repo}"))
 }
 
 fn compare(plugin_release: (u64, u64, u64), binary_release: &str, update: &str) -> Check {
@@ -834,6 +867,29 @@ mod tests {
         assert_eq!(check_codex_at(&t.path().join(".codex"), "0.5.3").state, State::Missing);
         write(t.path(), ".codex/config.toml", "= not toml");
         assert_eq!(check_codex_at(&t.path().join(".codex"), "0.5.3").state, State::Unknown);
+    }
+
+    /// specs/074 §12.2 (U3b): Codex's marketplace entry is read as a GitHub `owner/repo` and its ref, and the installed release from
+    /// the cache only while the plugin is enabled.
+    #[test]
+    fn spec_074_u3b_codex_marketplace_and_release_are_read_from_its_own_folder() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("c");
+        assert_eq!(codex_marketplace(&root), None);
+        write(t.path(), "c/config.toml", "[marketplaces.delphi]\nsource_type = \"git\"\nsource = \"https://github.com/jessevondoom/delphi.git\"\nref = \"stable\"\n");
+        assert_eq!(codex_marketplace(&root), Some((Some("jessevondoom/delphi".into()), Some("stable".into()))));
+        for foreign in ["https://gitlab.com/a/b.git", "https://github.com/a/b/c", "https://github.com/a", "http://github.com/a/b", "https://github.com/../b"] {
+            write(t.path(), "c/config.toml", &format!("[marketplaces.delphi]\nsource_type = \"git\"\nsource = \"{foreign}\"\n"));
+            assert_eq!(codex_marketplace(&root), Some((None, None)), "{foreign}");
+        }
+        write(t.path(), "c/config.toml", "[marketplaces.delphi]\nsource_type = \"local\"\nsource = \"https://github.com/a/b\"\n");
+        assert_eq!(codex_marketplace(&root).unwrap().0, None, "only a git source counts");
+        assert_eq!(codex_plugin_release(&root), None);
+        write(t.path(), "c/config.toml", "[plugins.\"delphi@delphi\"]\nenabled = true\n");
+        std::fs::create_dir_all(root.join("plugins/cache/delphi/delphi/0.7.0")).unwrap();
+        assert_eq!(codex_plugin_release(&root).as_deref(), Some("0.7.0"));
+        write(t.path(), "c/config.toml", "[plugins.\"delphi@delphi\"]\nenabled = false\n");
+        assert_eq!(codex_plugin_release(&root), None, "disabled is not installed for an update");
     }
 
     /// specs/074 §12.1 item 4 (U3a): Copilot's release is read from the installed copy and compared; no readable release keeps the
