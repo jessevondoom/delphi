@@ -4,7 +4,7 @@ title: "106: Compact packs and role subagents: a charter excerpt, a hash check, 
 author: architect
 timestamp: 2026-11-13T00:00:00Z
 status: approved   # by the operator, 2026-11-13, in a host session ("approve all your plans and suggestions and go"). The approval was given to the plan this spec carries out (workstream 2: a deterministic governance digest with the full charter by reference, `pack_hash` in `list_roles`, fetch-if-changed, agent files for every role) BEFORE this text was written; the operator has not read the text.
-approved_by: operator (2026-11-13, in advance, on the plan)
+approved_by: "operator (2026-11-13, in advance, on the plan; erratum to §11 G1 item 3, 2026-12-12: \"approve a 106 erratum raising the orchestrator pack cap to 26 KiB\")"
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
 source_type: internal_generated
@@ -185,6 +185,8 @@ The operator asked on 2026-11-14 for approaches to the gaps left after the first
 1. The orchestrator's manifest gains `<!-- inside-only -->` markers around the passages that describe a Delphi tool a host does not have: the timer (`timers`), naming threads (`name_thread`), system inspection (`inspect_system`), the `suggest_rule` call's argument detail, and the tool-inventory reading of seats. The text is unchanged; only the markers are added, so Delphi's own orchestrator reads exactly what it reads today (a test compares the manifest with the markers stripped against the manifest before this change). This is an edit to `agents/orchestrator/AGENT.md`, made in this slice's pull request, which is its review.
 2. In a compact pack the skill index lists names only, with one line saying `list_skills` gives the descriptions.
 3. The size test then asserts the bound the amended spec set: the orchestrator's compact pack is at most 24,576 bytes. §9 is re-measured for all roles.
+
+   **Erratum (operator, 2026-12-12): the bound is 26,624 bytes (26 KiB).** In the operator's words: "approve a 106 erratum raising the orchestrator pack cap to 26 KiB". Amendment 107-A2 (slice A2-M1) adds four orchestrator rules that measured the compact pack at 25,470 bytes in their tightest wording, against 24,576. The raise is for the orchestrator's compact pack only; no other role's bound changes. The size test asserts at most 26,624 bytes.
 
 | Slice | Content | Hours |
 | :-- | :-- | --: |

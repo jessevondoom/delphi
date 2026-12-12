@@ -58,7 +58,7 @@ fn every_release_roles_compact_pack_is_smaller_than_its_full_pack_and_within_its
     eprintln!("{}", report.join("\n"));
     assert!(excerpt.len() < charter.len() / 2, "the excerpt is under half the charter (A3)");
     assert!(over.is_empty(), "{} (spec 106 §9; measure again and update MEASURED and §9 if the growth is intended)", over.join("; "));
-    // A3 as amended by spec 106 §11 G1: the orchestrator's compact pack is at most 24 KiB.
+    // A3 as amended by spec 106 §11 G1 and its 2026-12-12 erratum: the orchestrator's compact pack is at most 26 KiB.
     let orchestrator = packs.pack_for("orchestrator", false, Detail::Compact, Some("claude-code")).unwrap();
     // The marked blocks are gone from the compact pack and the host-facing "Outside runs" guidance stays; the full pack keeps all of it.
     let full = packs.pack_for("orchestrator", false, Detail::Full, Some("claude-code")).unwrap();
@@ -71,7 +71,7 @@ fn every_release_roles_compact_pack_is_smaller_than_its_full_pack_and_within_its
     // Names only in a compact skill index, with the line that says where the descriptions are; the full pack's index is unchanged.
     assert!(orchestrator.contains("- task-decomposition\n") && !orchestrator.contains("- task-decomposition:") && orchestrator.contains("(`list_skills` gives each skill's description.)"));
     assert!(full.contains("- task-decomposition: ") && !full.contains("`list_skills` gives each"));
-    assert!(orchestrator.len() <= 24_576, "the orchestrator's compact pack is {} bytes, over 24,576 (spec 106 §11 G1)", orchestrator.len());
+    assert!(orchestrator.len() <= 26_624, "the orchestrator's compact pack is {} bytes, over 26,624 (spec 106 §11 G1, erratum 2026-12-12)", orchestrator.len());
 }
 
 // Spec 106 §14.6 (J5, AC-5): the builder's context budgets, on the repository's own files as `delphi init` seeds them.
