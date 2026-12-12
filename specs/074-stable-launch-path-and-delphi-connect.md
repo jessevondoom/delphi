@@ -247,7 +247,7 @@ Still read-only, as §10.2 item 1: no host CLI runs, nothing is written, the exi
 1. **Codex, marketplace plugin.** The cure becomes `codex plugin marketplace upgrade delphi` (proof §12.6). `check_codex` reads `$CODEX_HOME` when it is set to an absolute path, else `~/.codex`, as `host_install::host_root` already does.
 2. **Codex, by connect.** When there is no `[plugins."delphi@delphi"]` but `host_install::check("codex", …)` finds Delphi's server entry or block, the host is judged by that check: a block for another release is `stale`, cured by `delphi connect codex`. When both installs are present, both are reported, each with its own cure.
 3. **Gemini CLI.** `host_plugin_notes` adds `gemini`, judged by `host_install::check("gemini", …)`'s release comparison of `gemini-extension.json`. Its line says the extension is unverified on a live host (spec 110 §8) and names `delphi connect gemini`. Gemini CLI's own `gemini extensions update` does not apply: the extension was not installed from a git source.
-4. **Copilot CLI.** The release is read from the installed copy, `~/.copilot/installed-plugins/delphi/delphi/.claude-plugin/plugin.json` (`version`), with the same `safe_read` rules as the other hosts, and compared as for Claude Code. An absent or unreadable file keeps today's `configured`, with today's note. This replaces the limit stated in §10.2 item 1.
+4. **Copilot CLI.** The release is read from the installed copy, `~/.copilot/installed-plugins/delphi/delphi/.claude-plugin/plugin.json` (`version`), with the same `safe_read` rules as the other hosts, and compared as for Claude Code. An absent or unreadable file keeps today's `configured`, with today's note. This replaces the limit stated in §10.2 item 1 only once the live step of §12.6 has shown `copilot plugin update delphi@delphi` rewriting that file across two releases; until that proof is recorded, Copilot stays as §10.2 left it and U3d never asks about it.
 5. **Antigravity.** Unchanged, except that an `adapter.json` whose hash differs from this binary's (`check_agy_adapter`) is also `stale`, cured by `delphi connect agy`. Antigravity 1.5.30 has no plugin update command (`install`, `import`, `link` only), and its remote marketplace install is unproven (spec 147 §7, item 1), so connect's local write stays the only update path.
 
 ### 12.2 U3b: `delphi connect codex --update`
@@ -265,6 +265,9 @@ It may run only when Codex's config shows the plugin installed and `[marketplace
 This reverses part of §10.1 item 2 and §10.2 item 1 ("writes nothing"), for these files only.
 
 1. **What.** After U3a, for Codex (connect install), Gemini CLI and Antigravity, `delphi update` rewrites the files in that host's Delphi install manifest whose state is `stale`, with the text this release's `connect` would write. These are exactly the files `connect` already writes "with no question asked".
+   - **Only what Delphi wrote, unchanged since.** A file is rewritten only when its bytes on disk hash to the hash the manifest recorded when Delphi last wrote it (the rule `write_owned_manifest` already applies). A file that differs from its recorded hash was edited by someone else: it is reported as `modified`, left as it is, and its line names `delphi connect <host>`, whose plan shows the replacement before anything is written.
+   - **No symlink anywhere on the path.** Every component from the host's root to the file is checked with `symlink_metadata`, and the root itself must be a real directory the operator owns; a symlink or a foreign owner anywhere stops the step for that host. The new text is written to a temporary file in the same verified directory and renamed over the old one.
+   - **The manifest must be Delphi's.** The manifest is read only where `connect` wrote it (Antigravity's under Delphi's home, `operator/agy-installed.json`; Codex's and Gemini CLI's in Delphi's own folder inside the host root), must parse as Delphi's manifest format, and every path in it must lie inside the host root it was read for. A host root chosen by `CODEX_HOME` or `GEMINI_CLI_HOME` is therefore only ever a place where an earlier consented `connect` already wrote.
 2. **What not.** It never runs a host CLI (`codex mcp add`, `agy mcp remove`), never touches an instruction block in an operator's file (Codex's `AGENTS.md`: that stays at a terminal with consent, so a stale block is reported, not rewritten), never writes a file the manifest does not list, never creates an install that is not there, and never follows a symlink.
 3. **Control.** `--check` lists what it would rewrite and writes nothing. `--no-hosts` skips this step. `--rollback` does not touch host files; the lines name `delphi connect <host>` for each host left newer than the restored program (`incompatible`).
 4. **Record.** Each rewrite is an audit event, and the lines say which host was refreshed and that the host must restart its session to load it.
@@ -286,6 +289,20 @@ Codex CLI 0.166.0, in a throwaway `CODEX_HOME` (the operator's `~/.codex` untouc
 - `codex plugin add delphi@delphi` alone: printed "Added plugin `delphi`" and **stayed at 0.7.0**. Today's cure does nothing.
 - `codex plugin marketplace upgrade`: the snapshot moved to 0.7.1 **and the installed plugin with it** (the cache held only `0.7.1`). A following `plugin add` changed nothing.
 - Again from 0.7.1 to `v0.7.2` with `codex plugin marketplace upgrade delphi` alone: installed and enabled at 0.7.2.
-- Not shown: Codex has no `file://` or local bare-repository git source (`invalid marketplace source format`), so the proof used GitHub. Not run: a real move of `stable` between releases.
+- Codex has no `file://` or local bare-repository git source (`invalid marketplace source format`), so the first run used GitHub with the ref edited by hand.
+- **A branch moving under an unchanged ref (after the red-team read, same day).** A bare clone served over plain HTTP on `127.0.0.1` (`git update-server-info`), added as `--ref stable` with `stable` at `v0.7.0`, installed 0.7.0. With `ref = "stable"` left as it was, the branch was moved on the server to `v0.7.1`, then `v0.7.2`; each `codex plugin marketplace upgrade delphi` installed the new release (0.7.1, then 0.7.2, installed and enabled). Codex does not pin the commit a ref resolved to.
+- Not run: the release workflow moving the real `stable`.
 
 Also read on 2026-12-12, not run: Antigravity 1.5.30 `agy plugin --help` (no update command); Gemini CLI 0.63.0 `gemini extensions --help` (`update` exists for git-installed extensions; `install --auto-update` exists); one real Copilot install's `.claude-plugin/plugin.json` carries `"version"`. Whether `copilot plugin update delphi@delphi` rewrites that file between two releases is unproven and is checked in U3a's live step before it merges.
+
+### 12.7 Red-team read and what changed (2026-12-12)
+
+One seat of another family read §12 as a red-team question: Gemini (`gemini-4-argon`, served through Copilot CLI, Delphi task `t_0001`), read-only, with the diff and no tools. It answered under the strategist role, not red-team. **Verdict: NO-P0.**
+
+| Finding | Disposition |
+| :-- | :-- |
+| P1: U3c could overwrite an operator's edit to a manifest-listed file, or write through a symlinked parent | fixed (§12.3 item 1): rewritten only when the bytes match the hash Delphi recorded; every path component checked; temporary file and rename in the verified directory |
+| P1: the Codex proof edited the ref string; a branch moving under an unchanged ref was not shown | proven (§12.6): a locally served branch moved twice under `ref = "stable"` and `marketplace upgrade` followed it each time |
+| P1: Copilot's in-place `plugin.json` update is unproven, so U3a could report it stale forever and U3d could ask every time | fixed (§12.1 item 4): the Copilot comparison and its question wait for the live proof |
+| P2: `CODEX_HOME` decides where U3c writes | fixed (§12.3 item 1): only a Delphi manifest where `connect` wrote it, with every path inside its host root |
+
