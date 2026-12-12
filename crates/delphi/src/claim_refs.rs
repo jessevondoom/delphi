@@ -234,6 +234,55 @@ fn fmt_time(s: i64) -> String {
     delphi_core::time::format_unix_millis(s, 0)
 }
 
+/// What git says about a checkout for the claim guard (`specs/107` §10.3): its tracked files with uncommitted changes and the
+/// repository's default branch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Checkout {
+    /// git read it. `default_branch` is `origin/HEAD`'s branch, or `None` when it is not set (then `main` and `master` count).
+    Read { changed: Vec<String>, default_branch: Option<String> },
+    /// The directory is no repository git can read (its git directory has no object store, as in the claim tests' checkouts made
+    /// of files only): nothing to read.
+    NotGit,
+    /// git did not answer: the reason, for a warning.
+    Unread(String),
+}
+
+impl Checkout {
+    /// Whether `branch` is the repository's default branch.
+    pub fn on_default(&self, branch: Option<&str>) -> bool {
+        match (self, branch) {
+            (Checkout::Read { default_branch: Some(d), .. }, Some(b)) => d == b,
+            (Checkout::Read { default_branch: None, .. }, Some(b)) => b == "main" || b == "master",
+            _ => false,
+        }
+    }
+}
+
+/// Read the checkout at `top` through this module's one git launcher (`Remote::run`, class `git`): `git status --porcelain
+/// --untracked-files=no` without optional locks, and `git symbolic-ref` of `refs/remotes/origin/HEAD`. Read-only; every argument
+/// is a constant.
+pub fn read_checkout(top: &Path) -> Checkout {
+    // Decided from the files, not from git's message (its wording differs between versions): a git directory with no object
+    // store is not a repository git can read.
+    match slice_claims::git_facts(top) {
+        Ok(f) if f.common.join("objects").is_dir() => {}
+        _ => return Checkout::NotGit,
+    }
+    let r = Remote { top: top.to_path_buf() };
+    let changed = match r.run(&["--no-optional-locks", "status", "--porcelain", "--untracked-files=no"], None) {
+        Err(e) => return Checkout::Unread(e),
+        Ok((false, out, err)) => return Checkout::Unread(last_line(&err).or_else(|| last_line(&out)).unwrap_or_else(|| "git failed".into())),
+        Ok((true, out, _)) => out
+            .lines()
+            .filter_map(|l| l.get(3..))
+            .map(|p| p.rsplit_once(" -> ").map(|(_, to)| to).unwrap_or(p).to_string())
+            .filter(|p| !p.is_empty())
+            .collect(),
+    };
+    let default_branch = r.git(&["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], None).ok().and_then(|s| s.trim().strip_prefix("origin/").map(str::to_string));
+    Checkout::Read { changed, default_branch }
+}
+
 /// A remote claim, described for a person.
 pub fn describe(c: &RefClaim, now: i64) -> String {
     let what = if c.spec == SPEC_NUMBER { format!("spec number {}", c.slice) } else { format!("{} {}", c.spec, c.slice) };
