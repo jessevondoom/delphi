@@ -39,6 +39,8 @@ export interface Bridge {
   needs(): Promise<Needs>;
   /** `session.snapshot`: the daemon's mode, budget and which agents are on. */
   session(): Promise<Record<string, unknown>>;
+  /** `usage.get` grouped by mission: the current mission's token use (specs/151 §11.7 OD-7). Optional: a bridge without it shows none. */
+  usage?(): Promise<unknown>;
   /** One knowledge base read: `/v1/search`, `/v1/documents`, `/v1/doc`, `/v1/image`, `/v1/kinds`, `/v1/collections` or `/v1/eval/history`, with its query. */
   kb(target: string): Promise<KbReply>;
   /**
@@ -324,6 +326,7 @@ export async function fixtureBridge(): Promise<Bridge> {
     snapshot: async () => sim.events,
     needs: async () => needsFromDaemons({ held, current, app_version: '0.6.5', daemons: listed }),
     session: async () => ({ mission_id: sim.state.mission_id, mode: 'default', budget: { cap_usd: 25, spent_usd: 3.4, reserved_usd: 0.5, available_usd: 21.1 }, solo_mode: false, running_tasks: [{}], pending_approvals: [{}], interactive_agents: ['orchestrator'], forbidden_agents: [] }),
+    usage: async () => ({ mission_id: sim.state.mission_id, rows: [{ key: sim.state.mission_id, calls: 14, input_tokens: 8000, cache_read_tokens: 4000, cache_write_tokens: 0, output_tokens: 2200, thinking_tokens: 0, cost_usd: 0 }] }),
     kb: fixtureKb,
     ency: fixtureEncy,
     // Sample data has no daemon behind it, so there is nothing to ask; the window offers the clipboard commands.
@@ -429,6 +432,7 @@ export function inertBridge(b: Bridge): Bridge {
     state: () => clean(b.state()),
     snapshot: () => clean(b.snapshot()),
     session: () => clean(b.session()),
+    ...(b.usage ? { usage: () => clean(b.usage!()) } : {}),
     kb: (t) => clean(b.kb(t)),
     ency: (r, a) => clean(b.ency(r, a)),
     request: (w, a) => clean(b.request(w, a)),

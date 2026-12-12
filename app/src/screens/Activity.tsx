@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { PageHead } from '../components/Page.tsx';
-import { Agent, Plate } from '../Badge.tsx';
+import { Plate } from '../Badge.tsx';
 import { Rich } from '../Rich.tsx';
 import { escapeHidden } from '../inert.ts';
 import { colorOf, faceOf, nameOf, spec } from '../avatar.ts';
@@ -68,28 +68,6 @@ export function ReplyActions({ bridge, conn, state, task }: { bridge: Bridge | n
   return <div className="reply-actions" data-slot="reply-actions">{pin && <ReplyPin bridge={bridge} conn={conn} mission={state.mission_id ?? ''} task={t.id} output={t.output!} hash={t.output_blake3 ?? ''} />}</div>;
 }
 
-/**
- * The agents of the mission and what each is doing (spec 146 row 44). Spec 151 §9.2 item 2 moves it to Agents & Skills; until that
- * screen's slice draws it there, Chat draws it under the Work view. Exported for that hand-off.
- */
-export function Roster({ info, state, light }: { info: Info | null; state: OState; light: boolean }) {
-  const agents = roster(state);
-  return (
-    <section className="stack" aria-label="Agents">
-      <h2 className="caps">Agents</h2>
-      {agents.length === 0 && <div className="empty">No agent is at work in this mission.</div>}
-      {agents.map((a) => (
-        <div key={a.role} className="agent">
-          <div className="grow stack" style={{ gap: 5 }}>
-            <Agent info={info} role={a.role} light={light} activity={a.activity} />
-            <div className="row" style={{ flexWrap: 'nowrap', gap: 8 }}><span className="doing grow">{a.doing}</span>{a.family && <span className="time">{a.family}</span>}</div>
-          </div>
-        </div>
-      ))}
-    </section>
-  );
-}
-
 /** Screen 1 (spec 111 §5.1, specs/151 §2.2): the group-text stream, the running-tasks strip with Stop all, and the composer. */
 export function Activity({ bridge, info, state, events, light, openCard, conn, cards = [], now = 0, send, onStopped, work, composer }: Props) {
   const [filter, setFilter] = useState('said');
@@ -111,7 +89,7 @@ export function Activity({ bridge, info, state, events, light, openCard, conn, c
       {/* The "daemon restarted" banner (spec 138b P6): it never acts on its own. */}
       <RestartBanner bridge={bridge} conn={conn ?? { connected: false, detail: '' }} events={events} mission={state.mission_id ?? ''} workspace={info?.workspace ?? ''} />
       {view === 'work' ? (
-        <div className="chat-stream">{work}<Roster info={info} state={state} light={light} /></div>
+        <div className="chat-stream">{work}</div>
       ) : (
         <div className="chat-stream">
           {entries.length === 0 && <div className="empty">Nothing to show yet. Messages appear here as agents work.</div>}

@@ -21,7 +21,7 @@ function files(dir: URL, base = ''): { name: string; text: string }[] {
  * (the list's cards, `StopWorkspaceButton` in `screens/Start.tsx`) and the composer (D2). `requests.ts` names the controls in the
  * `AskWhat` type only and sends nothing. */
 const ANSWER_SITES = ['screens/Card.tsx'];
-const CONTROL_SITES: string[] = ['requests.ts', 'screens/Council.tsx', 'screens/Start.tsx', 'screens/Work.tsx'];
+const CONTROL_SITES: string[] = ['requests.ts', 'screens/Council.tsx', 'screens/Start.tsx', 'screens/Team.tsx', 'screens/Work.tsx'];
 /** The bridge's own plumbing: the interface, the sample bridge and the app's `invoke` of the command. */
 const PLUMBING = ['bridge.ts', 'bridge-app.ts'];
 
@@ -89,6 +89,14 @@ test('spec 138a AC-5 answer and control commands are called only from Card.tsx a
   assert.equal([...acts.matchAll(/\.claim\(true\)/g)].length, 1);
   assert.match(acts, /takeOver: \(mode: ComposerMode\) => \(mode === 'held' \|\| mode === 'lost' \? one\(\(\) => acts\(\)\.claim\(true\)\)/);
   assert.equal([...acts.matchAll(/\.claim\(/g)].length, 3, 'a turn sent without the seat, Drive here, and Take over');
+  // Teach Lesson (spec 151 §11.4, S9): one `task.submit`, in `sendTeach`, with what `teachArg` built (the orchestrator and the assembled
+  // prompt) and nothing else; called from the teach box's Send handler alone. It never claims the seat and sends no other control.
+  const team = all.find((f) => f.name === 'screens/Team.tsx')!.text;
+  assert.equal([...team.matchAll(/['"`]task\.submit['"`]/g)].length, 1);
+  assert.match(team, /export async function sendTeach\([\s\S]{0,200}const arg = teachArg\(roles, typed, named\);\s*if \(!arg\) return null;[\s\S]{0,80}send\(\{ what: 'task\.submit', arg \}\)/);
+  assert.equal([...team.matchAll(/\bsendTeach\(/g)].length, 2, 'defined once and called once');
+  assert.match(team, /const onSend = \(\) => \{\s*if \(!send \|\| busy \|\| cannot \|\| outcome\?\.kind === 'sent'\) return;[\s\S]{0,120}sendTeach\(send, order, typed, named\)/);
+  assert.ok(!/['"`](task\.cancel|daemon\.stop|seat\.release|council\.start|council\.follow)['"`]/.test(team), 'Teach Lesson sends no other control');
   const usesActs = all.filter((f) => /\bcomposer\(/.test(f.text)).map((f) => f.name).sort();
   assert.deepEqual(usesActs, ['screens/Work.tsx', 'work.ts']);
   for (const [handler, act] of [['sendTurn', 'send'], ['driveHere', 'driveHere'], ['takeOver', 'takeOver'], ['release', 'release']]) {

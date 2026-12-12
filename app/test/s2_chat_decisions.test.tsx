@@ -174,7 +174,7 @@ test('specs/151 §9.2 item 2: the Decisions badge counts every kind, says ? when
   const html = renderToStaticMarkup(createElement(NavButton, { item: work, current: false, count: '?', onOpen: () => {} }));
   assert.match(html, /aria-label="Decisions, \? waiting for you"/);
   assert.match(src('App.tsx'), /\{!prefs\.menu && decisionsCount !== undefined && <span className="menu-badge toggle-badge"/);
-  // Spec 146 rows 18 and 44: the roster is kept, drawn under Chat's Work view until Agents & Skills draws it.
-  assert.match(src('screens/Activity.tsx'), /export function Roster\(/);
-  assert.match(src('screens/Activity.tsx'), /\{work\}<Roster /);
+  // Spec 146 row 44: the roster lives in Agents & Skills (151 S5-fix); Chat no longer draws a copy (151-A2 §10.5, S6-fix).
+  assert.doesNotMatch(src('screens/Activity.tsx'), /Roster/);
+  assert.match(src('team.ts'), /roster\(/);
 });

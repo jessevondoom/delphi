@@ -48,7 +48,8 @@ const REFETCH_MS = 300;
 /** macOS: the title bar leaves room for the traffic lights (spec 138a-A1 §12.2 item 5). */
 const MAC = typeof navigator !== 'undefined' && isMac(navigator.userAgent ?? '');
 
-function useLight(theme: Prefs['theme']): boolean {
+/** Whether the window is light: the system's setting, unless Settings pinned one (`data-theme` on <html>). Exported for its test. */
+export function useLight(theme: Prefs['theme']): boolean {
   const query = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: light)') : null;
   const [system, setSystem] = useState(query?.matches ?? false);
   useEffect(() => {
@@ -395,7 +396,7 @@ export function App() {
         ) : prefs.screen === 'output' ? (
           <Output key={visit} bridge={bridge} info={info} state={state} light={light} />
         ) : prefs.screen === 'agents' ? (
-          <Team key={visit} bridge={bridge} info={info} state={state} light={light} connected={conn.connected} at={readAt} />
+          <Team key={visit} bridge={bridge} info={info} state={state} light={light} connected={conn.connected} at={readAt} conn={conn} send={send} onChat={() => openScreen('activity')} />
         ) : prefs.screen === 'history' ? (
           <History key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} />
         ) : prefs.screen === 'missions' ? (
@@ -407,7 +408,7 @@ export function App() {
         ) : prefs.screen === 'notes' ? (
           <Notes key={`${visit}:${list?.current ?? ''}`} bridge={bridge} conn={conn} where={list?.current ?? ''} mission={state?.mission_id ?? ''} />
         ) : (
-          <Settings bridge={bridge} info={info} conn={conn} prefs={prefs} update={update} />
+          <Settings bridge={bridge} info={info} conn={conn} prefs={prefs} update={update} still={still.current} />
         )}
       </div>
     </div>

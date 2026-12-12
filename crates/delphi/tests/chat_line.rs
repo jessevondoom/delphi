@@ -978,3 +978,314 @@ fn spec_146_t1_permissions_and_budget_change_at_a_terminal_and_read_back() {
     assert_lines_only(&c.out());
     let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
 }
+
+// ── Spec 146-A3 and 146-A4: the rows kept at a terminal, each act shown succeeding ──
+
+/// The one mission of the workspace (a chat opens it) and its directory.
+fn the_mission(ws: &Path) -> (String, PathBuf) {
+    let all = delphi_core::sessions::dirs(ws);
+    assert_eq!(all.len(), 1, "one mission: {all:?}");
+    all.into_iter().next().unwrap()
+}
+
+/// A line of `out` that ends with `tail`, its first word: the id a command printed before it.
+fn id_before(out: &str, tail: &str) -> String {
+    let line = out.lines().find(|l| l.contains(tail)).unwrap_or_else(|| panic!("no `{tail}` in:\n{out}"));
+    line[..line.find(tail).unwrap()].split_whitespace().last().unwrap().to_string()
+}
+
+/// Spec 146-A4 §15.2, row 9 (timers kept at a terminal): a timer set with chat `/timer`, listed, and cancelled, with
+/// `delphi timers list` agreeing at each step.
+#[test]
+fn spec_146_a4_chat_timer_sets_lists_and_cancels_and_delphi_timers_agrees() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.wait_for("/help for commands");
+    c.keys("/timer 20m check the release notes\r");
+    c.wait_for(" set: wakes orchestrator at ");
+    let id = id_before(&c.out(), " set: wakes orchestrator at ");
+    c.keys("/timer list\r");
+    c.wait_for("1 pending timer(s)");
+    c.wait_for("check the release notes");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    let (code, listed) = on_a_terminal(&e.home, &["timers", "list", "--workspace", "line"]);
+    assert_eq!(code, 0, "{listed}");
+    assert!(listed.contains("1 pending timer(s)") && listed.contains(&id) && listed.contains("orchestrator") && listed.contains("check the release notes"), "delphi timers agrees:\n{listed}");
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.wait_for("/help for commands");
+    c.keys(&format!("/timer cancel {id}\r"));
+    c.wait_for(&format!("{id}: cancelled"));
+    c.keys("/timer list\r");
+    c.wait_for("0 pending timer(s)");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert_lines_only(&c.out());
+    let (code, listed) = on_a_terminal(&e.home, &["timers", "list", "--workspace", "line"]);
+    assert_eq!(code, 0, "{listed}");
+    assert!(listed.contains("0 pending timer(s)") && listed.contains(&id) && listed.contains("cancelled by"), "delphi timers agrees:\n{listed}");
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
+
+/// Spec 146-A3 §14.3, row 43: chat `/pace` moves to `sprint` and to `frugal`, each read back from `settings.get` (`/pace` and
+/// `/settings`).
+#[test]
+fn spec_146_a3_chat_pace_moves_to_sprint_and_to_frugal_and_reads_back() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.wait_for("/help for commands");
+    c.keys("/pace\r");
+    c.wait_for("pace: balanced");
+    c.keys("/pace sprint\r");
+    c.wait_for("Sprint: work goes to the providers that are running freely");
+    c.keys("/pace\r");
+    c.wait_for("pace: sprint");
+    c.keys("/settings\r");
+    c.wait_for("pace sprint  (/pace)");
+    c.keys("/pace frugal\r");
+    c.wait_for("Frugal: subscription and local providers are used first");
+    c.keys("/pace\r");
+    c.wait_for("pace: frugal");
+    c.keys("/settings\r");
+    c.wait_for("pace frugal  (/pace)");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert_lines_only(&c.out());
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
+
+/// The orchestrator proposes a setting without quoting the operator: `change_setting` records it as a suggestion, not a change.
+fn suggest(key: &str, value: &str, reason: &str) -> String {
+    let args = json!({"key": key, "value": value, "reason": reason});
+    reply(json!({"type": "tool_use", "id": format!("s_{key}"), "name": "change_setting", "input": {}}), json!({"type": "input_json_delta", "partial_json": args.to_string()}), "tool_use")
+}
+
+/// Spec 146-A3 §14.3, row 41: chat `/settings set` and `reset` on a role tier, each read back; and two real proposals (made by
+/// the orchestrator's `change_setting`), one accepted (the change applied and read back) and one dismissed (the setting unchanged).
+#[test]
+fn spec_146_a3_chat_settings_set_reset_and_a_real_proposal_accepted_and_one_dismissed() {
+    let e = setup(vec![suggest("role_tier.architect", "frontier", "the drafts need more depth"), reply_text("Suggested."), suggest("role_tier.builder", "frontier", "the edits are hard"), reply_text("Suggested again.")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    // The role's line of the last `/settings` printed, once the n-th has been.
+    let role_line = |c: &Pty, n: usize, role: &str| -> String {
+        c.wait_n("what each role starts on", n);
+        c.wait_n("change one: /settings set", n);
+        let last = c.out().rsplit("what each role starts on").next().unwrap().to_string();
+        last.lines().find(|l| l.trim_start().starts_with(&format!("{role} "))).unwrap_or_else(|| panic!("no {role} line:\n{last}")).to_string()
+    };
+    c.keys("/settings set role_tier.strategist frontier\r");
+    c.wait_for("strategist now starts on frontier");
+    c.keys("/settings\r");
+    assert!(role_line(&c, 1, "strategist").ends_with("→ frontier  (yours)"), "set reads back");
+    c.keys("/settings reset strategist\r");
+    c.wait_for("strategist is back to its shipped default");
+    c.keys("/settings\r");
+    let line = role_line(&c, 2, "strategist");
+    assert!(!line.contains('→') && !line.contains("(yours)"), "reset reads back as the shipped tier: {line}");
+    // Two proposals, made by the model and waiting for the operator.
+    c.keys("Should the architect start higher?\r");
+    c.wait_for("✓ t_0001 done");
+    c.keys("And the builder?\r");
+    c.wait_for("✓ t_0002 done");
+    c.keys("/settings\r");
+    c.wait_for("waiting for your yes:");
+    c.wait_for("role_tier.builder → frontier");
+    let out = c.out();
+    let (arch, build) = (id_before(&out, "role_tier.architect → frontier"), id_before(&out, "role_tier.builder → frontier"));
+    c.keys(&format!("/settings accept {arch}\r"));
+    c.wait_for("architect now starts on frontier");
+    c.keys(&format!("/settings dismiss {build}\r"));
+    c.wait_for(&format!("dismissed sg_{build}"));
+    c.keys("/settings\r");
+    assert!(role_line(&c, 4, "architect").ends_with("→ frontier  (yours)"), "the accepted proposal applied");
+    let line = role_line(&c, 4, "builder");
+    assert!(!line.contains('→'), "the dismissed one changed nothing: {line}");
+    let last = c.out().rsplit("what each role starts on").next().unwrap().to_string();
+    assert!(!last.contains("waiting for your yes"), "neither waits any more:\n{last}");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert_lines_only(&c.out());
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
+
+/// Spec 146-A3 §14.3, row 28: chat `/validate` lists held entries, `pass` promotes the one whose source the list trusts, `discard`
+/// deletes one by its number, and a number from another project's list is refused (`ratify` by number is
+/// `spec_146_ac_17_a_held_entry_is_ratified_by_its_number_and_is_noted_not_validated`).
+#[test]
+fn spec_146_a3_chat_validate_passes_and_discards_held_entries_and_refuses_another_projects_number() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let pending = e.ws.join("local/pending/web");
+    let held = |host: &str, file: &str, title: &str, url: &str, class: &str| {
+        let p = pending.join(host).join(file);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, format!("---\ntitle: \"{title}\"\nsource_url: \"{url}\"\nsource_class: \"{class}\"\nretrieved: \"2026-12-01\"\n---\n{title}'s body.\n")).unwrap();
+        p
+    };
+    // Five weak pages: as many as make the weekly research nudge due (`research_digest::THRESHOLD`), so opening the mission writes
+    // its record, `local/digest.json`, in the same step and right after the automatic pass (`research_nudge`).
+    let weak: Vec<_> = (1..=5).map(|n| held("example.org", &format!("weak-{n}.md"), &format!("Weak page {n}"), &format!("https://example.org/weak-{n}"), "blog")).collect();
+    let digest = e.ws.join("local/digest.json");
+    assert!(!digest.exists());
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.wait_for("/help for commands");
+    // The page from a trusted source is written only once that pass is over (its record is on disk), so it is still held when
+    // /validate lists it: the automatic pass would otherwise promote it first. A definite event, not a timer.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !digest.exists() {
+        assert!(Instant::now() < deadline, "opening the mission did not finish the automatic pass:\n{}", c.out());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let trusted = held("www.britannica.com", "topic-x.md", "A trusted page", "https://www.britannica.com/topic/x", "reputable");
+    c.keys("/validate\r");
+    c.wait_for("6 held entries. None is in the knowledge base until you ratify it.");
+    c.wait_for("  1. [blog] Weak page 1 · https://example.org/weak-1");
+    c.wait_for("  6. [reputable] A trusted page · https://www.britannica.com/topic/x");
+    // A number from the workspace's list does not name an entry of another project's.
+    c.keys("/validate project=proj discard 1\r");
+    c.wait_for("run /validate project=proj first to list held research (asked for #1)");
+    assert!(weak.iter().all(|w| w.exists()), "nothing was discarded");
+    c.keys("/validate pass\r");
+    c.wait_for("the validator pass promoted 1 page whose source the list now trusts");
+    assert!(!trusted.exists() && weak.iter().all(|w| w.exists()), "only the page from a trusted source left the pending folder");
+    let kept = std::fs::read_to_string(e.ws.join("local/knowledge/web/www.britannica.com/topic-x.md")).unwrap();
+    assert!(kept.contains("A trusted page's body."), "{kept}");
+    c.keys("/validate discard 1\r");
+    c.wait_for("run /validate first to list held research (asked for #1)");
+    c.keys("/validate\r");
+    c.wait_for("5 held entries. None is in the knowledge base until you ratify it.");
+    c.keys("/validate discard 1\r");
+    c.wait_for("discarded example.org/weak-1.md");
+    c.keys("/validate\r");
+    c.wait_for("4 held entries. None is in the knowledge base until you ratify it.");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert!(!weak[0].exists() && !e.ws.join("local/knowledge/web/example.org/weak-1.md").exists(), "discarded, and not kept");
+    assert!(weak[1..].iter().all(|w| w.exists()), "only the one named was discarded");
+    assert_lines_only(&c.out());
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
+
+/// Answer a `[type yes]` question on a terminal: run `delphi <args> --home <home>`, type `answer` when asked, and return the exit
+/// code and everything printed.
+fn answered(home: &Path, args: &[&str], answer: &str) -> (i32, String) {
+    let mut p = Pty::start(home, args, &[]);
+    p.wait_for("[type yes]");
+    p.keys(&format!("{answer}\r"));
+    let code = p.wait_exit();
+    (code, p.out())
+}
+
+/// Spec 146-A3 §14.3, row 29: `delphi retro accept` is refused while the daemon has the mission open, and nothing is applied; after a
+/// clean stop it is accepted with a typed yes, and the rule is still there after the daemon starts again. `reject` applies nothing.
+#[test]
+fn spec_146_a3_delphi_retro_accept_waits_for_a_stopped_daemon_and_a_typed_yes_and_reject_applies_nothing() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.wait_for("/help for commands");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+    // Two proposals in the mission, as the orchestrator's retro records them.
+    let (mid, dir) = the_mission(&e.ws);
+    {
+        let mut log = delphi_core::log::EventLog::open(&dir, delphi_core::log::LogOptions::default()).unwrap();
+        for text in ["Run the formatter before every commit.", "Never mind this one."] {
+            let mut ev = delphi_core::event::EventEnvelope::new(&mid, "learn.proposed", json!({"op": "add", "scope": "workspace", "text": text, "rationale": "two style failures", "target": "", "tier": "L3"}));
+            ev.agent = Some("orchestrator".into());
+            log.append(ev).unwrap();
+        }
+    }
+    let rules = e.ws.join("local/ratified/heuristics.md");
+    let has_rule = || std::fs::read_to_string(&rules).unwrap_or_default().contains("Run the formatter before every commit");
+    // The daemon holds the mission: the accept is refused after the yes, and nothing is written.
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line", "--mission", &mid], &[]);
+    c.wait_for("/help for commands");
+    let (code, out) = answered(&e.home, &["retro", "accept", &format!("{mid}/p1"), "--workspace", "line"], "yes");
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("the daemon has mission") && out.contains("delphi daemon stop"), "{out}");
+    assert!(!has_rule(), "nothing was applied while the daemon ran");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+    // Anything but a typed yes changes nothing.
+    let (code, out) = answered(&e.home, &["retro", "accept", &format!("{mid}/p1"), "--workspace", "line"], "y");
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("not confirmed; nothing was changed") && !has_rule(), "{out}");
+    // After a clean stop, with a typed yes.
+    let (code, out) = answered(&e.home, &["retro", "accept", &format!("{mid}/p1"), "--workspace", "line"], "yes");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(&format!("ratified {mid}/p1 into the workspace rules")), "{out}");
+    assert!(has_rule(), "the rule is written");
+    // Reject applies nothing.
+    let before = std::fs::read(&rules).unwrap();
+    let (code, out) = answered(&e.home, &["retro", "reject", &format!("{mid}/p2"), "--workspace", "line"], "yes");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains(&format!("rejected {mid}/p2; nothing was changed")), "{out}");
+    assert_eq!(std::fs::read(&rules).unwrap(), before, "a rejection writes no rule");
+    // The daemon starts again on the mission; the rule is still there and neither proposal waits.
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line", "--mission", &mid], &[]);
+    c.wait_for("/help for commands");
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+    assert!(has_rule(), "the rule survives a restart");
+    let (code, listed) = on_a_terminal(&e.home, &["retro", "list", "--workspace", "line"]);
+    assert_eq!(code, 0, "{listed}");
+    assert!(!listed.contains(&format!("{mid}/p1")) && !listed.contains(&format!("{mid}/p2")), "both are resolved:\n{listed}");
+    let log = delphi_core::log::replay(&dir).unwrap();
+    let resolved: Vec<(String, String)> = log.iter().filter(|e| e.kind == "learn.proposal_resolved").map(|e| (e.payload["id"].as_str().unwrap_or("").to_string(), e.payload["resolution"].as_str().unwrap_or("").to_string())).collect();
+    assert_eq!(resolved, vec![("p1".to_string(), "accepted".to_string()), ("p2".to_string(), "rejected".to_string())]);
+}
+
+/// Spec 146-A3 §14.3, row 30: the shipped `delphi teach` at a terminal, with its typed yes, writes the lesson with its provenance
+/// (typed by the operator at a terminal), and it persists; without the yes nothing is written.
+#[test]
+fn spec_146_a3_delphi_teach_at_a_terminal_with_a_typed_yes_keeps_the_lesson_with_its_provenance() {
+    let e = setup(vec![reply_text("unused")], 60);
+    let lessons = e.ws.join("local/memory/agents/builder/lessons.md");
+    let before = std::fs::read_to_string(&lessons).unwrap_or_default();
+    let lesson = "T: before a release D: regenerate the reference docs";
+    let (code, out) = answered(&e.home, &["teach", "builder", lesson, "--goal", "the docs test fails otherwise", "--workspace", "line"], "no");
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("not confirmed; nothing was written"), "{out}");
+    assert_eq!(std::fs::read_to_string(&lessons).unwrap_or_default(), before, "nothing was written without the yes");
+    let (code, out) = answered(&e.home, &["teach", "builder", lesson, "--goal", "the docs test fails otherwise", "--workspace", "line"], "yes");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("origin:   operator-terminal (typed by you)") && out.contains("taught builder ") && out.contains("as user_ratified (you typed yes)"), "{out}");
+    let kept = std::fs::read_to_string(&lessons).unwrap();
+    assert!(kept.contains("regenerate the reference docs") && kept.contains("the docs test fails otherwise") && kept.contains("operator-terminal"), "the lesson is kept with its goal and origin:\n{kept}");
+    // It persists: a later read of the role's lessons lists it.
+    let o = Command::new(DELPHI).args(["learn", "lessons", "builder", "--workspace", "line", "--home"]).arg(&e.home).stdin(Stdio::null()).output().unwrap();
+    assert!(o.status.success() && String::from_utf8_lossy(&o.stdout).contains("regenerate the reference docs"), "{}", String::from_utf8_lossy(&o.stdout));
+}
+
+/// Spec 146 §2.2 item 4 (T1's finding): line mode cuts a reply longer than a screenful, saves it whole with the mission, and `/more`
+/// prints the rest.
+#[test]
+fn spec_146_t1_fix_a_long_reply_is_cut_saved_whole_and_more_prints_the_rest() {
+    let long: String = (1..=30).map(|i| format!("reply line {i:02}\n")).collect();
+    let e = setup(vec![reply_text(&long)], 60);
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.ratify();
+    c.keys("/more\r");
+    c.wait_for("nothing more: the last reply was shown whole");
+    c.keys("@scout list thirty lines\r");
+    c.wait_for("✓ t_0001 done");
+    let out = c.out();
+    assert!(out.contains("reply line 24") && !out.contains("reply line 25"), "cut after a screenful:\n{out}");
+    assert!(out.contains("… 6 more lines · missions/") && out.contains("/replies/t_0001.md   /more prints them"), "{out}");
+    c.keys("/more\r");
+    c.wait_for("reply line 30");
+    let after = c.out().rsplit("/more").next().unwrap().to_string();
+    assert!((25..=30).all(|i| after.contains(&format!("reply line {i:02}"))), "/more prints the rest:\n{after}");
+    c.keys("/more\r");
+    c.wait_n("nothing more: the last reply was shown whole", 2);
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert_lines_only(&c.out());
+    let (_, dir) = the_mission(&e.ws);
+    let saved = std::fs::read_to_string(dir.join("replies/t_0001.md")).unwrap();
+    assert!(saved.contains("reply line 01") && saved.contains("reply line 30"), "saved whole:\n{saved}");
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
