@@ -12,6 +12,8 @@ type Props = { bridge: Bridge | null; info: Info | null; light: boolean; path: s
   act?: (doc: Doc) => ReactNode;
   /** Where this document was opened from: the words on the button that goes back there. */
   back?: { label: string; go: () => void };
+  /** The screen already titles the page (an agent's page): the document's own title is not drawn again. */
+  noTitle?: boolean;
 };
 
 // Front matter the facts already show, or that only repeats the title.
@@ -23,7 +25,7 @@ const tagsOf = (v?: string): string[] => (v ? v.replace(/^\[|\]$/g, '').split(',
  * drawn in full. A link to another document opens it here, with a way back; a link to a page, a deck, a picture or a recording
  * opens outside the window. Read-only.
  */
-export function DocView({ bridge, info, light, path, hit, lead, over, act, back: from }: Props) {
+export function DocView({ bridge, info, light, path, hit, lead, over, act, back: from, noTitle }: Props) {
   const [trail, setTrail] = useState<string[]>([]);
   const [doc, setDoc] = useState<Doc | null>(null);
   const [problem, setProblem] = useState('');
@@ -48,11 +50,11 @@ export function DocView({ bridge, info, light, path, hit, lead, over, act, back:
     ? <button type="button" className="btn back" onClick={() => setTrail(trail.slice(0, -1))}><span aria-hidden="true">←</span> Back to the previous document</button>
     : from && <button type="button" className="btn back" onClick={from.go}><span aria-hidden="true">←</span> {from.label}</button>;
   if (!doc) return <><div className="row">{back}</div><div className="empty">{problem || 'Opening the document.'}</div></>;
-  return <DocBody bridge={bridge} info={info} light={light} hit={trail.length === 0 ? hit : undefined} lead={trail.length === 0 ? lead : undefined} over={over} act={act} doc={doc} back={back} said={said} setSaid={setSaid} follow={(p) => setTrail([...trail, p])} />;
+  return <DocBody bridge={bridge} info={info} light={light} hit={trail.length === 0 ? hit : undefined} lead={trail.length === 0 ? lead : undefined} over={over} act={act} doc={doc} back={back} said={said} setSaid={setSaid} follow={(p) => setTrail([...trail, p])} noTitle={noTitle && trail.length === 0} />;
 }
 
 /** A document once it is read: drawn from what the daemon sent, through the window's bridge (spec 138b H1 draws it whole). */
-export function DocBody({ bridge, info, light, hit: shownHit, lead, over, act, doc, back, said, setSaid, follow }: Omit<Props, 'path' | 'back'> & {
+export function DocBody({ bridge, info, light, hit: shownHit, lead, over, act, doc, back, said, setSaid, follow, noTitle }: Omit<Props, 'path' | 'back'> & {
   doc: Doc; back: ReactNode; said: string; setSaid: (s: string) => void; follow: (path: string) => void;
 }) {
   const { meta, body } = frontmatter(doc.text);
@@ -70,7 +72,7 @@ export function DocBody({ bridge, info, light, hit: shownHit, lead, over, act, d
         {doc.stale && <span className="chip warn">changed since it was indexed</span>}
         <span className="time" style={{ overflowWrap: 'anywhere' }}>{shownHit?.pointer ?? doc.path}</span>
       </div>
-      {lead ? <div className="lead">{lead}<div className="stack">{over}<h1 className="question" style={{ fontSize: 26 }}>{titleOf(doc.path, doc.text)}</h1></div></div> : <h1 className="question" style={{ fontSize: 26 }}>{titleOf(doc.path, doc.text)}</h1>}
+      {lead ? <div className="lead">{lead}<div className="stack">{over}<h1 className="question" style={{ fontSize: 26 }}>{titleOf(doc.path, doc.text)}</h1></div></div> : !noTitle && <h1 className="question" style={{ fontSize: 26 }}>{titleOf(doc.path, doc.text)}</h1>}
       <dl className="facts">
         {(author || meta.author) && <div><dt>Author</dt><dd>{author ? <Agent info={info} role={author} light={light} /> : meta.author}</dd></div>}
         {meta.source_type && <div><dt>Source</dt><dd>{sourceWords(meta.source_type)}</dd></div>}

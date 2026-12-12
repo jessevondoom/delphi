@@ -74,6 +74,12 @@ export function appBridge(): Bridge {
     startWorkspace: (hash) => invoke<string>('start_workspace', { hash }).catch(said),
     // Spec 138b H4: a hash from the last list and nothing else; the socket, the key and the one method are the bridge's (`src-tauri/src/bridge.rs`).
     stopElsewhere: (hash) => invoke<unknown>('stop_elsewhere', { hash }).catch(said),
+    // Spec 138a-A1 §12.2 item 6: the framework emits `tauri://move` to the window on every move; the answer buttons wait again.
+    onMove: (f) => {
+      // A refused or failed listen is caught at once, so it never surfaces as an unhandled rejection (red-team read of #1128, P2-4).
+      const p = listen('tauri://move', () => f()).catch(() => null);
+      return () => void p.then((off) => off?.());
+    },
     subscribe(l: Listener) {
       const offs = [
         // Each batch is tagged with the daemon it came from (spec 136 §3.4 item 7).

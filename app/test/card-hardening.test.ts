@@ -143,7 +143,10 @@ test('spec 138a AC-9 red-team P2: the workspace setting and a change of the syst
 
 test('spec 138a AC-5 red-team P3: one answer at a time, and the guard waits again on focus and when the window is shown', () => {
   assert.match(view, /inFlight\.current \|\| outcome\?\.kind === 'sending'\) return;\n\s+inFlight\.current = true;\n\s+setOutcome\(\{ kind: 'sending', decision: d \}\);\n\s+setNonce\(null\);\n\s+bridge\.answer\(/);
-  for (const ev of [/window\.addEventListener\('resize', moved\)/, /window\.addEventListener\('focus', moved\)/, /document\.addEventListener\('visibilitychange', moved\)/]) assert.match(view, ev);
+  // The view listens through `watchMoves` (spec 138a-A1), on the window and the document, which listens for each of them.
+  assert.match(view, /return watchMoves\(moved, \{ win: window, doc: document, /);
+  const moves = readFileSync(new URL('../src/card.ts', import.meta.url), 'utf8').split('export function watchMoves(')[1] ?? '';
+  for (const ev of [/s\.win\?\.addEventListener\('resize', moved\)/, /s\.win\?\.addEventListener\('focus', moved\)/, /s\.doc\?\.addEventListener\('visibilitychange', moved\)/]) assert.match(moves, ev);
 });
 
 test('spec 138a AC-5 red-team P3: numbers are the daemon\'s digits, copying keeps the whitespace, and the styles stay on the card', () => {

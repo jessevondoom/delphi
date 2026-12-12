@@ -19,8 +19,8 @@ test('specs/151 AC-1: Option B sidebar defines the 4 groups and Settings footer'
     NAV_GROUPS.map((g) => ({ id: g.id, title: g.title, labels: g.items.map((i) => i.label) })),
     [
       { id: 'now', title: 'NOW', labels: ['Chat', 'Decisions', 'Councils'] },
-      { id: 'knowledge', title: 'KNOWLEDGE', labels: ['Research', 'Missions', 'Work Output'] },
-      { id: 'archive', title: 'ARCHIVE', labels: ['History', 'Handoffs'] },
+      { id: 'knowledge', title: 'KNOWLEDGE', labels: ['Research', 'Missions'] },
+      { id: 'archive', title: 'ARCHIVE', labels: ['Work Output', 'History', 'Handoffs'] },
       { id: 'team', title: 'TEAM', labels: ['Agents & Skills'] },
     ],
   );
@@ -70,13 +70,13 @@ test('specs/151 AC-1: one fixed 52px title bar with the panel toggle, the switch
   assert.match(rule('.live-dot'), /width: 9px; height: 9px/);
   const html = renderToStaticMarkup(<App />);
   const bar = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
-  // Spec 138a AC-5 over the prototype: no drag region, since the capability grants no window command; the system title bar stays.
-  assert.ok(!bar.includes('data-tauri-drag-region'));
+  // Spec 138a-A1 (AC-5 as reworded): the bar is the window's one drag region; the capability grants `start_dragging` and nothing more.
+  assert.ok(bar.startsWith('<header class="titlebar" data-tauri-drag-region="deep">'), bar.slice(0, 80));
   assert.match(bar, /<rect x="1.75" y="2.5" width="12.5" height="11" rx="2"/, 'the panel icon, not a hamburger');
   // Spec 120 §6 item 2 over the prototype: the connection words are text in the bar, not a tooltip only.
   assert.match(bar, /class="conn" role="status" aria-label="[^"]+"><span class="live-dot [a-z]+" aria-hidden="true"><\/span><span class="conn-text">[^<]+</);
   const cap = JSON.parse(readFileSync(new URL('../src-tauri/capabilities/default.json', import.meta.url), 'utf8'));
-  assert.deepEqual(cap.permissions, ['core:event:default']);
+  assert.deepEqual(cap.permissions, ['core:event:default', 'core:window:allow-start-dragging']);
 });
 
 test('specs/151 AC-1: the page head, narrow column and breadcrumbs follow the prototype', () => {

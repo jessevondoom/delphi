@@ -117,3 +117,25 @@ export function groupCounts(all: Item[]): { group: Group; label: string; count: 
   const order: Group[] = ['change', 'mission', 'research', 'context', 'memory', 'build'];
   return order.map((group) => ({ group, label: GROUP_LABEL[group], count: all.filter((x) => x.group === group).length })).filter((g) => g.count > 0);
 }
+
+/** A tile's one action (specs/151 §2.3 item 3): a page opens in the system browser, a picture in the inline review, a document in the reader. */
+export type TileAction = { label: string; how: 'review' | 'browser' | 'reader'; file?: string };
+export function tileAction(x: Pick<Item, 'group' | 'path' | 'files'>): TileAction {
+  const page = [x.path ?? '', ...x.files].find((f) => /\.html?$/i.test(f));
+  if (page) return { label: 'Open in Browser ↗', how: 'browser', file: page };
+  if (iconOf(x) === 'image') return { label: 'Review Inline', how: 'review' };
+  if (x.path) return { label: 'Open in the reader', how: 'reader' };
+  return { label: 'Details', how: 'review' };
+}
+
+/** When, as the tile says it: `just now`, `4m ago`, `Today`, `Yesterday`, else the day; `now` is the caller's (no clock here). */
+export function ago(ms: number, now: number): string {
+  if (!ms) return '';
+  const min = Math.floor((now - ms) / 60_000);
+  if (min >= 0 && min < 1) return 'just now';
+  if (min >= 0 && min < 60) return `${min}m ago`;
+  const day = (t: number) => new Date(t).toISOString().slice(0, 10);
+  if (day(ms) === day(now)) return 'Today';
+  if (day(ms) === day(now - 86_400_000)) return 'Yesterday';
+  return day(ms);
+}

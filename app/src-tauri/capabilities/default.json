@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "The window may listen for what the bridge forwards. It gets none of the framework's own file, shell, network or window commands (spec 111 §2).",
+  "description": "The window may listen for what the bridge forwards, and start a drag of itself from its title bar (start_dragging: the system moves the window while the mouse is held; spec 138a-A1). It gets none of the framework's own file, shell or network commands and no other window command (spec 111 §2).",
   "windows": ["main"],
-  "permissions": ["core:event:default"]
+  "permissions": ["core:event:default", "core:window:allow-start-dragging"]
 }

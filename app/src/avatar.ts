@@ -101,18 +101,3 @@ export function blinkFrames(info: Info | null, role: string, face?: string): str
   return r.badge.blink ? [r.badge.blink.cells] : [];
 }
 
-/** The mascot's seven-cell face row for an activity; a role the table does not know gets its three cells centred. */
-export function mascotRow(info: Info | null, role: string, activity: string): string {
-  const r = spec(info).roles[role];
-  const row = r?.mascot?.[activity] ?? r?.mascot?.idle;
-  if (row) return row.padEnd(7, ' ');
-  const f = faceOf(info, role, activity).cells.join('');
-  return `  ${f}  `;
-}
-
-/** The mascot's crown: which of its seven cells hold a point, and the colour of the points. */
-export function crownOf(info: Info | null, role: string): { cells: boolean[]; color: string } {
-  const r = spec(info).roles[role];
-  const cells = Array.from((r?.crown ?? '').padEnd(7, ' ')).slice(0, 7).map((c) => c !== ' ');
-  return { cells, color: r?.crown_rgb ?? '#cbd5e1' };
-}

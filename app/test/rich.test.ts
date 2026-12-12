@@ -7,7 +7,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Rich, type RichContext } from '../src/Rich.tsx';
 import { fixtureBridge, type Bridge } from '../src/bridge.ts';
-import { mermaidConfig } from '../src/diagram.ts';
+import { cleanSvg, mermaidConfig } from '../src/diagram.ts';
+import { parseXml, serializeXml } from './mini-dom.ts';
 
 const HOSTILE = [
   '# Heading <script>invoke("answer")</script>',
@@ -83,4 +84,20 @@ test('spec 138a AC-5 Mermaid uses securityLevel strict', () => {
   const draw = readFileSync(new URL('../src/diagram.ts', import.meta.url), 'utf8');
   for (const src of [load, draw]) for (const m of src.matchAll(/\.initialize\(([^)]*)\)/g)) assert.match(m[1]!, /^mermaidConfig\(/, m[0]);
   assert.ok(!/securityLevel:\s*['"](loose|antiscript|sandbox)/.test(load + draw));
+});
+
+test('spec 138a-A1 cleanSvg drops data-tauri attributes in any case', () => {
+  // A drag region (or any attribute the framework reads) written into a diagram's label, in SVG or in HTML, in any case.
+  const svg = [
+    '<svg xmlns="http://www.w3.org/2000/svg" data-tauri-drag-region="deep">',
+    '<g DATA-TAURI-DRAG-REGION="" Data-Tauri-Other="x"><text data-tauri-drag-region="true" x="1">a label</text></g>',
+    '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml" data-TAURI-drag-region="deep" data-kept="1"><span data-tauri-="x">html label</span></div></foreignObject>',
+    '</svg>',
+  ].join('');
+  const doc = parseXml(svg);
+  assert.equal(cleanSvg(doc, false), true);
+  const out = serializeXml(doc);
+  assert.doesNotMatch(out, /data-tauri/i, out);
+  // What is not the framework's stays: the labels and another data attribute.
+  for (const kept of ['a label', 'html label', 'data-kept="1"']) assert.ok(out.includes(kept), `${kept}: ${out}`);
 });

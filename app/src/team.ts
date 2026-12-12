@@ -1,10 +1,23 @@
 // Agents and skills, and the daemon's settings, as the window lists them (spec 111 §5.5). Pure.
 import { MARK_ROLES } from './avatar.ts';
 import { sourceWords, type DocRow } from './kb.ts';
+import type { OState } from './types.ts';
+import { roster } from './view.ts';
 
 /** `flag` marks a role the operator has forbidden; nothing else about a role's standing is shown (operator, 2026-11-14). */
 export type AgentRow = { role: string; path: string; flag: '' | 'not allowed' };
-export type SkillRow = { name: string; path: string; source: string };
+/** Where a skill comes from, by where the daemon indexed it: `skills/custom/` is this instance's, `bundles/<org>/<name>/skills/` an org
+ * bundle's, the rest ship with Delphi. */
+export type Layer = 'local' | 'org' | 'system';
+export type SkillRow = { name: string; path: string; source: string; layer: Layer };
+/**
+ * A role as Agents & Skills lists it (specs/151 §2.4 item 2, §9.2 item 2): every role the daemon's theme names, joined with its
+ * manifest and with what `observe.state` says it is doing. `live`: `yes` when the state lists it, `absent` when the state does not
+ * (it has no seat in this mission), `unread` when no state was read. Skill, lesson and authorization counts and the tier are not
+ * served (§9.3), so they are not here.
+ */
+export type Seat = { activity: string; doing: string; family: string };
+export type RoleRow = AgentRow & { live: 'yes' | 'absent' | 'unread'; activity: string; doing: string; family: string; seats: Seat[] };
 
 const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
@@ -25,12 +38,34 @@ export function teamRows(docs: DocRow[], session: Record<string, unknown>): Agen
   }));
 }
 
-/** One row per skill (`skills/<name>/SKILL.md`), by name. */
+/** Every role of the theme (`info.roles`) and every role with a manifest, the six of the mark first; each with its live state. */
+export function roleRows(roles: string[], docs: DocRow[], session: Record<string, unknown>, state: OState | null): RoleRow[] {
+  const manifests = teamRows(docs, session);
+  const forbidden = names(session.forbidden_agents);
+  // `operator` is the operator's own look in the avatar table, not an agent (the avatar library leaves it out of the roster too).
+  const all = new Set([...roles, ...manifests.map((m) => m.role)].filter((r) => r !== 'operator'));
+  const seated = state ? roster(state) : [];
+  const rank = (r: string) => { const i = MARK_ROLES.indexOf(r); return i < 0 ? MARK_ROLES.length : i; };
+  return [...all].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)).map((role) => {
+    // Every seat the state lists for the role (a role can hold several), the first one's face on the chip.
+    const seats = seated.filter((x) => x.role === role).map((x) => ({ activity: x.activity, doing: x.doing, family: x.family }));
+    const r = seats[0];
+    return {
+      role, path: manifests.find((m) => m.role === role)?.path ?? '', flag: forbidden.includes(role) ? 'not allowed' : '',
+      live: !state ? 'unread' : r ? 'yes' : 'absent', activity: r?.activity ?? 'idle', doing: r?.doing ?? '', family: r?.family ?? '', seats,
+    };
+  });
+}
+
+/** What a role's live line says: the state's own words, or why there are none. */
+export const liveWords = (r: Pick<RoleRow, 'live' | 'doing'>): string => (r.live === 'yes' ? r.doing || 'Idle' : r.live === 'absent' ? 'No seat in this mission' : 'No live state read');
+
+/** One row per skill (`skills/<name>/SKILL.md`, `skills/custom/<name>/SKILL.md`, a bundle's `…/skills/<name>/SKILL.md`), by name. */
 export function skillRows(docs: DocRow[]): SkillRow[] {
   const out: SkillRow[] = [];
   for (const d of docs) {
-    const m = /^skills\/([^/]+)\/SKILL\.md$/.exec(d.rel_path);
-    if (m) out.push({ name: m[1]!, path: d.rel_path, source: sourceWords(d.source_type) });
+    const m = /^(bundles\/[^/]+\/[^/]+\/)?skills\/(custom\/)?([^/]+)\/SKILL\.md$/.exec(d.rel_path);
+    if (m) out.push({ name: m[3]!, path: d.rel_path, source: sourceWords(d.source_type), layer: m[1] ? 'org' : m[2] ? 'local' : 'system' });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }

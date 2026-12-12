@@ -15,6 +15,8 @@ export type RichContext = {
   openDoc?: (path: string) => void;
   /** A generated page (spec 117 §4 item 2): its citation markers (`[c-…]`, `[s-…]`) are buttons that hand over the records they name. */
   cite?: (labels: string[]) => void;
+  /** A generated page: the short mark a citation shows (its numbers), its labels then in the title; without it the marker's text. */
+  citeMark?: (labels: string[]) => string;
   /** A generated page: a `page:<slug>` link opens that topic. */
   openPage?: (slug: string) => void;
   /** A generated page: headings carry the anchors its `#section` links name, and such a link moves to its heading. */
@@ -214,7 +216,7 @@ function Spans({ c, ctx }: { c: Inline[]; ctx: RichContext }) {
             return (
               <span key={i}>
                 {pieces(x.s).map((p, k) => (p.t === 'text' ? p.s : (
-                  <button key={k} type="button" className="cite" title="Show what this cites" aria-label={`Citation: ${p.cites.map((c) => c.label).join(', ')}`} onClick={() => ctx.cite!(p.cites.map((c) => c.label))}>{p.raw.slice(1, -1)}</button>
+                  <button key={k} type="button" className={ctx.citeMark ? 'cite num' : 'cite'} title={ctx.citeMark ? p.raw.slice(1, -1) : 'Show what this cites'} aria-label={`Citation: ${p.cites.map((c) => c.label).join(', ')}`} onClick={() => ctx.cite!(p.cites.map((c) => c.label))}>{ctx.citeMark ? ctx.citeMark(p.cites.map((c) => c.label)) : p.raw.slice(1, -1)}</button>
                 )))}
               </span>
             );
