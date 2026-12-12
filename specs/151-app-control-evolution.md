@@ -4,7 +4,7 @@ title: "151: Desktop App Control Evolution (Option B Chrome & 10-Panel UX)"
 author: architect
 timestamp: "2026-12-10T18:55:00Z"
 status: approved
-approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11)"
+approved_by: "operator (2026-12-10); amendment 151-A1 (§9): operator (2026-12-11); amendment 151-A2 (§10): operator (2026-12-11); amendment 151-A3 (§11): operator (2026-12-11)"
 reviewed_by: []   # §1-§8: no review cited (approved 2026-12-10). §9 (151-A1): cross-family read by ask_family, gemini-4-carbon-medium via agy, strategist seat asked red-team questions, two passes 2026-12-11 (no committed record: specs/153 R1); plus strategist and red-team host subagents (homogeneous). Findings on PR #1116.
 source_type: internal_generated
 confidence: high
@@ -298,7 +298,7 @@ A second cross-family read of the revised text (gemini-4-argon) returned `accept
 
 ## 11. Amendment 151-A3: leftover prototype elements (2026-12-11)
 
-**Status: draft.** Not approved; nothing here binds until the operator approves it. Written by an `architect` host subagent for the orchestrator's session, from a gap audit of the prototype against §2, §9, §10, specs 138a, 138b, 146 and `app/src`. Revised once after two reads (§11.8). It adds no app method, no grant and no daemon read.
+**Status: approved** by the operator on 2026-12-11 (verbatim: "yes to your recommendations. go"), after the reads in §11.8 and a second cross-family read that accepts; OD-5, OD-7 and OD-8 as recommended. Written by an `architect` host subagent for the orchestrator's session, from a gap audit of the prototype against §2, §9, §10, specs 138a, 138b, 146 and `app/src`. Revised once after two reads (§11.8). It adds no app method, no grant and no daemon read.
 
 The operator, 2026-12-11, verbatim: "drop the pin notebook and approve direction button for now. you can also remove the @-pills (though i'd love to see @ autocomplete), record the builder choices, go with the newer spec for any conflicts and build the "teach lesson" as it appears in the prototype, and finally are there any of the data-dependent iteams we could build?"
 
@@ -420,6 +420,8 @@ Each slice is claimed, tracked in `tracker/151/<slice>.md`, and owes §10.3's `c
 
 OD-6 is not used: finishing Teach Lesson in the app was taken out of 151 (§11.4). That leaves it at a terminal for now, and it belongs to 138b C2.
 
+**OD-5 to OD-8 answered by the operator, 2026-12-11** (verbatim: "yes to your recommendations. go"): as recommended.
+
 ### 11.8 Reviews
 
 Two reads of the first draft (#1131, 2026-12-11) both returned `changes`. One was cross-family: gemini-4-argon through `ask_family`, a `strategist` seat asked the `red-team` questions. The other was a host `strategist` read. Where they conflicted, the orchestrator's session decided. Dispositions:
@@ -436,3 +438,5 @@ Two reads of the first draft (#1131, 2026-12-11) both returned `changes`. One wa
 | OD-7 was written as settled | strategist | Adopted: §11.3 item 3 and S7-fix's part depend on OD-7 |
 | `@` could trigger anywhere in the text | gemini | Adopted: only at the input's start; a later `@` stays literal |
 | S10b was too wide | strategist | Adopted: split into S10b and S10c, with the §11.5 rows named |
+
+A second cross-family read of the revised text (gemini-4-argon, strategist seat asked red-team questions) returned `accept`.
