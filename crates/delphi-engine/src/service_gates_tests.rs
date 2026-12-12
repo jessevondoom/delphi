@@ -18,7 +18,9 @@ const OPEN_GETTERS: &[&str] = &[
 /// Open getters whose ANSWER depends on the caller's scope without refusing any scope (`specs/103` §4.2, slice M3): a relay asking for the pending
 /// cards is sent the list with the details of a withheld card replaced. Each must also be on [`OPEN_GETTERS`], and its handler must refuse no scope
 /// (it names none of the `need_*` checks), so naming `ctx.scope` to choose what to return is not read as a gate.
-const SCOPE_AWARE_GETTERS: &[&str] = &["approval.list"];
+/// `specs/138b` §2.2 P6: `session.snapshot` sends the app no timers and no running prompt, and other callers no timer prompt; `observe.state`
+/// and `observe.snapshot` fold the app's events without a timer's prompt (red-team read of #1129, P1 d).
+const SCOPE_AWARE_GETTERS: &[&str] = &["approval.list", "session.snapshot", "observe.state", "observe.snapshot"];
 
 /// What counts as a scope check in a handler's opening lines.
 const GATES: &[&str] = &["need_console(", "need_host(", "need_relay(", "need_narrator(", "ctx.scope"];

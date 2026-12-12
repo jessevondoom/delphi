@@ -1904,6 +1904,9 @@ async fn spec_138b_ac_2_a_take_between_call_and_commit_fails_each_seat_method() 
         ("app.handoff_resume", "control", json!({"handoff_id": "ho_host_abcdef0123456789", "payload_blake3": "0".repeat(64)})),
         ("app.session_new", "control", json!({"payload_blake3": "0".repeat(64)})),
         ("app.mission_open", "control", json!({"mission_id": "m-earlier", "payload_blake3": "0".repeat(64)})),
+        // `specs/138b` P6: resuming the tasks a restart left. Seat routing only (the server's fence, against a stub engine); what the
+        // engine does with a resume, the hash, the ids and the refusals, is tested in `delphi-engine/src/app_restart.rs`.
+        ("app.recovery_resume", "control", json!({"payload_blake3": "0".repeat(64), "task_ids": ["t_0001"]})),
     ];
     for (method, grant, params) in calls {
         let (f, ext, name) = driving(Duration::from_millis(300), &["control", grant]).await;
@@ -1940,18 +1943,21 @@ async fn spec_138b_ac_7_digest_review_needs_review_and_the_seat() {
     f.console().call("app.grant", json!({"name": name, "grant": "review"})).unwrap();
     assert_eq!(seat_refusal(s.call("app.digest_review", review.clone())).1, "driver_seat_required");
     // `specs/138b` P3's acts need the seat too.
-    for m in ["app.council_start", "app.council_follow", "app.handoff_resume", "app.session_new", "app.mission_open"] {
+    // `specs/138b` P6, seat routing only (which methods the server refuses without the seat; the stub engine records what reached it):
+    // Resume after a restart starts work, so it needs the seat too. The acts themselves are tested in `delphi-engine/src/app_restart.rs`.
+    for m in ["app.council_start", "app.council_follow", "app.handoff_resume", "app.session_new", "app.mission_open", "app.recovery_resume"] {
         assert_eq!(seat_refusal(s.call(m, json!({}))).1, "driver_seat_required", "{m}");
     }
-    // The answers need no seat.
-    for m in ["app.digest_answer", "app.decision_resolve"] {
+    // Seat routing: the answers need no seat; nor does "Leave paused", which starts nothing (`specs/138b` §3). The stub commits any
+    // parameters; the engine's own check of the pause's mission is in `app_restart.rs`.
+    for m in ["app.digest_answer", "app.decision_resolve", "app.recovery_pause"] {
         assert_eq!(s.call(m, json!({})).unwrap()["committed"], m);
     }
-    assert_eq!(ext.acts.lock().unwrap().iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), ["app.digest_answer", "app.decision_resolve"], "nothing refused reached the engine");
+    assert_eq!(ext.acts.lock().unwrap().iter().map(|(m, _)| m.as_str()).collect::<Vec<_>>(), ["app.digest_answer", "app.decision_resolve", "app.recovery_pause"], "nothing refused reached the engine");
     let (mut app, _) = app_claim(&f, &A, &name, &app_driver(f.daemon.instance(), 'a', None, false)).unwrap();
     assert_eq!(app.call("app.digest_review", review).unwrap()["committed"], "app.digest_review");
     // Taken away between two calls on the seat's connection: the session ends and the second is refused.
     f.console().call("app.grant", json!({"name": name, "grant": "review", "remove": true})).unwrap();
     assert!(app.call("app.digest_review", json!({})).is_err());
-    assert_eq!(ext.acts.lock().unwrap().len(), 3);
+    assert_eq!(ext.acts.lock().unwrap().len(), 4);
 }

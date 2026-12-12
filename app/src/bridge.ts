@@ -9,6 +9,7 @@ import { openChecked } from './blocked.ts';
 import { escapeDeep } from './inert.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkAct } from './sessions.ts';
+import type { RestartAct } from './restart.ts';
 import type { WorkspaceList } from './workspaces.ts';
 import { needsFromDaemons, needsOf, type Needs } from './work.ts';
 import type { Conn, Envelope, Info, OState } from './types.ts';
@@ -115,8 +116,10 @@ export interface Bridge {
   /**
    * Spec 138b §2.2 P3: resume an opened handoff, start a new session, or reopen a mission: ids and the daemon's hash, with the item's
    * nonce; each needs `control` and the driver seat. Called from the Handoff and Missions views alone (`test/call-sites.test.ts`).
+   * Spec 138b P6: the restart banner's Resume (its hash, with its nonce; the seat) and Leave paused (no nonce, no seat); called from
+   * `screens/Restart.tsx` alone.
    */
-  workAct(arg: WorkAct): Promise<unknown>;
+  workAct(arg: WorkAct | RestartAct): Promise<unknown>;
   /** Spec 152: read-only host connect `--status`, `--dry-run` plan, and `control`-gated execution. */
   connectStatus?(host?: string): Promise<unknown>;
   connectPlan?(host: string, action: 'connect' | 'update' | 'remove'): Promise<{ host: string; action: string; command: string; plan: string; plan_blake3: string; phrase: string }>;

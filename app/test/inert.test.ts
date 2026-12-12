@@ -29,6 +29,8 @@ import { OrgBody, orgOf } from '../src/screens/Org.tsx';
 import { HistoryBody, type HistoryView } from '../src/screens/History.tsx';
 import { NotesBody, type NoteEntry } from '../src/screens/Notes.tsx';
 import { DocPin, ExportButtons, ReplyPin, ReplyText } from '../src/screens/Pin.tsx';
+import { BannerBody, RestartBanner } from '../src/screens/Restart.tsx';
+import { bannerOf } from '../src/restart.ts';
 import { owedRows } from '../src/owed.ts';
 import { StopElsewhereView, Workspaces, stopRefusal } from '../src/screens/Workspaces.tsx';
 import type { Envelope, OState } from '../src/types.ts';
@@ -71,7 +73,7 @@ const conn = { connected: true, detail: `attached\n${HOSTILE}`, paired: 'mac', g
 const VIEWS: Record<string, 'drawn' | 'reads' | 'no text'> = {
   'screens/Card.tsx': 'drawn', 'screens/Work.tsx': 'drawn', 'screens/Activity.tsx': 'drawn', 'screens/Decisions.tsx': 'drawn', 'screens/Council.tsx': 'drawn',
   'screens/Encyclopedia.tsx': 'drawn', 'DocView.tsx': 'drawn', 'screens/Memory.tsx': 'drawn', 'Rich.tsx': 'drawn',
-  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn', 'screens/Handoff.tsx': 'drawn', 'screens/Missions.tsx': 'drawn', 'screens/Org.tsx': 'drawn',
+  'screens/History.tsx': 'drawn', 'screens/Notes.tsx': 'drawn', 'screens/Decision.tsx': 'drawn', 'screens/Pin.tsx': 'drawn', 'screens/Handoff.tsx': 'drawn', 'screens/Missions.tsx': 'drawn', 'screens/Org.tsx': 'drawn', 'screens/Restart.tsx': 'drawn',
   'screens/Settings.tsx': 'drawn', 'screens/Start.tsx': 'drawn', 'screens/Workspaces.tsx': 'drawn', 'UpdateBanner.tsx': 'drawn',
   'BlockedMark.tsx': 'drawn',
   'screens/Team.tsx': 'reads', 'screens/Knowledge.tsx': 'reads', 'screens/Output.tsx': 'reads', 'RetrievalQuality.tsx': 'reads',
@@ -699,4 +701,20 @@ test('spec 138b K3 links to rejected hosts are marked, inert, and only the match
   assert.ok(unread.includes(UNREAD_WORDS) && !unread.includes('Rejected host') && !unread.includes('This link goes to a host you rejected'));
   assert.equal(markWords('evil.example'), 'rejected source: evil.example');
   forgetBlocked();
+});
+
+test('spec 138b AC-22 and AC-10 the restart banner (P6) draws every role and id inert, and no button takes its words from them', () => {
+  const banner = bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, paused: false, tasks: [{ task_id: 't_0001', role: 'builder', action: `review ${HOSTILE}` }] } })!;
+  assert.ok(banner, 'a banner of the daemon\'s shape is drawn');
+  // A task not of its form makes the whole banner undrawable, so Resume is never armed on a list not drawn whole.
+  assert.equal(bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [{ task_id: `t_1${HOSTILE}`, role: 'builder', action: 'x' }] } }), null);
+  assert.equal(bannerOf({ mission_id: 'm-tides', recovery: { recovery_blake3: H, tasks: [{ task_id: 't_0001', role: '<b>builder</b>', action: 'x' }] } }), null);
+  // The planned action is drawn (the hash covers it: red-team read of #1129, P0-1), inert, and never as a button or a link.
+  const body = draw(createElement(BannerBody, { b: banner }));
+  assertInert(body, 'the restart banner', false);
+  assert.ok(!body.includes('<button') && !body.includes('<a ') && body.includes('review'), 'the action drawn as text; no button or link from what the daemon listed');
+  // Mounted whole against a hostile daemon: nothing is drawn of the banner until a read lists one.
+  const hostile = { kind: 'app', session: async () => { throw new Error(HOSTILE); }, workRead: async () => { throw new Error(`no\n${HOSTILE}`); }, nonce: async () => 'x', guardRearm: async () => 'x' } as unknown as Bridge;
+  const c = { ...conn, detail: `x\n${HOSTILE}`, grants: ['read', 'control'], methods: ['recovery.resume', 'recovery.pause'], paired: `app-0a1b2c${HOSTILE}` };
+  assertInert(draw(createElement(RestartBanner, { bridge: hostile, conn: c, mission: 'm-tides' })), 'the banner slot', false);
 });

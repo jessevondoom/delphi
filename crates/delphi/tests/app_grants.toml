@@ -126,6 +126,10 @@ methods = [
     "app.session_new",
     "app.mission_open",
     "app.connect_run",
+    # spec 138b section 2.2 P6: after a daemon restart, resume the tasks it left (the driver seat, fenced at commit; bound by the daemon's
+    # hash of the banner drawn), or leave them paused (no seat). No timer method is the app's (the operator's decision of 2026-12-11).
+    "app.recovery_resume",
+    "app.recovery_pause",
 ]
 
 # The operator's private records (spec 138b section 3, OD-4; slice P1): the project history (spec 102 section 5.1) and the mission

@@ -21,6 +21,20 @@ pub fn mission_id(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| !s.is_empty() && s.len() <= 64 && !s.starts_with('-') && !s.starts_with("host-") && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
 }
 
+/// The ids of a resume, as sent: a list of at most 64 ids each of its form; `[]` when absent.
+fn ids(v: &Value, form: fn(&Value) -> Option<&str>) -> Option<Vec<Value>> {
+    match v {
+        Value::Null => Some(vec![]),
+        Value::Array(a) if a.len() <= 64 => a.iter().map(|x| form(x).map(|s| json!(s))).collect(),
+        _ => None,
+    }
+}
+
+/// A task id as the daemon makes one: `t_` and 1 to 12 digits (the daemon checks the same form).
+fn task_id(v: &Value) -> Option<&str> {
+    v.as_str().filter(|s| s.strip_prefix("t_").is_some_and(|d| (1..=12).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit())))
+}
+
 fn hash(v: &Value) -> Option<&str> {
     v.as_str().filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
@@ -44,19 +58,34 @@ pub fn read_params(what: &str, arg: &Value) -> Option<(Method, Value)> {
 }
 
 /// The acts, by the word the window names them with, and the daemon's method for each.
-pub const ACTS: [(&str, Method); 3] = [("resume", Method::HandoffResume), ("new_session", Method::SessionNew), ("open_mission", Method::MissionOpen)];
+pub const ACTS: [(&str, Method); 5] = [
+    ("resume", Method::HandoffResume),
+    ("new_session", Method::SessionNew),
+    ("open_mission", Method::MissionOpen),
+    // Spec 138b §2.2 P6: the restart banner's two answers.
+    ("recovery_resume", Method::RecoveryResume),
+    ("recovery_pause", Method::RecoveryPause),
+];
+
+/// The acts that start nothing and take no nonce (spec 138b §3: "Leave paused"; no seat either). A nonce sent with one is taken out
+/// and never reaches the daemon.
+pub const UNBOUND: [&str; 1] = ["recovery_pause"];
 
 /// The item an act's arguments name, as they came (not yet checked for shape): what its nonce is spent against before the parameters
 /// are built, so a malformed act uses its nonce up too. An unknown act is bound to no item the bridge ever issues a nonce for.
-pub fn bound(arg: &Value) -> Bound {
+/// `None` for an act of [`UNBOUND`]: it spends no nonce. Spec 138b P6: Resume after a restart is bound to `recovery:<mission id>` and the
+/// daemon's hash of the banner drawn.
+pub fn bound(arg: &Value) -> Option<Bound> {
     let s = |k: &str| arg[k].as_str().unwrap_or_default().to_string();
     let id = match arg["act"].as_str() {
+        Some(a) if UNBOUND.contains(&a) => return None,
         Some("resume") => format!("handoff:{}", s("handoff_id")),
         Some("new_session") => format!("session:{}", s("mission_id")),
         Some("open_mission") => format!("mission:{}", s("mission_id")),
+        Some("recovery_resume") => format!("recovery:{}", s("mission_id")),
         _ => String::new(),
     };
-    Bound::Item { id, hash: s("payload_blake3"), sel: None }
+    Some(Bound::Item { id, hash: s("payload_blake3"), sel: None })
 }
 
 /// The method and parameters of an act (spec 138b §2.2 P3), from the window's `{act, handoff_id | mission_id, payload_blake3}`:
@@ -68,6 +97,10 @@ pub fn act_params(arg: &Value) -> Option<(Method, Value)> {
     let o = arg.as_object()?;
     let act = arg["act"].as_str()?;
     let method = ACTS.iter().find(|(a, _)| *a == act).map(|(_, m)| *m)?;
+    if let Some(p) = p6_params(method, arg) {
+        let (takes, params) = p?;
+        return if o.keys().any(|k| !takes.contains(&k.as_str())) { None } else { Some((method, params)) };
+    }
     let h = hash(&arg["payload_blake3"])?;
     let (takes, params): (&[&str], Value) = match method {
         Method::HandoffResume => (&["act", "handoff_id", "payload_blake3"], json!({"handoff_id": handoff_id(&arg["handoff_id"])?, "payload_blake3": h})),
@@ -83,6 +116,44 @@ pub fn act_params(arg: &Value) -> Option<(Method, Value)> {
     Some((method, params))
 }
 
+/// The `work_act` command's body, after the window check: take the nonce out and spend it on the item the arguments name (spec 138b P6:
+/// "Leave paused" spends none, [`UNBOUND`]), then build the parameters and `send` them. A missing, early, reused or wrong-item nonce, or a
+/// malformed act, never reaches `send`.
+pub fn act(nonces: &crate::nonce::Nonces, mut arg: Value, now: std::time::Instant, send: impl FnOnce(Method, Value) -> Result<Value, String>) -> Result<Value, String> {
+    let presented = crate::nonce::strip(&mut arg);
+    if let Some(bound) = bound(&arg) {
+        nonces.take(presented.as_deref(), &bound, now).map_err(|r| r.words().to_string())?;
+    }
+    let Some((method, params)) = act_params(&arg) else {
+        return Err("that is not an act this app sends, or one of its fields is not of the shape it takes".into());
+    };
+    send(method, params)
+}
+
+/// Spec 138b §2.2 P6's acts: `Some(None)` when the act is P6's and a field is missing or not of its shape; `None` for any other act.
+/// - `recovery_resume {mission_id, payload_blake3, task_ids}`: the banner's hash and the task ids it drew, at least one (the mission id
+///   only names the nonce's item and is not sent: the daemon holds the app's mission);
+/// - `recovery_pause {mission_id}`: the mission the banner was drawn for; the daemon refuses it when the app's mission changed since.
+///
+/// Resume names every task the banner drew (the daemon refuses a subset), so the nonce's hash, which covers every row drawn, binds the
+/// exact selection.
+#[allow(clippy::type_complexity)]
+fn p6_params(method: Method, arg: &Value) -> Option<Option<(&'static [&'static str], Value)>> {
+    let p: Option<(&'static [&'static str], Value)> = match method {
+        Method::RecoveryResume => (|| {
+            mission_id(&arg["mission_id"])?;
+            let tasks = ids(&arg["task_ids"], task_id)?;
+            if tasks.is_empty() {
+                return None;
+            }
+            Some((&["act", "mission_id", "payload_blake3", "task_ids"][..], json!({"payload_blake3": hash(&arg["payload_blake3"])?, "task_ids": tasks})))
+        })(),
+        Method::RecoveryPause => mission_id(&arg["mission_id"]).map(|m| (&["act", "mission_id"][..], json!({"mission_id": m}))),
+        _ => return None,
+    };
+    Some(p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -95,13 +166,13 @@ mod tests {
     fn spec_138b_ac_8_an_act_is_an_id_and_a_hash() {
         let resume = json!({"act": "resume", "handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H});
         assert_eq!(act_params(&resume), Some((Method::HandoffResume, json!({"handoff_id": "ho_host_abcdef0123456789", "payload_blake3": H}))));
-        assert!(bound(&resume) == Bound::Item { id: "handoff:ho_host_abcdef0123456789".into(), hash: H.into(), sel: None });
+        assert!(bound(&resume) == Some(Bound::Item { id: "handoff:ho_host_abcdef0123456789".into(), hash: H.into(), sel: None }));
         let new = json!({"act": "new_session", "mission_id": "m-tides", "payload_blake3": H});
         assert_eq!(act_params(&new), Some((Method::SessionNew, json!({"payload_blake3": H}))));
-        assert!(bound(&new) == Bound::Item { id: "session:m-tides".into(), hash: H.into(), sel: None });
+        assert!(bound(&new) == Some(Bound::Item { id: "session:m-tides".into(), hash: H.into(), sel: None }));
         let open = json!({"act": "open_mission", "mission_id": "m-earlier", "payload_blake3": H});
         assert_eq!(act_params(&open), Some((Method::MissionOpen, json!({"mission_id": "m-earlier", "payload_blake3": H}))));
-        assert!(bound(&open) == Bound::Item { id: "mission:m-earlier".into(), hash: H.into(), sel: None });
+        assert!(bound(&open) == Some(Bound::Item { id: "mission:m-earlier".into(), hash: H.into(), sel: None }));
         for bad in [
             json!({"act": "resume", "payload_blake3": H}),
             json!({"act": "resume", "handoff_id": "latest", "payload_blake3": H}),
@@ -118,7 +189,7 @@ mod tests {
         ] {
             assert_eq!(act_params(&bad), None, "{bad}");
         }
-        assert!(bound(&json!({"act": "x"})) == Bound::Item { id: String::new(), hash: String::new(), sel: None });
+        assert!(bound(&json!({"act": "x"})) == Some(Bound::Item { id: String::new(), hash: String::new(), sel: None }));
         // The reads: fixed words, a handoff by its id only, the context's text only on `full: true`.
         assert_eq!(read_params("handoff", &json!({"id": "ho_host_abcdef0123456789"})), Some((Method::HandoffGet, json!({"handoff_id": "ho_host_abcdef0123456789"}))));
         assert_eq!(read_params("context", &json!({"full": true})), Some((Method::SessionContext, json!({"full": true}))));
@@ -129,5 +200,38 @@ mod tests {
         for (w, a) in [("handoff", json!({"id": "latest"})), ("handoff", json!({})), ("context", json!({"full": "yes"})), ("history", json!({})), ("notes", json!({})), ("org.action", json!({})), ("bundle", json!({}))] {
             assert_eq!(read_params(w, &a), None, "{w} {a}");
         }
+    }
+
+    /// Spec 138b AC-10, AC-17 and AC-2 (the bridge's half of P6): Resume is the banner's hash and the task ids it drew, bound to the
+    /// banner's nonce; "Leave paused" spends no nonce. No timer act, mission, path or label is ever passed on.
+    #[test]
+    fn spec_138b_p6_acts_are_ids_and_a_hash() {
+        let resume = json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"]});
+        assert_eq!(act_params(&resume), Some((Method::RecoveryResume, json!({"payload_blake3": H, "task_ids": ["t_0001"]}))));
+        assert!(bound(&resume) == Some(Bound::Item { id: "recovery:m-tides".into(), hash: H.into(), sel: None }));
+        let pause = json!({"act": "recovery_pause", "mission_id": "m-tides"});
+        assert_eq!(act_params(&pause), Some((Method::RecoveryPause, json!({"mission_id": "m-tides"}))));
+        assert!(bound(&pause).is_none());
+        for bad in [
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": []}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": "00", "task_ids": ["t_0001"]}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["$(rm -rf ~)"]}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"], "timer_ids": ["tm_0001"]}),
+            json!({"act": "recovery_resume", "payload_blake3": H, "task_ids": ["t_0001"]}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001"], "cwd": "/tmp"}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_abc"]}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_1234567890123"]}),
+            json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": vec!["t_1"; 65]}),
+            json!({"act": "recovery_pause"}),
+            json!({"act": "recovery_pause", "mission_id": "../m"}),
+            json!({"act": "recovery_pause", "mission_id": "m-tides", "task_ids": ["t_0001"]}),
+            json!({"act": "timer_set", "target": "orchestrator", "note": "x", "in_secs": 60}),
+            json!({"act": "timer_cancel", "id": "tm_0001"}),
+        ] {
+            assert_eq!(act_params(&bad), None, "{bad}");
+        }
+        assert_eq!(read_params("timers", &json!({})), None, "no timer read");
+        assert_eq!(read_params("timer", &json!({"id": "tm_0001"})), None, "no timer read");
     }
 }

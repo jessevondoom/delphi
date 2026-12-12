@@ -24,6 +24,24 @@ pub const DEFAULT_QUEUE_CAP: usize = 1024;
 /// from the payload, and a relay holds no Xenia method (it cannot approve or sign anything).
 pub const RELAY_EVENTS: [&str; 7] = ["approval.requested", "approval.resolved", "approval.parked", "task.completed", "task.failed", "decisions.review_requested", "xenia.alert"];
 
+/// What an app is sent of an event (`specs/138b` §2.2 P6; red-team read of #1129, P1 d): a timer's prompt is the console's alone, so a
+/// `timer.*` event goes without its `note`, and the task a timer woke goes without its prompt (which quotes the note). `None`: the event
+/// is sent as it is. Pure; the engine folds the app's `observe.*` reads through the same view.
+pub fn app_event_view(event: &Value) -> Option<Value> {
+    let kind = event["type"].as_str().unwrap_or("");
+    let p = &event["payload"];
+    let strip = match kind {
+        "timer.set" | "timer.fired" | "timer.cancelled" => p.get("note").is_some().then_some("note"),
+        "task.created" => (p["source"] == "timer" && p.get("prompt").is_some()).then_some("prompt"),
+        _ => None,
+    }?;
+    let mut v = event.clone();
+    if let Some(o) = v["payload"].as_object_mut() {
+        o.remove(strip);
+    }
+    Some(v)
+}
+
 pub struct ClientQueue {
     inner: Mutex<QueueInner>,
     notify: Notify,
@@ -209,6 +227,8 @@ impl Hub {
             if c.scope == Scope::Relay {
                 let v = for_relay.get_or_insert_with(|| h.relay_filter.as_ref().and_then(|f| f(event)).unwrap_or_else(|| event.clone()));
                 c.queue.push(Notification::new("event", v.clone()));
+            } else if c.scope == Scope::App {
+                c.queue.push(Notification::new("event", app_event_view(event).unwrap_or_else(|| event.clone())));
             } else {
                 c.queue.push(Notification::new("event", event.clone()));
             }
@@ -266,6 +286,28 @@ pub enum DeltaKind {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn spec_138b_an_app_is_sent_no_timer_prompt_on_the_event_stream() {
+        let mark = "MARK-p6-hub";
+        for kind in ["timer.set", "timer.fired", "timer.cancelled"] {
+            let e = json!({"type": kind, "payload": {"id": "tm_0001", "note": mark}});
+            let v = app_event_view(&e).expect("stripped");
+            assert!(!v.to_string().contains(mark) && v["payload"]["id"] == "tm_0001", "{kind}");
+        }
+        let woken = json!({"type": "task.created", "payload": {"prompt": format!("[timer tm_0001 fired] {mark}"), "source": "timer", "target": "builder"}});
+        assert!(!app_event_view(&woken).unwrap().to_string().contains(mark));
+        assert!(app_event_view(&json!({"type": "task.created", "payload": {"prompt": "x", "source": "operator"}})).is_none(), "an operator's task is as before");
+        // Over the hub: the app's queue gets the view, the console's the event whole.
+        let hub = Hub::new();
+        let (app, con) = (ClientQueue::new(8), ClientQueue::new(8));
+        let (a, c) = (hub.attach(Scope::App, app.clone()), hub.attach(Scope::Console, con.clone()));
+        hub.subscribe(a);
+        hub.subscribe(c);
+        hub.publish_event(&woken);
+        assert!(!app.pop().await.unwrap().params.to_string().contains(mark), "the app is sent the view");
+        assert_eq!(con.pop().await.unwrap().params, woken, "a console is sent the event as written");
+    }
+
     use super::*;
 
     #[tokio::test]

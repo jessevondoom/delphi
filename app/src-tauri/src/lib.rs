@@ -163,6 +163,8 @@ fn read_list(bridge: &Bridge, which: nonce::ListOf, item: &Value) -> Result<Valu
         // Spec 138b P3: the handoff by its id (a private read), and the missions list for the session and a mission's row.
         nonce::ListOf::Handoff => bridge.work_read("handoff", &json!({"id": item["id"].as_str().unwrap_or("").strip_prefix("handoff:").unwrap_or("")})),
         nonce::ListOf::Missions => bridge.work_read("missions", &json!({})),
+        // Spec 138b P6: the restart banner, as `session.snapshot` lists it for the app's mission.
+        nonce::ListOf::Recovery => bridge.call(Method::SessionSnapshot, json!({})),
     }
 }
 
@@ -182,13 +184,7 @@ fn work_act(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces
     if !answer::from_main_window(window.label()) {
         return Err("work is started from the main window only".into());
     }
-    let mut arg = arg.unwrap_or(Value::Null);
-    let presented = nonce::strip(&mut arg);
-    nonces.take(presented.as_deref(), &work::bound(&arg), std::time::Instant::now()).map_err(|r| r.words().to_string())?;
-    let Some((method, params)) = work::act_params(&arg) else {
-        return Err("that is not an act this app sends, or one of its fields is not of the shape it takes".into());
-    };
-    bridge.request(method, params)
+    work::act(&nonces, arg.unwrap_or(Value::Null), std::time::Instant::now(), |method, params| bridge.request(method, params))
 }
 
 /// `app.decision_get` (spec 138b §2.2 P2 items 1-2, `private`): one raised decision or digest pick of the mission the window shows, its

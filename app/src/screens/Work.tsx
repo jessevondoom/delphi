@@ -13,6 +13,7 @@ import { appended, droppedWords, type Live, type LiveEntry } from '../live.ts';
 import { daemonLacks } from '../card.ts';
 import { isFetchRow, isSourceRow, opensHere, owedRows, owedWhere, type OwedRow } from '../owed.ts';
 import { ExportButtons, ReplyPin } from './Pin.tsx';
+import { RestartBanner } from './Restart.tsx';
 import type { Asked, Request } from '../requests.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn, Envelope, OState } from '../types.ts';
@@ -237,8 +238,8 @@ export function Work({ bridge, state, cards, sources, fetches, openFetch, conn, 
   const Wrap = embedded ? 'section' : 'main';
   return (
     <Wrap className={embedded ? 'work-view stack' : 'main'} aria-label={embedded ? 'Work view' : undefined}>
-      {/* Reserved for the "daemon restarted" banner (spec 138b P6): empty until that slice fills it. */}
-      <div className="restart-slot" data-slot="restart-banner" />
+      {/* The "daemon restarted" banner (spec 138b P6). Inside Chat the stream above draws it, so it is drawn here only on its own. */}
+      {embedded ? <div className="restart-slot" data-slot="restart-banner" /> : <RestartBanner bridge={bridge} conn={conn} events={events} mission={state.mission_id ?? ''} />}
       <PageHead title="Work" sub={`${state.mission_id ? `mission ${state.mission_id}` : 'no mission open'} · ${running} running · ${rows.length} ${rows.length === 1 ? 'task' : 'tasks'}`}
         right={may && ask && !confirming ? <button type="button" className="btn" onClick={() => setConfirming(true)}>Stop all</button> : undefined} />
       {may && ask && confirming && (

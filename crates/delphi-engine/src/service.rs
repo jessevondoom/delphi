@@ -34,6 +34,8 @@ pub mod app_decisions;
 pub mod app_export;
 #[path = "app_work.rs"]
 pub mod app_work;
+#[path = "app_restart.rs"]
+pub mod app_restart;
 #[path = "app_update.rs"]
 pub mod app_update;
 
@@ -3323,31 +3325,133 @@ impl EngineService {
         Ok(())
     }
 
-    /// Tasks of a recovery plan not yet resumed, as JSON for the console.
+    /// Tasks of a recovery plan not yet resumed, as JSON for the console; and (`specs/138b` §2.2 P6) for the app's restart banner,
+    /// whether the operator left the work paused and the daemon's hash of the tasks listed.
+    ///
+    /// The rows listed and the hash are built from one snapshot of the plan, under one acquisition of the recovery lock (red-team read of
+    /// #1129, P0-1): the hash covers exactly the rows sent.
     fn recovery_json(&self, mission: &str) -> Value {
-        let g = self.recovery.lock().unwrap();
-        match g.get(mission) {
-            Some(st) => {
-                let pending: Vec<Value> = st.plan.items.iter().filter(|i| !st.resumed.contains(&i.task_id)).map(|i| json!({"task_id": i.task_id, "role": i.role, "action": i.action})).collect();
-                json!({"tasks": pending, "charged_usd": st.plan.charged_usd, "expired_approvals": st.plan.expired_approvals})
+        let (mut out, rows) = {
+            let g = self.recovery.lock().unwrap();
+            match g.get(mission) {
+                Some(st) => {
+                    let rows = app_restart::waiting(st);
+                    let pending: Vec<Value> = rows.iter().map(|r| json!({"task_id": r.id, "role": r.role, "action": r.action})).collect();
+                    (json!({"tasks": pending, "charged_usd": st.plan.charged_usd, "expired_approvals": st.plan.expired_approvals}), rows)
+                }
+                None => (json!({"tasks": [], "charged_usd": 0.0, "expired_approvals": []}), vec![]),
             }
-            None => json!({"tasks": [], "charged_usd": 0.0, "expired_approvals": []}),
+        };
+        let extra = self.banner_extra(mission, &rows);
+        if let (Some(o), Some(e)) = (out.as_object_mut(), extra.as_object()) {
+            o.extend(e.clone());
         }
+        out
     }
 
     /// `recovery.resume`: continue the chosen tasks (default: all) in the background.
-    async fn recovery_resume(&self, p: Value, ctx: CallContext) -> RpcOutcome {
+    async fn recovery_resume(self: &Arc<Self>, p: Value, ctx: CallContext) -> RpcOutcome {
         need_console(&ctx)?;
         let m = self.mission(p["mission_id"].as_str()).await?;
         let wanted: Option<Vec<String>> = p["tasks"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect());
+        let ids = self.resume_recovered(&m, app_restart::Pick::Console(wanted), None).await.map_err(|e| err(code::INVALID_PARAMS, e))?;
+        Ok(json!({"resumed": ids}))
+    }
+
+    /// Continue tasks of `m`'s recovery plan in the background: the console's `recovery.resume` (the chosen ones, default all) and the
+    /// app's `app.recovery_resume` (`specs/138b` §2.2 P6 item 1: exactly the banner drawn, checked against its hash). The check, the
+    /// selection and marking them resumed happen in one critical section under the recovery lock (red-team read of #1129, P0-1), so a
+    /// stale banner refuses with nothing resumed and a task is never resumed twice. `by` (the app's `app:<key>`) is recorded on a
+    /// `recovery.resumed` event before the tasks start. Returns the ids resumed.
+    ///
+    /// Three steps (red-team re-reads of #1129): (1) under the recovery lock, check and RESERVE the ids (mark them resumed), and release
+    /// the lock; (2) with no lock held, record `recovery.resumed {task_ids, by}`; (3) start the tasks. Steps 2 and 3 run in one task
+    /// spawned apart from the caller, so a caller dropped at the await cannot cut them in two: a record that commits is always followed by
+    /// the start (the event log's own commit already finishes when its caller is dropped, `MissionState::append_batch`), and a record
+    /// that fails releases the reservation and starts nothing (`NOT_RECORDED`). The app's acts also run spawned apart from the RPC, with
+    /// the seat's fence held until they return (`delphi_core::server`'s `app_act`). The console's resume records nothing and never awaits.
+    pub(crate) async fn resume_recovered(self: &Arc<Self>, m: &Arc<MissionState>, pick: app_restart::Pick, by: Option<&str>) -> Result<Vec<String>, &'static str> {
         let (rec, ids) = {
             let mut g = self.recovery.lock().unwrap();
-            let Some(st) = g.get_mut(&m.id) else { return Ok(json!({"resumed": []})) };
-            let ids: Vec<String> = st.plan.items.iter().map(|i| i.task_id.clone()).filter(|t| !st.resumed.contains(t) && wanted.as_ref().map(|w| w.contains(t)).unwrap_or(true)).collect();
+            let st = g.get_mut(&m.id);
+            let ids = app_restart::pick(&m.id, st.as_deref(), &pick)?;
+            let Some(st) = st else { return Ok(vec![]) };
             st.resumed.extend(ids.iter().cloned());
             (st.plan.rec.clone(), ids)
         };
-        for tid in &ids {
+        let Some(by) = by.filter(|_| !ids.is_empty()).map(String::from) else {
+            self.launch_resumed(m, &rec, &ids);
+            return Ok(ids);
+        };
+        let (svc, m) = (self.clone(), m.clone());
+        let mission = m.id.clone();
+        // How far the spawned step got: 0 reserved, 1 recorded, 2 started. Read only if the step itself fails (a panic).
+        let stage = Arc::new(std::sync::atomic::AtomicU8::new(0));
+        let reached = stage.clone();
+        let step = tokio::spawn(async move {
+            match svc.record_resumed(&m, &ids, &by).await {
+                app_restart::Recorded::Yes => {}
+                // Known not appended: the reservation is released and the resume may be asked again.
+                app_restart::Recorded::No => {
+                    svc.unreserve(&m.id, &ids);
+                    return Err(app_restart::NOT_RECORDED);
+                }
+                // The commit itself was lost: whether it was written is not known, so nothing is released or started.
+                app_restart::Recorded::InDoubt => {
+                    delphi_core::elog::warn("engine", "recovery_resume_in_doubt", "the record of an app resume was lost mid-commit", json!({"mission": m.id, "task_ids": ids}));
+                    return Err(app_restart::IN_DOUBT);
+                }
+            }
+            reached.store(1, std::sync::atomic::Ordering::SeqCst);
+            #[cfg(test)]
+            if by == app_restart::PANIC_AFTER_RECORD_BY {
+                panic!("a test's failure between the record and the start");
+            }
+            svc.launch_resumed(&m, &rec, &ids);
+            reached.store(2, std::sync::atomic::Ordering::SeqCst);
+            Ok(ids)
+        });
+        match step.await {
+            Ok(out) => out,
+            // The step panicked: what it had reached is logged; the ids stay reserved (a committed or partly started batch is never
+            // offered again for a blind retry), and the answer is never `NOT_RECORDED`.
+            Err(e) => {
+                let at = ["reserved", "recorded", "started"][usize::from(stage.load(std::sync::atomic::Ordering::SeqCst).min(2))];
+                delphi_core::elog::warn("engine", "recovery_resume_failed", &e.to_string(), json!({"mission": mission, "stage": at}));
+                Err(app_restart::IN_DOUBT)
+            }
+        }
+    }
+
+    /// `recovery.resumed {task_ids, by}` (the app's resume). In tests, `by` of [`app_restart::FAIL_RECORD_BY`] fails it, so the failure
+    /// path can be shown without breaking the event log.
+    /// An error from the append other than a lost commit task means the event was not appended (`Recorded::No`); a lost commit task
+    /// (`EngineError::Join`) leaves it unknown (`Recorded::InDoubt`).
+    async fn record_resumed(&self, m: &Arc<MissionState>, ids: &[String], by: &str) -> app_restart::Recorded {
+        #[cfg(test)]
+        if by == app_restart::FAIL_RECORD_BY {
+            tokio::task::yield_now().await;
+            return app_restart::Recorded::No;
+        }
+        match m.append(EventEnvelope::new(&m.id, "recovery.resumed", json!({"task_ids": ids, "by": by}))).await {
+            Ok(_) => app_restart::Recorded::Yes,
+            Err(crate::mission::EngineError::Join(_)) => app_restart::Recorded::InDoubt,
+            Err(_) => app_restart::Recorded::No,
+        }
+    }
+
+    /// Release ids reserved by [`Self::resume_recovered`] whose resume was not recorded.
+    fn unreserve(&self, mission: &str, ids: &[String]) {
+        if let Some(st) = self.recovery.lock().unwrap().get_mut(mission) {
+            for id in ids {
+                st.resumed.remove(id);
+            }
+        }
+    }
+
+    /// Start the resumed tasks in the background. No await: once begun, every one is started.
+    fn launch_resumed(&self, m: &Arc<MissionState>, rec: &Arc<crate::recovery::Recovered>, ids: &[String]) {
+        for tid in ids {
             let (engine, running, m2, rec2, tid2) = (self.engine.clone(), self.running.clone(), m.clone(), rec.clone(), tid.clone());
             let target = rec.tasks.get(tid).map(|t| t.target.clone()).unwrap_or_default();
             let prompt = rec.tasks.get(tid).map(|t| t.prompt.chars().take(120).collect::<String>()).unwrap_or_default();
@@ -3363,7 +3467,6 @@ impl EngineService {
             });
             self.aborts.lock().unwrap().insert(tid.clone(), h.abort_handle());
         }
-        Ok(json!({"resumed": ids}))
     }
 
     fn budget_json(m: &MissionState) -> Value {
@@ -5272,12 +5375,12 @@ impl EngineService {
 
     /// `observe.snapshot`: the recent history the Narrator needs, as the events it would have seen live.
     /// Read-only; only the kinds the Narrator folds, newest 4,000.
-    async fn observe_snapshot(&self, p: Value) -> RpcOutcome {
+    async fn observe_snapshot(&self, p: Value, scope: Scope) -> RpcOutcome {
         let m = self.mission(p["mission_id"].as_str()).await?;
         let mut events = m.replay().map_err(engine_err)?;
         events.retain(|e| crate::observe::KINDS.contains(&e.kind.as_str()));
         let skip = events.len().saturating_sub(4000);
-        let events: Vec<Value> = events.into_iter().skip(skip).map(|e| serde_json::to_value(e).expect("events serialize")).collect();
+        let events: Vec<Value> = events.into_iter().skip(skip).map(|e| app_restart::event_for(serde_json::to_value(e).expect("events serialize"), scope)).collect();
         Ok(json!({
             "mission_id": m.id,
             "events": events,
@@ -5292,7 +5395,7 @@ impl EngineService {
 
     /// `observe.state`: the Observer's folded picture of the mission (agents, DAG, councils, builds, spend), computed
     /// here so every client shows the same thing. Live text is not in it: frames are never persisted.
-    async fn observe_state(&self, p: Value) -> RpcOutcome {
+    async fn observe_state(&self, p: Value, scope: Scope) -> RpcOutcome {
         let m = self.mission(p["mission_id"].as_str()).await?;
         let mut events = m.replay().map_err(engine_err)?;
         let tools = crate::observe::tool_stats(&events);
@@ -5305,7 +5408,7 @@ impl EngineService {
         // A one-off agent's label may not pass for a defined role, whatever the active theme calls it (`specs/087` §4.3 item 4).
         st.set_core_names(crate::research_host::core_display_names(&self.engine.ws.dir, &self.engine.ws.home));
         for e in events.into_iter().skip(skip) {
-            st.apply(&serde_json::to_value(e).expect("events serialize"));
+            st.apply(&app_restart::event_for(serde_json::to_value(e).expect("events serialize"), scope));
         }
         st.live.clear();
         let mut v = serde_json::to_value(&st).expect("state serializes");
@@ -6669,10 +6772,13 @@ impl EngineService {
         });
     }
 
-    async fn snapshot(&self, p: Value) -> RpcOutcome {
+    /// `session.snapshot`. The pending timers are whole for the console; the app is sent none (no app timers, the operator's decision of
+    /// 2026-12-11; red-team read of #1129, P1 d), and any other caller (the narrator, under `read`) gets them without their prompts
+    /// (`note`). A running task's prompt is the console's alone here too: the app is sent its id, role and time.
+    async fn snapshot(&self, p: Value, scope: Scope) -> RpcOutcome {
         let m = self.mission(p["mission_id"].as_str()).await?;
-        let running: Vec<Value> = self.running.lock().unwrap().iter().map(|(id, r)| json!({"task_id": id, "target": r.target, "prompt": r.prompt, "seconds": r.started.elapsed().as_secs()})).collect();
-        Ok(json!({
+        let running: Vec<Value> = self.running.lock().unwrap().iter().map(|(id, r)| app_restart::running_for(json!({"task_id": id, "target": r.target, "prompt": r.prompt, "seconds": r.started.elapsed().as_secs()}), scope)).collect();
+        let mut out = json!({
             "mission_id": m.id,
             "session": m.replay().map(|e| crate::session::current(&e).0).unwrap_or_default(),
             "budget": Self::budget_json(&m),
@@ -6682,7 +6788,7 @@ impl EngineService {
             "pending_proposals": crate::ratify::list(&self.engine.ws.home, &self.engine.ws.dir).len(),
             "notices": self.notices_json(),
             "running_tasks": running,
-            "timers": self.timers_json()["timers"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["state"] == "pending").collect::<Vec<_>>(),
+            "timers": self.timers_json()["timers"].as_array().cloned().unwrap_or_default().into_iter().filter(|t| t["state"] == "pending").map(|t| app_restart::timer_for(t, scope)).collect::<Vec<_>>(),
             "enabled_agents": self.engine.settings.enabled_agents,
             "interactive_agents": self.engine.active_interactive(),
             "forbidden_agents": self.engine.settings.forbidden_agents,
@@ -6690,7 +6796,13 @@ impl EngineService {
             // The workspace's `/reduce-motion` (`[display] reduce_motion`): a window started from the Dock never sees the shell's
             // `DELPHI_REDUCE_MOTION`, so it reads the setting here (`specs/138a` AC-9). One boolean of the operator's own setting.
             "reduce_motion": crate::settings_store::load(&self.engine.ws.dir).reduce_motion,
-        }))
+        });
+        if scope == Scope::App {
+            if let Some(o) = out.as_object_mut() {
+                o.remove("timers");
+            }
+        }
+        Ok(out)
     }
 }
 
@@ -7086,8 +7198,8 @@ impl Extension for ServiceExt {
                 "kb.get" => svc.kb_get(params).await,
                 "kb.open" => svc.kb_open(params, ctx).await,
                 "kb.allows" => svc.kb_allows(params, ctx).await,
-                "observe.snapshot" => svc.observe_snapshot(params).await,
-                "observe.state" => svc.observe_state(params).await,
+                "observe.snapshot" => svc.observe_snapshot(params, ctx.scope).await,
+                "observe.state" => svc.observe_state(params, ctx.scope).await,
                 "kb.index" => svc.kb_index(ctx).await,
                 "xenia.quarantine" => svc.xenia_quarantine(params, ctx).await,
                 "xenia.status" => svc.xenia_status(params, ctx).await,
@@ -7114,7 +7226,7 @@ impl Extension for ServiceExt {
                     svc.engine.broker.set_mode(mode);
                     Ok(json!({"mode": mode.as_str()}))
                 })(),
-                "session.snapshot" => svc.snapshot(params).await,
+                "session.snapshot" => svc.snapshot(params, ctx.scope).await,
                 "org.view" => svc.org_view(&ctx),
                 "org.action" => svc.org_action(params, ctx).await,
                 "org.trust" => svc.org_trust(params, ctx).await,
@@ -10953,7 +11065,7 @@ mod tests {
         assert_eq!(events_of(&f, "setting.changed").last().unwrap().payload["key"], "pace");
         assert!(svc.settings_set(json!({"key": "pace", "value": "reckless"}), console()).await.is_err());
         assert!(svc.settings_set(json!({"key": "pace", "value": "frugal"}), CallContext { scope: Scope::Narrator, client_id: 1 }).await.is_err(), "only a console sets the pace");
-        let st = svc.observe_state(json!({})).await.unwrap();
+        let st = svc.observe_state(json!({}), Scope::Console).await.unwrap();
         assert_eq!(st["pace_mode"], "sprint");
         for p in st["providers"].as_array().unwrap() {
             assert!(p["models"].as_u64().unwrap() >= p["cooling"].as_u64().unwrap() + p["out"].as_u64().unwrap(), "{}", p);
@@ -10962,7 +11074,7 @@ mod tests {
         let ep = f.engine.cfg.get().pool_entries().into_iter().next().expect("the test workspace has a model");
         let reset = (f.engine.clock_unix)() + 3600;
         f.engine.pool.record_exhausted(&ep.endpoint_id, &ep.model_id, &delphi_adapter::exhaust::Exhaustion { reason: "quota reached".into(), reset_at: Some(reset), raw: String::new() });
-        let st = svc.observe_state(json!({})).await.unwrap();
+        let st = svc.observe_state(json!({}), Scope::Console).await.unwrap();
         let row = st["providers"].as_array().unwrap().iter().find(|p| p["endpoint"] == ep.endpoint_id.as_str()).unwrap();
         assert_eq!((row["out"].as_u64(), row["back_ms"].as_i64()), (Some(1), Some(reset * 1000)), "{}", row);
     }

@@ -176,7 +176,7 @@ test('spec 138b AC-7 a decision is answered from the decision card alone, and a 
 test('spec 138b AC-8 a handoff is resumed from the Handoff view alone, and a session begun and a mission reopened from the Missions view alone', () => {
   const all = files(SRC);
   const acts = all.filter((f) => /\.\s*workAct\s*\(|invoke\s*(?:<[^>]*>)?\s*\(\s*['"`]work_act['"`]/.test(f.text)).map((f) => f.name);
-  assert.deepEqual(acts.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Handoff.tsx', 'screens/Missions.tsx']);
+  assert.deepEqual(acts.filter((n) => !PLUMBING.includes(n)).sort(), ['screens/Handoff.tsx', 'screens/Missions.tsx', 'screens/Restart.tsx']);
   assert.ok(acts.includes('bridge-app.ts'));
   const h = all.find((f) => f.name === 'screens/Handoff.tsx')!.text;
   assert.equal([...h.matchAll(/\bbridge\.workAct\(/g)].length, 1);
@@ -206,4 +206,17 @@ test('spec 138b P4a an export and a pin are sent from their own buttons alone, e
   assert.match(p, /const pin = \(\) => \{[\s\S]{0,80}const nonce = bound\.spend\(\);\s*if \(!nonce\) return;[\s\S]{0,120}bridge\.pin\(\{ from: 'document', pointer: path, content_blake3: hash, mission, nonce \}\)/);
   // No button of these views takes its words from a reply, a path or a key name.
   for (const m of p.matchAll(/<button[^>]*>([^<]*)<\/button>/g)) assert.ok(!/\{(?!open)/.test(m[1]!) , m[0]);
+});
+
+test('spec 138b P6 the restart banner acts from its own handlers alone, Resume with its nonce', () => {
+  const all = files(SRC);
+  const r = all.find((f) => f.name === 'screens/Restart.tsx')!.text;
+  // Two acts, two calls: Resume and Leave paused. Nothing on mount: every effect only reads.
+  assert.equal([...r.matchAll(/\bbridge\.workAct\(/g)].length, 2);
+  assert.match(r, /const resume = \(\) => \{[\s\S]{0,500}const nonce = armed\.take\(\);\s*if \(!nonce\) return;\s*const arg = resumeArg\(banner, nonce, allShown\);\s*if \(!arg\) return;\s*run\(bridge\.workAct\(arg\)/);
+  assert.match(r, /const pause = \(\) => \{[\s\S]{0,200}const arg = pauseArg\(banner\);\s*if \(!arg\) return;\s*run\(bridge\.workAct\(arg\)/);
+  // What the acts do when clicked is tested mounted in test/restart.test.tsx (red-team read of #1129, P1 g).
+  for (const effect of r.split('useEffect(').slice(1).map((e) => e.split('}, [')[0]!)) assert.doesNotMatch(effect, /workAct|nonce\(|guardRearm/, 'an effect never acts');
+  // No timer is read or set from the app (the operator's decision of 2026-12-11).
+  assert.ok(!all.some((f) => !PLUMBING.includes(f.name) && /workRead\(\s*['"`]timers?['"`]/.test(f.text)));
 });

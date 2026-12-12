@@ -90,6 +90,8 @@ pub struct Tally {
     made: u64,
     /// The mission the app reopened (`app.mission_open`, `specs/138b` §2.2 P3 item 4); `None` for the daemon's open one.
     pub(crate) mission: Option<String>,
+    /// The missions whose restart banner the operator answered "Leave paused" (`app.recovery_pause`); in memory, as the plan is.
+    pub(crate) recovery_paused: std::collections::HashSet<String>,
     /// Tests: where a request waits, once, for the test to let it go on (`"admitted"`: counted and entered, before the second look at
     /// the key's record; `"checked"`: after it, before any work starts).
     #[cfg(test)]
@@ -410,6 +412,9 @@ impl EngineService {
             "app.session_new" => &["payload_blake3"],
             "app.mission_open" => &["mission_id", "payload_blake3"],
             "app.connect_run" => &["host", "action", "plan_blake3", "phrase"],
+            // `specs/138b` §2.2 P6: the banner's hash and the task ids it drew; the mission the banner was drawn for.
+            "app.recovery_resume" => &["payload_blake3", "task_ids"],
+            "app.recovery_pause" => &["mission_id"],
             _ => &[],
         };
         if let Some(k) = obj.keys().find(|k| !allowed.contains(&k.as_str())) {
@@ -497,6 +502,10 @@ impl EngineService {
                     _ => (json!({"mission_id": short("mission_id", 64)}), self.mission_open_for_app(params).await),
                 }
             }
+            // `specs/138b` §2.2 P6: the server has checked the seat for a resume and holds its fence until it returns. The record names
+            // the tasks by the ids that are of the daemon's form, refused or not, never the raw input.
+            "app.recovery_resume" => self.recovery_resume_for_app(params, by).await,
+            "app.recovery_pause" => self.recovery_pause_for_app(params),
             "app.connect_run" => {
                 if obj.values().any(|v| !v.is_string()) {
                     return bad("every parameter is a string");

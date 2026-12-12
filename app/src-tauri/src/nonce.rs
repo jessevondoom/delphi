@@ -343,6 +343,9 @@ pub enum ListOf {
     /// The app's session (`session:<mission id>`) or a mission's row (`mission:<mission id>`), spec 138b P3, read again with
     /// `app.missions_list`, which carries the daemon's `session_blake3` and each row's `mission_blake3`.
     Missions,
+    /// The restart banner (`recovery:<mission id>`, spec 138b P6), read again with `session.snapshot`, whose `recovery` carries the
+    /// daemon's `recovery_blake3` of the tasks it lists; the snapshot must be of that mission.
+    Recovery,
 }
 
 /// The list an item's id is read again from, or `None` for an id of no kind this app draws an act for (and for a form). A `raised:` id
@@ -357,6 +360,7 @@ pub fn list_of(bound: &Bound) -> Option<ListOf> {
         Bound::Item { id, .. } if id.starts_with("doc:") => Some(ListOf::Doc),
         Bound::Item { id, .. } if id.starts_with("handoff:") => Some(ListOf::Handoff),
         Bound::Item { id, .. } if id.starts_with("session:") || id.starts_with("mission:") => Some(ListOf::Missions),
+        Bound::Item { id, .. } if id.starts_with("recovery:") => Some(ListOf::Recovery),
         _ => None,
     }
 }
@@ -412,6 +416,11 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         };
         return if ok { Ok(None) } else { Err("the session or the mission changed since it was drawn") };
     }
+    // The restart banner (spec 138b P6): the snapshot is of that mission and carries that hash of the tasks it lists.
+    if which == Some(ListOf::Recovery) {
+        let ok = list["mission_id"].as_str() == id.strip_prefix("recovery:") && list["recovery"]["recovery_blake3"].as_str() == Some(hash);
+        return if ok { Ok(None) } else { Err("the restart banner changed since it was drawn") };
+    }
     // A reply (spec 138b P4a): the task the daemon holds must carry that hash of its reply as shown. No deadline.
     if which == Some(ListOf::Reply) {
         let (mission, task) = id.strip_prefix("reply:").and_then(|r| r.split_once(':')).unwrap_or(("", ""));
@@ -436,7 +445,7 @@ pub fn deadline_in(list: &Value, bound: &Bound, which: Option<ListOf>, now: Inst
         Some(ListOf::Approvals) => (list.as_array().map(|a| a.as_slice()), "approval_id"),
         Some(ListOf::SourceCards) => (list["cards"].as_array().map(|a| a.as_slice()), "id"),
         Some(ListOf::Decision) => (one(), "id"),
-        Some(ListOf::Council | ListOf::Reply | ListOf::Doc | ListOf::Handoff | ListOf::Missions) | None => return Err("this app draws no item of that kind yet"),
+        Some(ListOf::Council | ListOf::Reply | ListOf::Doc | ListOf::Handoff | ListOf::Missions | ListOf::Recovery) | None => return Err("this app draws no item of that kind yet"),
     };
     // `sources.cards` lists the raised `fetch_request` cards beside the source cards (spec 138b K2, 098 A1-S6a): a `raised:` id is
     // vouched for by either list, by its id and its hash alike. The two share the daemon's one numbering of raised decisions.
@@ -1112,15 +1121,82 @@ mod tests {
         let clock = move || t0;
         let a = issue_for(&n, &json!({"id": "mission:m-earlier", "hash": H2}), false, |_| Ok(missions.clone()), &clock).unwrap();
         let open = json!({"act": "open_mission", "mission_id": "m-earlier", "payload_blake3": H2});
-        assert_eq!(n.take(Some(&a), &crate::work::bound(&json!({"act": "resume", "handoff_id": "m-earlier", "payload_blake3": H2})), t0 + GUARD), Err(Refused::OtherItem), "another kind of item");
+        assert_eq!(n.take(Some(&a), &crate::work::bound(&json!({"act": "resume", "handoff_id": "m-earlier", "payload_blake3": H2})).unwrap(), t0 + GUARD), Err(Refused::OtherItem), "another kind of item");
         let b = issue_for(&n, &json!({"id": "mission:m-earlier", "hash": H2}), false, |_| Ok(missions.clone()), &clock).unwrap();
-        assert_eq!(n.take(Some(&b), &crate::work::bound(&open), t0 + Duration::from_millis(100)), Err(Refused::TooSoon));
+        assert_eq!(n.take(Some(&b), &crate::work::bound(&open).unwrap(), t0 + Duration::from_millis(100)), Err(Refused::TooSoon));
         let c = issue_for(&n, &json!({"id": "mission:m-earlier", "hash": H2}), false, |_| Ok(missions.clone()), &clock).unwrap();
-        assert_eq!(n.take(Some(&c), &crate::work::bound(&open), t0 + GUARD), Ok(()));
-        // The command spends the nonce before the parameters are checked.
+        assert_eq!(n.take(Some(&c), &crate::work::bound(&open).unwrap(), t0 + GUARD), Ok(()));
+        // The command is the window check and then `work::act`, which spends the nonce before the parameters are checked (its behaviour is
+        // tested in `spec_138b_p6_the_bridge_sends_no_rpc_without_the_banner_s_nonce`).
         let lib = include_str!("lib.rs");
-        let act = lib.split("fn work_act(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
-        let (strip, take, build) = (act.find("nonce::strip(&mut arg)").unwrap(), act.find("nonces.take(presented.as_deref(), &work::bound(&arg)").unwrap(), act.find("work::act_params(&arg)").unwrap());
-        assert!(strip < take && take < build, "{act}");
+        let cmd = lib.split("fn work_act(").nth(1).and_then(|s| s.split("\n}\n").next()).unwrap();
+        assert!(cmd.contains("work::act(&nonces, arg.unwrap_or(Value::Null), std::time::Instant::now(), |method, params| bridge.request(method, params))"), "{cmd}");
+        assert!(!cmd.contains("bridge.call") && cmd.matches("bridge.").count() == 1, "the one send is through `work::act`: {cmd}");
+        assert_eq!(crate::work::UNBOUND, ["recovery_pause"]);
+    }
+
+    /// Spec 138b P6 (AC-17, AC-24): Resume's nonce is issued only for the banner the daemon still lists with that hash, in that mission;
+    /// there is no timer form (no app timers, the operator's decision of 2026-12-11).
+    #[test]
+    fn spec_138b_p6_the_restart_banner_is_bound_by_its_hash() {
+        let t0 = Instant::now();
+        let b = card("recovery:m-tides", H);
+        assert_eq!(list_of(&b), Some(ListOf::Recovery));
+        let snap = |m: &str, h: &str| serde_json::json!({"mission_id": m, "recovery": {"recovery_blake3": h, "tasks": []}});
+        assert_eq!(deadline_in(&snap("m-tides", H), &b, Some(ListOf::Recovery), t0), Ok(None));
+        assert!(deadline_in(&snap("m-tides", H2), &b, Some(ListOf::Recovery), t0).is_err(), "the banner changed");
+        assert!(deadline_in(&snap("m-other", H), &b, Some(ListOf::Recovery), t0).is_err(), "another mission's banner");
+        assert!(Bound::of(&serde_json::json!({"form": "timer"})).is_none(), "no timer form");
+    }
+
+    /// Red-team read of #1129, P1 (g): at the bridge's entry for acts (`work_act`'s body, `work::act`), a Resume with a missing, early,
+    /// reused or wrong-item nonce, or a hash that does not match its nonce's, sends no RPC; one with the banner's nonce after 500 ms sends exactly the ids drawn. "Leave paused"
+    /// sends with no nonce, and a nonce passed with it is taken out and never sent.
+    #[test]
+    fn spec_138b_p6_the_bridge_sends_no_rpc_without_the_banner_s_nonce() {
+        use std::cell::RefCell;
+        let t0 = Instant::now();
+        let n = Nonces::new();
+        let snap = serde_json::json!({"mission_id": "m-tides", "recovery": {"recovery_blake3": H, "tasks": [{"task_id": "t_0001"}, {"task_id": "t_0002"}]}});
+        let clock = move || t0;
+        let issue = |id: &str, h: &str| issue_for(&n, &serde_json::json!({"id": id, "hash": h}), false, |_| Ok(snap.clone()), &clock);
+        let sent: RefCell<Vec<(crate::client::Method, Value)>> = RefCell::new(vec![]);
+        let send = |m, p| {
+            sent.borrow_mut().push((m, p));
+            Ok(serde_json::json!({"ok": true}))
+        };
+        let resume = |nonce: Option<&str>| {
+            let mut a = serde_json::json!({"act": "recovery_resume", "mission_id": "m-tides", "payload_blake3": H, "task_ids": ["t_0001", "t_0002"]});
+            if let Some(x) = nonce {
+                a["nonce"] = serde_json::json!(x);
+            }
+            a
+        };
+        assert!(crate::work::act(&n, resume(None), t0 + GUARD, send).is_err(), "missing");
+        let early = issue("recovery:m-tides", H).unwrap();
+        assert!(crate::work::act(&n, resume(Some(&early)), t0 + Duration::from_millis(100), send).is_err(), "early");
+        let used = issue("recovery:m-tides", H).unwrap();
+        assert!(crate::work::act(&n, resume(Some(&used)), t0 + GUARD, send).is_ok(), "the banner's nonce, after 500 ms");
+        assert!(crate::work::act(&n, resume(Some(&used)), t0 + GUARD, send).is_err(), "reused");
+        assert!(issue("recovery:m-other", H).is_err(), "no nonce for another mission's banner");
+        let other = issue_for(&n, &serde_json::json!({"id": "mission:m-old", "hash": H}), false, |_| Ok(serde_json::json!({"missions": [{"mission_id": "m-old", "mission_blake3": H}]})), &clock).unwrap();
+        assert!(crate::work::act(&n, resume(Some(&other)), t0 + GUARD, send).is_err(), "wrong item: a mission row's nonce");
+        // A hash other than the one the nonce was issued for (a mismatch at the bridge). A nonce and hash that matched when issued but
+        // went stale afterwards pass here and are refused by the daemon, with nothing marked or started:
+        // `app_restart::tests::spec_138b_ac_24_a_banner_changed_after_the_draw_resumes_nothing`.
+        let issued_for_h = issue("recovery:m-tides", H).unwrap();
+        let mut mismatch = resume(Some(&issued_for_h));
+        mismatch["payload_blake3"] = serde_json::json!(H2);
+        assert!(crate::work::act(&n, mismatch, t0 + GUARD, send).is_err(), "a hash mismatch: another banner's hash than the nonce's");
+        let malformed = issue("recovery:m-tides", H).unwrap();
+        let mut bad = resume(Some(&malformed));
+        bad["task_ids"] = serde_json::json!(["t_0001", "../x"]);
+        assert!(crate::work::act(&n, bad, t0 + GUARD, send).is_err(), "a malformed act");
+        assert!(crate::work::act(&n, resume(Some(&malformed)), t0 + GUARD, send).is_err(), "its nonce was spent all the same");
+        assert_eq!(sent.borrow().len(), 1, "one RPC only: {:?}", sent.borrow());
+        assert_eq!(sent.borrow()[0], (crate::client::Method::RecoveryResume, serde_json::json!({"payload_blake3": H, "task_ids": ["t_0001", "t_0002"]})));
+        let pause = serde_json::json!({"act": "recovery_pause", "mission_id": "m-tides", "nonce": "ab".repeat(16)});
+        assert!(crate::work::act(&n, pause, t0, send).is_ok());
+        assert_eq!(sent.borrow()[1], (crate::client::Method::RecoveryPause, serde_json::json!({"mission_id": "m-tides"})), "no nonce sent");
     }
 }

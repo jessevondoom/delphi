@@ -124,6 +124,10 @@ pub enum Method {
     ConnectStatus,
     ConnectPlan,
     ConnectRun,
+    /// `specs/138b` §2.2 P6: after a daemon restart, resuming the tasks the banner drew (`control`, with the seat) and leaving them
+    /// paused (`control`, no seat). Sent only by the restart banner.
+    RecoveryResume,
+    RecoveryPause,
 }
 
 impl Method {
@@ -134,7 +138,7 @@ impl Method {
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
     pub const JOBS: [Method; 4] = [Method::BridgePreflight, Method::PagesRebuild, Method::MemoryConsolidate, Method::ValidationPending];
     /// The `control` grant's methods (spec 138a §2.3; `delphi_core::app_keys::CONTROL_METHODS`), in the daemon's order.
-    pub const CONTROLS: [Method; 11] = [
+    pub const CONTROLS: [Method; 13] = [
         Method::TaskCancel,
         Method::DaemonStop,
         Method::TaskSubmit,
@@ -146,6 +150,8 @@ impl Method {
         Method::SessionNew,
         Method::MissionOpen,
         Method::ConnectRun,
+        Method::RecoveryResume,
+        Method::RecoveryPause,
     ];
     /// The `answer` grant's methods (spec 138a §2.2, spec 138b P2; `delphi_core::app_keys::ANSWER_METHODS`).
     pub const ANSWERS: [Method; 3] = [Method::ApprovalResolve, Method::DecisionResolve, Method::DigestAnswer];
@@ -153,7 +159,7 @@ impl Method {
     pub const REVIEWS: [Method; 1] = [Method::DigestReview];
     /// The methods the daemon refuses without the driver seat (`delphi_core::seat::SEAT_ONLY`'s `app.*` rows): sent on the seat's
     /// connection only ([`crate::bridge::Bridge::request`]).
-    pub const SEATED: [Method; 7] = [Method::TaskSubmit, Method::CouncilStart, Method::CouncilFollow, Method::DigestReview, Method::HandoffResume, Method::SessionNew, Method::MissionOpen];
+    pub const SEATED: [Method; 8] = [Method::TaskSubmit, Method::CouncilStart, Method::CouncilFollow, Method::DigestReview, Method::HandoffResume, Method::SessionNew, Method::MissionOpen, Method::RecoveryResume];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -179,7 +185,7 @@ impl Method {
     pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
-    pub const ALL: [Method; 59] = [
+    pub const ALL: [Method; 61] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -239,6 +245,8 @@ impl Method {
         Method::ConnectStatus,
         Method::ConnectPlan,
         Method::ConnectRun,
+        Method::RecoveryResume,
+        Method::RecoveryPause,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -331,6 +339,8 @@ impl Method {
             Method::ConnectStatus => "app.connect_status",
             Method::ConnectPlan => "app.connect_plan",
             Method::ConnectRun => "app.connect_run",
+            Method::RecoveryResume => "app.recovery_resume",
+            Method::RecoveryPause => "app.recovery_pause",
         }
     }
 }

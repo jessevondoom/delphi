@@ -176,8 +176,9 @@ pub const ANSWER_METHODS: [&str; 3] = ["app.approval_resolve", "app.decision_res
 /// may also claim the seat in its `app.hello` ([`crate::seat::may_drive`]); there is no separate `drive` grant (OD-3).
 /// `specs/138b` §2.2 P2 adds starting a Council and following its verdict, both needing the seat ([`crate::seat::SEAT_ONLY`]); P4a adds a
 /// pin to the mission notebook, which needs no seat (a record of the operator's selection, as the console's `/pin` is); P3 adds resuming a
-/// host handoff, starting a new session and reopening an earlier mission, each needing the seat.
-pub const CONTROL_METHODS: [&str; 11] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run"];
+/// host handoff, starting a new session and reopening an earlier mission, each needing the seat. P6 adds, after a daemon restart,
+/// resuming the tasks it left, which needs the seat, and leaving them paused, which does not.
+pub const CONTROL_METHODS: [&str; 13] = ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause"];
 
 /// Is `method` one of the `answer`, `control` or `review` grants' methods, answered by [`crate::server::Extension::app_act`]?
 pub fn is_act_method(method: &str) -> bool {
@@ -427,7 +428,7 @@ mod tests {
         assert_eq!(GRANTS[5].methods, &CONTROL_METHODS[..]);
         // `specs/138b` §3 (P1): the seventh grant, `private`, and the owed list under `read`.
         assert_eq!((GRANTS[6].name, GRANTS[6].methods), ("private", &PRIVATE_METHODS[..]));
-        assert_eq!(all_methods().len(), 62, "32 reads, 4 requests, 1 update, 4 jobs, 3 answers, 11 controls, 6 private reads and 1 review; another method needs an approved spec and the gate file");
+        assert_eq!(all_methods().len(), 64, "32 reads, 4 requests, 1 update, 4 jobs, 3 answers, 13 controls, 6 private reads and 1 review; another method needs an approved spec and the gate file");
         assert_eq!(GRANTS.len(), 8, "a ninth grant needs an approved spec (specs/120 §5 item 1); the eighth is 138b's `review`");
         // No method is listed twice, under one grant or two: a method has exactly one grant.
         let all: Vec<&str> = GRANTS.iter().flat_map(|g| g.methods.iter().copied()).collect();
@@ -487,8 +488,8 @@ mod tests {
         let held = |g: &[&str]| g.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
             CONTROL_METHODS,
-            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run"],
-            "138b P2 adds the Councils, P4a the pin, P3 the handoff, the session and the mission"
+            ["app.task_cancel", "app.daemon_stop", "app.task_submit", "app.seat_release", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.connect_run", "app.recovery_resume", "app.recovery_pause"],
+            "138b P2 adds the Councils, P4a the pin, P3 the handoff, the session and the mission, P6 resuming or pausing after a restart"
         );
         for m in CONTROL_METHODS {
             assert!(is_act_method(m), "{m}");
@@ -533,6 +534,17 @@ mod tests {
             let others: Vec<&str> = ["read", "request", "update", "jobs", "answer", "control", "private", "review"].into_iter().filter(|o| *o != g).collect();
             assert_eq!(check_call(&GRANTS, &held(&others), m), Err(CallRefused::Lacks(g)), "{m}");
         }
+        // P6 (§3): resuming after a restart and leaving it paused are `control`'s. No timer method is the app's (the operator's decision
+        // of 2026-12-11).
+        for m in ["app.recovery_resume", "app.recovery_pause"] {
+            assert_eq!(under(m), ["control"], "spec 138b AC-1: {m}");
+            assert!(is_act_method(m), "{m}");
+            let others: Vec<&str> = ["read", "request", "update", "jobs", "answer", "private", "review"].into_iter().collect();
+            assert_eq!(check_call(&GRANTS, &held(&others), m), Err(CallRefused::Lacks("control")), "{m}");
+        }
+        for m in ["timer.list", "timer.set", "timer.cancel", "app.timer_set", "app.timer_cancel", "app.timer_get"] {
+            assert!(under(m).is_empty(), "spec 138b P6: no app timers: {m}");
+        }
         // `specs/138b` §3: `review` is given at terminal pairing where the carrier guards the key, and never by code or elsewhere.
         assert!(is_grant("review") && !PAIRING_GRANTS.contains(&"review") && TERMINAL_PAIRING_GRANTS.contains(&"review") && !CODE_GRANTS.contains(&"review"));
         assert!(pairing_grants_with(true, false).contains(&"review") && !pairing_grants_with(false, true).contains(&"review"));
@@ -555,7 +567,8 @@ mod tests {
         }
         // What it inherits under `answer` and `control` (§3): raised decisions, the digest's record-only answers, and the Councils.
         // P4a adds the pin; P3 the handoff, the session and the mission under `control`, and the two lists under `read`.
-        for m in ["app.decision_resolve", "app.digest_answer", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.handoff_list", "app.missions_list"] {
+        // P6 adds resuming or pausing after a restart under `control`.
+        for m in ["app.decision_resolve", "app.digest_answer", "app.council_start", "app.council_follow", "app.notes_pin", "app.handoff_resume", "app.session_new", "app.mission_open", "app.handoff_list", "app.missions_list", "app.recovery_resume", "app.recovery_pause"] {
             assert_eq!(check_call(&GRANTS, &keys[0].grants, m), Ok(()), "{m}");
         }
         // The export is `private`'s (`specs/138b` §2.2 P4a item 1): a key with `control` and no `private` is refused it.
