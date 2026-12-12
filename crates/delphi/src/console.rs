@@ -341,8 +341,8 @@ fn style_line(l: &str, pal: Pal) -> Line<'static> {
 }
 
 /// Run the inline console. Returns the process exit code.
-/// A reply longer than this many screen lines is cut; the rest is saved and offered as a link and `/more`.
-pub const REPLY_LINES: usize = 24;
+/// A reply longer than this many screen lines is cut; the rest is saved and offered as a link and `/more` (shared with line mode).
+pub use crate::chat::REPLY_LINES;
 
 /// Split `lines` into what is shown and what is held back.
 pub fn cap_lines(lines: Vec<String>, cap: usize) -> (Vec<String>, Vec<String>) {
@@ -362,23 +362,7 @@ fn clock() -> String {
     format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
-/// Keep a whole reply as a document in the mission (`missions/<mission>/replies/<task>.md`). It is the agent's own
-/// output, so it is marked as generated, and it carries the frontmatter every workspace document has.
-pub fn save_reply(ws_dir: &Path, mission: &str, r: &Reply, now_rfc3339: &str) -> std::io::Result<std::path::PathBuf> {
-    let dir = delphi_core::sessions::dir(ws_dir, mission).join("replies");
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{}.md", r.task_id));
-    let doc = format!(
-        "---\nid: reply-{task}\ntitle: \"Reply to {task}\"\nauthor: {role}\ntimestamp: {now}\nsource_type: internal_generated\nconfidence: medium\nstatus: active\nsource_mission: {mission}\ntags: [reply]\n---\n\n{text}\n",
-        task = r.task_id,
-        role = r.role,
-        now = now_rfc3339,
-        mission = mission,
-        text = r.text.trim_end()
-    );
-    std::fs::write(&path, doc)?;
-    Ok(path)
-}
+pub use crate::chat::save_reply;
 
 fn now_rfc3339() -> String {
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as libc::time_t).unwrap_or(0);
