@@ -24,9 +24,10 @@ export function dropsOf(payload: unknown, at: number): DropItem[] {
   });
 }
 
-/** A new drop goes after the rows already listed, so none of them moves (AC-18); the list keeps the newest [`DROPS_MAX`]. */
+/** A new drop goes after the rows already listed, so none of them moves (AC-18). Nothing listed is pushed out: once the list holds
+ * [`DROPS_MAX`], a further drop is not listed (the view says to clear it first). */
 export function withDrop(old: readonly DropItem[], added: readonly DropItem[]): DropItem[] {
-  return [...old, ...added].slice(-DROPS_MAX);
+  return old.length >= DROPS_MAX ? [...old] : [...old, ...added.slice(0, DROPS_MAX - old.length)];
 }
 
 /** A size as the operator reads it. */

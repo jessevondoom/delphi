@@ -373,12 +373,22 @@ pub fn import_with(ws: &Path, input: &Input, resolve: &dyn Fn(&str) -> Option<St
         None => Outcome::New,
     };
     // `specs/138b` P4b: the same text selected again keeps the most-tainted level of every selection of it (a page imported at a terminal,
-    // with no `source_taint`, counts as `external_untrusted`), so a later save never makes the page's source look cleaner.
+    // with no `source_taint`, counts as `external_untrusted`), so a later save never makes the page's source look cleaner. When the level
+    // kept is an earlier selection's, not this one's, whose it was is kept apart (`taint_source_author`, `taint_source_selected_by`):
+    // the page's `author` and `selected_by` are this selection's.
+    use delphi_core::provenance::Tier;
+    let prior_level = prior_field("source_taint").and_then(|t| tier_named(&t)).unwrap_or(Tier::L0);
     let source_taint = selected.map(|s| match outcome {
-        Outcome::Unchanged => s.source_taint.min(prior_field("source_taint").and_then(|t| tier_named(&t)).unwrap_or(delphi_core::provenance::Tier::L0)),
+        Outcome::Unchanged => s.source_taint.min(prior_level),
         _ => s.source_taint,
     });
-
+    let retained = match (selected, &outcome) {
+        (Some(s), Outcome::Unchanged) if prior_level < s.source_taint => Some((
+            prior_field("taint_source_author").or_else(|| prior_field("author")).unwrap_or_else(|| "operator-import".into()),
+            prior_field("taint_source_selected_by").or_else(|| prior_field("selected_by")).unwrap_or_else(|| "a terminal import".into()),
+        )),
+        _ => None,
+    };
     if let (Outcome::NewVersion, Some(p)) = (&outcome, &prior) {
         let (fm, old_body) = crate::workspace::split_frontmatter(p);
         let stored = fm.and_then(|f| f.get("body_sha256").and_then(|v| v.as_str().map(String::from)));
@@ -394,15 +404,19 @@ pub fn import_with(ws: &Path, input: &Input, resolve: &dyn Fn(&str) -> Option<St
             let author = plain(s.author, AUTHOR_MAX);
             let author = if author.is_empty() || author.eq_ignore_ascii_case("operator") { "an agent".to_string() } else { author };
             let by: String = s.selected_by.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':')).take(AUTHOR_MAX).collect();
-            let level = source_taint.unwrap_or(delphi_core::provenance::Tier::L0).name();
-            (quoted(&author), format!("selected_by: {}\nsource_taint: {level}\n", quoted(&by)), Some((author, by, level)))
+            let level = source_taint.unwrap_or(Tier::L0).name();
+            let mut chosen = format!("selected_by: {}\nsource_taint: {level}\n", quoted(&by));
+            if let Some((a, b)) = &retained {
+                chosen.push_str(&format!("taint_source_author: {}\ntaint_source_selected_by: {}\n", quoted(&plain(a, AUTHOR_MAX)), quoted(&b.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | ' ')).take(AUTHOR_MAX).collect::<String>())));
+            }
+            (quoted(&author), chosen, Some((author, by, level)))
         }
     };
     // A selection of text already in the library records who chose it this time: the page is rewritten (its prior copy kept) when its
     // author, `selected_by` or `source_taint` differ, never its trust fields, which are the import's own either way.
     if let (Outcome::Unchanged, Some((a, by, level))) = (&outcome, &mine) {
-        let had = (prior_field("author"), prior_field("selected_by"), prior_field("source_taint"));
-        if had != (Some(a.clone()), Some(by.clone()), Some(level.to_string())) {
+        let had = (prior_field("author"), prior_field("selected_by"), prior_field("source_taint"), prior_field("taint_source_author"));
+        if had != (Some(a.clone()), Some(by.clone()), Some(level.to_string()), retained.as_ref().map(|r| plain(&r.0, AUTHOR_MAX))) {
             outcome = Outcome::NewVersion;
         }
     }
@@ -444,7 +458,15 @@ pub fn import_with(ws: &Path, input: &Input, resolve: &dyn Fn(&str) -> Option<St
         if let Some(p) = &prior {
             let vdir = dir.join(".versions").join(&id);
             std::fs::create_dir_all(&vdir).map_err(|e| e.to_string())?;
-            std::fs::write(vdir.join(format!("{}.md", input.now_secs)), p).map_err(|e| e.to_string())?;
+            // A prior copy is never written over, not even by a second version in the same second (a selection that only changes
+            // who chose the page, `specs/138b` P4b).
+            let mut at = vdir.join(format!("{}.md", input.now_secs));
+            let mut n = 1;
+            while at.exists() {
+                at = vdir.join(format!("{}-{n}.md", input.now_secs));
+                n += 1;
+            }
+            std::fs::write(at, p).map_err(|e| e.to_string())?;
         }
         std::fs::write(&page, format!("{}{}", front, body)).map_err(|e| format!("{}: {}", page.display(), e))?;
     }

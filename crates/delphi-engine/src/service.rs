@@ -16950,10 +16950,18 @@ mod tests {
         assert_eq!(re.id, page.id);
         let text = std::fs::read_to_string(&re.page).unwrap();
         let front = text.split("\n---\n").next().unwrap();
-        for line in ["selected_by: \"app:k\"", "source_taint: external_untrusted", "source_type: external_untrusted", "validation: none"] {
+        for line in ["author: \"orchestrator\"", "selected_by: \"app:k\"", "source_taint: external_untrusted", "taint_source_author: \"operator-import\"", "taint_source_selected_by: \"a terminal import\"", "source_type: external_untrusted", "validation: none"] {
             assert!(front.contains(line), "{line}: {front}");
         }
         assert!(!front.contains("internal_generated") && !front.contains("user_ratified"), "{front}");
+        // The terminal import's copy is kept, not written over, even by a second change in the same second.
+        let sel2 = crate::kb_import::Selected { author: "builder", source_taint: delphi_core::provenance::Tier::L3, selected_by: "app:k2" };
+        crate::kb::import_text_with(&f.engine.ws.dir, "harbour.md", body, Some(&sel2)).unwrap();
+        let kept: Vec<String> = std::fs::read_dir(re.page.parent().unwrap().join(".versions").join(&re.id)).unwrap().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap()).collect();
+        assert_eq!(kept.len(), 2, "both prior copies are kept");
+        assert!(kept.iter().any(|k| k.contains("author: operator-import") && !k.contains("selected_by")), "the terminal import's own copy");
+        let text = std::fs::read_to_string(&re.page).unwrap();
+        assert!(text.contains("author: \"builder\"") && text.contains("selected_by: \"app:k2\"") && text.contains("taint_source_author: \"operator-import\""), "{text}");
     }
 
     /// `specs/138b` AC-9 through the service: the export is the app scope's alone, takes ids and fixed words only, and carries every turn

@@ -221,10 +221,15 @@ test('spec 138b P4b a save is sent from its own buttons alone, a reply\'s with i
   for (const { name, text } of all) {
     assert.ok(!/tauri:\/\/drag|onDragDropEvent|getCurrentWebview|\.paths\b/.test(text), `${name} reads a drop's paths`);
   }
-  // A cite is a chip the composer sends as `@<pointer>`, added only through `addCite` (which checks the pointer form).
+  // A cite is a chip the composer sends as `@<pointer>`, added only through `citeResult` and `addCite` (`cites.ts`), which check the
+  // pointer form and the limit; App holds them and passes them on, and changes them nowhere else.
   const app = all.find((f) => f.name === 'App.tsx')!.text;
-  assert.match(app, /onCite=\{\(p\) => \{ const r = citeResult\(cites, p\); if \(r === 'added'\) setCites\(\(c\) => addCite\(c, p\)\); return r; \}\}/);
-  assert.equal([...app.matchAll(/setCites\(/g)].length, 3, 'added by addCite, removed by the chip or a sent turn, cleared on a switch');
+  assert.match(app, /onCite=\{cite\.onCite\}/);
+  assert.match(app, /cites=\{cite\.cites\} uncite=\{cite\.uncite\}/);
+  assert.ok(!/setCites|addCite\(/.test(app));
+  const c = all.find((f) => f.name === 'cites.ts')!.text;
+  assert.equal([...c.matchAll(/setCites\(/g)].length, 2, 'added after citeResult says so, removed by the chip, a sent turn or a switch');
+  assert.match(c, /const r = citeResult\(cites, p\);\s*if \(r === 'added'\) setCites\(\(c\) => addCite\(c, p\)\);/);
 });
 
 test('spec 138b P6 the restart banner acts from its own handlers alone, Resume with its nonce', () => {

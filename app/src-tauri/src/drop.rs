@@ -27,7 +27,7 @@ use crate::nonce::Bound;
 pub const TTL: Duration = Duration::from_secs(120);
 /// The most files one drop gives tokens for.
 pub const PER_DROP: usize = 16;
-/// The most tokens held at once; the oldest goes first.
+/// The most tokens held at once; a drop past it is refused, never paid for by an older token.
 pub const HELD: usize = 32;
 /// The length of a token, in lower-case hex digits.
 pub const TOKEN_HEX: usize = 32;
@@ -68,6 +68,46 @@ pub fn shown_name(path: &Path) -> String {
     n.chars().filter(|c| !c.is_control() && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')).take(NAME_MAX).collect()
 }
 
+/// Open `path` (absolute and canonical) one component at a time from `/`: each folder with `O_DIRECTORY | O_NOFOLLOW` relative to the
+/// folder before it, the file with `O_NOFOLLOW | O_NONBLOCK` relative to its own folder. A link anywhere in the path, even one put
+/// there after the path was checked, makes the open fail; nothing is resolved by name twice.
+#[cfg(unix)]
+pub fn open_no_links(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::ffi::CString;
+    use std::io::{Error, ErrorKind};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Component;
+    let bad = || Error::from(ErrorKind::InvalidInput);
+    let mut comps = path.components();
+    if comps.next() != Some(Component::RootDir) {
+        return Err(bad());
+    }
+    let mut parts = Vec::new();
+    for c in comps {
+        match c {
+            Component::Normal(n) => parts.push(CString::new(n.as_bytes()).map_err(|_| bad())?),
+            _ => return Err(bad()),
+        }
+    }
+    let (leaf, dirs) = parts.split_last().ok_or_else(bad)?;
+    let open = |dir: libc::c_int, name: &CString, flags: libc::c_int| -> std::io::Result<OwnedFd> {
+        // SAFETY: `name` is a valid C string for the call; `dir` is an open folder descriptor this function holds (or `AT_FDCWD`).
+        let fd = unsafe { libc::openat(dir, name.as_ptr(), flags | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return Err(Error::last_os_error());
+        }
+        // SAFETY: `fd` was just returned by `openat`, is open, and is owned by nothing else.
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    };
+    let root = CString::new("/").map_err(|_| bad())?;
+    let mut dir = open(libc::AT_FDCWD, &root, libc::O_RDONLY | libc::O_DIRECTORY)?;
+    for d in dirs {
+        dir = open(dir.as_raw_fd(), d, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW)?;
+    }
+    Ok(std::fs::File::from(open(dir.as_raw_fd(), leaf, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK)?))
+}
+
 /// What the bridge reads of a dropped item at the drop: `Ok((canonical path, size, BLAKE3 of the bytes))` for a file the daemon may save,
 /// or why it is given no token. A file the daemon may save: a path in UTF-8 (never converted with loss), already canonical (no link in
 /// any folder of it, no `.` or `..`), a `.md` name not starting with `.`, opened without following a link (`O_NOFOLLOW`, `O_NONBLOCK`),
@@ -91,14 +131,10 @@ pub fn read_drop(path: &Path) -> Result<(String, u64, String), &'static str> {
         Ok(_) => return Err("reached through a linked folder: drop the file from where it is"),
         Err(_) => return Err("no longer there"),
     }
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let f = opts.open(path).map_err(|_| "a link or a file this app cannot open")?;
+    let f = open_no_links(path).map_err(|_| "a link, a file reached through one, or a file this app cannot open")?;
+    #[cfg(not(unix))]
+    let f: std::fs::File = return Err("not a file this app can read");
     let opened = f.metadata().map_err(|_| "no longer there")?;
     if !opened.is_file() {
         return Err("a folder or a special file: drop one Markdown file");
@@ -148,13 +184,16 @@ impl Drops {
                     continue;
                 }
             };
+            // Nothing held is pushed out by a later drop (AC-18: a row the window lists keeps its token while it is listed); a drop
+            // past the limit is refused until tokens are used or run out.
+            if held.len() >= HELD {
+                out.push(json!({"name": name, "refused": "too many dropped files are waiting: save some, or drop again in two minutes"}));
+                continue;
+            }
             let Some(token) = new_token() else {
                 out.push(json!({"name": name, "refused": "no token could be made: drop it again"}));
                 continue;
             };
-            if held.len() >= HELD {
-                held.remove(0);
-            }
             held.push(Held { token: token.clone(), path, blake3, at: now });
             out.push(json!({"token": token, "name": name, "size": size}));
         }
@@ -351,10 +390,14 @@ mod tests {
         let got = drops.receive(&paths, at);
         assert_eq!(got.iter().filter(|e| e["token"].is_string()).count(), PER_DROP);
         assert!(got.last().unwrap()["refused"].is_string());
+        let first: Vec<String> = got.iter().filter_map(|e| e["token"].as_str().map(String::from)).collect();
         for _ in 0..3 {
             drops.receive(&paths[..PER_DROP], at);
         }
         assert_eq!(drops.0.lock().unwrap().len(), HELD);
+        let past = drops.receive(&paths[..1], at);
+        assert!(past[0]["token"].is_null() && past[0]["refused"].as_str().unwrap().starts_with("too many"), "{past:?}");
+        assert!(first.iter().all(|t| drops.0.lock().unwrap().iter().any(|h| &h.token == t)), "no held token is pushed out");
         let hidden = d.join("a\u{202e}dm.md");
         std::fs::write(&hidden, "x").unwrap();
         assert_eq!(shown_name(&hidden), "adm.md", "a bidirectional mark is not shown");
@@ -423,5 +466,27 @@ mod tests {
         }
         let refusals: Vec<Value> = drops.receive(&[d.join("missing.md"), d.join("x.txt"), d.clone()], at);
         assert!(!serde_json::to_string(&refusals).unwrap().contains(&root), "{refusals:?}");
+    }
+
+    /// Red-team re-read of #1137, P1 item 2: the file is opened one component at a time from `/`, so a folder of its path that is a link
+    /// (as one swapped in after the path was made canonical would be) fails the open itself, not only the earlier check.
+    #[cfg(unix)]
+    #[test]
+    fn spec_138b_ac_9_a_link_in_any_folder_of_the_path_fails_the_open() {
+        let (_t, d) = dir();
+        let real = d.join("real");
+        std::fs::create_dir_all(real.join("deep")).unwrap();
+        std::fs::write(real.join("deep/n.md"), "x").unwrap();
+        assert!(open_no_links(&real.join("deep/n.md")).is_ok());
+        // The folder `real` replaced by a link to itself after the check: every step through it is refused.
+        std::fs::rename(&real, d.join("moved")).unwrap();
+        std::os::unix::fs::symlink(d.join("moved"), &real).unwrap();
+        assert!(open_no_links(&real.join("deep/n.md")).is_err(), "a link as a parent folder");
+        std::os::unix::fs::symlink(d.join("moved/deep/n.md"), d.join("leaf.md")).unwrap();
+        assert!(open_no_links(&d.join("leaf.md")).is_err(), "a link as the file");
+        for bad in ["relative/n.md", "/tmp/../tmp/n.md", "/"] {
+            assert!(open_no_links(Path::new(bad)).is_err(), "{bad}");
+        }
+        assert!(open_no_links(&d.join("moved/deep/n.md")).is_ok());
     }
 }

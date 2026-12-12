@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Bridge } from '../bridge.ts';
 import { ClickGuard, GUARD_MS, NonceQueue, daemonLacks, grantCommand, type NonceItem } from '../card.ts';
 import { CITES_MAX, citeOk, type CiteResult } from '../compose.ts';
-import { sizeWords, type DropItem } from '../drop.ts';
+import { DROPS_MAX, sizeWords, type DropItem } from '../drop.ts';
 import { privateWords } from '../owed.ts';
 import { useSteadyRows, waitingWords } from '../rows.ts';
 import type { Conn } from '../types.ts';
@@ -287,6 +287,7 @@ export function DropSaves({ bridge, conn, drops, onClear }: { bridge: Bridge | n
           </div>
         ))}
       </div>
+      {drops.length >= DROPS_MAX && <div className="time">The list is full ({DROPS_MAX} files): save what you need, then Clear, before dropping more.</div>}
       {steady.waiting > 0 && <div className="row"><button type="button" className="btn small" onKeyDown={noEnter} onClick={steady.show}>{waitingWords(steady.waiting)}</button></div>}
     </section>
   );

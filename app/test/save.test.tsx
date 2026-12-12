@@ -40,9 +40,10 @@ test('spec 138b AC-9 a drop reaches the window as tokens and names; anything els
   const added = withDrop(old, got);
   assert.deepEqual(added.slice(0, 4), old, 'a new drop goes after the rows listed: none of them moves');
   assert.equal(added[4], got[0]);
-  const many = withDrop(Array.from({ length: DROPS_MAX }, () => got[0]!), got);
-  assert.equal(many.length, DROPS_MAX);
-  assert.equal(many[DROPS_MAX - 1], got[2]);
+  const full = Array.from({ length: DROPS_MAX }, (_, i) => ({ ...got[0]!, key: `f:${i}` }));
+  const many = withDrop(full, got);
+  assert.deepEqual(many, full, 'at the limit nothing listed is pushed out, and the new drop is not listed');
+  assert.equal(withDrop(full.slice(0, DROPS_MAX - 1), got).length, DROPS_MAX);
 });
 
 test('spec 138b P4b the save says what stands in its way, and the outcome in its own words', () => {

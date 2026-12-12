@@ -121,6 +121,46 @@ impl NotRead {
     }
 }
 
+/// Open `path` (absolute and canonical) one component at a time from `/`: each folder with `O_DIRECTORY | O_NOFOLLOW` relative to the
+/// folder before it, the file with `O_NOFOLLOW | O_NONBLOCK` relative to its own folder. A link anywhere in the path, even one put
+/// there after the path was checked, makes the open fail; nothing is resolved by name twice.
+#[cfg(unix)]
+pub fn open_no_links(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::ffi::CString;
+    use std::io::{Error, ErrorKind};
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Component;
+    let bad = || Error::from(ErrorKind::InvalidInput);
+    let mut comps = path.components();
+    if comps.next() != Some(Component::RootDir) {
+        return Err(bad());
+    }
+    let mut parts = Vec::new();
+    for c in comps {
+        match c {
+            Component::Normal(n) => parts.push(CString::new(n.as_bytes()).map_err(|_| bad())?),
+            _ => return Err(bad()),
+        }
+    }
+    let (leaf, dirs) = parts.split_last().ok_or_else(bad)?;
+    let open = |dir: libc::c_int, name: &CString, flags: libc::c_int| -> std::io::Result<OwnedFd> {
+        // SAFETY: `name` is a valid C string for the call; `dir` is an open folder descriptor this function holds (or `AT_FDCWD`).
+        let fd = unsafe { libc::openat(dir, name.as_ptr(), flags | libc::O_CLOEXEC) };
+        if fd < 0 {
+            return Err(Error::last_os_error());
+        }
+        // SAFETY: `fd` was just returned by `openat`, is open, and is owned by nothing else.
+        Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+    };
+    let root = CString::new("/").map_err(|_| bad())?;
+    let mut dir = open(libc::AT_FDCWD, &root, libc::O_RDONLY | libc::O_DIRECTORY)?;
+    for d in dirs {
+        dir = open(dir.as_raw_fd(), d, libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW)?;
+    }
+    Ok(std::fs::File::from(open(dir.as_raw_fd(), leaf, libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK)?))
+}
+
 /// Read a dropped file for a save: its name and its text. Only an absolute, canonical path (no link in any component, no `.` or `..`)
 /// to a regular `.md` file the daemon's user owns, opened without following a link (`O_NOFOLLOW`, and `O_NONBLOCK` so a pipe swapped in
 /// cannot hold the open), with one name, under [`crate::kb_import::MAX_BYTES`] and in UTF-8. What was opened must be the file at that
@@ -142,14 +182,10 @@ pub fn read_dropped(path: &Path, expect: &str) -> Result<(String, String), NotRe
     if !named.file_type().is_file() {
         return Err(NotRead::NotPlain);
     }
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    let f = opts.open(path).map_err(|_| NotRead::NotPlain)?;
+    let f = open_no_links(path).map_err(|_| NotRead::NotPlain)?;
+    #[cfg(not(unix))]
+    let f: std::fs::File = return Err(NotRead::NotPlain);
     let opened = f.metadata().map_err(|_| NotRead::Gone)?;
     if !opened.is_file() {
         return Err(NotRead::NotPlain);
@@ -371,5 +407,47 @@ mod tests {
         use std::os::unix::ffi::OsStrExt;
         let raw = std::path::PathBuf::from(std::ffi::OsStr::from_bytes(b"/tmp/\xff\xfe.md"));
         assert_eq!(read_dropped(&raw, &h(b"x")), Err(NotRead::Gone), "a path that is not UTF-8 is never read");
+    }
+
+    /// Red-team re-read of #1137, P1 item 2: the file is opened one component at a time from `/`, so a folder of its path that is a link
+    /// (as one swapped in after the path was made canonical would be) fails the open itself, not only the earlier check.
+    #[cfg(unix)]
+    #[test]
+    fn spec_138b_ac_9_a_link_in_any_folder_of_the_path_fails_the_open() {
+        let (_t, d) = dir();
+        let real = d.join("real");
+        std::fs::create_dir_all(real.join("deep")).unwrap();
+        std::fs::write(real.join("deep/n.md"), "x").unwrap();
+        assert!(open_no_links(&real.join("deep/n.md")).is_ok());
+        // The folder `real` replaced by a link to itself after the check: every step through it is refused.
+        std::fs::rename(&real, d.join("moved")).unwrap();
+        std::os::unix::fs::symlink(d.join("moved"), &real).unwrap();
+        assert!(open_no_links(&real.join("deep/n.md")).is_err(), "a link as a parent folder");
+        std::os::unix::fs::symlink(d.join("moved/deep/n.md"), d.join("leaf.md")).unwrap();
+        assert!(open_no_links(&d.join("leaf.md")).is_err(), "a link as the file");
+        for bad in ["relative/n.md", "/tmp/../tmp/n.md", "/"] {
+            assert!(open_no_links(Path::new(bad)).is_err(), "{bad}");
+        }
+        assert!(open_no_links(&d.join("moved/deep/n.md")).is_ok());
+    }
+
+    /// Red-team re-read of #1137, P1 item 1: `{drop_path, drop_blake3}` reaches `kb_save_for_app` only through `app_act`, and the only
+    /// caller of the extension's `app_act` is the daemon's app socket: a Unix socket (no TCP listener in the server), every connection
+    /// to which is dropped unless its peer's uid (`peer_cred`) is the daemon's, before any key is proven. No relay, remote or other-scope
+    /// path calls it. So a drop path is read only for a local process of the operator's own user holding a paired key with `control`.
+    /// The daemon cannot tell the bridge's key from another paired key of the same user (a key record has no kind); see the tracker.
+    #[test]
+    fn spec_138b_a_drop_path_is_taken_only_on_the_local_same_uid_app_socket() {
+        let server = include_str!("../../delphi-core/src/server.rs");
+        assert!(!server.contains("TcpListener") && !server.contains("TcpStream"), "the server listens on Unix sockets only");
+        assert_eq!(server.matches("ext.app_act(").count(), 1, "one caller of the extension's app_act");
+        let handle = server.split("async fn handle(self: Arc<Self>, stream: UnixStream").nth(1).unwrap();
+        let checked = handle.find("if cred.uid() != self.uid {\n            return Ok(());").expect("the peer's uid is checked");
+        let proven = handle.find("self.app_handshake(").expect("the app key is proven after");
+        assert!(checked < proven, "the uid is checked before any key is proven");
+        assert!(server.contains("(Scope::App, Some(key)) => self.app_act(req, key.to_string(), client_id, peer, fence.take()).await"));
+        assert_eq!(server.matches("self.app_act(").count(), 1, "app_act is dispatched for the app scope only");
+        // The engine's side of that hook: the server's extension trait method, which hands the server's key and method on.
+        assert!(include_str!("service.rs").contains("fn app_act(&self, key: &str, method: &str, params: Value) -> RpcFuture {"));
     }
 }

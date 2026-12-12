@@ -8,7 +8,8 @@ import { test } from 'node:test';
 import React, { act } from 'react';
 import type { Bridge } from '../src/bridge.ts';
 import { citeResult } from '../src/compose.ts';
-import type { DropItem } from '../src/drop.ts';
+import { DROPS_MAX, dropsOf, withDrop, type DropItem } from '../src/drop.ts';
+import { useCites } from '../src/cites.ts';
 import type { Conn } from '../src/types.ts';
 import { all, byText, click, find, installDom, path, pointerInto } from './mount-dom.ts';
 
@@ -137,5 +138,74 @@ test('spec 138b P4b mounted: "Cite in prompt" says what it did, and a full list 
   cites = [];
   await press(byText(m.host, 'button', 'Cite in prompt'));
   assert.ok(m.host.textContent.includes(CITE_WORDS.added));
+  await m.unmount();
+});
+
+/** The window's own handling of a native drop, as App holds it: each `delphi://drop` payload read by `dropsOf` and added by `withDrop`. */
+function DropsHost({ bridge, feed }: { bridge: Bridge; feed: (deliver: (payload: unknown) => void) => void }) {
+  const [drops, setDrops] = React.useState<DropItem[]>([]);
+  React.useEffect(() => { feed((payload) => { const got = dropsOf(payload, Date.now()); if (got.length) setDrops((old) => withDrop(old, got)); }); }, []);
+  return <DropSaves bridge={bridge} conn={conn} drops={drops} onClear={() => setDrops([])} />;
+}
+
+const payload = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ token: (from + i).toString(16).padStart(32, '0'), name: `n${from + i}.md`, size: 4 }));
+
+test('spec 138b AC-18 mounted at the limit: with the pointer on a Save and right after a click, a native drop moves nothing and pushes nothing out', async () => {
+  const f = fakeBridge();
+  let deliver: (p: unknown) => void = () => {};
+  const m = mountEl(() => <DropsHost bridge={f.bridge} feed={(d) => { deliver = d; }} />);
+  await m.render();
+  await act(async () => { deliver(payload(0, DROPS_MAX)); await sleep(0); });
+  const rows = () => all(m.host, (e) => !!e.getAttribute('data-drop')).map((e) => [e.textContent.slice(0, 8), path(m.host, e).join('.')]);
+  const saves = () => all(m.host, (e) => e.tagName === 'button' && e.textContent === SAVE);
+  assert.equal(rows().length, DROPS_MAX);
+  const before = rows();
+  const target = saves()[0]!;
+  const at = path(m.host, target).join('.');
+  // The pointer on the first Save; a drop arrives.
+  const list = find(m.host, (e) => e.getAttribute('data-list') === 'drops')!;
+  await act(async () => { pointerInto(list, doc.body); });
+  await act(async () => { deliver(payload(100, 3)); await sleep(0); });
+  assert.deepEqual(rows(), before, 'no row moves and none is pushed out');
+  assert.equal(path(m.host, saves()[0]!).join('.'), at, 'the Save under the pointer stays where it is');
+  assert.ok(m.host.textContent.includes(`The list is full (${DROPS_MAX} files)`));
+  // Right after a click on it, another drop.
+  await press(saves()[0]);
+  await act(async () => { deliver(payload(200, 2)); await sleep(0); });
+  assert.deepEqual(rows(), before, 'within 1 s of a click nothing moves');
+  await act(async () => { pointerInto(doc.body, list); await sleep(1100); });
+  assert.deepEqual(rows(), before, 'and nothing was pushed out after the hold either');
+  assert.deepEqual(f.saves(), [{ drop_token: payload(0, 1)[0]!.token }]);
+  await m.unmount();
+});
+
+/** The cites as App holds them (`useCites`), with "Cite in prompt" and the composer's chips, each removable. */
+function CitesHost({ pointer }: { pointer: string }) {
+  const cite = useCites();
+  return (
+    <div>
+      <CiteButton pointer={pointer} onCite={cite.onCite} />
+      <div data-chips="">{cite.cites.map((c) => <span key={c} data-chip={c}>@{c}<button type="button" onClick={() => cite.uncite(c)}>×</button></span>)}</div>
+      {/* Eight other documents cited first. */}
+      <button type="button" onClick={() => { for (let i = 0; i < 8; i++) cite.onCite(`kb/n${i}.md`); }}>fill</button>
+    </div>
+  );
+}
+
+test('spec 138b P4b mounted, as App holds the cites: a ninth is not added and says so; after removing one, a retry adds it and says so', async () => {
+  const m = mountEl(() => <CitesHost pointer="kb/new.md" />);
+  await m.render();
+  const chips = () => all(m.host, (e) => !!e.getAttribute('data-chip')).map((e) => e.getAttribute('data-chip'));
+  for (let i = 0; i < 8; i++) await press(byText(m.host, 'button', 'fill'));
+  assert.equal(chips().length, 8);
+  await press(byText(m.host, 'button', 'Cite in prompt'));
+  assert.equal(chips().length, 8, 'the ninth chip is not added');
+  assert.ok(!chips().includes('kb/new.md'));
+  assert.ok(m.host.textContent.includes(CITE_WORDS.full), m.host.textContent);
+  await press(find(m.host, (e) => e.getAttribute('data-chip') === 'kb/n3.md')!.childNodes.find((c) => (c as { tagName?: string }).tagName === 'button'));
+  assert.equal(chips().length, 7);
+  await press(byText(m.host, 'button', 'Cite in prompt'));
+  assert.deepEqual(chips().slice(-1), ['kb/new.md'], 'a retry adds it');
+  assert.ok(m.host.textContent.includes(CITE_WORDS.added) && !m.host.textContent.includes(CITE_WORDS.full));
   await m.unmount();
 });

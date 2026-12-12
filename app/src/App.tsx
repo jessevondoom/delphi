@@ -30,7 +30,7 @@ import { LiveText, drawGate, type LiveEntry } from './live.ts';
 import { Chevron, FOOTER_ITEM, NAV_GROUPS, NavButton, PanelIcon } from './components/Chrome.tsx';
 import { daemonLacks, sessionStill, stillMotion, watchMotion } from './card.ts';
 import { Composer, Work } from './screens/Work.tsx';
-import { addCite, citeResult } from './compose.ts';
+import { useCites } from './cites.ts';
 import { dropsOf, withDrop, type DropItem } from './drop.ts';
 import { Decisions } from './screens/Decisions.tsx';
 import { councilAt, inboxCount, inboxRows } from './decisions.ts';
@@ -95,7 +95,7 @@ export function App() {
   const [ask, setAsk] = useState('');
   // Spec 138b P4b: files dropped on the window (the bridge's tokens and names, never a path) and the pointers cited into the composer.
   const [drops, setDrops] = useState<DropItem[]>([]);
-  const [cites, setCites] = useState<string[]>([]);
+  const cite = useCites();
   // The daemons on this machine (spec 130): the start screen and the switcher are drawn from this list.
   const [list, setList] = useState<DaemonList | null>(null);
   const [switcher, setSwitcher] = useState(false);
@@ -185,7 +185,7 @@ export function App() {
   }, []);
 
   // Spec 138b P4b: another workspace starts with no dropped file and no cite of the last one.
-  useEffect(() => { setDrops([]); setCites([]); }, [list?.current]);
+  useEffect(() => { setDrops([]); cite.uncite(null); }, [list?.current]); // eslint-disable-line react-hooks/exhaustive-deps
   // Spec 138b P7: a read of the state ends the live text of a task that ended (the finished reply replaces it) and clears it all when the
   // state names another mission.
   useEffect(() => { if (liveText.current.sync(state)) gate.current.request(); }, [state]);
@@ -375,7 +375,7 @@ export function App() {
         ) : prefs.screen === 'activity' ? (
           <Activity bridge={bridge} info={info} state={state} events={events} light={light} openCard={(id) => setCard(id)} conn={conn} cards={cards} now={readAt} send={send} onStopped={onStopped}
             work={<Work embedded bridge={bridge} state={state} cards={cards} sources={sources} fetches={fetches} openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)} conn={conn} now={readAt} send={send} events={events} live={liveShown} onStopped={onStopped} />}
-            composer={<Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} info={info} cites={cites} uncite={(p) => setCites((c) => (p === null ? [] : c.filter((x) => x !== p)))} />} />
+            composer={<Composer bridge={bridge} conn={conn} send={send} events={events} onSent={onStopped} info={info} cites={cite.cites} uncite={cite.uncite} />} />
         ) : prefs.screen === 'work' ? (
           <Decisions state={state} info={info} light={light} cards={cards} sources={sources} fetches={fetches} owed={owedNow} owedNote={owedNote} opened={{ card, fetchCard, decision }} detail={opened}
             openCard={(id) => setCard(id)} openFetch={(id) => setFetchCard(id)} openDecision={(id) => setDecision(id)}
@@ -385,7 +385,7 @@ export function App() {
           <Council key={`${council}:${list?.current ?? ''}:${councilView}`} info={info} state={state} events={events} light={light} pick={council} view={councilView} bridge={bridge} conn={conn} send={send} fixture={bridge?.kind === 'fixture'} />
         ) : prefs.screen === 'knowledge' ? (
           <Knowledge key={visit} bridge={bridge} info={info} state={state} light={light} conn={conn} ask={ask} jobs={{ can: !!bridge && bridge.kind === 'app' && canRunJobs(conn), send: asker.send }}
-            drops={drops} clearDrops={() => setDrops([])} onCite={(p) => { const r = citeResult(cites, p); if (r === 'added') setCites((c) => addCite(c, p)); return r; }} />
+            drops={drops} clearDrops={() => setDrops([])} onCite={cite.onCite} />
         ) : prefs.screen === 'encyclopedia' ? (
           <Asking.Provider value={asker}>
             <Encyclopedia key={visit} bridge={bridge} info={info} light={light} searchKb={(q) => { setAsk(q); setVisit((v) => v + 1); update({ screen: 'knowledge' }); }} />
