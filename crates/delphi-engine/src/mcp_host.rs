@@ -152,11 +152,14 @@ pub fn council_unavailable(reason: &str, sentence: &str) -> String {
 }
 
 /// The `council_unavailable` answer for an error from the daemon, or `None` when the error is something else (a bad argument stays a
-/// bad argument). `daemon_not_running` is `daemon_down`; the daemon's own `seats_unavailable: …` and `disabled_by_operator: …` keep their names.
+/// bad argument). `daemon_not_running` and `daemon_unreachable` (nothing was sent) are `daemon_down`, and only their first line is
+/// passed on, so the host never sees two JSON lines (`specs/154` §3.2); `daemon_no_answer` is not: the Council may have been accepted
+/// ([`council_no_answer`]). The daemon's own `seats_unavailable: …` and `disabled_by_operator: …` keep their names.
 pub(crate) fn council_unavailable_for(error: &str) -> Option<String> {
-    let reason = if error.starts_with("daemon_not_running") {
-        "daemon_down"
-    } else if error.starts_with("disabled_by_operator") {
+    if error.starts_with("daemon_not_running") || error.starts_with("daemon_unreachable") {
+        return Some(council_unavailable("daemon_down", error.lines().next().unwrap_or(error)));
+    }
+    let reason = if error.starts_with("disabled_by_operator") {
         "disabled_by_operator"
     } else if error.starts_with("seats_unavailable") {
         "seats_unavailable"
@@ -164,6 +167,14 @@ pub(crate) fn council_unavailable_for(error: &str) -> Option<String> {
         return None;
     };
     Some(council_unavailable(reason, error))
+}
+
+/// What `request_council` tells a host when its request may have reached the daemon (`specs/154` §3.2).
+pub const COUNCIL_NO_ANSWER_NEXT: &str = "Do not ask again: the Council may have been accepted. Tell the operator; they can run `delphi status` in a terminal.";
+
+/// `request_council`'s answer to `daemon_no_answer`: the same two lines with the Council's own `next`, or `None` for any other error.
+pub(crate) fn council_no_answer(error: &str) -> Option<String> {
+    error.starts_with("daemon_no_answer").then(|| crate::mcp_daemon::with_next(error, COUNCIL_NO_ANSWER_NEXT))
 }
 
 /// The tool definitions; also the golden of the protocol tests.
@@ -725,7 +736,7 @@ pub fn tools() -> Value {
         {
             "name": "request_council",
             "title": "Ask Delphi's Council to rule",
-            "description": "Put a question to Delphi's Council: seats argue it blind, critique each other, and the Orchestrator rules, with the dissent kept. Returns a council_id at once; the Council takes a few minutes, so check it with council_status and read the ruling with council_result. The ruling is advice and binds nothing in your project. It spends the operator's tokens as any Council does: state the question and the options plainly. Optional, only when the operator asks: `tier` raises every seat (never lowers it), `author_family` names the configured family that drafted the material so the critics sit elsewhere, and `require_families` refuses the Council at once, before anything is spent, unless that many model families can sit. When a Council cannot be convened (Delphi's daemon is not running, the server is switched off, or no seats can be seated, including an unmeetable require_families) it answers `council_unavailable`: a terminal answer, so show it to the operator and stop.",
+            "description": "Put a question to Delphi's Council: seats argue it blind, critique each other, and the Orchestrator rules, with the dissent kept. Returns a council_id at once; the Council takes a few minutes, so check it with council_status and read the ruling with council_result. The ruling is advice and binds nothing in your project. It spends the operator's tokens as any Council does: state the question and the options plainly. Optional, only when the operator asks: `tier` raises every seat (never lowers it), `author_family` names the configured family that drafted the material so the critics sit elsewhere, and `require_families` refuses the Council at once, before anything is spent, unless that many model families can sit. When a Council cannot be convened (Delphi's daemon is not running, the server is switched off, or no seats can be seated, including an unmeetable require_families) it answers `council_unavailable`: a terminal answer, so show it to the operator and stop. When Delphi took the request and did not answer, it answers `daemon_no_answer` with `sent: maybe`: do not ask again.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -873,7 +884,7 @@ pub fn tools() -> Value {
         {
             "name": "ask_family",
             "title": "Ask another model family",
-            "description": "Ask ONE question of a model family other than your own, run by Delphi on the operator's Delphi tokens. The seat is read-only: no tools beyond the pointers you give it, it cannot dispatch anyone, and its answer is advice that binds nothing. The answer comes back WITH the daemon-written receipt (the served model and family, from Delphi's family table, not the one requested or your own claim). Counts against [seats] max_foreign_seats and max_foreign_tokens. Needs the operator's yes (operator_confirmed: true) and a running Delphi daemon; it never starts one. To have a branch read (a pull request too large for one seat), pass `diff` instead of pointing at a diff file (a pointer shows at most 400 lines): Delphi diffs the branch itself from the registered project's git, read-only, splits the diff into batches under the carrier's prompt budget (whole files, a large file by hunks, at most [forge] pr_read_max_batches, default 4) and runs one seat per batch with your question, each with its own receipt; anything past the cap is listed in `cut` and the answer's first line says so. Each batch is one seat: the operator's yes must cover the count (diff.seats); a call whose diff needs more is refused, naming the count, before anything is spent. The call waits up to 45 seconds; a slower answer comes back as an ask_id with status working: fetch it with ask_result (it costs nothing more), or stop it with cancel_job. The answer carries a `display` line naming who answered (the seat), the `seat`, and `cross_family`: Delphi computes it from the served model against your declared family (`host_family_source: host-declared`, not verified), `null` when it cannot tell your family; a read that is not cross-family says so first in its note.",
+            "description": "Ask ONE question of a model family other than your own, run by Delphi on the operator's Delphi tokens. The seat is read-only: no tools beyond the pointers you give it, it cannot dispatch anyone, and its answer is advice that binds nothing. The answer comes back WITH the daemon-written receipt (the served model and family, from Delphi's family table, not the one requested or your own claim). Counts against [seats] max_foreign_seats and max_foreign_tokens. Needs the operator's yes (operator_confirmed: true) and a running Delphi daemon; it never starts one. When Delphi does not answer, the first line is `daemon_not_running` (as before), `daemon_unreachable` or `daemon_no_answer`, and a second line of JSON says whether the request may have been sent (`sent`: no or maybe; maybe means do not send it again) and what to tell the operator (`next`). To have a branch read (a pull request too large for one seat), pass `diff` instead of pointing at a diff file (a pointer shows at most 400 lines): Delphi diffs the branch itself from the registered project's git, read-only, splits the diff into batches under the carrier's prompt budget (whole files, a large file by hunks, at most [forge] pr_read_max_batches, default 4) and runs one seat per batch with your question, each with its own receipt; anything past the cap is listed in `cut` and the answer's first line says so. Each batch is one seat: the operator's yes must cover the count (diff.seats); a call whose diff needs more is refused, naming the count, before anything is spent. The call waits up to 45 seconds; a slower answer comes back as an ask_id with status working: fetch it with ask_result (it costs nothing more), or stop it with cancel_job. The answer carries a `display` line naming who answered (the seat), the `seat`, and `cross_family`: Delphi computes it from the served model against your declared family (`host_family_source: host-declared`, not verified), `null` when it cannot tell your family; a read that is not cross-family says so first in its note.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -898,7 +909,7 @@ pub fn tools() -> Value {
         {
             "name": "request_review",
             "title": "Review my branch with another model family",
-            "description": "A review of the branch checked out in your working directory, by a model family other than your own, run by Delphi on the operator's Delphi tokens (spec 135). Delphi copies the branch from the registered project, runs the configured test and check commands in the OS sandbox with no network, and gives a seat with NO tools the diff against `base`, the spec and slice you name, and the results; the seat may ask for up to three more commands, which Delphi checks and runs the same way, then answers with a verdict (accept, changes, unsure) and findings. Advice that binds nothing: no gate reads it. The answer carries every command run (argv, exit, the end of its output), whether tests ran, and the daemon-written receipt of the family that served. Needs the operator's yes (operator_confirmed: true) and a running Delphi daemon; it never starts one. Counts against [seats] max_foreign_seats and max_foreign_tokens. The call waits up to 45 seconds; a slower review comes back as an ask_id with status working: fetch it with ask_result, or stop it with cancel_job. Commit your work first: the review reads the branch, not your uncommitted files.",
+            "description": "A review of the branch checked out in your working directory, by a model family other than your own, run by Delphi on the operator's Delphi tokens (spec 135). Delphi copies the branch from the registered project, runs the configured test and check commands in the OS sandbox with no network, and gives a seat with NO tools the diff against `base`, the spec and slice you name, and the results; the seat may ask for up to three more commands, which Delphi checks and runs the same way, then answers with a verdict (accept, changes, unsure) and findings. Advice that binds nothing: no gate reads it. The answer carries every command run (argv, exit, the end of its output), whether tests ran, and the daemon-written receipt of the family that served. Needs the operator's yes (operator_confirmed: true) and a running Delphi daemon; it never starts one. When Delphi does not answer, the first line is `daemon_not_running` (as before), `daemon_unreachable` or `daemon_no_answer`, and a second line of JSON says whether the request may have been sent (`sent`: no or maybe; maybe means do not send it again) and what to tell the operator (`next`). Counts against [seats] max_foreign_seats and max_foreign_tokens. The call waits up to 45 seconds; a slower review comes back as an ask_id with status working: fetch it with ask_result, or stop it with cancel_job. Commit your work first: the review reads the branch, not your uncommitted files.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -1228,7 +1239,7 @@ impl Server {
             "council_brief" => self.daemon("host.council_brief", args),
             "council_submit" => self.daemon("host.council_submit", args),
             "council_choose" => self.daemon("host.council_choose", args),
-            "request_council" => self.daemon("host.request_council", args).map_err(|e| council_unavailable_for(&e).unwrap_or(e)),
+            "request_council" => self.daemon("host.request_council", args).map_err(|e| council_unavailable_for(&e).or_else(|| council_no_answer(&e)).unwrap_or(e)),
             "council_status" => self.daemon("host.council_status", args),
             "council_result" => self.daemon("host.council_result", args),
             "request_research" => self.daemon("host.request_research", args),
@@ -3635,10 +3646,69 @@ mod tests {
         assert!(other.starts_with("daemon_not_running") && !other.contains("council_unavailable"), "{other}");
     }
 
+    /// The lines of a result that parse as a JSON object.
+    fn json_lines(text: &str) -> usize {
+        text.lines().filter(|l| serde_json::from_str::<Value>(l).is_ok_and(|v| v.is_object())).count()
+    }
+
+    /// `specs/154` AC-D1a and AC-D1e, through the real MCP error result: each of the three words is the first thing a host reads; the
+    /// stopped case keeps today's sentence and names the resolved workspace in `next`; `request_council` is `council_unavailable`
+    /// (`daemon_down`, one JSON object in the whole result) only when nothing was sent, and after `daemon_no_answer` it carries
+    /// `sent: maybe` and the Council's own `next`.
+    #[test]
+    fn ac_d1a_and_ac_d1e_each_word_reaches_the_host_and_a_council_is_down_only_when_nothing_was_sent() {
+        use crate::mcp_test_peer::{answer, fake_peer, handshake, json_line};
+        use std::io::BufRead;
+        let (_t, dir) = real_ws();
+        let name = dir.file_name().unwrap().to_string_lossy().to_string();
+        let mut s = Server::new(&dir);
+        init(&mut s);
+        let note = json!({"role": "builder", "text": "x", "evidence": "e"});
+
+        let r = call_tool(&mut s, "propose_note", note.clone());
+        assert_eq!(r["result"]["isError"], true);
+        let text = text_of(&r);
+        assert_eq!(text.lines().next().unwrap(), crate::mcp_daemon::not_running_sentence(&name));
+        assert!(json_line(&text, "daemon_not_running", "no")["next"].as_str().unwrap().contains(&format!("`delphi daemon start --workspace {name}`")), "{text}");
+        let council = text_of(&call_tool(&mut s, "request_council", json!({"question": "q"})));
+        assert!(council.starts_with(&crate::mcp_daemon::not_running_sentence(&name)), "{council}");
+        assert_terminal_and_fail_closed(&unavailable_json(&council), "daemon_down");
+        assert_eq!(json_lines(&council), 1, "{council}");
+
+        let (_d, sock, _) = fake_peer(|_, mut r, mut w, _| {
+            answer(&mut r, &mut w, json!({"token": "t"}));
+            let mut l = String::new();
+            let _ = r.read_line(&mut l);
+        });
+        s.link = Some(HostLink::at(sock, &dir));
+        let r = call_tool(&mut s, "propose_note", note.clone());
+        assert_eq!(r["result"]["isError"], true);
+        assert!(text_of(&r).starts_with("daemon_unreachable"), "{}", text_of(&r));
+        json_line(&text_of(&r), "daemon_unreachable", "no");
+        let council = text_of(&call_tool(&mut s, "request_council", json!({"question": "q"})));
+        assert!(council.starts_with("daemon_unreachable: "), "{council}");
+        assert_terminal_and_fail_closed(&unavailable_json(&council), "daemon_down");
+        assert_eq!(json_lines(&council), 1, "{council}");
+
+        let (_d2, sock, _) = fake_peer(|_, mut r, mut w, got| {
+            handshake(&mut r, &mut w);
+            let _ = r.read_until(b'\n', got);
+        });
+        s.link = Some(HostLink::at(sock, &dir));
+        let r = call_tool(&mut s, "propose_note", note);
+        assert_eq!(r["result"]["isError"], true);
+        assert!(text_of(&r).starts_with("daemon_no_answer"), "{}", text_of(&r));
+        let council = text_of(&call_tool(&mut s, "request_council", json!({"question": "q"})));
+        assert!(!council.contains("council_unavailable") && !council.contains("daemon_down"), "{council}");
+        let v = json_line(&council, "daemon_no_answer", "maybe");
+        assert_eq!(v["next"], COUNCIL_NO_ANSWER_NEXT);
+    }
+
     #[test]
     fn only_the_three_reasons_become_council_unavailable_and_a_bad_argument_stays_one() {
         for (error, reason) in [
             ("daemon_not_running: Delphi's daemon is not running", "daemon_down"),
+            ("daemon_unreachable: Delphi seems to be running, but it did not accept the connection. Nothing was sent.", "daemon_down"),
             ("disabled_by_operator: the operator turned Delphi off for host tools", "disabled_by_operator"),
             ("seats_unavailable: `strategist` is not an available role, so the default Council cannot be seated", "seats_unavailable"),
         ] {
@@ -3646,7 +3716,7 @@ mod tests {
             assert!(a.starts_with(error), "the daemon's own sentence is the first thing said: {a}");
             assert_terminal_and_fail_closed(&unavailable_json(&a), reason);
         }
-        for other in ["invalid arguments: `question` is required", "the question is at most 2000 characters", ""] {
+        for other in ["invalid arguments: `question` is required", "the question is at most 2000 characters", "", "daemon_no_answer: Delphi did not answer within 20 seconds. It may have received this request."] {
             assert!(council_unavailable_for(other).is_none(), "{other}");
         }
     }

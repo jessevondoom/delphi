@@ -1,7 +1,8 @@
 //! The one thing `delphi mcp` does beyond reading: ask the running daemon to stage a proposal or keep a handoff (`specs/062` §8).
 //!
 //! * The socket is the daemon's host socket (`<hash>.host.sock`), owned by the same user; its UID check is the authentication.
-//! * Nothing here starts a daemon. No daemon means `daemon_not_running`, and the host is told to use pack mode.
+//! * Nothing here starts a daemon (`specs/154` OD-2). No daemon means `daemon_not_running`; the answer names the command for the
+//!   operator and says whether the request may have been sent (`specs/154` §3).
 //! * The process, never the model, supplies `session`, `tool` and `cwd`. The daemon decides scope, tier and role rules.
 
 use delphi_core::client::{Client, ClientError};
@@ -67,12 +68,6 @@ impl HostLink {
         &self.workspace
     }
 
-    /// `daemon_not_running`, naming the workspace whose daemon was looked for. The slug stays first: hosts match on it.
-    fn not_running(&self) -> String {
-        let which = if self.workspace.is_empty() { "this workspace".to_string() } else { format!("workspace `{}`", self.workspace) };
-        format!("daemon_not_running: Delphi's daemon is not running for {which}, so nothing was recorded. Start `delphi` in a terminal from the project folder, or keep working in pack mode (roles, specs and memory still read). If this is not the workspace you are working in, start the host session again from the project folder")
-    }
-
     pub fn set_cwd(&mut self, cwd: &Path) {
         self.cwd = cwd.to_path_buf();
     }
@@ -83,19 +78,140 @@ impl HostLink {
     }
 
     /// As [`HostLink::call`], for a method that may take a while (a help request is answered by an agent).
+    ///
+    /// A failure before the daemon answered is told apart by stage (`specs/154` §3): [`Failure::NotRunning`] and
+    /// [`Failure::Unreachable`] before the method's request is written (nothing was sent), [`Failure::NoAnswer`] once the write has
+    /// begun (it may have been). The host gets [`failure_answer`]; the raw error goes to the error log only. An error the daemon itself
+    /// answered with is passed on as its message, as before.
     pub fn call_within(&self, method: &str, args: &Value, wait: Duration) -> Result<Value, String> {
-        let mut c = Client::connect(&self.sock).map_err(|_| self.not_running())?;
-        c.set_read_timeout(Some(wait)).map_err(|e| e.to_string())?;
-        let token = c.issue_token(Scope::Host).map_err(|e| e.to_string())?;
-        c.hello(&token).map_err(|e| e.to_string())?;
+        self.attempt(method, args, wait).map_err(|e| match e {
+            CallError::Answered(message) => message,
+            CallError::Failed(f, phase, detail) => {
+                if f != Failure::NotRunning {
+                    delphi_core::elog::error("mcp", "daemon_call_failed", &detail, json!({"method": method, "phase": phase, "reason": f.word()}));
+                }
+                failure_answer(f, method, &self.workspace, wait)
+            }
+        })
+    }
+
+    /// One connection, one request: connect, `auth.issue`, `hello`, then the method's write and its reply's read.
+    fn attempt(&self, method: &str, args: &Value, wait: Duration) -> Result<Value, CallError> {
+        let mut c = Client::connect(&self.sock).map_err(|e| {
+            let f = if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused) { Failure::NotRunning } else { Failure::Unreachable };
+            CallError::Failed(f, "connect", e.to_string())
+        })?;
+        let before = |e: ClientError| CallError::Failed(Failure::Unreachable, "handshake", e.to_string());
+        c.set_read_timeout(Some(wait)).map_err(|e| before(e.into()))?;
+        let token = c.issue_token(Scope::Host).map_err(before)?;
+        c.hello(&token).map_err(before)?;
         let mut p = args.as_object().cloned().unwrap_or_default();
         p.insert("session".into(), json!(self.session));
         p.insert("tool".into(), json!(*self.tool.lock().unwrap()));
         p.insert("cwd".into(), json!(self.cwd.to_string_lossy()));
-        c.call(method, Value::Object(p)).map_err(|e| match e {
-            ClientError::Rpc { message, .. } => message,
-            other => other.to_string(),
+        let id = c.send_request(method, Value::Object(p)).map_err(|e| CallError::Failed(Failure::NoAnswer, "write", e.to_string()))?;
+        c.read_response(id).map_err(|e| match e {
+            ClientError::Rpc { message, .. } => CallError::Answered(message),
+            other => CallError::Failed(Failure::NoAnswer, "read", other.to_string()),
         })
+    }
+}
+
+/// Why one call failed: the daemon's own error message, or a [`Failure`] with its stage and the raw error (for the log only).
+enum CallError {
+    Answered(String),
+    Failed(Failure, &'static str, String),
+}
+
+/// Why a call through the host socket got no answer from the daemon (`specs/154` §3.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// Connecting failed with `NotFound` or `ConnectionRefused`: no daemon is listening.
+    NotRunning,
+    /// Any other connect error, or a failure in `auth.issue` or `hello`: the method's request was never written.
+    Unreachable,
+    /// A failure once the method's request write had begun: a failed or partial write, a lost connection, a read timeout.
+    NoAnswer,
+}
+
+impl Failure {
+    pub fn word(self) -> &'static str {
+        match self {
+            Failure::NotRunning => "daemon_not_running",
+            Failure::Unreachable => "daemon_unreachable",
+            Failure::NoAnswer => "daemon_no_answer",
+        }
+    }
+
+    /// Whether the request may have reached the daemon: `no` before its write began, `maybe` from then on.
+    pub fn sent(self) -> &'static str {
+        match self {
+            Failure::NoAnswer => "maybe",
+            _ => "no",
+        }
+    }
+}
+
+/// The `host.*` methods that only read, so a second try after `daemon_no_answer` does no harm (`specs/154` §3.2). Built from the
+/// daemon's host handlers; a method not listed here, a new one included, is told not to send again.
+pub const READ_ONLY_METHODS: &[&str] = &["host.ask_result", "host.help_result", "host.council_status", "host.council_result", "host.council_frame", "host.research_status", "host.research_result", "host.handoff_get"];
+
+/// The stopped case's first line, exactly as hosts have read it (`specs/006` §3.1 erratum E1), kept byte for byte by `specs/154` §3.2.
+pub fn not_running_sentence(workspace: &str) -> String {
+    let which = if workspace.is_empty() { "this workspace".to_string() } else { format!("workspace `{workspace}`") };
+    format!("daemon_not_running: Delphi's daemon is not running for {which}, so nothing was recorded. Start `delphi` in a terminal from the project folder, or keep working in pack mode (roles, specs and memory still read). If this is not the workspace you are working in, start the host session again from the project folder")
+}
+
+/// The command that starts this workspace's daemon; without a resolved workspace the flag is left out.
+fn start_command(workspace: &str) -> String {
+    if workspace.is_empty() {
+        "delphi daemon start".to_string()
+    } else {
+        format!("delphi daemon start --workspace {workspace}")
+    }
+}
+
+/// `text` and `next` of a failure's answer (`specs/154` §3.2). Every `next` names a command for the operator, never an act for the host.
+pub fn failure_text(f: Failure, method: &str, workspace: &str, wait: Duration) -> (String, String) {
+    match f {
+        Failure::NotRunning => (
+            "Delphi is not running for this workspace, so this tool could not run. Roles, skills, specs and memory still work without it.".to_string(),
+            format!("Ask the operator to run `{}` in a terminal, then try again.", start_command(workspace)),
+        ),
+        Failure::Unreachable => (
+            "Delphi seems to be running, but it did not accept the connection. Nothing was sent.".to_string(),
+            format!("Ask the operator to run `delphi daemon status` in a terminal; if it says stopped, `{}`.", start_command(workspace)),
+        ),
+        Failure::NoAnswer => {
+            let text = format!("Delphi did not answer within {} seconds. It may have received this request.", wait.as_secs());
+            let next = if READ_ONLY_METHODS.contains(&method) {
+                "Try once more; if it keeps happening, ask the operator to run `delphi status`."
+            } else {
+                "Do not send this again: Delphi may already be acting on it. Tell the operator; they can run `delphi status` in a terminal to see what is running."
+            };
+            (text, next.to_string())
+        }
+    }
+}
+
+/// What the host is told when a call got no answer (`specs/154` §3.2): line 1 is `<word>: <text>` (for the stopped case, today's
+/// sentence), line 2 one JSON object with `error`, `sent`, `text`, `next`, `run_by: operator` and `starts_daemon: false`.
+pub fn failure_answer(f: Failure, method: &str, workspace: &str, wait: Duration) -> String {
+    let (text, next) = failure_text(f, method, workspace, wait);
+    let line1 = if f == Failure::NotRunning { not_running_sentence(workspace) } else { format!("{}: {text}", f.word()) };
+    let body = json!({"error": f.word(), "sent": f.sent(), "text": text, "next": next, "run_by": "operator", "starts_daemon": false});
+    format!("{line1}\n{body}")
+}
+
+/// `answer` (a [`failure_answer`]) with its JSON line's `next` replaced; anything else is returned unchanged.
+pub fn with_next(answer: &str, next: &str) -> String {
+    let Some((line1, rest)) = answer.split_once('\n') else { return answer.to_string() };
+    match serde_json::from_str::<Value>(rest) {
+        Ok(mut v) if v.is_object() => {
+            v["next"] = json!(next);
+            format!("{line1}\n{v}")
+        }
+        _ => answer.to_string(),
     }
 }
 
@@ -133,5 +249,119 @@ mod tests {
         assert_eq!(link.detached().workspace(), "acme");
         let e = link.call("host.handoff_get", &json!({})).unwrap_err();
         assert!(e.starts_with("daemon_not_running: ") && e.contains("workspace `acme`"), "{e}");
+    }
+
+    // ---- specs/154 D1: answers that say what to do when the daemon cannot be reached ----
+
+    use crate::mcp_test_peer::{answer, fake_peer, handshake, json_line};
+    use std::io::{BufRead, Read};
+    use std::os::unix::net::UnixListener;
+
+    /// AC-D1a: the stopped case keeps today's first line byte for byte, then one JSON line whose `next` names
+    /// `delphi daemon start --workspace <name>` for the resolved workspace, and leaves the flag out when none is resolved.
+    #[test]
+    fn ac_d1a_the_stopped_case_keeps_line_one_and_adds_the_json_line() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path().join("workspaces").join("acme");
+        std::fs::create_dir_all(&ws).unwrap();
+        let e = HostLink::for_workspace(&ws, Path::new("/x")).unwrap().call("host.handoff_get", &json!({})).unwrap_err();
+        assert_eq!(e.lines().next().unwrap(), not_running_sentence("acme"));
+        assert!(not_running_sentence("acme").starts_with("daemon_not_running: Delphi's daemon is not running for workspace `acme`, so nothing was recorded."));
+        let v = json_line(&e, "daemon_not_running", "no");
+        assert_eq!(v["next"], "Ask the operator to run `delphi daemon start --workspace acme` in a terminal, then try again.");
+        assert_eq!(v["text"], "Delphi is not running for this workspace, so this tool could not run. Roles, skills, specs and memory still work without it.");
+        let bare = HostLink::at(PathBuf::from("/nonexistent/h.sock"), Path::new("/x")).call("host.handoff_get", &json!({})).unwrap_err();
+        assert_eq!(bare.lines().next().unwrap(), not_running_sentence(""));
+        assert_eq!(json_line(&bare, "daemon_not_running", "no")["next"], "Ask the operator to run `delphi daemon start` in a terminal, then try again.");
+    }
+
+    /// AC-D1b and AC-D1d: each stage against a fake peer, and no case starts anything (the launch seam counts zero).
+    #[test]
+    fn ac_d1b_and_ac_d1d_each_stage_has_its_word_and_nothing_is_started() {
+        let launches = delphi_core::spawn::launches_on_this_thread();
+        let short = Duration::from_secs(1);
+        let call = |sock: &Path| HostLink::at(sock.to_path_buf(), Path::new("/x")).call_within("host.propose_note", &json!({"text": "x"}), short).unwrap_err();
+
+        // A socket file with nobody listening.
+        let dir = tempfile::tempdir().unwrap();
+        let stale = dir.path().join("h.sock");
+        drop(UnixListener::bind(&stale).unwrap());
+        assert!(stale.exists());
+        json_line(&call(&stale), "daemon_not_running", "no");
+
+        // A connect error of another kind: a path too long for a socket address.
+        let long = dir.path().join("x".repeat(200));
+        let v = json_line(&call(&long), "daemon_unreachable", "no");
+        assert_eq!(v["text"], "Delphi seems to be running, but it did not accept the connection. Nothing was sent.");
+        assert_eq!(v["next"], "Ask the operator to run `delphi daemon status` in a terminal; if it says stopped, `delphi daemon start`.");
+
+        // A peer that drops during `hello`.
+        let (_d, sock, seen) = fake_peer(|_, mut r, mut w, _| {
+            answer(&mut r, &mut w, json!({"token": "t"}));
+            let mut l = String::new();
+            let _ = r.read_line(&mut l);
+        });
+        json_line(&call(&sock), "daemon_unreachable", "no");
+        assert_eq!(seen.requests(), 0, "no method request arrived");
+
+        // Closes after reading part of the method request; after reading all of it; reads all of it and never replies.
+        let part = fake_peer(|_, mut r, mut w, got| {
+            handshake(&mut r, &mut w);
+            let mut b = [0u8; 10];
+            if r.read_exact(&mut b).is_ok() {
+                got.extend_from_slice(&b);
+            }
+        });
+        let all = fake_peer(|_, mut r, mut w, got| {
+            handshake(&mut r, &mut w);
+            let _ = r.read_until(b'\n', got);
+        });
+        let silent = fake_peer(|_, mut r, mut w, got| {
+            handshake(&mut r, &mut w);
+            let _ = r.read_until(b'\n', got);
+            let mut rest = Vec::new();
+            let _ = r.read_to_end(&mut rest);
+        });
+        for (name, (_d, sock, seen)) in [("part", part), ("all", all), ("silent", silent)] {
+            let e = call(&sock);
+            let v = json_line(&e, "daemon_no_answer", "maybe");
+            assert_eq!(v["text"], "Delphi did not answer within 1 seconds. It may have received this request.", "{name}");
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!((seen.connections(), seen.requests()), (1, 1), "{name}");
+        }
+        assert_eq!(delphi_core::spawn::launches_on_this_thread(), launches, "no failure path starts a daemon");
+    }
+
+    /// AC-D1f: a read-only method on the list may try once more after `daemon_no_answer`; every other method, and a method name not
+    /// on the list, is told not to send again.
+    #[test]
+    fn ac_d1f_only_a_listed_read_may_try_once_more() {
+        let w = Duration::from_secs(20);
+        for m in ["host.ask_result", "host.help_result", "host.council_status", "host.council_result", "host.research_result", "host.handoff_get"] {
+            assert!(READ_ONLY_METHODS.contains(&m), "{m}");
+        }
+        for m in READ_ONLY_METHODS {
+            assert_eq!(failure_text(Failure::NoAnswer, m, "w", w).1, "Try once more; if it keeps happening, ask the operator to run `delphi status`.", "{m}");
+        }
+        for m in ["host.propose_note", "host.ask_family", "host.review", "host.request_council", "host.cancel_job", "host.handoff_put", "host.something_new"] {
+            assert!(failure_text(Failure::NoAnswer, m, "w", w).1.starts_with("Do not send this again: Delphi may already be acting on it."), "{m}");
+        }
+    }
+
+    /// AC-D1d (no start): every process-start call in the three MCP files is on a named allowlist, with its reason.
+    #[test]
+    fn ac_d1d_the_mcp_files_hold_no_process_start_call_outside_the_allowlist() {
+        const ALLOW: &[(&str, &str, &str)] = &[("mcp_daemon.rs", "delphi_core::spawn::layout(", "computes the host socket's path from the workspace; starts nothing")];
+        const START: [&str; 7] = ["process::Command", "Command::new(", "spawn::", "starter::", "connect_or_spawn", "launch_", "posix_spawn"];
+        for (file, src) in [("mcp_host.rs", include_str!("mcp_host.rs")), ("mcp_daemon.rs", include_str!("mcp_daemon.rs")), ("mcp_serve.rs", include_str!("mcp_serve.rs"))] {
+            let code = src.split("\n#[cfg(test)]\nmod ").next().unwrap();
+            for (n, line) in code.lines().enumerate() {
+                for pat in START {
+                    if line.contains(pat) {
+                        assert!(ALLOW.iter().any(|(f, call, reason)| *f == file && line.contains(call) && !reason.is_empty()), "{file}:{}: a process-start call outside the allowlist: {line}", n + 1);
+                    }
+                }
+            }
+        }
     }
 }

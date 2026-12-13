@@ -82,6 +82,8 @@ pub mod help_reading;
 pub mod host_rpc;
 pub mod mcp_daemon;
 pub mod mcp_host;
+#[cfg(test)]
+mod mcp_test_peer;
 pub mod mcp_check;
 pub mod mcp_hosts;
 pub mod path_trust;

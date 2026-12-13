@@ -2138,3 +2138,74 @@ mod equals_flag_tests {
         assert_eq!(equals_flags(&s(&["--workspaces=x"])), s(&["--workspaces=x"]), "only the two flags are split");
     }
 }
+
+#[cfg(test)]
+mod daemon_answer_command_tests {
+    use super::{command_index, flag, CMDS, VALUE_FLAGS};
+    use delphi_engine::mcp_daemon::{failure_text, Failure};
+    use std::time::Duration;
+
+    /// Every command quoted in backticks in `text` that starts with `delphi`, split into words.
+    fn commands(text: &str) -> Vec<Vec<String>> {
+        text.split('`').skip(1).step_by(2).filter(|c| c.starts_with("delphi ")).map(|c| c.split_whitespace().map(String::from).collect()).collect()
+    }
+
+    /// The command parses against the `CMDS` table: its command word is a row, a sub-command word is one of the row's alternatives,
+    /// and every flag is in the row's synopsis, with a value when the synopsis gives it one.
+    fn parses(words: &[String]) -> Result<(), String> {
+        let args = &words[1..];
+        let i = command_index(args).ok_or("no command word")?;
+        let row = CMDS.iter().find(|c| !c.name.is_empty() && c.name == args[i]).ok_or(format!("no command `{}`", args[i]))?;
+        let mut rest = args[i + 1..].iter().peekable();
+        if let Some(sub) = rest.peek().filter(|a| !a.starts_with('-')) {
+            let alternatives: Vec<&str> = row.synopsis.split_whitespace().filter(|w| w.contains('|') && !w.starts_with('-') && !w.starts_with('[')).flat_map(|w| w.split('|')).collect();
+            if !alternatives.contains(&sub.as_str()) {
+                return Err(format!("`{sub}` is not a sub-command of `delphi {}` ({})", row.name, row.synopsis.trim()));
+            }
+            rest.next();
+        }
+        while let Some(a) = rest.next() {
+            if !a.starts_with("--") || !row.synopsis.contains(a.as_str()) {
+                return Err(format!("`{a}` is not in `delphi {}`'s synopsis", row.name));
+            }
+            let takes_value = row.synopsis.contains(&format!("{a} <"));
+            if takes_value != VALUE_FLAGS.contains(&a.as_str()) {
+                return Err(format!("`{a}` takes a value in one place and not the other"));
+            }
+            if takes_value && rest.next().is_none_or(|v| v.starts_with('-')) {
+                return Err(format!("`{a}` needs a value"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Spec 154 AC-D1c (fitness): every command quoted in every `next` a host can be given when the daemon gives no answer parses
+    /// through the `CMDS` table, flags and values included; `--workspace` names the resolved workspace; and every `next` is addressed
+    /// to the operator, never an act for the host.
+    #[test]
+    fn spec_154_ac_d1c_every_next_names_a_real_command_for_the_operator() {
+        let mut nexts = vec![("", delphi_engine::mcp_host::COUNCIL_NO_ANSWER_NEXT.to_string())];
+        for ws in ["acme", ""] {
+            for f in [Failure::NotRunning, Failure::Unreachable, Failure::NoAnswer] {
+                for m in ["host.ask_result", "host.propose_note", "host.ask_family", "host.review", "host.request_council"] {
+                    nexts.push((ws, failure_text(f, m, ws, Duration::from_secs(20)).1));
+                }
+            }
+        }
+        let mut seen = 0;
+        for (ws, next) in &nexts {
+            let ws = *ws;
+            assert!(next.starts_with("Ask the operator") || next.starts_with("Tell the operator") || next.contains("Tell the operator") || next.contains("ask the operator to run `delphi status`"), "addressed to the operator: {next}");
+            for words in commands(next) {
+                parses(&words).unwrap_or_else(|e| panic!("{e}: {next}"));
+                if words.iter().any(|w| w == "--workspace") {
+                    assert_eq!(flag(&words, "--workspace").as_deref(), Some(ws), "{next}");
+                }
+                seen += 1;
+            }
+        }
+        assert!(seen >= 10, "the commands were found ({seen})");
+        assert!(parses(&["delphi".into(), "daemon".into(), "launch".into()]).is_err(), "the check refuses a sub-command that does not exist");
+        assert!(parses(&["delphi".into(), "status".into(), "--watch".into()]).is_err(), "and a flag that does not exist");
+    }
+}
