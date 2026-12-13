@@ -151,6 +151,8 @@ pub fn erase(ws_dir: &Path, project: &str, which: Which, removed_at: &str) -> Re
         return Ok(done);
     }
     write_atomically(&path, &out)?;
+    // `specs/138a` §14.2 item 3: erased records leave the app's cache too.
+    crate::app_cache::raise_or_log(&crate::app_cache::ws_dir(ws_dir), crate::app_cache::Trigger::Forget);
     Ok(done)
 }
 

@@ -4738,8 +4738,8 @@ impl EngineService {
     /// `pages.versions {slug}` (`specs/117` §3). Reads only.
     async fn pages_versions(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_reader(ctx.scope)?;
-        let (home, _, _) = self.reader_paths();
-        blocking_read(move || crate::encyclopedia::pages_versions(&home, &p)).await
+        let (home, ws, _) = self.reader_paths();
+        blocking_read(move || crate::encyclopedia::pages_versions(&home, &ws, &p)).await
     }
 
     /// `pages.links {slug}` (`specs/117` §3): what links here, from the link table. Reads only.
@@ -4774,8 +4774,8 @@ impl EngineService {
     /// `library.claim {id}` (`specs/117` §3). Reads only.
     async fn library_claim(&self, p: Value, ctx: CallContext) -> RpcOutcome {
         need_reader(ctx.scope)?;
-        let (home, _, _) = self.reader_paths();
-        blocking_read(move || crate::encyclopedia::library_claim(&home, &p)).await
+        let (home, ws, _) = self.reader_paths();
+        blocking_read(move || crate::encyclopedia::library_claim(&home, &ws, &p)).await
     }
 
     /// `memory.roles` (`specs/117` §3). Reads only.
@@ -5580,6 +5580,8 @@ impl EngineService {
         v["pending_proposals"] = json!(crate::ratify::list(&self.engine.ws.home, &self.engine.ws.dir).len());
         v["providers"] = json!(self.providers());
         v["pace_mode"] = json!(self.engine.pace.lock().unwrap().as_str());
+        // `specs/138a` §14.2 item 3: the app wipes its cache of this workspace when its cached epoch is behind this one (or this is null).
+        v["forget_epoch"] = crate::app_cache::served(&self.engine.ws.home, &self.engine.ws.dir);
         Ok(v)
     }
 
@@ -7425,6 +7427,11 @@ impl Extension for ServiceExt {
         })
     }
 }
+
+/// `specs/138a` §14.2 (slice K1): the forget epoch `observe.state` serves, through the service.
+#[cfg(test)]
+#[path = "app_cache_service_tests.rs"]
+mod app_cache_service_tests;
 
 #[cfg(test)]
 mod tests {
