@@ -563,6 +563,21 @@ impl Bridge {
         }
     }
 
+    /// `observe.state`, the first read a window makes on attaching; its `app_seq` (spec 138a §13.5 item 2, D4) seeds this window's
+    /// sequence for the mission it names, so the first turn after attaching is sent with the mission's current sequence. A seen sequence
+    /// never moves back.
+    pub fn state(&self) -> Result<Value, String> {
+        let v = self.call(Method::ObserveState, json!({}))?;
+        self.saw_state(&v);
+        Ok(v)
+    }
+
+    fn saw_state(&self, state: &Value) {
+        if let (Some(m), Some(n)) = (state["mission_id"].as_str().filter(|m| !m.is_empty() && m.len() <= 64), state["app_seq"].as_u64()) {
+            self.note_seq(m, n);
+        }
+    }
+
     /// A `turn.accepted` event moves this window's sequence for its mission on, whichever sender's turn it was.
     fn saw_turn(&self, event: &Value) {
         if event["type"] == "turn.accepted" {
@@ -1869,6 +1884,10 @@ mod tests {
                             }
                             _ if !proved => return,
                             "app.missions_list" => json!({"jsonrpc": "2.0", "id": id, "result": {"mission_id": "m1", "missions": []}}),
+                            "observe.state" => {
+                                let at = state.lock().unwrap().seq.get("m1").copied().unwrap_or(0);
+                                json!({"jsonrpc": "2.0", "id": id, "result": {"mission_id": "m1", "app_seq": at, "tasks": {}}})
+                            }
                             "app.task_submit" => {
                                 let mut st = state.lock().unwrap();
                                 let at = st.seq.entry(p["mission"].as_str().unwrap_or("").to_string()).or_insert(0);
@@ -1890,6 +1909,26 @@ mod tests {
             }
         });
         out
+    }
+
+    /// `specs/138a AC-11` and §13.5 item 2 (D4): a fresh window on a mission that already has 3 app turns reads `observe.state` on
+    /// attaching, is seeded with the mission's `app_seq`, and sends its first turn on the first try, with no `thread_seq_mismatch`.
+    #[test]
+    fn spec_138a_ac_11_a_fresh_window_sends_its_first_turn_on_the_first_try() {
+        let t = tempfile::tempdir().unwrap();
+        let (bridge, _rx, app) = turn_bridge(t.path(), "seed");
+        for _ in 0..3 {
+            app.moved_on("m1");
+        }
+        assert_eq!(bridge.state().unwrap()["app_seq"].as_u64(), Some(3));
+        let r = bridge.request(Method::TaskSubmit, json!({"prompt": "@Hermes look"})).unwrap();
+        assert_eq!(r["seq"].as_u64(), Some(4));
+        let sent = app.submits();
+        assert_eq!((sent.len(), sent[0]["expected_seq"].as_u64()), (1, Some(3)), "one send, with the mission's sequence");
+        // An older read never moves the sequence back.
+        bridge.saw_state(&json!({"mission_id": "m1", "app_seq": 1}));
+        assert_eq!(bridge.turn_seq.lock().unwrap().get("m1"), Some(&4));
+        bridge.stop();
     }
 
     /// A paired bridge with `control`, attached to a [`turn_socket`].

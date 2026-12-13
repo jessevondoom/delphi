@@ -312,10 +312,10 @@ fn conn(bridge: State<'_, Arc<Bridge>>) -> Conn {
     bridge.conn()
 }
 
-/// `observe.state`: the daemon's folded picture of the current mission.
+/// `observe.state`: the daemon's folded picture of the current mission; its `app_seq` seeds the bridge's turn order (spec 138a §13.5).
 #[tauri::command(async)]
 fn state(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    bridge.call(Method::ObserveState, json!({}))
+    bridge.state()
 }
 
 /// `observe.snapshot`: the newest persisted events of the kinds the daemon folds.
