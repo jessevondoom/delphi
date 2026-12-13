@@ -3,8 +3,9 @@ id: spec-154
 title: "154: A tester's first step: install without gh, answers that say what to do, a Claude-only setup that can research, and an ask that does not spend unseen"
 author: architect
 timestamp: "2026-12-12T23:30:00Z"
-status: draft
-reviewed_by: []   # one read so far (ask t_0024, a strategist seat asked red-team questions; the red-team seat was not offered), disposed in §14. Whether it meets spec 153's cross-family red-team minimum is the operator's call; it is not recorded here as a red-team read.
+status: approved   # by the operator, 2026-12-12, at aec65e8bf31a, as written (each OD at its recommendation)
+approved_by: "operator (2026-12-12, PR #1170, at aec65e8bf31a, \"approve 1170 at aec65e8bf31a\")"
+reviewed_by: []   # no Council or Panel; cross-family reads: openai/gpt-6.2-sol t_0024 (strategist seat asked red-team questions, P0 found) and re-read t_0025 at df6987b9 (P0 closed), disposed in §14
 source_type: internal_generated
 confidence: medium   # every code fact below was read at main 009f0d75 (0.7.3); nothing was run except the orchestrator's one anonymous query of GitHub's attestation API (§13)
 source_mission: 2026-10-23-foundational-design
