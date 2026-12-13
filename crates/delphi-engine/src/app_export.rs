@@ -11,6 +11,11 @@
 //!   name>`; the same provenance is written to the mission's log (`notes.pinned`), which `app.notes_get` reads, since the file itself
 //!   can be written by more than the daemon. The notebook's front matter never claims more trust than its least trusted entry, and an
 //!   entry the operator did not type never carries `author: operator`.
+//! - **The learning signal** (`specs/146` §17.1 item 5, row 70): after a pin of a reply, or an export, has succeeded, the daemon appends
+//!   the console's `answer.accepted` event for the answer it was bound to (the pinned reply; the last reply the export kept), with the
+//!   console's fields (`how`, `output_seq`, the task id), all derived from the log, never from the request. Once per (mission, answer):
+//!   a pin and an export of one answer, a retry, or two calls at once append one in all. A failed append is written to the error log and
+//!   the pin or export stands. It is a learning signal only: no taint, trust or ratified state changes.
 
 use super::{err, EngineService};
 use crate::export::{inert_text, is_session_id, last_output, role_of, running_labels, taint_at, Scope};
@@ -30,6 +35,26 @@ pub const POINTER_MAX: usize = 512;
 
 /// One pin at a time: the notebook is read, extended and replaced whole, and its provenance written to the log, under this lock.
 static PIN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// One accept at a time, so the check that an answer is not yet accepted and the append are one step (`specs/146` §17.1 item 5).
+static ACCEPT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Workspaces whose next `answer.accepted` append fails, for the tests of a failed event write.
+#[cfg(test)]
+pub(crate) static FAIL_ACCEPT_IN: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// The console's `answer.accepted` event (`answer.accept`, `/pin` and `/export`) for the reply `out`: `how` and `output_seq`, and the reply's
+/// task id. Nothing else, so the learning stager reads it exactly as it reads the console's.
+pub fn accepted_event(mission: &str, out: &EventEnvelope, how: &str) -> EventEnvelope {
+    let mut ev = EventEnvelope::new(mission, "answer.accepted", json!({"how": how, "output_seq": out.seq}));
+    ev.task_id = out.task_id.clone();
+    ev
+}
+
+/// Has the answer (the reply of `task` at log sequence `seq`) already been accepted in this log, by the app or by the console?
+pub fn already_accepted(events: &[EventEnvelope], task: &str, seq: u64) -> bool {
+    events.iter().any(|e| e.kind == "answer.accepted" && e.task_id.as_deref() == Some(task) && e.payload["output_seq"].as_u64() == Some(seq))
+}
 
 fn is_hash(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
@@ -67,6 +92,8 @@ struct Pinned {
     taint: Tier,
     body: String,
     ids: Value,
+    /// For a reply: its task id and the log sequence of the reply that was bound, the answer the pin accepts.
+    reply: Option<(String, u64)>,
 }
 
 /// The notebook's front matter when the app makes it: no `author: operator`, and the level of its least trusted entry.
@@ -162,6 +189,29 @@ pub fn pin_records(events: &[EventEnvelope]) -> HashMap<(String, String), Value>
 }
 
 impl EngineService {
+    /// Append `answer.accepted` for the reply of `task` at log sequence `seq`, once per (mission, answer), after a pin or an export
+    /// (`how`) of it succeeded (`specs/146` §17.1 item 5). A failure is written to the error log with the answer's id and nothing else
+    /// happens: the pin or export stands.
+    pub(super) async fn accept_answer(&self, m: &std::sync::Arc<crate::mission::MissionState>, task: &str, seq: u64, how: &str) {
+        let _one = ACCEPT.lock().await;
+        let done: Result<(), String> = async {
+            let events = m.replay().map_err(|e| e.to_string())?;
+            let Some(out) = events.iter().find(|e| e.seq == seq && e.kind == "task.output" && e.task_id.as_deref() == Some(task)) else { return Ok(()) };
+            if out.payload["status"] == "escalated" || already_accepted(&events, task, seq) {
+                return Ok(());
+            }
+            #[cfg(test)]
+            if FAIL_ACCEPT_IN.lock().unwrap().contains(&self.engine.ws.dir) {
+                return Err("the event could not be written (a test's failure)".into());
+            }
+            m.append(accepted_event(&m.id, out, how)).await.map(|_| ()).map_err(|e| e.to_string())
+        }
+        .await;
+        if let Err(e) = done {
+            delphi_core::elog::error("daemon", "answer_accept_failed", &format!("answer.accepted for reply {task} (output {seq}) after an app {how} was not written: {e}"), json!({"mission": m.id, "task": task, "kind": how, "reason": e}));
+        }
+    }
+
     /// `app.export {mission_id?, scope, session?}` (`specs/138b` §2.2 P4a item 1, AC-9; `private`, no seat): the daemon-built Markdown
     /// of one session (the latest, or `session`) or of every session of the mission, with what was left out. The app scope's alone.
     pub(super) async fn export_for_app(&self, p: Value) -> RpcOutcome {
@@ -181,15 +231,22 @@ impl EngineService {
         let (ws, home, mission) = (self.engine.ws.dir.clone(), self.engine.ws.home.clone(), m.id.clone());
         let now = delphi_core::time::now_rfc3339();
         let which = if scope == Scope::Mission { "mission" } else { "session" };
-        let built = tokio::task::spawn_blocking(move || {
+        let (built, reply) = tokio::task::spawn_blocking(move || {
             let mut labels: HashMap<String, crate::label::Label> = HashMap::new();
             let mut label_of = |role: &str| labels.entry(role.to_string()).or_insert_with(|| crate::label::given(&ws, &home, &mission, role)).clone();
             let quotes_ok = |text: &str| crate::held_text::check_files(&home, &[("part.md".to_string(), text.as_bytes().to_vec())]).is_ok();
-            crate::export::build(&mission, &events, &scope, &mut label_of, &quotes_ok, &now)
+            crate::export::build(&mission, &events, &scope, &mut label_of, &quotes_ok, &now).map(|b| {
+                let reply = b.last_reply.and_then(|i| Some((events[i].task_id.clone()?, events[i].seq)));
+                (b, reply)
+            })
         })
         .await
         .map_err(|e| err(-32000, e.to_string()))?
         .map_err(|e| err(code::NOT_FOUND, e))?;
+        // `specs/146` §17.1 item 5: the export succeeded, so the last reply it kept is an answer the operator kept.
+        if let Some((task, seq)) = reply {
+            self.accept_answer(&m, &task, seq, "export").await;
+        }
         let left: Vec<Value> = built.left_out.iter().map(|(r, n)| json!({"reason": r, "count": n})).collect();
         Ok(json!({"mission_id": m.id, "scope": which, "sessions": built.sessions, "markdown": built.markdown, "left_out": left}))
     }
@@ -239,7 +296,8 @@ impl EngineService {
                     return Err((ids, err(code::INVALID_PARAMS, "this reply quotes more of a held source than may be kept: it is not pinned")));
                 }
                 let role = role_of(&events, &task).unwrap_or_else(|| "an agent".to_string());
-                Pinned { attribution: format!("{role} (reply {task})"), author: role, taint: taint_at(&events, at), body: shown, ids }
+                let reply = (events[at].payload["status"] != "escalated").then(|| (task.clone(), events[at].seq));
+                Pinned { attribution: format!("{role} (reply {task})"), author: role, taint: taint_at(&events, at), body: shown, ids, reply }
             }
             ["pointer"] => {
                 let pointer = from["pointer"].as_str().filter(|s| is_pointer(s)).ok_or_else(|| bad("`pointer` is a knowledge-base path: no whitespace, control or bidirectional character, no `..`"))?.to_string();
@@ -268,7 +326,7 @@ impl EngineService {
                     return Err(refused());
                 }
                 let taint = tier_named(body["trust"].as_str().unwrap_or(""));
-                Pinned { attribution: format!("read {pointer}"), author: format!("the document {pointer}"), taint, body: format!("{pointer}\nblake3:{h}"), ids }
+                Pinned { attribution: format!("read {pointer}"), author: format!("the document {pointer}"), taint, body: format!("{pointer}\nblake3:{h}"), ids, reply: None }
             }
             _ => return Err(bad("`from` is {task_id} or {pointer}")),
         };
@@ -296,6 +354,10 @@ impl EngineService {
         .await
         .map_err(|e| (pinned.ids.clone(), err(-32000, e.to_string())))?;
         written.map_err(|e| (pinned.ids.clone(), err(-32000, e)))?;
+        // `specs/146` §17.1 item 5: the pin succeeded, so the reply it was bound to is an answer the operator kept. A document is not.
+        if let Some((task, seq)) = pinned.reply {
+            self.accept_answer(&m, &task, seq, "pin").await;
+        }
         Ok((pinned.ids, json!({"mission_id": m.id, "pinned": true, "at": at, "taint": pinned.taint.name()})))
     }
 }

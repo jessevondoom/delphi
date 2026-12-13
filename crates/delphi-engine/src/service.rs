@@ -17525,6 +17525,136 @@ mod tests {
         assert_eq!(app_do(&svc, "app.notes_pin", json!({"mission_id": m, "from": {"task_id": first}, "content_blake3": h1})).await.unwrap_err().code, code::FORBIDDEN, "a pin needs `control`");
     }
 
+    // ── `specs/146` §17.1 item 5 (146-A6 G3, row 70): the app's pin and export append the console's `answer.accepted` ────────────
+
+    /// The `answer.accepted` events of the mission, as `(task id, how, output_seq)`.
+    fn accepted_of(f: &Fx) -> Vec<(Option<String>, String, Option<u64>)> {
+        events_of(f, "answer.accepted").iter().map(|e| (e.task_id.clone(), e.payload["how"].as_str().unwrap_or("").to_string(), e.payload["output_seq"].as_u64())).collect()
+    }
+
+    /// The log sequence of a task's last reply.
+    fn reply_seq(f: &Fx, task: &str) -> u64 {
+        events_of(f, "task.output").iter().rev().find(|e| e.task_id.as_deref() == Some(task)).map(|e| e.seq).unwrap()
+    }
+
+    /// AC-A6-3: a pin through `app.notes_pin` and an export through `app.export` append one `answer.accepted` per answer in all, with the
+    /// console's fields derived from the bound target: pin then export of one answer, and a retry, leave one; another answer adds one.
+    /// The payload is the console's, nothing more, and `learn.rs`'s reader stages a claim from each.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_ac_a6_3_pin_and_export_append_one_answer_accepted_per_answer_with_the_consoles_fields() {
+        let (f, svc, first, second) = p4a_fixture().await;
+        app_key_holds(&f, &["read", "control", "private"]);
+        let m = f.m.id.clone();
+        let (h1, h2) = (drawn(&svc, &first).await, drawn(&svc, &second).await);
+        let pin = |task: &str, h: &str| json!({"mission_id": m, "from": {"task_id": task}, "content_blake3": h});
+        app_do(&svc, "app.notes_pin", pin(&second, &h2)).await.unwrap();
+        let s2 = reply_seq(&f, &second);
+        assert_eq!(accepted_of(&f), vec![(Some(second.clone()), "pin".to_string(), Some(s2))]);
+        let ev = events_of(&f, "answer.accepted").remove(0);
+        assert_eq!(ev.payload, json!({"how": "pin", "output_seq": s2}), "the console's fields and nothing else");
+        assert!(ev.agent.is_none() && ev.mission_id == m, "{ev:?}");
+        // The export's last reply is the same answer: no second event. A retry of the pin adds none either.
+        let got = app_read(&svc, "app.export", json!({"scope": "mission"})).await.unwrap();
+        assert!(got["markdown"].as_str().unwrap().contains("the harbour is closed"), "{got}");
+        app_do(&svc, "app.notes_pin", pin(&second, &h2)).await.unwrap();
+        app_read(&svc, "app.export", json!({"scope": "mission"})).await.unwrap();
+        assert_eq!(accepted_of(&f).len(), 1, "one per answer: {:?}", accepted_of(&f));
+        // Another answer is another event.
+        app_do(&svc, "app.notes_pin", pin(&first, &h1)).await.unwrap();
+        let s1 = reply_seq(&f, &first);
+        assert_eq!(accepted_of(&f), vec![(Some(second.clone()), "pin".to_string(), Some(s2)), (Some(first.clone()), "pin".to_string(), Some(s1))]);
+        // `learn.rs` reads the app's events as it reads the console's: a claim from each answer.
+        let log = f.m.replay().unwrap();
+        let mut stager = crate::learn::Stager::new(crate::learn::LearningSettings::default());
+        let claims: Vec<String> = log.iter().flat_map(|e| stager.observe(e)).filter_map(|c| match c { crate::learn::Capture::Note(n) if n.trigger == "accepted_answer" => Some(n.summary), _ => None }).collect();
+        assert_eq!(claims.len(), 2, "{claims:?}");
+        assert!(claims.iter().any(|c| c.contains("the harbour is closed")) && claims.iter().any(|c| c.contains("the tide turns at six")), "{claims:?}");
+    }
+
+    /// AC-A6-3: an export alone accepts the last reply it kept, once; a retry adds nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_ac_a6_3_an_export_accepts_the_last_reply_it_kept_once() {
+        let (f, svc, _, second) = p4a_fixture().await;
+        app_key_holds(&f, &["read", "private"]);
+        app_read(&svc, "app.export", json!({"scope": "mission"})).await.unwrap();
+        app_read(&svc, "app.export", json!({"scope": "session"})).await.unwrap();
+        assert_eq!(accepted_of(&f), vec![(Some(second.clone()), "export".to_string(), Some(reply_seq(&f, &second)))]);
+    }
+
+    /// AC-A6-3: two pins of one answer at once append one event.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_ac_a6_3_two_concurrent_pins_append_one_event() {
+        let (f, svc, first, _) = p4a_fixture().await;
+        app_key_holds(&f, &["read", "control", "private"]);
+        let h = drawn(&svc, &first).await;
+        let p = json!({"mission_id": f.m.id, "from": {"task_id": first}, "content_blake3": h});
+        let (s1, s2, p1, p2) = (svc.clone(), svc.clone(), p.clone(), p);
+        let a = tokio::spawn(async move { s1.app_act(APP_KEY, "app.notes_pin", p1).await.unwrap() });
+        let b = tokio::spawn(async move { s2.app_act(APP_KEY, "app.notes_pin", p2).await.unwrap() });
+        assert!(a.await.unwrap().is_ok() && b.await.unwrap().is_ok());
+        assert_eq!(accepted_of(&f).len(), 1, "{:?}", accepted_of(&f));
+    }
+
+    /// AC-A6-3: a refused pin (unbound, or private without `private`) appends nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_ac_a6_3_a_refused_pin_appends_nothing() {
+        let f = setup(vec![Step::text("clean"), Step::text("AFTER-HOST reply")], 5.0, |_| {});
+        let first = f.engine.run_task(&f.m, "orchestrator", "OPERATOR-PROMPT one").await.unwrap().task_id;
+        let mut host = EventEnvelope::new(&f.m.id, "task.created", json!({"prompt": "handed over", "target": "orchestrator", "source": "host", "ceiling": "L0", "readonly": true}));
+        host.task_id = Some("t_0900".into());
+        f.m.append(host).await.unwrap();
+        let second = f.engine.run_task(&f.m, "orchestrator", "OPERATOR-PROMPT two").await.unwrap().task_id;
+        let svc = EngineService::new(f.engine.clone(), &f.m.id);
+        svc.adopt(f.m.clone());
+        let m = f.m.id.clone();
+        let h2 = drawn(&svc, &second).await;
+        app_key_holds(&f, &["read", "control"]);
+        assert!(app_do(&svc, "app.notes_pin", json!({"mission_id": m, "from": {"task_id": first}, "content_blake3": "0".repeat(64)})).await.is_err(), "unbound");
+        assert_eq!(app_do(&svc, "app.notes_pin", json!({"mission_id": m, "from": {"task_id": second}, "content_blake3": h2})).await.unwrap_err().code, code::FORBIDDEN, "private without `private`");
+        assert!(accepted_of(&f).is_empty(), "{:?}", accepted_of(&f));
+    }
+
+    /// AC-A6-3: a failed event write leaves the pin done and writes an error-log entry naming the answer; nothing about taint, trust or
+    /// ratified state changes (no `span.taint` or ratification event, the ratified files untouched).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_146_ac_a6_3_a_failed_event_write_leaves_the_pin_and_logs_it_and_changes_no_trust() {
+        use delphi_core::elog::{self, Level, Logger};
+        let (f, svc, first, _) = p4a_fixture().await;
+        app_key_holds(&f, &["read", "control", "private"]);
+        let h = drawn(&svc, &first).await;
+        fn files(dir: &std::path::Path, out: &mut Vec<(std::path::PathBuf, Vec<u8>)>) {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                let p = e.path();
+                if p.is_dir() { files(&p, out) } else { out.push((p.clone(), std::fs::read(&p).unwrap_or_default())) }
+            }
+        }
+        let ratified = |f: &Fx| { let mut v = Vec::new(); files(&f.engine.ws.dir.join("local/ratified"), &mut v); v.sort(); v };
+        let kinds = |f: &Fx| f.m.replay().unwrap().iter().map(|e| e.kind.clone()).collect::<Vec<_>>();
+        let (before_ratified, before) = (ratified(&f), kinds(&f));
+        let d = tempfile::tempdir().unwrap();
+        let mut st = elog::settings_with(d.path(), None, None);
+        st.level = Level::Error;
+        elog::install(Logger::new(d.path(), "daemon", "9.9.9", st));
+        crate::service::app_export::FAIL_ACCEPT_IN.lock().unwrap().push(f.engine.ws.dir.clone());
+        let ok = app_do(&svc, "app.notes_pin", json!({"mission_id": f.m.id, "from": {"task_id": first}, "content_blake3": h})).await;
+        crate::service::app_export::FAIL_ACCEPT_IN.lock().unwrap().retain(|p| p != &f.engine.ws.dir);
+        let text = std::fs::read_to_string(d.path().join("logs").join(elog::FILE)).unwrap_or_default();
+        elog::uninstall();
+        assert_eq!(ok.unwrap()["pinned"], true, "the pin stands");
+        assert!(std::fs::read_to_string(delphi_core::sessions::dir(&f.engine.ws.dir, &f.m.id).join("notes.md")).unwrap().contains("the tide turns at six"));
+        assert!(accepted_of(&f).is_empty());
+        let rec = text.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|r| r["slug"] == "answer_accept_failed" && r["context"]["task"] == first.as_str()).unwrap_or_else(|| panic!("no answer_accept_failed record: {text}"));
+        assert!(rec["message"].as_str().unwrap().contains(&first), "{rec}");
+        // Only the pin's own records were added; the accept, written or not, adds no taint, trust or ratification.
+        let added: Vec<String> = kinds(&f).into_iter().skip(before.len()).collect();
+        assert!(added.iter().all(|k| ["notes.pinned", "app.request", "answer.accepted"].contains(&k.as_str()) || k.starts_with("learn.")), "{added:?}");
+        // A pin that does write it adds the same records plus `answer.accepted`.
+        app_do(&svc, "app.notes_pin", json!({"mission_id": f.m.id, "from": {"task_id": first}, "content_blake3": h})).await.unwrap();
+        let added: Vec<String> = kinds(&f).into_iter().skip(before.len()).collect();
+        assert!(added.contains(&"answer.accepted".to_string()) && !added.iter().any(|k| k == "span.taint" || k.starts_with("ratif")), "{added:?}");
+        assert_eq!(ratified(&f), before_ratified, "the ratified files are untouched");
+    }
+
     // ── `specs/138b` P4b: save a reply or a dropped file to the knowledge base from the app ─────────────────────────────────────────
 
     /// A saved page's front matter, read back from the knowledge base's folder by the pointer the daemon answered with.
