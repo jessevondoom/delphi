@@ -192,7 +192,7 @@
       "level": 2,
       "line": 551,
       "number": "13",
-      "title": "Amendment 136-A2 (draft, 2026-12-13): the seat is a console's only"
+      "title": "Amendment 136-A2 (2026-12-13): the seat is a console's only"
     },
     {
       "level": 3,
@@ -222,7 +222,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/136-one-daemon-per-workspace-one-console-and-a-workspace-switcher-in-the-app.md",
-    "sha256": "08d7ab484c98cdbe9e4d722240243670532cfdd9f71bacc94d31c2c8e1c119d4"
+    "sha256": "b5b1423fd55cc639ea17d42cb327f31a32a4fca27c5bfc49010a40b1ffee5956"
   },
   "source_status_at_hash": {
     "line": {
@@ -235,7 +235,7 @@
       },
       "text": "status: approved   # by the operator on 2026-12-01: \"yes both 137 ans 136 are approved\"; the Council review on the record (t_0005) followed, and its changes are applied in §10"
     },
-    "sha256": "08d7ab484c98cdbe9e4d722240243670532cfdd9f71bacc94d31c2c8e1c119d4",
+    "sha256": "b5b1423fd55cc639ea17d42cb327f31a32a4fca27c5bfc49010a40b1ffee5956",
     "word": "approved"
   },
   "spec": {
@@ -250,10 +250,10 @@
   "summary": {
     "kind": "quote",
     "span": {
-      "end": 4619,
+      "end": 4720,
       "end_line": 38,
       "line": 38,
-      "start": 4217
+      "start": 4318
     },
     "text": "A workspace has exactly one daemon and at most one driving console. A second of either stops with a clear message instead of racing the first. With that guarantee the desktop app can treat the workspace as the thing the operator picks: the title row shows its name beside the connection dot, and clicking the name lists every workspace in the home, running or not. Picking a running one attaches to it."
   }

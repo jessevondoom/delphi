@@ -4,7 +4,7 @@ title: "136: One daemon per workspace, one console, and a workspace switcher in 
 author: architect
 timestamp: 2026-12-01T06:46:07Z
 status: approved   # by the operator on 2026-12-01: "yes both 137 ans 136 are approved"; the Council review on the record (t_0005) followed, and its changes are applied in §10
-approved_by: operator (2026-12-01)   # "yes both 137 ans 136 are approved"
+approved_by: "operator (2026-12-01); amendment 136-A2 (§13): operator (2026-12-13)"   # "yes both 137 ans 136 are approved"; 136-A2: "1186 and 1187 are approved, merge them."
 reviewed_by: [council:t_0005]   # missions/2026-11-21-one-daemon-switcher/councils/004-review-spec-136-one-daemon-per-workspace.md (2026-12-01); the G1 Council (§11) read the plan, not this text, and its record is not committed
 governed_by: "GOVERNANCE.md"
 review_rubric: "REVIEW.md"
@@ -548,9 +548,9 @@ These are not edits to §3.2; S2 meets them, and its pull request shows where.
 
 136-A1 adds no authority. F1 changes which of a console's own reconnects are admitted; F2 orders commits against takes; F3 and F4 add refusals; F5 removes a resend; F6 constrains an existing id. All stay coordination rules under 137 §2 (§3.2 item 12).
 
-## 13. Amendment 136-A2 (draft, 2026-12-13): the seat is a console's only
+## 13. Amendment 136-A2 (2026-12-13): the seat is a console's only
 
-**Status: draft.** Asked for by the operator on 2026-12-13 in a live review of the app with the architect; written by the architect in the host session that holds the operator's turn. Spec 136 keeps its approval, and so does §12. It is the other half of `specs/138a` amendment 138a-A2 (§13 there), which removes the seat from the app. The operator's words: "the "drive/release" and general overall connectivity introduces a lot of friction and not a lot of gain [...] a user generally wouldn't think that when they have a half dozen sessions or threads in claude code all talking to delphi that they'd need exclusivity because they're suddenly working in an app." Under `specs/153` it needs a cross-family read before approval; the design's read (t_0001, 2026-12-13, verdict *changes*) is folded into 138a-A2 §13.9.
+**Status: approved** by the operator on 2026-12-13 (PR #1187), in their words: "1186 and 1187 are approved, merge them." The design's cross-family read (t_0001) is folded into 138a-A2; a read of this text was attempted and did not run (a socket timeout), so the approval stands on the operator's words. Asked for by the operator on 2026-12-13 in a live review of the app with the architect; written by the architect in the host session that holds the operator's turn. Spec 136 keeps its approval, and so does §12. It is the other half of `specs/138a` amendment 138a-A2 (§13 there), which removes the seat from the app. The operator's words: "the "drive/release" and general overall connectivity introduces a lot of friction and not a lot of gain [...] a user generally wouldn't think that when they have a half dozen sessions or threads in claude code all talking to delphi that they'd need exclusivity because they're suddenly working in an app." Under `specs/153` it needs a cross-family read before approval; the design's read (t_0001, 2026-12-13, verdict *changes*) is folded into 138a-A2 §13.9.
 
 ### 13.1 The change
 
