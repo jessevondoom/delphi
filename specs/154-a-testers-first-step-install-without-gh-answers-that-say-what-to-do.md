@@ -194,17 +194,20 @@ Setup then says one line and asks once, default no:
 
 A yes calls `bridge_cmd::run_for(&CLAUDE, …)` **in this process**, with setup's own `Ui` and `Env`, `from_flags: false`, and the claude test (`bridge_test`, made `pub(crate)`). That runs the bridge's own notice, hidden token input, test call, ratification and keychain store, as `delphi bridge setup claude` does. Nothing new is granted: the default is no, the operator makes the token, and the bridge flow still asks the operator to ratify. A no, or a gate that does not allow asking, prints ``Later: delphi bridge setup claude``. A no, a failed test call or a declined ratification leaves the config file and the credential store unchanged.
 
-**Ratify first (erratum E1, §15).** At a terminal, `bridge_cmd::run_for` asks for ratification **before** it stores or writes anything, in this order: (1) token, (2) test call, (3) the change shown, (4) the operator's yes, (5) the re-check under the locks, (6) the keychain store, (7) the config write, (8) the ratification applied.
+**Ratify first (erratum E1, §15).** At a terminal, `bridge_cmd::run_for` asks for ratification **before** it stores or writes anything. The order: (0) a clean-config check, (1) token, (2) test call, (3) the change built and shown, (4) the operator's yes, (5) the re-check under the locks, (6) the keychain store, (7) the config write, (8) the ratification applied.
 
-- **Nothing before the yes.** Steps 1-4 write nothing: no folder, no file, no proposal, no temp file, no keychain call beyond the read in step 5. A missing `config.toml` is read as empty bytes in memory. A no, an end of input or Ctrl-C at step 4 leaves the home exactly as it was.
-- **Step 3: one buffer.** Step 3 reads `config.toml` (`B_before`, hash `H_before`) and the ratified copy's hash (`H_rat`). It builds `B_after` once with `toml_edit`, from which both the shown diff and `H_after` are computed; the write in step 7 writes those same bytes, never a re-serialisation. The diff is shown against the ratified copy, with control, bidi and other `Cf` characters escaped, as `/ratify` shows them.
-- **Another change pending: refuse.** If `H_before` is not the ratified copy's hash when the flow starts, another change is pending. The flow says so, names `/ratify`, stores nothing and writes nothing. It never ratifies, or writes past, bytes the operator was not shown.
-- **Step 5: under the registry locks.** After the yes, the flow takes the registry locks that every `config.toml` and `/ratify` writer takes. It re-reads both hashes, and if either `config.toml` is no longer `H_before` or the ratified copy is no longer `H_rat`, it stops, before any keychain call, and says nothing was stored or written. The locks are held through step 8. No lock is held across the prompt.
-- **Steps 6-8.**
-  - Step 6 first reads any entry already under the CLI's account, held in zeroised memory, then stores the new token.
-  - Step 7 writes `B_after` to a `0600` temp file in the same folder, `fsync`s it, and `rename`s it over `config.toml`.
-  - Step 8 applies the ratification with the pinned `H_after` (the hash computed before the prompt, never a fresh re-hash).
-- **A failure after step 6** (the write or the apply) puts the keychain back as it was: the earlier entry is restored if there was one, and the new one is deleted only if there was none (`Env::secret_delete`). The message says exactly what is left.
+- **What clean means.** `config.toml` is clean when the ratify module (`delphi_engine::ratify::list`) has no pending proposal for it. Either it has never existed and nothing is pinned for it, or its pin matches. A pending proposal, a pin with no file, or a file with no pin is "another change pending".
+- **Step 0 and step 3 both check it.** The check runs at entry, before the token prompt, so a dirty config never asks for a token or spends a test call. It runs again on step 3's own read, so an edit made during steps 1-2 is caught. On a dirty config the flow says so, names `/ratify`, and stores and writes nothing. `setup::run` makes its §4.2 offer only when the config is clean (after `ratify_config` was accepted). This check applies at a terminal only; `from_flags` is unchanged.
+- **Nothing before the yes.** Steps 0-4 write nothing: no folder, no file, no proposal, no temp file, and no keychain call. The token typed in step 1 lives only in memory for the test call. A missing `config.toml` is read as empty bytes. A no, an end of input or an interrupted prompt at step 4 leaves the home and the workspace folder exactly as they were.
+- **Step 3: one buffer.** Step 3 reads `config.toml` (`B_before`) and builds `B_after` once with `toml_edit` from that read. It parses `B_after` with `delphi_adapter::config::Config::parse` and stops on an error. The shown diff and the expected pin are computed from `B_after`; step 7 writes those same bytes. The diff is shown against the ratified copy with control, bidi and other `Cf` characters escaped, as `/ratify` shows them.
+- **Step 5: under the config lock.** After the yes, the flow takes the config writer's lock (`delphi_core::registry_lock`, the one `merge_config` takes) and re-reads `config.toml` and the ratify state. If `config.toml` is no longer `B_before`, or a proposal has appeared, it stops before any keychain call and says nothing was stored or written. It holds that lock through step 8. `ratify::apply` takes its own guard (`locks/ratify.lock`). The flow never takes a lock it already holds, and takes the two in one order, config then ratify. If `ratify` has no entry point that fits, S1 adds one. No lock is held across the prompt.
+- **Step 6, only when a token was typed.** It first reads any entry under the CLI's account with a new `Env::secret_get`, returning `Result<Option<…>>`, held in zeroised memory. A read *error* (a locked keychain, a denied dialog) stops the flow before `secret_set`, with nothing written; only "not found" counts as no earlier entry. Then it stores the new token. When the operator gave a reference instead of typing a token, steps 6 and its rollback do nothing.
+- **Step 7** creates the workspace folder if it is missing, writes `B_after` to a `0600` temp file there, `fsync`s it and `rename`s it over `config.toml`.
+- **Step 8** applies the ratification for the expected pin computed in step 3, never a fresh re-hash.
+- **A failure in step 7 or 8 undoes both.** Still under the lock:
+  - `config.toml` is put back to `B_before` (temp, `fsync`, `rename`), or removed if it did not exist.
+  - The keychain is put back: the earlier entry is restored if there was one, and the new one is deleted (`Env::secret_delete`) only if the read in step 6 returned "not found".
+  - The message names the first error and the exact state of both `config.toml` and the keychain, including any undo that itself failed.
 - **Without a terminal** (`from_flags`): unchanged. It takes a reference (`keychain:`, `env:`, `command:`), never a token on the command line; it tests, writes the reference and does not ratify.
 
 The order applies to `delphi bridge setup claude|copilot` as well, since setup calls the same function. This amends `specs/143` §2.9 (steps 3-5).
@@ -282,7 +285,7 @@ Separate amendments would mean several spec PRs and build PRs, because a PR may 
 | D1 | §3: the client's stages; three error words with `sent`; today's line 1 kept for the stopped case; the JSON line; the read-only method list; `council_unavailable_for` with line 1 only and no mapping for `no_answer`; the guide's and descriptions' sentences; the release-notes line | `crates/delphi-core/src/client.rs`, `crates/delphi-engine/src/mcp_daemon.rs`, `mcp_host.rs`, `docs/guides/using-delphi-from-other-tools.md` | 4-5 h | none |
 | A1 | §5: `host.ask_family` and `host.review` on the slow wait; at most three attempts, only before the write, with a short pre-write timeout; the ask's `no_answer` text | `mcp_daemon.rs`, `mcp_host.rs` | 3-4 h | D1 |
 | S2 | §4.1, §4.3, §4.4: the shared detection (scout and writer); the shared gate; the doctor's short first line; `Remedy::BridgeClaude` with default no, behind the gate; the troubleshooting text | `crates/delphi/src/doctor.rs`, `start.rs`, a small shared module, `docs/troubleshooting.md` | 4-5 h | none |
-| S1 | §4.2: setup's offer behind the shared gate, calling the bridge flow in process; the ratify-first order (erratum E1) | `crates/delphi/src/setup.rs`, `bridge_cmd.rs` (the order of `run_for`, `Env::secret_delete`), `setup.rs`'s `Env` | 6-8 h | S2 |
+| S1 | §4.2: setup's offer behind the shared gate, calling the bridge flow in process; the ratify-first order (erratum E1) | `crates/delphi/src/setup.rs` (the offer; `Env::secret_get` and `secret_delete`), `bridge_cmd.rs` (the order of `run_for`), `crates/delphi-engine/src/ratify.rs` and `crates/delphi/src/home.rs` (in-memory diff and a lock-compatible apply, only if not already exposed) | 8-10 h | S2 |
 | H1 | §6 items 2-4: the `connect` row, the reference intro and man page, the notice and its test; regenerated reference | `crates/delphi/src/main.rs`, `docs_cmd.rs`, `docs/reference/cli.md`, `docs/reference/delphi.1` (generated) | 1-2 h | none |
 | I1 | §2 and §6 item 1: capture the fixture first; nothing run before a pass; the gh outcomes; the anonymous lookup with the `awk` reader and its six outcomes; the release-signature check removed; messages; header, line 5 and `-h` range; closing hint; tests with a fake `curl` and the fixture | `install.sh`, `crates/delphi/tests/install_sh.rs`, `crates/delphi/tests/fixtures/build-record-*.json`, `docs/getting-started.md` if it repeats the rule | 8-10 h | none |
 
@@ -309,13 +312,19 @@ Each slice is claimed with `delphi forge claim 154 <slice>`. No gate-changing pa
 12. **AC-S2d (the bridge actually serves research, offline).** With a harness-only Claude config plus a ratified `[bridge.claude]` credential in a fake credential store, the shared `single_call_server` returns the bridged `claude` for role `scout` and for role `writer`, and the doctor prints no `7 model-access` line. Without the credential, both return `None`.
 13. **AC-S1a.** With the scripted `Ui`, the gate allowing, and a harness-only Claude config: one y/N, default no. "no" prints the "Later:" line. "yes" runs the bridge flow, so the test sees the token prompt and the test call.
 14. **AC-S1b.** After "no", after "yes" followed by a failed test call, and after "yes" followed by a declined ratification, the config file's bytes and the fake credential store are unchanged. The ratification question comes before any `secret_set` call and any config write (the fake records the order).
-14a. **AC-S1c (erratum E1).** With the scripted `Ui` and the recording fake `Env` (the test changes files from inside the `Ui`'s answer, just before it returns yes):
-    - A no, an end of input, or Ctrl-C at the question leaves the home's file tree, including whether `config.toml` exists, byte for byte as before, with zero `secret_*` calls.
-    - A `config.toml` or ratified copy changed between the diff shown and the yes stops before any `secret_*` call, with both files unchanged.
-    - A flow started with another pending `config.toml` change refuses before the question and writes nothing.
-    - A config write that fails after the store restores the earlier keychain entry when there was one, and deletes the new one only when there was none.
-    - The ratification applied carries `H_after` as computed before the question.
-    - The `from_flags` path's bytes and outcome are unchanged from before the erratum.
+14a. **AC-S1c (erratum E1).** Tests use the scripted `Ui`, the recording fake `Env` (it logs every call in order and can fail any one), and an injectable writer and applier for steps 7 and 8. Each case snapshots both the Delphi home and the workspace folder:
+    - **No, end of input, interrupted.** A no, an end of input, or an interrupted answer at the question leaves both trees byte for byte as before, including whether `config.toml` exists. There are zero `secret_*` calls.
+    - **Dirty config.** A dirty config (a pending proposal, a pin with no file, a file with no pin) refuses before the token prompt, with zero test calls and zero `secret_*` calls. A fresh workspace with no `config.toml` and no pin is clean and proceeds.
+    - **Changed before the yes.** A `config.toml` changed from inside the `Ui`'s answer, just before it returns yes, stops before any `secret_*` call, with both trees unchanged.
+    - **The lock is held.** Inside the fake `secret_set`, a non-blocking try of the config lock fails.
+    - **Keychain read error.** A `secret_get` error stops before `secret_set`, with nothing written.
+    - **Failure in step 7 or 8.**
+      - A failure injected in step 7, and one in step 8, each leave `config.toml` as `B_before` (or absent, as before).
+      - With an earlier entry present, the keychain ends holding that entry. With none, the new one is deleted.
+      - The message names both states.
+    - **Pinned hash.** The applier receives the pin computed in step 3. A test hook that changes `config.toml` between steps 7 and 8 makes the apply refuse.
+    - **A reference instead of a token.** A reference given at the terminal makes no `secret_*` call.
+    - **`from_flags`.** The path's bytes and outcome are unchanged from before the erratum.
 15. **AC-H1a.** The `connect` row's synopsis names every host in `host_install::FILE_HOSTS` plus `claude-code` and `copilot`, and the line `delphi connect agy --statusline`. A test reads both.
 16. **AC-H1b.** `cli_markdown()` and `man_page()` do not contain "opens the console". Both name the desktop app and `delphi chat`. `cargo test -p delphi --test docs` passes on the regenerated files.
 17. **AC-H1c.** A test holds the install command in the `main.rs:1044` notice equal to the `curl` command in install.sh's header line, and both texts name the build-record condition.
@@ -441,16 +450,16 @@ The operator chose the remedy on 2026-12-13: "go with your recommendation for th
 **Changed:**
 - §4.2: a "Ratify first" paragraph.
 - §9: AC-S1b gains the order check, and AC-S1c is new.
-- §8: S1's files and estimate, now 6-8 h.
+- §8: S1's files and estimate, now 8-10 h.
 
 S1 goes in its own PR. Nothing else in the spec changes.
 
 **Failure modes:**
-- A crash between steps 6 and 7 leaves the new token under the account while `config.toml` is unchanged. This is harmless if no reference named the account before. If one did, the token behind it changed without a ratification. The next run says so, and `doctor`'s bridge test shows whether it works.
+- A crash between steps 6 and 7 leaves the new token under the account while `config.toml` is unchanged. If no reference named the account before, nothing uses it. If one did, the new token, which the operator tested and said yes to, is in use at once. Since the pin covers `config.toml`'s bytes, not the keychain, nothing shows a pending `/ratify`. The ratify-first order cannot close this crash window; the token is one the operator just approved.
 - The diff shown and the bytes written could differ. They cannot: one buffer, the pinned `H_after`, and the re-check under the locks.
 
 **Not verified:**
-- Whether the real macOS keychain's delete behaves like the fake's. The keychain entry's prior-existence check uses the same lookup the reference resolver uses.
+- Whether the real keychain separates "not found" from a read error, as `Env::secret_get` requires (on macOS, `security` exit 44 against a denied or locked keychain). S1 checks this in the real `Env` before relying on it.
 
 **Review.** Read t_0001 (gemini-4-carbon-medium, 2026-12-13) returned `verdict: changes`. Its pointer did not resolve, so it read the question rather than the text, and a second read of this text is owed. Each finding is answered in §4.2:
 
@@ -464,4 +473,15 @@ S1 goes in its own PR. Nothing else in the spec changes.
 | P1: writes before the question survive a no | Nothing is written before the yes; a missing file is read as empty bytes |
 | P2: the shown text and the hashed bytes could differ; control characters | One `toml_edit` buffer; `Cf` escaped |
 | P2: the criteria need test seams | AC-S1c names the scripted `Ui` and the recording fake `Env` |
+
+A second read (t_0002, gemini-4-carbon-medium, 2026-12-13), of this text, returned `verdict: changes`. Each finding is answered in §4.2:
+
+| Finding | Answer |
+| :-- | :-- |
+| P0: a failed step 8 rolled back the keychain but left `config.toml` written | A failure in step 7 or 8 puts back both `config.toml` and the keychain |
+| P0: a fresh workspace (no file, no pin) was always refused; check at start against at step 3 | "Clean" is defined by the ratify module; a fresh workspace is clean. The check runs at step 0 and again at step 3. Setup offers only when clean; `from_flags` is not gated |
+| P1: a keychain read error counted as "none"; a reference given made a keychain call; a missing folder | `secret_get` returns `Result<Option>` and an error stops the flow; keychain steps only when a token was typed; step 7 creates the folder |
+| P1: a lock deadlock in step 8; parse check dropped; S1's file list | Config lock, then ratify's own guard, never re-entered; `Config::parse` at step 3; `ratify.rs` and `home.rs` added to S1 |
+| P1: criteria no test can show (pinned hash, lock held, two folders, interrupted, failures in steps 7 and 8) | AC-S1c: try-lock inside `secret_set`, a hook between steps 7 and 8, both trees snapshotted, injected writer and applier |
+| P2: crash prose claimed the next run would notice | Corrected: nothing shows; the token is the one just approved |
 
