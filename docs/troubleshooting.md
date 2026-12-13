@@ -4,7 +4,7 @@ Start with the two commands that read everything and change nothing:
 
 ```sh
 delphi status          # workspace, daemon, models, health and current mission; no terminal needed
-delphi doctor          # eight offline checks: ok / warn / fail / skipped
+delphi doctor          # numbered checks, each ok / warn / fail / skipped; changes nothing
 delphi doctor --fix    # asks before each repair; needs a terminal
 ```
 
@@ -37,10 +37,11 @@ The paths, credentials and failover rules are in [Model access](guides/model-acc
 | :-- | :-- |
 | the daemon restarted under me | the console says so, re-attaches and rebuilds the conversation from the mission log; `/resume` continues a paused task |
 | a card disappeared and my task failed | an unanswered card is denied after `[hitl] approval_timeout_sec` (600 by default). Answer faster, raise it, or use [`delphi relay`](guides/away-mode.md) |
-| I cannot select text | the console captures the mouse; `/mouse` hands selection back, or start with `--no-mouse` / `DELPHI_NO_MOUSE=1` |
+| I cannot select text | `delphi chat` leaves the mouse to your terminal; the full-screen console captures it: `/mouse` hands selection back, or start with `--no-mouse` / `DELPHI_NO_MOUSE=1` |
 | garbled colours or animation | `NO_COLOR=1`, `TERM=dumb` (drops styling), `DELPHI_REDUCE_MOTION=1`, `DELPHI_THEME=dark` or `light` when the terminal cannot say |
 | `Shift+Enter` does not add a newline | the terminal may not send it; use `Alt+Enter` or `Ctrl+J` |
-| the full-screen console will not start | `delphi chat --inline` uses the Rust console; `delphi` falls back to it by itself if `delphi-ui` is missing (check `DELPHI_UI`) |
+| `delphi` opened the app, and I want the terminal | run `delphi chat`; `delphi app opt-out` keeps `delphi` from opening the app |
+| the full-screen console will not start | `delphi chat` (the default) needs no other program; `delphi chat --full-screen` needs `delphi-ui` next to `delphi` (or `DELPHI_UI`) and uses the inline console without it |
 | plain output for a script | `delphi chat --plain` |
 
 ## The daemon
@@ -85,7 +86,7 @@ Delphi's own research runner reads each page with a single model call for the sc
 - asked with `runner: "daemon"` from a tool that has a web search of its own (Claude Code), the run is given to that tool's search instead; the reply carries `runner_switched: {from: daemon, to: host, reason: no_model_seat}` and the usual `queries` and `host_note`;
 - otherwise the run is not refused, and the reply carries `scout: no_model_seat` with a note: read the sources the result lists with your own tools and hand them over with `record_research`.
 
-`delphi doctor` check 17 says when no configured endpoint can serve the scout. Adding an API endpoint (`path = "api"`) for the primary family's fast tier lets Delphi's runner read pages again.
+`delphi doctor` check 17 says when no configured endpoint can serve the scout. Two things let Delphi's runner read pages again: an API endpoint (`path = "api"`) for the fast tier of your main model provider, or, with only a Claude or Copilot subscription, the bridge (`claude setup-token`, then `delphi bridge setup claude`; or `delphi bridge setup copilot`), whose calls spend your subscription's quota.
 
 ## Research ran with no web search
 
@@ -112,7 +113,9 @@ delphi update --rollback     # undoes all three steps
 delphi release               # signed release, unsigned (development or local), or invalid
 ```
 
-A customized built-in file is never overwritten: a changed default arrives as a proposal (`--review` leaves release changes pending for `/ratify`). The installer stops if it cannot verify the download's attestation; sign in with `gh`, or set `DELPHI_SKIP_ATTESTATION=1` to accept the checksum alone.
+A customized built-in file is never overwritten: a changed default arrives as a proposal (`--review` leaves release changes pending for `/ratify`). The installer stops if it cannot verify who built the download, which needs the `gh` CLI installed and signed in (`gh auth login`). To install on the checksum alone, set `DELPHI_SKIP_ATTESTATION=1`: the checksum proves the file arrived intact, not who built it.
+
+After `delphi update`, if it says a Claude Code or Copilot plugin is behind, run `delphi connect claude-code --update` (or `copilot`), then restart that tool so it loads the new skill text.
 
 ## Disk or processes fill up
 
@@ -124,4 +127,4 @@ On a laptop, idle sleep ends long runs. `delphi train run` keeps the machine awa
 
 ## Still stuck
 
-Run `delphi doctor` and `delphi status`, then open an issue at <https://github.com/jessevondoom/delphi/issues> with their output (read it first, as you would any log), the command you ran, and `delphi --version`.
+Run `delphi debug bundle`. It writes one `.tar.gz` file with a slice of the log, the `delphi doctor` report, your version and OS, and your configuration with its values redacted; it holds no prompts, outputs or file contents, and it prints what it included. Read it, then open an issue at <https://github.com/jessevondoom/delphi/issues> with the file attached, the command you ran, and what you expected. See [Debugging with the error log](guides/debugging.md).

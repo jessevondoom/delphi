@@ -78,4 +78,4 @@ If recall is weak, the cause is nearly always the `summary` (160 characters) and
 
 ## Not built yet
 
-Agent registry, routing and `[extends]` for role extensions ([`specs/041`](../../specs/041-agent-registry-routing-and-role-extensions.md)) are approved but unbuilt: a bundle agent today is a span of one host role. There is no interactive `bundle wizard`; this interview is the procedure. `delphi bundle search` does not exist; use `bundle list`, `bundle store` and `kb search`.
+Role extensions (`[extends]`, which teach a built-in role a company's craft) are approved but not built: a bundle agent today runs as one host role. The agent registry is built but off by default (`[routing] registry = "auto"` turns it on past 20 bundle agents; `delphi route "<task>"` shows which agent it would pick). There is no interactive `bundle wizard`; this interview is the procedure. `delphi bundle search` does not exist; use `bundle list`, `bundle store` and `kb search`.
