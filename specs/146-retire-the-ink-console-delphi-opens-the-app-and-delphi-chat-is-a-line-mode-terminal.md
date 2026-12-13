@@ -1000,9 +1000,9 @@ The operator approved it and asked for red-team passes. It is read in the same c
 
 A cross-family red-team read of this text with 138b-A7 (ask `t_0012`, 2026-12-12) found no P0 in it. Its P2 on row 12 is answered in §16.1 item 1: the exception is explicit and scoped, and the test must show the whole reply. Rows 40 and 53 stay open until P8 and P9 merge with their tests.
 
-## 17. Amendment 146-A6 (draft, 2026-12-13): five console acts the checklist missed
+## 17. Amendment 146-A6 (operator, 2026-12-13): five console acts the checklist missed
 
-**Status: draft.**
+**Status: approved.** `approved_by: operator (2026-12-13)  # "approve and merge 1199"` (PR #1199 at `5f74c284`), recorded by the orchestrator session that holds the operator's turn (135 §20.3), after the cross-family read t_0008 (no P0, every finding answered in §17.6).
 - **Source.** A coverage audit of `ui/src` against the terminal and the app, run by the investigator on 2026-12-13 at main (finding `is-every-operator-action-of-the-ink-console-ui-covered-by-th`), found five acts that §5.1 and the ledger do not list.
 - **The operator's rulings,** 2026-12-13: "merge 1197 and follow your recommendation". The recommendation was to build four and drop one, as below.
 - **Scope.** As in §12 to §16, sections 1 to 11 are not edited: where they differ, this section's text governs.
@@ -1028,7 +1028,7 @@ The ledger gains rows 67 to 71 when this is approved.
    - This matches row 66, whose bulk answers 146-A1 dropped.
    - Chat and the app answer one card at a time. Each card shows its exact action, scope and expiry, and keeps its deny and timeout behaviour (rows 18 and 19). Provisional allows stay reviewable where they were (row 22, at a terminal).
    - What is lost is the shortcut only, which made blind approval easier.
-5. **Row 70** (the `answer.accepted` learning signal): app, slice G3.
+5. **Row 70** (the `answer.accepted` learning signal): `app (main)` once slice G3 merges.
    - The console sends `answer.accept` when the operator pins or exports a reply (`ui/src/app.tsx` ~190, ~317, ~334). Its handler is the only writer of `answer.accepted` (`service.rs` ~5709-5724), which `learn.rs` reads (~789).
    - The app's `app.notes_pin` and `app.export` (138b P4a, merged in #1071) append the same `answer.accepted` event, with the same fields, so that role learning keeps its signal after R1.
    - **Who and what.** The daemon appends it only after the pin or export succeeded, bound to the shown answer, on the paired app socket under the `control` key. It derives the answer's id, mission and author from the bound target, never from the request.

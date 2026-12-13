@@ -348,7 +348,7 @@
       "level": 2,
       "line": 1003,
       "number": "17",
-      "title": "Amendment 146-A6 (draft, 2026-12-13): five console acts the checklist missed"
+      "title": "Amendment 146-A6 (operator, 2026-12-13): five console acts the checklist missed"
     },
     {
       "level": 3,
@@ -390,7 +390,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md",
-    "sha256": "6384eb21de5f0413d79a4302678d4a1695ca55e3808d12aca9dbee8319c13723"
+    "sha256": "6d937a0ac8615a7d90c51099cbf76dc9a81b3af2d8f4b5be3eea3861d26dd587"
   },
   "source_status_at_hash": {
     "line": {
@@ -403,7 +403,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "6384eb21de5f0413d79a4302678d4a1695ca55e3808d12aca9dbee8319c13723",
+    "sha256": "6d937a0ac8615a7d90c51099cbf76dc9a81b3af2d8f4b5be3eea3861d26dd587",
     "word": "approved"
   },
   "spec": {

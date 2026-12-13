@@ -95,6 +95,11 @@ Written by slice T1 on 2026-12-11 from `main` at 861aff8d. Rows 8, 49 and 52 wai
 | 64 | closed | chat | chat writes through the Rust log, on main | `errorlog.rs::a_failing_command_is_one_record_with_the_shape_of_its_arguments_and_none_of_their_values` |  |  |  | the test fails a command of the same program; no test fails inside delphi chat itself |
 | 65 | closed | dropped | OD-5 (decided 2026-12-05) | dropped by OD-5 |  |  |  |  |
 | 66 | closed | 138b + dropped | #1068 (P2); the other three acts dropped by 146-A1 | `service::tests::spec_138b_ac_7_each_raised_kind_and_each_digest_kind_are_answered_bound` | 138b/P2 |  |  | the named test answers with conditions; retry_brief, reply and the bulk answer are dropped |
+| 67 | open | terminal |  |  | 146/G1 |  |  | `/mcp on` or `off`: `delphi mcp --enable on` or `off` through the daemon (146-A6 §17.1 item 2); row 45 keeps `delphi mcp --check` |
+| 68 | open | terminal |  |  | 146/G2 |  |  | refresh a cached search page: `delphi pages search --refresh` (146-A6 §17.1 item 3) |
+| 69 | closed | dropped | 146-A6 (approved 2026-12-13) | dropped by 146-A6 §17.1 item 4 |  |  |  | bulk allow of seen amber cards; each card is still answered on its own (rows 18, 19) |
+| 70 | open | app |  |  | 146/G3 |  |  | the `answer.accepted` learning signal from the app's pin and export (146-A6 §17.1 item 5) |
+| 71 | open | chat |  |  | 146/G4 |  |  | spec 102's first-run history notice in `delphi chat` on a gated attach (146-A6 §17.1 item 6) |
 
 ## AC-11
 
