@@ -78,6 +78,7 @@ impl Episode {
             "status": self.status,
             "valid_until": self.valid_until,
             "mission": self.mission,
+            "source_mission": self.mission,
             "session_id": self.session_id,
             "task_id": self.task_id,
             "skills_used": self.skills_used,
@@ -115,11 +116,15 @@ impl Episode {
         out.push_str(&format!("source_type: {}\n", self.source_type));
         out.push_str(&format!("confidence: {}\n", self.confidence));
         out.push_str(&format!("status: {}\n", self.status));
-        match &self.valid_until {
-            Some(v) => out.push_str(&format!("valid_until: {}\n", v)),
-            None => out.push_str("valid_until: null\n"),
+        // An open-ended episode leaves `valid_until` out: the provenance check (`specs/050` ML-1) reads a present key as a
+        // date, and `null` is none.
+        if let Some(v) = &self.valid_until {
+            out.push_str(&format!("valid_until: {}\n", v));
         }
+        // `mission` is the episode schema's key; `source_mission` is the provenance key (`specs/001` §5) that
+        // `check_provenance`, and so `delphi doctor` and the lint, require of every governed note. Same value.
         out.push_str(&format!("mission: {}\n", q(&self.mission)));
+        out.push_str(&format!("source_mission: {}\n", q(&self.mission)));
         out.push_str(&format!("session_id: {}\n", q(&self.session_id)));
         out.push_str(&format!("task_id: {}\n", q(&self.task_id)));
 
@@ -680,6 +685,35 @@ mod tests {
         let hits = kb.search("builder", &crate::kb::SearchOpts { include_episodes: true, role: Some("builder".into()), legs: crate::kb::Legs::LexicalOnly, today: Some("2026-11-20".into()), ..Default::default() }).unwrap();
         assert!(hits.iter().all(|h| !h.rel_path.ends_with("builder-t_9.md")), "{:?}", hits.iter().map(|h| &h.rel_path).collect::<Vec<_>>());
         assert!(kb.search("builder", &crate::kb::SearchOpts { include_episodes: true, role: Some("builder".into()), legs: crate::kb::Legs::LexicalOnly, today: Some("2027-05-13".into()), ..Default::default() }).unwrap().iter().all(|h| h.zone != "episodes"), "none after 180 days");
+    }
+
+    /// `specs/065` §3.2 with `specs/001` §5: a mined trace, as written to disk, passes the provenance check `delphi doctor` and
+    /// the lint run on it, superseded or open-ended too; and `source_mission` carries the mission, as `mission` does.
+    #[test]
+    fn a_mined_trace_passes_the_provenance_check() {
+        let errs = |md: &str| {
+            let fm = crate::frontmatter::parse(md).unwrap().frontmatter.expect("frontmatter");
+            assert_eq!(crate::frontmatter::get_str(&fm, "source_mission"), crate::frontmatter::get_str(&fm, "mission"));
+            crate::checks::provenance(md)
+        };
+        let t = tempfile::tempdir().unwrap();
+        let (old_dir, new_dir) = (delphi_core::sessions::dir(t.path(), "m0"), delphi_core::sessions::dir(t.path(), "m1"));
+        std::fs::create_dir_all(old_dir.join("traces")).unwrap();
+        std::fs::create_dir_all(&new_dir).unwrap();
+        let mut failed = harvest_episodes("m0", &resolved("t_9", &["L3"]), NOW)[0].clone();
+        failed.outcome = EpisodeOutcome::Failure;
+        std::fs::write(old_dir.join("traces/builder-t_9.md"), failed.to_markdown()).unwrap();
+        let p = write_task_episode(&new_dir, "m1", "t_1", &resolved("t_1", &["L3"]), NOW, |s| s.to_string()).unwrap().expect("written");
+        let mined = std::fs::read_to_string(&p).unwrap();
+        assert!(mined.contains("\nsource_mission: \"m1\"\n"), "{mined}");
+        assert_eq!(errs(&mined), Vec::<String>::new(), "{mined}");
+        let superseded = std::fs::read_to_string(old_dir.join("traces/builder-t_9.md")).unwrap();
+        assert!(superseded.contains("\nstatus: superseded\n"), "{superseded}");
+        assert_eq!(errs(&superseded), Vec::<String>::new(), "{superseded}");
+        let mut open = failed.clone();
+        open.valid_until = None;
+        assert_eq!(errs(&open.to_markdown()), Vec::<String>::new(), "an open-ended episode leaves `valid_until` out");
+        assert_eq!(open.frontmatter_json()["source_mission"], "m0");
     }
 
     #[test]
