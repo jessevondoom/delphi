@@ -227,3 +227,78 @@ Running `delphi doctor` executes a fast, read-only, offline verification suite. 
 13. **Console-Packaging Test (006-A4):** `self-update` installs `delphi-ui` beside `delphi` and keeps `delphi-ui.prev`; `--rollback` restores both; a release without `delphi-ui` leaves the installed one untouched.
 14. **Dev-Channel Test (006-A5):** with a fake release server, `self-update --dev` installs the `dev` build named for the version it reports, keeps `.prev`, and does nothing when that build is already installed; it refuses a `dev` release with no build for this machine, or one that is not a dev version; `--dev` with `--version` is an error; the stable channel still skips prereleases. `dev/stamp-version.sh` yields a version `cargo build --locked` accepts, also for a commit starting with `0`.
 15. **Update-Ratification Test (006-A6):** a workspace ratified at an older release is updated; the release's `GOVERNANCE.md` is then ratified (no proposal, `local/ratified/` holds the shipped bytes). With `--review` nothing is ratified and the change is pending. A customized `core/` file, a `team/` file of the operator's and `--check` ratify nothing. `--rollback` ratifies the restored release again.
+
+---
+
+## 7. Amendment (2026-12-13): every role's lessons evolve across all projects
+
+**Status: draft.** The operator's words, 2026-12-13: "006 ammendment: yes and ensure that all agents evolve across all projects that's the point." This answers the operator's go-ahead for a remedy to doctor's lessons-lock failures, and widens it to the point the operator named: what a role learns in one project should reach that role in every project. It needs a cross-family red-team read (it changes what a terminal remedy may ratify) and then the operator's approval.
+
+### 7.1 Found (code read 2026-12-13, at `1f9d6848`)
+
+- **One read, two scopes, already.** Every role reads its operator lessons (`operator/ratified/memory/agents/<role>/lessons.md`, cross-project) and then its workspace lessons (`local/ratified/…`), merged in `WorkspacePaths::load_snapshot_with` (`crates/delphi-engine/src/workspace.rs` ~342-352). The daemon's seats, host packs, `get_agent` and `query_memory` all use it. So the cross-project path exists. What is broken is everything that feeds it.
+- **Writes stay in one project.** The single writer, `customize::apply_lesson` (`crates/delphi-engine/src/customize.rs` ~461), takes a scope. `delphi teach` and `delphi learn keep` default to workspace scope (`learn_teach.rs` ~111, `learn_keep.rs` ~79), and console `/teach` is fixed to it (`teach.rs` ~65). No path promotes a workspace lesson to the operator file (`promote.rs` moves records, not lessons).
+- **Two required lists from two sources.** Doctor check 3 requires the workspace lock to pin the **seed's** lessons, 10 roles (`required_workspace_entries`, `crates/delphi/src/doctor.rs` ~1488). It requires the operator lock to pin **`ROLES`**, 13 roles (`operator_required_entries`, `crates/delphi/src/home.rs` ~760). The seed has no `administrator`, `assistant` or `advocate` lessons, and `init` gives those roles an empty workspace folder.
+- **Nothing migrates.** `init_operator_home` writes a stub and pin for every role, but returns early when `operator/ratified.lock` exists (`home.rs` ~715). `delphi update` touches only `base/`. A home or workspace made under an older role list never gains the newer roles. On the operator's install, the operator home and the `default` and `delphi` workspaces hold 9 roles. They lack `messenger` and `validator`, and the operator home also lacks the 3 unseeded roles. Doctor reports this as 7 `fail` lines with no remedy (2 workspace, 5 operator).
+- **Retired roles linger.** `integrator` (renamed `messenger`) is still a file and a pin in the operator home and two workspaces, and doctor says nothing. Nothing compares pins with `ROLES`.
+- **A missing pin reads as nothing.** A missing or unpinned workspace lessons file is skipped silently at read time, so a role runs without its lessons and no line says so.
+
+### 7.2 The rules
+
+1. **One list.** The roles whose lessons are required, at both scopes, are `delphi_engine::frontmatter::ROLES` (`operator` excluded). The repo seed carries a `memory/agents/<role>/lessons.md` for each, with frontmatter and `active_rules: 0` for the three roles that have none today. A unit test fails when the seed's roles and `ROLES` differ, so a new role cannot ship without its lessons file.
+2. **The operator scope is where a role's lessons grow.** `delphi teach`, `delphi learn keep` and console `/teach` default to **operator scope**. `--scope workspace` (console: `/teach --workspace`) keeps a lesson to one project, for a rule that names that project's code, people or paths. The confirmation line names the scope it wrote to. The scope choice changes only where the file is written. The lesson is still shown and confirmed as today, and the Rule of 25 and byte caps (§5 check 4) still hold per file.
+3. **Promotion.** `delphi learn promote <role> <rule-id>`, at a terminal, moves one workspace lesson to the operator file. It shows the rule and both files' rule counts, and asks for a typed `yes` (the `retro_cmd::confirm` prompt). It writes both files through `ratify::edit_pinned`, so both pins move together. It refuses when the operator file is at its cap and names the rule count. There is no bulk form.
+4. **The missing-file remedy.** `delphi doctor --fix` gains one remedy, offered once for each required lessons file that is missing from a lock, at either scope:
+   - With no file on disk, it writes the release's seed bytes for that role (the embedded seed, which by rule 1 always exists) and pins them.
+   - With a file on disk that is not pinned, it shows the file in full and pins **those exact bytes**. It never edits them.
+   - Each file is its own question with a typed `yes`. Anything else skips that file. `--yes` does not answer it, and without a terminal the remedy is not offered (test 12's exit `2` stands).
+   - This amends §3.5. That section's closed list of remedies gains this one, and "never ratifies files in bulk" stays true: one file, one typed `yes`, with the operator at the terminal. Changed (drifted) protected files keep the `/ratify` hint only.
+5. **The failure line names its remedy.** Check 3's line becomes `…: required entry missing from the lock; run \`delphi doctor --fix\` at a terminal to write and ratify it, one file at a time`.
+6. **Retired roles.** Check 3 reports, as `warn`, each lessons file or pin whose role is not in `ROLES`. It names the renamed successor when one is known (`integrator` → `messenger`, kept in a small table beside `ROLES`). The same `--fix` remedy, with a typed `yes` per file, removes the pin and moves the file to `memory/agents/.retired/<role>/lessons.md` in the same scope. It never deletes the file. Carrying a retired role's rules into its successor is the operator's own `teach`; nothing merges them.
+7. **A role that runs without its lessons says so.** When a required lessons file is missing or unpinned at read time, the snapshot loader writes one `warn` line to the error log (`specs/039`) per role and scope per daemon run. A host pack's `get_agent` result gains the field `lessons_missing: [<scope>, …]`. Reads still skip the file; nothing loads unratified bytes.
+
+### 7.3 What it does not change
+
+- **Updates stay out** (§3.7, `specs/036` R2). `delphi update`, auto-refresh, `delphi sync` and every non-terminal path still write, pin and ratify nothing under the operator's memory or a workspace's `local/memory/`. They may not create a missing lessons file either. Only rule 4's remedy and the existing writers (`teach`, `learn keep`, `/ratify`, rule 3's promote) do.
+- **No agent writes a lesson by itself.** `propose_note` still only stages a note. Rules 2 and 3 move where an operator-confirmed lesson lands, not who confirms it.
+- **Reads are unchanged.** Operator lessons first, workspace lessons second, ratified copies only, a tampered operator file still an error.
+- **Team lessons** (`team/`, `specs/007`) and Xenia sharing between operators (`specs/011`) are out of scope. "Across all projects" here means all projects of one operator on one Delphi home.
+
+### 7.4 Acceptance criteria
+
+- **AC-7-1.** A unit test lists the seed's lessons roles and `ROLES` minus `operator`, and fails when they differ. The seed gains `administrator`, `assistant` and `advocate`. `required_workspace_entries` and `operator_required_entries` derive the lessons part from the same function.
+- **AC-7-2.** `delphi teach <role> …` with no `--scope` writes the operator file and pin and prints `operator`. `--scope workspace` writes the workspace file. Console `/teach` behaves the same, with `/teach --workspace`. Existing tests that assume workspace scope are updated to pass the flag.
+- **AC-7-3.** `delphi learn promote` moves exactly one rule. Both files' `active_rules` and pins update, and `doctor` check 3 stays `ok`. It refuses without a terminal (exit `2`), on any answer but `yes`, and when the operator file has 25 rules.
+- **AC-7-4.** In a fixture home built with a 9-role lock (an older `ROLES`), `doctor --fix` at a pty offers one question per missing file (5 operator, 2 workspace). `yes` to one writes the seed bytes and pins them, and check 3 for that file turns `ok`. `no` leaves it `fail`. An existing unpinned file is pinned byte-for-byte after `yes`, and its bytes are unchanged. `--yes` answers none of them.
+- **AC-7-5.** Check 3's missing-entry line contains `delphi doctor --fix`.
+- **AC-7-6.** An `integrator` file and pin produce a `warn` naming `messenger`. After `yes`, the pin is gone and the file is at `memory/agents/.retired/integrator/lessons.md` with the same bytes.
+- **AC-7-7.** A daemon snapshot with a required workspace lessons file unpinned logs one `warn` (not one per call), and `get_agent` returns `lessons_missing: ["workspace"]`.
+- **AC-7-8.** Test 1 (Zone 3 non-interference) and test 15 still pass: `delphi update` across a release that adds a role creates no lessons file and no pin.
+
+§6 test 12 is extended by AC-7-4 and AC-7-6. A new test 16 (Lessons-Across-Projects Test) covers AC-7-2 and AC-7-3, with two workspaces: a lesson taught in one appears in the other's `get_agent` pack.
+
+### 7.5 Options considered
+
+| Option | Test | Verdict |
+| :-- | :-- | :-- |
+| A. Operator scope by default, workspace by flag, promote per rule, terminal remedy per file (above) | AC-7-1 to -8 | **Recommended**: the operator's point holds by default, a project-only rule is still one flag away, and every new pin needs the operator's typed `yes` |
+| B. Keep workspace default; add only promote | AC-7-3 | Rejected: lessons stay in one project unless the operator remembers to promote each one, the opposite of "that's the point" |
+| C. Write every lesson to both scopes | a duplicate-rule fixture | Rejected: doubles each rule against two 25-rule caps and leaves two copies to drift |
+| D. Let `delphi update` create missing lessons stubs and pins | AC-7-8 | Rejected: an update would ratify under operator memory, which §3.7 and `specs/036` R2 forbid |
+| E. Let `doctor --fix` ratify all missing files with one `yes` | none | Rejected: bulk ratification, which §3.5 forbids; seven questions once is a small cost |
+
+### 7.6 Slices
+
+| Slice | Content | Depends on |
+| :-- | :-- | :-- |
+| L1 | Rules 1, 5, 7: seed files for the three roles, one required list, the seed-equals-`ROLES` test, the failure line, read-time warn and `lessons_missing`; AC-7-1, -5, -7 | none |
+| L2 | Rules 4, 6: the `doctor --fix` remedy and retired-role handling; AC-7-4, -6, -8; test 12 extended | L1 |
+| L3 | Rules 2, 3: operator default scope, `/teach --workspace`, `learn promote`; AC-7-2, -3; test 16 | L1 |
+
+About 2 h, 3-4 h and 3-4 h. L2 and L3 may go in one same-spec bundle. L2 is the riskiest (it ratifies), so it goes last.
+
+### 7.7 Not verified
+
+- Whether every existing operator lesson is safe to apply in every project. Lessons already in the operator file were written there on purpose. Rule 2 changes only the default for new ones.
+- How fast the operator file reaches its 25-rule cap once every project feeds it. The cap and the Rule of 25 review are unchanged. If it fills, that is a reason to revisit the cap, not to split by project silently.
+- Whether `librarian` (in `delphi_bundle::ROLES`, not in the canonical list) should count as a role here. It is not in `ROLES`, so this amendment treats it as not required.

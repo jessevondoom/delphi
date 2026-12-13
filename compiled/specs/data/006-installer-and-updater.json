@@ -109,12 +109,60 @@
       "line": 214,
       "number": "6",
       "title": "Verification Plan"
+    },
+    {
+      "level": 2,
+      "line": 233,
+      "number": "7",
+      "title": "Amendment (2026-12-13): every role's lessons evolve across all projects"
+    },
+    {
+      "level": 3,
+      "line": 237,
+      "number": "7.1",
+      "title": "Found (code read 2026-12-13, at `1f9d6848`)"
+    },
+    {
+      "level": 3,
+      "line": 246,
+      "number": "7.2",
+      "title": "The rules"
+    },
+    {
+      "level": 3,
+      "line": 260,
+      "number": "7.3",
+      "title": "What it does not change"
+    },
+    {
+      "level": 3,
+      "line": 267,
+      "number": "7.4",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 3,
+      "line": 280,
+      "number": "7.5",
+      "title": "Options considered"
+    },
+    {
+      "level": 3,
+      "line": 290,
+      "number": "7.6",
+      "title": "Slices"
+    },
+    {
+      "level": 3,
+      "line": 300,
+      "number": "7.7",
+      "title": "Not verified"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/006-installer-and-updater.md",
-    "sha256": "c34c22e46f3faa857b36e5b4d99cd4d02128b471dee9495bc8015ddc0f72b79f"
+    "sha256": "eedffca1a03ef181deac1a07cbe79a93a66534d6ead9506eb0c734d0f128f097"
   },
   "source_status_at_hash": {
     "line": {
@@ -127,7 +175,7 @@
       },
       "text": "status: approved   # by the operator, 2026-10-23, after Council 002; amendments 004-A1, 006-A1..A6 approved by the operator 2026-10-23 to 2026-10-25 and folded in"
     },
-    "sha256": "c34c22e46f3faa857b36e5b4d99cd4d02128b471dee9495bc8015ddc0f72b79f",
+    "sha256": "eedffca1a03ef181deac1a07cbe79a93a66534d6ead9506eb0c734d0f128f097",
     "word": "approved"
   },
   "spec": {
