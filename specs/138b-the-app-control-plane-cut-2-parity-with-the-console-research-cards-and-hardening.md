@@ -1036,3 +1036,14 @@ Simpler alternative considered: ratification only at a terminal; rejected above.
 - **OD-A8-1: who pushes a core-repository ratification.** (a) The daemon pushes the branch and opens a draft pull request with `gh`, counted as a new process-start site in the daemon; (b) the app shows one copyable command that pushes it and opens the pull request. Recommendation: (b) for now: it adds no process-start site, and a gate-path change ends at a terminal anyway; revisit with (a) if the extra step proves a burden.
 - **OD-A8-2: the scout's failure notes.** Recommendation: show them aggregated as health (V6) and stop recording a fetch failure as a lesson in the learning pipeline, in a separate amendment of `specs/006`.
 - **OD-A8-3: "Until I'm back".** Recommendation: it ends at the operator's next turn in any client (the app, a console or a host session).
+
+### 19.16 Erratum 138b-A8-E1 (draft, 2026-12-13): §19.9 matches GOVERNANCE §5.7 v0.10
+
+**Status: draft.** Written by the architect after the cross-family read of the charter amendment (t_0009, Gemini, verdict *changes*) changed GOVERNANCE §5.7's text, which the operator approved on 2026-12-13 ("keep the three as decided, approve 1195"). This erratum makes §19.9 say what that text says; it adds no authority.
+
+1. **§19.9 item 3, `RED_TARGETS`** also holds the relay's step-up setting (`[relay] step_up`) and every file of a skill (its scripts included), and any governed file the list does not name is treated as Red.
+2. **§19.9 item 1:** a `ratify` method that arrives from a connection not on this machine as the operator's own OS user is refused (GOVERNANCE §5.4, §5.7); an app ratification, a grant and its removal are each written to the daemon's audit log; a preview is used once; a `/retro` batch is applied whole or not at all; operator `deny` hooks (GOVERNANCE §5.11) run before `app.ratify_apply` as before `/ratify`.
+3. **§19.9 item 7:** `ratified.lock` advances only to what has merged on the base branch or shipped in a signed release, never to the `ratify/<preview_id>` branch.
+4. **Criteria (added to slice R1):** AC-R1-E1 a `[relay] step_up` change and a skill script change preview as Red; an unlisted governed file previews as Red; a second `app.ratify_apply` with the same `preview_id` is refused; a batch with one stale member applies nothing; a `deny` hook refuses an app ratification; each act appears in the audit log.
+
+Options considered: none; the charter's text decides. Simpler alternative considered: none.

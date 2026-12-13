@@ -403,12 +403,18 @@
       "line": 1034,
       "number": "19.15",
       "title": "Decisions for the operator"
+    },
+    {
+      "level": 3,
+      "line": 1040,
+      "number": "19.16",
+      "title": "Erratum 138b-A8-E1 (draft, 2026-12-13): §19.9 matches GOVERNANCE §5.7 v0.10"
     }
   ],
   "schema_version": 1,
   "source": {
     "path": "specs/138b-the-app-control-plane-cut-2-parity-with-the-console-research-cards-and-hardening.md",
-    "sha256": "e10ad768115dbc43dc6617a38722c6e1d475a4cde52d4927ca5cda7df823f075"
+    "sha256": "31dcdd137c0162df074a55db569143ea4bff3e9791e595346a1e3d9b52296fc1"
   },
   "source_status_at_hash": {
     "line": {
@@ -421,7 +427,7 @@
       },
       "text": "status: approved"
     },
-    "sha256": "e10ad768115dbc43dc6617a38722c6e1d475a4cde52d4927ca5cda7df823f075",
+    "sha256": "31dcdd137c0162df074a55db569143ea4bff3e9791e595346a1e3d9b52296fc1",
     "word": "approved"
   },
   "spec": {
