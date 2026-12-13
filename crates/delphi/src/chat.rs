@@ -2290,6 +2290,13 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
         Ok(s) => s,
         Err(code) => return code,
     };
+    // Spec 146 §17.1 item 6 (row 71): spec 102's first-run history notice, on a gated attach, under the screen's lock.
+    {
+        let mut screen = session.shared.screen.lock().unwrap();
+        if history_notice_on_attach(ws_dir, &crate::subscription_only::AskFacts::of_process(), &mut std::io::stdout().lock()) {
+            screen.printed(&format!("{}\n", delphi_engine::history_consent::NOTICE));
+        }
+    }
     let interactive = is_tty();
     let (tx, rx) = std::sync::mpsc::channel();
     let lines = tx.clone();
@@ -2372,6 +2379,24 @@ pub fn run(home: &Path, ws_dir: &Path, mission: Option<String>, names: HashMap<S
     } else {
         0
     }
+}
+
+/// Spec 102's first-run history notice (§7 item 7), shown by `delphi chat` on attach (`specs/146` §17.1 item 6, row 71). Only an
+/// attach that passes the shared gate (`specs/154` §4.4, [`crate::subscription_only::may_ask_operator`]: standard input and output a
+/// terminal, no host-agent marker) shows it, and only while the history is on, answered yes and not yet shown. It is marked shown only
+/// after it was written to `out` and flushed: an attach that fails the gate, or a write that fails, leaves it unshown. Two attaches at
+/// once may both show it (a repeat is preferred to a loss). True when it was shown and marked.
+pub(crate) fn history_notice_on_attach(ws_dir: &Path, facts: &crate::subscription_only::AskFacts, out: &mut dyn Write) -> bool {
+    use delphi_engine::history_consent;
+    if crate::subscription_only::may_ask_operator(facts, &[]).is_err() {
+        return false;
+    }
+    let on = crate::history_cmd::settings_of(ws_dir).enabled && !delphi_engine::history_record::global_off(ws_dir);
+    let Some(text) = history_consent::first_run_notice(ws_dir, history_consent::SHOW_AT_INSTALL, on) else { return false };
+    if out.write_all(format!("{text}\n").as_bytes()).and_then(|_| out.flush()).is_err() {
+        return false;
+    }
+    history_consent::mark_noticed(ws_dir).is_ok()
 }
 
 /// What to tell the operator when the daemon was replaced, or could not be, because it is another release.
@@ -2658,6 +2683,88 @@ fn untokened_daemon(sock: &Path, action: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── `specs/146` §17.1 item 6 (146-A6 G4, row 71): spec 102's first-run history notice on a gated attach ─────────────────────
+
+    /// A workspace whose history question was answered `answer` (or not at all) and whose config says `config`.
+    fn history_ws(answer: Option<&str>, config: &str) -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("local")).unwrap();
+        std::fs::write(d.path().join("config.toml"), config).unwrap();
+        if let Some(a) = answer {
+            std::fs::write(d.path().join("local/history.consent"), format!("{a}\n")).unwrap();
+        }
+        d
+    }
+
+    struct Broken {
+        on_flush: bool,
+    }
+
+    impl std::io::Write for Broken {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            if self.on_flush { Ok(b.len()) } else { Err(std::io::Error::other("the terminal went away")) }
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            if self.on_flush { Err(std::io::Error::other("the terminal went away")) } else { Ok(()) }
+        }
+    }
+
+    #[test]
+    fn spec_146_ac_a6_4_the_first_gated_attach_prints_the_notice_and_marks_it_and_the_second_prints_nothing() {
+        let ws = history_ws(Some("yes"), "");
+        let facts = crate::subscription_only::AskFacts::at_a_terminal();
+        let mut out = Vec::new();
+        assert!(history_notice_on_attach(ws.path(), &facts, &mut out));
+        assert_eq!(String::from_utf8(out).unwrap(), format!("{}\n", delphi_engine::history_consent::NOTICE));
+        assert!(delphi_engine::history_consent::noticed(ws.path()), "marked after the write");
+        let mut again = Vec::new();
+        assert!(!history_notice_on_attach(ws.path(), &facts, &mut again));
+        assert!(again.is_empty(), "the second attach prints nothing");
+    }
+
+    #[test]
+    fn spec_146_ac_a6_4_an_attach_failing_the_gate_neither_prints_nor_marks() {
+        let ws = history_ws(Some("yes"), "");
+        let t = crate::subscription_only::AskFacts::at_a_terminal();
+        let fails = [
+            crate::subscription_only::AskFacts { stdin_terminal: false, ..t.clone() },
+            crate::subscription_only::AskFacts { stdout_terminal: false, ..t.clone() },
+            crate::subscription_only::AskFacts { markers: vec![delphi_core::registry_lock::SEAT_MARKER], ..t.clone() },
+            crate::subscription_only::AskFacts { markers: vec!["CLAUDECODE"], ..t.clone() },
+        ];
+        for facts in fails {
+            let mut out = Vec::new();
+            assert!(!history_notice_on_attach(ws.path(), &facts, &mut out), "{facts:?}");
+            assert!(out.is_empty() && !delphi_engine::history_consent::noticed(ws.path()), "{facts:?}");
+        }
+    }
+
+    #[test]
+    fn spec_146_ac_a6_4_a_write_failure_leaves_it_unmarked() {
+        let ws = history_ws(Some("yes"), "");
+        let facts = crate::subscription_only::AskFacts::at_a_terminal();
+        for on_flush in [false, true] {
+            assert!(!history_notice_on_attach(ws.path(), &facts, &mut Broken { on_flush }));
+            assert!(!delphi_engine::history_consent::noticed(ws.path()), "a failed write (flush: {on_flush}) leaves it unshown");
+        }
+        assert!(history_notice_on_attach(ws.path(), &facts, &mut Vec::new()), "the next attach shows it");
+    }
+
+    #[test]
+    fn spec_146_ac_a6_4_history_off_or_not_yes_prints_nothing() {
+        let facts = crate::subscription_only::AskFacts::at_a_terminal();
+        let off_by_config = history_ws(Some("yes"), "[history]\nenabled = false\n");
+        let switched_off = history_ws(Some("yes"), "");
+        std::fs::write(delphi_engine::history_record::global_off_path(switched_off.path()), "off\n").unwrap();
+        let said_no = history_ws(Some("no"), "");
+        let unanswered = history_ws(None, "");
+        for ws in [&off_by_config, &switched_off, &said_no, &unanswered] {
+            let mut out = Vec::new();
+            assert!(!history_notice_on_attach(ws.path(), &facts, &mut out));
+            assert!(out.is_empty() && !delphi_engine::history_consent::noticed(ws.path()));
+        }
+    }
 
     /// `specs/136` §3.2 items 5 and 8: `--take` goes with the console's first claim only; a later claim (the companion connection, a
     /// reconnect) carries the generation and the daemon it was told, and never `take`.

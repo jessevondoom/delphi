@@ -99,7 +99,7 @@ Written by slice T1 on 2026-12-11 from `main` at 861aff8d. Rows 8, 49 and 52 wai
 | 68 | open | terminal |  | `pages_cmd::tests::spec_146_ac_a6_2_refresh_asks_pages_refresh_for_the_query_and_never_pages_search`, `pages_cmd::tests::spec_146_ac_a6_2_a_refused_refresh_leaves_the_cache_and_never_says_refreshed` | 146/G2 |  |  | refresh a cached search page: `delphi pages search --refresh` (146-A6 §17.1 item 3) |
 | 69 | closed | dropped | 146-A6 (approved 2026-12-13) | dropped by 146-A6 §17.1 item 4 |  |  |  | bulk allow of seen amber cards; each card is still answered on its own (rows 18, 19) |
 | 70 | open | app |  |  | 146/G3 |  |  | the `answer.accepted` learning signal from the app's pin and export (146-A6 §17.1 item 5) |
-| 71 | open | chat |  |  | 146/G4 |  |  | spec 102's first-run history notice in `delphi chat` on a gated attach (146-A6 §17.1 item 6) |
+| 71 | open | chat |  | `chat::tests::spec_146_ac_a6_4_the_first_gated_attach_prints_the_notice_and_marks_it_and_the_second_prints_nothing`, `chat::tests::spec_146_ac_a6_4_an_attach_failing_the_gate_neither_prints_nor_marks`, `chat_line.rs::spec_146_ac_a6_4_chat_shows_the_history_notice_once_on_a_gated_attach` | 146/G4 |  |  | spec 102's first-run history notice in `delphi chat` on a gated attach (146-A6 §17.1 item 6) |
 
 ## AC-11
 

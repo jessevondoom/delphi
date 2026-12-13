@@ -1335,3 +1335,30 @@ fn spec_146_ac_a6_1_mcp_enable_sets_the_switch_through_the_daemon_and_fails_clos
     let (code, out) = on_a_terminal(&e.home, &["daemon", "status", "--workspace", "line"]);
     assert!(code == 0 && out.contains("not running"), "no daemon was started:\n{out}");
 }
+
+/// AC-A6-4 (G4, row 71): spec 102's first-run history notice. An attach through a pipe fails the gate: nothing is printed or marked.
+/// The first attach on a terminal prints it and marks it; the second prints nothing.
+#[test]
+fn spec_146_ac_a6_4_chat_shows_the_history_notice_once_on_a_gated_attach() {
+    const NOTICE: &str = "Delphi is keeping a history of your prompts";
+    let e = setup(vec![reply_text("unused")], 60);
+    std::fs::create_dir_all(e.ws.join("local")).unwrap();
+    std::fs::write(e.ws.join("local/history.consent"), "yes\n").unwrap();
+    let p = Piped::start(&e.home);
+    p.wait_for("/help for commands");
+    let (_, all) = p.finish();
+    assert!(!all.contains(NOTICE), "a pipe fails the gate:\n{all}");
+    assert!(!e.ws.join("local/history.noticed").exists(), "and marks nothing");
+    let mut c = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    c.wait_for(NOTICE);
+    c.keys("/quit\r");
+    assert_eq!(c.wait_exit(), 0);
+    assert!(e.ws.join("local/history.noticed").exists(), "marked once written");
+    let mut again = Pty::start(&e.home, &["chat", "--workspace", "line"], &[]);
+    again.wait_for("/help for commands");
+    std::thread::sleep(Duration::from_millis(400));
+    again.keys("/quit\r");
+    assert_eq!(again.wait_exit(), 0);
+    assert!(!again.out().contains(NOTICE), "the second attach prints nothing:\n{}", again.out());
+    let _ = on_a_terminal(&e.home, &["daemon", "stop", "--workspace", "line"]);
+}
