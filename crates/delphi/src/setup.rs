@@ -25,6 +25,15 @@ pub trait Env {
     fn secret_set(&self, name: &str, secret: &str) -> Result<(), String>;
     /// (status, body) of an HTTPS GET with headers.
     fn http_get(&self, url: &str, headers: &[(&str, &str)]) -> Result<(u16, String), String>;
+    /// What the shared gate reads before the bridge may be offered (`specs/154` §4.4). A machine that does not say is not
+    /// interactive, so a test double never asks by accident.
+    fn ask_facts(&self) -> crate::subscription_only::AskFacts {
+        crate::subscription_only::AskFacts::default()
+    }
+    /// The bridge's test call for `claude` with `token` (`bridge_cmd`'s own launch). A machine that cannot make one says so.
+    fn bridge_test(&self, _home: &Path, _ws_dir: &Path, _token: &delphi_adapter::credential::Secret) -> Result<crate::bridge_cmd::Passed, String> {
+        Err("no test call can be made here".into())
+    }
 }
 
 /// The person.
@@ -744,6 +753,14 @@ impl Env for RealEnv {
     fn secret_set(&self, name: &str, secret: &str) -> Result<(), String> {
         use delphi_adapter::oauth2::SecretStore;
         delphi_adapter::oauth2::SystemSecretStore::new(std::sync::Arc::new(delphi_adapter::credential::SystemRunner)).set(name, secret)
+    }
+
+    fn ask_facts(&self) -> crate::subscription_only::AskFacts {
+        crate::subscription_only::AskFacts::of_process()
+    }
+
+    fn bridge_test(&self, home: &Path, ws_dir: &Path, token: &delphi_adapter::credential::Secret) -> Result<crate::bridge_cmd::Passed, String> {
+        crate::bridge_cmd::bridge_test(home, ws_dir, token)
     }
 
     fn http_get(&self, url: &str, headers: &[(&str, &str)]) -> Result<(u16, String), String> {
