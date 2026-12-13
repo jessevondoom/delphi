@@ -44,9 +44,10 @@ use std::sync::Arc;
 /// The four methods, in the grant table's order ([`delphi_core::app_keys::REQUEST_METHODS`]; a test holds the two equal).
 pub const METHODS: [&str; 4] = ["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"];
 /// What each method takes, and nothing else (AC-7). Every value is a string.
-pub const PARAMS: [(&str, &[&str]); 4] = [("app.research_continue", &["topic_id", "section", "note"]), ("app.research_ask", &["question", "follows"]), ("app.page_rebuild", &["slug"]), ("app.page_dispute", &["claim", "note"])];
+pub const PARAMS: [(&str, &[&str]); 4] = [("app.research_continue", &["topic_id", "section", "note"]), ("app.research_ask", &["topic", "question", "follows"]), ("app.page_rebuild", &["slug"]), ("app.page_dispute", &["claim", "note"])];
 /// The parameters that hold what the operator typed. Every other parameter is an id.
-pub const TYPED: [&str; 2] = ["note", "question"];
+/// `specs/138b` §18.2 P9: `topic` is a new question's text as the app sends it (`app.research_ask {topic}`); `question` stays, for older apps.
+pub const TYPED: [&str; 3] = ["note", "topic", "question"];
 /// Requests an hour for one key (§4.2 item 3).
 pub const PER_HOUR: usize = 30;
 /// Requests of one key running at once.
@@ -166,7 +167,7 @@ impl Tally {
         self.asked.get(key).map_or(0, |a| a.len())
     }
 
-    fn next_id(&mut self, now_ms: i64) -> String {
+    pub(super) fn next_id(&mut self, now_ms: i64) -> String {
         self.made += 1;
         format!("aq-{:x}-{}", now_ms, self.made)
     }
@@ -200,6 +201,12 @@ pub fn check<'a>(method: &str, p: &'a Value) -> Result<Asked<'a>, String> {
         if TYPED.contains(&k.as_str()) && s.chars().count() > TEXT_MAX {
             return Err(format!("`{}` is at most {} characters", k, TEXT_MAX));
         }
+    }
+    // `specs/138b` §18.2 P9 item 1: `app.research_ask` has two forms and only two. `{topic}` alone is a new question; `{question}`, with
+    // or without `follows`, is the older form a follow-up keeps. Any mix (`{topic, question}`, `{topic, follows}`) is refused here, as
+    // the bridge refuses it (`app/src-tauri/src/ask.rs`, `request`), never read as one of the two.
+    if method == "app.research_ask" && obj.contains_key("topic") && obj.len() != 1 {
+        return Err("`app.research_ask` takes `{topic}` alone, or `{question}` with an optional `follows`".to_string());
     }
     Ok(Asked(p))
 }
@@ -242,6 +249,10 @@ impl EngineService {
         // The `update` grant's one method (`specs/120` §13.2), answered by [`super::app_update`].
         if delphi_core::app_keys::UPDATE_METHODS.contains(&method) && delphi_core::app_keys::is_name(key) {
             return Some(self.app_update_apply(key, params).await);
+        }
+        // `specs/138b` §18.2 P9 item 2: a cancel stops one run by its exact id; it starts nothing, so it is not counted ([`super::app_research`]).
+        if method == "app.research_cancel" && delphi_core::app_keys::is_name(key) {
+            return Some(self.research_cancel_for_app(key, &params).await);
         }
         if !METHODS.contains(&method) || !delphi_core::app_keys::is_name(key) {
             return None;
@@ -338,7 +349,7 @@ impl EngineService {
     }
 
     /// Does the key's record, read now, hold `grant`?
-    fn app_holds(&self, key: &str, grant: &str) -> Result<(), String> {
+    pub(super) fn app_holds(&self, key: &str, grant: &str) -> Result<(), String> {
         let keys = delphi_core::app_keys::KeyStore::at(&self.engine.ws.home).load().map_err(|_| "the key record cannot be read".to_string())?;
         match keys.iter().find(|k| k.name == key) {
             None => Err("this key is no longer paired".into()),
@@ -628,9 +639,10 @@ impl EngineService {
     /// `app.research_ask`: the console's `/research <question>`. A question that follows a topic is researched in that
     /// topic's project.
     async fn app_ask(self: &Arc<Self>, req: &Req, p: &Asked<'_>, cancel: &Arc<Cancel>) -> RpcOutcome {
-        let question = p.get("question").map(str::trim).unwrap_or("").to_string();
+        // `specs/138b` §18.2 P9: `{topic}` alone (a new question) or `{question}` (with an optional `follows`); [`check`] refused a mix.
+        let question = p.get("topic").or(p.get("question")).map(str::trim).unwrap_or("").to_string();
         if question.is_empty() || question.chars().count() > QUESTION_MAX || question.chars().any(char::is_control) {
-            return Err(err(code::INVALID_PARAMS, format!("`question` is one line of 1 to {} characters", QUESTION_MAX)));
+            return Err(err(code::INVALID_PARAMS, format!("`topic` (or `question`) is one line of 1 to {} characters", QUESTION_MAX)));
         }
         let project = match req.ids["follows"].as_str() {
             None => None,
@@ -1025,7 +1037,14 @@ mod tests {
             let e = check("app.research_continue", &p).err().unwrap();
             assert!(e.contains("nothing else") && !e.contains("free text"), "{extra}: {e}");
         }
-        assert!(check("app.research_ask", &json!({"question": "why", "topic": "x"})).is_err());
+        assert!(check("app.research_ask", &json!({"question": "why", "query": "x"})).is_err());
+        // `specs/138b` P9 item 1: the two forms, and no mix of them.
+        assert!(check("app.research_ask", &json!({"topic": "why"})).is_ok());
+        assert!(check("app.research_ask", &json!({"question": "why", "follows": "tides-0123abcd"})).is_ok());
+        assert!(check("app.research_ask", &json!({"question": "why"})).is_ok());
+        for mixed in [json!({"topic": "why", "follows": "tides-0123abcd"}), json!({"topic": "why", "question": "why"}), json!({"topic": "why", "question": "why", "follows": "tides-0123abcd"})] {
+            assert!(check("app.research_ask", &mixed).err().unwrap().contains("`{topic}` alone"), "{mixed}");
+        }
         assert!(check("app.page_rebuild", &json!({"slug": "tides", "force": "yes"})).is_err());
         assert!(check("app.page_dispute", &json!({"claim": "c-1", "note": "wrong", "status": "refuted"})).is_err());
         for not_text in [json!(1), json!(true), json!(null), json!(["a"]), json!({"a": "b"})] {
@@ -1041,10 +1060,12 @@ mod tests {
         let hostile = check("app.page_rebuild", &json!({"slug": "tides", "<script>alert(1)</script>\n": "x"})).err().unwrap();
         assert!(!hostile.contains('<') && !hostile.contains('\n'), "{hostile}");
         // The table is the grant's row, and every method has its parameters; only `note` and `question` are typed.
-        assert_eq!(METHODS, delphi_core::app_keys::REQUEST_METHODS);
+        // `specs/138b` §18.2 P9: the grant's fifth method, the cancel, is answered by `app_research.rs`, not counted here.
+        assert_eq!(METHODS[..], delphi_core::app_keys::REQUEST_METHODS[..4]);
+        assert_eq!(delphi_core::app_keys::REQUEST_METHODS[4], "app.research_cancel");
         assert_eq!(PARAMS.iter().map(|(m, _)| *m).collect::<Vec<_>>(), METHODS);
         let typed: Vec<&str> = PARAMS.iter().flat_map(|(_, ps)| ps.iter().copied()).filter(|p| TYPED.contains(p)).collect();
-        assert_eq!(typed, ["note", "question", "note"]);
+        assert_eq!(typed, ["note", "topic", "question", "note"]);
     }
 
     /// `specs/138b` P1 (red-team read of #1049): pinned text cannot forge an entry. Only `/pin`'s exact heading after a blank line starts

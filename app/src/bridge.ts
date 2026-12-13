@@ -141,6 +141,9 @@ export interface Bridge {
    * setting proposals waiting (never their text). A read of a paired key, escaped as every read is; Settings draws it as text and
    * changes nothing. */
   settings(): Promise<unknown>;
+  /** Spec 138b §18.2 P9: `app.research_running` (`read`): the mission's running research by id, age, state and a daemon-built label,
+   * never its topic. A read of a paired key, escaped as every read is. */
+  researchRunning(): Promise<unknown>;
   /**
    * A nonce for an item the window drew or a form it opened (spec 138b §2.5 H2): every bound act carries one, issued at least 500 ms
    * before. The bridge keeps it in memory, checks it on the act and takes it out before the daemon is asked. `guardRearm` voids the
@@ -392,6 +395,8 @@ export async function fixtureBridge(): Promise<Bridge> {
       tokens: { used: 184000, input: 120000, output: 60000, cache_read: 4000, cache_write: 0, thinking: 0, calls: 14, council_cap: 400000 },
       proposals: { waiting: 1 },
     }),
+    // Spec 138b §18.2 P9: no research runs in the sample.
+    researchRunning: async () => ({ mission_id: sim.state.mission_id, runs: [] }),
     // Sample data owes nothing beyond its cards, and holds no private records.
     owed: async () => ({ mission_id: sim.state.mission_id, items: [] }),
     privy: async () => { throw new Error('sample data: there is no daemon to read your private records from'); },
@@ -451,6 +456,7 @@ export function inertBridge(b: Bridge): Bridge {
     owed: () => clean(b.owed()),
     org: () => clean(b.org()),
     settings: () => clean(b.settings()),
+    researchRunning: () => clean(b.researchRunning()),
     // Spec 138b K1b: a source card's claims, untrusted text, escaped as every other read is (the claims view escapes them again).
     ...(b.sourceClaims ? { sourceClaims: (h: string, c?: string | null) => clean(b.sourceClaims!(h, c)) } : {}),
     privy: (r, m) => clean(b.privy(r, m)),

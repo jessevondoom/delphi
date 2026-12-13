@@ -389,7 +389,7 @@ export function App() {
             drops={drops} clearDrops={() => setDrops([])} onCite={cite.onCite} />
         ) : prefs.screen === 'encyclopedia' ? (
           <Asking.Provider value={asker}>
-            <Encyclopedia key={visit} bridge={bridge} info={info} light={light} searchKb={(q) => { setAsk(q); setVisit((v) => v + 1); update({ screen: 'knowledge' }); }} />
+            <Encyclopedia key={visit} bridge={bridge} info={info} light={light} conn={conn} send={send} searchKb={(q) => { setAsk(q); setVisit((v) => v + 1); update({ screen: 'knowledge' }); }} />
           </Asking.Provider>
         ) : prefs.screen === 'memory' ? (
           <Memory key={visit} bridge={bridge} info={info} light={light} />

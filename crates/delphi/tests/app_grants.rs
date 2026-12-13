@@ -55,9 +55,12 @@ const EXPECTED: [(&str, &[&str]); 8] = [
             "org.view",
             // `specs/138b` §18.2 P8: what `/settings` shows, proposals as a count.
             "app.settings_get",
+            // `specs/138b` §18.2 P9: the mission's running research; no topic.
+            "app.research_running",
         ],
     ),
-    ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute"]),
+    // `specs/138b` §18.2 P9 adds the cancel of one running research, by its exact id.
+    ("request", &["app.research_continue", "app.research_ask", "app.page_rebuild", "app.page_dispute", "app.research_cancel"]),
     ("update", &["app.update_apply"]),
     // `specs/143` §2.8 item 2 (slice F part 3): the jobs behind the app's buttons.
     ("jobs", &["bridge.preflight", "pages.rebuild", "memory.consolidate", "validation.pending"]),
@@ -128,7 +131,7 @@ fn every_method_the_app_socket_can_reach_is_listed_under_a_grant_in_the_gate_fil
     let mut once: Vec<&str> = all.iter().map(|(_, m)| *m).collect();
     once.sort();
     once.dedup();
-    assert_eq!((all.len(), once.len()), (66, 66), "138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read");
+    assert_eq!((all.len(), once.len()), (68, 68), "138b P4a/P3/P7 plus specs/152 connect_status, connect_plan, connect_run; 138b P6's resume and pause; 138b P4b's kb_save; P8's settings read; P9's running list and cancel");
     assert_eq!(GRANTS[1].methods, &REQUEST_METHODS[..]);
     assert_eq!(GRANTS[2].methods, &UPDATE_METHODS[..]);
     assert_eq!(GRANTS[3].methods, &JOB_METHODS[..]);

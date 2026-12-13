@@ -134,11 +134,18 @@ pub enum Method {
     /// `specs/138b` §18.2 P8: `app.settings_get`, what `/settings` shows (each role's tiers, the pace, token use) and a count of the
     /// setting proposals waiting, never their text; a row of the daemon's `read` grant (`OWED_READS`). Paired-only; it writes nothing.
     SettingsGet,
+    /// `specs/138b` §18.2 P9: `app.research_running`, the mission's running research by id, age, state and a daemon-built label, never
+    /// its topic; a row of the daemon's `read` grant (`OWED_READS`). Paired-only; it writes nothing.
+    ResearchRunning,
+    /// `specs/138b` §18.2 P9: `app.research_cancel {run_id}`, stop one running research of the mission by its exact id (`request`, no
+    /// seat, no nonce). The window's Cancel sends it, through `ask::request`.
+    ResearchCancel,
 }
 
 impl Method {
     /// The requests of spec 120 §4.2 (`delphi_core::app_keys::REQUEST_METHODS`), in the daemon's order.
-    pub const REQUESTS: [Method; 4] = [Method::ResearchContinue, Method::ResearchAsk, Method::PageRebuild, Method::PageDispute];
+    /// `specs/138b` §18.2 P9 adds the cancel of one running research.
+    pub const REQUESTS: [Method; 5] = [Method::ResearchContinue, Method::ResearchAsk, Method::PageRebuild, Method::PageDispute, Method::ResearchCancel];
     /// The `update` grant's methods (spec 120 §13.2): one, and it carries no parameter.
     pub const UPDATES: [Method; 1] = [Method::UpdateApply];
     /// The `jobs` grant's methods (spec 143 §2.8 item 2; `delphi_core::app_keys::JOB_METHODS`), in the daemon's order.
@@ -166,7 +173,8 @@ impl Method {
     pub const REVIEWS: [Method; 1] = [Method::DigestReview];
     /// The methods the daemon refuses without the driver seat (`delphi_core::seat::SEAT_ONLY`'s `app.*` rows): sent on the seat's
     /// connection only ([`crate::bridge::Bridge::request`]).
-    pub const SEATED: [Method; 8] = [Method::TaskSubmit, Method::CouncilStart, Method::CouncilFollow, Method::DigestReview, Method::HandoffResume, Method::SessionNew, Method::MissionOpen, Method::RecoveryResume];
+    /// `specs/138b` §18.2 P9 adds a research question (every form) and a continue: each starts a research run.
+    pub const SEATED: [Method; 10] = [Method::TaskSubmit, Method::CouncilStart, Method::CouncilFollow, Method::DigestReview, Method::HandoffResume, Method::SessionNew, Method::MissionOpen, Method::RecoveryResume, Method::ResearchAsk, Method::ResearchContinue];
     /// The reads of spec 111 §2.2: narrator methods.
     pub const NARRATOR: [Method; 9] = [Method::Ping, Method::Subscribe, Method::SessionSnapshot, Method::ObserveState, Method::ObserveSnapshot, Method::KbSearch, Method::KbGet, Method::UsageGet, Method::ApprovalList];
     /// The encyclopedia's reads (spec 117 §3 item 1; `delphi_core::app_keys::ENCYCLOPEDIA_READS`), in the daemon's order.
@@ -187,13 +195,13 @@ impl Method {
     pub const SOURCE_READS: [Method; 3] = [Method::SourcesCards, Method::SourcesClaims, Method::SourcesBlocked];
     /// `specs/138b` §2.2 P1 item 1: the `read` grant's owed list (`delphi_core::app_keys::OWED_READS`).
     /// P3 adds the host handoffs waiting and the missions, lists with no body; `specs/152` adds host connect status and `--dry-run` plans;
-    /// P8 (§18.2) adds what `/settings` shows, proposals as a count.
-    pub const OWED: [Method; 6] = [Method::OwedList, Method::HandoffList, Method::MissionsList, Method::ConnectStatus, Method::ConnectPlan, Method::SettingsGet];
+    /// P8 (§18.2) adds what `/settings` shows, proposals as a count; P9 the running research, with no topic.
+    pub const OWED: [Method; 7] = [Method::OwedList, Method::HandoffList, Method::MissionsList, Method::ConnectStatus, Method::ConnectPlan, Method::SettingsGet, Method::ResearchRunning];
     /// `specs/138b` §3: the `private` grant's methods (`delphi_core::app_keys::PRIVATE_METHODS`), in the daemon's order.
     pub const PRIVATE: [Method; 6] = [Method::HistoryView, Method::NotesGet, Method::DecisionGet, Method::Export, Method::HandoffGet, Method::SessionContext];
     /// `specs/138b` §2.2 P7: the organization's read (`delphi_core::app_keys::ORG_READS`), paired-only.
     pub const ORG: [Method; 1] = [Method::OrgView];
-    pub const ALL: [Method; 63] = [
+    pub const ALL: [Method; 65] = [
         Method::Ping,
         Method::Subscribe,
         Method::SessionSnapshot,
@@ -257,6 +265,8 @@ impl Method {
         Method::RecoveryPause,
         Method::KbSave,
         Method::SettingsGet,
+        Method::ResearchRunning,
+        Method::ResearchCancel,
     ];
 
     /// Whether this read is sent only on a connection that proved a paired key.
@@ -353,6 +363,8 @@ impl Method {
             Method::RecoveryPause => "app.recovery_pause",
             Method::KbSave => "app.kb_save",
             Method::SettingsGet => "app.settings_get",
+            Method::ResearchRunning => "app.research_running",
+            Method::ResearchCancel => "app.research_cancel",
         }
     }
 }
@@ -419,12 +431,16 @@ pub struct Hello {
 
 /// The most methods the window keeps from one hello; the daemon's table holds far fewer.
 const METHODS_MAX: usize = 128;
+/// The features a daemon may name in `app.hello`'s `methods` (`delphi_core::app_keys::FEATURES`), passed to the window as they are:
+/// `research_ask.topic`, a new research question typed in the app's form (`specs/138b` §18.2 P9 item 3).
+pub const FEATURES: [&str; 1] = ["research_ask.topic"];
 
 impl Hello {
     /// Read a hello's reply. A method name not of its form (`app.` and lower-case letters and `_`) is left out: the names are
     /// compared, never called from here.
     pub fn of(hello: &Value) -> Hello {
-        let method = |s: &&str| s.len() <= 48 && s.strip_prefix("app.").is_some_and(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'));
+        // A method, or one of the features the daemon names beside one (`specs/138b` §18.2 P9 item 3, [`FEATURES`]).
+        let method = |s: &&str| FEATURES.contains(s) || (s.len() <= 48 && s.strip_prefix("app.").is_some_and(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')));
         let grants = hello["grants"].as_array().map(|g| g.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
         let methods = hello["methods"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).filter(method).take(METHODS_MAX).map(String::from).collect());
         Hello { grants, methods }

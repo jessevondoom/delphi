@@ -39,6 +39,8 @@ pub mod app_work;
 #[path = "app_restart.rs"]
 pub mod app_restart;
 /// `specs/138b` §18.2 P8: `app.settings_get`, the app's read of what `/settings` shows, proposals as a count.
+#[path = "app_research.rs"]
+pub mod app_research;
 #[path = "app_settings.rs"]
 pub mod app_settings;
 #[path = "app_update.rs"]
@@ -5872,6 +5874,15 @@ impl EngineService {
         self.owed_list_for_app(p).await
     }
 
+    /// `app.research_running {}` (`specs/138b` §18.2 P9 item 2, `read`): the app mission's running research, never its topic. The
+    /// desktop app's alone; the list is [`app_research`]'s.
+    async fn app_research_running(&self, ctx: &CallContext) -> RpcOutcome {
+        if ctx.scope != Scope::App {
+            return Err(err(code::FORBIDDEN, "`app.research_running` is the desktop app's"));
+        }
+        self.research_running_for_app().await
+    }
+
     /// `app.settings_get {}` (`specs/138b` §18.2 P8, `read`): what `/settings` shows, proposals as a count only. The desktop app's alone;
     /// the read is [`app_settings`]'s.
     async fn app_settings_get(&self, ctx: &CallContext) -> RpcOutcome {
@@ -6159,7 +6170,7 @@ impl EngineService {
             if let Some(t) = &record {
                 let _ = rr::point_run(&ws.dir, rc::SESSION, &run_id, t, project_name);
             }
-            let run = rc::Run { question: topic.clone(), run_id: run_id.clone(), topic: record, project: project.is_some() };
+            let run = rc::Run { question: topic.clone(), run_id: run_id.clone(), topic: record, project: project.is_some(), mission: mission.as_ref().map(|m| m.id.clone()), started_ms: crate::host_rpc::now_ms() };
             *cur = Some(run.clone());
             (run, resume)
         };
@@ -7259,6 +7270,7 @@ impl Extension for ServiceExt {
                 "app.missions_list" => svc.app_work_read("app.missions_list", params, ctx).await,
                 // `specs/138b` §18.2 P8: what `/settings` shows (`read`), proposals as a count; a read that writes nothing.
                 "app.settings_get" => svc.app_settings_get(&ctx).await,
+                "app.research_running" => svc.app_research_running(&ctx).await,
                 "app.session_context" => svc.app_work_read("app.session_context", params, ctx).await,
                 "history.notice" => svc.history_notice(params, ctx).await,
                 "pending.pass" => svc.pending_pass(params, ctx).await,
@@ -15774,7 +15786,7 @@ mod tests {
             let _ = held.await;
             Ok(crate::research_jobs::Finish::Done(json!({})))
         });
-        *svc.research.lock().unwrap() = Some(crate::research_console::Run { question: "busy".into(), run_id: "s6-busy".into(), topic: None, project: false });
+        *svc.research.lock().unwrap() = Some(crate::research_console::Run { question: "busy".into(), run_id: "s6-busy".into(), topic: None, project: false, mission: None, started_ms: 0 });
         let busy = app_answers(&svc, ans(&now, json!({"decision": "approve", "selected": [0]}))).await.unwrap_err();
         assert_eq!((busy.code, busy.message.as_str()), (-32000, fetch_request::BUSY));
         assert_eq!(listed(&svc.sources_cards().await.unwrap()).len(), 1, "the card stays open");
@@ -16644,6 +16656,75 @@ mod tests {
         let requests = events_of(&f, "app.request");
         assert_eq!((requests.len(), requests[0].payload["request"].as_str()), (1, Some(request.as_str())));
         assert!(events_of(&f, "app.refused").iter().any(|e| e.payload["name"] == json!(name)), "a refusal that named the key says so");
+    }
+
+    /// `specs/138b` §18.2 P9 item 1 (AC-2), through the daemon's real app socket and the real engine: a new question (`topic`), an expansion
+    /// (`follows`) and a continue are each refused `driver_seat_required` without the seat, and none reaches the engine; with the seat claimed
+    /// and then taken by a console before the call, the call is refused `driver_seat_lost` and starts nothing. A cancel needs no seat.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn spec_138b_p9_research_questions_need_the_seat_on_the_real_app_socket_and_a_take_first_starts_nothing() {
+        use delphi_core::app_keys::test_sign;
+        let f = setup(vec![], 5.0, |_| {});
+        let s = serve_app(&f).await;
+        let (sock, app_sock, token, instance) = (s.sock.clone(), s.app_sock.clone(), s.console.clone(), s.instance.clone());
+        let codes = blocking(move || {
+            let socket = app_sock.to_string_lossy().into_owned();
+            let seed = [48u8; 32];
+            let sign = |nonce: &str| test_sign(&seed, nonce, &instance, 1, &socket);
+            let mut console = Client::connect(&sock).unwrap();
+            console.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            console.hello(&token).unwrap();
+            let ticket = console.call("auth.pair_ticket", json!({})).unwrap();
+            let (mut first, nonce) = knock(&app_sock).unwrap();
+            let name = first.call("app.pair", json!({"ticket": ticket["ticket"], "public_key": sign(&nonce).0, "app_version": "0.1.0"})).unwrap()["name"].as_str().unwrap().to_string();
+            drop(first);
+            for g in ["request", "control"] {
+                let _ = console.call("app.grant", json!({"name": name, "grant": g}));
+            }
+            let open = |driver: Option<Value>| {
+                let (mut app, nonce) = knock(&app_sock).unwrap();
+                let mut p = json!({"name": name, "signature": sign(&nonce).1, "protocol_version": 1});
+                if let Some(d) = driver {
+                    p["driver"] = d;
+                }
+                let hello = app.call("app.hello", p).unwrap();
+                (app, hello)
+            };
+            let forms = [("app.research_ask", json!({"topic": "why do tides lag?"})), ("app.research_ask", json!({"question": "and in winter?", "follows": "tides-0123abcd"})), ("app.research_continue", json!({"topic_id": "tides-0123abcd"}))];
+            let (mut reader, hello) = open(None);
+            assert!(hello["methods"].as_array().unwrap().iter().any(|m| m == "research_ask.topic"), "{hello}");
+            let mut out: Vec<Option<i64>> = forms.iter().map(|(m, p)| rpc_code(reader.call(m, p.clone()))).collect();
+            // A cancel needs no seat: it reaches the engine and is refused there for want of a run.
+            out.push(rpc_code(reader.call("app.research_cancel", json!({"run_id": "r-c1a2b-0"}))));
+            let (mut driving, hello) = open(Some(json!({"instance": "a".repeat(32)})));
+            assert!(hello["seat"]["generation"].as_u64().is_some(), "the claim was granted: {hello}");
+            let mut taker = Client::connect(&sock).unwrap();
+            taker.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+            // A console's claim with `take` (the hello `chat::connect` sends; spelled out so only the console's code sends `driver`, AC-8).
+            taker.call("hello", json!({"protocol_version": delphi_core::proto::PROTOCOL_MAJOR, "binary_version": env!("CARGO_PKG_VERSION"), "token": token, "driver": {"instance": "c".repeat(32), "role": "command", "tty": "ttys00c", "take": true}})).unwrap();
+            let _ = driving.set_read_timeout(Some(Duration::from_secs(10)));
+            // Each answer is a refusal or the take's close; a read that times out is neither, and fails the test.
+            out.extend(forms.iter().map(|(m, p)| match driving.call(m, p.clone()) {
+                Err(ClientError::Rpc { code, .. }) => Some(code),
+                Err(ClientError::Closed) => Some(0),
+                Err(ClientError::Io(e)) if matches!(e.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::NotConnected) => Some(0),
+                Err(ClientError::Io(e)) => panic!("{m}: no answer and no close ({:?}: {e}); a timeout is not a refusal", e.kind()),
+                Ok(v) => panic!("{m} was answered after the take: {v}"),
+            }));
+            out
+        })
+        .await;
+        let seat_required = Some(delphi_core::proto::code::DRIVER_SEAT_REQUIRED);
+        assert_eq!(&codes[..3], &[seat_required; 3], "each form refused without the seat");
+        assert_eq!(codes[3], Some(code::NOT_FOUND), "the cancel was answered by the engine, with no seat");
+        // After the take the old seat connection is refused `driver_seat_lost`, or closed by the take (0): never answered, never left
+        // silent. (A take between admission and commit, synchronised, is `tests/app_socket.rs`
+        // `spec_138b_ac_2_a_take_between_call_and_commit_fails_each_seat_method`: the real engine has no point to hold a request at.)
+        for c in &codes[4..] {
+            assert!(matches!(c, Some(x) if *x == delphi_core::proto::code::DRIVER_SEAT_LOST || *x == 0), "{codes:?}");
+        }
+        let started: Vec<String> = f.m.replay().unwrap().into_iter().filter(|e| e.kind.starts_with("research") || (e.kind == "app.request" && e.payload["method"] != "app.research_cancel")).map(|e| e.kind).collect();
+        assert!(started.is_empty(), "nothing started: {started:?}");
     }
 
     /// `specs/138b` §18.2 P8 (row 40), through the daemon's real app socket: `app.settings_get` answers a key holding `read` alone, and one
