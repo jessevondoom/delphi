@@ -725,6 +725,17 @@
       display: flex; flex-direction: column; gap: 6px;
     }
     .skill-card:hover { border-color: var(--muted); background: var(--hover); }
+    .skill-pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px;
+      background: var(--inset); border: 1px solid var(--line); color: var(--text);
+      font-family: var(--mono); font-size: 11.5px; cursor: pointer;
+    }
+    .skill-pill:hover { border-color: var(--muted); background: var(--hover); }
+    .teach-box {
+      display: none; background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+      padding: 14px 16px; margin-bottom: 14px;
+    }
+    .teach-box.open { display: block; }
   </style>
 </head>
 <body>
@@ -1638,11 +1649,18 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
             <div class="narrow-col team-sub" id="tsub-skills" style="max-width:920px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
                 <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">ALL SKILLS</div>
-                <div class="segmented" id="skills-source-seg">
-                  <button class="seg-btn active" data-ssrc="all">All</button>
-                  <button class="seg-btn" data-ssrc="core">Core</button>
-                  <button class="seg-btn" data-ssrc="local">Local install</button>
-                  <button class="seg-btn" data-ssrc="org">Org provided</button>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <div class="segmented" id="skills-source-seg">
+                    <button class="seg-btn active" data-ssrc="all">All</button>
+                    <button class="seg-btn" data-ssrc="core">Core</button>
+                    <button class="seg-btn" data-ssrc="local">Local install</button>
+                    <button class="seg-btn" data-ssrc="org">Org provided</button>
+                  </div>
+                  <div class="segmented" id="skills-kind-seg">
+                    <button class="seg-btn active" data-skind="all">All formats</button>
+                    <button class="seg-btn" data-skind="md">Markdown-only</button>
+                    <button class="seg-btn" data-skind="tools">Markdown + code/tool</button>
+                  </div>
                 </div>
               </div>
               <div class="skill-grid" id="all-skills-grid"></div>
@@ -1650,10 +1668,34 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
 
             <!-- Agent Detail Page -->
             <div class="narrow-col team-sub" id="tsub-agent" style="max-width:860px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;gap:10px;flex-wrap:wrap;">
                 <div id="agent-page-title"></div>
-                <button class="btn sm" id="agent-back-btn">← Back</button>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <button class="btn primary sm" id="open-teach-btn">Teach Lesson</button>
+                  <button class="btn danger sm" id="quarantine-agent-btn">Quarantine</button>
+                  <button class="btn sm" id="agent-back-btn">← Back</button>
+                </div>
               </div>
+
+              <div class="teach-box" id="teach-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                  <span class="role-badge who-orch"><span class="glyph">⟦•─•⟧</span>Athena <span class="rel-time" style="font-weight:400;">· lesson promotion</span></span>
+                  <span class="tag blue" id="teach-status">Routes via Athena</span>
+                </div>
+                <div class="rel-time" style="margin-bottom:8px;">
+                  Teaching prompts go to <strong>Athena</strong> first to apply the Rule of 25, check for contradictions, and offer sibling-role expansion.
+                </div>
+                <textarea class="notebook-area" id="teach-input" style="min-height:62px;margin-bottom:10px;" placeholder="Write the lesson or guardrail to teach…"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                  <div style="display:flex;gap:10px;align-items:center;font-size:12px;color:var(--muted);flex-wrap:wrap;">
+                    <span>Also apply to:</span>
+                    <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" checked /> <span id="teach-primary-label">This agent</span></label>
+                    <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" /> Daedalus (architect)</label>
+                  </div>
+                  <button class="btn primary sm" id="send-teach-btn">Send to Athena</button>
+                </div>
+              </div>
+
               <div id="agent-page-body"></div>
             </div>
 
@@ -2572,53 +2614,80 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
         if (e.target.id === 'resume-handoff-btn') { e.target.textContent = 'Resumed ✓'; }
       });
 
-      // AGENTS & SKILLS (Delta 24)
+      // AGENTS & SKILLS (Delta 24 + v1 Teach / Lesson Review / Skill+Tool Summaries)
       const AGENT_PAGES = {
         orchestrator: {
           badge: '⟦•─•⟧', name: 'Athena', role: 'orchestrator', cls: 'who-orch',
           persona: 'Coordinating lead who delegates, keeps specs honest, and summarizes decisions without inventing facts.',
           doing: 'Reviewing the app’s Chat screen',
-          lessons: ['Keep short threads anchored to the bottom.', 'Decisions inbox answers one item per keystroke.'],
-          details: 'tier: primary · turn_budget: 24 · write_scopes: docs, coordination · tools: read, search, council'
+          skills: ['council', 'org-release-checklist'],
+          tools: ['delphi route', 'council_open', 'handoff_put'],
+          lessons: [
+            { title: 'Keep short threads anchored to the bottom.', state: 'Ratified', note: 'Verified in Chat layout.' },
+            { title: 'Decisions inbox answers one item per keystroke.', state: 'Open · Proposed', note: 'Pending ratification in Decisions.' }
+          ],
+          details: 'tier: primary · turn_budget: 30 · write_scopes: missions/**, memory/lessons/** · tools: delphi route, council_open, handoff_put'
         },
         scout: {
           badge: '⟦•••⟧', name: 'Argos', role: 'scout', cls: 'who-scout',
           persona: 'Broad discovery and literature scout who gathers candidate sources and tracks open questions.',
           doing: 'Indexing Library source headings',
           health: '9 of 15 runs found nothing at arxiv.org this month',
-          lessons: ['Prefer primary spec sections before secondary summaries.'],
-          details: 'tier: fast · turn_budget: 12 · write_scopes: library/sources · tools: search, fetch (approved)'
+          skills: ['repo-cartography', 'encyclopedia'],
+          tools: ['search_kb', 'capture_source', 'web_search'],
+          lessons: [
+            { title: 'Prefer primary spec sections before secondary summaries.', state: 'Ratified', note: 'Reduces drift in Library articles.' },
+            { title: 'Capture gated pages via capture_source before quoting.', state: 'Open · Proposed', note: 'Keeps claims anchored to exact text.' }
+          ],
+          details: 'tier: fast · turn_budget: 12 · write_scopes: library/sources · tools: search_kb, capture_source, web_search'
         },
         architect: {
           badge: '⟦•o•⟧', name: 'Daedalus', role: 'architect', cls: 'who-arch',
           persona: 'Systems architect and spec author focused on clean boundaries and minimal UI chrome.',
           doing: 'Auditing @mention autocomplete in Chat',
-          lessons: ['Native segmented controls clarify filter bars.'],
-          details: 'tier: primary · turn_budget: 20 · write_scopes: specs · tools: read, search'
+          skills: ['spec-authoring', 'repo-cartography', 'council'],
+          tools: ['read_file', 'ast_search', 'delphi specs compile'],
+          lessons: [
+            { title: 'Native segmented controls clarify filter bars.', state: 'Ratified', note: 'Keep width: fit-content inside grids.' }
+          ],
+          details: 'tier: primary · turn_budget: 20 · write_scopes: specs/** · tools: read_file, ast_search, delphi specs compile'
         },
         'red-team': {
           badge: '⟦¬_¬⟧', name: 'Ares', role: 'red-team', cls: 'who-red',
           persona: 'Adversarial critic and threat modeler who probes authority boundaries and failure modes.',
           doing: 'Available for Council or PR review',
-          lessons: ['Never let a local confirmation pose as a security boundary.'],
-          details: 'tier: primary · turn_budget: 16 · write_scopes: reviews · tools: read, search'
+          skills: ['threat-model', 'council'],
+          tools: ['delphi lint', 'cargo test'],
+          lessons: [
+            { title: 'Never let a local confirmation pose as a security boundary.', state: 'Ratified', note: 'GOVERNANCE §5.13.' }
+          ],
+          details: 'tier: primary · turn_budget: 20 · write_scopes: missions/**/reviews/** · tools: delphi lint, cargo test'
         },
         builder: {
           badge: '⟦•=•⟧', name: 'Hephaestus', role: 'builder', cls: 'who-build',
           persona: 'Lead engineer and verification specialist implementing approved specs and running gates.',
           doing: 'Available for slice builds',
-          lessons: ['Run cargo test, clippy, and delphi lint before committing.'],
-          details: 'tier: primary · turn_budget: 30 · write_scopes: crates/**, app/** · tools: read, edit, run'
+          skills: ['local-visual-audit', 'org-release-checklist'],
+          tools: ['cargo test', 'cargo clippy', 'delphi lint'],
+          lessons: [
+            { title: 'Run cargo test, clippy, and delphi lint before committing.', state: 'Ratified', note: 'Required gate.' }
+          ],
+          details: 'tier: primary · turn_budget: 30 · write_scopes: crates/**, app/** · tools: cargo test, cargo clippy, delphi lint'
         },
         validator: {
           badge: '⟦¬_•⟧', name: 'Horkos', role: 'validator', cls: 'who-val',
           persona: 'Fact-checker and source gatekeeper verifying Library claims against primary evidence.',
           doing: 'Available for claim verification',
-          lessons: ['Mark unverified fallback answers clearly as Not yet fact-checked.'],
-          details: 'tier: standard · turn_budget: 12 · write_scopes: library/claims · tools: read, search'
+          skills: ['encyclopedia'],
+          tools: ['kb_retrieve', 'delphi specs show'],
+          lessons: [
+            { title: 'Mark unverified fallback answers clearly as Not yet fact-checked.', state: 'Ratified', note: 'Library resilience.' }
+          ],
+          details: 'tier: standard · turn_budget: 15 · write_scopes: library/claims · tools: kb_retrieve, delphi specs show'
         }
       };
       let lastTeamTab = 'tsub-overview';
+      let currentAgentKey = 'orchestrator';
       function openTeamSub(id) {
         if (['tsub-overview', 'tsub-agents', 'tsub-skills'].includes(id)) lastTeamTab = id;
         document.querySelectorAll('.team-sub').forEach(s => s.classList.toggle('active', s.id === id));
@@ -2630,11 +2699,16 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
       document.getElementById('skill-back-btn').addEventListener('click', () => openTeamSub(lastTeamTab));
 
       function renderAgentPage(roleKey) {
+        currentAgentKey = roleKey;
         const a = AGENT_PAGES[roleKey] || {
           badge: '⟦•─•⟧', name: roleKey, role: roleKey, cls: 'who-orch',
-          persona: 'Specialist Delphi role.', doing: 'Available', lessons: ['Follows GOVERNANCE.md and approved specs.'],
+          persona: 'Specialist Delphi role.', doing: 'Available',
+          skills: ['council'], tools: ['read_file'],
+          lessons: [{ title: 'Follows GOVERNANCE.md and approved specs.', state: 'Ratified', note: 'Baseline rule.' }],
           details: 'tier: standard · turn_budget: 16'
         };
+        document.getElementById('teach-primary-label').textContent = `${a.name} (${a.role})`;
+        document.getElementById('teach-box').classList.remove('open');
         document.getElementById('agent-page-title').innerHTML = `<span class="role-badge ${a.cls}" style="font-size:16px;"><span class="glyph">${a.badge}</span>${a.name}</span> <span class="rel-time">(${a.role})</span>`;
         document.getElementById('agent-page-body').innerHTML = `
           <div class="card" style="margin-bottom:12px;">
@@ -2647,38 +2721,101 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
             ${a.health ? `<div class="tag amber" style="margin-top:8px;">${a.health}</div>` : ''}
           </div>
           <div class="card" style="margin-bottom:12px;">
-            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">WHAT THEY'VE LEARNED</div>
-            <ul style="padding-left:18px;font-size:13px;line-height:1.6;">${a.lessons.map(l => `<li>${l}</li>`).join('')}</ul>
+            <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:8px;">SKILLS &amp; TOOL SUMMARY</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+              ${a.skills.map(sk => {
+                const s = SKILLS[sk];
+                return s ? `<button class="skill-pill" data-open-skill="${sk}">${s.name} <span class="rel-time">· ${s.kind === 'tools' ? 'md+tool' : 'md'}</span></button>` : '';
+              }).join('')}
+            </div>
+            <div class="rel-time">Tools: <code>${a.tools.join('</code>, <code>')}</code></div>
+          </div>
+          <div class="card" style="margin-bottom:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">WHAT THEY'VE LEARNED (REVIEW LESSONS)</div>
+              <span class="rel-time">${a.lessons.length} lessons</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${a.lessons.map((l, idx) => `
+                <div style="padding:8px 10px;border-radius:7px;background:var(--inset);border:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+                  <div>
+                    <div style="font-size:13px;font-weight:500;">${l.title}</div>
+                    <div class="rel-time">${l.note}</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <span class="tag ${l.state.startsWith('Ratified') ? 'green' : 'amber'}">${l.state}</span>
+                    ${l.state.startsWith('Open') ? `
+                      <button class="btn sm" data-lesson-act="Ratified" data-lesson-idx="${idx}">Keep</button>
+                      <button class="btn sm" data-lesson-act="Dropped" data-lesson-idx="${idx}">Drop</button>
+                      <button class="btn sm" data-lesson-act="Marked" data-lesson-idx="${idx}">Mark</button>
+                    ` : ''}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
           </div>
           <details class="card">
-            <summary style="cursor:pointer;font-size:13px;font-weight:600;">Details (tier, budget, scopes, tools)</summary>
+            <summary style="cursor:pointer;font-size:13px;font-weight:600;">Details (tier, budget, write scopes, tools)</summary>
             <div class="mono-box" style="margin-top:8px;">${a.details}</div>
           </details>`;
         openTeamSub('tsub-agent');
       }
       document.querySelectorAll('[data-open-agent]').forEach(c => c.addEventListener('click', () => renderAgentPage(c.dataset.openAgent)));
 
+      document.getElementById('open-teach-btn').addEventListener('click', () => {
+        document.getElementById('teach-box').classList.toggle('open');
+      });
+      document.getElementById('quarantine-agent-btn').addEventListener('click', (e) => {
+        e.target.textContent = e.target.textContent === 'Quarantine' ? 'Quarantined ✓' : 'Quarantine';
+      });
+      document.getElementById('send-teach-btn').addEventListener('click', () => {
+        const txt = document.getElementById('teach-input').value.trim();
+        if (!txt) return;
+        const a = AGENT_PAGES[currentAgentKey];
+        if (a) {
+          a.lessons.unshift({ title: txt, state: 'Open · Proposed', note: 'Staged via Athena for review.' });
+          document.getElementById('teach-input').value = '';
+          renderAgentPage(currentAgentKey);
+        }
+      });
+      document.getElementById('agent-page-body').addEventListener('click', (e) => {
+        const lbtn = e.target.closest('[data-lesson-act]');
+        if (!lbtn) return;
+        const a = AGENT_PAGES[currentAgentKey];
+        const idx = Number(lbtn.dataset.lessonIdx);
+        if (!a || !a.lessons[idx]) return;
+        if (lbtn.dataset.lessonAct === 'Dropped') a.lessons.splice(idx, 1);
+        else a.lessons[idx].state = lbtn.dataset.lessonAct;
+        renderAgentPage(currentAgentKey);
+      });
+
       const SKILLS = {
-        council: { name: 'delphi-council', source: 'core', sourceLabel: 'Core', desc: 'Runs a two-round blind deliberation across selected roles and produces a ruling card with verbatim minority report.', roles: 'orchestrator, architect, red-team, strategist', last: '18m ago', usage: '14 runs this month' },
-        encyclopedia: { name: 'encyclopedia-synthesis', source: 'core', sourceLabel: 'Core', desc: 'Builds Wikipedia-style Library articles with lead answer, infobox, inline citations, and See also links.', roles: 'writer, validator, scout', last: '2h ago', usage: '9 runs this month' },
-        'spec-authoring': { name: 'spec-authoring', source: 'core', sourceLabel: 'Core', desc: 'Authors structured specifications with slice tables, authority boundaries, and acceptance gates.', roles: 'architect, strategist', last: 'yesterday', usage: '6 runs this month' },
-        'threat-model': { name: 'threat-modeling', source: 'core', sourceLabel: 'Core', desc: 'Audits new code paths and UI flows for authority widening, taint laundering, and sandbox escapes.', roles: 'red-team', last: '3 days ago', usage: '4 runs this month' },
-        'repo-cartography': { name: 'repo-cartography', source: 'core', sourceLabel: 'Core', desc: 'Maps crate boundaries, entry points, and module ownership across large repositories.', roles: 'scout, architect', last: '4 days ago', usage: '11 runs this month' },
-        'local-visual-audit': { name: 'local-visual-audit', source: 'local', sourceLabel: 'Local install', desc: 'Captures headless browser screenshots and checks reduced-motion rules locally.', roles: 'builder, advocate', last: '10m ago', usage: '3 runs this month' },
-        'local-notes-sync': { name: 'local-notes-sync', source: 'local', sourceLabel: 'Local install', desc: 'Syncs pinned notebook excerpts into local workspace markdown.', roles: 'assistant', last: '5 days ago', usage: '2 runs this month' },
-        'org-release-checklist': { name: 'org-release-checklist', source: 'org', sourceLabel: 'Org provided', desc: 'Checks org-wide release criteria, changelog entries, and PR gate labels.', roles: 'orchestrator, builder', last: '2 days ago', usage: '5 runs this month' }
+        council: { name: 'delphi-council', source: 'core', sourceLabel: 'Core', kind: 'tools', tools: ['council_open', 'council_submit'], desc: 'Runs a two-round blind deliberation across selected roles and produces a ruling card with verbatim minority report.', roles: 'orchestrator, architect, red-team, strategist', last: '18m ago', usage: '14 runs this month' },
+        encyclopedia: { name: 'encyclopedia-synthesis', source: 'core', sourceLabel: 'Core', kind: 'md', tools: [], desc: 'Builds Wikipedia-style Library articles with lead answer, infobox, inline citations, and See also links.', roles: 'writer, validator, scout', last: '2h ago', usage: '9 runs this month' },
+        'spec-authoring': { name: 'spec-authoring', source: 'core', sourceLabel: 'Core', kind: 'tools', tools: ['delphi specs compile', 'templates/spec-skeleton.md'], desc: 'Authors structured specifications with slice tables, authority boundaries, and acceptance gates.', roles: 'architect, strategist', last: 'yesterday', usage: '6 runs this month' },
+        'threat-model': { name: 'threat-modeling', source: 'core', sourceLabel: 'Core', kind: 'md', tools: [], desc: 'Audits new code paths and UI flows for authority widening, taint laundering, and sandbox escapes.', roles: 'red-team', last: '3 days ago', usage: '4 runs this month' },
+        'repo-cartography': { name: 'repo-cartography', source: 'core', sourceLabel: 'Core', kind: 'tools', tools: ['ast_search', 'tree'], desc: 'Maps crate boundaries, entry points, and module ownership across large repositories.', roles: 'scout, architect', last: '4 days ago', usage: '11 runs this month' },
+        'local-visual-audit': { name: 'local-visual-audit', source: 'local', sourceLabel: 'Local install', kind: 'tools', tools: ['node check_v2.mjs', 'headless chrome'], desc: 'Captures headless browser screenshots and checks reduced-motion rules locally.', roles: 'builder, advocate', last: '10m ago', usage: '3 runs this month' },
+        'local-notes-sync': { name: 'local-notes-sync', source: 'local', sourceLabel: 'Local install', kind: 'md', tools: [], desc: 'Syncs pinned notebook excerpts into local workspace markdown.', roles: 'assistant', last: '5 days ago', usage: '2 runs this month' },
+        'org-release-checklist': { name: 'org-release-checklist', source: 'org', sourceLabel: 'Org provided', kind: 'tools', tools: ['gh pr', 'delphi lint'], desc: 'Checks org-wide release criteria, changelog entries, and PR gate labels.', roles: 'orchestrator, builder', last: '2 days ago', usage: '5 runs this month' }
       };
+      let skillSourceFilter = 'all';
+      let skillKindFilter = 'all';
       function openSkillDetail(key) {
         const s = SKILLS[key];
         if (!s) return;
         document.getElementById('skill-page-title').textContent = s.name;
         document.getElementById('skill-page-body').innerHTML = `
           <div class="card" style="margin-bottom:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
               <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);">WHAT IT DOES</div>
-              <span class="tag">${s.sourceLabel}</span>
+              <div style="display:flex;gap:6px;">
+                <span class="tag">${s.sourceLabel}</span>
+                <span class="tag ${s.kind === 'tools' ? 'blue' : ''}">${s.kind === 'tools' ? 'Markdown + code/tool' : 'Markdown-only'}</span>
+              </div>
             </div>
             <div style="font-size:14px;line-height:1.55;">${s.desc}</div>
+            ${s.tools.length ? `<div class="rel-time" style="margin-top:8px;">Tools: <code>${s.tools.join('</code>, <code>')}</code></div>` : ''}
           </div>
           <div class="card">
             <div style="font-size:11px;font-weight:600;letter-spacing:0.06em;color:var(--dim);margin-bottom:6px;">USAGE</div>
@@ -2687,18 +2824,22 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
           </div>`;
         openTeamSub('tsub-skill-detail');
       }
-      function renderAllSkills(sourceFilter) {
+      function renderAllSkills() {
         const grid = document.getElementById('all-skills-grid');
         if (!grid) return;
-        const keys = Object.keys(SKILLS).filter(k => sourceFilter === 'all' || SKILLS[k].source === sourceFilter);
+        const keys = Object.keys(SKILLS).filter(k =>
+          (skillSourceFilter === 'all' || SKILLS[k].source === skillSourceFilter) &&
+          (skillKindFilter === 'all' || SKILLS[k].kind === skillKindFilter)
+        );
         grid.innerHTML = keys.map(k => {
           const s = SKILLS[k];
           return `
             <button class="skill-card" data-open-skill="${k}">
-              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;gap:8px;flex-wrap:wrap;">
                 <strong>${s.name}</strong>
                 <div style="display:flex;align-items:center;gap:6px;">
                   <span class="tag">${s.sourceLabel}</span>
+                  <span class="tag ${s.kind === 'tools' ? 'blue' : ''}">${s.kind === 'tools' ? 'Markdown + code/tool' : 'Markdown-only'}</span>
                   <span class="rel-time">${s.last}</span>
                 </div>
               </div>
@@ -2706,8 +2847,9 @@ if (/@([a-z0-9_-]*)$/i.test(input)) openMentionMenu();</code></pre>
             </button>`;
         }).join('');
       }
-      renderAllSkills('all');
-      bindSegmented('skills-source-seg', (btn) => renderAllSkills(btn.dataset.ssrc));
+      renderAllSkills();
+      bindSegmented('skills-source-seg', (btn) => { skillSourceFilter = btn.dataset.ssrc; renderAllSkills(); });
+      bindSegmented('skills-kind-seg', (btn) => { skillKindFilter = btn.dataset.skind; renderAllSkills(); });
       document.getElementById('view-team').addEventListener('click', (e) => {
         const sk = e.target.closest('[data-open-skill]');
         if (sk) openSkillDetail(sk.dataset.openSkill);
