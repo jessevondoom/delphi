@@ -1,6 +1,6 @@
 # Away mode
 
-Three tools for when you are not at the terminal: a **relay** that sends approval cards to your email or Telegram and takes your replies, **timers** that wake a role later, and **hooks** that run your own commands on events. The design is [`specs/014-relay-and-away-mode`](../../specs/014-relay-and-away-mode.md), [`017`](../../specs/017-timers.md) and [`018`](../../specs/018-operator-hooks.md).
+Three tools for when you are not at the terminal: a **relay** that sends approval cards to your email or Telegram and takes your replies, **timers** that wake a role later, and **hooks** that run your own commands on events. The design is in the [specifications](../specifications.md).
 
 None of these lowers a safeguard: a Red card is denied if nobody answers, a merge is never approved by reply, and everything you answer from outside the console is checked for who sent it.
 
@@ -87,4 +87,4 @@ tools = ["run_command"]           # tool names, or "*"
 command = ["/usr/local/bin/check-command"]
 ```
 
-Exit 0 from a deny hook means "no objection"; anything else, a timeout, or a command that will not start means no, so a broken deny hook blocks the action rather than letting it through. A hook never approves anything, and runs with a cleared environment. Run `delphi hooks` in a terminal or tmux pane to dispatch the observe hooks. `[hooks]` is ratified, like `[relay]`: an edit changes nothing until you `/ratify` it. Details are in [`specs/018`](../../specs/018-operator-hooks.md).
+Exit 0 from a deny hook means "no objection"; anything else, a timeout, or a command that will not start means no, so a broken deny hook blocks the action rather than letting it through. A hook never approves anything, and runs with a cleared environment. Run `delphi hooks` in a terminal or tmux pane to dispatch the observe hooks. `[hooks]` is ratified, like `[relay]`: an edit changes nothing until you `/ratify` it.

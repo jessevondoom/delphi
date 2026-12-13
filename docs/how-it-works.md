@@ -4,12 +4,12 @@
  console (delphi) ──┐                 delphi __core daemon (one per workspace)
    input, approvals  ├── unix socket ──┤  agent loop · tools · approvals · builds · Council · timers
  desktop app ───────┘  JSON-RPC       │  model pool and routing, budget reservations
-   read-only, live                     │  local/sessions/<id>/*.jsonl ← the event log, single source of truth (agents cannot read it)
+   live; paired: cards, requests       │  local/sessions/<id>/*.jsonl ← the event log, single source of truth (agents cannot read it)
                                        │  local/state.db              ← derived index: FTS5 + vectors, usage ledger
  $DELPHI_HOME/workspaces/<name>/       ← all state lives here (default ~/.delphi); runtime state never goes in a project
 ```
 
-The daemon (`delphi-core`, `delphi-engine`) is the only writer of the event log and the index, and it enforces every invariant in code. The console and the desktop app are clients. The console is `delphi-ui`, an [Ink](https://github.com/vadimdemedes/ink) program compiled with Bun and installed next to `delphi`; when it is absent `delphi` falls back to the Rust inline console (`delphi chat --inline`). If the daemon restarts, the console says so, re-attaches and rebuilds the conversation from the mission log. The adapter compiles one intermediate prompt representation into each provider's dialect, preserving reasoning signatures across tool loops.
+The daemon (`delphi-core`, `delphi-engine`) is the only writer of the event log and the index, and it enforces every invariant in code. The console and the desktop app are clients. On a Mac, `delphi` opens the desktop app; elsewhere it runs `delphi chat`, the line-mode terminal console built into `delphi`. The older full-screen console is `delphi-ui`, an [Ink](https://github.com/vadimdemedes/ink) program compiled with Bun and installed next to `delphi`, started by `delphi chat --full-screen`; it is frozen and will be removed. If the daemon restarts, the console says so, re-attaches and rebuilds the conversation from the mission log. The adapter compiles one intermediate prompt representation into each provider's dialect, preserving reasoning signatures across tool loops.
 
 ## Configuration
 

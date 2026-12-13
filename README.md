@@ -68,14 +68,14 @@ A model's context window is its whole world, and it empties when the session end
 - **Context stays where it belongs.** What is learned in one project stays there until you promote a summary of it. Agents hand each other results and pointers, not transcripts. A task starts from a frozen snapshot of its rules, so prompts stay small and cacheable.
 - **You decide what is remembered.**
   - Notes and lessons are staged first.
-  - `/retro` proposes rules from them, and nothing enters an always-loaded prompt until you ratify it.
+  - The orchestrator proposes rules from them (`delphi retro list` shows them), and nothing enters an always-loaded prompt until you ratify it.
   - Rule files are capped, so memory never crowds out the task.
   - Text read from outside can never pass itself off as trusted memory.
 - **The record cannot be rewritten.** The daemon writes every event to a log that agents can neither read nor change. Memory is derived from that log, not from an agent's account of itself.
 
 ### A personal encyclopedia, driven by your curiosity
 
-Every `/research`, every Council verdict and every decision you resolve adds to a library on your machine. It is written for people, not only for agents:
+Every research run, every Council verdict and every decision you resolve adds to a library on your machine. It is written for people, not only for agents:
 - **Pages you can read.** For each topic Delphi writes a page from cited claims, marked as generated. You read it in the desktop app's encyclopedia: browse by letter or project, see what is new or changed since you last read it, and add notes in the margin that stay with their passage across later versions.
 - **Every sentence can be checked.** A citation opens the claim, its status and the source at the quoted passage. One status ladder runs everywhere: noted, checking, validated, contested, disproved, retired. Code, not a model, decides how far a source is trusted. Being popular, recent or repeated promotes nothing, and you decide which hosts are trusted or rejected.
 - **It grows with your questions.** A page offers "Ask a follow-up", "Research this section further" and "Dispute this statement". What you were curious about last month is where the next piece of research starts.
@@ -130,12 +130,12 @@ A role is a job with a manifest: what it may read, write and call, and which ski
 - **You can see who is speaking.** Every agent has a name, a badge and a colour, the same wherever it runs.
 - **The team can grow.** An org bundle can add its own specialists and skills.
 
-More: [Builds and Councils](docs/guides/builds-and-councils.md) · [Features](docs/features.md) · the memory designs in [`specs/004`](specs/004-memory-and-coaching.md), [`specs/058`](specs/058-project-scopes-scaffolding-and-promotion.md) and [`specs/065`](specs/065-episodic-traces-and-agent-long-term-memory.md).
+More: [Builds and Councils](docs/guides/builds-and-councils.md) · [Features](docs/features.md) · the memory designs, listed in [Specifications](docs/specifications.md).
 
 ### Where it runs
 
 - **Inside the agent tools you already use.** Mention `@delphi` or a role such as `@strategist`, and the host gets that role's full pack: its instructions, its lessons and the project's context. The host can search the knowledge base, ask for sourced research, ask the orchestrator for help and convene a Council. Outside Delphi the default is a **Panel**: the seats are the host's own subagents, and Delphi holds the blind round, the cross-examination rules and the dissent. What the host learns comes back as staged notes.
-- **The desktop app.** You watch the team, follow a live Council, read the encyclopedia and the agents' memory, and see what the team produced. Once paired with your terminal, it can answer approval cards and start the work behind its buttons ([guide](docs/guides/desktop-app.md)). The app is becoming Delphi's main window. The full-screen terminal console is frozen and on its way out, and `delphi chat` stays as a line-mode terminal ([`specs/146`](specs/146-retire-the-ink-console-delphi-opens-the-app-and-delphi-chat-is-a-line-mode-terminal.md)).
+- **The desktop app.** You watch the team, follow a live Council, read the encyclopedia and the agents' memory, and see what the team produced. Once paired with your terminal, it can answer approval cards and start the work behind its buttons ([guide](docs/guides/desktop-app.md)). On a Mac, running `delphi` opens it: it is becoming Delphi's main window. `delphi chat` is the plain terminal console; the older full-screen console (`delphi chat --full-screen`) is frozen and will be removed.
 - **On the models you have.**
   - A seat is a model reached over one path: an API, a cloud, a gateway, a local model, or your own `claude`, `agy`, `codex` or `copilot` program on its subscription.
   - Roles ask for a tier, never a named model.
@@ -149,9 +149,10 @@ More: [Builds and Councils](docs/guides/builds-and-councils.md) · [Features](do
 | Claude Code | plugin (`#stable` channel) | by hook | yes | yes | yes (`claude`) | yes | none known |
 | Copilot CLI | the same plugin | by instructions | yes | no | yes (`copilot`) | yes | no web search; as a seat, its own read tools are not offered |
 | Codex | the same plugin, or `delphi connect codex` | by instructions | yes | no | yes (`codex`) | yes | no web search or fetch; worker files do not load |
-| Gemini CLI, Antigravity | a printed config snippet | not yet | yes | no | yes (`agy`) | snippet not verified | no host adapter yet; an `agy` seat can stall and is then replaced |
+| Antigravity (`agy`) | `delphi connect agy` (a generated plugin) | by hook | yes | yes | yes (`agy`) | partly: hooks probed on agy 1.5.27; the plugin passes agy's strict check | an `agy` seat can stall and is then replaced |
+| Gemini CLI | `delphi connect gemini` (an extension) | by instructions | yes | no | no | no (it could not be run in the live check) | not known |
 
-Live checks: Claude Code 2.1.314, Copilot CLI 1.0.105, Codex 0.166.0; scripts in `dev/hosts/`. More: [Using Delphi from other tools](docs/guides/using-delphi-from-other-tools.md) · [Model access](docs/guides/model-access.md) · [Headless runs and CI](docs/guides/headless-and-ci.md) · [Away mode](docs/guides/away-mode.md).
+Live checks: Claude Code 2.1.314, Copilot CLI 1.0.105, Codex 0.166.0, agy 1.5.27; scripts in `dev/hosts/`. More: [Using Delphi from other tools](docs/guides/using-delphi-from-other-tools.md) · [Model access](docs/guides/model-access.md) · [Headless runs and CI](docs/guides/headless-and-ci.md) · [Away mode](docs/guides/away-mode.md).
 
 ## How Delphi differs
 
@@ -167,11 +168,11 @@ Live checks: Claude Code 2.1.314, Copilot CLI 1.0.105, Codex 0.166.0; scripts in
 
 ```sh
 gh release download --repo jessevondoom/delphi --pattern install.sh --output - | sh
-# a public repository also works without gh:
-curl -fsSL https://github.com/jessevondoom/delphi/releases/latest/download/install.sh | sh
 ```
 
-This puts `delphi` and `delphi-ui` in `~/.local/bin`; make sure that directory is on your `PATH`. The installer checks the download against its SHA-256 and the release's build attestation, so it needs the `gh` CLI signed in (or `GH_TOKEN`, which a private repository needs). Where the repository has no attestations, it checks the maintainers' release signature the build carries instead ([`specs/076`](specs/076-private-repo-distribution.md)). With neither it stops, unless you set `DELPHI_SKIP_ATTESTATION=1` to accept the checksum alone.
+This puts `delphi` and `delphi-ui` in `~/.local/bin` (make sure that directory is on your `PATH`) and, on macOS, the desktop app in `~/Applications`. The installer checks the download against its SHA-256 checksum and against the release's build attestation, which proves who built it. That check needs the [GitHub CLI](https://cli.github.com) installed and signed in (`gh auth login`, or `GH_TOKEN`, which a private repository also needs to download). Where the repository has no attestations, it checks the maintainers' release signature the build carries instead. Without `gh` the installer stops and installs nothing.
+
+Without `gh`, you can install on the checksum alone: `curl -fsSL https://github.com/jessevondoom/delphi/releases/latest/download/install.sh | DELPHI_SKIP_ATTESTATION=1 sh`. A checksum proves the file arrived intact, but it comes from the same place as the file, so it cannot tell you who built it.
 
 Homebrew, updating, rollback and building from source: [Getting started](docs/getting-started.md#1-install). macOS (Apple silicon and Intel) and Linux (x86_64 and aarch64); no Windows.
 
@@ -181,26 +182,26 @@ Homebrew, updating, rollback and building from source: [Getting started](docs/ge
 delphi
 ```
 
-Run it from any directory; a git repository is not required. The first time, Delphi creates a workspace, finds the model access you already have (it asks only for what it cannot find), runs a health check and opens the console. After that it just opens the console.
+Run it from any directory; a git repository is not required. The first time, Delphi creates a workspace, finds the model access you already have (it asks only for what it cannot find), runs a health check, starts its background process (the daemon) and, on a Mac with the desktop app installed, opens the app. Without the app (on Linux, over SSH, or with `--no-app`) it opens `delphi chat`, the terminal console. After that it just opens the same again.
 
-Then try, at the `›` prompt:
+Then try:
 
 | You want to… | Do this |
 | :-- | :-- |
-| Research a topic | `/research <topic>`. Trusted pages enter the knowledge base; the rest are held for `/validate`. |
+| Research a topic | In Claude Code, `@delphi research <topic>`; in `delphi chat`, ask in plain words and approve the card |
 | Ask one specialist | `@strategist what are our options for …` |
-| Settle a hard decision | `/council <proposition>` |
-| Find something Delphi knows | `/search` (or `ctrl+k`); nothing leaves your machine |
-| Ask a question about your files | Type it. `@project/my-app/src/lib.rs` points at a file. |
-| Give a project its own context | `delphi project register`, then `/projects` to switch |
+| Settle a hard decision | `/council <proposition>` in `delphi chat` |
+| Find something Delphi knows | the app's Knowledge screen, or `delphi kb search <query>`; nothing leaves your machine |
+| Ask a question about your files | Type it in `delphi chat`. `@project/my-app/src/lib.rs` points at a file. |
+| Give a project its own context | `delphi project register`, then run `delphi` from that directory |
 | Get a design or spec drafted | `@architect draft a spec for …` |
-| Have a change built and reviewed | `/build <request>` ends with a merge card |
+| Have a change built and reviewed | `/build <request>` in `delphi chat` ends with a merge card |
 | Watch the team, read the encyclopedia | The desktop app; paired with your terminal it also answers cards ([guide](docs/guides/desktop-app.md)) |
-| Review what the team learned | `/decisions` for the digest, `/retro` for proposed rules |
+| Review what the team learned | `/decisions` in `delphi chat` for the digest, `delphi retro list` for proposed rules |
 | Answer approvals away from your desk | `delphi relay` |
 | Run a task from a script or CI | `delphi run "<task>"` |
 
-Delphi builds software only from a written, approved spec ("No Spec, No Build"), so you see what it intends before it touches code. Documents, decks and notes need no spec. Next: [Getting started](docs/getting-started.md) takes about ten minutes from nothing to your first reviewed change, and covers research and the knowledge base on the way.
+Delphi builds software only from a written, approved spec ("No Spec, No Build"), so you see what it intends before it touches code. Documents, decks and notes need no spec. Next: [Getting started](docs/getting-started.md) walks one path, a Mac with Claude Code, from install to a first research question, saying what you should see at each step.
 
 ## Use Delphi from Claude Code, Copilot CLI or Codex
 
@@ -211,14 +212,14 @@ claude plugin marketplace add jessevondoom/delphi#stable && claude plugin instal
 copilot plugin marketplace add jessevondoom/delphi#stable && copilot plugin install delphi@delphi
 ```
 
-Or let Delphi run the two commands for you:
+Or, simpler, let Delphi run the two commands for you:
 
 ```sh
 delphi connect claude-code --dry-run    # show the exact commands, the host binary and its checksum; run nothing
 delphi connect claude-code              # or `copilot`: show the plan, then run it after you type a confirmation phrase
 delphi connect claude-code --update     # later: bring the plugin up to the release you run
 delphi connect claude-code --remove     # undo only what Delphi installed
-delphi connect codex                    # Codex and Gemini CLI: Delphi writes its own files, with an absolute path
+delphi connect codex                    # Codex, Gemini CLI (gemini) and Antigravity (agy): Delphi writes its own files
 ```
 
 Then, in that tool:
@@ -232,13 +233,15 @@ Then, in that tool:
 
 Answers arrive under the agent's own name and badge, marked `via delphi`, with their sources and the status of each claim.
 
-`connect` needs a terminal and refuses to run from inside an agent. Installing the plugin grants Delphi nothing and changes none of your approvals. `#stable` is the release channel: a branch that moves once per release, so the plugin follows releases and not `main`. The plugin is updated by the tool, not by `delphi update`, and Claude Code does not auto-update a marketplace you added yourself: `delphi update` tells you when the plugin has fallen behind, and `delphi connect <tool> --update` brings it up. The plugin runs `~/.local/bin/delphi`; with a Homebrew install, `connect` offers to link that path. Check the connection with `delphi mcp --check claude-code` (or `copilot`, `codex`). Antigravity and the Gemini CLI use a printed config snippet instead. Details, removal and the full tool list: [Using Delphi from other tools](docs/guides/using-delphi-from-other-tools.md).
+**Keep Delphi's daemon running.** Research, Councils and Panels, help requests and anything Delphi keeps for you go through Delphi's background process, the daemon; without it those tools answer `daemon_not_running`. Running `delphi` starts it, and so does `delphi daemon start` (no app or console). `delphi daemon status`, or the daemon line of `delphi status`, says whether it is running. Reading roles, skills, specs and memory works without it.
+
+`connect` needs a terminal and refuses to run from inside an agent. Installing the plugin grants Delphi nothing and changes none of your approvals. `#stable` is the release channel: a branch that moves once per release, so the plugin follows releases and not `main`. The plugin is updated by the tool, not by `delphi update`, and Claude Code does not auto-update a marketplace you added yourself: `delphi update` tells you when the plugin has fallen behind and offers to run `delphi connect <tool> --update`, which brings it up. Restart Claude Code afterwards so it loads the new skill text. The plugin runs `~/.local/bin/delphi`; with a Homebrew install, `connect` offers to link that path. Check the connection with `delphi mcp --check claude-code` (or `copilot`, `codex`). Antigravity and the Gemini CLI connect with `delphi connect agy` and `delphi connect gemini`, which write Delphi's own files for them. Details, removal and the full tool list: [Using Delphi from other tools](docs/guides/using-delphi-from-other-tools.md).
 
 ## How safety works
 
 The rules live in code, not in prompts, so a mistaken or manipulated agent has little room to do harm.
 
-- **Three approval tiers.** Green runs without asking (reading, notes, commands your `[exec] allow` rules cover, anything inside the OS sandbox). Amber (commits, other commands) is shown to you. Red (anything outbound, merges, new dependencies, edits to the charter, destructive commands) always asks and is denied if nobody answers. The one advance approval is narrow: for a headless test on macOS you may authorize, at a terminal beforehand, one pinned script that runs sandboxed with the network off ([`specs/092`](specs/092-operator-authorized-tests.md)).
+- **Three approval tiers.** Green runs without asking (reading, notes, commands your `[exec] allow` rules cover, anything inside the OS sandbox). Amber (commits, other commands) is shown to you. Red (anything outbound, merges, new dependencies, edits to the charter, destructive commands) always asks and is denied if nobody answers. The one advance approval is narrow: for a headless test on macOS you may authorize, at a terminal beforehand, one pinned script that runs sandboxed with the network off.
 - **Taint.** Whatever an agent reads from outside carries a trust level, and a step that has read untrusted content cannot write, run commands, call out or dispatch other agents without a Red card.
 - **Ratification.** Model access, agent definitions, learned lessons, imported skills and release files arrive as proposals and take effect only when you `/ratify` them.
 - **Sources you decide.** You trust or reject a source host from a card or at a terminal. A rejected host gets no request from any research path, and its claims stop counting.
@@ -269,13 +272,13 @@ This is an early project built mostly by its own agents under one operator. The 
 
 **Built and exercised for real:** install, self-update, rollback and attestation from real releases (`brew install` has not been run by a person); the console on the daemon, the single-agent loop, worktree builds with gates and audit, the model pool with quota failover, and Claude and `agy` harness seats; Councils across model families, run many times on this project's own specs; Panels run from Claude Code; the Claude Code, Copilot CLI and Codex plugins, installed and removed live on one machine (Claude Code 2.1.314, Copilot CLI 1.0.105, Codex 0.166.0); one live round trip each on a Codex and a Copilot seat; local hybrid knowledge search with measured recall; the document readers and writers, `delphi run`, timers, hooks, skill import and export, and `bundle validate`. The operator's go/no-go (three real tasks on a real project) was passed on 2026-10-25.
 
-**Built, but proven only by tests, mocks or a pty:** the full-screen console in real terminals (Terminal.app, iTerm2, Ghostty, tmux, ssh); episodic memory, capture on contact and the digest; the central library, generated pages and the validator; project scopes and promotion; the agent registry; research jobs against the live web; connectors (Drive, Slack, Zoom), never run against the real services; the relay by email or Telegram; live Gemini OAuth; failover to a local Ollama model mid-task; signed releases; org bundles and the Xenia library, with no store run against a real organization. The Antigravity and Gemini snippets are not verified against a live host.
+**Built, but proven only by tests, mocks or a pty:** the full-screen console in real terminals (Terminal.app, iTerm2, Ghostty, tmux, ssh); episodic memory, capture on contact and the digest; the central library, generated pages and the validator; project scopes and promotion; the agent registry; research jobs against the live web; connectors (Drive, Slack, Zoom), never run against the real services; the relay by email or Telegram; live Gemini OAuth; failover to a local Ollama model mid-task; signed releases; org bundles and the Xenia library, with no store run against a real organization. The Gemini CLI extension has not been run against a live Gemini CLI, and `delphi connect agy` has not been run against a live Antigravity session (its plugin passes agy's own strict check).
 
-**Not yet measured:** whether memory, a larger knowledge base or the loop techniques improve results. The harness to measure them exists ([`specs/037`](specs/037-training-experiments-quality-and-efficiency.md), [`specs/048`](specs/048-harness-benchmarking-and-targeted-evals.md)). Three pre-registered experiments have run. One found no effect from a change to how the orchestrator briefs outside agents. Two compared a Panel with a Council. The first was incomplete. The second did not support treating a single-family Panel as a Council's equal: it reached the same decision in five of six cases, but escalated and objected far less often.
+**Not yet measured:** whether memory, a larger knowledge base or the loop techniques improve results. The harness to measure them exists. Three pre-registered experiments have run. One found no effect from a change to how the orchestrator briefs outside agents. Two compared a Panel with a Council. The first was incomplete. The second did not support treating a single-family Panel as a Council's equal: it reached the same decision in five of six cases, but escalated and objected far less often.
 
 **Approved, partly or not built:** role extensions that teach a built-in role an organization's craft, recoverable compaction and the rest of the context-management work, the Librarian role, Xenia phases 2 and 3, ambient watches and rewind. Federation, a direct OpenAI API driver and multi-terminal auto-spawn are deferred. Spec by spec: `delphi forge tracker`.
 
-**Other limits:** git repositories only for builds; one operator per install; no Windows; harness seats are governed by each provider's terms for automated use of a subscription ([`specs/009`](specs/009-model-access-and-auth.md) §7); CJK PDFs without a ToUnicode map read as empty and there is no OCR; the reranker was trained on MS MARCO, whose data terms you should weigh before commercial distribution.
+**Other limits:** git repositories only for builds; one operator per install; no Windows; harness seats are governed by each provider's terms for automated use of a subscription; CJK PDFs without a ToUnicode map read as empty and there is no OCR; the reranker was trained on MS MARCO, whose data terms you should weigh before commercial distribution.
 
 ## Development
 
