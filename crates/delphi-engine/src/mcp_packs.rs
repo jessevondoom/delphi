@@ -363,20 +363,25 @@ impl Packs {
     /// The active theme's name (`[theme] name` in the workspace config, `greek` by default) and its pack's text, which is
     /// empty when it has none of its own.
     fn theme_pack(&self) -> (String, String) {
+        crate::persona::theme_pack(&self.ws)
+    }
+
+    /// The persona slot of `role` as `[theme] persona` sets it (`specs/001` §6G.2 item 2): the same text a daemon seat of this
+    /// workspace gets. `Ok(None)` is an empty slot (`off`, the default). A value the config refuses is an error here too, as the
+    /// daemon refuses to load it; text that fails the slot's checks is never served (the slot stays empty and the log says why).
+    fn persona_slot(&self, role: &str, core: Option<&str>) -> Result<Option<String>, String> {
         let cfg = std::fs::read_to_string(self.ws.dir.join("config.toml")).unwrap_or_default();
-        let theme = toml::from_str::<toml::Value>(&cfg)
-            .ok()
-            .and_then(|v| v.get("theme").and_then(|t| t.get("name")).and_then(|n| n.as_str()).map(String::from))
-            .unwrap_or_else(|| "greek".into());
-        let safe = theme.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        let text = if safe {
-            std::fs::read_to_string(self.ws.home.join("themes").join(&theme).join("theme.md"))
-                .or_else(|_| std::fs::read_to_string(self.ws.dir.join("local/ratified/themes").join(&theme).join("theme.md")))
-                .unwrap_or_default()
-        } else {
-            String::new()
-        };
-        (theme, text)
+        let mode = delphi_adapter::config::PersonaMode::of_config_text(&cfg)?;
+        if mode == delphi_adapter::config::PersonaMode::Off {
+            return Ok(None);
+        }
+        match crate::persona::slot(mode, &crate::persona::pack_text(&self.ws), role, core) {
+            Ok(s) => Ok(s),
+            Err(why) => {
+                delphi_core::elog::error("mcp", "persona_slot_refused", &format!("the persona of `{role}` is left out of its pack: {why}"), json!({"role": role, "mode": mode.as_str()}));
+                Ok(None)
+            }
+        }
     }
 
     pub fn theme_resolver(&self) -> delphi_core::theme_names::ThemeResolver {
@@ -639,12 +644,13 @@ impl Packs {
             skill_index.push_str("\n(`list_skills` gives each skill's description.)");
         }
 
+        let persona = self.persona_slot(role, manifest.persona_core.as_deref())?;
         let nonce = hash(format!("{}\0{}\0{}\0{}\0{}", snap.governance, role_body, snap.heuristics, snap.lessons, snap.guidance).as_bytes())[..12].to_string();
         let ipr = Ipr {
             governance: snap.governance.clone(),
             role: role_body,
             skills: None,
-            persona: None,
+            persona,
             guidance: (!snap.guidance.is_empty()).then(|| snap.guidance.clone()),
             heuristics: snap.heuristics.clone(),
             bundle_skills: (!snap.bundle_skills.is_empty()).then(|| snap.bundle_skills.clone()),
@@ -787,6 +793,30 @@ mod tests {
             }
             let want = fs::read_to_string(&path).unwrap_or_else(|_| panic!("{} is missing: run DELPHI_BLESS_PACKS=1 cargo test -p delphi-engine --lib full_pack", path.display()));
             assert!(got == want, "the full pack of `{role}` changed: compare with {} (regenerate with DELPHI_BLESS_PACKS=1 only if that is intended)", path.display());
+        }
+    }
+
+    // AC-P2 (`specs/001` §6G.2 item 5): with the persona key absent or `off`, a host pack's body and `pack_hash` are those served
+    // before the switch existed, at both details. The goldens were written from `main` before it (`DELPHI_BLESS_PERSONA=1`).
+    #[test]
+    fn persona_off_pack_unchanged() {
+        for config in [None, Some("[theme]\nname = \"greek\"\npersona = \"off\"\n"), Some("[theme]\npersona = false\n")] {
+            let (_t, p) = fixture();
+            if let Some(c) = config {
+                fs::write(p.ws.dir.join("config.toml"), c).unwrap();
+            }
+            for role in ["architect", "red-team", "advocate"] {
+                for (detail, tag) in [(Detail::Full, "full"), (Detail::Compact, "compact")] {
+                    let got = p.pack_for(role, false, detail, Some("claude-code")).unwrap().replace(&format!("- delphi_version: {}\n", env!("CARGO_PKG_VERSION")), "- delphi_version: {version}\n");
+                    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/fixtures/persona/pack-{tag}-{role}.txt"));
+                    if config.is_none() && std::env::var_os("DELPHI_BLESS_PERSONA").is_some() {
+                        fs::create_dir_all(path.parent().unwrap()).unwrap();
+                        fs::write(&path, &got).unwrap();
+                    }
+                    let want = fs::read_to_string(&path).unwrap_or_else(|_| panic!("{} is missing: run DELPHI_BLESS_PERSONA=1 on main", path.display()));
+                    assert!(got == want, "the {tag} pack of `{role}` changed with the persona off ({config:?}): compare with {}", path.display());
+                }
+            }
         }
     }
 

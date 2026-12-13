@@ -971,6 +971,62 @@ pub struct Config {
     pub daemon: DaemonConfig,
     /// `[quota]`: what the live usage meters may do (`specs/149` §5). Off by default; a meter can only lower a seat's preference.
     pub quota: QuotaConfig,
+    /// `[theme]`: what this program reads of it (`specs/001` §6G.2). `[theme] name` is read where the pack is loaded.
+    pub theme: ThemeConfig,
+}
+
+/// `[theme] persona` (`specs/001` §6G.2): what fills each role's persona slot. One key serves the daemon's seats and the host packs.
+/// It selects among texts that are already ratified and is not itself ratified (OD-7).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PersonaMode {
+    /// The slot is empty: the behaviour before the switch existed, byte for byte. The default.
+    #[default]
+    Off,
+    /// The role's core clause alone, with no name and no voice.
+    Core,
+    /// The active theme's persona for the role.
+    Theme,
+}
+
+impl PersonaMode {
+    pub const VALUES: [&'static str; 3] = ["off", "core", "theme"];
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            PersonaMode::Off => "off",
+            PersonaMode::Core => "core",
+            PersonaMode::Theme => "theme",
+        }
+    }
+
+    /// The mode a `config.toml` sets: absent is `off`; `true` is `theme` and `false` is `off` (a toggle works, OD-1). Anything else
+    /// is refused, naming the key and the three values.
+    pub fn of_config(root: &toml::Value) -> Result<PersonaMode, String> {
+        let Some(v) = root.get("theme").and_then(|t| t.get("persona")) else { return Ok(PersonaMode::Off) };
+        let mode = match v {
+            toml::Value::Boolean(true) => PersonaMode::Theme,
+            toml::Value::Boolean(false) => PersonaMode::Off,
+            toml::Value::String(s) if s == "off" => PersonaMode::Off,
+            toml::Value::String(s) if s == "core" => PersonaMode::Core,
+            toml::Value::String(s) if s == "theme" => PersonaMode::Theme,
+            other => return Err(format!("[theme] persona = {} is not valid: use \"off\", \"core\" or \"theme\" (true means \"theme\", false means \"off\")", other)),
+        };
+        Ok(mode)
+    }
+
+    /// As [`PersonaMode::of_config`], from a `config.toml` text; a text that is not TOML is `off` here (its load fails elsewhere).
+    pub fn of_config_text(text: &str) -> Result<PersonaMode, String> {
+        match toml::from_str::<toml::Value>(text) {
+            Ok(v) => PersonaMode::of_config(&v),
+            Err(_) => Ok(PersonaMode::Off),
+        }
+    }
+}
+
+/// `[theme]` as this program reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ThemeConfig {
+    pub persona: PersonaMode,
 }
 
 /// Hosts whose subagent files may name a model freely (the others take fixed aliases or tiers that Delphi chooses).
@@ -1892,6 +1948,10 @@ impl Config {
                 Ok(v) => cfg.quota = v,
                 Err(e) => errs.push(format!("[quota]: {}", e)),
             }
+        }
+        match PersonaMode::of_config(&root) {
+            Ok(m) => cfg.theme.persona = m,
+            Err(e) => errs.push(e),
         }
         // `[harness]` also carries scalar settings of its own (`subscription_budget_tokens`); only its sub-tables are profiles.
         if let Some(h) = root.get("harness").and_then(|h| h.as_table()) {
@@ -3296,5 +3356,27 @@ mod bridge_jobs_tests {
             let e = Config::parse(&format!("{}\n{}", super::tests::SAMPLE, bad)).unwrap_err().join("; ");
             assert!(e.contains(want), "{bad}: {e}");
         }
+    }
+}
+
+#[cfg(test)]
+mod persona_tests {
+    use super::*;
+
+    /// AC-P3 (`specs/001` §6G.2 item 1): `[theme] persona` takes `off`, `core`, `theme` and the booleans (`true` is `theme`, `false` is
+    /// `off`); absent is `off`; an unknown value is refused when the config loads, naming the key and the values.
+    #[test]
+    fn theme_persona_values() {
+        let with = |extra: &str| Config::parse(&format!("{}\n{}", super::tests::SAMPLE, extra));
+        assert_eq!(with("").unwrap().theme.persona, PersonaMode::Off);
+        for (line, want) in [("persona = \"off\"", PersonaMode::Off), ("persona = \"core\"", PersonaMode::Core), ("persona = \"theme\"", PersonaMode::Theme), ("persona = true", PersonaMode::Theme), ("persona = false", PersonaMode::Off)] {
+            assert_eq!(with(&format!("[theme]\nname = \"greek\"\n{line}\n")).unwrap().theme.persona, want, "{line}");
+        }
+        for bad in ["persona = \"on\"", "persona = 1", "persona = \"Theme\"", "persona = []"] {
+            let e = with(&format!("[theme]\n{bad}\n")).unwrap_err().join("; ");
+            assert!(e.contains("[theme] persona") && e.contains("\"off\", \"core\" or \"theme\""), "{bad}: {e}");
+        }
+        assert_eq!(PersonaMode::of_config_text("[theme]\npersona = true\n"), Ok(PersonaMode::Theme));
+        assert_eq!(PersonaMode::of_config_text("not toml ["), Ok(PersonaMode::Off));
     }
 }

@@ -75,6 +75,9 @@ pub struct AgentManifest {
     /// The default `use` of a host's `search_kb` and `kb_retrieve` while this role is adopted (`specs/109` §13.1 item 1): `explore`
     /// unless the manifest says `search_use: verify`. A call's own `use` always wins. Any other word is `explore`, the default.
     pub search_use: crate::host_labels::Use,
+    /// The role's one working clause for the persona slot (`specs/001` §6G.1 item 1), the same in every theme; `None` when the manifest
+    /// gives none. Read only when `[theme] persona` is on.
+    pub persona_core: Option<String>,
     /// The instruction body (everything after the frontmatter), with the `inside-only` marker lines removed and what they
     /// surround kept: what Delphi's own agents read (`specs/106` §11 G1).
     pub body: String,
@@ -122,6 +125,7 @@ impl AgentManifest {
             search_use: if fm.get("search_use").and_then(|v| v.as_str()) == Some("verify") { crate::host_labels::Use::Verify } else { crate::host_labels::Use::Explore },
             body: strip_inside_only_markers(body).trim().to_string(),
             host_body: body.trim().to_string(),
+            persona_core: fm.get("persona_core").and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
         })
     }
 

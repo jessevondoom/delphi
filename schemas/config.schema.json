@@ -21,7 +21,7 @@
         "default_mode": { "enum": ["orchestrator", "council"] }
       }
     },
-    "theme": { "type": "object", "properties": { "name": { "type": "string" } } },
+    "theme": { "type": "object", "properties": { "name": { "type": "string" }, "persona": { "oneOf": [{ "enum": ["off", "core", "theme"] }, { "type": "boolean" }] } } },
     "tui": {
       "type": "object",
       "properties": {

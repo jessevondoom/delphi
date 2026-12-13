@@ -181,6 +181,7 @@ pub mod calibration;
 pub mod models_cli;
 pub mod model;
 pub mod observe;
+pub mod persona;
 pub mod policy;
 pub mod pool;
 pub mod progress;
@@ -269,6 +270,9 @@ pub(crate) mod testkit;
 
 #[cfg(test)]
 mod timer_tests;
+
+#[cfg(test)]
+mod persona_slot_tests;
 
 #[cfg(test)]
 mod ingress_origin_tests;
