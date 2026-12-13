@@ -4,7 +4,8 @@ title: "154: A tester's first step: install without gh, answers that say what to
 author: architect
 timestamp: "2026-12-12T23:30:00Z"
 status: approved   # by the operator, 2026-12-12, at aec65e8bf31a, as written (each OD at its recommendation)
-approved_by: "operator (2026-12-12, PR #1170, at aec65e8bf31a, \"approve 1170 at aec65e8bf31a\")"
+approved_by: "operator (2026-12-12, PR #1170, at aec65e8bf31a, \"approve 1170 at aec65e8bf31a\"; erratum E1 on 2026-12-13, PR #1190, at c14055c9, \"merge 1190 when ready\")"
+amendments: "2026-12-13, approved by the operator ('merge 1190 when ready'; PR #1190 at c14055c9; remedy chosen with 'go with your recommendation for the S1 issue' and 'follow your recommendations on outstanding decisions'; cross-family red-team read t_0007 with no P0, earlier reads t_0001, t_0002, t_0004 and t_0005 answered): erratum E1, the whole [bridge] table is pinned and served only from the ratified copy (new slice B1), and bridge setup at a terminal asks before it stores or writes, with a fresh keychain account per attempt (§4.2, §9 AC-S1b/AC-S1c, §8, §15)"
 reviewed_by: []   # no Council or Panel; cross-family reads: openai/gpt-6.2-sol t_0024 (strategist seat asked red-team questions, P0 found) and re-read t_0025 at df6987b9 (P0 closed), disposed in §14
 source_type: internal_generated
 confidence: medium   # every code fact below was read at main 009f0d75 (0.7.3); nothing was run except the orchestrator's one anonymous query of GitHub's attestation API (§13)
@@ -459,9 +460,9 @@ ask t_0024, gpt-6.2-sol via copilot, a strategist seat asked red-team questions 
 | 7. P1: the bridge criteria show a prompt and a test call, not that the scout can use the result; the detector asks about the writer | Accepted | Detection asks for `scout` and `writer` (§4.1). AC-S2d checks offline that a ratified bridge makes `single_call_server` serve the scout. AC-S1b checks that "no", a failed test call and a declined ratification leave config bytes and the credential store unchanged. |
 | 8. P2: one response does not cover all assets or platforms; older releases, private forks, rate limits and missing decoders need predictable outcomes; regression cases for authenticated installs and bypasses; anonymous help conditional on a usable record | Accepted | I1 captures every asset of one release first (§2.1). AC-I1e covers each unavailable outcome (404, empty list, 403, 429, 5xx, `000`, no decoder, no `awk`). AC-I1f covers signed-in regressions, AC-I1g covers bypasses (no lookup when skipped), and §12 covers older releases, forks and per-asset gaps. The header line, the `main.rs:1044` notice and AC-H1c now state the build-record condition. |
 
-## 15. Erratum E1 (2026-12-13, draft): S1 ratifies before it stores or writes
+## 15. Erratum E1 (2026-12-13): the bridge keys are pinned, and S1 ratifies before it stores or writes
 
-**Status: draft.** The S2 builder (PR #1189) stopped S1 on this conflict:
+**Status: approved** by the operator, 2026-12-13 ("merge 1190 when ready"; PR #1190 at `c14055c9`). The S2 builder (PR #1189) stopped S1 on this conflict:
 - §4.2 and AC-S1b require that a declined ratification leave the config file and the credential store unchanged.
 - `bridge_cmd::run_for` (`crates/delphi/src/bridge_cmd.rs` ~224-248 at main `54c66ee0`) stores the token in the keychain (step 3) and writes `[bridge.claude] credential` (step 4) *before* it asks for ratification (step 5).
 - So a decline today leaves both written, plus a pending proposal.
