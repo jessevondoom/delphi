@@ -345,47 +345,63 @@ A second read, by Delphi's red-team role (a host seat of the author's family, Cl
 On macOS only, a path component passes the write check when **all** of these hold:
 1. it is owned by the user or by root (unchanged);
 2. it is not writable by others (`mode & 0o002 == 0`, unchanged);
-3. if it is writable by its group (`mode & 0o020 != 0`), that group is `admin`, resolved by name through the system group database (`getgrgid`). The number is never assumed.
+3. if it is writable by its group (`mode & 0o020 != 0`), that group's id is **80 and** its name, from the local group database (`getgrgid`), is `admin`. Both must hold: a group named `admin` with another id, or id 80 under another name, is refused. A failed lookup is refused;
+4. it carries **no extended ACL** (`acl_get_link_np(path, ACL_TYPE_EXTENDED)` returns none). Mode bits do not show who an ACL lets write, so any ACL on a component that relies on item 3 is refused (fail closed). A component that passes without item 3 (not group-writable) is judged as today.
 
 Any other group-writable component is still refused, as is any world-writable one. On Linux and every other system, nothing changes.
 
-A component passed under item 3 is named in the plan before consent, as one caution line: `caution: <path> is writable by the admin group (Homebrew's default); members of admin can already act as root on this Mac.` `--status`, `mcp --check` and doctor's `launchable` show the same caution (§10 item 3) instead of an unsafe verdict.
+A component passed under item 3 is named in the plan before consent, as one caution line: `caution: <path> is writable by the admin group (Homebrew's default): any administrator account on this Mac can change the program Delphi runs here, without a password.` `--status`, `mcp --check` and doctor's `launchable` show the same caution (§10 item 3) instead of an unsafe verdict.
 
 The refusal for any other case keeps its first line and adds a plain cure: `… is writable by group or others, so Delphi will not run the program under it. Fix the folder's permissions, or run the commands below yourself.`
+
+**What this trusts, said plainly.** It trusts every administrator account on the Mac with the host CLI under that folder. That is not the same as "they can already act as root": group write needs no password, while `sudo` usually does. The trust is accepted because on a one-person Mac the operator is the only administrator, and on a shared Mac any other administrator can already take root with their own password. The caution says what is trusted rather than arguing it is free.
 
 ### 13.3 What it does not change
 
 - Ownership is still required: a component owned by another user is refused.
 - The digest is still checked before each exec (requirement 5), and the typed confirmation phrase is unchanged.
-- The same-user race stays a named limit (requirement 5).
+- The same-user race stays a named limit (requirement 5). **It widens under item 3:** between the digest check and the exec, another administrator account (not only the same user) could swap the program under an accepted folder. This is accepted and named, for the reason in §13.2's last paragraph; the digest recheck before each exec still catches a swap made before it.
 - File hosts (§12.3) and the launch path's own checks follow the same function, so they gain the same macOS `admin` allowance and caution. No other path check is loosened.
 
 ### 13.4 Acceptance criteria
 
-- **AC-U3e-1.** On macOS, a fixture whose component is mode `0775` with group `admin` passes, and the plan carries the caution line. The same with a group that is not `admin` (a fixture group, or `staff`) is refused. Mode `0777` is refused whatever the group.
+- **AC-U3e-1.** On macOS, a component of mode `0775` whose group is id 80 named `admin`, with no ACL, passes, and the plan carries the caution line. Group not `admin`: refused. Mode `0777`: refused whatever the group.
 - **AC-U3e-2.** On Linux (cfg-gated test), a `0775` component with any group is refused, as today.
-- **AC-U3e-3.** The group is resolved by name: a test with a group whose name is `admin` but whose id is not 80 still passes. A group named otherwise with id 80 is refused.
-- **AC-U3e-4.** `--status`, `mcp --check` and doctor show the caution, not "unsafe", for the passed case.
-- **AC-U3e-5.** The refusal text gains the plain cure line, and existing tests that match the first line still pass.
+- **AC-U3e-3.** Group identity is checked by id and name together, through an injected lookup in unit tests: (80, `admin`) passes; (81, `admin`), (80, `wheel`) and a failed lookup are refused.
+- **AC-U3e-4.** A component that relies on item 3 and carries an extended ACL is refused (injected ACL probe in unit tests; one real `chmod +a` fixture in the macOS-only test, skipped where the runner cannot set it).
+- **AC-U3e-5.** `--status`, `mcp --check` and doctor show the caution, not "unsafe", for the passed case, each tested.
+- **AC-U3e-6.** The refusal text gains the plain cure line; existing tests that match the first line still pass.
 
 ### 13.5 Options considered
 
 | Option | Test | Verdict |
 | :-- | :-- | :-- |
-| A. Allow `admin` group-write on macOS only, named by group name, with a caution (above) | AC-U3e-1 to -5 | **Recommended**: removes the refusal for every Homebrew Copilot and adds no attacker outside root's reach |
+| A. Allow `admin` group-write on macOS only (id 80 and name, no ACL), with a caution naming what is trusted (above) | AC-U3e-1 to -6 | **Recommended**: removes the refusal for every Homebrew Copilot; trusts the Mac's administrator accounts, said in the caution |
 | B. Keep refusing; document the manual commands | none | Rejected: every Homebrew Copilot user hits a dead end at update time |
 | C. Allow group-write when the component's owner is the user (any group) | a fixture with group `staff` | Rejected: on macOS `staff` holds every local user, including non-admins |
 | D. Ask the operator per path, at a terminal, to accept | a TTY fixture | Rejected for now: adds a question each update for a case that has one right answer |
+| E. Copy the verified program to a private folder and run the copy | a launch fixture | Rejected: closes the cross-account race, but a host CLI may find its own files beside it, and it changes how every host is launched |
 
 ### 13.6 Slice
 
 | Slice | Content | Depends on |
 | :-- | :-- | :-- |
-| U3e | §13.2: the macOS `admin` allowance in `path_is_safe`, the caution line in plans and `--status`, the refusal's cure line; AC-U3e-1 to -5 | none |
+| U3e | §13.2: the macOS `admin` allowance (id 80 and name, no ACL) in `path_is_safe`, the caution line in plans and `--status`, the refusal's cure line; AC-U3e-1 to -6 | none |
 
 About 2-3 h. One commit with its own tracker file `tracker/074/U3e.md`.
 
-### 13.7 Not verified
+### 13.7 Red-team read and what changed (2026-12-13)
+
+A cross-family read (ask t_0026, served by openai gpt-6.2-sol through Copilot, strategist seat, run by the 146 session from extracted pointers at fa3b034f697e) found no P0 and four P1/P2:
+
+| Finding | Disposition |
+| :-- | :-- |
+| P1: group write is not sudo (no password needed); the name alone does not prove the local admin group; directory-service groups | fixed: id 80 **and** name `admin`, failed lookup refused; the caution now says what is trusted, and §13.2 states that it is not "already root" |
+| P1: mode bits miss ACLs, so "only admin can write" is unproven | fixed: any extended ACL on a component relying on the allowance is refused (item 4, AC-U3e-4) |
+| P1: the race can cross accounts, not only the same user | accepted and named (§13.3), with the reason; option E (run a private copy) considered and rejected |
+| P2: CI cannot create real groups | fixed: injected group and ACL lookups for unit tests; one real macOS fixture, skipped where unavailable |
+
+### 13.8 Not verified
 
 - That every Homebrew prefix (`/opt/homebrew` on Apple silicon, `/usr/local` on Intel) uses group `admin`. The `/usr/local/Caskroom` case was seen on the operator's machine; `/opt/homebrew` is usually user-owned and not group-writable, and passes today.
-- Whether some managed Macs make non-admin users members of `admin`'s write path by ACL. ACLs are not read by this check, today or after it.
+- Whether a hosted macOS CI runner lets a test set an ACL (AC-U3e-4 skips the real fixture where it cannot; the injected probe still runs).
