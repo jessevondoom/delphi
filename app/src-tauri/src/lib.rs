@@ -11,6 +11,7 @@
 pub mod answer;
 pub mod ask;
 pub mod bridge;
+pub mod cache;
 pub mod client;
 pub mod drop;
 pub mod ency;
@@ -84,14 +85,14 @@ pub fn reduce_motion(var: impl Fn(&str) -> Option<String>) -> bool {
 /// A read of the `read` grant, and a narrator method, so a read-only window sees the cards too; only a key with `answer` answers them.
 #[tauri::command(async)]
 fn approvals(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields)
+    kept(&bridge, "read:approvals".into(), bridge.call(Method::ApprovalList, json!({})).map(answer::with_fields))
 }
 
 /// `app.owed_list` (spec 138b §2.2 P1 item 1): what the operator owes besides the cards, as kinds, ids, fixed labels, ages and counts,
 /// for the window's needs-you. A read of the `read` grant, sent only on a paired key; it carries no body.
 #[tauri::command(async)]
 fn owed(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    bridge.call(Method::OwedList, json!({}))
+    kept(&bridge, "read:owed".into(), bridge.call(Method::OwedList, json!({})))
 }
 
 /// One of the `private` grant's reads (spec 138b §2.2 P1 items 4-6): `history` (`history.view`) or `notes` (`app.notes_get`), of the
@@ -103,7 +104,8 @@ fn private_read(bridge: State<'_, Arc<Bridge>>, read: String, mission: Option<St
         "notes" => Method::NotesGet,
         _ => return Err("that is not a private read this app makes".into()),
     };
-    bridge.private_read(method, mission.as_deref())
+    let key = cache::view_key("private", &read, &json!({ "mission": mission }));
+    kept(&bridge, key, bridge.private_read(method, mission.as_deref()))
 }
 
 /// Answer one card (spec 138a §2.2): the card's id, its workspace, the hash of the action it showed, the answer and, for a denial,
@@ -176,7 +178,11 @@ fn read_list(bridge: &Bridge, which: nonce::ListOf, item: &Value) -> Result<Valu
 /// `handoff` by its id, `context` with `full` under `private`). The bridge builds the parameters (`work::read_params`).
 #[tauri::command(async)]
 fn work_read(bridge: State<'_, Arc<Bridge>>, what: String, arg: Option<Value>) -> Result<Value, String> {
-    bridge.work_read(&what, &arg.unwrap_or(Value::Null))
+    let arg = arg.unwrap_or(Value::Null);
+    // The `private` grant's reads of the session (`handoff`, `context`) are private as a whole; the lists are the `read` grant's.
+    let kind = if matches!(what.as_str(), "handoff" | "context") { "private" } else { "read" };
+    let key = cache::view_key(kind, &what, &arg);
+    kept(&bridge, key, bridge.work_read(&what, &arg))
 }
 
 /// Spec 138b §2.2 P3: resume an opened host handoff, start a new session, or reopen a mission, `{act, handoff_id | mission_id,
@@ -195,7 +201,8 @@ fn work_act(window: tauri::WebviewWindow, bridge: State<'_, Arc<Bridge>>, nonces
 /// body drawn by the generic decision card. Sent only when the key holds `private`; the id and the mission are checked for their form.
 #[tauri::command(async)]
 fn decision(bridge: State<'_, Arc<Bridge>>, id: String, mission: Option<String>) -> Result<Value, String> {
-    bridge.decision_read(&id, mission.as_deref())
+    let key = cache::view_key("private", "decision", &json!({ "id": id, "mission": mission }));
+    kept(&bridge, key, bridge.decision_read(&id, mission.as_deref()))
 }
 
 /// Answer a decision from the generic decision card (spec 138b §2.2 P2 items 1-2): `{act, id, mission_id?, choice_id, payload_blake3,
@@ -312,29 +319,88 @@ fn conn(bridge: State<'_, Arc<Bridge>>) -> Conn {
     bridge.conn()
 }
 
+/// A view the window read, kept in the app cache (spec 138a §14.2, slice K2), or, with the daemon not connected, the view the cache
+/// holds (an object marked `from_cache`), so each screen draws at once. A private read the cache holds only as a placeholder is said as [`cache::PRIVATE_WORDS`]. Only
+/// the window's reads come through here: no act reads the cache (the acts read the daemon again, `read_list`), so an act on a stale row
+/// is refused there (§14.2 item 5).
+fn kept(bridge: &Bridge, key: String, live: Result<Value, String>) -> Result<Value, String> {
+    let Some(cache) = bridge.cache() else { return live };
+    match live {
+        Ok(v) => {
+            bridge.select_cache();
+            cache.put(&key, &v);
+            Ok(v)
+        }
+        Err(e) if !bridge.conn().connected => {
+            bridge.select_cache();
+            match cache.get(&key) {
+                Some(v) if cache::policy(&key) == cache::Policy::Private && v.get("private_ref").is_some() => Err(cache::PRIVATE_WORDS.into()),
+                // An object says it is the cache's, so the window keeps saying "Updating…" (§14.2 item 4).
+                Some(Value::Object(mut m)) => {
+                    m.insert("from_cache".into(), Value::Bool(true));
+                    Ok(Value::Object(m))
+                }
+                Some(v) => Ok(v),
+                None => Err(e),
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// What the window draws first (spec 138a §14.2 item 4): once the bridge's first try to attach has an outcome (at most `wait`), the
+/// daemon's `observe.state` with its forget epoch checked against the cache's first (a moved or `null` epoch wipes the workspace's cache
+/// before anything is drawn, AC-23), or, with no daemon to ask, the cache as it is (AC-22). `null`: nothing to draw, or the start
+/// screen is showing.
+pub fn first_draw(bridge: &Bridge, wait: Duration) -> Value {
+    let Some(cache) = bridge.cache() else { return Value::Null };
+    let until = std::time::Instant::now() + wait;
+    while bridge.conn().detail == bridge::LOOKING && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    if bridge.held() {
+        return Value::Null;
+    }
+    bridge.select_cache();
+    if !bridge.conn().connected {
+        return cache.first_draw(None);
+    }
+    // Connected: nothing is drawn from the cache before its epoch is checked; a failed read draws nothing here (the window reads again).
+    match bridge.call(Method::ObserveState, json!({})) {
+        Ok(v) => cache.first_draw(Some(v)),
+        Err(_) => Value::Null,
+    }
+}
+
+/// The app cache's first draw (`first_draw`): `{state, snapshot, approvals, cached}` or `null`.
+#[tauri::command(async)]
+fn cached(bridge: State<'_, Arc<Bridge>>) -> Value {
+    first_draw(&bridge, Duration::from_secs(3))
+}
+
 /// `observe.state`: the daemon's folded picture of the current mission.
 #[tauri::command(async)]
 fn state(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    bridge.call(Method::ObserveState, json!({}))
+    kept(&bridge, "read:state".into(), bridge.call(Method::ObserveState, json!({})))
 }
 
 /// `observe.snapshot`: the newest persisted events of the kinds the daemon folds.
 #[tauri::command(async)]
 fn snapshot(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    bridge.call(Method::ObserveSnapshot, json!({}))
+    kept(&bridge, "read:snapshot".into(), bridge.call(Method::ObserveSnapshot, json!({})))
 }
 
 /// `session.snapshot`: the daemon's mode, budget and which agents are on.
 #[tauri::command(async)]
 fn session(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    bridge.call(Method::SessionSnapshot, json!({}))
+    kept(&bridge, "read:session".into(), bridge.call(Method::SessionSnapshot, json!({})))
 }
 
 /// `usage.get` (a narrator read): the current mission's token use, grouped by mission. Settings draws its tokens and calls, never
 /// its money (specs/151 §11.7 OD-7).
 #[tauri::command(async)]
 fn usage(bridge: State<'_, Arc<Bridge>>) -> Result<Value, String> {
-    bridge.call(Method::UsageGet, json!({ "group": "mission" }))
+    kept(&bridge, "read:usage".into(), bridge.call(Method::UsageGet, json!({ "group": "mission" })))
 }
 
 /// One knowledge base read (`kb.get`): search, a listing, a document or a picture beside one, and nothing else under
@@ -344,7 +410,8 @@ fn kb(bridge: State<'_, Arc<Bridge>>, target: String) -> Result<Value, String> {
     let Some(target) = bridge::kb_target(&target) else {
         return Err("that is not a knowledge base read this app makes".into());
     };
-    bridge.call(Method::KbGet, json!({ "target": target }))
+    let key = cache::view_key("kb", &target, &Value::Null);
+    kept(&bridge, key, bridge.call(Method::KbGet, json!({ "target": target })))
 }
 
 /// One of the encyclopedia's eleven reads (spec 117 §3 item 1): topic pages, their versions and links, research topics,
@@ -357,7 +424,8 @@ fn encyclopedia(bridge: State<'_, Arc<Bridge>>, read: String, arg: Option<Value>
     let Some((method, params)) = ency::read(&read, &arg) else {
         return Err("that is not an encyclopedia read this app makes".into());
     };
-    bridge.call(method, params).map(|reply| ency::shown(method, &arg, reply))
+    let key = cache::view_key("ency", &read, &arg);
+    kept(&bridge, key, bridge.call(method, params).map(|reply| ency::shown(method, &arg, reply)))
 }
 
 /// One of the four requests of the daemon's `request` grant (spec 120 §4.2, §6 item 1): continue a research topic, ask a
@@ -728,6 +796,8 @@ pub fn run() {
                 Some(home) => Bridge::with_keys(env!("CARGO_PKG_VERSION"), locator, key::default_store(&home)),
                 None => Bridge::new(env!("CARGO_PKG_VERSION"), locator),
             };
+            // The app cache (spec 138a §14.2, slice K2): in the app's own data folder, one folder per workspace.
+            bridge.set_cache(Arc::new(cache::AppCache::new(app.path().app_data_dir().ok().map(|d| d.join("cache")))));
             app.manage(bridge.clone());
             // The nonces of drawn items: in this process's memory only (spec 138b §2.5 H2).
             app.manage(nonce::Nonces::new());
@@ -772,7 +842,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![info, conn, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, kb_save, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
+        .invoke_handler(tauri::generate_handler![info, conn, cached, state, snapshot, session, usage, daemons, workspaces, start_workspace, stop_elsewhere, attach, kb, encyclopedia, request, drive, needs, approvals, source_cards, source_claims, sources_blocked, owed, private_read, decision, answer, decide, export_mission, pin, kb_save, work_read, work_act, nonce, guard_rearm, marks_load, marks_save, export_page, print_page, reveal, open_file, open_ask, open_url])
         .run(tauri::generate_context!())
         .expect("the Delphi window could not start");
 }

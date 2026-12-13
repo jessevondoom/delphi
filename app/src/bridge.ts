@@ -7,6 +7,7 @@ import type { EncyRead, PageRef } from './ency.ts';
 import type { AnswerArg, DecideArg, ExportArg, FetchAnswerArg, NonceItem, PinArg, SaveArg, SourceAnswerArg } from './card.ts';
 import { openChecked } from './blocked.ts';
 import { escapeDeep } from './inert.ts';
+import { withPlaceholders } from './cached.ts';
 import type { Asked, AskArg, AskWhat } from './requests.ts';
 import type { WorkAct } from './sessions.ts';
 import type { RestartAct } from './restart.ts';
@@ -32,6 +33,9 @@ export interface Bridge {
   /** `fixture` when no daemon is behind it. */
   readonly kind: 'app' | 'fixture';
   info(): Promise<Info>;
+  /** The app cache's first draw (spec 138a §14.2 item 4, slice K2): what the bridge kept for this workspace, its forget epoch checked
+   * first when the daemon answers; null when there is nothing to draw. Absent: a bridge with no cache (a browser, a test). */
+  cached?(): Promise<unknown>;
   state(): Promise<OState>;
   /** The newest persisted events of the kinds the daemon folds, oldest first. */
   snapshot(): Promise<Envelope[]>;
@@ -442,10 +446,12 @@ type TauriWindow = { __TAURI_INTERNALS__?: unknown };
  * (`inert.ts`, `visible`), from the text the hash covers. Calls the window makes are passed on unchanged.
  */
 export function inertBridge(b: Bridge): Bridge {
-  const clean = <T,>(p: Promise<T>): Promise<T> => p.then(escapeDeep);
+  // A row the app cache holds only as a placeholder gets the private words where its title and body would be (spec 138a §14.2 item 4).
+  const clean = <T,>(p: Promise<T>): Promise<T> => p.then(escapeDeep).then(withPlaceholders);
   return {
     ...b,
     info: () => clean(b.info()),
+    ...(b.cached ? { cached: () => clean(b.cached!()) } : {}),
     state: () => clean(b.state()),
     snapshot: () => clean(b.snapshot()),
     session: () => clean(b.session()),

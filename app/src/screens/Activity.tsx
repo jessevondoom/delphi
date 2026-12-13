@@ -13,6 +13,7 @@ import type { CardRef } from '../work.ts';
 import { ReplyPin } from './Pin.tsx';
 import { RunStrip } from './Work.tsx';
 import { RestartBanner } from './Restart.tsx';
+import { NOTHING_YET } from '../cached.ts';
 
 /** `openCard`: the operator opened a waiting card (spec 138a §2.2). Called from a click only: a card never opens by itself.
  * `work`: the Work view (spec 138a §2.4), drawn by the frame, one click from the strip. `composer`: the composer, under the stream. */
@@ -72,7 +73,7 @@ export function ReplyActions({ bridge, conn, state, task }: { bridge: Bridge | n
 export function Activity({ bridge, info, state, events, light, openCard, conn, cards = [], now = 0, send, onStopped, work, composer }: Props) {
   const [filter, setFilter] = useState('said');
   const [view, setView] = useState<'chat' | 'work'>('chat');
-  if (!state) return <main className="main"><PageHead title="Chat" /><div className="empty">Waiting for the daemon's state.</div></main>;
+  if (!state) return <main className="main"><PageHead title="Chat" /><div className="empty">{NOTHING_YET}</div></main>;
   const kinds = FILTERS.find((f) => f.key === filter)?.kinds ?? null;
   const known = spec(info).roles;
   const entries = stream(events, state, 200, (r) => r in known).filter((e) => !kinds || kinds.includes(e.kind)).reverse();
