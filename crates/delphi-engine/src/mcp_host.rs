@@ -2652,6 +2652,7 @@ mod tests {
         assert_eq!(st["specs"][0]["buildable"], true);
         let sc: Value = serde_json::from_str(&text_of(&call_tool(&mut s, "scaffold_status", json!({})))).unwrap();
         assert_eq!(sc["registered"], true);
+        assert_eq!(sc["workspace"], dir.file_name().unwrap().to_str().unwrap(), "scaffold_status names the workspace it resolved");
         let (_t_clean, dir_clean) = real_ws();
         let mut s_clean = Server::new(&dir_clean);
         init(&mut s_clean);

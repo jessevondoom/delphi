@@ -554,6 +554,25 @@ pub(crate) fn expand_home(p: &str) -> PathBuf {
     }
 }
 
+/// Why a workspace cannot be resolved when this process's working folder is gone (`specs/006` §3.1, erratum E1).
+pub const CWD_GONE: &str = "this process's working folder no longer exists (it was deleted); start the host session again from the project folder";
+
+/// The folder workspace resolution starts from (`specs/006` §3.1, erratum E1): the working folder, or, when it cannot be read (it
+/// was deleted, as when a worktree is removed and recreated under a running host), `$PWD` and then `$CLAUDE_PROJECT_DIR`, the first
+/// that is an absolute path to an existing folder. With none of them it is an error, never "outside any git repo": that would pick
+/// the `default` workspace, one the operator did not mean.
+pub fn current_dir_with(getcwd: impl FnOnce() -> std::io::Result<PathBuf>, var: impl Fn(&str) -> Option<String>) -> Result<PathBuf, String> {
+    if let Ok(d) = getcwd() {
+        return Ok(d);
+    }
+    ["PWD", "CLAUDE_PROJECT_DIR"].iter().filter_map(|k| var(k)).map(PathBuf::from).find(|p| p.is_absolute() && p.is_dir()).ok_or_else(|| CWD_GONE.to_string())
+}
+
+/// [`current_dir_with`] for this process.
+pub fn current_dir() -> Result<PathBuf, String> {
+    current_dir_with(std::env::current_dir, |k| std::env::var(k).ok())
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Resolve {
     Found(String),
@@ -769,6 +788,31 @@ mod tests {
             .filter(|e| e.file_type().is_file())
             .map(|e| (e.path().strip_prefix(dir).unwrap().to_string_lossy().to_string(), hash(&fs::read(e.path()).unwrap())))
             .collect()
+    }
+
+    // specs/006 §3.1, erratum E1: a working folder that cannot be read falls back to $PWD, then $CLAUDE_PROJECT_DIR, and with
+    // neither usable it is an error, never the `default` workspace.
+    #[test]
+    fn a_deleted_working_folder_resolves_from_pwd_then_the_host_project_dir_or_fails() {
+        let t = tempfile::tempdir().unwrap();
+        let (pwd, proj) = (t.path().join("pwd"), t.path().join("proj"));
+        fs::create_dir_all(&pwd).unwrap();
+        fs::create_dir_all(&proj).unwrap();
+        let gone = || Err(std::io::Error::new(std::io::ErrorKind::NotFound, "No such file or directory"));
+        let env = |pairs: Vec<(&'static str, PathBuf)>| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string_lossy().to_string());
+        // A readable working folder wins over both variables.
+        assert_eq!(current_dir_with(|| Ok(t.path().to_path_buf()), env(vec![("PWD", pwd.clone())])), Ok(t.path().to_path_buf()));
+        // getcwd fails: $PWD first, then $CLAUDE_PROJECT_DIR.
+        assert_eq!(current_dir_with(gone, env(vec![("PWD", pwd.clone()), ("CLAUDE_PROJECT_DIR", proj.clone())])), Ok(pwd.clone()));
+        assert_eq!(current_dir_with(gone, env(vec![("CLAUDE_PROJECT_DIR", proj.clone())])), Ok(proj.clone()));
+        // A $PWD that is gone too, relative or a file is skipped.
+        assert_eq!(current_dir_with(gone, env(vec![("PWD", t.path().join("deleted")), ("CLAUDE_PROJECT_DIR", proj.clone())])), Ok(proj.clone()));
+        assert_eq!(current_dir_with(gone, env(vec![("PWD", PathBuf::from("rel")), ("CLAUDE_PROJECT_DIR", proj.clone())])), Ok(proj.clone()));
+        fs::write(t.path().join("file"), "x").unwrap();
+        assert_eq!(current_dir_with(gone, env(vec![("PWD", t.path().join("file"))])), Err(CWD_GONE.to_string()));
+        // Neither set: an error that says what happened and what to do, not a silent `default`.
+        let e = current_dir_with(gone, env(vec![])).unwrap_err();
+        assert!(e.contains("no longer exists") && e.contains("start the host session again"), "{e}");
     }
 
     // specs/006 §2.2 item 3 (amendment 2026-11-21): an empty DELPHI_HOME is unset, as in install.sh.
