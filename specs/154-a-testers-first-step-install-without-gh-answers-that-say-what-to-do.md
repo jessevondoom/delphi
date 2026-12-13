@@ -192,7 +192,18 @@ Setup then says one line and asks once, default no:
 > `With only a Claude subscription, research and topic pages cannot keep anything yet. The fix uses a token from claude setup-token; those calls then count against your plan.`
 > `Set it up now? [y/N]`
 
-A yes calls `bridge_cmd::run_for(&CLAUDE, …)` **in this process**, with setup's own `Ui` and `Env`, `from_flags: false`, and the claude test (`bridge_test`, made `pub(crate)`). That runs the bridge's own notice, hidden token input, test call, keychain store and ratification, as `delphi bridge setup claude` does. Nothing new is granted: the default is no, the operator makes the token, and the bridge flow still asks the operator to ratify. A no, or a gate that does not allow asking, prints ``Later: delphi bridge setup claude``. A no, a failed test call or a declined ratification leaves the config file and the credential store unchanged.
+A yes calls `bridge_cmd::run_for(&CLAUDE, …)` **in this process**, with setup's own `Ui` and `Env`, `from_flags: false`, and the claude test (`bridge_test`, made `pub(crate)`). That runs the bridge's own notice, hidden token input, test call, ratification and keychain store, as `delphi bridge setup claude` does. Nothing new is granted: the default is no, the operator makes the token, and the bridge flow still asks the operator to ratify. A no, or a gate that does not allow asking, prints ``Later: delphi bridge setup claude``. A no, a failed test call or a declined ratification leaves the config file and the credential store unchanged.
+
+**Ratify first (erratum E1, §15).** At a terminal, `bridge_cmd::run_for` asks for ratification **before** it stores or writes anything, in this order: (1) token, (2) test call, (3) the change shown, (4) the operator's yes, (5) the keychain store, (6) the config write, (7) the ratification applied.
+
+- **Step 3** computes the exact bytes the write would produce, from a fresh read under the registry locks, and shows them as a diff against the ratified copy of `config.toml`.
+- **Step 7** applies the ratification only if the live file's `blake3` equals the hash of the bytes shown in step 3 (bind what was shown, 138b). If they differ, nothing is ratified and the change stays a pending proposal, and the flow says so.
+- **On a no at step 4**, nothing is stored and nothing is written.
+- **If step 6 or 7 fails** after step 5 stored the token, the flow removes the keychain entry it made (`Env::secret_delete`), unless an entry existed before the flow began, which it leaves as it was. The message says exactly what is left.
+- **If `config.toml` already differs from its ratified copy** when the flow starts (another change is pending), the flow does not ratify in-flow. On a yes it stores and writes, then leaves both changes pending for `/ratify`. It says so before asking.
+- **Without a terminal** (`from_flags`), the flow is unchanged: it tests, writes the reference and does not ratify.
+
+The order applies to `delphi bridge setup claude|copilot` as well, since setup calls the same function. This amends `specs/143` §2.9 (steps 3-5).
 
 ### 4.3 `delphi doctor` says it in one line
 
@@ -267,7 +278,7 @@ Separate amendments would mean several spec PRs and build PRs, because a PR may 
 | D1 | §3: the client's stages; three error words with `sent`; today's line 1 kept for the stopped case; the JSON line; the read-only method list; `council_unavailable_for` with line 1 only and no mapping for `no_answer`; the guide's and descriptions' sentences; the release-notes line | `crates/delphi-core/src/client.rs`, `crates/delphi-engine/src/mcp_daemon.rs`, `mcp_host.rs`, `docs/guides/using-delphi-from-other-tools.md` | 4-5 h | none |
 | A1 | §5: `host.ask_family` and `host.review` on the slow wait; at most three attempts, only before the write, with a short pre-write timeout; the ask's `no_answer` text | `mcp_daemon.rs`, `mcp_host.rs` | 3-4 h | D1 |
 | S2 | §4.1, §4.3, §4.4: the shared detection (scout and writer); the shared gate; the doctor's short first line; `Remedy::BridgeClaude` with default no, behind the gate; the troubleshooting text | `crates/delphi/src/doctor.rs`, `start.rs`, a small shared module, `docs/troubleshooting.md` | 4-5 h | none |
-| S1 | §4.2: setup's offer behind the shared gate, calling the bridge flow in process | `crates/delphi/src/setup.rs`, `bridge_cmd.rs` (visibility only) | 4-5 h | S2 |
+| S1 | §4.2: setup's offer behind the shared gate, calling the bridge flow in process; the ratify-first order (erratum E1) | `crates/delphi/src/setup.rs`, `bridge_cmd.rs` (the order of `run_for`, `Env::secret_delete`), `setup.rs`'s `Env` | 6-8 h | S2 |
 | H1 | §6 items 2-4: the `connect` row, the reference intro and man page, the notice and its test; regenerated reference | `crates/delphi/src/main.rs`, `docs_cmd.rs`, `docs/reference/cli.md`, `docs/reference/delphi.1` (generated) | 1-2 h | none |
 | I1 | §2 and §6 item 1: capture the fixture first; nothing run before a pass; the gh outcomes; the anonymous lookup with the `awk` reader and its six outcomes; the release-signature check removed; messages; header, line 5 and `-h` range; closing hint; tests with a fake `curl` and the fixture | `install.sh`, `crates/delphi/tests/install_sh.rs`, `crates/delphi/tests/fixtures/build-record-*.json`, `docs/getting-started.md` if it repeats the rule | 8-10 h | none |
 
@@ -293,7 +304,12 @@ Each slice is claimed with `delphi forge claim 154 <slice>`. No gate-changing pa
 11. **AC-S2c (the gate, at all three entry points).** For setup's offer, `doctor --fix` and the first-start preflight, each with a harness-only Claude config: nothing is asked and nothing is stored when stdin is a terminal and stdout is not; when stdout is a terminal and stdin is not; when `DELPHI_SEAT=1`; when each other marker on the gate's list is set; and when each non-interactive flag is given. With both terminals, no marker and no such flag, the question appears.
 12. **AC-S2d (the bridge actually serves research, offline).** With a harness-only Claude config plus a ratified `[bridge.claude]` credential in a fake credential store, the shared `single_call_server` returns the bridged `claude` for role `scout` and for role `writer`, and the doctor prints no `7 model-access` line. Without the credential, both return `None`.
 13. **AC-S1a.** With the scripted `Ui`, the gate allowing, and a harness-only Claude config: one y/N, default no. "no" prints the "Later:" line. "yes" runs the bridge flow, so the test sees the token prompt and the test call.
-14. **AC-S1b.** After "no", after "yes" followed by a failed test call, and after "yes" followed by a declined ratification, the config file's bytes and the fake credential store are unchanged.
+14. **AC-S1b.** After "no", after "yes" followed by a failed test call, and after "yes" followed by a declined ratification, the config file's bytes and the fake credential store are unchanged. The ratification question comes before any `secret_set` call and any config write (the fake records the order).
+14a. **AC-S1c (erratum E1).**
+    - A config write that fails after the store leaves the fake credential store as it was before the flow; a pre-existing entry is untouched.
+    - A live file changed between the diff shown and the apply is not ratified and stays pending.
+    - A flow started with another pending `config.toml` change does not ratify in-flow and says so before asking.
+    - The `from_flags` path's bytes and outcome are unchanged from before the erratum.
 15. **AC-H1a.** The `connect` row's synopsis names every host in `host_install::FILE_HOSTS` plus `claude-code` and `copilot`, and the line `delphi connect agy --statusline`. A test reads both.
 16. **AC-H1b.** `cli_markdown()` and `man_page()` do not contain "opens the console". Both name the desktop app and `delphi chat`. `cargo test -p delphi --test docs` passes on the regenerated files.
 17. **AC-H1c.** A test holds the install command in the `main.rs:1044` notice equal to the `curl` command in install.sh's header line, and both texts name the build-record condition.
@@ -400,3 +416,35 @@ ask t_0024, gpt-6.2-sol via copilot, a strategist seat asked red-team questions 
 | 6. P1: the prefix survives only for `daemon_not_running`; exact-text and whole-result matchers can break; mapping slow to down hides a possibly accepted Council | Accepted | Line 1 of the stopped case is kept byte for byte (§3.2). The wire change is documented in the guide, the tool descriptions and the release notes, which name the whole-result break. `council_unavailable_for` gets line 1 only and does not map `daemon_no_answer`, which gets its own "may have been accepted" next. AC-D1a/e test real MCP error results. |
 | 7. P1: the bridge criteria show a prompt and a test call, not that the scout can use the result; the detector asks about the writer | Accepted | Detection asks for `scout` and `writer` (§4.1). AC-S2d checks offline that a ratified bridge makes `single_call_server` serve the scout. AC-S1b checks that "no", a failed test call and a declined ratification leave config bytes and the credential store unchanged. |
 | 8. P2: one response does not cover all assets or platforms; older releases, private forks, rate limits and missing decoders need predictable outcomes; regression cases for authenticated installs and bypasses; anonymous help conditional on a usable record | Accepted | I1 captures every asset of one release first (§2.1). AC-I1e covers each unavailable outcome (404, empty list, 403, 429, 5xx, `000`, no decoder, no `awk`). AC-I1f covers signed-in regressions, AC-I1g covers bypasses (no lookup when skipped), and §12 covers older releases, forks and per-asset gaps. The header line, the `main.rs:1044` notice and AC-H1c now state the build-record condition. |
+
+## 15. Erratum E1 (2026-12-13, draft): S1 ratifies before it stores or writes
+
+**Status: draft.** The S2 builder (PR #1189) stopped S1 on this conflict:
+- §4.2 and AC-S1b require that a declined ratification leave the config file and the credential store unchanged.
+- `bridge_cmd::run_for` (`crates/delphi/src/bridge_cmd.rs` ~224-248 at main `54c66ee0`) stores the token in the keychain (step 3) and writes `[bridge.claude] credential` (step 4) *before* it asks for ratification (step 5).
+- So a decline today leaves both written, plus a pending proposal.
+- S1's file list allowed `bridge_cmd.rs` "visibility only", so S1 could not fix it.
+
+The operator chose the remedy on 2026-12-13: "go with your recommendation for the S1 issue".
+
+**Options considered**
+- **(a) Chosen:** ratify first, with the order given in §4.2. A declined bridge leaves nothing behind, which is what a tester expects. It costs a change to `run_for` that also reaches `delphi bridge setup`, so it amends 143 §2.9.
+- **(b)** Reword AC-S1b to "a declined ratification stays a pending proposal". This keeps the code but leaves a stored token and a written reference after a no.
+- **(c)** Undo after a decline: delete the entry and rewrite the config. That is two writes under the locks to reach the state that never writing gives.
+
+**Changed:**
+- §4.2: a "Ratify first" paragraph.
+- §9: AC-S1b gains the order check, and AC-S1c is new.
+- §8: S1's files and estimate, now 6-8 h.
+
+S1 goes in its own PR. Nothing else in the spec changes.
+
+**Failure modes:**
+- A crash between steps 5 and 6 leaves a keychain entry no config names. That is harmless: the entry is unreferenced, and running the flow again overwrites it. It is named in the flow's message, and the next run says so.
+- The diff shown and the bytes written could differ. Step 7's hash binding prevents ratifying bytes the operator did not see.
+
+**Not verified:**
+- Whether the real macOS keychain's delete behaves like the fake's. The keychain entry's prior-existence check uses the same lookup the reference resolver uses.
+
+**Review:** a cross-family red-team read is owed before approval.
+
