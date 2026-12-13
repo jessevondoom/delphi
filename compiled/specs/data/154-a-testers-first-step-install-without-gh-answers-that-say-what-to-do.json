@@ -94,109 +94,109 @@
     },
     {
       "level": 3,
-      "line": 226,
+      "line": 230,
       "number": "4.3",
       "title": "`delphi doctor` says it in one line"
     },
     {
       "level": 3,
-      "line": 239,
+      "line": 243,
       "number": "4.4",
       "title": "One gate for all three entry points"
     },
     {
       "level": 2,
-      "line": 249,
+      "line": 253,
       "number": "5",
       "title": "Fix 4: `ask_family` and `request_review` time out, and spend unseen"
     },
     {
       "level": 3,
-      "line": 251,
+      "line": 255,
       "number": "5.1",
       "title": "The right wait"
     },
     {
       "level": 3,
-      "line": 255,
+      "line": 259,
       "number": "5.2",
       "title": "A retry only before the request is written"
     },
     {
       "level": 3,
-      "line": 266,
+      "line": 270,
       "number": "5.3",
       "title": "What stays open"
     },
     {
       "level": 2,
-      "line": 270,
+      "line": 274,
       "number": "6",
       "title": "Fix 5: help texts that point the right way"
     },
     {
       "level": 2,
-      "line": 280,
+      "line": 284,
       "number": "7",
       "title": "Where this lives"
     },
     {
       "level": 2,
-      "line": 292,
+      "line": 296,
       "number": "8",
       "title": "Slices"
     },
     {
       "level": 2,
-      "line": 311,
+      "line": 315,
       "number": "9",
       "title": "Acceptance criteria"
     },
     {
       "level": 2,
-      "line": 359,
+      "line": 363,
       "number": "10",
       "title": "Open decisions"
     },
     {
       "level": 2,
-      "line": 379,
+      "line": 383,
       "number": "11",
       "title": "Options considered (simpler alternatives)"
     },
     {
       "level": 2,
-      "line": 390,
+      "line": 394,
       "number": "12",
       "title": "Failure modes considered"
     },
     {
       "level": 2,
-      "line": 403,
+      "line": 407,
       "number": "13",
       "title": "Not verified"
     },
     {
       "level": 2,
-      "line": 424,
+      "line": 428,
       "number": "14",
       "title": "Review"
     },
     {
       "level": 3,
-      "line": 426,
+      "line": 430,
       "number": "14.0",
       "title": "Re-read t_0025 (2026-12-12), §2 and §14 only, at `df6987b9`"
     },
     {
       "level": 3,
-      "line": 437,
+      "line": 441,
       "number": "14.1",
       "title": "Read t_0024 (2026-12-12)"
     },
     {
       "level": 2,
-      "line": 452,
+      "line": 456,
       "number": "15",
       "title": "Erratum E1 (2026-12-13, draft): S1 ratifies before it stores or writes"
     }
@@ -204,7 +204,7 @@
   "schema_version": 1,
   "source": {
     "path": "specs/154-a-testers-first-step-install-without-gh-answers-that-say-what-to-do.md",
-    "sha256": "dea204bded3740bf1dd21740c10dd1515b1cd2cbbcc2ff58ba13ca17700d84f8"
+    "sha256": "34b5bc1fa9b71f2c9e88bc5a881cfc981d2a5703f6e999132550dad1acfe4e4a"
   },
   "source_status_at_hash": {
     "line": {
@@ -217,7 +217,7 @@
       },
       "text": "status: approved   # by the operator, 2026-12-12, at aec65e8bf31a, as written (each OD at its recommendation)"
     },
-    "sha256": "dea204bded3740bf1dd21740c10dd1515b1cd2cbbcc2ff58ba13ca17700d84f8",
+    "sha256": "34b5bc1fa9b71f2c9e88bc5a881cfc981d2a5703f6e999132550dad1acfe4e4a",
     "word": "approved"
   },
   "spec": {

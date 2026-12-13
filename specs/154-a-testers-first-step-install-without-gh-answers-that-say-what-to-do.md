@@ -196,13 +196,17 @@ A yes calls `bridge_cmd::run_for(&CLAUDE, …)` **in this process**, with setup'
 
 **The bridge keys are pinned (erratum E1, slice B1).** Today the ratified pin (`config.toml#access`, `delphi_core::lock::access_blocks`) covers the access tables and `PINNED_KEYS` only. `[bridge.*]` is outside it, so `delphi bridge setup` writes a credential reference that nothing ratifies, despite `specs/143` saying the bridge is "ratified like any configuration". A `command:[…]` reference runs a program. E1 changes this:
 
-- **What is pinned.** `access_blocks` also takes `[bridge.claude] credential`, `[bridge.copilot] credential` and `[bridge.copilot] probed`, through a nested pinned-path list. `[bridge.limits]` and `[bridge.jobs]` stay live.
-- **Where the daemon reads them.** It reads those three keys only from the ratified copy, as it reads every pinned key.
+- **What is pinned.** The whole `[bridge]` table joins the access tables (`ACCESS_KEYS`).
+  - `credential` and `probed` decide what runs and with which token.
+  - `[bridge.limits]` decides how much one credential may spend.
+  - `[bridge.jobs]` decides which jobs run through the bridge, `auto` among them.
+  - Every key the parser reads under `[bridge]` (`crates/delphi-adapter/src/config.rs` ~1967-2030) therefore changes what runs or what it spends. An edit to any of them, the operator's own included, is a proposal for `/ratify`, as an edit to `[routing] max_cost_class` is.
+- **Where the daemon reads them.** It reads `[bridge]` only from the ratified copy, as it reads every access table. Every read path takes the parsed configuration built from that overlay.
 - **Upgrade.** A home whose ratified copy predates the change has no bridge keys pinned.
   - Its bridge is not served until the operator ratifies once.
   - `delphi doctor`'s first bridge line and the release notes say so, naming `/ratify` or `delphi bridge setup claude`.
   - An update never ratifies (§3.7).
-- **`from_flags`.** It writes the reference and, as before, does not ratify. The bridge is then not served until `/ratify`; before E1 it was served at once.
+- **`from_flags`.** It writes the reference and, as before, does not ratify; its bytes and printed outcome are unchanged. What changes is serving: the live reference is not served until `/ratify`, where before E1 it was served at once. Its closing line says so.
 
 **Ratify first (erratum E1, §15).** At a terminal, `bridge_cmd::run_for` asks for ratification **before** it stores or writes anything. The order: (0) a clean-config check, (1) token, (2) test call, (3) the change built and shown, (4) the operator's yes, (5) the re-check under the locks, (6) the keychain store, (7) the config write, (8) the ratification applied.
 
@@ -299,7 +303,7 @@ Separate amendments would mean several spec PRs and build PRs, because a PR may 
 | S1 | §4.2: setup's offer behind the shared gate, calling the bridge flow in process; the ratify-first order (erratum E1); needs B1 merged | `crates/delphi/src/setup.rs` (the offer; `Env::secret_get` and `secret_delete`), `bridge_cmd.rs` (the order of `run_for`), `crates/delphi-engine/src/ratify.rs` and `crates/delphi/src/home.rs` (in-memory diff and a lock-compatible apply, only if not already exposed) | 8-10 h | S2 |
 | H1 | §6 items 2-4: the `connect` row, the reference intro and man page, the notice and its test; regenerated reference | `crates/delphi/src/main.rs`, `docs_cmd.rs`, `docs/reference/cli.md`, `docs/reference/delphi.1` (generated) | 1-2 h | none |
 | I1 | §2 and §6 item 1: capture the fixture first; nothing run before a pass; the gh outcomes; the anonymous lookup with the `awk` reader and its six outcomes; the release-signature check removed; messages; header, line 5 and `-h` range; closing hint; tests with a fake `curl` and the fixture | `install.sh`, `crates/delphi/tests/install_sh.rs`, `crates/delphi/tests/fixtures/build-record-*.json`, `docs/getting-started.md` if it repeats the rule | 8-10 h | none |
-| B1 | Erratum E1: the bridge keys pinned (`access_blocks` nested paths), read from the ratified copy, the upgrade line in doctor and the release notes; AC-S1c's "bridge keys pinned" case | `crates/delphi-core/src/lock.rs`, the daemon's pinned-key overlay, `crates/delphi/src/doctor.rs`, a changelog fragment | 3-4 h | none |
+| B1 | Erratum E1: the `[bridge]` table pinned (`ACCESS_KEYS`), read from the ratified copy, the upgrade line in doctor and the release notes; AC-S1c's "bridge keys pinned" case | `crates/delphi-core/src/lock.rs`, the daemon's pinned-key overlay, `crates/delphi/src/doctor.rs`, a changelog fragment | 3-4 h | none |
 
 **Priority and bundles.** Six slices exceed the five-slice cap, so they go in two PRs of spec 154, each slice its own commit with its own `Implements-Spec` trailer and tracker file:
 
@@ -336,12 +340,12 @@ Each slice is claimed with `delphi forge claim 154 <slice>`. No gate-changing pa
       - The message names both states.
     - **Each check fires on its own.** The tester seam makes a pending edit during step 2, and the flow refuses before the question. Step 5 is also tested with drift in the pin only, and with a file that goes from absent to empty. In the changed-before-yes case, the trees are compared with their state after the hook's edit: the flow adds no write and does not undo the edit.
     - **Dirty config suppresses setup's offer.** `setup::run` does not make its offer on a dirty config.
-    - **Bridge keys pinned (B1).** An edit to `[bridge.claude] credential` alone makes a pending proposal, and the daemon does not serve the live value until it is ratified. An edit to `[bridge.limits]` alone does not. A ratified copy from before the change leaves the bridge unserved, with doctor's line naming the cure.
+    - **Bridge keys pinned (B1).** Each of these keys, edited alone, makes a pending proposal, and the parsed configuration the daemon serves keeps the ratified value: `[bridge.claude] credential`, `[bridge.copilot] credential`, `[bridge.copilot] probed`, a `[bridge.limits]` value, and a `[bridge.jobs]` value. A ratified copy from before the change, with a live bridge, leaves both CLIs unserved. A copilot probe recorded only live is not trusted. Doctor's first bridge line names the cure. A `from_flags` run leaves the reference unserved until `/ratify`.
     - **Apply failure leaves trust unchanged.** A fault injected in the real `ratify::apply`, after the copy is written but before the lock is, leaves the earlier ratified copy and lock in place.
     - **Pinned hash.** The applier receives the pin computed in step 3. A test hook that changes `config.toml` between steps 7 and 8 makes the apply refuse.
     - **A reference instead of a token.** A reference given at the terminal makes no `secret_*` store, delete or snapshot of the setup account. Resolving the reference for the test call may read what it names, through the resolver, and that read is asserted separately.
     - **The real keychain.** A test against the real `Env`, ignored in CI and run once by S1's builder with the result in the PR, shows "not found" and a denied or locked read mapped apart. Only a verified "not found" selects deletion on rollback. A `secret_set` that returns an error is treated as a possible change: the flow restores the earlier entry if there was one.
-    - **`from_flags`.** The path's bytes and outcome are unchanged from before the erratum.
+    - **`from_flags`.** The path writes the same bytes and prints the same outcome as before the erratum, plus one closing line that the bridge is served after `/ratify`.
 15. **AC-H1a.** The `connect` row's synopsis names every host in `host_install::FILE_HOSTS` plus `claude-code` and `copilot`, and the line `delphi connect agy --statusline`. A test reads both.
 16. **AC-H1b.** `cli_markdown()` and `man_page()` do not contain "opens the console". Both name the desktop app and `delphi chat`. `cargo test -p delphi --test docs` passes on the regenerated files.
 17. **AC-H1c.** A test holds the install command in the `main.rs:1044` notice equal to the `curl` command in install.sh's header line, and both texts name the build-record condition.
@@ -514,5 +518,14 @@ A third read (t_0004, openai gpt-6.2-sol, 2026-12-13) found **no P0** and return
 | P1: real keychain mapping; resolver reads for references; `secret_set` error after a change | Real-`Env` test once in S1's PR; resolver reads asserted apart; a `secret_set` error restores. |
 | P2: observable criteria | Trees compared after the hook's edit; states per case; `from_flags` behaviour stated (no longer served before `/ratify`). |
 
-A fourth read, of this text, is owed before approval.
+A fourth read (t_0005, 2026-12-13) was served through the codex carrier by a family Delphi could not identify, so it does not count as cross-family. Its findings:
+
+| Finding | Answer |
+| :-- | :-- |
+| P1: the code still writes before it ratifies; no clean or lock checks in the code | True of main; that is what S1 changes. The spec is the order S1 builds. |
+| P1: other `[bridge.*]` keys can change what runs or spends | The whole `[bridge]` table is pinned: `limits` and `jobs` decide spend and unattended use |
+| P2: the upgrade cases per key; every read path | AC-S1c lists each key and the parsed configuration the daemon serves |
+| P2: `from_flags` "unchanged" against "not served" | Bytes and outcome unchanged, plus one closing line; serving changes |
+
+A cross-family read of this text is owed before approval.
 
