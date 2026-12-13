@@ -1,0 +1,236 @@
+{
+  "authoritative": false,
+  "generated_by": "delphi-spec-compile/1",
+  "outline": [
+    {
+      "level": 1,
+      "line": 16,
+      "number": null,
+      "title": "Spec 154: A tester's first step"
+    },
+    {
+      "level": 2,
+      "line": 18,
+      "number": "1",
+      "title": "Scope & Objectives"
+    },
+    {
+      "level": 3,
+      "line": 30,
+      "number": "1.1",
+      "title": "What is true today (cited)"
+    },
+    {
+      "level": 3,
+      "line": 44,
+      "number": "1.2",
+      "title": "Non-goals"
+    },
+    {
+      "level": 2,
+      "line": 55,
+      "number": "2",
+      "title": "Fix 1: install without `gh`, and never run what is not checked"
+    },
+    {
+      "level": 3,
+      "line": 57,
+      "number": "2.1",
+      "title": "Behaviour"
+    },
+    {
+      "level": 3,
+      "line": 100,
+      "number": "2.2",
+      "title": "What the tester reads (plain words; the exact strings are fixed by tests)"
+    },
+    {
+      "level": 3,
+      "line": 124,
+      "number": "2.3",
+      "title": "The trust question"
+    },
+    {
+      "level": 2,
+      "line": 140,
+      "number": "3",
+      "title": "Fix 2: answers that say what to do when the daemon cannot be reached"
+    },
+    {
+      "level": 3,
+      "line": 142,
+      "number": "3.1",
+      "title": "Cases, told apart by stage"
+    },
+    {
+      "level": 3,
+      "line": 154,
+      "number": "3.2",
+      "title": "The shape"
+    },
+    {
+      "level": 3,
+      "line": 171,
+      "number": "3.3",
+      "title": "The authority line"
+    },
+    {
+      "level": 2,
+      "line": 175,
+      "number": "4",
+      "title": "Fix 3: a Claude-subscription-only setup that can research"
+    },
+    {
+      "level": 3,
+      "line": 177,
+      "number": "4.1",
+      "title": "Detection (one function, shared)"
+    },
+    {
+      "level": 3,
+      "line": 186,
+      "number": "4.2",
+      "title": "`delphi setup` offers the bridge"
+    },
+    {
+      "level": 3,
+      "line": 197,
+      "number": "4.3",
+      "title": "`delphi doctor` says it in one line"
+    },
+    {
+      "level": 3,
+      "line": 210,
+      "number": "4.4",
+      "title": "One gate for all three entry points"
+    },
+    {
+      "level": 2,
+      "line": 220,
+      "number": "5",
+      "title": "Fix 4: `ask_family` and `request_review` time out, and spend unseen"
+    },
+    {
+      "level": 3,
+      "line": 222,
+      "number": "5.1",
+      "title": "The right wait"
+    },
+    {
+      "level": 3,
+      "line": 226,
+      "number": "5.2",
+      "title": "A retry only before the request is written"
+    },
+    {
+      "level": 3,
+      "line": 237,
+      "number": "5.3",
+      "title": "What stays open"
+    },
+    {
+      "level": 2,
+      "line": 241,
+      "number": "6",
+      "title": "Fix 5: help texts that point the right way"
+    },
+    {
+      "level": 2,
+      "line": 251,
+      "number": "7",
+      "title": "Where this lives"
+    },
+    {
+      "level": 2,
+      "line": 263,
+      "number": "8",
+      "title": "Slices"
+    },
+    {
+      "level": 2,
+      "line": 281,
+      "number": "9",
+      "title": "Acceptance criteria"
+    },
+    {
+      "level": 2,
+      "line": 311,
+      "number": "10",
+      "title": "Open decisions"
+    },
+    {
+      "level": 2,
+      "line": 331,
+      "number": "11",
+      "title": "Simpler alternatives considered"
+    },
+    {
+      "level": 2,
+      "line": 342,
+      "number": "12",
+      "title": "Failure modes considered"
+    },
+    {
+      "level": 2,
+      "line": 355,
+      "number": "13",
+      "title": "Not verified"
+    },
+    {
+      "level": 2,
+      "line": 376,
+      "number": "14",
+      "title": "Review"
+    },
+    {
+      "level": 3,
+      "line": 378,
+      "number": "14.0",
+      "title": "Re-read t_0025 (2026-12-12), §2 and §14 only, at `df6987b9`"
+    },
+    {
+      "level": 3,
+      "line": 389,
+      "number": "14.1",
+      "title": "Read t_0024 (2026-12-12)"
+    }
+  ],
+  "schema_version": 1,
+  "source": {
+    "path": "specs/154-a-testers-first-step-install-without-gh-answers-that-say-what-to-do.md",
+    "sha256": "9d88702a0be55ea0546860ea6469d31e7952f00fc23843d252a471dabac626a3"
+  },
+  "source_status_at_hash": {
+    "line": {
+      "kind": "quote",
+      "span": {
+        "end": 341,
+        "end_line": 6,
+        "line": 6,
+        "start": 232
+      },
+      "text": "status: approved   # by the operator, 2026-12-12, at aec65e8bf31a, as written (each OD at its recommendation)"
+    },
+    "sha256": "9d88702a0be55ea0546860ea6469d31e7952f00fc23843d252a471dabac626a3",
+    "word": "approved"
+  },
+  "spec": {
+    "group": "install-and-lifecycle",
+    "number": "154",
+    "stem": "154-a-testers-first-step-install-without-gh-answers-that-say-what-to-do",
+    "superseded_by": null,
+    "supersedes": null,
+    "tier": 0,
+    "title": "154: A tester's first step: install without gh, answers that say what to do, a Claude-only setup that can research, and an ask that does not spend unseen"
+  },
+  "summary": {
+    "kind": "quote",
+    "span": {
+      "end": 1768,
+      "end_line": 20,
+      "line": 20,
+      "start": 1418
+    },
+    "text": "The operator is about to invite more testers. Three code paths stop a new tester at the first step, a fourth costs them tokens without saying so, and five help texts point them the wrong way. This spec fixes those and nothing else. Making the desktop app the main interface is planned separately (specs 137, 138a/b, 146) and is not part of this spec."
+  }
+}
