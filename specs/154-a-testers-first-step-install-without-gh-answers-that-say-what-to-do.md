@@ -328,7 +328,7 @@ Each slice is claimed with `delphi forge claim 154 <slice>`. No gate-changing pa
 - **OD-7. Pin the record to the release's tag.** **Recommendation: required** (§2.1). The field is present in the record read on 2026-12-12 (§13). It stops a record for another version's bytes, which the subject check already makes unlikely.
 - **OD-8. The release workflow (gate-changing, the operator's PR at the terminal).** With this spec, a release whose attest step failed cannot be installed by anyone without the opt-out. **Recommendation:** in a separate PR, remove `continue-on-error: true` at `release.yml:287` so that such a release fails loudly instead of publishing, and rewrite the comment at `:286`, which says install.sh falls back to the release signature. Until then, whoever cuts a release confirms its records with `gh attestation verify` for each asset before announcing it. Reversal trigger: the operator wants forks on private plans that cannot make records to keep releasing from this workflow; then keep `continue-on-error` and fix only the comment.
 
-## 11. Simpler alternatives considered
+## 11. Options considered (simpler alternatives)
 
 - **Docs only.** Rejected: the tester meets each step only after failing, and the error text is what they read at that moment.
 - **Keep the release signature as a second layer.** Rejected (OD-1 b): it runs unverified code to get a self-report.
