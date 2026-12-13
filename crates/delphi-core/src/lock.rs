@@ -37,7 +37,11 @@ pub fn is_protected(logical: &str) -> bool {
 /// answer an approval card from outside the terminal: a local edit must not be able to add an address. `[library]` is here because its acquisition job fetches from the outside on a schedule and spends the operator's tokens. `[grades]` is here because it moves which class of model serves a role (`specs/056` §4): a local edit, or an agent's, must not promote or nerf one.
 /// `[daemon]` is here because it decides which of the operator's environment variables and which `PATH` every daemon starts with
 /// (`specs/137` §4.1): a local edit, or an agent's, must not pass a key to the daemon or put a directory ahead of the operator's tools.
-pub const ACCESS_KEYS: [&str; 13] = ["endpoints", "access", "auth", "harness", "connectors", "exec", "relay", "hooks", "update", "search", "library", "grades", "daemon"];
+/// `[bridge]` is here, whole, because every key under it decides what runs or what it spends (`specs/154` §4.2, erratum E1): a
+/// `credential` reference names the token a CLI is launched with (a `command:` one runs a program), `[bridge.copilot] probed` makes
+/// copilot eligible, `[bridge.limits]` caps what one credential spends and `[bridge.jobs]` decides which jobs run unattended. A
+/// ratified copy made before it has no bridge, so the bridge is not served until the operator ratifies once.
+pub const ACCESS_KEYS: [&str; 14] = ["endpoints", "access", "auth", "harness", "connectors", "exec", "relay", "hooks", "update", "search", "library", "grades", "daemon", "bridge"];
 
 /// The key of the ratified `config.toml` blocks in `local/ratified.lock`, and the file name of their ratified copy in `local/ratified/`.
 pub const CONFIG_KEY: &str = "config.toml#access";
@@ -159,6 +163,20 @@ mod tests {
         let capped = access_blocks(&format!("{a}[routing]\nassignment = \"discovered\"\nmax_cost_class = \"premium\"\n"));
         assert_ne!(access_blocks(a), capped);
         assert!(capped.contains("max_cost_class = \"premium\"") && !capped.contains("assignment"), "{capped}");
+    }
+
+    // specs/154 AC-S1c "Bridge keys pinned (B1)": each key the parser reads under `[bridge]`, edited alone, changes the pinned
+    // projection; a config without `[bridge]` hashes exactly as before the erratum.
+    #[test]
+    fn spec_154_ac_s1c_bridge_keys_pinned_b1_every_bridge_key_moves_the_pin() {
+        let a = "[[endpoints]]\nid = \"a\"\nfamily = \"claude\"\npath = \"harness\"\n[theme]\nname = \"greek\"\n";
+        let before_e1 = "[[endpoints]]\nfamily = \"claude\"\nid = \"a\"\npath = \"harness\"\n";
+        assert_eq!(access_blocks(a), before_e1, "no [bridge]: the same projection, so a pin made before E1 still verifies");
+        for b in ["[bridge.claude]\ncredential = \"keychain:bridge-claude\"\n", "[bridge.copilot]\ncredential = \"env:T\"\n", "[bridge.copilot]\nprobed = \"0123456789abcdef\"\n", "[bridge.limits]\ndaily_calls = 3\n", "[bridge.jobs]\npages = \"auto\"\n"] {
+            let with = access_blocks(&format!("{a}{b}"));
+            assert_ne!(access_blocks(a), with, "{b} is pinned");
+            assert!(with.contains("[bridge."), "{with}");
+        }
     }
 
     #[test]

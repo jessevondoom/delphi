@@ -46,6 +46,10 @@ pub const QUOTA_NOTICE: &str = "The bridge lets Delphi's background jobs (topic 
 /// The same notice for `copilot` (§3).
 pub const COPILOT_QUOTA_NOTICE: &str = "The bridge lets Delphi's background jobs (topic pages, their validator, summaries, the scout's own calls) use your GitHub Copilot plan through your own `copilot` CLI, one prompt and one answer with every tool off. Every bridged call spends your own plan's requests, the same requests your own use of Copilot draws on. It is for you alone, on this machine. For heavy or unattended use, add an API-key endpoint instead (an [[endpoints]] entry with path = \"api\"), which does not share your plan's limits. You can keep every bridged job manual with [bridge.jobs].";
 
+/// The closing line of a run without a terminal (`specs/154` §4.2, erratum E1): `[bridge]` is pinned, so the reference it wrote is
+/// served only once the operator ratifies it, and a reference ratified before keeps serving until then.
+pub const FROM_FLAGS_CLOSING: &str = "The bridge serves this reference only after you ratify it: run /ratify in the console. Until then the bridge keeps the settings you ratified before, if any.";
+
 /// One CLI the command can set up.
 pub struct Target {
     pub cli: &'static str,
@@ -252,6 +256,9 @@ pub fn run_for(t: &Target, ui: &mut dyn Ui, env: &dyn Env, resolve: &dyn Fn(&str
         None => "not run",
     };
     ui.say(&format!("\nDone. {}: {test}. {}", if t.cli == "copilot" { "Probe" } else { "Test call" }, if out.ratified { "Ratified." } else { "Not ratified yet." }));
+    if o.from_flags {
+        ui.say(FROM_FLAGS_CLOSING);
+    }
     Ok(out)
 }
 
@@ -843,6 +850,43 @@ mod tests {
         assert_eq!((out.reference.as_deref(), out.probed), (Some("env:BRIDGE_COPILOT"), None));
         let parsed = delphi_adapter::config::Config::parse(&std::fs::read_to_string(o.ws_dir.join("config.toml")).unwrap()).unwrap();
         assert_eq!((parsed.bridge.copilot_credential.as_deref(), parsed.bridge.copilot_probed), (Some("env:BRIDGE_COPILOT"), None));
+    }
+
+    // specs/154 AC-S1c "Bridge keys pinned (B1)" and "`from_flags`": without a terminal the flow writes the same bytes as before
+    // the erratum and prints the same outcome plus one closing line; the reference it wrote is not served until `/ratify`, and the
+    // reference ratified before keeps serving until then.
+    #[test]
+    fn spec_154_ac_s1c_from_flags_writes_the_same_bytes_and_leaves_the_reference_unserved_until_ratify() {
+        let d = tempfile::tempdir().unwrap();
+        let home = d.path().join("home");
+        let ws = crate::home::init(&crate::home::InitOptions { home: home.clone(), workspace: "w".into(), projects: vec![], theme: "greek".into() }).unwrap().dir;
+        let cfg = ws.join("config.toml");
+        let before = format!("{}[bridge.claude]\ncredential = \"keychain:bridge-claude-00000001\"\n", std::fs::read_to_string(&cfg).unwrap());
+        std::fs::write(&cfg, &before).unwrap();
+        for p in delphi_engine::ratify::list(&home, &ws).into_iter().filter(|p| p.logical.starts_with("config.toml")) {
+            delphi_engine::ratify::apply(&home, &ws, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        }
+        let o = Opts { home: home.clone(), ws_dir: ws.clone(), credential: Some("env:BRIDGE_TOKEN".into()), from_flags: true };
+        let resolve = |c: &str| (c == "env:BRIDGE_TOKEN").then(|| Secret::new(TOKEN.into(), None));
+        let ok = |_: &Secret| Ok(passed());
+        let mut ui = Script::default();
+        let out = run(&mut ui, &Keychain::default(), &resolve, Some(&ok), &o).unwrap();
+        assert_eq!((out.reference.as_deref(), out.test_ok, out.stored, out.ratified), (Some("env:BRIDGE_TOKEN"), Some(true), false, false));
+        // The bytes: exactly the reference replaced, as before the erratum.
+        assert_eq!(std::fs::read_to_string(&cfg).unwrap(), before.replace("keychain:bridge-claude-00000001", "env:BRIDGE_TOKEN"));
+        // The outcome as before, plus one closing line.
+        assert!(ui.said.iter().any(|l| l.contains("Not ratified: that is yours to do")), "{:?}", ui.said);
+        assert!(ui.said.iter().rev().nth(1).unwrap().contains("Done. Test call: worked. Not ratified yet."), "{:?}", ui.said);
+        assert_eq!(ui.said.last().map(String::as_str), Some(FROM_FLAGS_CLOSING));
+        // Served: still the reference ratified before, until the operator ratifies.
+        let served = |ws: &Path| {
+            let live = std::fs::read_to_string(ws.join("config.toml")).unwrap();
+            delphi_adapter::config::Config::parse(&delphi_engine::boot::effective_config(ws, &live).unwrap().0).unwrap().bridge.claude_credential
+        };
+        assert_eq!(served(&ws).as_deref(), Some("keychain:bridge-claude-00000001"));
+        let p = delphi_engine::ratify::list(&home, &ws).into_iter().find(|p| p.logical.starts_with("config.toml")).expect("a pending proposal");
+        delphi_engine::ratify::apply(&home, &ws, &p.id, p.live_blake3.as_deref().unwrap()).unwrap();
+        assert_eq!(served(&ws).as_deref(), Some("env:BRIDGE_TOKEN"), "served after /ratify");
     }
 
     // AC-19: the confirmation passes only at a terminal, outside a seat, with the exact word; a wrong word, no answer, no terminal or
